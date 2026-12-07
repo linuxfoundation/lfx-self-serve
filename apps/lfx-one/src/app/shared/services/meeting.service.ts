@@ -179,10 +179,12 @@ export class MeetingService {
 
   /**
    * Fetches past meetings scoped to a committee via `tags=committee_uid:{id}` query parameter.
-   * Uses `sort` (not `order`) because `/api/past-meetings` proxies to the query service
-   * (`/query/resources?type=v1_past_meeting`), which uses underscore-separated sort values
-   * (e.g. `updated_desc`). The `order` param with dot-notation is only for `/api/meetings`
-   * which proxies to the meeting service.
+   * Uses `sort` with underscore-separated values (e.g. `updated_desc`) — the only sort param
+   * query-service's `/query/resources` actually reads (see lfx-v2-query-service's `Sortable` design
+   * type), regardless of `type` (`v1_meeting` or `v1_past_meeting`). `/api/meetings` and `/api/past-meetings`
+   * both proxy to this same endpoint via the server's `MeetingService.getMeetings()`, just with a different
+   * `type`. The dot-notation `order` param used elsewhere in this service (e.g. `getMeetingsByProject`) is
+   * not a param query-service recognizes at all and is silently ignored upstream (linuxfoundation/lfx-self-serve#6770).
    */
   public getPastMeetingsByCommittee(committeeId: string, sort?: PastMeetingSort): Observable<PastMeeting[]> {
     let params = new HttpParams().set('tags', `committee_uid:${committeeId}`);
@@ -345,7 +347,7 @@ export class MeetingService {
   ): Observable<PaginatedResponse<Meeting>> {
     let params = this.projectScopeParams(uid, options);
     if (orderBy) {
-      params = params.set('order', orderBy);
+      params = params.set('sort', orderBy);
     }
     if (pageToken) {
       params = params.set('page_token', pageToken);
@@ -514,7 +516,11 @@ export class MeetingService {
   public updateMeeting(id: string, meeting: UpdateMeetingRequest): Observable<void> {
     return this.http.put<void>(`/api/meetings/${id}`, meeting).pipe(
       take(1),
-      tap(() => this.meetingDetailCache.delete(id)),
+      // Evict on error too, not just on success: a rejected write (e.g. the 409 LFXV2-3393's
+      // conflict banner reacts to) means the cached payload may already be stale regardless of why
+      // the write failed. Without this, reopening the composer within the cache's TTL right after a
+      // failed save -- exactly what Reload does -- served the pre-conflict payload straight back.
+      tap({ next: () => this.meetingDetailCache.delete(id), error: () => this.meetingDetailCache.delete(id) }),
       catchError((error) => {
         console.error(`Failed to update meeting ${id}:`, error);
         return throwError(() => error);
@@ -549,7 +555,8 @@ export class MeetingService {
   public updateOccurrence(meetingId: string, occurrenceId: string, payload: UpdateMeetingOccurrenceRequest): Observable<void> {
     return this.http.put<void>(`/api/meetings/${encodeURIComponent(meetingId)}/occurrences/${encodeURIComponent(occurrenceId)}`, payload).pipe(
       take(1),
-      tap(() => this.meetingDetailCache.delete(meetingId))
+      // See updateMeeting's identical comment: evicts on error too, not just success.
+      tap({ next: () => this.meetingDetailCache.delete(meetingId), error: () => this.meetingDetailCache.delete(meetingId) })
     );
   }
 
@@ -956,6 +963,7 @@ export class MeetingService {
       first_name: registrant.first_name,
       last_name: registrant.last_name,
       host: registrant.host || false,
+      ...(registrant.attendance === 'optional' ? { attendance: 'optional' as const } : {}),
       ...(registrant.job_title ? { job_title: registrant.job_title } : {}),
       ...(registrant.org_name ? { org_name: registrant.org_name } : {}),
       ...(registrant.committee_uid ? { committee_uid: registrant.committee_uid } : {}),
@@ -978,6 +986,8 @@ export class MeetingService {
       first_name: registrant.first_name,
       last_name: registrant.last_name,
       host: registrant.host || false,
+      // Sent only once set, so a host-only edit of an older guest leaves the stored attendance alone.
+      ...(registrant.attendance ? { attendance: registrant.attendance } : {}),
       job_title: registrant.job_title || null,
       org_name: registrant.org_name || null,
       // A listed guest comes from the query-service index, which spells the scope `occurrence` and never
@@ -1121,10 +1131,11 @@ export class MeetingService {
   }
 
   /**
-   * date_field/date_from are query-service's own `/query/resources/count` params (passed through
-   * verbatim by the server), used here to exclude meetings that have already started from an
-   * "upcoming" count — otherwise the count includes every meeting ever tagged to the project/committee,
-   * regardless of how far in the past it started (see linuxfoundation/lfx-self-serve-ops#1313).
+   * date_field/date_from are query-service's own `/query/resources` and `/query/resources/count` params
+   * (passed through verbatim by the server), used here to exclude meetings that have already started from
+   * an "upcoming" count or list — otherwise the response includes every meeting ever tagged to the
+   * project/committee, regardless of how far in the past it started (see linuxfoundation/lfx-self-serve-ops#1313
+   * and linuxfoundation/lfx-self-serve#6770).
    *
    * date_field must be the bare field name — query-service's applyCommonFields (cmd/service/converters.go)
    * always prepends "data." itself, so sending an already-prefixed name double-prefixes and matches nothing.

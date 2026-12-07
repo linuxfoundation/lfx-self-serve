@@ -5,6 +5,11 @@ import { computed, inject, Injectable, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import {
   AKRITES_ENABLED_FLAG,
+  CDP_COMPANY_ENGAGEMENT_SECTION_KEYS,
+  CDP_COMPANY_OFF_BY_DESIGN_REASON,
+  CDP_COMPANY_OFF_NAV_ITEMS,
+  CDP_COMPANY_ROUTE_PREFIX,
+  CDP_COMPANY_SECTION_META,
   COMMITTEE_LABEL,
   DOCUMENT_LABEL,
   FORMATION_CHECKLIST_PATH,
@@ -29,10 +34,11 @@ import {
   SURVEY_LABEL,
   VOTE_LABEL,
 } from '@lfx-one/shared/constants';
-import { PersonaApiResponse, SidebarMenuItem } from '@lfx-one/shared/interfaces';
+import { CdpCompanyOffNavItem, CdpSectionKey, PersonaApiResponse, SidebarMenuItem } from '@lfx-one/shared/interfaces';
 import { isFormationStageGate, isGwEmbedAllowedForSlug } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
+import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { LensService } from '@services/lens.service';
 import { OrgClaOnlyAccessService } from '@services/org-cla-only-access.service';
@@ -69,6 +75,7 @@ export class SidebarNavService {
   private readonly orgClaOnlyAccess = inject(OrgClaOnlyAccessService);
   private readonly orgLensViewMode = inject(OrgLensViewModeService);
   private readonly socialListeningService = inject(SocialListeningService);
+  private readonly cdpCompanyContext = inject(CdpCompanyContextService);
 
   /** The Me lens section Formations (#2753) is appended to; matched by label because the tree is built inline. */
   private readonly meEngagementSectionLabel = 'Engagement';
@@ -211,9 +218,8 @@ export class SidebarNavService {
     if (this.menuRetryPending()) return true;
     // A scoped marketing grant can be the only thing that fills the menu; wait for its probe too.
     if (this.marketingPersonaSlug() !== this.marketingScopeSlug()) return true;
-    // A foundation writer grant can be what unlocks the foundation menu: wait for the fast path only.
-    // The idle-deferred sweep (inherited access) is too slow to hold the menu for; if it widens later,
-    // the menu simply fills in.
+    // A foundation writer grant can be what unlocks the foundation menu: wait for the writer-summary
+    // lookup, which already includes inherited and global-team grants (#6419).
     if (this.menuLens() === 'foundation' && !this.writerGrantsService.summaryResolved()) return true;
     // The auditor / root-writer probe can surface the Formations item on its own.
     if (this.menuLens() === 'foundation' && this.foundationAuditorProbePending()) return true;
@@ -276,17 +282,61 @@ export class SidebarNavService {
         return marketingSection ? [...items, marketingSection] : items;
       }
       case 'org':
-        return this.visibleOrgLensItems();
+        // On a CDP company page, its own navigation; everywhere else (and on "no company") the B2B one.
+        return this.cdpLensItems() ?? this.visibleOrgLensItems();
       default:
         return this.visibleMeLensItems();
     }
   });
 
   /**
-   * The LF Staff Only section (ROI Metrics) is for LF staff alone, and never for a session acting as another user,
-   * matching the route guard and the server gate (`requireOrgLensRoiAudience`).
+   * The Company Lens navigation of the CDP company on screen: the sections its page marks `on` as
+   * links to `/company/{CDP id}/{section}`, and every other Company Lens section, EasyCLA included, greyed in its usual
+   * place with the reason "Not available for CDP companies". Null off CDP pages, and when the address opened no page
+   * (no company, could not verify), so the B2B navigation shows as on any other Company Lens page. Empty while the
+   * page is loading, so neither navigation flashes in before the answer, and on a low-activity page, which serves no
+   * section and shows only its low-activity state.
    */
-  private readonly showsOrgLfStaffOnlySection = computed(() => this.personaService.isLFStaff() && !this.userService.impersonating());
+  private readonly cdpLensItems = computed((): SidebarMenuItem[] | null => {
+    const context = this.cdpCompanyContext.context();
+    if (!context) return null;
+    if (!context.settled) return [];
+    const page = context.page;
+    if (!page) return null;
+    if (page.state !== 'ok') return [];
+    const base = `/${CDP_COMPANY_ROUTE_PREFIX}/${context.cdpId}`;
+    const on = new Set(page.sections.filter((section) => section.state === 'on').map((section) => section.key));
+    const off = (item: CdpCompanyOffNavItem): SidebarMenuItem => ({
+      label: item.label,
+      icon: item.icon,
+      disabled: true,
+      disabledReason: CDP_COMPANY_OFF_BY_DESIGN_REASON,
+      testId: `sidebar-cdp-off-${item.key}`,
+    });
+    const sectionItem = (key: CdpSectionKey): SidebarMenuItem => {
+      const meta = CDP_COMPANY_SECTION_META[key];
+      return on.has(key) ? { label: meta.label, icon: meta.icon, routerLink: `${base}/${key}`, testId: `sidebar-cdp-${key}` } : off(meta);
+    };
+    const engagement = [
+      off(CDP_COMPANY_OFF_NAV_ITEMS.people),
+      ...CDP_COMPANY_ENGAGEMENT_SECTION_KEYS.map((key) => sectionItem(key)),
+      off(CDP_COMPANY_OFF_NAV_ITEMS.initiatives),
+      // Donations stays dark-launched here as on B2B pages.
+      ...(this.isCfOrgDonationsEnabled() ? [off(CDP_COMPANY_OFF_NAV_ITEMS.donations)] : []),
+    ];
+    const items: SidebarMenuItem[] = [
+      sectionItem('overview'),
+      off(CDP_COMPANY_OFF_NAV_ITEMS.memberships),
+      sectionItem('projects'),
+      { label: this.orgEngagementSectionLabel, isSection: true, expanded: true, items: engagement },
+      // ROI Metrics keeps its B2B place — after Company Engagement, above the org-admin divider — but
+      // greyed: a CDP company has no modelled portfolio to show.
+      off(CDP_COMPANY_OFF_NAV_ITEMS.roi),
+      { ...off(CDP_COMPANY_OFF_NAV_ITEMS.easycla), dividerBefore: true },
+      sectionItem('profile'),
+    ];
+    return items;
+  });
 
   private readonly visibleOrgLensItems = computed((): SidebarMenuItem[] => {
     // M3: an org reached only as its CLA Manager has the EasyCLA tab and nothing else.
@@ -309,9 +359,7 @@ export class SidebarNavService {
     const crowdfundingItems = (hasInitiatives || hasDonations) && !this.accountContext.isRollUp() && !crowdfundingHidden ? [this.orgCrowdfundingNavItem()] : [];
     // The link closes the Company Engagement section, right below Groups.
     const withCrowdfunding = this.placeAfterOrgGroups(items, crowdfundingItems);
-    // ROI Metrics sits in the LF Staff Only section, which closes the menu.
-    const withStaffSection = this.showsOrgLfStaffOnlySection() ? [...withCrowdfunding, this.orgLfStaffOnlySection()] : withCrowdfunding;
-    return withoutEmployeeViewHiddenPages(withStaffSection, this.orgLensViewMode.hiddenPages());
+    return withoutEmployeeViewHiddenPages(withCrowdfunding, this.orgLensViewMode.hiddenPages());
   });
 
   // Me Lens nav with feature-flagged sections stripped (Security/Akrites is dark-launched),
@@ -969,14 +1017,6 @@ export class SidebarNavService {
     testId: 'sidebar-org-roi',
   }));
 
-  // LF Staff Only closes the Org Lens menu. ROI Metrics is its only item today.
-  private readonly orgLfStaffOnlySection: Signal<SidebarMenuItem> = computed(() => ({
-    label: 'LF Staff Only',
-    isSection: true,
-    expanded: true,
-    items: [this.orgRoiNavItem()],
-  }));
-
   private readonly orgCrowdfundingNavItem: Signal<SidebarMenuItem> = computed(() => ({
     label: 'Crowdfunding',
     icon: 'fa-light fa-box-dollar',
@@ -1061,6 +1101,7 @@ export class SidebarNavService {
           { label: COMMITTEE_LABEL.plural, icon: 'fa-light fa-users-between-lines', routerLink: org('groups') },
         ],
       },
+      this.orgRoiNavItem(),
       // Org admin — divider only (no section label); Profile sits under it, with EasyCLA above it.
       //
       // Profile is dropped in roll-up mode. It is single-org by definition (#4125) and will never

@@ -477,6 +477,16 @@ describe('getMentorshipEnrollLogoError', () => {
   });
 });
 
+/** The standard Cover Letter's description as create and update send it. */
+const COVER_LETTER_SENT = [
+  'A letter to the program covering the following topics:',
+  '',
+  '- How did you find out about our mentorship program?',
+  '- Why are you interested in this program?',
+  '- What experience and knowledge/skills do you have that are applicable to this program?',
+  '- What do you hope to get out of this mentorship experience?',
+].join('\n');
+
 describe('toMentorshipEnrollCreateRequest', () => {
   const project: MentorshipLfProject = { id: 'proj-1', name: 'Acme Rocket', slug: 'acme-rocket', logoUrl: 'https://cdn.example/acme.png' };
 
@@ -596,6 +606,16 @@ describe('toMentorshipEnrollCreateRequest', () => {
     ]);
   });
 
+  it('sends the standard Cover Letter with the prompts the wizard lists under it, and the other standard rows as they are', () => {
+    const standard = createEmptyMentorshipEnrollForm().prerequisites;
+
+    const request = toMentorshipEnrollCreateRequest(validForm({ prerequisites: standard }), project);
+
+    expect(request.prerequisites.map((item) => item.description)).toEqual(
+      standard.map((item) => (item.id === 'prereq-cover' ? COVER_LETTER_SENT : item.description))
+    );
+  });
+
   it('sends custom as false for the standard prerequisites and true for an added card', () => {
     const standard = createEmptyMentorshipEnrollForm().prerequisites;
     const prerequisites = [...standard, { ...createEmptyCustomMentorshipPrerequisite(), name: 'Essay', description: 'Why you.' }];
@@ -676,6 +696,20 @@ describe('formFromMentorshipEnrollImport', () => {
 
     expect(form.prerequisites.find((item) => item.id === 'prereq-coding')).toMatchObject({ required: true, challengeUrl: 'https://challenge.example/task' });
     expect(form.prerequisites.some((item) => item.custom)).toBe(false);
+  });
+
+  it('selects the standard Cover Letter as create sends it, and as programs stored it before create sent its prompts', () => {
+    const cover = createEmptyMentorshipEnrollForm().prerequisites.find((item) => item.id === 'prereq-cover');
+
+    for (const description of [COVER_LETTER_SENT, 'A letter to the program covering the following topics:']) {
+      const form = formFromMentorshipEnrollImport('mp_1', {
+        ...imported,
+        prerequisites: [{ id: 'imported-0', name: 'Cover Letter', description, required: true, requireFile: true, custom: true }],
+      });
+
+      expect(form.prerequisites.find((item) => item.id === 'prereq-cover')).toEqual({ ...cover, required: true });
+      expect(form.prerequisites.some((item) => item.custom)).toBe(false);
+    }
   });
 
   it('reads the Coding Challenge URL only from a Challenge: line at the end of its description', () => {
@@ -1387,13 +1421,17 @@ describe('program detail helpers', () => {
 
     // An application under review is decided.
     expect(labelsFor('pending')).toEqual(['Contact Mentee', 'Accept', 'Decline', 'Withdraw']);
-    // Only an accepted mentee is given tasks or graduated.
-    expect(labelsFor('accepted')).toEqual(['Create task', 'Contact Mentee', 'Graduate', 'Decline', 'Withdraw']);
+    // Only an accepted mentee is given tasks, and is either graduated or has their mentorship ended without graduating.
+    expect(labelsFor('accepted')).toEqual(['Create task', 'Contact Mentee', 'Graduate', 'End without graduating']);
     // A declined or withdrawn application can be re-opened, back to review.
     expect(labelsFor('declined')).toEqual(['Contact Mentee', 'Re-open']);
     expect(labelsFor('withdrawn')).toEqual(['Contact Mentee', 'Re-open']);
     // A graduation can be undone, back to accepted.
     expect(labelsFor('graduated')).toEqual(['Contact Mentee', 'Undo graduation']);
+    // So can a mentorship ended without graduating.
+    for (const status of ['dropped_out', 'removed', 'admin_withdrawn'] as const) {
+      expect(labelsFor(status)).toEqual(['Contact Mentee', 'Undo']);
+    }
   });
 
   it('builds the Contact Mentee mailto: link, and none for an address not safe to put in one', () => {
@@ -2509,7 +2547,7 @@ describe('mentorshipMenteeDisplayStatus', () => {
   });
 
   it('returns null for statuses that belong in Past Applications', () => {
-    for (const upstreamStatus of ['declined', 'withdrawn', 'hold'] as const) {
+    for (const upstreamStatus of ['declined', 'withdrawn', 'hold', 'dropped_out', 'removed', 'admin_withdrawn'] as const) {
       expect(mentorshipMenteeDisplayStatus(menteeApplication({ upstreamStatus }))).toBeNull();
     }
   });
@@ -2661,6 +2699,21 @@ describe('buildMentorshipMenteeOverview', () => {
     expect(overview.openTaskCount).toBe(2);
   });
 
+  it('shows a mentorship ended without graduating in Past Applications by its real status', () => {
+    const overview = buildMentorshipMenteeOverview([
+      menteeApplication({ id: 'dropped', upstreamStatus: 'dropped_out', createdOn: '2026-03-01T00:00:00Z' }),
+      menteeApplication({ id: 'removed', upstreamStatus: 'removed', createdOn: '2026-02-01T00:00:00Z' }),
+      menteeApplication({ id: 'admin', upstreamStatus: 'admin_withdrawn', createdOn: '2026-01-01T00:00:00Z' }),
+    ]);
+    expect(overview.cards).toEqual([]);
+    expect(overview.past.map((row) => [row.id, row.outcome, row.outcomeLabel, row.outcomeBadgeClass])).toEqual([
+      ['dropped', 'dropped-out', 'Dropped out', 'bg-red-100 text-red-600'],
+      ['removed', 'removed', 'Removed', 'bg-red-100 text-red-600'],
+      ['admin', 'admin-withdrawn', 'Withdrawn by admin', 'bg-gray-100 text-gray-600'],
+    ]);
+    expect(overview.pendingCount).toBe(0);
+  });
+
   it('stays in the applicant phase when every application is in the past', () => {
     const overview = buildMentorshipMenteeOverview([menteeApplication({ upstreamStatus: 'withdrawn' })]);
     expect(overview.phase).toBe('applicant');
@@ -2687,9 +2740,9 @@ describe('mentorshipDescriptionLength', () => {
     expect(mentorshipDescriptionLength(html)).toBeGreaterThan(MENTORSHIP_ENROLL_DESCRIPTION_MAX);
   });
 
-  it('rejects adversarial nested-bracket input without running the quadratic strip loop (lfx-self-serve-ops#37)', () => {
+  it('rejects adversarial nested-bracket input without stripping it (lfx-self-serve-ops#37)', () => {
     // The too-large message is only reachable through the raw-cap early return, so it proves the
-    // strip was skipped. Stripping this payload would run for minutes and trip the test timeout.
+    // strip was skipped.
     const half = 500_000;
     const hostile = `${'<'.repeat(half)}${'>'.repeat(half)}`;
     const length = mentorshipDescriptionLength(hostile);

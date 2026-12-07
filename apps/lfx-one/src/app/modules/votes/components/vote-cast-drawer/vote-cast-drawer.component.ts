@@ -45,6 +45,7 @@ import {
 import {
   buildBallotCommentPrompts,
   buildCommentResponses,
+  buildMeekStvSeatNote,
   buildVoteBallotQuestions,
   canChangeSubmittedBallot,
   getCommentPromptsData,
@@ -195,6 +196,8 @@ export class VoteCastDrawerComponent {
   });
   protected readonly ballotFinalText = VOTE_BALLOT_FINAL_STATE;
   protected readonly isRankedPoll: Signal<boolean> = this.initIsRankedPoll();
+  /** Meek STV ballots say how many seats are being filled (#6669); null for other methods or an unknown count. */
+  protected readonly seatNote: Signal<string | null> = computed(() => buildMeekStvSeatNote(this.vote()?.poll_type, this.vote()?.num_winners));
   protected readonly questions: Signal<PollQuestion[]> = this.initQuestions();
   protected readonly allowAbstain: Signal<boolean> = computed(() => !!this.vote()?.allow_abstain);
   protected readonly submitDisabled: Signal<boolean> = this.initSubmitDisabled();

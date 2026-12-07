@@ -292,6 +292,22 @@ export enum ServerFeatureFlag {
   CampaignServiceGoogleGeoSearch = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_SEARCH',
 
   /**
+   * Google location targeting mode (I8 part 2, #6557, linuxfoundation/lfx-v2-campaign-service#700): accept
+   * `geoTargetType`, sent as `googleAdsConfig.geoTargetType` — `presence` (people in or regularly in the
+   * targeted locations, the default) or `presence-or-interest` (also people searching for or interested in
+   * them), on every Google channel.
+   *
+   * A CAPABILITY flag, like `CampaignServiceGoogleGeoSearch`: it says the DEPLOYED campaign-service is
+   * a release that includes linuxfoundation/lfx-v2-campaign-service#700 (none yet after v1.0.46). An older one refuses it, so every create that
+   * carries it would fail. Only meaningful on the campaign-service create path (`cutoverOwnsCreate`): the
+   * legacy creator ignores it. Off (the default), the Implement tab offers no choice and the create route
+   * refuses the field with a 400, never dropping it, since dropping it would quietly narrow the campaign to
+   * `presence`. A request field only, so flipping it back strands nothing. Same accepted values as the flags
+   * above.
+   */
+  CampaignServiceGoogleGeoTargetType = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE',
+
+  /**
    * Offers an image UPLOAD in the Reddit section of the create flow, sent as
    * `redditConfig.imageAssetId` instead of a pasted `imageUrl` (decision D3).
    *
@@ -1248,6 +1264,36 @@ export enum ServerFeatureFlag {
   OrgEasyclaReturnInPath = 'ORG_EASYCLA_RETURN_IN_PATH',
 
   /**
+   * Serves the CDP company Meetings and Groups sections to the CDP audience (LF staff only). OFF reports both sections `off-by-design` in the page payload and
+   * refuses their data with 403 `SECTION_OFF_BY_DESIGN`, so the browser needs no flag of its own.
+   *
+   * Unset in code means OFF; the chart default is ON since the parity check passed (2026-12-02), and setting it to
+   * `false` greys both sections again. The flag is a rollout switch, not the audience gate: the CDP audience
+   * gate in front of every CDP route already limits these sections to LF staff. It does not cover the Overview's meeting
+   * and governance figures, which read the invitation credits (DR-065). Rolling-update overlap is harmless: a page loaded
+   * from a flag-on pod whose section read lands on a flag-off pod shows the off state.
+   */
+  OrgLensCdpMeetingsGroups = 'LFX_ORG_LENS_CDP_MEETINGS_GROUPS',
+
+  /**
+   * Serves the Company Lens Overview of a CDP company (lfx-self-serve#6608). OFF reports the `overview` section
+   * `off-by-design` in the page payload, so the page renders "off by design" in its place and the navigation greys it,
+   * and every Overview data request made with a CDP id is refused with 403 `SECTION_OFF_BY_DESIGN` after the audience
+   * check. Requests made with an account id never read it. Unset in code means OFF. The chart default is "auto": on for
+   * the main dev release (NODE_ENV=development in namespace ui), off elsewhere; set "true" or "false" per environment.
+   */
+  OrgLensCdpOverview = 'LFX_ORG_LENS_CDP_OVERVIEW',
+
+  /**
+   * Serves the Company Lens Projects page of a CDP company (lfx-self-serve#6610). OFF reports the `projects` section
+   * `off-by-design` in the page payload, and `GET /api/orgs/{CDP id}/lens/projects` is refused with 403
+   * `SECTION_OFF_BY_DESIGN` after the audience check. Requests made with an account id never read it. Unset in code
+   * means OFF. The chart default is "false" until the warehouse tables are built in production; the chart also accepts
+   * "auto" (on for the main dev release only) and "true" or "false" per environment.
+   */
+  OrgLensCdpProjects = 'LFX_ORG_LENS_CDP_PROJECTS',
+
+  /**
    * Opens the Company Lens "all employee view" (epic #5845): the `employee-view` qualification of
    * `assertOrgLensRead` and the `employeeView` verdict on `GET /api/orgs/me/role-grants`.
    *
@@ -1257,18 +1303,6 @@ export enum ServerFeatureFlag {
    * has shipped. OFF is a complete no-op: no extra lookup runs and the lens behaves exactly as before.
    */
   OrgLensEmployeeView = 'LFX_ORG_LENS_EMPLOYEE_VIEW_ENABLED',
-
-  /**
-   * A staff-only preview of the all employee view (epic #5845): the view opens ONLY for a request made under an active
-   * impersonation session, so LF staff can impersonate an employee and see exactly what that employee would see in
-   * production, while no real employee is ever let in. Real, non-impersonating callers are answered as if the view did
-   * not exist (the ordinary 403 or no row).
-   *
-   * Independent of `OrgLensEmployeeView`, and ignored when that flag is on (it already opens the view for everyone).
-   * Use {@link isOrgLensEmployeeViewEnabled} (`org-lens-employee-view-flag.helper.ts`) rather than reading either flag
-   * directly. OFF by default; same accepted values as the flags above.
-   */
-  OrgLensEmployeeViewImpersonationOnly = 'LFX_ORG_LENS_EMPLOYEE_VIEW_IMPERSONATION_ONLY',
 }
 
 /**

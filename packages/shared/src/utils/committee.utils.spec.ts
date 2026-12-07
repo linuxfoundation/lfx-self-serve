@@ -19,20 +19,24 @@ import { FOUNDATION_LEVEL_GROUP_FALLBACK_LABEL, SSO_GROUP_NAME_PENDING_LABEL } f
 import { CommitteeMemberRole } from '../enums/committee-member.enum';
 import {
   buildCommitteeCreateQueryParams,
-  canGroupGrantSocialListening,
   buildEngagementStatCards,
   buildParentCommitteeOptions,
   buildSelfMemberRequest,
+  buildStagedMemberBatches,
+  canGroupGrantSocialListening,
   canManageCommitteeMembers,
   canViewCommitteeRoster,
   committeeRouteIdMatches,
-  getCommitteeMailingListLink,
-  getGroupChannels,
   countVotingReps,
+  getCommitteeMailingListLink,
   getEditableCommitteeCategories,
-  getMissingCommitteeMemberRequirements,
+  getGroupChannels,
   getGroupCommands,
+  getGroupCreatedToast,
   getGroupEditLink,
+  getGroupRoleLabel,
+  getMissingCommitteeMemberRequirements,
+  getMissingStagedMemberDetails,
   getSelectableCommitteeCategories,
   groupCommitteesByFoundation,
   resolveCommitteeMemberPermission,
@@ -901,5 +905,59 @@ describe('canGroupGrantSocialListening', () => {
     expect(canGroupGrantSocialListening('Board')).toBe(true);
     expect(canGroupGrantSocialListening('Working Group')).toBe(false);
     expect(canGroupGrantSocialListening(undefined)).toBe(false);
+  });
+});
+
+describe('getGroupRoleLabel', () => {
+  it.each([
+    [CommitteeMemberRole.CHAIR, 'Chair'],
+    ['Member' as const, 'Member'],
+    [CommitteeMemberRole.NONE, 'Member'],
+    [undefined, ''],
+  ])('labels %s as "%s"', (role, label) => {
+    expect(getGroupRoleLabel(role)).toBe(label);
+  });
+});
+
+describe('getMissingStagedMemberDetails', () => {
+  it.each([
+    ['nothing for a named member of an open group', { first_name: 'Ada', last_name: 'Lovelace' }, false, []],
+    ['the name when one part is missing', { first_name: 'Ada', last_name: ' ' }, false, ['first and last name']],
+    [
+      'the name, then the voting group requirements',
+      { first_name: null, last_name: null },
+      true,
+      ['first and last name', 'company name and HTTPS website', 'role', 'voting status'],
+    ],
+  ])('returns %s', (_case, member, voting, expected) => {
+    expect(getMissingStagedMemberDetails(member, { enable_voting: voting, business_email_required: false })).toEqual(expected);
+  });
+});
+
+describe('buildStagedMemberBatches', () => {
+  it('splits by notification choice and size, and drops staging fields', () => {
+    const members = [
+      { email: 'a@acme.example', createOptions: { skipNotification: true }, isSelfAddition: true },
+      { email: 'b@acme.example' },
+      { email: 'c@acme.example', importSource: 'csv' as const, pendingInviteUids: ['i-1'] },
+      { email: 'd@acme.example' },
+    ];
+
+    expect(buildStagedMemberBatches(members, 2)).toEqual([
+      { skipNotification: false, rows: [{ email: 'b@acme.example' }, { email: 'c@acme.example' }] },
+      { skipNotification: false, rows: [{ email: 'd@acme.example' }] },
+      { skipNotification: true, rows: [{ email: 'a@acme.example' }] },
+    ]);
+  });
+});
+
+describe('getGroupCreatedToast', () => {
+  it.each([
+    [0, true, 0, 'dark', '“TSC” · no members yet'],
+    [1, true, 0, 'dark', '“TSC” · 1 member added'],
+    [3, true, 1, 'warning', '“TSC” · 1 member couldn’t be added'],
+    [2, false, 2, 'warning', '“TSC” · the mailing list couldn’t be linked · 2 members couldn’t be added'],
+  ])('describes %i staged, linked %s, %i failed', (total, linked, failed, variant, description) => {
+    expect(getGroupCreatedToast('TSC', total, linked, failed)).toMatchObject({ variant, description });
   });
 });

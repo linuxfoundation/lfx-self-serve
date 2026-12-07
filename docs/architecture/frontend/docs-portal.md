@@ -21,7 +21,7 @@ The pipeline is plain Node.js, lives under [`apps/lfx-one/scripts/`](../../../ap
 ```text
 docs/user/**/index.md
         │
-        ▼  walk-source.mjs        (gray-matter front-matter, mtime capture)
+        ▼  walk-source.mjs        (gray-matter front-matter, YAML/JSON only; mtime capture)
         ▼  marked-config.mjs      (custom renderer: link rewrite + heading IDs)
         ▼  sanitize.mjs           (sanitize-html allowlist + external link rel)
         ▼  build-manifest.mjs     (DocsArticle / DocsTopic / DocsTaxonomyNode)

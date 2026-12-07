@@ -412,6 +412,18 @@ describe('UiTabsComponent', () => {
       expect(value.textContent).toContain('2 groups');
     });
 
+    it("shows a chosen tab's selectLabel in the trigger instead of its label and count, and keeps the label in the list", async () => {
+      collapsing.componentRef.setInput('tabs', [{ ...typeTabs[0], selectLabel: 'All types' }, ...typeTabs.slice(1)]);
+      collapsing.componentInstance.value.set('all');
+      await collapsing.whenStable();
+      expect(trigger().querySelector('[data-testid="ui-tabs-value-label"]')?.textContent?.trim()).toBe('All types');
+      expect(trigger().querySelector('[data-testid="ui-tabs-value-all"]')).toBeNull();
+
+      trigger().click();
+      await collapsing.whenStable();
+      expect(document.querySelector('[data-testid="ui-option"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('All42');
+    });
+
     it('lists every tab with its icon, dot and count, keeps a dot-width spacer for dotless tabs, and disables disabled tabs', async () => {
       trigger().click();
       await collapsing.whenStable();

@@ -121,9 +121,10 @@ export class SnowflakeService {
     // Validate that query is read-only
     this.validateReadOnlyQuery(sqlText);
 
-    // Reject request-sized statements before the breaker is consulted: they neither take the HALF_OPEN
-    // probe slot nor count as a Snowflake failure.
+    // Reject request-sized or request-shaped statements before the breaker is consulted: they neither take
+    // the HALF_OPEN probe slot nor count as a Snowflake failure.
     this.validateBindCount(binds);
+    this.validateBindValues(binds);
 
     // Fail fast if the circuit is OPEN (Snowflake is known to be unreachable)
     this.checkCircuit();
@@ -160,6 +161,9 @@ export class SnowflakeService {
           });
 
           const startTime = Date.now();
+          // Set when this query's own timeout fires (below); read by the catch so a caller that set
+          // `expectTimeout` can have its own deadline miss left out of the breaker count.
+          let timedOut = false;
 
           try {
             // ensurePool is inside try so a pool-creation failure during a HALF_OPEN
@@ -184,7 +188,6 @@ export class SnowflakeService {
             // connection at once, without executing, when it finally arrives. A statement is kept
             // for cancelling only while not `completed` (`complete` may fire synchronously, before
             // `execute` returns), so a statement that finished is never cancelled.
-            let timedOut = false;
             let runningStatement: Pick<RowStatement, 'cancel'> | undefined;
             const executePromise = pool.use(
               (connection: Connection) =>
@@ -271,6 +274,8 @@ export class SnowflakeService {
             const poolQueueFull = isPoolQueueFullError(error);
             const invalidRowCount = isInvalidRowCountError(error);
             const valueConversion = isValueConversionError(error);
+            // Only a miss of this query's own timer: a timeout reported by the SDK or the pool is a Snowflake fault.
+            const expectedTimeout = options?.expectTimeout === true && timedOut;
 
             if (expectedMissing || expectedInvalidIdentifier) {
               span.setStatus({ code: SpanStatusCode.OK });
@@ -295,6 +300,16 @@ export class SnowflakeService {
                 sql_preview: sqlText.substring(0, 100).replace(/\s+/g, ' ').trim(),
                 err: error,
               });
+            } else if (expectedTimeout) {
+              // The caller set a deadline it expects to miss: the miss says the statement was slower
+              // than that caller can wait, not that Snowflake is down, so it frees the HALF_OPEN probe slot without
+              // booking a failure. Logged at warning by the caller, which knows why it set the deadline.
+              span.setStatus({
+                code: SpanStatusCode.ERROR,
+                message: error instanceof Error ? error.message : String(error),
+              });
+              span.setAttribute('snowflake.expected_timeout', true);
+              this.releaseProbe();
             } else if (poolQueueFull) {
               // Local backpressure: the query never reached Snowflake, so counting it would let a
               // traffic burst open the breaker and fail every query for the reset window. Not logged
@@ -789,5 +804,31 @@ export class SnowflakeService {
         errorBody: { bind_count: bindCount, max_bind_count: SNOWFLAKE_CONFIG.MAX_BIND_VARIABLES },
       }
     );
+  }
+
+  /**
+   * Reject a statement whose binds are not all scalars (string, number, boolean, null or Date) with a 400.
+   * A query parameter repeated or sent with brackets (`?slug[]=a`, `?slug[k]=a`) parses to an array or object,
+   * and a handler that casts it to string passes it through. An array in the first position switches the SDK to
+   * array binding, which Snowflake rejects as a compilation error. That is a request fault, so it must not reach
+   * the pod-wide circuit breaker. Only the index and type of the bind are reported, never its value.
+   * @private
+   */
+  private validateBindValues(binds: (Bind | Date)[] | undefined): void {
+    const index = binds?.findIndex((bind) => !this.isScalarBind(bind)) ?? -1;
+    if (index === -1) {
+      return;
+    }
+    const bind: unknown = binds?.[index];
+    throw new MicroserviceError(`Snowflake bind at index ${index} is not a scalar value`, 400, 'SNOWFLAKE_INVALID_BIND', {
+      clientMessage: 'Invalid request parameters. Check the request and try again.',
+      operation: 'snowflake_bind_validation',
+      service: 'snowflake',
+      errorBody: { bind_index: index, bind_type: Array.isArray(bind) ? 'array' : typeof bind },
+    });
+  }
+
+  private isScalarBind(bind: unknown): boolean {
+    return bind === null || bind instanceof Date || typeof bind === 'string' || typeof bind === 'number' || typeof bind === 'boolean';
   }
 }

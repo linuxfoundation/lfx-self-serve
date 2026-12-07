@@ -24,6 +24,7 @@ import {
   VOTE_IMPERSONATION_READ_ONLY_NOTICE,
   VOTE_DETAIL_SUMMARY_CARD_SUB_LINE_CLASS,
   VOTE_OVERVIEW_COMMENT_PREVIEW_LIMIT,
+  DUE_DATE_LABELS,
 } from '@lfx-one/shared/constants';
 import { IndexedVoteResponseStatus, PollStatus, PollType } from '@lfx-one/shared/enums';
 import {
@@ -63,6 +64,7 @@ import {
   buildCondorcetQuestionViews,
   condorcetBallotsMatchResults,
   buildRankedOverviewOutcome,
+  buildMajorityLeaderLines,
   buildMajorityOverviewOutcome,
   buildMajorityQuestionOutcomes,
   buildRankedQuestionViews,
@@ -72,7 +74,10 @@ import {
   computeMajorityQuorumStatus,
   computeParticipationSegments,
   computeVoteParticipationStats,
+  describeMajorityMethod,
+  formatSeatCount,
   getRecentCommentResponses,
+  getUserTimezone,
   isRankedPollType,
   mergeCommentResults,
   normalizePollStatus,
@@ -82,6 +87,7 @@ import {
   votePermalinkPath,
   votePresenterPath,
 } from '@lfx-one/shared/utils';
+import { DueDateLabelPipe } from '@pipes/due-date-label.pipe';
 import { LinkifyHtmlPipe } from '@pipes/linkify-html.pipe';
 import { CommitteeService } from '@services/committee.service';
 import { ProjectService } from '@services/project.service';
@@ -187,7 +193,7 @@ import { VoteVotersComponent } from '../components/vote-voters/vote-voters.compo
     ShareSlideComponent,
     VoteVotersComponent,
   ],
-  providers: [DialogService],
+  providers: [DialogService, DueDateLabelPipe],
   templateUrl: './vote-detail.component.html',
 })
 export class VoteDetailComponent {
@@ -204,6 +210,10 @@ export class VoteDetailComponent {
   private readonly document = inject(DOCUMENT);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly reqContext = inject(REQUEST_CONTEXT, { optional: true }) as ServerRequestContext | null;
+  private readonly dueDateLabelPipe = inject(DueDateLabelPipe);
+
+  // Resolved once per browser session — SSR has no `Intl` zone, so dates fall back to UTC there.
+  protected readonly viewerTimezone: string = isPlatformBrowser(this.platformId) ? getUserTimezone() : 'UTC';
 
   /** Re-runs the vote load: `retry` shows the skeleton again, `refresh` (after a ballot) reloads in place. */
   private readonly reload$ = new BehaviorSubject<'retry' | 'refresh'>('retry');
@@ -311,6 +321,8 @@ export class VoteDetailComponent {
   protected readonly canSendBallots: Signal<boolean> = computed(
     () => this.audience() === 'creator' && normalizePollStatus(this.vote()?.status) === PollStatus.ACTIVE
   );
+  /** The quorum card's Send reminder (#6486), gated like the header's: a manager on an active vote with verified details. */
+  protected readonly canSendReminder: Signal<boolean> = computed(() => this.audience() === 'creator' && this.isActive() && this.showVoteDetails());
   protected readonly slideLink: Signal<string> = computed(() => toAbsoluteUrl(votePermalinkPath(this.vote()?.uid ?? ''), isPlatformBrowser(this.platformId)));
   private readonly slideRef = viewChild<ElementRef<HTMLElement>>('slide');
   private readonly slideComponent = viewChild(ShareSlideComponent);
@@ -338,6 +350,8 @@ export class VoteDetailComponent {
   /** Majority votes (#6392) are judged here against their quorum and winning threshold, because upstream computes no winner. */
   protected readonly isMajorityPoll: Signal<boolean> = computed(() => this.vote()?.poll_type === PollType.MAJORITY);
   protected readonly majorityRules: Signal<VoteMajorityRules> = computed(() => toMajorityRules(this.vote()));
+  /** Plain-language rules note at the top of a Majority vote's Results tab, from the vote's own quorum and threshold (#6487). */
+  protected readonly majorityMethodNote: Signal<string> = computed(() => describeMajorityMethod(this.majorityRules()));
   protected readonly majorityQuorum: Signal<VoteMajorityQuorumStatus> = computed(() => computeMajorityQuorumStatus(this.voteResults(), this.majorityRules()));
   /** A Majority verdict waits for ended status and released final totals: 100% turnout on an open vote declares nothing. */
   protected readonly showMajorityVerdict: Signal<boolean> = computed(
@@ -352,7 +366,21 @@ export class VoteDetailComponent {
   );
   /** Plurality tags follow the most votes; Majority tags follow the verdict, so a missed quorum or threshold shows no Winner. */
   protected readonly questionsWithResults: Signal<VoteResultsQuestion[]> = this.initQuestionsWithResults();
-  protected readonly rankedQuestions: Signal<RankedQuestionView[]> = computed(() => buildRankedQuestionViews(this.voteResults(), this.vote()?.poll_type));
+  /** "Closes today" / "Closes tomorrow" on an active vote in the viewer's timezone, else empty — turns the quorum card amber (#6486). */
+  protected readonly majorityClosingLabel: Signal<string> = this.initMajorityClosingLabel();
+  /** Live leader line per question on the quorum card (#6486); none once the verdict shows or while totals are held. */
+  protected readonly majorityLeaderLines: Signal<string[]> = computed(() =>
+    this.showMajorityVerdict() || this.resultsHeld() ? [] : buildMajorityLeaderLines(this.questionsWithResults(), this.majorityOutcomes())
+  );
+  protected readonly rankedQuestions: Signal<RankedQuestionView[]> = computed(() =>
+    buildRankedQuestionViews(this.voteResults(), this.vote()?.poll_type, this.vote()?.num_winners)
+  );
+  /** Configured seats are safe to show even when pseudo-anonymous tallies are held (#6669). */
+  protected readonly meekStvSeatLine: Signal<string | null> = computed(() => {
+    const vote = this.vote();
+    const seats = vote?.poll_type === PollType.MEEK_STV ? formatSeatCount(vote.num_winners) : null;
+    return seats ? `Filling ${seats}` : null;
+  });
   /** Ranked outcomes from main wait for ended status and released final totals. */
   protected readonly showRankedOutcome: Signal<boolean> = computed(() => this.isEnded() && this.isVoteClosed());
   /** Condorcet IRV gets its own results layout (#5969); other ranked methods retain main's outcome and standings. */
@@ -381,7 +409,7 @@ export class VoteDetailComponent {
   protected readonly condorcetQuestions: Signal<CondorcetQuestionView[]> = computed(() =>
     buildCondorcetQuestionViews(this.voteResults(), this.condorcetBallots())
   );
-  /** One leader line per question for the Overview results card; `overviewOutcomes` replaces it once a ranked vote is final (#6124). */
+  /** One leader line per question for the Overview results card; `overviewOutcomes` replaces it once a ranked vote is final or a Majority verdict is shown (#6124, #6392). */
   protected readonly overviewSummary: Signal<VoteResultsSummaryLine[]> = computed(() =>
     // A Majority vote reads as live ("leads with") until its verdict, so an open vote at 100% turnout never names a winner.
     buildVoteResultsSummary(
@@ -391,7 +419,7 @@ export class VoteDetailComponent {
       this.isMajorityPoll() ? this.showMajorityVerdict() : this.isVoteClosed()
     )
   );
-  /** Final ranked (#6124) or multi-question Majority (#6392) outcomes for the Overview results card by question id; empty until the vote has ended with final results. */
+  /** Final ranked (#6124) or closed Majority (#6392, #6487) outcomes for the Overview results card by question id; empty until the vote has ended with final results. */
   protected readonly overviewOutcomes: Signal<Map<string, VoteOverviewOutcome>> = this.initOverviewOutcomes();
   /** The lone generic question that renders as bars on the Overview results card; null for ranked and multi-question votes (#4769). */
   protected readonly overviewQuestion: Signal<VoteResultsQuestion | null> = computed(() => {
@@ -890,6 +918,16 @@ export class VoteDetailComponent {
     });
   }
 
+  private initMajorityClosingLabel(): Signal<string> {
+    return computed(() => {
+      const endTime = this.vote()?.end_time;
+      const deadline = endTime ? new Date(endTime).getTime() : NaN;
+      if (!endTime || !this.isActive() || Number.isNaN(deadline) || deadline <= Date.now()) return '';
+      const label = this.dueDateLabelPipe.transform(endTime, this.viewerTimezone);
+      return label === DUE_DATE_LABELS.CLOSES_TODAY || label === DUE_DATE_LABELS.CLOSES_TOMORROW ? label : '';
+    });
+  }
+
   private initQuestionsWithResults(): Signal<VoteResultsQuestion[]> {
     return computed(() => {
       const questions = buildVoteResultsQuestions(this.voteResults(), this.isVoteClosed());
@@ -902,8 +940,6 @@ export class VoteDetailComponent {
     return computed(() => {
       const outcomes = new Map<string, VoteOverviewOutcome>();
       if (this.showMajorityVerdict()) {
-        // A one-question Majority vote shows its verdict under the bars, so it keeps the bar layout and the Abstain bar row.
-        if (this.overviewQuestion()) return outcomes;
         for (const question of this.questionsWithResults()) {
           const outcome = this.majorityOutcomes().get(question.questionId);
           if (outcome) outcomes.set(question.questionId, buildMajorityOverviewOutcome(question, outcome));

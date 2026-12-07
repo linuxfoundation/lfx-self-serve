@@ -66,7 +66,11 @@ export class OrgPeopleComponent {
     initialValue: this.route.snapshot.queryParamMap,
   });
 
-  protected readonly activeTab: Signal<PeopleTabId> = computed(() => this.initActiveTab());
+  protected readonly isRollUp = this.accountContext.isRollUp;
+
+  protected readonly activeTab: Signal<PeopleTabId> = computed(() => (this.isRollUp() ? DEFAULT_PEOPLE_TAB_ID : this.initActiveTab()));
+
+  protected readonly panelLabelledBy: Signal<string | null> = computed(() => (this.isRollUp() ? null : `org-people-tab-${this.activeTab()}`));
 
   protected readonly activeTabConfig: Signal<PeopleTabConfig> = computed(() => PEOPLE_TABS.find((t) => t.id === this.activeTab()) ?? PEOPLE_TABS[0]);
 

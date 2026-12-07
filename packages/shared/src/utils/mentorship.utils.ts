@@ -5,6 +5,7 @@ import { MONTH_OPTIONS } from '../constants/profile.constants';
 import {
   MENTORSHIP_CII_INVALID_ID,
   MENTORSHIP_CHALLENGE_URL_REQUIRED,
+  MENTORSHIP_COVER_LETTER_PROMPTS,
   MENTORSHIP_CUSTOM_PREREQ_DESCRIPTION_MAX,
   MENTORSHIP_CUSTOM_PREREQ_NAME_MAX,
   createEmptyMentorshipEnrollForm,
@@ -384,6 +385,15 @@ function toMentorshipEnrollRequestTerm(term: MentorshipProgramTerm): MentorshipE
   };
 }
 
+/**
+ * A prerequisite's description as create and update send it. The standard Cover Letter carries the prompts the wizard lists
+ * under it, one per line after a blank line, so mentees read them on the task.
+ */
+function toMentorshipPrerequisiteDescription(item: MentorshipPrerequisite): string {
+  const description = item.description.trim();
+  return item.id === 'prereq-cover' ? `${description}\n\n${MENTORSHIP_COVER_LETTER_PROMPTS.map((prompt) => `- ${prompt}`).join('\n')}` : description;
+}
+
 /** The program fields create and update share. A blank optional field is left out; the BFF sends an update's as `''`, which clears it. */
 function toMentorshipEnrollProgramFields(
   form: MentorshipEnrollValidationInput,
@@ -398,7 +408,7 @@ function toMentorshipEnrollProgramFields(
     repositoryUrl: toMentorshipHttpUrl(form.repositoryUrl),
     skills: uniqueMentorshipList(form.skills),
     prerequisites: form.prerequisites.map((item) => {
-      const description = item.description.trim();
+      const description = toMentorshipPrerequisiteDescription(item);
       const challengeUrl = item.challengeUrl?.trim();
       return {
         name: item.name.trim(),
@@ -491,10 +501,11 @@ export function formFromMentorshipEnrollEdit(data: MentorshipEnrollImport, terms
 /**
  * Lays the imported prerequisites over the standard list. An imported item selects a standard row only when it is that row
  * as create sends it: the same name (ignoring case), description and file requirement, and no due date. The Coding
- * Challenge is compared without the `Challenge:` line create appends to its description, and gets that URL back. A
- * standard row's text, file requirement and due date cannot be edited, so any other imported item, a changed standard one
- * included, becomes a custom prerequisite that keeps its stored values. The standard rows the program did not use stay in
- * the list unselected.
+ * Challenge is compared without the `Challenge:` line create appends to its description, and gets that URL back. The
+ * Cover Letter matches with the prompts create appends to its description, and also without them, as programs created
+ * before create sent the prompts stored it. A standard row's text, file requirement and due date cannot be edited, so any
+ * other imported item, a changed standard one included, becomes a custom prerequisite that keeps its stored values. The
+ * standard rows the program did not use stay in the list unselected.
  */
 function mergeImportedMentorshipPrerequisites(imported: MentorshipPrerequisite[]): MentorshipPrerequisite[] {
   const standard = createEmptyMentorshipEnrollForm().prerequisites;
@@ -504,7 +515,11 @@ function mergeImportedMentorshipPrerequisites(imported: MentorshipPrerequisite[]
     const index = standard.findIndex((entry) => !entry.required && entry.name.toLowerCase() === name);
     const entry = index === -1 ? undefined : standard[index];
     const challenge = entry?.challengeUrl !== undefined ? splitImportedChallenge(item.description) : { text: item.description.trim(), url: '' };
-    const isStandard = entry !== undefined && challenge.text === entry.description && Boolean(item.requireFile) === Boolean(entry.requireFile) && !item.dueDate;
+    const isStandard =
+      entry !== undefined &&
+      (challenge.text === entry.description || challenge.text === toMentorshipPrerequisiteDescription(entry)) &&
+      Boolean(item.requireFile) === Boolean(entry.requireFile) &&
+      !item.dueDate;
     if (!isStandard) {
       custom.push({ ...item });
       continue;
@@ -528,8 +543,8 @@ function splitImportedChallenge(description: string): { text: string; url: strin
 
 /**
  * Plain-text length of a rich-text field. Input over `MENTORSHIP_RICH_TEXT_RAW_MAX` returns its raw
- * length without stripping, so it still fails every `*_MAX` check but never reaches the quadratic
- * `stripHtml` loop (lfx-self-serve-ops#37).
+ * length without stripping, so it still fails every `*_MAX` check but never reaches `stripHtml`
+ * (lfx-self-serve-ops#37).
  */
 export function mentorshipDescriptionLength(html: string): number {
   if (isMentorshipRichTextOverRawMax(html)) return html.length;
@@ -1776,8 +1791,9 @@ export function buildMentorshipMenteeApplicationView(
 
 /**
  * Derive the mentee overview from the mentee's applications. Pending, accepted and graduated
- * applications become cards ordered active → graduated → awaiting review → in progress; declined, withdrawn
- * and held applications become Past Applications rows, newest first. `nowMs` decides which tasks are past due.
+ * applications become cards ordered active → graduated → awaiting review → in progress; declined, withdrawn,
+ * held and ended-without-graduating (`dropped_out`, `removed`, `admin_withdrawn`) applications become Past
+ * Applications rows, newest first. `nowMs` decides which tasks are past due.
  */
 export function buildMentorshipMenteeOverview(applications: readonly MentorshipMenteeApplication[], nowMs: number = Date.now()): MentorshipMenteeOverview {
   const cards: MentorshipMenteeApplicationView[] = [];

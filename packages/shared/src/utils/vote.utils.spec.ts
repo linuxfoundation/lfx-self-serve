@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LEGACY_VOTE_TIMEZONE } from '../constants/timezones.constants';
 import { CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
-import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteRowParticipationState, VoteVoterStatus } from '../enums';
+import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteRowParticipationState, VoteSort, VoteVoterStatus } from '../enums';
 import type {
   IndexedPollAnswer,
   MyVoteBallot,
@@ -41,6 +41,7 @@ import {
   buildCreateVoteRequest,
   buildDraftUpdateVoteRequest,
   buildDraftVoteRequest,
+  buildMeekStvSeatNote,
   buildRankedOverviewOutcome,
   buildRankedQuestionViews,
   buildUpdateVoteRequest,
@@ -55,6 +56,7 @@ import {
   canVoterFetchVoteResults,
   buildVoteSummarySendNotice,
   compareVotesByRecency,
+  compareVotesBySort,
   computeParticipationSegments,
   computeVoteParticipationStats,
   computeVoteRowParticipation,
@@ -69,6 +71,7 @@ import {
   isVoteBallotReviewable,
   isVoteChangeAllowed,
   isVoteClosingSoon,
+  isVoteSort,
   mapFiltersToEligibility,
   mapMyBallotToCastForm,
   mapVoteToCloneFormValue,
@@ -87,6 +90,7 @@ import {
   buildVoteAnswerSummary,
   buildVoteBasicsDefaults,
   formatMajorityRule,
+  formatSeatCount,
   getDefaultVoteCloseDate,
 } from './vote.utils';
 
@@ -1835,6 +1839,41 @@ describe('buildRankedQuestionViews', () => {
       const [view] = buildRankedQuestionViews(resultsWith([question(['a', 'b'], { ranked_choice_winner_info: { poll_choices: [] } })]), PollType.MEEK_STV);
       expect(view.outcome).toMatchObject({ kind: 'meek_stv', result: 'none', winnerTexts: [] });
     });
+
+    it.each([
+      [PollType.MEEK_STV, 3, 3],
+      [PollType.MEEK_STV, undefined, null],
+      [PollType.MEEK_STV, 0, null],
+      [PollType.INSTANT_RUNOFF_VOTE, 3, null],
+      [PollType.CONDORCET_IRV, 3, null],
+    ])('sets seatCount for %s with num_winners %j (#6669)', (pollType, numWinners, expected) => {
+      const [view] = buildRankedQuestionViews(resultsWith([question(['a', 'b'], {})]), pollType, numWinners);
+      expect(view.seatCount).toBe(expected);
+    });
+  });
+});
+
+describe('Meek STV seat display (#6669)', () => {
+  it.each([
+    [1, '1 seat'],
+    [3, '3 seats'],
+    [0, null],
+    [-1, null],
+    [null, null],
+    [undefined, null],
+  ])('formatSeatCount(%j) -> %j', (value, expected) => {
+    expect(formatSeatCount(value)).toBe(expected);
+  });
+
+  it.each([
+    [PollType.MEEK_STV, 3, '3 seats are being filled. Rank the options you want elected.'],
+    [PollType.MEEK_STV, 1, '1 seat is being filled. Rank the options you want elected.'],
+    [PollType.MEEK_STV, undefined, null],
+    [PollType.MEEK_STV, 0, null],
+    [PollType.INSTANT_RUNOFF_VOTE, 3, null],
+    [undefined, 3, null],
+  ])('buildMeekStvSeatNote(%j, %j) -> %j', (pollType, seats, expected) => {
+    expect(buildMeekStvSeatNote(pollType, seats)).toBe(expected);
   });
 });
 
@@ -1851,7 +1890,7 @@ describe('buildRankedOverviewOutcome (#6124)', () => {
   });
 
   function view(outcome: RankedOutcome | null, standings: RankedStanding[] = []): RankedQuestionView {
-    return { questionId: 'q1', prompt: 'Pick a chair', ranks: [], choiceDistributions: [], outcome, standings, irvRounds: null };
+    return { questionId: 'q1', prompt: 'Pick a chair', ranks: [], choiceDistributions: [], outcome, standings, irvRounds: null, seatCount: null };
   }
 
   const irv = (overrides: Partial<RankedOutcome> = {}): RankedOutcome => ({
@@ -1909,6 +1948,18 @@ describe('buildRankedOverviewOutcome (#6124)', () => {
       explanation: 'Elected using Meek STV proportional counting.',
       standings: [{ choiceId: 'c', rank: 3, detail: 'Not elected' }],
     });
+  });
+
+  it.each([
+    [2, 'Elected to fill 2 seats using Meek STV proportional counting.'],
+    [1, 'Elected to fill 1 seat using Meek STV proportional counting.'],
+  ])('names %s Meek STV seats in the explanation (#6669)', (seatCount, explanation) => {
+    const meek = { ...view(irv({ kind: 'meek_stv', winnerTexts: ['Option A'] })), seatCount };
+    expect(buildRankedOverviewOutcome(meek)?.explanation).toBe(explanation);
+  });
+
+  it('keeps IRV explanations unchanged when a seat count is present (#6669)', () => {
+    expect(buildRankedOverviewOutcome({ ...view(irv()), seatCount: 3 })?.explanation).toBe('Won a majority of continuing ballots in round 3.');
   });
 
   it('keeps a tie neutral and lists only the rows after the tied options', () => {
@@ -1973,6 +2024,7 @@ describe('buildVoteResultsSummary (#4450)', () => {
     outcome,
     standings: [],
     irvRounds: null,
+    seatCount: null,
     ranks: [1],
     choiceDistributions: Object.entries(counts).map(([choiceId, count]) => ({
       choiceId,
@@ -2425,6 +2477,120 @@ describe('compareVotesByRecency', () => {
     ].sort(compareVotesByRecency);
 
     expect(uids(sorted)).toEqual(['aaa', 'bbb', 'ccc']);
+  });
+});
+
+describe('isVoteSort', () => {
+  it.each(Object.values(VoteSort))('accepts %s', (value) => {
+    expect(isVoteSort(value)).toBe(true);
+  });
+
+  it.each([undefined, null, '', 'bogus', 'CLOSING_SOONEST', ['closing_soonest'], 1])('rejects %j', (value) => {
+    expect(isVoteSort(value)).toBe(false);
+  });
+});
+
+describe('compareVotesBySort', () => {
+  /** Minimal Vote fixture — the comparator reads uid, status, end_time and creation_time. */
+  function sortVote(uid: string, overrides: Partial<Vote> = {}): Vote {
+    return {
+      uid,
+      name: 'Board election',
+      end_time: '2025-06-01T00:00:00Z',
+      status: PollStatus.ACTIVE,
+      project_uid: 'project-uid',
+      creation_time: '2025-05-01T00:00:00Z',
+      ...overrides,
+    };
+  }
+
+  const order = (votes: Vote[], sort: VoteSort): string[] => [...votes].sort((a, b) => compareVotesBySort(a, b, sort)).map((vote) => vote.uid);
+
+  // Deliberately shuffled; every closing-sort bucket appears.
+  const mixed = [
+    sortVote('ended-old', { status: PollStatus.ENDED, end_time: '2025-03-01T00:00:00Z', creation_time: '2025-02-01T00:00:00Z' }),
+    sortVote('draft-new', { status: PollStatus.DISABLED, end_time: '2025-01-01T00:00:00Z', creation_time: '2025-05-20T00:00:00Z' }),
+    sortVote('active-late', { end_time: '2025-07-01T00:00:00Z', creation_time: '2025-04-01T00:00:00Z' }),
+    sortVote('ended-recent', { status: PollStatus.ENDED, end_time: '2025-05-01T00:00:00Z', creation_time: '2025-03-01T00:00:00Z' }),
+    sortVote('active-overdue', { status: 'ACTIVE' as PollStatus, end_time: '2025-04-15T00:00:00Z', creation_time: '2025-03-15T00:00:00Z' }),
+    sortVote('active-undated', { end_time: '', creation_time: '2025-05-10T00:00:00Z' }),
+    sortVote('active-soon', { end_time: '2025-06-01T00:00:00Z', creation_time: '2025-01-01T00:00:00Z' }),
+    sortVote('unknown-status', { status: 'archived' as PollStatus, end_time: '2025-08-01T00:00:00Z', creation_time: '2025-05-15T00:00:00Z' }),
+    sortVote('ended-invalid-date', { status: PollStatus.ENDED, end_time: 'not-a-date', creation_time: '2025-05-05T00:00:00Z' }),
+  ];
+
+  it('Closing soonest: active ascending (overdue first), then ended most recent first, then drafts/undated newest created', () => {
+    expect(order(mixed, VoteSort.CLOSING_SOONEST)).toEqual([
+      'active-overdue',
+      'active-soon',
+      'active-late',
+      'ended-recent',
+      'ended-old',
+      'draft-new',
+      'unknown-status',
+      'active-undated',
+      'ended-invalid-date',
+    ]);
+  });
+
+  it('Closing latest: active and ended together, latest deadline first, then drafts/undated newest created', () => {
+    expect(order(mixed, VoteSort.CLOSING_LATEST)).toEqual([
+      'active-late',
+      'active-soon',
+      'ended-recent',
+      'active-overdue',
+      'ended-old',
+      'draft-new',
+      'unknown-status',
+      'active-undated',
+      'ended-invalid-date',
+    ]);
+  });
+
+  it('never orders a draft by its hidden deadline', () => {
+    const votes = [
+      sortVote('draft-soon-deadline', { status: PollStatus.DISABLED, end_time: '2020-01-01T00:00:00Z', creation_time: '2025-01-01T00:00:00Z' }),
+      sortVote('active', { end_time: '2030-01-01T00:00:00Z' }),
+    ];
+
+    expect(order(votes, VoteSort.CLOSING_SOONEST)).toEqual(['active', 'draft-soon-deadline']);
+    expect(order(votes, VoteSort.CLOSING_LATEST)).toEqual(['active', 'draft-soon-deadline']);
+  });
+
+  it('ignores early_end_time and orders closed votes by the end_time the Due column shows', () => {
+    const votes = [
+      sortVote('closed-early', { status: PollStatus.ENDED, end_time: '2025-05-01T00:00:00Z', early_end_time: '2025-06-01T00:00:00Z' }),
+      sortVote('closed-later', { status: PollStatus.ENDED, end_time: '2025-05-10T00:00:00Z' }),
+    ];
+
+    expect(order(votes, VoteSort.CLOSING_SOONEST)).toEqual(['closed-later', 'closed-early']);
+  });
+
+  const created = [
+    sortVote('middle', { creation_time: '2025-05-15T00:00:00Z' }),
+    sortVote('missing', { creation_time: undefined }),
+    sortVote('newest', { creation_time: '2025-06-10T00:00:00Z' }),
+    sortVote('invalid', { creation_time: 'garbage' }),
+    sortVote('oldest', { creation_time: '2025-05-01T00:00:00Z' }),
+  ];
+
+  it.each([
+    [VoteSort.CREATED_NEWEST, ['newest', 'middle', 'oldest', 'invalid', 'missing']],
+    [VoteSort.CREATED_OLDEST, ['oldest', 'middle', 'newest', 'invalid', 'missing']],
+  ])('%s orders by creation_time with missing or invalid values last', (sort, expected) => {
+    expect(order(created, sort)).toEqual(expected);
+  });
+
+  it.each(Object.values(VoteSort))('%s breaks remaining ties on uid by codepoint', (sort) => {
+    const votes = [sortVote('bbb'), sortVote('aaa'), sortVote('Bzz')];
+
+    expect(order(votes, sort)).toEqual(['Bzz', 'aaa', 'bbb']);
+  });
+
+  it('returns zero for the same vote', () => {
+    const vote = sortVote('same');
+
+    expect(compareVotesBySort(vote, { ...vote }, VoteSort.CLOSING_SOONEST)).toBe(0);
   });
 });
 

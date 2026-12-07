@@ -352,11 +352,27 @@ environment:
   ORG_EASYCLA_RETURN_IN_PATH:
     value: "false"
 
-  # Company Lens all employee view, staff-only preview (lfx-self-serve#5845). On, the view opens ONLY
-  # for a request made under an active impersonation session, so LF staff can check it as an employee
-  # would see it; no real employee reaches it. LFX_ORG_LENS_EMPLOYEE_VIEW_ENABLED (the full release)
-  # is not set here and stays off. Remove this entry to close the view again.
-  LFX_ORG_LENS_EMPLOYEE_VIEW_IMPERSONATION_ONLY:
+  # CDP Overview switch (lfx-self-serve#6608): serves the Company Lens Overview of a CDP company to LF staff.
+  # "auto" (the default) renders "true" only for the main dev release (NODE_ENV=development in the "ui"
+  # namespace) and "false" for staging, production and PR previews. Set "true" or "false" to override it in
+  # an environment's values. Production is the environment to verify it in: dev does not hold all the data.
+  LFX_ORG_LENS_CDP_OVERVIEW:
+    value: "auto"
+  # CDP Projects switch (lfx-self-serve#6610): serves the Company Lens Projects page of a CDP company to LF staff.
+  # Off by default until its warehouse tables are built in production. It takes the Overview switch's values:
+  # "auto" renders "true" only for the main dev release and "false" elsewhere; "true" and "false" are explicit.
+  LFX_ORG_LENS_CDP_PROJECTS:
+    value: "false"
+  # CDP company switch (lfx-self-serve#2092): on by default since its parity check passed (2026-12-02),
+  # it serves the CDP Meetings and Groups sections to LF staff. The CDP audience is LF staff only.
+  # See the chart README, "CDP Companies".
+  LFX_ORG_LENS_CDP_MEETINGS_GROUPS:
+    value: "true"
+
+  # Company Lens all employee view (lfx-self-serve#5845). On, the view opens for every caller who
+  # qualifies under its own rules (validated company email, current employer, no grants, not staff).
+  # Set to "false" to close it again.
+  LFX_ORG_LENS_EMPLOYEE_VIEW_ENABLED:
     value: "true"
 
   # required environment variable secrets
@@ -678,6 +694,19 @@ environment:
   # sent as typed ones are. Order: deploy campaign-service #411, confirm it, THEN set this. Same
   # accepted values as the flags above.
   LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_SEARCH:
+    value:
+
+  # Google location targeting mode (I8 part 2, #6557, linuxfoundation/lfx-v2-campaign-service#700): offers
+  # "Presence" (people in or regularly in the targeted locations, the default) or "Presence or interest" (also
+  # people searching for or interested in them) on the Implement tab, sent as `googleAdsConfig.geoTargetType`
+  # on every Google channel.
+  #
+  # A CAPABILITY flag, like GOOGLE_GEO_SEARCH: REQUIRES a campaign-service release with #700 DEPLOYED (none yet after v1.0.46; older
+  # releases refuse the field) and the create pipeline on. Off (the default), the tab offers no choice and the
+  # create route refuses `geoTargetType` with a 400, never dropping it. A field only, so turning it back off
+  # strands nothing. Order: deploy that campaign-service release, confirm it, THEN set this. Same accepted values as
+  # the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE:
     value:
 
   # Offers an image UPLOAD in the Reddit section of the create flow (decision D3): the operator

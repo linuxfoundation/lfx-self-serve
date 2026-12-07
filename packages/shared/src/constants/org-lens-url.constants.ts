@@ -97,6 +97,8 @@ export const ORG_LENS_ROLL_UP_PAGES: Readonly<Record<string, true>> = {
   events: true,
   training: true,
   contributions: true,
+  projects: true,
+  people: true,
 };
 
 /**

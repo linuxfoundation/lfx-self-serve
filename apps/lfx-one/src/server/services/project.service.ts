@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  ACCESS_CHECK_BATCH_SIZE,
   CLASSIFICATION_TO_EMAIL_TYPES,
   DOCUMENT_DELETE_TYPES,
   DOCUMENT_FOLDER_NOT_EMPTY_MESSAGE,
@@ -26,8 +27,19 @@ import {
   PROJECT_USER_ALREADY_ON_PROJECT_CODE,
   QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
   ROOT_PROJECT_SLUG,
+  WRITER_SUMMARY_CACHE_SWEEP_MS,
+  WRITER_SUMMARY_CACHE_TTL_MS,
+  WRITER_SUMMARY_CHILD_PAGE_SIZE,
+  WRITER_SUMMARY_MAX_CHILD_CHECKS,
+  WRITER_SUMMARY_MAX_EXPANSION_PARENTS,
   getYearForRange,
   isHealthMetricsRange,
+  KEYWORD_HISTORY_DEADLINE_MS,
+  KEYWORD_HISTORY_EDITION_YEAR_PATTERN,
+  KEYWORD_HISTORY_LOW_PERFORMER_MIN_IMPRESSIONS,
+  KEYWORD_HISTORY_MAX_ROWS,
+  KEYWORD_HISTORY_MIN_CLICKS,
+  KEYWORD_HISTORY_MIN_IMPRESSIONS,
 } from '@lfx-one/shared/constants';
 import { NatsSubjects, ProjectStage } from '@lfx-one/shared/enums';
 import {
@@ -173,6 +185,7 @@ import {
 import type {
   AccessCheckRequest,
   ApiRequestOptions,
+  KeywordHistoryRow,
   MoMDirection,
   PaidProjectPerformance,
   ResolvedPeriodRange,
@@ -182,6 +195,8 @@ import {
   computeIsFoundation,
   getDefaultMarketingImpactMonth,
   isPubliclyDiscoverableProject,
+  keywordHistoryCampaignNamePattern,
+  keywordHistoryStartDate,
   maskEmailForLogs,
   maskIdentifierForLogs,
   normalizeHealthScoreCategoryV2,
@@ -209,7 +224,8 @@ import { checkFormationTeamMembership } from '../helpers/formation-team.helper';
 import { isInvalidIdentifierError } from '../helpers/snowflake-error.helper';
 import { pollEndpoint } from '../helpers/poll-endpoint.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
-import { resolveAuditUserDisplayName } from '../utils/auth-helper';
+import { resolveRootProjectUid } from '../helpers/root-project.helper';
+import { getEffectiveEmail, getEffectiveUsername, resolveAuditUserDisplayName } from '../utils/auth-helper';
 import { generateM2MToken } from '../utils/m2m-token.util';
 import { AccessCheckService } from './access-check.service';
 import { ETagService } from './etag.service';
@@ -302,6 +318,29 @@ function parseSlugLookupError(reply: string): string {
     // Not JSON after all; reported as unparseable below.
   }
   return 'unparseable';
+}
+
+/**
+ * Per-user cache for {@link ProjectService.getCompleteWriterSummary} (#6419), keyed `u:<username>` /
+ * `e:<email>` by the effective (impersonated, when impersonating) identity. Same shape as the
+ * gw-embed middleware's writer-summary cache: the promise is stored before it is awaited so
+ * concurrent page loads from one user share one lookup, and a failed lookup is evicted only while it
+ * is still the stored entry. Per pod, like the persona cache.
+ */
+const completeWriterSummaryCache = new Map<string, { promise: Promise<WriterSummary>; expiresAt: number; settled: boolean }>();
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, entry] of completeWriterSummaryCache) {
+    if (now >= entry.expiresAt) {
+      completeWriterSummaryCache.delete(key);
+    }
+  }
+}, WRITER_SUMMARY_CACHE_SWEEP_MS).unref();
+
+/** Drops every cached complete writer summary. Test-only: the cache is module state shared across tests. */
+export function resetCompleteWriterSummaryCacheForTests(): void {
+  completeWriterSummaryCache.clear();
 }
 
 /**
@@ -592,11 +631,12 @@ export class ProjectService {
   }
 
   /**
-   * Boolean writer-grant summary for `WriterGrantsService`'s bootstrap fast path (LFXV2-2857).
+   * Boolean summary of the caller's DIRECT writer grants (LFXV2-2857). Kept for the gw-embed
+   * authorization middleware; the page-load `GET /api/projects/writer-summary` endpoint uses
+   * {@link getCompleteWriterSummary}, which also covers inherited and global-team grants (#6419).
    * Reduces `getDirectGrantProjects` (direct-tuple-only, cheap — see its docstring) instead of
    * `getProjects`'s unscoped sweep + batch access-check, via the shared `summarizeWriterGrants`
-   * reducer (also used by `WriterGrantsService`'s deferred sweep, so both runtimes agree on what
-   * counts as a writer-held foundation/project — and `summarizeWriterGrants` filters to
+   * reducer (which filters to
    * `writer === true` itself, so this stays correct even if `getDirectGrantProjects`'s
    * `includeMeetingCoordinator` default ever changes). Not short-circuited: `getDirectGrantProjects`
    * always fully paginates and access-checks every direct grant, even once a foundation and a
@@ -612,6 +652,65 @@ export class ProjectService {
     });
 
     return summary;
+  }
+
+  /**
+   * The caller's complete writer summary for `GET /api/projects/writer-summary` (#6419) — direct,
+   * inherited (one level below a direct grant) and global-team `writer_guard` grants — resolved by
+   * {@link resolveCompleteWriterSummary} in one ROOT check, one check per direct grant (early exit;
+   * bounded by the caller's own direct-grant count, not by anything this method enforces) and at most
+   * `WRITER_SUMMARY_MAX_CHILD_CHECKS` inherited checks across at most `WRITER_SUMMARY_MAX_EXPANSION_PARENTS`
+   * child listings (stopping once the missing grant is found), instead of access-checking every visible
+   * project. Inherited grants deeper than one level are not found (see the resolver). Cached per user for `WRITER_SUMMARY_CACHE_TTL_MS`, with
+   * concurrent callers sharing one lookup. A failed lookup rejects and is not cached; a lookup whose
+   * ROOT probe or inherited-grant step failed returns the available answer without caching it, marked
+   * `incomplete` when a boolean it could not confirm is still `false` (so the client offers a retry).
+   * With no stable identifier on the request, the lookup runs uncached, with the same marking.
+   */
+  public async getCompleteWriterSummary(req: Request): Promise<WriterSummary> {
+    // Namespaced by identity kind, so one caller's username can never collide with another's email.
+    const username = getEffectiveUsername(req);
+    const email = getEffectiveEmail(req);
+    let cacheKey = '';
+    if (username) {
+      cacheKey = `u:${username}`;
+    } else if (email) {
+      cacheKey = `e:${email}`;
+    }
+
+    if (!cacheKey) {
+      const { summary } = await this.resolveCompleteWriterSummary(req, 'uncached');
+      return summary;
+    }
+
+    const cached = completeWriterSummaryCache.get(cacheKey);
+    if (cached) {
+      if (Date.now() < cached.expiresAt) {
+        logger.debug(req, 'get_complete_writer_summary', 'Reused cached writer summary', { cache: cached.settled ? 'hit' : 'joined' });
+        return cached.promise;
+      }
+      completeWriterSummaryCache.delete(cacheKey);
+    }
+
+    // Stored before the await so concurrent page loads from the same user share the one lookup.
+    const resolution = this.resolveCompleteWriterSummary(req, 'miss');
+    const promise = resolution.then(({ summary }) => summary);
+    const entry = { promise, expiresAt: Date.now() + WRITER_SUMMARY_CACHE_TTL_MS, settled: false };
+    completeWriterSummaryCache.set(cacheKey, entry);
+
+    // Evict only while THIS entry is still the stored one, so a slow failure can't evict a fresh entry.
+    const evict = (): void => {
+      if (completeWriterSummaryCache.get(cacheKey) === entry) {
+        completeWriterSummaryCache.delete(cacheKey);
+      }
+    };
+    resolution.then(({ cacheable }) => {
+      entry.settled = true;
+      // A degraded (direct-only) answer is served to whoever already joined, but not kept.
+      if (!cacheable) evict();
+    }, evict);
+
+    return promise;
   }
 
   /**
@@ -8430,6 +8529,233 @@ export class ProjectService {
         originalError: error instanceof Error ? error : new Error(String(error)),
       });
     }
+  }
+
+  /**
+   * Google Ads keyword traffic from earlier campaigns of one event series (#6559), for the brief's keyword prompt.
+   * A campaign belongs to the series when its name contains the series ("KubeCon" matches "Events | KubeCon +
+   * CloudNativeCon Europe 2027 | …" and the older "KubeCon NA 2024"), over the last
+   * KEYWORD_HISTORY_LOOKBACK_YEARS years, within the brief's foundation.
+   *
+   * Always scoped to the literal `FOUNDATION_SLUG`, never through `buildFoundationFilter`: its umbrella case drops the
+   * filter for `tlf`, which would let a campaign manager on `tlf` read every foundation's keyword history. A `tlf`
+   * brief therefore sees only campaigns attributed to `tlf` itself.
+   *
+   * The narrow SUM combines the table's daily rows into one row per keyword text for a scope dbt does not model
+   * (an event series across campaigns); no rate is derived here, and `rankKeywordHistory` merges case variants
+   * and computes click-through rate. Rows are grouped on the helpers' own keyword key (case, spacing and edition
+   * year ignored, {@link KEYWORD_HISTORY_EDITION_YEAR_PATTERN}) BEFORE the floors and caps, so "kubecon 2024" and
+   * "kubecon 2025" count toward one keyword rather than each falling under a floor alone; each key is returned as
+   * its most-shown daily variant. Only keys that can qualify for either list are kept (the helpers' own floors). Two bounded pools survive the row cap: the most-clicked keywords, which the
+   * proven ranking orders by clicks, and the most-shown ones, which the low-performer ranking needs. One cap by
+   * impressions alone could drop a keyword with many clicks on fewer impressions.
+   *
+   * Best effort: a missed deadline or any other error is logged and answers `[]`, so the brief generates its
+   * keywords without history rather than failing. The deadline is `expectTimeout`, so a slow statement does not
+   * count toward the shared circuit breaker.
+   */
+  public async getKeywordHistoryForSeries(req: Request, foundationSlug: string, series: string): Promise<KeywordHistoryRow[]> {
+    try {
+      const query = `
+      WITH VARIANTS AS (
+        SELECT
+          LOWER(REGEXP_REPLACE(TRIM(KEYWORD_TEXT), '[[:space:]]+', ' ')) AS VARIANT,
+          CLICKS,
+          IMPRESSIONS,
+          SPEND
+        FROM ANALYTICS.PLATINUM_LFX_ONE.PAID_ADS_KEYWORD_PERFORMANCE
+        WHERE RECORD_TYPE = 'keyword'
+          AND CHANNEL = 'google_ads'
+          AND DATE_DAY >= TO_DATE(?)
+          AND CAMPAIGN_NAME ILIKE ? ESCAPE '!'
+          AND FOUNDATION_SLUG = ?
+      )
+      SELECT
+        MAX_BY(VARIANT, IMPRESSIONS) AS KEYWORD_TEXT,
+        SUM(CLICKS) AS CLICKS,
+        SUM(IMPRESSIONS) AS IMPRESSIONS,
+        SUM(SPEND) AS SPEND
+      FROM VARIANTS
+      GROUP BY REGEXP_REPLACE(VARIANT, '${KEYWORD_HISTORY_EDITION_YEAR_PATTERN}', '{year}')
+      HAVING SUM(IMPRESSIONS) >= ${KEYWORD_HISTORY_MIN_IMPRESSIONS}
+        AND (SUM(CLICKS) >= ${KEYWORD_HISTORY_MIN_CLICKS} OR SUM(IMPRESSIONS) >= ${KEYWORD_HISTORY_LOW_PERFORMER_MIN_IMPRESSIONS})
+      QUALIFY ROW_NUMBER() OVER (ORDER BY SUM(CLICKS) DESC, MAX_BY(VARIANT, IMPRESSIONS)) <= ${KEYWORD_HISTORY_MAX_ROWS}
+        OR ROW_NUMBER() OVER (ORDER BY SUM(IMPRESSIONS) DESC, MAX_BY(VARIANT, IMPRESSIONS)) <= ${KEYWORD_HISTORY_MAX_ROWS}
+      `;
+      const result = await this.snowflakeService.execute<KeywordHistoryRow>(
+        query,
+        [keywordHistoryStartDate(new Date()), keywordHistoryCampaignNamePattern(series), foundationSlug],
+        // Never run against live Snowflake before merge (see the PR): a wrong table or column name is answered as
+        // "no history" without booking a failure on the pod-wide circuit breaker other features share.
+        {
+          timeout: KEYWORD_HISTORY_DEADLINE_MS,
+          expectTimeout: true,
+          expectMissingObject: 'PAID_ADS_KEYWORD_PERFORMANCE',
+          expectInvalidIdentifier: ['KEYWORD_TEXT', 'CLICKS', 'IMPRESSIONS', 'SPEND', 'RECORD_TYPE', 'CHANNEL', 'DATE_DAY', 'CAMPAIGN_NAME', 'FOUNDATION_SLUG'],
+        }
+      );
+      logger.debug(req, 'get_keyword_history_for_series', 'Keyword history fetched', {
+        foundation_slug: foundationSlug,
+        series,
+        row_count: result.rows.length,
+      });
+      return result.rows;
+    } catch (error) {
+      logger.warning(req, 'get_keyword_history_for_series', 'Keyword history unavailable, generating keywords without it', {
+        foundation_slug: foundationSlug,
+        series,
+        err: error,
+      });
+      return [];
+    }
+  }
+
+  /**
+   * Resolves the complete writer summary in a fixed order, stopping once both booleans are `true`:
+   *
+   * 1. **ROOT probe** — one strict `writer_guard` check on the tenant ROOT project. Global-team
+   *    writers and ROOT-cascading writers hold `writer_guard` on every eligible foundation and
+   *    project, so `true` answers both booleans. A failure, or an unresolvable ROOT uid, skips it,
+   *    prevents caching the resulting answer and marks it `incomplete` unless both booleans end up `true`.
+   * 2. **Direct grants** — the caller's direct-tuple rows, checked for `writer_guard` in sequential
+   *    chunks of `ACCESS_CHECK_BATCH_SIZE` with early exit. Not capped: one check per direct row until
+   *    both booleans are known, so this step is bounded only by the caller's own direct-grant count.
+   *    `writer_guard` itself includes inheritance, so each check is complete for that project. A
+   *    failure here rejects the lookup.
+   * 3. **One-level expansion** — for the still-missing boolean only: up to
+   *    `WRITER_SUMMARY_MAX_EXPANSION_PARENTS` writer-held direct rows, in order, one at a time. Each
+   *    parent costs one page of children (permission-filtered by the query service, counted as
+   *    `child_listings`) and one strict batch checking its children of the missing kind, drawn from a
+   *    budget of `WRITER_SUMMARY_MAX_CHILD_CHECKS` shared across parents. The walk stops once the missing
+   *    grant is found or the budget is spent. The check, not the parent grant, decides (`global_writer`
+   *    does not cascade). A failed listing or check for one parent moves on to the next, but the answer
+   *    is not cached and, if the boolean is still `false`, is marked `incomplete`.
+   *
+   * Accepted limit (#6419): inherited access is found only one level below a writer-held direct grant,
+   * among the first `WRITER_SUMMARY_CHILD_PAGE_SIZE` children of the first
+   * `WRITER_SUMMARY_MAX_EXPANSION_PARENTS` such grants. A grant reachable only deeper (for example
+   * foundation → sub-foundation → project with no direct project child) or past those caps is not
+   * found, and that answer is cached like any other.
+   */
+  private async resolveCompleteWriterSummary(req: Request, cache: 'miss' | 'uncached'): Promise<{ summary: WriterSummary; cacheable: boolean }> {
+    const stats = { root_writer: false, direct_grant_count: 0, checks_issued: 0, child_listings: 0 };
+    const summary: WriterSummary = { hasWriterFoundation: false, hasWriterProject: false };
+    const isComplete = (): boolean => summary.hasWriterFoundation && summary.hasWriterProject;
+    const record = (project: Project): void => {
+      if (computeIsFoundation(project)) {
+        summary.hasWriterFoundation = true;
+      } else {
+        summary.hasWriterProject = true;
+      }
+    };
+    // A degraded step leaves any boolean that is still `false` unconfirmed: that answer is marked
+    // `incomplete` so the client keeps its confirmed grants and still offers a retry, and is not cached.
+    const finish = (degraded: boolean): { summary: WriterSummary; cacheable: boolean } => {
+      const incomplete = degraded && !isComplete();
+      logger.debug(req, 'get_complete_writer_summary', 'Resolved complete writer summary', {
+        ...stats,
+        cache,
+        cacheable: !degraded,
+        incomplete,
+        has_writer_foundation: summary.hasWriterFoundation,
+        has_writer_project: summary.hasWriterProject,
+      });
+      return { summary: incomplete ? { ...summary, incomplete: true } : summary, cacheable: !degraded };
+    };
+
+    // 1. ROOT probe.
+    const rootUid = await resolveRootProjectUid(req, this.natsService);
+    let rootProbeDegraded = !rootUid;
+    if (rootUid) {
+      stats.checks_issued += 1;
+      try {
+        stats.root_writer = await this.accessCheckService.checkSingleAccessStrict(req, { resource: 'project', id: rootUid, access: 'writer_guard' });
+      } catch (error) {
+        rootProbeDegraded = true;
+        logger.warning(req, 'get_complete_writer_summary', 'Root-writer probe failed, continuing with direct grants', { err: error });
+      }
+      if (stats.root_writer) {
+        summary.hasWriterFoundation = true;
+        summary.hasWriterProject = true;
+        return finish(false);
+      }
+    }
+
+    // 2. Direct grants, checked chunk by chunk until both booleans are known.
+    const rows = await this.getDirectGrantProjectRows(req, { failOnPartial: true });
+    stats.direct_grant_count = rows.length;
+    const writerRows: Project[] = [];
+    for (let start = 0; start < rows.length && !isComplete(); start += ACCESS_CHECK_BATCH_SIZE) {
+      const chunk = rows.slice(start, start + ACCESS_CHECK_BATCH_SIZE);
+      stats.checks_issued += chunk.length;
+      const access = await this.accessCheckService.checkAccessStrict(
+        req,
+        chunk.map((project) => ({ resource: 'project' as const, id: project.uid, access: 'writer_guard' as const }))
+      );
+      for (const project of chunk) {
+        if (access.get(`${project.uid}#writer_guard`)) {
+          writerRows.push(project);
+          record(project);
+        }
+      }
+    }
+
+    if (isComplete() || writerRows.length === 0) {
+      return finish(rootProbeDegraded);
+    }
+
+    // 3. One level of inherited grants, for the missing boolean only. Parents are read one at a time
+    //    (each listing is itself permission-filtered by the query service), and the walk stops once
+    //    the missing grant is found or the shared child-check budget is spent.
+    const wantFoundation = !summary.hasWriterFoundation;
+    const found = (): boolean => (wantFoundation ? summary.hasWriterFoundation : summary.hasWriterProject);
+    // Direct rows were already checked, and `writer_guard` includes inheritance, so skip them.
+    const seen = new Set(rows.map((row) => row.uid));
+    let checkBudget = WRITER_SUMMARY_MAX_CHILD_CHECKS;
+    let expansionDegraded = false;
+    for (const parent of writerRows.slice(0, WRITER_SUMMARY_MAX_EXPANSION_PARENTS)) {
+      if (found() || checkBudget === 0) break;
+      stats.child_listings += 1;
+      try {
+        const page = await this.microserviceProxy.proxyRequest<QueryServiceResponse<Project>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          type: 'project',
+          parent: `project:${parent.uid}`,
+          page_size: WRITER_SUMMARY_CHILD_PAGE_SIZE,
+        });
+
+        const candidates: Project[] = [];
+        for (const child of (page.resources ?? []).map((resource) => resource.data)) {
+          if (candidates.length >= checkBudget) break;
+          if (!child?.uid || child.slug === ROOT_PROJECT_SLUG || seen.has(child.uid)) continue;
+          seen.add(child.uid);
+          if (computeIsFoundation(child) === wantFoundation) {
+            candidates.push(child);
+          }
+        }
+        if (candidates.length === 0) continue;
+
+        checkBudget -= candidates.length;
+        stats.checks_issued += candidates.length;
+        const access = await this.accessCheckService.checkAccessStrict(
+          req,
+          candidates.map((project) => ({ resource: 'project' as const, id: project.uid, access: 'writer_guard' as const }))
+        );
+        for (const project of candidates) {
+          if (access.get(`${project.uid}#writer_guard`)) {
+            record(project);
+          }
+        }
+      } catch (error) {
+        // One parent's failure doesn't stop the walk, but leaves the answer unconfirmed.
+        expansionDegraded = true;
+        logger.warning(req, 'get_complete_writer_summary', 'Inherited-writer expansion failed for one parent, continuing with the next', {
+          err: error,
+          parent_uid: parent.uid,
+        });
+      }
+    }
+
+    return finish(rootProbeDegraded || expansionDegraded);
   }
 
   /** Maps upstream failures on the formation-record read/write to the #5134 error table. */

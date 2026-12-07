@@ -3,9 +3,9 @@
 
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
 @if (rows().length) {
-  <!-- At 640px and below the header stacks this button full width under the title, after Invitations. -->
+  <!-- At 640px and below an icon button with a corner count takes its place. -->
   <lfx-ui-button
-    class="max-[640px]:order-2 max-[640px]:!block max-[640px]:basis-full max-[640px]:[&>button]:w-full"
+    class="max-[640px]:hidden"
     variant="tertiary"
     icon="fa-light fa-clock"
     [ariaLabel]="'Pending applications (' + rows().length + ')'"
@@ -14,6 +14,22 @@
     data-testid="groups-redesign-applications-button">
     Pending applications
     <lfx-ui-badge tone="neutral" size="sm" data-testid="groups-redesign-applications-count">{{ rows().length }}</lfx-ui-badge>
+  </lfx-ui-button>
+  <lfx-ui-button
+    class="min-[641px]:hidden"
+    variant="secondary"
+    icon="fa-light fa-clock"
+    iconOnly
+    [ariaLabel]="'Pending applications (' + rows().length + ')'"
+    [ariaExpanded]="drawerOpen()"
+    (click)="openDrawer()"
+    data-testid="groups-redesign-applications-icon-button">
+    <span
+      class="absolute -right-[6px] -top-[6px] min-w-[16px] rounded-full px-[4px] text-center text-[10px] font-semibold leading-[16px] text-white ring-2 ring-white bg-gray-700"
+      aria-hidden="true"
+      data-testid="groups-redesign-applications-icon-count"
+      >{{ rows().length }}</span
+    >
   </lfx-ui-button>
 }
 

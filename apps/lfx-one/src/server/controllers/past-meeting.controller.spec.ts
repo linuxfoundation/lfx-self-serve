@@ -11,6 +11,7 @@ const {
   reconciliationSvc,
   addAccessToResourceMock,
   addAccessToResourcesMock,
+  addPastMeetingSummaryAccessMock,
   validateUidParameterMock,
   enrichAttendanceMock,
   getEffectiveEmailMock,
@@ -32,6 +33,7 @@ const {
   },
   addAccessToResourceMock: vi.fn(),
   addAccessToResourcesMock: vi.fn(),
+  addPastMeetingSummaryAccessMock: vi.fn(),
   validateUidParameterMock: vi.fn(() => true),
 }));
 
@@ -67,7 +69,11 @@ vi.mock('../services/attendance-reconciliation.service', () => ({
 }));
 vi.mock('../services/access-check.service', () => ({
   AccessCheckService: vi.fn(function () {
-    return { addAccessToResource: addAccessToResourceMock, addAccessToResources: addAccessToResourcesMock };
+    return {
+      addAccessToResource: addAccessToResourceMock,
+      addAccessToResources: addAccessToResourcesMock,
+      addPastMeetingSummaryAccessToResources: addPastMeetingSummaryAccessMock,
+    };
   }),
 }));
 vi.mock('../services/user.service', () => ({
@@ -181,8 +187,13 @@ describe('PastMeetingController.getPastMeetings — viewer attendance enrichment
     controller = new PastMeetingController();
     meetingSvc.getMeetings.mockResolvedValue({ data: meetings, page_token: 'next' });
     enrichAttendanceMock.mockResolvedValue(undefined);
+    // The plain list also resolves can_review_summary; these tests are about attendance, so no review rights here.
+    addPastMeetingSummaryAccessMock.mockImplementation(async (_req: unknown, rows: { id: string }[]) =>
+      rows.map((row) => ({ ...row, organizer: false, can_review_summary: false }))
+    );
   });
 
+  const reviewed = [{ ...meetings[0], can_review_summary: false }];
   const buildListReq = (authenticated: boolean, query: Record<string, string>): any => ({ ...buildReq(authenticated), query });
 
   it('enriches the page with the viewer attendance when the caller opts in', async () => {
@@ -192,7 +203,7 @@ describe('PastMeetingController.getPastMeetings — viewer attendance enrichment
     await controller.getPastMeetings(buildListReq(true, { include_viewer_attendance: 'true' }), res, vi.fn());
 
     expect(enrichAttendanceMock).toHaveBeenCalledWith(expect.anything(), 'viewer@example.com', meetings);
-    expect(res.json).toHaveBeenCalledWith({ data: meetings, page_token: 'next' });
+    expect(res.json).toHaveBeenCalledWith({ data: reviewed, page_token: 'next' });
   });
 
   it('still enriches a username-only viewer, passing an empty email so the service matches on username', async () => {
@@ -211,7 +222,7 @@ describe('PastMeetingController.getPastMeetings — viewer attendance enrichment
     await controller.getPastMeetings(buildListReq(true, {}), res, vi.fn());
 
     expect(enrichAttendanceMock).not.toHaveBeenCalled();
-    expect(res.json).toHaveBeenCalledWith({ data: meetings, page_token: 'next' });
+    expect(res.json).toHaveBeenCalledWith({ data: reviewed, page_token: 'next' });
   });
 
   it('does not forward the opt-in flag to the query service', async () => {
@@ -235,7 +246,9 @@ describe('PastMeetingController.getPastMeetings — meetings home include', () =
     meetingSvc.getMeetings.mockResolvedValue({ data: meetings, page_token: 'next' });
     attachArtifactsMock.mockResolvedValue(undefined);
     attachAttendanceSummariesMock.mockResolvedValue(withSummary);
-    addAccessToResourcesMock.mockImplementation(async (_req: unknown, rows: { id: string }[]) => rows.map((row) => ({ ...row, organizer: true })));
+    addPastMeetingSummaryAccessMock.mockImplementation(async (_req: unknown, rows: { id: string }[]) =>
+      rows.map((row) => ({ ...row, organizer: true, can_review_summary: true }))
+    );
   });
 
   it('checks organizer access on the occurrence key and keeps the row id', async () => {
@@ -243,15 +256,15 @@ describe('PastMeetingController.getPastMeetings — meetings home include', () =
       data: [{ ...meetings[0], id: 'past-uid-1', meeting_and_occurrence_id: 'm-1:1', organizer: false }],
       page_token: undefined,
     });
-    addAccessToResourcesMock.mockImplementation(async (_req: unknown, rows: { id: string }[]) =>
-      rows.map((row) => ({ ...row, organizer: row.id === 'm-1:1' }))
+    addPastMeetingSummaryAccessMock.mockImplementation(async (_req: unknown, rows: { id: string }[]) =>
+      rows.map((row) => ({ ...row, organizer: row.id === 'm-1:1', can_review_summary: row.id === 'm-1:1' }))
     );
 
     await controller.getPastMeetings(listReq({ include: 'attendance' }), buildRes(), vi.fn());
 
-    expect(addAccessToResourcesMock).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({ id: 'm-1:1' })], 'v1_past_meeting', 'organizer');
+    expect(addPastMeetingSummaryAccessMock).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({ id: 'm-1:1' })]);
     expect(attachAttendanceSummariesMock).toHaveBeenCalledWith(expect.anything(), [
-      expect.objectContaining({ id: 'past-uid-1', meeting_and_occurrence_id: 'm-1:1', organizer: true }),
+      expect.objectContaining({ id: 'past-uid-1', meeting_and_occurrence_id: 'm-1:1', organizer: true, can_review_summary: true }),
     ]);
   });
 
@@ -261,21 +274,40 @@ describe('PastMeetingController.getPastMeetings — meetings home include', () =
     await controller.getPastMeetings(listReq({ include: 'artifacts, attendance', name: 'weekly' }), res, vi.fn());
 
     expect(meetingSvc.getMeetings).toHaveBeenCalledWith(expect.anything(), { name: 'weekly' }, 'v1_past_meeting');
-    const organized = [{ ...meetings[0], organizer: true }];
+    const organized = [{ ...meetings[0], organizer: true, can_review_summary: true }];
     expect(attachArtifactsMock).toHaveBeenCalledWith(expect.anything(), organized, 'get_past_meetings');
     expect(attachAttendanceSummariesMock).toHaveBeenCalledWith(expect.anything(), organized);
     expect(res.json).toHaveBeenCalledWith({ data: withSummary, page_token: 'next' });
   });
 
-  it('runs neither lookup without include', async () => {
+  it('runs neither the artifact nor the attendance lookup without include', async () => {
     const res = buildRes();
 
     await controller.getPastMeetings(listReq({}), res, vi.fn());
 
     expect(attachArtifactsMock).not.toHaveBeenCalled();
     expect(attachAttendanceSummariesMock).not.toHaveBeenCalled();
-    expect(addAccessToResourcesMock).not.toHaveBeenCalled();
-    expect(res.json).toHaveBeenCalledWith({ data: meetings, page_token: 'next' });
+  });
+
+  // The project and committee Past tabs use the plain list. A Meeting Host needs can_review_summary there for the
+  // Review Summary banner, but the row's own organizer must stay as the list query returned it.
+  it("still sets can_review_summary on a plain list, keeping each row's own organizer", async () => {
+    meetingSvc.getMeetings.mockResolvedValue({
+      data: [{ ...meetings[0], id: 'past-uid-1', meeting_and_occurrence_id: 'm-1:1', organizer: false }],
+      page_token: undefined,
+    });
+    addPastMeetingSummaryAccessMock.mockImplementation(async (_req: unknown, rows: { id: string }[]) =>
+      rows.map((row) => ({ ...row, organizer: false, can_review_summary: true }))
+    );
+    const res = buildRes();
+
+    await controller.getPastMeetings(listReq({}), res, vi.fn());
+
+    expect(addPastMeetingSummaryAccessMock).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({ id: 'm-1:1' })]);
+    expect(res.json).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ id: 'past-uid-1', organizer: false, can_review_summary: true })],
+      page_token: undefined,
+    });
   });
 
   it('ignores unknown include values', async () => {

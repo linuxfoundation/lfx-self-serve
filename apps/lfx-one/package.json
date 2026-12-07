@@ -135,6 +135,7 @@
     "ajv-formats": "^3.0.1",
     "angular-eslint": "21.0.1",
     "autoprefixer": "^10.4.21",
+    "esbuild": "0.28.1",
     "eslint": "^9.39.1",
     "gray-matter": "^4.0.3",
     "jiti": "^1.21.7",

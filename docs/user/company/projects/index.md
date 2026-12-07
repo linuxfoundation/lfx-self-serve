@@ -1,10 +1,26 @@
 ---
 title: Projects and project detail
-description: How to read the Projects table for the selected company, filter and export it, manage shared workspaces, and open a project's detail page to see the company's influence, its leaderboard standing, how each company's leaderboard score breaks down, and the influence trend.
+description: How to read the Projects table for the selected company, filter and export it, manage shared workspaces, open a project's detail page to see the company's influence, its leaderboard standing, how each company's leaderboard score breaks down, and the influence trend, and what a company family roll-up shows.
 audience: [all]
 product_area: Company
-tags: [company, org, org-lens, projects, project-detail, workspaces, influence, leaderboard, score-breakdown, health, contributors, participants]
-last_updated: 2026-11-17
+tags:
+  [
+    company,
+    org,
+    org-lens,
+    projects,
+    project-detail,
+    workspaces,
+    influence,
+    leaderboard,
+    score-breakdown,
+    health,
+    contributors,
+    participants,
+    roll-up,
+    company-family,
+  ]
+last_updated: 2026-12-03
 intercom_collection: Company
 ---
 
@@ -17,6 +33,8 @@ The Projects page lists the open source projects in one of the selected company'
 The page heading is **Projects —** followed by the company's name. The line under it is **The open source projects your company influences, contributes to, and depends on.** The sidebar item that opens it is **Projects**.
 
 The table shows one workspace at a time. A workspace is a saved list of projects that everyone at the company shares. The first one is **All Projects with Activities**.
+
+For a company family, the page shows no workspace: it lists each company's own projects, one row per project and company. See [What does the Projects page show for a company family?](#what-does-the-projects-page-show-for-a-company-family).
 
 ## How do I open Projects?
 
@@ -113,6 +131,43 @@ Select **Export to CSV** to download the projects the table currently shows, acr
 
 **Export to CSV** is unavailable while the table loads and when it has no rows. Its hover text is then **No rows to export**.
 
+## What does the Projects page show for a company family?
+
+For a company family, the Projects page lists up to 50 of each company's own projects, for every company in that family that you have access to, with one row per project and company. You pick a family in the company selector, where it is listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**). The page heading then reads **Projects — All Acme Companies**, and the line under it reads **The open source projects your companies influence, contribute to, and depend on.**
+
+For a company family, the table lists each company's rows separately:
+
+- Each company lists up to 50 of its projects, those with the most participating employees first: the projects its **All Projects with Activities** workspace starts with. Projects a company added to or hid from its workspaces do not change this list.
+- A project that two of the family's companies are involved in has a row for each company.
+- A **Company** column, after **Project**, names each row's company. Select **Company** to sort by company name, A to Z first. The **Company** column is shown only for a company family.
+- The table has no **Participants** column, and rows have no actions menu.
+- **Health** is the project's own, so it is the same on every company's row. **Technical influence**, **Ecosystem influence**, **Influence Trend (1y)** and **Contributors** are that company's own, the same as on that company's Projects page. A person who contributes for two of the family's companies counts on both rows, and the page has no totals.
+- Selecting a project name or its **Contributors** number opens that company's own project detail page, which leaves the family view.
+- When two rows tie in the chosen sort, they are ordered by project name, then company name.
+
+A **Company** filter, the first menu above the table, narrows the table to one company of the family. It starts on **All Companies**, is kept in the page address (`?company=`), and is reset by **Reset filters** with the other filters. A company that is not in the family is removed from the address, and the page shows every company.
+
+While the **Company** filter is on **All Companies**, the foundation menu and **All Employees** offer the choices from every company in the family.
+
+For a company family, **Company scope** applies to each company and still changes only the **Contributors** column:
+
+- **Insights company**, the default, counts only each company's LFX Insights page, in the repositories LFX Insights counts. A company with no LFX Insights page counts all its related companies instead.
+- **All related companies** counts every company linked to each company account.
+- Under **Insights company**, the hover text on **Company scope** names each company in the family that has no LFX Insights page, such as **Acme has no LFX Insights page, so it counts all its related companies.** It names up to three companies. When there are more, it says **Companies with no LFX Insights page count all their related companies.**
+- When none of the family's companies has an LFX Insights page with code activity in the past two years, **Company scope** stays on **All related companies**. Its info icon says **None of these companies has an LFX Insights page with code activity in the past two years; counts include every related company.**
+
+Workspaces belong to one company, so for a company family the page has no workspace menu and no **Add Project**. To manage a workspace or add a project, pick one company in the company selector.
+
+For a company family, **Export to CSV** has the columns **Project**, **Company**, **Health Score**, **Technical Influence**, **Ecosystem Influence**, **Influence Trend (1y) %**, and **Our Contributors**. Every row names its company, and there is no **Our Participants** column.
+
+For a company family, the Projects table has these empty and failed states:
+
+- When none of the family's companies has projects, the table says **No projects with activity yet** and **Projects will appear here once your companies have activity in the catalog.**
+- When the filters match no projects, the table says **No results for filters** and **Try a different company or clear your filters.** Select **Reset filters**.
+- When the projects fail to load, the table says **Something went wrong loading your projects.** and **Retry to load the project rows.** Select **Retry**. A failed load never shows some companies' rows without the others.
+
+If some of the family's companies are left out, a notice under the page heading says so. It reads **Some companies in this family are not included because you do not have access to them.** when you cannot open some of them, and **This family's companies could not all be loaded, so these figures may be incomplete.** when they could not all be loaded.
+
 ## What is a workspace?
 
 A workspace is a named list of projects that the Projects table shows. Workspaces are shared: everyone who can open the company sees the same ones, and a change made by one person appears for everyone.
@@ -128,6 +183,8 @@ Only people who can edit the selected company, such as its Admins, can add proje
 When you cannot edit the company, **Add Project** is unavailable and its hover text is **You have view-only access to this company**. The workspace menu has no settings button and no **Add workspace**, and rows have no actions menu. An empty workspace you are viewing says **No projects in this workspace yet** and **An administrator of this company can add projects to this workspace.**
 
 **Add Project** is also unavailable while projects load, with the hover text **Projects are still loading**, and after a load error, with **Resolve the loading error first**.
+
+For a company family, the page has no **Add Project** and no workspace menu, and rows have no actions menu. Pick one company in the company selector to manage its workspaces. See [What does the Projects page show for a company family?](#what-does-the-projects-page-show-for-a-company-family).
 
 ## How do I add a project to a workspace?
 
@@ -301,16 +358,16 @@ The total score maps to a band:
 
 When Projects or a project detail page fails to load, it shows a message naming what failed, usually with **Retry**. A failed load is not the same as an empty list.
 
-| What you see                                    | Where             | What to do                                                           |
-| ----------------------------------------------- | ----------------- | -------------------------------------------------------------------- |
-| **Could not load your saved workspaces.**       | Projects          | Select **Retry** to restore the workspaces                           |
-| **Something went wrong loading your projects.** | Projects          | Select **Retry**. Your workspaces are still available                |
-| **Could not load projects for this workspace**  | Projects          | Select **Retry**, or add the projects to the workspace again         |
-| **Project not found**                           | Project detail    | The project is not one of the company's. Select **Back to Projects** |
-| **Failed to load project detail**               | Project detail    | Select **Retry**                                                     |
-| **Failed to load influence cards**              | **Our Influence** | Select **Retry**                                                     |
-| **Failed to load leaderboard**                  | **Leaderboards**  | Select **Retry** on that board                                       |
-| **Failed to load influence trend**              | **Leaderboards**  | Select **Retry** under **Influence Trend**                           |
+| What you see                                    | Where             | What to do                                                                  |
+| ----------------------------------------------- | ----------------- | --------------------------------------------------------------------------- |
+| **Could not load your saved workspaces.**       | Projects          | Select **Retry** to restore the workspaces                                  |
+| **Something went wrong loading your projects.** | Projects          | Select **Retry**. For a single company, your workspaces are still available |
+| **Could not load projects for this workspace**  | Projects          | Select **Retry**, or add the projects to the workspace again                |
+| **Project not found**                           | Project detail    | The project is not one of the company's. Select **Back to Projects**        |
+| **Failed to load project detail**               | Project detail    | Select **Retry**                                                            |
+| **Failed to load influence cards**              | **Our Influence** | Select **Retry**                                                            |
+| **Failed to load leaderboard**                  | **Leaderboards**  | Select **Retry** on that board                                              |
+| **Failed to load influence trend**              | **Leaderboards**  | Select **Retry** under **Influence Trend**                                  |
 
 **Project not found** comes with **We couldn't find that project for your company.** The other project detail failures come with **Please try again.**
 

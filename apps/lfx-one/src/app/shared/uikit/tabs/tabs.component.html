@@ -46,7 +46,11 @@
   <lfx-ui-select class="pb-[8px]" size="small" [ariaLabel]="ariaLabel()" [value]="value()" (valueChange)="onSelectChange($event)" data-testid="ui-tabs-select">
     <ng-template lfxUiSelectValue>
       @if (selectedTab(); as tab) {
-        <ng-container *ngTemplateOutlet="row; context: { $implicit: tab, spacer: false, part: 'value' }" />
+        @if (tab.selectLabel) {
+          <span class="truncate" data-testid="ui-tabs-value-label">{{ tab.selectLabel }}</span>
+        } @else {
+          <ng-container *ngTemplateOutlet="row; context: { $implicit: tab, spacer: false, part: 'value' }" />
+        }
       }
     </ng-template>
     @for (tab of tabs(); track tab.value) {

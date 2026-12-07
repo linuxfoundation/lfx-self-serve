@@ -5,6 +5,8 @@ import { Component, computed, inject, input, output } from '@angular/core';
 import { Router } from '@angular/router';
 import { TooltipModule } from 'primeng/tooltip';
 
+import { TagComponent } from '@components/tag/tag.component';
+import { ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG, ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP } from '@lfx-one/shared/constants';
 import type { OrgLensFoundationRow } from '@lfx-one/shared/interfaces';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 
@@ -14,7 +16,7 @@ import { tierRibbonClasses } from '../helpers/tier-ribbon.helper';
 /** Presentational foundation row — owns the four-cell main `<tr>` (logo + tier ribbon + Org Role / Voting / Governance badges); inline detail lives in a parent-rendered sibling `<tr>`. */
 @Component({
   selector: 'lfx-foundation-row',
-  imports: [TooltipModule],
+  imports: [TagComponent, TooltipModule],
   templateUrl: './foundation-row.component.html',
   styleUrls: ['./foundation-row.component.scss'],
 })
@@ -33,6 +35,16 @@ export class FoundationRowComponent {
   public readonly toggle = output<void>();
   public readonly rowClick = output<{ foundationName: string; isMember: boolean }>();
   public readonly caretToggle = output<{ foundationName: string; expanded: boolean }>();
+
+  protected readonly membershipUnavailableTag = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG;
+  protected readonly membershipUnavailableTooltip = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP;
+
+  /** An LF foundation row of a company with no linked account: membership is not known, so the row says "Not available", never "Non-member". */
+  protected readonly membershipUnknown = computed<boolean>(() => this.row().rowKind === 'lf_membership_unknown');
+
+  /** Company Role and Voting Status as rendered: `null` (membership not known) shows the non-member default dash. */
+  protected readonly orgRoleText = computed<string>(() => this.row().badges.orgRole ?? '—');
+  protected readonly votingStatusText = computed<string>(() => this.row().badges.votingStatus ?? '—');
 
   protected readonly governanceHeaderTooltip =
     'Average meeting attendance across governance, working groups, and project meetings. <33% Inactive · 33–66% Partial · >66% Active.';
@@ -96,6 +108,8 @@ export class FoundationRowComponent {
     const r = this.row();
     if (r.rowKind === 'outside_lf') return 'Outside LF';
     if (r.rowKind === 'non_member') return 'Non-member';
+    // Membership not known: no membership wording at all; the row renders the "Not available" tag in its place.
+    if (r.rowKind === 'lf_membership_unknown') return '';
     const tier = r.membershipTierClass ?? 'Member';
     return `${tier} Member`;
   }

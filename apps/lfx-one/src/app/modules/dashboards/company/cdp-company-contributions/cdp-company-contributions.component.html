@@ -1,0 +1,49 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<lfx-cdp-company-section-frame
+  sectionKey="contributions"
+  [state]="section.state()"
+  [emptyState]="section.emptyState()"
+  [companyName]="section.companyName()"
+  (retry)="section.retry()">
+  <lfx-card styleClass="[&_.p-card-body]:p-0 [&_.p-card-content]:p-0">
+    <lfx-table [value]="rows()" sortField="codeActivities" [sortOrder]="-1" data-testid="cdp-company-contributions-table">
+      <ng-template #header>
+        <tr>
+          <th scope="col">Project</th>
+          <th scope="col">Repository</th>
+          <th scope="col" class="text-right">Contributors (2 years)</th>
+          <th scope="col" class="text-right">Code contributions (2 years)</th>
+          <th scope="col" class="text-right">Commits (2 years)</th>
+          <th scope="col">Last activity</th>
+        </tr>
+      </ng-template>
+      <ng-template #body let-row>
+        <tr data-testid="cdp-company-contributions-row">
+          <td class="font-medium text-gray-900">{{ row.projectName }}</td>
+          <td>
+            @if (row.repositoryPath) {
+              {{ row.repositoryPath }}
+            } @else {
+              <span class="text-gray-400">&mdash;</span>
+            }
+          </td>
+          <td class="text-right">{{ row.contributors | number }}</td>
+          <td class="text-right">{{ row.codeActivities | number }}</td>
+          <td class="text-right">{{ row.commits | number }}</td>
+          <td>
+            @if (row.lastActivityDate) {
+              {{ row.lastActivityDate }}
+            } @else {
+              <span class="text-gray-400">&mdash;</span>
+            }
+          </td>
+        </tr>
+      </ng-template>
+    </lfx-table>
+  </lfx-card>
+  <p class="text-xs text-gray-500" data-testid="cdp-company-contributions-note">
+    Linux Foundation projects only, over the last 2 years. Counts only; no individual is identified.
+  </p>
+</lfx-cdp-company-section-frame>

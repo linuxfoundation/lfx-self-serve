@@ -110,6 +110,17 @@ describe('ImplementationTabComponent google exclusions', () => {
     expect(query(errorId)?.textContent).toContain(message);
   });
 
+  // #6542: excluding Unknown warns, naming the list, and the warning goes once Unknown is unticked.
+  it('warns while a shown exclusion list holds Unknown', () => {
+    const c = seedExclusions({ includeSearch: true });
+    expect(query('implementation-google-unknown-exclusion-warning')?.textContent).toContain('Excluding Unknown (gender)');
+    expect(query('implementation-google-unknown-exclusion-warning-live')?.textContent).toContain('Excluding Unknown (gender)');
+
+    c['onGoogleExcludedGendersChange'](['FEMALE']);
+    fixture.detectChanges();
+    expect(query('implementation-google-unknown-exclusion-warning')).toBeNull();
+  });
+
   it('refuses excluding a targeted place however it is spelled, and the event country the request falls back to', STATE_ONLY, () => {
     const c = seedChannel(fixture, { includeSearch: true });
     c['googleGeoTargets'].set(['US']);

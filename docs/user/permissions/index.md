@@ -4,7 +4,7 @@ description: See who has access to a project or foundation in LFX Self Serve, wh
 audience: [all]
 product_area: Permissions
 tags: [permissions, access, manage, view, meeting-coordinator, maintainer, contributor, roles]
-last_updated: 2026-11-12
+last_updated: 2026-12-07
 intercom_collection: Permissions
 ---
 
@@ -12,7 +12,7 @@ The **Permissions** page lists the people who have been granted access to a proj
 
 ## Role labels are not permissions
 
-You may see a **Maintainer** or **Contributor** label next to a project in LFX Self Serve, for example on the **Project Involvement** cards on the [Work history & Affiliations](../account/work-history/) tab, or in the context picker in the top navigation. These labels describe your involvement with the project. They do not grant any access:
+You may see a **Maintainer** or **Contributor** label next to a project in LFX Self Serve, for example on the **Project Involvement** cards on the [Work history & Affiliations](../account/work-history/) tab, or in the context picker at the top of the left sidebar. These labels describe your involvement with the project. They do not grant any access:
 
 - A **Contributor** label does not stop you from viewing a project.
 - A **Maintainer** label does not let you manage a project.
@@ -25,7 +25,7 @@ Project-wide access is set by your role on the project's **Permissions** page. T
 2. Switch to the **Projects** or **Foundation** lens and select the project or foundation.
 3. In the left navigation, under **Governance**, select **Permissions** (`/project/settings` for a project, `/foundation/settings` for a foundation).
 
-The list shows each person with access and their **Role**, and can be filtered by role.
+The list shows each person who has been given a role and their **Role**, and can be filtered by role. A person who has no LFX account yet shows a **Pending invite** tag in the **Username** column instead of a username. The tag means they don't have this access yet; see [Add a user](#add-a-user).
 
 If you don't have **Manage** access, the page is read-only and shows: _You have view-only access to this project's settings. Contact a project manager to make changes._
 
@@ -54,7 +54,7 @@ These options appear only if you have **Manage** access.
 3. Choose a **Role**: **View**, **Manage**, or **Meeting Coordinator**.
 4. Select **Add User**.
 
-The person is added straight away; there is no invitation for them to accept.
+If the person already has an LFX account, they are added straight away. If they don't have an account yet, their row shows **Pending invite** in the **Username** column. The role applies once they sign up with that email address and verify it, and until then they don't have this access.
 
 If no account matches the email, a **User Not Found** dialog asks whether to add them anyway. Select **Yes, Continue**, enter their **Full Name** (and optionally an avatar URL), then select **Add User**.
 

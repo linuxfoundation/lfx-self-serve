@@ -1,0 +1,59 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { describe, expect, it } from 'vitest';
+
+import { campaignNameFoundation, campaignNameRegion, googleCampaignConventionName } from './campaign-google-name.utils';
+
+describe('googleCampaignConventionName', () => {
+  it.each([
+    [
+      'KubeCon + CloudNativeCon Europe 2027',
+      'es',
+      'search',
+      'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | Search | CNCF | BoFU',
+    ],
+    [
+      'KubeCon + CloudNativeCon Europe 2027',
+      'ES',
+      'demand-gen',
+      'Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Intent | DG Display | CNCF | MoFU',
+    ],
+    ['Open Source Summit North America', 'US', 'display', 'Events | Open Source Summit North America | NA | Conversions | Intent | Display | LF Events | MoFU'],
+    ['A | B Summit', 'ZZ', 'performance-max', 'Events | A - B Summit | Global | Conversions | Intent | PMax | LF Events | MoFU'],
+  ] as const)('names %s in %s on %s', (eventName, countryCode, channel, expected) => {
+    expect(googleCampaignConventionName({ eventName, countryCode, channel })).toBe(expected);
+  });
+
+  it('gives no name without an event name, and Global without a country', () => {
+    expect(googleCampaignConventionName({ eventName: '  ', countryCode: 'ES', channel: 'search' })).toBe('');
+    expect(googleCampaignConventionName({ eventName: 'ArgoCon', countryCode: undefined, channel: 'search' })).toContain('| Global |');
+  });
+
+  it('reads a value that is not a string as missing instead of throwing', () => {
+    expect(googleCampaignConventionName({ eventName: ['x'], countryCode: 'ES', channel: 'search' })).toBe('');
+    expect(googleCampaignConventionName({ eventName: 'ArgoCon', countryCode: 123, channel: 'search' })).toContain('| Global |');
+  });
+});
+
+describe('campaignNameRegion', () => {
+  it.each([
+    ['ES', 'EMEA'],
+    [' us ', 'NA'],
+    ['JP', 'Japan'],
+    ['', 'Global'],
+  ])('%s is %s', (country, region) => {
+    expect(campaignNameRegion(country)).toBe(region);
+  });
+});
+
+describe('campaignNameFoundation', () => {
+  it.each([
+    ['KubeCon + CloudNativeCon India 2026', 'CNCF'],
+    ['CNCF ArgoCon', 'CNCF'],
+    ['Open Source Summit Europe', 'LF Events'],
+    ['Kubeconish Meetup', 'LF Events'],
+  ])('%s is %s', (event, foundation) => {
+    expect(campaignNameFoundation(event)).toBe(foundation);
+  });
+});

@@ -25,6 +25,11 @@ describe('shouldRecordReplay', () => {
     expect(shouldRecordReplay('/meetings/m-1', ORIGIN)).toBe(true);
   });
 
+  it('refuses a credential in the second value of a repeated param', () => {
+    expect(shouldRecordReplay(`${ORIGIN}/login?returnTo=%2Fhome&returnTo=${encodeURIComponent(`/invite?token=${SECRET}`)}`, ORIGIN)).toBe(false);
+    expect(shouldRecordReplay(`${ORIGIN}/meetings/m-1?password=redacted&password=${SECRET}`, ORIGIN)).toBe(false);
+  });
+
   it('refuses a credential whose value already reads as the redaction marker', () => {
     expect(shouldRecordReplay(`${ORIGIN}/meetings/m-1?password=redacted`, ORIGIN)).toBe(false);
     expect(shouldRecordReplay('/meetings/m-1?passcode=REDACTED', ORIGIN)).toBe(false);

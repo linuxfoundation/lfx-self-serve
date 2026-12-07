@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { PollType, VoteVoterStatus } from '../enums/poll.enum';
+import { PollType, VoteSort, VoteVoterStatus } from '../enums/poll.enum';
 import type {
   VoteCommentAnonymityReason,
   VoteMajorityRuleOption,
@@ -10,6 +10,7 @@ import type {
   VoteDetailTabOption,
   VoteParticipationStatusFilter,
   VotePollTypeFilterOption,
+  VoteSortOption,
   VoteSummaryOutcomeDisplay,
   VoteSummaryRecipientOutcome,
   VoteVoterStatusFilter,
@@ -269,6 +270,22 @@ export const VOTE_POLL_TYPE_FILTER_OPTIONS: VotePollTypeFilterOption[] = [
     value,
   })),
 ];
+
+/** The votes table's Sort menu options, in menu order (#6568). */
+export const VOTE_SORT_OPTIONS: VoteSortOption[] = [
+  { value: VoteSort.CLOSING_SOONEST, label: 'Closing soonest' },
+  { value: VoteSort.CLOSING_LATEST, label: 'Closing latest' },
+  { value: VoteSort.CREATED_NEWEST, label: 'Newest created' },
+  { value: VoteSort.CREATED_OLDEST, label: 'Oldest created' },
+];
+
+/** Default sort per votes-table status tab (#6568); a tab change resets the Sort menu to this value. Keys are the table's tab values. */
+export const VOTE_SORT_DEFAULT_BY_TAB: Readonly<Record<string, VoteSort>> = {
+  all: VoteSort.CLOSING_SOONEST,
+  active: VoteSort.CLOSING_SOONEST,
+  ended: VoteSort.CLOSING_LATEST,
+  disabled: VoteSort.CREATED_NEWEST,
+};
 
 /** Voting methods offered when creating a vote (#2921, #2936, #6303) — read by the Create Vote dropdown and the form's Voting Method select. */
 export const VOTE_METHOD_OPTIONS: VoteMethodOption[] = [

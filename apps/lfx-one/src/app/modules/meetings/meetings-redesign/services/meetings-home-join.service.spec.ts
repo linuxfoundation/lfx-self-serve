@@ -7,7 +7,7 @@ import { Router } from '@angular/router';
 import { Meeting, MeetingHomeRow } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingsHomeJoinService } from './meetings-home-join.service';
@@ -23,22 +23,26 @@ describe('MeetingsHomeJoinService', () => {
   let navigate: ReturnType<typeof vi.fn>;
   let open: ReturnType<typeof vi.fn>;
   let getPublicMeetingJoinUrl: ReturnType<typeof vi.fn>;
+  let getMeetingDetail: ReturnType<typeof vi.fn>;
   const now = signal(new Date());
   const identity = signal<{ name: string; email: string } | null>(null);
+  const authenticated = signal(true);
 
   beforeEach(() => {
     identity.set({ name: 'Real Viewer', email: 'real@example.test' });
+    authenticated.set(true);
     navigate = vi.fn().mockResolvedValue(true);
     open = vi.fn();
     getPublicMeetingJoinUrl = vi.fn(() => of({ link: 'https://zoom.example.test/j/1' }));
+    getMeetingDetail = vi.fn(() => of({ id: 'm-1', organizer: true, can_view_host_key: true, host_key: '482193' }));
     vi.stubGlobal('open', open);
     TestBed.configureTestingModule({
       providers: [
         { provide: Router, useValue: { navigate } },
-        { provide: MeetingService, useValue: { getPublicMeetingJoinUrl } },
+        { provide: MeetingService, useValue: { getPublicMeetingJoinUrl, getMeetingDetail } },
         {
           provide: UserService,
-          useValue: { authenticated: signal(true), meetingJoinIdentity: identity },
+          useValue: { authenticated, meetingJoinIdentity: identity },
         },
       ],
     });
@@ -70,6 +74,71 @@ describe('MeetingsHomeJoinService', () => {
     const failed = runInInjectionContext(injector, () => service.joinUrl(signal(buildRow(5)), signal(true)));
     TestBed.tick();
     expect(failed()).toBeNull();
+  });
+
+  const KEY = { organizer: true, can_view_host_key: true, host_key: '482193' };
+  it.each<[string, MeetingHomeRow, boolean, Record<string, unknown>, string | null, boolean]>([
+    ['for the organizer while joinable', buildRow(5, { organizer: true }), true, KEY, '482193', true],
+    ['when the BFF withholds the key', buildRow(5, { organizer: true }), true, { can_view_host_key: false }, null, true],
+    ['for a meeting host the feed does not mark as organizer', buildRow(5), true, { ...KEY, organizer: false }, '482193', true],
+    ['when the BFF withholds the key from a guest', buildRow(5), true, { organizer: false, can_view_host_key: false }, null, true],
+    ['outside the join window', buildRow(5, { organizer: true }), false, KEY, null, false],
+    ['after the scheduled end, in the join buffer', buildRow(-40, { organizer: true }), true, KEY, null, false],
+  ])('reads the host key %s', (_label, row, joinable, detail, key, fetches) => {
+    getMeetingDetail.mockReturnValue(of(detail));
+    const hostKey = runInInjectionContext(TestBed.inject(Injector), () => service.hostKey(signal(row), signal(joinable), now));
+    TestBed.tick();
+    expect(hostKey()).toBe(key);
+    expect(getMeetingDetail).toHaveBeenCalledTimes(fetches ? 1 : 0);
+  });
+
+  it('fetches no host key for a signed-out visitor', () => {
+    authenticated.set(false);
+    const hostKey = runInInjectionContext(TestBed.inject(Injector), () => service.hostKey(signal(buildRow(5)), signal(true), now));
+    TestBed.tick();
+    expect(hostKey()).toBeNull();
+    expect(getMeetingDetail).not.toHaveBeenCalled();
+  });
+
+  it("never offers the previous meeting's host key while the next one loads", () => {
+    const first = new Subject<Partial<Meeting>>();
+    const second = new Subject<Partial<Meeting>>();
+    getMeetingDetail.mockReturnValueOnce(first).mockReturnValueOnce(second);
+    const row = signal(buildRow(5, { organizer: true }));
+    const hostKey = runInInjectionContext(TestBed.inject(Injector), () => service.hostKey(row, signal(true), now));
+    TestBed.tick();
+    first.next(KEY);
+    expect(hostKey()).toBe('482193');
+
+    row.set(buildRow(5, { id: 'm-2', organizer: true }));
+    TestBed.tick();
+    expect(getMeetingDetail).toHaveBeenLastCalledWith('m-2', { skipCache: true });
+    expect(hostKey()).toBeNull();
+
+    second.next({ ...KEY, host_key: '551208' });
+    expect(hostKey()).toBe('551208');
+  });
+
+  it('falls back to no host key, and logs, when the request fails', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    getMeetingDetail.mockReturnValue(throwError(() => new Error('upstream down')));
+    const hostKey = runInInjectionContext(TestBed.inject(Injector), () => service.hostKey(signal(buildRow(5, { organizer: true })), signal(true), now));
+    TestBed.tick();
+
+    expect(hostKey()).toBeNull();
+    expect(consoleError).toHaveBeenCalledWith('Failed to load the meeting host key:', 'm-1', expect.any(Error));
+    consoleError.mockRestore();
+  });
+
+  it('drops the host key once the clock passes the scheduled end', () => {
+    const clock = signal(new Date());
+    const hostKey = runInInjectionContext(TestBed.inject(Injector), () => service.hostKey(signal(buildRow(-10, { organizer: true })), signal(true), clock));
+    TestBed.tick();
+    expect(hostKey()).toBe('482193');
+
+    clock.set(new Date(Date.now() + 30 * 60_000));
+    TestBed.tick();
+    expect(hostKey()).toBeNull();
   });
 
   it('keeps the reason and code of a failed join link, with a fallback message', () => {

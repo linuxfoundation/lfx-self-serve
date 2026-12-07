@@ -47,6 +47,7 @@ export * from './api.interface';
 // Campaign interfaces
 export * from './campaign.interface';
 export * from './campaign-optimize.interface';
+export * from './campaign-keyword-history.interface';
 
 // Permissions interfaces
 export * from './permissions.interface';
@@ -102,6 +103,7 @@ export * from './account.interface';
 
 // Org Lens (per-account TLF membership tier + cdev org mapping) interfaces
 export * from './org-lens.interface';
+export * from './company-overview-foundations.internal.interface';
 
 // Org Lens Projects page (influence + health) interfaces
 export * from './org-lens-projects.interface';
@@ -483,3 +485,10 @@ export * from './social-share.interface';
 export * from './org-training-view.interface';
 export * from './formation-pipeline.interface';
 export * from './share-kit.interface';
+
+// Company Lens — CDP companies (lfx-self-serve#2092)
+export * from './cdp-company.interface';
+export * from './cdp-company.internal.interface';
+export * from './cdp-company-view.interface';
+export * from './event-registration.interface';
+export * from './rate-limiter.interface';

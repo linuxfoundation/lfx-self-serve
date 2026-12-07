@@ -17,13 +17,15 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { extractErrorMessage } from '@shared/utils/http-error.utils';
 import { debounceTime, defer, distinctUntilChanged, finalize, map, startWith, Subject, switchMap } from 'rxjs';
 
+import { MeetingDialogContextComponent } from '../../meeting-dialog-context/meeting-dialog-context.component';
+
 /**
- * Register for Meeting dialog of the meeting details drawer: the signed-in profile fills the form, and the email stays the account's.
- * @description Closes with the new registration, or nothing on Cancel. A failure keeps the dialog open behind an error toast.
+ * Register for Meeting dialog of the meeting details drawer and the meetings list: the signed-in profile fills the form, and the email stays the account's.
+ * @description Opened from a list row it shows that row's context block. Closes with the new registration, or nothing on Cancel. A failure keeps the dialog open behind an error toast.
  */
 @Component({
   selector: 'lfx-meeting-details-register-modal',
-  imports: [ReactiveFormsModule, UiButtonComponent, UiComboboxComponent, UiInputComponent, UiModalComponent, UiOptionComponent],
+  imports: [MeetingDialogContextComponent, ReactiveFormsModule, UiButtonComponent, UiComboboxComponent, UiInputComponent, UiModalComponent, UiOptionComponent],
   templateUrl: './meeting-details-register-modal.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -36,6 +38,7 @@ export class MeetingDetailsRegisterModalComponent {
   private readonly orgQueries = new Subject<string>();
 
   protected readonly meetingTitle = this.data.meetingTitle;
+  protected readonly row = this.data.row ?? null;
   /** The BFF registers the account behind the session, so an address typed here would be ignored; editable only without one. */
   protected readonly emailLocked = !!this.data.user?.email?.trim();
   protected readonly form = new FormGroup({

@@ -239,6 +239,9 @@ describe('MenteeApplyComponent', () => {
       'You have reached the application limit',
     ],
     ['eligibility criteria not met: application window has not opened yet', 'Applications have not opened yet'],
+    ['eligibility criteria not met: the mentee has already graduated from a mentorship', 'You have already graduated from a mentorship'],
+    ['eligibility criteria not met: the mentee dropped out of an earlier mentorship', 'You dropped out of an earlier mentorship'],
+    ['eligibility criteria not met: the mentee was removed from an earlier mentorship', 'You were removed from an earlier mentorship'],
   ])('shows the specific state for the upstream reason "%s"', async (message, title) => {
     applyToMenteeTerm.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 422, error: { error: message, code: 'VALIDATION_ERROR' } })));
     await bootstrap(applyParams);

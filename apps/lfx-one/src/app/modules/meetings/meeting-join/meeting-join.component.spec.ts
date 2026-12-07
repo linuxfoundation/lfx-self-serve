@@ -23,7 +23,9 @@ import {
   PublicPastMeetingResponse,
   User,
 } from '@lfx-one/shared/interfaces';
+import { MeetingSummaryModalComponent } from '@app/modules/meetings/components/meeting-summary-modal/meeting-summary-modal.component';
 import { MeetingRsvpDetailsComponent } from '@app/modules/meetings/components/meeting-rsvp-details/meeting-rsvp-details.component';
+import { SummaryModalComponent } from '@components/summary-modal/summary-modal.component';
 import { RsvpButtonGroupComponent } from '@app/modules/meetings/components/rsvp-button-group/rsvp-button-group.component';
 import { LensService } from '@services/lens.service';
 import { MeetingService } from '@services/meeting.service';
@@ -37,7 +39,7 @@ import { getTimezoneAbbreviation, getUserTimezone } from '@lfx-one/shared/utils'
 import { installMatchMediaShim } from '@shared/testing/header-test-providers';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
+import { BehaviorSubject, NEVER, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConfirmDialog } from 'primeng/confirmdialog';
@@ -167,7 +169,9 @@ describe('MeetingJoinComponent', () => {
             },
           },
         },
-        { provide: Router, useValue: { navigate: vi.fn(), getCurrentNavigation: vi.fn(() => null) } },
+        // `navigated`/`events` keep the real WriterGrantsService (header -> LensService) waiting, as it does on this
+        // deferred route in production (#6418), instead of throwing on a partial Router.
+        { provide: Router, useValue: { navigate: vi.fn(), getCurrentNavigation: vi.fn(() => null), navigated: false, events: NEVER } },
         {
           provide: MeetingService,
           useValue: {
@@ -2119,6 +2123,103 @@ describe('MeetingJoinComponent', () => {
   });
 
   // #4859 Session B: mobile polish on the meeting detail page.
+  // can_review_summary maps to FGA v1_past_meeting#summary_approver (organizer or Meeting Host). A host is not an
+  // organizer, so the join page they land on must still offer the editable modal for them.
+  describe('AI summary modal for summary reviewers', () => {
+    const PAST_COMPOSITE_ID = '1-1700000000000';
+    const PENDING_SUMMARY = { uid: 'sum-1', approved: false, requires_approval: true, summary_data: { content: 'Notes', edited_content: '' } };
+
+    const openSummary = async (overrides: Partial<Meeting>): Promise<{ open: ReturnType<typeof vi.spyOn>; component: MeetingJoinComponent }> => {
+      paramMap$.next(convertToParamMap({ id: PAST_COMPOSITE_ID }));
+      getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting(overrides), project: buildProject(), full_access: true }));
+      getPastMeetingSummary.mockReturnValue(of(PENDING_SUMMARY));
+      await TestBed.compileComponents();
+      const fixture = TestBed.createComponent(MeetingJoinComponent);
+      await TestBed.inject(ApplicationRef).whenStable();
+      const open = vi
+        .spyOn(fixture.debugElement.injector.get(DialogService), 'open')
+        .mockReturnValue({ onClose: new Subject() } as unknown as DynamicDialogRef);
+      fixture.componentInstance.openSummaryModal();
+      return { open, component: fixture.componentInstance };
+    };
+
+    it('opens the editable modal for a host who is not an organizer', async () => {
+      const { open } = await openSummary({ organizer: false, can_review_summary: true });
+
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open.mock.calls[0][0]).toBe(SummaryModalComponent);
+      expect(open.mock.calls[0][1]?.data).toMatchObject({ summaryUid: 'sum-1', pastMeetingUid: MEETING_ID, readOnly: false, approved: false });
+    });
+
+    it('opens the editable modal for an organizer without the flag', async () => {
+      const { open } = await openSummary({ organizer: true, can_review_summary: undefined });
+
+      expect(open.mock.calls[0][0]).toBe(SummaryModalComponent);
+    });
+
+    it('opens the read-only view for a viewer who cannot review the summary', async () => {
+      const { open } = await openSummary({ organizer: false, can_review_summary: false });
+
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open.mock.calls[0][0]).toBe(MeetingSummaryModalComponent);
+    });
+
+    it('shows the approval on the page right away when the reviewer approves', async () => {
+      const { open, component } = await openSummary({ organizer: false, can_review_summary: true });
+
+      const { onSummaryUpdated } = open.mock.calls[0][1]?.data as { onSummaryUpdated: (update: { content: string; approved: boolean }) => void };
+      onSummaryUpdated({ content: 'Edited notes', approved: true });
+
+      const summary = (
+        component as unknown as { pastMeetingSummary: () => { approved: boolean; summary_data: { edited_content: string } } }
+      ).pastMeetingSummary();
+      expect(summary.approved).toBe(true);
+      expect(summary.summary_data.edited_content).toBe('Edited notes');
+    });
+
+    it("drops the reviewer's local edit when the page moves to another meeting", async () => {
+      const { open, component } = await openSummary({ organizer: false, can_review_summary: true });
+      const { onSummaryUpdated } = open.mock.calls[0][1]?.data as { onSummaryUpdated: (update: { content: string; approved: boolean }) => void };
+      onSummaryUpdated({ content: 'Edited notes for the first meeting', approved: true });
+
+      // Same component instance, different past meeting with its own pending summary.
+      getPublicPastMeeting.mockReturnValue(
+        of({ meeting: buildMeeting({ id: 'meeting-2', organizer: false, can_review_summary: true }), project: buildProject(), full_access: true })
+      );
+      getPastMeetingSummary.mockReturnValue(of({ ...PENDING_SUMMARY, uid: 'sum-2' }));
+      paramMap$.next(convertToParamMap({ id: '2-1700000000000' }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      const summary = (component as unknown as { pastMeetingSummary: () => { uid: string; approved: boolean } }).pastMeetingSummary();
+      expect(summary.uid).toBe('sum-2');
+      expect(summary.approved).toBe(false);
+    });
+
+    it("ignores a late save from the first meeting once the second meeting's summary has loaded", async () => {
+      const { open, component } = await openSummary({ organizer: false, can_review_summary: true });
+      const { onSummaryUpdated } = open.mock.calls[0][1]?.data as { onSummaryUpdated: (update: { content: string; approved: boolean }) => void };
+
+      getPublicPastMeeting.mockReturnValue(
+        of({ meeting: buildMeeting({ id: 'meeting-2', organizer: false, can_review_summary: true }), project: buildProject(), full_access: true })
+      );
+      getPastMeetingSummary.mockReturnValue(of({ ...PENDING_SUMMARY, uid: 'sum-2' }));
+      paramMap$.next(convertToParamMap({ id: '2-1700000000000' }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      // Meeting 1's save resolves only now.
+      onSummaryUpdated({ content: 'Late notes for the first meeting', approved: true });
+
+      const summary = (
+        component as unknown as { pastMeetingSummary: () => { uid: string; approved: boolean; summary_data: { edited_content: string } } }
+      ).pastMeetingSummary();
+      expect(summary.uid).toBe('sum-2');
+      expect(summary.approved).toBe(false);
+      expect(summary.summary_data.edited_content).toBe('');
+    });
+  });
+
   describe('mobile polish (#4860, #4861, #4863)', () => {
     const PAST_START_TIME = '2020-01-01T00:00:00.000Z';
 

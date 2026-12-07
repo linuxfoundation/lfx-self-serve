@@ -96,17 +96,18 @@ export class ProjectController {
   }
 
   /**
-   * GET /projects/writer-summary
+   * GET /projects/writer-summary — the complete, server-cached writer summary (#6419).
    */
   public async getWriterSummary(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'get_writer_summary');
 
     try {
-      const summary = await this.projectService.getWriterSummary(req);
+      const summary = await this.projectService.getCompleteWriterSummary(req);
 
       logger.success(req, 'get_writer_summary', startTime, {
         has_writer_foundation: summary.hasWriterFoundation,
         has_writer_project: summary.hasWriterProject,
+        incomplete: summary.incomplete === true,
       });
 
       res.json(summary);

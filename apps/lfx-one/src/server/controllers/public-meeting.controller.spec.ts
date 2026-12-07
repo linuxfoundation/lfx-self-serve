@@ -23,6 +23,7 @@ const PROJECT_UID = 'project-2222';
 const {
   checkSingleAccessMock,
   addAccessToResourceMock,
+  addPastMeetingSummaryAccessMock,
   generateM2MTokenMock,
   getEffectiveEmailMock,
   getEffectiveUsernameMock,
@@ -38,6 +39,7 @@ const {
 } = vi.hoisted(() => ({
   checkSingleAccessMock: vi.fn(),
   addAccessToResourceMock: vi.fn(),
+  addPastMeetingSummaryAccessMock: vi.fn(),
   generateM2MTokenMock: vi.fn(),
   getEffectiveEmailMock: vi.fn(),
   getEffectiveUsernameMock: vi.fn(),
@@ -142,7 +144,11 @@ vi.mock('../services/committee.service', () => ({
 }));
 vi.mock('../services/access-check.service', () => ({
   AccessCheckService: vi.fn(function () {
-    return { checkSingleAccess: checkSingleAccessMock, addAccessToResource: addAccessToResourceMock };
+    return {
+      checkSingleAccess: checkSingleAccessMock,
+      addAccessToResource: addAccessToResourceMock,
+      addPastMeetingSummaryAccessToResources: addPastMeetingSummaryAccessMock,
+    };
   }),
 }));
 vi.mock('../services/logger.service', () => ({
@@ -881,6 +887,73 @@ describe('PublicMeetingController.getPublicPastMeetingById parent project resolu
   });
 });
 
+// can_review_summary maps to FGA v1_past_meeting#summary_approver (organizer or Meeting Host). It is UI gating for the
+// AI summary review actions; the gateway enforces the real write. It must only reach a viewer with full access, and
+// must fail closed.
+describe('PublicMeetingController.getPublicPastMeetingById can_review_summary', () => {
+  let controller: PublicMeetingController;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new PublicMeetingController();
+    generateM2MTokenMock.mockResolvedValue('m2m-token');
+    projectSvc.getProjectById.mockResolvedValue(buildProject({ parent_uid: '' }));
+    meetingSvc.getPastMeetingById.mockResolvedValue(buildPastMeeting({ meeting_and_occurrence_id: 'occ-key' } as Partial<PastMeeting>));
+    meetingSvc.getPastMeetingParticipants.mockResolvedValue([]);
+    checkPastMeetingAccessMock.mockResolvedValue(true);
+  });
+
+  it('lets a host who is not an organizer review the summary, checking the occurrence key with the user token', async () => {
+    addPastMeetingSummaryAccessMock.mockImplementation(async (_req: any, resources: any[]) =>
+      resources.map((resource) => ({ ...resource, organizer: false, can_review_summary: true }))
+    );
+    const { req, res, next } = buildReqRes(true);
+
+    await controller.getPublicPastMeetingById(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    const { meeting } = res.json.mock.calls[0][0];
+    expect(meeting.can_review_summary).toBe(true);
+    expect(meeting.organizer).toBe(false);
+    expect(addPastMeetingSummaryAccessMock).toHaveBeenCalledWith(req, [expect.objectContaining({ id: 'occ-key' })]);
+    expect(req.bearerToken).toBe('m2m-token');
+  });
+
+  it('does not expose the flag without full access', async () => {
+    checkPastMeetingAccessMock.mockResolvedValue(false);
+    addPastMeetingSummaryAccessMock.mockImplementation(async (_req: any, resources: any[]) =>
+      resources.map((resource) => ({ ...resource, organizer: false, can_review_summary: true }))
+    );
+    const { req, res, next } = buildReqRes(true);
+
+    await controller.getPublicPastMeetingById(req, res, next);
+
+    expect(res.json.mock.calls[0][0].meeting.can_review_summary).toBeUndefined();
+  });
+
+  it('fails closed, and still restores the M2M token, when the access check throws', async () => {
+    addPastMeetingSummaryAccessMock.mockRejectedValue(new Error('access-check unavailable'));
+    const { req, res, next } = buildReqRes(true);
+
+    await controller.getPublicPastMeetingById(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    const { meeting } = res.json.mock.calls[0][0];
+    expect(meeting.can_review_summary).toBe(false);
+    expect(meeting.organizer).toBe(false);
+    expect(req.bearerToken).toBe('m2m-token');
+  });
+
+  it('never runs the check or sets the flag for an anonymous caller', async () => {
+    const { req, res, next } = buildReqRes(false);
+
+    await controller.getPublicPastMeetingById(req, res, next);
+
+    expect(addPastMeetingSummaryAccessMock).not.toHaveBeenCalled();
+    expect(res.json.mock.calls[0][0].meeting.can_review_summary).toBeUndefined();
+  });
+});
+
 describe('PublicMeetingController.getMeetingById organizer privacy (LFXV2-2802)', () => {
   let controller: PublicMeetingController;
 
@@ -955,7 +1028,9 @@ describe('PublicMeetingController.getPublicPastMeetingById organizer privacy (LF
     meetingSvc.getPastMeetingById.mockResolvedValue(
       buildPastMeeting({ organizers: ['meeting-organizer'], created_by: createdBy, owner } as Partial<PastMeeting>)
     );
-    addAccessToResourceMock.mockImplementation(async (_req: any, resource: any) => ({ ...resource, organizer: false }));
+    addPastMeetingSummaryAccessMock.mockImplementation(async (_req: any, resources: any[]) =>
+      resources.map((resource) => ({ ...resource, organizer: false, can_review_summary: false }))
+    );
     checkSingleAccessMock.mockResolvedValue(false);
     checkPastMeetingAccessMock.mockResolvedValue(false);
   });
@@ -1080,7 +1155,9 @@ describe('PublicMeetingController.getPublicPastMeetingById participant counts (#
     generateM2MTokenMock.mockResolvedValue('m2m-token');
     projectSvc.getProjectById.mockResolvedValue(buildProject({ parent_uid: '' }));
     meetingSvc.getPastMeetingById.mockResolvedValue(buildPastMeeting({ meeting_and_occurrence_id: 'occ-key' } as Partial<PastMeeting>));
-    addAccessToResourceMock.mockImplementation(async (_req: any, resource: any) => ({ ...resource, organizer: false }));
+    addPastMeetingSummaryAccessMock.mockImplementation(async (_req: any, resources: any[]) =>
+      resources.map((resource) => ({ ...resource, organizer: false, can_review_summary: false }))
+    );
     checkPastMeetingAccessMock.mockResolvedValue(true);
     meetingSvc.getPastMeetingParticipants.mockResolvedValue([
       { uid: 'p1', is_invited: true, is_attended: true },
@@ -1105,7 +1182,9 @@ describe('PublicMeetingController.getPublicPastMeetingById participant counts (#
   });
 
   it('skips the count for organizers, who get the participants themselves', async () => {
-    addAccessToResourceMock.mockImplementation(async (_req: any, resource: any) => ({ ...resource, organizer: true }));
+    addPastMeetingSummaryAccessMock.mockImplementation(async (_req: any, resources: any[]) =>
+      resources.map((resource) => ({ ...resource, organizer: true, can_review_summary: true }))
+    );
     const { req, res, next } = buildReqRes(true);
 
     await controller.getPublicPastMeetingById(req, res, next);

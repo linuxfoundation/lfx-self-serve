@@ -204,6 +204,7 @@ changing a value here rather than by shipping a revert.
 | `environment.LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_CREATE`                    | Offers X (`twitter-ads`) in the create flow, sent as `twitterConfig` (budget, flight dates, an authored promoted-only tweet, optional image). A product decision rather than a release wait: campaign-service creates X campaigns from v1.0.21. Requires the create pipeline on; see `values.yaml`                                                                                                                                                                                                             | No       | off      |
 | `environment.LFX_CUTOVER_CAMPAIGN_SERVICE_META_INSTAGRAM_DSA`                | Collects the Meta Instagram account id and EU/EEA DSA beneficiary/payor, sent as `metaConfig.instagramUserId` / `dsaBeneficiary` / `dsaPayor`, and blocks Create until they are filled in where Meta needs them. Requires [campaign-service #414](https://github.com/linuxfoundation/lfx-v2-campaign-service/pull/414) deployed and the create pipeline on; see `values.yaml`                                                                                                                                  | No       | off      |
 | `environment.LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_SEARCH`                 | Replaces the Implement tab's typed postal-code geo target id with a search of Google's geo target table. Requires [campaign-service #411](https://github.com/linuxfoundation/lfx-v2-campaign-service/pull/411) released and deployed (older releases have no suggest route) and the create pipeline on; see `values.yaml`                                                                                                                                                                                      | No       | off      |
+| `environment.LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE`            | Offers Google location targeting by presence or by presence or interest, sent as `googleAdsConfig.geoTargetType`. Requires a deployed campaign-service release that includes [campaign-service #700](https://github.com/linuxfoundation/lfx-v2-campaign-service/pull/700) (the first release after v1.0.46) and the create pipeline on; see `values.yaml`                                                                                                                                                      | No       | off      |
 | `environment.LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_ASSETS`                     | Offers a PNG/JPEG image upload in the Reddit create section, sent as `imageAssetId` (decision D3). Requires campaign-service's creative-asset URL signing configured (`CREATIVE_ASSET_URL_SIGNING_KEY` + `CREATIVE_ASSET_PUBLIC_BASE_URL`) and the create pipeline on; see `values.yaml`                                                                                                                                                                                                                       | No       | off      |
 | `environment.LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CONVERSION_EVENT`           | Offers the Reddit conversion event of a `conversions` campaign, sent as `redditConfig.conversionEvent`. Requires campaign-service deployed with `REDDIT_CONVERSION_EVENT_ENABLED` on; see `values.yaml`                                                                                                                                                                                                                                                                                                        | No       | off      |
 | `environment.LFX_CUTOVER_CAMPAIGN_SERVICE_REDDIT_CUSTOM_AUDIENCES`           | Offers Reddit custom audiences to target and to exclude, sent as `redditConfig.customAudienceIds` / `excludedCustomAudienceIds`, and serves their picker's read. Requires campaign-service deployed with `REDDIT_CUSTOM_AUDIENCES_ENABLED` on; see `values.yaml`                                                                                                                                                                                                                                               | No       | off      |
@@ -269,7 +270,7 @@ TIME, each converging before the next:
 JOBS  →  BRIEFS  →  STATUS_TOGGLE  →  CREATE
 ```
 
-The remaining flags in the table -- `..._DEMAND_GEN`, `..._GOOGLE_CHANNELS`, `..._BIDDING`, `..._MICROSOFT_SCHEDULE`, `..._GOOGLE_GEO_SEARCH`, `..._META_INSTAGRAM_DSA`, `..._META_AUDIENCE_TARGETING`, the three Meta ad-choice flags (`..._META_CALL_TO_ACTION`, `..._META_CONVERSION_EVENT`, `..._META_OPTIMIZATION_GOAL`), `..._META_LEAD_FORMS`, the three Meta detailed-targeting flags, `..._TWITTER_CREATE`, `..._INSIGHTS`,
+The remaining flags in the table -- `..._DEMAND_GEN`, `..._GOOGLE_CHANNELS`, `..._BIDDING`, `..._MICROSOFT_SCHEDULE`, `..._GOOGLE_GEO_SEARCH`, `..._GOOGLE_GEO_TARGET_TYPE`, `..._META_INSTAGRAM_DSA`, `..._META_AUDIENCE_TARGETING`, the three Meta ad-choice flags (`..._META_CALL_TO_ACTION`, `..._META_CONVERSION_EVENT`, `..._META_OPTIMIZATION_GOAL`), `..._META_LEAD_FORMS`, the three Meta detailed-targeting flags, `..._TWITTER_CREATE`, `..._INSIGHTS`,
 `..._KEYWORD_ACTIONS`, `..._HUBSPOT_UTM`, the creative-asset flags (`..._REDDIT_ASSETS`, `..._GOOGLE_ASSETS`, `..._META_ASSETS`) and `..._MONITOR`
 -- are NOT part of this enable order. They gate later, independent moves, each
 with its own prerequisite noted in the table. Their defaults now differ, and the difference
@@ -279,7 +280,7 @@ matters to an operator deciding whether an override is needed:
   campaign-service, so no override is required to use them — and an override back to `"false"` is
   NOT a safe rollback wherever the `GADS_*` credentials have been removed, because the legacy arm
   then calls `getGadsClient()`, which throws before any read.
-- `..._DEMAND_GEN`, `..._GOOGLE_CHANNELS`, `..._BIDDING`, `..._MICROSOFT_SCHEDULE`, `..._GOOGLE_GEO_SEARCH`, `..._META_INSTAGRAM_DSA`, `..._META_AUDIENCE_TARGETING`, the three Meta ad-choice flags, `..._META_LEAD_FORMS`, the three Meta detailed-targeting flags, `..._TWITTER_CREATE` and `..._HUBSPOT_UTM` default **OFF**. `..._HUBSPOT_UTM` additionally requires a
+- `..._DEMAND_GEN`, `..._GOOGLE_CHANNELS`, `..._BIDDING`, `..._MICROSOFT_SCHEDULE`, `..._GOOGLE_GEO_SEARCH`, `..._GOOGLE_GEO_TARGET_TYPE`, `..._META_INSTAGRAM_DSA`, `..._META_AUDIENCE_TARGETING`, the three Meta ad-choice flags, `..._META_LEAD_FORMS`, the three Meta detailed-targeting flags, `..._TWITTER_CREATE` and `..._HUBSPOT_UTM` default **OFF**. `..._HUBSPOT_UTM` additionally requires a
   HubSpot connection to exist for the project (or the LF system row) before it does anything but
   turn one error into another. The ordering rules below
   are about the create pipeline only; each of the flags outside the enable order carries its own note in `values.yaml`.
@@ -679,6 +680,14 @@ campaign on that road only. Off (the default), the Implement tab asks for a type
 id and the search route answers 404. On, the operator searches by postal code or place name and picks
 a result; its id is sent in `googleAdsConfig.geoTargets` exactly as a typed one is.
 
+`LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE` is of the same kind: is the deployed campaign-service
+a release that includes [campaign-service #700](https://github.com/linuxfoundation/lfx-v2-campaign-service/pull/700),
+which accepts `googleAdsConfig.geoTargetType` (not yet released after v1.0.46)? Keep it **off
+until that release is deployed**, and keep the create pipeline on. Off (the default), the Implement tab offers no
+choice, every Google campaign targets people in or regularly in its locations (presence), and a create
+request carrying `geoTargetType` is refused with a 400. On, the operator may pick "Presence or interest",
+which also reaches people searching for or interested in those locations, on every Google channel.
+
 `LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_CREATE` is an eleventh, and unlike the Bidding kind it waits on no
 release: every campaign-service from v1.0.21 creates X campaigns, so **turning it on is a product
 decision** to open X creation. It needs the create pipeline on, because the legacy creator has no X
@@ -1032,6 +1041,33 @@ Order:
 
 Rollback of step 2 is setting `"false"` again; returns already minted in the new shape keep landing
 as long as the twin route is deployed, which is why step 1 precedes it.
+
+#### CDP Companies
+
+| Parameter                                      | Description                                                                                                                                                                                                                                        | Required | Default   |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------- |
+| `environment.LFX_ORG_LENS_CDP_MEETINGS_GROUPS` | Serve the CDP company Meetings and Groups sections to LF staff (`off-by-design` for everyone while off)                                                                                                                                            | No       | `"true"`  |
+| `environment.LFX_ORG_LENS_CDP_OVERVIEW`        | Serve the Company Lens Overview of a CDP company to LF staff (`off-by-design`, and its data requests refused, while off). `"auto"` renders `true` for the main dev release only (`NODE_ENV=development`, namespace `ui`) and `false` elsewhere     | No       | `"auto"`  |
+| `environment.LFX_ORG_LENS_CDP_PROJECTS`        | Serve the Company Lens Projects page of a CDP company to LF staff (`off-by-design`, and its data request refused, while off). `"auto"` renders `true` for the main dev release only (`NODE_ENV=development`, namespace `ui`) and `false` elsewhere | No       | `"false"` |
+
+See [lfx-self-serve#2092](https://github.com/linuxfoundation/lfx-self-serve/issues/2092). The CDP audience is LF staff
+only: the former global org admins switch (`LFX_ORG_LENS_CDP_GLOBAL_ORG_ADMINS`) is removed, and a value left in an
+environment is ignored. The Meetings and Groups switch is on by default since its parity check passed on 2026-12-02: an LF
+staff user holds `project#auditor_guard` on every project of the served rows. Set it to `"false"` to grey both sections
+again. It is safe in a rolling-update overlap: a flag-off pod answers as if the feature were absent and writes
+nothing.
+
+The CDP Overview switch ([lfx-self-serve#6608](https://github.com/linuxfoundation/lfx-self-serve/issues/6608)) defaults to
+`"auto"`: on for the main dev release (`NODE_ENV=development` in namespace `ui`), off in staging, production and PR
+previews. Set `"true"` or `"false"` in an environment's values to override it. Dev and production can be turned on
+together: dev does not hold all the data, so the full comparison with LFX Insights can only be done in production. While
+it is off, a CDP company's Overview is greyed in place and every Overview data request made with a CDP id answers 403
+`SECTION_OFF_BY_DESIGN`; requests made with an account id never read it.
+
+The CDP Projects switch ([lfx-self-serve#6610](https://github.com/linuxfoundation/lfx-self-serve/issues/6610)) defaults to
+`"false"` until its warehouse tables are built in production, and accepts the same `"auto"` value. While it is off, a CDP
+company's Projects page is greyed in place and `GET /api/orgs/{CDP id}/lens/projects` answers 403 `SECTION_OFF_BY_DESIGN`;
+requests made with an account id never read it.
 
 #### AI Service Configuration
 

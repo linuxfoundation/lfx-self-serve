@@ -44,7 +44,7 @@ test.describe('Meetings home page', () => {
       await gotoMeetingsHome(page);
 
       await expect(page.getByRole('heading', { level: 1, name: 'Meetings' })).toBeVisible();
-      await expect(page.getByTestId('meetings-home-pending-rsvps-count')).toHaveText('3');
+      await expect(page.getByTestId('meetings-home-pending-rsvps-count')).toHaveText('2');
       await expect(page.getByRole('tab', { name: 'Upcoming, 5 meetings' })).toHaveAttribute('aria-selected', 'true');
       await expect(page.getByRole('tab', { name: 'Past, 2 meetings' })).toHaveAttribute('aria-selected', 'false');
 
@@ -136,7 +136,7 @@ test.describe('Meetings home page', () => {
       await expect(homeToast(page, 'Meeting RSVP set to “Going”')).toBeVisible();
       await expect(row.getByTestId('meetings-home-rsvp-status')).toContainText('Going');
       expect(mocks.rsvpPosts).toEqual([expect.objectContaining({ response: 'accepted', scope: 'all' })]);
-      await expect(page.getByTestId('meetings-home-pending-rsvps-count')).toHaveText('2');
+      await expect(page.getByTestId('meetings-home-pending-rsvps-count')).toHaveText('1');
     });
 
     test('RSVP on a recurring row asks for the scope with three options', async ({ page }) => {
@@ -279,25 +279,27 @@ test.describe('Meetings home page', () => {
 
       await expect(homeToast(page, 'Removed from meeting')).toBeVisible();
       await expect(homeRow(page, TITLES.oneOff)).toHaveCount(0);
-      await expect(page.getByTestId('meetings-home-pending-rsvps-count')).toHaveText('2');
+      await expect(page.getByTestId('meetings-home-pending-rsvps-count')).toHaveText('1');
       expect(mocks.selfRemovals).toEqual(['home-e2e-one-off']);
     });
   });
 
   test.describe('Pending RSVPs', () => {
-    test('answering from the drawer drops each date until the drawer closes and the button hides', async ({ page }) => {
+    test('lists one row per meeting and drops each one answered until the drawer closes and the button hides', async ({ page }) => {
       const mocks = await gotoMeetingsHome(page);
 
       await page.getByTestId('meetings-home-pending-rsvps-button').click();
       const drawer = page.getByRole('dialog', { name: 'Pending RSVPs' });
       const rows = drawer.getByTestId('meetings-home-pending-rsvps-row');
-      await expect(rows).toHaveCount(3);
-      await expect(drawer.getByTestId('ui-drawer-subtitle')).toHaveText('3 waiting for a response');
+      // The weekly series shows only its soonest date, Nov 6.
+      await expect(rows).toHaveCount(2);
+      await expect(rows.filter({ hasText: TITLES.series })).toHaveCount(1);
+      await expect(drawer.getByTestId('ui-drawer-subtitle')).toHaveText('2 waiting for a response');
 
       await rows.filter({ hasText: TITLES.oneOff }).getByTestId('meetings-home-rsvp-accepted').click();
-      await expect(rows).toHaveCount(2);
-      await expect(page.getByTestId('meetings-home-pending-rsvps-count')).toHaveText('2');
-      await expect(drawer.getByTestId('ui-drawer-subtitle')).toHaveText('2 waiting for a response');
+      await expect(rows).toHaveCount(1);
+      await expect(page.getByTestId('meetings-home-pending-rsvps-count')).toHaveText('1');
+      await expect(drawer.getByTestId('ui-drawer-subtitle')).toHaveText('1 waiting for a response');
 
       await rows.filter({ hasText: 'Nov 6' }).getByTestId('meetings-home-rsvp-declined').click();
       const scope = page.getByRole('dialog', { name: 'RSVP to recurring meeting' });

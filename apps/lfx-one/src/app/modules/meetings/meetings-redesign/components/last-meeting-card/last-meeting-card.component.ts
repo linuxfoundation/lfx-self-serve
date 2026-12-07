@@ -74,7 +74,8 @@ import { MeetingProjectLogoComponent } from '../meeting-project-logo/meeting-pro
   ],
   templateUrl: './last-meeting-card.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block' },
+  // Fills a stretched grid cell, so the folded cards keep equal heights.
+  host: { class: 'flex flex-auto flex-col [&>*]:flex-auto' },
 })
 export class LastMeetingCardComponent {
   private readonly router = inject(Router);

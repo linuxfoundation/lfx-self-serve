@@ -138,6 +138,26 @@ describe('VoteDetailFactsComponent', () => {
     });
   });
 
+  describe('Meek STV seats (#6669)', () => {
+    it('lists the seat count right after the method', () => {
+      render(makeVote({ poll_type: PollType.MEEK_STV, num_winners: 3 }));
+
+      expect(rowIds().slice(0, 4)).toEqual(['created', 'group', 'method', 'seats']);
+      expect(label('seats')).toBe('Seats to fill');
+      expect(value('seats')).toBe('3 seats');
+    });
+
+    it.each([
+      ['a Meek STV vote with no stored count', PollType.MEEK_STV, undefined],
+      ['a Meek STV vote with a zero count', PollType.MEEK_STV, 0],
+      ['another method', PollType.CONDORCET_IRV, 3],
+    ])('shows no seats row for %s', (_label, pollType, numWinners) => {
+      render(makeVote({ poll_type: pollType, num_winners: numWinners }));
+
+      expect(exists('seats')).toBe(false);
+    });
+  });
+
   describe('counts (#5022)', () => {
     const question = (n: number) => ({ question_id: `question-${n}`, prompt: `Synthetic question ${n}?`, type: 'single_choice', choices: [] });
     const prompt = (n: number) => ({ prompt_id: `prompt-${n}`, prompt: `Synthetic prompt ${n}?` });

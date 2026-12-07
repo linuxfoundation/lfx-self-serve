@@ -10,11 +10,16 @@ import {
   EVENT_REQUEST_SOURCE_TABLES,
   EVENT_SOURCE_BACKFILL,
   MY_EVENT_STATUS,
-  TRAVEL_FUND_EVENT_STATUSES,
+  TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
   TRAVEL_FUND_EVENTS_TABLE,
+  TRAVEL_FUND_ORG_FUNDING_OPTIONS,
+  TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF,
+  TRAVEL_FUND_PROJECT_IDS,
+  TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH,
   VALID_EVENT_SORT_FIELDS,
   VALID_VISA_REQUEST_SORT_FIELDS,
   WHOLE_NUMBER_PATTERN,
+  YES_NO_OPTIONS,
 } from '@lfx-one/shared/constants';
 import {
   EventRegistrantIdentity,
@@ -34,8 +39,11 @@ import {
   MyEventRow,
   MyEventsResponse,
   MyEventStatus,
+  OpenTravelFundEvent,
+  TravelFundAboutMe,
   TravelFundApplication,
   TravelFundApplicationResponse,
+  TravelFundProjectFlags,
   TravelFundRequestsResponse,
   OrgSearchResponse,
   RequestType,
@@ -45,12 +53,22 @@ import {
   VisaRequestRow,
   VisaRequestsResponse,
 } from '@lfx-one/shared/interfaces';
-import { dateOnlyToUtcMidnightIso, formatDateToUTC, isBackfillEventSource, isLocalDateOnlyString, normalizeToUrl } from '@lfx-one/shared/utils';
+import {
+  canonicalEventPageIdentity,
+  dateOnlyToUtcMidnightIso,
+  extractEventSlugFromUrl,
+  formatDateToUTC,
+  isBackfillEventSource,
+  isLocalDateOnlyString,
+  normalizeToUrl,
+  toSafeHttpsUrl,
+} from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
 import { registrantFilterSql } from '../helpers/event-registrant.helper';
 import { logger } from './logger.service';
+import { getRegistrationModeResolver } from './registration-mode-resolver.service';
 import { SnowflakeService } from './snowflake.service';
 import { UserService } from './user.service';
 
@@ -108,7 +126,20 @@ export class EventsService {
       // Upcoming tab: show events from affiliated projects UNION user's registered events.
       // When affiliatedProjectSlugs is empty, use AND 1=0 so only registered events appear
       // (persona detection returned no affiliations or encountered an error).
-      const eventIdFilter = eventId ? 'AND EVENT_ID = ?' : '';
+      // The visa picker keys events on their Salesforce ID (falling back to EVENT_ID), so a deep link may carry either ID.
+      const visaMode = isVisaRequestAccepted === true;
+      const eventIdFilter = this.buildUpcomingEventIdFilter(eventId, visaMode);
+      // Read only in visa mode, so the other upcoming reads never depend on the new column. Both CTEs add them, keeping the
+      // UNION aligned. IS_VISA_REQUEST_ACCEPTED is event-level, so affiliated rows carry it too; the dedupe below ranks on it.
+      const visaOnlyColumns = visaMode ? ',\n            SALESFORCE_EVENT_ID,\n            IS_VISA_REQUEST_ACCEPTED' : '';
+      // Two platform events can match one Salesforce event, so the visa picker dedupes on its own key. It runs before the
+      // eligibility filter, so it prefers the user's registered row, then a visa-eligible row, then a row with a Salesforce
+      // ID, keeping the eligible row whenever one shares the key; EVENT_ID breaks ties so the surviving row is stable.
+      const combinedDedupe = visaMode
+        ? `PARTITION BY ${this.visaEventIdSql()} ORDER BY SOURCE_PRIORITY, IFF(COALESCE(IS_VISA_REQUEST_ACCEPTED, FALSE), 0, 1), IFF(SALESFORCE_EVENT_ID IS NULL, 1, 0), EVENT_ID`
+        : 'PARTITION BY EVENT_ID ORDER BY SOURCE_PRIORITY';
+      // The user_reg join keeps the platform EVENT_ID (e.EVENT_ID); only the projected ID changes.
+      const eventIdSelect = visaMode ? `${this.visaEventIdSql('e')} AS EVENT_ID, e.EVENT_ID AS PLATFORM_EVENT_ID,` : 'e.EVENT_ID,';
       const projectNameFilter = projectName ? 'AND e.PROJECT_NAME = ?' : '';
       const searchQueryFilter = searchQuery ? 'AND e.EVENT_NAME ILIKE ?' : '';
       const roleFilterResult = role ? this.buildUpcomingRoleFilter(role) : { filter: '', binds: [] as string[] };
@@ -140,10 +171,10 @@ export class EventsService {
             ACCOUNT_LOGO_URL,
             EVENT_SOURCE,
             EVENT_URL,
-            EVENT_REGISTRATION_URL
+            EVENT_REGISTRATION_URL${visaOnlyColumns}
           FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
           WHERE NOT (${this.isPastEventSql()})
-            ${eventIdFilter}
+            ${eventIdFilter.filter}
             ${affiliatedFilter}
             -- Hide co-located events from discovery rows only; registered_events keeps them.
             AND COALESCE(IS_COLOCATED_EVENT, FALSE) = FALSE
@@ -165,12 +196,12 @@ export class EventsService {
             ACCOUNT_LOGO_URL,
             EVENT_SOURCE,
             EVENT_URL,
-            EVENT_REGISTRATION_URL
+            EVENT_REGISTRATION_URL${visaOnlyColumns}
           FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
           WHERE ${registrantFilter.sql}
             AND NOT (${this.isPastEventSql()})
             AND REGISTRATION_STATUS = 'Accepted'
-            ${eventIdFilter}
+            ${eventIdFilter.filter}
           QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY EVENT_START_DATE) = 1
         ),
         user_reg AS (
@@ -201,10 +232,10 @@ export class EventsService {
             UNION ALL
             SELECT *, 2 AS SOURCE_PRIORITY FROM affiliated_upcoming
           )
-          QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY SOURCE_PRIORITY) = 1
+          QUALIFY ROW_NUMBER() OVER (${combinedDedupe}) = 1
         )
         SELECT
-          e.EVENT_ID,
+          ${eventIdSelect}
           e.EVENT_NAME,
           e.EVENT_START_DATE,
           e.EVENT_END_DATE,
@@ -250,8 +281,8 @@ export class EventsService {
         LIMIT ${normalizedPageSize} OFFSET ${normalizedOffset}
       `;
 
-      const affiliatedUpcomingBinds: string[] = [...(eventId ? [eventId] : []), ...slugs];
-      const registeredEventsBinds: string[] = [...registrantFilter.binds, ...(eventId ? [eventId] : [])];
+      const affiliatedUpcomingBinds: string[] = [...eventIdFilter.binds, ...slugs];
+      const registeredEventsBinds: string[] = [...registrantFilter.binds, ...eventIdFilter.binds];
       const userRegBinds: string[] = [...registrantFilter.binds];
       const whereBinds: string[] = [
         ...(projectName ? [projectName] : []),
@@ -353,7 +384,9 @@ export class EventsService {
     }
 
     const total = result.rows.length > 0 ? result.rows[0].TOTAL_RECORDS : 0;
-    const data = result.rows.map((row) => this.mapRowToEvent(row));
+    const mapped = result.rows.map((row) => this.mapRowToEvent(row));
+    // Past events never show Register, so they skip the (possibly Cvent-backed) resolution.
+    const data = isPast === true ? mapped : await this.withRegistration(req, mapped);
 
     logger.debug(req, 'get_my_events', 'Fetched events', { count: data.length, total });
 
@@ -361,8 +394,8 @@ export class EventsService {
   }
 
   /**
-   * Upcoming events that currently accept travel fund applications. Event-level and user-independent:
-   * read from the events table, so an event qualifies before it has any registration.
+   * Events that currently accept travel fund applications. Event-level and user-independent: read from the
+   * Salesforce-anchored travel fund table, so an event qualifies before it has a registration or a platform event.
    */
   public async getTravelFundEvents(req: Request, options: GetTravelFundEventsOptions): Promise<MyEventsResponse> {
     const { eventId, searchQuery, startDateFrom, startDateTo, country, pageSize, offset } = options;
@@ -376,16 +409,19 @@ export class EventsService {
       offset: normalizedOffset,
     });
 
-    const eventIdFilter = eventId ? 'AND EVENT_ID = ?' : '';
+    const eventIdFilter = eventId ? `AND ${this.travelFundEventIdMatchSql()}` : '';
     const searchQueryFilter = searchQuery ? 'AND EVENT_NAME ILIKE ?' : '';
-    const startDateFromFilter = startDateFrom ? 'AND EVENT_START_DATE >= ?' : '';
-    const startDateToFilter = startDateTo ? 'AND EVENT_START_DATE <= ?' : '';
+    // The undated community event stays under every time filter.
+    const startDateFromFilter = startDateFrom ? 'AND (IS_COMMUNITY_EVENT OR EVENT_START_DATE >= ?)' : '';
+    const startDateToFilter = startDateTo ? 'AND (IS_COMMUNITY_EVENT OR EVENT_START_DATE <= ?)' : '';
     const countryFilter = country ? 'AND EVENT_COUNTRY = ?' : '';
 
-    // One row per event already; columns the events table lacks are NULL to keep the MyEventRow shape.
+    // One row per event already; columns the table lacks are NULL to keep the MyEventRow shape.
     const sql = `
       SELECT
-        EVENT_ID,
+        SALESFORCE_EVENT_ID AS EVENT_ID,
+        PLATFORM_EVENT_ID,
+        IS_COMMUNITY_EVENT,
         EVENT_NAME,
         EVENT_START_DATE,
         EVENT_END_DATE,
@@ -397,7 +433,7 @@ export class EventsService {
         NULL AS PROJECT_SLUG,
         NULL AS ACCOUNT_NAME,
         NULL AS ACCOUNT_LOGO_URL,
-        SOURCE AS EVENT_SOURCE,
+        NULL AS EVENT_SOURCE,
         EVENT_URL,
         EVENT_REGISTRATION_URL,
         NULL AS USER_ROLE,
@@ -419,12 +455,12 @@ export class EventsService {
         ${startDateFromFilter}
         ${startDateToFilter}
         ${countryFilter}
-      ORDER BY EVENT_START_DATE ASC, EVENT_ID ASC
+      ORDER BY IS_COMMUNITY_EVENT ASC, EVENT_START_DATE ASC, EVENT_ID ASC
       LIMIT ${normalizedPageSize} OFFSET ${normalizedOffset}
     `;
 
     const binds: string[] = [
-      ...(eventId ? [eventId] : []),
+      ...(eventId ? [eventId, eventId] : []),
       ...(searchQuery ? [`%${searchQuery}%`] : []),
       ...(startDateFrom ? [startDateFrom] : []),
       ...(startDateTo ? [startDateTo] : []),
@@ -445,7 +481,8 @@ export class EventsService {
     }
 
     const total = result.rows.length > 0 ? result.rows[0].TOTAL_RECORDS : 0;
-    const data = result.rows.map((row) => this.mapRowToEvent(row));
+    // projectId decides the project-specific questions (CNCF, PyTorch); only the travel fund picker carries it.
+    const data = result.rows.map((row) => ({ ...this.mapRowToEvent(row), ...(row.PROJECT_ID ? { projectId: row.PROJECT_ID } : {}) }));
 
     logger.debug(req, 'get_travel_fund_events', 'Fetched travel fund events', { count: data.length, total });
 
@@ -682,46 +719,81 @@ export class EventsService {
   }
 
   /**
-   * Whether the user may apply for a visa letter / travel funding for an event, using the same rules as the step 1 event picker.
-   * Travel funding is event-level (no registration needed); visa letters need the user's accepted registration.
+   * The event ID to send user-service for a visa letter the user may apply for, using the same rules as the step 1 event picker
+   * (the user's accepted registration for an upcoming visa-eligible event), or null when they may not apply.
+   * The picker keys events on the Salesforce event ID, but user-service looks events up by `platform.event_view.sfid`,
+   * which is the platform EVENT_ID for a platform event; sending the Salesforce ID returns a 404. So this returns EVENT_ID.
    * Unlike the list queries, a Snowflake failure throws so a submit is never accepted or rejected on missing data.
    */
-  public async isEligibleForEventRequest(req: Request, registrant: EventRegistrantIdentity, eventId: string, requestType: RequestType): Promise<boolean> {
-    const isTravelFund = requestType === 'travel-fund';
+  public async getVisaRequestEventId(req: Request, registrant: EventRegistrantIdentity, eventId: string): Promise<string | null> {
     const registrantFilter = registrantFilterSql(registrant);
 
-    const sql = isTravelFund
-      ? `
-      SELECT 1 AS ELIGIBLE
-      FROM ${TRAVEL_FUND_EVENTS_TABLE}
-      WHERE EVENT_ID = ?
-        AND ${this.travelFundOpenEventSql()}
-      LIMIT 1
-    `
-      : `
-      SELECT 1 AS ELIGIBLE
+    // Two platform events can share a Salesforce event ID; order by EVENT_ID so the pick is stable.
+    const sql = `
+      SELECT EVENT_ID
       FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
       WHERE ${registrantFilter.sql}
-        AND EVENT_ID = ?
+        AND ${this.visaEventIdSql()} = ?
         AND NOT (${this.isPastEventSql()})
         AND REGISTRATION_STATUS = 'Accepted' AND IS_VISA_REQUEST_ACCEPTED = TRUE
+      ORDER BY EVENT_ID
       LIMIT 1
     `;
 
-    const result = await this.snowflakeService.execute<{ ELIGIBLE: number }>(sql, isTravelFund ? [eventId] : [...registrantFilter.binds, eventId]);
-    const eligible = result.rows.length > 0;
+    const result = await this.snowflakeService.execute<{ EVENT_ID: string }>(sql, [...registrantFilter.binds, eventId]);
+    const userServiceEventId = result.rows[0]?.EVENT_ID ?? null;
 
-    logger.debug(req, 'check_event_request_eligibility', 'Checked event request eligibility', { event_id: eventId, request_type: requestType, eligible });
+    logger.debug(req, 'check_event_request_eligibility', 'Checked visa letter eligibility', {
+      event_id: eventId,
+      user_service_event_id: userServiceEventId,
+      eligible: userServiceEventId !== null,
+    });
 
-    return eligible;
+    return userServiceEventId;
+  }
+
+  /**
+   * The open travel fund event a platform or Salesforce event ID points to, or null. Its `userServiceEventId` is the ID
+   * user-service looks the event up by (`platform.event_view.sfid`): the platform event ID when there is one, else the
+   * Salesforce event ID. Throws on a Snowflake failure, so a submit is never accepted or rejected on missing data.
+   */
+  public async getOpenTravelFundEvent(req: Request, eventId: string): Promise<OpenTravelFundEvent | null> {
+    const sql = `
+      SELECT COALESCE(PLATFORM_EVENT_ID, SALESFORCE_EVENT_ID) AS USER_SERVICE_EVENT_ID, IS_COMMUNITY_EVENT, PROJECT_ID
+      FROM ${TRAVEL_FUND_EVENTS_TABLE}
+      WHERE ${this.travelFundEventIdMatchSql()}
+        AND ${this.travelFundOpenEventSql()}
+      ORDER BY USER_SERVICE_EVENT_ID
+      LIMIT 1
+    `;
+
+    const result = await this.snowflakeService.execute<{ USER_SERVICE_EVENT_ID: string; IS_COMMUNITY_EVENT: boolean; PROJECT_ID: string | null }>(sql, [
+      eventId,
+      eventId,
+    ]);
+    const row = result.rows[0];
+
+    logger.debug(req, 'get_open_travel_fund_event', 'Resolved travel fund event', {
+      event_id: eventId,
+      user_service_event_id: row?.USER_SERVICE_EVENT_ID,
+      found: !!row,
+    });
+
+    return row ? { userServiceEventId: row.USER_SERVICE_EVENT_ID, isCommunityEvent: !!row.IS_COMMUNITY_EVENT, projectId: row.PROJECT_ID ?? null } : null;
   }
 
   /**
    * Submit a visa letter application to the API Gateway user-service.
+   * `userServiceEventId` is the server-resolved event ID from `getVisaRequestEventId`, never the client's.
    */
-  public async submitVisaRequestApplication(req: Request, payload: VisaRequestApplication): Promise<VisaRequestApplicationResponse> {
+  public async submitVisaRequestApplication(
+    req: Request,
+    payload: VisaRequestApplication,
+    userServiceEventId: string
+  ): Promise<VisaRequestApplicationResponse> {
     logger.debug(req, 'submit_visa_request_application', 'Submitting visa letter application', {
       event_id: payload.eventId,
+      user_service_event_id: userServiceEventId,
       event_name: payload.eventName,
     });
 
@@ -773,11 +845,12 @@ export class EventsService {
       });
     }
 
-    let eventID = payload.eventId;
+    // The server-resolved platform EVENT_ID user-service looks the event up by, not the picker's Salesforce event ID.
+    let eventID = userServiceEventId;
     if (process.env['NODE_ENV'] !== 'production' && process.env['API_GW_DEV_EVENT_ID_OVERRIDE']) {
       logger.warning(req, 'submit_visa_request_application', 'Using API_GW_DEV_EVENT_ID_OVERRIDE (dev-only)', {
         override_event_id: process.env['API_GW_DEV_EVENT_ID_OVERRIDE'],
-        original_event_id: payload.eventId,
+        original_event_id: userServiceEventId,
       });
       eventID = process.env['API_GW_DEV_EVENT_ID_OVERRIDE'];
     }
@@ -807,7 +880,7 @@ export class EventsService {
     logger.info(req, 'submit_visa_request_application', 'Calling API Gateway visa endpoint', {
       target_url: targetUrl,
       server_user_id: serverUserId,
-      event_id: payload.eventId,
+      event_id: eventID,
     });
 
     const upstream = await fetch(targetUrl, {
@@ -829,7 +902,7 @@ export class EventsService {
     }
 
     logger.debug(req, 'submit_visa_request_application', 'Visa letter application submitted successfully', {
-      event_id: payload.eventId,
+      event_id: eventID,
     });
 
     return { success: true, message: 'Your visa letter application has been submitted successfully.' };
@@ -837,8 +910,13 @@ export class EventsService {
 
   /**
    * Submit a travel fund application.
+   * `travelFundEvent` is the server-resolved event; its `userServiceEventId` is the ID user-service looks the event up by.
    */
-  public async submitTravelFundApplication(req: Request, payload: TravelFundApplication): Promise<TravelFundApplicationResponse> {
+  public async submitTravelFundApplication(
+    req: Request,
+    payload: TravelFundApplication,
+    travelFundEvent: OpenTravelFundEvent
+  ): Promise<TravelFundApplicationResponse> {
     logger.debug(req, 'submit_travel_fund_application', 'Submitting travel fund application', {
       event_id: payload.eventId,
       event_name: payload.eventName,
@@ -877,6 +955,8 @@ export class EventsService {
     const rawNights = String(aboutMe.accommodationNumberOfNights).trim();
     const accommodationNumberOfNights = WHOLE_NUMBER_PATTERN.test(rawNights) ? Number(rawNights) : Number.NaN;
     const estimatedTotal = Number(expenses.estimatedTotal);
+    // Derived from the server-resolved event, never from the client
+    const projectFlags = this.getTravelFundProjectFlags(travelFundEvent);
 
     const validationErrors: string[] = [];
     if (!aboutMe.citizenshipCountry) validationErrors.push('citizenshipCountry');
@@ -886,6 +966,7 @@ export class EventsService {
       validationErrors.push('accommodationNumberOfNights');
     }
     if (!Number.isFinite(estimatedTotal) || estimatedTotal <= 0) validationErrors.push('estimatedTotal');
+    validationErrors.push(...this.validateTravelFundProjectQuestions(aboutMe, projectFlags));
     if (validationErrors.length > 0) {
       throw new MicroserviceError(`Invalid travel fund request fields: ${validationErrors.join(', ')}`, 422, 'INVALID_REQUEST_FIELDS', {
         operation: 'submit_travel_fund_application',
@@ -893,16 +974,17 @@ export class EventsService {
       });
     }
 
-    let eventID = payload.eventId;
+    let eventID = travelFundEvent.userServiceEventId;
     if (process.env['NODE_ENV'] !== 'production' && process.env['API_GW_DEV_EVENT_ID_OVERRIDE']) {
       logger.warning(req, 'submit_travel_fund_application', 'Using API_GW_DEV_EVENT_ID_OVERRIDE (dev-only)', {
         override_event_id: process.env['API_GW_DEV_EVENT_ID_OVERRIDE'],
-        original_event_id: payload.eventId,
+        original_event_id: travelFundEvent.userServiceEventId,
       });
       eventID = process.env['API_GW_DEV_EVENT_ID_OVERRIDE'];
     }
 
     const body = {
+      ...this.buildCommunityEventFields(travelFundEvent, payload),
       accommodationNumberOfNights,
       citizenshipCountry: aboutMe.citizenshipCountry,
       email: aboutMe.email,
@@ -916,22 +998,23 @@ export class EventsService {
       travelingFromCountry: aboutMe.travelFromCountry,
       userID: serverUserId,
       username: aboutMe.email,
-      attendingOnBehalfOfOrg: aboutMe.attendingForCompany === 'yes',
       isDiversityLGBTQIAPlus: aboutMe.isLgbtqia,
       isDiversityOther: aboutMe.isDiversityOther,
       isDiversityPersonWithDisability: aboutMe.isPersonWithDisability,
       isDiversityPreferNotToAnswer: aboutMe.preferNotToAnswer,
       isDiversityWoman: aboutMe.isWoman,
-      projectInvolvementDescription: aboutMe.openSourceInvolvement,
       publicProfileLink: aboutMe.profileLink,
-      receivedTravelFundingLast12Months: aboutMe.canReceiveFunds === 'yes',
       willingToWriteBlogOnEvent: aboutMe.willingToBlog === 'yes',
+      ...this.buildTravelFundProjectFields(aboutMe, projectFlags),
     };
 
     logger.info(req, 'submit_travel_fund_application', 'Calling API Gateway travel fund endpoint', {
       target_url: targetUrl,
       server_user_id: serverUserId,
-      event_id: payload.eventId,
+      event_id: eventID,
+      is_community_event: travelFundEvent.isCommunityEvent,
+      is_cncf_event: projectFlags.isCNCFEvent,
+      is_pytorch_event: projectFlags.isPyTorchEvent,
     });
 
     let upstream: Response;
@@ -1039,6 +1122,38 @@ export class EventsService {
     logger.debug(req, 'search_organizations', 'Organization search complete', { result_count: data.length });
 
     return { data };
+  }
+
+  /**
+   * Looks up an event's page and registration URLs by slug (the last segment of EVENT_URL) for the Register deep link.
+   * Returns null when nothing matches or the query fails; the caller then treats the event as unknown.
+   */
+  public async getEventLinksBySlug(req: Request, slug: string): Promise<{ eventUrl: string | null; registrationUrl: string | null } | null> {
+    // The slug is validated against SHARE_KIT_SLUG_PATTERN by the caller, so it holds only [a-z0-9-]; LIKE wildcards cannot occur in it.
+    // The URL is cut at the first `?` or `#` and its trailing slash dropped before the suffix match, so the lookup sees the same path
+    // `extractEventSlugFromUrl` reads from `URL.pathname` (a stored `.../my-event/?utm_source=email` still finds `my-event`).
+    const sql = `
+      SELECT EVENT_URL, EVENT_REGISTRATION_URL
+      FROM ANALYTICS.SILVER_DIM.EVENTS
+      WHERE EVENT_STATUS IN ('Planned', 'Pending', 'Completed', 'Active')
+        AND RTRIM(REGEXP_REPLACE(LOWER(EVENT_URL), '[?#].*$', ''), '/') LIKE ?
+      ORDER BY EVENT_START_DATE DESC
+    `;
+    // No LIMIT: uniqueness is judged across every row sharing the slug, so repeated rows for one page cannot hide another page.
+    try {
+      const result = await this.snowflakeService.execute<{ EVENT_URL: string | null; EVENT_REGISTRATION_URL: string | null }>(sql, [`%/${slug}`]);
+      const matches = result.rows.filter((candidate) => extractEventSlugFromUrl(candidate.EVENT_URL) === slug);
+      // Two different event pages sharing a slug is ambiguous; send nobody to a guessed link. "Different" means a different host or path:
+      // the same page with another scheme, case, query, fragment or trailing slash is one page.
+      const distinctPages = new Set(matches.map((candidate) => canonicalEventPageIdentity(candidate.EVENT_URL)));
+      if (distinctPages.size !== 1) return null;
+      // Rows are newest first; among rows for the one page, prefer the first whose registration URL the resolver can use (https, D6).
+      const row = matches.find((candidate) => toSafeHttpsUrl(candidate.EVENT_REGISTRATION_URL)) ?? matches[0];
+      return { eventUrl: normalizeToUrl(row.EVENT_URL ?? ''), registrationUrl: normalizeToUrl(row.EVENT_REGISTRATION_URL ?? '') };
+    } catch (error) {
+      logger.warning(req, 'get_event_links_by_slug', 'Snowflake query failed', { error: error instanceof Error ? error.message : String(error) });
+      return null;
+    }
   }
 
   private async executeEventRequestsQuery(
@@ -1160,15 +1275,36 @@ export class EventsService {
   }
 
   /**
-   * Event-level rule shared by the picker, its country filter and the submit check; valid only against TRAVEL_FUND_EVENTS_TABLE.
-   * Uses the table's EVENT_IS_PAST as-is: the backfill correction in isPastEventSql() is not needed, backfill events never offer funding.
+   * Open-event guard shared by the picker, its country filter and the submit check; valid only against TRAVEL_FUND_EVENTS_TABLE.
+   * The table refreshes hourly, so a deadline passed since then is rechecked here. TRAVEL_FUND_END_TS is NTZ in UTC, as in the dbt rule.
    */
   private travelFundOpenEventSql(): string {
-    const statuses = TRAVEL_FUND_EVENT_STATUSES.map((status) => `'${status}'`).join(', ');
-    return `IS_TRAVEL_FUND_ACCEPTED = TRUE
-        AND EVENT_STATUS IN (${statuses})
-        AND EVENT_IS_PAST = FALSE
-        AND (TRAVEL_FUND_END_TS IS NULL OR TRAVEL_FUND_END_TS >= CURRENT_TIMESTAMP())`;
+    return "(IS_COMMUNITY_EVENT OR TRAVEL_FUND_END_TS > CONVERT_TIMEZONE('UTC', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ)";
+  }
+
+  /** Matches a travel fund event by platform or Salesforce event ID, so deep links work with either. Bind the ID twice. */
+  private travelFundEventIdMatchSql(): string {
+    return '(PLATFORM_EVENT_ID = ? OR SALESFORCE_EVENT_ID = ?)';
+  }
+
+  /**
+   * The ID the visa letter flow keys an event on: its Salesforce event ID, or EVENT_ID when the event has none
+   * (Bevy, Gatewaze and unmatched events). The picker returns it and eligibility matches on it. Submits instead send the
+   * platform EVENT_ID that `getVisaRequestEventId` resolves, because user-service looks events up by `platform.event_view.sfid`.
+   */
+  private visaEventIdSql(alias?: string): string {
+    const prefix = alias ? `${alias}.` : '';
+    return `COALESCE(${prefix}SALESFORCE_EVENT_ID, ${prefix}EVENT_ID)`;
+  }
+
+  /**
+   * The upcoming-events `eventId` filter for the EVENT_REGISTRATIONS CTEs. In visa mode a deep link may carry the
+   * Salesforce event ID or the platform EVENT_ID, so either matches; the client prefers a Salesforce ID match.
+   */
+  private buildUpcomingEventIdFilter(eventId: string | undefined, visaMode: boolean): { filter: string; binds: string[] } {
+    if (!eventId) return { filter: '', binds: [] };
+    if (visaMode) return { filter: 'AND (SALESFORCE_EVENT_ID = ? OR EVENT_ID = ?)', binds: [eventId, eventId] };
+    return { filter: 'AND EVENT_ID = ?', binds: [eventId] };
   }
 
   /** Status filter for the past events query (unqualified column names, no IS NULL support). */
@@ -1276,6 +1412,22 @@ export class EventsService {
     };
   }
 
+  /** Adds the resolved `registration` to each event; a resolver failure leaves the legacy `registrationUrl` as the only signal rather than failing the list. */
+  private async withRegistration(req: Request, events: MyEvent[]): Promise<MyEvent[]> {
+    try {
+      const resolved = await getRegistrationModeResolver().resolveMany(
+        req,
+        events.map((event) => ({ slug: extractEventSlugFromUrl(event.url), eventUrl: event.url || null, registrationUrl: event.registrationUrl }))
+      );
+      return events.map((event, index) => ({ ...event, registration: resolved[index] }));
+    } catch (error) {
+      logger.warning(req, 'get_my_events', 'Registration mode resolution failed, returning events without it', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return events;
+    }
+  }
+
   private mapRowToEvent(row: MyEventRow): MyEvent {
     // Status simplification: The query filters (buildStatusFilter / buildUpcomingStatusFilter) ensure
     // only rows with REGISTRATION_STATUS = 'Accepted' (or LEFT JOINed nulls for upcoming discovery)
@@ -1298,13 +1450,15 @@ export class EventsService {
       url: normalizeToUrl(row.EVENT_URL ?? '') ?? '',
       registrationUrl: normalizeToUrl(row.EVENT_REGISTRATION_URL ?? ''),
       foundation: row.PROJECT_NAME,
-      startDate: new Date(row.EVENT_START_DATE).toISOString(),
-      date: this.formatDateRange(row.EVENT_START_DATE, row.EVENT_END_DATE),
+      startDate: row.EVENT_START_DATE ? new Date(row.EVENT_START_DATE).toISOString() : null,
+      date: row.EVENT_START_DATE ? this.formatDateRange(row.EVENT_START_DATE, row.EVENT_END_DATE) : '',
       location: this.formatLocation(row.EVENT_LOCATION, row.EVENT_CITY, row.EVENT_COUNTRY),
       role: row.USER_ROLE ?? '',
       status,
       isRegistered: row.IS_REGISTERED,
       travelFundEnd: row.TRAVEL_FUND_END_TS ? new Date(row.TRAVEL_FUND_END_TS).toISOString() : null,
+      ...(row.PLATFORM_EVENT_ID ? { platformEventId: row.PLATFORM_EVENT_ID } : {}),
+      ...(row.IS_COMMUNITY_EVENT ? { isCommunityEvent: true } : {}),
     };
   }
 
@@ -1333,6 +1487,100 @@ export class EventsService {
     const startStr = startDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     const endStr = endDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
     return `${startStr} – ${endStr}`;
+  }
+
+  /**
+   * User-service community event fields, as openprofile sends them: the applicant's own event replaces the
+   * picked record, and the user-service ignores eventID for it. Empty for a regular event.
+   */
+  private buildCommunityEventFields(travelFundEvent: OpenTravelFundEvent, payload: TravelFundApplication): Record<string, unknown> {
+    const community = payload.communityEvent;
+    if (!travelFundEvent.isCommunityEvent || !community) return {};
+
+    return {
+      isCommunityEvent: true,
+      communityEventName: community.name,
+      communityEventLocationName: '',
+      communityEventLocationAddress: community.address,
+      communityEventLocationCity: community.city,
+      communityEventLocationState: community.state,
+      communityEventLocationZip: community.zip,
+      communityEventLocationCountry: community.country,
+      communityEventStartDate: `${community.startDate}T00:00:00Z`,
+      communityEventEndDate: `${community.endDate}T00:00:00Z`,
+      communityEventJustificationForFunding: payload.aboutMe.openSourceInvolvement,
+    };
+  }
+
+  /** CNCF and PyTorch events ask their own questions; the community event has no project and matches neither. */
+  private getTravelFundProjectFlags(travelFundEvent: OpenTravelFundEvent): TravelFundProjectFlags {
+    return {
+      isCNCFEvent: travelFundEvent.projectId === TRAVEL_FUND_PROJECT_IDS.CNCF,
+      isPyTorchEvent: travelFundEvent.projectId === TRAVEL_FUND_PROJECT_IDS.PYTORCH,
+    };
+  }
+
+  /** Fields that fail the event's funding, CNCF, PyTorch or generic question rules. Answers to questions the event didn't ask are not checked. */
+  private validateTravelFundProjectQuestions(aboutMe: TravelFundAboutMe, { isCNCFEvent, isPyTorchEvent }: TravelFundProjectFlags): string[] {
+    const errors: string[] = [];
+    const isYesNo = (value: string | undefined): boolean => YES_NO_OPTIONS.some((option) => option.value === value);
+    // The request body is untrusted JSON: a non-string would throw on trim() or slip past a length check as an array.
+    const isOptionalString = (value: unknown): boolean => value === undefined || typeof value === 'string';
+    const isFilledString = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+    const fundingOptions = isCNCFEvent ? TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF : TRAVEL_FUND_ORG_FUNDING_OPTIONS;
+
+    if (!fundingOptions.some((option) => option.value === aboutMe.canReceiveFunds)) errors.push('fundingTypeFromOrganization');
+
+    // Asked only for Partial Assistance; otherwise it is replaced with '' rather than checked.
+    if (aboutMe.canReceiveFunds === 'partial_assistance' && !isOptionalString(aboutMe.companyPayDescription)) {
+      errors.push('fundingFromOrgPartialDescription');
+    }
+
+    if (isCNCFEvent) {
+      const { scholarshipReason, contributedCncfProjectsList } = aboutMe;
+      if (!isFilledString(scholarshipReason) || scholarshipReason.length > TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH) errors.push('scholarshipReason');
+      if (!isYesNo(aboutMe.receivedTravelFundingLast12Months)) errors.push('receivedTravelFundingLast12Months');
+      if (!isYesNo(aboutMe.isActiveKubernetesMaintainer)) errors.push('isActiveKubernetesMaintainer');
+      if (!isYesNo(aboutMe.isCncfAmbassador)) errors.push('isCNCFAmbassador');
+      if (!isYesNo(aboutMe.isActiveCncfProjectMaintainer)) errors.push('isActiveCNCFProjectMaintainer');
+      if (!isOptionalString(contributedCncfProjectsList) || (contributedCncfProjectsList ?? '').length > TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH) {
+        errors.push('contributedCNCFProjectsList');
+      }
+    } else {
+      if (!isFilledString(aboutMe.openSourceInvolvement)) errors.push('projectInvolvementDescription');
+      if (!isYesNo(aboutMe.attendingForCompany)) errors.push('attendingOnBehalfOfOrg');
+    }
+
+    if (isPyTorchEvent && !isYesNo(aboutMe.isActivePytorchContributorOrMaintainer)) errors.push('isActivePytorchProjectContributorOrMaintainer');
+
+    return errors;
+  }
+
+  /**
+   * User-service funding and project-specific fields. Every field is always sent; an answer to a question the
+   * event didn't ask is replaced with its default, so a crafted request can't set a CNCF flag on another event.
+   */
+  private buildTravelFundProjectFields(aboutMe: TravelFundAboutMe, projectFlags: TravelFundProjectFlags): Record<string, unknown> {
+    const { isCNCFEvent, isPyTorchEvent } = projectFlags;
+    const isPartialFunding = aboutMe.canReceiveFunds === 'partial_assistance';
+
+    return {
+      fundingRequestOption: 'travel_funding_plus_complimentary_registration',
+      fundingTypeFromOrganization: aboutMe.canReceiveFunds,
+      fundedFromOrganization: isPartialFunding,
+      fundingFromOrgPartialDescription: isPartialFunding ? (aboutMe.companyPayDescription ?? '') : '',
+      scholarshipReason: isCNCFEvent ? (aboutMe.scholarshipReason ?? '') : '',
+      projectInvolvementDescription: isCNCFEvent ? '' : aboutMe.openSourceInvolvement,
+      receivedTravelFundingLast12Months: isCNCFEvent && aboutMe.receivedTravelFundingLast12Months === 'yes',
+      isActiveKubernetesMaintainer: isCNCFEvent && aboutMe.isActiveKubernetesMaintainer === 'yes',
+      isCNCFAmbassador: isCNCFEvent && aboutMe.isCncfAmbassador === 'yes',
+      isActiveCNCFProjectMaintainer: isCNCFEvent && aboutMe.isActiveCncfProjectMaintainer === 'yes',
+      isActivePytorchProjectContributorOrMaintainer: isPyTorchEvent && aboutMe.isActivePytorchContributorOrMaintainer === 'yes',
+      contributedCNCFProjectsList: isCNCFEvent ? (aboutMe.contributedCncfProjectsList ?? '') : '',
+      attendingOnBehalfOfOrg: !isCNCFEvent && aboutMe.attendingForCompany === 'yes',
+      isCNCFEvent,
+      isPyTorchEvent,
+    };
   }
 
   private formatLocation(location: string | null, city: string | null, country: string | null): string {

@@ -19,6 +19,8 @@ import type {
   AudienceDiscoveryResult,
   AudienceLastSentEmail,
   AudienceNewsletterBrand,
+  CampaignUpcomingEvent,
+  CampaignUpcomingEventsResult,
   AudienceListBrief,
   AudienceListDescription,
   AudienceListDescriptionStatus,
@@ -358,6 +360,23 @@ function required<T>(value: T | undefined | null, field: string): T {
 /** An upstream description status, kept only when it is one the app knows; anything else reads as unreadable. */
 function toDescriptionStatus(value: string | undefined): AudienceListDescriptionStatus {
   return (AUDIENCE_LIST_DESCRIPTION_STATUSES as readonly string[]).includes(value ?? '') ? (value as AudienceListDescriptionStatus) : 'unreadable';
+}
+
+/** One row of upstream's upcoming-events listing. */
+interface WireUpcomingEvent {
+  id?: string;
+  name?: string;
+  url?: string;
+  start_date?: string;
+  end_date?: string;
+  city?: string;
+  country?: string;
+  virtual?: boolean;
+}
+
+/** A `YYYY-MM-DD` day, or '' for anything else, so a malformed date never reaches a label. */
+function isoDay(value: string | undefined | null): string {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : '';
 }
 
 /**
@@ -784,6 +803,35 @@ export class AudienceBuilderProxyService {
     }));
   }
 
+  /**
+   * The Linux Foundation's upcoming events (`GET /audience-builder/events`), soonest first, for the
+   * event picker. A row without a name or an http(s) page is dropped: it could not be shown or
+   * drafted from.
+   */
+  public async getUpcomingEvents(req: Request, projectSlug: string): Promise<CampaignUpcomingEventsResult> {
+    const wire = await this.get<{ events?: WireUpcomingEvent[]; stale?: boolean }>(req, projectSlug, 'events', {});
+
+    const events: CampaignUpcomingEvent[] = [];
+    for (const row of wire.events ?? []) {
+      const name = typeof row.name === 'string' ? row.name.trim() : '';
+      const url = httpHref(row.url);
+      if (name === '' || url === '') {
+        continue;
+      }
+      events.push({
+        id: typeof row.id === 'string' ? row.id : '',
+        name,
+        url,
+        ...(isoDay(row.start_date) ? { startDate: isoDay(row.start_date) } : {}),
+        ...(isoDay(row.end_date) ? { endDate: isoDay(row.end_date) } : {}),
+        ...(typeof row.city === 'string' && row.city.trim() !== '' ? { city: row.city.trim() } : {}),
+        ...(typeof row.country === 'string' && row.country.trim() !== '' ? { country: row.country.trim() } : {}),
+        virtual: row.virtual === true,
+      });
+    }
+    return { events, stale: wire.stale === true };
+  }
+
   /** The brands with a sent newsletter (`GET /audience-builder/newsletter-brands`), newest first. */
   public async getNewsletterBrands(req: Request, projectSlug: string): Promise<AudienceNewsletterBrand[]> {
     const wire = await this.get<AudienceWireNewsletterBrandsResponse>(req, projectSlug, 'newsletter-brands', {});
@@ -885,6 +933,7 @@ export class AudienceBuilderProxyService {
       ...(request.eventName ? { event_name: request.eventName } : {}),
       ...(request.eventDates?.length ? { event_dates: request.eventDates } : {}),
       ...(request.currentRegistrantsEvent ? { current_registrants_event: request.currentRegistrantsEvent } : {}),
+      ...(request.currentRegistrantsEvents?.length ? { current_registrants_events: request.currentRegistrantsEvents } : {}),
       // Forwarded only when set. Sending `brief_id: ''` is NOT the same request: upstream reads a
       // present-but-empty id as an attach that then fails its own brief lookup, turning the
       // exploratory compose the builder is designed for into a 404 — after refusing to create
@@ -1098,6 +1147,7 @@ export class AudienceBuilderProxyService {
       ...(request.includeListIds?.length ? { include_list_ids: request.includeListIds } : { master_list_id: request.masterListId }),
       ...(request.suppressionListIds?.length ? { suppression_list_ids: request.suppressionListIds } : {}),
       ...(request.currentRegistrantsEvent ? { current_registrants_event: request.currentRegistrantsEvent } : {}),
+      ...(request.currentRegistrantsEvents?.length ? { current_registrants_events: request.currentRegistrantsEvents } : {}),
       ...(request.inclusionSummary ? { inclusion_summary: request.inclusionSummary } : {}),
     };
     const wire = await this.post<WireAttachExistingResult>(req, projectSlug, 'attach-existing', { attach });

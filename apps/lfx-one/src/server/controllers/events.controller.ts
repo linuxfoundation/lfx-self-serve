@@ -15,6 +15,7 @@ import { VisaLetterService } from '../services/visa-letter.service';
 import {
   DEFAULT_EVENTS_PAGE_SIZE,
   MAX_EVENTS_PAGE_SIZE,
+  TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS,
   VALID_EVENT_SORT_ORDERS,
   VALID_EVENT_STATUS_VALUES,
   VALID_MY_EVENT_STATUS_VALUES,
@@ -29,10 +30,12 @@ import {
   GetUpcomingCountriesResponse,
   OrgSearchResponse,
   TravelFundApplication,
+  TravelFundCommunityEvent,
   TravelFundRequestsResponse,
   VisaRequestApplication,
   VisaRequestsResponse,
 } from '@lfx-one/shared/interfaces';
+import { parseIsoDateAsUtcMidnight } from '@lfx-one/shared/utils';
 import { EventsService } from '../services/events.service';
 import { PersonaDetectionService } from '../services/persona-detection.service';
 import { UserService } from '../services/user.service';
@@ -466,9 +469,10 @@ export class EventsController {
         throw ServiceValidationError.forField('termsAccepted', 'termsAccepted must be true', { operation: 'submit_visa_request_application' });
       }
 
-      // Enforce the step 1 event picker rules server-side; the client-supplied eventId is not trusted.
+      // Enforce the step 1 event picker rules server-side and resolve the client ID to the one user-service looks events up by.
       const registrant = await resolveEventRegistrant(req, this.userService, userEmail);
-      if (!(await this.eventsService.isEligibleForEventRequest(req, registrant, payload.eventId, 'visa'))) {
+      const userServiceEventId = await this.eventsService.getVisaRequestEventId(req, registrant, payload.eventId);
+      if (!userServiceEventId) {
         throw ServiceValidationError.forField('eventId', 'You are not eligible to apply for a visa letter for this event', {
           operation: 'submit_visa_request_application',
         });
@@ -477,8 +481,8 @@ export class EventsController {
       // Overwrite client-provided email with session email for data integrity
       payload.applicantInfo.email = userEmail;
 
-      const result = await this.eventsService.submitVisaRequestApplication(req, payload);
-      logger.success(req, 'submit_visa_request_application', startTime, { event_id: payload.eventId });
+      const result = await this.eventsService.submitVisaRequestApplication(req, payload, userServiceEventId);
+      logger.success(req, 'submit_visa_request_application', startTime, { event_id: userServiceEventId });
       res.json(result);
     } catch (error) {
       next(error);
@@ -517,19 +521,26 @@ export class EventsController {
         throw ServiceValidationError.forField('expenses', 'expenses is required', { operation: 'submit_travel_fund_application' });
       }
 
-      // Enforce the step 1 event picker rules server-side; the client-supplied eventId is not trusted.
-      // Travel fund eligibility is event-level and ignores the registrant, so skip the ID lookup.
-      if (!(await this.eventsService.isEligibleForEventRequest(req, { email: userEmail, userId: null }, payload.eventId, 'travel-fund'))) {
+      // Enforce the step 1 event picker rules server-side and resolve the client ID (platform or Salesforce) to the one user-service looks events up by.
+      const travelFundEvent = await this.eventsService.getOpenTravelFundEvent(req, payload.eventId);
+      if (!travelFundEvent) {
         throw ServiceValidationError.forField('eventId', 'You are not eligible to apply for travel funding for this event', {
           operation: 'submit_travel_fund_application',
         });
       }
 
+      if (travelFundEvent.isCommunityEvent) {
+        validateCommunityEvent(payload.communityEvent);
+      }
+
       // Overwrite client-provided email with session email for data integrity
       payload.aboutMe.email = userEmail;
 
-      const result = await this.eventsService.submitTravelFundApplication(req, payload);
-      logger.success(req, 'submit_travel_fund_application', startTime, { event_id: payload.eventId });
+      const result = await this.eventsService.submitTravelFundApplication(req, payload, travelFundEvent);
+      logger.success(req, 'submit_travel_fund_application', startTime, {
+        event_id: travelFundEvent.userServiceEventId,
+        is_community_event: travelFundEvent.isCommunityEvent,
+      });
       res.json(result);
     } catch (error) {
       next(error);
@@ -582,5 +593,37 @@ export class EventsController {
     } catch (error) {
       next(error);
     }
+  }
+}
+
+/**
+ * Mirrors openprofile's community event rules: every field required, real YYYY-MM-DD dates, end not before start.
+ * The form requires a start after the local today; here the start may not precede today in UTC, which no time zone's tomorrow does.
+ */
+function validateCommunityEvent(community: TravelFundCommunityEvent | undefined): void {
+  const operation = 'submit_travel_fund_application';
+  if (!community) {
+    throw ServiceValidationError.forField('communityEvent', 'communityEvent is required for the community event', { operation });
+  }
+
+  for (const field of TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS) {
+    if (typeof community[field] !== 'string' || !community[field].trim()) {
+      throw ServiceValidationError.forField(`communityEvent.${field}`, `communityEvent.${field} is required`, { operation });
+    }
+  }
+
+  const start = typeof community.startDate === 'string' ? parseIsoDateAsUtcMidnight(community.startDate) : null;
+  const end = typeof community.endDate === 'string' ? parseIsoDateAsUtcMidnight(community.endDate) : null;
+  if (!start || !end) {
+    throw ServiceValidationError.forField('communityEvent.startDate', 'communityEvent dates must be valid YYYY-MM-DD dates', { operation });
+  }
+
+  const now = new Date();
+  if (start < new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))) {
+    throw ServiceValidationError.forField('communityEvent.startDate', 'communityEvent.startDate must not be in the past', { operation });
+  }
+
+  if (end < start) {
+    throw ServiceValidationError.forField('communityEvent.endDate', 'communityEvent.endDate must not be before startDate', { operation });
   }
 }

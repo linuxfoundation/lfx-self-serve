@@ -4,7 +4,7 @@ description: How to create a project meeting in LFX Self Serve, from a quick sta
 audience: [all]
 product_area: Meetings
 tags: [meetings, schedule, create, recurring, zoom, recording, ai summary, agenda]
-last_updated: 2026-11-08
+last_updated: 2026-12-04
 intercom_collection: Meetings
 ---
 
@@ -70,11 +70,13 @@ To make the meeting recurring, turn on the repeat option ("This meeting repeats 
 - **Monthly on** the first, second, third, fourth, or last day of the week matching your start date, such as "Monthly on the 2nd Tuesday"
 - **Custom**: repeat every N days, weeks, or months. For weekly meetings, choose specific days of the week. For monthly meetings, choose either a fixed day of the month or a pattern like "the second Tuesday". The series ends **Never**, **On date**, or **After number of occurrences**.
 
+If the start date and the cadence pattern don't match — for example a "Monthly on the 2nd Tuesday" series whose start date falls on a 1st Tuesday, which can happen on a meeting created or last edited elsewhere — you'll see a warning and won't be able to save until you fix one or the other.
+
 ### Platform & features
 
 - **Platform**: Zoom.
 - **Recording**: record the meeting for people who can't attend live.
-- **AI meeting summary**: generate key takeaways and action items automatically. When this is on, you can also select **Requires host approval before sharing with guests**, so a summary stays hidden until an organizer approves it. See [Past Meetings](../past-meetings/).
+- **AI meeting summary**: generate key takeaways and action items automatically. When this is on, you can also select **Requires host approval before sharing with guests**, so a summary stays hidden until an organizer or Meeting Host approves it. See [Past Meetings](../past-meetings/).
 - **Transcript**: automatically create searchable text transcripts. This needs **Recording** to be on.
 - **Auto-upload to YouTube**: automatically publish recordings to your project's YouTube channel. This needs **Recording** to be on. The meeting date is added to the video's title when it uploads, so the title can be at most 87 characters. If it's longer, you'll see a "Meeting title too long for YouTube" warning with a link back to **Details & Access** to shorten it.
 - **Reminder email**: automatically send a reminder email to all participants before the meeting starts. Set how long before the start it goes out, from 2 to 24 hours (plus 0 to 59 minutes). It defaults to 24 hours.

@@ -5,8 +5,14 @@ import { Clipboard } from '@angular/cdk/clipboard';
 import { DialogRef } from '@angular/cdk/dialog';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, Signal, signal, TemplateRef, viewChild } from '@angular/core';
-import { MeetingDashboardView, MeetingHomeRow } from '@lfx-one/shared/interfaces';
-import { getMeetingOwnResendQuestion, getMeetingSelfRemovalNotes, getMeetingSelfRemovalQuestion, getPastMeetingResourceId } from '@lfx-one/shared/utils';
+import { MeetingDashboardView, MeetingHomeRow, MeetingOccurrence } from '@lfx-one/shared/interfaces';
+import {
+  getCurrentOrNextOccurrence,
+  getMeetingOwnResendQuestion,
+  getMeetingSelfRemovalNotes,
+  getMeetingSelfRemovalQuestion,
+  getPastMeetingResourceId,
+} from '@lfx-one/shared/utils';
 import { environment } from '@environments/environment';
 import { MeetingOwnInviteResendService } from '@services/meeting-own-invite-resend.service';
 import { MeetingSelfInviteService } from '@services/meeting-self-invite.service';
@@ -28,7 +34,7 @@ import { MeetingsHomeStore } from '../../services/meetings-home.store';
 import { MeetingDialogContextComponent } from '../meeting-dialog-context/meeting-dialog-context.component';
 
 /**
- * The ⋯ menu of a meetings home row: Copy Link, and for upcoming meetings Edit Meeting, Resend Invite, Remove Myself or Add Myself, and Delete Meeting.
+ * The ⋯ menu of a meetings home row: Copy Link, and for upcoming meetings Edit Meeting, Resend Invite, Remove Myself or Add Myself, Cancel Occurrence and Delete Meeting.
  * @description Edit, Delete, Resend, Remove and Add follow the legacy meeting card's gates. Feedback is uikit toasts at the bottom centre.
  */
 @Component({
@@ -67,6 +73,10 @@ export class MeetingHomeActionsComponent {
   );
   /** Upcoming only: a past row would delete its whole parent meeting, possibly a live series. */
   protected readonly canDelete: Signal<boolean> = computed(() => this.view() === 'upcoming' && this.row().meeting.organizer === true);
+  /** The row's date of a recurring meeting, else its next one; null hides Cancel Occurrence. */
+  protected readonly cancellableOccurrence: Signal<MeetingOccurrence | null> = computed(() =>
+    this.canDelete() && this.row().meeting.recurrence ? (this.row().occurrence ?? getCurrentOrNextOccurrence(this.row().meeting)) : null
+  );
   /** Registered to this upcoming meeting; an organizer only with a registration of their own (legacy `isRegisteredAttendee`). */
   protected readonly canRemove: Signal<boolean> = this.initCanRemove();
   /** A resend goes to the viewer's own registrant row, so one must exist (legacy `canResendInvite`). */
@@ -122,6 +132,11 @@ export class MeetingHomeActionsComponent {
 
   protected deleteMeeting(): void {
     this.deleteService.delete(this.row());
+  }
+
+  protected cancelOccurrence(): void {
+    const occurrence = this.cancellableOccurrence();
+    if (occurrence) this.deleteService.cancelOccurrence(this.row(), occurrence);
   }
 
   protected refreshInvitation(): void {

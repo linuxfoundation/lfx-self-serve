@@ -21,6 +21,27 @@ function getOperationFromPath(path: string): string {
   ); // Remove trailing underscores
 }
 
+/**
+ * Maps a body-parser error type to a structured API error, or `undefined` for any other error. The
+ * parser's own message is not reused, since it can echo submitted data.
+ */
+function toBodyParserError(type: string, operation: string, path: string): MicroserviceError | undefined {
+  const options = { operation, service: 'body_parser', path };
+  switch (type) {
+    case 'entity.too.large':
+    case 'parameters.too.many':
+      return new MicroserviceError('Request body is too large.', 413, 'PAYLOAD_TOO_LARGE', options);
+    case 'encoding.unsupported':
+    case 'charset.unsupported':
+      return new MicroserviceError('Request body encoding is not supported.', 415, 'UNSUPPORTED_MEDIA_TYPE', options);
+    case 'request.aborted':
+    case 'request.size.invalid':
+      return new MicroserviceError('Request body could not be read.', 400, 'BAD_REQUEST', options);
+    default:
+      return undefined;
+  }
+}
+
 export function apiErrorHandler(error: Error | BaseApiError, req: Request, res: Response, next: NextFunction): void {
   // express-openid-connect's session-write hook (the patched res.end()) can throw this error after
   // headers were already flushed — e.g. SSE controllers that flush before streaming. Clear the
@@ -42,12 +63,20 @@ export function apiErrorHandler(error: Error | BaseApiError, req: Request, res: 
   const lastOp = logger.getLastOperation(req);
   const operation = lastOp?.operation || getOperationFromPath(req.path);
   const startTime = lastOp?.startTime || Date.now();
-  // Parser errors arrive before pino-http; use LoggerService's infrastructure mode in that case.
+  // Errors raised before pino-http have no request logger; use LoggerService's infrastructure mode for those.
   const logRequest = req.log ? req : undefined;
 
   // Body-parser's message and body can contain submitted data; normalize without retaining either.
   if ('type' in error && error.type === 'entity.parse.failed' && 'status' in error && error.status === 400) {
     error = ServiceValidationError.forField('body', 'body must contain valid JSON', { operation });
+  }
+
+  // Body-parser's other refusals keep their 4xx status rather than becoming a 500.
+  if ('type' in error && typeof error.type === 'string' && 'status' in error && typeof error.status === 'number' && error.status >= 400 && error.status < 500) {
+    const bodyParserError = toBodyParserError(error.type, operation, req.path);
+    if (bodyParserError) {
+      error = bodyParserError;
+    }
   }
 
   // Handle our structured API errors
