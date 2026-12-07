@@ -59,7 +59,7 @@ You can see how the selected company takes part in Linux Foundation foundations 
 
 In the **Foundation** lens, board members and executive directors also see the selected company's involvement in one foundation, with a detail panel behind each card. See [Company involvement in a foundation](../dashboards/company-involvement/).
 
-Your own signed agreements, as a contributor, are on the [CLAs](../account/my-clas/) tab under Profile & Account. They are a different page.
+Your own signed agreements, as a contributor, are on the [CLAs](../account/my-clas/) page in Account & Settings. They are a different page.
 
 ## Who can use the Company lens?
 
