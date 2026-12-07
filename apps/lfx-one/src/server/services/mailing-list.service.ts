@@ -388,13 +388,18 @@ export class MailingListService {
    * Updates an existing mailing list
    */
   public async updateMailingList(req: Request, mailingListId: string, data: Partial<CreateMailingListRequest>): Promise<GroupsIOMailingList> {
+    // Upstream keeps the committee of an update that omits committee_uid, and JSON null reads as omitted there.
+    // A caller that sends committee_uid: null means no committee, so unlink it with the empty string upstream
+    // accepts for that.
+    const body = data.committee_uid === null ? { ...data, committee_uid: '' } : data;
+
     const updatedMailingList = await this.microserviceProxy.proxyRequest<GroupsIOMailingList>(
       req,
       'LFX_V2_SERVICE',
       `/groupsio/mailing-lists/${mailingListId}`,
       'PUT',
       undefined,
-      data
+      body
     );
 
     logger.debug(req, 'update_mailing_list', 'Mailing list updated successfully', {
