@@ -85,7 +85,7 @@
               <lfx-button
                 [label]="'Open ' + voteLabel.singular"
                 [loading]="submitting()"
-                [disabled]="confirmingOpenVote() || !meetsVoterMinimum()"
+                [disabled]="confirmingOpenVote() || blocksOpenForVoterMinimum()"
                 severity="info"
                 (onClick)="onSubmit()"
                 data-testid="vote-manage-submit-btn">

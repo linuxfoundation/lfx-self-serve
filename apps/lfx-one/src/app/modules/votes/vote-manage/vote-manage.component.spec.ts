@@ -2078,16 +2078,45 @@ describe('VoteManageComponent', () => {
       it.each([
         [3, 3, 'Lower Seats to fill or choose a group with more voters.'],
         [2, 2, 'Choose a group with more voters.'],
-      ])('explains a voter shortfall with %s seats and %s voters when an edited draft is opened', async (seats, count, action) => {
-        getCommitteeMembers.mockReturnValue(of(members(count)));
+      ])('explains a voter shortfall from the Review button with %s seats and %s voters', async (seats, count, action) => {
+        const eligibleMembers$ = new Subject<CommitteeMember[]>();
+        getCommitteeMembers.mockReturnValue(eligibleMembers$);
         setRouteMode(VOTE_UID);
+        setQueryParams({ step: '3' });
         fetchVote.mockReturnValue(of(meekVote({ num_winners: seats })));
-        const fixture = TestBed.createComponent(StateOnlyVoteManageComponent);
+        const fixture = TestBed.createComponent(VoteManageComponent);
         await TestBed.inject(ApplicationRef).whenStable();
+        fixture.detectChanges();
+        const component = fixture.componentInstance;
+        const button = fixture.nativeElement.querySelector('[data-testid="vote-manage-submit-btn"] button') as HTMLButtonElement;
 
-        fixture.componentInstance.onSubmit();
+        expect(button).not.toBeNull();
+        expect(component.eligibleVoterCountState().status).toBe('loading');
+        expect(button.disabled).toBe(true);
+        button.click();
+        expect(messageAdd).not.toHaveBeenCalledWith(expect.objectContaining({ summary: 'Cannot open vote' }));
+
+        eligibleMembers$.next(members(count));
+        eligibleMembers$.complete();
+        await TestBed.inject(ApplicationRef).whenStable();
+        fixture.detectChanges();
+        expect(component.meetsVoterMinimum()).toBe(false);
+        expect(button.disabled).toBe(false);
+
+        component.confirmingOpenVote.set(true);
+        fixture.detectChanges();
+        expect(button.disabled).toBe(true);
+        component.confirmingOpenVote.set(false);
+        component.submitting.set(true);
+        fixture.detectChanges();
+        expect(button.disabled).toBe(true);
+        component.submitting.set(false);
+        fixture.detectChanges();
+        button.click();
 
         expect(voteServiceMock.updateVote).not.toHaveBeenCalled();
+        expect(voteServiceMock.enableVote).not.toHaveBeenCalled();
+        expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith([], { queryParams: { step: 1 }, queryParamsHandling: 'merge' });
         expect(messageAdd).toHaveBeenCalledWith(
           expect.objectContaining({
             summary: 'Cannot open vote',
@@ -2114,6 +2143,7 @@ describe('VoteManageComponent', () => {
         await TestBed.inject(ApplicationRef).whenStable();
 
         expect(fixture.componentInstance.meetsVoterMinimum()).toBe(false);
+        expect(fixture.componentInstance.blocksOpenForVoterMinimum()).toBe(true);
         fixture.componentInstance.onSubmit();
 
         expect(voteServiceMock.updateVote).not.toHaveBeenCalled();

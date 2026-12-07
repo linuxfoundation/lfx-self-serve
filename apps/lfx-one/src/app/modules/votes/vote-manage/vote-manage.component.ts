@@ -158,6 +158,8 @@ export class VoteManageComponent {
   public readonly eligibleVoterCountState: Signal<VoteEligibleVoterCountState> = this.initEligibleVoterCountState();
   /** False while a Condorcet IRV or Meek STV vote's eligible count is loading or below its minimum; a failed count never blocks. */
   public readonly meetsVoterMinimum: Signal<boolean> = this.initMeetsVoterMinimum();
+  /** Loaded Meek STV shortfalls reach onSubmit for an explanation; loading and other methods stay blocked. */
+  public readonly blocksOpenForVoterMinimum: Signal<boolean> = this.initBlocksOpenForVoterMinimum();
   /** Step 2 warning naming the Meek STV questions that need more options than seats (#6630); null otherwise. */
   public readonly seatsOptionsMessage: Signal<string | null> = this.initSeatsOptionsMessage();
   /** True while step 1's title / description still hold the group-based default seeded into this form (#6104). */
@@ -838,6 +840,13 @@ export class VoteManageComponent {
         return false;
       }
       return status !== 'loaded' || (count ?? 0) >= minimum;
+    });
+  }
+
+  private initBlocksOpenForVoterMinimum(): Signal<boolean> {
+    return computed(() => {
+      const canExplainShortfall = this.formValue()['poll_type'] === PollType.MEEK_STV && this.eligibleVoterCountState().status === 'loaded';
+      return !this.meetsVoterMinimum() && !canExplainShortfall;
     });
   }
 
