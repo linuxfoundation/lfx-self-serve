@@ -52,7 +52,7 @@ Your LFID (Linux Foundation ID) is the same as your **Username**. When a form or
 
 ### Primary email address
 
-Select which of your verified email addresses is primary. Your primary email is used for notifications and account communications. Choosing a new primary email applies immediately — it is saved as soon as you select it, not on **Save Changes**. To add or verify a new address, use the **Settings** tab — see [Settings](../../account/settings/). Changing your primary email doesn't change where meeting invitations go — they stay on their current address. If LFX first asks you to confirm your account, sign in when prompted; you're brought back to **Settings**, where you select your new primary email again to finish.
+Select which of your verified email addresses is primary. Your primary email is used for notifications and account communications. Choosing a new primary email applies immediately — it is saved as soon as you select it, not on **Save Changes**. To add or verify a new address, use the **Settings** tab — see [Settings](../../account/settings/). Changing your primary email doesn't change where meeting invitations go — they stay on their current address. If LFX first asks you to confirm your account, sign in when prompted; you're brought back to **Settings**, where you choose **Make Primary** on your new address to finish.
 
 ### Location information
 
