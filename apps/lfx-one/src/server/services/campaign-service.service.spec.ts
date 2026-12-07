@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // Same shape as access-check.service.spec.ts: the `@lfx-one/shared/*` alias isn't wired into
 // this app's vitest config, so runtime collaborators are mocked. This file's own imports from
 // `@lfx-one/shared/interfaces` are type-only, so esbuild elides them.
-const { proxyRequest, proxyRequestWithResponse, logger, isServerFeatureEnabled } = vi.hoisted(() => ({
+const { proxyRequest, proxyRequestWithResponse, logger, isServerFeatureEnabled, getProjectIdBySlug } = vi.hoisted(() => ({
+  getProjectIdBySlug: vi.fn(),
   proxyRequest: vi.fn(),
   proxyRequestWithResponse: vi.fn(),
   logger: { warning: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn(), success: vi.fn(), startOperation: vi.fn(() => 0) },
@@ -27,6 +28,15 @@ vi.mock('./microservice-proxy.service', () => ({
   MicroserviceProxyService: class {
     public proxyRequest = proxyRequest;
     public proxyRequestWithResponse = proxyRequestWithResponse;
+  },
+}));
+
+// The campaign index is keyed by project UID (#6777): every read resolves the slug first. The fallback
+// answers when a test sets nothing, and survives the resets some describes run.
+const PROJECT_UID = '0f1e2d3c-4b5a-4968-8776-655443322110';
+vi.mock('./project.service', () => ({
+  ProjectService: class {
+    public getProjectIdBySlug = async (...args: unknown[]) => (await getProjectIdBySlug(...args)) ?? { uid: PROJECT_UID, slug: args[1], exists: true };
   },
 }));
 
@@ -4881,9 +4891,20 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
 
     const call = proxyRequest.mock.calls[0];
     expect(call[2]).toBe('/query/resources');
-    // `parent` is the FGA boundary the platform authorizes against; `filters` narrows to the
-    // brief. There is no `brief:<id>` parent ref, so the brief cannot travel as a parent.
-    expect(call[4]).toEqual(expect.objectContaining({ type: 'campaign', parent: 'project:tlf', filters: ['brief_id:b-1'] }));
+    // `parent` is the FGA boundary the platform authorizes against, keyed by the project's UID
+    // (#6777); `filters` narrows to the brief. There is no `brief:<id>` parent ref, so the brief
+    // cannot travel as a parent.
+    expect(getProjectIdBySlug).toHaveBeenCalledWith(req, 'tlf', { unavailableAsMissing: false });
+    expect(call[4]).toEqual(expect.objectContaining({ type: 'campaign', parent: `project:${PROJECT_UID}`, filters: ['brief_id:b-1'] }));
+  });
+
+  it('answers a possibly-stale empty list, without a query, for a slug that names no project', async () => {
+    getProjectIdBySlug.mockResolvedValueOnce({ uid: '', slug: 'gone', exists: false });
+
+    const result = await new CampaignServiceClient().listBriefCampaigns(req, 'gone', 'b-1');
+
+    expect(proxyRequest).not.toHaveBeenCalled();
+    expect(result).toEqual(expect.objectContaining({ campaigns: [], possiblyStale: true }));
   });
 
   // The ticket's one unverified assumption: whether `data.brief_id` is a term field or an analysed

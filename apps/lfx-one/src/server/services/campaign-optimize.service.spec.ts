@@ -3,7 +3,8 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { proxyRequest, proxyRequestWithResponse, logger } = vi.hoisted(() => ({
+const { proxyRequest, proxyRequestWithResponse, logger, getProjectIdBySlug } = vi.hoisted(() => ({
+  getProjectIdBySlug: vi.fn(),
   proxyRequest: vi.fn(),
   proxyRequestWithResponse: vi.fn(),
   logger: { warning: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn(), success: vi.fn(), startOperation: vi.fn(() => 0) },
@@ -16,6 +17,15 @@ vi.mock('./microservice-proxy.service', () => ({
   },
 }));
 vi.mock('./logger.service', () => ({ logger }));
+
+// The campaign index is keyed by project UID (#6777): every read resolves the slug first. The fallback
+// answers when a test sets nothing, and survives the resets some describes run.
+const PROJECT_UID = '0f1e2d3c-4b5a-4968-8776-655443322110';
+vi.mock('./project.service', () => ({
+  ProjectService: class {
+    public getProjectIdBySlug = async (...args: unknown[]) => (await getProjectIdBySlug(...args)) ?? { uid: PROJECT_UID, slug: args[1], exists: true };
+  },
+}));
 
 import {
   CAMPAIGN_ADOPT_OUTCOME_UNCONFIRMED,
@@ -614,13 +624,21 @@ describe('CampaignOptimizeService.listAdoptableBriefs', () => {
 
     const briefs = await new CampaignOptimizeService().listAdoptableBriefs(req, 'tlf');
 
-    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', { type: 'campaign_brief', parent: 'project:tlf' });
+    expect(getProjectIdBySlug).toHaveBeenCalledWith(req, 'tlf', { unavailableAsMissing: false });
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', { type: 'campaign_brief', parent: `project:${PROJECT_UID}` });
     // campaign-service's BriefDoc contract: an ABSENT delivery_type predates the widening and means
     // paid-marketing; email briefs always publish theirs.
     expect(briefs).toEqual([
       { id: 'b-1', eventSlug: 'kubecon', programType: 'events', platforms: ['linkedin-ads'] },
       { id: 'b-2', eventSlug: 'legacy', programType: '', platforms: [] },
     ]);
+  });
+
+  it('lists nothing, without calling the Query Service, for a slug that names no project', async () => {
+    getProjectIdBySlug.mockResolvedValueOnce({ uid: '', slug: 'gone', exists: false });
+
+    await expect(new CampaignOptimizeService().listAdoptableBriefs(req, 'gone')).resolves.toEqual([]);
+    expect(proxyRequest).not.toHaveBeenCalled();
   });
 
   it('refuses an empty project without calling the Query Service', async () => {

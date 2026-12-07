@@ -57,6 +57,7 @@ import type { Request } from 'express';
 
 import { MicroserviceError } from '../errors/microservice.error';
 import { ServiceValidationError } from '../errors/service-validation.error';
+import { campaignIndexParentForSlug } from '../helpers/campaign-index.helper';
 import { getCodeForStatus } from '../helpers/http-status.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
 import { encodePathSegment } from '../helpers/url-validation';
@@ -64,6 +65,7 @@ import { upstreamAnswered } from './campaign-keyword-actions';
 import { asUnconfirmedWriteFailure, readEtag } from './campaign-service.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
+import { ProjectService } from './project.service';
 
 /**
  * Proxies the Optimize tab's campaign-service reads and levers that the BFF did not reach before:
@@ -79,6 +81,7 @@ import { MicroserviceProxyService } from './microservice-proxy.service';
  */
 export class CampaignOptimizeService {
   private readonly microserviceProxy = new MicroserviceProxyService();
+  private readonly projectService = new ProjectService();
 
   /**
    * One platform's audience demographics for the project's OWN campaigns.
@@ -349,12 +352,18 @@ export class CampaignOptimizeService {
         service: 'campaign_optimize_service',
       });
     }
+    // Briefs are indexed under the project's UID, not its slug (#6777).
+    const parent = await campaignIndexParentForSlug(req, this.projectService, projectSlug);
+    if (parent === null) {
+      logger.debug(req, 'list_adoptable_briefs', 'Project slug resolved to no project, so it has no briefs', { projectSlug });
+      return [];
+    }
     const docs = await fetchAllQueryResources<CampaignServiceBriefIndexDoc>(
       req,
       (pageToken) =>
         this.microserviceProxy.proxyRequest<QueryServiceResponse<CampaignServiceBriefIndexDoc>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
           type: 'campaign_brief',
-          parent: `project:${projectSlug}`,
+          parent,
           ...(pageToken && { page_token: pageToken }),
         }),
       { failOnPartial: true }

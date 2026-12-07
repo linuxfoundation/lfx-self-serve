@@ -168,11 +168,13 @@ import type { Request } from 'express';
 import { MicroserviceError } from '../errors/microservice.error';
 import { ServiceValidationError } from '../errors/service-validation.error';
 import { toAudienceStatus } from '../helpers/campaign-audience.helper';
+import { campaignIndexParentForSlug } from '../helpers/campaign-index.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
 import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
 import { displayableErrorCode, upstreamAnswered } from './campaign-keyword-actions';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
+import { ProjectService } from './project.service';
 
 /**
  * The 202 body from `POST /projects/{slug}/briefs/{brief_id}/campaigns`.
@@ -1405,6 +1407,7 @@ function toCreativeSlotGap(entry: CampaignServiceCreativeAssetPlan['gaps'][numbe
 
 export class CampaignServiceClient {
   private readonly microserviceProxy: MicroserviceProxyService;
+  private readonly projectService = new ProjectService();
 
   /**
    * Bounds on the lost-write reconciliation: how many times it reads, how long it waits between
@@ -1435,9 +1438,11 @@ export class CampaignServiceClient {
    * attempt to add one (campaign-service PR #117) was built and withdrawn for exactly that reason.
    * The absent route is a decision, not a gap, so this reads the index instead.
    *
-   * Scoped BOTH ways, and neither is redundant. `parent=project:<slug>` is what the platform
+   * Scoped BOTH ways, and neither is redundant. `parent=project:<uid>` is what the platform
    * applies FGA against — campaign docs carry `AccessCheckRelation: campaign_manager` on that
-   * project — so it is the authorization boundary, not a filter. `filters=brief_id:<id>` narrows
+   * project — so it is the authorization boundary, not a filter. It is the project's UID, resolved
+   * from the slug here, because campaign-service indexes under the UID and platform FGA keys
+   * projects by it: a slug parent matches nothing (#6777). `filters=brief_id:<id>` narrows
    * to the brief, and it has to be a filter rather than a parent because `ParentRefs` is
    * project-scoped only: there is no `brief:<id>` ref to address.
    *
@@ -1451,16 +1456,19 @@ export class CampaignServiceClient {
    * a short list from a complete one, and the missing campaigns are live and spending.
    */
   public async listBriefCampaigns(req: Request, projectSlug: string, briefId: string): Promise<CampaignListResult> {
-    if (projectSlug === '' || briefId === '') {
+    const parent = projectSlug === '' || briefId === '' ? null : await campaignIndexParentForSlug(req, this.projectService, projectSlug);
+    if (parent === null) {
       // Refused rather than defaulted: a query missing either scope would either fail
-      // authorization or, worse, widen past the brief the caller asked about.
+      // authorization or, worse, widen past the brief the caller asked about. A slug that names
+      // no project lands here too: there is no UID to scope the read by (#6777).
       //
       // `possiblyStale: true` on a REFUSAL, which looks odd until you read what the field means to
       // a caller: `false` asserts the empty list is authoritative — that this brief has no
-      // campaigns. Nothing was queried here, so that assertion would be manufactured from a
-      // programming error, and it is exactly the false absence this field exists to prevent. The
-      // HTTP path never reaches this (the controller refuses both blanks first), so this guards
-      // direct callers, where an unqualified "no campaigns" is the most expensive thing to say.
+      // campaigns. Nothing was queried here, so that assertion would be manufactured, and it is
+      // exactly the false absence this field exists to prevent. The HTTP path reaches this only for
+      // a project the slug lookup does not know (the controller refuses both blanks first); the
+      // blank guard is for direct callers, where an unqualified "no campaigns" is the most
+      // expensive thing to say.
       return {
         campaigns: [],
         possiblyStale: true,
@@ -1533,7 +1541,7 @@ export class CampaignServiceClient {
       (pageToken) =>
         this.microserviceProxy.proxyRequest<QueryServiceResponse<CampaignIndexDoc>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
           type: 'campaign',
-          parent: `project:${projectSlug}`,
+          parent,
           filters: [`brief_id:${briefId}`],
           ...(pageToken && { page_token: pageToken }),
         }),
