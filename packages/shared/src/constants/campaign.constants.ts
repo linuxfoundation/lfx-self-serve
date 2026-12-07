@@ -3685,7 +3685,7 @@ export const GOOGLE_ADS_MAX_SITELINK_DESCRIPTION_RUNES = 35;
  * Upstream's byte bound on a final URL (`adgroup_ad.go`'s `maxFinalURLBytes`).
  *
  * BYTES, not runes and not UTF-16 units: upstream measures `len(finalURL)` on a Go string, which is
- * its UTF-8 byte length. Mirror it with `new TextEncoder().encode(url).length`.
+ * its UTF-8 byte length. Mirror it with `utf8ByteLength(url)` from `string.utils`.
  *
  * It is also measured on the TAGGED url — upstream appends `utm_source`, `utm_medium` and,
  * when absent, `utm_campaign` and `utm_content` before checking. A guard here therefore cannot be
