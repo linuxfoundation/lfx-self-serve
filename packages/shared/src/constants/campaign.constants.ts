@@ -3594,7 +3594,7 @@ export const GOOGLE_BRIEF_CALLOUT_COUNT = 6;
  * page the extraction step files under the wrong key is still left out.
  */
 export const GOOGLE_BRIEF_OFF_GOAL_SITELINK_PATH =
-  /(?:^|[/_.-])(?:sponsors?(?:hip)?|cfp|call-?for-?(?:papers|proposals|speakers|talks)|submit-?a-?talk|speaker-?submissions?|volunteers?(?:ing)?)(?:$|[/_.-])/i;
+  /(?:^|[/_.-])(?:sponsor(?:s|ships?)?|cfp|call[-_]?for[-_]?(?:papers|proposals|speakers|talks)|submit[-_]?a[-_]?talk|speaker[-_]?submissions?|volunteer(?:s|ing)?)(?:$|[/_.-])/i;
 
 /**
  * Upstream's per-sitelink link-text bound (`assets.go`'s `maxSitelinkTextRunes`), in RUNES.

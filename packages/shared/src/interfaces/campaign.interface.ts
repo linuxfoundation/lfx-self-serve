@@ -1116,7 +1116,8 @@ export interface CampaignBriefOutput {
    * restore path is written to the same rule: it returns `undefined`, never `[]`, for a stored row
    * that carries no list.
    *
-   * Already capped to {@link GOOGLE_ADS_MAX_CALLOUTS} by the generator, which also DROPS an entry
+   * Already capped to `GOOGLE_BRIEF_CALLOUT_COUNT` (six, under the editor's `GOOGLE_ADS_MAX_CALLOUTS`) by the
+   * generator (`shapeGoogleCallouts`), which also DROPS an entry
    * past {@link GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES} rather than shortening it — so the editor never
    * opens holding a list it would refuse the operator for typing, and never holding a phrase cut
    * mid-word that nobody wrote. (The restore path bounds instead, because there the alternative is

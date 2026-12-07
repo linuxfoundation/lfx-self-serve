@@ -11,6 +11,8 @@ describe('isOffGoalSitelinkUrl (B7)', () => {
     ['https://events.example/kubecon/sponsor/', true],
     ['https://events.example/kubecon/sponsors', true],
     ['https://events.example/kubecon/sponsorship-opportunities/', true],
+    ['https://events.example/kubecon/sponsorships/', true],
+    ['https://events.example/kubecon/call_for_papers/', true],
     ['https://events.example/kubecon/program/cfp/', true],
     ['https://events.example/kubecon/call-for-proposals/', true],
     ['https://events.example/kubecon/submit-a-talk', true],

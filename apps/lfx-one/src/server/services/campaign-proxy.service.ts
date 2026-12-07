@@ -13,7 +13,6 @@ import {
   GOOGLE_SEARCH_AD_MIN_LINES,
   GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES,
   GOOGLE_ADS_MAX_FINAL_URL_BYTES,
-  GOOGLE_ADS_MAX_SITELINKS,
   GOOGLE_BRIEF_SITELINK_COUNT,
   GOOGLE_ADS_MAX_SITELINK_TEXT_RUNES,
   GOOGLE_BRIEF_AUDIENCE_APPROACHES,
@@ -3243,7 +3242,7 @@ function sitelinkDestinationKey(url: string): string {
  * is behind a link this code has not read. An operator who wants them has the editor.
  *
  * The list stops at {@link GOOGLE_BRIEF_SITELINK_COUNT} (#6736, B7), the six Google wants for a good
- * ad strength, well under the editor's {@link GOOGLE_ADS_MAX_SITELINKS}; the operator can add more
+ * ad strength, well under the editor's twenty (`GOOGLE_ADS_MAX_SITELINKS`); the operator can add more
  * there. A sponsorship, call-for-papers or volunteer page is left out by its path
  * ({@link isOffGoalSitelinkUrl}), whichever key it was extracted under.
  *

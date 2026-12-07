@@ -5964,7 +5964,7 @@ function asNegativeKeywords(value: unknown): string[] | undefined {
  *
  * Bounded and de-duplicated by the editor's own rules, so a row written by an older or foreign
  * client cannot open the editor holding a list it would refuse the operator for typing. Where the
- * generator's `shapeCallouts` DROPS an over-long entry, this one TRUNCATES it: there the entry is
+ * generator's `shapeGoogleCallouts` (shared `campaign-google-extensions.utils`) DROPS an over-long entry, this one TRUNCATES it: there the entry is
  * one the model just produced and the next candidate can take its place, here it is one the
  * operator typed and the only alternative is losing it.
  */
