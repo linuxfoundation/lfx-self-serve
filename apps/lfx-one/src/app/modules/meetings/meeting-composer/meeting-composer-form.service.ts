@@ -53,6 +53,7 @@ import {
   MeetingRegistrantOperationResult,
   MeetingRegistrantWithState,
   MeetingUserInfo,
+  OccurrenceOverrideInfo,
   PendingAttachment,
   RegistrantPendingChanges,
   UpdateMeetingOccurrenceRequest,
@@ -61,6 +62,7 @@ import {
 import {
   combineDateTime,
   detectBrowserTimezoneOption,
+  formatShortDateInTimezone,
   formatTo12HourInTimezone,
   generateRecurrenceObject,
   generateTempId,
@@ -212,6 +214,35 @@ export class MeetingComposerFormService {
   public readonly recurrenceStartDateMismatch: Signal<boolean> = computed(() => {
     this.revision();
     return !!this.form().errors?.['recurrenceStartDateMismatch'];
+  });
+
+  /**
+   * The series' currently-moved occurrences (single-occurrence overrides), formatted for a
+   * "this series has moved occurrences" warning banner (linuxfoundation/lfx-self-serve-ops#2143).
+   * Only non-cancelled occurrences are listed: a cancelled one is already gone from the series
+   * regardless of what a whole-series save does to it. Empty on create, and for a single-occurrence
+   * edit -- the override there is the point of that edit, not something to warn about. Depends on
+   * `Meeting.occurrences[].overridden`, which only the live ITX detail GET populates today
+   * (linuxfoundation/lfx-v2-meeting-service#386); the indexed query-service payload doesn't carry
+   * it yet (#385 is the list-view half of the same feature), so this stays empty on any surface
+   * hydrating from that payload instead.
+   */
+  public readonly movedOccurrences: Signal<{ occurrenceId: string; originalDate: string; currentDate: string }[]> = computed(() => {
+    const meeting = this.meeting();
+    if (!meeting || this.isOccurrenceEdit()) {
+      return [];
+    }
+    const timezone = meeting.timezone;
+    return getActiveOccurrences(meeting.occurrences ?? [], meeting.cancelled_occurrences)
+      .filter((occurrence): occurrence is MeetingOccurrence & { overridden: OccurrenceOverrideInfo } => !!occurrence.overridden)
+      .map((occurrence) => ({
+        // The template tracks rows by this, not by originalDate + currentDate: those are short,
+        // year-less display strings (e.g. "Jan 15"), so two moved occurrences a year apart can
+        // collide and have one silently dropped by @for's track (PR #6759 review -- Cursor, lfx-one).
+        occurrenceId: occurrence.occurrence_id,
+        originalDate: formatShortDateInTimezone(new Date(occurrence.overridden.original_start_time), timezone),
+        currentDate: formatShortDateInTimezone(new Date(occurrence.start_time), timezone),
+      }));
   });
 
   public readonly attachments = signal<MeetingAttachment[]>([]);
