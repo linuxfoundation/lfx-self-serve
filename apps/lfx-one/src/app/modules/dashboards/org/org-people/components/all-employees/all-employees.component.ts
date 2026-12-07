@@ -829,8 +829,9 @@ export class AllEmployeesComponent {
   }
 
   private initRollUpNotices(): string[] {
-    const current = this.response();
-    const coverage = this.isRollUp() && !this.fetchError() && current.accountId === this.currentAccountId() ? current.rollUp : undefined;
+    if (!this.isRollUp() || this.fetchError()) return [];
+    const accountId = this.currentAccountId();
+    const coverage = [this.response(), this.formerResponse()].find((res) => res.accountId === accountId && res.rollUp)?.rollUp;
     if (!coverage) return [];
     return [...(coverage.excludedCount > 0 ? [ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE] : []), ...(!coverage.complete ? [ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE] : [])];
   }

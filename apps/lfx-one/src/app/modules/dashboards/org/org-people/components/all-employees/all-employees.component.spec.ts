@@ -2455,6 +2455,21 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
       expect(notice).toContain(ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE);
     });
 
+    it('keeps the notice in the Former view when only the current reads fail', async () => {
+      rollUp = { complete: false, excludedCount: 2 };
+      getAllEmployees.mockImplementation(() => snowflake$);
+      getFormerEmployees.mockImplementation(() => of({ ...response([], 0, ROLL_UP), organizations: [ACME, ACME_LABS], rollUp }));
+      await mount('browser', '/?employment=former');
+      snowflake$.error(new Error('current read failed'));
+      live$.error(new Error('current read failed'));
+      await settle();
+
+      expect(el().querySelector('[data-testid="org-people-all-employees-error"]')).toBeNull();
+      const notice = text('org-people-all-employees-roll-up-notice');
+      expect(notice).toContain(ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE);
+      expect(notice).toContain(ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE);
+    });
+
     it('shows no notice when the whole family is served', async () => {
       await mount('browser');
       await settle();
