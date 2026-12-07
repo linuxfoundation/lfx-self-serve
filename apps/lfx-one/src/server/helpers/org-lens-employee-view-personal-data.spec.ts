@@ -8,6 +8,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  ORG_LENS_EMPLOYEE_VIEW_ALLOWED_PATHS,
   ORG_LENS_EMPLOYEE_VIEW_ANALYTICS_OPT_INS,
   ORG_LENS_EMPLOYEE_VIEW_ECOSYSTEM_CARD_KEYS,
   ORG_LENS_EMPLOYEE_VIEW_ENDPOINTS,
@@ -20,6 +21,7 @@ import {
   ORG_LENS_EMPLOYEE_VIEW_REVIEWED_SHAPES,
   ORG_LENS_EMPLOYEE_VIEW_TECHNICAL_CARD_KEYS,
 } from '@lfx-one/shared/constants';
+import type { OrgLensEmployeeViewEndpointTreatment } from '@lfx-one/shared/interfaces';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('./org-lens-read-access.helper', () => ({ getOrgLensViewMode: vi.fn() }));
@@ -161,6 +163,35 @@ describe('lens routes', () => {
     for (const endpoint of ORG_LENS_EMPLOYEE_VIEW_ENDPOINTS) {
       if (endpoint.method !== 'GET') expect(endpoint.treatment).toBe('read-only-refused');
       if (endpoint.treatment === 'blocked') expect(['hidden', 'events', 'training', 'project-detail']).toContain(endpoint.page);
+    }
+  });
+
+  /**
+   * The register says what an employee is served; `ORG_LENS_EMPLOYEE_VIEW_ALLOWED_PATHS` decides it. Nothing
+   * tied the two together, so a row could claim a route is shown while the default-deny allow-list still
+   * refused it — which is exactly what happened when ROI Metrics opened up (#6682). A reader who trusts the
+   * register would then add the path believing its page story had already been reviewed.
+   */
+  it('serves every route the register calls shown, and serves none it refuses', () => {
+    const SHOWN: readonly OrgLensEmployeeViewEndpointTreatment[] = ['counts', 'redacted', 'public-code-only', 'free-text'];
+    /**
+     * Register rows the allow-list refuses anyway. The Technical Influence cards are `blocked-403` by their own
+     * rows above (their rosters name people), and the two generic card routes here were never added to the
+     * allow-list, so the whole `/projects/:slug/cards` surface is refused. The mismatch predates #6682 and errs
+     * towards refusing, so it stays as it is; this list keeps the cross-check honest rather than hiding it.
+     */
+    const REFUSED_DESPITE_THE_REGISTER: readonly string[] = ['/:p/lens/projects/:p/cards/:p', '/:p/lens/projects/:p/cards/:p/roster'];
+    // Register paths are `/:p/lens/...` with every parameter written `:p`; the allow-list matches the path
+    // below the `/lens` mount, with real segments.
+    const underLensMount = (path: string): string => path.replace(/^\/:p\/lens/, '').replace(/:p/g, 'sample-segment');
+
+    for (const endpoint of ORG_LENS_EMPLOYEE_VIEW_ENDPOINTS) {
+      if (endpoint.method !== 'GET') continue;
+      const path = underLensMount(endpoint.path);
+      const served = ORG_LENS_EMPLOYEE_VIEW_ALLOWED_PATHS.some((pattern) => pattern.test(path));
+      const expected = SHOWN.includes(endpoint.treatment) && !REFUSED_DESPITE_THE_REGISTER.includes(endpoint.path);
+
+      expect(served, `${endpoint.path} is "${endpoint.treatment}" in the register but ${served ? 'is' : 'is not'} on the allow-list`).toBe(expected);
     }
   });
 });
