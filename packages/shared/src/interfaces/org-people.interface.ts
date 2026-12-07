@@ -185,7 +185,6 @@ export interface OrgAllEmployeeRow {
    * listed only under the filter's `all`.
    */
   companyEmailStatus?: OrgAllEmployeeCompanyEmailStatus;
-  /** Roll-up only: the company this row belongs to. A person at two companies of the family has one row per company. */
   organization?: OrgLensRowOrganization;
 }
 
@@ -265,20 +264,23 @@ export interface OrgAllEmployeesResponse {
    * Absent when there are none.
    */
   unclassifiedUsernames?: string[];
-  /** Roll-up off-roster read only: {@link unclassifiedUsernames} per company, keyed by account id, so they are matched within their own company. */
   unclassifiedUsernamesByAccount?: Record<string, string[]>;
-  /** Roll-up only: every company of the family the caller can read, for the Company filter. */
   organizations?: OrgLensRowOrganization[];
-  /** Roll-up only: whether the family set is complete, and how many of the caller's organizations were left out. */
   rollUp?: OrgLensRollUpCoverage;
 }
 
-/** The companies one roll-up All Employees read serves (`members`) and offers in its Company filter (`organizations`). */
 export interface OrgPeopleFamilyScope {
   readonly rollUpKey: string;
   readonly members: readonly OrgRollUpSetOrg[];
   readonly organizations: readonly OrgRollUpSetOrg[];
   readonly coverage: OrgLensRollUpCoverage;
+}
+
+export interface OrgPeopleFamilyRosterQuery {
+  readonly range: OrgLensTimeRange | null;
+  readonly filters: OrgCommitFilters;
+  readonly teamMembers: OrgTeamMembersFilter;
+  readonly orgScope: OrgScopeFilter;
 }
 
 // Detail (chevron expand) ----------------------------------------------------

@@ -267,12 +267,6 @@ export class OrgPeopleDirectoryService {
     return (await this.readLive(req, accountId, range, requestedFilters, teamMembers, orgScope)).response;
   }
 
-  /**
-   * {@link getLive}, and whether the company's stored roster was read. `complete` is `false` when the roster was served from
-   * the live sources only (the stored roster or organization scope read failed) or its former employees could not be read:
-   * a family roll-up refuses such a company rather than listing it partially. A cache hit is always complete, since an
-   * incomplete roster is never stored.
-   */
   public async readLive(
     req: Request,
     accountId: string,

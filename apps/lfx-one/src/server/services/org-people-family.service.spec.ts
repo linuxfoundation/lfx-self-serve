@@ -14,10 +14,10 @@ const { getAllEmployees, getFormerEmployees, getCompanyEmailKeys, readLive, read
   logger: { debug: vi.fn(), warning: vi.fn() },
 }));
 
-vi.mock('@lfx-one/shared/constants', () => ({ DEFAULT_ORG_EVENTS_PARTICIPATION: 'all' }));
+vi.mock('@lfx-one/shared/constants', () => ({ DEFAULT_ORG_EVENTS_PARTICIPATION: 'all', ORG_PEOPLE_FAMILY_READ_CONCURRENCY: 2 }));
 vi.mock('@lfx-one/shared/utils', async () => vi.importActual<object>('@lfx-one/shared/utils/org-people-stats.utils'));
 vi.mock('./logger.service', () => ({ logger }));
-// Company-email stamping is the single-company step, covered by its own specs; here it passes each company's roster through.
+vi.mock('./org-people-wire.mapper', () => ({ withCompanyEmailStatus: vi.fn((roster: OrgAllEmployeesResponse) => roster) }));
 vi.mock('../helpers/org-people-company-email.helper', () => ({
   withResolvedCompanyEmailStatus: vi.fn(async (_req: unknown, _service: unknown, _accountId: string, roster: OrgAllEmployeesResponse) => ({
     response: roster,
@@ -35,7 +35,12 @@ import { OrgPeopleFamilyService } from './org-people-family.service';
 const ACME = { uid: '001000000000000AAA', accountId: '001000000000000AAA', name: 'Acme', logoUrl: null };
 const LABS = { uid: '001000000000000BBB', accountId: '001000000000000BBB', name: 'Acme Labs', logoUrl: null };
 const ROLL_UP: OrgLensRollUpScope = { rollUpKey: 'family-001000000000000AAA', rootUid: ACME.uid, members: [LABS, ACME], complete: false, excludedCount: 1 };
-const QUERY = { range: '365d' as const, filters: { projectScope: 'all' as const, commitScope: 'all' as const, metric: 'code' as const }, teamMembers: 'exclude' as const, orgScope: 'insights' as const };
+const QUERY = {
+  range: '365d' as const,
+  filters: { projectScope: 'all' as const, commitScope: 'all' as const, metric: 'code' as const },
+  teamMembers: 'exclude' as const,
+  orgScope: 'insights' as const,
+};
 const req = {} as Request;
 
 function row(personKey: string, name: string, over: Partial<OrgAllEmployeeRow> = {}): OrgAllEmployeeRow {
@@ -211,7 +216,10 @@ describe('OrgPeopleFamilyService', () => {
     });
 
     it('serves a live read from each company directory when every company is complete', async () => {
-      readLive.mockImplementation(async (_req: Request, accountId: string) => ({ response: roster(accountId, [row(`lfid-${accountId}`, 'Dana')]), complete: true }));
+      readLive.mockImplementation(async (_req: Request, accountId: string) => ({
+        response: roster(accountId, [row(`lfid-${accountId}`, 'Dana')]),
+        complete: true,
+      }));
 
       const response = await service.getAllEmployees(req, service.familyScope(ROLL_UP), true, QUERY);
 
@@ -225,7 +233,10 @@ describe('OrgPeopleFamilyService', () => {
 
       const failed = await service.getAllEmployees(req, service.familyScope(ROLL_UP), false, QUERY);
       const unranged = await service.getAllEmployees(req, service.familyScope(ROLL_UP), false, { ...QUERY, range: null });
-      const nonLf = await service.getAllEmployees(req, service.familyScope(ROLL_UP), false, { ...QUERY, filters: { ...QUERY.filters, projectScope: 'non_lf' } });
+      const nonLf = await service.getAllEmployees(req, service.familyScope(ROLL_UP), false, {
+        ...QUERY,
+        filters: { ...QUERY.filters, projectScope: 'non_lf' },
+      });
 
       expect(failed.eventAttendeesTotal).toBeNull();
       expect(failed.stats.eventAttendees).toBe(1);

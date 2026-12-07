@@ -139,12 +139,6 @@ export class OrgPeopleEventAttendeesService {
     };
   }
 
-  /**
-   * A family roll-up's attendees for (range, participation): each participant once across the served companies, counted by
-   * the warehouse's family-wide participant key over the rows the summary counts (Employee match, ended events in the
-   * range). Within one company that key maps 1:1 to the participant, so one company's count is its own summary figure. The
-   * entry is shared only by callers served the same companies: the sorted account ids are part of the key.
-   */
   public async readFamilyAttendeesCount(
     rollUpKey: string,
     accountIds: readonly string[],

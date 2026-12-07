@@ -51,8 +51,9 @@ export const VALID_PEOPLE_TAB_IDS: ReadonlySet<PeopleTabId> = new Set(PEOPLE_TAB
 /** Initial visible-row cap on the All Employees table before "Show All" is clicked. */
 export const ORG_ALL_EMPLOYEES_INITIAL_LIMIT = 30;
 
-/** The All Employees roll-up Company filter: one company of the family, which narrows every row and card to it. */
 export const ORG_PEOPLE_COMPANY_QUERY_PARAM = 'company';
+
+export const ORG_PEOPLE_FAMILY_READ_CONCURRENCY = 4;
 
 /** Display name of a roster row whose stored name is blank or a bracketed placeholder and that carries no address. */
 export const ORG_PEOPLE_UNKNOWN_MEMBER_NAME = 'Unknown member';

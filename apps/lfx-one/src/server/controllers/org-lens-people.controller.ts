@@ -79,7 +79,7 @@ export class OrgLensPeopleController {
     this.familyService = new OrgPeopleFamilyService(this.service, this.directoryService, this.eventAttendeesService);
   }
 
-  /** GET /api/orgs/:orgUid/lens/people/all[?live][&range=30d|90d|365d|730d|all][&projectScope][&commitScope][&metric][&teamMembers=include|exclude][&orgScope=insights|all] — `live` merges the stored Snowflake roster with live committee/key-contact/access sources, matching people on their verified LF username and on email only for records without one (key contacts always match on email); omitted ⇒ Snowflake-only. `range` windows the stored roster, and the commit filters scope it and pick the code count; omitted ⇒ the unranged roster (the reassign pickers' read, and any caller that predates the range), which the commit filters do not apply to. `teamMembers=exclude` (the default) removes CDP team members' code; people with other engagement stay listed (lfx-self-serve#4685). `orgScope=insights` (the default) counts only the Insights organization's code (lfx-self-serve-ops#1219); the unranged roster is not scoped. A family roll-up key reads each served company the same way, narrowed by `company` (lfx-self-serve#6676). */
+  /** GET /api/orgs/:orgUid/lens/people/all[?live][&range=30d|90d|365d|730d|all][&projectScope][&commitScope][&metric][&teamMembers=include|exclude][&orgScope=insights|all] — `live` merges the stored Snowflake roster with live committee/key-contact/access sources, matching people on their verified LF username and on email only for records without one (key contacts always match on email); omitted ⇒ Snowflake-only. `range` windows the stored roster, and the commit filters scope it and pick the code count; omitted ⇒ the unranged roster (the reassign pickers' read, and any caller that predates the range), which the commit filters do not apply to. `teamMembers=exclude` (the default) removes CDP team members' code; people with other engagement stay listed (lfx-self-serve#4685). `orgScope=insights` (the default) counts only the Insights organization's code (lfx-self-serve-ops#1219); the unranged roster is not scoped. */
   public async getAllEmployees(req: Request, res: Response, next: NextFunction): Promise<void> {
     const orgUid = req.params['orgUid'];
     const operation = 'get_org_lens_people_all';
@@ -143,7 +143,7 @@ export class OrgLensPeopleController {
     }
   }
 
-  /** GET /api/orgs/:orgUid/lens/people/former[?range=30d|90d|365d|730d|all][&projectScope][&commitScope][&metric][&teamMembers=include|exclude][&orgScope=insights|all] — the people off the current roster active at the account in the range and project scope (default: the Org Lens default range): former employees (`isFormer`, lfx-self-serve#4311) and people with code credited to the account but no employment row (`isUnclassified`, lfx-self-serve#4730). Never merged into the live directory. A family roll-up key reads each served company, narrowed by `company` (lfx-self-serve#6676). */
+  /** GET /api/orgs/:orgUid/lens/people/former[?range=30d|90d|365d|730d|all][&projectScope][&commitScope][&metric][&teamMembers=include|exclude][&orgScope=insights|all] — the people off the current roster active at the account in the range and project scope (default: the Org Lens default range): former employees (`isFormer`, lfx-self-serve#4311) and people with code credited to the account but no employment row (`isUnclassified`, lfx-self-serve#4730). Never merged into the live directory. */
   public async getFormerEmployees(req: Request, res: Response, next: NextFunction): Promise<void> {
     const orgUid = req.params['orgUid'];
     const operation = 'get_org_lens_people_former';
@@ -692,7 +692,6 @@ export class OrgLensPeopleController {
    * (`undefined`), as does the unranged roster read. A summary that cannot be read gives `null`, which marks the tile unavailable
    * instead of counting something else; it never fails the roster, and it never rejects.
    */
-  /** `/lens/people/all` for a family roll-up key: the same query rules, applied to each served company (see {@link OrgPeopleFamilyService}). */
   private async getFamilyAllEmployees(req: Request, res: Response, rollUpKey: string, live: boolean, operation: string): Promise<void> {
     const scope = await this.familyScope(req, rollUpKey, operation);
     const query = {
@@ -701,7 +700,12 @@ export class OrgLensPeopleController {
       teamMembers: parseOrgTeamMembers(req, operation),
       orgScope: parseOrgScope(req, operation),
     };
-    const startTime = logger.startOperation(req, operation, { roll_up_key: rollUpKey, members: scope.members.length, live, time_range: query.range ?? 'roster' });
+    const startTime = logger.startOperation(req, operation, {
+      roll_up_key: rollUpKey,
+      members: scope.members.length,
+      live,
+      time_range: query.range ?? 'roster',
+    });
 
     const response = await this.familyService.getAllEmployees(req, scope, live, query);
 
@@ -719,7 +723,6 @@ export class OrgLensPeopleController {
     res.json(response);
   }
 
-  /** `/lens/people/former` for a family roll-up key. */
   private async getFamilyFormerEmployees(req: Request, res: Response, rollUpKey: string, operation: string): Promise<void> {
     const scope = await this.familyScope(req, rollUpKey, operation);
     const query = {
@@ -744,10 +747,6 @@ export class OrgLensPeopleController {
     res.json(response);
   }
 
-  /**
-   * The roll-up gate's organizations for this caller, narrowed by the Company filter, which must name one of them. Absent is the
-   * whole family; a repeated or empty value is a 400, never a silent widening.
-   */
   private async familyScope(req: Request, rollUpKey: string, operation: string): Promise<OrgPeopleFamilyScope> {
     const rollUp = await resolveOrgLensRollUp(req, rollUpKey, operation);
     const company = getStrictStringQueryParam(req, ORG_PEOPLE_COMPANY_QUERY_PARAM, operation);

@@ -464,7 +464,6 @@ interface ParticipationFixture {
   /** The row's speaker flag: an ACCEPTED talk credited with an Employee match. */
   speaker?: { verified?: boolean };
   account?: string;
-  /** The family-wide participant key; defaults to `ref`. */
   familyRef?: number;
 }
 
