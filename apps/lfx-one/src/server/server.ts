@@ -4,7 +4,7 @@
 import { APP_BASE_HREF } from '@angular/common';
 import { REQUEST } from '@angular/core';
 import { AngularNodeAppEngine, createNodeRequestHandler, isMainModule, writeResponseToNodeResponse } from '@angular/ssr/node';
-import { GW_EMBED_ROUTE_PREFIXES, GW_EMBED_STYLESHEET_ROUTE } from '@lfx-one/shared/constants';
+import { GW_EMBED_ROUTE_PREFIXES, GW_EMBED_STYLESHEET_ROUTE, LOGGED_URL_MAX_LENGTH } from '@lfx-one/shared/constants';
 import { AuthContext, RuntimeConfig, ServerRequestContext, User } from '@lfx-one/shared/interfaces';
 import { redactLoggedUrl } from '@lfx-one/shared/utils/credential-redaction.utils';
 import express, { NextFunction, Request, Response } from 'express';
@@ -28,6 +28,7 @@ import { applySsrRenderStatus } from './helpers/ssr-render-status.helper';
 import { validateAndSanitizeUrl } from './helpers/url-validation';
 import { AuthenticationError } from './errors';
 import { authMiddleware } from './middleware/auth.middleware';
+import { apiBodyParsers, publicApiBodyParsers } from './middleware/body-parser.middleware';
 import { createBrowserAssetsMiddleware } from './middleware/browser-assets.middleware';
 import { clearIntercomCookies } from './middleware/clear-intercom-cookies.middleware';
 import { redirectLegacyUrls } from './middleware/redirect-legacy-urls.middleware';
@@ -47,6 +48,7 @@ import companiesRouter from './routes/companies.route';
 import documentsRouter from './routes/documents.route';
 import enrollmentRouter from './routes/enrollment.route';
 import eventsRouter from './routes/events.route';
+import { createEventsRegisterHandler } from './routes/events-register.route';
 import formationPipelineRouter from './routes/formation-pipeline.route';
 import formationsRouter from './routes/formations.route';
 import gatewazeRouter from './routes/gatewaze.route';
@@ -180,32 +182,9 @@ app.use(
   })
 );
 
-// /api/gatewaze (gatewaze.route.ts) is excluded from both parsers below. Its proxies forward the
-// request body upstream byte-for-byte and content-type-agnostically (JSON, multipart, or anything
-// else), so they need the raw, unconsumed request stream rather than a parsed body they would have
-// to re-serialize. The parsers run before authMiddleware, so exclusion by path is used here rather
-// than mounting gatewazeRouter "before" them — see its own mount below, after authMiddleware, for
-// the auth-ordering half of this.
-const jsonBodyParser = express.json({ limit: '15mb' });
-const urlencodedBodyParser = express.urlencoded({ extended: true, limit: '15mb' });
-app.use((req: Request, res: Response, next: NextFunction) => {
-  if (isGwProxyPath(gwMountPath(req))) {
-    next();
-    return;
-  }
-  jsonBodyParser(req, res, next);
-});
-app.use((req: Request, res: Response, next: NextFunction) => {
-  if (isGwProxyPath(gwMountPath(req))) {
-    next();
-    return;
-  }
-  urlencodedBodyParser(req, res, next);
-});
-
-// See `attachGwDrainGuard`: /api/gatewaze is excluded from the body parsers above, so a middleware
-// between here and the proxy router that answers on its own (401, 429) would otherwise leave an
-// in-progress upload unread and the connection unable to close.
+// See `attachGwDrainGuard`: /api/gatewaze is excluded from the body parsers (mounted after the rate
+// limiters below), so a middleware between here and the proxy router that answers on its own (401,
+// 429) would otherwise leave an in-progress upload unread and the connection unable to close.
 app.use((req: Request, res: Response, next: NextFunction) => {
   if (isGwProxyPath(gwMountPath(req))) {
     attachGwDrainGuard(req, res);
@@ -418,6 +397,12 @@ app.use(authMiddleware);
 app.use('/public/api/', publicApiRateLimiter);
 app.use('/api/', apiRateLimiter);
 
+// Request bodies are parsed only here: for API routes, after authMiddleware and the rate limiters above,
+// so a request either of them refuses never has its body read. Limiters mounted inside a router run
+// after parsing. No other path reads a body (express-openid-connect parses its own /callback form).
+app.use('/public/api/', publicApiBodyParsers);
+app.use('/api/', apiBodyParsers);
+
 // Vote pages can carry a login-free vote link token in the URL fragment. Browsers never send the fragment, but the
 // document must also never leak the page URL via Referer to anything it links to or loads (#4363).
 app.use('/votes', (_req: Request, res: Response, next: NextFunction) => {
@@ -451,7 +436,7 @@ app.use('/api/organizations', organizationsRouter);
 // second would run the grant lookup there and again on the route that finally handles it.
 app.use('/api/orgs', orgClasRouter);
 app.use('/api/orgs', orgsRouter);
-// CDP companies (LF staff, plus global org admins behind a server switch); every route but
+// CDP companies (LF staff only); every route but
 // `/availability` runs the strict CDP audience gate first.
 app.use('/api/companies', companiesRouter);
 app.use('/api/past-meetings', pastMeetingsRouter);
@@ -511,6 +496,9 @@ app.use('/api/mktg-agents', mktgAgentsRouter);
 // Mounted here, after authMiddleware and the rate limiters above. The proxies stream the raw body,
 // so `isGwProxyPath` gives this mount the body-parser, compression and drain-guard exclusions above.
 app.use('/api/gatewaze', gatewazeRouter);
+
+// Register deep link (#6530): after authMiddleware so sign-in returns to the full URL; cvent/other 302 here, native/mixed fall through to SSR.
+app.get('/events/:slug/register', apiRateLimiter, createEventsRegisterHandler());
 
 app.use('/public/api/*', apiErrorHandler);
 app.use('/api/*', apiErrorHandler);
@@ -673,7 +661,7 @@ app.use('/**', async (req: Request, res: Response, next: NextFunction) => {
       logger.error(req, 'ssr_render', ssrStartTime, error, {
         error_message: error.message,
         code: error.code,
-        url: redactLoggedUrl(req.url, 'http://localhost'),
+        url: redactLoggedUrl(req.url, 'http://localhost').slice(0, LOGGED_URL_MAX_LENGTH),
         method: req.method,
         user_agent: req.get('User-Agent'),
       });

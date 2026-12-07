@@ -420,10 +420,11 @@ export class CommitteeController {
         return;
       }
 
-      // Check if the member ID is provided
-      if (!memberId) {
+      // memberId is interpolated into the upstream request path, so anything other than a UUID is
+      // rejected before it reaches the proxy layer
+      if (!memberId || !isUuid(memberId)) {
         // Create a validation error
-        const validationError = ServiceValidationError.forField('memberId', 'Member ID is required', {
+        const validationError = ServiceValidationError.forField('memberId', 'Member ID must be a valid UUID', {
           operation: 'get_committee_member_by_id',
           service: 'committee_controller',
           path: req.path,
@@ -582,10 +583,11 @@ export class CommitteeController {
     });
 
     try {
-      // Check if the committee ID is provided
-      if (!id) {
+      // id and memberId are interpolated into the upstream request path, so anything other than a
+      // UUID is rejected before it reaches the proxy layer
+      if (!id || !isUuid(id)) {
         // Create a validation error
-        const validationError = ServiceValidationError.forField('id', 'Committee ID is required', {
+        const validationError = ServiceValidationError.forField('id', 'Committee ID must be a valid UUID', {
           operation: 'update_committee_member',
           service: 'committee_controller',
           path: req.path,
@@ -596,10 +598,9 @@ export class CommitteeController {
         return;
       }
 
-      // Check if the member ID is provided
-      if (!memberId) {
+      if (!memberId || !isUuid(memberId)) {
         // Create a validation error
-        const validationError = ServiceValidationError.forField('memberId', 'Member ID is required', {
+        const validationError = ServiceValidationError.forField('memberId', 'Member ID must be a valid UUID', {
           operation: 'update_committee_member',
           service: 'committee_controller',
           path: req.path,
@@ -640,10 +641,11 @@ export class CommitteeController {
     });
 
     try {
-      // Check if the committee ID is provided
-      if (!id) {
+      // id and memberId are interpolated into the upstream request path, so anything other than a
+      // UUID is rejected before it reaches the proxy layer
+      if (!id || !isUuid(id)) {
         // Create a validation error
-        const validationError = ServiceValidationError.forField('id', 'Committee ID is required', {
+        const validationError = ServiceValidationError.forField('id', 'Committee ID must be a valid UUID', {
           operation: 'delete_committee_member',
           service: 'committee_controller',
           path: req.path,
@@ -654,10 +656,9 @@ export class CommitteeController {
         return;
       }
 
-      // Check if the member ID is provided
-      if (!memberId) {
+      if (!memberId || !isUuid(memberId)) {
         // Create a validation error
-        const validationError = ServiceValidationError.forField('memberId', 'Member ID is required', {
+        const validationError = ServiceValidationError.forField('memberId', 'Member ID must be a valid UUID', {
           operation: 'delete_committee_member',
           service: 'committee_controller',
           path: req.path,

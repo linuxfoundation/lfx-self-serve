@@ -10,6 +10,7 @@ import type {
   PollType,
   VoteResponseStatus,
   VoteRowParticipationState,
+  VoteSort,
   VoteVoterStatus,
 } from '../enums/poll.enum';
 import type { PaginatedResponse } from './api.interface';
@@ -56,6 +57,24 @@ export interface VoteFilterState {
   group: string | null;
   /** Voting method filter; null or absent means All Voting Types. A missing stored `poll_type` matches {@link PollType.GENERIC}. */
   pollType?: PollType | null;
+  /** List order (#6568); absent means the BFF's canonical recency order. */
+  sort?: VoteSort;
+}
+
+/** One option in the votes table's Sort menu (#6568). */
+export interface VoteSortOption {
+  value: VoteSort;
+  label: string;
+}
+
+/** Custom fields on a Sort menu item, read by its item template (#6568). */
+export interface VoteSortMenuRow {
+  /** Visible option text; the item's `label` is PrimeNG's `aria-label` and also carries the selected state */
+  optionLabel: string;
+  /** `data-testid` for the row, since the template replaces PrimeNG's own item markup */
+  testId: string;
+  /** Whether this option is the current sort */
+  selected: boolean;
 }
 
 /**
@@ -1102,6 +1121,8 @@ export interface VoteMajorityQuorumStatus {
   met: boolean;
   /** A quorum is set and turnout has reached it — false when no quorum is set */
   reached: boolean;
+  /** Additional voters needed to reach the quorum (#6486); 0 when reached, when no quorum is set, or with no recipients */
+  votersNeeded: number;
 }
 
 /** Result of judging one Majority question (#6392). */
@@ -1120,6 +1141,8 @@ export interface VoteMajorityQuestionOutcome {
   reason: VoteMajorityNoWinnerReason | null;
   /** Option texts that won or tied; empty when there is no winner */
   winnerTexts: string[];
+  /** Leading option texts in ballot order, set for every outcome including no winner, so a missed threshold can name the leader (#6487) */
+  leaderTexts: string[];
   /** Votes for the leading option */
   leaderVotes: number;
   /** Leading option's share of the votes cast for an option (abstentions excluded), rounded to a whole percent */
@@ -1139,8 +1162,10 @@ export interface VoteResultsOption {
   text: string;
   /** Number of votes received */
   voteCount: number;
-  /** Percentage of total votes (0-100) */
+  /** Share of all responses cast (0-100); on a Majority vote, share of the votes cast for an option, set by applyMajorityOutcomeToQuestions (#6485) */
   percentage: number;
+  /** Unrounded Majority share for bar geometry; other voting methods fall back to percentage. */
+  barPercentage?: number;
   /** Whether this option is the winner (highest votes, no tie) - only for closed votes */
   isWinner: boolean;
   /** Whether this option is tied for the lead - only for closed votes */
@@ -1160,14 +1185,17 @@ export interface VoteResultsQuestion {
   question: string;
   /** Processed options with vote counts and percentages */
   options: VoteResultsOption[];
-  /** Total votes cast for this question */
+  /** Sum of option votes for this question (abstentions excluded) */
   totalVotes: number;
+  /** Majority winning threshold for the bar marker (#6485); null or absent when none */
+  thresholdPercent?: number | null;
 }
 
 /**
  * One-line results summary for a question
  * @description Built by `buildVoteResultsSummary` for the vote detail Overview card, which shows the leading choice
- * instead of the full breakdown; an ended ranked vote's final outcome uses `VoteOverviewOutcome` instead (#6124).
+ * instead of the full breakdown; an ended ranked vote or a closed Majority vote shows its final outcome with `VoteOverviewOutcome`
+ * instead (#6124, #6392).
  */
 export interface VoteResultsSummaryLine {
   /** Question identifier */
@@ -1189,10 +1217,11 @@ export interface VoteOverviewStanding {
 }
 
 /**
- * Method-agnostic final outcome of a ranked question for the vote detail Overview card (#6124)
- * @description Built by `buildCondorcetOverviewOutcome` (Condorcet IRV) or `buildRankedOverviewOutcome` (IRV, Meek STV)
- * and rendered by `lfx-vote-overview-outcome`. `standings` holds only the rows after the winners, capped to
- * `VOTE_OVERVIEW_STANDINGS_LIMIT`; `hiddenCount` is how many more rows the Results tab lists.
+ * Method-agnostic final outcome of a ranked (#6124) or closed Majority (#6392, #6487) question for the vote detail Overview card
+ * @description Built by `buildCondorcetOverviewOutcome` (Condorcet IRV), `buildRankedOverviewOutcome` (IRV, Meek STV) or
+ * `buildMajorityOverviewOutcome` (Majority), and rendered by `lfx-vote-overview-outcome`. `standings` holds only the rows
+ * after the winners, capped to `VOTE_OVERVIEW_STANDINGS_LIMIT` (always empty for Majority); `hiddenCount` is how many more
+ * rows the Results tab lists.
  */
 export interface VoteOverviewOutcome {
   questionId: string;
@@ -1203,6 +1232,8 @@ export interface VoteOverviewOutcome {
   winnerTexts: string[];
   /** How the result was decided; null when there is nothing to explain */
   explanation: string | null;
+  /** Majority no-winner reason shown instead of "No winner could be determined"; unset for ranked outcomes (#6487) */
+  noWinnerText?: string | null;
   standings: VoteOverviewStanding[];
   hiddenCount: number;
 }

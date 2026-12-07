@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, mentee, mentor, program-admin, programs, applications, tasks]
 last_generated: 2026-10-26
-last_updated: 2026-11-09
+last_updated: 2026-12-05
 intercom_collection: Mentorship
 ---
 
@@ -25,7 +25,7 @@ The Mentorship section is where you take part in an LFX Mentorship program. It c
 | **Mentor**        | [app.lfx.dev/mentorship/mentor](https://app.lfx.dev/mentorship/mentor) | Project contributors who review a mentee's work |
 | **Program Admin** | [app.lfx.dev/mentorship/admin](https://app.lfx.dev/mentorship/admin)   | People who administer a project's program       |
 
-A single person can hold more than one role. Each surface is reached on its own and has its own tabs.
+A single person can hold more than one role. Each surface is reached on its own and has its own tabs. Mentor and Program Admin are separate roles: being a mentor on a program doesn't give you access to its Admin area.
 
 ## Navigation
 
@@ -59,14 +59,17 @@ An approved program takes its status from its terms; when more than one fits, th
 
 ## Application status
 
-| Status        | Mentee sees  | Meaning                                  |
-| ------------- | ------------ | ---------------------------------------- |
-| **Pending**   | In Review    | Submitted, awaiting a decision           |
-| **Accepted**  | Accepted     | On the term                              |
-| **Declined**  | Not Selected | Not taken on for this term               |
-| **Withdrawn** | Withdrawn    | Pulled, by the mentee or on their behalf |
-| **Graduated** | Graduated    | Finished the term successfully           |
-| **On Hold**   | On Hold      | Parked by the program                    |
+| Status                 | Mentee sees        | Meaning                                                                     |
+| ---------------------- | ------------------ | --------------------------------------------------------------------------- |
+| **Pending**            | In Review          | Submitted, awaiting a decision                                              |
+| **Accepted**           | Accepted           | On the term                                                                 |
+| **Declined**           | Not Selected       | Not taken on for this term                                                  |
+| **Withdrawn**          | Withdrawn          | Pulled, by the mentee or on their behalf                                    |
+| **Graduated**          | Graduated          | Finished the term successfully                                              |
+| **Dropped out**        | Dropped out        | Left the mentorship or stopped responding; cannot apply again               |
+| **Removed**            | Removed            | Asked by the program to stop due to poor performance; cannot apply again    |
+| **Withdrawn by admin** | Withdrawn by admin | Mentorship ended for a reason outside the mentee's control; can apply again |
+| **On Hold**            | On Hold            | Parked by the program                                                       |
 
 ## Related sections
 

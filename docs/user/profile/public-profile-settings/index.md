@@ -4,7 +4,7 @@ description: Make your LFX profile public or private and choose which sections a
 audience: [all]
 product_area: Profile
 tags: [profile, public-profile, visibility, privacy, settings]
-last_updated: 2026-11-30
+last_updated: 2026-12-05
 intercom_collection: Profile
 ---
 
@@ -12,7 +12,7 @@ Public profile settings control whether your [public profile](../public-profile/
 
 ## Open the settings
 
-1. Sign in to [app.lfx.dev](https://app.lfx.dev) and select [**Profile**](/profile) in the left sidebar.
+1. Sign in to [app.lfx.dev](https://app.lfx.dev) and select [**Profile**](https://app.lfx.dev/profile) in the left sidebar.
 2. On the right side of the page, find the Open Profile card. It shows your public profile link and whether your profile is public or private.
 3. Open the drawer from the card:
    - If your profile is private, the card reads **Show the world what you build**. Select **Make my profile public**.

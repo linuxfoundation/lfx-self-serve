@@ -17,7 +17,8 @@ import type {
 } from '../interfaces/committee.interface';
 import type { GroupsEngagementStats } from '../interfaces/groups-engagement-stats.interface';
 import type { User } from '../interfaces/auth.interface';
-import type { CommitteeMember, CreateCommitteeMemberRequest } from '../interfaces/member.interface';
+import type { CommitteeMember, CreateCommitteeMemberRequest, StagedCommitteeMemberRequest, StagedMemberBatch } from '../interfaces/member.interface';
+import type { UiToastConfig } from '../interfaces/uikit.interface';
 import type { BadgeSeverity, TagSeverity } from '../interfaces/components.interface';
 import type { PersonaType } from '../interfaces/persona.interface';
 import type { StatCardItem } from '../interfaces/stat-card.interface';
@@ -456,6 +457,47 @@ export function getMissingCommitteeMemberRequirements(
   return missing;
 }
 
+/** What a member staged before the group exists still needs: a first and last name, then what the group requires. */
+export function getMissingStagedMemberDetails(
+  member: Pick<CreateCommitteeMemberRequest, 'first_name' | 'last_name' | 'organization' | 'role' | 'voting'>,
+  requirements: Pick<Committee, 'business_email_required' | 'enable_voting'>
+): string[] {
+  const names = member.first_name?.trim() && member.last_name?.trim() ? [] : ['first and last name'];
+  return [...names, ...getMissingCommitteeMemberRequirements(member, requirements)];
+}
+
+/** Splits staged members into bulk-create batches: one notification choice and at most `size` rows each, staging fields removed. */
+export function buildStagedMemberBatches(members: StagedCommitteeMemberRequest[], size: number): StagedMemberBatch[] {
+  const batches: StagedMemberBatch[] = [];
+  for (const skipNotification of [false, true]) {
+    const rows = members
+      .filter((member) => !!member.createOptions?.skipNotification === skipNotification)
+      .map((member) => {
+        const request: StagedCommitteeMemberRequest = { ...member };
+        delete request.createOptions;
+        delete request.isSelfAddition;
+        delete request.importSource;
+        delete request.pendingInviteUids;
+        return request as CreateCommitteeMemberRequest;
+      });
+    for (let start = 0; start < rows.length; start += size) {
+      batches.push({ skipNotification, rows: rows.slice(start, start + size) });
+    }
+  }
+  return batches;
+}
+
+/** Toast after a group is created: a warning naming what failed, otherwise how many members were added. */
+export function getGroupCreatedToast(name: string, total: number, linked: boolean, failed: number): UiToastConfig {
+  const plural = (count: number): string => `${count} member${count === 1 ? '' : 's'}`;
+  const problems = [...(linked ? [] : ['the mailing list couldn’t be linked']), ...(failed ? [`${plural(failed)} couldn’t be added`] : [])];
+  if (problems.length) {
+    return { variant: 'warning', message: 'Group created with problems', description: `“${name}” · ${problems.join(' · ')}` };
+  }
+  const added = total - failed;
+  return { variant: 'dark', message: 'Group created', description: `“${name}” · ${added ? `${plural(added)} added` : 'no members yet'}` };
+}
+
 // ── My Groups card grid (LFXV2-1715) ────────────────────────────────────────
 
 /**
@@ -752,4 +794,10 @@ function resolveActiveMembersSubLine(stats: GroupsEngagementStats | null, baseSu
 /** Whether a group of this category can grant its members Social Listening (Board only for now). */
 export function canGroupGrantSocialListening(category: string | null | undefined): boolean {
   return !!category && SOCIAL_LISTENING_GROUP_CATEGORIES.includes(category);
+}
+
+/** The viewer's role label on the groups page: `Member` when they have no role, empty when they are not a member. */
+export function getGroupRoleLabel(role: CommitteeMemberRole | 'Member' | undefined): string {
+  if (!role) return '';
+  return role === CommitteeMemberRole.NONE ? 'Member' : role;
 }

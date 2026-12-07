@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { containCss, NAME_PREFIX, SCOPE } from './lib/contain-gw-embed-css.mjs';
+import { ContainCssLimitError, containCss, NAME_PREFIX, SCOPE } from './lib/contain-gw-embed-css.mjs';
 
 /**
  * The embed's stylesheet is authored for a page it owns outright. These assertions are what stops
@@ -131,6 +131,36 @@ describe('containCss', () => {
     expect(css).toContain('animation-name: enter-from');
   });
 
+  it('treats keyframe names as literal identifiers, not patterns', () => {
+    // The stylesheet comes from upstream, so a name is text to compare. `a.c` must not match `abc`.
+    const { css } = containCss('@keyframes a.c { to { opacity: 1 } } .x { animation: abc 1s; }');
+
+    expect(css).toContain('animation: abc 1s');
+  });
+
+  it('renames a reference to a keyframe name with non-ASCII characters', () => {
+    const { css } = containCss('@keyframes fade-é { to { opacity: 1 } } .x { animation: fade-é 1s; }');
+
+    expect(css).toContain(`animation: ${NAME_PREFIX}fade-é 1s`);
+  });
+
+  it('leaves a long declaration alone when keyframe names hold pattern syntax', () => {
+    const subject = 'a'.repeat(10_000);
+    const { css } = containCss(`@keyframes (a*)*b { to { opacity: 1 } } @keyframes a[ { } .x { animation: ${subject} 1s; }`);
+
+    expect(css).toContain(`animation: ${subject} 1s`);
+  });
+
+  it('renames every reference when a sheet defines many keyframes', () => {
+    const count = 2_000;
+    const sheet = Array.from({ length: count }, (_, i) => `@keyframes k${i} { to { opacity: 1 } } .c${i} { animation: k${i} 1s, other 2s; }`).join('\n');
+
+    const { css } = containCss(sheet);
+
+    expect(css).toContain(`animation: ${NAME_PREFIX}k0 1s, other 2s`);
+    expect(css).toContain(`animation: ${NAME_PREFIX}k${count - 1} 1s, other 2s`);
+  });
+
   it('leaves keyframe steps alone', () => {
     const { css } = containCss('@keyframes spin { from { opacity: 0 } to { opacity: 1 } }');
 
@@ -151,6 +181,19 @@ describe('containCss', () => {
     const { css } = containCss('.a { font-size: 0.875rem; }');
 
     expect(css).toContain('font-size: 12.25px');
+  });
+
+  it('rebases signed and fractional rem values', () => {
+    const { css } = containCss('.a { margin: -0.5rem .5rem 1.25rem; }');
+
+    expect(css).toContain('margin: -7px 7px 17.5px');
+  });
+
+  it('reads a long run of digits once when rem does not follow it', () => {
+    const digits = '1'.repeat(200_000);
+    const { css } = containCss(`.a { margin: 1rem ${digits}; }`);
+
+    expect(css).toContain(`margin: 14px ${digits}`);
   });
 
   it('leaves rem inside strings and urls untouched', () => {
@@ -246,6 +289,34 @@ describe('containCss', () => {
 
       expect(css).not.toMatch(/(^|})\s*(html|body|:root)[.:[]/);
     });
+  });
+
+  it('scopes up to maxSelectors selectors and refuses a sheet with more', () => {
+    const sheet = '.a, .b { color: red } .c { color: blue }';
+
+    expect(containCss(sheet, { maxSelectors: 3 }).stats.rules).toBe(2);
+    expect(() => containCss(sheet, { maxSelectors: 2 })).toThrow(ContainCssLimitError);
+  });
+
+  it('does not count keyframe steps or @font-face toward maxSelectors', () => {
+    const sheet = '@keyframes k { from { opacity: 0 } to { opacity: 1 } } @font-face { font-family: x } .a { color: red }';
+
+    expect(containCss(sheet, { maxSelectors: 1 }).stats.rules).toBe(1);
+  });
+
+  it('accepts up to maxStatements braces and semicolons and refuses more before parsing', () => {
+    const sheet = '.a { color: red; } .b { color: blue; }';
+
+    expect(containCss(sheet, { maxStatements: 4 }).stats.rules).toBe(2);
+    expect(() => containCss(sheet, { maxStatements: 3 })).toThrow(ContainCssLimitError);
+  });
+
+  it('counts comments toward maxStatements, since each one becomes a node', () => {
+    expect(() => containCss(`${'/**/'.repeat(5)}.a {}`, { maxStatements: 3 })).toThrow(ContainCssLimitError);
+  });
+
+  it('checks maxStatements before parsing, so a sheet over it is refused even when malformed', () => {
+    expect(() => containCss('.a { color: red; ;', { maxStatements: 2 })).toThrow(ContainCssLimitError);
   });
 
   it('is idempotent, so re-running the build step cannot double-scope', () => {

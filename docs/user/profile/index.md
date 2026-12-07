@@ -4,7 +4,7 @@ description: Your Profile page in LFX Self Serve — your photo, name, role and 
 audience: [all]
 product_area: Profile
 tags: [profile, about-me, photo, recognitions, badges, involvement, groups, public-profile, visibility]
-last_updated: 2026-12-02
+last_updated: 2026-12-05
 intercom_collection: Profile
 ---
 
@@ -34,8 +34,8 @@ All authenticated users have a profile. Every user can view and edit their own p
 
 Go to **app.lfx.dev**. In the left sidebar, the card with your name has two links:
 
-- [**Profile**](/profile) opens your Profile page.
-- [**Account & Settings**](/account) opens the Account & Settings landing page, which lists every account and settings page. See [Account](../account/).
+- [**Profile**](https://app.lfx.dev/profile) opens your Profile page.
+- [**Account & Settings**](https://app.lfx.dev/account) opens the Account & Settings landing page, which lists every account and settings page. See [Account](../account/).
 
 The **Settings** item in your account menu also opens Account & Settings.
 
@@ -57,19 +57,19 @@ If you have no job title or company yet, select **Add job title and company**. I
 
 Below the header, the page has three sections. Each has a **Missing a …?** hint (hover or focus it for an explanation) and a shortcut on the right.
 
-| Section                                | What it shows                                                                                                                                                                                                                                  | Shortcut                                                        |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| **Recognitions**                       | The badges you have earned through Credly, with a **Speaking** tag on event-speaking badges. Hover or focus a badge for its description and issue date; select it to open it on Credly. Badges you haven't accepted yet are not shown.         | [**Earn badges**](/me/training) opens Training & Certifications |
-| **Foundations & projects involvement** | The projects you take part in, each with your role (**Maintainer** or **Contributor**) and the years you were active, current ones first. Hover or focus a project for your role and dates.                                                    | [**Manage affiliations**](/account/work-history)                |
-| **Group participation**                | The governing boards, technical steering committees and working groups you hold a seat on. Each card shows the foundation or project, the group's type and its member count. Hover or focus a card for your role; select it to open the group. | [**Find groups**](/groups)                                      |
+| Section                                | What it shows                                                                                                                                                                                                                                  | Shortcut                                                                           |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| **Recognitions**                       | The badges you have earned through Credly, with a **Speaking** tag on event-speaking badges. Hover or focus a badge for its description and issue date; select it to open it on Credly. Badges you haven't accepted yet are not shown.         | [**Earn badges**](https://app.lfx.dev/me/training) opens Training & Certifications |
+| **Foundations & projects involvement** | The projects you take part in, each with your role (**Maintainer** or **Contributor**) and the years you were active, current ones first. Hover or focus a project for your role and dates.                                                    | [**Manage affiliations**](https://app.lfx.dev/account/work-history)                |
+| **Group participation**                | The governing boards, technical steering committees and working groups you hold a seat on. Each card shows the foundation or project, the group's type and its member count. Hover or focus a card for your role; select it to open the group. | [**Find groups**](https://app.lfx.dev/groups)                                      |
 
 Each section shows up to nine items (six groups) at first. Select **View all (N)** to see the rest, and **Show less** to collapse it again. A section with nothing to show says so, for example **No badges yet**.
 
-Badges come from Credly, and projects and groups are matched to the emails and accounts on your profile. If something is missing, add the email or account you use in [**Identities**](/account/identities) — see [Identities](../account/identities/).
+Badges come from Credly, and projects and groups are matched to the emails and accounts on your profile. If something is missing, add the email or account you use in [**Identities**](https://app.lfx.dev/account/identities) — see [Identities](../account/identities/).
 
 ### When no activity is found
 
-If all three sections are empty, the page shows **We haven't found any activity for you yet**, with **Add an email** and **Connect GitHub** buttons. Both open [**Identities**](/account/identities), where you add the emails and accounts you use in open source so LFX can match your work to you.
+If all three sections are empty, the page shows **We haven't found any activity for you yet**, with **Add an email** and **Connect GitHub** buttons. Both open [**Identities**](https://app.lfx.dev/account/identities), where you add the emails and accounts you use in open source so LFX can match your work to you.
 
 ### The Open Profile card and links
 
@@ -81,11 +81,11 @@ On screens wider than 1024 pixels, a panel on the right holds the **Open Profile
 
 Below the card are three links:
 
-- **Edit profile** opens [**Personal information**](/account/personal-information) — see [Edit your profile](./edit-profile/).
-- **Manage identities** opens [**Identities**](/account/identities).
-- **Manage affiliations** opens [**Work history & Affiliations**](/account/work-history).
+- **Edit profile** opens [**Personal information**](https://app.lfx.dev/account/personal-information) — see [Edit your profile](./edit-profile/).
+- **Manage identities** opens [**Identities**](https://app.lfx.dev/account/identities).
+- **Manage affiliations** opens [**Work history & Affiliations**](https://app.lfx.dev/account/work-history).
 
-On narrower screens the panel is hidden. Use the sidebar's [**Account & Settings**](/account) link to reach the same pages. The **Open Profile settings** drawer opens only from the card, so use a wider window to change your public profile.
+On narrower screens the panel is hidden. Use the sidebar's [**Account & Settings**](https://app.lfx.dev/account) link to reach the same pages. The **Open Profile settings** drawer opens only from the card, so use a wider window to change your public profile.
 
 ## Your public profile
 

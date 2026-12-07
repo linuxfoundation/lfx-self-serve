@@ -4,7 +4,7 @@ description: Manage your LFX account in Account & Settings — personal informat
 audience: [all]
 product_area: Account
 tags: [account, settings, personal-information, affiliations, identities, linux-com-email, individual-enrollment, cla, transactions, password, developer]
-last_updated: 2026-12-02
+last_updated: 2026-12-05
 intercom_collection: Account
 ---
 
@@ -30,30 +30,30 @@ All authenticated users have an account. Every user can view and manage their ow
 ## Open Account & Settings
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
-2. Select [**Account & Settings**](/account) in the card with your name at the top of the left sidebar, next to **Profile**. You can also open your account menu at the bottom of the sidebar and select **Settings**.
+2. Select [**Account & Settings**](https://app.lfx.dev/account) in the card with your name at the top of the left sidebar, next to **Profile**. You can also open your account menu at the bottom of the sidebar and select **Settings**.
 
 The Open Profile card on the [Profile](../profile/) page links here too: **Edit profile** opens **Personal information**, **Manage identities** opens **Identities**, and **Manage affiliations** opens **Work history & Affiliations**.
 
 ## The landing page
 
-[`/account`](/account) opens a landing page with the heading **Account & Settings** and _Manage your work history, linked identities, agreements, billing and sign-in._ It lists every page under two groups, **Account** and **Settings**. Each row shows the page name and a one-line description. Select a row to open that page.
+[`/account`](https://app.lfx.dev/account) opens a landing page with the heading **Account & Settings** and _Manage your work history, linked identities, agreements, billing and sign-in._ It lists every page under two groups, **Account** and **Settings**. Each row shows the page name and a one-line description. Select a row to open that page.
 
 ## Navigation
 
 Every page keeps the **Account & Settings** heading at the top and a left nav with the same two groups. The current page is highlighted. On a screen 860px wide or narrower, the left nav is replaced by a drop-down list under the page description, with the pages grouped under **Account** and **Settings**. Choose a page from it to open that page.
 
-| Group    | Page                        | Route                                                              | Documentation                                                  |
-| -------- | --------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------- |
-| Account  | Personal information        | [`/account/personal-information`](/account/personal-information)   | [Edit your profile](../profile/edit-profile/)                  |
-| Account  | Work history & Affiliations | [`/account/work-history`](/account/work-history)                   | [Work history & Affiliations](./work-history/)                 |
-| Account  | Identities                  | [`/account/identities`](/account/identities)                       | [Identities](./identities/)                                    |
-| Account  | Linux.com email             | [`/account/linux-email`](/account/linux-email)                     | [Linux.com email](./linux-email/)                              |
-| Account  | Individual Enrollment       | [`/account/individual-enrollment`](/account/individual-enrollment) | [Individual Enrollment](./individual-enrollment/)              |
-| Account  | CLAs                        | [`/account/clas`](/account/clas)                                   | [CLAs](./my-clas/)                                             |
-| Account  | Transactions                | [`/account/transactions`](/account/transactions)                   | [Transactions](./transactions/)                                |
-| Settings | Email settings              | [`/account/email-settings`](/account/email-settings)               | [Settings: Email settings](./settings/#email-settings)         |
-| Settings | Password                    | [`/account/password`](/account/password)                           | [Settings: Password](./settings/#password)                     |
-| Settings | Developer settings          | [`/account/developer-settings`](/account/developer-settings)       | [Settings: Developer settings](./settings/#developer-settings) |
+| Group    | Page                        | Route                                                                                 | Documentation                                                  |
+| -------- | --------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Account  | Personal information        | [`/account/personal-information`](https://app.lfx.dev/account/personal-information)   | [Edit your profile](../profile/edit-profile/)                  |
+| Account  | Work history & Affiliations | [`/account/work-history`](https://app.lfx.dev/account/work-history)                   | [Work history & Affiliations](./work-history/)                 |
+| Account  | Identities                  | [`/account/identities`](https://app.lfx.dev/account/identities)                       | [Identities](./identities/)                                    |
+| Account  | Linux.com email             | [`/account/linux-email`](https://app.lfx.dev/account/linux-email)                     | [Linux.com email](./linux-email/)                              |
+| Account  | Individual Enrollment       | [`/account/individual-enrollment`](https://app.lfx.dev/account/individual-enrollment) | [Individual Enrollment](./individual-enrollment/)              |
+| Account  | CLAs                        | [`/account/clas`](https://app.lfx.dev/account/clas)                                   | [CLAs](./my-clas/)                                             |
+| Account  | Transactions                | [`/account/transactions`](https://app.lfx.dev/account/transactions)                   | [Transactions](./transactions/)                                |
+| Settings | Email settings              | [`/account/email-settings`](https://app.lfx.dev/account/email-settings)               | [Settings: Email settings](./settings/#email-settings)         |
+| Settings | Password                    | [`/account/password`](https://app.lfx.dev/account/password)                           | [Settings: Password](./settings/#password)                     |
+| Settings | Developer settings          | [`/account/developer-settings`](https://app.lfx.dev/account/developer-settings)       | [Settings: Developer settings](./settings/#developer-settings) |
 
 Old links to account pages under `/profile/...`, such as `/profile/identities`, `/profile/clas` or `/profile/settings#password`, open the matching `/account/...` page.
 

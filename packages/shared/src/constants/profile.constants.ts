@@ -572,6 +572,23 @@ export const ACCOUNT_WORK_HISTORY_COPY = {
   startYear: 'Start date year',
   endMonth: 'End date month',
   endYear: 'End date year',
+  affiliationTitle: 'Edit project affiliation(s)',
+  affiliationIntro: 'Your contributions may only be affiliated with one company at a time. Toggle companies on or off and set affiliation period dates below.',
+  affiliationPending:
+    'Your work history is pending verification. Once your work experience has been verified, your companies will appear here for affiliation.',
+  affiliationNoWork:
+    'To affiliate your contributions with a company, first add your work history in the Work Experience section. Companies from your verified work history will appear here for affiliation.',
+  affiliationOverlap: 'Affiliation periods overlap. Contributions can only be affiliated with one company at a time.',
+  affiliationPeriods: 'Affiliation period(s):',
+  affiliationIndependent: 'Time periods without a company are treated as independent contributions.',
+  affiliateWith: 'Affiliate with',
+  addPeriod: 'Add affiliation period',
+  periodStart: 'Start',
+  periodEnd: 'End',
+  periodEndPresent: 'End: Present',
+  startAfterEnd: 'Start date must be before end date',
+  outsideWorkHistory: 'Dates must fall within your work history at',
+  incompleteEnd: 'Select an end date or mark as Present',
 } as const;
 
 /** Copy for the Account & Settings Identities page and its dialogs (#6074). */

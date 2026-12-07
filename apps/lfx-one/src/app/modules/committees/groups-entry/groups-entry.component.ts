@@ -2,18 +2,40 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
-import { afterNextRender, ChangeDetectionStrategy, Component, computed, inject, PLATFORM_ID, signal, Signal, untracked, WritableSignal } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  makeStateKey,
+  PLATFORM_ID,
+  REQUEST,
+  REQUEST_CONTEXT,
+  signal,
+  Signal,
+  TransferState,
+  untracked,
+  WritableSignal,
+} from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { GROUPS_REDESIGN_FLAG } from '@lfx-one/shared/constants';
+import { MeetingPageRedesignDecision, ServerRequestContext } from '@lfx-one/shared/interfaces';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { LensService } from '@services/lens.service';
+import { mirrorOverridesToCookie, readCookieOverride } from '@shared/guards/meeting-page-redesign.guard';
 
 import { CommitteeDashboardComponent } from '../committee-dashboard/committee-dashboard.component';
 import { GroupsRedesignComponent } from '../groups-redesign/groups-redesign.component';
 
+/** The page the server chose for a `/project/groups` or `/foundation/groups` render; read once by the browser. */
+export const GROUPS_LIST_REDESIGN_KEY = makeStateKey<MeetingPageRedesignDecision>('groupsListRedesign');
+
 /**
- * Route entry for `/groups`: the existing dashboard, or the `@defer`-loaded redesign (flag on, Me lens, flat URL).
- * A plain `@defer` block (no hydrate trigger) renders nothing on the server, so the dashboard is rendered directly.
+ * Route entry for the groups lists: the existing dashboard, or the `@defer`-loaded redesign behind the flag.
+ * @description The flat `/groups` shows the redesign in the Me lens only and decides in the browser. `/project/groups` and
+ * `/foundation/groups` decide on the server from `ServerRequestContext.flags` and hand that over in TransferState, so with the
+ * flag off the dashboard still renders on the server. A plain `@defer` block renders nothing on the server.
  */
 @Component({
   selector: 'lfx-groups-entry',
@@ -27,18 +49,38 @@ export class GroupsEntryComponent {
   private readonly lensService = inject(LensService);
   private readonly route = inject(ActivatedRoute);
   private readonly platformId = inject(PLATFORM_ID);
+  private readonly transferState = inject(TransferState);
+  private readonly request = inject(REQUEST, { optional: true });
+  private readonly requestContext = inject(REQUEST_CONTEXT, { optional: true }) as ServerRequestContext | null;
 
-  private readonly isFlatGroupsUrl: boolean = this.route.snapshot.pathFromRoot.flatMap((s) => s.url.map((u) => u.path)).join('/') === 'groups';
-  /** `null` until resolved (always on the server). Non-flat URLs start at `false`, so they render the dashboard at once. Fixed once resolved. */
-  private readonly showRedesign: WritableSignal<boolean | null> = signal(this.isFlatGroupsUrl ? null : false);
+  private readonly path: string = this.route.snapshot.pathFromRoot.flatMap((s) => s.url.map((u) => u.path)).join('/');
+  private readonly isFlatGroupsUrl: boolean = this.path === 'groups';
+  /** The list pages the redesign covers: the Me lens list and the project and foundation lists. */
+  private readonly isListUrl: boolean = this.isFlatGroupsUrl || this.path === 'project/groups' || this.path === 'foundation/groups';
+  /** `null` until resolved (always on the server for the flat URL). Other URLs start at `false`, so they render the dashboard at once. Fixed once resolved. */
+  private readonly showRedesign: WritableSignal<boolean | null> = signal(this.isListUrl ? null : false);
 
   protected readonly view: Signal<'loading' | 'v1' | 'redesign'> = this.initView();
 
   public constructor() {
-    // LaunchDarkly is browser-only: on the server the flat URL stays on the loading state.
-    if (this.isFlatGroupsUrl && isPlatformBrowser(this.platformId)) {
-      afterNextRender(() => void this.resolveFlag());
+    if (!this.isListUrl) return;
+    const browser = isPlatformBrowser(this.platformId);
+    if (!this.isFlatGroupsUrl) {
+      if (!browser) {
+        this.resolve(readCookieOverride(this.request, GROUPS_REDESIGN_FLAG) ?? this.requestContext?.flags?.groupsRedesign ?? false);
+        this.transferState.set(GROUPS_LIST_REDESIGN_KEY, { id: this.path, enabled: this.showRedesign() === true });
+        return;
+      }
+      mirrorOverridesToCookie();
+      const decided = this.transferState.get(GROUPS_LIST_REDESIGN_KEY, null);
+      this.transferState.remove(GROUPS_LIST_REDESIGN_KEY);
+      if (decided?.id === this.path) {
+        this.showRedesign.set(decided.enabled);
+        return;
+      }
     }
+    // LaunchDarkly is browser-only: on the server the flat URL stays on the loading state.
+    if (browser) afterNextRender(() => void this.resolveFlag());
   }
 
   private initView(): Signal<'loading' | 'v1' | 'redesign'> {
@@ -68,7 +110,7 @@ export class GroupsEntryComponent {
   }
 
   private resolve(flagOn: boolean): void {
-    // Read the lens once, untracked: a later lens change must not swap the page.
-    this.showRedesign.set(flagOn && untracked(() => this.lensService.activeLens()) === 'me');
+    // Read the lens once, untracked: a later lens change must not swap the page. The flat URL is the Me lens list only.
+    this.showRedesign.set(flagOn && (!this.isFlatGroupsUrl || untracked(() => this.lensService.activeLens()) === 'me'));
   }
 }

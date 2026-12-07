@@ -79,6 +79,7 @@ describe('MeetingDetailsDrawerComponent', () => {
   let copy: ReturnType<typeof vi.fn>;
   let edit: ReturnType<typeof vi.fn>;
   let cancelOccurrence: ReturnType<typeof vi.fn>;
+  let deleteMeeting: ReturnType<typeof vi.fn>;
   let requestClose: ReturnType<typeof vi.fn<() => void>>;
   let refreshUserMeetings: ReturnType<typeof vi.fn>;
   let refreshUserPastMeetings: ReturnType<typeof vi.fn>;
@@ -97,7 +98,7 @@ describe('MeetingDetailsDrawerComponent', () => {
       providers: [
         { provide: MeetingsHomeStore, useValue: { now, selfInviteOf: () => undefined } },
         { provide: MeetingsHomeEditService, useValue: { edit } },
-        { provide: MeetingsHomeDeleteService, useValue: { cancelOccurrence } },
+        { provide: MeetingsHomeDeleteService, useValue: { cancelOccurrence, delete: deleteMeeting } },
       ],
     });
     const data: MeetingDetailsDrawerData = { row: value, tab, injector: page, open: vi.fn() };
@@ -120,6 +121,7 @@ describe('MeetingDetailsDrawerComponent', () => {
     copy = vi.fn().mockReturnValue(true);
     edit = vi.fn();
     cancelOccurrence = vi.fn(() => of(true));
+    deleteMeeting = vi.fn(() => of(true));
     requestClose = vi.fn<() => void>();
     refreshUserMeetings = vi.fn();
     refreshUserPastMeetings = vi.fn();
@@ -526,6 +528,8 @@ describe('MeetingDetailsDrawerComponent', () => {
 
         expect(menuItem('meeting-details-edit')).not.toBeNull();
         expect(menuItem('meeting-details-cancel-occurrence')?.textContent?.trim()).toBe('Cancel Occurrence');
+        // Neutral, as in the row menu; only Delete Meeting is destructive.
+        expect(menuItem('meeting-details-cancel-occurrence')?.getAttribute('variant')).not.toBe('danger');
         menuItem('meeting-details-cancel-occurrence')?.click();
         await settle();
 
@@ -564,6 +568,58 @@ describe('MeetingDetailsDrawerComponent', () => {
       it('is not offered once the date has ended', async () => {
         now.set(new Date('2026-11-06T12:00:00Z'));
         await render(series());
+
+        expect(find('meeting-details-more')).toBeNull();
+      });
+    });
+
+    describe('Delete Meeting', () => {
+      const menuItem = (testId: string): HTMLElement | null =>
+        TestBed.inject(OverlayContainer).getContainerElement().querySelector(`[data-testid="${testId}"]`);
+
+      it.each([
+        [true, 1],
+        [false, 0],
+      ])('deletes the meeting through the page flow and closes only once it is deleted (%s)', async (deleted, closes) => {
+        deleteMeeting.mockReturnValue(of(deleted));
+        const oneOff = row({ ...MEETING, organizer: true });
+        await render(oneOff);
+        await click('meeting-details-more');
+
+        expect(menuItem('meeting-details-delete')?.textContent?.trim()).toBe('Delete Meeting');
+        menuItem('meeting-details-delete')?.click();
+        await settle();
+
+        expect(deleteMeeting).toHaveBeenCalledWith(oneOff, 'drawer');
+        expect(requestClose).toHaveBeenCalledTimes(closes);
+      });
+
+      it('follows Cancel Occurrence on a series', async () => {
+        const occurrence = { occurrence_id: 'occ-1', title: '', start_time: '2026-11-05T18:00:00Z', duration: 60 };
+        await render(
+          row({ ...MEETING, organizer: true, recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 } } as Meeting, {
+            occurrence,
+            occurrenceId: 'occ-1',
+          })
+        );
+        await click('meeting-details-more');
+
+        const ids = [...TestBed.inject(OverlayContainer).getContainerElement().querySelectorAll('[data-testid^="meeting-details-"]')].map((el) =>
+          el.getAttribute('data-testid')
+        );
+        expect(ids.indexOf('meeting-details-cancel-occurrence')).toBeLessThan(ids.indexOf('meeting-details-delete'));
+        expect(ids.indexOf('meeting-details-cancel-occurrence')).toBeGreaterThan(-1);
+      });
+
+      it('is not offered to an invitee', async () => {
+        await render(row({ ...MEETING, organizer: false }));
+
+        expect(find('meeting-details-more')).toBeNull();
+      });
+
+      it('is not offered once the meeting has ended', async () => {
+        now.set(new Date('2026-11-06T12:00:00Z'));
+        await render(row({ ...MEETING, organizer: true }));
 
         expect(find('meeting-details-more')).toBeNull();
       });

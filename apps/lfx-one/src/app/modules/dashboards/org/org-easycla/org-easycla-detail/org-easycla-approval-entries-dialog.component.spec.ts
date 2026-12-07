@@ -5,6 +5,7 @@ import '@angular/compiler';
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { ORG_CLA_APPROVAL_UPDATE_MAX_ENTRIES } from '@lfx-one/shared/constants';
 import type { OrgClaApprovalEntriesDialogData, OrgClaApprovalEntry } from '@lfx-one/shared/interfaces';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -149,28 +150,27 @@ describe('OrgEasyclaApprovalEntriesDialogComponent', () => {
     });
 
     // The row that reaches the cap is added through the button, so the control that has to
-    // disappear is the one that was actually used. The 98 before it go straight to `addRow`:
-    // clicking each re-rendered a form that grew every pass, which cost quadratic time and timed
-    // the test out. `rows.length` is a getter, not a signal, so those direct calls leave this
-    // OnPush component clean until the click marks it — which is the other reason the last one
-    // has to be a real click.
+    // disappear is the one that was actually used. The rows before it go straight to `addRow`, so
+    // the test does not re-render a growing form on every pass. `rows.length` is a getter, not a
+    // signal, so those direct calls leave this OnPush component clean until the click marks it —
+    // which is the other reason the last one has to be a real click.
     it('stops offering more rows at the cap', async () => {
       const fixture = await render(addMode());
-      while (fixture.componentInstance['rows'].length < 99) fixture.componentInstance['addRow']();
+      while (fixture.componentInstance['rows'].length < ORG_CLA_APPROVAL_UPDATE_MAX_ENTRIES - 1) fixture.componentInstance['addRow']();
 
       click(fixture, 'org-easycla-approval-dialog-add-row');
 
-      expect(fixture.componentInstance['rows'].length).toBe(100);
+      expect(fixture.componentInstance['rows'].length).toBe(ORG_CLA_APPROVAL_UPDATE_MAX_ENTRIES);
       expect(fixture.nativeElement.querySelector('[data-testid="org-easycla-approval-dialog-add-row"]')).toBeNull();
     });
 
     it('refuses a further row once the cap is reached', async () => {
       const fixture = await render(addMode());
-      while (fixture.componentInstance['rows'].length < 100) fixture.componentInstance['addRow']();
+      while (fixture.componentInstance['rows'].length < ORG_CLA_APPROVAL_UPDATE_MAX_ENTRIES) fixture.componentInstance['addRow']();
 
       fixture.componentInstance['addRow']();
 
-      expect(fixture.componentInstance['rows'].length).toBe(100);
+      expect(fixture.componentInstance['rows'].length).toBe(ORG_CLA_APPROVAL_UPDATE_MAX_ENTRIES);
     });
   });
 

@@ -11,6 +11,8 @@ export interface UiTabItem {
   label: string;
   /** Optional count shown after the label. */
   count?: number;
+  /** Text the collapsed select's trigger shows instead of the label and count while this tab is chosen, such as `All types`. */
+  selectLabel?: string;
   /** Spoken form of the count, announced as "label, countLabel" (for example `102 meetings`). Use it when the bare number is not enough. */
   countLabel?: string;
   /** Font Awesome class string for an icon before the label, 14px (13px in small default tabs), for example `fa-brands fa-github`. */
@@ -301,10 +303,16 @@ export type UiSwitchSize = UiControlSize;
 export type UiChoiceboxType = 'radio' | 'checkbox';
 
 /** Number of equal columns in a uikit choicebox group. */
-export type UiChoiceboxColumns = 1 | 2 | 3;
+export type UiChoiceboxColumns = 1 | 2 | 3 | 4;
 
 /** Fill of a uikit choicebox's icon chip once the tile is chosen; the chip is neutral until then. */
-export type UiChoiceboxIconTone = 'accent' | 'success' | 'warning' | 'danger' | 'neutral';
+export type UiChoiceboxIconTone = 'accent' | 'success' | 'warning' | 'danger' | 'feature' | 'neutral';
+
+/** Shape of a uikit choicebox's icon chip: `round`, or a `square` tile with 8px corners. */
+export type UiChoiceboxIconShape = 'round' | 'square';
+
+/** `row` puts the chip beside the text; `stacked` puts it above the text, with the control in the top-right corner. */
+export type UiChoiceboxLayout = 'row' | 'stacked';
 
 /** Which side of a uikit choicebox tile holds its radio or checkbox. */
 export type UiChoiceboxControlPosition = 'start' | 'end';

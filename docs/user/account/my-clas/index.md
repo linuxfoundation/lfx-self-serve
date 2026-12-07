@@ -4,7 +4,7 @@ description: View your signed Individual CLAs and your Corporate CLA coverage in
 audience: [all]
 product_area: Account
 tags: [account, cla, easycla, icla, ccla, identities, signing]
-last_updated: 2026-11-30
+last_updated: 2026-12-05
 intercom_collection: Account
 ---
 
@@ -19,10 +19,10 @@ For broader EasyCLA concepts (what a CLA is, project and corporate consoles, tro
 ## Where do I find CLAs?
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
-2. Select [**Account & Settings**](/account) in the card with your name at the top of the left sidebar.
-3. Select **CLAs**, under **Account**, or go directly to [`/account/clas`](/account/clas).
+2. Select [**Account & Settings**](https://app.lfx.dev/account) in the card with your name at the top of the left sidebar.
+3. Select **CLAs**, under **Account**, or go directly to [`/account/clas`](https://app.lfx.dev/account/clas).
 
-Agreements are matched from your signed-in session and your linked [email, GitHub and GitLab identities](/account/identities). You never search or type a project name to see your existing agreements.
+Agreements are matched from your signed-in session and your linked [email, GitHub and GitLab identities](https://app.lfx.dev/account/identities). You never search or type a project name to see your existing agreements.
 
 ## What is the difference between ICLA and CCLA?
 
@@ -49,7 +49,7 @@ When agreements are found, the page shows a table with these columns:
 
 On a narrow screen, the table scrolls sideways.
 
-Under the table, **Missing one? Link your email or GitHub accounts** opens [Identities](/account/identities).
+Under the table, **Missing one? Link your email or GitHub accounts** opens [Identities](https://app.lfx.dev/account/identities).
 
 Agreements that are no longer in force stay on the list with a status that says so, rather than disappearing. That is deliberate: seeing that an agreement was invalidated is more useful than seeing nothing.
 
@@ -60,7 +60,7 @@ If nothing matches your linked identities, you see:
 - **No CLAs on file yet**
 - _We haven’t found any signed ICLAs or CCLA coverage for your linked identities._
 
-Two buttons follow: **Sign CLA** starts [signing a new CLA](#how-do-i-sign-a-new-cla), and **Link identities** opens [Identities](/account/identities). An empty list does not always mean you never signed. See [Why don't my signed CLAs show up?](#why-don-t-my-signed-clas-show-up).
+Two buttons follow: **Sign CLA** starts [signing a new CLA](#how-do-i-sign-a-new-cla), and **Link identities** opens [Identities](https://app.lfx.dev/account/identities). An empty list does not always mean you never signed. See [Why don't my signed CLAs show up?](#why-don-t-my-signed-clas-show-up).
 
 ### What if the list doesn't load?
 
@@ -199,7 +199,7 @@ The CLAs page only finds agreements that match an identity linked to your LFX ac
 
 **What to do:**
 
-1. Open [Identities](/account/identities).
+1. Open [Identities](https://app.lfx.dev/account/identities).
 2. Link the email or GitHub accounts you used when signing. A GitLab account already connected to your profile is matched too; connecting a new GitLab account from Identities is coming soon.
 3. Return to **CLAs**. Linked identities are included on the next load.
 

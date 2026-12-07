@@ -270,6 +270,10 @@
 <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-locations-capability-live">
   {{ googleLocationsCapabilityMessage() }}
 </div>
+<!-- A held "Presence or interest" the request cannot carry (#6557), announced on the same terms; see the visible notice. -->
+<div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-geo-target-type-held-live">
+  {{ googleGeoTargetTypeHeldWarning() }}
+</div>
 
 <!-- Nothing renders in the 'off' state — see briefPersistence. -->
 @switch (briefPersistence().status) {
@@ -574,6 +578,38 @@
                 max="100"
                 class="w-full accent-blue-600"
                 data-testid="implementation-budget-split" />
+            </div>
+          }
+
+          <!-- Create waits for the Google create-capability read (#6655): without its answer the types
+               below hide Demand Gen and Performance Max, and the bidding, languages and negatives are left
+               out of the request, so a create would be a Search-only campaign unlike the plan. -->
+          <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-google-create-capability-live">
+            {{ googleCreateCapabilityMessage() }}
+          </div>
+          @if (googleCreateCapabilityBlock(); as block) {
+            <div
+              class="mt-4 flex flex-col items-start gap-2 rounded-md px-3 py-2 text-xs"
+              [class.bg-gray-50]="block.kind === 'pending'"
+              [class.text-gray-700]="block.kind === 'pending'"
+              [class.bg-amber-50]="block.kind !== 'pending'"
+              [class.text-amber-800]="block.kind !== 'pending'"
+              [attr.data-testid]="'implementation-google-create-capability-' + block.kind">
+              <p class="flex items-center gap-2">
+                @if (block.kind === 'pending') {
+                  <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+                }
+                {{ block.message }}
+              </p>
+              @if (block.kind === 'failed') {
+                <lfx-button
+                  label="Retry"
+                  size="small"
+                  severity="secondary"
+                  [outlined]="true"
+                  (onClick)="retryCreateCapabilities.emit()"
+                  data-testid="implementation-google-create-capability-retry" />
+              }
             </div>
           }
 
@@ -1088,6 +1124,14 @@
               }
             </div>
           }
+
+          <!-- Who these locations reach (#6557): only while this deployment sends it
+               (LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE), on every Google channel. -->
+          @if (googleGeoTargetTypeAvailable()) {
+            <div class="mt-4 border-t border-gray-100 pt-4">
+              <lfx-campaign-google-geo-target-type [value]="googleGeoTargetType()" (valueChange)="onGoogleGeoTargetTypeChange($event)" />
+            </div>
+          }
         </div>
       }
 
@@ -1121,15 +1165,38 @@
                   (onClick)="retryCreateCapabilities.emit()"
                   data-testid="implementation-google-locations-capability-retry" />
               }
-              <lfx-button
-                label="Remove them"
-                size="small"
-                severity="secondary"
-                [outlined]="true"
-                (onClick)="removeHeldGoogleLocationTargets()"
-                data-testid="implementation-google-locations-capability-remove" />
+              <!-- Only where removing them unblocks Create: the Google create gate (#6655) may hold it too. -->
+              @if (block.kind === 'unsupported' || googleCreateCapabilityBlock() === null) {
+                <lfx-button
+                  label="Remove them"
+                  size="small"
+                  severity="secondary"
+                  [outlined]="true"
+                  (onClick)="removeHeldGoogleLocationTargets()"
+                  data-testid="implementation-google-locations-capability-remove" />
+              }
             </div>
           }
+        </div>
+      }
+
+      <!--
+        "Presence or interest" held while the request cannot carry it (#6557): the control is hidden then,
+        and leaving the choice out would create a presence-only campaign, so Create waits until the
+        capability is confirmed or the operator switches to Presence.
+      -->
+      @if (showGoogleSection() && googleGeoTargetTypeHeldWarning(); as warning) {
+        <div
+          class="flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
+          data-testid="implementation-google-geo-target-type-held">
+          <p>{{ warning }}</p>
+          <lfx-button
+            label="Use Presence"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            (onClick)="onGoogleGeoTargetTypeChange('presence')"
+            data-testid="implementation-google-geo-target-type-use-presence" />
         </div>
       }
 
@@ -3458,15 +3525,29 @@
             @if (displayAudiencesAvailable()) {
               @let picker = displayAudiencePickers()[kind];
               @if (picker.status === 'loaded' && picker.audiences.length > 0) {
+                @let typeView = displayAudienceTypeViews()[id];
+                <!-- A user list picker's type filter (#6591), only while its lists still to pick hold more than one kind. It narrows the rows below and nothing else. -->
+                @if (typeView && typeView.options.length > 0) {
+                  <lfx-ui-select
+                    label="List type"
+                    size="small"
+                    [value]="typeView.inEffect"
+                    (valueChange)="onDisplayUserListTypeFilterChange(id, $event)"
+                    [attr.data-testid]="'implementation-display-user-list-type-filter-' + id">
+                    @for (option of typeView.options; track option.value) {
+                      <lfx-ui-option [value]="option.value" [label]="option.label" />
+                    }
+                  </lfx-ui-select>
+                }
                 <lfx-ui-combobox
                   #displayAudienceCombobox
                   [label]="addLabel"
                   placeholder="Search by name"
-                  emptyText="Nothing matches"
+                  [emptyText]="typeView?.emptyText ?? 'Nothing matches'"
                   size="small"
                   (valueChange)="onDisplayAudiencePicked(list, $event, displayAudienceCombobox)"
                   [attr.data-testid]="'implementation-display-audience-picker-' + id">
-                  @for (option of displayAudienceUnpicked()[id] ?? []; track option.resourceName) {
+                  @for (option of typeView?.lists ?? []; track option.resourceName) {
                     <lfx-ui-option [value]="option.resourceName" [label]="option.name" />
                   }
                 </lfx-ui-combobox>
@@ -5745,6 +5826,10 @@
                 class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 data-testid="implementation-reddit-budget" />
               <p class="text-xs text-gray-500" data-testid="implementation-reddit-budget-hint">{{ redditBudgetCopy().hint }}</p>
+              <!-- Reddit's $5 daily minimum for the flight (cs#703): a warning, since campaign-service refuses the create itself. -->
+              @if (redditBudgetFloorWarning(); as floorWarning) {
+                <p class="text-xs text-amber-700" role="status" data-testid="implementation-reddit-budget-floor-warning">{{ floorWarning }}</p>
+              }
               <!-- Budget type, placements, devices and expansion (#6108 row 5), each only on its explicit yes;
                    every control starts on campaign-service's default, which the request leaves out. -->
               <lfx-reddit-delivery
@@ -6996,6 +7081,7 @@
                     Existing campaign returned; nothing new was created.
                   }
                 </p>
+                <p class="text-xs text-gray-600" data-testid="implementation-platform-result-reused-note">{{ pr.reusedNote }}</p>
               }
               @if (outcome === 'nothing-created') {
                 <p class="mt-1 text-xs font-medium text-gray-700" data-testid="implementation-platform-result-nothing-created">

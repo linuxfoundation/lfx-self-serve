@@ -493,6 +493,8 @@ describe('ImplementationTabComponent google location targets held by the capabil
     expect(c['canSubmit']()).toBe(false);
     expect(find('implementation-google-locations-capability-failed')?.textContent).toContain('1 postal-code target and 1 radius target');
     expect(find('implementation-google-locations-capability-live')?.textContent?.trim()).toBe(c['googleLocationsCapabilityMessage']());
+    // The Google create gate holds Create too until the read answers (#6655), so removing would not unblock it.
+    expect(find('implementation-google-locations-capability-remove')).toBeNull();
     (find('implementation-google-locations-capability-retry')?.querySelector('button') as HTMLButtonElement).click();
 
     expect(retried).toHaveBeenCalledTimes(1);
@@ -524,7 +526,7 @@ describe('ImplementationTabComponent google location targets held by the capabil
 
   /** The explicit way past the block: drop the held targets and create with country targeting. */
   it('lets the operator remove the held targets, which unblocks Create', () => {
-    const c = seedHeld(null, 'failed', 'brief-1');
+    const c = seedHeld(false, 'ready', 'brief-1');
 
     (find('implementation-google-locations-capability-remove')?.querySelector('button') as HTMLButtonElement).click();
     fixture.detectChanges();
@@ -556,7 +558,7 @@ describe('ImplementationTabComponent google location targets held by the capabil
   it('keeps radius targets held by the demand-gen channel when the operator removes the postal codes', () => {
     let emitted: CampaignImplementationDraft | undefined;
     fixture.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (emitted = d));
-    const c = seedHeld(null, 'failed', 'brief-1', { includeDemandGen: true });
+    const c = seedHeld(false, 'ready', 'brief-1', { includeDemandGen: true });
 
     (find('implementation-google-locations-capability-remove')?.querySelector('button') as HTMLButtonElement).click();
     fixture.detectChanges();

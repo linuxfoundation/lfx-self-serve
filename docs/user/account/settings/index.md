@@ -4,17 +4,17 @@ description: Manage your email addresses, meeting-invitation email, password, tw
 audience: [all]
 product_area: Account
 tags: [account, settings, email, password, developer, api-token, insights-api, security, meeting-invitations]
-last_updated: 2026-12-02
+last_updated: 2026-12-05
 intercom_collection: Account
 ---
 
 The **Settings** group of **Account & Settings** manages your account security and access credentials. It has three pages:
 
-| Page                                      | Route                                                        | What it holds                                                      |
-| ----------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------ |
-| [Email settings](#email-settings)         | [`/account/email-settings`](/account/email-settings)         | Your email addresses and which one receives meeting invitations    |
-| [Password](#password)                     | [`/account/password`](/account/password)                     | Change your password, send a reset link, two-factor authentication |
-| [Developer settings](#developer-settings) | [`/account/developer-settings`](/account/developer-settings) | Your Personal Access Token and LFX Insights API tokens             |
+| Page                                      | Route                                                                           | What it holds                                                      |
+| ----------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| [Email settings](#email-settings)         | [`/account/email-settings`](https://app.lfx.dev/account/email-settings)         | Your email addresses and which one receives meeting invitations    |
+| [Password](#password)                     | [`/account/password`](https://app.lfx.dev/account/password)                     | Change your password, send a reset link, two-factor authentication |
+| [Developer settings](#developer-settings) | [`/account/developer-settings`](https://app.lfx.dev/account/developer-settings) | Your Personal Access Token and LFX Insights API tokens             |
 
 ## What you can do
 
@@ -27,7 +27,7 @@ The **Settings** group of **Account & Settings** manages your account security a
 ## Open Settings
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
-2. Select [**Account & Settings**](/account) in the card with your name at the top of the left sidebar. You can also open your account menu at the bottom of the sidebar and select **Settings**.
+2. Select [**Account & Settings**](https://app.lfx.dev/account) in the card with your name at the top of the left sidebar. You can also open your account menu at the bottom of the sidebar and select **Settings**.
 3. Select **Email settings**, **Password**, or **Developer settings**, under **Settings**.
 
 Old links to the settings sections under `/profile/settings`, such as `/profile/settings#password`, open the matching page.

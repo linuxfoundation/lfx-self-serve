@@ -9,8 +9,8 @@ import { ButtonComponent } from '@components/button/button.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { StatCardGridComponent } from '@components/stat-card-grid/stat-card-grid.component';
 import { PollStatus, VOTE_LABEL, VOTES_PAGE_WALK_LIMIT } from '@lfx-one/shared';
-import { MY_VOTES_STATS_WINDOW_DAYS, VOTE_INVITATION_COUNT_REFRESH_MS, VOTES_STATS_WINDOW_DAYS } from '@lfx-one/shared/constants';
-import { PollType, VoteResponseStatus } from '@lfx-one/shared/enums';
+import { MY_VOTES_STATS_WINDOW_DAYS, VOTE_INVITATION_COUNT_REFRESH_MS, VOTE_SORT_DEFAULT_BY_TAB, VOTES_STATS_WINDOW_DAYS } from '@lfx-one/shared/constants';
+import { PollType, VoteResponseStatus, VoteSort } from '@lfx-one/shared/enums';
 import {
   Committee,
   MyVotesQuickFilter,
@@ -23,6 +23,7 @@ import {
   VoteSummary,
 } from '@lfx-one/shared/interfaces';
 import {
+  compareVotesBySort,
   countVotesByStatus,
   findCursorWalkStartIndex,
   getUserTimezone,
@@ -142,10 +143,13 @@ export class VotesDashboardComponent {
   public showProjectFilter: Signal<boolean> = computed(() => this.isMeLens() && this.personaService.hasProjectRole() && this.projectOptions().length > 1);
 
   // === Filter State ===
-  // Starts on Active so the first management list/count requests match the selected tab.
+  // Starts on Active, and on Active's default sort, so the first management list/count requests match the selected tab.
   protected readonly filters = signal<VoteFilterState>(
-    { search: '', status: PollStatus.ACTIVE, group: null, pollType: null },
-    { equal: (a, b) => a.search === b.search && a.status === b.status && a.group === b.group && (a.pollType ?? null) === (b.pollType ?? null) }
+    { search: '', status: PollStatus.ACTIVE, group: null, pollType: null, sort: VoteSort.CLOSING_SOONEST },
+    {
+      equal: (a, b) =>
+        a.search === b.search && a.status === b.status && a.group === b.group && (a.pollType ?? null) === (b.pollType ?? null) && a.sort === b.sort,
+    }
   );
 
   // === Page Tokens ===
@@ -209,7 +213,7 @@ export class VotesDashboardComponent {
         this.myVotesQuickFilter.set(null);
         // Keep the selected tab and the server filter in step so the list never shows Active while requesting All.
         this.myVotesStatusTab.set(PollStatus.ACTIVE);
-        this.filters.update((state) => ({ ...state, status: PollStatus.ACTIVE }));
+        this.filters.update((state) => this.withStatusTab(state, PollStatus.ACTIVE));
       });
 
     this.initInvitationCountRefresh();
@@ -221,7 +225,7 @@ export class VotesDashboardComponent {
     const scopeChanged = action === 'closing-soon' || this.managementClosingOnly() || this.filters().status !== PollStatus.ACTIVE;
     this.managementClosingOnly.set(action === 'closing-soon' && !this.managementClosingOnly());
     this.myVotesStatusTab.set(PollStatus.ACTIVE);
-    this.filters.update((state) => ({ ...state, status: PollStatus.ACTIVE }));
+    this.filters.update((state) => this.withStatusTab(state, PollStatus.ACTIVE));
     this.pageTokens = [];
     this.currentFirst.set(0);
     if (!scopeChanged) this.fetch$.next();
@@ -245,7 +249,7 @@ export class VotesDashboardComponent {
     this.myVotesQuickFilter.set(null);
     if (this.managementClosingOnly()) {
       this.managementClosingOnly.set(false);
-      this.filters.update((state) => ({ ...state, status: tab === 'all' ? null : (tab as PollStatus) }));
+      this.filters.update((state) => this.withStatusTab(state, tab));
       this.pageTokens = [];
       this.currentFirst.set(0);
     }
@@ -553,7 +557,18 @@ export class VotesDashboardComponent {
   }
 
   private initTotalCount(): Signal<number> {
-    const scope$ = toObservable(this.voteRequestScope);
+    // Ordering does not change membership; avoid draining the index again for a sort-only change.
+    const countScope = computed(() => this.voteRequestScope(), {
+      equal: (a, b) =>
+        a.project === b.project &&
+        a.lens === b.lens &&
+        a.closingOnly === b.closingOnly &&
+        a.filters.search === b.filters.search &&
+        a.filters.status === b.filters.status &&
+        a.filters.group === b.filters.group &&
+        (a.filters.pollType ?? null) === (b.filters.pollType ?? null),
+    });
+    const scope$ = toObservable(countScope);
 
     return toSignal(
       combineLatest([scope$, this.refresh$]).pipe(
@@ -649,7 +664,14 @@ export class VotesDashboardComponent {
           const searchName = this.searchQuery();
           const queryFilters = this.buildFilters();
 
-          return this.fetchVotePage(project.uid, rows, pageIndex, searchName || undefined, queryFilters.length ? queryFilters : undefined).pipe(
+          return this.fetchVotePage(
+            project.uid,
+            rows,
+            pageIndex,
+            searchName || undefined,
+            queryFilters.length ? queryFilters : undefined,
+            filterState.sort
+          ).pipe(
             tap(() => this.loading.set(false)),
             tap((response) => {
               if (this.managementClosingOnly() && response.total_records !== undefined) this.totalRecords.set(response.total_records);
@@ -690,6 +712,12 @@ export class VotesDashboardComponent {
               })
             ),
             map((votes) => (filterState.status ? votes : this.voteService.mergeRecentlyOpenedVotes(votes))),
+            // Carriers can add rows or change a closing-sort status bucket after BFF ordering (#6568).
+            // Reorder only this page; keep indexed page membership/cursors and first-page insertion intact.
+            map((votes) => {
+              const sort = filterState.sort;
+              return sort ? [...votes].sort((a, b) => compareVotesBySort(a, b, sort)) : votes;
+            }),
             catchError(() => {
               this.loading.set(false);
               // A failed background poll keeps the current rows; the new array re-arms the poll so it
@@ -704,13 +732,30 @@ export class VotesDashboardComponent {
   }
 
   /**
+   * Moves the list filter to `tab` in step with the table, whose sort resets to the tab's default only when the tab
+   * changes (#6568). Applying the same rule here keeps one request per tab change instead of a second with the old sort.
+   */
+  private withStatusTab(state: VoteFilterState, tab: string): VoteFilterState {
+    const status = tab === 'all' ? null : (tab as PollStatus);
+    if (status === state.status) return state;
+    return { ...state, status, sort: VOTE_SORT_DEFAULT_BY_TAB[tab] ?? VoteSort.CLOSING_SOONEST };
+  }
+
+  /**
    * Fetches one page of votes. Cursor pagination only returns the *next* page's token, so a direct jump to a page whose
    * token hasn't been collected yet walks forward from the nearest cached token, caching intermediate tokens along the way.
    * The walk is bounded (VOTES_PAGE_WALK_LIMIT, matching the meetings-dashboard cursor walk): on overflow the paginator
    * clamps to the last reached page; on cursor exhaustion (data shrank after tokens were cached) it restarts from page 1
    * with a fresh token chain. HTTP errors propagate to the caller so a failed request is never mistaken for exhaustion.
    */
-  private fetchVotePage(projectUid: string, rows: number, pageIndex: number, searchName?: string, filters?: string[]): Observable<VoteListResponse> {
+  private fetchVotePage(
+    projectUid: string,
+    rows: number,
+    pageIndex: number,
+    searchName?: string,
+    filters?: string[],
+    sort?: VoteSort
+  ): Observable<VoteListResponse> {
     const closingOnly = this.managementClosingOnly();
     const startIndex = findCursorWalkStartIndex(this.pageTokens, pageIndex);
 
@@ -719,7 +764,7 @@ export class VotesDashboardComponent {
 
     const fetchSingle = (index: number): Observable<VoteListResponse> =>
       this.voteService
-        .getVotesByProjectPaginated(projectUid, rows, index > 0 ? this.pageTokens[index - 1] : undefined, searchName, filters, closingOnly || undefined)
+        .getVotesByProjectPaginated(projectUid, rows, index > 0 ? this.pageTokens[index - 1] : undefined, searchName, filters, closingOnly || undefined, sort)
         .pipe(
           tap((response: VoteListResponse) => {
             fetchedIndex = index;

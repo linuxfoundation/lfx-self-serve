@@ -86,7 +86,7 @@ const {
 vi.mock('@lfx-one/shared/utils', async () => {
   // The real GH-1558 comparator — the ordering specs must exercise the service's actual sort, not
   // a stub. Deep importActual avoids the barrel's @angular/common/http graph (compiler shim above).
-  const { compareVotesByRecency, isVoteClosingSoon, computeResultPercentage, partitionVoteSummaryRecipients } =
+  const { compareVotesByRecency, compareVotesBySort, isVoteClosingSoon, isVoteSort, computeResultPercentage, partitionVoteSummaryRecipients } =
     await vi.importActual<typeof import('@lfx-one/shared/utils/vote.utils')>('@lfx-one/shared/utils/vote.utils');
   const { countVotesByStatus, matchesVotePollTypeFilter, normalizePollStatus, normalizeVotePollType, sortCommentResponsesByText } =
     await vi.importActual<typeof import('@lfx-one/shared/utils/poll.utils')>('@lfx-one/shared/utils/poll.utils');
@@ -95,9 +95,11 @@ vi.mock('@lfx-one/shared/utils', async () => {
   return {
     computeIsFoundation,
     compareVotesByRecency,
+    compareVotesBySort,
     computeResultPercentage,
     countVotesByStatus,
     isVoteClosingSoon,
+    isVoteSort,
     matchesVotePollTypeFilter,
     normalizePollStatus,
     normalizeVotePollType,
@@ -1702,6 +1704,79 @@ describe('VoteService', () => {
       await expect(service.getVotes(req, { closing_soon: closingSoon })).rejects.toThrow(ServiceValidationError);
       expect(fetchAllQueryResources).not.toHaveBeenCalled();
       expect(proxyRequest).not.toHaveBeenCalled();
+    });
+
+    it.each(['bogus', '', 'CLOSING_SOONEST', ['closing_soonest'], ['closing_soonest', 'created_newest'], {}])(
+      'rejects an unrecognized sort before any upstream work: %j',
+      async (sort) => {
+        const error = await service.getVotes(req, { sort }).catch((err: unknown) => err);
+        expect(error).toBeInstanceOf(ServiceValidationError);
+        expect((error as ServiceValidationError).statusCode).toBe(400);
+        expect((error as ServiceValidationError).validationErrors).toEqual([expect.objectContaining({ field: 'sort' })]);
+        expect(fetchAllQueryResources).not.toHaveBeenCalled();
+        expect(proxyRequest).not.toHaveBeenCalled();
+      }
+    );
+
+    describe('sort (#6568)', () => {
+      // Drained in name order across two upstream pages; each sort must reorder the whole set before slicing.
+      const sortRows: IndexedVote[] = [
+        { ...indexRow, vote_uid: 'a-active-late', status: 'active', end_time: '2099-03-01T00:00:00Z', creation_time: '2025-01-01T00:00:00Z' },
+        { ...indexRow, vote_uid: 'b-draft', status: 'disabled', end_time: '2099-01-01T00:00:00Z', creation_time: '2025-06-01T00:00:00Z' },
+        { ...indexRow, vote_uid: 'c-ended', status: 'ended', end_time: '2025-05-01T00:00:00Z', creation_time: '2025-02-01T00:00:00Z' },
+        { ...indexRow, vote_uid: 'd-active-soon', status: 'active', end_time: '2099-02-01T00:00:00Z', creation_time: '2025-03-01T00:00:00Z' },
+      ] as IndexedVote[];
+
+      afterEach(() => {
+        proxyRequest.mockReset();
+        fetchAllQueryResources.mockReset();
+      });
+
+      const readAllPages = async (sort: string): Promise<string[]> => {
+        drainPages();
+        proxyRequest.mockImplementation(async (_req: unknown, _service: unknown, _path: unknown, _method: unknown, params: { page_token?: string }) =>
+          params.page_token
+            ? { resources: sortRows.slice(2).map((data) => ({ data })), page_token: undefined }
+            : { resources: sortRows.slice(0, 2).map((data) => ({ data })), page_token: 'upstream-cursor-2' }
+        );
+        const first = await service.getVotes(req, { parent: `project:${PROJECT_UID}`, sort, page_size: '2' }, { includeProject: false });
+        expect(first.page_token).toBe('offset:2');
+        const second = await service.getVotes(
+          req,
+          { parent: `project:${PROJECT_UID}`, sort, page_size: '2', page_token: first.page_token },
+          { includeProject: false }
+        );
+        expect(second.page_token).toBeUndefined();
+        return [...first.data, ...second.data].map((vote) => vote.uid);
+      };
+
+      it.each([
+        ['closing_soonest', ['d-active-soon', 'a-active-late', 'c-ended', 'b-draft']],
+        ['closing_latest', ['a-active-late', 'd-active-soon', 'c-ended', 'b-draft']],
+        ['created_newest', ['b-draft', 'd-active-soon', 'c-ended', 'a-active-late']],
+        ['created_oldest', ['a-active-late', 'c-ended', 'd-active-soon', 'b-draft']],
+      ])('%s orders the full drained set before slicing pages', async (sort, expected) => {
+        expect(await readAllPages(sort)).toEqual(expected);
+      });
+
+      it('keeps the canonical recency order when sort is absent', async () => {
+        drainPages();
+        proxyRequest.mockResolvedValue({ resources: sortRows.map((data) => ({ data })), page_token: undefined });
+
+        const result = await service.getVotes(req, { parent: `project:${PROJECT_UID}` }, { includeProject: false });
+
+        // Active first by creation_time desc, then the rest by creation_time desc.
+        expect(result.data.map((vote) => vote.uid)).toEqual(['d-active-soon', 'a-active-late', 'b-draft', 'c-ended']);
+      });
+
+      it('never forwards sort upstream', async () => {
+        drainPages();
+        proxyRequest.mockResolvedValue({ resources: [], page_token: undefined });
+
+        await service.getVotes(req, { parent: 'project:abc', sort: 'created_newest' }, { includeProject: false });
+
+        expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', { parent: 'project:abc', type: 'vote', page_size: 1000 });
+      });
     });
 
     it('enriches an index row carrying only project_uid with the canonical project fields', async () => {

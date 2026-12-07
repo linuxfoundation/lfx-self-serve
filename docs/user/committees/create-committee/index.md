@@ -4,7 +4,7 @@ description: How to create a group (committee) in LFX Self Serve with the four-s
 audience: [maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, groups, create, wizard, join-mode, governance]
-last_updated: 2026-11-24
+last_updated: 2026-12-04
 intercom_collection: Committees
 ---
 
@@ -32,13 +32,13 @@ Choose **Newsletter** for a group that receives a newsletter. A newsletter can o
 - **Group Name** (required)
 - **Parent Group** (optional): pick another group to make this one a sub-group. Leave it empty for a top-level group.
 - **Description**
-- **Group Website**: a full URL such as `https://example.com`. This is the same field as **Repository / Website** in Step 3.
+- **Group Website**: a full URL such as `https://example.com`. This is separate from the **Repository** link in Step 3.
 
 ### Step 3: Settings
 
 - **Member Profile Visibility**: **Hidden** or **Basic Profile**. This controls whether people who aren't managers or auditors can see the member list.
 - **How Can People Join the Group?** (join mode): **Open — anyone can join**, **Invite Only — members send invites**, **Apply & Review** (shown on the group as **Apply to Join**), or **Closed — admin adds members**.
-- **Connected Channels**: a **Chat Channel** link (Slack, Discord, or another chat URL) and a **Repository / Website** link. The platform is detected from the URL. Associated mailing lists are added after the group exists, from the group's **Settings** tab.
+- **Connected Channels**: a **Chat Channel** link (Slack, Discord, or another chat URL) and a **Repository** link (GitHub, GitLab, or another repository URL). The platform is detected from the URL. Associated mailing lists are added after the group exists, from the group's **Settings** tab.
 - **Group Features**, each a toggle:
   - **Business Email Required**: members must have a business email address.
   - **Enable Voting** (recommended): lets members vote on group matters.

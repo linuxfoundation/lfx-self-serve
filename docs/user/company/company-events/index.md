@@ -20,7 +20,7 @@ tags:
     roll-up,
     company-family,
   ]
-last_updated: 2026-11-23
+last_updated: 2026-12-04
 intercom_collection: Company
 ---
 
@@ -43,7 +43,7 @@ Job titles are shown only for the company's current employees on the roster, as 
 
 ## Events page
 
-Open **Events** in the Company lens sidebar. The three tiles at the top, **Upcoming Events**, **Past Events** and **Total Events**, follow the filters below, except search, status and the tab you are on.
+Open **Events** in the Company lens sidebar. The three tiles at the top, **Upcoming Events**, **Past Events** and **Total Events**, follow the filters below, except search, status and the tab you are on. **Discover Events** in the page header opens [events.linuxfoundation.org](https://events.linuxfoundation.org/) in a new tab, where you can browse other Linux Foundation events.
 
 | Filter                    | What it does                                                                                                                                                                                    |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -51,6 +51,8 @@ Open **Events** in the Company lens sidebar. The three tiles at the top, **Upcom
 | **Foundation**            | Events of one foundation. The default is **All Foundations**; the list offers the foundations that have events under the current **Show**.                                                      |
 | **Count**                 | **All** (default, registered or attended), **Registered** or **Attended**. It is disabled on the Upcoming tab, where registrations are always counted.                                          |
 | **Show**                  | **My org's activity** (default): events where the company has registrants, a submitted speaker or a sponsorship. **All foundation events** also lists events with no activity from the company. |
+
+Each tab lists events with **Event Name** (opens the event's page in a new tab), **Foundation**, **Date**, **Location**, **Event Attendees**, **Event Speakers** (_Accepted / Submitted_), and **Event Sponsor** (Yes or No). Sort by **Event Name**, **Date** or **Location**. On the **Upcoming** tab an **Action** column offers **Register** (the event's registration page) or **View** (the event's page). Narrow the list with **Search events...** and the status filter: **All Statuses**, **Registered**, **Speaker Submitted**, **Speaker Accepted**, or **Event Sponsor**.
 
 The **Event Attendees** column header and cells explain what the number counts when you point at them. Select an attendee count to open the people behind it.
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { OffsetPaginatedResponse } from './api.interface';
+import type { EventRegistration } from './event-registration.interface';
 import type { OrgEventsParticipation, OrgEventsScope } from './org-events-filters.interface';
 import type { OrgLensTimeRange } from './org-lens-time-range.interface';
 import type { OrgLensRowOrganization } from './org-memberships.interface';
@@ -32,6 +33,8 @@ export interface OrgEvent {
   readonly eventCountry: string | null;
   readonly eventUrl: string | null;
   readonly eventRegistrationUrl: string | null;
+  /** Resolved registration mode and URL (#6530); `eventRegistrationUrl` is kept for compatibility. */
+  readonly registration?: EventRegistration;
   /** Distinct Employee match people for the served `participation` (Upcoming events always count registrations). */
   readonly orgAttendeeCount: number;
   /**

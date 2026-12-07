@@ -115,6 +115,7 @@ import {
   GOOGLE_ADS_MAX_GEO_TARGETS,
   GOOGLE_ADS_MAX_LANGUAGES,
   GOOGLE_DEFAULT_LANGUAGES,
+  GOOGLE_ADS_DEFAULT_GEO_TARGET_TYPE,
   GOOGLE_ADS_MAX_PERFORMANCE_MAX_SEARCH_THEMES,
   GOOGLE_ADS_MAX_PRICE_EXTENSIONS,
   GOOGLE_ADS_MAX_PRICE_OFFERINGS,
@@ -346,6 +347,7 @@ import type {
   GoogleAdsConversionActionOption,
   GoogleConversionActionPickerOption,
   GoogleAdsGender,
+  GoogleAdsGeoTargetType,
   GoogleAdsIncomeRange,
   GoogleAdsObservedDemographic,
   GoogleAdsParentalStatus,
@@ -395,6 +397,8 @@ import type {
   GoogleUserListPickerState,
   GoogleUserListTypeFilter,
   GoogleUserListTypeFilterOption,
+  GoogleUserListTypeFilterView,
+  GoogleAdsAudienceOption,
   GoogleAudiencePickerState,
   LinkedInAccount,
   LinkedInCreateAccountOption,
@@ -467,6 +471,7 @@ import {
   campaignBiddingPayload,
   campaignFlightDays,
   campaignLabelColumns,
+  campaignReusedCampaignNote,
   compactMetaAudienceTargeting,
   copyMetaAudienceTargeting,
   defaultCampaignBiddingDraft,
@@ -479,6 +484,7 @@ import {
   googleAdsDevicesOn,
   googleAdsTextWeight,
   googleAdsToUpperCode,
+  googleBriefEventFacts,
   googleCallExtensionRefusal,
   googleCampaignAudienceSegmentFault,
   googleChannelDeviceAdjustmentRefusedSentence,
@@ -514,6 +520,10 @@ import {
   googleExcludedGeoListRefusal,
   googleExcludedPlacementsRefusal,
   googleGeoLabelsFor,
+  googleGeoTargetTypeField,
+  googleGeoTargetTypeHeldMessage,
+  googleImageAdHeadlineSource,
+  isGoogleAdsGeoTargetType,
   googleObservedDemographicsRefusal,
   googlePerformanceMaxAudienceSignalRefusal,
   googlePerformanceMaxSearchThemesRefusal,
@@ -535,6 +545,8 @@ import {
   googleUserListsOfType,
   googleUserListTypeFilterInEffect,
   googleUserListTypeFilterOptions,
+  googleUserListTypeFilterView,
+  displayPickerChoicesAfterGroupRemoved,
   googleUpperCodeList,
   googleUserListLabel,
   isHttpUrl,
@@ -634,7 +646,9 @@ import {
   redditDemographicsDraftRefusal,
   redditDemographicsField,
   redditBudgetCopy,
+  redditBudgetFloorWarning,
   redditDeliveryField,
+  redditDeliveryInEffect,
   redditDeliveryRefusal,
   redditDraftFields,
   redditDraftRestore,
@@ -702,10 +716,13 @@ import {
   metaBasicsRefusal,
   metaBriefSeed,
   googleBriefBiddingSeed,
+  googleBriefChannelSeed,
   googleBriefGeoSeed,
+  googleCreateCapabilityBlock,
   googleEventConversionActionSeed,
   googleEventConversionSeedPendingFromDraft,
   googleSlotGroupsNotShown,
+  googleStructuredSnippetFromInput,
   metaCreateRefusal,
   metaDraftFields,
   metaDraftRestore,
@@ -795,6 +812,7 @@ import { MetaLeadFormPickerComponent } from '../meta-lead-form-picker/meta-lead-
 import { MetaCarouselEditorComponent } from '../meta-carousel-editor/meta-carousel-editor.component';
 import { CampaignGoogleDemographicsPanelComponent } from '../campaign-google-demographics-panel/campaign-google-demographics-panel.component';
 import { CampaignGoogleExclusionsPanelComponent } from '../campaign-google-exclusions-panel/campaign-google-exclusions-panel.component';
+import { CampaignGoogleGeoTargetTypeComponent } from '../campaign-google-geo-target-type/campaign-google-geo-target-type.component';
 import { CampaignGoogleSearchAdsPanelComponent } from '../campaign-google-search-ads-panel/campaign-google-search-ads-panel.component';
 import { CampaignGoogleTargetingPanelComponent } from '../campaign-google-targeting-panel/campaign-google-targeting-panel.component';
 import { CreativeLibraryUploadComponent } from '../creative-library-upload/creative-library-upload.component';
@@ -807,6 +825,9 @@ import { DisplayAudienceListContextDirective } from './display-audience-list-con
 import { DisplayAudiencesContextDirective } from './display-audiences-context.directive';
 
 type ImplementationStep = 'form' | 'creating' | 'results';
+
+/** A Display picker's rows through its type filter (#6591), with the empty text its combobox shows. */
+type DisplayAudienceTypeView = GoogleUserListTypeFilterView<GoogleAdsAudienceOption> & { emptyText: string };
 
 /**
  * One campaign-service platform result paired with the outcome the row renders, and the
@@ -825,10 +846,12 @@ type PlatformResultRow = CampaignPlatformResult & {
   nextStep: string | null;
   /** The Google Ads UI link for a Google row with an upstream campaign id (`googleAdsCampaignUrl`), else `''`. */
   platformUrl: string;
+  /** For a `reused` row, when the campaign was first created and that this page's settings did not reach it (#6654); else `''`. */
+  reusedNote: string;
 };
 
 /** See `ImplementationTabComponent.platformOutcomes` for why `ok` alone is not the test. */
-function toPlatformResultRow(result: CampaignPlatformResult): PlatformResultRow {
+function toPlatformResultRow(result: CampaignPlatformResult, campaigns: CampaignIndexDoc[] | null): PlatformResultRow {
   const failure = result.error ? describeCampaignDispatchFailure(result.error) : null;
   const displayError = failure?.message ?? result.error ?? null;
   // Pre-create rows only: an id-bearing row has a campaign upstream, and "create again" there is
@@ -837,13 +860,14 @@ function toPlatformResultRow(result: CampaignPlatformResult): PlatformResultRow 
   // A created or orphaned Google row both have a real campaign upstream, so both get the link (#1614):
   // an orphan is the one most in need of being found in the account.
   const platformUrl = result.platform === 'google-ads' ? googleAdsCampaignUrl(result.campaignId) : '';
+  const reusedNote = result.reused === true ? campaignReusedCampaignNote(result.platform, result.campaignId, campaigns) : '';
   if (result.ok) {
-    return { ...result, outcome: 'created', displayError, nextStep, platformUrl };
+    return { ...result, outcome: 'created', displayError, nextStep, platformUrl, reusedNote };
   }
   if (result.campaignId) {
-    return { ...result, outcome: 'orphaned', displayError, nextStep, platformUrl };
+    return { ...result, outcome: 'orphaned', displayError, nextStep, platformUrl, reusedNote };
   }
-  return { ...result, outcome: failure?.nothingCreated ? 'nothing-created' : 'unconfirmed', displayError, nextStep, platformUrl };
+  return { ...result, outcome: failure?.nothingCreated ? 'nothing-created' : 'unconfirmed', displayError, nextStep, platformUrl, reusedNote };
 }
 
 /**
@@ -894,6 +918,7 @@ let linkedInVariantKeySequence = 0;
     MetaCarouselEditorComponent,
     CampaignGoogleDemographicsPanelComponent,
     CampaignGoogleExclusionsPanelComponent,
+    CampaignGoogleGeoTargetTypeComponent,
     CampaignGoogleSearchAdsPanelComponent,
     CampaignGoogleTargetingPanelComponent,
     CreativeLibraryUploadComponent,
@@ -1638,6 +1663,13 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleGeoSearchAvailable = computed<boolean>(() => this.googleGeoSearchEnabled() === true && this.googlePostalGeoAvailable());
 
   /**
+   * Whether this deployment sends Google's location targeting mode (`CampaignListResult.googleGeoTargetTypeEnabled`,
+   * behind `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE`, #6557). `null` (unanswered) and `false` offer no
+   * choice and send none, because the create route refuses the field while the flag is off.
+   */
+  public readonly googleGeoTargetTypeEnabled = input<boolean | null>(null);
+
+  /**
    * Where the create-capability read stands — what tells "still checking" from "the check failed"
    * while a capability is `null`.
    *
@@ -1994,7 +2026,8 @@ export class ImplementationTabComponent implements OnInit {
     startDate: ['', [Validators.required]],
     endDate: ['', [Validators.required]],
     includeSearch: [true],
-    // Search only by default, so the untouched form creates one campaign. On the campaign-service
+    // Search only by default; a brief's planned channels are ticked when it is loaded
+    // (`googleBriefChannelSeed`, #6655). On the campaign-service
     // road any other ticked type is created as its own campaign (`dispatchMultiChannelCreate`),
     // because the BFF emits ONE `googleAdsConfig` with ONE `channel` per create.
     includeDemandGen: [false],
@@ -2278,7 +2311,10 @@ export class ImplementationTabComponent implements OnInit {
    * upstream text, so a match cannot downgrade a real campaign to "nothing was sent". An id-bearing
    * row stays `orphaned` whatever its message says.
    */
-  protected readonly platformOutcomes = computed<PlatformResultRow[]>(() => this.platformResults().map(toPlatformResultRow));
+  protected readonly platformOutcomes = computed<PlatformResultRow[]>(() => {
+    const campaigns = this.briefCampaigns();
+    return this.platformResults().map((result) => toPlatformResultRow(result, campaigns));
+  });
 
   /**
    * Whether ANY platform has a campaign upstream — an orphan counts, per the reasoning above.
@@ -2555,6 +2591,12 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditDelivery = signal<RedditDeliveryDraft>(redditBriefReset().delivery);
   /** The budget box's label and hint: daily only once the budget type is offered and chosen. */
   protected readonly redditBudgetCopy = computed<RedditBudgetCopy>(() => redditBudgetCopy(this.redditDelivery(), this.redditDeliveryCapabilities()));
+  /** The warning under the budget box when the budget is under Reddit's $5 daily minimum for the flight (cs#703), else `null`. */
+  protected readonly redditBudgetFloorWarning = computed<string | null>(() => {
+    const { start, end } = this.googleBudgetInputs();
+    const { budgetType } = redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities());
+    return redditBudgetFloorWarning(this.redditBudgetUsd(), budgetType, start, end, Date.now());
+  });
   /** The Reddit subreddits and countries to exclude (#6108 row 3), kept whatever the capability says; only the request is gated. */
   protected readonly redditTargetingExclusions = signal<RedditTargetingExclusionsDraft>(redditBriefReset().targetingExclusions);
   /** The Reddit regions, cities and DMAs to target (#6108 row 7), kept whatever the capability says; only the request is gated. */
@@ -2985,6 +3027,11 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleExcludedGeoTargets = signal<string[]>([]);
   /** Google's name for each excluded place picked from the location search, by id (#6554). Display only. */
   protected readonly googleExcludedGeoLabels = signal<Record<string, string>>({});
+  /**
+   * Who the Google locations reach, picked in `lfx-campaign-google-geo-target-type` (#6557). Starts at
+   * `presence`, campaign-service's default, which the request leaves out, so leaving it alone changes nothing.
+   */
+  protected readonly googleGeoTargetType = signal<GoogleAdsGeoTargetType>(GOOGLE_ADS_DEFAULT_GEO_TARGET_TYPE);
   /**
    * The ad-group demographics, edited in `lfx-campaign-google-demographics-panel`: income and
    * parental-status exclusions, Search's observed dimensions and Display's positive targeting.
@@ -4542,6 +4589,19 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly biddingCapabilityBlock: Signal<CampaignBiddingCapabilityBlock | null> = this.initBiddingCapabilityBlock();
   /** The always-mounted live region's text for `biddingCapabilityBlock`; `''` when nothing blocks. */
   protected readonly biddingCapabilityMessage = computed(() => this.biddingCapabilityBlock()?.message ?? '');
+  /** Why a Google create waits for the create-capability read (#6655), or `null`; rule in `googleCreateCapabilityBlock`. */
+  protected readonly googleCreateCapabilityBlock = computed<CampaignBiddingCapabilityBlock | null>(() => {
+    const persistence = this.briefPersistence();
+    return googleCreateCapabilityBlock({
+      googleSelected: this.showGoogleSection(),
+      googleCreativeEnabled: this.googleCreativeEnabled(),
+      read: this.createCapabilityRead(),
+      briefSaved: !!persistence.briefId,
+      persistenceOff: persistence.status === 'off' && persistence.briefId === null,
+    });
+  });
+  /** The always-mounted live region's text for `googleCreateCapabilityBlock`; `''` when nothing blocks. */
+  protected readonly googleCreateCapabilityMessage = computed(() => this.googleCreateCapabilityBlock()?.message ?? '');
 
   /**
    * Why Create is blocked for an uploaded Reddit image this tab still holds but cannot send, or
@@ -4852,6 +4912,9 @@ export class ImplementationTabComponent implements OnInit {
     if (!form.endDate.value) return 'Choose an End Date.';
 
     if (googleSelected) {
+      // The capability notice first (#6655): until it answers, the Demand Gen box a brief seeded is
+      // hidden, so "choose a campaign type" would send the operator to tick Search instead.
+      if (this.googleCreateCapabilityBlock() !== null) return 'Google Ads: resolve the campaign type notice.';
       const channels = this.selectedGoogleChannels();
       if (channels.length === 0) return 'Google Ads: choose a campaign type.';
       // Which combinations of Google channels may be submitted depends on WHICH CREATOR runs.
@@ -4912,6 +4975,8 @@ export class ImplementationTabComponent implements OnInit {
     // Postal-code or radius targets the request cannot carry yet. Withholding them would not shrink
     // the campaign but WIDEN it to the event country, so Create waits — see the block's own doc.
     if (googleSelected && this.googleLocationsCapabilityBlock() !== null) return 'Google Ads: resolve the location targeting notice.';
+    // A held "Presence or interest" the request cannot carry (#6557): leaving it out would narrow the campaign.
+    if (googleSelected && this.googleGeoTargetTypeHeldWarning() !== '') return 'Google Ads: resolve the "Presence or interest" notice.';
     // Countries and postal ids together over upstream's cap (`GOOGLE_ADS_MAX_GEO_TARGETS`) — see `googleGeoTargetsOverCap`.
     if (googleSelected && this.googleGeoTargetsOverCap()) return 'Google Ads: too many locations are targeted. Remove some.';
     // An end date before the start, which Google refuses (#4848); the message is under End Date.
@@ -5080,13 +5145,11 @@ export class ImplementationTabComponent implements OnInit {
       return 'Fix the bidding choice of a selected platform.';
     // A retained Manual choice the deployment has not (yet) confirmed it can send: never dropped.
     if (this.biddingCapabilityBlock() !== null) return "Resolve the bidding notice: the Manual bidding choice can't be confirmed yet.";
-    // `googleExtensionsCapabilityBlock` is its sibling on the SAME capability read and is
-    // deliberately NOT a gate here. The difference is what the withholding costs. A withheld Manual
-    // bid changes what the campaign does — it would be created automatic and spend differently from
-    // the choice on screen — so that create waits for the answer. Withheld extensions and search
-    // themes cost only themselves: the campaign created is still the one that was asked for, and the
-    // lists stay in the brief for a later edit. Blocking a create on a stalled capability read for
-    // that is the worse failure, so the create goes ahead and the block says what was left out.
+    // `googleExtensionsCapabilityBlock` is its sibling on the SAME capability read and is not a gate
+    // of its own. While the read has not answered, the Google create gate above already holds every
+    // Google create (#6655). Once it answers `false`, withheld extensions and search themes cost only
+    // themselves: the campaign created is still the one asked for, and the lists stay in the brief,
+    // so the create goes ahead and the block says what was left out.
     // Likewise a retained Reddit image upload: never silently left out of the request.
     if (this.redditImageAssetBlock() !== null) return 'Reddit Ads: resolve the image notice.';
     if (this.metaImageAssetBlock() !== null) return 'Meta Ads: resolve the image notice.';
@@ -5421,6 +5484,24 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googleDemographicExclusionsAvailable = computed(() => this.googleChannelIn(GOOGLE_CHANNELS_WITH_DEMOGRAPHIC_EXCLUSIONS));
   protected readonly googleExcludedGeoTargetsAvailable = computed(() => this.googleBiddingChannel() !== null);
+  /**
+   * Whether the location targeting mode is offered and sent: an explicit yes from the capability, on the
+   * campaign-service road with a Google channel selected (`googleBiddingChannel`). No channel fence, since
+   * campaign-service takes the field on every Google channel.
+   */
+  protected readonly googleGeoTargetTypeAvailable = computed(() => this.googleGeoTargetTypeEnabled() === true && this.googleBiddingChannel() !== null);
+  /**
+   * Why a held "Presence or interest" cannot be sent, or `''` (`googleGeoTargetTypeHeldMessage`). The control
+   * is hidden then, so this notice is how the operator learns of it; Create waits on it, since leaving the
+   * choice out would create a presence-only campaign. One string feeds the notice and the live region.
+   * Quiet until a Google channel is selected (`resolveGoogleChannel`), as `googleLocationsCapabilityBlock` is:
+   * with no channel there is nothing to create yet, and the choice may still send once one is ticked.
+   */
+  protected readonly googleGeoTargetTypeHeldWarning = computed(() =>
+    this.resolveGoogleChannel() === null
+      ? ''
+      : (googleGeoTargetTypeHeldMessage(this.googleGeoTargetType(), this.googleGeoTargetTypeEnabled(), this.googleGeoTargetTypeAvailable()) ?? '')
+  );
   /** The shared age-range refusal, else the gender one — the BFF's order — or `null`; `canSubmit` blocks on it. */
   protected readonly googleDemographicExclusionsError: Signal<string | null> = this.initGoogleDemographicExclusionsError();
   /** Whether each ad-group demographic section shows and is sent: each fenced by the shared channel list the BFF refuses on. */
@@ -5748,6 +5829,16 @@ export class ImplementationTabComponent implements OnInit {
    * template reads a computed rather than filtering per option.
    */
   protected readonly displayAudienceUnpicked: Signal<Partial<Record<string, GoogleAudiencePickerState['audiences']>>> = this.initDisplayAudienceUnpicked();
+  /**
+   * Each Display user list picker's type filter as chosen (#6591), keyed like {@link displayAudienceUnpicked}. A
+   * view choice only: it is not drafted or sent, and it narrows the rows offered, never the picks.
+   */
+  protected readonly displayUserListTypeFilters = signal<Partial<Record<string, GoogleUserListTypeFilter>>>({});
+  /**
+   * Each Display picker's rows through its type filter (#6591), keyed like {@link displayAudienceUnpicked}, with the
+   * combobox's empty text. Only user lists carry a list type, so the other kinds' pickers offer no filter and keep every row.
+   */
+  protected readonly displayAudienceTypeViews: Signal<Partial<Record<string, DisplayAudienceTypeView>>> = this.initDisplayAudienceTypeViews();
   /** The interest search box (#5262): Google's interest taxonomy is larger than one read returns, so it is searched by name. */
   protected readonly displayInterestSearchForm = this.fb.nonNullable.group({ q: '' });
   /** The interest search last asked for; `''` reads the first entries by name. */
@@ -7655,6 +7746,11 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  protected onGoogleGeoTargetTypeChange(type: GoogleAdsGeoTargetType): void {
+    this.googleGeoTargetType.set(type);
+    this.emitDraft();
+  }
+
   protected onGoogleSearchPath1Change(path: string): void {
     this.googleSearchPath1.set(path);
     this.emitDraft();
@@ -7752,6 +7848,14 @@ export class ImplementationTabComponent implements OnInit {
   protected onGoogleAudienceSegmentsRemoveAll(): void {
     this.googleAudienceSegments.set([]);
     this.emitDraft();
+  }
+  /**
+   * A Display user list picker's type filter select (#6591). Only a value that picker offers is taken, so it can
+   * never narrow to a group its lists do not hold; the picks are left as they are.
+   */
+  protected onDisplayUserListTypeFilterChange(id: string, value: string | null): void {
+    const option = this.displayAudienceTypeViews()[id]?.options.find((candidate) => candidate.value === value);
+    this.displayUserListTypeFilters.update((filters) => ({ ...filters, [id]: option?.value ?? GOOGLE_USER_LIST_TYPE_FILTER_ALL.value }));
   }
   /**
    * The type filter's select (#6558). Only an offered value is taken, so the select can never set a group the
@@ -7896,34 +8000,13 @@ export class ImplementationTabComponent implements OnInit {
    * Boolean for the reason {@link addGoogleSitelink} is: a refusal must leave the sub-form filled,
    * so the operator can fix the field the warning names rather than retype a header and four values.
    *
-   * One refusal per branch of upstream's `validateStructuredSnippets`, in its order — the cap on the
-   * raw list, a blank header, the header's rune bound, the case-folded header duplicate, then the
-   * values in ITS loop's order (blanks skipped, each remaining value's rune bound, case-folded
-   * repeats collapsed), and finally the minimum and maximum counted on what survived that loop. A
-   * snippet that passes every one is one upstream accepts.
-   *
-   * The values are stored AS TYPED, minus blank lines: the repeats upstream collapses are left in
-   * place, because the guard above has already established that enough distinct ones remain and
-   * dropping them here would make the dispatched list disagree with the one this app judged.
+   * The rule is upstream's `validateStructuredSnippets`, one refusal per branch in its order, held in the shared
+   * {@link googleStructuredSnippetFromInput} (#6737) so the brief's generator and restore apply the same one.
    */
   protected addGoogleStructuredSnippet(header: string, values: string[]): boolean {
-    if (this.googleStructuredSnippets().length >= GOOGLE_ADS_MAX_STRUCTURED_SNIPPETS) return false;
-
-    const trimmedHeader = googleAdsTrimSpace(header);
-    if (!trimmedHeader) return false;
-    if ([...trimmedHeader].length > GOOGLE_ADS_MAX_SNIPPET_HEADER_RUNES) return false;
-    if (this.googleStructuredSnippets().some((s) => googleAdsToLower(s.header) === googleAdsToLower(trimmedHeader))) return false;
-
-    const trimmedValues = values.map((value) => googleAdsTrimSpace(value)).filter((value) => value !== '');
-    // The rune bound BEFORE the repeat is collapsed, exactly as upstream's loop checks it — so an
-    // over-long value that merely repeats an earlier one is still refused.
-    if (trimmedValues.some((value) => [...value].length > GOOGLE_ADS_MAX_SNIPPET_VALUE_RUNES)) return false;
-
-    const distinct = new Set(trimmedValues.map((value) => googleAdsToLower(value))).size;
-    if (distinct < GOOGLE_ADS_MIN_SNIPPET_VALUES) return false;
-    if (distinct > GOOGLE_ADS_MAX_SNIPPET_VALUES) return false;
-
-    this.googleStructuredSnippets.update((snippets) => [...snippets, { header: trimmedHeader, values: trimmedValues }]);
+    const snippet = googleStructuredSnippetFromInput(header, values, this.googleStructuredSnippets());
+    if (!snippet) return false;
+    this.googleStructuredSnippets.update((snippets) => [...snippets, snippet]);
     this.emitDraft();
     return true;
   }
@@ -8512,6 +8595,8 @@ export class ImplementationTabComponent implements OnInit {
   protected removeDisplayAdGroup(index: number): void {
     const groups = this.campaignForm.controls.displayAdGroups;
     groups.removeAt(index);
+    // Type filters are keyed by group position (#6591): move each later group's choice down with it.
+    this.displayUserListTypeFilters.update((filters) => displayPickerChoicesAfterGroupRemoved(filters, index));
     this.focusAdGroupAfterRender('display', Math.min(index, groups.length - 1));
   }
 
@@ -10745,6 +10830,10 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.googleExcludedGeoTargets !== undefined) {
       this.googleExcludedGeoTargets.set([...draft.googleExcludedGeoTargets]);
     }
+    // Only a value campaign-service accepts: a stored draft is not trusted to hold one.
+    if (isGoogleAdsGeoTargetType(draft.googleGeoTargetType)) {
+      this.googleGeoTargetType.set(draft.googleGeoTargetType);
+    }
     if (draft.googleExcludedIncomeRanges !== undefined) {
       this.googleExcludedIncomeRanges.set(googleDemographicValuesAsOffered('incomeRanges', draft.googleExcludedIncomeRanges) as GoogleAdsIncomeRange[]);
     }
@@ -11070,7 +11159,8 @@ export class ImplementationTabComponent implements OnInit {
    *
    * The long headline (one value, 90 wide) is the first Demand Gen headline the headlines above did
    * not already take (on a brief generated before #5384, usually one of the 31-40 wide ones too long
-   * for them), and failing that the first Search description the descriptions did not take. A headline reads as a headline, so it is
+   * for them), leaving out any that only give a place and a date as the headlines do (B3), and failing
+   * that the first Search description the descriptions did not take. A headline reads as a headline, so it is
    * preferred over a description; skipping values already seeded keeps the ad from repeating one line
    * in two of its fields. When every candidate is taken the field is left for the operator.
    */
@@ -11080,8 +11170,14 @@ export class ImplementationTabComponent implements OnInit {
     // On campaign-service's de-duplication key ({@link creativeRepeatKey}), as the lists above are, so a
     // candidate differing from a seeded line only in case or a Go-trimmed space does not repeat it.
     const taken = new Set([...copy.headlines, ...copy.descriptions].map((value) => this.creativeRepeatKey(value)));
+    // Held to the same place-and-date rule as the short headlines (B3), so a line left out there does not come back here (#6732).
+    const headlines = googleImageAdHeadlineSource(
+      this.asArray(this.generatedDemandGenCopy(brief)?.['headlines']),
+      [],
+      googleBriefEventFacts(brief.eventDetails)
+    );
     const candidates = [
-      ...this.fittingCreativeCopy(channel, 'longHeadline', this.asArray(this.generatedDemandGenCopy(brief)?.['headlines'])),
+      ...this.fittingCreativeCopy(channel, 'longHeadline', headlines),
       ...this.fittingCreativeCopy(channel, 'longHeadline', this.asArray(this.generatedCopy(brief, ['google_search'])?.['descriptions'])),
     ];
     this.seedGoogleCreative(channel, {
@@ -11104,15 +11200,15 @@ export class ImplementationTabComponent implements OnInit {
   ): { headlines: string[]; descriptions: string[]; businessName: string; callToActionText: string } {
     const search = this.generatedCopy(brief, ['google_search']);
     const demandGen = this.generatedDemandGenCopy(brief);
-    const list = (control: string, key: string): string[] =>
-      this.cappedCreativeCopy(
-        channel,
-        control,
-        this.fittingCreativeCopy(channel, control, [...this.asArray(demandGen?.[key]), ...this.asArray(search?.[key])])
-      );
+    const list = (control: string, candidates: unknown[]): string[] =>
+      this.cappedCreativeCopy(channel, control, this.fittingCreativeCopy(channel, control, candidates));
     return {
-      headlines: list('headlines', 'headlines'),
-      descriptions: list('descriptions', 'descriptions'),
+      // Headlines that only give a place and a date are left out of the padding from Search as well (B3).
+      headlines: list(
+        'headlines',
+        googleImageAdHeadlineSource(this.asArray(demandGen?.['headlines']), this.asArray(search?.['headlines']), googleBriefEventFacts(brief.eventDetails))
+      ),
+      descriptions: list('descriptions', [...this.asArray(demandGen?.['descriptions']), ...this.asArray(search?.['descriptions'])]),
       businessName: this.fittingCreativeCopy(channel, 'businessName', [demandGen?.['business_name']])[0] ?? '',
       callToActionText: this.listedCallToAction(channel, demandGen?.['call_to_action']),
     };
@@ -11358,6 +11454,7 @@ export class ImplementationTabComponent implements OnInit {
       googleExcludedGeoTargets: [...this.googleExcludedGeoTargets()],
       // Only the labels of places still excluded, so the draft never carries one for an id it does not hold.
       googleExcludedGeoLabels: googleGeoLabelsFor(this.googleExcludedGeoTargets(), this.googleExcludedGeoLabels()),
+      googleGeoTargetType: this.googleGeoTargetType(),
       googleExcludedIncomeRanges: [...this.googleExcludedIncomeRanges()],
       googleExcludedParentalStatuses: [...this.googleExcludedParentalStatuses()],
       googleObservedDemographics: [...this.googleObservedDemographics()],
@@ -11683,6 +11780,10 @@ export class ImplementationTabComponent implements OnInit {
     if (brief.googleSitelinks !== undefined) {
       this.googleSitelinks.set(brief.googleSitelinks.map((s) => ({ ...s })));
     }
+    // #6737: on the same presence rule, values copied for the reason the sitelinks are.
+    if (brief.googleStructuredSnippets !== undefined) {
+      this.googleStructuredSnippets.set(brief.googleStructuredSnippets.map((s) => ({ ...s, values: [...s.values] })));
+    }
 
     // After `resetGoogleFields` emptied the creative groups, like the Search copy above; the draft
     // restore runs after these seeds, so an operator's own copy still wins (#4784, #1614).
@@ -11736,6 +11837,9 @@ export class ImplementationTabComponent implements OnInit {
     // An events brief bids with Maximize Conversions and, once the account's list loads, picks its Events - Purchase
     // conversion action (#6522). `applyDraft` runs after this, so a saved draft still wins over both.
     this.campaignForm.patchValue({ googleBiddingStrategy: googleBriefBiddingSeed(brief.programType) });
+    // The Google channels the brief planned (#6655), so a Search + Demand Gen plan does not open as
+    // Search only. `applyDraft` runs after this, so a saved draft's own boxes still win.
+    this.campaignForm.patchValue(googleBriefChannelSeed(brief.structuredCopy));
     this.googleEventConversionSeedPending.set(brief.programType === 'events');
 
     const metaSeed = metaBriefSeed(brief);
@@ -11934,6 +12038,7 @@ export class ImplementationTabComponent implements OnInit {
     this.googleExcludedGenders.set([]);
     this.googleExcludedGeoTargets.set([]);
     this.googleExcludedGeoLabels.set({});
+    this.googleGeoTargetType.set(GOOGLE_ADS_DEFAULT_GEO_TARGET_TYPE);
     this.googleExcludedIncomeRanges.set([]);
     this.googleExcludedParentalStatuses.set([]);
     this.googleObservedDemographics.set([]);
@@ -13218,7 +13323,9 @@ export class ImplementationTabComponent implements OnInit {
    * capability gate is the thing being reported on — with ONE difference: this block gates Create.
    * A withheld extension list ships a campaign without extensions; a withheld location list ships a
    * campaign that falls back to the event country, so a radius around the venue would become the
-   * whole country. Retry the check, or remove the targets explicitly.
+   * whole country. Retry the check, or remove the targets explicitly. Removing them unblocks Create
+   * only where {@link googleCreateCapabilityBlock} does not hold it as well (#6655), so the way out
+   * is offered only there.
    *
    * Radius targets on a channel that refuses them (Demand Gen) are NOT counted: they are withheld
    * whatever the capability answers, and {@link googleProximityWithheldOn} already says so.
@@ -13250,15 +13357,16 @@ export class ImplementationTabComponent implements OnInit {
           message: `Checking whether the ${held} on this brief can be sent. Create waits for the check, because without them this campaign would target the whole event country.`,
         };
       }
+      const removable = this.googleCreateCapabilityBlock() === null;
       if (!this.briefPersistence().briefId) {
         return {
           kind: 'unsaved',
-          message: `Postal-code and radius support can't be checked until this brief is saved, so the ${held} on it cannot be sent yet. Save the brief, or remove them to create with country targeting.`,
+          message: `Postal-code and radius support can't be checked until this brief is saved, so the ${held} on it cannot be sent yet. ${removable ? 'Save the brief, or remove them to create with country targeting.' : 'Save the brief to send them.'}`,
         };
       }
       return {
         kind: 'failed',
-        message: `Could not confirm that the ${held} on this brief can be sent. Retry the check, or remove them to create with country targeting.`,
+        message: `Could not confirm that the ${held} on this brief can be sent. ${removable ? 'Retry the check, or remove them to create with country targeting.' : 'Retry the check.'}`,
       };
     });
   }
@@ -13504,10 +13612,9 @@ export class ImplementationTabComponent implements OnInit {
    * sets `googleCreativeEnabled` and `biddingEnabled` from one response, so `createCapabilityRead`
    * is that whole read's state and either block may report on it.
    *
-   * It differs from that sibling in one way on purpose: it does not block Create. A withheld manual
-   * bid would create the campaign automatic, spending differently from the choice on screen, so
-   * that one waits. Withheld extensions and search themes cost only themselves, and holding a demo's create
-   * hostage to a stalled capability read is worse than creating and saying what was left out.
+   * It does not block Create itself: while the read has not answered, {@link googleCreateCapabilityBlock}
+   * already holds every Google create (#6655), and once it answers `false` the extensions cost only
+   * themselves, so the campaign is created and this block says what was left out.
    *
    * Says nothing about the CHANNEL reason — {@link initGoogleCalloutsWithheldWarning} and its
    * twins own that, for each kind on every channel that does not take it, whatever the capability
@@ -13575,15 +13682,12 @@ export class ImplementationTabComponent implements OnInit {
       // foundation switch — is treated like a failure, for the reason the bidding block records:
       // nothing else will start the read.
       //
-      // This one names the counts too, for a reason specific to it: unlike the bidding block, this
-      // one does not gate Create. A create started while the check is in flight is allowed, and it
-      // ships no extensions — so "checking…" on its own would be the only message in this set that
-      // lets the operator lose the lists without having been told. Waiting costs nothing; creating
-      // now costs the lists, and the sentence has to say which.
+      // This one names the counts too, so the operator sees which lists the check decides. Create
+      // waits for it ({@link googleCreateCapabilityBlock}, #6655), so nothing is lost by waiting.
       if (this.createCapabilityRead() === 'pending') {
         return {
           kind: 'pending',
-          message: `Checking whether ${subject} can be sent. Creating the campaign before the check finishes sends it without the ${lost} on this brief.`,
+          message: `Checking whether ${subject} can be sent. Create waits for the check, which decides whether the ${lost} on this brief go out.`,
         };
       }
       if (!this.briefPersistence().briefId) {
@@ -14333,8 +14437,8 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * Ad schedules, device adjustments, demographic exclusions and excluded locations as the request
-   * carries them: each gated by the SAME computed its panel section renders on, omitted when empty
+   * Ad schedules, device adjustments, demographic exclusions, excluded locations and the location targeting
+   * mode as the request carries them: each gated by the SAME computed its panel section renders on, omitted when empty
    * (Google's default), entries copied.
    */
   private googleTargetingPayload(): Partial<CampaignCreateRequest> {
@@ -14352,6 +14456,8 @@ export class ImplementationTabComponent implements OnInit {
     Object.assign(payload, this.googleAdGroupDemographicsPayload());
     const excluded = this.googleExcludedGeoTargets();
     if (this.googleExcludedGeoTargetsAvailable() && excluded.length > 0) payload.excludedGeoTargets = [...excluded];
+    // Who the locations reach (#6557), only while the deployment sends it; `presence`, the default, is left out.
+    if (this.googleGeoTargetTypeAvailable()) Object.assign(payload, googleGeoTargetTypeField(this.googleGeoTargetType()));
     // Display placement exclusions (#462), one per non-blank line, trimmed; repeats are left for upstream to fold.
     const placements = this.googlePlacementLines(this.campaignForm.controls.googleExcludedPlacements.value);
     if (this.googleExcludedPlacementsAvailable() && placements.length > 0) payload.excludedPlacements = placements;
@@ -15825,6 +15931,22 @@ export class ImplementationTabComponent implements OnInit {
     return Array.isArray(value) ? [...new Set(value.filter((entry): entry is string => typeof entry === 'string'))] : [];
   }
 
+  /** {@link displayAudienceTypeViews}: each picker's unpicked options through its chosen type filter (#6591). */
+  private initDisplayAudienceTypeViews(): Signal<Partial<Record<string, DisplayAudienceTypeView>>> {
+    return computed(() => {
+      const chosen = this.displayUserListTypeFilters();
+      const out: Record<string, DisplayAudienceTypeView> = {};
+      for (const [id, lists] of Object.entries(this.displayAudienceUnpicked())) {
+        const view = googleUserListTypeFilterView(lists ?? [], chosen[id] ?? GOOGLE_USER_LIST_TYPE_FILTER_ALL.value);
+        out[id] = {
+          ...view,
+          emptyText: view.inEffect === GOOGLE_USER_LIST_TYPE_FILTER_ALL.value ? 'Nothing matches' : GOOGLE_USER_LIST_PICKER_NO_MATCH_OF_TYPE,
+        };
+      }
+      return out;
+    });
+  }
+
   /** {@link displayAudienceUnpicked}: every rendered list's unpicked options, recomputed as the form or a picker list changes. */
   private initDisplayAudienceUnpicked(): Signal<Partial<Record<string, GoogleAudiencePickerState['audiences']>>> {
     return computed(() => {
@@ -15877,7 +15999,13 @@ export class ImplementationTabComponent implements OnInit {
                 ? this.campaignService.getGoogleAdsUserLists(projectSlug).pipe(
                     map((result) => ({
                       status: 'loaded' as const,
-                      audiences: result.userLists.map((list) => ({ resourceName: list.resourceName, id: list.id, name: list.name, description: null })),
+                      audiences: result.userLists.map((list) => ({
+                        resourceName: list.resourceName,
+                        id: list.id,
+                        name: list.name,
+                        description: null,
+                        type: list.type,
+                      })),
                       accountId: result.accountId,
                       truncated: result.truncated,
                       reason: null,

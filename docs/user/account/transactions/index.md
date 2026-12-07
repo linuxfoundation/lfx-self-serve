@@ -4,7 +4,7 @@ description: View your billing and purchase history in LFX Self Serve.
 audience: [all]
 product_area: Account
 tags: [account, transactions, billing, purchases, history, receipts]
-last_updated: 2026-11-30
+last_updated: 2026-12-05
 intercom_collection: Account
 ---
 
@@ -26,8 +26,8 @@ All authenticated users can view their own transactions. Each user sees only the
 ### Open Transactions
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
-2. Select [**Account & Settings**](/account) in the card with your name at the top of the left sidebar.
-3. Select **Transactions**, under **Account**, or go directly to [`/account/transactions`](/account/transactions).
+2. Select [**Account & Settings**](https://app.lfx.dev/account) in the card with your name at the top of the left sidebar.
+3. Select **Transactions**, under **Account**, or go directly to [`/account/transactions`](https://app.lfx.dev/account/transactions).
 
 ### What a transaction record shows
 

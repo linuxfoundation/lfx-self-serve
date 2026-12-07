@@ -4,7 +4,7 @@ description: Where to get help with Linux Foundation training, certification exa
 audience: [all]
 product_area: Trainings
 tags: [trainings, certifications, exams, vouchers, refunds, invoices, support, lf education, certificate name]
-last_updated: 2026-11-30
+last_updated: 2026-12-05
 intercom_collection: Trainings
 ---
 
@@ -12,7 +12,7 @@ LFX Self Serve shows your Linux Foundation training and certification purchases,
 
 ## Contact the LF Education team
 
-1. Check the LF Education FAQ at [training.linuxfoundation.org/about/faqs](https://training.linuxfoundation.org/about/faqs/).
+1. Check the LF Education FAQ at [training.linuxfoundation.org/about/faqs](https://training.linuxfoundation.org/about/faqs/). For exams, courses, and certificates, you can also sign in to the LF Training Portal at [trainingportal.linuxfoundation.org](https://trainingportal.linuxfoundation.org), where you schedule exams and see your course details.
 2. If the FAQ doesn't answer your question, contact the LF Education support team through their support portal at [trainingsupport.linuxfoundation.org](https://trainingsupport.linuxfoundation.org).
 
 Include your order ID when your question is about a purchase. You can find it on the **Transactions** page in Account & Settings (`/account/transactions`).
@@ -21,7 +21,7 @@ Include your order ID when your question is about a purchase. You can find it on
 
 Contact the LF Education support team for any of these:
 
-- **Certification exams** — scheduling or rescheduling an exam, exam check-in or proctoring problems, a remote session that disconnected, and how many attempts or retakes you have left.
+- **Certification exams** — problems scheduling or rescheduling an exam (you schedule it yourself in the LF Training Portal), exam check-in or proctoring problems, a remote session that disconnected, and how many attempts or retakes you have left.
 - **Exam vouchers** — whether a voucher is still valid, when it expires, extending a voucher, and vouchers bought in a bundle or received through a program or partner.
 - **Refunds, invoices, and receipts** — for training courses, certification exams, bundles, and subscriptions, including a charge you don't recognize.
 - **Payment at checkout** — payment methods accepted on the Linux Foundation training checkout.

@@ -17,8 +17,21 @@ export const REGISTRATION_SETUP_OPERATION = 'get_registration_setup';
 /** File name of the LF-wide registration template inside `apps/lfx-one/content/registration`. */
 export const REGISTRATION_TEMPLATE_FILE = 'registration-template.json';
 
-/** How an answer to a question may be reused. `profile` fills from the LFX profile, `event-only` is remembered for this event, `never` is asked every time. */
-export const REGISTRATION_QUESTION_REUSE_MODES = ['profile', 'event-only', 'never'] as const;
+/** Whether the register page shows a matched question. `hide` questions are never returned by registration setup (D3). */
+export const REGISTRATION_QUESTION_VISIBILITIES = ['show', 'hide'] as const;
+
+/**
+ * Where the answer comes from (D4): `profile` is the LFX profile, `remembered` is saved from the person's last LF registration
+ * (profile Events section, #6592), `derived` is worked out by LFX (attendance, interests, LF-wide email preferences), `ask` is
+ * event specific and asked fresh.
+ */
+export const REGISTRATION_QUESTION_SOURCES = ['profile', 'remembered', 'derived', 'ask'] as const;
+
+/** Page group a question is rendered under. */
+export const REGISTRATION_QUESTION_GROUPS = ['about-you', 'private', 'event', 'agreements'] as const;
+
+/** Cvent question type LFX cannot render natively; a shown question of this type hands the registration to Cvent (D3). */
+export const CVENT_FILE_UPLOAD_QUESTION_TYPE = 'FileUpload';
 
 /** The all-zero id Cvent gives the default registration type of every event; it is never offered. */
 export const CVENT_DEFAULT_REGISTRATION_TYPE_ID = '00000000-0000-0000-0000-000000000000';
@@ -56,3 +69,22 @@ export const CVENT_REQUEST_TIMEOUT_MS = 10_000;
 
 /** Safety bound on pages followed for one list read. */
 export const CVENT_MAX_PAGES = 10;
+
+/** UTM tags added to a Cvent registration link when the link has none (#6530). Existing tags are never overwritten. */
+export const REGISTRATION_DEFAULT_UTM_SOURCE = 'lfx-one';
+export const REGISTRATION_DEFAULT_UTM_MEDIUM = 'register';
+
+/** Hosts (and their subdomains) that count as Cvent. Any other host is `other`. */
+export const CVENT_REGISTRATION_HOSTS = ['cvent.com', 'cvent.me'] as const;
+
+/** Query keys kept on the deep link beyond utm_*: referral and ad click ids. */
+export const REGISTRATION_PASSTHROUGH_PARAMS = ['ref', 'gclid', 'fbclid', 'msclkid', 'li_fat_id', 'twclid', 'ttclid', 'dclid'] as const;
+
+/** Where an event with no usable registration link sends the Register deep link visitor. */
+export const EVENTS_REGISTER_FALLBACK_PATH = '/events';
+
+/** How long a list waits for registration modes before falling back to the legacy registration URL (live Cvent reads can be slow). */
+export const REGISTRATION_RESOLVE_TIMEOUT_MS = 2000;
+
+/** Longest incoming tracking value copied onto a registration URL; longer values are dropped. */
+export const REGISTRATION_TRACKING_VALUE_MAX_LENGTH = 256;

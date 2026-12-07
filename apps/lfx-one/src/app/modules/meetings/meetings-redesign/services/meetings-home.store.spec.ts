@@ -766,7 +766,7 @@ describe('MeetingsHomeStore', () => {
   });
 
   describe('pending RSVPs', () => {
-    it('lists every unanswered date the viewer can answer, whatever the search and filters', () => {
+    it('lists each meeting the viewer can answer once, at its soonest unanswered date, whatever the search and filters', () => {
       const [first, second] = [inDays(2), inDays(9)];
       const store = create();
       upcoming$.next([
@@ -779,19 +779,44 @@ describe('MeetingsHomeStore', () => {
       removed.set(new Set(['removed']));
       store.setSearch('no match');
 
-      expect(store.pendingRsvpRows().map((row) => row.key)).toEqual([`series:${seconds(first)}`, `series:${seconds(second)}`]);
+      expect(store.pendingRsvpRows().map((row) => row.key)).toEqual([`series:${seconds(first)}`]);
     });
 
-    it('drops a date once answered, and every covered date after a recurring answer', () => {
+    it('surfaces the next unanswered date after a single answer, and clears the series after a recurring one', () => {
       const [first, second, third] = [inDays(2), inDays(9), inDays(16)];
       const store = create();
       upcoming$.next([weeklyMeeting([first, second, third], { id: 'series', my_rsvp: null, my_rsvps: [] })]);
 
       confirmed.set([rsvp({ meeting_id: 'series', scope: 'single', occurrence_id: seconds(first) })]);
-      expect(store.pendingRsvpRows()).toHaveLength(2);
+      expect(store.pendingRsvpRows().map((row) => row.key)).toEqual([`series:${seconds(second)}`]);
 
       confirmed.update((answers) => [...answers, rsvp({ id: 'r-2', meeting_id: 'series', scope: 'this_and_following', occurrence_id: seconds(second) })]);
       expect(store.pendingRsvpRows()).toEqual([]);
+    });
+
+    it('clears the series after an answer for all occurrences', () => {
+      const store = create();
+      upcoming$.next([weeklyMeeting([inDays(2), inDays(9)], { id: 'series', my_rsvp: null, my_rsvps: [] })]);
+
+      confirmed.set([rsvp({ meeting_id: 'series', scope: 'all' })]);
+      expect(store.pendingRsvpRows()).toEqual([]);
+    });
+
+    it('moves a series to its next date once the soonest one ends', () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      try {
+        const [today, nextWeek] = [new Date(2026, 10, 30, 17, 30), new Date(2026, 11, 7, 17, 30)];
+        vi.setSystemTime(new Date(2026, 10, 30, 18, 0));
+        const store = create();
+        upcoming$.next([weeklyMeeting([today, nextWeek], { id: 'series', my_rsvp: null, my_rsvps: [] })]);
+        expect(store.pendingRsvpRows().map((row) => row.key)).toEqual([`series:${seconds(today)}`]);
+
+        // 6:31 PM: today's hour-long date has ended but is still in its join buffer.
+        vi.advanceTimersByTime(31 * 60_000);
+        expect(store.pendingRsvpRows().map((row) => row.key)).toEqual([`series:${seconds(nextWeek)}`]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

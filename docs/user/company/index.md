@@ -1,6 +1,6 @@
 ---
 title: Company
-description: Overview of the Company lens in LFX Self Serve, what each of its pages shows, who can open it, and an index of every Company lens guide — choosing a company, the Company Overview dashboard, Memberships, Projects and project detail, Crowdfunding Initiatives and Donations, People, Code Contributions, Events, Training & Certification, Meetings, Groups, managing Company Lens access, EasyCLA for corporate CLAs, the Company Profile, and the company's involvement in a foundation.
+description: Overview of the Company lens in LFX Self Serve, what each of its pages shows, who can open it, and an index of every Company lens guide — choosing a company, the Company Overview dashboard, Memberships, Projects and project detail, Crowdfunding Initiatives and Donations, People, Code Contributions, Events, Training & Certification, Meetings, Groups, ROI Metrics, managing Company Lens access, EasyCLA for corporate CLAs, the Company Profile, and the company's involvement in a foundation.
 audience: [all]
 product_area: Company
 tags:
@@ -27,8 +27,10 @@ tags:
     donations,
     involvement,
     leaderboard,
+    roi,
+    return on investment,
   ]
-last_updated: 2026-11-30
+last_updated: 2026-12-04
 intercom_collection: Company
 ---
 
@@ -51,6 +53,7 @@ You can see how the selected company takes part in Linux Foundation foundations 
   - **Meetings** shows how the company's employees take part in project meetings and how that adds to its influence on each project
   - **Groups** shows the working groups and committees where the company's employees hold seats, and who holds them
   - **Crowdfunding** has an **Initiatives** tab, with the crowdfunding initiatives run on behalf of the company (if you are an Admin granted directly on it), and a **Donations** tab, with the crowdfunding donations made on behalf of the company
+- **ROI Metrics** estimates what the company invests in Linux Foundation projects through its public contribution activity, the economic return associated with those projects, and where that value shows up
 - **EasyCLA** lets you view the corporate CLAs the company holds and, as a CLA Manager named on one, manage it
 - **Company Profile** shows the company's logo, description, website, employees, industry, sector and addresses and, if you can edit the company, lets you change its logo, description, website, Crunchbase profile, number of employees, industry and sector
 
@@ -88,6 +91,7 @@ See [Choose and switch a company](./choose-a-company/) for what you land on firs
 - [Training & Certification](./training/) — the company's training courses and certifications, its nine cards, and how to filter and group them
 - [Company Meetings](./meetings/) — the company's meeting attendance, where its people spend that time, and how it adds to project influence
 - [Groups](./groups/) — the groups where the company's employees hold seats, who holds them, and the CSV export
+- [ROI metrics](../roi/) — the company's estimated investment and return, how to read each figure, where the value shows up, and the model behind it
 - [EasyCLA](./easycla/) — corporate CLAs for the selected company
 - [Company Profile](./company-profile/) — the company's details and addresses, who can edit the profile, and how to upload a logo
 - [Company involvement in a foundation](../dashboards/company-involvement/) — the company's involvement in one foundation, on the Foundation lens overview

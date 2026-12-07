@@ -4,7 +4,7 @@ description: Link, verify, and remove the social and email identities used to at
 audience: [all]
 product_area: Account
 tags: [account, identities, github, gitlab, email, verification, meeting-invitations, merge-accounts]
-last_updated: 2026-12-02
+last_updated: 2026-12-05
 intercom_collection: Account
 ---
 
@@ -22,8 +22,8 @@ Your personal `@linux.com` alias has its own page. See [Linux.com email](../linu
 ## Open Identities
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
-2. Select [**Account & Settings**](/account) in the card with your name at the top of the left sidebar.
-3. Select **Identities**, under **Account**, or go directly to [`/account/identities`](/account/identities).
+2. Select [**Account & Settings**](https://app.lfx.dev/account) in the card with your name at the top of the left sidebar.
+3. Select **Identities**, under **Account**, or go directly to [`/account/identities`](https://app.lfx.dev/account/identities).
 
 On the [Profile](../../profile/) page, **Manage identities** in the Open Profile card opens the same page.
 

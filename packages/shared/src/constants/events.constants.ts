@@ -14,6 +14,7 @@ import type {
   MyEventsUpcomingView,
   MyEventStatus,
   TagSeverity,
+  TravelFundOrgFundingType,
   TravelFundRequestsResponse,
   VisaRequestsResponse,
   TravelFundStep,
@@ -171,12 +172,38 @@ export const ACCOMMODATION_PAID_BY_OPTIONS: { label: string; value: AttendeeAcco
   { label: 'CNCF', value: 'cncf' },
 ];
 
+/** Salesforce project IDs whose events ask project-specific travel fund questions (matched against TRAVEL_FUND_EVENTS.PROJECT_ID) */
+export const TRAVEL_FUND_PROJECT_IDS = {
+  CNCF: 'a0941000002wBz4AAE',
+  PYTORCH: 'a092M00001LkQdtQAF',
+} as const;
+
+/** "Can you receive funds…" options for every event except CNCF */
+export const TRAVEL_FUND_ORG_FUNDING_OPTIONS: { label: string; value: TravelFundOrgFundingType }[] = [
+  { label: 'No', value: 'no_funding' },
+  { label: 'Partial Assistance', value: 'partial_assistance' },
+];
+
+/** CNCF events also accept full funding from the applicant's company */
+export const TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF: { label: string; value: TravelFundOrgFundingType }[] = [
+  { label: 'Yes', value: 'yes' },
+  { label: 'Partial Assistance', value: 'partial_assistance' },
+  { label: 'No', value: 'no_funding' },
+];
+
+/** Default organization funding answer; also what an event switch resets to */
+export const TRAVEL_FUND_DEFAULT_ORG_FUNDING: TravelFundOrgFundingType = 'no_funding';
+/** Max length of the CNCF scholarship reason */
+export const TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH = 750;
+/** Max length of the CNCF contributed projects list */
+export const TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH = 1000;
+
 export const TRAVEL_FUND_STEP_ORDER: TravelFundStep[] = ['select-event', 'terms', 'about-me', 'expenses'];
 export const VIS_REQUEST_STEP_ORDER: VisaRequestStep[] = ['select-event', 'terms', 'apply'];
 
 export const EVENT_SELECTION_PAGE_SIZE = 12;
 
-/** Event-level table the travel fund picker and submit check read. Interpolated into SQL, so never derive it from request input. */
-export const TRAVEL_FUND_EVENTS_TABLE = 'ANALYTICS.PLATINUM_LFX_ONE.EVENTS';
-/** Event statuses that may accept travel fund applications. Interpolated into SQL as literals. */
-export const TRAVEL_FUND_EVENT_STATUSES: readonly string[] = ['Active', 'Pending'];
+/** Events open for travel funding, already filtered by status and deadline. Interpolated into SQL, so never derive it from request input. */
+export const TRAVEL_FUND_EVENTS_TABLE = 'ANALYTICS.PLATINUM_LFX_ONE.TRAVEL_FUND_EVENTS';
+/** Text fields a community travel fund application must fill in (dates are checked separately). */
+export const TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS = ['name', 'country', 'address', 'city', 'state', 'zip'] as const;

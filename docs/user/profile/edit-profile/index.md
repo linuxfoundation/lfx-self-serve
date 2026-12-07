@@ -4,7 +4,7 @@ description: How to update your name, photo, About me, company, address and cont
 audience: [all]
 product_area: Profile
 tags: [profile, edit, personal-information, about-me, bio, photo, remove-photo, address, location, lfid, username]
-last_updated: 2026-12-02
+last_updated: 2026-12-05
 intercom_collection: Profile
 ---
 
@@ -17,10 +17,10 @@ Your name, photo, About me, company, job title, address and contact details and 
 ## Open Personal information
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
-2. In the left sidebar, select [**Account & Settings**](/account) in the card with your name.
+2. In the left sidebar, select [**Account & Settings**](https://app.lfx.dev/account) in the card with your name.
 3. Select **Personal information** on the landing page, or in the left nav under **Account**.
 
-You can also get there from your [**Profile**](/profile) page: select **Edit profile** under the Open Profile card on the right (on wide screens), or **Add job title and company** or **Add bio** when those details are empty.
+You can also get there from your [**Profile**](https://app.lfx.dev/profile) page: select **Edit profile** under the Open Profile card on the right (on wide screens), or **Add job title and company** or **Add bio** when those details are empty.
 
 ## Edit and save your details
 
@@ -96,11 +96,11 @@ Most characters — including a simple emoji — count as one, even though an em
 
 The **Company** field is chosen from your work history; hover or focus the help icon beside it for a reminder. Until you add a work experience, the field is disabled and reads **No work experience added**. A company you saved before still appears in the list.
 
-To add or change a work experience entry, open [**Work history & Affiliations**](/account/work-history) — see [Work history & Affiliations](../../account/work-history/). Your work experience populates the **Company** choices here.
+To add or change a work experience entry, open [**Work history & Affiliations**](https://app.lfx.dev/account/work-history) — see [Work history & Affiliations](../../account/work-history/). Your work experience populates the **Company** choices here.
 
 ## Email, password, and API token
 
-Adding or verifying email addresses, changing your password, and your developer API tokens are managed on the [**Email settings**](/account/email-settings), [**Password**](/account/password) and [**Developer settings**](/account/developer-settings) pages, under **Settings** in Account & Settings — see [Settings](../../account/settings/). Your primary email, the address LFX sends notifications and account messages to, is chosen there too, with **Make Primary**.
+Adding or verifying email addresses, changing your password, and your developer API tokens are managed on the [**Email settings**](https://app.lfx.dev/account/email-settings), [**Password**](https://app.lfx.dev/account/password) and [**Developer settings**](https://app.lfx.dev/account/developer-settings) pages, under **Settings** in Account & Settings — see [Settings](../../account/settings/). Your primary email, the address LFX sends notifications and account messages to, is chosen there too, with **Make Primary**.
 
 ## Related
 

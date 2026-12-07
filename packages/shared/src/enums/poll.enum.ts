@@ -24,6 +24,17 @@ export enum PollStatus {
 }
 
 /**
+ * Votes list sort order (#6568)
+ * @description Values are the `sort` query param `GET /api/votes` accepts; ordering rules live in `compareVotesBySort`.
+ */
+export enum VoteSort {
+  CLOSING_SOONEST = 'closing_soonest',
+  CLOSING_LATEST = 'closing_latest',
+  CREATED_NEWEST = 'created_newest',
+  CREATED_OLDEST = 'created_oldest',
+}
+
+/**
  * User's vote response status
  * @description Status of a user's participation in a poll
  */

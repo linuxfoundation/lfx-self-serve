@@ -54,6 +54,7 @@ import { coerceCampaignEventDetails } from '@lfx-one/shared/utils/campaign-event
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
 import { hubspotEventSearchTerm, relatedEventCampaigns } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import { metaTargetingSearchAllowed } from '@lfx-one/shared/utils/campaign-meta-detailed-targeting.utils';
+import { restoreGoogleStructuredSnippets } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
 import {
   emailLinkDestinations,
   escapeHtml,
@@ -708,6 +709,16 @@ export function canCreateWithAudienceSegments(): boolean {
  */
 export function canSearchGoogleGeoTargets(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleGeoSearch);
+}
+
+/**
+ * Whether a Google create may carry `geoTargetType` (#6557). Needs the campaign-service create path AND
+ * `LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE`, which says the deployed campaign-service includes
+ * linuxfoundation/lfx-v2-campaign-service#700 (not yet released after v1.0.46): an older one refuses the field, and the legacy
+ * creator ignores it.
+ */
+export function canSetGoogleGeoTargetType(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceGoogleGeoTargetType);
 }
 
 /**
@@ -1463,6 +1474,7 @@ export class CampaignServiceClient {
         redditConversionEventEnabled: canSetRedditConversionEvent(),
         redditTargetingExclusionsEnabled: canSetRedditTargetingExclusions(),
         redditSubCountryGeoEnabled: canSetRedditSubCountryGeo(),
+        googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
         redditTargetingResolutionEnabled: canResolveRedditTargeting(),
         redditPlacementsEnabled: canSetRedditPlacements(),
         redditBudgetTypeEnabled: canSetRedditBudgetType(),
@@ -1574,6 +1586,7 @@ export class CampaignServiceClient {
       redditConversionEventEnabled: canSetRedditConversionEvent(),
       redditTargetingExclusionsEnabled: canSetRedditTargetingExclusions(),
       redditSubCountryGeoEnabled: canSetRedditSubCountryGeo(),
+      googleGeoTargetTypeEnabled: canSetGoogleGeoTargetType(),
       redditTargetingResolutionEnabled: canResolveRedditTargeting(),
       redditPlacementsEnabled: canSetRedditPlacements(),
       redditBudgetTypeEnabled: canSetRedditBudgetType(),
@@ -5454,7 +5467,7 @@ function toBriefInput(brief: CampaignBriefOutput, eventSlug: string): CampaignSe
       reddit: brief.redditCopy ?? null,
       meta: brief.metaCopy ?? null,
       // Written as `null` when the brief has no list, NOT as `[]`, and the difference is load-bearing
-      // on the way back: `populateFromBrief` seeds these two on `!== undefined`. `null` restores as
+      // on the way back: `populateFromBrief` seeds these three on `!== undefined`. `null` restores as
       // absent — the generator produced nothing, or ran before these fields existed — and leaves an
       // editor the operator may have typed into alone. `[]` says something narrower and reaches here
       // from one producer only: `briefWithCarriedExtensions`, which carries the operator's own
@@ -5466,6 +5479,7 @@ function toBriefInput(brief: CampaignBriefOutput, eventSlug: string): CampaignSe
       // these fit; the same reasoning `targeting` carries for the planning fields.
       googleCallouts: brief.googleCallouts ?? null,
       googleSitelinks: brief.googleSitelinks ?? null,
+      googleStructuredSnippets: brief.googleStructuredSnippets ?? null,
       // Stored beside them, and read back on the same `null`-is-absent rule, though nothing here
       // CLEARS an editor: the Optimize tab's negative-keyword editor opens pre-filled from this
       // list, and an absent or empty one simply leaves it blank, as it was before this field.
@@ -5623,6 +5637,7 @@ export function fromBriefResponse(found: CampaignServiceBrief): CampaignBriefOut
     // see the write side for why the Implementation tab needs those to stay distinguishable.
     googleCallouts: asCallouts(copy['googleCallouts']),
     googleSitelinks: asSitelinks(copy['googleSitelinks']),
+    googleStructuredSnippets: restoreGoogleStructuredSnippets(copy['googleStructuredSnippets']),
     negativeKeywords: asNegativeKeywords(copy['negativeKeywords']),
     campaignGoal: CAMPAIGN_GOALS.some((o) => o.id === targeting['campaignGoal']) ? (targeting['campaignGoal'] as CampaignGoal) : null,
     totalBudget: typeof targeting['totalBudget'] === 'number' && Number.isFinite(targeting['totalBudget']) ? targeting['totalBudget'] : null,
@@ -5952,7 +5967,7 @@ function asNegativeKeywords(value: unknown): string[] | undefined {
  *
  * Bounded and de-duplicated by the editor's own rules, so a row written by an older or foreign
  * client cannot open the editor holding a list it would refuse the operator for typing. Where the
- * generator's `shapeCallouts` DROPS an over-long entry, this one TRUNCATES it: there the entry is
+ * generator's `shapeGoogleCallouts` (shared `campaign-google-extensions.utils`) DROPS an over-long entry, this one TRUNCATES it: there the entry is
  * one the model just produced and the next candidate can take its place, here it is one the
  * operator typed and the only alternative is losing it.
  */

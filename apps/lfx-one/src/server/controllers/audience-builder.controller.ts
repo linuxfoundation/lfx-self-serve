@@ -9,6 +9,8 @@ import {
   AUDIENCE_INCLUSION_SUMMARY_MAX_LENGTH,
   AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH,
   AUDIENCE_REGISTRANTS_EVENT_MESSAGE,
+  AUDIENCE_REGISTRANTS_EVENTS_MAX,
+  AUDIENCE_REGISTRANTS_EVENTS_MESSAGE,
   AUDIENCE_SPEAKER_SCOPES,
   CAMPAIGN_EMAIL_STAGES,
   CAMPAIGN_NEWSLETTER_BRAND_MAX_LENGTH,
@@ -200,6 +202,30 @@ function parseRegistrantsEvent(value: unknown): string | null {
     return null;
   }
   return value.trim();
+}
+
+/**
+ * The `currentRegistrantsEvents` body field: the trimmed, non-blank edition names, [] when omitted,
+ * or null when it is not an array of strings within the limits. Refused rather than dropped, for
+ * the same reason as `parseRegistrantsEvent`.
+ */
+function parseRegistrantsEvents(value: unknown): string[] | null {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value) || value.length > AUDIENCE_REGISTRANTS_EVENTS_MAX) {
+    return null;
+  }
+  const editions: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string' || item.trim().length > AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH) {
+      return null;
+    }
+    if (item.trim() !== '') {
+      editions.push(item.trim());
+    }
+  }
+  return editions;
 }
 
 /**
@@ -479,6 +505,27 @@ export class AudienceBuilderController {
     }
   }
 
+  /** The Linux Foundation's upcoming events, soonest first, for the event picker. */
+  public async getUpcomingEvents(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const projectSlug = this.projectSlug(req);
+
+    if (!projectSlug) {
+      next(invalid(req, 'audience_upcoming_events', 'project', 'project is required'));
+      return;
+    }
+
+    const startTime = logger.startOperation(req, 'audience_upcoming_events', {});
+
+    try {
+      const result = await this.audienceBuilder.getUpcomingEvents(req, projectSlug);
+
+      logger.success(req, 'audience_upcoming_events', startTime, { count: result.events.length, stale: result.stale });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   /** The brands that have sent a HubSpot newsletter, most recent first, for the brand picker. */
   public async getNewsletterBrands(req: Request, res: Response, next: NextFunction): Promise<void> {
     const projectSlug = this.projectSlug(req);
@@ -703,6 +750,11 @@ export class AudienceBuilderController {
       next(invalid(req, 'audience_compose_master', 'currentRegistrantsEvent', AUDIENCE_REGISTRANTS_EVENT_MESSAGE));
       return;
     }
+    const composeRegistrantsMore = parseRegistrantsEvents(body.currentRegistrantsEvents);
+    if (composeRegistrantsMore === null) {
+      next(invalid(req, 'audience_compose_master', 'currentRegistrantsEvents', AUDIENCE_REGISTRANTS_EVENTS_MESSAGE));
+      return;
+    }
 
     const eventDates = body.eventDates === undefined ? undefined : stringArray(body.eventDates);
     if (body.eventDates !== undefined && !eventDates) {
@@ -744,6 +796,7 @@ export class AudienceBuilderController {
         ...(typeof body.eventName === 'string' ? { eventName: body.eventName } : {}),
         ...(eventDates ? { eventDates } : {}),
         ...(composeRegistrants ? { currentRegistrantsEvent: composeRegistrants } : {}),
+        ...(composeRegistrantsMore.length ? { currentRegistrantsEvents: composeRegistrantsMore } : {}),
         // Forwarded only when NON-EMPTY. A blank string passes the string check above and would
         // be sent as an attach request naming no brief, which upstream answers with a 404 after
         // refusing to create anything — a worse outcome than the exploratory compose the caller
@@ -860,6 +913,11 @@ export class AudienceBuilderController {
       next(invalid(req, 'audience_attach_existing', 'currentRegistrantsEvent', AUDIENCE_REGISTRANTS_EVENT_MESSAGE));
       return;
     }
+    const attachRegistrantsMore = parseRegistrantsEvents(body.currentRegistrantsEvents);
+    if (attachRegistrantsMore === null) {
+      next(invalid(req, 'audience_attach_existing', 'currentRegistrantsEvents', AUDIENCE_REGISTRANTS_EVENTS_MESSAGE));
+      return;
+    }
 
     const startTime = logger.startOperation(req, 'audience_attach_existing', {
       includes: includeListIds ? includeListIds.length : 1,
@@ -872,6 +930,7 @@ export class AudienceBuilderController {
         ...(includeListIds ? { includeListIds } : { masterListId }),
         suppressionListIds,
         ...(attachRegistrants ? { currentRegistrantsEvent: attachRegistrants } : {}),
+        ...(attachRegistrantsMore.length ? { currentRegistrantsEvents: attachRegistrantsMore } : {}),
         ...(body.inclusionSummary ? { inclusionSummary: body.inclusionSummary } : {}),
       });
       logger.success(req, 'audience_attach_existing', startTime, { masterListId: result.master.listId });

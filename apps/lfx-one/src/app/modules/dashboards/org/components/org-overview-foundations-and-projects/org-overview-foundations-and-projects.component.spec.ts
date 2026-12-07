@@ -7,6 +7,7 @@ import { provideRouter, Router } from '@angular/router';
 import { ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE } from '@lfx-one/shared/constants';
 import type { Account, OrgLensFoundationProject, OrgLensFoundationsAndProjectsResponse } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
+import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 import { OrgLensFoundationsService } from '@services/org-lens-foundations.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
@@ -170,5 +171,71 @@ describe('OrgOverviewFoundationsAndProjectsComponent all employee view columns',
     const fixture = await render([project('k8s')]);
 
     expect(headers(fixture)).toEqual(['Foundation', 'Company Role', 'Voting Status', 'Governance Participation']);
+  });
+});
+
+describe('OrgOverviewFoundationsAndProjectsComponent for a company with no linked account', () => {
+  const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+
+  async function renderCdp(): Promise<HTMLElement> {
+    const unknownRow = {
+      ...response([project('k8s')]).rows[0],
+      rowKind: 'lf_membership_unknown' as const,
+      badges: { orgRole: null, votingStatus: null, governanceParticipation: 'Partial' as const, governanceAttendancePct: 0.5 },
+    };
+    const cdpResponse: OrgLensFoundationsAndProjectsResponse = {
+      ...ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE,
+      accountId: CDP_ID,
+      accountName: 'Solo Co',
+      membership: { available: false, reason: 'no-linked-account' },
+      statStrip: { ...ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE.statStrip, foundations: { total: null, breakdown: {} } },
+      rows: [unknownRow],
+    };
+    const getFoundationsAndProjects = vi.fn(() => of(cdpResponse));
+    const trackEvent = vi.fn();
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [OrgOverviewFoundationsAndProjectsComponent],
+      providers: [
+        provideRouter([]),
+        {
+          provide: AccountContextService,
+          useValue: { selectedAccount: signal<Account>({ accountId: 'acc-1', accountName: 'Acme Motors', membershipTier: '', uid: 'org-uid-1' }) },
+        },
+        { provide: OrgLensFoundationsService, useValue: { getFoundationsAndProjects } },
+        { provide: OrgLensNavigationService, useValue: { orgLensLink: (...segments: string[]) => ['/company', ...segments] } },
+        { provide: OrgLensViewModeService, useValue: { isEmployeeView: signal(false) } },
+        { provide: PlausibleService, useValue: { trackEvent } },
+      ],
+    }).compileComponents();
+    const cdpContext = TestBed.inject(CdpCompanyContextService);
+    cdpContext.enter(CDP_ID);
+    cdpContext.settle(CDP_ID, { state: 'ok', company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11' }, sections: [] });
+    const fixture = TestBed.createComponent(OrgOverviewFoundationsAndProjectsComponent);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    cdpTrack = trackEvent;
+    return fixture.nativeElement as HTMLElement;
+  }
+  let cdpTrack: ReturnType<typeof vi.fn>;
+
+  it('shows the default 0 with a "Not available" tag on the Foundations tile and on the Company Role and Voting Status headers', async () => {
+    const el = await renderCdp();
+    const tile = el.querySelector('[data-testid="org-overview-foundations-and-projects-stat-strip-tile-foundations"]');
+
+    expect(tile?.querySelector('[data-testid$="-foundations-total"]')?.textContent?.trim()).toBe('0');
+    expect(tile?.textContent).toContain('Not available');
+    expect(el.querySelector('[data-testid="org-overview-foundations-and-projects-company-role-header"]')?.textContent).toContain('Not available');
+    expect(el.querySelector('[data-testid="org-overview-foundations-and-projects-voting-status-header"]')?.textContent).toContain('Not available');
+    expect(el.textContent).not.toMatch(/non-member/i);
+  });
+
+  it('hides "View all on Memberships page", and sends no company id to product analytics', async () => {
+    const el = await renderCdp();
+
+    expect(el.querySelector('[data-testid="org-overview-foundations-and-projects-view-all-link"]')).toBeNull();
+    (el.querySelector('[data-testid$="-caret"]') as HTMLButtonElement).click();
+    expect(cdpTrack).not.toHaveBeenCalled();
   });
 });

@@ -22,12 +22,14 @@ import { MetricCardComponent } from '@components/metric-card/metric-card.compone
 import { AccountContextService } from '@services/account-context.service';
 import { OrgInvolvementAnalyticsService } from '@services/org-involvement-analytics.service';
 import { OrgLensTrainingService } from '@shared/services/org-lens-training.service';
+import { OrgOverviewCompanyService } from '@shared/services/org-overview-company.service';
 import { Observable, of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { OrgOverviewInvolvementComponent } from './org-overview-involvement.component';
 
 const ACCOUNT_ID = 'acc-1';
+const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 
 const TRAINING_STATS: OrgTrainingStats = {
   range: '730d',
@@ -47,7 +49,8 @@ const TRAINING_STATS: OrgTrainingStats = {
 
 async function buildMetrics(
   maintainers: object = { accountId: ACCOUNT_ID, maintainerRoles: 20, monthlyData: [12, 15], monthlyLabels: ['Jan 2030', 'Feb 2030'] },
-  trainingStats: Observable<OrgTrainingStats> = of(TRAINING_STATS)
+  trainingStats: Observable<OrgTrainingStats> = of(TRAINING_STATS),
+  cdpCompany = false
 ): Promise<DashboardMetricCard[]> {
   const selectedAccount = signal<Account>({ accountId: ACCOUNT_ID, accountName: 'Acme Motors', membershipTier: '', uid: 'org-uid-1', slug: 'acme' });
   const analytics = {
@@ -72,6 +75,17 @@ async function buildMetrics(
       { provide: AccountContextService, useValue: { selectedAccount, selectedUrlSegment: signal('acme') } },
       { provide: OrgInvolvementAnalyticsService, useValue: analytics },
       { provide: OrgLensTrainingService, useValue: { getTrainingStats: () => trainingStats } },
+      ...(cdpCompany
+        ? [
+            {
+              provide: OrgOverviewCompanyService,
+              useValue: {
+                company: signal({ kind: 'cdp', key: CDP_ID, lensKey: CDP_ID, name: 'Acme Motors', membershipTier: null }),
+                isCdp: signal(true),
+              },
+            },
+          ]
+        : []),
     ],
   });
   // The cards' state lives in `primaryMetrics`; the template only renders it (and needs a canvas for charts).
@@ -299,6 +313,25 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
 
 // The real template, without the chart cards jsdom cannot draw: each Education card is clickable and opens Training & Certification
 // with no query. The card's own Enter/Space entry point is covered by the metric-card spec.
+describe('OrgOverviewInvolvementComponent Education tooltips of a CDP company', () => {
+  // A CDP company has no people list: its tiles count people credited by work email domain, so no tooltip may define them by a list.
+  it('describes all three Education tiles by the work email domain, never by the people list the account definitions name', async () => {
+    const metrics = await buildMetrics(undefined, of(TRAINING_STATS), true);
+
+    for (const card of [peopleCard(metrics), certifiedCard(metrics), trainingCard(metrics)]) {
+      expect(card.tooltipText).toContain('work email domain');
+      expect(card.tooltipText).not.toMatch(/on (this|the) company's people list|for people on/i);
+    }
+  });
+
+  it("keeps the account definitions on an account company's Education tiles", async () => {
+    const metrics = await buildMetrics();
+
+    expect(certifiedCard(metrics).tooltipText).toContain(ORG_TRAINING_STAT_DEFINITIONS.certifiedPeople.definition);
+    expect(trainingCard(metrics).tooltipText).not.toContain('work email domain');
+  });
+});
+
 describe('OrgOverviewInvolvementComponent Education cards in the template', () => {
   it('binds clickable on all three Education cards (and no other) and opens Training & Certification from each card click', async () => {
     const navigate = vi.spyOn(Router.prototype, 'navigate').mockResolvedValue(true);

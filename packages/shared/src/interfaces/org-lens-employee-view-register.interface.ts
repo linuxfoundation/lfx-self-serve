@@ -100,8 +100,6 @@ export type OrgLensEmployeeViewEndpointTreatment =
   | 'public-code-only'
   /** 403 in the employee view (hidden page, side panel or person-level list). */
   | 'blocked'
-  /** Not reachable by an employee: the route has its own, stricter audience gate (LF staff, CLA Manager). */
-  | 'other-gate'
   /** A write; the lens gate refuses every non-GET in the employee view. */
   | 'read-only-refused'
   /** Shown; the payload carries free text nobody redacts (a register row with status `gap` says which). */
@@ -118,7 +116,7 @@ export interface OrgLensEmployeeViewEndpoint {
 }
 
 /** How an `org-*.interface.ts` payload file is treated by the shape scan. */
-export type OrgLensEmployeeViewInterfaceFileClass = 'payload' | 'hidden-page' | 'internal' | 'query-only' | 'staff-only';
+export type OrgLensEmployeeViewInterfaceFileClass = 'payload' | 'hidden-page' | 'internal' | 'query-only';
 
 /** An analytics route file allowed to pass `allowEmployeeView: true`. Empty until a reviewed route opts in. */
 export interface OrgLensEmployeeViewAnalyticsOptIn {
