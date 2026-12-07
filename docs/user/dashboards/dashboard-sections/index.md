@@ -52,7 +52,7 @@ This view does not include Recent Progress or Foundation Health. Open a foundati
 
 The Foundation lens dashboard (`/foundation/overview`) is headed with the foundation's name, such as **_Foundation_ Overview**.
 
-**Board members** see:
+**Board members**, and anyone else in the Foundation lens who is not an executive director or Linux Foundation staff, see:
 
 1. **Foundation Health**: the foundation's health cards. See [Foundation Health Metrics](../foundation-health-metrics/).
 2. **Meetings** for the foundation, and **My Pending Actions**.

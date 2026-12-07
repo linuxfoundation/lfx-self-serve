@@ -36,14 +36,14 @@ Use the period menu at the top right. **Year to Date** is the default. You can a
 
 ## What each tab shows
 
-| Tab                  | What you see                                                                                                                                                                                      |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **All**              | An events summary (events, registrations, attendees, speakers, companies, sponsorship and countries) and an **Events** list you can search and switch between **Upcoming** and **Including past** |
-| **Paid**             | **Performance marketing**: total spend, impressions, revenue and ROAS, then performance by platform, by project and by keyword. Revenue and ROAS use last-touch attribution                       |
-| **Email**            | **Email marketing**: sends, opens, open rate and click-through rate, then performance by email type and a list of email sends                                                                     |
-| **Web**              | **Web activity**: sessions, page views and pages per session, then activity by domain                                                                                                             |
-| **Social**           | **Social accounts**: followers, impressions, engagement rate and posts published, then performance by account and monthly growth by platform                                                      |
-| **Social Listening** | **Social listening**: total mentions and positive and negative sentiment, then a sentiment breakdown, mentions by project and top mentions                                                        |
+| Tab                  | What you see                                                                                                                                                                                                                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **All**              | A **Needs attention** list of upcoming events that need action, when there are any, then an events summary (events, registrations, attendees, speakers, companies, sponsorship and countries) and an **Events** list you can search and switch between **Upcoming** and **Including past** |
+| **Paid**             | **Performance marketing**: total spend, impressions, revenue and ROAS, then performance by platform, by project and by keyword. Revenue and ROAS use last-touch attribution                                                                                                                |
+| **Email**            | **Email marketing**: sends, opens, open rate and click-through rate, then performance by email type and a list of email sends                                                                                                                                                              |
+| **Web**              | **Web activity**: sessions, page views and pages per session, then activity by domain                                                                                                                                                                                                      |
+| **Social**           | **Social accounts**: followers, impressions, engagement rate and posts published, then performance by account and monthly growth by platform                                                                                                                                               |
+| **Social Listening** | **Social listening**: total mentions and positive and negative sentiment, then a sentiment breakdown, mentions by project and top mentions                                                                                                                                                 |
 
 Select an event in the **Events** list to open a panel with its registration pacing, revenue, sponsorship by tier, where registrations come from, and the email and paid campaigns that promoted it.
 
