@@ -4,7 +4,7 @@ description: How to create a vote in LFX Self Serve with the three-step form, in
 audience: [maintainer, board-member, executive-director]
 product_area: Votes
 tags: [votes, create, questions, abstain, draft, governance, elections, condorcet, instant-runoff, meek-stv, seats, ranked, majority, quorum]
-last_updated: 2026-12-04
+last_updated: 2026-12-07
 intercom_collection: Votes
 ---
 
@@ -78,7 +78,7 @@ Editing a Majority draft keeps its method, quorum and winning threshold.
 When you choose **Meek STV**, a **Seats to fill** setting appears under **Voting Method**. It is how many options will be elected. A new Meek STV vote starts at **2**. Enter a whole number from 2 to 10.
 
 - Every question needs more options than seats. If a question has too few, a warning on **Question & Options** names it and says what to change, for example **Seats to fill is 3, so every question needs at least 4 options. Add options to question 2 or lower Seats to fill.**
-- The group needs more eligible voters than seats. If it has too few, a warning shows how many it has. Lower **Seats to fill**, pick another group or widen **Eligible Participants**. If LFX can't check how many people are eligible, a note says so and you can continue.
+- The group needs more eligible voters than seats. If it has too few, a warning shows how many it has. If **Seats to fill** is above 2, you can lower it. Otherwise, pick another group or widen **Eligible Participants**. If LFX can't check how many people are eligible, a note says so and you can continue.
 
 **Next** stays unavailable until each rule is met, and **Open Vote** refuses a vote that breaks one with a message that says what to change. **Save as Draft** doesn't check these rules.
 

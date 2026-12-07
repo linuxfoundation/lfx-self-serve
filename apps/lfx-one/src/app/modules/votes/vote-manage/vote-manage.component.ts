@@ -1196,10 +1196,15 @@ export class VoteManageComponent {
       return;
     }
     const group = this.committeeLabel.singular.toLowerCase();
+    const minimum = eligibleVoterMinimum(value.poll_type, value.num_winners);
+    const action =
+      minimum !== null && minimum > VOTE_MEEK_STV_MIN_SEATS + 1
+        ? `Lower Seats to fill or choose a ${group} with more voters.`
+        : `Choose a ${group} with more voters.`;
     this.messageService.add({
       severity: 'warn',
       summary: 'Cannot open vote',
-      detail: `Seats to fill must be lower than the ${count ?? 0} eligible voters in this ${group}. Lower Seats to fill or choose a ${group} with more voters.`,
+      detail: `Seats to fill must be lower than the ${count ?? 0} eligible voters in this ${group}. ${action}`,
     });
   }
 

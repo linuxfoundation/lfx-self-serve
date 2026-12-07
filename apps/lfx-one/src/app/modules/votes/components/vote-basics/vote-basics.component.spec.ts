@@ -424,6 +424,8 @@ describe('VoteBasicsComponent — voting method (#2921)', () => {
     });
 
     it.each([
+      [2, { status: 'loaded', count: 2 }, 'Meek STV needs more eligible voters than seats. This group has 2; choose another group.'],
+      [null, { status: 'loaded', count: 2 }, 'Meek STV needs more eligible voters than seats. This group has 2; choose another group.'],
       [3, { status: 'loaded', count: 3 }, 'Meek STV needs more eligible voters than seats. This group has 3; lower Seats to fill or choose another group.'],
       [3, { status: 'loaded', count: 4 }, null],
       [3, { status: 'loading', count: null }, null],

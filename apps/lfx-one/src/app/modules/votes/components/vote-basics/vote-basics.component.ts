@@ -133,7 +133,8 @@ export class VoteBasicsComponent {
       }
       const label = this.committeeLabel.singular.toLowerCase();
       if (pollType === PollType.MEEK_STV) {
-        return `Meek STV needs more eligible voters than seats. This ${label} has ${count ?? 0}; lower Seats to fill or choose another ${label}.`;
+        const action = minimum > VOTE_MEEK_STV_MIN_SEATS + 1 ? `lower Seats to fill or choose another ${label}` : `choose another ${label}`;
+        return `Meek STV needs more eligible voters than seats. This ${label} has ${count ?? 0}; ${action}.`;
       }
       return `Condorcet IRV needs at least ${minimum} eligible voters. This ${label} has ${count ?? 0}.`;
     });

@@ -3645,7 +3645,7 @@ describe('Meek STV seats (#6630)', () => {
 
   it.each([
     [3, [2], 'Seats to fill is 3, so every question needs at least 4 options. Add options to question 2 or lower Seats to fill.'],
-    [2, [1, 3], 'Seats to fill is 2, so every question needs at least 3 options. Add options to questions 1 and 3 or lower Seats to fill.'],
+    [2, [1, 3], 'Seats to fill is 2, so every question needs at least 3 options. Add options to questions 1 and 3.'],
     [2, [], null],
     [11, [1], null],
     [2, undefined, null],

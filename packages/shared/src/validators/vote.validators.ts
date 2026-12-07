@@ -7,7 +7,7 @@ import { PollType } from '../enums/poll.enum';
 import type { CommitteeReference } from '../interfaces/committee.interface';
 import { combineDateTime, wallTimeExistsInTimezone } from '../utils/date-time.utils';
 import { parseMajorityPercent } from '../utils/vote-majority.utils';
-import { meekStvSeatsOptionsShortfall, parseMeekStvSeats } from '../utils/vote.utils';
+import { meekStvSeatsOptionsShortfall, parseMeekStvSeats } from '../utils/vote-meek-stv.utils';
 
 /**
  * Validator that checks if a string value is non-empty after trimming whitespace.

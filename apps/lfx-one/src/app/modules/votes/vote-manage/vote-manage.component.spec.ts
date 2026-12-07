@@ -2075,10 +2075,13 @@ describe('VoteManageComponent', () => {
         expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith([], { queryParams: { step }, queryParamsHandling: 'merge' });
       });
 
-      it('explains a voter shortfall when an edited draft is opened', async () => {
-        getCommitteeMembers.mockReturnValue(of(members(3)));
+      it.each([
+        [3, 3, 'Lower Seats to fill or choose a group with more voters.'],
+        [2, 2, 'Choose a group with more voters.'],
+      ])('explains a voter shortfall with %s seats and %s voters when an edited draft is opened', async (seats, count, action) => {
+        getCommitteeMembers.mockReturnValue(of(members(count)));
         setRouteMode(VOTE_UID);
-        fetchVote.mockReturnValue(of(meekVote()));
+        fetchVote.mockReturnValue(of(meekVote({ num_winners: seats })));
         const fixture = TestBed.createComponent(StateOnlyVoteManageComponent);
         await TestBed.inject(ApplicationRef).whenStable();
 
@@ -2088,7 +2091,7 @@ describe('VoteManageComponent', () => {
         expect(messageAdd).toHaveBeenCalledWith(
           expect.objectContaining({
             summary: 'Cannot open vote',
-            detail: 'Seats to fill must be lower than the 3 eligible voters in this group. Lower Seats to fill or choose a group with more voters.',
+            detail: `Seats to fill must be lower than the ${count} eligible voters in this group. ${action}`,
           })
         );
       });

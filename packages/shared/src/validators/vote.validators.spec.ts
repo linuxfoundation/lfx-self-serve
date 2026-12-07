@@ -1,10 +1,6 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-// vote.validators.ts now reads Meek STV helpers from vote.utils.ts, which imports @angular/forms at runtime; load the JIT
-// compiler first, as vote.utils.spec.ts does (#6630).
-import '@angular/compiler';
-
 import type { AbstractControl, ValidationErrors } from '@angular/forms';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
