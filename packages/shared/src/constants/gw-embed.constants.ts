@@ -138,9 +138,9 @@ export const GW_EMBED_STYLESHEET_MAX_BYTES = 8 * 1024 * 1024;
 export const GW_EMBED_STYLESHEET_MAX_SCOPED_SELECTORS = 200_000;
 
 /**
- * Most `{` and `;` characters the containment transform accepts in one upstream stylesheet,
- * counted before parsing. Parsing builds about one node per statement, so this bounds the parse
- * tree's memory as well as its time. The Gatewaze sheet holds about 24,000.
+ * Most `{`, `;` and `/*` occurrences the containment transform accepts in one upstream stylesheet,
+ * counted before parsing. Parsing builds at most about two nodes per occurrence, so this bounds
+ * the parse tree's memory as well as its time. The Gatewaze sheet holds about 24,000.
  */
 export const GW_EMBED_STYLESHEET_MAX_STATEMENTS = 150_000;
 
@@ -206,7 +206,7 @@ export const GW_EMBED_STYLESHEET_KEY_PATTERN = /^[A-Za-z0-9_-]{16}$/;
  *
  * A `postcss` upgrade does not rotate the key; if one changes the output, update this value by hand.
  */
-export const GW_EMBED_STYLESHEET_TRANSFORM_FINGERPRINT = 'f8f035eb928ef538952d79f825befb932b2c9d31b7f5afd659d03c534ac6a573';
+export const GW_EMBED_STYLESHEET_TRANSFORM_FINGERPRINT = '74ecf4e5a3110d77bbcf4845aadaa985b6f5566f5deff94dde19d1ef89fd3cc0';
 
 /**
  * Longest the outlet's own paint check keeps the skeleton up after the loader reports the embed

@@ -216,10 +216,12 @@ describe('GwEmbedStylesheetService', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
-    it('refuses a sheet with more statements than the cap', async () => {
+    it('refuses a sheet with more statements than the cap, and remembers the failure', async () => {
       fetchMock.mockImplementationOnce(async () => cssResponse(`.a{${'b:c;'.repeat(GW_EMBED_STYLESHEET_MAX_STATEMENTS)}}`));
 
       expect(await failure()).toMatchObject({ statusCode: 502, code: 'gw_embed_stylesheet_too_large' });
+      expect(await failure()).toMatchObject({ statusCode: 502, code: 'gw_embed_stylesheet_too_large' });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     it('rejects a body that contains no rules after the transform', async () => {

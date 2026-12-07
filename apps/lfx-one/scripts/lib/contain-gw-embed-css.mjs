@@ -218,7 +218,7 @@ function renameAnimations(value, keyframeNames) {
   return value.replace(/[\w\u0080-￿-]+/g, (token) => (keyframeNames.has(token) ? `${NAME_PREFIX}${token}` : token));
 }
 
-/** Thrown when a stylesheet holds more selectors than the caller allows; see `containCss`. */
+/** Thrown when a stylesheet exceeds a bound the caller set (`maxStatements` or `maxSelectors`); see `containCss`. */
 export class ContainCssLimitError extends Error {
   constructor(message) {
     super(message);
@@ -227,15 +227,16 @@ export class ContainCssLimitError extends Error {
 }
 
 /**
- * Counts `{` and `;`, which open or end every rule, at-rule and declaration, so the count tracks
- * how many nodes parsing would build. One pass over the text, before the parser allocates
- * anything. A `{` or `;` inside a string or comment is counted too, which only errs toward refusing.
+ * Counts `{`, `;` and `/*`. Every rule opens with `{`, every at-rule and declaration ends with `;`
+ * or closes its block, and every comment opens with `/*`, so parsing builds at most about twice
+ * this many nodes. One pass over the text, before the parser allocates anything. A character
+ * counted inside a string or comment only errs toward refusing.
  */
 function countStatements(css) {
   let count = 0;
   for (let i = 0; i < css.length; i += 1) {
     const code = css.charCodeAt(i);
-    if (code === 0x7b || code === 0x3b) {
+    if (code === 0x7b || code === 0x3b || (code === 0x2f && css.charCodeAt(i + 1) === 0x2a)) {
       count += 1;
     }
   }
@@ -246,12 +247,12 @@ function countStatements(css) {
  * Scopes `css` to the embed containers. Two optional bounds, each throwing `ContainCssLimitError`
  * before any output is written:
  *
- * - `maxStatements` bounds the `{` and `;` count, checked before parsing, so it also bounds the
- *   parse tree's size.
+ * - `maxStatements` bounds the count of `{`, `;` and `/*`, checked before parsing, so it also
+ *   bounds the parse tree's size.
  * - `maxSelectors` bounds how many selectors get scoped. Each gains the scope prefix, about a
  *   hundred characters, so a sheet of short selectors would grow far past its input size.
  *
- * The build script trusts its input and passes neither.
+ * Both are unbounded when omitted. The stylesheet service passes both.
  */
 export function containCss(css, { maxSelectors = Infinity, maxStatements = Infinity } = {}) {
   if (maxStatements !== Infinity && countStatements(css) > maxStatements) {

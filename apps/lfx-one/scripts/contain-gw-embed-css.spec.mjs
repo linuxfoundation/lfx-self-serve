@@ -311,6 +311,10 @@ describe('containCss', () => {
     expect(() => containCss(sheet, { maxStatements: 3 })).toThrow(ContainCssLimitError);
   });
 
+  it('counts comments toward maxStatements, since each one becomes a node', () => {
+    expect(() => containCss(`${'/**/'.repeat(5)}.a {}`, { maxStatements: 3 })).toThrow(ContainCssLimitError);
+  });
+
   it('checks maxStatements before parsing, so a sheet over it is refused even when malformed', () => {
     expect(() => containCss('.a { color: red; ;', { maxStatements: 2 })).toThrow(ContainCssLimitError);
   });
