@@ -265,8 +265,7 @@ export class AllEmployeesComponent {
   protected readonly selectedOrgScope = signal<OrgScopeFilter>(this.initialOrgScope);
   private readonly pickedCompany = signal<string>(this.initialCompany);
   private readonly organizations: Signal<readonly OrgLensRowOrganization[] | null> = computed(() => this.initOrganizations());
-  private readonly company: Signal<string | null> = computed(() => this.initCompany());
-  private readonly selectedCompany = computed(() => this.company() ?? '');
+  private readonly selectedCompany: Signal<string> = computed(() => this.initCompany());
   private readonly requestedCompany = signal<string>('');
   protected readonly companyOptions: Signal<OrgDropdownOption[]> = computed(() => [
     { label: ORG_EVENTS_ALL_COMPANIES_LABEL, value: '' },
@@ -361,7 +360,7 @@ export class AllEmployeesComponent {
   // Every view's rows are reconciled across both rosters, so the table waits for both.
   protected readonly isLoading = computed(
     () =>
-      this.loadingState() || this.formerLoadingState() || this.requestedCompany() !== this.selectedCompany() || (this.company() === null && !this.fetchError())
+      this.loadingState() || this.formerLoadingState() || this.requestedCompany() !== this.selectedCompany()
   );
   // A failed former read is a full error only in the Former view. Under "All" and "Current" the current employees stay, with
   // a warning: "All" lists no former employees, and "Current" cannot fold the stored activity of someone who is current again.
@@ -560,12 +559,12 @@ export class AllEmployeesComponent {
         }
       });
 
-    toObservable(computed(() => ({ picked: this.pickedCompany(), company: this.company() })))
+    toObservable(computed(() => ({ picked: this.pickedCompany(), company: this.selectedCompany() })))
       .pipe(takeUntilDestroyed())
       .subscribe(({ picked, company }) => {
         if (!this.isRollUp() || !picked || company !== '') return;
         runWhenRouterIdle(this.router, this.destroyRef, () => {
-          if (this.isRollUp() && this.pickedCompany() && this.company() === '') this.onCompanyChange('');
+          if (this.isRollUp() && this.pickedCompany() && this.selectedCompany() === '') this.onCompanyChange('');
         });
       });
 
@@ -821,11 +820,11 @@ export class AllEmployeesComponent {
     return [this.response(), this.formerResponse()].find((res) => res.accountId === accountId && res.organizations)?.organizations ?? null;
   }
 
-  private initCompany(): string | null {
+  private initCompany(): string {
     const picked = this.pickedCompany();
     if (!this.isRollUp() || !picked) return '';
     const organizations = this.organizations();
-    if (!organizations) return null;
+    if (!organizations) return picked;
     return organizations.some((organization) => organization.accountId === picked) ? picked : '';
   }
 

@@ -2232,15 +2232,15 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
       selectedAccount.set({ uid: ROLL_UP, accountName: 'Acme' });
     });
 
-    it('narrows the current, live and former reads to the company in the URL once the roll-up lists it', async () => {
+    it('narrows the first current, live and former reads to the company in the URL, so another company failing cannot block it', async () => {
       const served = { organizations: [ACME, ACME_LABS] };
       getAllEmployees.mockImplementation(() => of({ ...response([], 0, ROLL_UP), ...served }) as unknown as Subject<OrgAllEmployeesResponse>);
       getFormerEmployees.mockImplementation(() => of({ ...response([], 0, ROLL_UP), ...served }));
       await mount('browser', `/?company=${ACME_LABS.accountId}`);
       await settle();
 
-      expect(getAllEmployees).toHaveBeenNthCalledWith(1, ROLL_UP, '730d', FILTERS, 'exclude', 'insights');
-      expect(getAllEmployees).toHaveBeenCalledWith(ROLL_UP, '730d', FILTERS, 'exclude', 'insights', ACME_LABS.accountId);
+      expect(getAllEmployees).toHaveBeenNthCalledWith(1, ROLL_UP, '730d', FILTERS, 'exclude', 'insights', ACME_LABS.accountId);
+      expect(getAllEmployees).not.toHaveBeenCalledWith(ROLL_UP, '730d', FILTERS, 'exclude', 'insights');
       expect(getDirectory).toHaveBeenCalledWith(ROLL_UP, '730d', FILTERS, 'exclude', 'insights', ACME_LABS.accountId);
       expect(getFormerEmployees).toHaveBeenCalledWith(ROLL_UP, '730d', FILTERS, 'exclude', 'insights', ACME_LABS.accountId);
     });
@@ -2418,7 +2418,7 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
       await settleRouter();
 
       expect(TestBed.inject(Router).url).not.toContain('company=');
-      expect(getAllEmployees).not.toHaveBeenCalledWith(ROLL_UP, '730d', FILTERS, 'exclude', 'insights', '001000000000000ZZZ');
+      expect(getAllEmployees).toHaveBeenLastCalledWith(ROLL_UP, '730d', FILTERS, 'exclude', 'insights');
       expect(rowKeys()).toHaveLength(3);
     });
 
