@@ -498,6 +498,28 @@ describe('VotePresenterComponent', () => {
     const held = (): VoteResultsResponse =>
       ({ num_recipients: 10, num_votes_cast: 0, poll_results: [], comment_results: [], results_held: true }) as unknown as VoteResultsResponse;
 
+    it.each([
+      ['multiple seats', PollType.MEEK_STV, 3, 'Filling 3 seats'],
+      ['one seat', PollType.MEEK_STV, 1, 'Filling 1 seat'],
+      ['no stored count', PollType.MEEK_STV, undefined, null],
+      ['zero seats', PollType.MEEK_STV, 0, null],
+      ['another ranked method', PollType.INSTANT_RUNOFF_VOTE, 3, null],
+    ])('keeps only safe seat metadata for %s while results are held (#6669)', async (_label, pollType, numWinners, expected) => {
+      fetchVote.mockReturnValue(
+        of(baseVote({ status: PollStatus.ENDED, pseudo_anonymity: true, poll_type: pollType, num_winners: numWinners, allow_abstain: true }))
+      );
+      getVoteResults.mockReturnValue(of(held()));
+      await mount();
+
+      expect(has('vote-presenter-results-held')).toBe(true);
+      expect(has('vote-presenter-seats') ? text('vote-presenter-seats') : null).toBe(expected);
+      expect(has('vote-presenter-results')).toBe(false);
+      expect(has('vote-presenter-abstain')).toBe(false);
+      expect(has('vote-presenter-turnout')).toBe(false);
+      expect(has('vote-presenter-count')).toBe(false);
+      expect(fixture.nativeElement.querySelector('lfx-vote-ranked-question-results')).toBeNull();
+    });
+
     it('shows the finalizing state, not blank tallies or a zero abstain row, then the released results', async () => {
       getVoteResults.mockReturnValueOnce(of(held())).mockReturnValue(of(results()));
       fetchVote.mockReturnValue(of(baseVote({ status: PollStatus.ENDED, allow_abstain: true })));
