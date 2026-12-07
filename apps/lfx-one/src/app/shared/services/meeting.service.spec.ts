@@ -1067,6 +1067,8 @@ describe('MeetingService.downloadPastMeetingExport', () => {
     service = TestBed.inject(MeetingService);
   });
 
+  afterEach(() => vi.restoreAllMocks());
+
   it('requests the blob with the meta line and returns the server file name', async () => {
     const blob = new Blob(['%PDF']);
     const headers = new HttpHeaders({ 'Content-Disposition': `attachment; filename="2026-09-25_sync_summary.pdf"` });
@@ -1087,5 +1089,21 @@ describe('MeetingService.downloadPastMeetingExport', () => {
     const file = await firstValueFrom(service.downloadPastMeetingExport('m-1', 'transcript', 'docx', ''));
 
     expect(file.fileName).toBe('transcript.docx');
+  });
+
+  it('errors when the response has no body', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    get.mockReturnValue(of({ body: null, headers: new HttpHeaders() }));
+
+    await expect(firstValueFrom(service.downloadPastMeetingExport('m-1', 'summary', 'pdf', ''))).rejects.toThrow('Empty summary export');
+  });
+
+  it('logs a failed download and passes the error on', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const failure = new Error('synthetic 404');
+    get.mockReturnValue(throwError(() => failure));
+
+    await expect(firstValueFrom(service.downloadPastMeetingExport('m-1', 'transcript', 'pdf', ''))).rejects.toBe(failure);
+    expect(consoleError).toHaveBeenCalledWith('Failed to export past meeting transcript:', failure);
   });
 });

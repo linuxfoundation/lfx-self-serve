@@ -23,11 +23,11 @@ const pdfFonts = new Map<string, Buffer>();
 
 // Read once per process: fonts are static assets shared by every generated PDF.
 export function loadPdfFontFile(template: string, file: string): Buffer {
-  const path = join(resolvePdfTemplateDir(template), 'fonts', file);
-  let font = pdfFonts.get(path);
+  const key = `${template}/${file}`;
+  let font = pdfFonts.get(key);
   if (!font) {
-    font = readFileSync(path);
-    pdfFonts.set(path, font);
+    font = readFileSync(join(resolvePdfTemplateDir(template), 'fonts', file));
+    pdfFonts.set(key, font);
   }
   return font;
 }
