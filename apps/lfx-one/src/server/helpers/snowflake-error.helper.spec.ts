@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   isAccessLossError,
+  isCompilationFaultError,
   isInvalidIdentifierError,
   isInvalidRowCountError,
   isMissingObjectError,
@@ -209,6 +210,8 @@ describe('isStatementFaultError', () => {
     ['an unrecognized date', operationFailed('100040', '22007', "Date 'x' is not recognized")],
     ['a division by zero', operationFailed('100051', '22012', 'Division by zero')],
     ['an out-of-range row count', operationFailed('002011', '2201X', "Invalid row count '1e+25' in result offset clause")],
+    ['a numeric overflow', operationFailed('100039', '22003', "Numeric value '1e99' is out of range")],
+    ['a string too long', operationFailed('100074', '22001', "String 'abc' is too long and would be truncated")],
   ])('matches %s', (_label, error) => {
     expect(isStatementFaultError(error)).toBe(true);
   });
@@ -221,6 +224,9 @@ describe('isStatementFaultError', () => {
     ['no active warehouse by code alone', operationFailed('000606', '42000', 'Other failure')],
     ['a session with no current database', operationFailed('090105', '22000', 'Cannot perform SELECT. This session does not have a current database.')],
     ['no active warehouse', operationFailed('000606', '42000', 'No active warehouse selected in the current session.')],
+    ['a stage access failure (generic 22000)', operationFailed('091003', '22000', 'Failure using stage area. Cause: [Access Denied (Status Code: 403)]')],
+    ['a missing remote file (generic 22000)', operationFailed('091016', '22000', "Remote file 's3://bucket/x.csv' was not found.")],
+    ['any other generic 22000', operationFailed('000000', '22000', 'Other failure')],
     ['a statement timeout', operationFailed('000630', '57014', 'Statement reached its statement or warehouse timeout of 60 second(s) and was canceled.')],
     ['a session error', operationFailed('390114', '08001', 'Authentication token has expired.  The user must authenticate again.')],
     ['an operation error with no SQLSTATE', operationFailed('001003', undefined, 'SQL compilation error: syntax error')],
@@ -248,11 +254,14 @@ describe('isAccessLossError', () => {
     ['the 000606 code alone', Object.assign(new Error('Other failure'), { code: '000606' })],
     ['the 090105 code alone', Object.assign(new Error('Other failure'), { code: '090105' })],
     ['the 090106 code alone', Object.assign(new Error('Other failure'), { code: '090106' })],
-    ['a no-current-schema message', new Error('Cannot perform SELECT. This session does not have a current schema.')],
-    ['a missing-object message', new Error("Object 'A.B.C' does not exist or not authorized.")],
-    ['an insufficient-privileges message', new Error("Insufficient privileges to operate on warehouse 'WH'")],
-    ['a no-warehouse message', new Error('No active warehouse selected in the current session.')],
-    ['a resource monitor message', new Error("Warehouse 'WH' cannot be resumed because resource monitor 'RM' has exceeded its quota.")],
+    ['a no-current-schema message', operationFailed('000000', '22000', 'Cannot perform SELECT. This session does not have a current schema.')],
+    ['a missing-object message', operationFailed('000000', '42000', "Object 'A.B.C' does not exist or not authorized.")],
+    ['an insufficient-privileges message', operationFailed('000000', '42000', "Insufficient privileges to operate on warehouse 'WH'")],
+    ['a no-warehouse message', operationFailed('000000', '42000', 'No active warehouse selected in the current session.')],
+    [
+      'a resource monitor message',
+      operationFailed('000000', '42000', "Warehouse 'WH' cannot be resumed because resource monitor 'RM' has exceeded its quota."),
+    ],
   ])('matches %s', (_label, error) => {
     expect(isAccessLossError(error)).toBe(true);
   });
@@ -260,9 +269,24 @@ describe('isAccessLossError', () => {
   it.each([
     new Error('SQL compilation error: syntax error'),
     Object.assign(new Error('Other failure'), { code: '000904', sqlState: '42000' }),
+    // Another layer quoting the phrase is not Snowflake reporting it.
+    new Error('Upstream said: insufficient privileges'),
+    Object.assign(new Error("Object 'A.B.C' does not exist or not authorized."), { name: 'NetworkError' }),
     null,
     undefined,
   ])('does not match %s', (error) => {
     expect(isAccessLossError(error)).toBe(false);
+  });
+});
+
+describe('isCompilationFaultError', () => {
+  it.each([
+    ['a syntax error', operationFailed('001003', '42000', 'SQL compilation error: syntax error'), true],
+    ['an invalid identifier', operationFailed('000904', '42000', "SQL compilation error: invalid identifier 'NOPE'"), true],
+    ['a division by zero', operationFailed('100051', '22012', 'Division by zero'), false],
+    ['a missing or revoked object', operationFailed('002003', '42S02', "Object 'A.B.C' does not exist or not authorized."), false],
+    ['a SQLSTATE on a non-operation error', Object.assign(new Error('Syntax error'), { name: 'ClientError', sqlState: '42000' }), false],
+  ])('classifies %s', (_label, error, expected) => {
+    expect(isCompilationFaultError(error)).toBe(expected);
   });
 });

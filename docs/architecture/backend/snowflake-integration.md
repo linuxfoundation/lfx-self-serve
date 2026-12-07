@@ -918,9 +918,10 @@ Solution:
 
 This is a request fault, not a Snowflake outage, so it does not count toward the circuit breaker; like a full pool
 queue, it only frees the HALF_OPEN probe slot. Unrecognized value-conversion errors have the same exemption (see §7),
-and so does any other statement Snowflake rejects as a compilation or data error (see §9). Lost access still counts —
-including "does not exist or not authorized", which can mean a revoked GRANT — unless the caller passed
-`expectMissingObject`. `SnowflakeService` then treats it like the request faults above: the failure count and circuit state are left untouched and only the HALF_OPEN probe slot
+and so does any other statement Snowflake rejects as a compilation or value error (see §9). Lost access still counts,
+including "does not exist or not authorized", which can mean a revoked GRANT, unless the caller passed
+`expectMissingObject` (or `expectInvalidIdentifier`, for an invalid identifier it names). `SnowflakeService` then treats
+it like the request faults above: the failure count and circuit state are left untouched and only the HALF_OPEN probe slot
 is freed. It does NOT record a success, which would reset the pod-wide count other queries have accumulated — reachable
 whenever an exempt object and a core table are missing together, since Snowflake blames only one of them. That caller
 must alert on the error itself.
@@ -993,10 +994,17 @@ or the path to it, is unhealthy. A statement that request input can break must n
 **Does not count** (frees the HALF_OPEN probe slot; failure count and state untouched):
 
 - Statement faults (`isStatementFaultError` in `helpers/snowflake-error.helper.ts`): a snowflake-sdk
-  `OperationFailedError` whose SQLSTATE is class `42` (compilation: syntax error, invalid identifier) or class `22`
-  (data exception: unconvertible value, division by zero, numeric overflow, out-of-range row count). The statement's
-  text or binds caused it. The span gets `snowflake.statement_fault` and the service logs it at warning, because some
-  callers swallow the rethrown error.
+  `OperationFailedError` whose SQLSTATE is either:
+  - class `42`, a compilation error such as a syntax error or an invalid identifier. Request input can't shape the SQL
+    text, so this usually means a broken query or schema drift. The service still logs it at error, with
+    `statement_fault: true`, so alerting sees it even when a caller swallows the rethrown error.
+  - one of the value-fault subclasses in `SNOWFLAKE_VALUE_FAULT_SQLSTATES` (string too long, numeric overflow, bad date
+    or time, division by zero, uncastable value, out-of-range row count). A request bind can cause these, so the
+    service logs them at debug and `apiErrorHandler` logs the rethrown 500 once. The generic `22000` is not on the
+    list, because Snowflake also uses it for environment faults such as stage access errors.
+
+  The span gets `snowflake.statement_fault` in both cases.
+
 - The narrower exemptions above: a full pool queue (§2), an out-of-range row count (§5), a value conversion (§7), and
   the caller-declared `expectMissingObject`, `expectInvalidIdentifier` and `expectTimeout`.
 - Requests rejected before `checkCircuit` (§6, §8) never reach the breaker at all.
@@ -1006,10 +1014,13 @@ or the path to it, is unhealthy. A statement that request input can break must n
 - Network and HTTP errors from the SDK (`NetworkError`, `RequestFailedError`, for example 401001 and 401002), which
   carry no SQLSTATE.
 - Authentication and session errors (§1), statement and pool acquire timeouts (§2, §3), and pool creation failures.
-- Any `OperationFailedError` outside classes `42` and `22`, or without a SQLSTATE.
+- Any other `OperationFailedError`, including class `22` SQLSTATEs outside the value-fault list (such as `22000`
+  for stage and remote-file errors), or one without a SQLSTATE.
 - Lost access (`isAccessLossError`), even though Snowflake reports some of it as a class-42 or class-22 error: "does
   not exist or not authorized" (002003 / 42S02), insufficient privileges (003001 / 42501), a session with no current
-  database or schema (090105 / 090106), no active warehouse (000606), or a resource monitor stopping the warehouse. Any of these can mean a revoked GRANT or an unusable warehouse, which breaks every query.
+  database or schema (090105 / 090106), no active warehouse (000606), or a resource monitor stopping the warehouse.
+  Any of these can mean a revoked GRANT or an unusable warehouse, which breaks every query. The message match applies
+  only to errors Snowflake returned.
   The `snowflake_query` error log carries `access_loss: true` for these, so an alert can tell them apart from an
   outage.
 

@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { SNOWFLAKE_VALUE_FAULT_SQLSTATES } from '@lfx-one/shared/constants';
+
 /**
  * True when a Snowflake error indicates the referenced table/view doesn't exist (or isn't
  * authorized) yet — the expected shape for a not-yet-deployed dbt model, distinct from a
@@ -95,18 +97,32 @@ export function isInvalidIdentifierError(error: unknown, expectedIdentifier?: st
 }
 
 /**
+ * The SQLSTATE of an error Snowflake itself returned for a statement (a snowflake-sdk `OperationFailedError`),
+ * uppercased, or undefined for any other error.
+ */
+function snowflakeSqlState(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined;
+  }
+  const { name, sqlState } = error as { name?: unknown; sqlState?: unknown };
+  return name === 'OperationFailedError' && typeof sqlState === 'string' ? sqlState.toUpperCase() : undefined;
+}
+
+/**
  * True when an error can mean the service lost access to Snowflake objects or compute, rather than that one
  * statement was wrong: an object that "does not exist or not authorized" (002003 / 42S02, which is also how a
  * revoked GRANT reads), insufficient privileges (003001 / 42501), a session with no current database or schema
- * (090105 / 090106, which can mean a revoked USAGE grant), no usable warehouse (000606), or a resource monitor stopping the
- * warehouse. Matched on the code, the SQLSTATE and the message, so a missing field can't hide one.
+ * (090105 / 090106, which can mean a revoked USAGE grant), no usable warehouse (000606), or a resource monitor
+ * stopping the warehouse. Matched on the code and the SQLSTATE, and on the message only for an error Snowflake
+ * returned, so another layer quoting one of these phrases is not reported as lost access.
  * These keep counting toward the circuit breaker even though Snowflake reports some of them as SQL errors.
  */
 export function isAccessLossError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  const fields = typeof error === 'object' && error !== null ? (error as { code?: unknown; sqlState?: unknown }) : {};
+  const fields = typeof error === 'object' && error !== null ? (error as { name?: unknown; code?: unknown; sqlState?: unknown }) : {};
   const errorCode = String(fields.code ?? '').replace(/^0+/, '');
   const sqlState = typeof fields.sqlState === 'string' ? fields.sqlState.toUpperCase() : '';
+  const fromSnowflake = fields.name === 'OperationFailedError';
   return (
     errorCode === '2003' ||
     errorCode === '3001' ||
@@ -115,28 +131,40 @@ export function isAccessLossError(error: unknown): boolean {
     errorCode === '90106' ||
     sqlState === '42S02' ||
     sqlState === '42501' ||
-    /does not exist or not authorized|insufficient privileges|no active warehouse|resource monitor|does not have a current (?:database|schema)/i.test(message)
+    (fromSnowflake &&
+      /does not exist or not authorized|insufficient privileges|no active warehouse|resource monitor|does not have a current (?:database|schema)/i.test(
+        message
+      ))
   );
 }
 
 /**
- * True when Snowflake executed nothing because the statement itself was rejected: a compilation error (SQLSTATE
- * class 42, such as a syntax error or an invalid identifier) or a data exception (class 22, such as an
- * unconvertible value, a division by zero or an out-of-range row count). The statement's text or binds caused
- * it, so it says nothing about Snowflake's health and must not count toward the circuit breaker.
+ * True when Snowflake executed nothing because the statement itself was rejected, so the failure says nothing about
+ * Snowflake's health and must not count toward the circuit breaker. Two kinds qualify:
+ *
+ * - a compilation error (any SQLSTATE in class 42, such as a syntax error or an invalid identifier; see
+ *   `isCompilationFaultError`);
+ * - a value the statement could not handle, but only the class-22 subclasses in `SNOWFLAKE_VALUE_FAULT_SQLSTATES`.
+ *   The generic 22000 is excluded because Snowflake also reports environment faults with it.
  *
  * Deliberately conservative, so an unclassified error still counts: it needs the snowflake-sdk
  * `OperationFailedError` that carries the SQLSTATE Snowflake returned, and it excludes `isAccessLossError`.
- * Network, HTTP, authentication, session, timeout, warehouse and pool errors never match.
+ * Network, HTTP, authentication, session, timeout, warehouse, stage and pool errors never match.
  */
 export function isStatementFaultError(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) {
+  const sqlState = snowflakeSqlState(error);
+  if (sqlState === undefined) {
     return false;
   }
-  const { name, sqlState } = error as { name?: unknown; sqlState?: unknown };
-  if (name !== 'OperationFailedError' || typeof sqlState !== 'string') {
-    return false;
-  }
-  const sqlStateClass = sqlState.slice(0, 2).toUpperCase();
-  return (sqlStateClass === '22' || sqlStateClass === '42') && !isAccessLossError(error);
+  return (sqlState.startsWith('42') || SNOWFLAKE_VALUE_FAULT_SQLSTATES.includes(sqlState)) && !isAccessLossError(error);
+}
+
+/**
+ * True for a statement fault that is a compilation error (SQLSTATE class 42). Request input cannot shape the SQL text
+ * (binds must be scalars, and LIMIT/OFFSET row counts are handled by `isInvalidRowCountError`), so one of these
+ * usually means a broken query or schema drift, such as a renamed column. It still must not open the breaker, but it
+ * should stay visible to error-level alerting.
+ */
+export function isCompilationFaultError(error: unknown): boolean {
+  return isStatementFaultError(error) && (snowflakeSqlState(error)?.startsWith('42') ?? false);
 }

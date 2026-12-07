@@ -19,6 +19,7 @@ import snowflakeSdk from 'snowflake-sdk';
 import { MicroserviceError } from '../errors';
 import {
   isAccessLossError,
+  isCompilationFaultError,
   isInvalidIdentifierError,
   isInvalidRowCountError,
   isMissingObjectError,
@@ -335,19 +336,31 @@ export class SnowflakeService {
               this.releaseProbe();
             } else if (statementFault) {
               // Snowflake rejected this statement's text or binds. That says nothing about Snowflake's health, so
-              // the breaker is left untouched and only the HALF_OPEN probe slot is freed. Logged at warning so a
-              // caller that swallows the rethrown error still leaves a trace of a broken query.
+              // the breaker is left untouched and only the HALF_OPEN probe slot is freed.
               span.setStatus({
                 code: SpanStatusCode.ERROR,
                 message: error instanceof Error ? error.message : String(error),
               });
               span.setAttribute('snowflake.statement_fault', true);
               this.releaseProbe();
-              logger.warning(undefined, 'snowflake_query', 'Snowflake rejected the statement; not counted toward the circuit breaker', {
+              const statementFaultLog = {
                 query_hash: queryHash,
                 sql_preview: sqlText.substring(0, 100).replace(/\s+/g, ' ').trim(),
-                err: error,
-              });
+                statement_fault: true,
+              };
+              if (isCompilationFaultError(error)) {
+                // Request input can't shape the SQL text, so this is a broken query or schema drift. It stays at error,
+                // so alerting still sees it when a caller swallows the rethrown error.
+                span.recordException(error instanceof Error ? error : new Error(String(error)));
+                logger.error(undefined, 'snowflake_query', startTime, error instanceof Error ? error : new Error(String(error)), statementFaultLog);
+              } else {
+                // A value fault can come from a request bind, so it is logged at debug rather than as a channel request
+                // input could flood; the rethrown 500 is logged once by apiErrorHandler.
+                logger.debug(undefined, 'snowflake_query', 'Snowflake could not handle a value in the statement; not counted toward the circuit breaker', {
+                  ...statementFaultLog,
+                  err: error,
+                });
+              }
             } else {
               // Counts toward the breaker: connection, network, authentication, session, timeout, warehouse and pool
               // failures, anything unclassified, and lost access to an object or warehouse (isAccessLossError), which
