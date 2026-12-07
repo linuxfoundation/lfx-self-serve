@@ -45,7 +45,7 @@ describe('upload body parser', { timeout: 30_000 }, () => {
       next();
     };
     app.post('/api/upload', uploadBodyParser, echo);
-    app.post('/api/upload-batch', asCaller, arrival, uploadBodyParser, echo);
+    app.post('/api/upload-share', asCaller, arrival, uploadBodyParser, echo);
     const budgetParser = createUploadBodyParser(10, 10, 60_000);
     app.post('/api/budget', arrival, budgetParser, echo);
     app.post('/api/caller', asCaller, arrival, createUploadBodyParser(10, 6, 60_000), echo);
@@ -183,25 +183,27 @@ describe('upload body parser', { timeout: 30_000 }, () => {
     expect((await upload('/api/caller', Buffer.alloc(6), { 'x-test-user': 'caller-a' })).status).toBe(200);
   });
 
-  it('lets one caller upload a full batch of parallel files at the size limit, and no more', async () => {
-    const holdFullFile = async () => {
+  it('lets each caller send one file at the size limit, and two such callers at a time', async () => {
+    const holdFullFile = async (caller: string) => {
       const arrived = new Promise<void>((resolve) => (onBudgetArrival = resolve));
-      const held = open('/api/upload-batch', { 'Content-Length': MAX_FILE_SIZE_BYTES, 'x-test-user': 'batch-a' });
+      const held = open('/api/upload-share', { 'Content-Length': MAX_FILE_SIZE_BYTES, 'x-test-user': caller });
       held.req.write(Buffer.alloc(1));
       await arrived;
       onBudgetArrival = undefined;
       return held;
     };
-    const held = [await holdFullFile(), await holdFullFile()];
-    expect((await upload('/api/upload-batch', Buffer.alloc(5), { 'x-test-user': 'batch-a' })).status).toBe(200);
+    const small = (caller: string) => upload('/api/upload-share', Buffer.alloc(5), { 'x-test-user': caller });
 
-    held.push(await holdFullFile());
-    expect((await upload('/api/upload-batch', Buffer.alloc(5), { 'x-test-user': 'batch-a' })).status).toBe(503);
-    expect((await upload('/api/upload-batch', Buffer.alloc(5), { 'x-test-user': 'batch-b' })).status).toBe(200);
+    const held = [await holdFullFile('share-a')];
+    expect((await small('share-a')).status).toBe(503);
+    expect((await small('share-b')).status).toBe(200);
+
+    held.push(await holdFullFile('share-b'));
+    expect((await small('share-c')).status).toBe(503);
 
     held.forEach(({ req }) => req.destroy());
     await Promise.allSettled(held.map(({ result }) => result));
-    await expect.poll(async () => (await upload('/api/upload-batch', Buffer.alloc(5), { 'x-test-user': 'batch-a' })).status, { timeout: 5_000 }).toBe(200);
+    await expect.poll(async () => (await small('share-c')).status, { timeout: 5_000 }).toBe(200);
   });
 
   it('drops a body that stops arriving and frees its share of the budget', async () => {

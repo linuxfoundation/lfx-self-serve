@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { DOCUMENT_UPLOAD_CONCURRENCY, MAX_FILE_SIZE_BYTES } from '@lfx-one/shared/constants';
+import { MAX_FILE_SIZE_BYTES, UPLOAD_CALLER_MAX_BYTES } from '@lfx-one/shared/constants';
 import express, { NextFunction, Request, RequestHandler, Response } from 'express';
 
 import { UPLOAD_BODY_IDLE_MS, UPLOAD_RESERVATION_MAX_HOLD_MS } from '../constants';
@@ -73,12 +73,9 @@ export function createUploadBodyParser(maxInFlightBytes: number, maxCallerBytes:
 }
 
 /**
- * Shared by every upload route, so one budget bounds them together. One caller may hold a full batch
- * of the client's parallel uploads, `DOCUMENT_UPLOAD_CONCURRENCY` files at the size limit, and the
- * process holds two such batches, so no single caller can fill it.
+ * Shared by every upload route, so one budget bounds them together. Each caller may hold
+ * `UPLOAD_CALLER_MAX_BYTES`, one file at the size limit, and the process holds two such shares.
+ * Forwarding a file upstream copies it up to twice more, so the budget is kept well inside the
+ * server's memory.
  */
-export const uploadBodyParser = createUploadBodyParser(
-  2 * DOCUMENT_UPLOAD_CONCURRENCY * MAX_FILE_SIZE_BYTES,
-  DOCUMENT_UPLOAD_CONCURRENCY * MAX_FILE_SIZE_BYTES,
-  UPLOAD_BODY_IDLE_MS
-);
+export const uploadBodyParser = createUploadBodyParser(2 * UPLOAD_CALLER_MAX_BYTES, UPLOAD_CALLER_MAX_BYTES, UPLOAD_BODY_IDLE_MS);
