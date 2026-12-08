@@ -265,8 +265,10 @@
     "src/app/modules/mentorship/admin/admin.component.spec.ts": {
       "msPerTest": 440
     },
-    "src/app/modules/mentorship/admin/program-detail/components/current-mentees-tab/current-mentees-tab.component.spec.ts": {
-      "seconds": 31,
+    "src/app/modules/mentorship/admin/program-detail/components/current-mentees-tab/current-mentees-tab.component.mentees-and-decisions.spec.ts": {
+      "msPerTest": 330
+    },
+    "src/app/modules/mentorship/admin/program-detail/components/current-mentees-tab/current-mentees-tab.component.tasks-and-reviewer-note.spec.ts": {
       "msPerTest": 330
     },
     "src/app/modules/mentorship/admin/program-detail/components/mentors-tab/mentors-tab.component.spec.ts": {
