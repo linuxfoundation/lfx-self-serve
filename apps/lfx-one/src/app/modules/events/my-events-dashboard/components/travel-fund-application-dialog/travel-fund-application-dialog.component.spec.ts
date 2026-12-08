@@ -72,6 +72,56 @@ function communityForm(fixture: Awaited<ReturnType<typeof render>>): CommunityEv
   return communityHost(fixture)?.componentInstance;
 }
 
+const RESTORED_EXPENSES = {
+  airfareCost: 120,
+  airfareNotes: 'Return flight',
+  hotelCost: 300,
+  hotelNotes: '',
+  groundTransportCost: 0,
+  groundTransportNotes: '',
+  estimatedTotal: 420,
+};
+
+interface ConnectState {
+  selectedEvent: { set(event: MyEvent): void };
+  aboutMeData: { set(aboutMe: TravelFundAboutMe): void };
+  expensesReached: { set(reached: boolean): void };
+  expensesData: { set(expenses: typeof RESTORED_EXPENSES): void };
+}
+
+/** Reopens an application saved on About Me with expenses, applies `arrange`, then connects GitHub (the redirect is stubbed). */
+async function connectAfterRestore(arrange: (state: ConnectState) => void = () => undefined): Promise<TravelFundApplicationDialogStateComponent> {
+  const event = { ...COMMUNITY_EVENT, id: 'sf-1', isCommunityEvent: false };
+  const restoredApplication: TravelFundRestoredApplication = {
+    application: {
+      savedAt: Date.now(),
+      ownerSub: 'auth0|applicant',
+      eventId: event.id,
+      step: 'about-me',
+      aboutMe: { firstName: 'Ada' },
+      expenses: RESTORED_EXPENSES,
+    },
+    connectOutcome: 'none',
+  };
+  const dialog = await createState(false, { restoredApplication }, [event]);
+  const state = dialog as unknown as ConnectState;
+  state.aboutMeData.set({ firstName: 'Ada' } as TravelFundAboutMe);
+  arrange(state);
+  vi.stubGlobal(
+    'window',
+    new Proxy(window, {
+      get: (target, property) => {
+        if (property === 'location') return { href: '' };
+        const value = Reflect.get(target, property);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    })
+  );
+
+  dialog.onConnectGithub();
+  return dialog;
+}
+
 describe('TravelFundApplicationDialogComponent', () => {
   it('keeps the community event details after going back from Expenses', async () => {
     const fixture = await render();
@@ -230,37 +280,30 @@ describe('TravelFundApplicationDialogComponent', () => {
     });
 
     it('keeps the expenses restored on About Me when the applicant connects GitHub again', async () => {
-      const expenses = {
-        airfareCost: 120,
-        airfareNotes: 'Return flight',
-        hotelCost: 300,
-        hotelNotes: '',
-        groundTransportCost: 0,
-        groundTransportNotes: '',
-        estimatedTotal: 420,
-      };
-      const event = { ...COMMUNITY_EVENT, id: 'sf-1', isCommunityEvent: false };
-      const restoredApplication: TravelFundRestoredApplication = {
-        application: { savedAt: Date.now(), ownerSub: 'auth0|applicant', eventId: event.id, step: 'about-me', aboutMe: { firstName: 'Ada' }, expenses },
-        connectOutcome: 'none',
-      };
-      const dialog = await createState(false, { restoredApplication }, [event]);
-      (dialog as unknown as { aboutMeData: { set(aboutMe: TravelFundAboutMe): void } }).aboutMeData.set({ firstName: 'Ada' } as TravelFundAboutMe);
-      vi.stubGlobal(
-        'window',
-        new Proxy(window, {
-          get: (target, property) => {
-            if (property === 'location') return { href: '' };
-            const value = Reflect.get(target, property);
-            return typeof value === 'function' ? value.bind(target) : value;
-          },
-        })
-      );
-
-      dialog.onConnectGithub();
+      await connectAfterRestore();
 
       const saved = JSON.parse(sessionStorage.getItem(TRAVEL_FUND_PENDING_APPLICATION_KEY) ?? 'null') as TravelFundPendingApplication;
-      expect(saved).toMatchObject({ step: 'about-me', expenses });
+      expect(saved).toMatchObject({ eventId: 'sf-1', step: 'about-me', expenses: RESTORED_EXPENSES });
+    });
+
+    it("doesn't carry the restored expenses over to a different event", async () => {
+      const dialog = await connectAfterRestore((state) => state.selectedEvent.set({ ...COMMUNITY_EVENT, id: 'sf-2', isCommunityEvent: false }));
+
+      const saved = JSON.parse(sessionStorage.getItem(TRAVEL_FUND_PENDING_APPLICATION_KEY) ?? 'null') as TravelFundPendingApplication;
+      expect(saved).toMatchObject({ eventId: 'sf-2' });
+      expect(saved.expenses).toBeUndefined();
+      expect((dialog as unknown as { restoredExpenses(): unknown }).restoredExpenses()).toBeNull();
+    });
+
+    it('saves the edited expenses, not the restored copy, once the applicant has reached Expenses again', async () => {
+      const edited = { ...RESTORED_EXPENSES, airfareCost: 250, estimatedTotal: 550 };
+      await connectAfterRestore((state) => {
+        state.expensesReached.set(true);
+        state.expensesData.set(edited);
+      });
+
+      const saved = JSON.parse(sessionStorage.getItem(TRAVEL_FUND_PENDING_APPLICATION_KEY) ?? 'null') as TravelFundPendingApplication;
+      expect(saved.expenses).toEqual(edited);
     });
   });
 

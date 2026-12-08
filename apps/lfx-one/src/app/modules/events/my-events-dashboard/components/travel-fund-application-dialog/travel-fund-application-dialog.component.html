@@ -53,7 +53,7 @@
         <div [class.hidden]="step() !== 'expenses'" data-testid="travel-fund-expenses-step">
           <lfx-travel-expenses-form
             [isCncfEvent]="isCncfEvent()"
-            [initialValue]="initialExpenses()"
+            [initialValue]="restoredExpenses()"
             (formValidityChange)="expensesFormValid.set($event)"
             (formChange)="expensesData.set($event)" />
         </div>
