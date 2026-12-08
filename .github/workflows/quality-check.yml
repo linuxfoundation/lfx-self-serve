@@ -299,6 +299,11 @@ jobs:
 
       - name: Run frontend shard
         working-directory: apps/lfx-one
+        # Skip the shard build's type check (#6789): Static Checks (types) already runs tsc over every
+        # app spec. NG_BUILD_TYPE_CHECK is undocumented; @angular/build 20.3 reads it as useTypeChecking
+        # in src/utils/environment-options.js. Re-check it on Angular upgrades.
+        env:
+          NG_BUILD_TYPE_CHECK: "0"
         run: node scripts/run-app-test-shard.mjs ${{ matrix.shard }}/30
 
   quality-checks:

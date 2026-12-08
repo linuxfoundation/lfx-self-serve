@@ -64,7 +64,9 @@ independently, so a failure in one does not prevent the others from reporting:
   `2/3` and `3/3`) and the shared package suite. Each server shard builds the shared package and
   runs `docs:build` first.
 - `frontend-tests`: an app-spec matrix of shards 1–30, also with `fail-fast: false`. Each shard
-  builds the shared package and runs `docs:build` before executing its app specs.
+  builds the shared package and runs `docs:build` before executing its app specs. A shard compiles
+  only its own specs and skips type checking (`NG_BUILD_TYPE_CHECK=0`), so a type error in a spec
+  fails the `types` job, not the shard (see [Running an app shard locally](#running-an-app-shard-locally)).
 
 The final `quality-checks` job retains the check name **Code Quality Checks**. It runs with
 `always()` and succeeds only when **every** required job succeeds; a skipped, cancelled, or
@@ -110,6 +112,25 @@ balancing: checked-in historical timing weights in `scripts/frontend-test-durati
 weights, with a one-second default for other or new specs. Every shard validates that the whole
 plan is exhaustive, disjoint, and nonempty. Invalid arguments fail, as does a change to the
 Angular test configuration's include/exclude discovery contract that the runner does not support.
+
+Each run writes a temporary tsconfig under the OS temp directory and passes it with `--ts-config`.
+It extends `tsconfig.spec.json`, lists only the shard's specs in `files`, keeps the rest of that
+config's `include` (the `.d.ts` globs and `src/test-providers.ts`), and is deleted when the run
+ends, including on `SIGINT` or `SIGTERM`. Without it, `tsconfig.spec.json`'s `src/app/**/*.spec.ts`
+include makes Angular analyze every app spec in every shard, whatever `--include` selects (#6789).
+
+CI also sets `NG_BUILD_TYPE_CHECK=0` on the shard step, which turns off semantic diagnostics in the
+build: TypeScript type errors and Angular template type checking. Two consequences:
+
+- A spec type error fails `Static Checks (types)`, whose `tsc --noEmit -p tsconfig.spec.json` covers
+  every app spec. The frontend shard still fails on a syntax error, an unresolvable import or a
+  failing assertion.
+- Templates of test-host components declared inside spec files are no longer type-checked
+  anywhere. App templates still are, by the production `build` job.
+
+`NG_BUILD_TYPE_CHECK` is undocumented. `@angular/build` reads it in
+`src/utils/environment-options.js` (`useTypeChecking`); re-check it on an Angular upgrade. A local
+run type-checks unless you set the variable yourself.
 
 A spec file is the smallest unit a shard can hold, and one file runs serially on one worker, so a
 single long file sets the floor for its shard no matter how many shards exist. Keep each app spec
@@ -189,8 +210,8 @@ after splitting or adding a large spec, so the plan stays balanced before the ne
 The new files exist only on your branch, so pass `--run` your pull request's own green Quality
 Checks run; the file's note then names the branch rather than main.
 
-Execution still uses the Angular unit-test builder, with an explicit `--include` per assigned
-file and `--watch=false`, not vanilla Vitest. The Angular builder does not support native
+Execution still uses the Angular unit-test builder, with the shard's temporary `--ts-config`, an
+explicit `--include` per assigned file and `--watch=false`, not vanilla Vitest. The Angular builder does not support native
 sharding. This CI partitioning leaves the local `yarn test` wrapper unchanged.
 
 ## The app-side builder
@@ -360,8 +381,10 @@ Conventions, all of which the existing specs follow:
   breaks on a Tailwind change that changed nothing a user can perceive.
 - **License header on every spec file** — enforced by `license-header-check.yml`.
 
-`src/app/**/*.spec.ts` is type-checked against `tsconfig.spec.json`, and a type error fails the
-run before any test executes. The server specs' Vitest run is transpile-only, so they are
+`src/app/**/*.spec.ts` is type-checked against `tsconfig.spec.json`. Locally, a type error fails
+`yarn test` before any test executes. In CI the frontend shards skip that check, and the `types`
+job's `yarn check-types` fails on it instead (see
+[Running an app shard locally](#running-an-app-shard-locally)). The server specs' Vitest run is transpile-only, so they are
 type-checked against `tsconfig.server-spec.json` instead. `yarn check-types` runs both passes.
 
 `tsconfig.app.json` excludes every `*.spec.ts`. The specs are the largest block of TypeScript in
