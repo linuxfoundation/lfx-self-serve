@@ -69,6 +69,37 @@ describe('otel.mjs invite-token redaction', () => {
     expect(redactCredentialUrl(url)).toBe(url);
   });
 
+  it.each([
+    ['/api/events/test-summit/my-pass/apple?token=SUPER.SECRET', '/api/events/test-summit/my-pass/apple?token=redacted'],
+    ['/api/events/test-summit/my-pass/google?token=SUPER.SECRET&x=1', '/api/events/test-summit/my-pass/google?token=redacted&x=1'],
+    ['/api/events/test-summit/my-pass/google/?token=SUPER.SECRET', '/api/events/test-summit/my-pass/google/?token=redacted'],
+    ['/API/EVENTS/Test-Summit/MY-PASS/Apple?token=SUPER.SECRET', '/API/EVENTS/Test-Summit/MY-PASS/Apple?token=redacted'],
+  ])('redacts the wallet pass token on the Apple and Google download routes: %s', (url, expected) => {
+    expect(redactCredentialUrl(url)).toBe(expected);
+  });
+
+  it.each(['apple', 'google'])('redacts a %s pass URL carried in returnTo, however deeply nested within the cap', (platform) => {
+    let url = `/api/events/test-summit/my-pass/${platform}?token=SUPER.SECRET`;
+    for (let level = 0; level < 3; level++) {
+      url = `/login?returnTo=${encodeURIComponent(url)}`;
+    }
+    const redacted = redactCredentialUrl(url);
+
+    expect(redacted).not.toContain('SECRET');
+    let value = redacted;
+    for (let level = 0; level < 3; level++) {
+      value = new URL(value, 'http://localhost').searchParams.get('returnTo') as string;
+    }
+    expect(value).toBe(`/api/events/test-summit/my-pass/${platform}?token=redacted`);
+  });
+
+  it.each(['/api/events/test-summit/my-pass?token=keep', '/api/events/test-summit/my-pass/other?token=keep', '/api/events/a/b/my-pass/apple?token=keep'])(
+    'leaves %s unchanged',
+    (url) => {
+      expect(redactCredentialUrl(url)).toBe(url);
+    }
+  );
+
   it('suppresses outgoing spans for the upstream mentor-invite path the BFF calls', () => {
     const service = readFileSync(new URL('./services/mentorship-mentor.service.ts', import.meta.url), 'utf8');
     const constants = readFileSync(new URL('./constants/mentorship.constants.ts', import.meta.url), 'utf8');

@@ -28,6 +28,9 @@ const otlpEndpoint = process.env['OTEL_EXPORTER_OTLP_ENDPOINT'];
 // Pages whose `?token=` is a signed credential. Mirrors isInviteLandingPath and
 // isMentorshipMentorInvitePath in packages/shared/src/utils/url.utils.ts; this bootstrap imports no app code.
 const CREDENTIAL_URL_PATHS = new Set(['/invite', '/invite/error', '/mentorship/mentor/invites']);
+// Wallet pass downloads (/api/events/:slug/my-pass/apple and /google): their `?token=` is a signed, user-bound credential (#6561).
+// Mirrors WALLET_PASS_DOWNLOAD_PATH_PATTERN in packages/shared/src/utils/credential-redaction.utils.ts.
+const WALLET_PASS_CREDENTIAL_PATH_PATTERN = /^\/api\/events\/[^/]+\/my-pass\/(?:apple|google)$/i;
 // Levels of `returnTo` followed; a deeper one loses its query. Mirrors CREDENTIAL_REDACTION_MAX_URL_DEPTH.
 const MAX_RETURN_TO_DEPTH = 4;
 // Upstream path that carries the mentor invite token as a segment.
@@ -49,7 +52,7 @@ function redactCredentialUrlAt(rawUrl, depth) {
   try {
     const url = new URL(rawUrl, 'http://localhost');
     const path = url.pathname.length > 1 && url.pathname.endsWith('/') ? url.pathname.slice(0, -1) : url.pathname;
-    const isCredentialPath = CREDENTIAL_URL_PATHS.has(path);
+    const isCredentialPath = CREDENTIAL_URL_PATHS.has(path) || WALLET_PASS_CREDENTIAL_PATH_PATTERN.test(path);
     let redacted = false;
     // Walk every entry rather than get/set by key, so each value of a repeated key is redacted and kept in place.
     const entries = [...url.searchParams].map(([key, value]) => {
