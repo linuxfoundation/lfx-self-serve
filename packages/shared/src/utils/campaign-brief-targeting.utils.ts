@@ -9,7 +9,7 @@ import {
   GOOGLE_BRIEF_TARGETING_LIMITS,
   GOOGLE_GEO_REGION,
 } from '../constants/campaign.constants';
-import { getCountryByCode } from '../constants/countries.constants';
+import { COUNTRIES, getCountryByCode } from '../constants/countries.constants';
 import type { GoogleBriefAudience, GoogleBriefAudienceApproach, GoogleBriefTargeting } from '../interfaces/campaign.interface';
 import { fitAdCopyToWidth } from './campaign-ad-copy.utils';
 import { googleBriefGeoSeed } from './campaign-google-brief-seed.utils';
@@ -83,6 +83,75 @@ export function googleBriefVenueRegionGeos(geos: readonly unknown[], hostCountry
     kept.add(code);
   }
   return [...kept];
+}
+
+/** The ISO code for a country name as {@link COUNTRIES} spells it ("United Kingdom" → "GB"), case ignored; a two-letter code is read as one. `''` otherwise. */
+function countryCodeForName(name: string): string {
+  const text = name.replace(/\s+/g, ' ').trim();
+  if (/^[A-Za-z]{2}$/.test(text)) return text.toUpperCase();
+  const lower = text.toLowerCase();
+  return COUNTRIES.find((country) => country.label.toLowerCase() === lower)?.value ?? '';
+}
+
+/**
+ * {@link googleBriefVenueRegionGeos} for a brief that names its countries, as LinkedIn's copy and targeting strategy do
+ * ("United States", "Germany"), so the venue-region rule holds there too (#6861, Google Ads reviewer B4). Each name is
+ * read as a country ({@link COUNTRIES}, case ignored), held to the rule, and returned in that list's spelling, the host
+ * country first. A name that is not a country ("Europe", "Bay Area") cannot be placed in a region, so it is kept only
+ * when the event's region is unknown; with a known region a short list beats padding.
+ */
+export function briefVenueRegionGeoNames(names: readonly unknown[], hostCountry?: string | null): string[] {
+  const host = typeof hostCountry === 'string' ? hostCountry.trim().toUpperCase() : '';
+  const regionKnown = Object.hasOwn(GOOGLE_ADS_GEO_TARGET_MAP, host) && (GOOGLE_GEO_REGION[host] ?? '') !== '';
+  const codes: string[] = [];
+  const unplaced: string[] = [];
+  for (const entry of names) {
+    if (typeof entry !== 'string' || entry.trim() === '') continue;
+    const code = countryCodeForName(entry);
+    if (code !== '') codes.push(code);
+    else if (!regionKnown && !unplaced.some((name) => name.toLowerCase() === entry.trim().toLowerCase())) unplaced.push(entry.trim());
+  }
+  return [...googleBriefVenueRegionGeos(codes, host).map((code) => getCountryByCode(code)), ...unplaced];
+}
+
+/**
+ * Hold the LinkedIn, Meta and Reddit blocks' suggested countries to the venue's region, in place (#6861, Google Ads
+ * reviewer B4), on the generate and refine paths, the way {@link normalizeGoogleBriefTargetingFields} holds Google's.
+ * Meta and Reddit suggest ISO codes and go through {@link googleBriefVenueRegionGeos}; LinkedIn suggests names and goes
+ * through {@link briefVenueRegionGeoNames}. Top-level blocks and those nested under `platforms` alike.
+ */
+export function holdSocialBriefGeosToVenueRegion(copy: Record<string, unknown>, hostCountry?: string | null): void {
+  const nested = copy['platforms'];
+  for (const source of [copy, nested]) {
+    if (source === null || typeof source !== 'object' || Array.isArray(source)) continue;
+    const record = source as Record<string, unknown>;
+    for (const key of ['meta_ads', 'reddit_promoted', 'linkedin_sponsored']) {
+      const block = record[key];
+      if (block === null || typeof block !== 'object' || Array.isArray(block)) continue;
+      const geos = (block as Record<string, unknown>)['recommended_geos'];
+      if (!Array.isArray(geos)) continue;
+      (block as Record<string, unknown>)['recommended_geos'] =
+        key === 'linkedin_sponsored' ? briefVenueRegionGeoNames(geos, hostCountry) : googleBriefVenueRegionGeos(geos, hostCountry);
+    }
+  }
+}
+
+/**
+ * The LinkedIn targeting strategy's `geo_targets` held to the venue's region (#6861): an entry is kept when its `name`
+ * survives {@link briefVenueRegionGeoNames}. Entries keep their rationale and order; anything that is not an object with
+ * a string `name` passes through for the Plan tab's own filter.
+ */
+export function briefVenueRegionGeoTargets(targets: readonly unknown[], hostCountry?: string | null): unknown[] {
+  const named = (entry: unknown): string | null => {
+    if (entry === null || typeof entry !== 'object') return null;
+    const name = (entry as Record<string, unknown>)['name'];
+    return typeof name === 'string' ? name : null;
+  };
+  const kept = new Set(briefVenueRegionGeoNames(targets.map(named), hostCountry).map((name) => countryCodeForName(name) || name.toLowerCase()));
+  return targets.filter((entry) => {
+    const name = named(entry);
+    return name === null || kept.has(countryCodeForName(name) || name.trim().toLowerCase());
+  });
 }
 
 /**
