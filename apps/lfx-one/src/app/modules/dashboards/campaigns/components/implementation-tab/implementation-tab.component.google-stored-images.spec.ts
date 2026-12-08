@@ -188,7 +188,8 @@ describe('ImplementationTabComponent google stored images', () => {
     const file = new File([new Uint8Array(16)], 'wide-logo.png', { type: 'image/png' });
     c['onGoogleImageUpload'](SLOT, file);
 
-    expect(uploadCreativeAsset).toHaveBeenCalledWith(file, 'tlf', BRIEF_ID, 'google');
+    // A logo field's upload is sent as a logo (#6839); the slot → role rule is `googleUploadRoleForSlot`, tested in shared.
+    expect(uploadCreativeAsset).toHaveBeenCalledWith(file, 'tlf', BRIEF_ID, 'google', 'logo');
     expect(c['googleHeldImages']()[SLOT]).toEqual([{ id: UPLOADED, name: 'wide-logo.png', briefId: BRIEF_ID }]);
     expect(c['creativeLibraryRevision']()).toBe(revision + 1);
     expect(logos(c)).toEqual([{ imageAssetId: UPLOADED }]);

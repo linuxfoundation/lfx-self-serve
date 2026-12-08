@@ -4724,6 +4724,12 @@ export const CREATIVE_ASSET_DOCUMENT_MIME_TYPE = 'application/pdf';
 export const CREATIVE_ASSET_UPLOAD_MIME_TYPES = [...CREATIVE_ASSET_MIME_TYPES, CREATIVE_ASSET_VIDEO_MIME_TYPE, CREATIVE_ASSET_DOCUMENT_MIME_TYPE] as const;
 
 /**
+ * What a creative asset is for (linuxfoundation/lfx-v2-campaign-service#717): campaign-service's asset plan keeps a
+ * `logo` in logo slots and an `image` out of them. Absent means unset: the asset is placed by shape alone, as before.
+ */
+export const CREATIVE_ASSET_ROLES = ['logo', 'image'] as const;
+
+/**
  * The largest video this app uploads as a creative asset, in bytes (30 MiB): campaign-service's own decoded ceiling for
  * any asset. Images keep `CREATIVE_ASSET_MAX_BYTES`, so a 30 MiB PNG is still refused. The BFF buffers the video and
  * writes a base64 body a third larger straight into one buffer (`creativeAssetUploadBody`): about 70 MiB for one upload,
@@ -6740,6 +6746,13 @@ export const GOOGLE_ASSET_PLAN_SLOT_CONTROLS: Readonly<Record<(typeof GOOGLE_CHA
     businessLogoImages: 'businessLogoImages',
   },
 };
+
+/**
+ * The Google image controls that hold a logo (#6839): the fields campaign-service's logo slots fill — Performance Max
+ * `LOGO` and `LANDSCAPE_LOGO`, Demand Gen and Display `logoImages`, Display `squareLogoImages`, Search
+ * `businessLogoImages` (`internal/platform/googleads/slot_catalog.go`). An upload into one is sent with role `logo`.
+ */
+export const GOOGLE_LOGO_SLOT_CONTROLS: readonly string[] = ['logoImages', 'landscapeLogoImages', 'squareLogoImages', 'businessLogoImages'];
 
 /**
  * The member `slot_key`s of each Google channel's cross-slot "any of" rule, keyed `platform/CHANNEL`

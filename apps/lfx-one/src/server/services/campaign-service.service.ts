@@ -55,6 +55,7 @@ import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils
 import { hubspotEventSearchTerm, relatedEventCampaigns } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import { metaTargetingSearchAllowed } from '@lfx-one/shared/utils/campaign-meta-detailed-targeting.utils';
 import { restoreGoogleStructuredSnippets } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
+import { isCreativeAssetRole } from '@lfx-one/shared/utils/campaign-creative-asset-role.utils';
 import {
   emailLinkDestinations,
   escapeHtml,
@@ -134,6 +135,7 @@ import type {
   CampaignToggleStatus,
   CreativeAssetLibrary,
   CreativeAssetMimeType,
+  CreativeAssetRole,
   CreativeAssetUploadMimeType,
   CreativeAssetPlan,
   CreativeAssetUploadResult,
@@ -1257,12 +1259,14 @@ export function canUseMicrosoftCreativeAssets(): boolean {
 const UPLOAD_BASE64_CHUNK_BYTES = 3 * 256 * 1024;
 
 /**
- * The `upload-creative-asset` JSON body, `{"content_type":…,"bytes":"<base64>"}`, written straight into one buffer of its
- * final size. A 30 MiB video (#5764 row 18) would otherwise sit in memory four times over (the bytes, the base64 string,
- * the JSON string and its UTF-8 buffer); this holds the bytes and the body, and one chunk's string at a time.
+ * The `upload-creative-asset` JSON body, `{"content_type":…,"role":…,"bytes":"<base64>"}`, written straight into one buffer
+ * of its final size. A 30 MiB video (#5764 row 18) would otherwise sit in memory four times over (the bytes, the base64
+ * string, the JSON string and its UTF-8 buffer); this holds the bytes and the body, and one chunk's string at a time.
+ * `role` (lfx-v2-campaign-service#717) is written only when given.
  */
-export function creativeAssetUploadBody(contentType: CreativeAssetUploadMimeType, bytes: Buffer): Buffer {
-  const head = Buffer.from(`{"content_type":${JSON.stringify(contentType)},"bytes":"`, 'utf8');
+export function creativeAssetUploadBody(contentType: CreativeAssetUploadMimeType, bytes: Buffer, role?: CreativeAssetRole): Buffer {
+  const roleField = role ? `"role":${JSON.stringify(role)},` : '';
+  const head = Buffer.from(`{"content_type":${JSON.stringify(contentType)},${roleField}"bytes":"`, 'utf8');
   const tail = Buffer.from('"}', 'utf8');
   const encodedLength = Math.ceil(bytes.byteLength / 3) * 4;
   const body = Buffer.allocUnsafe(head.byteLength + encodedLength + tail.byteLength);
@@ -1322,6 +1326,10 @@ function toStoredCreativeAsset(asset: CampaignServiceCreativeAsset | undefined, 
   }
   if (typeof asset.height === 'number' && Number.isFinite(asset.height) && asset.height >= 1) {
     stored.height = asset.height;
+  }
+  // OPTIONAL upstream (#717): absent is unset, and a value this app does not know is treated the same.
+  if (isCreativeAssetRole(asset.role)) {
+    stored.role = asset.role;
   }
   return stored;
 }
@@ -3065,15 +3073,17 @@ export class CampaignServiceClient {
     projectSlug: string,
     briefId: string,
     contentType: CreativeAssetUploadMimeType,
-    image: Buffer
+    image: Buffer,
+    role?: CreativeAssetRole
   ): Promise<CreativeAssetUploadResult> {
     const path = `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/creative-assets`;
-    const body = creativeAssetUploadBody(contentType, image);
+    const body = creativeAssetUploadBody(contentType, image, role);
 
     logger.debug(req, 'upload_creative_asset', 'Uploading creative asset to campaign-service', {
       brief_id: briefId,
       content_type: contentType,
       byte_size: image.byteLength,
+      role,
     });
 
     const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceCreativeAsset>(
@@ -3120,6 +3130,8 @@ export class CampaignServiceClient {
       checksum: asset.checksum,
       // The STATUS is authoritative upstream (201 stored, 200 already existed); `created` mirrors it.
       created: response.status === 201,
+      // The role stored, which a re-upload of the same bytes does not change once set (#717).
+      ...(isCreativeAssetRole(asset.role) ? { role: asset.role } : {}),
     };
   }
 

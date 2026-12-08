@@ -7339,6 +7339,17 @@ describe('CampaignServiceClient.uploadCreativeAsset', () => {
     expect(headers).toEqual({ 'Content-Type': 'application/json' });
   });
 
+  // #6839: the role is written into the JSON body, and the role campaign-service stored comes back.
+  it('sends a role in the body and returns the role campaign-service stored', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce({ ...apiResponse({ ...stored, role: 'logo', created: 'true' }), status: 201 });
+
+    const result = await new CampaignServiceClient().uploadCreativeAsset(req, 'tlf', BRIEF, 'image/png', PNG, 'logo');
+
+    expect(result.role).toBe('logo');
+    const body = proxyRequestWithResponse.mock.calls[0][5] as Buffer;
+    expect(JSON.parse(body.toString('utf8'))).toEqual({ content_type: 'image/png', role: 'logo', bytes: PNG.toString('base64') });
+  });
+
   it('reports an identical image already stored (200) as not created, with the same usable id', async () => {
     proxyRequestWithResponse.mockResolvedValueOnce(apiResponse({ ...stored, created: 'false' }));
 

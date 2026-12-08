@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { CreativeSlotAssignment } from '../interfaces/campaign.interface';
+import type { CreativeSlotAssignment, StoredCreativeAsset } from '../interfaces/campaign.interface';
 
 /**
  * Whether an asset-plan slot is a Google logo slot (`LOGO`, `LANDSCAPE_LOGO`, `logoImages`, `squareLogoImages`,
@@ -18,11 +18,18 @@ export function isGoogleLogoSlot(slot: string): boolean {
  * logo can be suggested for a square marketing or ad image slot too. "Use suggested images" then says so, and asks the
  * operator to take it out of the ad image slots if it is their logo. `placedInAdSlots` holds the assets the click put
  * in non-logo slots; an asset the plan suggests only for ad image slots, or only for logo slots, is not flagged.
+ * Nor is one `library` holds with a role (#6839): campaign-service keeps a `logo` out of ad image slots itself.
  */
-export function googleSuggestedLogoInAdSlot(assignments: readonly CreativeSlotAssignment[], placedInAdSlots: readonly string[]): boolean {
-  if (placedInAdSlots.length === 0) return false;
+export function googleSuggestedLogoInAdSlot(
+  assignments: readonly CreativeSlotAssignment[],
+  placedInAdSlots: readonly string[],
+  library: readonly Pick<StoredCreativeAsset, 'id' | 'role'>[] = []
+): boolean {
+  const roled = new Set(library.filter((asset) => asset.role !== undefined).map((asset) => asset.id));
+  const unroled = placedInAdSlots.filter((id) => !roled.has(id));
+  if (unroled.length === 0) return false;
   const logos = new Set(
     assignments.filter((assignment) => assignment.platform === 'google-ads' && isGoogleLogoSlot(assignment.slot)).flatMap((assignment) => assignment.assetIds)
   );
-  return placedInAdSlots.some((id) => logos.has(id));
+  return unroled.some((id) => logos.has(id));
 }

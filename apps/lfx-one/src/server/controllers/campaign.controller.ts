@@ -38,6 +38,7 @@ import { linkedInBoostRefusal } from '@lfx-one/shared/utils/campaign-linkedin-bo
 import { linkedInDeliveryOptionsRefusal } from '@lfx-one/shared/utils/campaign-linkedin-delivery-options.utils';
 import { linkedInConfigIsDocument, linkedInDocumentRefusal } from '@lfx-one/shared/utils/campaign-linkedin-document.utils';
 import { linkedInTargetCostRefusal } from '@lfx-one/shared/utils/campaign-linkedin-target-cost.utils';
+import { isCreativeAssetRole } from '@lfx-one/shared/utils/campaign-creative-asset-role.utils';
 import {
   googleAdScheduleRefusal,
   googleAdsDevicesOn,
@@ -3609,7 +3610,7 @@ export class CampaignController {
   }
 
   /**
-   * `POST /api/campaigns/brief/creative-assets?project=&brief_id=` — the raw image bytes, typed
+   * `POST /api/campaigns/brief/creative-assets?project=&brief_id=&role=` — the raw image bytes, typed
    * `image/png` or `image/jpeg`, the raw video bytes typed `video/mp4` (#5764 row 18, #6108 row 8), or a PDF typed `application/pdf`
    * (campaign-service#665), stored against the brief by campaign-service's
    * `upload-creative-asset`. Answers `{ id, mimeType, byteSize, checksum, created }` with 201 when
@@ -3617,7 +3618,8 @@ export class CampaignController {
    *
    * Refused before anything is sent upstream: EVERY capability off (`canUseRedditCreativeAssets`,
    * `canUseGoogleCreativeAssets`, `canUseMetaCreativeAssets`, `canUseLinkedInCreativeAssets`,
-   * `canUseMicrosoftCreativeAssets` and `canCreateTwitter` (the tweet image) — nothing could use the asset; any one alone admits the upload), a missing `project` or `brief_id`, a type outside
+   * `canUseMicrosoftCreativeAssets` and `canCreateTwitter` (the tweet image) — nothing could use the asset; any one alone admits the upload), a missing `project` or `brief_id`,
+   * a `role` other than `logo` or `image` (optional, #6839; 400), a type outside
    * `CREATIVE_ASSET_UPLOAD_MIME_TYPES`, an MP4 while `canSetLinkedInVideoAds()`, `canSetRedditVideo()` and `canSetMetaVideo()` are
    * all off (only a LinkedIn video ad, a Reddit video post or a Meta video ad uses one), a PDF while `canSetLinkedInDocument()` is off (only a LinkedIn document ad uses one, campaign-service#665), or
    * bytes that are not the type they claim (415), an empty body (400). Over the type's own limit
@@ -3659,6 +3661,13 @@ export class CampaignController {
     const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
     if (projectSlug.length === 0) {
       fail('project', 'no foundation is selected; reload the campaigns page from the sidebar');
+      return;
+    }
+    // Optional (#6839): absent sends none, and anything but `logo` or `image` is refused rather than dropped, so a
+    // caller is never told its upload is stored as a logo when it is not.
+    const role: unknown = req.query['role'];
+    if (role !== undefined && !isCreativeAssetRole(role)) {
+      fail('role', 'role must be logo or image');
       return;
     }
 
@@ -3710,9 +3719,9 @@ export class CampaignController {
       return;
     }
 
-    const startTime = logger.startOperation(req, operation, { briefId, projectSlug, contentType: declaredType, byteSize: image.byteLength });
+    const startTime = logger.startOperation(req, operation, { briefId, projectSlug, contentType: declaredType, byteSize: image.byteLength, role });
     try {
-      const asset = await this.campaignServiceClient.uploadCreativeAsset(req, projectSlug, briefId, declaredType, image);
+      const asset = await this.campaignServiceClient.uploadCreativeAsset(req, projectSlug, briefId, declaredType, image, role);
       logger.success(req, operation, startTime, { briefId, assetId: asset.id, created: asset.created });
       res.status(asset.created ? 201 : 200).json(asset);
     } catch (error) {
