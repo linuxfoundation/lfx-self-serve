@@ -41,7 +41,7 @@ export interface OrgInvolvementContributorsMonthlyResponse extends OrgOverviewRo
 }
 
 /** GET /api/analytics/org-involvement-maintainers-monthly — the account's maintainer roles in all projects (lfx-self-serve#4482, #4694). */
-export interface OrgInvolvementMaintainersMonthlyResponse {
+export interface OrgInvolvementMaintainersMonthlyResponse extends OrgOverviewRollUpFields {
   accountId: string;
   /**
    * Maintainer roles in all projects overlapping the last 2 years to today — the same count as People -> Contributors at its defaults.

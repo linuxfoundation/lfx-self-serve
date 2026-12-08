@@ -2056,6 +2056,30 @@ export class AnalyticsController {
     }
   }
 
+  public async orgFamilyMaintainersMonthly(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const scope = overviewFamilyScopeOf(res);
+    const startTime = logger.startOperation(req, 'get_org_involvement_family_maintainers_monthly', {
+      roll_up_key: scope.rollUpKey,
+      members: scope.members.length,
+    });
+
+    try {
+      const response = await this.orgInvolvementService.getFamilyMaintainersMonthly(scope);
+
+      logger.success(req, 'get_org_involvement_family_maintainers_monthly', startTime, {
+        roll_up_key: scope.rollUpKey,
+        members: scope.members.length,
+        maintainer_roles: response.maintainerRoles,
+        monthly_data_points: response.monthlyData.length,
+        roll_up_complete: scope.coverage.complete,
+      });
+
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   /**
    * GET /api/analytics/org-involvement-event-attendance-monthly
    * Get cross-foundation event attendance monthly for an organization
