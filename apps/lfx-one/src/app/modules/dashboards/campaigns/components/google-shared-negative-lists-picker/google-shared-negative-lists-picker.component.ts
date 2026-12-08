@@ -40,8 +40,8 @@ export class GoogleSharedNegativeListsPickerComponent {
   }
 
   /**
-   * The account's lists, read whenever the project changes. A held list the read does not return is dropped, and a
-   * failed read drops them all, so nothing the operator cannot see is sent.
+   * The account's lists, read whenever the project changes. Each read starts with nothing held, so nothing the
+   * operator cannot see is sent.
    */
   private initPicker(): Signal<GoogleSharedNegativeKeywordListPickerState> {
     const state = (status: GoogleSharedNegativeKeywordListPickerState['status']): GoogleSharedNegativeKeywordListPickerState => ({
@@ -52,6 +52,9 @@ export class GoogleSharedNegativeListsPickerComponent {
     return toSignal(
       toObservable(this.projectSlug).pipe(
         switchMap((projectSlug) => {
+          // Every read starts from nothing held: a list picked before (on another project, or before the picker was last
+          // hidden) is never sent while it is hidden and unconfirmed by this read.
+          this.selected.set([]);
           if (projectSlug === '') return of(state('idle'));
           return this.campaignService.getGoogleAdsSharedNegativeKeywordLists(projectSlug).pipe(
             tap((result) => this.selected.set(googleSharedNegativeKeywordListsKept(this.selected(), result.lists))),

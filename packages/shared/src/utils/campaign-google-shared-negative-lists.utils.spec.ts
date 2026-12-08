@@ -65,6 +65,8 @@ describe('googleSharedNegativeKeywordListsPayload', () => {
     ['search', [], {}],
     // A caller-controlled body can carry anything; a non-string entry is dropped, never trimmed.
     ['search', [LIST_A, 7, null] as unknown as string[], { sharedNegativeKeywordLists: [LIST_A] }],
+    // Trimmed with Go's rules, as campaign-service trims: U+0085 is whitespace there and not to String.prototype.trim.
+    ['search', [`\u0085${LIST_A}\u0085`], { sharedNegativeKeywordLists: [LIST_A] }],
     ['display', [LIST_A], {}],
     ['performance-max', [LIST_A], {}],
     [null, [LIST_A], {}],

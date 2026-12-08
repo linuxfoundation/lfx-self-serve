@@ -82,7 +82,7 @@ describe('ImplementationTabComponent google search ads and negatives', () => {
 
   // The rules (Search only, distinct, the cap) are table rows in campaign-google-shared-negative-lists.utils.spec.ts and
   // the picker has its own spec; this checks the held lists reach the request (#6837).
-  it('sends the picked shared negative keyword lists on Search', STATE_ONLY, async () => {
+  it('sends the picked shared negative keyword lists on Search, and clears them for another brief', STATE_ONLY, async () => {
     const createCampaign = vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(of({ jobId: 'job-1' }) as never);
     const c = seedChannel(fixture, { includeSearch: true });
     c['googleSharedNegativeKeywordLists'].set(['customers/1234567890/sharedSets/111']);
@@ -92,6 +92,10 @@ describe('ImplementationTabComponent google search ads and negatives', () => {
 
     const request = createCampaign.mock.calls[0][0] as unknown as Record<string, unknown>;
     expect(request['sharedNegativeKeywordLists']).toEqual(['customers/1234567890/sharedSets/111']);
+
+    // Another brief on the same tab starts with none.
+    c['resetGoogleFields']();
+    expect(c['googleSharedNegativeKeywordLists']()).toEqual([]);
   });
 
   it('sends none of the keys when nothing was set, so the one ad goes out as before', () => {

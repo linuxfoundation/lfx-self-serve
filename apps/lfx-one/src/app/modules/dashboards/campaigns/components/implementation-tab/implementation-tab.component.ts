@@ -12023,6 +12023,8 @@ export class ImplementationTabComponent implements OnInit {
    */
   private resetGoogleFields(): void {
     this.googleCreativeSeeds.set({});
+    // Another brief, even on the same foundation, starts with no shared negative keyword lists (#6837).
+    this.googleSharedNegativeKeywordLists.set([]);
     this.googleChannelPctForm.reset();
     this.campaignForm.patchValue({
       searchBudgetPct: CAMPAIGN_BUDGET_DEFAULTS.searchBudgetPct,

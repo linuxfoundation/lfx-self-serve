@@ -8,7 +8,7 @@ import type { GoogleAdsSharedNegativeKeywordListsResult } from '@lfx-one/shared/
 import { CampaignService } from '@services/campaign.service';
 import { UiMultiSelectComponent } from '@shared/uikit/multi-select/multi-select.component';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
-import { Observable, of, throwError } from 'rxjs';
+import { NEVER, Observable, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GoogleSharedNegativeListsPickerComponent } from './google-shared-negative-lists-picker.component';
@@ -44,7 +44,7 @@ describe('GoogleSharedNegativeListsPickerComponent', () => {
     fixture = TestBed.createComponent(GoogleSharedNegativeListsPickerComponent);
   });
 
-  it("reads the project's lists, shows each with its keyword count, and sets the model to the picked ones", () => {
+  it("reads the project's lists, shows each with its keyword count, sets the model to the picked ones, and drops them when the project changes", () => {
     render([]);
 
     expect(getLists).toHaveBeenCalledWith('tlf');
@@ -53,6 +53,12 @@ describe('GoogleSharedNegativeListsPickerComponent', () => {
     expect(select['optionComponents']().map((option) => option.label())).toEqual(['Brand negatives (177 keywords)']);
     fixture.debugElement.query(By.css('[data-testid="google-shared-negative-lists-picker-select"]')).triggerEventHandler('valuesChange', [LIST_A]);
     expect(fixture.componentInstance.selected()).toEqual([LIST_A]);
+
+    // Another project drops the pick at once, before its own read answers, so a create in between sends nothing stale.
+    getLists.mockReturnValue(NEVER);
+    fixture.componentRef.setInput('projectSlug', 'other');
+    fixture.detectChanges();
+    expect(fixture.componentInstance.selected()).toEqual([]);
   });
 
   it('shows nothing, with no error, and drops the held lists when the read is refused', () => {

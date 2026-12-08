@@ -5,6 +5,7 @@ import {
   GOOGLE_ADS_MAX_SHARED_NEGATIVE_KEYWORD_LISTS,
   GOOGLE_CAMPAIGN_CHANNEL_LABELS,
   GOOGLE_CHANNELS_WITH_SHARED_NEGATIVE_KEYWORD_LISTS,
+  googleAdsTrimSpace,
 } from '../constants/campaign.constants';
 import type { GoogleAdsSharedNegativeKeywordList, GoogleSharedNegativeKeywordListPickerOption } from '../interfaces/campaign.interface';
 
@@ -47,7 +48,7 @@ export function googleSharedNegativeKeywordListsDistinct(lists: readonly string[
   // A non-string entry is dropped rather than trimmed: the create body is caller-controlled, and the refusal that names a
   // malformed entry runs only on the campaign-service create road.
   const names = lists.filter((name): name is string => typeof name === 'string');
-  return [...new Set(names.map((name) => name.trim()).filter((name) => name !== ''))];
+  return [...new Set(names.map((name) => googleAdsTrimSpace(name)).filter((name) => name !== ''))];
 }
 
 /**
@@ -98,7 +99,7 @@ export function googleSharedNegativeKeywordListsRefusal(raw: unknown, channel: s
     return `Google Ads attaches shared negative keyword lists only to Search campaigns, not to ${label} campaigns. Remove the lists or pick Search, then create again.`;
   }
   for (const [index, entry] of entries.entries()) {
-    const name = entry.trim();
+    const name = googleAdsTrimSpace(entry);
     if (name === '') {
       return `Google Ads shared negative keyword lists cannot include a blank entry (list ${index + 1}). Remove it and create again.`;
     }
