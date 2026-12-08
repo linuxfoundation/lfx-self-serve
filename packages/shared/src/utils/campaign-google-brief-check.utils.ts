@@ -88,6 +88,7 @@ export function fitGoogleDescription(text: string, maxWidth: number, charWidth?:
  *
  * A wrong date is found in the fitted line, but taken out of the whole one, which is then fitted again: the date no
  * longer uses up width, so the words that fit once it is gone are kept rather than a line ending on "for" or "with".
+ * When the refit makes a wrong date again (a cut that ends "Aug 25 and 30 sessions" at 30), that date is taken out too.
  *
  * Lines from 2 to 4 are added, earliest first, only while the ad has fewer than `minLines`. Only a distinct, non-blank
  * line counts toward that, distinct under campaign-service's key (Go `TrimSpace`, then lower case), as the Implement tab
@@ -103,7 +104,10 @@ export function fitGoogleDescriptions(lines: readonly unknown[], options: Google
     .map((line) => {
       const fitted = fitDescription(line, maxWidth, charWidth);
       if (eventDays === null || !hasDateOutsideEvent(fitted.text, eventDays)) return { ...fitted, offDate: false };
-      return { ...fitDescription(withoutDates(line, eventDays), maxWidth, charWidth), offDate: true };
+      const refitted = fitDescription(withoutDates(line, eventDays), maxWidth, charWidth);
+      // The refit can make the same wrong date again: "Aug 25 and 30 sessions" reads as a count until a cut ends it at 30.
+      const text = hasDateOutsideEvent(refitted.text, eventDays) ? withoutDates(refitted.text, eventDays) : refitted.text;
+      return { text, wordCut: refitted.wordCut, offDate: true };
     })
     .filter((line) => googleAdsTrimSpace(line.text) !== '')
     .map((line, index) => ({ index, text: line.text, rank: (line.wordCut ? 2 : 0) + (line.offDate ? 1 : 0) }));
