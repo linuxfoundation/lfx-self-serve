@@ -354,10 +354,10 @@
     "src/app/modules/votes/components/votes-table/votes-table.component.filters-and-cancel.spec.ts": {
       "msPerTest": 601
     },
-    "src/app/modules/votes/components/votes-table/votes-table.component.row-actions.spec.ts": {
+    "src/app/modules/votes/components/votes-table/votes-table.component.row-actions-and-empty-state.spec.ts": {
       "msPerTest": 601
     },
-    "src/app/modules/votes/components/votes-table/votes-table.component.summary-and-progress.spec.ts": {
+    "src/app/modules/votes/components/votes-table/votes-table.component.summary-progress-and-sort.spec.ts": {
       "msPerTest": 601
     },
     "src/app/modules/votes/vote-manage/vote-manage.component.spec.ts": {

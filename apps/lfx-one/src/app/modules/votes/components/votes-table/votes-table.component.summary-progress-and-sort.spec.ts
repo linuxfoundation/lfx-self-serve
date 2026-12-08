@@ -5,12 +5,13 @@ import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { BreakpointObserver } from '@angular/cdk/layout';
 import { DOCUMENT } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { PLATFORM_ID, signal } from '@angular/core';
+import { Component, PLATFORM_ID, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import { PollStatus, Vote, VoteResponseStatus } from '@lfx-one/shared';
-import { SendVoteSummaryResponse, VoteSummaryPreviewResponse } from '@lfx-one/shared/interfaces';
+import { VoteSort } from '@lfx-one/shared/enums';
+import { SendVoteSummaryResponse, VoteFilterState, VoteSummaryPreviewResponse } from '@lfx-one/shared/interfaces';
 import { MailingListService } from '@services/mailing-list.service';
 import { UserService } from '@services/user.service';
 import { VoteSummarySendService } from '@services/vote-summary-send.service';
@@ -647,5 +648,225 @@ describe('VotesTableComponent — group links', () => {
     await render([vote('v1', { committee_uid: 'committee-1' })]);
 
     expect(fixture.componentInstance['groupLinkState']()).toEqual({ backLabel: 'Votes', backPath: '/votes', fromMeLens: false });
+  });
+});
+
+@Component({
+  selector: 'lfx-votes-table-sort-state',
+  template: '',
+})
+class SortStateVotesTableComponent extends VotesTableComponent {}
+
+describe('VotesTableComponent — Sort menu (#6568)', () => {
+  let announce: ReturnType<typeof vi.fn>;
+  const SORT_VOTES = [
+    vote('draft', { status: PollStatus.DISABLED, end_time: '2026-10-10T12:00:00Z', creation_time: '2026-10-05T00:00:00Z' }),
+    vote('ended', { status: PollStatus.ENDED, end_time: '2026-10-01T12:00:00Z', creation_time: '2026-09-01T00:00:00Z' }),
+    vote('late', { end_time: '2026-10-20T12:00:00Z', creation_time: '2026-09-10T00:00:00Z' }),
+    vote('undated', { end_time: '', creation_time: '2026-10-08T00:00:00Z' }),
+    vote('soon', { end_time: '2026-10-11T12:00:00Z', creation_time: '2026-09-20T00:00:00Z' }),
+  ];
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    announce = vi.fn().mockResolvedValue(undefined);
+    await TestBed.configureTestingModule({
+      imports: [VotesTableComponent, SortStateVotesTableComponent],
+      providers: [
+        provideRouter([]),
+        provideNoopAnimations(),
+        ConfirmationService,
+        { provide: VoteService, useValue: { isAwaitingInvitationCount: () => false } },
+        { provide: MessageService, useValue: {} },
+        { provide: DialogService, useValue: { open: vi.fn() } },
+        { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }) } },
+        { provide: MailingListService, useValue: {} },
+        { provide: LiveAnnouncer, useValue: { announce } },
+      ],
+    }).compileComponents();
+  });
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.useRealTimers();
+  });
+
+  describe('state', () => {
+    let fixture: ComponentFixture<SortStateVotesTableComponent>;
+    let table: SortStateVotesTableComponent;
+    let emitted: VoteFilterState[];
+
+    async function settle(): Promise<void> {
+      await vi.advanceTimersByTimeAsync(300);
+      fixture.detectChanges();
+      await fixture.whenStable();
+    }
+    async function create(statusTab?: string): Promise<void> {
+      fixture = TestBed.createComponent(SortStateVotesTableComponent);
+      table = fixture.componentInstance;
+      emitted = [];
+      table.filtersChange.subscribe((state) => emitted.push(state));
+      fixture.componentRef.setInput('votes', SORT_VOTES);
+      if (statusTab) fixture.componentRef.setInput('statusTab', statusTab);
+      await settle();
+    }
+    const order = (): string[] => table['displayedVotes']().map((row) => row.uid);
+
+    afterEach(() => fixture?.destroy());
+
+    it.each([
+      ['all', 'Closing soonest'],
+      [PollStatus.ACTIVE, 'Closing soonest'],
+      [PollStatus.ENDED, 'Closing latest'],
+      [PollStatus.DISABLED, 'Newest created'],
+    ])('opens the %s tab on its default sort, %s, and emits it', async (statusTab, label) => {
+      await create(statusTab);
+
+      expect(table['sortLabel']()).toBe(label);
+      expect(emitted.at(-1)?.sort).toBe(table['sort']());
+    });
+
+    it('emits the selected sort through filtersChange', async () => {
+      await create();
+      table['onSortSelect'](VoteSort.CREATED_OLDEST);
+      await settle();
+
+      expect(emitted.at(-1)).toEqual({ search: '', status: null, group: null, pollType: null, sort: VoteSort.CREATED_OLDEST });
+      expect(announce).toHaveBeenCalledWith('Votes sorted by Oldest created', 'polite');
+    });
+
+    it('resets to the new tab default on a tab click or a host model write, in one emission with the new status', async () => {
+      await create(PollStatus.ACTIVE);
+      table['onSortSelect'](VoteSort.CREATED_NEWEST);
+      await settle();
+      emitted.length = 0;
+
+      table['onStatusTabChange'](PollStatus.ENDED);
+      await settle();
+      expect(table['sortLabel']()).toBe('Closing latest');
+      expect(emitted).toEqual([expect.objectContaining({ status: PollStatus.ENDED, sort: VoteSort.CLOSING_LATEST })]);
+
+      table['onSortSelect'](VoteSort.CREATED_OLDEST);
+      await settle();
+      // A host write: setInput skips a value equal to its previous write (Active above), so write a different tab.
+      fixture.componentRef.setInput('statusTab', PollStatus.DISABLED);
+      await settle();
+      expect(table['sort']()).toBe(VoteSort.CREATED_NEWEST);
+    });
+
+    it('restores the All default on Reset filters, even when All is already selected', async () => {
+      await create('all');
+      table['onSortSelect'](VoteSort.CREATED_OLDEST);
+      await settle();
+
+      table['resetFilters']();
+      await settle();
+
+      expect(table['sort']()).toBe(VoteSort.CLOSING_SOONEST);
+      expect(emitted.at(-1)?.sort).toBe(VoteSort.CLOSING_SOONEST);
+    });
+
+    it.each([
+      [VoteSort.CLOSING_SOONEST, ['soon', 'late', 'ended', 'undated', 'draft']],
+      [VoteSort.CLOSING_LATEST, ['late', 'soon', 'ended', 'undated', 'draft']],
+      [VoteSort.CREATED_NEWEST, ['undated', 'draft', 'soon', 'late', 'ended']],
+      [VoteSort.CREATED_OLDEST, ['ended', 'late', 'soon', 'draft', 'undated']],
+    ])('orders client-side rows by %s, with drafts and undated votes last under closing sorts', async (sort, expected) => {
+      await create('all');
+      table['onSortSelect'](sort);
+      await settle();
+
+      expect(order()).toEqual(expected);
+      // The input array itself is never reordered.
+      expect(SORT_VOTES.map((row) => row.uid)).toEqual(['draft', 'ended', 'late', 'undated', 'soon']);
+    });
+
+    it('keeps the server order of lazy rows', async () => {
+      await create('all');
+      fixture.componentRef.setInput('lazy', true);
+      table['onSortSelect'](VoteSort.CREATED_OLDEST);
+      await settle();
+
+      expect(order()).toEqual(SORT_VOTES.map((row) => row.uid));
+    });
+
+    it('re-sorts a lazy page when a confirmed extension or close moves a row before the index catches up', async () => {
+      const page = [SORT_VOTES[4], SORT_VOTES[2], SORT_VOTES[1]]; // soon, late, ended: the server's Closing soonest page
+      await create('all');
+      fixture.componentRef.setInput('lazy', true);
+      fixture.componentRef.setInput('votes', page);
+      await settle();
+      expect(order()).toEqual(['soon', 'late', 'ended']);
+
+      table['extendedDeadlines'].set(new Map([['soon', { end_time: '2026-10-25T12:00:00Z', end_time_timezone: 'UTC' }]]));
+      await settle();
+      expect(order()).toEqual(['late', 'soon', 'ended']);
+
+      table['closedVotes'].set(new Map([['late', { status: PollStatus.ENDED }]]));
+      await settle();
+      expect(order()).toEqual(['soon', 'late', 'ended']);
+      // The page itself is never reordered.
+      expect(page.map((row) => row.uid)).toEqual(['soon', 'late', 'ended']);
+    });
+  });
+
+  describe('render', () => {
+    let fixture: ComponentFixture<VotesTableComponent>;
+
+    async function settle(): Promise<void> {
+      await vi.advanceTimersByTimeAsync(300);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      // Noop animation callbacks (including the menu's onShow/onHide) arrive on the real clock.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      fixture.detectChanges();
+      await fixture.whenStable();
+    }
+    const trigger = (): HTMLButtonElement => fixture.nativeElement.querySelector('[data-testid="votes-sort-button"]');
+    const option = (value: VoteSort): HTMLButtonElement | null => document.body.querySelector(`[data-testid="votes-sort-option-${value}"]`);
+
+    beforeEach(async () => {
+      fixture = TestBed.createComponent(VotesTableComponent);
+      fixture.componentRef.setInput('votes', SORT_VOTES);
+      await settle();
+    });
+    afterEach(() => fixture?.destroy());
+
+    it('renders a labelled menu trigger after the Voting Type filter', () => {
+      const button = trigger();
+      const typeFilter = fixture.nativeElement.querySelector('[data-testid="votes-type-filter"]') as HTMLElement;
+
+      expect(button.textContent?.replace(/\s+/g, ' ').trim()).toBe('Sort: Closing soonest');
+      expect(button.getAttribute('aria-haspopup')).toBe('menu');
+      expect(button.getAttribute('aria-expanded')).toBe('false');
+      expect(button.getAttribute('aria-label')).toBe('Sort: Closing soonest, sort votes');
+      expect(typeFilter.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('marks the selected option for sight and screen readers, and applies a choice', async () => {
+      trigger().click();
+      await settle();
+
+      expect(trigger().getAttribute('aria-expanded')).toBe('true');
+      const selected = option(VoteSort.CLOSING_SOONEST)!;
+      expect(selected.closest('li')?.getAttribute('aria-label')).toBe('Closing soonest, selected');
+      expect(selected.querySelector('.fa-check')).not.toBeNull();
+      expect(option(VoteSort.CREATED_NEWEST)!.closest('li')?.getAttribute('aria-label')).toBe('Newest created');
+      expect(option(VoteSort.CREATED_NEWEST)!.querySelector('.fa-check')).toBeNull();
+
+      option(VoteSort.CREATED_NEWEST)!.click();
+      await settle();
+
+      expect(trigger().getAttribute('aria-label')).toBe('Sort: Newest created, sort votes');
+      expect(trigger().getAttribute('aria-expanded')).toBe('false');
+      expect(announce).toHaveBeenCalledWith('Votes sorted by Newest created', 'polite');
+    });
+
+    it('keeps the Due header plain text, not a second sort control', () => {
+      const due = Array.from(fixture.nativeElement.querySelectorAll('th') as NodeListOf<HTMLElement>).find((th) => th.textContent?.trim() === 'Due')!;
+
+      expect(due).toBeTruthy();
+      expect(due.querySelector('button')).toBeNull();
+      expect(due.hasAttribute('aria-sort')).toBe(false);
+    });
   });
 });
