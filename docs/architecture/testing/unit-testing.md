@@ -144,9 +144,10 @@ After its specs finish, each shard reads Vitest's per-file lines
   script below regenerates the whole file from one run, which resets the ratchet; use it only when
   the budget itself changes.
 - **Splitting a listed file.** The baseline is keyed by path, so the new files fall back to the
-  budget. Delete the old entry and give each new file the old `msPerTest`, never more; drop its
-  `seconds`, since each part should fit the 20 s budget. Splitting does not lower the per-test cost,
-  so without the entry a file listed for `msPerTest` fails as soon as it is split.
+  budget. Delete the old entry and give each new file the old `msPerTest`, never more. Splitting
+  does not lower the per-test cost, so without it a file listed for `msPerTest` fails as soon as it
+  is split. A part also gets `seconds` only when its time plus 25% still exceeds the 20 s budget,
+  measured on your pull request's own run and never above the old entry's `seconds`.
 
 When a shard fails with `Spec runtime budget: <file> took …`:
 
@@ -167,7 +168,7 @@ helper within 10 lines (`scripts/check-campaign-spec-growth.mjs`).
 ### Shard weights
 
 `scripts/frontend-test-durations.json` holds the seconds of every spec that ran for 3 s or longer in
-one green main run, rounded to 0.1 s. `scripts/refresh-test-durations.mjs` rebuilds it from that
+one green run, normally a push to main, rounded to 0.1 s. `scripts/refresh-test-durations.mjs` rebuilds it from that
 run's Frontend Tests job logs and reports how far the weights moved (the summed change over the
 summed old weight, counting a file under 3 s as one unit, as the planner does).
 

@@ -104,7 +104,7 @@ function fetchRunLogs(runId) {
   // Job logs carry Vitest's ANSI colours, which current gh refuses to print without this flag;
   // parseVitestFileLines strips them.
   const logs = jobs.map(([id]) => gh('--allow-escape-sequences', `repos/${REPO}/actions/jobs/${id}/logs`));
-  // A pull request run tests its own head, which is not on main, so name the branch the sha is on.
+  // A pull request run's head_sha is its branch head, not a main commit, so name that branch.
   return { logs, source: run.html_url, sha: run.head_sha, ref: run.event === 'pull_request' ? `${run.head_branch} (pull request)` : run.head_branch };
 }
 
