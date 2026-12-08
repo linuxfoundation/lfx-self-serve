@@ -1,9 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -79,6 +80,40 @@ describe('shard CLI', () => {
   it('fails rather than ignoring invalid arguments', () => {
     expect(run('0/4', '--list').status).toBe(1);
     expect(run('1/4', '--unknown').status).toBe(1);
+  });
+
+  it.each(['SIGINT', 'SIGTERM'])('removes the temp tsconfig and still exits by %s when the runner is interrupted', async (signal) => {
+    const work = mkdtempSync(join(tmpdir(), 'lfx-one-shard-spec-'));
+    const bin = join(work, 'bin');
+    const temp = join(work, 'tmp');
+    const pidFile = join(work, 'yarn.pid');
+    mkdirSync(bin);
+    mkdirSync(temp);
+    // A stand-in for yarn that records its pid and waits, so the runner is mid-shard when interrupted.
+    writeFileSync(join(bin, 'yarn'), `#!/bin/sh\necho $$ > '${pidFile}'\nexec sleep 30\n`, { mode: 0o755 });
+    const runner = spawn(process.execPath, [join(APP_ROOT, 'scripts/run-app-test-shard.mjs'), '1/30'], {
+      cwd: APP_ROOT,
+      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, TMPDIR: temp },
+      stdio: 'ignore',
+    });
+    const exited = new Promise((resolvePromise) => runner.on('exit', (code, received) => resolvePromise({ code, received })));
+    try {
+      await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), { timeout: 15_000, interval: 50 });
+      expect(readdirSync(temp)).toEqual([expect.stringMatching(/^lfx-one-shard-/)]);
+      runner.kill(signal);
+      expect(await exited).toEqual({ code: null, received: signal });
+      expect(readdirSync(temp)).toEqual([]);
+    } finally {
+      runner.kill('SIGKILL');
+      if (existsSync(pidFile)) {
+        try {
+          process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
+        } catch {
+          // Already gone.
+        }
+      }
+      rmSync(work, { recursive: true, force: true });
+    }
   });
 
   it.each([{ include: ['src/**/*.spec.ts'] }, { exclude: ['src/app/shared/**'] }, { builder: 'another:builder' }, { defaultConfiguration: 'ci' }])(

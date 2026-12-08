@@ -116,8 +116,8 @@ Angular test configuration's include/exclude discovery contract that the runner 
 Each run writes a temporary tsconfig under the OS temp directory and passes it with `--ts-config`.
 It extends `tsconfig.spec.json`, lists only the shard's specs in `files`, keeps the rest of that
 config's `include` (the `.d.ts` globs and `src/test-providers.ts`), and is deleted when the run
-ends. Without it, `tsconfig.spec.json`'s `src/app/**/*.spec.ts` include makes Angular analyze every
-app spec in every shard, whatever `--include` selects (#6789).
+ends, including on `SIGINT` or `SIGTERM`. Without it, `tsconfig.spec.json`'s `src/app/**/*.spec.ts`
+include makes Angular analyze every app spec in every shard, whatever `--include` selects (#6789).
 
 CI also sets `NG_BUILD_TYPE_CHECK=0` on the shard step, which turns off semantic diagnostics in the
 build: TypeScript type errors and Angular template type checking. Two consequences:

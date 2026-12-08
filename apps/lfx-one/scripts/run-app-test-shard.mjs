@@ -46,10 +46,18 @@ try {
     console.log(selected.join('\n'));
   } else {
     const tsConfigDir = writeShardTsConfig(target.options.tsConfig, selected);
+    // A signal ends Node without running `finally`. Clean up, then re-raise it so the runner
+    // still exits as interrupted (the handler is gone, so the default action applies).
+    const onSignal = (signal) => {
+      rmSync(tsConfigDir, { recursive: true, force: true });
+      process.kill(process.pid, signal);
+    };
+    process.once('SIGINT', onSignal).once('SIGTERM', onSignal);
     let result;
     try {
       result = await runShard(selected, `${index}/${count}`, join(tsConfigDir, 'tsconfig.json'));
     } finally {
+      process.off('SIGINT', onSignal).off('SIGTERM', onSignal);
       rmSync(tsConfigDir, { recursive: true, force: true });
     }
     const { status, output } = result;
