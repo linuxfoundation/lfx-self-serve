@@ -545,6 +545,7 @@ import {
   googleSuggestedNegativeKeywordsText,
   googleUnknownDemographicExclusionWarning,
   googleUnpickedUserLists,
+  googleUploadRoleForSlot,
   googleUserListsOfType,
   googleUserListTypeFilterInEffect,
   googleUserListTypeFilterOptions,
@@ -7154,8 +7155,9 @@ export class ImplementationTabComponent implements OnInit {
     if (filled > 0 && kept > 0) {
       message += ` Left ${kept} ${slotWord(kept)} you had already filled as ${kept === 1 ? 'it was' : 'they were'}.`;
     }
-    // The plan can't tell a logo from a photo, so a square logo may land in an ad image slot too (#6825, C4).
-    if (googleSuggestedLogoInAdSlot(assignments, placedInAdSlots)) {
+    // A plan can't tell a logo from a photo stored with no role, so a square logo may land in an ad image slot too
+    // (#6825, C4); one stored with a role (#6839) is placed by it.
+    if (googleSuggestedLogoInAdSlot(assignments, placedInAdSlots, this.googleCreativeLibrary().assets)) {
       message += ' An image suggested as your logo also went into an ad image slot. If it is your logo, remove it from the ad image slots.';
     }
     this.googleSuggestedApply.update((previous) => ({ briefId, message, seq: (previous?.seq ?? 0) + 1 }));
@@ -7209,7 +7211,9 @@ export class ImplementationTabComponent implements OnInit {
       return;
     }
 
-    this.followGoogleImageUpload(this.campaignService.uploadCreativeAsset(file, projectSlug, briefId, 'google'), briefId, file.name, slotKey);
+    // A logo field's upload is stored as a logo, so the asset plan keeps it out of ad image slots (#6839).
+    const upload$ = this.campaignService.uploadCreativeAsset(file, projectSlug, briefId, 'google', googleUploadRoleForSlot(slotKey));
+    this.followGoogleImageUpload(upload$, briefId, file.name, slotKey);
     this.emitDraft();
   }
 

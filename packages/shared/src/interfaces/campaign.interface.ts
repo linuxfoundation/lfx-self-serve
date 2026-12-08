@@ -15,6 +15,7 @@ import type {
   CAMPAIGN_EMAIL_VARIANTS,
   CAMPAIGN_METRICS_WINDOWS,
   CREATIVE_ASSET_MIME_TYPES,
+  CREATIVE_ASSET_ROLES,
   CREATIVE_ASSET_UPLOAD_MIME_TYPES,
   GOOGLE_ADS_AGE_RANGE_MAP,
   GOOGLE_ADS_AUDIENCE_READ_TYPES,
@@ -260,6 +261,9 @@ export type CreativeAssetMimeType = (typeof CREATIVE_ASSET_MIME_TYPES)[number];
 /** A type the creative-asset upload route accepts: an image, the MP4 video (#5764 row 18) or the PDF (campaign-service#665) — see `CREATIVE_ASSET_UPLOAD_MIME_TYPES`. */
 export type CreativeAssetUploadMimeType = (typeof CREATIVE_ASSET_UPLOAD_MIME_TYPES)[number];
 
+/** What a creative asset is for (lfx-v2-campaign-service#717): a `logo` fills only logo slots, an `image` never does. */
+export type CreativeAssetRole = (typeof CREATIVE_ASSET_ROLES)[number];
+
 /** Where an image upload in the create form stands; a finished upload is its asset id being set. */
 export type CreativeAssetUploadStatus = 'idle' | 'uploading' | 'error';
 /**
@@ -292,6 +296,8 @@ export interface CreativeAssetUploadResult {
   byteSize: number;
   checksum: string;
   created: boolean;
+  /** The role campaign-service stored (#6839); absent when it has none. */
+  role?: CreativeAssetRole;
 }
 
 /**
@@ -313,6 +319,8 @@ export interface CampaignServiceCreativeAsset {
    */
   width?: number;
   height?: number;
+  /** OPTIONAL upstream (lfx-v2-campaign-service#717): absent means unset, placed by shape alone. */
+  role?: string;
   created?: 'true' | 'false';
 }
 
@@ -374,6 +382,8 @@ export interface StoredCreativeAsset {
   checksum: string;
   width?: number;
   height?: number;
+  /** What campaign-service stored the asset as (#6839); absent means unset. */
+  role?: CreativeAssetRole;
 }
 
 /**
