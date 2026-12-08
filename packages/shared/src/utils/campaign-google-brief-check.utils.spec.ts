@@ -331,6 +331,8 @@ describe('event name in Demand Gen headlines (B3)', () => {
     ['Open Nexus India &: AGNTSummit + KubeCon', 30, 'Open Nexus India'],
     // Stacked joins all go, and so does the punctuation before them.
     ['Open Nexus India, and featuring: AGNTSummit + KubeCon', 30, 'Open Nexus India'],
+    // A part with no joining word keeps its punctuation.
+    ['Open Nexus India Inc.: AGNTSummit + KubeCon', 30, 'Open Nexus India Inc.'],
     // A leading part that ends in the region's letters but not the word still gets the region.
     ['Open NexusIndia Featuring: AGNTSummit + KubeCon India', 30, 'Open NexusIndia India'],
   ])('googleEventNameHeadline(%s, %i) → %s', (name, width, expected) => {

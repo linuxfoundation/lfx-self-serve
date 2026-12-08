@@ -430,7 +430,17 @@ interface NameParts {
 }
 
 /** Punctuation a removed joining word leaves at the end of a part ("Open Nexus India, featuring"). */
-const TRAILING_PUNCTUATION = /[\s,;:.–—-]+$/u;
+const TRAILING_PUNCTUATION = new Set([' ', '\t', '\n', ',', ';', ':', '.', '–', '—', '-']);
+
+/**
+ * `text` without {@link TRAILING_PUNCTUATION} at its end. A loop from the end rather than an end-anchored regex, which
+ * retries from every start position and goes polynomial on a long run of those characters (CodeQL).
+ */
+function withoutTrailingPunctuation(text: string): string {
+  let end = text.length;
+  while (end > 0 && TRAILING_PUNCTUATION.has(text[end - 1])) end -= 1;
+  return text.slice(0, end);
+}
 
 /**
  * `part` without the joining words at its end, which only lead into the part split off after them, and
@@ -438,7 +448,9 @@ const TRAILING_PUNCTUATION = /[\s,;:.–—-]+$/u;
  */
 function withoutDanglingJoin(part: string): string {
   let text = part;
-  while (DANGLING_JOIN.test(text)) text = text.replace(DANGLING_JOIN, '').replace(TRAILING_PUNCTUATION, '');
+  while (DANGLING_JOIN.test(text)) {
+    text = withoutTrailingPunctuation(text.replace(DANGLING_JOIN, ''));
+  }
   return text;
 }
 
