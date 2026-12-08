@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import { Component, computed, inject, Signal, signal, viewChild, WritableSignal } from '@angular/core';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { Router } from '@angular/router';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { FormControl, FormGroup } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
 import { FilterPillsComponent } from '@components/filter-pills/filter-pills.component';
 import { MetricCardComponent } from '@components/metric-card/metric-card.component';
+import { SelectComponent } from '@components/select/select.component';
 import {
   BASE_BAR_CHART_OPTIONS,
   BASE_LINE_CHART_OPTIONS,
@@ -16,6 +18,7 @@ import {
   ORG_INVOLVEMENT_METRICS,
   ORG_MAINTAINER_ROLES_LABEL,
   ORG_DEFAULT_PROJECT_SCOPE_LABEL,
+  ORG_EVENTS_ALL_COMPANIES_LABEL,
   ORG_EVENTS_EMPLOYEE_MATCH_CAPTION_PHRASE,
   ORG_EVENTS_PARTICIPATION_CAPTION_PHRASE,
   ORG_EVENTS_SPEAKERS_CAPTION_PHRASE,
@@ -24,24 +27,29 @@ import {
   ORG_OVERVIEW_EVENT_ATTENDEES_SUBTITLE,
   ORG_OVERVIEW_EVENT_SPEAKERS_SUBTITLE,
   ORG_OVERVIEW_EVENTS_DISTINCT_PEOPLE_NOTE,
+  ORG_OVERVIEW_COMPANY_QUERY_PARAM,
   ORG_OVERVIEW_MAINTAINER_ROLES_DEFINITION,
+  ORG_OVERVIEW_ROLL_UP_TOTALS_NOTE,
   ORG_TRAINING_STAT_DEFINITIONS,
 } from '@lfx-one/shared/constants';
 import { buildOrgTrainingStatTiles, hexToRgba, orgTrainingStatCaptionParts, orgTrainingStatsQuery, parseOrgTrainingViewState } from '@lfx-one/shared/utils';
 import { OrgInvolvementAnalyticsService } from '@services/org-involvement-analytics.service';
 import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
+import { OrgOverviewRollUpService } from '@services/org-overview-roll-up.service';
 import { ScrollShadowDirective } from '@shared/directives/scroll-shadow.directive';
 import { OrgLensNavigationService } from '@shared/services/org-lens-navigation.service';
 import { OrgLensTrainingService } from '@shared/services/org-lens-training.service';
-import { catchError, distinctUntilChanged, finalize, map, Observable, of, startWith, switchMap, tap } from 'rxjs';
+import { catchError, distinctUntilChanged, finalize, Observable, of, startWith, switchMap, tap } from 'rxjs';
 
 import type {
   DashboardMetricCard,
   FilterPillOption,
+  OrgDropdownOption,
   OrgFoundationCoverageResponse,
   OrgInvolvementContributorsMonthlyResponse,
   OrgInvolvementEventAttendanceMonthlyResponse,
   OrgInvolvementMaintainersMonthlyResponse,
+  OrgLensRowOrganization,
   OrgTrainingStats,
   OrgTrainingStatsQuery,
 } from '@lfx-one/shared/interfaces';
@@ -55,7 +63,7 @@ const OVERVIEW_TRAINING_STATS_QUERY: OrgTrainingStatsQuery = orgTrainingStatsQue
 
 @Component({
   selector: 'lfx-org-overview-involvement',
-  imports: [FilterPillsComponent, MetricCardComponent, ScrollShadowDirective],
+  imports: [FilterPillsComponent, MetricCardComponent, ScrollShadowDirective, SelectComponent],
   templateUrl: './org-overview-involvement.component.html',
   styleUrl: './org-overview-involvement.component.scss',
 })
@@ -64,7 +72,9 @@ export class OrgOverviewInvolvementComponent {
   private readonly overviewCompany = inject(OrgOverviewCompanyService);
   private readonly trainingService = inject(OrgLensTrainingService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly orgLensNavigation = inject(OrgLensNavigationService);
+  private readonly rollUp = inject(OrgOverviewRollUpService);
 
   public readonly scrollShadowDirective = viewChild(ScrollShadowDirective);
 
@@ -74,6 +84,9 @@ export class OrgOverviewInvolvementComponent {
   private readonly eventsLoading = signal(true);
   private readonly coverageLoading = signal(true);
   public readonly selectedFilter = signal<string>('all');
+  public readonly companyForm = new FormGroup({ company: new FormControl<string>('', { nonNullable: true }) });
+  public readonly totalsNote = ORG_OVERVIEW_ROLL_UP_TOTALS_NOTE;
+  public readonly isRollUp: Signal<boolean> = this.rollUp.isRollUp;
 
   public readonly filterOptions: FilterPillOption[] = [
     { id: 'all', label: 'All' },
@@ -82,11 +95,9 @@ export class OrgOverviewInvolvementComponent {
     { id: 'education', label: 'Education' },
   ];
 
-  /** The key the involvement rows are read by: the account id, or a CDP company's CDP id. */
-  private readonly selectedAccountId$: Observable<string> = toObservable(this.overviewCompany.company).pipe(
-    map((company) => company.key),
-    distinctUntilChanged()
-  );
+  private readonly request$: Observable<{ key: string; company: string }> = toObservable(
+    computed(() => ({ key: this.overviewCompany.company().key, company: this.rollUp.company() ?? '' }))
+  ).pipe(distinctUntilChanged((a, b) => a.key === b.key && a.company === b.company));
 
   private readonly coverageData = this.initializeCoverageData();
   private readonly maintainersData = this.initializeMaintainersData();
@@ -95,6 +106,11 @@ export class OrgOverviewInvolvementComponent {
   private readonly eventAttendanceMonthlyData = this.initializeEventAttendanceMonthlyData();
 
   public readonly accountName = computed<string>(() => this.overviewCompany.company().name || 'Company');
+
+  public readonly companyOptions: Signal<OrgDropdownOption[]> = computed(() => [
+    { label: ORG_EVENTS_ALL_COMPANIES_LABEL, value: '' },
+    ...(this.rollUp.organizations() ?? []).map((organization) => ({ label: organization.name, value: organization.accountId })),
+  ]);
 
   public readonly subtitleText = computed<string>(() => this.initSubtitleText());
 
@@ -107,6 +123,13 @@ export class OrgOverviewInvolvementComponent {
   private readonly trainingEnrollmentsCard = this.initializeTrainingEnrollmentsCard();
 
   public readonly primaryMetrics = this.initializePrimaryMetrics();
+
+  public constructor() {
+    toObservable(this.rollUp.company)
+      .pipe(takeUntilDestroyed())
+      .subscribe((company) => this.companyForm.controls.company.setValue(company ?? '', { emitEvent: false }));
+    this.companyForm.controls.company.valueChanges.pipe(distinctUntilChanged(), takeUntilDestroyed()).subscribe((company) => this.navigateCompany(company));
+  }
 
   public handleFilterChange(filter: string): void {
     this.selectedFilter.set(filter);
@@ -122,9 +145,19 @@ export class OrgOverviewInvolvementComponent {
     void this.router.navigate(this.orgLensNavigation.orgLensLink('training'));
   }
 
+  private navigateCompany(company: string): void {
+    if (company === (this.rollUp.company() ?? '')) return;
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { [ORG_OVERVIEW_COMPANY_QUERY_PARAM]: company || null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
   private initializeCoverageData(): Signal<OrgFoundationCoverageResponse> {
     return this.buildOrgDataSignal(
-      (id) => this.analyticsService.getFoundationCoverage(id),
+      (id) => (this.isRollUp() ? of({ accountId: id, foundationCount: null, foundations: [] }) : this.analyticsService.getFoundationCoverage(id)),
       (accountId) => ({ accountId, foundationCount: 0, foundations: [] }),
       this.coverageLoading
     );
@@ -132,7 +165,7 @@ export class OrgOverviewInvolvementComponent {
 
   private initializeMaintainersData(): Signal<OrgInvolvementMaintainersMonthlyResponse> {
     return this.buildOrgDataSignal(
-      (id) => this.analyticsService.getMaintainersMonthly(id),
+      (id, company) => this.analyticsService.getMaintainersMonthly(id, company),
       (accountId) => ({ accountId, maintainerRoles: 0, monthlyData: [], monthlyLabels: [] }),
       this.maintainersLoading
     );
@@ -140,7 +173,7 @@ export class OrgOverviewInvolvementComponent {
 
   private initializeContributorsData(): Signal<OrgInvolvementContributorsMonthlyResponse> {
     return this.buildOrgDataSignal(
-      (id) => this.analyticsService.getContributorsMonthly(id),
+      (id, company) => this.analyticsService.getContributorsMonthly(id, company),
       (accountId) => ({ accountId, totalActiveContributors: 0, monthlyData: [], monthlyLabels: [] }),
       this.contributorsLoading
     );
@@ -149,17 +182,16 @@ export class OrgOverviewInvolvementComponent {
   /** The shared training stats for the Training page's default range, Past 2 years (Org Lens training route, keyed by org uid); null while loading or when the read fails. */
   private initializeTrainingStats(): Signal<OrgTrainingStats | null> {
     return toSignal(
-      toObservable(this.overviewCompany.company).pipe(
-        map((company) => company.lensKey),
-        distinctUntilChanged(),
-        switchMap((uid) => {
+      toObservable(computed(() => ({ uid: this.overviewCompany.company().lensKey, company: this.rollUp.company() ?? '' }))).pipe(
+        distinctUntilChanged((a, b) => a.uid === b.uid && a.company === b.company),
+        switchMap(({ uid, company }) => {
           if (!uid) {
             this.trainingStatsLoading.set(false);
             return of(null);
           }
           this.trainingStatsLoading.set(true);
           // Starts from null so the previous organization's stats never show while this one's load.
-          return this.trainingService.getTrainingStats(uid, OVERVIEW_TRAINING_STATS_QUERY).pipe(
+          return this.trainingService.getTrainingStats(uid, OVERVIEW_TRAINING_STATS_QUERY, company).pipe(
             catchError((error: unknown) => {
               console.error('Failed to load org training stats for the Overview training tile:', error);
               return of(null);
@@ -175,7 +207,7 @@ export class OrgOverviewInvolvementComponent {
 
   private initializeEventAttendanceMonthlyData(): Signal<OrgInvolvementEventAttendanceMonthlyResponse> {
     return this.buildOrgDataSignal(
-      (id) => this.analyticsService.getEventAttendanceMonthly(id),
+      (id, company) => this.analyticsService.getEventAttendanceMonthly(id, company),
       (accountId) => ({
         accountId,
         accountName: '',
@@ -253,20 +285,25 @@ export class OrgOverviewInvolvementComponent {
   }
 
   /** Skip HTTP on empty accountId, echo accountId in the empty envelope, and rely on the service's catchError. */
-  private buildOrgDataSignal<T extends { accountId: string }>(
-    loader: (accountId: string) => Observable<T>,
+  private buildOrgDataSignal<T extends { accountId: string; organizations?: OrgLensRowOrganization[] }>(
+    loader: (accountId: string, company: string) => Observable<T>,
     emptyValue: (accountId: string) => T,
     loading: WritableSignal<boolean>
   ): Signal<T> {
     return toSignal(
-      this.selectedAccountId$.pipe(
-        switchMap((accountId) => {
+      this.request$.pipe(
+        switchMap(({ key: accountId, company }) => {
           if (!accountId) {
             loading.set(false);
             return of(emptyValue(accountId));
           }
           loading.set(true);
-          return loader(accountId).pipe(tap(() => loading.set(false)));
+          return loader(accountId, company).pipe(
+            tap((response) => {
+              loading.set(false);
+              if (response.organizations) this.rollUp.setOrganizations(response.accountId, response.organizations);
+            })
+          );
         })
       ),
       { initialValue: emptyValue('') }

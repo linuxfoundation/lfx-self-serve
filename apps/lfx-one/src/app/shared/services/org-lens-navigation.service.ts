@@ -64,6 +64,10 @@ export class OrgLensNavigationService {
     return segment ? [ORG_LENS_ROOT_LINK, segment, page, ...tail] : [ORG_LENS_ROOT_LINK, page, ...tail];
   }
 
+  public companyLink(segment: string, page: string, ...rest: (string | number)[]): string[] {
+    return [ORG_LENS_ROOT_LINK, segment, page, ...rest.map(String)];
+  }
+
   /** Org Lens's home page for the current selection: a family roll-up's is Memberships (#4133), an organization's its overview. */
   public orgLensHomePage(): string {
     return this.accountContext.isRollUp() ? ORG_LENS_ROLL_UP_HOME_PAGE : 'overview';

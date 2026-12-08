@@ -231,7 +231,7 @@ async function renderTraineesPage(
     imports: [TraineesComponent],
     providers: [
       provideRouter([]),
-      { provide: AccountContextService, useValue: { selectedAccount: signal(ACME) } },
+      { provide: AccountContextService, useValue: { selectedAccount: signal(ACME), isRollUp: signal(false) } },
       { provide: TraineesService, useValue: { getTrainees: vi.fn(() => of(response)) } },
       { provide: OrgLensTrainingService, useValue: trainingService(stats) },
       { provide: PersonDetailDrawerService, useValue: { open: vi.fn() } },
@@ -495,7 +495,7 @@ describe('Overview Education tiles vs the Training page in its default state', (
       imports: [OrgOverviewInvolvementComponent],
       providers: [
         provideRouter([]),
-        { provide: AccountContextService, useValue: { selectedAccount: signal(ACME) } },
+        { provide: AccountContextService, useValue: { selectedAccount: signal(ACME), isRollUp: signal(false) } },
         { provide: OrgInvolvementAnalyticsService, useValue: analytics },
         { provide: OrgLensTrainingService, useValue: service },
       ],

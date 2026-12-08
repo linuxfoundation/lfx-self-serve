@@ -32,6 +32,18 @@
   <!-- Filter Pills row -->
   <div class="flex flex-wrap items-center gap-2 mb-4">
     <lfx-filter-pills [options]="filterOptions" [selectedFilter]="selectedFilter()" (filterChange)="handleFilterChange($event)"></lfx-filter-pills>
+    @if (isRollUp()) {
+      <div class="w-full md:w-52 md:ml-auto">
+        <lfx-select
+          [form]="companyForm"
+          control="company"
+          size="small"
+          [options]="companyOptions()"
+          styleClass="w-full"
+          ariaLabel="Filter by company"
+          dataTest="org-overview-company-filter" />
+      </div>
+    }
   </div>
 
   <div class="relative overflow-hidden">
@@ -69,4 +81,7 @@
       data-testid="dashboard-involvement-shadow-left"
       aria-hidden="true"></div>
   </div>
+  @if (isRollUp()) {
+    <p class="mt-2 text-xs text-gray-500" data-testid="org-overview-roll-up-totals-note">{{ totalsNote }}</p>
+  }
 </section>
