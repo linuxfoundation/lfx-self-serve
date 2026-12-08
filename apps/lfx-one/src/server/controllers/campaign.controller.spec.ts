@@ -18,6 +18,7 @@ import {
   GOOGLE_ADS_MAX_STRUCTURED_SNIPPETS,
   GOOGLE_AUDIENCE_SEGMENTS_ACCESS_UNAVAILABLE_CODE,
   GOOGLE_AUDIENCE_SEGMENTS_RESTRICTED_CODE,
+  GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_CODE,
   GOOGLE_CUTOVER_ONLY_CREATE_FIELDS,
   GOOGLE_DEMAND_GEN_AUDIENCE_ACCESS_UNAVAILABLE_CODE,
   GOOGLE_DEMAND_GEN_AUDIENCE_RESTRICTED_CODE,
@@ -8988,6 +8989,20 @@ describe('CampaignController.createCampaign cutover', () => {
 
       expect(next).not.toHaveBeenCalled();
       expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['sharedNegativeKeywordLists']).toEqual([LIST_A]);
+    });
+
+    it.each([
+      ['a list', [LIST_A]],
+      ['a malformed value, which must not reach the shape refusal first', LIST_A],
+    ])('refuses %s from a campaign manager without global_marketing_ops with a 403, creating nothing', async (_label, value) => {
+      asWithoutMarketingOps();
+
+      await create({ sharedNegativeKeywordLists: value });
+
+      const error = vi.mocked(next).mock.calls[0][0] as unknown as AuthorizationError;
+      expect(error).toBeInstanceOf(AuthorizationError);
+      expect(error.code).toBe(GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_CODE);
+      expect(createCampaigns).not.toHaveBeenCalled();
     });
 
     it('refuses the lists off Search by name, creating nothing', async () => {

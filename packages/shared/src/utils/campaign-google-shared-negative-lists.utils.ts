@@ -44,7 +44,10 @@ export function googleSharedNegativeKeywordListOptions(lists: readonly GoogleAds
 
 /** The lists as held: trimmed, blanks dropped, each once, in first-seen order. */
 export function googleSharedNegativeKeywordListsDistinct(lists: readonly string[]): string[] {
-  return [...new Set(lists.map((name) => name.trim()).filter((name) => name !== ''))];
+  // A non-string entry is dropped rather than trimmed: the create body is caller-controlled, and the refusal that names a
+  // malformed entry runs only on the campaign-service create road.
+  const names = lists.filter((name): name is string => typeof name === 'string');
+  return [...new Set(names.map((name) => name.trim()).filter((name) => name !== ''))];
 }
 
 /**

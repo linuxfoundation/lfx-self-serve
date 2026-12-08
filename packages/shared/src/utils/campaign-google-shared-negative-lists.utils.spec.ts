@@ -63,6 +63,8 @@ describe('googleSharedNegativeKeywordListsPayload', () => {
   it.each([
     ['search', [LIST_A, LIST_A, LIST_B], { sharedNegativeKeywordLists: [LIST_A, LIST_B] }],
     ['search', [], {}],
+    // A caller-controlled body can carry anything; a non-string entry is dropped, never trimmed.
+    ['search', [LIST_A, 7, null] as unknown as string[], { sharedNegativeKeywordLists: [LIST_A] }],
     ['display', [LIST_A], {}],
     ['performance-max', [LIST_A], {}],
     [null, [LIST_A], {}],

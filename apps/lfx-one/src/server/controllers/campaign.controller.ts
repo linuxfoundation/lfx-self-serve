@@ -1071,6 +1071,41 @@ export class CampaignController {
           return;
         }
       }
+      // Shared negative keyword lists (#6837) on the same terms: each names a shared set on the one shared LF account,
+      // so campaign-service attaches them only for `global_marketing_ops` on the path project (`GoogleAdsMarketingOpsInputs`,
+      // `sharedNegativeKeywordLists`, linuxfoundation/lfx-v2-campaign-service#477). Counted as the segments are: any value but
+      // an absent, null or empty list, a malformed one included, so a shape refusal is never a probe.
+      if (googleImplied && carriesList(body?.sharedNegativeKeywordLists as unknown)) {
+        const access = await this.googleMarketingOpsAccess(
+          req,
+          projectSlug,
+          'check_google_shared_negative_keyword_lists_access',
+          'shared negative keyword lists'
+        );
+        if (access !== 'granted') {
+          next(
+            access === 'denied'
+              ? new AuthorizationError(GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_MESSAGE, {
+                  operation: 'campaign_create',
+                  service: 'campaign_controller',
+                  path: req.path,
+                  code: GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_CODE,
+                })
+              : new MicroserviceError(
+                  GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_MESSAGE,
+                  503,
+                  GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_CODE,
+                  {
+                    operation: 'campaign_create',
+                    service: 'campaign_controller',
+                    path: req.path,
+                    clientMessage: GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_MESSAGE,
+                  }
+                )
+          );
+          return;
+        }
+      }
       // A Demand Gen audience (#5244) on the same terms: `demandGenAudience`, or any named group's
       // `audience`, names an existing Audience on the shared account, so campaign-service creates with
       // one only for `global_marketing_ops` on the path project (`GoogleAdsMarketingOpsInputs`,
