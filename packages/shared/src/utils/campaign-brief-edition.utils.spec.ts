@@ -3,7 +3,13 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { CampaignBriefEditionFacts, CampaignBriefLoadResult, CampaignBriefLookupHit } from '../interfaces/campaign.interface';
+import {
+  CampaignBriefEditionFacts,
+  CampaignBriefLoadResult,
+  CampaignBriefLookupHit,
+  CampaignBriefOutput,
+  CampaignEventDetails,
+} from '../interfaces/campaign.interface';
 import {
   campaignBriefIsEarlierEdition,
   campaignBriefIsOtherEdition,
@@ -79,6 +85,27 @@ describe('campaignBriefNamesNoEdition (#6803)', () => {
   });
 });
 
+/** A complete stored brief whose event details carry `details`, typed in full so a new required field fails here. */
+const briefOutput = (details: Partial<CampaignBriefEditionFacts>): CampaignBriefOutput => {
+  const eventDetails: CampaignEventDetails = {
+    sourceText: '',
+    city: '',
+    countryCode: '',
+    audience: '',
+    themes: [],
+    registrationUrl: '',
+    speakers: [],
+    formatNotes: '',
+    description: '',
+    agendaUrl: '',
+    cfpUrl: '',
+    venueUrl: '',
+    sponsorshipUrl: '',
+    ...facts(details),
+  };
+  return { eventDetails, structuredCopy: null, keywords: [], hsUtm: null, totalBudget: null, campaignGoal: null };
+};
+
 describe('the url lookup over the edition keys (#6803)', () => {
   const hit = (
     status: CampaignBriefLoadResult['status'] | null,
@@ -89,13 +116,13 @@ describe('the url lookup over the edition keys (#6803)', () => {
     result:
       status === null
         ? null
-        : ({
+        : {
             status,
             briefId: status === 'loaded' ? 'b' : null,
-            brief: status === 'loaded' ? { eventDetails: facts(details) } : null,
+            brief: status === 'loaded' ? briefOutput(details) : null,
             etag: null,
             approved: true,
-          } as unknown as CampaignBriefLoadResult),
+          },
   });
   const undated = hit('loaded', {}, 'undated');
   const dated = hit('loaded', { dates: 'March 15-18, 2027' }, 'dated');
