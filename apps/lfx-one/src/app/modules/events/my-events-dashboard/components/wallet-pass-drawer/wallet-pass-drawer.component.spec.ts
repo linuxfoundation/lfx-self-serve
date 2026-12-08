@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { DIALOG_DATA } from '@angular/cdk/dialog';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import type { MyPassResponse } from '@lfx-one/shared/interfaces';
@@ -24,14 +25,14 @@ const PASS: MyPassResponse = {
 async function open(getMyPass: ReturnType<typeof vi.fn>): Promise<ComponentFixture<WalletPassDrawerComponent>> {
   await TestBed.configureTestingModule({
     imports: [WalletPassDrawerComponent],
-    providers: [provideNoopAnimations(), { provide: EventsService, useValue: { getMyPass } }],
+    providers: [
+      provideNoopAnimations(),
+      { provide: EventsService, useValue: { getMyPass } },
+      { provide: DIALOG_DATA, useValue: { slug: 'test-summit', eventName: 'Test Summit 2027' } },
+    ],
   }).compileComponents();
 
   const fixture = TestBed.createComponent(WalletPassDrawerComponent);
-  fixture.detectChanges();
-  fixture.componentRef.setInput('slug', 'test-summit');
-  fixture.componentRef.setInput('eventName', 'Test Summit 2027');
-  fixture.componentRef.setInput('visible', true);
   fixture.detectChanges();
   await fixture.whenStable();
   fixture.detectChanges();
@@ -41,6 +42,27 @@ async function open(getMyPass: ReturnType<typeof vi.fn>): Promise<ComponentFixtu
 const q = (testId: string) => document.body.querySelector(`[data-testid="${testId}"]`);
 
 describe('WalletPassDrawerComponent', () => {
+  it('is a uikit drawer titled Your pass, with the event name as its subtitle', async () => {
+    await open(vi.fn(() => of(PASS)));
+    expect(q('wallet-pass-drawer')?.tagName.toLowerCase()).toBe('lfx-ui-drawer');
+    expect(q('ui-drawer-title')?.textContent?.trim()).toBe('Your pass');
+    expect(q('ui-drawer-subtitle')?.textContent?.trim()).toBe('Test Summit 2027');
+  });
+
+  it('shows a loading state until the pass arrives', async () => {
+    await TestBed.configureTestingModule({
+      imports: [WalletPassDrawerComponent],
+      providers: [
+        provideNoopAnimations(),
+        { provide: EventsService, useValue: { getMyPass: () => new Subject<MyPassResponse>() } },
+        { provide: DIALOG_DATA, useValue: { slug: 'test-summit', eventName: 'Test Summit 2027' } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(WalletPassDrawerComponent);
+    fixture.detectChanges();
+    expect(q('wallet-pass-loading')).not.toBeNull();
+  });
+
   it('reads the pass for the event slug when opened, and shows the QR with the confirmation number only', async () => {
     const getMyPass = vi.fn(() => of(PASS));
     await open(getMyPass);
@@ -149,15 +171,6 @@ describe('WalletPassDrawerComponent', () => {
     expect(q('wallet-pass-unavailable')).not.toBeNull();
   });
 
-  it('keeps showing the pass while the drawer closes, with no unavailable flash', async () => {
-    const fixture = await open(vi.fn(() => of(PASS)));
-
-    fixture.componentRef.setInput('visible', false);
-    fixture.detectChanges();
-
-    expect(q('wallet-pass-unavailable')).toBeNull();
-  });
-
   it('hides a platform button whose URL is null and keeps the in-app QR', async () => {
     await open(vi.fn(() => of({ ...PASS, passUrls: { apple: null, google: null } })));
     expect(q('wallet-pass-privacy-note')).toBeNull();
@@ -172,19 +185,5 @@ describe('WalletPassDrawerComponent', () => {
 
     expect(q('wallet-pass-unavailable')).not.toBeNull();
     expect(q('wallet-pass-confirmation')).toBeNull();
-  });
-
-  it('does not read anything while closed', async () => {
-    const getMyPass = vi.fn(() => of(PASS));
-    await TestBed.configureTestingModule({
-      imports: [WalletPassDrawerComponent],
-      providers: [provideNoopAnimations(), { provide: EventsService, useValue: { getMyPass } }],
-    }).compileComponents();
-    const fixture = TestBed.createComponent(WalletPassDrawerComponent);
-    fixture.componentRef.setInput('slug', 'test-summit');
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    expect(getMyPass).not.toHaveBeenCalled();
   });
 });

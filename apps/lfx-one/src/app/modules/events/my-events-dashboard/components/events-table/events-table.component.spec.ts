@@ -6,6 +6,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import { EventsService } from '@app/shared/services/events.service';
 import type { MyEvent, MyEventsResponse } from '@lfx-one/shared/interfaces';
+import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
 import { MessageService } from 'primeng/api';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -33,9 +34,16 @@ function event(overrides: Partial<MyEvent>): MyEvent {
 
 async function render(events: MyEvent[], { past = false }: { past?: boolean } = {}) {
   const getMyPass = vi.fn(() => of({}));
+  const open = vi.fn();
   await TestBed.configureTestingModule({
     imports: [EventsTableComponent],
-    providers: [provideNoopAnimations(), provideRouter([]), MessageService, { provide: EventsService, useValue: { getMyPass } }],
+    providers: [
+      provideNoopAnimations(),
+      provideRouter([]),
+      MessageService,
+      { provide: EventsService, useValue: { getMyPass } },
+      { provide: UiDrawerService, useValue: { open } },
+    ],
   }).compileComponents();
   const fixture = TestBed.createComponent(EventsTableComponent);
   const response: MyEventsResponse = { data: events, total: events.length, offset: 0, pageSize: 10 };
@@ -44,7 +52,7 @@ async function render(events: MyEvent[], { past = false }: { past?: boolean } = 
   fixture.detectChanges();
   await fixture.whenStable();
   fixture.detectChanges();
-  return { fixture, getMyPass };
+  return { fixture, getMyPass, open };
 }
 
 const passButton = (id: string) => document.body.querySelector(`[data-testid="event-pass-button-${id}"]`);
@@ -66,10 +74,11 @@ describe('EventsTableComponent "Your pass" action', () => {
     expect(passButton('unset')).toBeNull();
   });
 
-  it('renders no drawer when no event is available', async () => {
-    await render([event({ walletPassAvailable: false })]);
-    expect(passButton('e1')).toBeNull();
-    expect(document.body.querySelector('lfx-wallet-pass-drawer')).toBeNull();
+  it('opens the pass in a uikit drawer with the event slug and name', async () => {
+    const { open } = await render([event({})]);
+    (passButton('e1') as HTMLElement).querySelector('button')?.click();
+    expect(open).toHaveBeenCalledOnce();
+    expect(open.mock.calls[0][1]).toMatchObject({ data: { slug: 'test-summit', eventName: 'Test Summit' } });
   });
 
   it('is hidden for an unregistered event, an event without a slug, and past events', async () => {

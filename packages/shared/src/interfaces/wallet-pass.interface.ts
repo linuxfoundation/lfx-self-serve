@@ -81,3 +81,9 @@ export interface WalletPassSigningConfig {
   apple: { passTypeIdentifier: string; teamIdentifier: string; wwdr: string; signerCert: string; signerKey: string; signerKeyPassphrase?: string } | null;
   google: { issuerId: string; serviceAccountEmail: string; privateKey: string } | null;
 }
+
+/** What the wallet pass drawer is opened with (`UiDrawerService` `data`): the event slug to read the pass for and its name for the subtitle. */
+export interface WalletPassDrawerData {
+  slug: string;
+  eventName: string;
+}
