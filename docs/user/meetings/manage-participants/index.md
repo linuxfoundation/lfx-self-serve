@@ -4,7 +4,7 @@ description: How to invite guests, add a group, resend invitations, remove peopl
 audience: [all]
 product_area: Meetings
 tags: [meetings, participants, guests, invite, registrants, groups, resend invite, add myself]
-last_updated: 2026-11-19
+last_updated: 2026-12-08
 intercom_collection: Meetings
 ---
 
@@ -52,6 +52,8 @@ You can link a group to the meeting to invite its members. Each member is still 
 1. In the groups panel, select the groups to link to the meeting. Members of the selected groups are added to the invitation list automatically.
 2. If a selected group uses voting, a **Voting Status Selection** field lets you choose which voting statuses are allowed. Only members with the statuses you select are invited.
 3. The panel shows how many groups are selected and how many unique members will be added.
+
+The panel lists only the groups you can manage, including access you have through the project. If it shows a note that only groups you can manage are listed, other groups in the project are hidden from you and cannot be linked to the meeting. A group already linked to a saved meeting stays visible when you edit it.
 
 Guests added through a group show a **via {group name}** label in the list, so you can tell them apart from people you added directly.
 
