@@ -6,7 +6,7 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
-import { PollStatus, Vote } from '@lfx-one/shared';
+import { PollStatus, Vote, GroupsIOMailingList } from '@lfx-one/shared';
 import { VOTE_DELETE_ENDED_MESSAGE } from '@lfx-one/shared/constants';
 import { PollType } from '@lfx-one/shared/enums';
 import { MailingListService } from '@services/mailing-list.service';
@@ -14,10 +14,13 @@ import { UserService } from '@services/user.service';
 import { VoteService } from '@services/vote.service';
 import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { of, Subject, throwError } from 'rxjs';
+import { of, Subject, throwError, NEVER } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VotesTableComponent } from './votes-table.component';
 import { NOW, vote, VOTES, ACTIVE_VOTES_CLOSING_SOONEST, GROUPS } from './votes-table.spec-helper';
+import { DOCUMENT } from '@angular/common';
+import { ClipboardShareService } from '@services/clipboard-share.service';
+import { VoteMailingListReminderDialogComponent } from '../vote-mailing-list-reminder-dialog/vote-mailing-list-reminder-dialog.component';
 
 describe('VotesTableComponent — Cancel vote (#5968)', () => {
   let fixture: ComponentFixture<VotesTableComponent>;
@@ -423,5 +426,260 @@ describe('VotesTableComponent — empty-state copy', () => {
     expect(table.statusTab()).toBe('all');
     expect(table.searchForm.controls.search.value).toBe('');
     expect(rows()).toEqual(['ended']);
+  });
+});
+
+describe('VotesTableComponent — row More menu', () => {
+  let fixture: ComponentFixture<VotesTableComponent>;
+  let table: VotesTableComponent;
+  let copyLink: ReturnType<typeof vi.fn>;
+  let openDialog: ReturnType<typeof vi.fn>;
+  let messageAdd: ReturnType<typeof vi.fn>;
+  let getMailingListsByCommittee: ReturnType<typeof vi.fn>;
+  let location: { href: string };
+  const ROWS = [vote('active'), vote('ended', { status: PollStatus.ENDED }), vote('draft', { status: PollStatus.DISABLED })];
+  const moreButton = (uid: string): HTMLButtonElement | null => fixture.nativeElement.querySelector(`[data-testid="votes-more-${uid}"] button`);
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    copyLink = vi.fn();
+    openDialog = vi.fn();
+    messageAdd = vi.fn();
+    getMailingListsByCommittee = vi.fn().mockReturnValue(NEVER);
+    location = { href: '' };
+    await TestBed.configureTestingModule({
+      imports: [VotesTableComponent],
+      providers: [
+        provideRouter([]),
+        provideNoopAnimations(),
+        { provide: VoteService, useValue: { isAwaitingInvitationCount: () => false } },
+        { provide: MessageService, useValue: { add: messageAdd } },
+        { provide: ClipboardShareService, useValue: { copyLink } },
+        { provide: DialogService, useValue: { open: openDialog } },
+        { provide: UserService, useValue: { user: signal({ sub: 'synthetic-manager' }) } },
+        { provide: MailingListService, useValue: { getMailingListsByCommittee } },
+        // Only `location` is swapped: TestBed renders through DOCUMENT, and jsdom refuses a direct `document.location` assignment.
+        {
+          provide: DOCUMENT,
+          useFactory: () =>
+            new Proxy(globalThis.document, {
+              get: (target, prop) => {
+                if (prop === 'location') return location;
+                const value = Reflect.get(target, prop);
+                return typeof value === 'function' ? value.bind(target) : value;
+              },
+            }),
+        },
+      ],
+    })
+      // DialogService is a component-level provider (see the "deliberately not here" comment on
+      // VotesTableComponent) — it must be overridden on the component itself, not the TestBed root.
+      .overrideComponent(VotesTableComponent, {
+        set: { providers: [ConfirmationService, { provide: DialogService, useValue: { open: openDialog } }] },
+      })
+      .compileComponents();
+    fixture = TestBed.createComponent(VotesTableComponent);
+    table = fixture.componentInstance;
+    fixture.componentRef.setInput('votes', ROWS);
+  });
+  afterEach(() => {
+    fixture?.destroy();
+    TestBed.resetTestingModule();
+    vi.useRealTimers();
+  });
+
+  async function settle(): Promise<void> {
+    await vi.advanceTimersByTimeAsync(300);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    // Noop animation callbacks (including the menu's onShow/onHide) arrive on the real clock.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    await fixture.whenStable();
+  }
+
+  describe('Send reminder to mailing list (#3658)', () => {
+    const TSC = { uid: 'ml-1', group_name: 'tsc', domain: 'lists.example.org' } as GroupsIOMailingList;
+    const MAIN = { uid: 'ml-2', group_name: 'main', domain: 'lists.example.org' } as GroupsIOMailingList;
+    const UNSAFE = { uid: 'ml-3', group_name: 'tsc,other@evil.example', domain: 'lists.example.org' } as GroupsIOMailingList;
+
+    /** Opens the active row's menu as a manager and returns the mailing list reminder item. */
+    async function reminderItem(overrides: Partial<Vote> = { committee_uid: 'committee-1' }) {
+      fixture.componentRef.setInput(
+        'votes',
+        ROWS.map((row) => ({ ...row, writer: true, ...overrides }))
+      );
+      await settle();
+      moreButton('active')!.click();
+      await settle();
+      return table['rowActionMenuItems']().find((item) => item.label === 'Send reminder to mailing list')!;
+    }
+
+    it('shows on manager rows with a tooltip saying it opens the mail app', async () => {
+      const item = await reminderItem();
+
+      expect(Array.from(document.querySelectorAll('[role="menuitem"]'), (element) => element.textContent?.trim())).toContain('Send reminder to mailing list');
+      expect(item.icon).toBe('fa-light fa-envelopes-bulk');
+      expect(item.tooltipOptions?.tooltipLabel).toBe('Opens your mail app to send a reminder email to the mailing list');
+    });
+
+    it('opens the mailto: draft straight away when the committee has one usable list', async () => {
+      getMailingListsByCommittee.mockReturnValue(of([TSC, UNSAFE]));
+      const item = await reminderItem();
+
+      item.command!({});
+
+      expect(getMailingListsByCommittee).toHaveBeenCalledWith('committee-1');
+      expect(openDialog).not.toHaveBeenCalled();
+      expect(location.href.startsWith('mailto:tsc@lists.example.org?subject=')).toBe(true);
+      const body = decodeURIComponent(location.href.split('&body=')[1]);
+      expect(body).toContain('Voting is open for "Board active"');
+      expect(body).toContain(`${window.location.origin}/votes/active`);
+    });
+
+    it.each([
+      { overrides: {}, expectedCommitteeUid: 'committee-fallback' },
+      { overrides: { committee_uid: 'committee-1' }, expectedCommitteeUid: 'committee-1' },
+    ])('resolves the mailing-list committee to $expectedCommitteeUid with a committee-tab fallback', async ({ overrides, expectedCommitteeUid }) => {
+      fixture.componentRef.setInput('editQueryParamsFallback', { committee_uid: 'committee-fallback' });
+      getMailingListsByCommittee.mockReturnValue(of([TSC]));
+      const item = await reminderItem(overrides);
+
+      item.command!({});
+
+      expect(getMailingListsByCommittee).toHaveBeenCalledWith(expectedCommitteeUid);
+      expect(location.href.startsWith('mailto:tsc@lists.example.org?subject=')).toBe(true);
+      expect(messageAdd).not.toHaveBeenCalled();
+    });
+
+    it('asks which list when there are several, then drafts to the picked one', async () => {
+      const closed = new Subject<GroupsIOMailingList | undefined>();
+      openDialog.mockReturnValue({ onClose: closed });
+      getMailingListsByCommittee.mockReturnValue(of([TSC, MAIN]));
+      const item = await reminderItem();
+
+      item.command!({});
+
+      expect(openDialog).toHaveBeenCalledWith(
+        VoteMailingListReminderDialogComponent,
+        expect.objectContaining({
+          header: 'Reminder mailing list',
+          modal: true,
+          data: { vote: expect.objectContaining({ uid: 'active' }), lists: [TSC, MAIN] },
+        })
+      );
+      expect(location.href).toBe('');
+
+      closed.next(MAIN);
+
+      expect(location.href.startsWith('mailto:main@lists.example.org?subject=')).toBe(true);
+    });
+
+    it('ignores picker selections after the table is destroyed', async () => {
+      const closed = new Subject<GroupsIOMailingList | undefined>();
+      openDialog.mockReturnValue({ onClose: closed });
+      getMailingListsByCommittee.mockReturnValue(of([TSC, MAIN]));
+      const item = await reminderItem();
+
+      item.command!({});
+      expect(closed.observed).toBe(true);
+      fixture.destroy();
+      expect(closed.observed).toBe(false);
+      closed.next(MAIN);
+
+      expect(location.href).toBe('');
+      expect(messageAdd).not.toHaveBeenCalled();
+    });
+
+    it('ignores duplicate clicks during a lookup and allows another reminder after success', async () => {
+      const pending = new Subject<GroupsIOMailingList[]>();
+      getMailingListsByCommittee.mockReturnValue(of([TSC])).mockReturnValueOnce(pending);
+      const item = await reminderItem();
+
+      item.command!({});
+      item.command!({});
+      expect(getMailingListsByCommittee).toHaveBeenCalledTimes(1);
+
+      pending.next([TSC, MAIN]);
+      expect(openDialog).toHaveBeenCalledTimes(1);
+      item.command!({});
+
+      expect(getMailingListsByCommittee).toHaveBeenCalledTimes(2);
+      expect(location.href.startsWith('mailto:tsc@lists.example.org?subject=')).toBe(true);
+    });
+
+    it.each(['error', 'empty completion'])('allows a retry after lookup %s', async (outcome) => {
+      const pending = new Subject<GroupsIOMailingList[]>();
+      getMailingListsByCommittee.mockReturnValue(of([TSC])).mockReturnValueOnce(pending);
+      const item = await reminderItem();
+
+      item.command!({});
+      if (outcome === 'error') {
+        pending.error(new Error('boom'));
+      } else {
+        pending.complete();
+      }
+      item.command!({});
+
+      expect(getMailingListsByCommittee).toHaveBeenCalledTimes(2);
+      expect(location.href.startsWith('mailto:tsc@lists.example.org?subject=')).toBe(true);
+    });
+
+    it('cancels a pending lookup and clears its guard when the table is destroyed', async () => {
+      const pending = new Subject<GroupsIOMailingList[]>();
+      getMailingListsByCommittee.mockReturnValue(pending);
+      const item = await reminderItem();
+
+      item.command!({});
+      expect(pending.observed).toBe(true);
+      fixture.destroy();
+      expect(pending.observed).toBe(false);
+      pending.next([TSC, MAIN]);
+
+      expect(openDialog).not.toHaveBeenCalled();
+      expect(location.href).toBe('');
+      expect(messageAdd).not.toHaveBeenCalled();
+    });
+
+    it('does nothing when the picker is cancelled', async () => {
+      const closed = new Subject<GroupsIOMailingList | undefined>();
+      openDialog.mockReturnValue({ onClose: closed });
+      getMailingListsByCommittee.mockReturnValue(of([TSC, MAIN]));
+      const item = await reminderItem();
+
+      item.command!({});
+      closed.next(undefined);
+
+      expect(location.href).toBe('');
+    });
+
+    it.each([
+      { label: 'no usable list', lists: [UNSAFE], overrides: { committee_uid: 'committee-1' } },
+      { label: 'no committee', lists: [TSC], overrides: {} },
+    ])('shows the no-mailing-list toast for $label', async ({ lists, overrides }) => {
+      getMailingListsByCommittee.mockReturnValue(of(lists));
+      const item = await reminderItem(overrides);
+
+      item.command!({});
+
+      expect(location.href).toBe('');
+      expect(messageAdd).toHaveBeenCalledWith({
+        severity: 'info',
+        summary: 'No mailing list',
+        detail: 'This group has no mailing list. Use Copy link or Send reminder instead.',
+      });
+    });
+
+    it('shows an error toast when the lists fail to load', async () => {
+      getMailingListsByCommittee.mockReturnValue(throwError(() => new Error('boom')));
+      const item = await reminderItem();
+
+      item.command!({});
+
+      expect(location.href).toBe('');
+      expect(messageAdd).toHaveBeenCalledWith(
+        expect.objectContaining({ severity: 'error', detail: "Couldn't load this group's mailing lists. Please try again." })
+      );
+    });
   });
 });

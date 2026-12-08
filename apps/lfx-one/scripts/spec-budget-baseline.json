@@ -351,10 +351,10 @@
     "src/app/modules/votes/components/vote-voters/vote-voters.component.spec.ts": {
       "msPerTest": 233
     },
-    "src/app/modules/votes/components/votes-table/votes-table.component.cancel-and-empty-state.spec.ts": {
+    "src/app/modules/votes/components/votes-table/votes-table.component.cancel-and-tab-counts.spec.ts": {
       "msPerTest": 601
     },
-    "src/app/modules/votes/components/votes-table/votes-table.component.cancel-and-tab-counts.spec.ts": {
+    "src/app/modules/votes/components/votes-table/votes-table.component.cancel-empty-state-and-reminder.spec.ts": {
       "msPerTest": 601
     },
     "src/app/modules/votes/components/votes-table/votes-table.component.close-and-row-menu.spec.ts": {
