@@ -9,6 +9,10 @@ import { DocumentUpdatePatch } from '../interfaces/project.interface';
  *
  * A patch applies while it is at least as new as the fetched copy, so a later change someone else makes shows through.
  * A fetched copy with no readable `updated_at` is treated as older, and a patch with none as older.
+ *
+ * `updated_at` has whole-second resolution, so two writes inside one second cannot be ordered and a tie goes to the patch.
+ * The cost is that someone else's edit made in the very same second as ours, after a fetch had already confirmed ours, stays
+ * hidden until the page is reopened. The other choice would let a stale indexed copy of our own write win, which is likelier.
  */
 export function applyDocumentUpdates<T extends { uid: string; name: string; parent_uid?: string; updated_at?: string }>(
   fetched: T[],

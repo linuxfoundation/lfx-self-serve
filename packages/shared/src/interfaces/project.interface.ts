@@ -263,8 +263,10 @@ export interface UpdateDocumentRequest {
 }
 
 /**
- * What a page remembers of a rename or move it made, to lay over a fetched list that may not have caught up. It holds what
- * was applied, not the returned document: the BFF omits an absent folder from its JSON, which would read as "unchanged".
+ * What a page remembers of a rename or move it made, to lay over a fetched list that may not have caught up. It is built from
+ * the returned document, with both `name` and `parent_uid` every time: a patch holding only the edited field would carry the
+ * other field's older value under the newer `updated_at` and revive it over someone else's change. The BFF omits an absent
+ * folder from its JSON, so the pages store that as `null` (the root).
  */
 export interface DocumentUpdatePatch {
   /** The name it was renamed to. */

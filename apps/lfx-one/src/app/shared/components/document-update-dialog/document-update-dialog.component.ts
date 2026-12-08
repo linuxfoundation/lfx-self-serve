@@ -96,7 +96,9 @@ export class DocumentUpdateDialogComponent {
       }
       const target = value.parent_uid ?? DOCUMENT_ROOT_FOLDER_VALUE;
       const current = this.data.parentUid ?? DOCUMENT_ROOT_FOLDER_VALUE;
-      return target === current ? {} : { parent_uid: target === DOCUMENT_ROOT_FOLDER_VALUE ? null : target };
+      if (target === current) return {};
+      const parentUid = target === DOCUMENT_ROOT_FOLDER_VALUE ? null : target;
+      return { parent_uid: parentUid };
     });
   }
 
