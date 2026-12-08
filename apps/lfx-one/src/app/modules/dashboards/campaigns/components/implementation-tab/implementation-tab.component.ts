@@ -465,6 +465,7 @@ import type {
   MetaVariantVideoView,
   MetaVideoStoredAt,
   MetaVideoUploadPending,
+  GoogleSearchKeywordGroups,
 } from '@lfx-one/shared/interfaces';
 import {
   campaignBiddingError,
@@ -791,6 +792,7 @@ import {
   googleCampaignConventionName,
   googleSharedNegativeKeywordListsPayload,
   utf8ByteLength,
+  googleSearchKeywordGroups,
 } from '@lfx-one/shared/utils';
 
 import { CampaignBiddingControlComponent } from '../campaign-bidding-control/campaign-bidding-control.component';
@@ -2371,6 +2373,15 @@ export class ImplementationTabComponent implements OnInit {
    * line is, because campaign-service refuses it and the operator saw only the generic failure.
    */
   protected readonly googleSearchKeywords = computed(() => this.briefKeywords().filter((k) => typeof k.term === 'string' && k.term.trim() !== ''));
+  /**
+   * How a Search create splits the keywords into ad groups (#6872), or `null` when they go out as one
+   * group: the BFF splits them with the same helper on the same event name, so the note matches the request.
+   */
+  protected readonly googleSearchKeywordGroups: Signal<GoogleSearchKeywordGroups<CampaignKeyword> | null> = computed(() => {
+    void this.campaignFormRevision();
+    if (!this.selectedGoogleChannels().includes('search')) return null;
+    return googleSearchKeywordGroups(this.googleSearchKeywords(), (keyword) => keyword.term, this.campaignForm.controls.eventName.value);
+  });
   /**
    * Why a Search create would make a campaign that can never serve, or `null` (#4848). With no
    * keyword the create succeeds and LFX activation then refuses the campaign, so Create waits.

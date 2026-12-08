@@ -6282,6 +6282,47 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(config['keywords']).toEqual([{ text: 'kubernetes', matchType: 'EXACT' }]);
     });
 
+    it('splits keywords that name the event from topic keywords into two ad groups (#6872)', async () => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000006872', error: null });
+      const keywords = [
+        { term: 'kubecon japan', matchType: 'Phrase' },
+        { term: 'kubernetes ai conference japan', matchType: 'Phrase' },
+      ];
+
+      await controller.createCampaign(
+        buildReq(googleBody({ eventName: 'KubeCon + CloudNativeCon Japan 2026', keywords }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+      expect(next).not.toHaveBeenCalled();
+      expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['adGroups']).toEqual([
+        { name: 'Event', keywords: [{ text: 'kubecon japan', matchType: 'PHRASE' }] },
+        { name: 'Topics', keywords: [{ text: 'kubernetes ai conference japan', matchType: 'PHRASE' }] },
+      ]);
+
+      // With a second ad, both groups carry every ad.
+      createCampaigns.mockClear();
+      await controller.createCampaign(
+        buildReq(
+          googleBody({
+            eventName: 'KubeCon + CloudNativeCon Japan 2026',
+            keywords,
+            additionalSearchAds: [{ headlines: ['Register today'], descriptions: ['Join us in Yokohama.'] }],
+          }),
+          { project: 'tlf', brief_id: 'b-1' }
+        ),
+        res,
+        next
+      );
+      const groups = (envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['adGroups'] as Record<string, unknown>[];
+      expect(groups.map((group) => group['name'])).toEqual(['Event', 'Topics']);
+      const ads = [
+        { headlines: ['H1'], descriptions: ['D1'] },
+        { headlines: ['Register today'], descriptions: ['Join us in Yokohama.'] },
+      ];
+      expect(groups.map((group) => group['ads'])).toEqual([ads, ads]);
+    });
+
     it('sends the negatives with the match type upper-cased and the text normalized', async () => {
       createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000004993', error: null });
 

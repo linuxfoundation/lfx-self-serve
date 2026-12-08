@@ -3224,6 +3224,46 @@ export const GOOGLE_ADS_SEARCH_AD_PATH_REFUSED_CHARACTERS = '/?#&=';
 export const GOOGLE_SEARCH_AD_GROUP_NAME = 'Main';
 
 /**
+ * The theme labels of a Search campaign whose keywords are split by theme (#6872): keywords that name
+ * the event, and the topic keywords. Appended to the composed ad group name, as `Main` is, and distinct
+ * from each other, as campaign-service requires.
+ */
+export const GOOGLE_SEARCH_EVENT_AD_GROUP_NAME = 'Event';
+export const GOOGLE_SEARCH_TOPICS_AD_GROUP_NAME = 'Topics';
+
+/**
+ * Words that place or date an event edition rather than name the event (#6872), dropped from the end of
+ * each part of the event's name before its keywords are matched: "KubeCon + CloudNativeCon Europe" is
+ * named by "kubecon" and "cloudnativecon", "Open Source Summit North America" by "open source summit".
+ */
+export const GOOGLE_SEARCH_EVENT_NAME_PLACE_WORDS: ReadonlySet<string> = new Set([
+  'africa',
+  'america',
+  'apac',
+  'asia',
+  'australia',
+  'china',
+  'east',
+  'emea',
+  'eu',
+  'europe',
+  'hong',
+  'india',
+  'japan',
+  'kong',
+  'korea',
+  'latam',
+  'latin',
+  'middle',
+  'na',
+  'north',
+  'pacific',
+  'singapore',
+  'south',
+  'virtual',
+]);
+
+/**
  * The age ranges accepted on a campaign-level exclusion, mapped to Google's `AgeRangeType` enum
  * (`campaign_criteria.go`'s `ageRangeTypes`).
  *
