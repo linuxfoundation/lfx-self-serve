@@ -74,7 +74,8 @@ function parseServiceAccountKey(raw: string | undefined): { email: string; priva
  */
 export class WalletPassService {
   private googleToken: { value: string; expiresAt: number } | null = null;
-  private readonly knownGoogleClasses = new Set<string>();
+  /** Class id -> fingerprint of the fields last synced to Google, so a changed event reaches Google within a running process. */
+  private readonly syncedGoogleClasses = new Map<string, string>();
 
   public constructor(
     private readonly getConfig: () => WalletPassSigningConfig = () => readWalletPassSigningConfig(),
@@ -237,67 +238,112 @@ export class WalletPassService {
     return body.access_token;
   }
 
-  /** One EventTicketClass per event, created on the first pass for that event when Google does not have it yet. */
+  /**
+   * One EventTicketClass per event. Created on the first pass for the event; when it already exists, the fields this service owns (issuer
+   * name, event name, dates with offset, venue, logo, colour, links) are compared and the class is PATCHed when they differ, so a class
+   * created before a branding, time-zone or Cvent change does not keep the old values.
+   */
   private async ensureGoogleClass(token: string, classId: string, registration: WalletPassRegistration, brand: WalletPassBrand): Promise<void> {
-    if (this.knownGoogleClasses.has(classId)) {
+    const owned = this.googleClassFields(registration, brand);
+    const fingerprint = JSON.stringify(owned);
+    if (this.syncedGoogleClasses.get(classId) === fingerprint) {
       return;
     }
 
     const existing = await this.googleRequest(token, 'GET', `eventTicketClass/${encodeURIComponent(classId)}`);
     if (existing.status === 404) {
-      const appUrl = (process.env['PCC_BASE_URL'] || WALLET_PASS_DEFAULT_APP_URL).replace(/\/+$/, '');
-      const text = (value: string) => ({ defaultValue: { language: 'en-US', value } });
-      const venueAddress = [registration.venueAddress, registration.venueCity].filter(Boolean).join(', ');
-      const created = await this.googleRequest(token, 'POST', 'eventTicketClass', {
-        id: classId,
-        issuerName: brand.issuerName,
-        reviewStatus: 'UNDER_REVIEW',
-        eventName: text(registration.eventName),
-        ...(registration.venue ? { venue: { name: text(registration.venue), ...(venueAddress ? { address: text(venueAddress) } : {}) } } : {}),
-        ...(registration.startDate
-          ? { dateTime: { start: toLocalIso(registration.startDate, registration.timezone), end: toLocalIso(registration.endDate, registration.timezone) } }
-          : {}),
-        logo: { sourceUri: { uri: brand.logoUrl }, contentDescription: text(brand.issuerName) },
-        hexBackgroundColor: brand.backgroundColor,
-        linksModuleData: {
-          uris: [
-            { uri: brand.codeOfConductUrl, description: 'Code of conduct' },
-            { uri: `${appUrl}/events`, description: 'Manage in LFX' },
-          ],
-        },
-      });
+      const created = await this.googleRequest(token, 'POST', 'eventTicketClass', { id: classId, reviewStatus: 'UNDER_REVIEW', ...owned });
       // 409: another request created it between our read and write.
       if (!created.ok && created.status !== 409) {
         throw new GoogleWalletError(created.status);
       }
     } else if (!existing.ok) {
       throw new GoogleWalletError(existing.status);
+    } else if (!isSubset(owned, await readJsonBody(existing))) {
+      const patched = await this.googleRequest(token, 'PATCH', `eventTicketClass/${encodeURIComponent(classId)}`, owned);
+      if (!patched.ok) {
+        throw new GoogleWalletError(patched.status);
+      }
     }
-    this.knownGoogleClasses.add(classId);
+    this.syncedGoogleClasses.set(classId, fingerprint);
   }
 
-  /** One object per attendee under the event's class. An existing object (409) is the same attendee's pass and is reused. */
+  /** The class fields this service owns, in the shape Google stores them. */
+  private googleClassFields(registration: WalletPassRegistration, brand: WalletPassBrand): Record<string, unknown> {
+    const appUrl = (process.env['PCC_BASE_URL'] || WALLET_PASS_DEFAULT_APP_URL).replace(/\/+$/, '');
+    const text = (value: string) => ({ defaultValue: { language: 'en-US', value } });
+    const venueAddress = [registration.venueAddress, registration.venueCity].filter(Boolean).join(', ');
+    return {
+      issuerName: brand.issuerName,
+      eventName: text(registration.eventName),
+      ...(registration.venue ? { venue: { name: text(registration.venue), ...(venueAddress ? { address: text(venueAddress) } : {}) } } : {}),
+      ...(registration.startDate
+        ? { dateTime: { start: toLocalIso(registration.startDate, registration.timezone), end: toLocalIso(registration.endDate, registration.timezone) } }
+        : {}),
+      logo: { sourceUri: { uri: brand.logoUrl }, contentDescription: text(brand.issuerName) },
+      hexBackgroundColor: brand.backgroundColor,
+      linksModuleData: {
+        uris: [
+          { uri: brand.codeOfConductUrl, description: 'Code of conduct' },
+          { uri: `${appUrl}/events`, description: 'Manage in LFX' },
+        ],
+      },
+    };
+  }
+
+  /** One object per attendee under the event's class. An existing object (409) is the same attendee's pass: reused, and PATCHed if its fields drifted. */
   private async ensureGoogleObject(token: string, objectId: string, classId: string, registration: WalletPassRegistration): Promise<void> {
-    const created = await this.googleRequest(token, 'POST', 'eventTicketObject', {
-      id: objectId,
-      classId,
-      state: 'ACTIVE',
+    const owned = {
       ticketHolderName: registration.attendeeName,
       ticketType: { defaultValue: { language: 'en-US', value: registration.ticketName } },
       barcode: { type: 'QR_CODE', value: registration.confirmationNumber, alternateText: registration.confirmationNumber },
-    });
-    if (!created.ok && created.status !== 409) {
+    };
+    const created = await this.googleRequest(token, 'POST', 'eventTicketObject', { id: objectId, classId, state: 'ACTIVE', ...owned });
+    if (created.ok) {
+      return;
+    }
+    if (created.status !== 409) {
       throw new GoogleWalletError(created.status);
+    }
+    const existing = await this.googleRequest(token, 'GET', `eventTicketObject/${encodeURIComponent(objectId)}`);
+    if (!existing.ok) {
+      throw new GoogleWalletError(existing.status);
+    }
+    if (!isSubset(owned, await readJsonBody(existing))) {
+      const patched = await this.googleRequest(token, 'PATCH', `eventTicketObject/${encodeURIComponent(objectId)}`, owned);
+      if (!patched.ok) {
+        throw new GoogleWalletError(patched.status);
+      }
     }
   }
 
-  private googleRequest(token: string, method: 'GET' | 'POST', path: string, body?: unknown): Promise<Response> {
+  private googleRequest(token: string, method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<Response> {
     return this.fetchImpl(`${WALLET_GOOGLE_API_BASE_URL}/${path}`, {
       method,
       headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(WALLET_GOOGLE_REQUEST_TIMEOUT_MS),
     });
+  }
+}
+
+/** True when every field in `wanted` is present with the same value in `actual` (extra fields Google adds are ignored). */
+function isSubset(wanted: unknown, actual: unknown): boolean {
+  if (Array.isArray(wanted)) {
+    return Array.isArray(actual) && actual.length === wanted.length && wanted.every((item, index) => isSubset(item, actual[index]));
+  }
+  if (wanted && typeof wanted === 'object') {
+    return !!actual && typeof actual === 'object' && Object.entries(wanted).every(([key, value]) => isSubset(value, (actual as Record<string, unknown>)[key]));
+  }
+  return wanted === actual;
+}
+
+/** The JSON body of a Google response, or null when it is not JSON (treated as "differs", so the PATCH repairs it). Never logged. */
+async function readJsonBody(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    return null;
   }
 }
 

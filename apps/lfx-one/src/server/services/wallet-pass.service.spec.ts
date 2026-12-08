@@ -158,10 +158,23 @@ describe('WalletPassService', () => {
       form: URLSearchParams | null;
     }
 
-    /** A fake Google: token endpoint, plus class and object stores keyed by id. */
-    function fakeGoogle(options: { knownClasses?: string[]; failOn?: string; objectExists?: boolean } = {}) {
+    /** A fake Google: token endpoint, plus class and object stores keyed by id (a store entry holds the body Google would return). */
+    function fakeGoogle(
+      options: {
+        knownClasses?: string[];
+        storedClasses?: Record<string, unknown>;
+        storedObjects?: Record<string, unknown>;
+        failOn?: string;
+        objectExists?: boolean;
+      } = {}
+    ) {
       const calls: Call[] = [];
-      const classes = new Set(options.knownClasses ?? []);
+      const classes = new Map<string, unknown>([
+        ...(options.knownClasses ?? []).map((id): [string, unknown] => [id, {}]),
+        ...Object.entries(options.storedClasses ?? {}),
+      ]);
+      const objects = new Map<string, unknown>(Object.entries(options.storedObjects ?? {}));
+      const idOf = (url: string, marker: string) => decodeURIComponent(url.split(marker)[1]);
       const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
         const url = String(input);
         const method = init?.method ?? 'GET';
@@ -174,12 +187,24 @@ describe('WalletPassService', () => {
         });
         if (options.failOn && url.includes(options.failOn)) return new Response('upstream detail that must never be logged', { status: 500 });
         if (url === 'https://oauth2.googleapis.com/token') return Response.json({ access_token: 'test-access-token', expires_in: 3600 });
-        if (method === 'GET' && url.includes('/eventTicketClass/'))
-          return new Response('{}', { status: classes.has(decodeURIComponent(url.split('/eventTicketClass/')[1])) ? 200 : 404 });
-        if (method === 'POST' && url.endsWith('/eventTicketClass')) {
-          classes.add((JSON.parse(raw as string) as { id: string }).id);
+        if (method === 'GET' && url.includes('/eventTicketClass/')) {
+          const stored = classes.get(idOf(url, '/eventTicketClass/'));
+          return stored === undefined ? new Response('{}', { status: 404 }) : Response.json(stored);
+        }
+        if (method === 'PATCH' && url.includes('/eventTicketClass/')) {
+          classes.set(idOf(url, '/eventTicketClass/'), { ...(classes.get(idOf(url, '/eventTicketClass/')) as object), ...JSON.parse(raw as string) });
           return new Response('{}', { status: 200 });
         }
+        if (method === 'POST' && url.endsWith('/eventTicketClass')) {
+          const body = JSON.parse(raw as string) as { id: string };
+          classes.set(body.id, body);
+          return new Response('{}', { status: 200 });
+        }
+        if (method === 'GET' && url.includes('/eventTicketObject/')) {
+          const stored = objects.get(idOf(url, '/eventTicketObject/'));
+          return stored === undefined ? new Response('{}', { status: 404 }) : Response.json(stored);
+        }
+        if (method === 'PATCH' && url.includes('/eventTicketObject/')) return new Response('{}', { status: 200 });
         if (method === 'POST' && url.endsWith('/eventTicketObject')) return new Response('{}', { status: options.objectExists ? 409 : 200 });
         return new Response('{}', { status: 400 });
       });
@@ -300,15 +325,79 @@ describe('WalletPassService', () => {
       expect(String(object['id'])).not.toContain(registration.confirmationNumber);
     });
 
-    it('does not recreate a class Google already has, and reuses an object that already exists', async () => {
+    const classCall = (google: { calls: Call[] }, method: string) => google.calls.find((c) => c.method === method && /\/eventTicketClass(\/|$)/.test(c.url));
+
+    it('does not recreate or patch a class Google already has with the same fields, and reuses an object that already exists', async () => {
       const probe = fakeGoogle();
       await new WalletPassService(() => config, probe.fetchImpl).buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW);
-      const classId = (probe.calls.find((c) => c.url.endsWith('/eventTicketClass') && c.method === 'POST')?.body as { id: string }).id;
+      const stored = classCall(probe, 'POST')?.body as { id: string };
 
-      const google = fakeGoogle({ knownClasses: [classId], objectExists: true });
-      const url = await new WalletPassService(() => config, google.fetchImpl).buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW);
+      // The object exists (409); its stored fields match, so nothing is patched either. Extra fields Google adds are ignored.
+      const objectBody = probe.calls.find((c) => c.method === 'POST' && c.url.endsWith('/eventTicketObject'))?.body as { id: string };
+      const withObject = fakeGoogle({
+        storedClasses: { [stored.id]: { ...stored, extraFieldGoogleAdds: true } },
+        objectExists: true,
+        storedObjects: { [objectBody.id]: objectBody },
+      });
+      const url = await new WalletPassService(() => config, withObject.fetchImpl).buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW);
       expect(url).not.toBeNull();
-      expect(google.calls.some((c) => c.method === 'POST' && c.url.endsWith('/eventTicketClass'))).toBe(false);
+      expect(classCall(withObject, 'POST')).toBeUndefined();
+      expect(withObject.calls.some((c) => c.method === 'PATCH')).toBe(false);
+    });
+
+    it('PATCHes an existing class that still has the old issuer name and UTC dates, with the LF brand and offset dates', async () => {
+      const staleClass = {
+        id: 'x',
+        issuerName: '[TEST ONLY] Agentic AI Foundation',
+        hexBackgroundColor: '#1D3A89',
+        eventName: { defaultValue: { language: 'en-US', value: detailed.eventName } },
+        dateTime: { start: '2027-04-28T16:00:00.000Z', end: '2027-04-29T00:00:00.000Z' },
+      };
+      const probe = fakeGoogle();
+      await new WalletPassService(() => config, probe.fetchImpl).buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW);
+      const classId = (classCall(probe, 'POST')?.body as { id: string }).id;
+
+      const google = fakeGoogle({ storedClasses: { [classId]: staleClass } });
+      await new WalletPassService(() => config, google.fetchImpl).buildGoogleSaveUrl(
+        undefined,
+        { ...detailed, startDate: '2027-04-28T16:00:00Z', endDate: '2027-04-29T00:00:00Z', timezone: 'America/Los_Angeles' },
+        'test-summit',
+        NOW
+      );
+      const patch = classCall(google, 'PATCH');
+      expect(patch?.url.endsWith(`/eventTicketClass/${classId}`)).toBe(true);
+      expect(patch?.body).toMatchObject({
+        issuerName: 'The Linux Foundation',
+        hexBackgroundColor: '#003778',
+        dateTime: { start: '2027-04-28T09:00:00-07:00', end: '2027-04-28T17:00:00-07:00' },
+      });
+      expect(classCall(google, 'POST')).toBeUndefined();
+    });
+
+    it('re-syncs a class within a running process when the event changes, and leaves an unchanged one alone', async () => {
+      const google = fakeGoogle();
+      const service = new WalletPassService(() => config, google.fetchImpl);
+      await service.buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW);
+      await service.buildGoogleSaveUrl(undefined, { ...detailed, confirmationNumber: 'CONF-67890' }, 'test-summit', NOW + 1000);
+      expect(google.calls.some((c) => c.method === 'PATCH' && c.url.includes('/eventTicketClass/'))).toBe(false);
+
+      await service.buildGoogleSaveUrl(undefined, { ...detailed, venue: 'A New Venue' }, 'test-summit', NOW + 2000);
+      const patch = classCall(google, 'PATCH');
+      expect(patch?.body).toMatchObject({ venue: { name: { defaultValue: { value: 'A New Venue' } } } });
+    });
+
+    it('PATCHes an existing object whose ticket or attendee name drifted, and leaves a matching one alone', async () => {
+      const probe = fakeGoogle();
+      await new WalletPassService(() => config, probe.fetchImpl).buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW);
+      const created = probe.calls.find((c) => c.method === 'POST' && c.url.endsWith('/eventTicketObject'))?.body as { id: string; classId: string };
+
+      const drifted = fakeGoogle({
+        objectExists: true,
+        storedObjects: { [created.id]: { ...created, ticketHolderName: 'Old Name', ticketType: { defaultValue: { language: 'en-US', value: 'Old Ticket' } } } },
+      });
+      await new WalletPassService(() => config, drifted.fetchImpl).buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW);
+      const patch = drifted.calls.find((c) => c.method === 'PATCH' && c.url.includes('/eventTicketObject/'));
+      expect(patch?.body).toMatchObject({ ticketHolderName: detailed.attendeeName, ticketType: { defaultValue: { value: detailed.ticketName } } });
     });
 
     it('asks Google about a class once per process, and reuses the access token', async () => {
@@ -318,7 +407,7 @@ describe('WalletPassService', () => {
       await service.buildGoogleSaveUrl(undefined, { ...detailed, confirmationNumber: 'CONF-67890' }, 'test-summit', NOW + 1000);
 
       expect(google.calls.filter((c) => c.url === 'https://oauth2.googleapis.com/token')).toHaveLength(1);
-      expect(google.calls.filter((c) => c.url.includes('/eventTicketClass'))).toHaveLength(2); // one GET and one POST, for the first pass only
+      expect(google.calls.filter((c) => c.url.includes('/eventTicketClass'))).toHaveLength(2); // one GET and one POST, for the first pass only (unchanged fields: no re-check, no patch)
       expect(google.calls.filter((c) => c.url.endsWith('/eventTicketObject'))).toHaveLength(2);
     });
 
