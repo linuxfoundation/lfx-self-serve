@@ -5,7 +5,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import type { MyPassResponse } from '@lfx-one/shared/interfaces';
 import { EventsService } from '@services/events.service';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { WalletPassDrawerComponent } from './wallet-pass-drawer.component';
@@ -120,6 +120,20 @@ describe('WalletPassDrawerComponent', () => {
 
     expect(getMyPass).toHaveBeenCalledTimes(2);
     expect(navigate).toHaveBeenCalledWith('/api/events/test-summit/my-pass/google?token=fresh');
+  });
+
+  it('does not redirect when the drawer is destroyed before the fresh URL arrives', async () => {
+    const fresh = new Subject<MyPassResponse>();
+    const getMyPass = vi.fn().mockReturnValueOnce(of(PASS)).mockReturnValueOnce(fresh);
+    const fixture = await open(getMyPass);
+    const navigate = vi.spyOn(fixture.componentInstance as unknown as { navigate: (url: string) => void }, 'navigate').mockImplementation(() => undefined);
+
+    (q('wallet-pass-google') as HTMLButtonElement).click();
+    fixture.destroy();
+    fresh.next({ ...PASS, passUrls: { ...PASS.passUrls, google: '/api/events/test-summit/my-pass/google?token=late' } });
+    fresh.complete();
+
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('shows the unavailable message when the fresh Apple URL cannot be read', async () => {

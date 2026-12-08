@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { DOCUMENT } from '@angular/common';
-import { Component, computed, inject, input, model, signal } from '@angular/core';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { Component, computed, DestroyRef, inject, input, model, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { QrCodeComponent } from '@components/qr-code/qr-code.component';
 import { MyPassResponse } from '@lfx-one/shared/interfaces';
 import { EventsService } from '@services/events.service';
@@ -24,6 +24,7 @@ type PassLoadState = 'loading' | 'ready' | 'unavailable';
 export class WalletPassDrawerComponent {
   private readonly eventsService = inject(EventsService);
   private readonly document = inject(DOCUMENT);
+  private readonly destroyRef = inject(DestroyRef);
 
   public readonly visible = model<boolean>(false);
   public readonly slug = input<string>('');
@@ -50,14 +51,18 @@ export class WalletPassDrawerComponent {
    * on screen. Google's link also creates the pass at Google, which therefore happens on tap and not when the drawer opens.
    */
   protected addToWallet(platform: 'apple' | 'google'): void {
-    this.eventsService.getMyPass(this.slug()).subscribe({
-      next: (fresh) => {
-        const url = fresh.passUrls[platform];
-        if (url) this.navigate(url);
-        else this.failed.set(true);
-      },
-      error: () => this.failed.set(true),
-    });
+    // Cancelled with the component: a slow fresh-pass request must not redirect someone who has already navigated away.
+    this.eventsService
+      .getMyPass(this.slug())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (fresh) => {
+          const url = fresh.passUrls[platform];
+          if (url) this.navigate(url);
+          else this.failed.set(true);
+        },
+        error: () => this.failed.set(true),
+      });
   }
 
   protected navigate(url: string): void {
