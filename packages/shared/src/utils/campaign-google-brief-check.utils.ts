@@ -409,7 +409,10 @@ function words(text: string): string {
 
 /** The patterns below run on a name whose spacing {@link collapseSpace} has made single. */
 const YEAR_SUFFIX = / (?:19|20)\d{2}$/u;
-const NAME_SEPARATOR = / [+|:–—-] | ?\| ?/u;
+/** "+", "|", a dash or a colon set off by spaces, a pipe however spaced, or a colon ending a word ("Featuring: AGNTSummit", #6821). */
+const NAME_SEPARATOR = / [+|:–—-] | ?\| ?|: /u;
+/** A joining word left at the end of a name's leading part once the rest is split off ("Open Nexus India Featuring", #6821). */
+const DANGLING_JOIN = / (?:featuring|feat\.?|ft\.?|with|and|&)$/iu;
 /** Where an event runs, at the end of its name ("Open Source Summit North America"). */
 const REGION_SUFFIX =
   / (?:North America|Latin America|South America|Europe|Asia(?: Pacific)?|APAC|EMEA|Japan|China|India|Korea|Africa|Middle East|Australia|Virtual)$/iu;
@@ -426,13 +429,20 @@ interface NameParts {
   year: string;
 }
 
+/** `part` without the joining words at its end, which only lead into the part split off after them. */
+function withoutDanglingJoin(part: string): string {
+  let text = part;
+  while (DANGLING_JOIN.test(text)) text = text.replace(DANGLING_JOIN, '');
+  return text;
+}
+
 function nameParts(name: string): NameParts {
   const full = collapseSpace(name);
   const noYear = full.replace(YEAR_SUFFIX, '');
   const year = full.slice(noYear.length).trim();
   const segments = noYear
     .split(NAME_SEPARATOR)
-    .map((part) => part.trim())
+    .map((part) => withoutDanglingJoin(part.trim()))
     .filter((part) => part !== '');
   const head = segments[0] && words(segments[0]).length >= 3 ? segments[0] : noYear;
   const region = REGION_SUFFIX.exec(noYear)?.[0].trim() ?? '';

@@ -305,6 +305,8 @@ describe('event name in Demand Gen headlines (B3)', () => {
     ['Visit ONS in Antwerp', 'ONS Europe 2026', true],
     ['Open source returns', 'Open Source Summit India 2026', false],
     ['Anything', '', false],
+    ['Open Nexus India is coming', 'Open Nexus India Featuring: AGNTSummit + KubeCon', true],
+    ['Open Nexus returns', 'Open Nexus India Featuring: AGNTSummit + KubeCon', false],
   ])('googleHeadlineNamesEvent(%s, %s) → %s', (line, name, expected) => {
     expect(googleHeadlineNamesEvent(line, name)).toBe(expected);
   });
@@ -319,6 +321,10 @@ describe('event name in Demand Gen headlines (B3)', () => {
     ['Open Source Summit North America 2026', 30, 'Open Source Summit'],
     ['Open Source Summit + Embedded Linux Conference North America', 30, 'Open Source Summit'],
     ['ArgoCon Europe 2027', 10, 'ArgoCon'],
+    // #6821: a colon ending a word splits the name, and the joining word it leaves is dropped.
+    ['Open Nexus India Featuring: AGNTSummit + KubeCon + CloudNativeCon + Open Source Summit + PyTorch Conference', 30, 'Open Nexus India'],
+    ['Open Nexus India Featuring: AGNTSummit + KubeCon', 30, 'Open Nexus India'],
+    ['Open Nexus India feat.: AGNTSummit + KubeCon', 30, 'Open Nexus India'],
   ])('googleEventNameHeadline(%s, %i) → %s', (name, width, expected) => {
     expect(googleEventNameHeadline(name, width)).toBe(expected);
   });
