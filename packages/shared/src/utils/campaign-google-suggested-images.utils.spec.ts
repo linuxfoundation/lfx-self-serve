@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { GOOGLE_ASSET_PLAN_SLOT_CONTROLS } from '../constants/campaign.constants';
 import type { CreativeSlotAssignment } from '../interfaces/campaign.interface';
 import { googleSuggestedLogoInAdSlot, isGoogleLogoSlot } from './campaign-google-suggested-images.utils';
 
@@ -30,6 +31,15 @@ describe('isGoogleLogoSlot', () => {
     ['MARKETING_IMAGE', false],
   ])('%s → %s', (name, expected) => {
     expect(isGoogleLogoSlot(name)).toBe(expected);
+  });
+
+  // Drift guard: every plan slot the tab maps is a logo slot exactly when the field it fills is a logo field.
+  it('agrees with the slot table on which slots are logos', () => {
+    for (const slots of Object.values(GOOGLE_ASSET_PLAN_SLOT_CONTROLS)) {
+      for (const [slot, control] of Object.entries(slots)) {
+        expect(isGoogleLogoSlot(slot), slot).toBe(/logo/i.test(control));
+      }
+    }
   });
 });
 
