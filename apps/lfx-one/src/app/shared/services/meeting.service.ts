@@ -67,6 +67,10 @@ import {
   PublicProjectMeetingsResponse,
   QueryServiceCountResponse,
   ReconcilePastMeetingParticipantsResponse,
+  ResendMeetingInvitesRequest,
+  ResendMeetingInvitesResponse,
+  SendMeetingMessageRequest,
+  SendMeetingMessageResponse,
   UpdateMeetingAttachmentRequest,
   UpdateMeetingOccurrenceRequest,
   UpdateMeetingRegistrantRequest,
@@ -1032,6 +1036,23 @@ export class MeetingService {
     }
 
     return new FormGroup(controls);
+  }
+
+  /**
+   * Emails the meeting's guests selected by `request.audience`, or with `request.test` one copy to the
+   * signed-in organizer (#6840). Organizer-only; resolves with per-recipient counts. A 502
+   * `MEETING_MESSAGE_SEND_FAILED` means nothing was sent (counts in `details`).
+   */
+  public sendMeetingMessage(meetingUid: string, request: SendMeetingMessageRequest): Observable<SendMeetingMessageResponse> {
+    return this.http.post<SendMeetingMessageResponse>(`/api/meetings/${encodeURIComponent(meetingUid)}/messages`, request).pipe(take(1));
+  }
+
+  /**
+   * Resends the meeting invitation to the guests selected by `request.audience` (#6840).
+   * Organizer-only; resolves with sent/failed counts.
+   */
+  public resendMeetingInvites(meetingUid: string, request: ResendMeetingInvitesRequest): Observable<ResendMeetingInvitesResponse> {
+    return this.http.post<ResendMeetingInvitesResponse>(`/api/meetings/${encodeURIComponent(meetingUid)}/registrants/resend`, request).pipe(take(1));
   }
 
   public resendMeetingInvitation(meetingUid: string, registrantId: string): Observable<{ message: string }> {

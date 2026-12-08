@@ -5,7 +5,13 @@ import { Router } from 'express';
 
 import { MeetingController } from '../controllers/meeting.controller';
 import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
-import { aiRateLimiter, selfResendInviteRateLimiter } from '../middleware/rate-limit.middleware';
+import {
+  aiRateLimiter,
+  meetingInviteResendRateLimiter,
+  meetingMessageRateLimiter,
+  meetingMessageTestRateLimiter,
+  selfResendInviteRateLimiter,
+} from '../middleware/rate-limit.middleware';
 import { uploadBodyParser } from '../middleware/upload-body.middleware';
 
 const router = Router();
@@ -63,6 +69,10 @@ router.delete('/:uid/registrants/self', (req, res, next) => meetingController.re
 // Every call emails the caller, so it carries a per-user limiter on top of the global /api one.
 router.post('/:uid/registrants/self/resend', selfResendInviteRateLimiter, (req, res, next) => meetingController.resendMyMeetingInvitation(req, res, next));
 
+// POST /meetings/:uid/registrants/resend - an organizer resends the invitation to the guests the body's audience selects (#6840).
+// Three segments, so it never matches the four-segment `:registrantId/resend` route below; kept above it for readability.
+router.post('/:uid/registrants/resend', meetingInviteResendRateLimiter, (req, res, next) => meetingController.resendMeetingInvites(req, res, next));
+
 // DELETE /meetings/:uid/registrants - delete registrants (handles single or multiple)
 router.delete('/:uid/registrants', (req, res, next) => meetingController.deleteMeetingRegistrants(req, res, next));
 
@@ -73,6 +83,12 @@ router.post('/:uid/registrants/:registrantId/resend', (req, res, next) => meetin
 router.post('/:uid/rsvp', (req, res, next) => meetingController.createMeetingRsvp(req, res, next));
 router.get('/:uid/rsvp', (req, res, next) => meetingController.getMeetingRsvps(req, res, next));
 router.get('/:uid/rsvp/me', (req, res, next) => meetingController.getMeetingRsvpForCurrentUser(req, res, next));
+
+// POST /meetings/:uid/messages - an organizer emails the meeting's guests, or with `test` one copy to themselves (#6840).
+// Sent in the organizer's name, so it is blocked during impersonation; per-user limiters cap real and test sends separately.
+router.post('/:uid/messages', blockDuringImpersonation, meetingMessageRateLimiter, meetingMessageTestRateLimiter, (req, res, next) =>
+  meetingController.sendMeetingMessage(req, res, next)
+);
 
 // Meeting attachment routes
 router.get('/:uid/attachments', (req, res, next) => meetingController.getMeetingAttachments(req, res, next));
