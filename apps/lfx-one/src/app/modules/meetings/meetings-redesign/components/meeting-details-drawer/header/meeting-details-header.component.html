@@ -47,7 +47,7 @@
     } @else {
       <lfx-ui-button [variant]="copyVariant" icon="fa-light fa-copy" (click)="copyLink()" data-testid="meeting-details-copy-link">Copy Link</lfx-ui-button>
     }
-    @if (canEdit() || canSubscribe() || canCancel() || canDelete() || canResend() || canRemove()) {
+    @if (canEdit() || canMessage() || canSubscribe() || canCancel() || canDelete() || canResend() || canRemove()) {
       <lfx-ui-button
         #moreButton
         variant="secondary"
@@ -69,6 +69,14 @@
     @if (canEdit()) {
       <lfx-ui-menu-item icon="fa-light fa-pen" (triggered)="editMeeting()" data-testid="meeting-details-edit">Edit Meeting</lfx-ui-menu-item>
     }
+    @if (canMessage()) {
+      <lfx-ui-menu-item icon="fa-light fa-envelope" (triggered)="messageGuests()" data-testid="meeting-details-message-guests"
+        >Message Guests…</lfx-ui-menu-item
+      >
+      <lfx-ui-menu-item icon="fa-light fa-envelopes" (triggered)="resendInvites()" data-testid="meeting-details-resend-invites"
+        >Resend Invites…</lfx-ui-menu-item
+      >
+    }
     @if (canSubscribe()) {
       <lfx-ui-menu-item icon="fa-light fa-calendar-plus" (triggered)="subscribeToCalendar()" data-testid="meeting-details-subscribe-calendar"
         >Subscribe to Calendar</lfx-ui-menu-item
@@ -87,7 +95,7 @@
       <lfx-ui-menu-item icon="fa-light fa-user-xmark" (triggered)="confirmRemove()" data-testid="meeting-details-menu-remove">Remove Myself</lfx-ui-menu-item>
     }
     @if (canCancel() || canDelete()) {
-      @if (canEdit() || canSubscribe() || canResend() || canRemove()) {
+      @if (canEdit() || canMessage() || canSubscribe() || canResend() || canRemove()) {
         <lfx-ui-menu-separator />
       }
       @if (canCancel()) {

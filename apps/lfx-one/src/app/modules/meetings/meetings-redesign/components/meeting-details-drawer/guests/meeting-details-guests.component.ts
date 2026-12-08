@@ -13,11 +13,13 @@ import {
   ElementRef,
   inject,
   Injector,
+  linkedSignal,
   PLATFORM_ID,
   Signal,
   signal,
   TemplateRef,
   viewChild,
+  WritableSignal,
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { MEETING_GUEST_EMPTY_FILTERS, MEETING_GUEST_ROLE_LABELS } from '@lfx-one/shared/constants';
@@ -40,6 +42,7 @@ import {
   MeetingSelfGuest,
   PastMeetingParticipant,
 } from '@lfx-one/shared/interfaces';
+import { MeetingMessageDrawerData } from '@lfx-one/shared/interfaces/meeting-message-redesign.interface';
 import {
   buildMeetingOccurrenceOptions,
   buildParticipantGuestRows,
@@ -59,6 +62,7 @@ import {
   resortMeetingGuestRows,
   selectApplicableRsvp,
 } from '@lfx-one/shared/utils';
+import { canMessageMeetingGuests } from '@lfx-one/shared/utils/meeting-message-redesign.utils';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingSelfInviteService } from '@services/meeting-self-invite.service';
 import { MeetingService } from '@services/meeting.service';
@@ -66,6 +70,7 @@ import { UserService } from '@services/user.service';
 import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
 import { UiChipGroupComponent } from '@shared/uikit/chip/chip-group.component';
 import { UiChipComponent } from '@shared/uikit/chip/chip.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
@@ -86,6 +91,7 @@ import { extractErrorMessage } from '@shared/utils/http-error.utils';
 import { catchError, combineLatest, debounceTime, filter, finalize, map, Observable, of, startWith, switchMap, take, tap, throwError } from 'rxjs';
 
 import { MeetingsHomeEditService } from '../../../services/meetings-home-edit.service';
+import { MeetingMessageDrawersService } from '../../../services/meeting-message-drawers.service';
 import { MeetingDetailsContext } from '../meeting-details.context';
 import { MeetingDetailsSource } from '../meeting-details.source';
 
@@ -93,7 +99,8 @@ import { MeetingDetailsSource } from '../meeting-details.source';
  * Guests tab of the meeting details drawer, Participants once the meeting has ended.
  * @description Loads its own list from the drawer context: registrants upcoming, through the viewer-scoped endpoint the meeting
  * page uses for everyone, and past participants when ended. Search and the Filters popover narrow one flat list client-side.
- * Organizers get Resend Invite, Make / Remove Host and Remove on each upcoming registrant row.
+ * Organizers get Resend Invite, Make / Remove Host and Remove on each upcoming registrant row, and on an upcoming, not cancelled date
+ * Message Guests and Resend Invites for everyone or for the rows they select (#6840).
  */
 @Component({
   selector: 'lfx-meeting-details-guests',
@@ -101,6 +108,7 @@ import { MeetingDetailsSource } from '../meeting-details.source';
     UiAvatarComponent,
     UiBadgeComponent,
     UiButtonComponent,
+    UiCheckboxComponent,
     UiChipComponent,
     UiChipGroupComponent,
     UiEmptyStateComponent,
@@ -126,6 +134,7 @@ export class MeetingDetailsGuestsComponent {
   private readonly committeeService = inject(CommitteeService);
   private readonly userService = inject(UserService);
   private readonly editService = inject(MeetingsHomeEditService);
+  private readonly messageDrawers = inject(MeetingMessageDrawersService);
   private readonly source = inject(MeetingDetailsSource);
   private readonly hostRef = this.source.hostRef;
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
@@ -186,6 +195,23 @@ export class MeetingDetailsGuestsComponent {
   protected readonly selfOccurrenceOptions: Signal<MeetingOccurrenceOption[]> = computed(() =>
     buildMeetingOccurrenceOptions(this.context.meeting(), this.context.shownRow().occurrenceId)
   );
+  /** Message Guests, Resend Invites and row selection: an organizer on an upcoming, not cancelled date (#6840). */
+  protected readonly canMessage: Signal<boolean> = computed(
+    () => this.context.canViewGuests() && canMessageMeetingGuests(this.context.meeting(), this.context.shownRow().occurrence, !this.ended())
+  );
+  /** Picked registrant uids; cleared when the search, the filters or the date change. */
+  protected readonly selected: WritableSignal<ReadonlySet<string>> = linkedSignal<string, ReadonlySet<string>>({
+    source: () => `${this.searchTerm()}|${JSON.stringify(this.applied())}|${this.context.shownRow().occurrenceId ?? ''}`,
+    computation: () => new Set(),
+  });
+  /** Shown rows a checkbox can pick: registrant rows with a uid; select-all covers all of them, not only the rows on screen. */
+  protected readonly selectable: Signal<MeetingGuestRow[]> = computed(() =>
+    this.canMessage() ? this.shown().filter((row) => !!row.registrant && !!row.uid) : []
+  );
+  /** Picked rows still listed. */
+  protected readonly selectedUids: Signal<string[]> = computed(() => this.selectable().flatMap((row) => (this.selected().has(row.uid) ? [row.uid] : [])));
+  protected readonly allSelected: Signal<boolean> = computed(() => this.selectable().length > 0 && this.selectedUids().length === this.selectable().length);
+  protected readonly someSelected: Signal<boolean> = computed(() => this.selectedUids().length > 0 && !this.allSelected());
   protected readonly canConfirmSelfScope: Signal<boolean> = computed(
     () => this.selfInviteScope() === 'all' || this.selfOccurrenceOptions().some((option) => option.value === this.selfOccurrenceId())
   );
@@ -234,6 +260,28 @@ export class MeetingDetailsGuestsComponent {
   /** Runs Edit Meeting's checks and scope question over the drawer and opens the editor at its Guests step. */
   protected addGuests(): void {
     this.editService.edit(this.context.shownRow(), 'guests', this.hostRef);
+  }
+
+  protected toggleRow(uid: string, checked: boolean): void {
+    this.selected.update((uids) => this.withUid(uids, uid, checked));
+  }
+
+  protected toggleAll(checked: boolean): void {
+    this.selected.set(new Set(checked ? this.selectable().map((row) => row.uid) : []));
+  }
+
+  protected clearSelection(): void {
+    this.selected.set(new Set());
+  }
+
+  /** Opens Message Guests over the drawer, for the picked rows when `fromSelection`, else for everyone. */
+  protected messageGuests(fromSelection = false): void {
+    this.messageDrawers.openMessage(this.messageDrawerData(fromSelection));
+  }
+
+  /** Opens Resend Invites over the drawer, for the picked rows when `fromSelection`, else for the guests who have not answered. */
+  protected resendInvites(fromSelection = false): void {
+    this.messageDrawers.openResend(this.messageDrawerData(fromSelection));
   }
 
   /** Saves immediately for a one-time meeting; recurring meetings ask which dates to invite to. */
@@ -628,6 +676,16 @@ export class MeetingDetailsGuestsComponent {
     const allDatesOnly = !!meeting.recurrence && !occurrenceId;
     const confirmed = this.withConfirmedRsvps(missing, this.context.savedRsvps(), occurrenceId ?? undefined, allDatesOnly);
     return resortMeetingGuestRows([...rows, ...buildRegistrantGuestRows(confirmed, meeting, viewer, isMeetingInviteResponsesEnabled(meeting))]);
+  }
+
+  private messageDrawerData(fromSelection: boolean): MeetingMessageDrawerData {
+    return {
+      meeting: this.context.meeting(),
+      occurrence: this.context.shownRow().occurrence,
+      selectedRegistrantUids: fromSelection ? this.selectedUids() : [],
+      // A send that reached someone ends the selection it was made from.
+      onSent: fromSelection ? () => this.clearSelection() : undefined,
+    };
   }
 
   private sameFilters(a: MeetingGuestFilters, b: MeetingGuestFilters): boolean {

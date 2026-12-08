@@ -116,6 +116,14 @@
         Add myself
       </lfx-ui-button>
     }
+    @if (canMessage()) {
+      <lfx-ui-button variant="tertiary-accent" icon="fa-light fa-envelope" (click)="messageGuests()" data-testid="meeting-details-guests-message"
+        >Message Guests</lfx-ui-button
+      >
+      <lfx-ui-button variant="tertiary-accent" icon="fa-light fa-envelopes" (click)="resendInvites()" data-testid="meeting-details-guests-resend-invites"
+        >Resend Invites</lfx-ui-button
+      >
+    }
     @if (stuck()) {
       <span
         class="pointer-events-none absolute inset-x-0 top-full h-[32px] bg-gradient-to-b from-white via-white/85 via-35% to-transparent"
@@ -151,9 +159,32 @@
     </lfx-ui-empty-state>
   }
 
+  @if (selectable().length) {
+    <div class="flex items-center gap-[12px] border-b border-gray-100 pb-[8px]" data-testid="meeting-details-guests-select-all-row">
+      <lfx-ui-checkbox
+        [label]="'Select all (' + selectable().length + ')'"
+        [checked]="allSelected()"
+        [indeterminate]="someSelected()"
+        (checkedChange)="toggleAll($event)"
+        data-testid="meeting-details-guests-select-all" />
+    </div>
+  }
+
   <ul class="m-0 flex list-none flex-col p-0">
     @for (row of shown(); track row.uid) {
       <li class="flex min-w-0 items-center gap-[12px] border-b border-gray-100 py-[12px]" data-testid="meeting-details-guests-row">
+        @if (canMessage()) {
+          <!-- Keeps the avatars aligned on rows nothing can pick (a just-added guest without its uid yet). -->
+          <span class="flex w-[16px] shrink-0">
+            @if (row.registrant && row.uid) {
+              <lfx-ui-checkbox
+                [ariaLabel]="'Select ' + row.name"
+                [checked]="selected().has(row.uid)"
+                (checkedChange)="toggleRow(row.uid, $event)"
+                data-testid="meeting-details-guests-select" />
+            }
+          </span>
+        }
         <lfx-ui-avatar decorative [size]="32" [name]="row.name" [src]="row.avatarUrl" [initials]="row.initials" [status]="row.statusBadge" />
         <div class="flex min-w-0 flex-1 flex-col">
           <div class="flex min-w-0 items-center gap-[8px]">
@@ -241,6 +272,31 @@
       </li>
     }
   </ul>
+
+  @if (selectedUids().length) {
+    <!-- Sticks to the bottom of the drawer's scroller while rows are picked. -->
+    <div
+      class="sticky bottom-[8px] z-[5] mt-[8px] flex flex-wrap items-center gap-[8px] rounded-lg border border-gray-200 bg-white px-[12px] py-[8px] shadow-md"
+      role="region"
+      aria-label="Selected guests"
+      data-testid="meeting-details-guests-bulk-bar">
+      <span class="mr-auto text-[13px] font-medium text-gray-900" aria-live="polite" data-testid="meeting-details-guests-selected-count"
+        >{{ selectedUids().length }} selected</span
+      >
+      <lfx-ui-button size="small" icon="fa-light fa-envelope" (click)="messageGuests(true)" data-testid="meeting-details-guests-bulk-message"
+        >Message ({{ selectedUids().length }})</lfx-ui-button
+      >
+      <lfx-ui-button
+        variant="secondary"
+        size="small"
+        icon="fa-light fa-envelopes"
+        (click)="resendInvites(true)"
+        data-testid="meeting-details-guests-bulk-resend"
+        >Resend Invite ({{ selectedUids().length }})</lfx-ui-button
+      >
+      <lfx-ui-button variant="tertiary" size="small" (click)="clearSelection()" data-testid="meeting-details-guests-bulk-clear">Clear</lfx-ui-button>
+    </div>
+  }
 }
 
 <ng-template #filtersPanel let-close="close">

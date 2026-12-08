@@ -30,6 +30,7 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { BehaviorSubject, NEVER, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MeetingMessageDrawersService } from '../../../services/meeting-message-drawers.service';
 import { MeetingsHomeEditService } from '../../../services/meetings-home-edit.service';
 import { MeetingEditScopeModalComponent } from '../../meeting-edit-scope-modal/meeting-edit-scope-modal.component';
 import { MeetingDetailsContext } from '../meeting-details.context';
@@ -109,6 +110,8 @@ describe('MeetingDetailsGuestsComponent', () => {
   let selfGuest$: BehaviorSubject<MeetingSelfGuest | null>;
   let hostSelfInvite: WritableSignal<readonly string[] | undefined>;
   let hostRows: WritableSignal<MeetingHomeRow[]>;
+  let openMessage: ReturnType<typeof vi.fn>;
+  let openResend: ReturnType<typeof vi.fn>;
 
   const query = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
   const all = (testId: string): HTMLElement[] => Array.from(fixture.nativeElement.querySelectorAll(`[data-testid="${testId}"]`));
@@ -155,6 +158,8 @@ describe('MeetingDetailsGuestsComponent', () => {
     toastShow = vi.fn();
     refreshList = vi.fn();
     markSelfInvited = vi.fn();
+    openMessage = vi.fn();
+    openResend = vi.fn();
 
     TestBed.configureTestingModule({
       imports: [MeetingDetailsGuestsComponent],
@@ -198,6 +203,7 @@ describe('MeetingDetailsGuestsComponent', () => {
           },
         },
         MeetingsHomeEditService,
+        { provide: MeetingMessageDrawersService, useValue: { openMessage, openResend } },
         { provide: MeetingComposerService, useValue: { open: composerOpen } },
         { provide: UiModalService, useValue: { open: modalOpen } },
         { provide: UiToastService, useValue: { show: toastShow } },
@@ -1183,6 +1189,79 @@ describe('MeetingDetailsGuestsComponent', () => {
       expect(guestCount()).toBe(1);
       expect(names()).toEqual(['Pat Doe (You)']);
       expect(query('meeting-details-guests-add-self')).toBeNull();
+    });
+  });
+
+  describe('message guests and selection (#6840)', () => {
+    const check = (element: HTMLElement | null): void => {
+      element?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click();
+    };
+
+    it('lets an organizer select rows, select all filtered rows and act on the selection', async () => {
+      await render();
+
+      expect(query('meeting-details-guests-message')).not.toBeNull();
+      expect(query('meeting-details-guests-resend-invites')).not.toBeNull();
+      expect(all('meeting-details-guests-select')).toHaveLength(3);
+      expect(query('meeting-details-guests-bulk-bar')).toBeNull();
+      expect(all('meeting-details-guests-select')[0].querySelector('input')?.getAttribute('aria-label')).toBe('Select Bo Kim (You)');
+
+      check(all('meeting-details-guests-select')[1]);
+      await fixture.whenStable();
+      expect(query('meeting-details-guests-selected-count')?.textContent?.trim()).toBe('1 selected');
+      expect(query('meeting-details-guests-select-all')?.querySelector('input')?.indeterminate).toBe(true);
+
+      check(query('meeting-details-guests-select-all'));
+      await fixture.whenStable();
+      expect(query('meeting-details-guests-selected-count')?.textContent?.trim()).toBe('3 selected');
+
+      query('meeting-details-guests-bulk-message')?.querySelector('button')?.click();
+      const data = openMessage.mock.calls[0][0];
+      expect(data.selectedRegistrantUids).toEqual(['r-2', 'r-1', 'r-3']);
+      expect(data.meeting.id).toBe('synthetic-meeting');
+
+      data.onSent();
+      await fixture.whenStable();
+      expect(query('meeting-details-guests-bulk-bar')).toBeNull();
+    });
+
+    it('opens the drawers for everyone from the toolbar', async () => {
+      await render();
+
+      query('meeting-details-guests-message')?.querySelector('button')?.click();
+      query('meeting-details-guests-resend-invites')?.querySelector('button')?.click();
+      expect(openMessage).toHaveBeenCalledWith(expect.objectContaining({ selectedRegistrantUids: [], onSent: undefined }));
+      expect(openResend).toHaveBeenCalledWith(expect.objectContaining({ selectedRegistrantUids: [] }));
+    });
+
+    it('clears the selection when the shown date changes', async () => {
+      current.set(meeting({ recurrence: { type: RecurrenceType.WEEKLY } as Meeting['recurrence'], occurrences: [OCCURRENCE] }));
+      await render();
+      check(all('meeting-details-guests-select')[0]);
+      await fixture.whenStable();
+      expect(query('meeting-details-guests-bulk-bar')).not.toBeNull();
+
+      occurrence.set(OCCURRENCE);
+      await fixture.whenStable();
+      expect(query('meeting-details-guests-bulk-bar')).toBeNull();
+    });
+
+    it.each([
+      [
+        'an invitee',
+        () => {
+          organizer.set(false);
+          current.set(meeting({ organizer: false }));
+        },
+      ],
+      ['an ended date', () => state.set('ended')],
+      ['a cancelled date', () => occurrence.set({ ...OCCURRENCE, status: 'cancel' } as MeetingOccurrence)],
+    ])('offers no messaging or selection to %s', async (_name, arrange) => {
+      arrange();
+      await render();
+
+      expect(query('meeting-details-guests-message')).toBeNull();
+      expect(all('meeting-details-guests-select')).toHaveLength(0);
     });
   });
 });

@@ -13,6 +13,7 @@ import {
   getMeetingSelfRemovalQuestion,
   getPastMeetingResourceId,
 } from '@lfx-one/shared/utils';
+import { canMessageMeetingGuests } from '@lfx-one/shared/utils/meeting-message-redesign.utils';
 import { environment } from '@environments/environment';
 import { MeetingOwnInviteResendService } from '@services/meeting-own-invite-resend.service';
 import { MeetingSelfInviteService } from '@services/meeting-self-invite.service';
@@ -31,6 +32,7 @@ import { finalize, take } from 'rxjs';
 import { MeetingsHomeDeleteService } from '../../services/meetings-home-delete.service';
 import { MeetingsHomeEditService } from '../../services/meetings-home-edit.service';
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
+import { MeetingMessageDrawersService } from '../../services/meeting-message-drawers.service';
 import { MeetingDialogContextComponent } from '../meeting-dialog-context/meeting-dialog-context.component';
 
 /**
@@ -56,6 +58,7 @@ export class MeetingHomeActionsComponent {
   private readonly editService = inject(MeetingsHomeEditService);
   private readonly deleteService = inject(MeetingsHomeDeleteService);
   private readonly store = inject(MeetingsHomeStore, { optional: true });
+  private readonly messageDrawers = inject(MeetingMessageDrawersService);
   private readonly removeDialog = viewChild.required<TemplateRef<unknown>>('removeDialog');
   private readonly resendDialog = viewChild.required<TemplateRef<unknown>>('resendDialog');
   private dialogRef: DialogRef | null = null;
@@ -76,6 +79,10 @@ export class MeetingHomeActionsComponent {
   /** The row's date of a recurring meeting, else its next one; null hides Cancel Occurrence. */
   protected readonly cancellableOccurrence: Signal<MeetingOccurrence | null> = computed(() =>
     this.canDelete() && this.row().meeting.recurrence ? (this.row().occurrence ?? getCurrentOrNextOccurrence(this.row().meeting)) : null
+  );
+  /** Message Guests and Resend Invites: an organizer on an upcoming, not cancelled date (#6840). */
+  protected readonly canMessage: Signal<boolean> = computed(() =>
+    canMessageMeetingGuests(this.row().meeting, this.row().occurrence, this.view() === 'upcoming')
   );
   /** Registered to this upcoming meeting; an organizer only with a registration of their own (legacy `isRegisteredAttendee`). */
   protected readonly canRemove: Signal<boolean> = this.initCanRemove();
@@ -137,6 +144,14 @@ export class MeetingHomeActionsComponent {
   protected cancelOccurrence(): void {
     const occurrence = this.cancellableOccurrence();
     if (occurrence) this.deleteService.cancelOccurrence(this.row(), occurrence);
+  }
+
+  protected messageGuests(): void {
+    this.messageDrawers.openMessage({ meeting: this.row().meeting, occurrence: this.row().occurrence, selectedRegistrantUids: [] });
+  }
+
+  protected resendInvites(): void {
+    this.messageDrawers.openResend({ meeting: this.row().meeting, occurrence: this.row().occurrence, selectedRegistrantUids: [] });
   }
 
   protected refreshInvitation(): void {
