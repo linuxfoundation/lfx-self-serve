@@ -171,6 +171,14 @@ function foldLineBreaks(line: string): string {
   return line.replace(/\s+/gu, (run) => (/[\r\n]/u.test(run) ? ' ' : run)).trim();
 }
 
+/**
+ * {@link fitGoogleDescription}'s cut, and whether it could only cut at a word (no whole sentence to fall back to), for
+ * copy other than Google's: the LinkedIn, Meta and Reddit variant check (#6860) cuts their copy the same way.
+ */
+export function fitCopyToSentence(text: string, maxWidth: number, charWidth?: CharWidth): { text: string; wordCut: boolean } {
+  return fitDescription(text, maxWidth, charWidth);
+}
+
 /** {@link fitGoogleDescription}'s cut, and whether it could only cut at a word (no whole sentence to fall back to). */
 function fitDescription(text: string, maxWidth: number, charWidth?: CharWidth): { text: string; wordCut: boolean } {
   const fitted = fitAdCopyToWidth(text, maxWidth, charWidth);
@@ -392,6 +400,14 @@ function withoutDates(line: string, range: GoogleEventDayRange): string {
     .map((sentence) => (hasDateOutsideEvent(sentence, range) ? sentenceWithoutDates(sentence) : sentence))
     .filter((sentence) => sentence !== '')
     .join(' ');
+}
+
+/**
+ * `line` with the dates the event does not run on taken out, as the Google check takes them out ({@link withoutDates}),
+ * for the LinkedIn, Meta and Reddit variant check (#6860). `''` when nothing is left.
+ */
+export function withoutDatesOutsideEvent(line: string, range: GoogleEventDayRange): string {
+  return withoutDates(line, range);
 }
 
 /** One sentence of {@link withoutDates}: `''` when the date is what it is about or nothing is left. */

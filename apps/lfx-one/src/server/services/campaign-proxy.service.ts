@@ -32,6 +32,10 @@ import {
   MAX_NEGATIVE_KEYWORDS_PER_REQUEST,
   META_CHAR_LIMITS,
   CAMPAIGN_NEWSLETTER_SUGGESTION_KINDS,
+  LINKEDIN_CHAR_LIMITS,
+  MAX_REDDIT_HEADLINE_LENGTH,
+  REDDIT_GENERATED_BODY_MAX_CHARS,
+  SOCIAL_AD_MIN_VARIANTS,
 } from '@lfx-one/shared/constants';
 import { NEWSLETTER_SUGGESTION_TEXT_ADDRESS, NEWSLETTER_SUGGESTIONS_SYSTEM_PROMPT } from '../constants/campaign-newsletter.constants';
 import {
@@ -54,6 +58,7 @@ import {
   parseGoogleEventDayRange,
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
+import { checkSocialAdVariants } from '@lfx-one/shared/utils/campaign-social-copy-check.utils';
 import {
   googleBriefCampaignTypes,
   googleBriefCampaignTypesFromCopy,
@@ -106,6 +111,7 @@ import type {
   CampaignNewsletterSuggestionsResult,
   GoogleBriefCampaignType,
   GoogleBriefEventFacts,
+  SocialAdCopyField,
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 import { instance as gaxiosInstance } from 'gaxios';
@@ -679,8 +685,11 @@ LINKEDIN COPY RULES:
 - Intro text tone: professional but engaging, speak to the developer community, highlight learning opportunities and networking
 - Use line breaks in intro text for readability (\\n between paragraphs)
 - NEVER use em-dashes (—) or en-dashes (–) — use commas or periods
-- Include event dates and location naturally in at least one variant
-- Headline should drive action: "Register Now", "Secure Your Spot", "Join Us in [City]"`;
+- Include event dates and location naturally in at least one variant. Any date must be one of the event's own dates; another day is removed
+- Every variant names the event, by its name, in the headline or the intro text; one that does not gets the name put in its headline
+- Headline names the event and drives action ("[Event name]: Register Now"), never only a city and a date
+- Write complete sentences that end inside each limit: text over a limit is cut back to its last complete sentence
+- LinkedIn shows about the first 150 characters of intro text and 70 of the headline before "see more", so lead with the point`;
 
 const COPY_REDDIT_SECTION = `
 REDDIT PROMOTED POSTS (key: "reddit_promoted"):
@@ -697,7 +706,9 @@ REDDIT COPY RULES:
 - Use a conversational, community tone — Reddit users reject overtly corporate messaging
 - Ask questions or share insights rather than making demands
 - Avoid exclamation marks — Reddit culture finds them inauthentic
-- Include event dates and key value props naturally
+- Include event dates and key value props naturally. Any date must be one of the event's own dates; another day is removed
+- Every headline names the event by its name: an image post shows only the headline, so one that does not gets the name put at its start
+- Write complete sentences that end inside each limit: text over a limit is cut back to its last complete sentence, and a body with no complete sentence that fits is left out
 - NEVER use em-dashes (—) or en-dashes (–) — use commas or periods`;
 
 const COPY_META_SECTION = `
@@ -710,9 +721,11 @@ META ADS (key: "meta_ads"):
 
 META COPY RULES:
 - Primary text must be punchy and benefit-driven — Facebook/Instagram users scroll fast
-- Headlines should drive action: "Register Now", "Save Your Spot", "Learn More"
+- Every variant names the event, by its name, in the headline or the primary text; one that does not gets the name put in its headline
+- Headlines drive action and, where it fits, name the event ("KubeCon Europe: Register Now"), never only a city and a date
 - NEVER use em-dashes (—) or en-dashes (–) — use commas or periods
-- Include event dates naturally in at least one variant's primary text`;
+- Include event dates naturally in at least one variant's primary text. Any date must be one of the event's own dates; another day is removed
+- Write complete sentences that end inside each limit: text over a limit is cut back to its last complete sentence, and a description with no complete sentence that fits is left out`;
 
 const COPY_RULES_SECTION = `
 IMPORTANT RULES:
@@ -3080,7 +3093,10 @@ function normalizeBudgetSplit(searchBudgetPct: number, campaignTypes: string[]):
  * to cut back to is dropped while its ad keeps the minimum it needs (#6794, {@link fitGoogleDescriptions}). Google lines are measured by Google's display width ({@link googleAdsTextWeight}, CJK and
  * full-width characters count double), the width the Implement tab and campaign-service judge them
  * by, so a Japanese line is not passed through at twice its allowance only to be dropped by the seed.
- * LinkedIn, Reddit and Meta keep the UTF-16 count `slice` used before.
+ * LinkedIn, Reddit and Meta keep the UTF-16 count `slice` used before, and their variants get the same sentence, date
+ * and event-name checks ({@link checkSocialAdVariants}, #6860): a field is cut back to its last whole sentence, a day
+ * the event does not run on is taken out, a variant that needed either is dropped while a better one remains, and
+ * every variant names the event.
  *
  * The Google copy then gets one description short enough for Performance Max when a line can be cut back to whole
  * sentences that fit ({@link ensureShortGoogleDescription}, #5494, #6850); otherwise the Implement tab asks for one. The older nesting under `platforms`, and the older
@@ -3112,8 +3128,6 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
   const fitField = (rec: Record<string, unknown>, key: string, max: number, charWidth?: (char: string) => number): void => {
     if (typeof rec[key] === 'string') rec[key] = fitAdCopyToWidth(rec[key] as string, max, charWidth);
   };
-  const variantsOf = (copy: Record<string, unknown> | undefined): Record<string, unknown>[] =>
-    Array.isArray(copy?.['variants']) ? (copy['variants'] as unknown[]).filter((v): v is Record<string, unknown> => v !== null && typeof v === 'object') : [];
 
   const nested = obj['platforms'] as Record<string, unknown> | undefined;
   const pick = (...keys: string[]): Record<string, unknown> | undefined => {
@@ -3158,24 +3172,28 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
   }
   ensureShortGoogleDescription(pick('google_search'), pick('google_display', 'demand_gen'));
 
+  // The same sentence, date and event-name checks for the other platforms' variants (#6860).
+  const checkVariants = (copy: Record<string, unknown>, fields: SocialAdCopyField[]): void => {
+    if (Array.isArray(copy['variants'])) copy['variants'] = checkSocialAdVariants(copy['variants'], { fields, minVariants: SOCIAL_AD_MIN_VARIANTS, event });
+  };
   for (const li of all('linkedin_sponsored')) {
-    for (const rec of variantsOf(li)) {
-      fitField(rec, 'intro_text', 600);
-      fitField(rec, 'headline', 200);
-    }
+    checkVariants(li, [
+      { key: 'headline', maxWidth: LINKEDIN_CHAR_LIMITS.headline, required: true },
+      { key: 'intro_text', maxWidth: LINKEDIN_CHAR_LIMITS.introText, required: true },
+    ]);
   }
   for (const rd of all('reddit_promoted')) {
-    for (const rec of variantsOf(rd)) {
-      fitField(rec, 'headline', 300);
-      fitField(rec, 'body', 500);
-    }
+    checkVariants(rd, [
+      { key: 'headline', maxWidth: MAX_REDDIT_HEADLINE_LENGTH, required: true },
+      { key: 'body', maxWidth: REDDIT_GENERATED_BODY_MAX_CHARS, required: false, namesEvent: false },
+    ]);
   }
   for (const ma of all('meta_ads')) {
-    for (const rec of variantsOf(ma)) {
-      fitField(rec, 'primary_text', META_CHAR_LIMITS.primaryText);
-      fitField(rec, 'headline', META_CHAR_LIMITS.headline);
-      fitField(rec, 'description', META_CHAR_LIMITS.description);
-    }
+    checkVariants(ma, [
+      { key: 'headline', maxWidth: META_CHAR_LIMITS.headline, required: true },
+      { key: 'primary_text', maxWidth: META_CHAR_LIMITS.primaryText, required: true },
+      { key: 'description', maxWidth: META_CHAR_LIMITS.description, required: false },
+    ]);
   }
 }
 

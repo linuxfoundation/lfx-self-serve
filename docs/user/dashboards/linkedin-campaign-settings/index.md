@@ -94,7 +94,7 @@ The campaign name includes a region taken from the first location. Only the Unit
 
 ## Edit a variant
 
-Each variant has an **Intro text** box (the body of the post) and a **Headline** box (shown below the link card). They start with the brief's copy. A count under each box shows how many characters the text uses:
+Each variant has an **Intro text** box (the body of the post) and a **Headline** box (shown below the link card). They start with the brief's copy. When the brief is generated or refined, its variants are checked before you see them: text too long for its limit is cut back to its last complete sentence, a date the event doesn't run on is taken out, a variant whose text could only be cut mid-sentence, or that needed a date taken out, is dropped as long as another one is left, and a variant that never names the event gets its name at the start of the headline. A count under each box shows how many characters the text uses:
 
 | Field      | Most characters |
 | ---------- | --------------- |

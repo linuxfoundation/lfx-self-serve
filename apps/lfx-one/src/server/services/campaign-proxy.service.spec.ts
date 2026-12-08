@@ -3259,6 +3259,25 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect(ma.endsWith('cloud')).toBe(true);
     });
 
+    it('holds LinkedIn, Reddit and Meta variants to the event: whole sentences, its dates, its name (#6860)', () => {
+      const event = { name: 'KubeCon Japan 2026', dates: 'August 25-26, 2026', city: 'Yokohama', countryCode: 'JP' };
+      const copy: Record<string, unknown> = {
+        linkedin_sponsored: { variants: [{ headline: 'Register Now', intro_text: 'Meet the maintainers on Aug 27 in Yokohama.' }] },
+        reddit_promoted: { variants: [{ headline: 'Who else is going to Yokohama this August?', body: '' }] },
+        meta_ads: { variants: [{ headline: 'Save Your Spot', primary_text: `Two days of cloud native talks. ${words(30)}` }] },
+      };
+
+      truncateAdCopy(copy, event);
+
+      const li = (copy['linkedin_sponsored'] as { variants: Record<string, string>[] }).variants[0];
+      const rd = (copy['reddit_promoted'] as { variants: Record<string, string>[] }).variants[0];
+      const ma = (copy['meta_ads'] as { variants: Record<string, string>[] }).variants[0];
+      expect(li).toEqual({ headline: 'KubeCon Japan 2026: Register Now', intro_text: 'Meet the maintainers in Yokohama.' });
+      expect(rd['headline']).toBe('KubeCon Japan 2026: Who else is going to Yokohama this August?');
+      expect(ma['primary_text']).toBe('Two days of cloud native talks.');
+      expect(ma['headline']).toBe('KubeCon Japan 2026: Save Your Spot');
+    });
+
     it('gives the Google copy a description of 60 or fewer when the model wrote none (#5494)', () => {
       const long = (n: number): string => `${words(13)} ${n}`.padEnd(85, '!');
       const copy: Record<string, unknown> = {
