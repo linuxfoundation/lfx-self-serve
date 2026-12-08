@@ -40,7 +40,7 @@
         [disabled]="disabled() || loading() || loadFailed()"
         (click)="toggleExpanded()"
         data-testid="meeting-message-audience-toggle">
-        <span class="truncate" [id]="idPrefix() + '-to-value'">
+        <span class="min-w-0 break-words text-left" [id]="idPrefix() + '-to-value'">
           {{ audienceLabel() }}
           @if (!loading()) {
             · {{ recipientCount() }}

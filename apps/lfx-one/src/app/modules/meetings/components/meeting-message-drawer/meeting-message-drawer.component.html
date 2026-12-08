@@ -20,7 +20,7 @@
     <div tabindex="-1" class="flex w-full items-start justify-between gap-4 outline-none" (keydown.escape)="onEscape($event)">
       <div class="flex min-w-0 flex-1 flex-col gap-1">
         <h2 #heading tabindex="-1" class="text-lg font-semibold text-gray-900 outline-none" [id]="'meeting-message-title-' + meeting().id">Message guests</h2>
-        <p class="truncate text-sm text-gray-500" data-testid="meeting-message-meeting-title">{{ meeting().title }}</p>
+        <p class="break-words text-sm text-gray-500" data-testid="meeting-message-meeting-title">{{ meeting().title }}</p>
       </div>
       <button
         type="button"
@@ -65,7 +65,7 @@
             [describedBy]="'meeting-message-subject-error-' + meeting().id"
             size="small"
             dataTest="meeting-message-subject" />
-          @if (form.controls.subject.touched && form.controls.subject.hasError('required')) {
+          @if (form.controls.subject.touched && (form.controls.subject.hasError('required') || form.controls.subject.hasError('trimmedRequired'))) {
             <p class="text-xs text-red-600" [id]="'meeting-message-subject-error-' + meeting().id">Add a subject.</p>
           }
         </div>

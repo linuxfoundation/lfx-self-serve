@@ -73,6 +73,17 @@ describe('MeetingMessageDrawerComponent', () => {
     expect(component.form.controls.body.touched).toBe(true);
   });
 
+  it('treats a subject of only spaces as missing', async () => {
+    const { component, confirm } = await mount();
+    component.form.controls.body.setValue('<p>Hi</p>');
+    component.form.controls.subject.setValue('   ');
+
+    component.onSendClick();
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(component.form.controls.subject.hasError('trimmedRequired')).toBe(true);
+  });
+
   it('confirms, sends one request and reports the result', async () => {
     const { component, confirm, sendMeetingMessage, add, sent } = await mount();
     component.form.controls.body.setValue('<p>Agenda moved</p>');

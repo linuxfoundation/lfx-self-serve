@@ -51,6 +51,7 @@ import {
   resolveMeetingMessageOccurrence,
   sanitizeMeetingMessageHtml,
 } from '@lfx-one/shared/utils';
+import { trimmedRequired } from '@lfx-one/shared/validators';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -100,7 +101,10 @@ export class MeetingMessageDrawerComponent {
 
   // === Forms ===
   public readonly form = new FormGroup({
-    subject: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(MEETING_MESSAGE_SUBJECT_MAX_LENGTH)] }),
+    subject: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required, trimmedRequired(), Validators.maxLength(MEETING_MESSAGE_SUBJECT_MAX_LENGTH)],
+    }),
     body: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(MEETING_MESSAGE_BODY_MAX_LENGTH)] }),
     includeDetails: new FormControl(true, { nonNullable: true }),
   });

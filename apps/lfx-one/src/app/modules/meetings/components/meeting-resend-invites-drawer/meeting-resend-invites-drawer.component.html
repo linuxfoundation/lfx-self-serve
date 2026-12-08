@@ -2,13 +2,15 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <!-- PrimeNG's own Escape is off: it would also close the guest list drawer this one can open over. Escape is handled
-     on the drawer's sections and stops there. -->
+     on the drawer's sections and stops there. Mask clicks are off too: during a resend PrimeNG would hide itself while
+     close() refuses, leaving the drawer unopenable. -->
 <p-drawer
   [visible]="visible()"
   (visibleChange)="onVisibleChange($event)"
   (onShow)="focusHeading()"
   position="right"
   [modal]="true"
+  [dismissible]="false"
   [closeOnEscape]="false"
   [showCloseIcon]="false"
   appendTo="body"
@@ -18,7 +20,7 @@
     <div tabindex="-1" class="flex w-full items-start justify-between gap-4 outline-none" (keydown.escape)="onEscape($event)">
       <div class="flex min-w-0 flex-1 flex-col gap-1">
         <h2 #heading tabindex="-1" class="text-lg font-semibold text-gray-900 outline-none">Resend invite</h2>
-        <p class="truncate text-sm text-gray-500" data-testid="meeting-resend-invites-meeting-title">{{ meeting().title }}</p>
+        <p class="break-words text-sm text-gray-500" data-testid="meeting-resend-invites-meeting-title">{{ meeting().title }}</p>
       </div>
       <button
         type="button"
