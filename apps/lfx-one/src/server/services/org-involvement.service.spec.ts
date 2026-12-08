@@ -658,7 +658,7 @@ describe('OrgInvolvementService.getFamilyMaintainersMonthly — a role counts on
     expect(sql).toContain('AND NOT COALESCE(IS_CDP_TEAM_MEMBER, FALSE)');
     expect(sql).not.toContain('SUM(');
     expect(binds).toEqual([ALPHA.accountId, ZETA.accountId, FAMILY_ACCOUNT_ID, 730]);
-    expect(options).toEqual({ expectMissingObject: 'ORG_MAINTAINER_ROLES' });
+    expect(options).toEqual({ expectInvalidIdentifier: 'IS_CDP_TEAM_MEMBER', expectMissingObject: 'ORG_MAINTAINER_ROLES' });
   });
 
   it("counts the role months once per month over the companies' months, team members' roles left out", async () => {
@@ -669,8 +669,45 @@ describe('OrgInvolvementService.getFamilyMaintainersMonthly — a role counts on
     expect(sql).toContain('COUNT(DISTINCT r.MEMBER_ID, r.SEGMENT_ID) AS ACTIVE_ROLES');
     expect(sql).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_MAINTAINER_ROLES_MONTHLY');
     expect(sql).toContain('AND NOT COALESCE(r.IS_CDP_TEAM_MEMBER, FALSE)');
-    expect(binds).toEqual([ALPHA.accountId, ZETA.accountId, FAMILY_ACCOUNT_ID]);
-    expect(options).toEqual({ expectMissingObject: 'ORG_MAINTAINER_ROLE_MONTHS' });
+    expect(binds).toEqual([ALPHA.accountId, ZETA.accountId, FAMILY_ACCOUNT_ID, FAMILY_ACCOUNT_ID]);
+    expect(options).toEqual({
+      expectInvalidIdentifier: 'IS_CDP_TEAM_MEMBER',
+      expectMissingObject: ['ORG_MAINTAINER_ROLE_MONTHS', 'ORG_MAINTAINER_ROLES_MONTHLY'],
+    });
+  });
+
+  it("limits the trend's role rows to the roll-up's warehouse family, as the headline does", async () => {
+    await new OrgInvolvementService().getFamilyMaintainersMonthly(familyScope());
+
+    const [sql] = execute.mock.calls.find(([query]) => isRolesTrend(String(query)))!;
+    const joined = String(sql).slice(String(sql).indexOf('LEFT JOIN'));
+    expect(joined).toContain('AND r.FAMILY_ACCOUNT_ID = ?');
+  });
+
+  it('keeps the headline and answers an empty trend when the monthly roles view is missing, and does not store the card', async () => {
+    execute.mockImplementation(async (sql: string) => {
+      if (isRolesTrend(sql)) throw missing('ORG_MAINTAINER_ROLES_MONTHLY');
+      return { rows: [{ MAINTAINER_ROLES: 31 }] };
+    });
+
+    const response = await new OrgInvolvementService().getFamilyMaintainersMonthly(familyScope());
+
+    expect(response.maintainerRoles).toBe(31);
+    expect(response.monthlyData).toEqual([]);
+    expect(withOrgCache.mock.calls.at(-1)?.[5]?.(response)).toBe(false);
+  });
+
+  it("reads with team members' roles included when the team-member column is missing, and does not store the card", async () => {
+    execute.mockImplementation(async (sql: string) => {
+      if (sql.includes('IS_CDP_TEAM_MEMBER')) throw invalidIdentifier('IS_CDP_TEAM_MEMBER');
+      return isRolesTrend(sql) ? { rows: [{ METRIC_MONTH: new Date(2030, 0, 15), ACTIVE_ROLES: 4 }] } : { rows: [{ MAINTAINER_ROLES: 33 }] };
+    });
+
+    const response = await new OrgInvolvementService().getFamilyMaintainersMonthly(familyScope());
+
+    expect(response.maintainerRoles).toBe(33);
+    expect(response.monthlyData).toEqual([4]);
+    expect(withOrgCache.mock.calls.at(-1)?.[5]?.(response)).toBe(false);
   });
 
   it('caches per roll-up key and company set', async () => {

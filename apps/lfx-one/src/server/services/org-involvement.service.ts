@@ -468,16 +468,16 @@ export class OrgInvolvementService {
   ): Promise<{ response: OrgInvolvementMaintainersMonthlyResponse; rolesMissing: boolean }> {
     const accountList = companies.map(() => '?').join(', ');
     const overlap = orgMaintainerRoleOverlap(ORG_OVERVIEW_MAINTAINER_ROLES_RANGE);
-    const headlineQuery = `
+    const headlineQuery = (teamMembers: OrgTeamMembersFilter): string => `
       SELECT COUNT(DISTINCT MEMBER_ID, SEGMENT_ID) AS MAINTAINER_ROLES
       FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_MAINTAINER_ROLES
       WHERE ACCOUNT_ID IN (${accountList})
         AND FAMILY_ACCOUNT_ID = ?
         AND ${overlap.sql}
         ${orgProjectScopePredicate(DEFAULT_ORG_COMMIT_FILTERS.projectScope, 'IS_LF_PROJECT')}
-        ${orgTeamMembersPredicate(DEFAULT_ORG_TEAM_MEMBERS, 'IS_CDP_TEAM_MEMBER')}
+        ${orgTeamMembersPredicate(teamMembers, 'IS_CDP_TEAM_MEMBER')}
     `;
-    const trendQuery = `
+    const trendQuery = (teamMembers: OrgTeamMembersFilter): string => `
       WITH family_companies AS (
         SELECT DISTINCT ACCOUNT_ID
         FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_MAINTAINER_ROLE_MONTHS
@@ -494,29 +494,42 @@ export class OrgInvolvementService {
       LEFT JOIN ANALYTICS.PLATINUM_LFX_ONE.ORG_MAINTAINER_ROLE_MONTHS AS r
         ON r.METRIC_MONTH = m.METRIC_MONTH
         AND r.ACCOUNT_ID IN (SELECT ACCOUNT_ID FROM family_companies)
+        AND r.FAMILY_ACCOUNT_ID = ?
         ${orgProjectScopePredicate(DEFAULT_ORG_COMMIT_FILTERS.projectScope, 'r.IS_LF_PROJECT')}
-        ${orgTeamMembersPredicate(DEFAULT_ORG_TEAM_MEMBERS, 'r.IS_CDP_TEAM_MEMBER')}
+        ${orgTeamMembersPredicate(teamMembers, 'r.IS_CDP_TEAM_MEMBER')}
       GROUP BY m.METRIC_MONTH
       ORDER BY m.METRIC_MONTH ASC
     `;
 
     const [headline, trend] = await Promise.all([
-      readMaintainerRoles<OrgMaintainerRolesCountRow>(this.snowflakeService, 'ORG_MAINTAINER_ROLES', headlineQuery, [
-        ...companies,
-        familyAccountId,
-        ...overlap.binds,
-      ]),
-      readMaintainerRoles<OrgMaintainerRolesMonthlyRow>(this.snowflakeService, 'ORG_MAINTAINER_ROLE_MONTHS', trendQuery, [...companies, familyAccountId]),
+      readWithOrgTeamMembersFallback(DEFAULT_ORG_TEAM_MEMBERS, 'get_org_involvement_family_maintainer_roles', (teamMembers) =>
+        readMaintainerRoles<OrgMaintainerRolesCountRow>(
+          this.snowflakeService,
+          'ORG_MAINTAINER_ROLES',
+          headlineQuery(teamMembers),
+          [...companies, familyAccountId, ...overlap.binds],
+          orgTeamMembersQueryOptions(teamMembers)
+        )
+      ),
+      readWithOrgTeamMembersFallback(DEFAULT_ORG_TEAM_MEMBERS, 'get_org_involvement_family_maintainer_roles_trend', (teamMembers) =>
+        readMaintainerRoles<OrgMaintainerRolesMonthlyRow>(
+          this.snowflakeService,
+          ['ORG_MAINTAINER_ROLE_MONTHS', 'ORG_MAINTAINER_ROLES_MONTHLY'],
+          trendQuery(teamMembers),
+          [...companies, familyAccountId, familyAccountId],
+          orgTeamMembersQueryOptions(teamMembers)
+        )
+      ),
     ]);
 
     return {
       response: {
         accountId: rollUpKey,
-        maintainerRoles: headline === null ? null : (headline[0]?.MAINTAINER_ROLES ?? 0),
-        monthlyData: (trend ?? []).map((row) => row.ACTIVE_ROLES ?? 0),
-        monthlyLabels: (trend ?? []).map((row) => formatMonthLabel(row.METRIC_MONTH)),
+        maintainerRoles: headline.value === null ? null : (headline.value[0]?.MAINTAINER_ROLES ?? 0),
+        monthlyData: (trend.value ?? []).map((row) => row.ACTIVE_ROLES ?? 0),
+        monthlyLabels: (trend.value ?? []).map((row) => formatMonthLabel(row.METRIC_MONTH)),
       },
-      rolesMissing: headline === null || trend === null,
+      rolesMissing: headline.value === null || trend.value === null || headline.teamMembersUnavailable || trend.teamMembersUnavailable,
     };
   }
 
