@@ -1259,13 +1259,28 @@ export function canUseMicrosoftCreativeAssets(): boolean {
 const UPLOAD_BASE64_CHUNK_BYTES = 3 * 256 * 1024;
 
 /**
+ * The upload body's `"role":…,` member, written from fixed text: only `logo` and `image` exist, and anything else writes
+ * nothing, so the body's size never depends on a caller's string.
+ */
+function creativeAssetUploadRoleField(role: CreativeAssetRole | undefined): string {
+  switch (role) {
+    case 'logo':
+      return '"role":"logo",';
+    case 'image':
+      return '"role":"image",';
+    default:
+      return '';
+  }
+}
+
+/**
  * The `upload-creative-asset` JSON body, `{"content_type":…,"role":…,"bytes":"<base64>"}`, written straight into one buffer
  * of its final size. A 30 MiB video (#5764 row 18) would otherwise sit in memory four times over (the bytes, the base64
  * string, the JSON string and its UTF-8 buffer); this holds the bytes and the body, and one chunk's string at a time.
  * `role` (lfx-v2-campaign-service#717) is written only when given.
  */
 export function creativeAssetUploadBody(contentType: CreativeAssetUploadMimeType, bytes: Buffer, role?: CreativeAssetRole): Buffer {
-  const roleField = role ? `"role":${JSON.stringify(role)},` : '';
+  const roleField = creativeAssetUploadRoleField(role);
   const head = Buffer.from(`{"content_type":${JSON.stringify(contentType)},${roleField}"bytes":"`, 'utf8');
   const tail = Buffer.from('"}', 'utf8');
   const encodedLength = Math.ceil(bytes.byteLength / 3) * 4;

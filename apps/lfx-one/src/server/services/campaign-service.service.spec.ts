@@ -53,7 +53,7 @@ import { readFileSync } from 'node:fs';
 
 import type { Request } from 'express';
 
-import type { CampaignBriefOutput, CampaignType } from '@lfx-one/shared/interfaces';
+import type { CampaignBriefOutput, CampaignType, CreativeAssetRole } from '@lfx-one/shared/interfaces';
 
 import { MicroserviceError } from '../errors/microservice.error';
 import { ServiceValidationError } from '../errors/service-validation.error';
@@ -7983,5 +7983,14 @@ describe('creativeAssetUploadBody', () => {
     const bytes = Buffer.from(Array.from({ length: size }, (_v, i) => (i * 37) % 256));
     const expected = JSON.stringify({ content_type: 'video/mp4', bytes: bytes.toString('base64') });
     expect(creativeAssetUploadBody('video/mp4', bytes).toString('utf8')).toBe(expected);
+  });
+
+  it.each([
+    ['logo', { content_type: 'image/png', role: 'logo', bytes: 'AQID' }],
+    ['image', { content_type: 'image/png', role: 'image', bytes: 'AQID' }],
+    ['banner', { content_type: 'image/png', bytes: 'AQID' }],
+    [undefined, { content_type: 'image/png', bytes: 'AQID' }],
+  ])('writes role %s as fixed text (#6839)', (role, expected) => {
+    expect(JSON.parse(creativeAssetUploadBody('image/png', Buffer.from([1, 2, 3]), role as CreativeAssetRole).toString('utf8'))).toEqual(expected);
   });
 });
