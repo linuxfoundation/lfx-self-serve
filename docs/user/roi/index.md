@@ -4,7 +4,7 @@ description: Start here to learn how the Company lens ROI Metrics page estimates
 audience: [all]
 product_area: Dashboards
 tags: [company, company lens, roi, return on investment, investment, return, value drivers, estimation method, markup]
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 intercom_collection: Dashboards
 ---
 
@@ -55,6 +55,10 @@ Select a project's name in the **Projects** section of the ROI Metrics page to o
 - **View this project in Company Lens**, when the project has a page in the Company lens. ROI covers every project your company contributed to, which is more than the Company lens tracks, so some projects have no such link.
 
 If the project is not one your company has ROI figures for, the page shows **No ROI figures for this project**. Select **Back to ROI Metrics** to return.
+
+## Why is ROI Metrics missing for a company family?
+
+ROI Metrics covers one company at a time. When you pick a company family in the company selector, listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**), the sidebar has no **ROI Metrics**, and opening a family's ROI Metrics or **Project ROI Detail** address, such as from a bookmark, takes you to the family's **Memberships** page. To see a company's ROI figures, pick that one company in the company selector.
 
 ## How the pieces fit
 
