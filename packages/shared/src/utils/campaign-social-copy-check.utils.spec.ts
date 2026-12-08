@@ -102,6 +102,31 @@ describe('checkSocialAdVariants (#6860)', () => {
     expect(kept).toEqual({ headline: 'KubeCon + CloudNativeCon Japan 2026', primary_text: 'Join KubeCon Japan.' });
   });
 
+  it('prefers a variant that needed only a date repair over one left with no headline of its own', () => {
+    const blank = { headline: '', primary_text: 'Two days of cloud native talks.' };
+    const repaired = { headline: 'Register Now', primary_text: 'Meet the maintainers on Aug 27.' };
+    const kept = checkSocialAdVariants([blank, repaired], { fields: META, minVariants: 1, event: JAPAN });
+    expect(kept).toHaveLength(1);
+    expect(kept[0]['primary_text']).toBe('Meet the maintainers.');
+  });
+
+  it('takes out a wrong date split across a line break', () => {
+    const [variant] = checkSocialAdVariants([{ headline: 'KubeCon Japan', primary_text: 'Meet KubeCon on Aug\n27.' }], {
+      fields: META,
+      minVariants: 1,
+      event: JAPAN,
+    });
+    expect(variant['primary_text']).toBe('Meet KubeCon.');
+  });
+
+  it('keeps the name prefix it inserted when the check runs again on refine', () => {
+    const event = { name: 'Open Source Summit North America 2026', dates: 'June 23-25, 2026', city: 'Denver', countryCode: 'US' };
+    const options = { fields: META, minVariants: 1, event };
+    const once = checkSocialAdVariants([{ headline: 'Register Now', primary_text: 'Two days of open source talks.' }], options);
+    expect(once[0]['headline']).toBe('Open Source Summit: Register Now');
+    expect(checkSocialAdVariants(once, options)).toEqual(once);
+  });
+
   it('never returns an empty list for a non-empty one, and drops anything that is not an object', () => {
     expect(checkSocialAdVariants([null, 'text', [], { headline: '' }], { fields: REDDIT, minVariants: 1 })).toEqual([{ headline: '' }]);
     expect(checkSocialAdVariants([], { fields: REDDIT, minVariants: 1, event: JAPAN })).toEqual([]);

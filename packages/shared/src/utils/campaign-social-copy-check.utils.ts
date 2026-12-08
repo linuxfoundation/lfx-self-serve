@@ -46,7 +46,9 @@ function withoutOffDates(text: string, days: GoogleEventDayRange): string {
     pieces.push(pendingBreak, cleaned);
     pendingBreak = '';
   }
-  return pieces.join('').trim();
+  const kept = pieces.join('').trim();
+  // A date split across a line break ("Aug\n27") is in no single paragraph: take it out of the whole field, joined.
+  return hasDateOutsideEvent(kept, days) ? withoutDatesOutsideEvent(kept, days) : kept;
 }
 
 /**
@@ -63,9 +65,10 @@ function fitField(text: string, maxWidth: number, days: GoogleEventDayRange | nu
 }
 
 /**
- * A variant's rank: 0 reads well, then a wrong date taken out (1), a field cut at a word (2), both (3), a required field
- * left empty (4). With `headFilled`, an empty headline (the first field) does not count as missing: the event's name
- * fills it afterwards, so a variant whose only headline was an off-event date is not ranked below a weaker one.
+ * A variant's rank, lower is better, as a sum: a wrong date taken out adds 1, a headline the event's name will have to
+ * fill adds 2, a field cut at a word adds 4, and a required field left empty makes it 8. So a variant that needed only
+ * a date repair beats one left with no headline of its own, and both beat one cut mid-sentence (B2). With `headFilled`,
+ * an empty headline (the first field) is the fillable case, not a missing field: the event's name fills it afterwards.
  */
 function checkVariant(
   variant: Record<string, unknown>,
@@ -77,11 +80,13 @@ function checkVariant(
   let wordCut = false;
   let offDate = false;
   let missing = false;
+  let blankHead = false;
   for (const [position, field] of fields.entries()) {
     const fillable = headFilled && position === 0;
     const value = record[field.key];
     if (typeof value !== 'string') {
       if (field.required && !fillable) missing = true;
+      if (fillable) blankHead = true;
       continue;
     }
     const fitted = fitField(value, field.maxWidth, days);
@@ -91,22 +96,46 @@ function checkVariant(
     if (field.required) {
       wordCut ||= fitted.wordCut;
       missing ||= text.trim() === '' && !fillable;
+      blankHead ||= text.trim() === '' && fillable;
     }
     offDate ||= fitted.offDate;
   }
   let rank = 0;
-  if (wordCut) rank += 2;
   if (offDate) rank += 1;
-  if (missing) rank = 4;
+  if (blankHead) rank += 2;
+  if (wordCut) rank += 4;
+  if (missing) rank = 8;
   return { record, rank };
 }
 
-/** Whether any of the variant's fields names the event, by its full name or the shortened one the check would insert. */
+/** Lowercase words only, so "KubeCon + CloudNativeCon" and "kubecon cloudnativecon" compare equal. */
+function nameWords(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word !== '');
+}
+
+/**
+ * Whether `line` starts with a name prefix this check inserts ("Open Source Summit: Register Now"): the text before the
+ * first ": " starts with the event name's first word and holds only words of the name. Any shorter form
+ * `googleEventNameHeadline` makes passes, so a refine, which runs the check again, keeps the headline it made.
+ */
+function startsWithInsertedName(line: string, name: string): boolean {
+  const at = line.indexOf(': ');
+  if (at <= 0) return false;
+  const prefix = nameWords(line.slice(0, at));
+  const full = nameWords(name);
+  return prefix.length > 0 && prefix[0] === full[0] && prefix.every((word) => full.includes(word));
+}
+
+/** Whether any of the variant's fields names the event: by its full name, the shortened one the check inserts, or a name prefix it made. */
 function variantNamesEvent(record: Record<string, unknown>, fields: readonly SocialAdCopyField[], name: string, shortName: string): boolean {
   return fields.some((field) => {
     if (field.namesEvent === false) return false;
     const value = record[field.key];
-    return typeof value === 'string' && (googleHeadlineNamesEvent(value, name) || (shortName !== '' && googleHeadlineNamesEvent(value, shortName)));
+    if (typeof value !== 'string') return false;
+    return googleHeadlineNamesEvent(value, name) || (shortName !== '' && googleHeadlineNamesEvent(value, shortName)) || startsWithInsertedName(value, name);
   });
 }
 
@@ -136,7 +165,7 @@ export function checkSocialAdVariants(variants: readonly unknown[], options: Soc
     .map((variant, index) => ({ index, ...checkVariant(variant, fields, days, shortName !== '') }));
 
   const kept = candidates.filter((candidate) => candidate.rank === 0);
-  for (const rank of [1, 2, 3, 4]) {
+  for (const rank of [...new Set(candidates.map((candidate) => candidate.rank))].filter((value) => value > 0).sort((a, b) => a - b)) {
     for (const candidate of candidates) {
       if (kept.length >= minVariants) break;
       if (candidate.rank === rank) kept.push(candidate);
