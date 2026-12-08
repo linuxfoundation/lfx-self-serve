@@ -27,7 +27,7 @@ import { DiscoverEventsButtonComponent } from '../components/discover-events-but
 import { EventsTopBarComponent } from '../components/events-top-bar/events-top-bar.component';
 import { EventsListComponent } from './components/events-list/events-list.component';
 import { buildDeepLinkKey } from './utils/deep-link-consumption.util';
-import { githubConnectOutcomeFrom, takePendingTravelFundApplication } from './utils/pending-travel-fund-application.util';
+import { browserSessionStorage, githubConnectOutcomeFrom, takePendingTravelFundApplication } from './utils/pending-travel-fund-application.util';
 import { UserService } from '@app/shared/services/user.service';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
 
@@ -210,7 +210,8 @@ export class MyEventsDashboardComponent {
   private reopenTravelFundApplication(): void {
     if (!isPlatformBrowser(this.platformId)) return;
 
-    const application = takePendingTravelFundApplication(sessionStorage, this.userService.user()?.sub);
+    const storage = browserSessionStorage();
+    const application = storage ? takePendingTravelFundApplication(storage, this.userService.user()?.sub) : null;
     if (!application) return;
 
     const params = this.route.snapshot.queryParamMap;

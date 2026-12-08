@@ -22,7 +22,7 @@ const COMMUNITY_EVENT = { id: 'sf-community', name: 'Community Event', isCommuni
 @Component({ selector: 'lfx-travel-fund-application-dialog-state', template: '' })
 class TravelFundApplicationDialogStateComponent extends TravelFundApplicationDialogComponent {}
 
-function providers(data: Record<string, unknown> = {}, events: MyEvent[] = []) {
+function providers(data: Record<string, unknown> = {}, events: MyEvent[] = [], impersonating = false) {
   const travelFundEvents = of({ data: events, total: events.length, offset: 0, pageSize: 12 });
   return [
     provideNoopAnimations(),
@@ -36,7 +36,7 @@ function providers(data: Record<string, unknown> = {}, events: MyEvent[] = []) {
         getTravelFundOnlinePresence: vi.fn(() => of({ githubAccount: null, linkedinHandle: '' })),
       },
     },
-    { provide: UserService, useValue: { user: signal({ sub: 'auth0|applicant' }), apiGatewayUserId: signal('sfid-1'), impersonating: signal(false) } },
+    { provide: UserService, useValue: { user: signal({ sub: 'auth0|applicant' }), apiGatewayUserId: signal('sfid-1'), impersonating: signal(impersonating) } },
     { provide: MessageService, useValue: { add: vi.fn() } },
   ];
 }
@@ -49,8 +49,11 @@ async function render(data: Record<string, unknown> = {}, events: MyEvent[] = []
   return fixture;
 }
 
-async function createState(): Promise<TravelFundApplicationDialogStateComponent> {
-  await TestBed.configureTestingModule({ imports: [TravelFundApplicationDialogStateComponent], providers: providers() }).compileComponents();
+async function createState(impersonating = false): Promise<TravelFundApplicationDialogStateComponent> {
+  await TestBed.configureTestingModule({
+    imports: [TravelFundApplicationDialogStateComponent],
+    providers: providers({}, [], impersonating),
+  }).compileComponents();
 
   return TestBed.createComponent(TravelFundApplicationDialogStateComponent).componentInstance;
 }
@@ -140,6 +143,19 @@ describe('TravelFundApplicationDialogComponent', () => {
     expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
     expect(state.submitting()).toBe(false);
     expect(state.submitted()).toBe(false);
+  });
+
+  it('does not submit while impersonating', async () => {
+    const dialog = await createState(true);
+    const state = dialog as unknown as { selectedEvent: { set(event: MyEvent): void }; aboutMeData: { set(aboutMe: TravelFundAboutMe): void } };
+    const eventsService = TestBed.inject(EventsService) as unknown as { submitTravelFundApplication: ReturnType<typeof vi.fn> };
+    eventsService.submitTravelFundApplication = vi.fn();
+    state.selectedEvent.set({ ...COMMUNITY_EVENT, id: 'sf-1', isCommunityEvent: false });
+    state.aboutMeData.set({} as TravelFundAboutMe);
+
+    dialog.onSubmitApplication();
+
+    expect(eventsService.submitTravelFundApplication).not.toHaveBeenCalled();
   });
 
   describe('connecting GitHub', () => {

@@ -108,7 +108,7 @@ describe('githubConnectOutcomeFrom', () => {
     [null, null, 'none'],
     ['social_auth_cancelled', null, 'none'],
     ['social_auth_failed', null, 'failed'],
-    ['already_linked', null, 'failed'],
+    ['already_linked', null, 'already-linked'],
     ['invalid_state', null, 'failed'],
     [null, 'identity_linked', 'linked'],
     [null, 'identity_already_connected', 'linked'],

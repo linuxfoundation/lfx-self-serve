@@ -701,7 +701,7 @@ export interface TravelFundRestoredApplication {
 }
 
 /** How a GitHub connect round trip ended, as the About Me step reports it. */
-export type TravelFundGithubConnectOutcome = 'none' | 'failed' | 'linked';
+export type TravelFundGithubConnectOutcome = 'none' | 'failed' | 'already-linked' | 'linked';
 
 /** How the applicant's company will fund the trip — maps to fundingTypeFromOrganization in the user-service API. 'yes' is CNCF only. */
 export type TravelFundOrgFundingType = 'yes' | 'partial_assistance' | 'no_funding';

@@ -4,6 +4,7 @@
 import { Router } from 'express';
 
 import { EventsController } from '../controllers/events.controller';
+import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
 
 const router = Router();
 const eventsController = new EventsController();
@@ -17,7 +18,9 @@ router.get('/visa-requests', (req, res, next) => eventsController.getVisaRequest
 router.get('/travel-fund-requests', (req, res, next) => eventsController.getTravelFundRequests(req, res, next));
 router.get('/travel-fund-online-presence', (req, res, next) => eventsController.getTravelFundOnlinePresence(req, res, next));
 router.post('/visa-applications', (req, res, next) => eventsController.submitVisaRequestApplication(req, res, next));
-router.post('/travel-fund-applications', (req, res, next) => eventsController.submitTravelFundApplication(req, res, next));
+// The application is filed against the operator's Salesforce record while the GitHub account is the target's
+// linked identity, so impersonated submissions are refused rather than mixing the two.
+router.post('/travel-fund-applications', blockDuringImpersonation, (req, res, next) => eventsController.submitTravelFundApplication(req, res, next));
 router.get('/search-organizations', (req, res, next) => eventsController.searchOrganizations(req, res, next));
 router.get('/certificate', (req, res, next) => eventsController.getCertificate(req, res, next));
 router.get('/visa-letter', (req, res, next) => eventsController.getVisaLetter(req, res, next));

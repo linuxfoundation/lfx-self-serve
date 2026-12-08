@@ -70,14 +70,23 @@
         @if (step() === 'terms') {
           <lfx-button label="I Agree" severity="primary" size="small" (onClick)="onNextStep()" data-testid="travel-fund-agree" />
         } @else if (step() === 'expenses') {
-          <lfx-button
-            label="Submit Application"
-            severity="primary"
-            size="small"
-            [loading]="submitting()"
-            [disabled]="submitting() || !expensesFormValid()"
-            (onClick)="onSubmitApplication()"
-            data-testid="travel-fund-submit" />
+          <!-- Submitting is refused while impersonating; the note is on a focusable wrapper because a disabled button gets no hover or focus -->
+          <span
+            class="inline-flex"
+            [pTooltip]="impersonating() ? impersonationSubmitMessage : ''"
+            tooltipPosition="top"
+            [attr.tabindex]="impersonating() ? 0 : null"
+            [attr.role]="impersonating() ? 'note' : null"
+            [attr.aria-label]="impersonating() ? impersonationSubmitMessage : null">
+            <lfx-button
+              label="Submit Application"
+              severity="primary"
+              size="small"
+              [loading]="submitting()"
+              [disabled]="submitting() || !expensesFormValid() || impersonating()"
+              (onClick)="onSubmitApplication()"
+              data-testid="travel-fund-submit" />
+          </span>
         } @else {
           <lfx-button
             label="Next Step"

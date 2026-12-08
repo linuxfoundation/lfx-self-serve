@@ -15,7 +15,9 @@ import { TagComponent } from '@components/tag/tag.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
 import {
   COUNTRIES,
+  TRAVEL_FUND_GITHUB_ALREADY_LINKED_MESSAGE,
   TRAVEL_FUND_GITHUB_CONNECT_FAILED_MESSAGE,
+  TRAVEL_FUND_GITHUB_IMPERSONATING_MESSAGE,
   TRAVEL_FUND_GITHUB_LOOKUP_FAILED_MESSAGE,
   TRAVEL_FUND_GITHUB_NO_USERNAME_MESSAGE,
   TRAVEL_FUND_GITHUB_REQUIRED_MESSAGE,
@@ -113,7 +115,7 @@ export class AboutMeFormComponent {
   public readonly linkedinInvalidMessage = TRAVEL_FUND_LINKEDIN_INVALID_MESSAGE;
   public readonly websiteInvalidMessage = TRAVEL_FUND_WEBSITE_INVALID_MESSAGE;
   public readonly websiteTooLongMessage = TRAVEL_FUND_WEBSITE_TOO_LONG_MESSAGE;
-  public readonly impersonationConnectMessage = 'Connecting GitHub is not available while impersonating another user';
+  public readonly impersonationConnectMessage = TRAVEL_FUND_GITHUB_IMPERSONATING_MESSAGE;
 
   /** True until the linked accounts load, so the GitHub required error never flashes while they do */
   protected readonly onlinePresenceLoading = signal(true);
@@ -231,6 +233,7 @@ export class AboutMeFormComponent {
       if (this.onlinePresenceFailed()) return TRAVEL_FUND_GITHUB_LOOKUP_FAILED_MESSAGE;
       const outcome = this.githubConnectOutcome();
       if (outcome === 'failed') return TRAVEL_FUND_GITHUB_CONNECT_FAILED_MESSAGE;
+      if (outcome === 'already-linked') return TRAVEL_FUND_GITHUB_ALREADY_LINKED_MESSAGE;
       if (outcome === 'linked') return TRAVEL_FUND_GITHUB_NO_USERNAME_MESSAGE;
       return TRAVEL_FUND_GITHUB_REQUIRED_MESSAGE;
     });

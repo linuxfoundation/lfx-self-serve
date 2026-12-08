@@ -218,8 +218,8 @@ export const TRAVEL_FUND_GITHUB_HANDLE_REGEX = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d]))
 export const TRAVEL_FUND_LINKEDIN_URL_PREFIX_REGEX = /^https?:\/\/(?:www\.|[a-z]{2}\.)?linkedin\.com\/(?:in|pub)\//i;
 /** Bare LinkedIn vanity slug: 3–100 letters (any script), digits or hyphens, not starting with a hyphen. */
 export const TRAVEL_FUND_LINKEDIN_SLUG_REGEX = /^[\p{L}\p{N}][\p{L}\p{N}-]{2,99}$/u;
-/** http(s) URL with a dotted host and no explicit port. */
-export const TRAVEL_FUND_WEBSITE_URL_REGEX = /^https?:\/\/[^\s./:]+(?:\.[^\s./:]+)+(?:[/?#]\S*)?$/i;
+/** The http(s) scheme a website must start with; the rest of the URL is checked by `isValidWebsiteUrl`. */
+export const TRAVEL_FUND_WEBSITE_SCHEME_REGEX = /^https?:\/\//i;
 /** Max length of the personal website URL */
 export const TRAVEL_FUND_WEBSITE_MAX_LENGTH = 500;
 
@@ -246,6 +246,10 @@ export const TRAVEL_FUND_PENDING_OMITTED_FIELDS: readonly string[] = [
 export const TRAVEL_FUND_GITHUB_REQUIRED_MESSAGE = 'GitHub is required — please connect your GitHub account.';
 export const TRAVEL_FUND_GITHUB_CONNECT_FAILED_MESSAGE = "Couldn't connect GitHub. Please try again.";
 export const TRAVEL_FUND_GITHUB_LOOKUP_FAILED_MESSAGE = "Couldn't check your linked GitHub account. Please try again.";
+export const TRAVEL_FUND_GITHUB_ALREADY_LINKED_MESSAGE =
+  'This GitHub account is already linked to another LFX account. Connect a different GitHub account, or contact support.';
+export const TRAVEL_FUND_GITHUB_IMPERSONATING_MESSAGE = 'Connecting GitHub is not available while impersonating another user';
+export const TRAVEL_FUND_SUBMIT_IMPERSONATING_MESSAGE = 'Submitting an application is not available while impersonating another user';
 export const TRAVEL_FUND_GITHUB_NO_USERNAME_MESSAGE = "Couldn't read your GitHub username after connecting. Please try again.";
 export const TRAVEL_FUND_LINKEDIN_INVALID_MESSAGE = 'Enter a valid LinkedIn URL or handle (letters, numbers, and hyphens only).';
 export const TRAVEL_FUND_WEBSITE_INVALID_MESSAGE = 'Enter a valid URL starting with http:// or https://';

@@ -27,6 +27,56 @@ describe('normalizeLinkedinHandle', () => {
     expect(normalizeLinkedinHandle(undefined)).toBe('');
     expect(normalizeLinkedinHandle(null)).toBe('');
   });
+
+  it("keeps only the slug of a pasted profile URL's path, dropping a share query, a fragment or a sub-page", () => {
+    expect(normalizeLinkedinHandle('https://www.linkedin.com/in/jane-doe?utm_source=share&utm_medium=member_desktop')).toBe('jane-doe');
+    expect(normalizeLinkedinHandle('https://www.linkedin.com/in/jane-doe/?locale=en_US')).toBe('jane-doe');
+    expect(normalizeLinkedinHandle('https://www.linkedin.com/in/jane-doe#experience')).toBe('jane-doe');
+    expect(normalizeLinkedinHandle('https://www.linkedin.com/in/jane-doe/details/experience/')).toBe('jane-doe');
+  });
+
+  it('leaves a value that is not a LinkedIn URL for the slug check to reject', () => {
+    expect(normalizeLinkedinHandle('jane-doe?x=1')).toBe('jane-doe?x=1');
+    expect(normalizeLinkedinHandle('jane/doe/')).toBe('jane/doe');
+  });
+
+  it("gives the same slug as myprofile's normalizer for every value that normalizer accepted", () => {
+    // myprofile's normalizer, kept here only as the reference: whatever it turned into a valid slug must not change.
+    const myprofileNormalize = (value: string): string =>
+      value
+        .trim()
+        .replace(/^https?:\/\/(?:www\.|[a-z]{2}\.)?linkedin\.com\/(?:in|pub)\//i, '')
+        .replace(/\/+$/, '');
+    const prefixes = ['', 'https://www.linkedin.com/in/', 'http://linkedin.com/pub/', 'HTTPS://DE.LINKEDIN.COM/IN/', 'https://linkedin.com/company/'];
+    const bodies = [
+      'jane-doe',
+      'ab',
+      'jane-doe/',
+      'jane-doe//',
+      'jane doe',
+      '-jane',
+      'jane-doe?x=1',
+      'jane-doe#a',
+      'jane-doe/details',
+      '张伟abc',
+      'a'.repeat(100),
+      'a'.repeat(101),
+    ];
+    let accepted = 0;
+    for (const prefix of prefixes) {
+      for (const body of bodies) {
+        for (const padding of ['', '  ']) {
+          const value = `${padding}${prefix}${body}${padding}`;
+          const reference = myprofileNormalize(value);
+          if (!isValidLinkedinHandle(reference)) continue;
+          accepted++;
+          expect(normalizeLinkedinHandle(value), value).toBe(reference);
+        }
+      }
+    }
+
+    expect(accepted).toBeGreaterThan(20);
+  });
 });
 
 describe('normalizeGithubHandle', () => {
@@ -86,6 +136,60 @@ describe('isValidWebsiteUrl', () => {
     expect(isValidWebsiteUrl('https://example.org:8080')).toBe(false);
     expect(isValidWebsiteUrl('https://.')).toBe(false);
     expect(isValidWebsiteUrl('ftp://example.org')).toBe(false);
+  });
+});
+
+describe('isValidWebsiteUrl matches myprofile', () => {
+  // myprofile's pattern, kept here only as the reference the one-pass check must agree with.
+  const MYPROFILE_WEBSITE_URL_REGEX = /^https?:\/\/[^\s./:]+(?:\.[^\s./:]+)+(?:[/?#]\S*)?$/i;
+  const reference = (value: string): boolean => !value || MYPROFILE_WEBSITE_URL_REGEX.test(value.trim());
+
+  it.each([
+    'https://a.b',
+    'HTTP://Example.ORG',
+    'https://a?b.c',
+    'https://a#b.c/d',
+    'https://a.b?c',
+    'https://a.b#c d',
+    'https://a.b:80',
+    'https://a..b',
+    'https://.a.b',
+    'https://a.b.',
+    'https://a/b.c',
+    'https://a.b/c:d',
+    'https://a.b?x/y:z',
+    'https://a?.b',
+    'https://?a.b',
+    'https://a.?b',
+    'https:/a.b',
+    'https://',
+    '  https://a.b  ',
+    'https://ä.ü/ö',
+  ])('agrees on %j', (value) => {
+    expect(isValidWebsiteUrl(value)).toBe(reference(value));
+  });
+
+  it('agrees on every short string over the characters that matter', () => {
+    const alphabet = ['a', '.', '/', ':', '?', '#', ' '];
+    let checked = 0;
+    const visit = (suffix: string): void => {
+      const value = `https://${suffix}`;
+      expect(isValidWebsiteUrl(value), value).toBe(reference(value));
+      checked++;
+      if (suffix.length < 5) alphabet.forEach((char) => visit(suffix + char));
+    };
+    visit('');
+
+    expect(checked).toBeGreaterThan(19_000);
+  });
+
+  it('stays fast on the input that made the pattern backtrack', () => {
+    const started = Date.now();
+    isValidWebsiteUrl(`http://!.!#${'!#'.repeat(50_000)} `);
+    normalizeLinkedinHandle(`${'/'.repeat(100_000)}x`);
+    normalizeGithubHandle(`${'/'.repeat(100_000)}x`);
+
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 });
 

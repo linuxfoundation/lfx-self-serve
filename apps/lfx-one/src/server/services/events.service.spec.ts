@@ -78,13 +78,13 @@ vi.mock('./snowflake.service', () => ({
 vi.mock('./user.service', () => ({
   UserService: class {},
 }));
-const auth0Mocks = vi.hoisted(() => ({ getUserIdentities: vi.fn(), getEffectiveSub: vi.fn() }));
+const auth0Mocks = vi.hoisted(() => ({ getUserIdentities: vi.fn(), getEffectiveSub: vi.fn(), isImpersonating: vi.fn(() => false) }));
 vi.mock('./auth0.service', () => ({
   Auth0Service: class {
     public getUserIdentities = auth0Mocks.getUserIdentities;
   },
 }));
-vi.mock('../utils/auth-helper', () => ({ getEffectiveSub: auth0Mocks.getEffectiveSub }));
+vi.mock('../utils/auth-helper', () => ({ getEffectiveSub: auth0Mocks.getEffectiveSub, isImpersonating: auth0Mocks.isImpersonating }));
 // The real resolver reaches Cvent and LaunchDarkly; this spec covers the events service, so the resolver is a controllable stub.
 const { resolveMany } = vi.hoisted(() => ({ resolveMany: vi.fn() }));
 vi.mock('./registration-mode-resolver.service', () => ({ getRegistrationModeResolver: () => ({ resolveMany }) }));
@@ -1480,6 +1480,10 @@ describe('EventsService.submitTravelFundApplication', () => {
       fetchMock.mockClear();
       const withLinkedin = await submit(otherEvent, {}, { websiteUrl: '', linkedinHandle: 'https://de.linkedin.com/in/jane-doe/' });
       expect(withLinkedin['publicProfileLink']).toBe('https://www.linkedin.com/in/jane-doe/');
+
+      fetchMock.mockClear();
+      const withShareLink = await submit(otherEvent, {}, { websiteUrl: '', linkedinHandle: 'https://www.linkedin.com/in/jane-doe?utm_source=share' });
+      expect(withShareLink['publicProfileLink']).toBe('https://www.linkedin.com/in/jane-doe/');
     });
 
     it('ignores GitHub and profile links the client sends', async () => {
@@ -1575,6 +1579,16 @@ describe('EventsService.getTravelFundOnlinePresence', () => {
     getApiGatewayProfile.mockResolvedValue({ ID: SALESFORCE_ID, LinkedInID: 'https://www.linkedin.com/in/jane-doe/' });
 
     expect((await service.getTravelFundOnlinePresence(req)).linkedinHandle).toBe('jane-doe');
+  });
+
+  it("reads the impersonated user's own profile, not the operator's", async () => {
+    auth0Mocks.getUserIdentities.mockResolvedValue([]);
+    auth0Mocks.isImpersonating.mockReturnValueOnce(true);
+    getApiGatewayProfile.mockResolvedValue({ ID: SALESFORCE_ID, LinkedInID: 'jane-doe' });
+
+    await service.getTravelFundOnlinePresence({ apiGatewayToken: 'operator-token', bearerToken: 'target-token' } as never);
+
+    expect(getApiGatewayProfile).toHaveBeenCalledWith(expect.anything(), 'target-token');
   });
 
   it('degrades to no LinkedIn pre-fill when the profile read fails', async () => {

@@ -3,6 +3,7 @@
 
 import {
   SOCIAL_AUTH_CANCELLED_ERROR,
+  SOCIAL_CONNECT_ALREADY_LINKED_ERROR,
   SOCIAL_CONNECT_LINKED_STATUSES,
   TRAVEL_FUND_GITHUB_CONNECT_RETURN_PATH,
   TRAVEL_FUND_PENDING_APPLICATION_KEY,
@@ -11,6 +12,18 @@ import {
   TRAVEL_FUND_STEP_ORDER,
 } from '@lfx-one/shared/constants';
 import { TravelFundAboutMe, TravelFundGithubConnectOutcome, TravelFundPendingApplication } from '@lfx-one/shared/interfaces';
+
+/**
+ * The browser's sessionStorage, or null when the browser refuses it: reading `window.sessionStorage` itself
+ * throws when site storage is blocked, so a caller can't reach the helpers' own guards without this. Browser only.
+ */
+export function browserSessionStorage(): Storage | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
 
 /** Where Connect GitHub sends the browser: the existing social linking flow, back to My Events. */
 export function buildTravelFundGithubConnectUrl(): string {
@@ -66,9 +79,14 @@ export function takePendingTravelFundApplication(
   }
 }
 
-/** How the GitHub connect ended, read from the callback's query params. A cancelled sign-in is not a failure. */
+/**
+ * How the GitHub connect ended, read from the callback's query params. A cancelled sign-in is not a failure, and a
+ * GitHub account that belongs to another LFX account gets its own outcome, since trying again can't fix it.
+ */
 export function githubConnectOutcomeFrom(error: string | null, success: string | null): TravelFundGithubConnectOutcome {
-  if (error) return error === SOCIAL_AUTH_CANCELLED_ERROR ? 'none' : 'failed';
+  if (error === SOCIAL_AUTH_CANCELLED_ERROR) return 'none';
+  if (error === SOCIAL_CONNECT_ALREADY_LINKED_ERROR) return 'already-linked';
+  if (error) return 'failed';
   if (success && SOCIAL_CONNECT_LINKED_STATUSES.has(success)) return 'linked';
   return 'none';
 }

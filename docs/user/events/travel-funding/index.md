@@ -38,7 +38,7 @@ If no GitHub account is linked, the card says _GitHub is required — please con
 2. Sign in to GitHub and approve the request. You may first be asked to confirm your LFX account.
 3. You come back to the **Travel Funding** tab, and your application reopens on the **About Me** step with your answers kept, except the underrepresented-group checkboxes, which you tick again. The GitHub card now shows your account.
 
-If you cancel the GitHub sign-in, you come back with your answers kept and no error. If connecting fails, the card says _Couldn't connect GitHub. Please try again._ If your linked accounts can't be checked, the card says _Couldn't check your linked GitHub account. Please try again._ and offers **Try again**. Your application is kept for 10 minutes while you connect; after that, start a new one. **Connect GitHub** is not available while you are impersonating another user.
+If you cancel the GitHub sign-in, you come back with your answers kept and no error. If connecting fails, the card says _Couldn't connect GitHub. Please try again._ If that GitHub account is already linked to a different LFX account, the card says so; connect a different GitHub account, or contact support. If your linked accounts can't be checked, the card says _Couldn't check your linked GitHub account. Please try again._ and offers **Try again**. Your application is kept for 10 minutes while you connect; after that, start a new one. **Connect GitHub** and **Submit Application** are not available while you are impersonating another user.
 
 To link or remove GitHub accounts outside an application, see [Identities](../../account/identities/).
 

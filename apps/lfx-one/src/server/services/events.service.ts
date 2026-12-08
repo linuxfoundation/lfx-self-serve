@@ -77,7 +77,7 @@ import { Request } from 'express';
 import { MicroserviceError } from '../errors';
 import { registrantFilterSql } from '../helpers/event-registrant.helper';
 import { mapGithubIdentities } from '../helpers/github-identities.helper';
-import { getEffectiveSub } from '../utils/auth-helper';
+import { getEffectiveSub, isImpersonating } from '../utils/auth-helper';
 import { Auth0Service } from './auth0.service';
 import { logger } from './logger.service';
 import { getRegistrationModeResolver } from './registration-mode-resolver.service';
@@ -1557,10 +1557,14 @@ export class EventsService {
     return this.firstTravelFundGithubAccount(mapGithubIdentities(identities));
   }
 
-  /** The profile's LinkedIn as a bare slug, or '' — only a pre-fill, so a failed profile read degrades to none. */
+  /**
+   * The profile's LinkedIn as a bare slug, or '' — only a pre-fill, so a failed profile read degrades to none.
+   * While impersonating, `req.apiGatewayToken` is the operator's, so the target's own token reads the profile
+   * (as `UserService.getProfileVisibility` does), matching the target's GitHub account beside it.
+   */
   private async getProfileLinkedinHandle(req: Request): Promise<string> {
     try {
-      const profile = await this.userService.getApiGatewayProfile(req);
+      const profile = await this.userService.getApiGatewayProfile(req, isImpersonating(req) ? req.bearerToken : undefined);
       const linkedinId = profile.LinkedInID;
       return typeof linkedinId === 'string' ? normalizeLinkedinHandle(linkedinId) : '';
     } catch (error) {

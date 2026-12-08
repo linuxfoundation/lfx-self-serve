@@ -218,6 +218,7 @@ describe('AboutMeFormComponent Online presence (state)', () => {
 
   it.each<[TravelFundGithubConnectOutcome, string]>([
     ['failed', "Couldn't connect GitHub. Please try again."],
+    ['already-linked', 'This GitHub account is already linked to another LFX account. Connect a different GitHub account, or contact support.'],
     ['linked', "Couldn't read your GitHub username after connecting. Please try again."],
     ['none', 'GitHub is required — please connect your GitHub account.'],
   ])('reports a %s connect with no usable account', async (githubConnectOutcome, message) => {
@@ -256,6 +257,7 @@ describe('AboutMeFormComponent Online presence (state)', () => {
   it.each([
     ['https://www.linkedin.com/in/jane-doe/', 'jane-doe'],
     ['https://de.linkedin.com/pub/jane-doe', 'jane-doe'],
+    ['https://www.linkedin.com/in/jane-doe?utm_source=share&utm_medium=member_desktop', 'jane-doe'],
     ['  jane-doe ', 'jane-doe'],
   ])('normalizes the LinkedIn value %j and shows it as valid straight away', async (typed, slug) => {
     const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent);

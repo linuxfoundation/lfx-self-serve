@@ -19,6 +19,7 @@ import {
 } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { TooltipModule } from 'primeng/tooltip';
 import { finalize } from 'rxjs';
 import { ApplicationSuccessComponent } from '../application-success/application-success.component';
 import { EventSelectionComponent } from '../event-selection/event-selection.component';
@@ -27,8 +28,13 @@ import { TravelFundTermsComponent } from '../travel-fund-terms/travel-fund-terms
 import { AboutMeFormComponent } from '../about-me-form/about-me-form.component';
 import { CommunityEventFormComponent } from '../community-event-form/community-event-form.component';
 import { TravelExpensesFormComponent } from '../travel-expenses-form/travel-expenses-form.component';
-import { TRAVEL_FUND_PROJECT_IDS, TRAVEL_FUND_STEP_ORDER } from '@lfx-one/shared/constants';
-import { buildTravelFundGithubConnectUrl, savePendingTravelFundApplication, toPendingAboutMe } from '../../utils/pending-travel-fund-application.util';
+import { TRAVEL_FUND_PROJECT_IDS, TRAVEL_FUND_STEP_ORDER, TRAVEL_FUND_SUBMIT_IMPERSONATING_MESSAGE } from '@lfx-one/shared/constants';
+import {
+  browserSessionStorage,
+  buildTravelFundGithubConnectUrl,
+  savePendingTravelFundApplication,
+  toPendingAboutMe,
+} from '../../utils/pending-travel-fund-application.util';
 import { resolveDeepLinkedEvent$ } from '../../utils/resolve-deep-linked-event.util';
 
 @Component({
@@ -42,6 +48,7 @@ import { resolveDeepLinkedEvent$ } from '../../utils/resolve-deep-linked-event.u
     AboutMeFormComponent,
     CommunityEventFormComponent,
     TravelExpensesFormComponent,
+    TooltipModule,
   ],
   templateUrl: './travel-fund-application-dialog.component.html',
   styleUrl: './travel-fund-application-dialog.component.scss',
@@ -86,6 +93,9 @@ export class TravelFundApplicationDialogComponent {
   protected readonly initialCommunityEvent: TravelFundCommunityEvent | null = this.restored?.application.communityEvent ?? null;
   protected readonly initialExpenses: TravelFundExpenses | null = this.restored?.application.expenses ?? null;
   protected readonly githubConnectOutcome: TravelFundGithubConnectOutcome = this.restored?.connectOutcome ?? 'none';
+  /** Submitting files an application, which is refused while impersonating */
+  protected readonly impersonating = this.userService.impersonating;
+  protected readonly impersonationSubmitMessage = TRAVEL_FUND_SUBMIT_IMPERSONATING_MESSAGE;
 
   protected readonly isNextDisabled = computed(() => {
     if (this.step() === 'select-event') return !this.selectedEvent();
@@ -143,7 +153,7 @@ export class TravelFundApplicationDialogComponent {
 
     const communityEvent = this.isCommunityEvent() ? this.communityEventData() : null;
 
-    if (!event || !aboutMe || !userId || (this.isCommunityEvent() && !communityEvent)) return;
+    if (!event || !aboutMe || !userId || this.impersonating() || (this.isCommunityEvent() && !communityEvent)) return;
 
     this.submitting.set(true);
 
@@ -211,9 +221,10 @@ export class TravelFundApplicationDialogComponent {
 
     const communityEvent = this.isCommunityEvent() ? this.communityEventData() : null;
     const expenses = this.expensesReached() ? this.expensesData() : null;
-    // Without a session subject nothing could restore it, so only the connect goes ahead.
-    if (ownerSub) {
-      savePendingTravelFundApplication(sessionStorage, {
+    // Without a session subject nothing could restore it, and blocked storage can't hold it: either way only the connect goes ahead.
+    const storage = browserSessionStorage();
+    if (ownerSub && storage) {
+      savePendingTravelFundApplication(storage, {
         savedAt: Date.now(),
         ownerSub,
         eventId: event.id,
