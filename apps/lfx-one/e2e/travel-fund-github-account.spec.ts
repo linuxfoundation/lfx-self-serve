@@ -2,29 +2,31 @@
 // SPDX-License-Identifier: MIT
 
 import { expect, Page, test } from '@playwright/test';
-import { DEFAULT_LENS, LENS_COOKIE_KEY, TRAVEL_FUND_PENDING_APPLICATION_KEY } from '@lfx-one/shared/constants';
+import { DEFAULT_LENS, LENS_COOKIE_KEY } from '@lfx-one/shared/constants';
 import { skipWhenAuthMissing } from './helpers/auth.helper';
-import { mockEventRoutes, NO_ONLINE_PRESENCE, TRAVEL_FUND_DEEP_LINK_PARAMS } from './helpers/events-mock.helper';
+import { NO_ONLINE_PRESENCE } from './helpers/events-mock.helper';
 import { LINKED_GITHUB_PRESENCE, openAboutMeFor, TRAVEL_FUND_EVENTS } from './helpers/travel-fund-mock.helper';
 
 test.beforeEach(() => skipWhenAuthMissing());
 
-/** Seeds the application the dialog saves before leaving to connect GitHub, then lands on the callback's return URL. */
-async function returnFromGithubConnect(page: Page, query: string): Promise<void> {
-  await page.addInitScript(
-    ({ key, eventId }) => {
-      const application = {
-        savedAt: Date.now(),
-        eventId,
-        step: 'about-me',
-        aboutMe: { firstName: 'Ada', lastName: 'Example', citizenshipCountry: 'Example Country', accommodationNumberOfNights: 2, githubId: '' },
-      };
-      window.sessionStorage.setItem(key, JSON.stringify(application));
-    },
-    { key: TRAVEL_FUND_PENDING_APPLICATION_KEY, eventId: TRAVEL_FUND_EVENTS.other.id }
+/**
+ * Starts an application with no linked GitHub account, types a first name, and selects Connect GitHub. The
+ * social connect redirect is answered by sending the browser straight back to My Events with `query`, as the
+ * callback does, so the dialog's real save and the page's real restore both run. After the return, the
+ * online presence lookup answers `presenceAfterReturn`.
+ */
+async function connectGithubAndReturn(page: Page, query: string, presenceAfterReturn = NO_ONLINE_PRESENCE): Promise<void> {
+  await openAboutMeFor(page, TRAVEL_FUND_EVENTS.other, NO_ONLINE_PRESENCE);
+  await page.getByLabel('First Name').fill('Ada');
+
+  await page.route('**/api/profile/identities/social/connect**', (route) => route.fulfill({ status: 302, headers: { location: `/events${query}` } }));
+  // Registered after the shared events mock, so it answers the lookups made once the page comes back.
+  await page.route('**/api/events/travel-fund-online-presence', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(presenceAfterReturn) })
   );
-  await page.goto(`/events${query}`, { waitUntil: 'domcontentloaded' });
-  await expect(page).not.toHaveURL(/auth0\.com/);
+
+  await page.getByTestId('about-me-github-connect').locator('button').click();
+  await expect(page).toHaveURL(/tab=travel-funding/, { timeout: 10000 });
   await expect(page.getByTestId('about-me-form')).toBeVisible({ timeout: 10000 });
 }
 
@@ -81,28 +83,22 @@ test.describe('Travel Fund — verified GitHub account', () => {
   });
 
   test('coming back from a failed connect reopens the application with its answers and the connect error', async ({ page }) => {
-    await mockEventRoutes(page, { matchedEvent: TRAVEL_FUND_EVENTS.other, matchParams: TRAVEL_FUND_DEEP_LINK_PARAMS, onlinePresence: NO_ONLINE_PRESENCE });
+    await connectGithubAndReturn(page, '?error=social_auth_failed');
 
-    await returnFromGithubConnect(page, '?error=social_auth_failed');
-
-    await expect(page).toHaveURL(/tab=travel-funding/);
     await expect(page).not.toHaveURL(/error=/);
     await expect(page.getByLabel('First Name')).toHaveValue('Ada');
     await expect(page.getByTestId('about-me-github-error')).toHaveText("Couldn't connect GitHub. Please try again.");
   });
 
   test('coming back from a cancelled sign-in shows no connect error', async ({ page }) => {
-    await mockEventRoutes(page, { matchedEvent: TRAVEL_FUND_EVENTS.other, matchParams: TRAVEL_FUND_DEEP_LINK_PARAMS, onlinePresence: NO_ONLINE_PRESENCE });
+    await connectGithubAndReturn(page, '?error=social_auth_cancelled');
 
-    await returnFromGithubConnect(page, '?error=social_auth_cancelled');
-
+    await expect(page.getByLabel('First Name')).toHaveValue('Ada');
     await expect(page.getByTestId('about-me-github-error')).toHaveText('GitHub is required — please connect your GitHub account.');
   });
 
   test('coming back from a successful connect shows the newly linked account', async ({ page }) => {
-    await mockEventRoutes(page, { matchedEvent: TRAVEL_FUND_EVENTS.other, matchParams: TRAVEL_FUND_DEEP_LINK_PARAMS, onlinePresence: LINKED_GITHUB_PRESENCE });
-
-    await returnFromGithubConnect(page, '?success=identity_linked');
+    await connectGithubAndReturn(page, '?success=identity_linked', LINKED_GITHUB_PRESENCE);
 
     await expect(page.getByTestId('about-me-github-connected')).toContainText('Connected as @example-octocat');
     await expect(page.getByLabel('First Name')).toHaveValue('Ada');

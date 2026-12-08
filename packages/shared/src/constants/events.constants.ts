@@ -227,11 +227,25 @@ export const TRAVEL_FUND_WEBSITE_MAX_LENGTH = 500;
 export const TRAVEL_FUND_PENDING_APPLICATION_KEY = 'lfx_travel_fund_pending_application';
 /** A saved application older than this is discarded rather than restored. */
 export const TRAVEL_FUND_PENDING_APPLICATION_TTL_MS = 10 * 60 * 1000;
-/** Social-connect callback code for a sign-in the user cancelled; the application shows no error for it. */
-export const SOCIAL_AUTH_CANCELLED_ERROR = 'social_auth_cancelled';
+/** Where the GitHub connect started from the travel fund application returns; only its pathname survives the round trip. */
+export const TRAVEL_FUND_GITHUB_CONNECT_RETURN_PATH = '/events';
+/**
+ * About Me answers left out of the application saved while the applicant connects GitHub: the email is
+ * always re-read from the session, and the underrepresented-group answers are special-category data that
+ * shouldn't sit in browser storage, so the applicant ticks them again.
+ */
+export const TRAVEL_FUND_PENDING_OMITTED_FIELDS: readonly string[] = [
+  'email',
+  'isLgbtqia',
+  'isWoman',
+  'isPersonWithDisability',
+  'isDiversityOther',
+  'preferNotToAnswer',
+];
 
 export const TRAVEL_FUND_GITHUB_REQUIRED_MESSAGE = 'GitHub is required — please connect your GitHub account.';
 export const TRAVEL_FUND_GITHUB_CONNECT_FAILED_MESSAGE = "Couldn't connect GitHub. Please try again.";
+export const TRAVEL_FUND_GITHUB_LOOKUP_FAILED_MESSAGE = "Couldn't check your linked GitHub account. Please try again.";
 export const TRAVEL_FUND_GITHUB_NO_USERNAME_MESSAGE = "Couldn't read your GitHub username after connecting. Please try again.";
 export const TRAVEL_FUND_LINKEDIN_INVALID_MESSAGE = 'Enter a valid LinkedIn URL or handle (letters, numbers, and hyphens only).';
 export const TRAVEL_FUND_WEBSITE_INVALID_MESSAGE = 'Enter a valid URL starting with http:// or https://';

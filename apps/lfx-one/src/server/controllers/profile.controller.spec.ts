@@ -177,6 +177,7 @@ vi.mock('@lfx-one/shared/constants', () => ({
   GITLAB_AUTH0_CONNECTION: 'gitlab',
   GITLAB_AUTH0_PROVIDER: 'oauth2',
   IDENTITY_ALREADY_CONNECTED_STATUS,
+  IDENTITY_LINKED_STATUS: 'identity_linked',
   PURCHASE_LINUX_URL: 'https://example.com',
   SOCIAL_AUTH_CANCELLED_ERROR: 'social_auth_cancelled',
   VALKEY_CACHE,

@@ -683,9 +683,12 @@ export interface TravelFundOnlinePresence {
 export interface TravelFundPendingApplication {
   /** Epoch ms when saved; older than the TTL is discarded */
   savedAt: number;
+  /** Session subject of the applicant who saved it; anyone else signed in to the tab never gets it back */
+  ownerSub: string;
   eventId: string;
   step: TravelFundStep;
-  aboutMe: TravelFundAboutMe;
+  /** About Me answers, without the email and the underrepresented-group answers (see TRAVEL_FUND_PENDING_OMITTED_FIELDS) */
+  aboutMe: Partial<TravelFundAboutMe>;
   communityEvent?: TravelFundCommunityEvent;
   expenses?: TravelFundExpenses;
 }

@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import { Page } from '@playwright/test';
+import type { TravelFundOnlinePresence } from '@lfx-one/shared/interfaces';
 
 const EMPTY_EVENTS_RESPONSE = { data: [], total: 0, pageSize: 10, offset: 0 };
 const EMPTY_COUNTRIES_RESPONSE = { data: [] };
 /** The travel fund Online presence answer when the applicant has linked no GitHub account. */
-export const NO_ONLINE_PRESENCE = { githubAccount: null, linkedinHandle: '' };
+export const NO_ONLINE_PRESENCE: TravelFundOnlinePresence = { githubAccount: null, linkedinHandle: '' };
 
 /** Query params the deep-link lookup must send for each request type; `null` means the param must be absent. */
 export const VISA_DEEP_LINK_PARAMS: Record<string, string | null> = {
@@ -30,7 +31,7 @@ export interface MockEventRoutesOptions<T extends { id: string }> {
   /** When set, `matchedEvent` is only returned if the lookup sends exactly these eligibility params. */
   matchParams?: Record<string, string | null>;
   /** The travel fund About Me step's linked GitHub account and LinkedIn pre-fill (default: none linked). */
-  onlinePresence?: { githubAccount: { githubId: string; githubUsername: string } | null; linkedinHandle: string };
+  onlinePresence?: TravelFundOnlinePresence;
 }
 
 /**

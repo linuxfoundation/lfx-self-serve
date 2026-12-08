@@ -1539,10 +1539,6 @@ export class EventsService {
     return `${startStr} – ${endStr}`;
   }
 
-  /**
-   * User-service community event fields, as openprofile sends them: the applicant's own event replaces the
-   * picked record, and the user-service ignores eventID for it. Empty for a regular event.
-   */
   /** The session's identity subject; reading or checking linked accounts needs one. */
   private requireAuth0Sub(req: Request, operation: string): string {
     const auth0Sub = getEffectiveSub(req);
@@ -1600,6 +1596,10 @@ export class EventsService {
     return { githubId, linkedinHandle, websiteUrl, errors };
   }
 
+  /**
+   * User-service community event fields, as openprofile sends them: the applicant's own event replaces the
+   * picked record, and the user-service ignores eventID for it. Empty for a regular event.
+   */
   private buildCommunityEventFields(travelFundEvent: OpenTravelFundEvent, payload: TravelFundApplication): Record<string, unknown> {
     const community = payload.communityEvent;
     if (!travelFundEvent.isCommunityEvent || !community) return {};

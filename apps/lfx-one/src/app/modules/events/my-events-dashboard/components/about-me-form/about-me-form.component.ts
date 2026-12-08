@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, computed, inject, input, output, Signal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, output, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { AbstractControl, NonNullableFormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
 import { EventsService } from '@app/shared/services/events.service';
@@ -16,6 +16,7 @@ import { TextareaComponent } from '@components/textarea/textarea.component';
 import {
   COUNTRIES,
   TRAVEL_FUND_GITHUB_CONNECT_FAILED_MESSAGE,
+  TRAVEL_FUND_GITHUB_LOOKUP_FAILED_MESSAGE,
   TRAVEL_FUND_GITHUB_NO_USERNAME_MESSAGE,
   TRAVEL_FUND_GITHUB_REQUIRED_MESSAGE,
   TRAVEL_FUND_LINKEDIN_INVALID_MESSAGE,
@@ -56,6 +57,7 @@ import { OrgSearchFieldComponent } from '../org-search-field/org-search-field.co
 export class AboutMeFormComponent {
   private readonly userService = inject(UserService);
   private readonly eventsService = inject(EventsService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly fb = inject(NonNullableFormBuilder);
 
   /** The selected event's ID; a change resets the project-specific answers so they never carry over to another event */
@@ -63,7 +65,7 @@ export class AboutMeFormComponent {
   public readonly isCncfEvent = input(false);
   public readonly isPytorchEvent = input(false);
   /** Answers to put back when the application reopens after the applicant left to connect GitHub */
-  public readonly initialValue = input<TravelFundAboutMe | null>(null);
+  public readonly initialValue = input<Partial<TravelFundAboutMe> | null>(null);
   /** How the GitHub connect the applicant just came back from ended */
   public readonly githubConnectOutcome = input<TravelFundGithubConnectOutcome>('none');
 
@@ -111,10 +113,13 @@ export class AboutMeFormComponent {
   public readonly linkedinInvalidMessage = TRAVEL_FUND_LINKEDIN_INVALID_MESSAGE;
   public readonly websiteInvalidMessage = TRAVEL_FUND_WEBSITE_INVALID_MESSAGE;
   public readonly websiteTooLongMessage = TRAVEL_FUND_WEBSITE_TOO_LONG_MESSAGE;
+  public readonly impersonationConnectMessage = 'Connecting GitHub is not available while impersonating another user';
 
   /** True until the linked accounts load, so the GitHub required error never flashes while they do */
   protected readonly onlinePresenceLoading = signal(true);
   protected readonly githubAccount = signal<TravelFundGithubAccount | null>(null);
+  /** The linked accounts couldn't be read, which says nothing about whether one is linked */
+  protected readonly onlinePresenceFailed = signal(false);
   /** The page is leaving for the GitHub sign-in */
   protected readonly githubConnecting = signal(false);
   /** Social connect is blocked while impersonating */
@@ -190,6 +195,10 @@ export class AboutMeFormComponent {
     this.loadOnlinePresence();
   }
 
+  protected onRetryOnlinePresence(): void {
+    this.loadOnlinePresence();
+  }
+
   protected onConnectGithub(): void {
     if (this.githubConnecting() || this.impersonating()) return;
     this.githubConnecting.set(true);
@@ -219,6 +228,7 @@ export class AboutMeFormComponent {
   private initGithubError(): Signal<string | null> {
     return computed(() => {
       if (this.onlinePresenceLoading() || this.githubAccount()) return null;
+      if (this.onlinePresenceFailed()) return TRAVEL_FUND_GITHUB_LOOKUP_FAILED_MESSAGE;
       const outcome = this.githubConnectOutcome();
       if (outcome === 'failed') return TRAVEL_FUND_GITHUB_CONNECT_FAILED_MESSAGE;
       if (outcome === 'linked') return TRAVEL_FUND_GITHUB_NO_USERNAME_MESSAGE;
@@ -228,16 +238,22 @@ export class AboutMeFormComponent {
 
   /**
    * The GitHub account comes only from the accounts linked right now, never from the profile. A failed
-   * read is treated as none linked, as myprofile does: the applicant can still connect, and the server
-   * checks the account again on submit.
+   * read gets its own state and a retry: reporting it as "no account linked" would send an applicant who
+   * has one into linking another. The server checks the account again on submit either way.
    */
   private loadOnlinePresence(): void {
+    this.onlinePresenceLoading.set(true);
+    this.onlinePresenceFailed.set(false);
     this.eventsService
       .getTravelFundOnlinePresence()
       .pipe(
-        catchError(() => of<TravelFundOnlinePresence>({ githubAccount: null, linkedinHandle: '' })),
+        catchError((error: unknown) => {
+          console.error('Failed to load the linked GitHub account for the travel fund application:', error);
+          this.onlinePresenceFailed.set(true);
+          return of<TravelFundOnlinePresence>({ githubAccount: null, linkedinHandle: '' });
+        }),
         finalize(() => this.onlinePresenceLoading.set(false)),
-        takeUntilDestroyed()
+        takeUntilDestroyed(this.destroyRef)
       )
       .subscribe(({ githubAccount, linkedinHandle }) => {
         this.githubAccount.set(githubAccount);
@@ -258,7 +274,7 @@ export class AboutMeFormComponent {
     if (!initial) return;
 
     const { accommodationNumberOfNights, ...answers } = initial;
-    const nights = Number.isFinite(accommodationNumberOfNights) ? String(accommodationNumberOfNights) : '';
+    const nights = typeof accommodationNumberOfNights === 'number' && Number.isFinite(accommodationNumberOfNights) ? String(accommodationNumberOfNights) : '';
     const { githubId, email } = this.form.controls;
     // The GitHub account is re-read from the linked accounts, and the email always comes from the session.
     this.form.patchValue({ ...answers, githubId: githubId.value, email: email.value, accommodationNumberOfNights: nights });

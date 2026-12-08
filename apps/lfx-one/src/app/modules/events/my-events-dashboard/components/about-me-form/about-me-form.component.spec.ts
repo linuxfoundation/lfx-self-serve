@@ -64,6 +64,7 @@ type OnlinePresenceState = AboutMeFormComponent & {
   linkedinShowsError: () => boolean;
   websiteShowsError: () => boolean;
   onConnectGithub: () => void;
+  onRetryOnlinePresence: () => void;
 };
 
 const state = (form: AboutMeFormComponent): OnlinePresenceState => form as OnlinePresenceState;
@@ -199,11 +200,20 @@ describe('AboutMeFormComponent Online presence (state)', () => {
     expect(state(form).githubError()).toBe('GitHub is required — please connect your GitHub account.');
   });
 
-  it('treats a failed lookup as no linked account', async () => {
+  it('reports a failed lookup as such, not as a missing account, and retries it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, {}, { presence: throwError(() => new Error('down')) });
+    const eventsService = TestBed.inject(EventsService) as unknown as { getTravelFundOnlinePresence: ReturnType<typeof vi.fn> };
 
     expect(form.form.controls.githubId.value).toBe('');
-    expect(state(form).githubError()).toBe('GitHub is required — please connect your GitHub account.');
+    expect(state(form).githubError()).toBe("Couldn't check your linked GitHub account. Please try again.");
+    expect(console.error).toHaveBeenCalled();
+
+    eventsService.getTravelFundOnlinePresence.mockReturnValue(of(LINKED));
+    state(form).onRetryOnlinePresence();
+
+    expect(form.form.controls.githubId.value).toBe('11');
+    expect(state(form).githubError()).toBeNull();
   });
 
   it.each<[TravelFundGithubConnectOutcome, string]>([
@@ -366,11 +376,23 @@ describe('AboutMeFormComponent (render)', () => {
     expect(root.querySelector('[data-testid="about-me-github-error"]')?.textContent).toContain('GitHub is required — please connect your GitHub account.');
   });
 
-  it('disables Connect GitHub while impersonating', async () => {
+  it('disables Connect GitHub while impersonating, and says why to keyboard users', async () => {
     const fixture = await mount(AboutMeFormComponent, {}, { presence: of(NOT_LINKED), impersonating: true });
-    const button = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[data-testid="about-me-github-connect"] button');
+    const connect = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="about-me-github-connect"]');
 
-    expect(button?.disabled).toBe(true);
+    expect(connect?.querySelector('button')?.disabled).toBe(true);
+    expect(connect?.parentElement?.getAttribute('tabindex')).toBe('0');
+    expect(connect?.parentElement?.getAttribute('aria-label')).toBe('Connecting GitHub is not available while impersonating another user');
+  });
+
+  it('offers a retry, not Connect GitHub, when the lookup fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const fixture = await mount(AboutMeFormComponent, {}, { presence: throwError(() => new Error('down')) });
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(root.querySelector('[data-testid="about-me-github-retry"]')).not.toBeNull();
+    expect(root.querySelector('[data-testid="about-me-github-connect"]')).toBeNull();
+    expect(root.querySelector('[data-testid="about-me-github-error"]')?.textContent).toContain("Couldn't check your linked GitHub account.");
   });
 
   it('shows the LinkedIn and website errors', async () => {

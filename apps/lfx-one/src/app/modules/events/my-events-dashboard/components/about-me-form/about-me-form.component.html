@@ -31,19 +31,32 @@
             Checking your linked accounts...
           </div>
         } @else if (githubAccount(); as account) {
-          <div class="flex min-w-0 items-center gap-1.5 text-xs text-gray-700" [title]="account.githubUsername" data-testid="about-me-github-connected">
-            <i class="fa-solid fa-circle-check text-emerald-600" aria-hidden="true"></i>
-            <span class="truncate"
+          <!-- Long usernames wrap rather than truncate, so the whole handle is always readable -->
+          <div class="flex min-w-0 items-start gap-1.5 text-xs text-gray-700" data-testid="about-me-github-connected">
+            <i class="fa-solid fa-circle-check mt-0.5 text-emerald-600" aria-hidden="true"></i>
+            <span class="min-w-0 break-all"
               >Connected as <strong>&#64;{{ account.githubUsername }}</strong></span
             >
           </div>
+        } @else if (onlinePresenceFailed()) {
+          <lfx-button
+            label="Try again"
+            icon="fa-solid fa-rotate-right"
+            severity="secondary"
+            [outlined]="true"
+            size="small"
+            (onClick)="onRetryOnlinePresence()"
+            data-testid="about-me-github-retry" />
         } @else {
           <!-- A disabled button gets no hover events, so the impersonation tooltip sits on a wrapper -->
+          <!-- While impersonating, the wrapper is focusable and announces why, since the disabled button itself can't -->
           <span
             class="inline-flex"
-            [pTooltip]="impersonating() ? 'Connecting GitHub is not available while impersonating another user' : ''"
+            [pTooltip]="impersonating() ? impersonationConnectMessage : ''"
             tooltipPosition="top"
-            [attr.tabindex]="impersonating() ? 0 : null">
+            [attr.tabindex]="impersonating() ? 0 : null"
+            [attr.role]="impersonating() ? 'note' : null"
+            [attr.aria-label]="impersonating() ? impersonationConnectMessage : null">
             <lfx-button
               [label]="githubConnecting() ? 'Connecting...' : 'Connect GitHub'"
               [icon]="githubConnecting() ? 'fa-solid fa-spinner fa-spin' : 'fa-brands fa-github'"

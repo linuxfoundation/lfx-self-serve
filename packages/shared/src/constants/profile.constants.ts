@@ -271,6 +271,12 @@ export const EMAIL_ALREADY_CONNECTED_MESSAGE = 'This email is already connected 
  * A UI notice only — never proof of verification or ownership.
  */
 export const IDENTITY_ALREADY_CONNECTED_STATUS = 'identity_already_connected';
+/** Social-connect callback marker for an identity that was just linked to this account. */
+export const IDENTITY_LINKED_STATUS = 'identity_linked';
+/** Social-connect callback markers that mean the identity is now linked to this account. */
+export const SOCIAL_CONNECT_LINKED_STATUSES: ReadonlySet<string> = new Set([IDENTITY_LINKED_STATUS, IDENTITY_ALREADY_CONNECTED_STATUS]);
+/** Social-connect callback code for a sign-in the user cancelled at the provider. */
+export const SOCIAL_AUTH_CANCELLED_ERROR = 'social_auth_cancelled';
 
 /** Shared toast heading for a social identity already connected to the caller's account. */
 export const IDENTITY_ALREADY_CONNECTED_SUMMARY = 'Already connected';

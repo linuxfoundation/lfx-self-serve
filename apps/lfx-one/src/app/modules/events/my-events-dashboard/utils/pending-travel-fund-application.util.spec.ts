@@ -11,6 +11,7 @@ import {
   githubConnectOutcomeFrom,
   savePendingTravelFundApplication,
   takePendingTravelFundApplication,
+  toPendingAboutMe,
 } from './pending-travel-fund-application.util';
 
 /** In-memory Storage, so each test starts empty and can make the browser refuse writes. */
@@ -32,8 +33,10 @@ function memoryStorage(refuse = false): Storage {
 }
 
 const NOW = 1_800_000_000_000;
+const OWNER = 'auth0|applicant';
 const application: TravelFundPendingApplication = {
   savedAt: NOW,
+  ownerSub: OWNER,
   eventId: 'evt-1',
   step: 'about-me',
   aboutMe: { firstName: 'Ada', githubId: '' } as TravelFundAboutMe,
@@ -44,8 +47,8 @@ describe('pending travel fund application', () => {
     const storage = memoryStorage();
 
     expect(savePendingTravelFundApplication(storage, application)).toBe(true);
-    expect(takePendingTravelFundApplication(storage, NOW + 1000)).toEqual(application);
-    expect(takePendingTravelFundApplication(storage, NOW + 1000)).toBeNull();
+    expect(takePendingTravelFundApplication(storage, OWNER, NOW + 1000)).toEqual(application);
+    expect(takePendingTravelFundApplication(storage, OWNER, NOW + 1000)).toBeNull();
   });
 
   it('reports a refused write instead of throwing', () => {
@@ -56,8 +59,34 @@ describe('pending travel fund application', () => {
     const storage = memoryStorage();
     savePendingTravelFundApplication(storage, application);
 
-    expect(takePendingTravelFundApplication(storage, NOW + TRAVEL_FUND_PENDING_APPLICATION_TTL_MS + 1)).toBeNull();
+    expect(takePendingTravelFundApplication(storage, OWNER, NOW + TRAVEL_FUND_PENDING_APPLICATION_TTL_MS + 1)).toBeNull();
     expect(storage.getItem(TRAVEL_FUND_PENDING_APPLICATION_KEY)).toBeNull();
+  });
+
+  it("never hands one applicant another applicant's saved answers, and clears them", () => {
+    const storage = memoryStorage();
+    savePendingTravelFundApplication(storage, application);
+
+    expect(takePendingTravelFundApplication(storage, 'auth0|someone-else', NOW)).toBeNull();
+    expect(storage.getItem(TRAVEL_FUND_PENDING_APPLICATION_KEY)).toBeNull();
+
+    savePendingTravelFundApplication(storage, application);
+    expect(takePendingTravelFundApplication(storage, undefined, NOW)).toBeNull();
+  });
+
+  it('keeps the answers worth restoring, without the email or the underrepresented-group answers', () => {
+    const kept = toPendingAboutMe({
+      firstName: 'Ada',
+      email: 'ada@acme-motors.example',
+      isLgbtqia: true,
+      isWoman: true,
+      isPersonWithDisability: true,
+      isDiversityOther: true,
+      preferNotToAnswer: false,
+      githubId: '11',
+    } as TravelFundAboutMe);
+
+    expect(kept).toEqual({ firstName: 'Ada', githubId: '11' });
   });
 
   it.each([
@@ -70,7 +99,7 @@ describe('pending travel fund application', () => {
     const storage = memoryStorage();
     storage.setItem(TRAVEL_FUND_PENDING_APPLICATION_KEY, raw);
 
-    expect(takePendingTravelFundApplication(storage, NOW)).toBeNull();
+    expect(takePendingTravelFundApplication(storage, OWNER, NOW)).toBeNull();
   });
 });
 

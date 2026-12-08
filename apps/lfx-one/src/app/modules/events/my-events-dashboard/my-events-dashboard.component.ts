@@ -210,7 +210,7 @@ export class MyEventsDashboardComponent {
   private reopenTravelFundApplication(): void {
     if (!isPlatformBrowser(this.platformId)) return;
 
-    const application = takePendingTravelFundApplication(sessionStorage);
+    const application = takePendingTravelFundApplication(sessionStorage, this.userService.user()?.sub);
     if (!application) return;
 
     const params = this.route.snapshot.queryParamMap;

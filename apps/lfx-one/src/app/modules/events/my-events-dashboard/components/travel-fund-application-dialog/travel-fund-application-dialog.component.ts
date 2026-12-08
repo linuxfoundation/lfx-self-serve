@@ -28,7 +28,7 @@ import { AboutMeFormComponent } from '../about-me-form/about-me-form.component';
 import { CommunityEventFormComponent } from '../community-event-form/community-event-form.component';
 import { TravelExpensesFormComponent } from '../travel-expenses-form/travel-expenses-form.component';
 import { TRAVEL_FUND_PROJECT_IDS, TRAVEL_FUND_STEP_ORDER } from '@lfx-one/shared/constants';
-import { buildTravelFundGithubConnectUrl, savePendingTravelFundApplication } from '../../utils/pending-travel-fund-application.util';
+import { buildTravelFundGithubConnectUrl, savePendingTravelFundApplication, toPendingAboutMe } from '../../utils/pending-travel-fund-application.util';
 import { resolveDeepLinkedEvent$ } from '../../utils/resolve-deep-linked-event.util';
 
 @Component({
@@ -82,7 +82,7 @@ export class TravelFundApplicationDialogComponent {
   /** True while resolving a deep-linked `?event=<id>` — gates the select-event step so it doesn't flash before snapping to Terms. */
   protected readonly resolvingDeepLink = signal(false);
   /** Answers the reopened forms start from; null for a fresh application */
-  protected readonly initialAboutMe: TravelFundAboutMe | null = this.restored?.application.aboutMe ?? null;
+  protected readonly initialAboutMe: Partial<TravelFundAboutMe> | null = this.restored?.application.aboutMe ?? null;
   protected readonly initialCommunityEvent: TravelFundCommunityEvent | null = this.restored?.application.communityEvent ?? null;
   protected readonly initialExpenses: TravelFundExpenses | null = this.restored?.application.expenses ?? null;
   protected readonly githubConnectOutcome: TravelFundGithubConnectOutcome = this.restored?.connectOutcome ?? 'none';
@@ -206,18 +206,23 @@ export class TravelFundApplicationDialogComponent {
   public onConnectGithub(): void {
     const event = this.selectedEvent();
     const aboutMe = this.aboutMeData();
+    const ownerSub = this.userService.user()?.sub;
     if (!event || !aboutMe || !isPlatformBrowser(this.platformId)) return;
 
     const communityEvent = this.isCommunityEvent() ? this.communityEventData() : null;
     const expenses = this.expensesReached() ? this.expensesData() : null;
-    savePendingTravelFundApplication(sessionStorage, {
-      savedAt: Date.now(),
-      eventId: event.id,
-      step: this.step(),
-      aboutMe,
-      ...(communityEvent ? { communityEvent } : {}),
-      ...(expenses ? { expenses } : {}),
-    });
+    // Without a session subject nothing could restore it, so only the connect goes ahead.
+    if (ownerSub) {
+      savePendingTravelFundApplication(sessionStorage, {
+        savedAt: Date.now(),
+        ownerSub,
+        eventId: event.id,
+        step: this.step(),
+        aboutMe: toPendingAboutMe(aboutMe),
+        ...(communityEvent ? { communityEvent } : {}),
+        ...(expenses ? { expenses } : {}),
+      });
+    }
     window.location.href = buildTravelFundGithubConnectUrl();
   }
 

@@ -2,22 +2,24 @@
 // SPDX-License-Identifier: MIT
 
 import {
-  IDENTITY_ALREADY_CONNECTED_STATUS,
   SOCIAL_AUTH_CANCELLED_ERROR,
+  SOCIAL_CONNECT_LINKED_STATUSES,
+  TRAVEL_FUND_GITHUB_CONNECT_RETURN_PATH,
   TRAVEL_FUND_PENDING_APPLICATION_KEY,
   TRAVEL_FUND_PENDING_APPLICATION_TTL_MS,
+  TRAVEL_FUND_PENDING_OMITTED_FIELDS,
   TRAVEL_FUND_STEP_ORDER,
 } from '@lfx-one/shared/constants';
-import { TravelFundGithubConnectOutcome, TravelFundPendingApplication } from '@lfx-one/shared/interfaces';
-
-/** The page the social connect returns to; only its pathname survives the round trip. */
-const TRAVEL_FUND_RETURN_PATH = '/events';
-/** Success markers the social callback returns once the GitHub account is linked to this account. */
-const GITHUB_LINKED_SUCCESS_MARKERS: ReadonlySet<string> = new Set(['identity_linked', IDENTITY_ALREADY_CONNECTED_STATUS]);
+import { TravelFundAboutMe, TravelFundGithubConnectOutcome, TravelFundPendingApplication } from '@lfx-one/shared/interfaces';
 
 /** Where Connect GitHub sends the browser: the existing social linking flow, back to My Events. */
 export function buildTravelFundGithubConnectUrl(): string {
-  return `/api/profile/identities/social/connect?provider=github&returnTo=${encodeURIComponent(TRAVEL_FUND_RETURN_PATH)}`;
+  return `/api/profile/identities/social/connect?provider=github&returnTo=${encodeURIComponent(TRAVEL_FUND_GITHUB_CONNECT_RETURN_PATH)}`;
+}
+
+/** The About Me answers worth keeping across the redirect: everything but the omitted fields. */
+export function toPendingAboutMe(aboutMe: TravelFundAboutMe): Partial<TravelFundAboutMe> {
+  return Object.fromEntries(Object.entries(aboutMe).filter(([field]) => !TRAVEL_FUND_PENDING_OMITTED_FIELDS.includes(field))) as Partial<TravelFundAboutMe>;
 }
 
 /** Saves the in-progress application before the page leaves. False when the browser refuses storage. */
@@ -31,10 +33,15 @@ export function savePendingTravelFundApplication(storage: Storage, application: 
 }
 
 /**
- * Reads and clears the saved application. A saved application past the TTL, or one that doesn't
- * parse into the expected shape, is dropped, so an abandoned connect never reopens a stale form.
+ * Reads and clears the saved application. One past the TTL, saved by anyone other than `ownerSub`, or
+ * that doesn't parse into the expected shape is dropped, so an abandoned connect never reopens a stale
+ * form, nor another person's answers in a shared tab.
  */
-export function takePendingTravelFundApplication(storage: Storage, now: number = Date.now()): TravelFundPendingApplication | null {
+export function takePendingTravelFundApplication(
+  storage: Storage,
+  ownerSub: string | null | undefined,
+  now: number = Date.now()
+): TravelFundPendingApplication | null {
   let raw: string | null;
   try {
     raw = storage.getItem(TRAVEL_FUND_PENDING_APPLICATION_KEY);
@@ -48,6 +55,7 @@ export function takePendingTravelFundApplication(storage: Storage, now: number =
     const parsed = JSON.parse(raw) as Partial<TravelFundPendingApplication> | null;
     if (!parsed || typeof parsed !== 'object') return null;
     const { savedAt, eventId, step, aboutMe } = parsed;
+    if (!ownerSub || parsed.ownerSub !== ownerSub) return null;
     if (typeof savedAt !== 'number' || now - savedAt > TRAVEL_FUND_PENDING_APPLICATION_TTL_MS || now < savedAt) return null;
     if (typeof eventId !== 'string' || !eventId) return null;
     if (!step || !TRAVEL_FUND_STEP_ORDER.includes(step)) return null;
@@ -61,6 +69,6 @@ export function takePendingTravelFundApplication(storage: Storage, now: number =
 /** How the GitHub connect ended, read from the callback's query params. A cancelled sign-in is not a failure. */
 export function githubConnectOutcomeFrom(error: string | null, success: string | null): TravelFundGithubConnectOutcome {
   if (error) return error === SOCIAL_AUTH_CANCELLED_ERROR ? 'none' : 'failed';
-  if (success && GITHUB_LINKED_SUCCESS_MARKERS.has(success)) return 'linked';
+  if (success && SOCIAL_CONNECT_LINKED_STATUSES.has(success)) return 'linked';
   return 'none';
 }

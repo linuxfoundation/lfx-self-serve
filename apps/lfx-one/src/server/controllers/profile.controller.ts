@@ -29,6 +29,7 @@ import {
   GITLAB_AUTH0_CONNECTION,
   GITLAB_AUTH0_PROVIDER,
   IDENTITY_ALREADY_CONNECTED_STATUS,
+  IDENTITY_LINKED_STATUS,
   PROFILE_EMAIL_PATH,
   PROFILE_EMAILS_PATH,
   PROFILE_PASSWORD_PATH,
@@ -2062,7 +2063,10 @@ export class ProfileController {
     if (error) {
       // The user cancelling at the provider is not a failure: it gets its own code so a page can stay quiet about it.
       if (error === 'access_denied') {
-        logger.info(req, 'social_auth_callback', 'Social sign-in cancelled at the provider', {});
+        // Auth0 also uses access_denied when a rule or action denies the sign-in, so keep its description.
+        logger.info(req, 'social_auth_callback', 'Social sign-in cancelled at the provider', {
+          error_description: req.query['error_description'],
+        });
         res.redirect(`${returnTo}?error=${SOCIAL_AUTH_CANCELLED_ERROR}`);
         return;
       }
@@ -2147,7 +2151,7 @@ export class ProfileController {
         link_success: true,
       });
 
-      res.redirect(`${returnTo}?success=identity_linked`);
+      res.redirect(`${returnTo}?success=${IDENTITY_LINKED_STATUS}`);
     } catch (err) {
       logger.error(req, 'social_auth_callback', startTime, err, {});
       res.redirect(`${returnTo}?error=social_verification_failed`);

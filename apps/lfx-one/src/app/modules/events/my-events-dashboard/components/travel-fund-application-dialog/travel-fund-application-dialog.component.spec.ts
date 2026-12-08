@@ -36,7 +36,7 @@ function providers(data: Record<string, unknown> = {}, events: MyEvent[] = []) {
         getTravelFundOnlinePresence: vi.fn(() => of({ githubAccount: null, linkedinHandle: '' })),
       },
     },
-    { provide: UserService, useValue: { user: signal(null), apiGatewayUserId: signal('sfid-1'), impersonating: signal(false) } },
+    { provide: UserService, useValue: { user: signal({ sub: 'auth0|applicant' }), apiGatewayUserId: signal('sfid-1'), impersonating: signal(false) } },
     { provide: MessageService, useValue: { add: vi.fn() } },
   ];
 }
@@ -171,8 +171,10 @@ describe('TravelFundApplicationDialogComponent', () => {
       dialog.onConnectGithub();
 
       const saved = JSON.parse(sessionStorage.getItem(TRAVEL_FUND_PENDING_APPLICATION_KEY) ?? 'null') as TravelFundPendingApplication;
-      expect(saved).toMatchObject({ eventId: COMMUNITY_EVENT.id, step: 'about-me', communityEvent: { name: 'Example Meetup' } });
+      expect(saved).toMatchObject({ ownerSub: 'auth0|applicant', eventId: COMMUNITY_EVENT.id, step: 'about-me', communityEvent: { name: 'Example Meetup' } });
       expect(saved.expenses).toBeUndefined();
+      expect(saved.aboutMe).not.toHaveProperty('email');
+      expect(saved.aboutMe).not.toHaveProperty('isLgbtqia');
       expect(location.href).toBe('/api/profile/identities/social/connect?provider=github&returnTo=%2Fevents');
     });
   });
@@ -181,6 +183,7 @@ describe('TravelFundApplicationDialogComponent', () => {
     const restored: TravelFundRestoredApplication = {
       application: {
         savedAt: Date.now(),
+        ownerSub: 'auth0|applicant',
         eventId: COMMUNITY_EVENT.id,
         step: 'about-me',
         aboutMe: { firstName: 'Ada', citizenshipCountry: 'Example Country', accommodationNumberOfNights: 2 } as TravelFundAboutMe,
