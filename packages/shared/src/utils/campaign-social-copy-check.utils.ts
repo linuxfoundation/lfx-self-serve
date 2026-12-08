@@ -108,34 +108,29 @@ function checkVariant(
   return { record, rank };
 }
 
-/** Lowercase words only, so "KubeCon + CloudNativeCon" and "kubecon cloudnativecon" compare equal. */
-function nameWords(text: string): string[] {
-  return text
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word !== '');
-}
-
 /**
  * Whether `line` starts with a name prefix this check inserts ("Open Source Summit: Register Now"): the text before the
- * first ": " starts with the event name's first word and holds only words of the name. Any shorter form
- * `googleEventNameHeadline` makes passes, so a refine, which runs the check again, keeps the headline it made.
+ * first ": " is exactly a form `googleEventNameHeadline` makes of the event's name at that width, so a refine, which runs
+ * the check again, keeps the headline it made, while "Open source: build with the community" does not count.
  */
 function startsWithInsertedName(line: string, name: string): boolean {
   const at = line.indexOf(': ');
   if (at <= 0) return false;
-  const prefix = nameWords(line.slice(0, at));
-  const full = nameWords(name);
-  return prefix.length > 0 && prefix[0] === full[0] && prefix.every((word) => full.includes(word));
+  const prefix = line.slice(0, at);
+  return googleEventNameHeadline(name, prefix.length) === prefix;
 }
 
-/** Whether any of the variant's fields names the event: by its full name, the shortened one the check inserts, or a name prefix it made. */
+/**
+ * Whether the variant names the event: any field its ad shows holds the full name or the shortened one the check
+ * inserts, or the headline starts with a name prefix the check made ({@link startsWithInsertedName}).
+ */
 function variantNamesEvent(record: Record<string, unknown>, fields: readonly SocialAdCopyField[], name: string, shortName: string): boolean {
-  return fields.some((field) => {
+  return fields.some((field, position) => {
     if (field.namesEvent === false) return false;
     const value = record[field.key];
     if (typeof value !== 'string') return false;
-    return googleHeadlineNamesEvent(value, name) || (shortName !== '' && googleHeadlineNamesEvent(value, shortName)) || startsWithInsertedName(value, name);
+    if (googleHeadlineNamesEvent(value, name) || (shortName !== '' && googleHeadlineNamesEvent(value, shortName))) return true;
+    return position === 0 && startsWithInsertedName(value, name);
   });
 }
 

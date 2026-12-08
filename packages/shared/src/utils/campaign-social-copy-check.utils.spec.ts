@@ -127,6 +127,16 @@ describe('checkSocialAdVariants (#6860)', () => {
     expect(checkSocialAdVariants(once, options)).toEqual(once);
   });
 
+  it('does not take a generic prefix made of the name’s words for the event name', () => {
+    const event = { name: 'Open Source Summit North America 2026', dates: 'June 23-25, 2026', city: 'Denver', countryCode: 'US' };
+    const [variant] = checkSocialAdVariants([{ headline: 'Register Now', primary_text: 'Open source: build with the community.' }], {
+      fields: META,
+      minVariants: 1,
+      event,
+    });
+    expect(variant['headline']).toBe('Open Source Summit: Register Now');
+  });
+
   it('never returns an empty list for a non-empty one, and drops anything that is not an object', () => {
     expect(checkSocialAdVariants([null, 'text', [], { headline: '' }], { fields: REDDIT, minVariants: 1 })).toEqual([{ headline: '' }]);
     expect(checkSocialAdVariants([], { fields: REDDIT, minVariants: 1, event: JAPAN })).toEqual([]);
