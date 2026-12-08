@@ -260,7 +260,11 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
     await fixture.whenStable();
 
     expect(getTrainingStats).toHaveBeenCalledWith('org-uid-1', { range: '730d', foundation: null, project: null, course: null, level: null, format: null }, '');
-    expect(getTrainingStats).toHaveBeenLastCalledWith('org-uid-2', { range: '730d', foundation: null, project: null, course: null, level: null, format: null }, '');
+    expect(getTrainingStats).toHaveBeenLastCalledWith(
+      'org-uid-2',
+      { range: '730d', foundation: null, project: null, course: null, level: null, format: null },
+      ''
+    );
     const card = trainingCard(fixture.componentInstance.primaryMetrics());
     expect(card.value).toBe('—');
     expect(card.subtitle).not.toContain('Mar 5, 2030');
