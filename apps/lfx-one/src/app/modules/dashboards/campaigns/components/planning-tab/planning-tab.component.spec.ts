@@ -2561,6 +2561,21 @@ describe('PlanningTabComponent delivery-type mode', () => {
     expect(generateBrief).toHaveBeenCalledTimes(1);
     expect(generateBrief.mock.calls[0][0]).toBe('foundation-a');
     expect(generateBrief.mock.calls[0][1].platforms).toEqual(['google-ads']);
+    expect(generateBrief.mock.calls[0][1].googleCampaignTypes).toEqual(['search', 'demand-gen']);
+  });
+
+  // The Plan step's Google campaign types (#6828): unticking Demand Gen plans Search alone.
+  it('sends Search alone once Demand Gen is unticked', async () => {
+    await build('paid-marketing');
+    fixture.detectChanges();
+    const demandGen = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-google-type-demand-gen"]') as HTMLInputElement;
+    demandGen.checked = false;
+    demandGen.dispatchEvent(new Event('change'));
+    fillRequiredFields();
+    (fixture.componentInstance as unknown as { generate(): void }).generate();
+    await fixture.whenStable();
+
+    expect(generateBrief.mock.calls[0][1].googleCampaignTypes).toEqual(['search']);
   });
 
   /**

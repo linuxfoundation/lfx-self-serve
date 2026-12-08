@@ -56,6 +56,7 @@ import {
   deriveNewsletterSlug,
   deriveSurveySlug,
   extractHttpLinks,
+  googleBriefCampaignTypesFromCopy,
   googleBriefTargeting,
   hubSpotUtmTokenFromInput,
   normaliseForMatch,
@@ -106,6 +107,7 @@ import type {
   CampaignSitelink,
   CampaignStructuredSnippet,
   CampaignSSEEventType,
+  GoogleBriefCampaignType,
   GoogleBriefTargeting,
   HubSpotUtmLookupResult,
   LinkedInBriefCopy,
@@ -520,6 +522,13 @@ export class PlanningTabComponent implements OnInit {
     }));
   });
   protected readonly selectedPlatforms = signal<Set<CampaignPlatform>>(new Set(['google-ads']));
+  /**
+   * Whether the brief plans Demand Gen beside Google Search (#6828, Google Ads reviewer A1). Search is always planned:
+   * the brief's keywords and targeting live in its block. On by default, so a new brief plans both, as before.
+   */
+  protected readonly planDemandGen = signal(true);
+  /** The Google campaign types sent to the generator; it writes copy only for these. */
+  protected readonly googleCampaignTypes = computed<GoogleBriefCampaignType[]>(() => (this.planDemandGen() ? ['search', 'demand-gen'] : ['search']));
   protected readonly statusMessages = signal<string[]>([]);
   protected readonly eventDetails = signal<CampaignEventDetails | null>(null);
   /**
@@ -1629,6 +1638,10 @@ export class PlanningTabComponent implements OnInit {
     this.selectedPlatforms.set(current);
   }
 
+  protected onPlanDemandGenChange(event: Event): void {
+    this.planDemandGen.set((event.target as HTMLInputElement).checked);
+  }
+
   protected isPlatformSelected(platformId: CampaignPlatform): boolean {
     return this.selectedPlatforms().has(platformId);
   }
@@ -2168,6 +2181,8 @@ export class PlanningTabComponent implements OnInit {
       // that ad channels do not apply here. With `deliveryType` above, the server no longer has
       // to infer anything from its absence.
       ...(this.isEmailLike() ? {} : { platforms: [...this.selectedPlatforms()] as CampaignPlatform[] }),
+      // Only with Google Ads picked: the generator reads an absent list as both types.
+      ...(!this.isEmailLike() && this.selectedPlatforms().has('google-ads') ? { googleCampaignTypes: this.googleCampaignTypes() } : {}),
       campaignGoal: (this.briefForm.controls.campaignGoal.value || undefined) as CampaignGoal | undefined,
       targetAudience: this.briefForm.controls.targetAudience.value.trim() || undefined,
       valueProp: this.briefForm.controls.valueProp.value.trim() || undefined,
@@ -2776,6 +2791,8 @@ export class PlanningTabComponent implements OnInit {
     this.isEditingEmailBrief.set(false);
     this.copyBuffer.set('');
     this.structuredCopy.set(brief.structuredCopy);
+    // The Google types the saved copy plans, so a regenerate writes the same blocks (#6828).
+    this.planDemandGen.set(googleBriefCampaignTypesFromCopy(brief.structuredCopy).includes('demand-gen'));
     this.keywords.set(brief.keywords ?? []);
     this.googleCallouts.set(brief.googleCallouts ?? []);
     this.googleSitelinks.set(brief.googleSitelinks ?? []);

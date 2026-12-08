@@ -838,11 +838,22 @@ describe('CampaignProxyService Google extensions', () => {
    * `KEYWORD_SYSTEM_PROMPT` differ by two words, so a marker taken from it would fail the positive
    * keyword call as well and the negative catch would never be the thing under test. The user
    * prompt's opening line is unique to this one call.
+   *
+   * `copy` is what the streamed copy call answers, `{}` when not given.
    */
   function stubStream(
-    overrides: { payload?: string; html?: string; scrape?: boolean; failCallouts?: boolean; failNegatives?: boolean; failSnippets?: boolean } = {}
+    overrides: {
+      payload?: string;
+      html?: string;
+      scrape?: boolean;
+      failCallouts?: boolean;
+      failNegatives?: boolean;
+      failSnippets?: boolean;
+      copy?: string;
+    } = {}
   ): void {
     const body = overrides.payload ?? payload;
+    const streamed = JSON.stringify({ choices: [{ delta: { content: overrides.copy ?? '{}' } }] });
     process.env['AI_PROXY_URL'] = 'https://ai.example.test/v1/chat';
     process.env['AI_API_KEY'] = 'test-key';
     // Queued per test rather than set for the block: an unconsumed `mockImplementation` would
@@ -878,7 +889,7 @@ describe('CampaignProxyService Google extensions', () => {
           text: async () => JSON.stringify({ choices: [{ message: { content: body } }] }),
           body: new ReadableStream<Uint8Array>({
             start(controller) {
-              controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"{}"}}]}\n\ndata: [DONE]\n\n'));
+              controller.enqueue(new TextEncoder().encode(`data: ${streamed}\n\ndata: [DONE]\n\n`));
               controller.close();
             },
           }),
@@ -1129,6 +1140,27 @@ describe('CampaignProxyService Google extensions', () => {
     // absence alone would pass against a brief that never got as far as the gate.
     expect(events.some((e) => e.type === 'done')).toBe(true);
     expect(events.some((e) => e.type === 'sitelinks' || e.type === 'callouts')).toBe(false);
+  });
+
+  // The Plan step's Google campaign types (#6828): Search alone asks for no Demand Gen copy, and drops one the model returns anyway.
+  it('asks for and keeps only the Search block when Demand Gen is not planned', async () => {
+    stubStream({ copy: JSON.stringify({ google_search: { headlines: ['KubeCon EU 2026'] }, google_display: { headlines: ['KubeCon EU 2026'] } }) });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'], googleCampaignTypes: ['search'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{ type: string; data: unknown }>
+    );
+
+    const copyCall = vi
+      .mocked(fetch)
+      .mock.calls.map(([, init]) => String((init as { body?: string } | undefined)?.body ?? ''))
+      .find((body) => body.includes('PLATFORM SPECIFICATIONS'));
+    expect(copyCall).toContain('Keys: \\"google_search\\".');
+    expect(copyCall).not.toContain('GOOGLE DEMAND GEN');
+    expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'] } });
   });
 
   // Refinement reworks copy the operator is already looking at and never re-scrapes, so it has no

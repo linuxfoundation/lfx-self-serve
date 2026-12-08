@@ -793,6 +793,12 @@ export interface CampaignBriefRequest {
   url: string;
   platforms?: CampaignPlatform[];
   /**
+   * The Google campaign types the brief plans copy for, when `platforms` includes `google-ads` (#6828, Google Ads
+   * reviewer A1). Absent means both, as before this field existed. Search is always planned: it carries the brief's
+   * keywords and targeting. See `googleBriefCampaignTypes` for how the server reads it.
+   */
+  googleCampaignTypes?: GoogleBriefCampaignType[];
+  /**
    * Which delivery channel the brief is for. Absent means `paid-marketing`.
    *
    * Explicit rather than inferred from `platforms` being absent. That inference does not work:
@@ -10123,6 +10129,12 @@ export type CampaignBiddingDrafts = Partial<Record<CampaignBiddingPlatform, Camp
  * else will. The answer itself travels separately (`biddingEnabled`).
  */
 export type CampaignCapabilityReadState = 'unknown' | 'pending' | 'ready' | 'failed';
+
+/**
+ * A Google campaign type the Plan step can plan copy for (#6828): `search` is the Google Search block
+ * (`google_search`) and `demand-gen` the Demand Gen block (`google_display`). Performance Max is not one yet.
+ */
+export type GoogleBriefCampaignType = 'search' | 'demand-gen';
 
 /** The Google channels a brief's copy plans, as the Implement tab's channel boxes take them (#6655). */
 export interface GoogleBriefChannelSeed {

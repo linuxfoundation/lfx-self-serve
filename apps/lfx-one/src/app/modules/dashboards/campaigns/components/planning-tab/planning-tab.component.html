@@ -716,6 +716,26 @@
             </button>
           }
         </div>
+        <!-- The Google campaign types the brief writes copy for (#6828). Search is always planned: it carries the
+             brief's keywords and targeting. -->
+        @if (isPlatformSelected('google-ads')) {
+          <fieldset class="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-4" data-testid="planning-google-types">
+            <legend class="mb-2 text-xs font-medium text-gray-700">Google campaign types</legend>
+            <label class="flex items-center gap-2 text-sm text-gray-500">
+              <input type="checkbox" class="h-4 w-4 shrink-0 rounded border-gray-300" checked disabled data-testid="planning-google-type-search" />
+              Search <span class="text-xs">(always planned: it carries the keywords and targeting)</span>
+            </label>
+            <label class="flex items-center gap-2 text-sm text-gray-700">
+              <input
+                type="checkbox"
+                class="h-4 w-4 shrink-0 rounded border-gray-300"
+                [checked]="planDemandGen()"
+                (change)="onPlanDemandGenChange($event)"
+                data-testid="planning-google-type-demand-gen" />
+              Demand Gen
+            </label>
+          </fieldset>
+        }
       </div>
     }
 

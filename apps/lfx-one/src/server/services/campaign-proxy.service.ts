@@ -53,6 +53,12 @@ import {
   parseGoogleEventDayRange,
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
+import {
+  googleBriefCampaignTypes,
+  googleBriefCampaignTypesFromCopy,
+  googleBriefCopyKeys,
+  withoutUnplannedGoogleCopy,
+} from '@lfx-one/shared/utils/campaign-google-brief-types.utils';
 import { isOffGoalSitelinkUrl, shapeGoogleCallouts, shapeGoogleStructuredSnippets } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
 import { googleAdsTextWeight } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 import { keywordsForCampaignGoal, negativeKeywordsWithoutYears } from '@lfx-one/shared/utils/campaign-search-keywords.utils';
@@ -92,6 +98,7 @@ import type {
   CampaignNewsletterSuggestionKind,
   CampaignNewsletterSuggestionsRequest,
   CampaignNewsletterSuggestionsResult,
+  GoogleBriefCampaignType,
   GoogleBriefEventFacts,
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
@@ -625,7 +632,7 @@ function getCopySystemPromptBase(programType?: CampaignProgramType): string {
   return programType === 'education' ? COPY_SYSTEM_PROMPT_EDUCATION : COPY_SYSTEM_PROMPT_EVENTS;
 }
 
-const COPY_GOOGLE_SECTION = `
+const COPY_GOOGLE_SEARCH_SECTION = `
 GOOGLE SEARCH (RSA):
 - Headlines: 15 total, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.searchHeadline} characters (STRICT — Google rejects longer)
 - Descriptions: 4 total, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.searchDescription} characters (STRICT), and each one or two COMPLETE sentences of about 80 characters, so none runs into the limit. At least ONE description must be ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.shortDescription} characters: Performance Max needs one for its short slot.
@@ -636,14 +643,19 @@ GOOGLE SEARCH (RSA):
   - segments: 3-${GOOGLE_BRIEF_TARGETING_LIMITS.maxSegments} short descriptions of audience segment TYPES that Google Ads offers, each naming its type first, e.g. "Website visitors: event site, last 180 days" (retargeting), "Custom segment: people searching Kubernetes, cloud native" (prospecting by intent), "Customer list: past attendees (HubSpot)", and "In-market: Software / Cloud services" or an affinity segment only layered on top of those. Never suggest similar audiences or lookalikes: Google retired them in 2023. Describe segments only; never claim a list already exists in the account.
   - rationale: ≤ ${GOOGLE_BRIEF_TARGETING_LIMITS.rationaleLength} characters, one plain sentence on why this approach fits the goal and audience.
 - assets_note (in "google_search"): ≤ ${GOOGLE_BRIEF_TARGETING_LIMITS.assetsNoteLength} characters, one plain note on the creative assets the Google campaigns need, e.g. landscape and square images and a logo for Demand Gen and Performance Max; sitelinks and callouts are generated from the page. A note, not a checklist.
+`;
 
+/** The Demand Gen half of the Google copy spec, sent only when Demand Gen is planned (#6828). */
+const COPY_GOOGLE_DEMAND_GEN_SECTION = `
 GOOGLE DEMAND GEN (key: "google_display" — runs on YouTube, Discover, Gmail, Display):
 - headlines: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline} characters (STRICT — the Demand Gen image ad takes ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline})
 - Headline content: these ads reach people who are not searching for the event, so each headline must give them a reason to click: what they will learn, who they will meet at an event, or what they can do afterwards. Write about the event or program itself, not its logistics. At most ONE of the 5 headlines may name a city or dates; never write a headline that is only a place and a date (e.g. "Barcelona, March 15-18"). At least ONE headline must name the event itself (e.g. "KubeCon Europe 2027"), since people who do not know it see nothing else; one that is only a place and a date is removed.
 - descriptions: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription} characters (STRICT), and each one or two COMPLETE sentences of about 80 characters ending in a full stop, so none runs into the limit. A description cut at the limit mid-sentence is removed.
 - business_name: ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.businessName} chars — use the event's parent organization (e.g. "CNCF" for KubeCon). Default to "Linux Foundation" only if no specific foundation is identifiable.
 - call_to_action: one of ${GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => `"${option.value}"`).join(', ')} (exactly as written; Google Ads refuses any other text, "Register" included; used on the Demand Gen image ad and the Display ad)
+`;
 
+const COPY_GOOGLE_RULES_SECTION = `
 GOOGLE COPY RULES:
 - Write every headline and description as a complete phrase or sentence that ends inside its limit. A description over the limit is cut back to its last complete sentence and a headline to its last whole word, so never write past it.
 - Any date in the copy must be one of the event's own dates; a line naming another day is removed.
@@ -701,25 +713,36 @@ IMPORTANT RULES:
 1. Dates and details must come ONLY from the data provided — never use training-data memory.
 2. CHARACTER LIMITS ARE HARD — platforms REJECT copy that exceeds them. Verify EVERY line.
 3. NEVER abbreviate month names, city names, or proper nouns unless required to fit character limits.
-4. NEVER use em-dashes (—) or en-dashes (–) in ad copy. Use commas, periods, or colons instead.
+4. NEVER use em-dashes (—) or en-dashes (–) in ad copy. Use commas, periods, or colons instead.`;
+
+/** The last of the IMPORTANT RULES, about Demand Gen, so sent only when Demand Gen is planned (#6828). */
+const COPY_RULES_DEMAND_GEN_LINE = `
 5. Demand Gen headlines are ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline} chars max: the Demand Gen image ad takes no more.`;
 
-function buildCopySystemPrompt(platforms: string[], programType?: CampaignProgramType): string {
+/**
+ * The copy system prompt for the selected platforms. `googleTypes` are the Google campaign types the brief plans
+ * (#6828): the Demand Gen spec and key are left out when Demand Gen is not planned.
+ */
+function buildCopySystemPrompt(platforms: string[], programType: CampaignProgramType | undefined, googleTypes: readonly GoogleBriefCampaignType[]): string {
   const includeGoogle = platforms.includes('google-ads');
+  const includeDemandGen = includeGoogle && googleTypes.includes('demand-gen');
   const includeLinkedIn = platforms.includes('linkedin-ads');
   const includeReddit = platforms.includes('reddit-ads');
   const includeMeta = platforms.includes('meta-ads');
 
   let prompt = getCopySystemPromptBase(programType) + '\n\nPLATFORM SPECIFICATIONS (hard limits — never exceed):\n';
 
-  if (includeGoogle) prompt += COPY_GOOGLE_SECTION;
+  if (includeGoogle) prompt += COPY_GOOGLE_SEARCH_SECTION;
+  if (includeDemandGen) prompt += COPY_GOOGLE_DEMAND_GEN_SECTION;
+  if (includeGoogle) prompt += COPY_GOOGLE_RULES_SECTION;
   if (includeLinkedIn) prompt += COPY_LINKEDIN_SECTION;
   if (includeReddit) prompt += COPY_REDDIT_SECTION;
   if (includeMeta) prompt += COPY_META_SECTION;
   prompt += COPY_RULES_SECTION;
+  if (includeDemandGen) prompt += COPY_RULES_DEMAND_GEN_LINE;
 
   const keys: string[] = [];
-  if (includeGoogle) keys.push('"google_search"', '"google_display"');
+  if (includeGoogle) keys.push(...googleBriefCopyKeys(googleTypes).map((key) => `"${key}"`));
   if (includeLinkedIn) keys.push('"linkedin_sponsored"');
   if (includeReddit) keys.push('"reddit_promoted"');
   if (includeMeta) keys.push('"meta_ads"');
@@ -2014,8 +2037,10 @@ export class CampaignProxyService {
       const platformList = selectedPlatforms.filter(contributesAdCopy).join(', ');
       yield { type: 'status', data: `Generating copy for ${platformList}...` };
 
-      const copySystemPrompt = buildCopySystemPrompt(selectedPlatforms, body.programType);
-      const userPrompt = buildCopyPrompt(body, eventDetails);
+      // The Google campaign types the operator planned on the Plan step (#6828); absent means both.
+      const googleTypes = googleBriefCampaignTypes(body.googleCampaignTypes);
+      const copySystemPrompt = buildCopySystemPrompt(selectedPlatforms, body.programType, googleTypes);
+      const userPrompt = buildCopyPrompt(body, eventDetails, googleTypes);
       let fullCopy = '';
 
       try {
@@ -2029,6 +2054,7 @@ export class CampaignProxyService {
           const text = stripJsonFences(fullCopy);
           const structured = JSON.parse(text) as Record<string, unknown>;
 
+          withoutUnplannedGoogleCopy(structured, googleTypes);
           truncateAdCopy(structured, eventDetails ? googleBriefEventFacts(eventDetails) : undefined);
 
           if (selectedPlatforms.includes('linkedin-ads')) {
@@ -2275,11 +2301,13 @@ export class CampaignProxyService {
     if (refinePlatforms.some(contributesAdCopy)) {
       yield { type: 'status', data: 'Refining brief based on your feedback...' };
 
-      const userPrompt = buildRefinePrompt(body);
+      // Refine keeps the Google campaign types the brief already has, read from the copy it rewrites (#6828).
+      const googleTypes = googleBriefCampaignTypesFromCopy(body.currentCopy);
+      const userPrompt = buildRefinePrompt(body, googleTypes);
       let fullCopy = '';
 
       try {
-        for await (const token of aiChatStream(buildCopySystemPrompt(refinePlatforms, body.programType), userPrompt, signal)) {
+        for await (const token of aiChatStream(buildCopySystemPrompt(refinePlatforms, body.programType, googleTypes), userPrompt, signal)) {
           yield { type: 'copy_token', data: token };
           fullCopy += token;
         }
@@ -2288,6 +2316,7 @@ export class CampaignProxyService {
         try {
           const text = stripJsonFences(fullCopy);
           const structured = JSON.parse(text) as Record<string, unknown>;
+          withoutUnplannedGoogleCopy(structured, googleTypes);
           truncateAdCopy(structured, body.eventDetails ? googleBriefEventFacts(body.eventDetails) : undefined);
           yield { type: 'copy_structured', data: structured };
         } catch {
@@ -3125,7 +3154,7 @@ function contributesAdCopy(platform: string): boolean {
   return platform !== 'microsoft-ads' && platform !== 'twitter-ads';
 }
 
-function buildCopyPrompt(body: CampaignBriefRequest, eventDetails: Record<string, unknown> | null): string {
+function buildCopyPrompt(body: CampaignBriefRequest, eventDetails: Record<string, unknown> | null, googleTypes: readonly GoogleBriefCampaignType[]): string {
   // No email branch: only the GENERATE path reaches this function, and it skips the whole ad-copy
   // block for email before calling it. (Refine builds its prompt with `buildRefinePrompt`, not
   // this one, and refuses email earlier still — an earlier version of this comment said "the two
@@ -3137,7 +3166,7 @@ function buildCopyPrompt(body: CampaignBriefRequest, eventDetails: Record<string
   const includeMeta = platforms.includes('meta-ads');
 
   const requestedKeys: string[] = [];
-  if (includeGoogle) requestedKeys.push('google_search', 'google_display');
+  if (includeGoogle) requestedKeys.push(...googleBriefCopyKeys(googleTypes));
   if (includeLinkedIn) requestedKeys.push('linkedin_sponsored');
   if (includeReddit) requestedKeys.push('reddit_promoted');
   if (includeMeta) requestedKeys.push('meta_ads');
@@ -3608,7 +3637,7 @@ CRITICAL RULES:
 ${KEYWORD_EVENT_TARGETING_RULES}${historyBlock ? `\n\n${historyBlock}` : ''}`;
 }
 
-function buildRefinePrompt(body: CampaignBriefRefineRequest): string {
+function buildRefinePrompt(body: CampaignBriefRefineRequest, googleTypes: readonly GoogleBriefCampaignType[]): string {
   const isEducation = body.programType === 'education';
   const eventBlock = body.eventDetails
     ? `\n${isEducation ? 'COURSE' : 'EVENT'}: ${body.eventDetails.name}\n${isEducation ? 'Duration' : 'Dates'}: ${body.eventDetails.dates}\n${isEducation ? '' : `City: ${body.eventDetails.city}\n`}`
@@ -3624,7 +3653,12 @@ function buildRefinePrompt(body: CampaignBriefRefineRequest): string {
   const hasMeta = platforms.includes('meta-ads');
 
   const keyInstructions: string[] = [];
-  if (hasGoogle) keyInstructions.push('"google_search" and "google_display"');
+  if (hasGoogle)
+    keyInstructions.push(
+      googleBriefCopyKeys(googleTypes)
+        .map((key) => `"${key}"`)
+        .join(' and ')
+    );
   if (hasLinkedIn) keyInstructions.push('"linkedin_sponsored"');
   if (hasReddit) keyInstructions.push('"reddit_promoted"');
   if (hasMeta) keyInstructions.push('"meta_ads"');
