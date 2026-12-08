@@ -221,6 +221,22 @@ describe('CommitteeDocumentsComponent', () => {
       expect(rowFor('committee_file:file-1')).toBeUndefined();
     });
 
+    it('does not bring back an earlier folder when a rename follows someone else moving the document', async () => {
+      dialogResult = committeeDocument({ uid: 'file-1', type: 'file', name: 'Minutes.pdf', parent_uid: 'folder-1', updated_at: '2026-11-24T10:00:00Z' });
+      await render();
+      const fileRow = rowFor('committee_file:file-1');
+      table().documentMove.emit(fileRow);
+      await fixture.whenStable();
+
+      // Someone else moved it back to the root; our rename's response is the record as it now stands.
+      dialogResult = committeeDocument({ uid: 'file-1', type: 'file', name: 'Minutes 2027.pdf', updated_at: '2026-11-24T12:00:00Z' });
+      table().documentRename.emit(fileRow);
+      await fixture.whenStable();
+
+      expect(rowFor('committee_folder:folder-1').childCount).toBe(0);
+      expect(rowFor('committee_file:file-1').name).toBe('Minutes 2027.pdf');
+    });
+
     it('lets a newer change from elsewhere show through', async () => {
       dialogResult = committeeDocument({ uid: 'link-1', type: 'link', name: 'Roadmap 2027', updated_at: '2026-11-24T10:00:00Z' });
       await render();

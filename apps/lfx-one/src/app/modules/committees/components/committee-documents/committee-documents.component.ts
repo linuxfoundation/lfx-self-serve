@@ -524,14 +524,9 @@ export class CommitteeDocumentsComponent {
     dialogRef?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((updated: CommitteeDocument | undefined) => {
       if (!updated) return;
       this.messageService.add({ severity: 'success', summary: mode === 'rename' ? 'Renamed' : 'Moved', detail: `"${updated.name}" was updated.` });
+      // Both fields come from the response, the full record: a patch holding only one would carry the other's old value under a newer timestamp.
       this.updatedDocuments.update((patches) =>
-        mergeDocumentUpdate(
-          patches,
-          documentUid,
-          mode === 'rename'
-            ? { name: updated.name, updated_at: updated.updated_at }
-            : { parent_uid: updated.parent_uid ?? null, updated_at: updated.updated_at }
-        )
+        mergeDocumentUpdate(patches, documentUid, { name: updated.name, parent_uid: updated.parent_uid ?? null, updated_at: updated.updated_at })
       );
       this.onDocumentsChanged();
     });
