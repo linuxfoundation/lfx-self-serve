@@ -57,7 +57,7 @@ describe('googleSuggestedLogoInAdSlot (#6825)', () => {
 
   // #6839: an asset stored with a role is placed by campaign-service by that role, so only an unset one is flagged.
   it.each([
-    ['the logo stored with a role', [{ id: 'logo', role: 'image' as const }], false],
+    ['the logo stored with a role', [{ id: 'logo', role: 'logo' as const }], false],
     ['the logo stored with no role', [{ id: 'logo' }, { id: 'photo', role: 'image' as const }], true],
   ])('%s → %s', (_label, library, expected) => {
     expect(googleSuggestedLogoInAdSlot(plan, ['logo'], library)).toBe(expected);
