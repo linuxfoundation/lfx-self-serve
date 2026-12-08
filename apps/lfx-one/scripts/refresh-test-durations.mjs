@@ -111,5 +111,5 @@ function fetchRunLogs(runId) {
 function readLogDir(directory) {
   const names = readdirSync(directory).filter((name) => name.endsWith('.log') || name.endsWith('.txt'));
   if (names.length === 0) throw new Error(`No .log or .txt files in ${directory}.`);
-  return { logs: names.map((name) => readFileSync(join(directory, name), 'utf8')), source: `local logs (${names.length} files)`, sha: undefined };
+  return { logs: names.map((name) => readFileSync(join(directory, name), 'utf8')), source: `local logs (${names.length} files)`, sha: undefined, ref: undefined };
 }

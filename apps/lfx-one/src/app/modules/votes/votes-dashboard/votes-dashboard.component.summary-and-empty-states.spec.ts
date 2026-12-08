@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
-import { Component, input, model, NO_ERRORS_SCHEMA, output, PLATFORM_ID, signal, WritableSignal } from '@angular/core';
+import { NO_ERRORS_SCHEMA, PLATFORM_ID, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router, RouterLink } from '@angular/router';
@@ -25,39 +25,8 @@ import { VoteCastDrawerComponent } from '../components/vote-cast-drawer/vote-cas
 import { VoteCreateMenuComponent } from '../components/vote-create-menu/vote-create-menu.component';
 import { VotesTableComponent } from '../components/votes-table/votes-table.component';
 import { VotesDashboardComponent } from './votes-dashboard.component';
+import { StubVoteCastDrawerComponent, NOW, vote, feed } from './votes-dashboard.spec-helper';
 
-// The real drawer fetches the vote when opened; these specs only assert what the dashboard hands it.
-@Component({ selector: 'lfx-vote-cast-drawer', standalone: true, template: '' })
-class StubVoteCastDrawerComponent {
-  public readonly voteId = input<string | null>(null);
-  public readonly listVote = input<Vote | null>(null);
-  public readonly changeMode = input<boolean>(false);
-  public readonly visible = model<boolean>(false);
-  public readonly voteSubmitted = output<string>();
-  public readonly ballotUnavailable = output<string>();
-}
-
-const NOW = Date.parse('2026-01-10T12:00:00Z');
-const vote = (uid: string, days: number, overrides: Partial<Vote> = {}): Vote => ({
-  uid,
-  name: `Ballot ${uid}`,
-  status: PollStatus.ACTIVE,
-  end_time: new Date(NOW + days * 86400000).toISOString(),
-  project_uid: 'project-a',
-  parent_project_uid: 'foundation-a',
-  committee_name: 'Alpha Group',
-  response_status: VoteResponseStatus.AWAITING_RESPONSE,
-  ...overrides,
-});
-const feed = [
-  vote('responded', 2, { response_status: VoteResponseStatus.RESPONDED }),
-  vote('soon', 4),
-  vote('later', 12),
-  vote('beta', 1, { project_uid: 'project-b', committee_name: 'Beta Group' }),
-  vote('blank', 3, { committee_name: '   ' }),
-  vote('ended', 1, { status: PollStatus.ENDED }),
-  vote('outside', 1, { project_uid: 'project-outside', parent_project_uid: 'foundation-b', committee_name: 'Outside Group' }),
-];
 // feed in the default Closing soonest order (#6568): nearest active deadline first (equal deadlines by uid), then ended votes.
 const FEED_CLOSING_SOONEST = ['beta', 'outside', 'responded', 'blank', 'soon', 'later', 'ended'];
 

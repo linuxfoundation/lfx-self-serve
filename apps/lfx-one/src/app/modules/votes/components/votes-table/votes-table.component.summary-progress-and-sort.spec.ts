@@ -22,18 +22,7 @@ import { NEVER, of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VoteSummaryDialogComponent } from '../vote-summary-dialog/vote-summary-dialog.component';
 import { VotesTableComponent } from './votes-table.component';
-
-const NOW = Date.parse('2026-10-09T12:00:00Z');
-const vote = (uid: string, overrides: Partial<Vote> = {}): Vote => ({
-  uid,
-  name: `Board ${uid}`,
-  project_uid: 'synthetic-project',
-  committee_name: 'Alpha Group',
-  status: PollStatus.ACTIVE,
-  response_status: VoteResponseStatus.AWAITING_RESPONSE,
-  end_time: '2026-10-12T12:00:00Z',
-  ...overrides,
-});
+import { NOW, vote } from './votes-table.spec-helper';
 
 describe('VotesTableComponent — participation progress', () => {
   let fixture: ComponentFixture<VotesTableComponent>;

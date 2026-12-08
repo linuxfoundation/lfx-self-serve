@@ -7,7 +7,7 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, Router } from '@angular/router';
-import { GroupsIOMailingList, PollStatus, Vote, VoteResponseStatus } from '@lfx-one/shared';
+import { GroupsIOMailingList, PollStatus, Vote } from '@lfx-one/shared';
 import { VOTE_CLOSE_CONFIRMATION } from '@lfx-one/shared/constants';
 import { PollType } from '@lfx-one/shared/enums';
 import { ClipboardShareService } from '@services/clipboard-share.service';
@@ -22,35 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VoteMailingListReminderDialogComponent } from '../vote-mailing-list-reminder-dialog/vote-mailing-list-reminder-dialog.component';
 import { VoteReminderDialogComponent } from '../vote-reminder-dialog/vote-reminder-dialog.component';
 import { VotesTableComponent } from './votes-table.component';
-
-const NOW = Date.parse('2026-10-09T12:00:00Z');
-const vote = (uid: string, overrides: Partial<Vote> = {}): Vote => ({
-  uid,
-  name: `Board ${uid}`,
-  project_uid: 'synthetic-project',
-  committee_name: 'Alpha Group',
-  status: PollStatus.ACTIVE,
-  response_status: VoteResponseStatus.AWAITING_RESPONSE,
-  end_time: '2026-10-12T12:00:00Z',
-  ...overrides,
-});
-const VOTES = [
-  vote('z', { end_time: '2026-10-15T12:00:00Z' }),
-  vote('a'),
-  vote('responded', { response_status: VoteResponseStatus.RESPONDED }),
-  vote('distant', { end_time: '2026-11-01T12:00:00Z' }),
-  vote('other', { committee_name: 'Other Group' }),
-  vote('unrelated', { name: 'Budget' }),
-  vote('ended', { status: PollStatus.ENDED }),
-];
-// VOTES in the default Closing soonest order (#6568): equal deadlines break ties by uid, then later deadlines, then ended votes.
-const VOTES_CLOSING_SOONEST = ['a', 'other', 'responded', 'unrelated', 'z', 'distant', 'ended'];
-const ACTIVE_VOTES_CLOSING_SOONEST = VOTES_CLOSING_SOONEST.filter((uid) => uid !== 'ended');
-const GROUPS = [
-  { label: 'All Groups', value: null },
-  { label: 'Alpha Group', value: 'Alpha Group' },
-  { label: 'Other Group', value: 'Other Group' },
-];
+import { NOW, vote, VOTES, ACTIVE_VOTES_CLOSING_SOONEST, GROUPS } from './votes-table.spec-helper';
 
 describe('VotesTableComponent — empty-state copy', () => {
   let fixture: ComponentFixture<VotesTableComponent>;
