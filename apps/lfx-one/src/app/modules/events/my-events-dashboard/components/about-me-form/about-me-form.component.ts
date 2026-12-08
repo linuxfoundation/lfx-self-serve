@@ -216,20 +216,6 @@ export class AboutMeFormComponent {
     this.connectGithub.emit();
   }
 
-  /**
-   * Back from the GitHub sign-in can restore this page from the back/forward cache, as it was when it left:
-   * re-enable Connect GitHub so the applicant can try again. Browser only.
-   */
-  private resetConnectingOnBackForwardRestore(): void {
-    if (!isPlatformBrowser(this.platformId)) return;
-    const view = this.document.defaultView;
-    const onPageShow = (event: PageTransitionEvent): void => {
-      if (event.persisted) this.githubConnecting.set(false);
-    };
-    view?.addEventListener('pageshow', onPageShow);
-    this.destroyRef.onDestroy(() => view?.removeEventListener('pageshow', onPageShow));
-  }
-
   private initIsPartialFunding(): Signal<boolean> {
     const control = this.form.controls.canReceiveFunds;
     return toSignal(
@@ -260,6 +246,20 @@ export class AboutMeFormComponent {
       if (outcome === 'linked') return TRAVEL_FUND_GITHUB_NO_USERNAME_MESSAGE;
       return TRAVEL_FUND_GITHUB_REQUIRED_MESSAGE;
     });
+  }
+
+  /**
+   * Back from the GitHub sign-in can restore this page from the back/forward cache, as it was when it left:
+   * re-enable Connect GitHub so the applicant can try again. Browser only.
+   */
+  private resetConnectingOnBackForwardRestore(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    const view = this.document.defaultView;
+    const onPageShow = (event: PageTransitionEvent): void => {
+      if (event.persisted) this.githubConnecting.set(false);
+    };
+    view?.addEventListener('pageshow', onPageShow);
+    this.destroyRef.onDestroy(() => view?.removeEventListener('pageshow', onPageShow));
   }
 
   /**

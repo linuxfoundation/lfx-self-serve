@@ -236,7 +236,8 @@ export class TravelFundApplicationDialogComponent {
     if (!event || !aboutMe || !isPlatformBrowser(this.platformId)) return;
 
     const communityEvent = this.isCommunityEvent() ? this.communityEventData() : null;
-    const expenses = this.expensesReached() ? this.expensesData() : null;
+    // Expenses not shown again since a reopen still live in the restored copy; saving none here would lose them.
+    const expenses = this.expensesReached() ? this.expensesData() : this.initialExpenses();
     // Without a session subject nothing could restore it, and blocked storage can't hold it: either way only the connect goes ahead.
     const storage = browserSessionStorage();
     if (ownerSub && storage) {

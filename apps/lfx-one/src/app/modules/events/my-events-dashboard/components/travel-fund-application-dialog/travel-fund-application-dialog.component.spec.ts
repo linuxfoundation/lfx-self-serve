@@ -164,12 +164,16 @@ describe('TravelFundApplicationDialogComponent', () => {
       throwError(() => new HttpErrorResponse({ status: 422, error: { code: 'GITHUB_ACCOUNT_NOT_LINKED', message: 'not linked' } }))
     );
     const messageService = TestBed.inject(MessageService) as unknown as { add: ReturnType<typeof vi.fn> };
+    // No template here, so stand in for the mounted About Me form to see that its GitHub card is read again.
+    const reloadOnlinePresence = vi.fn();
+    (dialog as unknown as { aboutMeForm: () => { reloadOnlinePresence: () => void } }).aboutMeForm = () => ({ reloadOnlinePresence });
     state.selectedEvent.set({ ...COMMUNITY_EVENT, id: 'sf-1', isCommunityEvent: false });
     state.aboutMeData.set({} as TravelFundAboutMe);
     state.step.set('expenses');
 
     dialog.onSubmitApplication();
 
+    expect(reloadOnlinePresence).toHaveBeenCalledOnce();
     expect(messageService.add).toHaveBeenCalledOnce();
     expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: TRAVEL_FUND_GITHUB_NOT_LINKED_ON_SUBMIT_MESSAGE }));
     expect(state.step()).toBe('about-me');
@@ -223,6 +227,40 @@ describe('TravelFundApplicationDialogComponent', () => {
       expect(saved.aboutMe).not.toHaveProperty('email');
       expect(saved.aboutMe).not.toHaveProperty('isLgbtqia');
       expect(location.href).toBe('/api/profile/identities/social/connect?provider=github&returnTo=%2Fevents');
+    });
+
+    it('keeps the expenses restored on About Me when the applicant connects GitHub again', async () => {
+      const expenses = {
+        airfareCost: 120,
+        airfareNotes: 'Return flight',
+        hotelCost: 300,
+        hotelNotes: '',
+        groundTransportCost: 0,
+        groundTransportNotes: '',
+        estimatedTotal: 420,
+      };
+      const event = { ...COMMUNITY_EVENT, id: 'sf-1', isCommunityEvent: false };
+      const restoredApplication: TravelFundRestoredApplication = {
+        application: { savedAt: Date.now(), ownerSub: 'auth0|applicant', eventId: event.id, step: 'about-me', aboutMe: { firstName: 'Ada' }, expenses },
+        connectOutcome: 'none',
+      };
+      const dialog = await createState(false, { restoredApplication }, [event]);
+      (dialog as unknown as { aboutMeData: { set(aboutMe: TravelFundAboutMe): void } }).aboutMeData.set({ firstName: 'Ada' } as TravelFundAboutMe);
+      vi.stubGlobal(
+        'window',
+        new Proxy(window, {
+          get: (target, property) => {
+            if (property === 'location') return { href: '' };
+            const value = Reflect.get(target, property);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        })
+      );
+
+      dialog.onConnectGithub();
+
+      const saved = JSON.parse(sessionStorage.getItem(TRAVEL_FUND_PENDING_APPLICATION_KEY) ?? 'null') as TravelFundPendingApplication;
+      expect(saved).toMatchObject({ step: 'about-me', expenses });
     });
   });
 
