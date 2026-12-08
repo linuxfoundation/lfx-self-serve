@@ -34,6 +34,7 @@ import type {
 import { FoundationRowComponent } from './components/foundation-row.component';
 import { FoundationsStatStripComponent } from './components/foundations-stat-strip.component';
 
+/** Parent for Org Lens "Foundations and Projects" — owns fetch keyed on selected org, status signal, row expansion, retry, and first-render telemetry. */
 @Component({
   selector: 'lfx-org-overview-foundations-and-projects',
   imports: [DecimalPipe, FoundationRowComponent, FoundationsStatStripComponent, RouterLink, SkeletonModule, TagComponent, TooltipModule],
@@ -132,6 +133,7 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   protected readonly expansionMap = computed(() => this.expansionState());
 
   public constructor() {
+    // Reset row expansion whenever the selected account actually changes (skip the initial emission so the empty map isn't overwritten on first mount).
     this.orgUid$.pipe(skip(1), takeUntilDestroyed()).subscribe(() => {
       this.expansionState.set({});
     });

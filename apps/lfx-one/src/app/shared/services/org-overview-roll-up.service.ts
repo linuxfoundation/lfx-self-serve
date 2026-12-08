@@ -4,17 +4,25 @@
 import { computed, inject, Injectable, Signal, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
-import { ORG_OVERVIEW_COMPANY_QUERY_PARAM } from '@lfx-one/shared/constants';
-import type { OrgLensRowOrganization, OrgOverviewCompany } from '@lfx-one/shared/interfaces';
+import { ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE, ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE, ORG_OVERVIEW_COMPANY_QUERY_PARAM } from '@lfx-one/shared/constants';
+import type { OrgLensRollUpCoverage, OrgLensRowOrganization, OrgOverviewCompany } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { filter, map } from 'rxjs';
+
+interface OrgOverviewRollUpAnswer {
+  rollUpKey: string;
+  organizations: readonly OrgLensRowOrganization[];
+  coverage: OrgLensRollUpCoverage | null;
+}
 
 @Injectable({ providedIn: 'root' })
 export class OrgOverviewRollUpService {
   private readonly accountContext = inject(AccountContextService);
+  private readonly overviewCompany = inject(OrgOverviewCompanyService);
   private readonly router = inject(Router);
 
-  private readonly served = signal<{ rollUpKey: string; organizations: readonly OrgLensRowOrganization[] } | null>(null);
+  private readonly served = signal<OrgOverviewRollUpAnswer | null>(null);
   private readonly unavailableKey = signal<string | null>(null);
 
   private readonly url: Signal<string> = toSignal(
@@ -25,21 +33,32 @@ export class OrgOverviewRollUpService {
     { initialValue: this.router.url }
   );
 
-  public readonly isRollUp: Signal<boolean> = this.accountContext.isRollUp;
+  /** A CDP company's Overview keeps the selected account behind it, so a selected family must not turn that page into a roll-up. */
+  public readonly isRollUp: Signal<boolean> = computed(() => this.accountContext.isRollUp() && !this.overviewCompany.isCdp());
+
+  private readonly answer: Signal<OrgOverviewRollUpAnswer | null> = computed(() => {
+    const served = this.served();
+    return this.isRollUp() && served && served.rollUpKey === this.accountContext.selectedAccount().uid ? served : null;
+  });
 
   public readonly organizations: Signal<readonly OrgLensRowOrganization[] | null> = computed(() => {
     if (!this.isRollUp()) return null;
-    const rollUpKey = this.accountContext.selectedAccount().uid;
-    const served = this.served();
-    if (served?.rollUpKey === rollUpKey) return served.organizations;
-    return this.unavailableKey() === rollUpKey ? this.familyOrganizations() : null;
+    const answer = this.answer();
+    if (answer) return answer.organizations;
+    return this.unavailableKey() === this.accountContext.selectedAccount().uid ? this.familyOrganizations() : null;
+  });
+
+  public readonly notices: Signal<string[]> = computed(() => {
+    const coverage = this.answer()?.coverage;
+    if (!coverage) return [];
+    return [...(coverage.excludedCount > 0 ? [ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE] : []), ...(!coverage.complete ? [ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE] : [])];
   });
 
   private readonly familyOrganizations: Signal<readonly OrgLensRowOrganization[]> = computed(() =>
     this.accountContext
       .selectedRollUpOrganizations()
       .map((org): OrgLensRowOrganization => ({ accountId: org.accountId, name: org.name }))
-      .sort((a, b) => a.name.localeCompare(b.name) || a.accountId.localeCompare(b.accountId))
+      .sort((a, b) => a.name.localeCompare(b.name, 'en-US') || a.accountId.localeCompare(b.accountId, 'en-US'))
   );
 
   private readonly pickedCompany: Signal<string> = computed(() => this.router.parseUrl(this.url()).queryParamMap.get(ORG_OVERVIEW_COMPANY_QUERY_PARAM) ?? '');
@@ -69,14 +88,27 @@ export class OrgOverviewRollUpService {
       );
   });
 
+  /** Forgets the previous visit's answer, so a company that has since left the family is not accepted from it. */
+  public reset(): void {
+    this.served.set(null);
+    this.unavailableKey.set(null);
+  }
+
   public markUnavailable(rollUpKey: string): void {
     if (this.unavailableKey() !== rollUpKey) this.unavailableKey.set(rollUpKey);
   }
 
-  public setOrganizations(rollUpKey: string, organizations: readonly OrgLensRowOrganization[]): void {
+  public setOrganizations(rollUpKey: string, organizations: readonly OrgLensRowOrganization[], coverage: OrgLensRollUpCoverage | null = null): void {
     const current = this.served();
-    if (current?.rollUpKey === rollUpKey && OrgOverviewRollUpService.sameOrganizations(current.organizations, organizations)) return;
-    this.served.set({ rollUpKey, organizations });
+    if (
+      current?.rollUpKey === rollUpKey &&
+      OrgOverviewRollUpService.sameOrganizations(current.organizations, organizations) &&
+      current.coverage?.complete === coverage?.complete &&
+      current.coverage?.excludedCount === coverage?.excludedCount
+    ) {
+      return;
+    }
+    this.served.set({ rollUpKey, organizations, coverage });
   }
 
   private static sameOrganizations(a: readonly OrgLensRowOrganization[], b: readonly OrgLensRowOrganization[]): boolean {

@@ -5,7 +5,9 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import type { Account, OrgRollUpSetOrg } from '@lfx-one/shared/interfaces';
+import { ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE, ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE } from '@lfx-one/shared/constants';
 import { AccountContextService } from '@services/account-context.service';
+import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { OrgOverviewRollUpService } from './org-overview-roll-up.service';
@@ -20,6 +22,7 @@ describe('OrgOverviewRollUpService', () => {
   const selectedAccount = signal<Account>({ accountId: ROLL_UP_KEY, accountName: 'All Alpha Companies', membershipTier: '', uid: ROLL_UP_KEY, slug: null });
   const isRollUp = signal(true);
   const selectedRollUpOrganizations = signal<OrgRollUpSetOrg[]>([]);
+  const isCdp = signal(false);
   let service: OrgOverviewRollUpService;
   let router: Router;
 
@@ -27,9 +30,14 @@ describe('OrgOverviewRollUpService', () => {
     selectedAccount.set({ accountId: ROLL_UP_KEY, accountName: 'All Alpha Companies', membershipTier: '', uid: ROLL_UP_KEY, slug: null });
     isRollUp.set(true);
     selectedRollUpOrganizations.set([]);
+    isCdp.set(false);
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
-      providers: [provideRouter([{ path: '**', children: [] }]), { provide: AccountContextService, useValue: { selectedAccount, isRollUp, selectedRollUpOrganizations } }],
+      providers: [
+        provideRouter([{ path: '**', children: [] }]),
+        { provide: AccountContextService, useValue: { selectedAccount, isRollUp, selectedRollUpOrganizations } },
+        { provide: OrgOverviewCompanyService, useValue: { isCdp } },
+      ],
     });
     service = TestBed.inject(OrgOverviewRollUpService);
     router = TestBed.inject(Router);
@@ -102,6 +110,34 @@ describe('OrgOverviewRollUpService', () => {
     service.setOrganizations(ROLL_UP_KEY, [ALPHA, ZETA]);
 
     expect(service.sections()?.map((section) => section.key)).toEqual([ALPHA.accountId, ZETA.accountId]);
+  });
+
+  it("is not a roll-up on a CDP company's Overview, even with a family selected behind it", () => {
+    isCdp.set(true);
+    service.setOrganizations(ROLL_UP_KEY, [ALPHA, ZETA]);
+
+    expect(service.isRollUp()).toBe(false);
+    expect(service.organizations()).toBeNull();
+    expect(service.company()).toBe('');
+  });
+
+  it("forgets the previous visit's answer on reset, so it waits for the next one instead of trusting a stale company list", async () => {
+    service.setOrganizations(ROLL_UP_KEY, [ALPHA, ZETA]);
+    service.reset();
+    await router.navigateByUrl(`/company/${ROLL_UP_KEY}/overview?company=${ZETA.accountId}`);
+
+    expect(service.organizations()).toBeNull();
+    expect(service.company()).toBeNull();
+  });
+
+  it("says when some of the family's companies are left out or could not load", () => {
+    service.setOrganizations(ROLL_UP_KEY, [ALPHA], { complete: false, excludedCount: 1 });
+
+    expect(service.notices()).toEqual([ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE, ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE]);
+
+    service.setOrganizations(ROLL_UP_KEY, [ALPHA], { complete: true, excludedCount: 0 });
+
+    expect(service.notices()).toEqual([]);
   });
 
   it('never narrows a single-company Overview', async () => {

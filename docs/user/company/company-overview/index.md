@@ -82,7 +82,8 @@ When you pick a company family in the company selector, listed as **All**, the f
 - The Involvement section is headed **Involvement**, followed by **across N LF foundations**, where each foundation counts once even when several of the family's companies are involved in it.
 - The Involvement cards count the whole family. A person who works for, or is credited to, more than one of the family's companies counts once, so a card's figure can be lower than the sum of each company's own figure. **Maintainer roles** counts each role (one person maintaining one project) once, and **Courses taken** counts each person-course pair once. A note under the cards says **A person in more than one company is counted once in the totals.**
 - The **Active Contributors** subtitle reads **credited to each company at the time of their work**.
-- A **Company** filter at the right of the Involvement heading narrows the cards, the foundation count and the Foundations and Projects sections to one company. **All Companies** shows the whole family. The filter is kept in the page address (`?company=`).
+- A **Company** filter, in the row of buttons under the Involvement heading, narrows the cards, the foundation count and the Foundations and Projects sections to one company. **All Companies** shows the whole family. The filter is kept in the page address (`?company=`), and selecting an **Education** card opens Training & Certification with the same company picked.
+- If some of the family's companies are left out because you do not have access to them, or could not all be loaded, a notice under the cards says so.
 - Foundations and Projects is not combined: each company has its own section, headed with that company's name, with its own tiles and foundation table. Selecting a row in a company's section opens that company's **Memberships** or **Projects** page.
 
 ## Where do the links on the Company Overview go?

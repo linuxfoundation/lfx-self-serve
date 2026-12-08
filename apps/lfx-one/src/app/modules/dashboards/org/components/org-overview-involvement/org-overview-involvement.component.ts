@@ -4,7 +4,7 @@
 import { Component, computed, inject, Signal, signal, viewChild, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { Router } from '@angular/router';
 import { FilterPillsComponent } from '@components/filter-pills/filter-pills.component';
 import { MetricCardComponent } from '@components/metric-card/metric-card.component';
 import { SelectComponent } from '@components/select/select.component';
@@ -30,6 +30,7 @@ import {
   ORG_OVERVIEW_COMPANY_QUERY_PARAM,
   ORG_OVERVIEW_MAINTAINER_ROLES_DEFINITION,
   ORG_OVERVIEW_ROLL_UP_TOTALS_NOTE,
+  ORG_TRAINING_COMPANY_QUERY_PARAM,
   ORG_TRAINING_STAT_DEFINITIONS,
 } from '@lfx-one/shared/constants';
 import { buildOrgTrainingStatTiles, hexToRgba, orgTrainingStatCaptionParts, orgTrainingStatsQuery, parseOrgTrainingViewState } from '@lfx-one/shared/utils';
@@ -49,7 +50,7 @@ import type {
   OrgInvolvementContributorsMonthlyResponse,
   OrgInvolvementEventAttendanceMonthlyResponse,
   OrgInvolvementMaintainersMonthlyResponse,
-  OrgLensRowOrganization,
+  OrgOverviewRollUpFields,
   OrgTrainingStats,
   OrgTrainingStatsQuery,
 } from '@lfx-one/shared/interfaces';
@@ -72,7 +73,6 @@ export class OrgOverviewInvolvementComponent {
   private readonly overviewCompany = inject(OrgOverviewCompanyService);
   private readonly trainingService = inject(OrgLensTrainingService);
   private readonly router = inject(Router);
-  private readonly route = inject(ActivatedRoute);
   private readonly orgLensNavigation = inject(OrgLensNavigationService);
   private readonly rollUp = inject(OrgOverviewRollUpService);
 
@@ -87,6 +87,7 @@ export class OrgOverviewInvolvementComponent {
   public readonly companyForm = new FormGroup({ company: new FormControl<string>('', { nonNullable: true }) });
   public readonly totalsNote = ORG_OVERVIEW_ROLL_UP_TOTALS_NOTE;
   public readonly isRollUp: Signal<boolean> = this.rollUp.isRollUp;
+  public readonly rollUpNotices: Signal<string[]> = this.rollUp.notices;
 
   public readonly filterOptions: FilterPillOption[] = [
     { id: 'all', label: 'All' },
@@ -95,6 +96,10 @@ export class OrgOverviewInvolvementComponent {
     { id: 'education', label: 'Education' },
   ];
 
+  private familyReads = 0;
+  private familyReadMisses = { request: '', count: 0 };
+
+  /** The key the involvement rows are read by (the account id, a CDP company's CDP id, or a family roll-up key), and the Company pick that narrows a roll-up. */
   private readonly request$: Observable<{ key: string; company: string }> = toObservable(
     computed(() => ({ key: this.overviewCompany.company().key, company: this.rollUp.company() ?? '' }))
   ).pipe(distinctUntilChanged((a, b) => a.key === b.key && a.company === b.company));
@@ -127,34 +132,47 @@ export class OrgOverviewInvolvementComponent {
   public readonly primaryMetrics = this.initializePrimaryMetrics();
 
   public constructor() {
+    this.rollUp.reset();
     toObservable(this.rollUp.company)
       .pipe(takeUntilDestroyed())
       .subscribe((company) => this.companyForm.controls.company.setValue(company ?? '', { emitEvent: false }));
-    this.companyForm.controls.company.valueChanges.pipe(distinctUntilChanged(), takeUntilDestroyed()).subscribe((company) => this.navigateCompany(company));
+    this.companyForm.controls.company.valueChanges.pipe(takeUntilDestroyed()).subscribe((company) => this.navigateCompany(company));
   }
 
   public handleFilterChange(filter: string): void {
     this.selectedFilter.set(filter);
   }
 
-  /** The Education tiles open Training & Certification in its default state: no query, so the page shows the same numbers. A CDP company's opens its own Training section. */
+  /**
+   * The Education tiles open Training & Certification in its default state: no query, so the page shows the same numbers. A roll-up
+   * narrowed to one company carries that company, as the tiles do. A CDP company's opens its own Training section.
+   */
   public openTraining(): void {
     const company = this.overviewCompany.company();
     if (company.kind === 'cdp') {
       if (company.key) void this.router.navigate([`/${CDP_COMPANY_ROUTE_PREFIX}`, company.key, 'training']);
       return;
     }
-    void this.router.navigate(this.orgLensNavigation.orgLensLink('training'));
+    const link = this.orgLensNavigation.orgLensLink('training');
+    const picked = this.rollUp.company();
+    void (picked ? this.router.navigate(link, { queryParams: { [ORG_TRAINING_COMPANY_QUERY_PARAM]: picked } }) : this.router.navigate(link));
   }
 
   private navigateCompany(company: string): void {
     if (company === (this.rollUp.company() ?? '')) return;
-    void this.router.navigate([], {
-      relativeTo: this.route,
-      queryParams: { [ORG_OVERVIEW_COMPANY_QUERY_PARAM]: company || null },
-      queryParamsHandling: 'merge',
-      replaceUrl: true,
-    });
+    const tree = this.router.parseUrl(this.router.url);
+    const queryParams = { ...tree.queryParams };
+    delete queryParams[ORG_OVERVIEW_COMPANY_QUERY_PARAM];
+    if (company) queryParams[ORG_OVERVIEW_COMPANY_QUERY_PARAM] = company;
+    tree.queryParams = queryParams;
+    void this.router.navigateByUrl(tree, { replaceUrl: true });
+  }
+
+  /** One failed card read is not the family answer going missing: fall back to the caller's companies only once every family read has answered without them. */
+  private noteFamilyReadMiss(request: string, rollUpKey: string): void {
+    const count = this.familyReadMisses.request === request ? this.familyReadMisses.count + 1 : 1;
+    this.familyReadMisses = { request, count };
+    if (count >= this.familyReads) this.rollUp.markUnavailable(rollUpKey);
   }
 
   private initializeCoverageData(): Signal<OrgFoundationCoverageResponse> {
@@ -287,11 +305,12 @@ export class OrgOverviewInvolvementComponent {
   }
 
   /** Skip HTTP on empty accountId, echo accountId in the empty envelope, and rely on the service's catchError. */
-  private buildOrgDataSignal<T extends { accountId: string; organizations?: OrgLensRowOrganization[] }>(
+  private buildOrgDataSignal<T extends { accountId: string } & OrgOverviewRollUpFields>(
     loader: (accountId: string, company: string) => Observable<T>,
     emptyValue: (accountId: string) => T,
     loading: WritableSignal<boolean>
   ): Signal<T> {
+    this.familyReads += 1;
     return toSignal(
       this.request$.pipe(
         switchMap(({ key: accountId, company }) => {
@@ -304,9 +323,9 @@ export class OrgOverviewInvolvementComponent {
             tap((response) => {
               loading.set(false);
               if (response.organizations) {
-                this.rollUp.setOrganizations(response.accountId, response.organizations);
+                this.rollUp.setOrganizations(response.accountId, response.organizations, response.rollUp ?? null);
               } else if (this.isRollUp()) {
-                this.rollUp.markUnavailable(response.accountId);
+                this.noteFamilyReadMiss(`${accountId}|${company}`, response.accountId);
               }
             })
           );
