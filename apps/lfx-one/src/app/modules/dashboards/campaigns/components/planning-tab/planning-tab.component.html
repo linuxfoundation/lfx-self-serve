@@ -899,8 +899,13 @@
            outside the paid strip, so an event email's review says it too. A warning, not a block. -->
       @if (eventAlreadyStarted() && eventDetails(); as details) {
         <div class="mt-1 pl-7 text-xs text-amber-800" data-testid="planning-past-edition">
-          This brief is for an edition that has already started{{ details.dates ? ' (' + details.dates + ')' : '' }}. To plan the next one, check that the event
-          URL is for the upcoming edition.
+          This brief is for an edition that has already started{{ details.dates ? ' (' + details.dates + ')' : '' }}.
+          <!-- A saved brief's event can't be changed (see the note below), so it points at New Brief, not the URL. -->
+          @if (editingExistingBrief()) {
+            To plan the upcoming edition, select New Brief.
+          } @else {
+            To plan the next one, check that the event URL is for the upcoming edition.
+          }
         </div>
       }
       <!-- The event is fixed while an existing brief is edited (#4983), so this says so and shows the

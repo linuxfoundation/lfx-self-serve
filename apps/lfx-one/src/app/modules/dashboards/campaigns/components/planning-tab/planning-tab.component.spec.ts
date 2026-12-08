@@ -3357,8 +3357,14 @@ describe('PlanningTabComponent email brief editing', () => {
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-past-edition"]')).not.toBeNull();
 
+    // A stage change resets the planner to the input step, so the review is put back before the
+    // absence is asserted, and its presence anchors that assertion.
     fixture.componentRef.setInput('emailStage', 'Post-Event');
     fixture.detectChanges();
+    internals().eventDetails.set({ ...scraped, dates });
+    (fixture.componentInstance as unknown as { step: { set(v: string): void } }).step.set('review');
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-review-step"]')).not.toBeNull();
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-past-edition"]')).toBeNull();
   });
   // The scrape is best-effort: a page that does not state its dates or venue yields an `event`
