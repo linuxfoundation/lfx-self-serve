@@ -3685,7 +3685,7 @@ export const GOOGLE_ADS_MAX_SITELINK_DESCRIPTION_RUNES = 35;
  * Upstream's byte bound on a final URL (`adgroup_ad.go`'s `maxFinalURLBytes`).
  *
  * BYTES, not runes and not UTF-16 units: upstream measures `len(finalURL)` on a Go string, which is
- * its UTF-8 byte length. Mirror it with `new TextEncoder().encode(url).length`.
+ * its UTF-8 byte length. Mirror it with `utf8ByteLength(url)` from `string.utils`.
  *
  * It is also measured on the TAGGED url — upstream appends `utm_source`, `utm_medium` and,
  * when absent, `utm_campaign` and `utm_content` before checking. A guard here therefore cannot be
@@ -4011,6 +4011,22 @@ export const VALID_CAMPAIGN_TOGGLE_STATUSES: ReadonlySet<CampaignToggleStatus> =
 
 /** Valid `budgetType` values for the campaign budget change endpoint (campaign-service's `budget_type` enum). */
 export const VALID_CAMPAIGN_BUDGET_TYPES: ReadonlySet<CampaignBudgetType> = new Set<CampaignBudgetType>(['daily', 'lifetime']);
+
+/**
+ * The run states campaign-service's status toggle writes on a campaign (`CampaignRunActive`/`CampaignRunPaused`), as the
+ * Implement tab's reused-campaign note words them (#6833). The provisioning states (`created` and the rest) are not
+ * here, because they say nothing about whether the campaign delivers.
+ */
+export const CAMPAIGN_REUSED_RUN_STATE_WORDS: Readonly<Record<string, string>> = { active: 'running', paused: 'paused' };
+
+/** The budget pacings campaign-service records, as the Implement tab's reused-campaign note words them (#6833). */
+export const CAMPAIGN_REUSED_BUDGET_PACING_WORDS: Readonly<Record<CampaignBudgetType, string>> = { daily: 'a day', lifetime: 'in total' };
+
+/**
+ * Platforms whose recorded `budget_amount` is in USD rather than the ad account's own currency
+ * (campaign-service `design/brief.go`, `budget_amount`): LinkedIn and Reddit budget in USD.
+ */
+export const CAMPAIGN_REUSED_USD_BUDGET_PLATFORMS: ReadonlySet<string> = new Set(['linkedin-ads', 'reddit-ads']);
 
 /**
  * An etag the BFF can send as `If-Match`: visible ASCII only, which keeps `"3"` and `W/"3"` valid.

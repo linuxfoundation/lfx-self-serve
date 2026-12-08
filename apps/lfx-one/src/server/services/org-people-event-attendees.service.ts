@@ -139,6 +139,34 @@ export class OrgPeopleEventAttendeesService {
     };
   }
 
+  public async readFamilyAttendeesCount(
+    rollUpKey: string,
+    accountIds: readonly string[],
+    range: OrgEventsFilters['range'],
+    participation: OrgEventsFilters['participation']
+  ): Promise<number> {
+    if (accountIds.length === 0) {
+      return 0;
+    }
+    const sql = `
+      SELECT COUNT(DISTINCT p.CROSS_ACCOUNT_PARTICIPANT_REF) AS ATTENDEES_COUNT
+      FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_EVENT_PARTICIPATION p
+      WHERE p.ACCOUNT_ID IN (${accountIds.map(() => '?').join(', ')})
+        AND p.${orgEventsAttendeePredicate(participation)}
+        AND p.EVENT_DATE < CURRENT_DATE()
+        ${orgEventsRangeWindow('p.EVENT_DATE', range)}
+    `;
+    const accountSignature = Buffer.from(JSON.stringify([...accountIds].sort()), 'utf8').toString('base64url');
+    const rows = await withOrgCache(
+      rollUpKey,
+      `people-event-attendees-family:v1:${range}:${participation}:${accountSignature}`,
+      VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
+      async () => (await this.snowflakeService.execute<{ ATTENDEES_COUNT: number | null }>(sql, [...accountIds])).rows,
+      isObjectRowArray
+    );
+    return rows[0]?.ATTENDEES_COUNT ?? 0;
+  }
+
   private async fetchEventAttendeesRaw(
     accountId: string,
     range: OrgEventsFilters['range'],

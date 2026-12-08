@@ -1,0 +1,53 @@
+---
+title: Campaigns
+description: Plan, create, monitor and optimize a foundation's events, education and newsletter marketing campaigns from the Campaigns page.
+audience: [executive-director]
+product_area: Dashboards
+tags: [dashboard, foundation, marketing, campaigns, paid marketing, email, survey, newsletter, brief, google ads, linkedin]
+last_updated: 2026-12-08
+intercom_collection: Dashboards
+---
+
+The **Campaigns** page (`/foundation/campaigns`) is where a foundation's executive director plans and creates marketing campaigns. You write a brief, turn it into ads or emails, and then track and tune how they perform.
+
+## Who can see it
+
+The page is available to executive directors. It is under **Marketing** in the left navigation of the Foundation lens. Anyone else who opens it is taken to the Foundation overview.
+
+## Open the page
+
+1. Switch to the **Foundation** lens and select your foundation in the context picker at the top of the sidebar.
+2. Select **Campaigns** under **Marketing** in the left navigation.
+
+The breadcrumb at the top shows where you are, for example **Campaigns › Events Campaigns › Paid Marketing**.
+
+## Choose what to work on
+
+Use the two menus at the top of the page:
+
+1. **Program**: **Events Campaigns**, **Education Campaigns** or **Newsletter Campaigns**.
+2. **Delivery type** (not shown for newsletters): **Paid Marketing** (the default), **Email** or **Survey & Report**.
+
+## Tabs
+
+| Delivery                       | Tabs                                               |
+| ------------------------------ | -------------------------------------------------- |
+| **Paid Marketing**             | **Plan**, **Implement**, **Monitor**, **Optimize** |
+| **Email**, **Survey & Report** | **Plan**, **Audience**, **Implement**, **Monitor** |
+| **Newsletter Campaigns**       | **Plan**, **Implement**, **Monitor**               |
+
+- **Plan**: generate a brief with **Scrape & Generate Brief** (**Generate Brief** for a newsletter), then refine or edit it. Continue with **Proceed to Implement** for paid marketing, or **Choose Audience** for email. If the event page you entered is for an edition that has already started, the brief still generates, and a line in the review banner says so: check that the address is for the upcoming edition. For a saved brief, select **New Brief** to plan the upcoming edition. With **Google Ads** picked under **Ad Channels**, **Google campaign types** sets which Google copy the brief writes: **Search** is always planned, because it carries the brief's keywords and targeting, and **Demand Gen** is ticked by default. Untick **Demand Gen** to plan Search alone, and the brief has no Demand Gen copy.
+- **Audience**: build the email audience. For events, see [Events campaign event and audience](../events-campaign-audience/).
+- **Implement**: set up the campaign and select **Create Campaign**, or **Stage Email Draft** for email. If **Create Campaign** is unavailable, the page tells you why.
+- **Monitor**: for **Paid Marketing**, each campaign's status, budget, spend, pacing, impressions, clicks, click-through rate and conversions, and keyword performance. For **Email**, **Survey & Report** and **Newsletter Campaigns**, **Sent**, **Delivered**, **Opens**, **Clicks**, **Bounces** and **Unsubscribes** for each email staged in HubSpot. A staged draft reports nothing until it is sent in HubSpot.
+- **Optimize**: action items, keywords that spend without converting, keywords with a low quality score, and Display and Demand Gen campaign performance.
+
+If the page shows **You don't have access to campaigns for this foundation.**, your access to campaigns does not cover the foundation selected in the context picker.
+
+## Related
+
+- [Google campaign settings](../google-campaign-settings/) — settings for Google Ads campaigns on the Implement tab
+- [LinkedIn budget, targeting and ad variants](../linkedin-campaign-settings/) — settings for LinkedIn campaigns
+- [Events campaign event and audience](../events-campaign-audience/) — pick the event and build its audience
+- [Newsletter campaigns](../newsletter-campaigns/) — plan and stage a newsletter issue
+- [Campaign Impact](../campaign-impact/) — see how the foundation's marketing performs

@@ -1,12 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import express, { Router } from 'express';
+import { Router } from 'express';
 
 import { ProjectController } from '../controllers/project.controller';
 import { ProjectParticipatingOrgsController } from '../controllers/project-participating-orgs.controller';
 import { requireExecutiveOrLFStaff } from '../middleware/require-dashboard-access.middleware';
 import { requireProjectParticipatingOrgsAccess } from '../middleware/require-project-participating-orgs-access.middleware';
+import { uploadBodyParser } from '../middleware/upload-body.middleware';
 
 const router = Router();
 
@@ -58,9 +59,7 @@ router.get('/:uid/sfid', (req, res, next) => projectController.getProjectSfid(re
 router.get('/:uid/documents', (req, res, next) => projectController.getProjectDocuments(req, res, next));
 router.post('/:uid/documents', (req, res, next) => projectController.createProjectDocument(req, res, next));
 // Upload a file document — receives raw binary, BFF forwards multipart/form-data to upstream
-router.post('/:uid/documents/upload', express.raw({ type: '*/*', limit: '100mb' }), (req, res, next) =>
-  projectController.uploadProjectDocument(req, res, next)
-);
+router.post('/:uid/documents/upload', uploadBodyParser, (req, res, next) => projectController.uploadProjectDocument(req, res, next));
 // Stream a project document file binary back to the browser with Content-Disposition.
 router.get('/:uid/documents/:documentId/download', (req, res, next) => projectController.downloadProjectDocument(req, res, next));
 router.patch('/:uid/documents/:documentId', (req, res, next) => projectController.updateProjectDocument(req, res, next));

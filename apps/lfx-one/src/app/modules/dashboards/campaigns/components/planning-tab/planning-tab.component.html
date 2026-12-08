@@ -716,6 +716,19 @@
             </button>
           }
         </div>
+        <!-- The Google campaign types the brief writes copy for (#6828). Search is always planned: it carries the
+             brief's keywords and targeting. -->
+        @if (isPlatformSelected('google-ads')) {
+          <fieldset class="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-4" data-testid="planning-google-types">
+            <legend class="mb-2 text-xs font-medium text-gray-700">Google campaign types</legend>
+            <lfx-ui-checkbox
+              label="Search (always planned: it carries the keywords and targeting)"
+              [checked]="true"
+              [disabled]="true"
+              data-testid="planning-google-type-search" />
+            <lfx-ui-checkbox label="Demand Gen" [(checked)]="planDemandGen" data-testid="planning-google-type-demand-gen" />
+          </fieldset>
+        }
       </div>
     }
 
@@ -892,6 +905,19 @@
             <span class="text-amber-800" data-testid="planning-registration-url-missing">
               This brief has no registration URL, and campaigns can't be created without one. Select Edit Brief and enter it under Registration URL.
             </span>
+          }
+        </div>
+      }
+      <!-- A typed URL for an edition that has already run still gives a full brief (#6819). Said here,
+           outside the paid strip, so an event email's review says it too. A warning, not a block. -->
+      @if (eventAlreadyStarted() && eventDetails(); as details) {
+        <div class="mt-1 pl-7 text-xs text-amber-800" data-testid="planning-past-edition">
+          This brief is for an edition that has already started{{ details.dates ? ' (' + details.dates + ')' : '' }}.
+          <!-- A saved brief's event can't be changed (see the note below), so it points at New Brief, not the URL. -->
+          @if (editingExistingBrief()) {
+            To plan the upcoming edition, select New Brief.
+          } @else {
+            To plan the next one, check that the event URL is for the upcoming edition.
           }
         </div>
       }
@@ -1533,7 +1559,7 @@
               ariaLabel="Copy ad copy to clipboard"
               data-testid="planning-copy-ad-copy-btn" />
           </div>
-          <pre class="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 p-4 font-mono text-xs text-gray-800">{{ copyBuffer() }}</pre>
+          <pre class="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 p-4 font-mono text-xs text-gray-800">{{ briefCopyText() }}</pre>
         </div>
       }
 

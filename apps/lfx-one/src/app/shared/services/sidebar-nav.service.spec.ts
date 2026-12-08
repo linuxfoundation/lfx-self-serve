@@ -18,9 +18,10 @@ import {
   MENTORSHIP_ENABLED_FLAG,
   ORG_LENS_EMPLOYEE_VIEW_HIDDEN_PAGES,
 } from '@lfx-one/shared/constants';
-import { Lens, SidebarMenuItem } from '@lfx-one/shared/interfaces';
+import { CdpCompanyNavContext, Lens, SidebarMenuItem } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
+import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { LensService } from '@services/lens.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
@@ -46,6 +47,8 @@ describe('SidebarNavService', () => {
   const lfStaff = signal(false);
   const impersonating = signal(false);
   const orgSegment = signal<string | null>(null);
+  // Null off CDP routes, which is every test but the CDP navigation one.
+  const cdpContext = signal<CdpCompanyNavContext | null>(null);
   const akritesEnabled = signal(false);
   const formationEnabled = signal(false);
   const activeProjectStage = signal<string | null>(null);
@@ -105,6 +108,7 @@ describe('SidebarNavService', () => {
     lfStaff.set(false);
     impersonating.set(false);
     orgSegment.set(null);
+    cdpContext.set(null);
     akritesEnabled.set(false);
     formationEnabled.set(false);
     activeProjectStage.set(null);
@@ -151,6 +155,7 @@ describe('SidebarNavService', () => {
           },
         },
         { provide: LensService, useValue: { activeLens, menuLens: computed(() => menuLensPreview() ?? activeLens()) } },
+        { provide: CdpCompanyContextService, useValue: { context: cdpContext } },
         {
           provide: PersonaService,
           useValue: {
@@ -735,6 +740,35 @@ describe('SidebarNavService', () => {
     expect(labels(sectionItems(items, 'Company Engagement'))).not.toContain('Crowdfunding');
   });
 
+  it('drops Meetings, Groups and ROI Metrics in roll-up mode, closing Company Engagement on Training & Certification', () => {
+    activeLens.set('org');
+    orgSegment.set('family-0014100000RootAAAA');
+    selectedOrgUid.set('family-0014100000RootAAAA');
+
+    const items = TestBed.inject(SidebarNavService).sidebarItems();
+    const engagement = labels(sectionItems(items, 'Company Engagement'));
+
+    expect(findByLink(items, '/company/family-0014100000RootAAAA/memberships')).toBeDefined();
+    expect(engagement).not.toContain('Meetings');
+    expect(engagement).not.toContain(COMMITTEE_LABEL.plural);
+    expect(engagement[engagement.length - 1]).toBe('Training & Certification');
+    expect(labels(items)).not.toContain('ROI Metrics');
+    for (const page of ['meetings', 'groups', 'roi']) {
+      expect(findByLink(items, `/company/family-0014100000RootAAAA/${page}`)).toBeUndefined();
+    }
+  });
+
+  it('keeps Meetings, Groups and ROI Metrics for a concrete organization', () => {
+    activeLens.set('org');
+    selectedOrgUid.set('0014100000MgaAAAAA');
+
+    const items = TestBed.inject(SidebarNavService).sidebarItems();
+    const engagement = labels(sectionItems(items, 'Company Engagement'));
+
+    expect(engagement.slice(-2)).toEqual(['Meetings', COMMITTEE_LABEL.plural]);
+    expect(labels(items)).toContain('ROI Metrics');
+  });
+
   it('keeps Company Profile for a concrete organization', () => {
     activeLens.set('org');
     selectedOrgUid.set('0014100000MgaAAAAA');
@@ -766,7 +800,8 @@ describe('SidebarNavService', () => {
       expect.objectContaining({ label: 'EasyCLA', icon: 'fa-light fa-file-signature', testId: 'sidebar-org-easycla', dividerBefore: true })
     );
     expect(easycla?.isSection).toBeFalsy();
-    expect(itemLabels.indexOf('EasyCLA')).toBe(itemLabels.indexOf('Company Engagement') + 1);
+    // ROI Metrics closes the ordinary pages; the org-admin divider opens on EasyCLA (#6682).
+    expect(itemLabels.indexOf('EasyCLA')).toBe(itemLabels.indexOf('ROI Metrics') + 1);
     expect(itemLabels.indexOf('Company Profile')).toBe(itemLabels.indexOf('EasyCLA') + 1);
     expect(items.find((item) => item.label === 'Company Profile')?.dividerBefore).toBe(false);
     expect(labels(sectionItems(items, 'Company Engagement'))).toEqual([
@@ -798,14 +833,13 @@ describe('SidebarNavService', () => {
     expect(aliased).toEqual([expect.objectContaining({ label: 'EasyCLA', routerLink: '/company/acme-inc/easycla', activeAliases: ['/company/easycla'] })]);
   });
 
-  it('keeps EasyCLA directly above Company Profile and closes the menu with the LF Staff Only section', () => {
+  it('keeps EasyCLA directly above Company Profile, which closes the menu', () => {
     activeLens.set('org');
-    lfStaff.set(true);
 
     const itemLabels = labels(TestBed.inject(SidebarNavService).sidebarItems());
 
     expect(itemLabels.indexOf('Company Profile')).toBe(itemLabels.indexOf('EasyCLA') + 1);
-    expect(itemLabels[itemLabels.length - 1]).toBe('LF Staff Only');
+    expect(itemLabels[itemLabels.length - 1]).toBe('Company Profile');
   });
 
   describe('a CLA-only company (M3)', () => {
@@ -832,24 +866,22 @@ describe('SidebarNavService', () => {
     });
   });
 
-  it('addresses every Company Lens item to the selected company, with ROI Metrics under LF Staff Only', () => {
+  it('addresses every Company Lens item to the selected company, ROI Metrics among them', () => {
     activeLens.set('org');
-    lfStaff.set(true);
     orgSegment.set('acme-inc');
 
     const items = TestBed.inject(SidebarNavService).sidebarItems();
     const engagement = sectionItems(items, 'Company Engagement');
-    const lfStaffOnly = sectionItems(items, 'LF Staff Only');
     const itemLabels = labels(items);
 
     expect(findByLink(items, '/company/acme-inc/overview')).toEqual(expect.objectContaining({ label: 'Dashboard' }));
-    expect(findByLink(lfStaffOnly, '/company/acme-inc/roi')).toEqual(expect.objectContaining({ label: 'ROI Metrics', testId: 'sidebar-org-roi' }));
+    expect(findByLink(items, '/company/acme-inc/roi')).toEqual(expect.objectContaining({ label: 'ROI Metrics', testId: 'sidebar-org-roi' }));
     expect(findByLink(engagement, '/company/acme-inc/people')).toEqual(expect.objectContaining({ label: 'People' }));
     // Phase 2 (lfx-self-serve#2743): EasyCLA is addressed like every other Company Lens item.
     expect(findByLink(items, '/company/acme-inc/easycla')).toEqual(expect.objectContaining({ label: 'EasyCLA', testId: 'sidebar-org-easycla' }));
-    const orgLinks = [...items, ...engagement, ...lfStaffOnly].map((item) => item.routerLink).filter((link): link is string => !!link);
+    const orgLinks = [...items, ...engagement].map((item) => item.routerLink).filter((link): link is string => !!link);
     expect(orgLinks.filter((link) => !link.startsWith('/company/acme-inc/'))).toEqual([]);
-    expect(itemLabels[itemLabels.length - 1]).toBe('LF Staff Only');
+    expect(itemLabels[itemLabels.length - 1]).toBe('Company Profile');
     expect(itemLabels.indexOf('Company Profile')).toBe(itemLabels.indexOf('EasyCLA') + 1);
   });
 
@@ -914,7 +946,8 @@ describe('SidebarNavService', () => {
     expect(engagement.slice(-2)).toEqual([COMMITTEE_LABEL.plural, 'Crowdfunding']);
   });
 
-  describe('the LF Staff Only section', () => {
+  // #6682: ROI Metrics is an ordinary Company Lens page, open to every caller the lens admits.
+  describe('ROI Metrics', () => {
     const ROI_LINK = '/company/acme-inc/roi';
 
     beforeEach(() => {
@@ -922,23 +955,42 @@ describe('SidebarNavService', () => {
       orgSegment.set('acme-inc');
     });
 
-    it('is shown to LF staff, closing the menu with ROI Metrics inside', () => {
-      lfStaff.set(true);
-      const items = TestBed.inject(SidebarNavService).sidebarItems();
+    it('sits at the top level, below Company Engagement and above EasyCLA', () => {
+      const itemLabels = labels(TestBed.inject(SidebarNavService).sidebarItems());
 
-      expect(items[items.length - 1]).toEqual(expect.objectContaining({ label: 'LF Staff Only', isSection: true }));
-      expect(findByLink(sectionItems(items, 'LF Staff Only'), ROI_LINK)).toEqual(expect.objectContaining({ label: 'ROI Metrics' }));
+      expect(itemLabels.indexOf('ROI Metrics')).toBe(itemLabels.indexOf('Company Engagement') + 1);
+      expect(itemLabels.indexOf('ROI Metrics')).toBe(itemLabels.indexOf('EasyCLA') - 1);
+      expect(itemLabels.filter((label) => label.includes('Staff'))).toEqual([]);
     });
 
-    it('is hidden from callers who are not LF staff', () => {
-      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('LF Staff Only');
+    it('is shown to a caller who is not LF staff', () => {
+      expect(findByLink(TestBed.inject(SidebarNavService).sidebarItems(), ROI_LINK)).toEqual(expect.objectContaining({ label: 'ROI Metrics' }));
     });
 
-    it('is hidden from a session acting as another user, even when that user is LF staff', () => {
+    it('is shown to a session acting as another user', () => {
       lfStaff.set(true);
       impersonating.set(true);
 
-      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('LF Staff Only');
+      expect(findByLink(TestBed.inject(SidebarNavService).sidebarItems(), ROI_LINK)).toEqual(expect.objectContaining({ label: 'ROI Metrics' }));
+    });
+
+    it('keeps that place on a CDP company page, greyed rather than linked', () => {
+      cdpContext.set({
+        cdpId: 'cdp-0001',
+        settled: true,
+        page: {
+          state: 'ok',
+          company: { cdpId: 'cdp-0001', name: 'Acme Motors' },
+          sections: [{ key: 'overview', state: 'on' }],
+        },
+      } as CdpCompanyNavContext);
+
+      const items = TestBed.inject(SidebarNavService).sidebarItems();
+      const itemLabels = labels(items);
+
+      expect(itemLabels.indexOf('ROI Metrics')).toBe(itemLabels.indexOf('Company Engagement') + 1);
+      expect(itemLabels.indexOf('ROI Metrics')).toBe(itemLabels.indexOf('EasyCLA') - 1);
+      expect(items.find((item) => item.label === 'ROI Metrics')).toEqual(expect.objectContaining({ disabled: true, testId: 'sidebar-cdp-off-roi' }));
     });
   });
 

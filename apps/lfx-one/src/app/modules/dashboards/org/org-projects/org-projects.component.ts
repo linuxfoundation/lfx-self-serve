@@ -6,6 +6,7 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { FormControl, FormGroup } from '@angular/forms';
 import { ActivatedRoute, Params, Router, RouterLink } from '@angular/router';
 import {
+  CDP_COMPANY_SECTION_META,
   DEFAULT_ORG_PROJECTS_PAGE_SIZE,
   DEFAULT_ORG_PROJECTS_SORT_DIR,
   DEFAULT_ORG_PROJECTS_SORT_FIELD,
@@ -101,6 +102,7 @@ import { OrgLensNavigationService } from '@shared/services/org-lens-navigation.s
 import { OrgLensOrgScopeService } from '@shared/services/org-lens-org-scope.service';
 import { OrgLensProjectsService } from '@shared/services/org-lens-projects.service';
 import { OrgLensViewModeService } from '@shared/services/org-lens-view-mode.service';
+import { OrgOverviewCompanyService } from '@shared/services/org-overview-company.service';
 import { OrgRoleGrantsService } from '@shared/services/org-role-grants.service';
 import { orgScopeQueryParams, readOrgScope, syncOrgScopeWithUrl } from '@shared/utils/org-scope-url.util';
 import { readOrgTeamMembers, syncOrgTeamMembersWithUrl } from '@shared/utils/org-team-members-url.util';
@@ -149,6 +151,14 @@ export class OrgProjectsComponent {
   private readonly messageService = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly emptyState = inject(OrgLensEmptyStateService);
+  /** The company on screen: the selected account, or a CDP company (`/company/{CDP id}/projects`, lfx-self-serve#6610). */
+  private readonly lensCompany = inject(OrgOverviewCompanyService);
+
+  /**
+   * A CDP company's Projects page: LF staff only, read-only, the default list. No workspace, Add Project, row menu,
+   * Employees filter, More filters or project detail page; the CDP shell decides whether the page renders at all.
+   */
+  protected readonly isCdp: Signal<boolean> = this.lensCompany.isCdp;
 
   // Configuration
   protected readonly pageSizeOptions = [...ORG_PROJECTS_PAGE_SIZE_OPTIONS];
@@ -264,10 +274,13 @@ export class OrgProjectsComponent {
         }
   );
 
-  protected readonly companyName = computed(() => this.accountContext.selectedAccount()?.accountName ?? '');
-  protected readonly hasCompany = computed(() => !!this.accountContext.selectedAccount()?.uid);
-  protected readonly isRollUp = this.accountContext.isRollUp;
-  protected readonly description = computed(() => (this.isRollUp() ? ORG_PROJECTS_ROLL_UP_PAGE_DESCRIPTION : ORG_PROJECTS_PAGE_DESCRIPTION));
+  protected readonly companyName = computed(() => this.lensCompany.company().name);
+  protected readonly hasCompany = computed(() => !!this.lensCompany.company().lensKey);
+  protected readonly isRollUp: Signal<boolean> = computed(() => !this.isCdp() && this.accountContext.isRollUp());
+  protected readonly description = computed(() => {
+    if (this.isCdp()) return CDP_COMPANY_SECTION_META.projects.description;
+    return this.isRollUp() ? ORG_PROJECTS_ROLL_UP_PAGE_DESCRIPTION : ORG_PROJECTS_PAGE_DESCRIPTION;
+  });
   private readonly organizations = computed<readonly OrgLensRowOrganization[] | null>(() => this.initOrganizations());
   private readonly pickedCompany = computed(() => this.formValue().company ?? '');
   protected readonly company: Signal<string | null> = computed(() => this.initCompany());
@@ -279,13 +292,14 @@ export class OrgProjectsComponent {
   private readonly rollUpOrgScope: Signal<OrgLensOrgScope | null> = this.initRollUpOrgScope();
   protected readonly orgScopeInfo: Signal<OrgLensOrgScope | null | undefined> = computed(() => (this.isRollUp() ? this.rollUpOrgScope() : undefined));
   protected readonly orgScopeNote: Signal<string> = computed(() => this.initOrgScopeNote());
-  // Spec 053 — the page-level state replacing the page, or null when the page renders (FR-016).
-  protected readonly pageState = this.emptyState.pageState;
-  protected readonly hasPageState = this.emptyState.hasPageState;
+  // Spec 053 — the page-level state replacing the page, or null when the page renders (FR-016). A CDP company has no
+  // company-selection state: its shell has already decided the page renders.
+  protected readonly pageState = computed(() => (this.isCdp() ? null : this.emptyState.pageState()));
+  protected readonly hasPageState = computed(() => this.pageState() !== null);
   protected readonly correlationId = this.orgRoleGrants.correlationId;
-  protected readonly orgContextLoaded = computed(() => this.hasPageState() || this.emptyState.pageReady());
+  protected readonly orgContextLoaded = computed(() => this.isCdp() || this.hasPageState() || this.emptyState.pageReady());
   // The header names the organization only once the content renders, never beside a page-level state (#2961).
-  protected readonly contentVisible = computed(() => this.emptyState.pageReady() && !this.hasPageState());
+  protected readonly contentVisible = computed(() => this.isCdp() || (this.emptyState.pageReady() && !this.hasPageState()));
 
   protected readonly sortField = computed<OrgProjectsSortField>(() => this.initSortField());
   protected readonly sortDir = computed<SortDirection>(() => this.initSortDir());
@@ -322,8 +336,12 @@ export class OrgProjectsComponent {
    * Loading the page stays a pure read for non-roster editors (server `resolveCanEdit`).
    */
   /** All employee view: a read-only summary with no people, so no workspace editing and no Employees filter (the server redacts the people regardless). */
-  protected readonly isEmployeeView = this.viewMode.isEmployeeView;
-  protected readonly canManageWorkspaces = computed(() => this.orgEditAccess.canEditSelected() && !this.isEmployeeView() && !this.isRollUp());
+  protected readonly isEmployeeView: Signal<boolean> = computed(() => !this.isCdp() && this.viewMode.isEmployeeView());
+  /** No Employees filter: the all employee view and a CDP company both serve anonymous people only. */
+  protected readonly hidesEmployees: Signal<boolean> = computed(() => this.isEmployeeView() || this.isCdp());
+  protected readonly canManageWorkspaces = computed(() => this.orgEditAccess.canEditSelected() && !this.isEmployeeView() && !this.isRollUp() && !this.isCdp());
+  /** A CDP company has one derived workspace and no way to add more; the selector shows its name, disabled. */
+  protected readonly cdpWorkspaceName = DEFAULT_ORG_PROJECTS_WORKSPACE_NAME;
   protected readonly canAddProjects = computed(() => this.canManageWorkspaces() && !!this.selectedWorkspace() && !this.loading() && !this.error());
   protected readonly addProjectDisabledReason = computed(() => this.initAddProjectDisabledReason());
   protected readonly selectedAddProjectCount = computed(() => this.addProjectsFormValue().projects?.length ?? 0);
@@ -378,13 +396,21 @@ export class OrgProjectsComponent {
     // A pick changes which projects an Employees filter matches, so it starts again on page 1, as the filters do.
     syncOrgScopeWithUrl(this.scopeForm.controls.orgScope, this.route, this.router, { page: null });
     syncOrgTeamMembersWithUrl(this.scopeForm.controls.teamMembers, this.route, this.router, { page: null });
-    // The all employee view has no Employees filter: clear a selection that arrived by link, in the form and the URL.
-    toObservable(this.isEmployeeView)
+    // No Employees filter here (all employee view, CDP company): clear a selection that arrived by link, in the form and the URL.
+    toObservable(this.hidesEmployees)
       .pipe(filter(Boolean), takeUntilDestroyed())
       .subscribe(() => {
         if (this.filterForm.controls.employees.value.length > 0) {
           this.filterForm.controls.employees.setValue([]);
         }
+      });
+    // A CDP company's page shows the Employees control disabled: it lists people, which the page never carries.
+    toObservable(this.isCdp)
+      .pipe(takeUntilDestroyed())
+      .subscribe((cdp) => {
+        const employees = this.filterForm.controls.employees;
+        if (cdp) employees.disable({ emitEvent: false });
+        else employees.enable({ emitEvent: false });
       });
     // Filter changes (foundation / employees) write through to the URL and reset to page 1.
     this.filterForm.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => {
@@ -557,7 +583,7 @@ export class OrgProjectsComponent {
       if (!this.isStillSelectedAccount(accountUid)) {
         return;
       }
-      this.mergeWorkspace({ ...updated, name: updated.name || workspace.name });
+      this.mergeWorkspace({ ...updated, name: updated.name || workspace.name }, workspace.id);
       this.reload.update((n) => n + 1);
       this.addProjectsDialogOpen.set(false);
     } catch {
@@ -864,12 +890,13 @@ export class OrgProjectsComponent {
   // Private initializers
   private initWorkspaces(): Signal<unknown> {
     const account$ = toObservable(
-      computed(() => ({ account: this.accountContext.selectedAccount(), rollUp: this.isRollUp(), _reload: this.workspaceReload() }))
+      computed(() => ({ account: this.accountContext.selectedAccount(), rollUp: this.isRollUp(), cdp: this.isCdp(), _reload: this.workspaceReload() }))
     );
     return toSignal(
       account$.pipe(
-        switchMap(({ account, rollUp }) => {
-          if (!account?.uid || rollUp) {
+        switchMap(({ account, rollUp, cdp }) => {
+          // A CDP company has no workspaces (they are stored per company account): the read-only default list only.
+          if (cdp || !account?.uid || rollUp) {
             this.workspaces.set([...DEFAULT_ORG_PROJECTS_WORKSPACES]);
             this.workspaceError.set(false);
             return of(null);
@@ -896,6 +923,7 @@ export class OrgProjectsComponent {
   private initResponse(): Signal<OrgLensProjectsResponse | null> {
     const account$ = toObservable(
       computed(() => ({
+        lens: this.lensCompany.company(),
         account: this.accountContext.selectedAccount(),
         workspace: this.selectedWorkspace(),
         workspaceError: this.workspaceError(),
@@ -910,7 +938,15 @@ export class OrgProjectsComponent {
     );
     return toSignal(
       account$.pipe(
-        switchMap(({ account, workspace, workspaceError, workspaceLoading, _workspaces, orgScope, teamMembers, rollUp, company }) => {
+        switchMap(({ lens, account, workspace, workspaceError, workspaceLoading, _workspaces, orgScope, teamMembers, rollUp, company }) => {
+          // A CDP company: the default list, keyed by its CDP id. The client service sends no account-only parameter for it.
+          if (lens.kind === 'cdp') {
+            if (!lens.lensKey) {
+              this.projectsLoading.set(false);
+              return of(null);
+            }
+            return this.readProjects(lens.lensKey, this.projectsService.getProjects(lens.lensKey, lens.name, [], DEFAULT_ORG_SCOPE, DEFAULT_ORG_TEAM_MEMBERS));
+          }
           if (rollUp && account?.uid) {
             return this.readProjects(
               account.uid,
@@ -1160,6 +1196,23 @@ export class OrgProjectsComponent {
   }
 
   private initTableEmptyState(): OrgProjectsEmptyState {
+    if (this.isCdp()) {
+      // A read-only default list: nothing to add, and the foundation filter is the only filter.
+      return (this.response()?.projects.length ?? 0) === 0
+        ? {
+            icon: 'fa-light fa-folder-open',
+            title: 'No projects with activity yet',
+            subtitle: 'Linux Foundation projects will appear here once this company has activity in them.',
+          }
+        : {
+            icon: 'fa-light fa-filter-slash',
+            title: 'No results for filters',
+            subtitle: 'Clear your filters to see every project.',
+            ctaLabel: 'Reset filters',
+            ctaIcon: 'fa-light fa-rotate-left',
+            action: 'resetFilters',
+          };
+    }
     const rollUp = this.isRollUp();
     const workspace = rollUp ? null : this.selectedWorkspace();
     if (workspace && !this.isCanonicalDefaultWorkspace(workspace) && workspace.projectSlugs.length === 0) {
@@ -1252,9 +1305,9 @@ export class OrgProjectsComponent {
     // event attendance attributed to every project in a foundation, which would match nearly every row.
     // Unknown ids (stale links, or maintainer-only people while roles are unavailable) stay in the
     // predicate and match nothing, so a selection never widens the list or the CSV export.
-    // The all employee view has no Employees picker and its rosters are anonymised, so a real member id from a shared link
-    // matches nothing: the filter is ignored there rather than emptying the table and the CSV.
-    const employees = this.isEmployeeView() ? [] : (this.formValue().employees ?? []);
+    // The all employee view and a CDP company have no Employees picker and their rosters are anonymised, so a real member
+    // id from a shared link matches nothing: the filter is ignored there rather than emptying the table and the CSV.
+    const employees = this.hidesEmployees() ? [] : (this.formValue().employees ?? []);
     return all
       .filter((p) => foundation === ORG_PROJECTS_ALL_FOUNDATIONS_FILTER || p.foundation.slug === foundation)
       .filter((p) => employees.length === 0 || [...p.maintainers, ...p.contributors].some((person) => employees.includes(person.id)));
@@ -1398,9 +1451,15 @@ export class OrgProjectsComponent {
     if (!account?.uid || !workspace) {
       return;
     }
+    const accountUid = account.uid;
     try {
-      const { workspace: updated } = await firstValueFrom(this.projectsService.removeProjectFromWorkspace(account.uid, workspace.id, slug));
-      this.mergeWorkspace({ ...updated, name: updated.name || workspace.name });
+      const { workspace: updated } = await firstValueFrom(this.projectsService.removeProjectFromWorkspace(accountUid, workspace.id, slug));
+      // A writer can switch company while the request runs, and the next company's list carries the same synthetic
+      // default id, so merging now would replace that company's workspace with this one's.
+      if (!this.isStillSelectedAccount(accountUid)) {
+        return;
+      }
+      this.mergeWorkspace({ ...updated, name: updated.name || workspace.name }, workspace.id);
       this.reload.update((n) => n + 1);
     } catch {
       this.messageService.add({
@@ -1411,8 +1470,24 @@ export class OrgProjectsComponent {
     }
   }
 
-  private mergeWorkspace(workspace: OrgProjectsWorkspace): void {
-    this.workspaces.update((list) => list.map((item) => (item.id === workspace.id ? workspace : item)));
+  /**
+   * Replaces the workspace an edit was requested for. `replacesId` is that workspace's id before the edit: for a writer shown
+   * the synthetic default, the server creates the real default and answers with its UUID, so the answer's own id would match
+   * nothing in the list and the next edit would send the synthetic id again.
+   */
+  private mergeWorkspace(workspace: OrgProjectsWorkspace, replacesId: OrgProjectsWorkspaceId = workspace.id): void {
+    this.workspaces.update((list) => {
+      if (list.some((item) => item.id === replacesId)) {
+        return list.map((item) => (item.id === replacesId ? workspace : item));
+      }
+      // The first edit of the synthetic default already swapped that row to the real default's id, so a second edit
+      // still in flight no longer finds the synthetic id. Match the canonical default row by name, as the server does.
+      if (replacesId === DEFAULT_ORG_PROJECTS_WORKSPACE_ID) {
+        const target = list.find((item) => this.isCanonicalDefaultWorkspace(item));
+        return target ? list.map((item) => (item === target ? workspace : item)) : list;
+      }
+      return list;
+    });
   }
 
   private mapAddableOptions(results: OrgLensProjectSearchResult[]): AddableProjectOption[] {

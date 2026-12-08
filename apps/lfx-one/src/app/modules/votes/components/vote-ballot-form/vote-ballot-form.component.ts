@@ -20,7 +20,14 @@ import {
   VoteLinkBallot,
   VoteLinkBallotState,
 } from '@lfx-one/shared/interfaces';
-import { buildCommentResponses, getCommentPromptsData, isRankedPollType, rankedAnswerChoices, reconcileCommentFormControls } from '@lfx-one/shared/utils';
+import {
+  buildCommentResponses,
+  buildMeekStvSeatNote,
+  getCommentPromptsData,
+  isRankedPollType,
+  rankedAnswerChoices,
+  reconcileCommentFormControls,
+} from '@lfx-one/shared/utils';
 import { CodePointLengthPipe } from '@pipes/code-point-length.pipe';
 import { CheckboxModule } from 'primeng/checkbox';
 
@@ -65,6 +72,8 @@ export class VoteBallotFormComponent {
   protected readonly rankingLocked: Signal<boolean> = computed(() => this.abstain() || this.submitting());
   protected readonly questions: Signal<PollQuestion[]> = computed(() => this.ballot().poll_questions ?? []);
   protected readonly isRankedPoll: Signal<boolean> = computed(() => isRankedPollType(this.ballot().poll_type));
+  /** Meek STV ballots say how many seats are being filled (#6669); null for other methods or an unknown count. */
+  protected readonly seatNote: Signal<string | null> = computed(() => buildMeekStvSeatNote(this.ballot().poll_type, this.ballot().num_winners));
   /** Only named recorded ballots may prefill answers; private ballots retain their existing non-prefill policy. */
   protected readonly preservesRecordedChoices: Signal<boolean> = computed(() => !!this.prefill()?.already_voted && this.ballot().pseudo_anonymity === false);
   protected readonly allowAbstain: Signal<boolean> = computed(() => !!this.ballot().allow_abstain);

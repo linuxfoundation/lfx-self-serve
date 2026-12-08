@@ -135,6 +135,8 @@ export interface GoogleChannelBudgetShare {
   pct: number;
   /** The channel's daily budget: the total × `pct` / 100, rounded to the cent. */
   budgetUsd: number;
+  /** What the channel spends over the flight: `budgetUsd` × the flight's days, rounded to the cent; null when the flight length or the daily budget is unusable (#6823). */
+  flightTotalUsd: number | null;
 }
 
 /** One Google type's settled create in a multi-type create: its outcome, its label, and whether a job started. */
@@ -214,6 +216,17 @@ export interface GoogleEventDayRange {
   start: number;
   end: number;
   wraps: boolean;
+}
+
+/** What `fitGoogleDescriptions` needs besides the lines (#6794). */
+export interface GoogleDescriptionFitOptions {
+  maxWidth: number;
+  /** The fewest descriptions the ad must keep (Search 2, Demand Gen its own minimum). */
+  minLines: number;
+  /** A character's width (Google's display width for Google lines); UTF-16 units when absent. */
+  charWidth?: (char: string) => number;
+  /** The event's days, to check the dates each fitted line names; `null` or absent when unknown. */
+  eventDays?: GoogleEventDayRange | null;
 }
 
 export type DateRangeOption = 7 | 14 | 30;
@@ -779,6 +792,12 @@ export type CampaignSSEEventType =
 export interface CampaignBriefRequest {
   url: string;
   platforms?: CampaignPlatform[];
+  /**
+   * The Google campaign types the brief plans copy for, when `platforms` includes `google-ads` (#6828, Google Ads
+   * reviewer A1). Absent means both, as before this field existed. Search is always planned: it carries the brief's
+   * keywords and targeting. See `googleBriefCampaignTypes` for how the server reads it.
+   */
+  googleCampaignTypes?: GoogleBriefCampaignType[];
   /**
    * Which delivery channel the brief is for. Absent means `paid-marketing`.
    *
@@ -8931,6 +8950,16 @@ export interface CampaignIndexDoc {
    */
   max_cpc_bid?: number;
   /**
+   * The budget campaign-service recorded for this campaign: the create's, then whatever the budget
+   * lever set, in whole units of the currency the platform budgets in: USD for LinkedIn and Reddit,
+   * the ad account's own currency for Google Ads, Meta, Microsoft Advertising and X. Indexed from campaign-service v1.0.49
+   * (lfx-v2-campaign-service#712), together with `budget_type` or not at all. ABSENT on a document
+   * indexed before that release, or when the service recorded no budget.
+   */
+  budget_amount?: number;
+  /** The pacing of `budget_amount`. Typed `string` because it is read from the index, which this app does not control. */
+  budget_type?: string;
+  /**
    * `true` when campaign-service bound this campaign by adopting it rather than creating it
    * (lfx-v2-campaign-service#366), ABSENT otherwise — never `false`. Absent also means "not
    * recorded": a deployment before #366, or a campaign adopted before the marker existed on its
@@ -8964,6 +8993,9 @@ export interface CampaignIndexDoc {
    */
   created_at?: string;
 }
+
+/** The brief-campaign index fields `campaignReusedCampaignNote` reads to describe a campaign a create handed back (#6833). */
+export type CampaignReusedNoteSource = Pick<CampaignIndexDoc, 'platform' | 'platform_campaign_id' | 'created_at' | 'status' | 'budget_amount' | 'budget_type'>;
 
 /**
  * The labels that tell a brief's several campaigns on one platform apart, as display text: the Google
@@ -10110,6 +10142,12 @@ export type CampaignBiddingDrafts = Partial<Record<CampaignBiddingPlatform, Camp
  * else will. The answer itself travels separately (`biddingEnabled`).
  */
 export type CampaignCapabilityReadState = 'unknown' | 'pending' | 'ready' | 'failed';
+
+/**
+ * A Google campaign type the Plan step can plan copy for (#6828): `search` is the Google Search block
+ * (`google_search`) and `demand-gen` the Demand Gen block (`google_display`). Performance Max is not one yet.
+ */
+export type GoogleBriefCampaignType = 'search' | 'demand-gen';
 
 /** The Google channels a brief's copy plans, as the Implement tab's channel boxes take them (#6655). */
 export interface GoogleBriefChannelSeed {

@@ -4,7 +4,7 @@ description: View the Credly-backed LFX credentialing badges you have earned acr
 audience: [all]
 product_area: Badges
 tags: [badges, credentials, achievements, certifications, credly]
-last_updated: 2026-10-29
+last_updated: 2026-11-30
 intercom_collection: Badges
 ---
 
@@ -31,5 +31,5 @@ Go to **app.lfx.dev**, open the **Me** lens, and select **Badges** under **Educa
 
 - [View Your Badges](./view-your-badges/) — what each card shows and how to filter, accept, and share badges
 - [Badges FAQ](./faq/) — common questions about visibility, sharing, and missing badges
-- [Profile](../profile/) — your profile overview and account details
+- [Profile](../profile/) — your profile page and public profile
 - [Trainings](../trainings/) — training enrollments that may lead to badge awards

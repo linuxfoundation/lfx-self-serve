@@ -101,7 +101,10 @@ function fetchRunLogs(runId) {
   if (jobs.length === 0) throw new Error(`Run ${runId} has no Frontend Tests jobs.`);
   const failed = jobs.filter(([, conclusion]) => conclusion !== 'success');
   if (failed.length > 0) throw new Error(`Run ${runId} has ${failed.length} Frontend Tests job(s) that did not succeed; use a green run.`);
-  return { logs: jobs.map(([id]) => gh(`repos/${REPO}/actions/jobs/${id}/logs`)), source: run.html_url, sha: run.head_sha };
+  // Job logs carry Vitest's ANSI colours, which current gh refuses to print without this flag;
+  // parseVitestFileLines strips them.
+  const logs = jobs.map(([id]) => gh('--allow-escape-sequences', `repos/${REPO}/actions/jobs/${id}/logs`));
+  return { logs, source: run.html_url, sha: run.head_sha };
 }
 
 function readLogDir(directory) {

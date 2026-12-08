@@ -20,7 +20,7 @@ const accessCheck = new AccessCheckService();
  * target's identity, and CDP access must not follow a target into a "view as" session.
  * An authorizer failure is `unverifiable`, never `out`, so the caller sees "could not verify".
  *
- * Shared by the `requireCdpAudience` route gate, the Overview key resolver, the `/availability` answer and the
+ * Shared by the `requireCdpAudience` route gate, the CDP key resolver (Overview, Projects), the `/availability` answer and the
  * Participating Companies links.
  */
 export async function resolveCdpAudience(req: Request): Promise<CdpAudienceAnswer> {

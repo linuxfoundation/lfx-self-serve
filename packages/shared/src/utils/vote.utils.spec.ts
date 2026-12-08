@@ -41,6 +41,7 @@ import {
   buildCreateVoteRequest,
   buildDraftUpdateVoteRequest,
   buildDraftVoteRequest,
+  buildMeekStvSeatNote,
   buildRankedOverviewOutcome,
   buildRankedQuestionViews,
   buildUpdateVoteRequest,
@@ -61,6 +62,11 @@ import {
   computeVoteRowParticipation,
   countEligibleVoters,
   countVoteParticipationByStatus,
+  eligibleVoterMinimum,
+  meekStvSeatsOptionsMessage,
+  meekStvSeatsOptionsShortfall,
+  parseMeekStvSeats,
+  resolveMeekStvSeats,
   countVoteVotersByStatus,
   getRecentCommentResponses,
   getVoteVisibilityRules,
@@ -89,6 +95,7 @@ import {
   buildVoteAnswerSummary,
   buildVoteBasicsDefaults,
   formatMajorityRule,
+  formatSeatCount,
   getDefaultVoteCloseDate,
 } from './vote.utils';
 
@@ -109,6 +116,7 @@ function formValue(overrides: Partial<VoteFormValue> = {}): VoteFormValue {
     quorum_percentage_custom: null,
     winning_threshold_percentage: 50,
     winning_threshold_percentage_custom: null,
+    num_winners: 2,
     questions: [{ question: 'Who should join?', response_type: 'single', options: ['Alice', 'Bob'] }],
     commentPrompts: [],
     ...overrides,
@@ -493,7 +501,7 @@ describe('parseVoteMethodParam (#2921)', () => {
     ['condorcet_irv', PollType.CONDORCET_IRV],
     ['instant_runoff_vote', PollType.INSTANT_RUNOFF_VOTE],
     ['majority', PollType.MAJORITY],
-    ['meek_stv', PollType.GENERIC],
+    ['meek_stv', PollType.MEEK_STV],
     ['bogus', PollType.GENERIC],
     [null, PollType.GENERIC],
   ])('%s -> %s', (value, expected) => {
@@ -1837,6 +1845,41 @@ describe('buildRankedQuestionViews', () => {
       const [view] = buildRankedQuestionViews(resultsWith([question(['a', 'b'], { ranked_choice_winner_info: { poll_choices: [] } })]), PollType.MEEK_STV);
       expect(view.outcome).toMatchObject({ kind: 'meek_stv', result: 'none', winnerTexts: [] });
     });
+
+    it.each([
+      [PollType.MEEK_STV, 3, 3],
+      [PollType.MEEK_STV, undefined, null],
+      [PollType.MEEK_STV, 0, null],
+      [PollType.INSTANT_RUNOFF_VOTE, 3, null],
+      [PollType.CONDORCET_IRV, 3, null],
+    ])('sets seatCount for %s with num_winners %j (#6669)', (pollType, numWinners, expected) => {
+      const [view] = buildRankedQuestionViews(resultsWith([question(['a', 'b'], {})]), pollType, numWinners);
+      expect(view.seatCount).toBe(expected);
+    });
+  });
+});
+
+describe('Meek STV seat display (#6669)', () => {
+  it.each([
+    [1, '1 seat'],
+    [3, '3 seats'],
+    [0, null],
+    [-1, null],
+    [null, null],
+    [undefined, null],
+  ])('formatSeatCount(%j) -> %j', (value, expected) => {
+    expect(formatSeatCount(value)).toBe(expected);
+  });
+
+  it.each([
+    [PollType.MEEK_STV, 3, '3 seats are being filled. Rank the options you want elected.'],
+    [PollType.MEEK_STV, 1, '1 seat is being filled. Rank the options you want elected.'],
+    [PollType.MEEK_STV, undefined, null],
+    [PollType.MEEK_STV, 0, null],
+    [PollType.INSTANT_RUNOFF_VOTE, 3, null],
+    [undefined, 3, null],
+  ])('buildMeekStvSeatNote(%j, %j) -> %j', (pollType, seats, expected) => {
+    expect(buildMeekStvSeatNote(pollType, seats)).toBe(expected);
   });
 });
 
@@ -1853,7 +1896,7 @@ describe('buildRankedOverviewOutcome (#6124)', () => {
   });
 
   function view(outcome: RankedOutcome | null, standings: RankedStanding[] = []): RankedQuestionView {
-    return { questionId: 'q1', prompt: 'Pick a chair', ranks: [], choiceDistributions: [], outcome, standings, irvRounds: null };
+    return { questionId: 'q1', prompt: 'Pick a chair', ranks: [], choiceDistributions: [], outcome, standings, irvRounds: null, seatCount: null };
   }
 
   const irv = (overrides: Partial<RankedOutcome> = {}): RankedOutcome => ({
@@ -1911,6 +1954,18 @@ describe('buildRankedOverviewOutcome (#6124)', () => {
       explanation: 'Elected using Meek STV proportional counting.',
       standings: [{ choiceId: 'c', rank: 3, detail: 'Not elected' }],
     });
+  });
+
+  it.each([
+    [2, 'Elected to fill 2 seats using Meek STV proportional counting.'],
+    [1, 'Elected to fill 1 seat using Meek STV proportional counting.'],
+  ])('names %s Meek STV seats in the explanation (#6669)', (seatCount, explanation) => {
+    const meek = { ...view(irv({ kind: 'meek_stv', winnerTexts: ['Option A'] })), seatCount };
+    expect(buildRankedOverviewOutcome(meek)?.explanation).toBe(explanation);
+  });
+
+  it('keeps IRV explanations unchanged when a seat count is present (#6669)', () => {
+    expect(buildRankedOverviewOutcome({ ...view(irv()), seatCount: 3 })?.explanation).toBe('Won a majority of continuing ballots in round 3.');
   });
 
   it('keeps a tie neutral and lists only the rows after the tied options', () => {
@@ -1975,6 +2030,7 @@ describe('buildVoteResultsSummary (#4450)', () => {
     outcome,
     standings: [],
     irvRounds: null,
+    seatCount: null,
     ranks: [1],
     choiceDistributions: Object.entries(counts).map(([choiceId, count]) => ({
       choiceId,
@@ -3550,5 +3606,168 @@ describe('Majority request rules (#6303)', () => {
       buildCreateVoteRequest(formValue({ questions: [{ question: 'Pick', response_type: 'multiple', options: ['A', 'B'] }] }), 'project-uid')
         .poll_questions?.[0]?.type
     ).toBe('multiple_choice');
+  });
+});
+
+describe('Meek STV seats (#6630)', () => {
+  const meek = (overrides: Partial<VoteFormValue> = {}): VoteFormValue =>
+    formValue({
+      poll_type: PollType.MEEK_STV,
+      num_winners: 3,
+      questions: [{ question: 'Who joins the board?', response_type: 'single', options: ['A', 'B', 'C', 'D'] }],
+      ...overrides,
+    });
+
+  it.each([
+    [1, null],
+    [2, 2],
+    [10, 10],
+    [11, null],
+    [2.5, null],
+    ['4', 4],
+    ['', null],
+    [null, null],
+    [undefined, null],
+  ])('parseMeekStvSeats(%j) -> %j', (value, expected) => {
+    expect(parseMeekStvSeats(value)).toBe(expected);
+  });
+
+  it.each([
+    [PollType.MEEK_STV, 3, { num_winners: 3 }],
+    [PollType.MEEK_STV, 11, {}],
+    [PollType.MEEK_STV, null, {}],
+    [PollType.GENERIC, 3, {}],
+    [PollType.MAJORITY, 3, {}],
+    [PollType.INSTANT_RUNOFF_VOTE, 3, {}],
+    [PollType.CONDORCET_IRV, 3, {}],
+  ])('resolveMeekStvSeats for %s with %j', (pollType, numWinners, expected) => {
+    expect(resolveMeekStvSeats(formValue({ poll_type: pollType, num_winners: numWinners }))).toEqual(expected);
+  });
+
+  it.each(voteRequestBuilders)('%s sends num_winners for Meek STV only', (_name, build) => {
+    expect(build(meek(), 'project-uid').num_winners).toBe(3);
+    for (const pollType of [PollType.GENERIC, PollType.MAJORITY, PollType.INSTANT_RUNOFF_VOTE, PollType.CONDORCET_IRV]) {
+      expect(build(meek({ poll_type: pollType }), 'project-uid')).not.toHaveProperty('num_winners');
+    }
+  });
+
+  it.each(voteRequestBuilders)('%s omits an out-of-range seat count', (_name, build) => {
+    expect(build(meek({ num_winners: 11 }), 'project-uid')).not.toHaveProperty('num_winners');
+  });
+
+  it.each([
+    [PollType.CONDORCET_IRV, 5, 3],
+    [PollType.MEEK_STV, 4, 5],
+    [PollType.MEEK_STV, 99, 3],
+    [PollType.MEEK_STV, null, 3],
+    [PollType.GENERIC, 4, null],
+    [PollType.MAJORITY, 4, null],
+    [PollType.INSTANT_RUNOFF_VOTE, 4, null],
+  ])('eligibleVoterMinimum(%s, %j) -> %j', (pollType, numWinners, expected) => {
+    expect(eligibleVoterMinimum(pollType, numWinners)).toBe(expected);
+  });
+
+  it.each([
+    [
+      'every question has more options',
+      2,
+      [
+        ['A', 'B', 'C'],
+        ['X', 'Y', 'Z'],
+      ],
+      [],
+    ],
+    [
+      'options equal to seats fall short',
+      3,
+      [
+        ['A', 'B', 'C', 'D'],
+        ['X', 'Y', 'Z'],
+      ],
+      [2],
+    ],
+    ['blank options do not count', 2, [['A', 'B', ' ', '']], [1]],
+    ['an invalid seat count checks nothing', 1, [['A']], []],
+  ])('meekStvSeatsOptionsShortfall: %s', (_label, seats, optionSets, expected) => {
+    const questions = optionSets.map((options) => ({ question: 'Q', response_type: 'single' as const, options }));
+    expect(meekStvSeatsOptionsShortfall(questions, seats)).toEqual(expected);
+  });
+
+  it.each([
+    [3, [2], 'Seats to fill is 3, so every question needs at least 4 options. Add options to question 2 or lower Seats to fill.'],
+    [2, [1, 3], 'Seats to fill is 2, so every question needs at least 3 options. Add options to questions 1 and 3.'],
+    [2, [], null],
+    [11, [1], null],
+    [2, undefined, null],
+  ])('meekStvSeatsOptionsMessage(%j, %j)', (seats, questionNumbers, expected) => {
+    expect(meekStvSeatsOptionsMessage(seats, questionNumbers)).toBe(expected);
+  });
+
+  describe('drafts', () => {
+    const draftBuilders = [
+      ['buildDraftVoteRequest', buildDraftVoteRequest],
+      ['buildDraftUpdateVoteRequest', buildDraftUpdateVoteRequest],
+    ] as const;
+    const options = (n: number) => Array.from({ length: n }, (_, index) => ({ choice_text: `Option ${index + 1}` }));
+
+    it.each(draftBuilders)('%s pads the placeholder to the seat count', (_name, build) => {
+      expect(build(meek({ num_winners: 4, questions: [] }), 'project-uid').poll_questions).toEqual([
+        { prompt: 'Untitled question', type: 'multiple_choice', choices: options(4) },
+      ]);
+    });
+
+    it.each(draftBuilders)('%s pads a partial question to the seat count, skipping labels already used', (_name, build) => {
+      const request = build(meek({ questions: [{ question: 'Board', response_type: 'single', options: ['Option 2', ''] }] }), 'project-uid');
+      expect(request.poll_questions?.[0]?.choices).toEqual([{ choice_text: 'Option 2' }, { choice_text: 'Option 1' }, { choice_text: 'Option 3' }]);
+    });
+
+    it.each(draftBuilders)('%s pads to two options for an invalid seat count', (_name, build) => {
+      expect(build(meek({ num_winners: 50, questions: [] }), 'project-uid').poll_questions?.[0]?.choices).toEqual(options(2));
+    });
+
+    // ITX keeps the stored count when an invalid one is omitted, then rejects more seats than options.
+    it('pads an edited draft to its stored seat count when the form count is invalid', () => {
+      const question = { question: 'Board', response_type: 'single' as const, options: ['Alice', 'Bob', 'Carol'] };
+      const request = buildDraftUpdateVoteRequest(meek({ num_winners: null, questions: [question] }), 'project-uid', 5);
+
+      expect(request).not.toHaveProperty('num_winners');
+      expect(request.poll_questions?.[0]?.choices?.map((choice) => choice.choice_text)).toEqual(['Alice', 'Bob', 'Carol', 'Option 1', 'Option 2']);
+      expect(buildDraftUpdateVoteRequest(meek({ num_winners: 11, questions: [] }), 'project-uid', 5).poll_questions?.[0]?.choices).toEqual(options(5));
+    });
+
+    it('pads an edited draft to a valid form count rather than its stored one', () => {
+      const request = buildDraftUpdateVoteRequest(meek({ num_winners: 3, questions: [] }), 'project-uid', 5);
+
+      expect(request.num_winners).toBe(3);
+      expect(request.poll_questions?.[0]?.choices).toEqual(options(3));
+    });
+
+    it.each([undefined, null, 0])('pads an edited draft with a stored count of %j to the default', (stored) => {
+      expect(buildDraftUpdateVoteRequest(meek({ num_winners: 50, questions: [] }), 'project-uid', stored).poll_questions?.[0]?.choices).toEqual(options(2));
+    });
+
+    it('drops a padded placeholder on reopen, for Meek STV only', () => {
+      const placeholder: PollQuestion = {
+        question_id: 'q1',
+        prompt: 'Untitled question',
+        type: 'multiple_choice',
+        choices: options(4).map((choice, index) => ({ choice_id: `c${index}`, ...choice })),
+      };
+      const base: Vote = { uid: 'vote-uid', name: 'Board', end_time: '2025-06-01T00:00:00Z', status: PollStatus.DISABLED, project_uid: 'project-uid' };
+      expect(mapVoteToFormValue({ ...base, poll_type: PollType.MEEK_STV, num_winners: 4, poll_questions: [placeholder] }).questions).toEqual([]);
+      expect(mapVoteToFormValue({ ...base, poll_type: PollType.CONDORCET_IRV, poll_questions: [placeholder] }).questions).toHaveLength(1);
+    });
+  });
+
+  describe('hydration', () => {
+    const base: Vote = { uid: 'vote-uid', name: 'Board', end_time: '2025-06-01T00:00:00Z', status: PollStatus.DISABLED, project_uid: 'project-uid' };
+
+    it.each([
+      ['a stored count', 5, 5],
+      ['no stored count', undefined, 2],
+      ['a zero count', 0, 2],
+    ])('hydrates %s', (_label, numWinners, expected) => {
+      expect(mapVoteToFormValue({ ...base, poll_type: PollType.MEEK_STV, num_winners: numWinners }).num_winners).toBe(expected);
+    });
   });
 });

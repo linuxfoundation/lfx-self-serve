@@ -90,7 +90,14 @@ describe('VoteCreateMenuComponent', () => {
       expect(menuItems()).toHaveLength(1);
       expect(menuItems()[0].label).toBe('Vote type');
       expect(rows().map((row) => row.testId)).toEqual(VOTE_METHOD_OPTIONS.map((option) => `vote-create-method-${option.value}`));
-      expect(rows().map((row) => row.label)).toEqual(['Plurality vote', 'Majority vote', 'Instant Runoff', 'Condorcet IRV']);
+      expect(rows().map((row) => row.label)).toEqual(['Plurality vote', 'Majority vote', 'Instant Runoff', 'Condorcet IRV', 'Meek STV']);
+    });
+
+    it('offers Meek STV as an enabled row (#6630)', async () => {
+      await mount();
+
+      expect(rowFor(PollType.MEEK_STV)).toMatchObject({ testId: 'vote-create-method-meek_stv', label: 'Meek STV' });
+      expect(rowFor(PollType.MEEK_STV).disabled).toBeFalsy();
     });
 
     it('shares each method’s description and icon with the form’s Voting Method select', async () => {

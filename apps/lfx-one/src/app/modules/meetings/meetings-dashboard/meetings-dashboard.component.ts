@@ -694,10 +694,14 @@ export class MeetingsDashboardComponent {
     return toSignal(
       merge(meLens$, firstPage$, nextPage$).pipe(
         tap((response) => this.upcomingPageToken.set(response.page_token)),
-        scan((acc: Meeting[], response: PageResult<Meeting>) => {
-          const filtered = this.filterAndSortUpcomingMeetings(response.data);
-          return response.reset ? filtered : [...acc, ...filtered];
-        }, [])
+        // Sort the full accumulator (not just the incoming page): the upstream query-service has no
+        // start_time sort (only name_asc/desc, updated_asc/desc, best_match — see lfx-v2-query-service's
+        // `Sortable` design type), so pages come back alphabetical by title. Re-sorting the merged list by
+        // next occurrence keeps the rendered order chronological across "Load More". (#6770)
+        scan(
+          (acc: Meeting[], response: PageResult<Meeting>) => this.filterAndSortUpcomingMeetings(response.reset ? response.data : [...acc, ...response.data]),
+          []
+        )
       ),
       { initialValue: [] }
     );
@@ -894,8 +898,12 @@ export class MeetingsDashboardComponent {
   }
 
   private filterAndSortUpcomingMeetings(meetings: Meeting[]): Meeting[] {
-    // Server filters past meetings before sending, but HTTP SWR cache can serve responses up to
-    // ~150s old. Re-apply the filter here as a safety net for meetings that ended after caching.
+    // The project/foundation lens query has no server-side upcoming filter (query-service has no indexed
+    // field that is occurrence-aware for a recurring series — see upcomingDateFilterParams()'s doc comment
+    // and linuxfoundation/lfx-self-serve-ops#1471), so this client-side, occurrence-aware check is the only
+    // filter: it excludes a meeting once every occurrence (or the meeting itself, if non-recurring) has
+    // ended, and keeps a recurring series whose root start_time is in the past but that still has future
+    // occurrences (#6770).
     const activeMeetings = meetings.filter((meeting) => {
       if (meeting.occurrences && meeting.occurrences.length > 0) {
         return meeting.occurrences.some((occurrence) => occurrence.status !== 'cancel' && !hasMeetingEnded(meeting, occurrence));

@@ -723,7 +723,14 @@
                       [ariaLabel]="googleChannelLabels[share.channel] + ' share of the daily budget, in percent'"
                       [dataTest]="'implementation-google-channel-pct-' + share.channel"
                       (input)="onGoogleChannelPctInput()" />
-                    <span class="text-xs text-gray-500">% · ${{ share.budgetUsd | number: '1.2-2' }}/day</span>
+                    <span class="text-xs text-gray-500"
+                      >% · ${{ share.budgetUsd | number: '1.2-2' }}/day
+                      <!-- Its total over the flight (#6823), the per-type answer to "how much goes to each", in the days the hint above counts. -->
+                      @if (share.flightTotalUsd !== null) {
+                        · about ${{ share.flightTotalUsd | number: '1.0-0' }} over {{ googleBudgetFlight()?.days }}
+                        {{ googleBudgetFlight()?.days === 1 ? 'day' : 'days' }}
+                      }
+                    </span>
                   </label>
                 }
               </div>
@@ -2842,8 +2849,8 @@
       }
 
       <!-- Google Ads: Headlines
-           Shown for the two channels that build an ad from these arrays — Search on both create
-           roads, Demand Gen on the legacy one. Performance Max, Display and Video collect their
+           Shown only for Search, the one ad that reads these arrays on either create road (#6543,
+           `googleSharedAdCopyApplies`). Demand Gen, Performance Max, Display and Video collect their
            copy in their own creative sections below, with their own counts and widths; rendering
            this one for them asked for a Search headline that would be sent nowhere, and its
            required validator blocked the create until it was filled in. See

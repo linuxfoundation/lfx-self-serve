@@ -2740,9 +2740,9 @@ describe('mentorshipDescriptionLength', () => {
     expect(mentorshipDescriptionLength(html)).toBeGreaterThan(MENTORSHIP_ENROLL_DESCRIPTION_MAX);
   });
 
-  it('rejects adversarial nested-bracket input without running the quadratic strip loop (lfx-self-serve-ops#37)', () => {
+  it('rejects adversarial nested-bracket input without stripping it (lfx-self-serve-ops#37)', () => {
     // The too-large message is only reachable through the raw-cap early return, so it proves the
-    // strip was skipped. Stripping this payload would run for minutes and trip the test timeout.
+    // strip was skipped.
     const half = 500_000;
     const hostile = `${'<'.repeat(half)}${'>'.repeat(half)}`;
     const length = mentorshipDescriptionLength(hostile);

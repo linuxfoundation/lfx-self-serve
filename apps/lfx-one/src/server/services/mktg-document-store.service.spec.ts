@@ -24,6 +24,8 @@ const store = vi.hoisted(() => ({
   omitEtag: false,
   activeHeads: 0,
   maxHeads: 0,
+  activeGets: 0,
+  maxGets: 0,
   rejectComparisons: false,
   onRejectedComparison: null as (() => Promise<void>) | null,
   failPutsMatching: null as RegExp | null,
@@ -159,6 +161,10 @@ vi.mock('./object-store.service', () => ({
     public async getObject(_req: unknown, _purpose: string, key: string): Promise<{ body: string; metadata: Record<string, string>; etag?: string } | null> {
       if (store.failGetsMatching?.test(key)) throw new Error('store unavailable');
       store.reads.push(key);
+      store.activeGets++;
+      store.maxGets = Math.max(store.maxGets, store.activeGets);
+      await Promise.resolve();
+      store.activeGets--;
       if (key === store.missingBodyKey) return null;
       const object = store.objects.get(key);
       return object ? { body: object.body, metadata: object.metadata, etag: store.omitEtag ? undefined : String(object.lastModified.getTime()) } : null;
@@ -265,6 +271,8 @@ describe('MktgDocumentStoreService', () => {
     store.omitEtag = false;
     store.activeHeads = 0;
     store.maxHeads = 0;
+    store.activeGets = 0;
+    store.maxGets = 0;
     store.rejectComparisons = false;
     store.onRejectedComparison = null;
     store.failPutsMatching = null;
@@ -1767,6 +1775,46 @@ describe('MktgDocumentStoreService', () => {
       code: 'MKTG_APPROVED_CURRENT_CHANGED',
     });
     expect((await service.getDocument(req, PROJECT, BRAND_KIT, 'living'))?.revisions[0].latest).toBe(true);
+  });
+
+  it('builds summaries without object metadata from one body at a time and keeps no body on the listing', async () => {
+    const status = `Draft — ${'x'.repeat(300)}`;
+    const framework = { agentKey: 'foundation-message', revisionId: `000001-${sha('framework')}`, revisionNumber: 1, contentSha256: sha('framework') };
+    for (let index = 0; index < 5; index++) {
+      const markdown = `# Body ${index}\n\nStatus: ${status}\n`;
+      await service.recordRevision(req, PROJECT, BRAND_KIT, 'living', {
+        createdAt: `2026-10-1${index}T12:00:00.000Z`,
+        origin: 'revised',
+        restoredFromId: null,
+        source: { sessionId: `session-${index}`, draftVersion: index + 1, intakeMode: 'form' },
+        bundle: {
+          markdown,
+          contentSha256: sha(markdown),
+          sidecar: { upstreamFramework: framework, revision: { comments: [{ text: 'One' }, { text: 'Two' }] }, note: `sidecar-only-${index}` },
+          brandFile: null,
+        },
+      });
+    }
+    for (const key of revisionKeys()) storedObject(key).metadata = {};
+    const listRevisions = vi.spyOn(service as unknown as { listRevisions: () => Promise<unknown[]> }, 'listRevisions');
+    const detail = await service.getDocument(req, PROJECT, BRAND_KIT, 'living');
+    expect(store.maxGets).toBe(1);
+    const listed = JSON.stringify(await listRevisions.mock.results[0].value);
+    expect(listed).not.toContain('# Body');
+    expect(listed).not.toContain('sidecar-only');
+    expect(detail?.revisions).toHaveLength(5);
+    expect(detail?.revisions[0]).toMatchObject({
+      number: 5,
+      createdAt: '2026-10-14T12:00:00.000Z',
+      origin: 'revised',
+      intakeMode: 'form',
+      status,
+      commentCount: 2,
+      upstreamFramework: framework,
+      draftVersion: 5,
+      basedOnNumber: 4,
+      latest: true,
+    });
   });
 
   it('reads historical revisions with no pointer or author without migration', async () => {

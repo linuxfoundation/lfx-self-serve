@@ -18,11 +18,13 @@
       (retry)="emptyState.retry()" />
   } @else if (!emptyState.settled()) {
     <div class="flex flex-col gap-6" data-testid="org-people-skeleton">
-      <div class="flex items-center gap-4 border-b border-gray-200 pb-2">
-        @for (tab of tabs; track tab.id) {
-          <p-skeleton width="6rem" height="1.25rem" />
-        }
-      </div>
+      @if (!isRollUp()) {
+        <div class="flex items-center gap-4 border-b border-gray-200 pb-2" data-testid="org-people-tab-bar-skeleton">
+          @for (tab of tabs; track tab.id) {
+            <p-skeleton width="6rem" height="1.25rem" />
+          }
+        </div>
+      }
       <div class="divide-y divide-gray-100 overflow-hidden rounded-lg border border-gray-200 bg-white">
         @for (i of skeletonRows; track i) {
           <div class="flex items-center gap-4 px-4 py-3">
@@ -38,39 +40,41 @@
       </div>
     </div>
   } @else {
-    <div
-      class="flex items-center gap-1 border-b border-gray-200 overflow-x-auto"
-      data-testid="org-people-tab-bar"
-      role="tablist"
-      aria-label="People page sections"
-      (keydown)="onTabKeydown($event)">
-      @for (tab of tabs; track tab.id) {
-        @let isActive = activeTab() === tab.id;
-        <button
-          type="button"
-          role="tab"
-          class="flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition-colors whitespace-nowrap"
-          [id]="'org-people-tab-' + tab.id"
-          [attr.aria-selected]="isActive"
-          aria-controls="org-people-tabpanel"
-          [attr.tabindex]="isActive ? 0 : -1"
-          [attr.data-testid]="'org-people-tab-' + tab.id"
-          [class.border-blue-600]="isActive"
-          [class.text-blue-600]="isActive"
-          [class.border-transparent]="!isActive"
-          [class.text-gray-500]="!isActive"
-          [class.hover:text-gray-700]="!isActive"
-          (click)="switchTab(tab.id)">
-          <i [class]="tab.icon" aria-hidden="true"></i>
-          {{ tab.label }}
-        </button>
-      }
-    </div>
+    @if (!isRollUp()) {
+      <div
+        class="flex items-center gap-1 border-b border-gray-200 overflow-x-auto"
+        data-testid="org-people-tab-bar"
+        role="tablist"
+        aria-label="People page sections"
+        (keydown)="onTabKeydown($event)">
+        @for (tab of tabs; track tab.id) {
+          @let isActive = activeTab() === tab.id;
+          <button
+            type="button"
+            role="tab"
+            class="flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition-colors whitespace-nowrap"
+            [id]="'org-people-tab-' + tab.id"
+            [attr.aria-selected]="isActive"
+            aria-controls="org-people-tabpanel"
+            [attr.tabindex]="isActive ? 0 : -1"
+            [attr.data-testid]="'org-people-tab-' + tab.id"
+            [class.border-blue-600]="isActive"
+            [class.text-blue-600]="isActive"
+            [class.border-transparent]="!isActive"
+            [class.text-gray-500]="!isActive"
+            [class.hover:text-gray-700]="!isActive"
+            (click)="switchTab(tab.id)">
+            <i [class]="tab.icon" aria-hidden="true"></i>
+            {{ tab.label }}
+          </button>
+        }
+      </div>
+    }
 
     <section
-      role="tabpanel"
+      [attr.role]="isRollUp() ? null : 'tabpanel'"
       id="org-people-tabpanel"
-      [attr.aria-labelledby]="'org-people-tab-' + activeTab()"
+      [attr.aria-labelledby]="panelLabelledBy()"
       [attr.data-testid]="'org-people-panel-' + activeTab()">
       @if (!hasCompany()) {
         <lfx-empty-state icon="fa-light fa-building" [title]="noCompanyEmptyTitle()" data-testid="org-people-no-company-empty-state" />

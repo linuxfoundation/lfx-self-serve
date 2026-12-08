@@ -14,21 +14,35 @@ import type { OrgAllEmployeeRow, OrgAllEmployeeStats } from '../interfaces';
  * any seat that arrived without a resolvable count.
  */
 export function computeOrgAllEmployeeStats(rows: readonly OrgAllEmployeeRow[]): OrgAllEmployeeStats {
-  let activeInOss = 0;
-  let inGovernance = 0;
-  let codeContributors = 0;
-  let eventAttendees = 0;
-  let trainees = 0;
+  const activeInOss = new Set<string>();
+  const inGovernance = new Set<string>();
+  const codeContributors = new Set<string>();
+  const eventAttendees = new Set<string>();
+  const trainees = new Set<string>();
   for (const row of rows) {
+    const key = orgAllEmployeeCountKey(row);
     const inGov = row.seatsCount > 0 || row.sources.includes('board') || row.sources.includes('committee');
     const hasCode = row.codeActivitiesCount > 0;
     const hasEvents = row.eventsCount > 0;
     const hasTraining = row.coursesCount > 0;
-    if (inGov) inGovernance++;
-    if (hasCode) codeContributors++;
-    if (hasEvents) eventAttendees++;
-    if (hasTraining) trainees++;
-    if (inGov || hasCode || hasEvents || hasTraining) activeInOss++;
+    if (inGov) inGovernance.add(key);
+    if (hasCode) codeContributors.add(key);
+    if (hasEvents) eventAttendees.add(key);
+    if (hasTraining) trainees.add(key);
+    if (inGov || hasCode || hasEvents || hasTraining) activeInOss.add(key);
   }
-  return { activeInOss, inGovernance, codeContributors, eventAttendees, trainees };
+  return {
+    activeInOss: activeInOss.size,
+    inGovernance: inGovernance.size,
+    codeContributors: codeContributors.size,
+    eventAttendees: eventAttendees.size,
+    trainees: trainees.size,
+  };
+}
+
+export function orgAllEmployeeCountKey(row: OrgAllEmployeeRow): string {
+  if (row.organization && row.personKey.startsWith('live-') && !row.lfUsername) {
+    return `${row.organization.accountId}:${row.personKey}`;
+  }
+  return row.personKey;
 }

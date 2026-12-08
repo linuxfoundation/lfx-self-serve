@@ -924,9 +924,9 @@ describe('EventsService matches registrations on Salesforce ID or email', () => 
   });
 
   it('binds the ID and email for visa eligibility', async () => {
-    snowflakeMocks.execute.mockResolvedValue({ rows: [{ ELIGIBLE: 1 }] });
+    snowflakeMocks.execute.mockResolvedValue({ rows: [{ EVENT_ID: 'platform-1' }] });
 
-    await expect(service.isEligibleForEventRequest({} as never, ID_REGISTRANT, 'evt-1', 'visa')).resolves.toBe(true);
+    await expect(service.getVisaRequestEventId({} as never, ID_REGISTRANT, 'evt-1')).resolves.toBe('platform-1');
 
     const [sql, binds] = lastCall();
     expect(sql).toContain(`WHERE ${ID_OR_EMAIL}`);
@@ -934,7 +934,7 @@ describe('EventsService matches registrations on Salesforce ID or email', () => 
   });
 });
 
-describe('EventsService.isEligibleForEventRequest', () => {
+describe('EventsService event request eligibility', () => {
   let service: InstanceType<typeof EventsService>;
 
   beforeEach(() => {
@@ -946,24 +946,27 @@ describe('EventsService.isEligibleForEventRequest', () => {
     return snowflakeMocks.execute.mock.calls[0] as [string, unknown[]];
   }
 
-  it('requires an accepted registration and visa requests for visa letters', async () => {
-    snowflakeMocks.execute.mockResolvedValue({ rows: [{ ELIGIBLE: 1 }] });
+  it('requires an accepted registration and visa requests for visa letters and returns the platform EVENT_ID', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [{ EVENT_ID: 'platform-1' }] });
 
-    await expect(service.isEligibleForEventRequest({} as never, REGISTRANT, 'evt-1', 'visa')).resolves.toBe(true);
+    // user-service looks events up by platform.event_view.sfid, the platform event ID for a platform event, not its Salesforce ID.
+    await expect(service.getVisaRequestEventId({} as never, REGISTRANT, 'sf-1')).resolves.toBe('platform-1');
 
     const [sql, binds] = lastCall();
+    expect(sql).toContain('SELECT EVENT_ID\n');
     expect(sql).toContain('WHERE LOWER(USER_EMAIL) = ?');
     // The same key the visa picker returns: the Salesforce event ID, else EVENT_ID.
     expect(sql).toContain('AND COALESCE(SALESFORCE_EVENT_ID, EVENT_ID) = ?');
     expect(sql).toContain('AND NOT (CASE WHEN');
     expect(sql).toContain("AND REGISTRATION_STATUS = 'Accepted' AND IS_VISA_REQUEST_ACCEPTED = TRUE");
-    expect(binds).toEqual([USER_EMAIL, 'evt-1']);
+    expect(sql).toContain('ORDER BY EVENT_ID');
+    expect(binds).toEqual([USER_EMAIL, 'sf-1']);
   });
 
   it('checks the event, not the user, for travel funding and requires an open deadline', async () => {
-    snowflakeMocks.execute.mockResolvedValue({ rows: [{ SALESFORCE_EVENT_ID: 'evt-1', IS_COMMUNITY_EVENT: false }] });
+    snowflakeMocks.execute.mockResolvedValue({ rows: [{ USER_SERVICE_EVENT_ID: 'evt-1', IS_COMMUNITY_EVENT: false }] });
 
-    await expect(service.isEligibleForEventRequest({} as never, REGISTRANT, 'evt-1', 'travel-fund')).resolves.toBe(true);
+    await expect(service.getOpenTravelFundEvent({} as never, 'evt-1')).resolves.not.toBeNull();
 
     const [sql, binds] = lastCall();
     expect(sql).not.toContain('USER_EMAIL');
@@ -974,25 +977,27 @@ describe('EventsService.isEligibleForEventRequest', () => {
     expect(binds).toEqual(['evt-1', 'evt-1']);
   });
 
-  it('returns false when no registration matches', async () => {
+  it('returns null when no visa registration matches', async () => {
     snowflakeMocks.execute.mockResolvedValue({ rows: [] });
 
-    await expect(service.isEligibleForEventRequest({} as never, REGISTRANT, 'evt-1', 'visa')).resolves.toBe(false);
+    await expect(service.getVisaRequestEventId({} as never, REGISTRANT, 'evt-1')).resolves.toBeNull();
   });
 
-  it('resolves a platform or Salesforce event ID to the open Salesforce event', async () => {
-    snowflakeMocks.execute.mockResolvedValue({ rows: [{ SALESFORCE_EVENT_ID: 'sf-1', IS_COMMUNITY_EVENT: false, PROJECT_ID: 'a0941000002wBz4AAE' }] });
+  it('resolves a platform or Salesforce event ID to the ID user-service looks the event up by', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [{ USER_SERVICE_EVENT_ID: 'platform-1', IS_COMMUNITY_EVENT: false, PROJECT_ID: 'a0941000002wBz4AAE' }] });
 
-    await expect(service.getOpenTravelFundEvent({} as never, 'platform-1')).resolves.toEqual({
-      salesforceEventId: 'sf-1',
+    await expect(service.getOpenTravelFundEvent({} as never, 'sf-1')).resolves.toEqual({
+      userServiceEventId: 'platform-1',
       isCommunityEvent: false,
       projectId: 'a0941000002wBz4AAE',
     });
 
     const [sql, binds] = lastCall();
-    expect(sql).toContain('SELECT SALESFORCE_EVENT_ID, IS_COMMUNITY_EVENT, PROJECT_ID');
+    // user-service's platform.event_view.sfid: the platform event ID when the event has one, else the Salesforce ID.
+    expect(sql).toContain('SELECT COALESCE(PLATFORM_EVENT_ID, SALESFORCE_EVENT_ID) AS USER_SERVICE_EVENT_ID, IS_COMMUNITY_EVENT, PROJECT_ID');
     expect(sql).toContain('WHERE (PLATFORM_EVENT_ID = ? OR SALESFORCE_EVENT_ID = ?)');
-    expect(binds).toEqual(['platform-1', 'platform-1']);
+    expect(sql).toContain('ORDER BY USER_SERVICE_EVENT_ID');
+    expect(binds).toEqual(['sf-1', 'sf-1']);
   });
 
   it('returns null when no open travel fund event matches', async () => {
@@ -1002,19 +1007,22 @@ describe('EventsService.isEligibleForEventRequest', () => {
   });
 
   it('returns a null project ID for the community event', async () => {
-    snowflakeMocks.execute.mockResolvedValue({ rows: [{ SALESFORCE_EVENT_ID: 'sf-community', IS_COMMUNITY_EVENT: true, PROJECT_ID: null }] });
+    snowflakeMocks.execute.mockResolvedValue({ rows: [{ USER_SERVICE_EVENT_ID: 'sf-community', IS_COMMUNITY_EVENT: true, PROJECT_ID: null }] });
 
     await expect(service.getOpenTravelFundEvent({} as never, 'sf-community')).resolves.toEqual({
-      salesforceEventId: 'sf-community',
+      userServiceEventId: 'sf-community',
       isCommunityEvent: true,
       projectId: null,
     });
   });
 
-  it('propagates Snowflake errors instead of reporting ineligible', async () => {
+  it.each([
+    ['travel fund', (service: InstanceType<typeof EventsService>) => service.getOpenTravelFundEvent({} as never, 'evt-1')],
+    ['visa', (service: InstanceType<typeof EventsService>) => service.getVisaRequestEventId({} as never, REGISTRANT, 'evt-1')],
+  ])('propagates Snowflake errors instead of reporting ineligible (%s)', async (_label, check) => {
     snowflakeMocks.execute.mockRejectedValue(new Error('snowflake down'));
 
-    await expect(service.isEligibleForEventRequest({} as never, REGISTRANT, 'evt-1', 'travel-fund')).rejects.toThrow('snowflake down');
+    await expect(check(service)).rejects.toThrow('snowflake down');
   });
 });
 
@@ -1108,10 +1116,17 @@ describe('EventsService.submitVisaRequestApplication dates', () => {
         termsAccepted: true,
         userId: '',
         applicantInfo,
-      } as never
+      } as never,
+      'platform-1'
     );
     return JSON.parse(fetchMock.mock.calls[0][1].body);
   }
+
+  it('sends the server-resolved event ID, not the client event ID', async () => {
+    const body = await submit({ birthDate: '1990-05-10', passportExpiryDate: null });
+
+    expect(body['eventID']).toBe('platform-1');
+  });
 
   it('sends calendar dates as UTC midnight', async () => {
     const body = await submit({ birthDate: '1990-05-10', passportExpiryDate: '2030-01-31' });
@@ -1174,9 +1189,9 @@ describe('EventsService.submitTravelFundApplication', () => {
 
   const CNCF_PROJECT_ID = 'a0941000002wBz4AAE';
   const PYTORCH_PROJECT_ID = 'a092M00001LkQdtQAF';
-  const otherEvent = { salesforceEventId: 'sf-1', isCommunityEvent: false, projectId: 'proj-other' };
-  const cncfEvent = { salesforceEventId: 'sf-cncf', isCommunityEvent: false, projectId: CNCF_PROJECT_ID };
-  const pytorchEvent = { salesforceEventId: 'sf-pytorch', isCommunityEvent: false, projectId: PYTORCH_PROJECT_ID };
+  const otherEvent = { userServiceEventId: 'sf-1', isCommunityEvent: false, projectId: 'proj-other' };
+  const cncfEvent = { userServiceEventId: 'sf-cncf', isCommunityEvent: false, projectId: CNCF_PROJECT_ID };
+  const pytorchEvent = { userServiceEventId: 'sf-pytorch', isCommunityEvent: false, projectId: PYTORCH_PROJECT_ID };
 
   const baseAboutMe = {
     firstName: 'Ada',
@@ -1202,7 +1217,7 @@ describe('EventsService.submitTravelFundApplication', () => {
   };
 
   function call(
-    travelFundEvent: { salesforceEventId: string; isCommunityEvent: boolean; projectId: string | null },
+    travelFundEvent: { userServiceEventId: string; isCommunityEvent: boolean; projectId: string | null },
     aboutMe: Record<string, unknown> = {},
     extra: Record<string, unknown> = {}
   ) {
@@ -1222,7 +1237,7 @@ describe('EventsService.submitTravelFundApplication', () => {
   }
 
   async function submit(
-    travelFundEvent: { salesforceEventId: string; isCommunityEvent: boolean; projectId: string | null },
+    travelFundEvent: { userServiceEventId: string; isCommunityEvent: boolean; projectId: string | null },
     extra: Record<string, unknown> = {},
     aboutMe: Record<string, unknown> = {}
   ) {
@@ -1232,7 +1247,7 @@ describe('EventsService.submitTravelFundApplication', () => {
   }
 
   async function expectValidationErrors(
-    travelFundEvent: { salesforceEventId: string; isCommunityEvent: boolean; projectId: string | null },
+    travelFundEvent: { userServiceEventId: string; isCommunityEvent: boolean; projectId: string | null },
     aboutMe: Record<string, unknown>,
     fields: string[]
   ) {
@@ -1251,7 +1266,7 @@ describe('EventsService.submitTravelFundApplication', () => {
   });
 
   it('sends the community event fields as openprofile does', async () => {
-    const body = await submit({ salesforceEventId: 'sf-community', isCommunityEvent: true, projectId: null }, { communityEvent });
+    const body = await submit({ userServiceEventId: 'sf-community', isCommunityEvent: true, projectId: null }, { communityEvent });
 
     expect(body).toMatchObject({
       eventID: 'sf-community',

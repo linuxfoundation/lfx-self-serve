@@ -4,7 +4,7 @@ description: How to browse, upload, delete, and organize project documents in LF
 audience: [maintainer, board-member, executive-director]
 product_area: Documents
 tags: [documents, manage, browse, upload, delete, folders, links]
-last_updated: 2026-11-11
+last_updated: 2026-12-07
 intercom_collection: Documents
 ---
 
@@ -115,7 +115,7 @@ A project folder can only be deleted when it's empty. If it still has files or l
 
 ## Switch project context
 
-Documents are scoped to a specific project or foundation. Use the lens switcher in the top navigation to change your active project or foundation. The documents list updates automatically.
+Documents are scoped to a specific project or foundation. Use the context picker at the top of the left sidebar to change your active project or foundation. The documents list updates automatically.
 
 ## Related
 

@@ -23,8 +23,16 @@ const {
   getTrainees,
   readEventAttendeesSummary,
   assertOrgLensRead,
+  resolveOrgLensRollUp,
+  familyScope,
+  getFamilyAllEmployees,
+  getFamilyFormerEmployees,
   logger,
 } = vi.hoisted(() => ({
+  resolveOrgLensRollUp: vi.fn(),
+  familyScope: vi.fn(),
+  getFamilyAllEmployees: vi.fn(),
+  getFamilyFormerEmployees: vi.fn(),
   getAllEmployees: vi.fn(),
   getFormerEmployees: vi.fn(),
   getLive: vi.fn(),
@@ -103,6 +111,14 @@ vi.mock('../services/org-people-trainees.service', () => ({
   },
 }));
 vi.mock('../helpers/org-lens-read-access.helper', () => ({ assertOrgLensRead }));
+vi.mock('../helpers/org-lens-roll-up.helper', () => ({ resolveOrgLensRollUp }));
+vi.mock('../services/org-people-family.service', () => ({
+  OrgPeopleFamilyService: class {
+    public familyScope = familyScope;
+    public getAllEmployees = getFamilyAllEmployees;
+    public getFormerEmployees = getFamilyFormerEmployees;
+  },
+}));
 
 import { ORG_TRAINEE_OUTSIDE_KEY_PREFIX } from '@lfx-one/shared/constants';
 
@@ -1005,5 +1021,122 @@ describe('OrgLensPeopleController trainees access qualification', () => {
 
     expect(next).toHaveBeenCalledWith(denied);
     expect(getTrainees).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrgLensPeopleController family roll-up key', () => {
+  const controller = new OrgLensPeopleController();
+  const ROLL_UP_KEY = 'family-001410000000000TOP';
+  const ACME = { uid: '001410000000000TOP', accountId: '001410000000000TOP', name: 'Acme', logoUrl: null };
+  const LABS = { uid: '001410000000000LAB', accountId: '001410000000000LAB', name: 'Acme Labs', logoUrl: null };
+  const ROLL_UP = { rollUpKey: ROLL_UP_KEY, rootUid: ACME.uid, members: [ACME, LABS], complete: false, excludedCount: 2 };
+  const FAMILY_ROSTER = { ...EMPTY_ROSTER, accountId: ROLL_UP_KEY, rollUp: { complete: false, excludedCount: 2 } };
+
+  function familyReq(query: Record<string, string | string[]> = {}): Request {
+    return { params: { orgUid: ROLL_UP_KEY, personKey: 'lfid-1', username: 'jdoe' }, query, path: '/test' } as unknown as Request;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resolveOrgLensRollUp.mockResolvedValue(ROLL_UP);
+    familyScope.mockImplementation((rollUp: typeof ROLL_UP, company?: string) => ({
+      rollUpKey: rollUp.rollUpKey,
+      members: company ? rollUp.members.filter((member) => member.accountId === company) : rollUp.members,
+      organizations: rollUp.members,
+      coverage: { complete: rollUp.complete, excludedCount: rollUp.excludedCount },
+    }));
+    getFamilyAllEmployees.mockResolvedValue(FAMILY_ROSTER);
+    getFamilyFormerEmployees.mockResolvedValue(FAMILY_ROSTER);
+  });
+
+  it('serves the roster and former reads from the family, with the query applied to each company', async () => {
+    const res = buildRes();
+    await controller.getAllEmployees(familyReq({ live: 'true', range: '90d', teamMembers: 'include', orgScope: 'all' }), res, vi.fn());
+    await controller.getFormerEmployees(familyReq({}), buildRes(), vi.fn());
+
+    expect(resolveOrgLensRollUp).toHaveBeenCalledWith(expect.anything(), ROLL_UP_KEY, 'get_org_lens_people_all');
+    expect(getFamilyAllEmployees).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ members: [ACME, LABS] }), true, {
+      range: '90d',
+      filters: DEFAULT_FILTERS,
+      teamMembers: 'include',
+      orgScope: 'all',
+    });
+    expect(getFamilyFormerEmployees).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ members: [ACME, LABS] }), {
+      range: '730d',
+      filters: DEFAULT_FILTERS,
+      teamMembers: 'exclude',
+      orgScope: 'insights',
+    });
+    expect((res.json as ReturnType<typeof vi.fn>).mock.calls[0][0]).toEqual(FAMILY_ROSTER);
+    expect(getAllEmployees).not.toHaveBeenCalled();
+    expect(getLive).not.toHaveBeenCalled();
+    expect(getFormerEmployees).not.toHaveBeenCalled();
+  });
+
+  it('narrows the family to the Company filter organization', async () => {
+    await controller.getAllEmployees(familyReq({ company: LABS.accountId }), buildRes(), vi.fn());
+
+    expect(getFamilyAllEmployees).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ members: [LABS] }), false, expect.anything());
+  });
+
+  it.each([
+    ['outside the roll-up', { company: '001410000000000OUT' }],
+    ['repeated', { company: [ACME.accountId, LABS.accountId] }],
+    ['empty', { company: '' }],
+  ])('refuses a Company filter %s with a 400 before any read', async (_label, query) => {
+    const next = vi.fn();
+    await controller.getAllEmployees(familyReq(query), buildRes(), next);
+    await controller.getFormerEmployees(familyReq(query), buildRes(), next);
+
+    expect(next).toHaveBeenCalledTimes(2);
+    for (const [error] of next.mock.calls) expect(error).toBeInstanceOf(ServiceValidationError);
+    expect(getFamilyAllEmployees).not.toHaveBeenCalled();
+    expect(getFamilyFormerEmployees).not.toHaveBeenCalled();
+  });
+
+  it('reads nothing when the roll-up gate refuses the caller', async () => {
+    const denied = new Error('forbidden');
+    resolveOrgLensRollUp.mockRejectedValue(denied);
+    const next = vi.fn();
+
+    await controller.getAllEmployees(familyReq(), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(denied);
+    expect(getFamilyAllEmployees).not.toHaveBeenCalled();
+  });
+
+  it('passes a failed company read on as the error, never a partial response', async () => {
+    const failed = new Error('warehouse down');
+    getFamilyAllEmployees.mockRejectedValue(failed);
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.getAllEmployees(familyReq(), res, next);
+
+    expect(next).toHaveBeenCalledWith(failed);
+    expect(res.json).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'getEmployeeDetail',
+    'getEmployeeDetailByUsername',
+    'getCompanyEmails',
+    'getCompanyEmailsByUsername',
+    'getCompanyEmailsByKeyContacts',
+    'getPersonKeyContacts',
+    'getPersonKeyContactsByUsername',
+    'getKeyContacts',
+    'getCommitteeMembers',
+    'getBoardMembers',
+    'getTrainees',
+    'getEventAttendees',
+    'getContributors',
+  ] as const)('refuses a roll-up key on %s with a 400', async (handler) => {
+    const next = vi.fn();
+
+    await controller[handler](familyReq({ ids: 'a0B000000000001AAA' }), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+    expect(resolveOrgLensRollUp).not.toHaveBeenCalled();
   });
 });

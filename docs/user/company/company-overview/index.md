@@ -4,7 +4,7 @@ description: What each card on the Company lens Dashboard (the Company Overview)
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, dashboard, overview, involvement, foundations, projects, governance, meetings]
-last_updated: 2026-11-06
+last_updated: 2026-12-04
 intercom_collection: Company
 ---
 
@@ -85,6 +85,10 @@ The Company Overview links to the **Memberships**, **Projects** and **Training &
 
 On a keyboard, move to a foundation or project row and press Enter or Space to open it.
 
+## Where are the return on investment (ROI) figures?
+
+Return on investment (ROI) figures are not on the Company Overview. They are on the separate **ROI Metrics** page, which you reach from the Company lens menu. See the [ROI documentation](../../roi/) for what that page shows and how the figures are estimated.
+
 ## What do the messages on the Company Overview mean?
 
 The Company Overview shows a message in place of the page or a section when there is nothing to show, you cannot open a company, or something did not load.
@@ -109,3 +113,4 @@ If a link shows a message such as **You do not have access to this company** in 
 - [Company involvement in a foundation](../../dashboards/company-involvement/) — similar cards for one foundation, on the Foundation lens overview, which open detail panels
 - [Manage Company Lens Access](../manage-company-lens-access/) — who can open the company, and how an Admin adds or removes them
 - [Company FAQ](../faq/) — short answers about the Company lens
+- [ROI metrics](../../roi/) — how return on investment is estimated and read

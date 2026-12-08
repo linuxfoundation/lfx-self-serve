@@ -34,7 +34,6 @@ import { meetupsLensGuard } from './shared/guards/meetups-lens.guard';
 import { myEventsRequestLensGuard } from './shared/guards/my-events-request-lens.guard';
 import { openprofileMeLensGuard } from './shared/guards/openprofile-me-lens.guard';
 import { newsletterAccessGuard } from './shared/guards/newsletter-access.guard';
-import { orgLensLfStaffOnlyGuard } from './shared/guards/org-lens-lf-staff-only.guard';
 import { orgRollUpSingleOrgPageGuard } from './shared/guards/org-rollup-single-org-page.guard';
 import { orgRollUpUnavailablePageGuard } from './shared/guards/org-rollup-unavailable-page.guard';
 import { newsletterAnonymousSsrMatchGuard } from './shared/guards/newsletter-anonymous-ssr-match.guard';
@@ -286,15 +285,7 @@ describe('Org Lens roll-up routes', () => {
     ['legacy', org.children!],
     ['addressed', addressed.children!],
   ])('declares the unavailable page ahead of every page a roll-up cannot render yet (%s mount)', (_mount, children) => {
-    expect(gates(children).map((gate) => gate.path)).toEqual([
-      'overview',
-      'memberships/:foundationSlug',
-      'projects/:projectSlug',
-      'roi',
-      'people',
-      'meetings',
-      'groups',
-    ]);
+    expect(gates(children).map((gate) => gate.path)).toEqual(['overview', 'memberships/:foundationSlug', 'projects/:projectSlug']);
     for (const gate of gates(children)) {
       expect(children[children.indexOf(gate) + 1].path).toBe(gate.path);
     }
@@ -309,14 +300,29 @@ describe('Org Lens roll-up routes', () => {
       const page = children[children.indexOf(gate) + 1];
       expect(gate.canMatch).toEqual([...(page.canMatch ?? []), orgRollUpUnavailablePageGuard]);
     }
-    expect(gates(children).find((gate) => gate.path === 'roi')?.canMatch).toEqual([orgLensLfStaffOnlyGuard, orgRollUpUnavailablePageGuard]);
+    expect(gates(children).find((gate) => gate.path === 'overview')?.canMatch).toEqual([orgRollUpUnavailablePageGuard]);
   });
 
   it('lazy-loads the unavailable page for every address under a gated page', async () => {
-    const people = gates(addressed.children!).find((gate) => gate.path === 'people')!;
+    const overview = gates(addressed.children!).find((gate) => gate.path === 'overview')!;
 
-    expect(people.children?.map((child) => child.path)).toEqual(['**']);
-    expect(await people.children?.[0].loadComponent?.()).toBe(OrgRollUpUnavailableComponent);
+    expect(overview.children?.map((child) => child.path)).toEqual(['**']);
+    expect(await overview.children?.[0].loadComponent?.()).toBe(OrgRollUpUnavailableComponent);
+  });
+
+  it.each([
+    ['legacy', org.children!],
+    ['addressed', addressed.children!],
+  ])('sends a roll-up home from Meetings, Groups and ROI Metrics (%s mount)', (_mount, children) => {
+    for (const path of ['meetings', 'groups', 'roi']) {
+      const pages = children.filter((route) => route.path === path);
+
+      expect(pages).toHaveLength(1);
+      expect(pages[0].canActivate![0]).toBe(orgRollUpSingleOrgPageGuard);
+    }
+    expect(children.find((route) => route.path === 'meetings')!.canActivate).toHaveLength(1);
+    expect(children.find((route) => route.path === 'groups')!.canActivate).toHaveLength(2);
+    expect(children.find((route) => route.path === 'roi')!.children!.map((child) => child.path)).toEqual(['', 'projects/:projectSlug']);
   });
 
   it("sends a bare roll-up address to its Memberships page and an organization's to its overview", () => {

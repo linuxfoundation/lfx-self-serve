@@ -3,10 +3,19 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { CampaignBriefEditionFacts } from '../interfaces/campaign.interface';
+import {
+  CampaignBriefEditionFacts,
+  CampaignBriefLoadResult,
+  CampaignBriefLookupHit,
+  CampaignBriefOutput,
+  CampaignEventDetails,
+} from '../interfaces/campaign.interface';
 import {
   campaignBriefIsEarlierEdition,
   campaignBriefIsOtherEdition,
+  campaignBriefLookupKeepsLooking,
+  campaignBriefLookupPick,
+  campaignBriefNamesNoEdition,
   campaignEditedEditionSlug,
   campaignEditionBriefSlug,
   campaignEventEditionYear,
@@ -60,6 +69,82 @@ describe('campaignEditedEditionSlug', () => {
     expect(campaignEditedEditionSlug('kubecon-europe', 2026, 2027)).toBe('kubecon-europe');
     expect(campaignEditedEditionSlug('kubecon-europe-2026', 2026, 2026)).toBe('kubecon-europe-2026');
     expect(campaignEditedEditionSlug('kubecon-europe-2026', null, 2027)).toBe('kubecon-europe-2026');
+  });
+});
+
+describe('campaignBriefNamesNoEdition (#6803)', () => {
+  it.each<[string, Partial<CampaignBriefEditionFacts>, boolean]>([
+    ['a brief with no dates, no year in its name and a year-less key', {}, true],
+    ['a brief whose name only has no year', { name: 'Kubecon Cloudnativecon Europe' }, true],
+    ['a brief whose dates name a day and year', { dates: 'March 15-18, 2027' }, false],
+    ['a brief whose dates name only a year', { dates: 'Spring 2027' }, false],
+    ['a brief whose name names the year', { name: 'KubeCon EU 2027' }, false],
+    ['a brief filed under an edition key', { slug: 'kubecon-cloudnativecon-europe-2027' }, false],
+  ])('%s', (_name, overrides, expected) => {
+    expect(campaignBriefNamesNoEdition(facts(overrides))).toBe(expected);
+  });
+});
+
+/** A complete stored brief whose event details carry `details`, typed in full so a new required field fails here. */
+const briefOutput = (details: Partial<CampaignBriefEditionFacts>): CampaignBriefOutput => {
+  const eventDetails: CampaignEventDetails = {
+    sourceText: '',
+    city: '',
+    countryCode: '',
+    audience: '',
+    themes: [],
+    registrationUrl: '',
+    speakers: [],
+    formatNotes: '',
+    description: '',
+    agendaUrl: '',
+    cfpUrl: '',
+    venueUrl: '',
+    sponsorshipUrl: '',
+    ...facts(details),
+  };
+  return { eventDetails, structuredCopy: null, keywords: [], hsUtm: null, totalBudget: null, campaignGoal: null };
+};
+
+describe('the url lookup over the edition keys (#6803)', () => {
+  const hit = (
+    status: CampaignBriefLoadResult['status'] | null,
+    details: Partial<CampaignBriefEditionFacts> = {},
+    matchedSlug = 'k'
+  ): CampaignBriefLookupHit => ({
+    matchedSlug,
+    result:
+      status === null
+        ? null
+        : {
+            status,
+            briefId: status === 'loaded' ? 'b' : null,
+            brief: status === 'loaded' ? briefOutput(details) : null,
+            etag: null,
+            approved: true,
+          },
+  });
+  const undated = hit('loaded', {}, 'undated');
+  const dated = hit('loaded', { dates: 'March 15-18, 2027' }, 'dated');
+
+  it.each<[string, CampaignBriefLookupHit, boolean]>([
+    ['a miss', hit('none'), true],
+    ['a brief that names no edition', undated, true],
+    ['a dated brief', dated, false],
+    ['an unreadable brief', hit('unreadable'), false],
+    ['a failed request', hit(null), false],
+  ])('keeps looking after %s: %s', (_name, found, expected) => {
+    expect(campaignBriefLookupKeepsLooking(found)).toBe(expected);
+  });
+
+  it.each<[string, CampaignBriefLookupHit, CampaignBriefLookupHit, CampaignBriefLookupHit]>([
+    ['an undated brief over a miss', undated, hit('none'), undated],
+    ['an undated brief over a failed request', undated, hit(null), undated],
+    ['a dated brief over an undated one', undated, dated, dated],
+    ['an unreadable edition row over an undated brief', undated, hit('unreadable', {}, 'row'), hit('unreadable', {}, 'row')],
+    ['the next answer after a miss', hit('none'), dated, dated],
+  ])('keeps %s', (_name, held, next, expected) => {
+    expect(campaignBriefLookupPick(held, next)).toEqual(expected);
   });
 });
 
