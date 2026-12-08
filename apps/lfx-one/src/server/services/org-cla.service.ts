@@ -1642,7 +1642,7 @@ export class OrgClaService {
     };
   }
 
-  /** Toast copy when the write succeeded but the roster re-read has not caught up yet. */
+  /** Adds a CLA manager upstream, then returns the new row from a roster re-read. */
   private async writeManager(
     req: Request,
     orgUid: string,
@@ -1700,6 +1700,7 @@ export class OrgClaService {
     return this.managerFromAddRequest(request);
   }
 
+  /** Toast copy when the write succeeded but the roster re-read has not caught up yet. */
   private managerFromAddRequest(request: OrgClaManagerAddRequest): OrgClaManager {
     const name = [request.firstName.trim(), request.lastName.trim()].filter(Boolean).join(' ');
     return {

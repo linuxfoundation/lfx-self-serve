@@ -180,13 +180,17 @@ export class OrgEasyclaManagersComponent implements OnInit {
     return manager.isViewer === true;
   }
 
+  /**
+   * Keyed on roster membership too: answers fetched before the viewer added themselves as the
+   * first manager are denials, and would keep Add disabled after the add.
+   */
   private initWriteGrantPair(): string {
     if (!this.signed()) return '';
     const orgUid = this.orgUid();
     const group = this.claGroup();
     const projectSfid = orgClaPairProjectSfid(group);
     const foundationSfid = orgClaPairFoundationSfid(group) ?? '';
-    return orgUid && projectSfid ? `${orgUid}::${projectSfid}::${foundationSfid}` : '';
+    return orgUid && projectSfid ? `${orgUid}::${projectSfid}::${foundationSfid}::${this.onRoster()}` : '';
   }
 
   private initAddBlockedReason(): string | undefined {

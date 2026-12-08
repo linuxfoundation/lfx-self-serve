@@ -782,6 +782,22 @@ describe('OrgEasyclaManagersComponent', () => {
       expect(addButton()?.disabled).toBe(true);
     });
 
+    it('asks ACS again once the viewer is on the roster, so Add works after adding themselves', async () => {
+      await renderEmpty(true);
+      expect(checkPermission).toHaveBeenCalledTimes(2);
+
+      checkPermission.mockReturnValue(of(true));
+      getManagers.mockReturnValue(of({ signatureId: SIGNATURE_ID, managers: [manager({ isViewer: true })] }));
+      openWith(request);
+      fixture.componentRef.setInput('claGroup', group({ viewerIsClaManager: true, claManagersCount: 1 }));
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(checkPermission).toHaveBeenCalledTimes(4);
+      expect(component['canAdd']()).toBe(true);
+      expect(addButton()?.disabled).toBe(false);
+    });
+
     it('explains a has-managers refusal and re-reads the roster', async () => {
       await renderEmpty(true);
       getManagers.mockClear();

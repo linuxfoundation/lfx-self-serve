@@ -32,7 +32,7 @@ tags:
     leaderboard,
     crowdfunding,
   ]
-last_updated: 2026-12-03
+last_updated: 2026-12-08
 intercom_collection: Company
 ---
 
