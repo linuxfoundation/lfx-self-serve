@@ -1,8 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MeetingMessageEmailContext, MeetingMessageEmailMeetingDetails, RenderedEmail } from '@lfx-one/shared/interfaces';
-import { escapeHtml, htmlClipboardToText } from '@lfx-one/shared/utils/html-utils';
+import type { MeetingMessageEmailContext, MeetingMessageEmailMeetingDetails } from '../interfaces/meeting-message.interface';
+import type { RenderedEmail } from '../interfaces/newsletter.interface';
+import { escapeHtml, htmlClipboardToText } from './html-utils';
 
 /**
  * "Thursday, Jan 1, 2026, 9:00 AM EST" in `timeZone`, or null for an invalid start or zone.

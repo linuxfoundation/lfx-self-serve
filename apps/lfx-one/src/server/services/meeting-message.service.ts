@@ -29,6 +29,7 @@ import {
   isMeetingOccurrenceCancelled,
   isSameOccurrenceId,
   occurrenceIdToMs,
+  renderMeetingMessageEmail,
   sanitizeMeetingMessageHtml,
   selectMeetingMessageRecipients,
 } from '@lfx-one/shared/utils';
@@ -36,7 +37,6 @@ import { Request } from 'express';
 
 import { AuthorizationError, BaseApiError, ConflictError, MicroserviceError, ServiceValidationError } from '../errors';
 import { resolveCommitteeV2UidsToV1Ids } from '../helpers/committee-v1-mapping.helper';
-import { renderMeetingMessageEmail } from '../helpers/meeting-message-email.helper';
 import { settleInBatches } from '../helpers/settle-in-batches.helper';
 import { getEffectiveEmail, getEffectiveName, getEffectiveUsername } from '../utils/auth-helper';
 import { AccessCheckService } from './access-check.service';

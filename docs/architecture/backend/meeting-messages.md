@@ -34,7 +34,7 @@ The request names an audience instead of a list of addresses, so a client can ne
 1. Validate the body (`parseSendMeetingMessageRequest`): a trimmed subject up to `MEETING_MESSAGE_SUBJECT_MAX_LENGTH`, a body up to `MEETING_MESSAGE_BODY_MAX_LENGTH` with visible text after sanitizing, and a non-empty audience unless it is a test.
 2. Check the organizer, load the meeting, and refuse a cancelled occurrence with 409 `MEETING_MESSAGE_OCCURRENCE_CANCELLED`.
 3. Resolve the recipients, or for `test: true` only the organizer's own verified address, with a `[Test] ` subject.
-4. Render once with `renderMeetingMessageEmail` (`helpers/meeting-message-email.helper.ts`), in the shared LFX email layout:
+4. Render once with `renderMeetingMessageEmail` (`packages/shared/src/utils/meeting-message-email.utils.ts`, shared so the UI preview renders the same email), in the shared LFX email layout:
    - the body, sanitized with `sanitizeMeetingMessageHtml` to the editor's tags (`MEETING_MESSAGE_ALLOWED_TAGS`) and http, https or mailto links;
    - with `include_meeting_details`, a card with the title, the start in the meeting's own time zone (with its zone name) and in UTC, because recipient time zones are unknown server-side, the duration, and a **Join meeting** button to the LFX meeting page (`?occurrence=` for an occurrence). The card never carries the meeting passcode. There is no **Add to calendar** link: the BFF has no per-meeting `.ics` URL;
    - a footer "Sent by LFX on behalf of {organizer}. Reply to {organizer email}" with a `mailto:` link, and `from_display_name` "{organizer} via LFX". The email service has no Reply-To yet.

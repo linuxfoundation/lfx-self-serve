@@ -31,6 +31,7 @@ export * from './meeting-details.utils';
 export * from './meeting-attendance.utils';
 export * from './meeting-attendee-grid.utils';
 export * from './meeting-guests.utils';
+export * from './meeting-message-email.utils';
 export * from './meeting-message.utils';
 export * from './meeting-attendee-lock.utils';
 export * from './meeting-composer-preview.utils';
