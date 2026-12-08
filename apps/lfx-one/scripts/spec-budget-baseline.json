@@ -155,17 +155,16 @@
     "src/app/modules/dashboards/org/org-easycla/org-easycla-detail/org-easycla-approval-entries-dialog.component.spec.ts": {
       "msPerTest": 166
     },
-    "src/app/modules/dashboards/org/org-easycla/org-easycla-detail/org-easycla-detail.component.spec.ts": {
-      "seconds": 26.7
-    },
     "src/app/modules/dashboards/org/org-groups/org-groups.component.spec.ts": {
       "msPerTest": 205
     },
     "src/app/modules/dashboards/org/org-memberships/org-memberships.component.spec.ts": {
       "msPerTest": 575
     },
-    "src/app/modules/dashboards/org/org-people/components/all-employees/all-employees.component.spec.ts": {
-      "seconds": 26.3,
+    "src/app/modules/dashboards/org/org-people/components/all-employees/all-employees.component.employment-and-scope-filters.spec.ts": {
+      "msPerTest": 235
+    },
+    "src/app/modules/dashboards/org/org-people/components/all-employees/all-employees.component.merge-roll-up-and-contacts.spec.ts": {
       "msPerTest": 235
     },
     "src/app/modules/dashboards/org/org-people/components/contributors/contributors.component.spec.ts": {
