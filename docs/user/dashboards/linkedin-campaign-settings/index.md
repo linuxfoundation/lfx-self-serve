@@ -28,7 +28,7 @@ tags:
     images,
     implement,
   ]
-last_updated: 2026-12-02
+last_updated: 2026-12-09
 intercom_collection: Dashboards
 ---
 
@@ -83,7 +83,7 @@ A campaign that reuses an existing LinkedIn campaign keeps that campaign's own s
 
 ## Locations
 
-The LinkedIn section starts with the locations the brief recommends. To change them:
+The LinkedIn section starts with the locations the brief recommends. For an event, those are the host country and countries in its own region; India and China are suggested only for an event held there, because their much cheaper clicks would take most of the budget. To change them:
 
 - To add a location, type at least 2 characters of a country, region or city in the search box under the location list, then pick a result. A location you already added is listed but can't be picked again.
 - To remove a location, select the **x** on its chip.
