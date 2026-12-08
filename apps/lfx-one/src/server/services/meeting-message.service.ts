@@ -8,6 +8,7 @@ import {
   MEETING_MESSAGE_PRECHECK_FAILED,
   MEETING_MESSAGE_SEND_CONCURRENCY,
   MEETING_MESSAGE_SEND_FAILED,
+  MEETING_MESSAGE_SENDER_NAME_MAX_LENGTH,
   MEETING_MESSAGE_TEST_SUBJECT_PREFIX,
 } from '@lfx-one/shared/constants';
 import {
@@ -23,6 +24,7 @@ import {
   SendMeetingMessageResponse,
 } from '@lfx-one/shared/interfaces';
 import {
+  cleanMeetingMessageHeaderText,
   getMeetingMessageRecipientName,
   getMeetingShareUrl,
   groupMeetingMessageRecipientsByEmail,
@@ -46,7 +48,7 @@ import { MeetingService } from './meeting.service';
 import { NatsService } from './nats.service';
 
 /** Errors that keep their own status through the pre-send wrapper: validation, permission, not found, conflict, rate limit. */
-const PRECHECK_PASSTHROUGH_STATUSES = [400, 403, 404, 409, 429];
+const PRECHECK_PASSTHROUGH_STATUSES = [400, 401, 403, 404, 409, 429];
 
 /**
  * Organizer-to-guest messaging and bulk invite resend for a meeting (#6840).
@@ -89,7 +91,11 @@ export class MeetingMessageService {
     let recipientGroups: Map<string, MeetingRegistrant[]>;
     let missingEmail: MeetingRegistrant[];
     const occurrenceId = request.occurrence_id || undefined;
-    const organizerName = getEffectiveName(req) || getEffectiveUsername(req) || 'A meeting organizer';
+    // The name lands in the From display name, so it is header-cleaned and capped like the subject.
+    const organizerName =
+      cleanMeetingMessageHeaderText(getEffectiveName(req) || getEffectiveUsername(req) || '')
+        .slice(0, MEETING_MESSAGE_SENDER_NAME_MAX_LENGTH)
+        .trim() || 'A meeting organizer';
     const organizerEmail = getEffectiveEmail(req);
 
     try {

@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { MeetingRegistrant, MeetingRsvp, RsvpResponse, RsvpScope } from '../interfaces/meeting.interface';
 import type { MeetingMessageAudience } from '../interfaces/meeting-message.interface';
 import {
+  cleanMeetingMessageHeaderText,
   countMeetingMessageRecipients,
   getMeetingMessageRecipientName,
   getMeetingMessageResponse,
@@ -177,5 +178,11 @@ describe('sanitizeMeetingMessageHtml', () => {
     expect(sanitizeMeetingMessageHtml('<img src="https://example.com/t.png"><h1>Title</h1>')).toBe('Title');
     expect(sanitizeMeetingMessageHtml('<a href="javascript:alert(1)">x</a>')).not.toContain('javascript');
     expect(sanitizeMeetingMessageHtml(null)).toBe('');
+  });
+});
+
+describe('cleanMeetingMessageHeaderText', () => {
+  it('replaces control characters and line separators with one space and trims', () => {
+    expect(cleanMeetingMessageHeaderText('  Ada\r\n\tLovelace\u0085\u2029 ')).toBe('Ada Lovelace');
   });
 });

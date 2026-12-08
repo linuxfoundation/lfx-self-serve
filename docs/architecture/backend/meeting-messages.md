@@ -12,7 +12,7 @@ A meeting organizer can email a message to the meeting's guests and resend the m
 | `POST /api/meetings/:uid/messages`           | `MeetingController.sendMeetingMessage`   | `MeetingMessageService.sendMeetingMessage`   | `meetingMessageRateLimiter`, `meetingMessageTestRateLimiter` |
 | `POST /api/meetings/:uid/registrants/resend` | `MeetingController.resendMeetingInvites` | `MeetingMessageService.resendMeetingInvites` | `meetingInviteResendRateLimiter`                             |
 
-Request and response types live in `packages/shared/src/interfaces/meeting-message.interface.ts` (`SendMeetingMessageRequest`, `SendMeetingMessageResponse`, `ResendMeetingInvitesRequest`, `ResendMeetingInvitesResponse`, `MeetingMessageAudience`). Limits and error codes live in `packages/shared/src/constants/meeting-message.constants.ts`. The message route is blocked during impersonation, because the email goes out in the organizer's name.
+Request and response types live in `packages/shared/src/interfaces/meeting-message.interface.ts` (`SendMeetingMessageRequest`, `SendMeetingMessageResponse`, `ResendMeetingInvitesRequest`, `ResendMeetingInvitesResponse`, `MeetingMessageAudience`). Limits and error codes live in `packages/shared/src/constants/meeting-message.constants.ts`. Both routes are blocked during impersonation: a message goes out in the organizer's name, and a bulk resend re-emails every selected guest under the caller's identity.
 
 ## Authorization
 

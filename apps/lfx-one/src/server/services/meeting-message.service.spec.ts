@@ -152,6 +152,17 @@ describe('MeetingMessageService', () => {
       expect(result).toEqual({ total: 1, sent: 1, failed: 0, uncertain: 0, skipped: 0, failed_recipients: [] });
     });
 
+    it('cleans control characters out of the organizer name and caps it before it becomes the From name', async () => {
+      getEffectiveName.mockReturnValue(`Org\r\nBcc: x@example.com ${'y'.repeat(100)}`);
+
+      await service.sendMeetingMessage(req, 'meeting-1', message({ test: true }));
+
+      const fromName: string = sendEmail.mock.calls[0][1].from_display_name;
+      expect(fromName).not.toMatch(/[\r\n]/);
+      expect(fromName.startsWith('Org Bcc: x@example.com y')).toBe(true);
+      expect(fromName.length).toBe(64 + ' via LFX'.length);
+    });
+
     it('sends once per distinct address, skips guests without one, and renders the meeting card and reply line', async () => {
       meetingService.getMeetingRegistrants.mockResolvedValue([
         registrant('a', { rsvp: rsvp('accepted') }),

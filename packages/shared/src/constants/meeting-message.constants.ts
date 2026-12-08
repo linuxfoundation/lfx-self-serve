@@ -13,6 +13,15 @@ export const MEETING_MESSAGE_SUBJECT_MAX_LENGTH = 200;
 /** Longest body a meeting message may carry, in characters of the editor's HTML before sanitizing. */
 export const MEETING_MESSAGE_BODY_MAX_LENGTH = 20000;
 
+/** Longest organizer name used in the From display name ("<name> via LFX"); longer names are cut. */
+export const MEETING_MESSAGE_SENDER_NAME_MAX_LENGTH = 64;
+
+/** Most committee IDs one audience may name; each costs a v2→v1 lookup. */
+export const MEETING_MESSAGE_AUDIENCE_MAX_COMMITTEES = 50;
+
+/** Most registrant IDs one audience may name. */
+export const MEETING_MESSAGE_AUDIENCE_MAX_REGISTRANTS = 5000;
+
 /** Prefix of the subject of a test send, which goes only to the requesting organizer. */
 export const MEETING_MESSAGE_TEST_SUBJECT_PREFIX = '[Test] ';
 

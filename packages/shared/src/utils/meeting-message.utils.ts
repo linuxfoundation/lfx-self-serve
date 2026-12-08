@@ -157,3 +157,14 @@ export function sanitizeMeetingMessageHtml(html: string | null | undefined): str
     },
   }).trim();
 }
+
+/**
+ * Text bound for an email header (subject, sender name): every control character and Unicode line
+ * or paragraph separator becomes a space, runs collapse, and the ends are trimmed (#6840).
+ */
+export function cleanMeetingMessageHeaderText(value: string): string {
+  return value
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
+    .replace(/ {2,}/g, ' ')
+    .trim();
+}

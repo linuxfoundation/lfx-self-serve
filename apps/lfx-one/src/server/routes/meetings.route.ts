@@ -71,7 +71,10 @@ router.post('/:uid/registrants/self/resend', selfResendInviteRateLimiter, (req, 
 
 // POST /meetings/:uid/registrants/resend - an organizer resends the invitation to the guests the body's audience selects (#6840).
 // Three segments, so it never matches the four-segment `:registrantId/resend` route below; kept above it for readability.
-router.post('/:uid/registrants/resend', meetingInviteResendRateLimiter, (req, res, next) => meetingController.resendMeetingInvites(req, res, next));
+// Re-emails every selected guest under the caller's identity, so like messages it is blocked during impersonation.
+router.post('/:uid/registrants/resend', blockDuringImpersonation, meetingInviteResendRateLimiter, (req, res, next) =>
+  meetingController.resendMeetingInvites(req, res, next)
+);
 
 // DELETE /meetings/:uid/registrants - delete registrants (handles single or multiple)
 router.delete('/:uid/registrants', (req, res, next) => meetingController.deleteMeetingRegistrants(req, res, next));

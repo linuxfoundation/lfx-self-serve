@@ -1,7 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MEETING_MESSAGE_BODY_MAX_LENGTH, MEETING_MESSAGE_RESPONSE_FILTERS, MEETING_MESSAGE_SUBJECT_MAX_LENGTH } from '@lfx-one/shared/constants';
+import {
+  MEETING_MESSAGE_AUDIENCE_MAX_COMMITTEES,
+  MEETING_MESSAGE_AUDIENCE_MAX_REGISTRANTS,
+  MEETING_MESSAGE_BODY_MAX_LENGTH,
+  MEETING_MESSAGE_RESPONSE_FILTERS,
+  MEETING_MESSAGE_SUBJECT_MAX_LENGTH,
+} from '@lfx-one/shared/constants';
 import {
   MeetingMessageAudience,
   MeetingMessageResponseFilter,
@@ -9,7 +15,7 @@ import {
   ResendMeetingInvitesRequest,
   SendMeetingMessageRequest,
 } from '@lfx-one/shared/interfaces';
-import { hasVisibleHtmlText, isMeetingMessageAudienceEmpty, sanitizeMeetingMessageHtml } from '@lfx-one/shared/utils';
+import { cleanMeetingMessageHeaderText, hasVisibleHtmlText, isMeetingMessageAudienceEmpty, sanitizeMeetingMessageHtml } from '@lfx-one/shared/utils';
 
 import { ServiceValidationError } from '../errors';
 
@@ -21,12 +27,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-function parseStringList(value: unknown, field: string, context: MeetingMessageValidationContext): string[] {
+function parseStringList(value: unknown, field: string, context: MeetingMessageValidationContext, maxCount: number): string[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value) || value.some((item) => typeof item !== 'string' || item.trim() === '')) {
     throw invalid(field, `${field} must be a list of IDs`, context);
   }
-  return [...new Set(value.map((item: string) => item.trim()))];
+  const ids = [...new Set(value.map((item: string) => item.trim()))];
+  if (ids.length > maxCount) {
+    throw invalid(field, `${field} can list at most ${maxCount} IDs`, context);
+  }
+  return ids;
 }
 
 function parseOccurrenceId(value: unknown, context: MeetingMessageValidationContext): string | null {
@@ -49,7 +59,7 @@ export function parseMeetingMessageAudience(value: unknown, context: MeetingMess
     throw invalid('audience.all', 'audience.all must be a boolean', context);
   }
 
-  const responses = parseStringList(value['responses'], 'audience.responses', context);
+  const responses = parseStringList(value['responses'], 'audience.responses', context, MEETING_MESSAGE_RESPONSE_FILTERS.length);
   if (responses.some((response) => !MEETING_MESSAGE_RESPONSE_FILTERS.includes(response as MeetingMessageResponseFilter))) {
     throw invalid('audience.responses', `audience.responses may only contain ${MEETING_MESSAGE_RESPONSE_FILTERS.join(', ')}`, context);
   }
@@ -57,8 +67,8 @@ export function parseMeetingMessageAudience(value: unknown, context: MeetingMess
   const audience: MeetingMessageAudience = {
     all: value['all'] === true,
     responses: responses as MeetingMessageResponseFilter[],
-    committee_uids: parseStringList(value['committee_uids'], 'audience.committee_uids', context),
-    registrant_uids: parseStringList(value['registrant_uids'], 'audience.registrant_uids', context),
+    committee_uids: parseStringList(value['committee_uids'], 'audience.committee_uids', context, MEETING_MESSAGE_AUDIENCE_MAX_COMMITTEES),
+    registrant_uids: parseStringList(value['registrant_uids'], 'audience.registrant_uids', context, MEETING_MESSAGE_AUDIENCE_MAX_REGISTRANTS),
   };
 
   if (isMeetingMessageAudienceEmpty(audience)) {
@@ -77,7 +87,7 @@ export function parseSendMeetingMessageRequest(body: unknown, context: MeetingMe
     throw invalid('body', 'Request body is required', context);
   }
 
-  const subject = typeof body['subject'] === 'string' ? body['subject'].replace(/[\r\n]+/g, ' ').trim() : '';
+  const subject = typeof body['subject'] === 'string' ? cleanMeetingMessageHeaderText(body['subject']) : '';
   if (!subject) {
     throw invalid('subject', 'Subject is required', context);
   }

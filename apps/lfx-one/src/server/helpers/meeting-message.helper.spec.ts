@@ -4,7 +4,12 @@
 // The shared utils barrel statically reaches @angular/forms; the JIT compiler shim lets it load in plain Node.
 import '@angular/compiler';
 
-import { MEETING_MESSAGE_BODY_MAX_LENGTH, MEETING_MESSAGE_SUBJECT_MAX_LENGTH } from '@lfx-one/shared/constants';
+import {
+  MEETING_MESSAGE_AUDIENCE_MAX_COMMITTEES,
+  MEETING_MESSAGE_AUDIENCE_MAX_REGISTRANTS,
+  MEETING_MESSAGE_BODY_MAX_LENGTH,
+  MEETING_MESSAGE_SUBJECT_MAX_LENGTH,
+} from '@lfx-one/shared/constants';
 import { describe, expect, it } from 'vitest';
 
 import { parseResendMeetingInvitesRequest, parseSendMeetingMessageRequest } from './meeting-message.helper';
@@ -38,8 +43,22 @@ describe('parseSendMeetingMessageRequest', () => {
     ['a missing audience', body({ audience: undefined })],
     ['an unknown response', body({ audience: { ...AUDIENCE, responses: ['yes'] } })],
     ['a non-numeric occurrence', body({ occurrence_id: 'abc' })],
+    [
+      'too many committees',
+      body({ audience: { ...AUDIENCE, committee_uids: Array.from({ length: MEETING_MESSAGE_AUDIENCE_MAX_COMMITTEES + 1 }, (_, i) => `c-${i}`) } }),
+    ],
+    [
+      'too many registrants',
+      body({ audience: { ...AUDIENCE, registrant_uids: Array.from({ length: MEETING_MESSAGE_AUDIENCE_MAX_REGISTRANTS + 1 }, (_, i) => `r-${i}`) } }),
+    ],
   ])('refuses %s with a 400', (_label, payload) => {
     expect(() => parseSendMeetingMessageRequest(payload, CONTEXT)).toThrow(expect.objectContaining({ statusCode: 400 }));
+  });
+
+  it('turns control characters and line separators in the subject into single spaces', () => {
+    expect(parseSendMeetingMessageRequest(body({ subject: 'Agenda\r\nBcc: x@example.com\u0000\u2028end' }), CONTEXT).subject).toBe(
+      'Agenda Bcc: x@example.com end'
+    );
   });
 
   it('does not need an audience for a test send', () => {
