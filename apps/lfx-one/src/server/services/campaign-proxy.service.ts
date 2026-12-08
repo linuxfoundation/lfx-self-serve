@@ -720,7 +720,7 @@ META ADS (key: "meta_ads"):
 
 META COPY RULES:
 - Primary text must be punchy and benefit-driven — Facebook/Instagram users scroll fast
-- Every variant names the event, by its name, in the headline or the primary text; one that does not gets the name as its headline
+- Every variant names the event, by its name, in the headline or the primary text; one that does not gets the name put in its headline
 - Headlines drive action and, where it fits, name the event ("KubeCon Europe: Register Now"), never only a city and a date
 - NEVER use em-dashes (—) or en-dashes (–) — use commas or periods
 - Include event dates naturally in at least one variant's primary text. Any date must be one of the event's own dates; another day is removed

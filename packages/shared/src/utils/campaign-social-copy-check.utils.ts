@@ -29,15 +29,36 @@ interface FittedField {
 }
 
 /**
+ * `text` with the days the event does not run on taken out, paragraph by paragraph, keeping the line breaks between
+ * paragraphs: LinkedIn intro text and Reddit bodies are written with them, and the Google date removal joins a line
+ * into one. A paragraph left empty goes with its break.
+ */
+function withoutOffDates(text: string, days: GoogleEventDayRange): string {
+  const pieces: string[] = [];
+  let pendingBreak = '';
+  for (const part of text.split(/(\n+)/u)) {
+    if (/^\n+$/u.test(part)) {
+      if (pieces.length > 0 && part.length > pendingBreak.length) pendingBreak = part;
+      continue;
+    }
+    const cleaned = hasDateOutsideEvent(part, days) ? withoutDatesOutsideEvent(part, days) : part;
+    if (cleaned.trim() === '') continue;
+    pieces.push(pendingBreak, cleaned);
+    pendingBreak = '';
+  }
+  return pieces.join('').trim();
+}
+
+/**
  * One field fitted within its limit and held to the event's dates, the way `fitGoogleDescriptions` fits a Google
  * description: cut back to its last whole sentence, a wrong date found in the fitted text but taken out of the whole
- * one, which is then fitted again.
+ * one ({@link withoutOffDates}), which is then fitted again.
  */
 function fitField(text: string, maxWidth: number, days: GoogleEventDayRange | null): FittedField {
   const fitted = fitCopyToSentence(text, maxWidth);
   if (days === null || !hasDateOutsideEvent(fitted.text, days)) return { ...fitted, offDate: false };
-  const refitted = fitCopyToSentence(withoutDatesOutsideEvent(text, days), maxWidth);
-  const out = hasDateOutsideEvent(refitted.text, days) ? trimDanglingTail(withoutDatesOutsideEvent(refitted.text, days)) : refitted.text;
+  const refitted = fitCopyToSentence(withoutOffDates(text, days), maxWidth);
+  const out = hasDateOutsideEvent(refitted.text, days) ? trimDanglingTail(withoutOffDates(refitted.text, days)) : refitted.text;
   return { text: out, wordCut: refitted.wordCut, offDate: true };
 }
 

@@ -57,6 +57,14 @@ describe('checkSocialAdVariants (#6860)', () => {
     expect(repaired['body']).toBe('Join us to meet the maintainers of KubeCon.');
   });
 
+  it('keeps the paragraph breaks of a field whose wrong date is taken out', () => {
+    const [variant] = checkSocialAdVariants(
+      [{ headline: 'KubeCon Japan', primary_text: 'Two days of talks.\n\nDoors open Aug 27.\n\nMeet the maintainers on Aug 27 in Yokohama.' }],
+      { fields: META, minVariants: 1, event: JAPAN }
+    );
+    expect(variant['primary_text']).toBe('Two days of talks.\n\nMeet the maintainers in Yokohama.');
+  });
+
   it('puts the event name in the headline of a variant that never names it (B3)', () => {
     const variants = checkSocialAdVariants(
       [
