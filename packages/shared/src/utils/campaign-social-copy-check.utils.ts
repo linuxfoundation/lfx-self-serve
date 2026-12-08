@@ -1,0 +1,125 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { GoogleEventDayRange, SocialAdCopyField, SocialAdVariantCheckOptions } from '../interfaces/campaign.interface';
+import { trimDanglingTail } from './campaign-ad-copy.utils';
+import {
+  fitCopyToSentence,
+  googleEventNameHeadline,
+  googleHeadlineNamesEvent,
+  hasDateOutsideEvent,
+  isPlaceAndDateOnlyHeadline,
+  parseGoogleEventDayRange,
+  withoutDatesOutsideEvent,
+} from './campaign-google-brief-check.utils';
+
+/**
+ * The Google Ads reviewer's copy checks (round 2: B2, B3 and B10), applied to the LinkedIn, Meta and Reddit
+ * variants a brief generates (#6860).
+ *
+ * The Google fixes ran only on the Google copy, so the other platforms still shipped copy cut mid-sentence, dates
+ * the event does not run on and ads that never say which event they are for. These rules reuse the Google helpers
+ * and work on plain variant records, so the BFF's `truncateAdCopy` applies them and they are tested without it.
+ */
+
+interface FittedField {
+  text: string;
+  wordCut: boolean;
+  offDate: boolean;
+}
+
+/**
+ * One field fitted within its limit and held to the event's dates, the way `fitGoogleDescriptions` fits a Google
+ * description: cut back to its last whole sentence, a wrong date found in the fitted text but taken out of the whole
+ * one, which is then fitted again.
+ */
+function fitField(text: string, maxWidth: number, days: GoogleEventDayRange | null): FittedField {
+  const fitted = fitCopyToSentence(text, maxWidth);
+  if (days === null || !hasDateOutsideEvent(fitted.text, days)) return { ...fitted, offDate: false };
+  const refitted = fitCopyToSentence(withoutDatesOutsideEvent(text, days), maxWidth);
+  const out = hasDateOutsideEvent(refitted.text, days) ? trimDanglingTail(withoutDatesOutsideEvent(refitted.text, days)) : refitted.text;
+  return { text: out, wordCut: refitted.wordCut, offDate: true };
+}
+
+/** A variant's rank: 0 reads well, then a wrong date taken out (1), a field cut at a word (2), both (3), a required field left empty (4). */
+function checkVariant(
+  variant: Record<string, unknown>,
+  fields: readonly SocialAdCopyField[],
+  days: GoogleEventDayRange | null
+): { record: Record<string, unknown>; rank: number } {
+  const record = { ...variant };
+  let wordCut = false;
+  let offDate = false;
+  let missing = false;
+  for (const field of fields) {
+    const value = record[field.key];
+    if (typeof value !== 'string') {
+      if (field.required) missing = true;
+      continue;
+    }
+    const fitted = fitField(value, field.maxWidth, days);
+    // An optional field that could only be cut mid-sentence is left out rather than shipped as a fragment.
+    const text = !field.required && fitted.wordCut ? '' : fitted.text;
+    record[field.key] = text;
+    if (field.required) {
+      wordCut ||= fitted.wordCut;
+      missing ||= text.trim() === '';
+    }
+    offDate ||= fitted.offDate;
+  }
+  return { record, rank: missing ? 4 : (wordCut ? 2 : 0) + (offDate ? 1 : 0) };
+}
+
+/** Whether any of the variant's fields names the event, by its full name or the shortened one the check would insert. */
+function variantNamesEvent(record: Record<string, unknown>, fields: readonly SocialAdCopyField[], name: string, shortName: string): boolean {
+  return fields.some((field) => {
+    const value = record[field.key];
+    return typeof value === 'string' && (googleHeadlineNamesEvent(value, name) || (shortName !== '' && googleHeadlineNamesEvent(value, shortName)));
+  });
+}
+
+/**
+ * Hold a platform's generated ad variants to the Google copy checks (#6860).
+ *
+ * 1. Every text field is fitted within its limit and cut back to its last whole sentence (B2). A field the cut can only
+ *    end mid-sentence is left as cut when the platform requires it, and emptied when it is optional.
+ * 2. A day the event does not run on is taken out of every field (B10).
+ * 3. Variants that needed neither are kept; the others are added back, best first, only while fewer than `minVariants`
+ *    remain. A non-empty list therefore never comes back empty, and anything that is not an object is dropped.
+ * 4. Every kept variant names the event (B3). One that does not gets the event's name in its first field, the headline:
+ *    "KubeCon Europe 2027: Register now", with the longest form of the name that leaves room for the headline, or the
+ *    longest form that fits alone when no form leaves room or the headline only gives a place and a date.
+ *
+ * Variants are copied, never changed in place. Order is kept.
+ */
+export function checkSocialAdVariants(variants: readonly unknown[], options: SocialAdVariantCheckOptions): Record<string, unknown>[] {
+  const { fields, minVariants, event } = options;
+  const days = parseGoogleEventDayRange(event?.dates);
+  const candidates = variants
+    .filter((variant): variant is Record<string, unknown> => variant !== null && typeof variant === 'object' && !Array.isArray(variant))
+    .map((variant, index) => ({ index, ...checkVariant(variant, fields, days) }));
+
+  const kept = candidates.filter((candidate) => candidate.rank === 0);
+  for (const rank of [1, 2, 3, 4]) {
+    for (const candidate of candidates) {
+      if (kept.length >= minVariants) break;
+      if (candidate.rank === rank) kept.push(candidate);
+    }
+  }
+  const records = kept.sort((a, b) => a.index - b.index).map((candidate) => candidate.record);
+
+  const name = typeof event?.name === 'string' ? event.name.trim() : '';
+  const [head] = fields;
+  if (name === '' || head === undefined) return records;
+  const shortName = googleEventNameHeadline(name, head.maxWidth);
+  if (shortName === '') return records;
+  for (const record of records) {
+    if (variantNamesEvent(record, fields, name, shortName)) continue;
+    const current = typeof record[head.key] === 'string' ? (record[head.key] as string).trim() : '';
+    // The longest form of the name that leaves room for ": " and the headline ("KubeCon + CloudNativeCon: Register Now").
+    const prefixName =
+      current === '' || isPlaceAndDateOnlyHeadline(current, event ?? {}) ? '' : googleEventNameHeadline(name, head.maxWidth - current.length - 2);
+    record[head.key] = prefixName === '' ? shortName : `${prefixName}: ${current}`;
+  }
+  return records;
+}

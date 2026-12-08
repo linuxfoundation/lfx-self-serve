@@ -240,6 +240,26 @@ export interface GoogleDescriptionFitOptions {
   eventDays?: GoogleEventDayRange | null;
 }
 
+/** One text field of a LinkedIn, Meta or Reddit ad variant, as `checkSocialAdVariants` holds it (#6860). */
+export interface SocialAdCopyField {
+  /** The field's key on the variant: `headline`, `intro_text`, `primary_text`, `body` or `description`. */
+  key: string;
+  /** The platform's limit for the field, in characters. */
+  maxWidth: number;
+  /** Whether a variant without this field cannot run, so one left empty is only kept when nothing better remains. */
+  required: boolean;
+}
+
+/** What `checkSocialAdVariants` needs besides the variants (#6860). */
+export interface SocialAdVariantCheckOptions {
+  /** The variant's text fields, the headline first: an event name, when one is missing, goes into the first. */
+  fields: readonly SocialAdCopyField[];
+  /** The fewest variants the platform's ad takes; lines that read badly are kept only to reach it. */
+  minVariants: number;
+  /** The event's facts, for the date and name checks; absent when the brief has none. */
+  event?: Partial<GoogleBriefEventFacts> | null;
+}
+
 export type DateRangeOption = 7 | 14 | 30;
 
 export type CampaignGoal = 'conversions' | 'brand-awareness' | 'traffic' | 'lead-generation' | 'engagement';

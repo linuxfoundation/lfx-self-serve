@@ -4679,6 +4679,15 @@ export const DEFAULT_REDDIT_CALL_TO_ACTION = 'Learn More';
  */
 export const MAX_REDDIT_HEADLINE_LENGTH = 300;
 
+/** The longest body the brief generator writes for a Reddit promoted post: the prompt asks for 500 characters or fewer, and the BFF cuts at it. */
+export const REDDIT_GENERATED_BODY_MAX_CHARS = 500;
+
+/**
+ * The fewest LinkedIn, Meta or Reddit variants a generated brief keeps (#6860). Each platform's ad runs with one, so a
+ * variant whose copy reads badly (cut mid-sentence, a date taken out) is dropped while a better one remains.
+ */
+export const SOCIAL_AD_MIN_VARIANTS = 1;
+
 /**
  * The image types a creative-asset upload accepts — campaign-service's `upload-creative-asset`
  * `content_type` enum (`design/brief.go`), which re-sniffs the bytes and refuses anything else.
