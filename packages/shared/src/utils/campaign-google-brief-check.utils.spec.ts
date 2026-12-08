@@ -93,6 +93,11 @@ describe('fitGoogleDescriptions (B2, B10, #6794)', () => {
       expect(dated([line, 'Register now.', whole], 2)).toEqual(['Register now.', whole]);
     });
 
+    it('trims a lead-in the second date strip leaves at the end of a cut line', () => {
+      const line = 'Join developers for cloud native talks and hands-on labs in Yokohama with Aug 25 and 30 sessions.';
+      expect(dated([line, 'Register now.'], 2)).toEqual(['Join developers for cloud native talks and hands-on labs in Yokohama', 'Register now.']);
+    });
+
     it('takes out a wrong date the refit makes again when the minimum needs the line', () => {
       const line = 'Join developers for cloud native talks and hands-on labs in Yokohama on Aug 25 and 30 sessions.';
       expect(dated([line, 'Register now.'], 2)).toEqual(['Join developers for cloud native talks and hands-on labs in Yokohama', 'Register now.']);

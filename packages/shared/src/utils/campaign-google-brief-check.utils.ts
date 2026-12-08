@@ -3,7 +3,7 @@
 
 import { googleAdsToLower, googleAdsTrimSpace } from '../constants/campaign.constants';
 import { GoogleBriefEventFacts, GoogleDescriptionFitOptions, GoogleEventDayRange } from '../interfaces/campaign.interface';
-import { fitAdCopyToWidth } from './campaign-ad-copy.utils';
+import { fitAdCopyToWidth, trimDanglingTail } from './campaign-ad-copy.utils';
 
 /**
  * The checks the brief generator runs on its own Google copy before anyone sees it (#6679, Google Ads
@@ -106,7 +106,8 @@ export function fitGoogleDescriptions(lines: readonly unknown[], options: Google
       if (eventDays === null || !hasDateOutsideEvent(fitted.text, eventDays)) return { ...fitted, offDate: false };
       const refitted = fitDescription(withoutDates(line, eventDays), maxWidth, charWidth);
       // The refit can make the same wrong date again: "Aug 25 and 30 sessions" reads as a count until a cut ends it at 30.
-      const text = hasDateOutsideEvent(refitted.text, eventDays) ? withoutDates(refitted.text, eventDays) : refitted.text;
+      // Taking it out of a cut line can leave the cut's lead-in ("for", "with") at the end, so the fit's tail trim runs again.
+      const text = hasDateOutsideEvent(refitted.text, eventDays) ? trimDanglingTail(withoutDates(refitted.text, eventDays)) : refitted.text;
       return { text, wordCut: refitted.wordCut, offDate: true };
     })
     .filter((line) => googleAdsTrimSpace(line.text) !== '')
