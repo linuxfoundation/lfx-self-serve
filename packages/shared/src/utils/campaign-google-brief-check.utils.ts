@@ -429,10 +429,16 @@ interface NameParts {
   year: string;
 }
 
-/** `part` without the joining words at its end, which only lead into the part split off after them. */
+/** Punctuation a removed joining word leaves at the end of a part ("Open Nexus India, featuring"). */
+const TRAILING_PUNCTUATION = /[\s,;:.–—-]+$/u;
+
+/**
+ * `part` without the joining words at its end, which only lead into the part split off after them, and
+ * without the punctuation that stood before them. A part with no joining word keeps its punctuation.
+ */
 function withoutDanglingJoin(part: string): string {
   let text = part;
-  while (DANGLING_JOIN.test(text)) text = text.replace(DANGLING_JOIN, '');
+  while (DANGLING_JOIN.test(text)) text = text.replace(DANGLING_JOIN, '').replace(TRAILING_PUNCTUATION, '');
   return text;
 }
 
@@ -480,7 +486,7 @@ export function googleEventNameHeadline(name: string | null | undefined, maxWidt
   if (typeof name !== 'string' || name.trim() === '') return '';
   const { full, noYear, base, region: nameRegion, year } = nameParts(name);
   // A leading part that already ends in the region ("Open Nexus India Featuring: … India") gets it once (#6821).
-  const region = nameRegion !== '' && !base.toLowerCase().endsWith(nameRegion.toLowerCase()) ? nameRegion : '';
+  const region = nameRegion !== '' && !` ${base.toLowerCase()}`.endsWith(` ${nameRegion.toLowerCase()}`) ? nameRegion : '';
   const join = (...parts: string[]): string => parts.filter((part) => part !== '').join(' ');
   const leading = base.split(' ');
   const shorter = leading.slice(3).map((_word, dropped) => leading.slice(0, leading.length - 1 - dropped).join(' '));
