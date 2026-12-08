@@ -328,8 +328,10 @@
     "src/app/modules/newsletters/my-newsletters/my-newsletters.component.spec.ts": {
       "msPerTest": 308
     },
-    "src/app/modules/profile/clas/cla-group-select.component.spec.ts": {
-      "seconds": 26.6,
+    "src/app/modules/profile/clas/cla-group-select.component.results-and-keyboard.spec.ts": {
+      "msPerTest": 806
+    },
+    "src/app/modules/profile/clas/cla-group-select.component.search-and-already-signed.spec.ts": {
       "msPerTest": 806
     },
     "src/app/modules/surveys/components/survey-responses-list/survey-responses-list.component.spec.ts": {
