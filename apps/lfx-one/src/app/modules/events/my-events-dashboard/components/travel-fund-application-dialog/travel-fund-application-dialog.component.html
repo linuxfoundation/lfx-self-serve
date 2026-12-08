@@ -35,14 +35,14 @@
           <lfx-community-event-form
             class="mb-6 block"
             [class.hidden]="!isCommunityEvent()"
-            [initialValue]="initialCommunityEvent"
+            [initialValue]="initialCommunityEvent()"
             (formValidityChange)="communityEventFormValid.set($event)"
             (formChange)="communityEventData.set($event)" />
           <lfx-about-me-form
             [eventId]="selectedEvent()?.id"
             [isCncfEvent]="isCncfEvent()"
             [isPytorchEvent]="isPytorchEvent()"
-            [initialValue]="initialAboutMe"
+            [initialValue]="initialAboutMe()"
             [githubConnectOutcome]="githubConnectOutcome"
             (formValidityChange)="aboutMeFormValid.set($event)"
             (formChange)="aboutMeData.set($event)"
@@ -53,7 +53,7 @@
         <div [class.hidden]="step() !== 'expenses'" data-testid="travel-fund-expenses-step">
           <lfx-travel-expenses-form
             [isCncfEvent]="isCncfEvent()"
-            [initialValue]="initialExpenses"
+            [initialValue]="initialExpenses()"
             (formValidityChange)="expensesFormValid.set($event)"
             (formChange)="expensesData.set($event)" />
         </div>

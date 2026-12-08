@@ -88,10 +88,13 @@ export class TravelFundApplicationDialogComponent {
   protected submittedEventName = signal('');
   /** True while resolving a deep-linked `?event=<id>` — gates the select-event step so it doesn't flash before snapping to Terms. */
   protected readonly resolvingDeepLink = signal(false);
-  /** Answers the reopened forms start from; null for a fresh application */
-  protected readonly initialAboutMe: Partial<TravelFundAboutMe> | null = this.restored?.application.aboutMe ?? null;
-  protected readonly initialCommunityEvent: TravelFundCommunityEvent | null = this.restored?.application.communityEvent ?? null;
-  protected readonly initialExpenses: TravelFundExpenses | null = this.restored?.application.expenses ?? null;
+  /**
+   * Answers the reopened forms start from; null for a fresh application, and cleared when the saved event can't be
+   * reopened, so answers given for one event (a CNCF-only funding answer, say) never carry over to another.
+   */
+  protected readonly initialAboutMe = signal<Partial<TravelFundAboutMe> | null>(this.restored?.application.aboutMe ?? null);
+  protected readonly initialCommunityEvent = signal<TravelFundCommunityEvent | null>(this.restored?.application.communityEvent ?? null);
+  protected readonly initialExpenses = signal<TravelFundExpenses | null>(this.restored?.application.expenses ?? null);
   protected readonly githubConnectOutcome: TravelFundGithubConnectOutcome = this.restored?.connectOutcome ?? 'none';
   /** Submitting files an application, which is refused while impersonating */
   protected readonly impersonating = this.userService.impersonating;
@@ -247,6 +250,9 @@ export class TravelFundApplicationDialogComponent {
       )
       .subscribe((event) => {
         if (event === 'error' || !event) {
+          this.initialAboutMe.set(null);
+          this.initialCommunityEvent.set(null);
+          this.initialExpenses.set(null);
           this.messageService.add({
             severity: 'error',
             summary: 'Application not restored',

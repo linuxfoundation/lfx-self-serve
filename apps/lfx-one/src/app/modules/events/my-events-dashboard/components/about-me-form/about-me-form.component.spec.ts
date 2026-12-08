@@ -298,6 +298,28 @@ describe('AboutMeFormComponent Online presence (state)', () => {
     expect(kept.form.controls.linkedinHandle.value).toBe('typed-before');
   });
 
+  it("keeps a reopened application's empty LinkedIn answer empty", async () => {
+    const restored = { linkedinHandle: '', accommodationNumberOfNights: 2 } as TravelFundAboutMe;
+    const presence = new Subject<TravelFundOnlinePresence>();
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, { initialValue: restored }, { presence });
+
+    presence.next({ ...LINKED, linkedinHandle: 'jane-doe' });
+
+    expect(form.form.controls.linkedinHandle.value).toBe('');
+  });
+
+  it('keeps a LinkedIn answer the applicant cleared while the lookup was loading', async () => {
+    const presence = new Subject<TravelFundOnlinePresence>();
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, {}, { presence });
+    const linkedin = form.form.controls.linkedinHandle;
+    linkedin.setValue('');
+    linkedin.markAsDirty();
+
+    presence.next({ ...LINKED, linkedinHandle: 'jane-doe' });
+
+    expect(linkedin.value).toBe('');
+  });
+
   it('checks the website once it changes: an http(s) URL with a dotted host, at most 500 characters', async () => {
     const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent);
     const control = form.form.controls.websiteUrl;

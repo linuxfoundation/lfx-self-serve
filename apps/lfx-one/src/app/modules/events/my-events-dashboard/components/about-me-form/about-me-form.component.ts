@@ -261,9 +261,12 @@ export class AboutMeFormComponent {
       .subscribe(({ githubAccount, linkedinHandle }) => {
         this.githubAccount.set(githubAccount);
         this.form.controls.githubId.setValue(githubAccount?.githubId ?? '');
-        // Pre-fill only an empty field, so neither a restored answer nor one typed while this loaded is overwritten.
-        if (linkedinHandle && !this.form.controls.linkedinHandle.value) {
-          this.form.controls.linkedinHandle.setValue(linkedinHandle);
+        // Pre-fill only a field the applicant hasn't touched, and never a reopened application: its saved answer,
+        // even an empty one, is what they chose, and so is a value they edited or cleared while this loaded.
+        const linkedin = this.form.controls.linkedinHandle;
+        const restoredAnswer = typeof this.initialValue()?.linkedinHandle === 'string';
+        if (linkedinHandle && !restoredAnswer && linkedin.pristine && !linkedin.value) {
+          linkedin.setValue(linkedinHandle);
         }
       });
   }

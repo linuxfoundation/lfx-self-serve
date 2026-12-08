@@ -243,6 +243,11 @@ describe('TravelFundApplicationDialogComponent', () => {
 
       expect(dialog.step()).toBe('select-event');
       expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Application not restored' }));
+      // Answers saved for that event must not carry over to whichever event the applicant picks instead.
+      const initial = fixture.componentInstance as unknown as { initialAboutMe(): unknown; initialCommunityEvent(): unknown; initialExpenses(): unknown };
+      expect(initial.initialAboutMe()).toBeNull();
+      expect(initial.initialCommunityEvent()).toBeNull();
+      expect(initial.initialExpenses()).toBeNull();
     });
   });
 });
