@@ -4023,6 +4023,12 @@ export const CAMPAIGN_REUSED_RUN_STATE_WORDS: Readonly<Record<string, string>> =
 export const CAMPAIGN_REUSED_BUDGET_PACING_WORDS: Readonly<Record<CampaignBudgetType, string>> = { daily: 'a day', lifetime: 'in total' };
 
 /**
+ * Platforms whose recorded `budget_amount` is in USD rather than the ad account's own currency
+ * (campaign-service `design/brief.go`, `budget_amount`): LinkedIn and Reddit budget in USD.
+ */
+export const CAMPAIGN_REUSED_USD_BUDGET_PLATFORMS: ReadonlySet<string> = new Set(['linkedin-ads', 'reddit-ads']);
+
+/**
  * An etag the BFF can send as `If-Match`: visible ASCII only, which keeps `"3"` and `W/"3"` valid.
  * Node's fetch rejects a header value holding CR/LF or a character above U+00FF before any network
  * I/O, and that rejection is classified as a transport failure. On a budget write a transport

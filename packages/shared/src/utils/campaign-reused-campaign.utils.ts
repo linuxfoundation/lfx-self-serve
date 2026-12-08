@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CAMPAIGN_REUSED_BUDGET_PACING_WORDS, CAMPAIGN_REUSED_RUN_STATE_WORDS } from '../constants/campaign.constants';
+import { CAMPAIGN_REUSED_BUDGET_PACING_WORDS, CAMPAIGN_REUSED_RUN_STATE_WORDS, CAMPAIGN_REUSED_USD_BUDGET_PLATFORMS } from '../constants/campaign.constants';
 import { CampaignBudgetType, CampaignReusedNoteSource } from '../interfaces/campaign.interface';
 
 /**
@@ -19,7 +19,8 @@ import { CampaignBudgetType, CampaignReusedNoteSource } from '../interfaces/camp
  * the date when it is missing or unreadable; the run state unless the toggle recorded one
  * (`created` and the other provisioning states say nothing about delivery); and the budget unless
  * campaign-service indexed a positive amount with a known pacing (from v1.0.49). The amount carries
- * no currency symbol, because it is in the ad account's own currency, and no decimals when whole.
+ * no currency symbol and no decimals when whole. It is named as USD on LinkedIn and Reddit, which
+ * budget in USD, and as the ad account's currency on every other platform.
  */
 export function campaignReusedCampaignNote(platform: string, campaignId: string | undefined, campaigns: readonly CampaignReusedNoteSource[] | null): string {
   const campaign = campaignId ? campaigns?.find((entry) => entry.platform === platform && entry.platform_campaign_id === campaignId) : undefined;
@@ -27,7 +28,7 @@ export function campaignReusedCampaignNote(platform: string, campaignId: string 
   const facts = [
     reusedCreatedFact(campaign?.created_at),
     reusedRunStateFact(campaign?.status),
-    reusedBudgetFact(campaign?.budget_amount, campaign?.budget_type),
+    reusedBudgetFact(platform, campaign?.budget_amount, campaign?.budget_type),
   ];
   return [...facts.filter((fact) => fact !== ''), settings].join(' ');
 }
@@ -43,7 +44,7 @@ function reusedRunStateFact(status: string | undefined): string {
   return words ? `It is ${words}.` : '';
 }
 
-function reusedBudgetFact(amount: number | undefined, type: string | undefined): string {
+function reusedBudgetFact(platform: string, amount: number | undefined, type: string | undefined): string {
   const pacing =
     type !== undefined && Object.hasOwn(CAMPAIGN_REUSED_BUDGET_PACING_WORDS, type)
       ? CAMPAIGN_REUSED_BUDGET_PACING_WORDS[type as CampaignBudgetType]
@@ -52,5 +53,6 @@ function reusedBudgetFact(amount: number | undefined, type: string | undefined):
   // Whole amounts without decimals, so a zero-decimal currency such as JPY does not read "5,000.00".
   const decimals = Number.isInteger(amount) ? 0 : 2;
   const shown = amount.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-  return `Its budget is ${shown} ${pacing}, in the ad account's currency.`;
+  const currency = CAMPAIGN_REUSED_USD_BUDGET_PLATFORMS.has(platform) ? 'in USD' : "in the ad account's currency";
+  return `Its budget is ${shown} ${pacing}, ${currency}.`;
 }

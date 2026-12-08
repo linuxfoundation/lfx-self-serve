@@ -40,6 +40,11 @@ describe('campaignReusedCampaignNote', () => {
     );
   });
 
+  it.each(['linkedin-ads', 'reddit-ads'])('names a %s budget as USD, the currency that platform budgets in', (platform) => {
+    const list = [{ platform, platform_campaign_id: '777', status: 'active', budget_amount: 40, budget_type: 'daily' }];
+    expect(campaignReusedCampaignNote(platform, '777', list)).toBe(`It is running. Its budget is 40 a day, in USD. ${SETTINGS}`);
+  });
+
   it.each([
     [
       'a provisioning status',

@@ -8951,7 +8951,8 @@ export interface CampaignIndexDoc {
   max_cpc_bid?: number;
   /**
    * The budget campaign-service recorded for this campaign: the create's, then whatever the budget
-   * lever set, in the ad account's own currency. Indexed from campaign-service v1.0.49
+   * lever set, in whole units of the currency the platform budgets in: USD for LinkedIn and Reddit,
+   * the ad account's own currency for Google Ads, Meta, Microsoft Advertising and X. Indexed from campaign-service v1.0.49
    * (lfx-v2-campaign-service#712), together with `budget_type` or not at all. ABSENT on a document
    * indexed before that release, or when the service recorded no budget.
    */
