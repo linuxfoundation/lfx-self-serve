@@ -110,6 +110,8 @@
       } @else if (rollUpSections(); as sections) {
         @for (section of sections; track section.key) {
           <lfx-org-overview-foundations-and-projects [company]="section" />
+        } @empty {
+          <p class="text-sm text-gray-700" data-testid="org-overview-roll-up-sections-unavailable">{{ sectionsUnavailable }}</p>
         }
       } @else {
         <section data-testid="org-overview-roll-up-sections-loading" class="flex flex-col gap-4">

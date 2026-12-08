@@ -157,7 +157,7 @@ export class OrgOverviewInvolvementComponent {
 
   private initializeCoverageData(): Signal<OrgFoundationCoverageResponse> {
     return this.buildOrgDataSignal(
-      (id) => (this.isRollUp() ? of({ accountId: id, foundationCount: null, foundations: [] }) : this.analyticsService.getFoundationCoverage(id)),
+      (id, company) => this.analyticsService.getFoundationCoverage(id, company),
       (accountId) => ({ accountId, foundationCount: 0, foundations: [] }),
       this.coverageLoading
     );
@@ -301,7 +301,11 @@ export class OrgOverviewInvolvementComponent {
           return loader(accountId, company).pipe(
             tap((response) => {
               loading.set(false);
-              if (response.organizations) this.rollUp.setOrganizations(response.accountId, response.organizations);
+              if (response.organizations) {
+                this.rollUp.setOrganizations(response.accountId, response.organizations);
+              } else if (this.isRollUp()) {
+                this.rollUp.markUnavailable(response.accountId);
+              }
             })
           );
         })

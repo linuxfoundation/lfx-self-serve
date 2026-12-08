@@ -12,6 +12,7 @@ import { OrgNavigationService } from '@services/org-navigation.service';
 import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { OrgOverviewRollUpService } from '@services/org-overview-roll-up.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
+import { ORG_OVERVIEW_ROLL_UP_SECTIONS_UNAVAILABLE } from '@lfx-one/shared/constants';
 import type { OrgLensEmptyStateName, OrgOverviewCompany } from '@lfx-one/shared/interfaces';
 import { OpenIntercomDirective } from '@shared/directives/open-intercom.directive';
 import { dropOrgScopeFromUrl } from '@shared/utils/org-scope-url.util';
@@ -54,6 +55,8 @@ export class OrgOverviewComponent {
   protected readonly pageTitle: Signal<string> = computed(() => (this.isRollUp() ? `Overview — ${this.companyName()}` : `${this.companyName()} Overview`));
 
   protected readonly rollUpSections: Signal<OrgOverviewCompany[] | null> = this.rollUp.sections;
+
+  protected readonly sectionsUnavailable = ORG_OVERVIEW_ROLL_UP_SECTIONS_UNAVAILABLE;
 
   /** The membership tier badge; a company with no linked account has none, as any non-member page. */
   protected readonly tierLabel: Signal<string | null> = computed(() => (this.isRollUp() ? null : this.overviewCompany.company().membershipTier));

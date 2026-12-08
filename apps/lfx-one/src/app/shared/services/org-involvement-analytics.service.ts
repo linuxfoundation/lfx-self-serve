@@ -32,9 +32,9 @@ function involvementParams(accountId: string, company: string): Record<string, s
 export class OrgInvolvementAnalyticsService {
   private readonly http = inject(HttpClient);
 
-  public getFoundationCoverage(accountId: string): Observable<OrgFoundationCoverageResponse> {
+  public getFoundationCoverage(accountId: string, company = ''): Observable<OrgFoundationCoverageResponse> {
     return this.http
-      .get<OrgFoundationCoverageResponse>('/api/analytics/org-foundation-coverage', { params: { accountId } })
+      .get<OrgFoundationCoverageResponse>('/api/analytics/org-foundation-coverage', { params: involvementParams(accountId, company) })
       .pipe(catchError(() => of({ accountId, foundationCount: failedCount(accountId), foundations: [] })));
   }
 

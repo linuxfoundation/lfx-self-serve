@@ -5,16 +5,19 @@ import { computed, inject, Injectable, Signal, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
 import { ORG_OVERVIEW_COMPANY_QUERY_PARAM } from '@lfx-one/shared/constants';
-import type { OrgLensRowOrganization, OrgOverviewCompany } from '@lfx-one/shared/interfaces';
+import type { OrgLensRowOrganization, OrgOverviewCompany, OrgRollUpSetOrg } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
+import { OrgRollUpFamiliesService } from '@services/org-roll-up-families.service';
 import { filter, map } from 'rxjs';
 
 @Injectable({ providedIn: 'root' })
 export class OrgOverviewRollUpService {
   private readonly accountContext = inject(AccountContextService);
   private readonly router = inject(Router);
+  private readonly rollUpFamilies = inject(OrgRollUpFamiliesService);
 
   private readonly served = signal<{ rollUpKey: string; organizations: readonly OrgLensRowOrganization[] } | null>(null);
+  private readonly unavailableKey = signal<string | null>(null);
 
   private readonly url: Signal<string> = toSignal(
     this.router.events.pipe(
@@ -27,8 +30,20 @@ export class OrgOverviewRollUpService {
   public readonly isRollUp: Signal<boolean> = this.accountContext.isRollUp;
 
   public readonly organizations: Signal<readonly OrgLensRowOrganization[] | null> = computed(() => {
+    if (!this.isRollUp()) return null;
+    const rollUpKey = this.accountContext.selectedAccount().uid;
     const served = this.served();
-    return this.isRollUp() && served?.rollUpKey === this.accountContext.selectedAccount().uid ? served.organizations : null;
+    if (served?.rollUpKey === rollUpKey) return served.organizations;
+    return this.unavailableKey() === rollUpKey ? this.familyOrganizations() : null;
+  });
+
+  private readonly familyOrganizations: Signal<readonly OrgLensRowOrganization[]> = computed(() => {
+    const orgsByUid = this.rollUpFamilies.orgsByUid();
+    return (this.accountContext.selectedRollUpFamily()?.orgUids ?? [])
+      .map((uid) => orgsByUid.get(uid))
+      .filter((org): org is OrgRollUpSetOrg => !!org)
+      .map((org): OrgLensRowOrganization => ({ accountId: org.accountId, name: org.name }))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.accountId.localeCompare(b.accountId));
   });
 
   private readonly pickedCompany: Signal<string> = computed(() => this.router.parseUrl(this.url()).queryParamMap.get(ORG_OVERVIEW_COMPANY_QUERY_PARAM) ?? '');
@@ -57,6 +72,10 @@ export class OrgOverviewRollUpService {
         })
       );
   });
+
+  public markUnavailable(rollUpKey: string): void {
+    if (this.unavailableKey() !== rollUpKey) this.unavailableKey.set(rollUpKey);
+  }
 
   public setOrganizations(rollUpKey: string, organizations: readonly OrgLensRowOrganization[]): void {
     const current = this.served();

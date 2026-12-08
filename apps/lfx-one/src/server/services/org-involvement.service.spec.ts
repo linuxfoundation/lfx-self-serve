@@ -832,3 +832,73 @@ describe('OrgInvolvementService.getFamilyEventAttendanceMonthly — a person cou
     expect(response.totalAttended).toBe(0);
   });
 });
+
+describe('OrgInvolvementService.getFamilyFoundationCoverage — a foundation counts once across the family', () => {
+  beforeEach(() => {
+    execute.mockReset();
+    withOrgCache.mockClear();
+    execute.mockResolvedValue({ rows: [{ FOUNDATION_COUNT: 6 }] });
+  });
+
+  it('counts distinct foundations over the served companies, with the companies it served', async () => {
+    const response = await new OrgInvolvementService().getFamilyFoundationCoverage(familyScope());
+
+    const [sql, binds] = execute.mock.calls[0];
+    expect(sql).toContain('SELECT COUNT(DISTINCT FOUNDATION_ID) AS FOUNDATION_COUNT');
+    expect(sql).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_FOUNDATION_COVERAGE');
+    expect(sql).toContain('WHERE ACCOUNT_ID IN (?, ?)');
+    expect(sql).not.toContain('SUM(');
+    expect(binds).toEqual([ALPHA.accountId, ZETA.accountId]);
+    expect(response).toEqual({
+      accountId: ROLL_UP_KEY,
+      foundationCount: 6,
+      foundations: [],
+      organizations: [
+        { accountId: ALPHA.accountId, name: ALPHA.name },
+        { accountId: ZETA.accountId, name: ZETA.name },
+      ],
+      rollUp: { complete: true, excludedCount: 0 },
+    });
+  });
+
+  it("answers a family of one with that company's own count, read from the same rows as the single-company subtitle", async () => {
+    const service = new OrgInvolvementService();
+    execute.mockImplementation(async (sql: string, binds: string[]) =>
+      sql.includes('COUNT(DISTINCT FOUNDATION_ID)')
+        ? { rows: [{ FOUNDATION_COUNT: binds.length === 1 && binds[0] === ZETA.accountId ? 2 : 0 }] }
+        : {
+            rows: [
+              { ACCOUNT_ID: ZETA.accountId, FOUNDATION_ID: 'cncf', FOUNDATION_SLUG: 'cncf', FOUNDATION_NAME: 'CNCF', FOUNDATION_COUNT: 2 },
+              { ACCOUNT_ID: ZETA.accountId, FOUNDATION_ID: 'lfai', FOUNDATION_SLUG: 'lfai', FOUNDATION_NAME: 'LF AI', FOUNDATION_COUNT: 2 },
+            ],
+          }
+    );
+
+    const family = await service.getFamilyFoundationCoverage(familyScope([ZETA], [ZETA]));
+    const single = await service.getFoundationCoverage(ZETA.accountId);
+
+    expect(family.foundationCount).toBe(single.foundationCount);
+    const [familySql] = execute.mock.calls[0];
+    const [singleSql] = execute.mock.calls[1];
+    expect(familySql).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_FOUNDATION_COVERAGE');
+    expect(singleSql).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_FOUNDATION_COVERAGE');
+  });
+
+  it('caches per roll-up key and company set', async () => {
+    const service = new OrgInvolvementService();
+    await service.getFamilyFoundationCoverage(familyScope());
+    await service.getFamilyFoundationCoverage(familyScope([ALPHA]));
+
+    const [first, second] = withOrgCache.mock.calls;
+    expect(first[0]).toBe(ROLL_UP_KEY);
+    expect(first[1]).toMatch(/^coverage-family:v1:[0-9a-f]{16}$/);
+    expect(second[1]).not.toBe(first[1]);
+  });
+
+  it('answers zero without reading the warehouse when the scope serves no company', async () => {
+    const response = await new OrgInvolvementService().getFamilyFoundationCoverage(familyScope([], [ALPHA]));
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(response.foundationCount).toBe(0);
+  });
+});

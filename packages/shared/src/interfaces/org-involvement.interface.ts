@@ -24,7 +24,7 @@ export interface OrgFoundationCoverageFoundation {
 }
 
 /** GET /api/analytics/org-foundation-coverage — how many LF foundations this organization is involved in. */
-export interface OrgFoundationCoverageResponse {
+export interface OrgFoundationCoverageResponse extends OrgOverviewRollUpFields {
   accountId: string;
   /** `null` when the count could not be read (a CDP company's table missing or failing); never a 0 that was not measured. */
   foundationCount: number | null;
