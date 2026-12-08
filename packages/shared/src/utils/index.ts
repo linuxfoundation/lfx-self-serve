@@ -231,6 +231,7 @@ export * from './campaign-google-channel-split.utils';
 export * from './campaign-google-demographics.utils';
 export * from './campaign-google-search-ads.utils';
 export * from './campaign-google-slot-groups.utils';
+export * from './campaign-google-suggested-images.utils';
 export * from './campaign-google-name.utils';
 export * from './campaign-google-geo-labels.utils';
 export * from './campaign-google-geo-target-type.utils';

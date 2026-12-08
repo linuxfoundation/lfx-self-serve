@@ -723,6 +723,8 @@ describe('ImplementationTabComponent google channels capability gate', () => {
       expect(pct('search')?.placeholder).toBe('50');
       expect(pct('display')?.placeholder).toBe('50');
       expect(q('implementation-google-channel-split')?.textContent).toContain('$250.00/day');
+      // #6823: and its total over the seeded 1–30 September flight, so each type's share of the spend reads directly.
+      expect(q('implementation-google-channel-split')?.textContent?.replace(/\s+/g, ' ')).toContain('about $7,500 over 30 days');
       expect(q('implementation-google-channel-note')?.textContent).toContain('created as its own Google campaign');
       expect(checkbox('includeSearch')?.getAttribute('aria-describedby')).toBe('implementation-google-channel-note');
     });

@@ -409,7 +409,10 @@ function words(text: string): string {
 
 /** The patterns below run on a name whose spacing {@link collapseSpace} has made single. */
 const YEAR_SUFFIX = / (?:19|20)\d{2}$/u;
-const NAME_SEPARATOR = / [+|:–—-] | ?\| ?/u;
+/** "+", "|", a dash or a colon set off by spaces, a pipe however spaced, or a colon ending a word ("Featuring: AGNTSummit", #6821). */
+const NAME_SEPARATOR = / [+|:–—-] | ?\| ?|: /u;
+/** A joining word left at the end of a part of a name once the rest is split off ("Open Nexus India Featuring", #6821). */
+const DANGLING_JOIN = / (?:featuring|feat\.?|ft\.?|with|and|&)$/iu;
 /** Where an event runs, at the end of its name ("Open Source Summit North America"). */
 const REGION_SUFFIX =
   / (?:North America|Latin America|South America|Europe|Asia(?: Pacific)?|APAC|EMEA|Japan|China|India|Korea|Africa|Middle East|Australia|Virtual)$/iu;
@@ -426,13 +429,38 @@ interface NameParts {
   year: string;
 }
 
+/** Punctuation a removed joining word leaves at the end of a part ("Open Nexus India, featuring"). */
+const TRAILING_PUNCTUATION = new Set([' ', '\t', '\n', ',', ';', ':', '.', '–', '—', '-']);
+
+/**
+ * `text` without {@link TRAILING_PUNCTUATION} at its end. A loop from the end rather than an end-anchored regex, which
+ * retries from every start position and goes polynomial on a long run of those characters (CodeQL).
+ */
+function withoutTrailingPunctuation(text: string): string {
+  let end = text.length;
+  while (end > 0 && TRAILING_PUNCTUATION.has(text[end - 1])) end -= 1;
+  return text.slice(0, end);
+}
+
+/**
+ * `part` without the joining words at its end, which only lead into the part split off after them, and
+ * without the punctuation that stood before them. A part with no joining word keeps its punctuation.
+ */
+function withoutDanglingJoin(part: string): string {
+  let text = part;
+  while (DANGLING_JOIN.test(text)) {
+    text = withoutTrailingPunctuation(text.replace(DANGLING_JOIN, ''));
+  }
+  return text;
+}
+
 function nameParts(name: string): NameParts {
   const full = collapseSpace(name);
   const noYear = full.replace(YEAR_SUFFIX, '');
   const year = full.slice(noYear.length).trim();
   const segments = noYear
     .split(NAME_SEPARATOR)
-    .map((part) => part.trim())
+    .map((part) => withoutDanglingJoin(part.trim()))
     .filter((part) => part !== '');
   const head = segments[0] && words(segments[0]).length >= 3 ? segments[0] : noYear;
   const region = REGION_SUFFIX.exec(noYear)?.[0].trim() ?? '';
@@ -468,7 +496,9 @@ export function googleHeadlineNamesEvent(line: string, name: string | null | und
  */
 export function googleEventNameHeadline(name: string | null | undefined, maxWidth: number, charWidth: CharWidth = (char) => char.length): string {
   if (typeof name !== 'string' || name.trim() === '') return '';
-  const { full, noYear, base, region, year } = nameParts(name);
+  const { full, noYear, base, region: nameRegion, year } = nameParts(name);
+  // A leading part that already ends in the region ("Open Nexus India Featuring: … India") gets it once (#6821).
+  const region = nameRegion !== '' && !` ${base.toLowerCase()}`.endsWith(` ${nameRegion.toLowerCase()}`) ? nameRegion : '';
   const join = (...parts: string[]): string => parts.filter((part) => part !== '').join(' ');
   const leading = base.split(' ');
   const shorter = leading.slice(3).map((_word, dropped) => leading.slice(0, leading.length - 1 - dropped).join(' '));

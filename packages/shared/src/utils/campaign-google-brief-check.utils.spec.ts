@@ -305,6 +305,8 @@ describe('event name in Demand Gen headlines (B3)', () => {
     ['Visit ONS in Antwerp', 'ONS Europe 2026', true],
     ['Open source returns', 'Open Source Summit India 2026', false],
     ['Anything', '', false],
+    ['Open Nexus India is coming', 'Open Nexus India Featuring: AGNTSummit + KubeCon', true],
+    ['Open Nexus returns', 'Open Nexus India Featuring: AGNTSummit + KubeCon', false],
   ])('googleHeadlineNamesEvent(%s, %s) → %s', (line, name, expected) => {
     expect(googleHeadlineNamesEvent(line, name)).toBe(expected);
   });
@@ -319,6 +321,20 @@ describe('event name in Demand Gen headlines (B3)', () => {
     ['Open Source Summit North America 2026', 30, 'Open Source Summit'],
     ['Open Source Summit + Embedded Linux Conference North America', 30, 'Open Source Summit'],
     ['ArgoCon Europe 2027', 10, 'ArgoCon'],
+    // #6821: a colon ending a word splits the name, and the joining word it leaves is dropped.
+    ['Open Nexus India Featuring: AGNTSummit + KubeCon + CloudNativeCon + Open Source Summit + PyTorch Conference', 30, 'Open Nexus India'],
+    ['Open Nexus India Featuring: AGNTSummit + KubeCon', 30, 'Open Nexus India'],
+    ['Open Nexus India feat.: AGNTSummit + KubeCon', 30, 'Open Nexus India'],
+    ['Open Nexus India Featuring: AGNTSummit + PyTorch Conference India', 30, 'Open Nexus India'],
+    ['Open Nexus India ft.: AGNTSummit + KubeCon', 30, 'Open Nexus India'],
+    ['Open Nexus India with: AGNTSummit + KubeCon', 30, 'Open Nexus India'],
+    ['Open Nexus India &: AGNTSummit + KubeCon', 30, 'Open Nexus India'],
+    // Stacked joins all go, and so does the punctuation before them.
+    ['Open Nexus India, and featuring: AGNTSummit + KubeCon', 30, 'Open Nexus India'],
+    // A part with no joining word keeps its punctuation.
+    ['Open Nexus India Inc.: AGNTSummit + KubeCon', 30, 'Open Nexus India Inc.'],
+    // A leading part that ends in the region's letters but not the word still gets the region.
+    ['Open NexusIndia Featuring: AGNTSummit + KubeCon India', 30, 'Open NexusIndia India'],
   ])('googleEventNameHeadline(%s, %i) → %s', (name, width, expected) => {
     expect(googleEventNameHeadline(name, width)).toBe(expected);
   });
