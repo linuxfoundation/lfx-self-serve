@@ -109,15 +109,18 @@ function checkVariant(
 }
 
 /**
- * Whether `line` starts with a name prefix this check inserts ("Open Source Summit: Register Now"): the text before the
- * first ": " is exactly a form `googleEventNameHeadline` makes of the event's name at that width, so a refine, which runs
+ * Whether `line` starts with a name prefix this check inserts ("Open Source Summit: Register Now"): the text before a
+ * ": " is, case ignored, exactly a form `googleEventNameHeadline` makes of the event's name at that width, so a refine, which runs
  * the check again, keeps the headline it made, while "Open source: build with the community" does not count.
  */
 function startsWithInsertedName(line: string, name: string): boolean {
-  const at = line.indexOf(': ');
-  if (at <= 0) return false;
-  const prefix = line.slice(0, at);
-  return googleEventNameHeadline(name, prefix.length) === prefix;
+  // Every ": " is a candidate end, since the name itself can hold one ("Open Nexus India: AGNTSummit"); case is ignored,
+  // as a refine may change the capitalisation.
+  for (let at = line.indexOf(': '); at > 0; at = line.indexOf(': ', at + 1)) {
+    const prefix = line.slice(0, at);
+    if (googleEventNameHeadline(name, prefix.length).toLowerCase() === prefix.toLowerCase()) return true;
+  }
+  return false;
 }
 
 /**

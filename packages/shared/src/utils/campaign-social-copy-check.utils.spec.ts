@@ -127,6 +127,17 @@ describe('checkSocialAdVariants (#6860)', () => {
     expect(checkSocialAdVariants(once, options)).toEqual(once);
   });
 
+  it('keeps an inserted prefix whose capitals changed, or whose event name holds a colon', () => {
+    const event = { name: 'Open Source Summit North America 2026', dates: 'June 23-25, 2026', city: 'Denver', countryCode: 'US' };
+    const shouted = [{ headline: 'OPEN SOURCE SUMMIT: Register Now', primary_text: 'Two days of open source talks.' }];
+    expect(checkSocialAdVariants(shouted, { fields: META, minVariants: 1, event })).toEqual(shouted);
+    const colon = { name: 'AI: Dev Summit', dates: '', city: '', countryCode: '' };
+    const fields = [{ key: 'headline', maxWidth: 40, required: true }];
+    const once = checkSocialAdVariants([{ headline: 'Register Now' }], { fields, minVariants: 1, event: colon });
+    expect(once[0]['headline']).toBe('AI: Dev Summit: Register Now');
+    expect(checkSocialAdVariants(once, { fields, minVariants: 1, event: colon })).toEqual(once);
+  });
+
   it('does not take a generic prefix made of the name’s words for the event name', () => {
     const event = { name: 'Open Source Summit North America 2026', dates: 'June 23-25, 2026', city: 'Denver', countryCode: 'US' };
     const [variant] = checkSocialAdVariants([{ headline: 'Register Now', primary_text: 'Open source: build with the community.' }], {
