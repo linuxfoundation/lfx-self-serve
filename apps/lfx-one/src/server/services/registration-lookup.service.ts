@@ -25,6 +25,13 @@ export class UnconfiguredRegistrationLookup implements RegistrationLookup {
   }
 }
 
+/**
+ * The real source: the lfx-v2-event-service registration endpoint. Not wired yet, so it serves nothing and never fabricates a registration.
+ * TODO: implement against lfx-v2-event-service #13 and #17 (https://github.com/linuxfoundation/lfx-v2-event-service/issues/13,
+ * https://github.com/linuxfoundation/lfx-v2-event-service/issues/17), then make it the deployed default in `getRegistrationLookup`.
+ */
+export class EventServiceRegistrationLookup extends UnconfiguredRegistrationLookup {}
+
 /** Fixed registration for local development. Only `getRegistrationLookup` selects it, and never in production. */
 export class DevRegistrationLookup implements RegistrationLookup {
   public async canServe(): Promise<boolean> {
@@ -45,16 +52,25 @@ export class DevRegistrationLookup implements RegistrationLookup {
   }
 }
 
-let instance: RegistrationLookup | null = null;
+let interimInstance: RegistrationLookup | null = null;
 
 /**
- * `WALLET_PASS_DEV_LOOKUP=1` selects the dev double outside production only. Otherwise the INTERIM Cvent lookup, which serves the Cvent test event
- * behind the testers flag and hands every other event to the unavailable lookup.
+ * Deployed default: `UnconfiguredRegistrationLookup` (no Cvent calls, no pass offered). Outside production only:
+ * - `WALLET_PASS_DEV_LOOKUP=1` selects the fixed dev double;
+ * - `WALLET_PASS_CVENT_INTERIM=1` selects the INTERIM Cvent lookup (test event only, behind the testers flag; it reads Cvent with the write
+ *   credential pair, so it must never be reachable in a deployed environment).
+ * In production neither variable has any effect.
  */
 export function getRegistrationLookup(env: NodeJS.ProcessEnv = process.env): RegistrationLookup {
-  if (env['WALLET_PASS_DEV_LOOKUP'] === '1' && env['NODE_ENV'] !== 'production') {
+  if (env['NODE_ENV'] === 'production') {
+    return new UnconfiguredRegistrationLookup();
+  }
+  if (env['WALLET_PASS_DEV_LOOKUP'] === '1') {
     return new DevRegistrationLookup();
   }
-  instance ??= new CventRegistrationLookup(new UnconfiguredRegistrationLookup());
-  return instance;
+  if (env['WALLET_PASS_CVENT_INTERIM'] === '1') {
+    interimInstance ??= new CventRegistrationLookup(new UnconfiguredRegistrationLookup());
+    return interimInstance;
+  }
+  return new UnconfiguredRegistrationLookup();
 }

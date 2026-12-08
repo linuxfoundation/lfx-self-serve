@@ -12,28 +12,51 @@ vi.mock('./logger.service', () => ({ logger: { info: vi.fn(), warning: vi.fn() }
 
 import { MicroserviceError } from '../errors';
 import { CventRegistrationLookup } from './cvent-registration-lookup.service';
-import { DevRegistrationLookup, getRegistrationLookup, UnconfiguredRegistrationLookup } from './registration-lookup.service';
+import { DevRegistrationLookup, EventServiceRegistrationLookup, getRegistrationLookup, UnconfiguredRegistrationLookup } from './registration-lookup.service';
 
 describe('getRegistrationLookup', () => {
-  it('defaults to the interim Cvent lookup, which fails as unavailable for any event it does not serve', async () => {
+  it('defaults to the unconfigured lookup: no Cvent adapter, nothing served, every call unavailable', async () => {
     const lookup = getRegistrationLookup({});
-    expect(lookup).toBeInstanceOf(CventRegistrationLookup);
+    expect(lookup).toBeInstanceOf(UnconfiguredRegistrationLookup);
+    expect(lookup).not.toBeInstanceOf(CventRegistrationLookup);
+    expect(await lookup.canServe?.('evt')).toBe(false);
     await expect(lookup.findAcceptedRegistration('evt', 'jane@acme.example')).rejects.toBeInstanceOf(MicroserviceError);
   });
 
-  it('the unconfigured lookup serves no event, the dev double serves any, the interim one only the test event', async () => {
+  it('selects the interim Cvent lookup only with WALLET_PASS_CVENT_INTERIM=1 outside production', async () => {
+    const lookup = getRegistrationLookup({ WALLET_PASS_CVENT_INTERIM: '1', NODE_ENV: 'development' });
+    expect(lookup).toBeInstanceOf(CventRegistrationLookup);
+    // The flag and config are off in this spec, so even the interim lookup serves nothing.
+    expect(await lookup.canServe?.('evt')).toBe(false);
+    expect(getRegistrationLookup({ WALLET_PASS_CVENT_INTERIM: '1' })).toBeInstanceOf(CventRegistrationLookup);
+  });
+
+  it('constructs no Cvent adapter in production, whatever the env vars say', () => {
+    for (const env of [
+      { NODE_ENV: 'production' },
+      { NODE_ENV: 'production', WALLET_PASS_CVENT_INTERIM: '1' },
+      { NODE_ENV: 'production', WALLET_PASS_DEV_LOOKUP: '1' },
+      { NODE_ENV: 'production', WALLET_PASS_CVENT_INTERIM: '1', WALLET_PASS_DEV_LOOKUP: '1' },
+    ]) {
+      const lookup = getRegistrationLookup(env);
+      expect(lookup).toBeInstanceOf(UnconfiguredRegistrationLookup);
+      expect(lookup).not.toBeInstanceOf(CventRegistrationLookup);
+      expect(lookup).not.toBeInstanceOf(DevRegistrationLookup);
+    }
+  });
+
+  it('the unconfigured lookup serves no event, the dev double serves any, the event-service stub serves none yet', async () => {
     expect(await new UnconfiguredRegistrationLookup().canServe()).toBe(false);
     expect(await new DevRegistrationLookup().canServe()).toBe(true);
-    // The interim lookup's flag and config are off in this spec, so it serves nothing.
-    expect(await getRegistrationLookup({}).canServe?.('evt')).toBe(false);
+    expect(await new EventServiceRegistrationLookup().canServe()).toBe(false);
   });
 
   it('the unconfigured lookup never fabricates a registration', async () => {
     await expect(new UnconfiguredRegistrationLookup().findAcceptedRegistration()).rejects.toMatchObject({ statusCode: 503 });
+    await expect(new EventServiceRegistrationLookup().findAcceptedRegistration()).rejects.toMatchObject({ statusCode: 503 });
   });
 
   it('uses the dev double only when asked and outside production', () => {
     expect(getRegistrationLookup({ WALLET_PASS_DEV_LOOKUP: '1', NODE_ENV: 'development' })).toBeInstanceOf(DevRegistrationLookup);
-    expect(getRegistrationLookup({ WALLET_PASS_DEV_LOOKUP: '1', NODE_ENV: 'production' })).toBeInstanceOf(CventRegistrationLookup);
   });
 });
