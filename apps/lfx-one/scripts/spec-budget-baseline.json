@@ -312,6 +312,15 @@
     "src/app/modules/mktg-os-agents/mktg-document-view/mktg-document-view-aeo-print.component.spec.ts": {
       "msPerTest": 457
     },
+    "src/app/modules/mktg-os-agents/mktg-document-view/mktg-document-view.component.linkedin-and-aeo.spec.ts": {
+      "seconds": 32.8
+    },
+    "src/app/modules/mktg-os-agents/mktg-document-view/mktg-document-view.component.revisions-and-approval.spec.ts": {
+      "seconds": 34.4
+    },
+    "src/app/modules/mktg-os-agents/mktg-document-view/mktg-document-view.component.runs-and-views.spec.ts": {
+      "seconds": 34.5
+    },
     "src/app/modules/mktg-os-agents/mktg-family/mktg-family.component.spec.ts": {
       "msPerTest": 155
     },
