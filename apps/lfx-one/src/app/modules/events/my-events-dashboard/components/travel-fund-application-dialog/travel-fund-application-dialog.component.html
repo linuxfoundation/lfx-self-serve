@@ -23,7 +23,7 @@
             <span class="sr-only">Loading event...</span>
           </div>
         } @else {
-          <lfx-event-selection [(selectedEvent)]="selectedEvent" requestType="travel-fund" />
+          <lfx-event-selection [selectedEvent]="selectedEvent()" (selectedEventChange)="onEventSelected($event)" requestType="travel-fund" />
         }
       } @else if (step() === 'terms') {
         <lfx-travel-fund-terms />
@@ -53,7 +53,7 @@
         <div [class.hidden]="step() !== 'expenses'" data-testid="travel-fund-expenses-step">
           <lfx-travel-expenses-form
             [isCncfEvent]="isCncfEvent()"
-            [initialValue]="initialExpenses()"
+            [initialValue]="restoredExpenses()"
             (formValidityChange)="expensesFormValid.set($event)"
             (formChange)="expensesData.set($event)" />
         </div>

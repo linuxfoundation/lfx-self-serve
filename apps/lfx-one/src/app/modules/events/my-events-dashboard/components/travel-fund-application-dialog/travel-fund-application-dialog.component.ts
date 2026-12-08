@@ -104,6 +104,12 @@ export class TravelFundApplicationDialogComponent {
   protected readonly initialAboutMe = signal<Partial<TravelFundAboutMe> | null>(this.restored?.application.aboutMe ?? null);
   protected readonly initialCommunityEvent = signal<TravelFundCommunityEvent | null>(this.restored?.application.communityEvent ?? null);
   protected readonly initialExpenses = signal<TravelFundExpenses | null>(this.restored?.application.expenses ?? null);
+  /**
+   * The restored expenses, only while the event they were saved for is still selected. Unlike About Me, the Expenses
+   * form first mounts after a reopen, so without this an applicant who switches events would start from (and save,
+   * on a repeat GitHub connect) the previous event's costs.
+   */
+  protected readonly restoredExpenses = computed(() => (this.selectedEvent()?.id === this.restored?.application.eventId ? this.initialExpenses() : null));
   protected readonly githubConnectOutcome: TravelFundGithubConnectOutcome = this.restored?.connectOutcome ?? 'none';
   /** Submitting files an application, which is refused while impersonating */
   protected readonly impersonating = this.userService.impersonating;
@@ -149,6 +155,20 @@ export class TravelFundApplicationDialogComponent {
       if (next === 'about-me') this.aboutMeReached.set(true);
       if (next === 'expenses') this.expensesReached.set(true);
     }
+  }
+
+  /**
+   * The applicant picked an event. Costs belong to one event, so a switch to a different event clears the Expenses
+   * step: it opens fresh next time, from the restored costs only if they were saved for that event.
+   */
+  public onEventSelected(event: MyEvent | null): void {
+    const previousId = this.selectedEvent()?.id;
+    if (previousId && event?.id !== previousId) {
+      this.expensesReached.set(false);
+      this.expensesData.set(null);
+      this.expensesFormValid.set(true);
+    }
+    this.selectedEvent.set(event);
   }
 
   public onPreviousStep(): void {
@@ -236,8 +256,8 @@ export class TravelFundApplicationDialogComponent {
     if (!event || !aboutMe || !isPlatformBrowser(this.platformId)) return;
 
     const communityEvent = this.isCommunityEvent() ? this.communityEventData() : null;
-    // Expenses not shown again since a reopen still live in the restored copy; saving none here would lose them.
-    const expenses = this.expensesReached() ? this.expensesData() : this.initialExpenses();
+    // Expenses not shown again since a reopen still live in the restored copy, kept only for the event they were saved for.
+    const expenses = this.expensesReached() ? this.expensesData() : this.restoredExpenses();
     // Without a session subject nothing could restore it, and blocked storage can't hold it: either way only the connect goes ahead.
     const storage = browserSessionStorage();
     if (ownerSub && storage) {
