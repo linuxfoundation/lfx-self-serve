@@ -143,6 +143,11 @@ After its specs finish, each shard reads Vitest's per-file lines
   PR. Do not raise an entry to make a slower spec pass. `--write-budget-baseline` on the refresh
   script below regenerates the whole file from one run, which resets the ratchet; use it only when
   the budget itself changes.
+- **Splitting a listed file.** The baseline is keyed by path, so the new files fall back to the
+  budget. Delete the old entry and give each new file the old `msPerTest`, never more. Splitting
+  does not lower the per-test cost, so without it a file listed for `msPerTest` fails as soon as it
+  is split. A part also gets `seconds` only when its time plus 25% still exceeds the 20 s budget,
+  measured on your pull request's own run and never above the old entry's `seconds`.
 
 When a shard fails with `Spec runtime budget: <file> took …`:
 
@@ -163,7 +168,7 @@ helper within 10 lines (`scripts/check-campaign-spec-growth.mjs`).
 ### Shard weights
 
 `scripts/frontend-test-durations.json` holds the seconds of every spec that ran for 3 s or longer in
-one green main run, rounded to 0.1 s. `scripts/refresh-test-durations.mjs` rebuilds it from that
+one green run, normally a push to main, rounded to 0.1 s. `scripts/refresh-test-durations.mjs` rebuilds it from that
 run's Frontend Tests job logs and reports how far the weights moved (the summed change over the
 summed old weight, counting a file under 3 s as one unit, as the planner does).
 
@@ -181,6 +186,8 @@ node scripts/refresh-test-durations.mjs --run <quality-checks-run-id> --write  #
 
 Then commit the file with `git commit -S --signoff` and open a `test(ci): …` PR. Refresh by hand too
 after splitting or adding a large spec, so the plan stays balanced before the next scheduled run.
+The new files exist only on your branch, so pass `--run` your pull request's own green Quality
+Checks run; the file's note then names the branch rather than main.
 
 Execution still uses the Angular unit-test builder, with an explicit `--include` per assigned
 file and `--watch=false`, not vanilla Vitest. The Angular builder does not support native
