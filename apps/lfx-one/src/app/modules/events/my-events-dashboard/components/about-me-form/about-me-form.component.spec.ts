@@ -265,6 +265,36 @@ describe('AboutMeFormComponent Online presence (state)', () => {
     expect(state(form).githubConnecting()).toBe(false);
   });
 
+  it('drops the previous GitHub account while the linked accounts reload, so About Me is not valid meanwhile', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent);
+    form.form.patchValue({
+      firstName: 'Ada',
+      lastName: 'Example',
+      citizenshipCountry: 'Example Country',
+      company: 'Example Org',
+      organizationID: 'org-1',
+      travelFromCountry: 'Example Country',
+      accommodationNumberOfNights: '2',
+      openSourceInvolvement: 'Maintainer',
+      attendingForCompany: 'yes',
+      willingToBlog: 'no',
+    });
+    expect(form.form.valid).toBe(true);
+    const pending = new Subject<TravelFundOnlinePresence>();
+    (TestBed.inject(EventsService).getTravelFundOnlinePresence as ReturnType<typeof vi.fn>).mockReturnValue(pending);
+
+    form.reloadOnlinePresence();
+
+    expect(form.form.controls.githubId.value).toBe('');
+    expect(form.form.valid).toBe(false);
+    expect(state(form).githubAccount()).toBeNull();
+    expect(state(form).githubError()).toBeNull();
+
+    pending.next(LINKED);
+    expect(form.form.controls.githubId.value).toBe('11');
+    expect(form.form.valid).toBe(true);
+  });
+
   it('reads the linked accounts again when asked', async () => {
     const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent);
     const lookup = TestBed.inject(EventsService).getTravelFundOnlinePresence as ReturnType<typeof vi.fn>;

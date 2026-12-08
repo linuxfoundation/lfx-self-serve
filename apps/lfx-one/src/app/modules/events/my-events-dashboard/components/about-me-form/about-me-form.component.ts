@@ -270,6 +270,10 @@ export class AboutMeFormComponent {
   private loadOnlinePresence(): void {
     this.onlinePresenceLoading.set(true);
     this.onlinePresenceFailed.set(false);
+    // A reload (after the server refused the account on submit) must not leave the old account on the form:
+    // it would keep About Me valid, and Next enabled, until the answer arrives.
+    this.githubAccount.set(null);
+    this.form.controls.githubId.setValue('');
     this.eventsService
       .getTravelFundOnlinePresence()
       .pipe(
