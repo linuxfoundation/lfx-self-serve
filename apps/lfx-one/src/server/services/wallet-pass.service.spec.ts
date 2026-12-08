@@ -77,7 +77,7 @@ describe('WalletPassService', () => {
 
       const values = (fields: { value: string }[]) => fields.map((f) => f.value);
       expect(pass.logoText).toBe('Test Summit');
-      expect(pass.organizationName).toBe('Agentic AI Foundation');
+      expect(pass.organizationName).toBe('The Linux Foundation');
       expect(values(pass.eventTicket.headerFields)).toEqual(['Apr 28\u201329, 2027']);
       expect(values(pass.eventTicket.primaryFields)).toEqual([detailed.attendeeName]);
       expect(values(pass.eventTicket.secondaryFields)).toEqual(['Test City', detailed.ticketName]);
@@ -100,9 +100,17 @@ describe('WalletPassService', () => {
       expect(utcPass.eventTicket.headerFields[0].value).toBe('Apr 28\u201329, 2027');
     });
 
-    it('uses the AAIF brand colors by default and a foundation brand when one is configured', async () => {
-      const { pass } = await readPass(detailed);
-      expect(pass).toMatchObject({ backgroundColor: 'rgb(29, 58, 137)', labelColor: 'rgb(188, 199, 229)', foregroundColor: 'rgb(255, 255, 255)' });
+    it('falls back to a generic Linux Foundation brand, never AAIF, when there is no foundation or no palette for it', async () => {
+      const { pass } = await readPass({ ...detailed, foundation: undefined });
+      expect(pass).toMatchObject({
+        organizationName: 'The Linux Foundation',
+        backgroundColor: 'rgb(0, 55, 120)',
+        labelColor: 'rgb(179, 199, 224)',
+        foregroundColor: 'rgb(255, 255, 255)',
+      });
+      const { pass: unknown } = await readPass({ ...detailed, foundation: 'no-such-foundation' });
+      expect(unknown.organizationName).toBe('The Linux Foundation');
+      expect(JSON.stringify(unknown)).not.toMatch(/agentic|aaif/i);
       expect(resolveWalletPassBrand('some-unknown-foundation')).toBe(resolveWalletPassBrand(undefined));
     });
 
@@ -229,8 +237,8 @@ describe('WalletPassService', () => {
 
       const created = google.calls.find((c) => c.method === 'POST' && c.url.endsWith('/eventTicketClass'))?.body as Record<string, unknown>;
       expect(created).toMatchObject({
-        issuerName: 'Agentic AI Foundation',
-        hexBackgroundColor: '#1D3A89',
+        issuerName: 'The Linux Foundation',
+        hexBackgroundColor: '#003778',
         eventName: { defaultValue: { value: 'Test Summit 2027' } },
         venue: { name: { defaultValue: { value: 'Test Hall, Test City' } }, address: { defaultValue: { value: '1 Test Street, Test City' } } },
         dateTime: { start: detailed.startDate, end: detailed.endDate },

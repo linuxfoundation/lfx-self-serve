@@ -44,13 +44,16 @@ export const WALLET_PASS_DEFAULT_APP_URL = 'https://app.lfx.dev';
  * supplies its brand kit. The logo is the LF mark until the foundation logos land.
  */
 export const WALLET_PASS_DEFAULT_BRAND: WalletPassBrand = {
-  issuerName: 'Agentic AI Foundation',
-  backgroundColor: '#1D3A89',
-  labelColor: '#BCC7E5',
+  issuerName: 'The Linux Foundation',
+  backgroundColor: '#003778',
+  labelColor: '#B3C7E0',
   valueColor: '#FFFFFF',
   logoUrl: 'https://app.lfx.dev/images/logo_lf_icon.png',
   codeOfConductUrl: 'https://events.linuxfoundation.org/about/code-of-conduct/',
 };
+
+/** Google Wallet save-link base; the skinny JWT is appended. */
+export const WALLET_GOOGLE_SAVE_URL = 'https://pay.google.com/gp/v/save/';
 
 export const WALLET_PASS_BRANDS: Readonly<Record<string, WalletPassBrand>> = {};
 

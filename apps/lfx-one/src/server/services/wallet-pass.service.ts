@@ -5,6 +5,7 @@ import {
   WALLET_GOOGLE_API_BASE_URL,
   WALLET_GOOGLE_DEFAULT_ISSUER_ID,
   WALLET_GOOGLE_REQUEST_TIMEOUT_MS,
+  WALLET_GOOGLE_SAVE_URL,
   WALLET_GOOGLE_TOKEN_URL,
   WALLET_GOOGLE_WALLET_SCOPE,
   WALLET_PASS_BRANDS,
@@ -22,8 +23,6 @@ import { PKPass } from 'passkit-generator';
 import { MicroserviceError } from '../errors';
 import { toLocalIso, zonedParts } from '../utils/wallet-pass-time.util';
 import { logger } from './logger.service';
-
-const GOOGLE_SAVE_URL = 'https://pay.google.com/gp/v/save/';
 
 /** Reads signing material by config name. A platform with any required value missing is null (feature degrades to the in-app QR). */
 export function readWalletPassSigningConfig(env: NodeJS.ProcessEnv = process.env): WalletPassSigningConfig {
@@ -202,7 +201,7 @@ export class WalletPassService {
       origins: [],
       payload: { eventTicketObjects: [{ id: objectId }] },
     };
-    return `${GOOGLE_SAVE_URL}${signJwtRs256(claims, google.privateKey)}`;
+    return `${WALLET_GOOGLE_SAVE_URL}${signJwtRs256(claims, google.privateKey)}`;
   }
 
   /** OAuth2 access token for the Wallet API: a service-account JWT assertion exchanged at Google's token endpoint, cached until just before it expires. */
