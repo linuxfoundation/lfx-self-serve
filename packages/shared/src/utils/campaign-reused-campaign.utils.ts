@@ -1,7 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CampaignIndexDoc } from '../interfaces/campaign.interface';
+import { CampaignReusedNoteSource } from '../interfaces/campaign.interface';
+
+/** The run states campaign-service's status toggle writes (`CampaignRunActive`/`CampaignRunPaused`), as the note words them. */
+const RUN_STATE_WORDS: Readonly<Record<string, string>> = { active: 'running', paused: 'paused' };
+
+/** The budget pacings campaign-service records, as the note words them. */
+const BUDGET_PACING_WORDS: Readonly<Record<string, string>> = { daily: 'a day', lifetime: 'in total' };
 
 /**
  * What the Implement tab says under a campaign that campaign-service returned instead of creating
@@ -10,24 +16,41 @@ import { CampaignIndexDoc } from '../interfaces/campaign.interface';
  * "Existing campaign returned" alone read as success, but the campaign keeps the budget, copy and
  * settings it was created with, and nothing set on this page reaches it. In the KubeCon EU sweep
  * that was a paused Search campaign from weeks earlier at a different daily budget. So the line
- * says when it was first created (from the brief's campaign list, matched on the platform and its
- * campaign id, since ids from different ad platforms can coincide) and
- * that this page's settings were not applied. The date is left out when the list does not hold
- * the campaign or has no readable date for it.
+ * says when it was first created, whether it is paused or running, and what it spends (#6833), all
+ * read from the brief's campaign list, matched on the platform and its campaign id, since ids from
+ * different ad platforms can coincide. Then it says that this page's settings were not applied.
+ *
+ * Each detail is left out when the list does not hold the campaign or does not hold that detail:
+ * the date when it is missing or unreadable; the run state unless the toggle recorded one
+ * (`created` and the other provisioning states say nothing about delivery); and the budget unless
+ * campaign-service indexed a positive amount with a known pacing (from v1.0.49). The amount carries
+ * no currency symbol, because it is in the ad account's own currency.
  */
-export function campaignReusedCampaignNote(
-  platform: string,
-  campaignId: string | undefined,
-  campaigns: readonly Pick<CampaignIndexDoc, 'platform' | 'platform_campaign_id' | 'created_at'>[] | null
-): string {
-  const createdAt = campaignId
-    ? campaigns?.find((campaign) => campaign.platform === platform && campaign.platform_campaign_id === campaignId)?.created_at
-    : undefined;
-  const created = createdAt ? new Date(createdAt) : null;
+export function campaignReusedCampaignNote(platform: string, campaignId: string | undefined, campaigns: readonly CampaignReusedNoteSource[] | null): string {
+  const campaign = campaignId ? campaigns?.find((entry) => entry.platform === platform && entry.platform_campaign_id === campaignId) : undefined;
   const settings = 'It keeps the budget, copy and settings it was created with; nothing set on this page was applied to it.';
-  if (created === null || Number.isNaN(created.getTime())) {
-    return settings;
-  }
-  const date = created.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-  return `First created ${date}. ${settings}`;
+  const facts = [
+    reusedCreatedFact(campaign?.created_at),
+    reusedRunStateFact(campaign?.status),
+    reusedBudgetFact(campaign?.budget_amount, campaign?.budget_type),
+  ];
+  return [...facts.filter((fact) => fact !== ''), settings].join(' ');
+}
+
+function reusedCreatedFact(createdAt: string | undefined): string {
+  const created = createdAt ? new Date(createdAt) : null;
+  if (created === null || Number.isNaN(created.getTime())) return '';
+  return `First created ${created.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}.`;
+}
+
+function reusedRunStateFact(status: string | undefined): string {
+  const words = status !== undefined && Object.hasOwn(RUN_STATE_WORDS, status) ? RUN_STATE_WORDS[status] : undefined;
+  return words ? `It is ${words}.` : '';
+}
+
+function reusedBudgetFact(amount: number | undefined, type: string | undefined): string {
+  const pacing = type !== undefined && Object.hasOwn(BUDGET_PACING_WORDS, type) ? BUDGET_PACING_WORDS[type] : undefined;
+  if (pacing === undefined || typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return '';
+  const shown = amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `Its budget is ${shown} ${pacing}, in the ad account's currency.`;
 }
