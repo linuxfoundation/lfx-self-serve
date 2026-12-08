@@ -155,13 +155,10 @@ vi.mock('@lfx-one/shared/enums', async () => {
     },
   };
 });
-// computeIsFoundation and summarizeWriterGrants are pulled in from the REAL implementation
-// (not hand-copied) so foundation-classification drift — e.g. a change to computeIsFoundation's
-// Membership/stage rules — fails these tests too. summarizeWriterGrants's own `writer === true`
-// filter can't be exercised from here (getDirectGrantProjects has already applied it before
-// getWriterSummary ever calls summarizeWriterGrants); that's covered by
-// packages/shared/src/utils/project.utils.spec.ts. Other `@lfx-one/shared/utils` exports this
-// file doesn't touch stay stubbed.
+// computeIsFoundation is pulled in from the REAL implementation (not hand-copied) so
+// foundation-classification drift — e.g. a change to computeIsFoundation's Membership/stage
+// rules — fails these tests too. Other `@lfx-one/shared/utils` exports this file doesn't touch
+// stay stubbed.
 //
 // Deep-imports the single pure file rather than `vi.importActual('@lfx-one/shared/utils')`:
 // the barrel re-exports Angular-dependent utils that pull in `@angular/common`'s `PlatformLocation`,
@@ -209,7 +206,6 @@ vi.mock('@lfx-one/shared/utils', async () => {
     keywordHistoryCampaignNamePattern: keywordHistoryUtils.keywordHistoryCampaignNamePattern,
     keywordHistoryStartDate: keywordHistoryUtils.keywordHistoryStartDate,
     isPubliclyDiscoverableProject: projectStageUtils.isPubliclyDiscoverableProject,
-    summarizeWriterGrants: actual.summarizeWriterGrants,
     maskEmailForLogs: emailUtils.maskEmailForLogs,
     maskIdentifierForLogs: emailUtils.maskIdentifierForLogs,
     normalizeToUrl: urlUtils.normalizeToUrl,
@@ -409,58 +405,6 @@ describe('ProjectService — create picker methods', () => {
   function nonFoundation(uid: string): Partial<Project> {
     return { uid, slug: uid, stage: 'Active', legal_entity_type: '', funding: 'Funded' as ProjectFunding, funding_model: [] };
   }
-
-  describe('getWriterSummary', () => {
-    it('returns {true, false} when the only direct-writer project is a foundation', async () => {
-      proxyRequest.mockResolvedValueOnce(pageOf([foundation('fdn')]));
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: true })))
-      );
-
-      const result = await service.getWriterSummary(req);
-
-      expect(result).toEqual({ hasWriterFoundation: true, hasWriterProject: false });
-    });
-
-    it('returns {false, true} when the only direct-writer project is non-foundation', async () => {
-      proxyRequest.mockResolvedValueOnce(pageOf([nonFoundation('proj')]));
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: true })))
-      );
-
-      const result = await service.getWriterSummary(req);
-
-      expect(result).toEqual({ hasWriterFoundation: false, hasWriterProject: true });
-    });
-
-    it('returns {true, true} when direct-writer grants span both a foundation and a non-foundation project', async () => {
-      proxyRequest.mockResolvedValueOnce(pageOf([foundation('fdn'), nonFoundation('proj')]));
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: true })))
-      );
-
-      const result = await service.getWriterSummary(req);
-
-      expect(result).toEqual({ hasWriterFoundation: true, hasWriterProject: true });
-    });
-
-    it('returns {false, false} when the caller holds no direct writer grants', async () => {
-      proxyRequest.mockResolvedValueOnce(pageOf([foundation('visible-only')]));
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: false })))
-      );
-
-      const result = await service.getWriterSummary(req);
-
-      expect(result).toEqual({ hasWriterFoundation: false, hasWriterProject: false });
-    });
-
-    it('propagates upstream errors rather than resolving a fail-closed summary', async () => {
-      proxyRequest.mockRejectedValueOnce(new Error('upstream unavailable'));
-
-      await expect(service.getWriterSummary(req)).rejects.toThrow('upstream unavailable');
-    });
-  });
 
   describe('getCompleteWriterSummary (#6419)', () => {
     const USERNAME_CLAIM = 'https://sso.linuxfoundation.org/claims/username';

@@ -627,7 +627,7 @@ export class OrgRoleGrantsService {
     const loadedAt = new Date().toISOString();
     // Spec 053: one id per computation, echoed into every warning below and returned on the wire only
     // when the staff check failed. Not `req.id` — pino's request id is a per-process counter, so a
-    // caller quoting it back could not be found in the logs (see `ensureGwRequestId`).
+    // caller quoting it back could not be found in the logs.
     const correlationId = randomUUID();
     const empty: AccessAwareOrgsResult = {
       resolved: new Map(),

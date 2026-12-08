@@ -14,9 +14,6 @@ import {
   DOCUMENT_LABEL,
   FORMATION_CHECKLIST_PATH,
   FORMATION_ENABLED_FLAG,
-  GATEWAZE_EMBED_ENABLED_FLAG,
-  GW_EMBED_FOUNDATION_NEWSLETTERS_LINK,
-  GW_EMBED_PROJECT_NEWSLETTERS_LINK,
   MAILING_LIST_LABEL,
   MARKETING_OPS_FGA_ENABLED_FLAG,
   MENTORSHIP_ENABLED_FLAG,
@@ -35,7 +32,7 @@ import {
   VOTE_LABEL,
 } from '@lfx-one/shared/constants';
 import { CdpCompanyOffNavItem, CdpSectionKey, PersonaApiResponse, SidebarMenuItem } from '@lfx-one/shared/interfaces';
-import { isFormationStageGate, isGwEmbedAllowedForSlug } from '@lfx-one/shared/utils';
+import { isFormationStageGate } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
@@ -85,8 +82,6 @@ export class SidebarNavService {
   private readonly isAkritesEnabled = this.featureFlagService.getBooleanFlag(AKRITES_ENABLED_FLAG, false);
   /** Dark-launch gate for the Marketing OS marketplace; hides the nav item on project and foundation lenses when off. */
   private readonly isMktgOsAgentsEnabled = this.featureFlagService.getBooleanFlag(MKTG_OS_AGENTS_ENABLED_FLAG, false);
-  /** Pilot gate: decides whether the Newsletters links point at the embed or at LFX's own pages. */
-  private readonly isGatewazeEmbedEnabled = this.featureFlagService.getBooleanFlag(GATEWAZE_EMBED_ENABLED_FLAG, false);
   /** Dark-launch gate for the Org Lens Donations entry (#415), matching `cfOrgDonationsGuard`. */
   private readonly isCfOrgDonationsEnabled = this.featureFlagService.getBooleanFlag(CF_ORG_DONATIONS_FLAG, false);
   /** Dark-launch gate for the Projects and Foundation lens Mentorship Programs entries (lfx-mentorship#398); sidebar only. */
@@ -718,12 +713,6 @@ export class SidebarNavService {
       });
 
       if (this.canSeeNewsletters()) {
-        // Same gate as the project lens: the flag decides the surface, the tenant allowlist decides
-        // whether the embed is offered at all. AAIF is a foundation, so this is the mount it
-        // actually uses — without this the foundation sidebar kept pointing at LFX's own page even
-        // where the embed was live.
-        const embedEnabled = this.isGatewazeEmbedEnabled() && isGwEmbedAllowedForSlug(this.projectContextService.selectedFoundation()?.slug);
-
         items.push({
           label: 'Communications',
           isSection: true,
@@ -732,7 +721,7 @@ export class SidebarNavService {
             {
               label: 'Newsletters',
               icon: 'fa-light fa-paper-plane',
-              routerLink: embedEnabled ? GW_EMBED_FOUNDATION_NEWSLETTERS_LINK : '/foundation/newsletters',
+              routerLink: '/foundation/newsletters',
               testId: 'sidebar-foundation-newsletters',
             },
           ],
@@ -1237,40 +1226,12 @@ export class SidebarNavService {
     return [...items.slice(0, afterMailingLists), this.buildProjectNewslettersNavItem(), ...items.slice(afterMailingLists)];
   }
 
-  /**
-   * Project-lens Newsletters item; inserted dynamically in sidebarItems().
-   *
-   * Visibility is `canSeeNewsletters()` — ED persona or writer — matching the route guards on both
-   * embed mounts. Only the link TARGET depends on the pilot flag, for the reason below.
-   *
-   * Built per-call rather than held as a constant because the embed's routes only *match* while
-   * `gatewaze-embed-enabled` is on — `gatewazeEmbedEnabledGuard` is a CanMatch that redirects to
-   * `/` otherwise. A fixed link to the embed would therefore bounce every ED and writer to the
-   * dashboard whenever the flag is off (its default), and take LFX's own newsletters page out of
-   * the sidebar with it. The visibility of this item and the target of its link have to be
-   * gated on the same thing.
-   */
+  /** Project-lens Newsletters item, shown when `canSeeNewsletters()` (ED persona or writer); inserted dynamically in sidebarItems(). */
   private buildProjectNewslettersNavItem(): SidebarMenuItem {
-    // Flag AND tenant. Gatewaze serves one tenant's content, so offering the embed from another
-    // foundation would open THAT foundation's chrome around AAIF's newsletters. The slug check is
-    // the data-isolation half; the flag is only the rollout half.
-    // The PROJECT slot only, even though AAIF is a foundation. It occupies the project selection
-    // on this mount, so this still shows the embed for the tenant it is meant for — which is what
-    // an earlier version was reaching for when it accepted either slot.
-    //
-    // Accepting either was wrong here. `selectedFoundation` persists across lens switches, so a
-    // user who had visited AAIF in the Foundation Lens and then opened an unrelated project got
-    // Newsletters retargeted at the embed for that other tenant —
-    // the same class of stale-context bug as the route guard, reached from the sidebar instead.
-    const embedEnabled = this.isGatewazeEmbedEnabled() && isGwEmbedAllowedForSlug(this.projectContextService.selectedProject()?.slug);
-
     return {
       label: 'Newsletters',
       icon: 'fa-light fa-paper-plane',
-      // With the flag on this points at the embedded Gatewaze newsletters module instead of
-      // LFX's own page. Both are gated identically, so this chooses the surface, not the
-      // audience — keep the conditional: the embed's routes only match while the flag is on.
-      routerLink: embedEnabled ? GW_EMBED_PROJECT_NEWSLETTERS_LINK : '/project/newsletters',
+      routerLink: '/project/newsletters',
       testId: 'sidebar-project-newsletters',
     };
   }

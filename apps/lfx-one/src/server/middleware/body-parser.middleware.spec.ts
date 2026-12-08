@@ -203,13 +203,6 @@ describe('API body parsers', { timeout: 30_000 }, () => {
     expect(second.status).toBe(429);
   });
 
-  it('leaves /api/gatewaze bodies unparsed', async () => {
-    const response = await send('/api/gatewaze/rest/v1/items', { body: JSON.stringify({ forwarded: true }) });
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ parsed: false });
-  });
-
   it('mounts the parsers in server.ts only after authMiddleware and the API rate limiters', async () => {
     const source = await readFile(new URL('../server.ts', import.meta.url), 'utf8');
     const position = (pattern: RegExp): number => {

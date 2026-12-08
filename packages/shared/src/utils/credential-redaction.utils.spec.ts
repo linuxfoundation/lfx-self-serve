@@ -4,13 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { CREDENTIAL_REDACTION_MAX_URL_DEPTH, MEETING_PASSWORD_QUERY_PARAMS } from '../constants/credential-redaction.constants';
-import {
-  redactInviteToken,
-  redactGatewazeProxyCredentials,
-  redactLoggedUrl,
-  redactMeetingPassword,
-  redactMeetingPasswordInText,
-} from './credential-redaction.utils';
+import { redactInviteToken, redactLoggedUrl, redactMeetingPassword, redactMeetingPasswordInText } from './credential-redaction.utils';
 
 /** `inner` carried as a percent-encoded `returnTo` `levels` times, as nested redirects carry a URL. */
 function nested(inner: string, levels: number): string {
@@ -226,52 +220,12 @@ describe('redactMeetingPasswordInText', () => {
   });
 });
 
-describe('redactGatewazeProxyCredentials', () => {
-  it.each([
-    ['/api/gatewaze/supabase/storage/v1/object/sign/media/a.png?token=SIGNED.JWT', '/api/gatewaze/supabase/storage/v1/object/sign/media/a.png?token=redacted'],
-    ['/api/gatewaze/supabase/rest/v1/x?select=id&access_token=SECRET', '/api/gatewaze/supabase/rest/v1/x?select=id&access_token=redacted'],
-    ['/API/Gatewaze/api/x?refresh_token=SECRET&code=SECRET', '/API/Gatewaze/api/x?refresh_token=redacted&code=redacted'],
-  ])('redacts %s', (url, expected) => {
-    expect(redactGatewazeProxyCredentials(url, 'http://localhost')).toBe(expected);
-  });
-
-  it.each(['/api/gatewaze/supabase/rest/v1/x?select=id', '/meetings?token=keep', '/api/gatewazex/y?token=keep'])('leaves %s unchanged', (url) => {
-    expect(redactGatewazeProxyCredentials(url, 'http://localhost')).toBe(url);
-  });
-
-  it('redacts a proxy URL nested in returnTo, one and two levels deep', () => {
-    const inner = '/api/gatewaze/supabase/storage/v1/object/sign/a?token=SIGNED';
-    const once = redactGatewazeProxyCredentials(`/login?returnTo=${encodeURIComponent(inner)}`, 'http://localhost');
-    const twice = redactGatewazeProxyCredentials(
-      `/auth-error?returnTo=${encodeURIComponent(`/login?returnTo=${encodeURIComponent(inner)}`)}`,
-      'http://localhost'
-    );
-
-    expect(once).not.toContain('SIGNED');
-    expect(new URL(once, 'http://localhost').searchParams.get('returnTo')).toBe('/api/gatewaze/supabase/storage/v1/object/sign/a?token=redacted');
-    expect(twice).not.toContain('SIGNED');
-  });
-
-  it('redacts every value of a repeated credential param, keeping each entry in order', () => {
-    expect(redactGatewazeProxyCredentials('/api/gatewaze/x?token=AAA&a=1&token=BBB', 'http://localhost')).toBe(
-      '/api/gatewaze/x?token=redacted&a=1&token=redacted'
-    );
-  });
-
-  it('keeps an absolute URL absolute', () => {
-    expect(redactGatewazeProxyCredentials('https://app.example.test/api/gatewaze/supabase/storage/v1/object/sign/a?token=S', 'https://app.example.test')).toBe(
-      'https://app.example.test/api/gatewaze/supabase/storage/v1/object/sign/a?token=redacted'
-    );
-  });
-});
-
 describe('nested URL depth', () => {
   const CAP = CREDENTIAL_REDACTION_MAX_URL_DEPTH;
 
   it.each([
     ['a meeting passcode', '/meetings/m-1?password=SECRET', redactMeetingPassword, '/meetings/m-1?password=redacted'],
     ['an invite token', '/invite?token=SECRET', redactInviteToken, '/invite?token=redacted'],
-    ['a proxy credential', '/api/gatewaze/x?token=SECRET', redactGatewazeProxyCredentials, '/api/gatewaze/x?token=redacted'],
   ])('redacts %s nested as deep as the cap, and drops the query of one nested deeper', (_label, inner, redact, expected) => {
     const atCap = redact(nested(inner, CAP), 'http://localhost');
     expect(unwrap(atCap, CAP)).toBe(expected);
@@ -284,7 +238,6 @@ describe('nested URL depth', () => {
   it.each([
     ['a meeting passcode', '/m?passcode=SECRET'],
     ['an invite token', '/invite?token=SECRET'],
-    ['a proxy credential', '/api/gatewaze/x?token=SECRET'],
   ])('keeps the output a small multiple of a URL with %s under hundreds of unencoded levels', (_label, inner) => {
     const url = '/a?returnTo='.repeat(160) + inner;
 
@@ -319,8 +272,5 @@ describe('redactLoggedUrl', () => {
     expect(redactLoggedUrl('/invite?token=SUPER_SECRET', 'http://localhost')).toBe('/invite?token=redacted');
     expect(redactLoggedUrl('/meetings/m-1?password=SUPER_SECRET&tab=a', 'http://localhost')).toBe('/meetings/m-1?password=redacted&tab=a');
     expect(redactLoggedUrl('/meetings/m-1?tab=a', 'http://localhost')).toBe('/meetings/m-1?tab=a');
-    expect(redactLoggedUrl('/api/gatewaze/supabase/storage/v1/object/sign/a?token=SIGNED', 'http://localhost')).toBe(
-      '/api/gatewaze/supabase/storage/v1/object/sign/a?token=redacted'
-    );
   });
 });
