@@ -185,6 +185,8 @@ node scripts/refresh-test-durations.mjs --run <quality-checks-run-id> --write  #
 
 Then commit the file with `git commit -S --signoff` and open a `test(ci): …` PR. Refresh by hand too
 after splitting or adding a large spec, so the plan stays balanced before the next scheduled run.
+The new files exist only on your branch, so pass `--run` your pull request's own green Quality
+Checks run; the file's note then names the branch rather than main.
 
 Execution still uses the Angular unit-test builder, with an explicit `--include` per assigned
 file and `--watch=false`, not vanilla Vitest. The Angular builder does not support native
