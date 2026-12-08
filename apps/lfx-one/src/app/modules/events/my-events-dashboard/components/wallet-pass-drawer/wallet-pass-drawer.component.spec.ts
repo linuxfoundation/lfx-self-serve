@@ -180,6 +180,16 @@ describe('WalletPassDrawerComponent', () => {
     expect(q('wallet-pass-confirmation')).not.toBeNull();
   });
 
+  it('renders no Apple button at all (no badge, no text fallback, nothing disabled) when only the Apple URL is null', async () => {
+    await open(vi.fn(() => of({ ...PASS, passUrls: { apple: null, google: 'https://pay.google.com/gp/v/save/x' } })));
+
+    expect(q('wallet-pass-apple')).toBeNull();
+    expect(q('wallet-pass-apple-badge')).toBeNull();
+    expect(q('wallet-pass-apple-fallback')).toBeNull();
+    expect(document.body.textContent).not.toContain('Add to Apple Wallet');
+    expect(q('wallet-pass-google')).not.toBeNull();
+  });
+
   it('shows the unavailable message when the read fails (e.g. 404)', async () => {
     await open(vi.fn(() => throwError(() => new Error('404'))));
 
