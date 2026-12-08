@@ -4,7 +4,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import type { Account } from '@lfx-one/shared/interfaces';
+import type { Account, OrgRollUpSetOrg } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -13,19 +13,23 @@ import { OrgOverviewRollUpService } from './org-overview-roll-up.service';
 const ROLL_UP_KEY = 'family-001000000000001AAA';
 const ALPHA = { accountId: '001000000000002AAA', name: 'Alpha Inc' };
 const ZETA = { accountId: '001000000000003AAA', name: 'Zeta Corp' };
+const ALPHA_ORG: OrgRollUpSetOrg = { uid: ALPHA.accountId, ...ALPHA, logoUrl: null };
+const ZETA_ORG: OrgRollUpSetOrg = { uid: ZETA.accountId, ...ZETA, logoUrl: null };
 
 describe('OrgOverviewRollUpService', () => {
   const selectedAccount = signal<Account>({ accountId: ROLL_UP_KEY, accountName: 'All Alpha Companies', membershipTier: '', uid: ROLL_UP_KEY, slug: null });
   const isRollUp = signal(true);
+  const selectedRollUpOrganizations = signal<OrgRollUpSetOrg[]>([]);
   let service: OrgOverviewRollUpService;
   let router: Router;
 
   beforeEach(() => {
     selectedAccount.set({ accountId: ROLL_UP_KEY, accountName: 'All Alpha Companies', membershipTier: '', uid: ROLL_UP_KEY, slug: null });
     isRollUp.set(true);
+    selectedRollUpOrganizations.set([]);
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
-      providers: [provideRouter([{ path: '**', children: [] }]), { provide: AccountContextService, useValue: { selectedAccount, isRollUp } }],
+      providers: [provideRouter([{ path: '**', children: [] }]), { provide: AccountContextService, useValue: { selectedAccount, isRollUp, selectedRollUpOrganizations } }],
     });
     service = TestBed.inject(OrgOverviewRollUpService);
     router = TestBed.inject(Router);
@@ -70,6 +74,34 @@ describe('OrgOverviewRollUpService', () => {
 
     expect(service.company()).toBe('');
     expect(service.sections()).toHaveLength(2);
+  });
+
+  it("falls back to the caller's own list of the family's companies, by name, when the family answer is unavailable", () => {
+    selectedRollUpOrganizations.set([ZETA_ORG, ALPHA_ORG]);
+
+    expect(service.sections()).toBeNull();
+
+    service.markUnavailable(ROLL_UP_KEY);
+
+    expect(service.sections()?.map((section) => section.key)).toEqual([ALPHA.accountId, ZETA.accountId]);
+  });
+
+  it('serves no sections, rather than loading forever, when neither the family answer nor the caller knows the companies', () => {
+    service.markUnavailable(ROLL_UP_KEY);
+
+    expect(service.sections()).toEqual([]);
+  });
+
+  it("keeps the family answer over the caller's list, and ignores another roll-up's unavailability", () => {
+    selectedRollUpOrganizations.set([ZETA_ORG]);
+    service.markUnavailable('family-001000000000009AAA');
+
+    expect(service.sections()).toBeNull();
+
+    service.markUnavailable(ROLL_UP_KEY);
+    service.setOrganizations(ROLL_UP_KEY, [ALPHA, ZETA]);
+
+    expect(service.sections()?.map((section) => section.key)).toEqual([ALPHA.accountId, ZETA.accountId]);
   });
 
   it('never narrows a single-company Overview', async () => {

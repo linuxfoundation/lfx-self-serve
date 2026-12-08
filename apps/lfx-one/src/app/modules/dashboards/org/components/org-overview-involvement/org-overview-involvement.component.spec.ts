@@ -505,14 +505,14 @@ describe('OrgOverviewInvolvementComponent in a family roll-up', () => {
   const ZETA = { accountId: '001000000000003AAA', name: 'Zeta Corp' };
   const ROLL_UP = { organizations: [ALPHA, ZETA], rollUp: { complete: true, excludedCount: 0 } };
 
-  async function buildRollUp(url = `/company/${ROLL_UP_KEY}/overview`, template = false) {
+  async function buildRollUp(url = `/company/${ROLL_UP_KEY}/overview`, template = false, served: Partial<typeof ROLL_UP> = ROLL_UP) {
     const selectedAccount = signal<Account>({ accountId: ROLL_UP_KEY, accountName: 'All Alpha Companies', membershipTier: '', uid: ROLL_UP_KEY, slug: null });
     const analytics = {
       getFoundationCoverage: vi.fn(() => of({ accountId: ROLL_UP_KEY, foundationCount: 3, foundations: [] })),
       getContributorsMonthly: vi.fn((accountId: string) =>
-        of({ accountId, totalActiveContributors: 70, monthlyData: [10], monthlyLabels: ['Jan 2030'], ...ROLL_UP })
+        of({ accountId, totalActiveContributors: 70, monthlyData: [10], monthlyLabels: ['Jan 2030'], ...served })
       ),
-      getMaintainersMonthly: vi.fn((accountId: string) => of({ accountId, maintainerRoles: 9, monthlyData: [4], monthlyLabels: ['Jan 2030'], ...ROLL_UP })),
+      getMaintainersMonthly: vi.fn((accountId: string) => of({ accountId, maintainerRoles: 9, monthlyData: [4], monthlyLabels: ['Jan 2030'], ...served })),
       getEventAttendanceMonthly: vi.fn((accountId: string) =>
         of({
           accountId,
@@ -522,7 +522,7 @@ describe('OrgOverviewInvolvementComponent in a family roll-up', () => {
           attendeesMonthlyData: [30],
           speakersMonthlyData: [5],
           monthlyLabels: ['Jan 2030'],
-          ...ROLL_UP,
+          ...served,
         })
       ),
     };
@@ -532,7 +532,15 @@ describe('OrgOverviewInvolvementComponent in a family roll-up', () => {
       imports: [OrgOverviewInvolvementComponent],
       providers: [
         provideRouter([{ path: '**', children: [] }]),
-        { provide: AccountContextService, useValue: { selectedAccount, selectedUrlSegment: signal(ROLL_UP_KEY), isRollUp: signal(true) } },
+        {
+          provide: AccountContextService,
+          useValue: {
+            selectedAccount,
+            selectedUrlSegment: signal(ROLL_UP_KEY),
+            isRollUp: signal(true),
+            selectedRollUpOrganizations: signal([{ uid: ZETA.accountId, ...ZETA, logoUrl: null }]),
+          },
+        },
         { provide: OrgInvolvementAnalyticsService, useValue: analytics },
         { provide: OrgLensTrainingService, useValue: { getTrainingStats } },
       ],
@@ -562,11 +570,31 @@ describe('OrgOverviewInvolvementComponent in a family roll-up', () => {
     expect(getTrainingStats).toHaveBeenCalledWith(ROLL_UP_KEY, expect.anything(), '');
   });
 
-  it('does not read the foundation count, so the heading claims no foundation total for the family', async () => {
+  it('reads the foundation count for the whole family, so the heading counts each foundation once', async () => {
     const { fixture, analytics } = await buildRollUp();
 
-    expect(analytics.getFoundationCoverage).not.toHaveBeenCalled();
-    expect(fixture.componentInstance.subtitleText()).toBe('');
+    expect(analytics.getFoundationCoverage).toHaveBeenCalledWith(ROLL_UP_KEY, '');
+    expect(fixture.componentInstance.subtitleText()).toBe('across 3 LF foundations');
+  });
+
+  it('narrows the foundation count to the company the address picks', async () => {
+    const { analytics } = await buildRollUp(`/company/${ROLL_UP_KEY}/overview?company=${ZETA.accountId}`);
+
+    expect(analytics.getFoundationCoverage).toHaveBeenLastCalledWith(ROLL_UP_KEY, ZETA.accountId);
+  });
+
+  it("falls back to the caller's own list of the family's companies when the family answers name none", async () => {
+    const { fixture } = await buildRollUp(undefined, false, {});
+
+    expect(fixture.componentInstance.companyOptions().map((option) => option.value)).toEqual(['', ZETA.accountId]);
+  });
+
+  it('heads the section Involvement and credits contributors to each company, since the page title names the family', async () => {
+    const { fixture } = await buildRollUp();
+    const contributors = fixture.componentInstance.primaryMetrics().find((card) => card.title === 'Active Contributors');
+
+    expect(fixture.componentInstance.heading()).toBe('Involvement');
+    expect(contributors?.subtitle).toContain('credited to each company at the time of their work');
   });
 
   it('offers every company the family answer served in the Company filter', async () => {

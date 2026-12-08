@@ -107,6 +107,8 @@ export class OrgOverviewInvolvementComponent {
 
   public readonly accountName = computed<string>(() => this.overviewCompany.company().name || 'Company');
 
+  public readonly heading = computed<string>(() => (this.isRollUp() ? 'Involvement' : `${this.accountName()}'s Involvement`));
+
   public readonly companyOptions: Signal<OrgDropdownOption[]> = computed(() => [
     { label: ORG_EVENTS_ALL_COMPANIES_LABEL, value: '' },
     ...(this.rollUp.organizations() ?? []).map((organization) => ({ label: organization.name, value: organization.accountId })),
@@ -320,7 +322,7 @@ export class OrgOverviewInvolvementComponent {
       loading: this.contributorsLoading(),
       value: OrgOverviewInvolvementComponent.countOrDash(data.totalActiveContributors),
       // Everyone credited to the org at the time of the work, with or without an employment record.
-      subtitle: `${ORG_LENS_DEFAULT_VIEW_PHRASE}, credited to ${this.accountName()} at the time of their work`,
+      subtitle: `${ORG_LENS_DEFAULT_VIEW_PHRASE}, credited to ${this.isRollUp() ? 'each company' : this.accountName()} at the time of their work`,
       tooltipText: ORG_OVERVIEW_ACTIVE_CONTRIBUTORS_DEFINITION,
       chartOptions: this.createBarChartOptions('Active contributors'),
       chartCaption: OrgOverviewInvolvementComponent.monthlyWindowCaption(data.monthlyLabels),

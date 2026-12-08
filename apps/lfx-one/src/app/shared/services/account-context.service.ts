@@ -167,6 +167,12 @@ export class AccountContextService {
   /** How many organizations the selected roll-up combines — 0 while its family is not known (yet). */
   public readonly rollUpOrganizationCount: Signal<number> = computed(() => this.selectedRollUpFamily()?.orgUids.length ?? 0);
 
+  /** The caller's organizations in the selected roll-up's family — empty while its family is not known (yet). */
+  public readonly selectedRollUpOrganizations: Signal<OrgRollUpSetOrg[]> = computed(() => {
+    const orgsByUid = this.rollUpFamiliesService.orgsByUid();
+    return (this.selectedRollUpFamily()?.orgUids ?? []).map((uid) => orgsByUid.get(uid)).filter((org): org is OrgRollUpSetOrg => !!org);
+  });
+
   public readonly relatedCompanies: Signal<OrgRollUpSetOrg[]> = computed(() => this.initRelatedCompanies());
 
   /**
