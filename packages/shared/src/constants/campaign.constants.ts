@@ -52,6 +52,7 @@ import type {
   CreativeAssetQueueItemStatus,
   CreativeAssetQueueStatusView,
   GoogleBriefAudienceApproach,
+  GoogleBriefFillSitelinkPage,
   GoogleCreativeEitherOrRule,
   GoogleCreativeFieldOption,
   GoogleCreativeFieldSpec,
@@ -3665,6 +3666,29 @@ export const GOOGLE_BRIEF_SNIPPET_HEADERS: readonly string[] = ['Types', 'Course
  */
 export const GOOGLE_BRIEF_OFF_GOAL_SITELINK_PATH =
   /(?:^|[/_.#-])(?:sponsor(?:s|ing|ships?)?(?![-_]hosted)|cfp|call[-_]?for[-_]?(?:papers|proposals|speakers|talks)|submit[-_]?a[-_]?talk|(?:speaker|talk)[-_]?submissions?|volunteer(?:s|ing)?)(?:$|[/_.-])/i;
+
+/**
+ * Attendee pages a brief fills sitelinks from when the extracted page keys give fewer than six (#6835, Google Ads
+ * reviewer B7), in the order they are tried, each with the fixed label it is given. A path is matched below the event
+ * page's own path, so `program/schedule` is `/kubecon-cloudnativecon-europe/program/schedule/` on a site that hosts
+ * many events. The paths are the ones LF event sites use: on 8 Dec 2026 KubeCon EU linked `program/schedule-at-a-glance`,
+ * `attend/scholarships-travel-funding`, `attend/convince-your-boss` and `attend/visa-request`, and KubeCon NA linked
+ * `program/keynote-speakers`, `program/explore-the-tracks` and `attend/see-whos-attending`. Only a link the page
+ * really carries is ever used, so an entry a site does not have simply fills nothing. Labels are well inside
+ * {@link GOOGLE_ADS_MAX_SITELINK_TEXT_RUNES}.
+ */
+export const GOOGLE_BRIEF_FILL_SITELINK_PAGES: readonly GoogleBriefFillSitelinkPage[] = [
+  { path: /^program\/schedule(?:-at-a-glance)?$/i, text: 'View the Schedule' },
+  { path: /^program\/keynote-speakers$/i, text: 'Keynote Speakers' },
+  { path: /^program\/(?:explore-the-)?tracks$/i, text: 'Explore the Tracks' },
+  { path: /^attend\/venue-travel$/i, text: 'Venue & Travel' },
+  { path: /^attend\/faq$/i, text: 'Event FAQ' },
+  { path: /^co-located-events(?:\/about-co-located-events)?$/i, text: 'Co-located Events' },
+  { path: /^attend\/scholarships(?:-travel-funding)?$/i, text: 'Scholarships & Funding' },
+  { path: /^attend\/convince-your-boss$/i, text: 'Convince Your Boss' },
+  { path: /^attend\/see-whos-attending$/i, text: 'Who Attends' },
+  { path: /^attend\/visa-request$/i, text: 'Visa Letters' },
+];
 
 /**
  * Upstream's per-sitelink link-text bound (`assets.go`'s `maxSitelinkTextRunes`), in RUNES.

@@ -959,6 +959,37 @@ describe('CampaignProxyService Google extensions', () => {
     ]);
   });
 
+  it('fills up to six from the page’s own links to the standard attendee pages when the extracted keys give fewer (#6835 B7)', async () => {
+    const event = 'https://events.example.com/kubecon-eu-2026';
+    const fill = [
+      `${event}/program/schedule-at-a-glance/`,
+      `${event}/attend/scholarships-travel-funding/`,
+      `${event}/attend/convince-your-boss/`,
+      `${event}/attend/visa-request/`,
+      `${event}/attend/see-whos-attending/`,
+      'https://events.example.com/kubecon-na-2026/program/keynote-speakers/',
+    ];
+    const html = `<html><body>${[AGENDA_URL, SPEAKERS_URL, ...fill].map((href) => `<a href="${href}">link</a>`).join('')}</body></html>`;
+    stubStream({ html });
+
+    const events = await drain(
+      service.streamBrief(req, { url: event, platforms: ['google-ads'] }, new AbortController().signal) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    // The two extracted keys first, then four of the page's own attendee pages; never another event's page.
+    expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([
+      { text: 'View the Agenda', finalUrl: AGENDA_URL },
+      { text: 'Featured Speakers', finalUrl: SPEAKERS_URL },
+      { text: 'View the Schedule', finalUrl: fill[0] },
+      { text: 'Scholarships & Funding', finalUrl: fill[1] },
+      { text: 'Convince Your Boss', finalUrl: fill[2] },
+      { text: 'Who Attends', finalUrl: fill[4] },
+    ]);
+  });
+
   it('drops a sitelink that is the ad’s own registration page, one the page does not link, and a call for papers under another key (#6512, #6736)', async () => {
     const registration = 'https://events.example.com/register/';
     const links = {
