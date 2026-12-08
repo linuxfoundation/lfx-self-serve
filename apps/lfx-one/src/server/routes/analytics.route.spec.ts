@@ -37,6 +37,7 @@ const execute = vi.fn();
 const getAccessAwareOrgs = vi.fn();
 const resolveEmployeeView = vi.fn();
 const checkSingleAccessStrict = vi.fn();
+const resolveOrgLensRollUp = vi.fn();
 
 vi.mock('../utils/persona-helper', () => ({
   personaDetectionService: { getPersonas, checkRootMarketingAuditor },
@@ -48,6 +49,7 @@ vi.mock('../services/org-role-grants.service', () => ({
     public getAccessAwareOrgs = getAccessAwareOrgs;
   },
 }));
+vi.mock('../helpers/org-lens-roll-up.helper', () => ({ resolveOrgLensRollUp: (...args: unknown[]) => resolveOrgLensRollUp(...args) }));
 vi.mock('../services/org-employee-view.service', () => ({
   OrgEmployeeViewService: class {
     public resolve = resolveEmployeeView;
@@ -552,6 +554,8 @@ describe('analytics router — org-lens-account-context resolves only accounts t
   });
 });
 
+const FAMILY_READ_ROWS = new Set<string>([]);
+
 // The all employee view (epic #5845): an employee with no grant on the company. Only the four Overview involvement rows
 // return aggregate counts and opt in; every other org-scoped analytics row must keep refusing them (it would answer unredacted).
 const EMPLOYEE_VIEW_ROWS = new Set([
@@ -660,5 +664,58 @@ describe('analytics router — the Overview key resolver runs first on every Ove
     expect(res.status).toBe(403);
     expect(getAccessAwareOrgs).toHaveBeenCalled();
     expect(askedForLfStaff()).toBe(false);
+  });
+});
+
+describe('analytics router — a family roll-up key on the Overview rows goes through the roll-up gate', () => {
+  const ROLL_UP_KEY = 'family-0014100000BetaAAAA';
+  const MEMBER = { uid: '0014100000BetaAAAA', accountId: '0014100000BetaAAAA', name: 'Beta Co', logoUrl: null };
+  interface RouteLayer {
+    route?: { path: string; methods: Record<string, boolean>; stack: { handle: { name: string } }[] };
+  }
+
+  const overviewRoutes = (analyticsRouter.stack as RouteLayer[])
+    .map((layer) => layer.route)
+    .filter((route): route is NonNullable<RouteLayer['route']> => !!route?.methods['get'] && /^\/org-(involvement|foundation)-/.test(route.path));
+  const overviewPaths = overviewRoutes.map((route) => route.path);
+
+  beforeEach(() => {
+    resolveOrgLensRollUp.mockResolvedValue({ rollUpKey: ROLL_UP_KEY, rootUid: MEMBER.uid, members: [MEMBER], complete: true, excludedCount: 0 });
+  });
+
+  it.each(overviewRoutes.map((route) => [route.path, route] as const))('%s runs the roll-up resolver right after the CDP resolver', (_path, route) => {
+    expect(route.stack[1]?.handle.name).toBe('overviewRollUpKeyResolver');
+  });
+
+  it.each(overviewPaths)('%s refuses a caller the roll-up gate refuses, before any warehouse read', async (path) => {
+    const { MicroserviceError } = await import('../errors');
+    resolveOrgLensRollUp.mockRejectedValue(new MicroserviceError('refused', 403, 'FORBIDDEN', { operation: 'test', service: 'LFX_V2_SERVICE' }));
+
+    const res = await fetch(`${baseUrl}/api/analytics${path}?accountId=${ROLL_UP_KEY}`);
+
+    expect(res.status).toBe(403);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each(overviewPaths)('%s never sends a family key to the single-company account check', async (path) => {
+    const res = await fetch(`${baseUrl}/api/analytics${path}?accountId=${ROLL_UP_KEY}`);
+    await res.arrayBuffer();
+
+    expect(resolveOrgLensRollUp).toHaveBeenCalledWith(expect.anything(), ROLL_UP_KEY, 'require_overview_roll_up');
+    expect(getAccessAwareOrgs).not.toHaveBeenCalled();
+  });
+
+  it.each(overviewPaths)('%s refuses a company outside the roll-up with a 400', async (path) => {
+    const res = await fetch(`${baseUrl}/api/analytics${path}?accountId=${ROLL_UP_KEY}&company=0014100000GammaAAA`);
+
+    expect(res.status).toBe(400);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each(overviewPaths.filter((path) => !FAMILY_READ_ROWS.has(path)))('%s has no family read yet and refuses the key with a 400', async (path) => {
+    const res = await fetch(`${baseUrl}/api/analytics${path}?accountId=${ROLL_UP_KEY}`);
+
+    expect(res.status).toBe(400);
+    expect(execute).not.toHaveBeenCalled();
   });
 });
