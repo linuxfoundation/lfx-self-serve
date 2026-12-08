@@ -44,6 +44,7 @@ import {
   surveySourceTitle,
 } from '@lfx-one/shared/utils/campaign.utils';
 import { fitAdCopyToWidth } from '@lfx-one/shared/utils/campaign-ad-copy.utils';
+import { briefVenueRegionGeoTargets, holdSocialBriefGeosToVenueRegion } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
 import {
   checkDemandGenHeadlines,
   checkGoogleLinesAgainstEventDates,
@@ -52,11 +53,7 @@ import {
   googleShortDescriptionCut,
   parseGoogleEventDayRange,
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
-import {
-  briefVenueRegionGeoTargets,
-  holdSocialBriefGeosToVenueRegion,
-  normalizeGoogleBriefTargetingFields,
-} from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
+import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
 import {
   googleBriefCampaignTypes,
   googleBriefCampaignTypesFromCopy,
@@ -675,7 +672,7 @@ LINKEDIN SPONSORED CONTENT (key: "linkedin_sponsored"):
 - variants: array of 2-4 ad variations, each containing:
   - intro_text: ≤ 600 characters (the post body — compelling, professional, conversational)
   - headline: ≤ 200 characters (appears below the link card — clear CTA)
-- recommended_geos: array of country names, host country first (e.g. "Germany", "France", "Netherlands" for an event in Europe). Return the host country and only countries in its own region whose people realistically travel to it; never a country in another region. There is no minimum: a short list is better than padding. Never include India or China unless the event is held there: clicks there cost so much less that they take the whole budget. Use full country names, not regions or cities.
+- recommended_geos: array of country names, host country first (e.g. "Germany", "France", "Netherlands" for an event in Europe). For a course, return the countries its audience is concentrated in. For an event, return the host country and only countries in its own region whose people realistically travel to it; never a country in another region. There is no minimum: a short list is better than padding. Never include India or China unless the event is held there: clicks there cost so much less that they take the whole budget. Use full country names, not regions or cities.
 - recommended_targeting_profile: one of "cloud-native" or "mcp" — select "cloud-native" for Kubernetes, CNCF, DevOps, infrastructure, containers, or cloud events; select "mcp" for AI, GenAI, LLM, agents, or machine learning events.
 
 LINKEDIN COPY RULES:
@@ -693,7 +690,7 @@ REDDIT PROMOTED POSTS (key: "reddit_promoted"):
 - recommended_subreddits: array of 10-15 REAL subreddit names that exist on Reddit (e.g. "kubernetes", "devops", "opensource", "programming", "cloudcomputing", "docker", "homelab", "sysadmin", "linux", "CNCF"). Use lowercase subreddit names WITHOUT the "r/" prefix. Only include subreddits that actually exist and are active. Select based on event topic and target audience.
 - recommended_interests: array of 3-5 Reddit interest categories (e.g. "Technology", "Programming", "Cloud Computing")
 - recommended_keywords: array of 10-15 high-intent keywords related to the event topic (e.g. "kubernetes conference", "cloud native summit", "devops training", "container orchestration"). These are used for Reddit keyword targeting.
-- recommended_geos: array of ISO 3166-1 alpha-2 country codes, host country first. Return the host country and only countries in its own region whose people realistically travel to it: an event in Japan targets ["JP", "KR", "TW"], one in San Francisco ["US", "CA"]. Never a country in another region, and never "IN" or "CN" unless the event is held there. There is no minimum: a short list is better than padding.
+- recommended_geos: array of ISO 3166-1 alpha-2 country codes, host country first. For a course, return the countries its audience is concentrated in. For an event, return the host country and only countries in its own region whose people realistically travel to it: an event in Japan targets ["JP", "KR", "TW"], one in San Francisco ["US", "CA"]. Never a country in another region, and never "IN" or "CN" unless the event is held there. There is no minimum: a short list is better than padding.
 
 REDDIT COPY RULES:
 - Headlines must feel like organic Reddit posts — no marketing jargon, no ALL CAPS
@@ -709,7 +706,7 @@ META ADS (key: "meta_ads"):
   - primary_text: ≤ ${META_CHAR_LIMITS.primaryText} characters (the main ad body — concise, benefit-focused)
   - headline: ≤ ${META_CHAR_LIMITS.headline} characters (appears below the image — clear CTA)
   - description: ≤ ${META_CHAR_LIMITS.description} characters (optional secondary text below headline)
-- recommended_geos: array of ISO 3166-1 alpha-2 country codes, host country first. Return the host country and only countries in its own region whose people realistically travel to it; never a country in another region, and never "IN" or "CN" unless the event is held there (clicks there cost so much less that they take the whole budget). There is no minimum: a short list is better than padding.
+- recommended_geos: array of ISO 3166-1 alpha-2 country codes, host country first. For a course, return the countries its audience is concentrated in. For an event, return the host country and only countries in its own region whose people realistically travel to it; never a country in another region, and never "IN" or "CN" unless the event is held there (clicks there cost so much less that they take the whole budget). There is no minimum: a short list is better than padding.
 
 META COPY RULES:
 - Primary text must be punchy and benefit-driven — Facebook/Instagram users scroll fast
@@ -2134,7 +2131,10 @@ export class CampaignProxyService {
 
           withoutUnplannedGoogleCopy(structured, googleTypes);
           truncateAdCopy(structured, eventDetails ? googleBriefEventFacts(eventDetails) : undefined);
-          holdSocialBriefGeosToVenueRegion(structured, eventDetails ? googleBriefEventFacts(eventDetails).countryCode : undefined);
+          // An event's countries stay in its region (#6861, B4); a course's stay global, as its LinkedIn strategy's do.
+          if (body.programType !== 'education') {
+            holdSocialBriefGeosToVenueRegion(structured, eventDetails ? googleBriefEventFacts(eventDetails).countryCode : undefined);
+          }
 
           if (selectedPlatforms.includes('linkedin-ads')) {
             const liData = (structured['linkedin_sponsored'] || (structured['platforms'] as Record<string, unknown> | undefined)?.['linkedin_sponsored']) as
@@ -2404,7 +2404,9 @@ export class CampaignProxyService {
           const structured = JSON.parse(text) as Record<string, unknown>;
           withoutUnplannedGoogleCopy(structured, googleTypes);
           truncateAdCopy(structured, body.eventDetails ? googleBriefEventFacts(body.eventDetails) : undefined);
-          holdSocialBriefGeosToVenueRegion(structured, body.eventDetails ? googleBriefEventFacts(body.eventDetails).countryCode : undefined);
+          if (body.programType !== 'education') {
+            holdSocialBriefGeosToVenueRegion(structured, body.eventDetails ? googleBriefEventFacts(body.eventDetails).countryCode : undefined);
+          }
           yield { type: 'copy_structured', data: structured };
         } catch {
           yield { type: 'copy_structured', data: { raw: fullCopy } };
