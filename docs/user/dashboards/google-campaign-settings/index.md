@@ -1,6 +1,6 @@
 ---
 title: Google campaign settings
-description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display bidding, conversion actions, audience segments, Search partners, display paths, more ads, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes and audience signals, Search ad images, business logo and business name, ad extensions and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
+description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display bidding, conversion actions, audience segments, Search partners, display paths, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes and audience signals, Search ad images, business logo and business name, ad extensions and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -222,6 +222,8 @@ The lists apply to the whole campaign, including any ad group added later, for e
 - An ad can have its own display path. If you leave it blank, the ad uses the **Display path** above.
 - If a headline or description on ad 1 is too wide, a message appears under **Search ad headlines** or **Search ad descriptions**. Google Ads uses only the first 15 different headlines and 4 different descriptions of an ad, so lines after those are not checked and are not sent.
 - **Remove ad** deletes an ad.
+
+**Keyword ad groups.** When some of the brief's keywords name the event, such as "kubecon japan", and others are about its topics, such as "kubernetes ai conference japan", the Search campaign is created with two ad groups: **Event**, with the keywords that name the event, and **Topics**, with the rest. Each ad group gets every ad, so the copy is the same in both, and each theme gets its own bids and reporting in Google Ads. Before you select **Create Campaign**, a line under the campaign types says how the keywords will be split. A keyword names the event when it contains the event's name without its year or region, such as "kubecon", "cloudnativecon" or "open source summit". When every keyword names the event, or none does, the campaign has one ad group, as before.
 
 **Negative keywords** are searches the campaign never pays for. They are added when the campaign is created.
 
