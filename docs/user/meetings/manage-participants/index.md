@@ -3,7 +3,7 @@ title: Manage Participants
 description: How to invite guests, add a group, resend invitations, remove people, and choose who runs a meeting in LFX Self Serve.
 audience: [all]
 product_area: Meetings
-tags: [meetings, participants, guests, invite, registrants, groups, resend invite, add myself]
+tags: [meetings, participants, guests, invite, registrants, groups, resend invite, add myself, message guests]
 last_updated: 2026-12-08
 intercom_collection: Meetings
 ---
@@ -101,6 +101,36 @@ Select the **×** next to the guest to remove them from the list. On a phone, op
 
 - When you're creating a meeting, the guest is simply taken off the list. To invite them again, add them again.
 - When you're editing a saved meeting, the removal takes effect when you save. Until then, an **Undo** notice appears above the list, so you can bring them back.
+
+## Message guests and resend invites in the redesigned Meetings view (preview)
+
+The redesigned Meetings view is in preview and isn't available to everyone yet. If you see it, organizers of an upcoming meeting can email its guests and resend invitations to many guests at once. Neither option appears for past meetings or for a cancelled date.
+
+Open them from:
+
+- the **⋯** menu on a meeting in the list (**Message Guests…** and **Resend Invites…**);
+- the **⋯** menu at the top of the meeting's details;
+- the **Guests** tab of the meeting's details, with **Message Guests** and **Resend Invites**.
+
+### Choose who gets it
+
+For a recurring meeting, the date at the top says which occurrence the message is about. Select it to pick another upcoming date. The **To** chip shows who gets the email and how many people that is. Select it to choose **All guests**, or any mix of guests **By response** (**Accepted**, **Maybe**, **Awaiting**, **Declined**) and **By committee**. Everyone in any of the groups you tick gets one email, even if they belong to several groups. Guests without an email address are skipped, and the drawer tells you how many.
+
+To pick people yourself, tick the box next to each guest in the **Guests** tab, or the **Select all** box to pick every guest that matches your search and filters. A bar shows how many you picked, with **Message**, **Resend Invite** and **Clear**. The drawer then starts with **Selected guests**. Changing the search, the filters or the date clears your picks.
+
+### Send a message
+
+**Message guests** shows who it's from (your name via LFX, with replies going to your email address), a **Subject** filled in with the meeting title and date, and the **Message**. Leave **Include meeting details** on to add the meeting title, date and time, and a **Join meeting** button under your message. The email shows the time in the meeting's time zone and in UTC.
+
+- **Send Test to Me** sends one copy to your own email address first.
+- **Preview** shows the email as guests will get it. **Back to Edit** returns to the draft.
+- **Send to N People** asks you to confirm, then sends each guest their own email. This can't be undone.
+
+A message tells you how many guests it reached. If some emails couldn't be sent, it names up to three of those guests. If you close the drawer with a draft, you're asked whether to discard it.
+
+### Resend invitations in bulk
+
+**Resend invite** starts with the guests who haven't answered yet (everyone, when the meeting doesn't collect RSVPs). **Resend Invite to N People** sends them the original invitation again. You can't add a note to it yet.
 
 ## Recurring meetings
 
