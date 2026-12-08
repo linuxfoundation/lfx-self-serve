@@ -16,6 +16,13 @@ export interface OrgOverviewRollUpFields {
   rollUp?: OrgLensRollUpCoverage;
 }
 
+/** The companies, and the coverage, one family read served for a roll-up on the Company Overview. */
+export interface OrgOverviewRollUpAnswer {
+  rollUpKey: string;
+  organizations: readonly OrgLensRowOrganization[];
+  coverage: OrgLensRollUpCoverage | null;
+}
+
 /** Foundation entry in the org foundation coverage response. */
 export interface OrgFoundationCoverageFoundation {
   foundationId: string;

@@ -5,16 +5,10 @@ import { computed, inject, Injectable, Signal, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
 import { ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE, ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE, ORG_OVERVIEW_COMPANY_QUERY_PARAM } from '@lfx-one/shared/constants';
-import type { OrgLensRollUpCoverage, OrgLensRowOrganization, OrgOverviewCompany } from '@lfx-one/shared/interfaces';
+import type { OrgLensRollUpCoverage, OrgLensRowOrganization, OrgOverviewCompany, OrgOverviewRollUpAnswer } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
 import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
 import { filter, map } from 'rxjs';
-
-interface OrgOverviewRollUpAnswer {
-  rollUpKey: string;
-  organizations: readonly OrgLensRowOrganization[];
-  coverage: OrgLensRollUpCoverage | null;
-}
 
 @Injectable({ providedIn: 'root' })
 export class OrgOverviewRollUpService {
