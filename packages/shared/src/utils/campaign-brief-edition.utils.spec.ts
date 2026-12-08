@@ -20,6 +20,7 @@ import {
   campaignEditionBriefSlug,
   campaignEventEditionYear,
   campaignGeneratedBriefSlug,
+  campaignPickedEditionFacts,
 } from './campaign-brief-edition.utils';
 
 const facts = (overrides: Partial<CampaignBriefEditionFacts> = {}): CampaignBriefEditionFacts => ({
@@ -224,5 +225,35 @@ describe('campaignGeneratedBriefSlug', () => {
 
   it('leaves a slug with no known year as generated', () => {
     expect(campaignGeneratedBriefSlug(facts(), null)).toBe('kubecon-cloudnativecon-europe');
+  });
+});
+
+describe('campaignPickedEditionFacts (#6851)', () => {
+  const now = new Date(2026, 11, 8);
+  const dated = (dates: string) => ({ name: 'KubeCon Europe', dates, slug: 'kubecon-cloudnativecon-europe' });
+
+  it.each([
+    [
+      { name: 'KubeCon Europe', startDate: '2027-03-15' },
+      { name: 'KubeCon Europe', dates: '2027-03-15', slug: '' },
+    ],
+    [
+      { name: 'KubeCon Europe', startDate: ' 2027-03-15 ' },
+      { name: 'KubeCon Europe', dates: '2027-03-15', slug: '' },
+    ],
+    [{ name: 'KubeCon Europe' }, null],
+    [{ name: 'KubeCon Europe', startDate: '' }, null],
+    [{ name: 'KubeCon Europe 2027', startDate: 'soon' }, null],
+  ])('%j → %j', (event, expected) => {
+    expect(campaignPickedEditionFacts(event)).toEqual(expected);
+  });
+
+  it.each([
+    ['April 24-27, 2028', true],
+    ['March 15-18, 2027', false],
+    ['', false],
+  ])('a saved brief dated %j is another edition of a 2027 pick: %s', (dates, expected) => {
+    const picked = campaignPickedEditionFacts({ name: 'KubeCon Europe', startDate: '2027-03-15' });
+    expect(campaignBriefIsOtherEdition(dated(dates), now, { generated: picked })).toBe(expected);
   });
 });

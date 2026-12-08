@@ -14,6 +14,7 @@ import type {
   CampaignEventDetails,
   CampaignProgramTypeOption,
   CampaignSSEEventType,
+  CampaignUpcomingEvent,
   HubSpotUtmLookupResult,
   SSEEvent,
 } from '@lfx-one/shared/interfaces';
@@ -410,6 +411,40 @@ describe('PlanningTabComponent brief read-back', () => {
       await typeEventUrl('https://events.example.com/kubecon-cloudnativecon-japan/');
       await typeEventUrl('https://events.example.com/kubecon-cloudnativecon-europe/');
       expect(savedBrief()?.eventDetails.slug).toBe('kubecon-cloudnativecon-europe');
+    });
+
+    it('judges the year keys against an event picked from the list, so a later edition is not offered (#6851)', async () => {
+      const dated = (edition: number): CampaignBriefLoadResult =>
+        ({
+          ...loaded(`kubecon-cloudnativecon-europe-${edition}`),
+          brief: {
+            ...exampleBrief,
+            eventDetails: { ...exampleBrief.eventDetails, slug: `kubecon-cloudnativecon-europe-${edition}`, dates: `March 15-18, ${edition}` },
+          },
+        }) as CampaignBriefLoadResult;
+      const stored = new Map([year + 1, year + 2].map((edition) => [`kubecon-cloudnativecon-europe-${edition}`, dated(edition)]));
+      campaignService.loadBrief.mockImplementation((slug: string) => of(stored.get(slug) ?? none));
+      const url = 'https://events.example.com/kubecon-cloudnativecon-europe/';
+
+      // Typed, the URL names no edition: the latest year key holding a brief is offered, as before.
+      await typeEventUrl(url);
+      expect(savedBrief()?.eventDetails.slug).toBe(`kubecon-cloudnativecon-europe-${year + 2}`);
+
+      // Picking that same page leaves the slug unchanged, so the pick itself must clear the offer and look again.
+      const picker = fixture.componentInstance as unknown as { onEventPicked(event: CampaignUpcomingEvent): void };
+      picker.onEventPicked({ id: '1', name: 'KubeCon Europe', url, startDate: `${year + 1}-03-15`, virtual: false });
+      expect(savedBrief()).toBeNull();
+      await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
+      await fixture.whenStable();
+      expect(savedBrief()?.eventDetails.slug).toBe(`kubecon-cloudnativecon-europe-${year + 1}`);
+
+      // Picking it again looks again, so an offer that slipped in while the pick did not apply is judged anew.
+      const calls = campaignService.loadBrief.mock.calls.length;
+      picker.onEventPicked({ id: '1', name: 'KubeCon Europe', url, startDate: `${year + 1}-03-15`, virtual: false });
+      await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
+      await fixture.whenStable();
+      expect(campaignService.loadBrief.mock.calls.length).toBeGreaterThan(calls);
+      expect(savedBrief()?.eventDetails.slug).toBe(`kubecon-cloudnativecon-europe-${year + 1}`);
     });
 
     it('reports a failed lookup as it is, without guessing further', async () => {

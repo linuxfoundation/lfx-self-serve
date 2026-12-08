@@ -49,6 +49,7 @@ import {
   campaignEditedEditionSlug,
   campaignEventEditionYear,
   campaignGeneratedBriefSlug,
+  campaignPickedEditionFacts,
   campaignSurveySourceTextLength,
   campaignSurveySourceTextTooLong,
   canonicalHttpUrl,
@@ -65,6 +66,7 @@ import {
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 import {
+  BehaviorSubject,
   catchError,
   combineLatest,
   debounceTime,
@@ -1048,6 +1050,21 @@ export class PlanningTabComponent implements OnInit {
   private generatedEdition: { details: CampaignEventDetails; slug: string; urlSlug: string } | null = null;
 
   /**
+   * The edition of the event last picked from the upcoming-events list, with the page it set (#6851). The saved-brief
+   * lookup judges each answer against it until a brief is generated, so a pick of the 2027 edition is not offered the
+   * 2028 brief its year keys find first. Applies only while that page is still the URL on the form.
+   */
+  private pickedEdition: { url: string; facts: CampaignBriefEditionFacts } | null = null;
+
+  /**
+   * Counts picks from the upcoming-events list, as part of the saved-brief lookup key (#6851). Picking an event whose page
+   * is already on the form pushes an unchanged slug, which the lookup's `distinctUntilChanged` drops, so without this the
+   * offer found before the pick (perhaps a later edition's, or a late answer that arrived while the URL was cleared) would
+   * never be judged against the picked edition. Every pick therefore looks again.
+   */
+  private readonly pickedEditionKey$ = new BehaviorSubject<number>(0);
+
+  /**
    * The slug the page is currently showing, as opposed to the one a given lookup was issued for.
    *
    * Read by the lookup subscription to drop a response whose key is no longer current. Kept as a
@@ -1370,7 +1387,7 @@ export class PlanningTabComponent implements OnInit {
     // exists. `onUrlInput` and the foundation subscription below both clear the offer
     // eagerly; without this guard the late response simply sets it again, for an event or a
     // foundation the user has already left.
-    combineLatest([this.slugInput$, this.activeFoundationSlug$, this.deliveryType$, this.emailStage$, this.savedBriefRefreshToken$])
+    combineLatest([this.slugInput$, this.activeFoundationSlug$, this.deliveryType$, this.emailStage$, this.savedBriefRefreshToken$, this.pickedEditionKey$])
       .pipe(
         // Runs for BOTH surfaces. This was `filter(() => !this.isEmail())` while brief storage had
         // no delivery dimension: one row per `(foundation, event)` meant the row an email caller
@@ -1389,8 +1406,8 @@ export class PlanningTabComponent implements OnInit {
         // the surfaces apart now, but a stale upstream mid-rollout is exactly when a mismatched row
         // would arrive.
         distinctUntilChanged(
-          ([slug, project, delivery, stage, token], [nextSlug, nextProject, nextDelivery, nextStage, nextToken]) =>
-            slug === nextSlug && project === nextProject && delivery === nextDelivery && stage === nextStage && token === nextToken
+          ([slug, project, delivery, stage, token, picked], [nextSlug, nextProject, nextDelivery, nextStage, nextToken, nextPicked]) =>
+            slug === nextSlug && project === nextProject && delivery === nextDelivery && stage === nextStage && token === nextToken && picked === nextPicked
         ),
         debounceTime(500),
         // `token` rides along for the same reason the key parts do, but it is not a staleness
@@ -1738,6 +1755,12 @@ export class PlanningTabComponent implements OnInit {
 
   /** An event was picked from the list: its page becomes the URL, exactly as if it had been pasted. */
   protected onEventPicked(event: CampaignUpcomingEvent): void {
+    const facts = campaignPickedEditionFacts(event);
+    this.pickedEdition = facts === null ? null : { url: event.url.trim(), facts };
+    // The offer on screen may have been judged without this edition: clear it now (the lookup below replaces it), the same
+    // eager clear `refreshBriefLookup` does when the slug changes.
+    this.currentSlug = '';
+    this.pickedEditionKey$.next(this.pickedEditionKey$.value + 1);
     const url = this.briefForm.controls.url;
     url.setValue(event.url);
     url.markAsDirty();
@@ -3268,20 +3291,27 @@ export class PlanningTabComponent implements OnInit {
 
   /**
    * A loaded brief for another edition, reported as a miss (#6654, #6666). The URL lookup runs before
-   * generation and cannot know the edition being planned, but one that has already started cannot be
-   * it, nor, once a brief has been generated, one naming another year; offering either to edit filed
-   * this edition's campaigns on it. The answer is judged when it arrives, so a late answer for another
-   * edition is a miss too and cannot bring back an offer a date correction has dropped. Event briefs
-   * only; the rule is `campaignBriefIsOtherEdition`.
+   * generation and cannot always know the edition being planned, but one that has already started cannot be
+   * it, nor, once a brief has been generated or the event picked from the list (#6851), one naming another
+   * year; offering either to edit filed this edition's campaigns on it. The answer is judged when it
+   * arrives, so a late answer for another edition is a miss too and cannot bring back an offer a date
+   * correction has dropped. Event briefs only; the rule is `campaignBriefIsOtherEdition`.
    */
   private skipOtherEdition(result: CampaignBriefLoadResult, now: Date): CampaignBriefLoadResult {
     if (this.isSurvey() || this.isNewsletter() || result.status !== 'loaded' || result.brief === null) {
       return result;
     }
-    if (!campaignBriefIsOtherEdition(result.brief.eventDetails, now, { postEvent: this.emailStage() === 'Post-Event', generated: this.draftEdition() })) {
+    const generated = this.draftEdition() ?? this.pickedEditionOnForm();
+    if (!campaignBriefIsOtherEdition(result.brief.eventDetails, now, { postEvent: this.emailStage() === 'Post-Event', generated })) {
       return result;
     }
     return { status: 'none', briefId: null, brief: null, etag: null, approved: false };
+  }
+
+  /** The picked event's edition while its page is still the URL on the form, or `null` (#6851). */
+  private pickedEditionOnForm(): CampaignBriefEditionFacts | null {
+    const picked = this.pickedEdition;
+    return picked !== null && picked.url === this.briefForm.controls.url.value.trim() ? picked.facts : null;
   }
 
   /**
