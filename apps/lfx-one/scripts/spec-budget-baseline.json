@@ -354,18 +354,22 @@
     "src/app/modules/votes/components/vote-voters/vote-voters.component.spec.ts": {
       "msPerTest": 233
     },
-    "src/app/modules/votes/components/votes-table/votes-table.component.spec.ts": {
-      "seconds": 91.9,
+    "src/app/modules/votes/components/votes-table/votes-table.component.filters-and-cancel.spec.ts": {
       "msPerTest": 601
     },
-    "src/app/modules/votes/vote-detail/vote-detail.component.spec.ts": {
-      "seconds": 31.7
+    "src/app/modules/votes/components/votes-table/votes-table.component.row-actions.spec.ts": {
+      "msPerTest": 601
+    },
+    "src/app/modules/votes/components/votes-table/votes-table.component.summary-and-progress.spec.ts": {
+      "msPerTest": 601
     },
     "src/app/modules/votes/vote-manage/vote-manage.component.spec.ts": {
       "msPerTest": 240
     },
-    "src/app/modules/votes/votes-dashboard/votes-dashboard.component.spec.ts": {
-      "seconds": 27.8,
+    "src/app/modules/votes/votes-dashboard/votes-dashboard.component.summary-and-empty-states.spec.ts": {
+      "msPerTest": 315
+    },
+    "src/app/modules/votes/votes-dashboard/votes-dashboard.component.tab-counts-and-sort.spec.ts": {
       "msPerTest": 315
     },
     "src/app/shared/components/documents-table/documents-table.component.spec.ts": {
