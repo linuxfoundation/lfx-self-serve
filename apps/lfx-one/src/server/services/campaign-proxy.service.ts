@@ -2132,8 +2132,10 @@ export class CampaignProxyService {
           withoutUnplannedGoogleCopy(structured, googleTypes);
           truncateAdCopy(structured, eventDetails ? googleBriefEventFacts(eventDetails) : undefined);
           // An event's countries stay in its region (#6861, B4); a course's stay global, as its LinkedIn strategy's do.
-          if (body.programType !== 'education') {
-            holdSocialBriefGeosToVenueRegion(structured, eventDetails ? googleBriefEventFacts(eventDetails).countryCode : undefined);
+          // Without the event's details (this route's own refine mode skips extraction) the host is unknown, and the
+          // filter would drop India from an India-hosted brief, so the model's countries are left as they are.
+          if (body.programType !== 'education' && eventDetails) {
+            holdSocialBriefGeosToVenueRegion(structured, googleBriefEventFacts(eventDetails).countryCode);
           }
 
           if (selectedPlatforms.includes('linkedin-ads')) {
@@ -2404,8 +2406,8 @@ export class CampaignProxyService {
           const structured = JSON.parse(text) as Record<string, unknown>;
           withoutUnplannedGoogleCopy(structured, googleTypes);
           truncateAdCopy(structured, body.eventDetails ? googleBriefEventFacts(body.eventDetails) : undefined);
-          if (body.programType !== 'education') {
-            holdSocialBriefGeosToVenueRegion(structured, body.eventDetails ? googleBriefEventFacts(body.eventDetails).countryCode : undefined);
+          if (body.programType !== 'education' && body.eventDetails) {
+            holdSocialBriefGeosToVenueRegion(structured, googleBriefEventFacts(body.eventDetails).countryCode);
           }
           yield { type: 'copy_structured', data: structured };
         } catch {
