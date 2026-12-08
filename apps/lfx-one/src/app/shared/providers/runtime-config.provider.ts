@@ -15,11 +15,6 @@ export const DEFAULT_RUNTIME_CONFIG: RuntimeConfig = {
   allowedTracingUrls: [],
   intercomAppId: '',
   stripePublishableKey: '',
-  gwSupabaseUrl: '',
-  gwSupabaseAnonKey: '',
-  gwEmbedUrl: '',
-  gwHostSession: false,
-  gwEmbedStylesheetKey: '',
 };
 
 /**

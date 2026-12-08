@@ -61,7 +61,6 @@ Request → Controller → Service → Microservice/Data Layer
 | [EasyCLA Org Lens role-bridge](./easycla-org-lens-role-bridge.md)                     | Who sees Sign CLA vs who can mutate the approval list; ACS hop, not Help Center                         |
 | [Company Lens all employee view](./company-lens-employee-view.md)                     | The `employee-view` read qualification, the view mode, and the redaction tools page stories apply       |
 | [Employee view personal data register](./company-lens-employee-view-personal-data.md) | Every place a name or email could reach an employee, per page and endpoint, and the test that guards it |
-| [Gatewaze Host Session](./gw-host-session.md)                                         | Server-held Gatewaze session, routes, BFF proxies, authorization, keys, flag                            |
 | [LFX Insights API Tokens](./insights-tokens.md)                                       | PAT service proxy, server-side LaunchDarkly access flag                                                 |
 | [Project Applications](./project-applications.md)                                     | Propose-a-project BFF, M2M create, If-Match, accept creates the project                                 |
 | [LinkedIn Post Agent](./mktg-linkedin-post.md)                                        | User profile lifecycle, source ingestion, one-off documents, privacy boundaries                         |

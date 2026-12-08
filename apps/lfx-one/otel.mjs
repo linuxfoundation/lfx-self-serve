@@ -28,10 +28,6 @@ const otlpEndpoint = process.env['OTEL_EXPORTER_OTLP_ENDPOINT'];
 // Pages whose `?token=` is a signed credential. Mirrors isInviteLandingPath and
 // isMentorshipMentorInvitePath in packages/shared/src/utils/url.utils.ts; this bootstrap imports no app code.
 const CREDENTIAL_URL_PATHS = new Set(['/invite', '/invite/error', '/mentorship/mentor/invites']);
-// The Gatewaze host-session proxies, whose `token` (a Storage signed URL) and `access_token` are
-// credentials. Mirrors GW_HOST_SESSION_PROXY_API_MOUNT and GW_HOST_SESSION_PROXY_CREDENTIAL_QUERY_PARAMS.
-const GATEWAZE_PROXY_MOUNT = '/api/gatewaze';
-const GATEWAZE_PROXY_CREDENTIAL_PARAMS = ['token', 'access_token', 'refresh_token', 'code'];
 // Levels of `returnTo` followed; a deeper one loses its query. Mirrors CREDENTIAL_REDACTION_MAX_URL_DEPTH.
 const MAX_RETURN_TO_DEPTH = 4;
 // Upstream path that carries the mentor invite token as a segment.
@@ -54,12 +50,10 @@ function redactCredentialUrlAt(rawUrl, depth) {
     const url = new URL(rawUrl, 'http://localhost');
     const path = url.pathname.length > 1 && url.pathname.endsWith('/') ? url.pathname.slice(0, -1) : url.pathname;
     const isCredentialPath = CREDENTIAL_URL_PATHS.has(path);
-    const lowerPath = path.toLowerCase();
-    const isGatewazeProxyPath = lowerPath === GATEWAZE_PROXY_MOUNT || lowerPath.startsWith(`${GATEWAZE_PROXY_MOUNT}/`);
     let redacted = false;
     // Walk every entry rather than get/set by key, so each value of a repeated key is redacted and kept in place.
     const entries = [...url.searchParams].map(([key, value]) => {
-      if ((isCredentialPath && key === 'token') || (isGatewazeProxyPath && GATEWAZE_PROXY_CREDENTIAL_PARAMS.includes(key))) {
+      if (isCredentialPath && key === 'token') {
         redacted = true;
         return [key, 'redacted'];
       }
@@ -78,7 +72,7 @@ function redactCredentialUrlAt(rawUrl, depth) {
     url.search = new URLSearchParams(entries).toString();
     return `${url.pathname}${url.search}`;
   } catch {
-    return rawUrl.includes('token') || rawUrl.toLowerCase().includes(GATEWAZE_PROXY_MOUNT) ? rawUrl.split('?')[0] : rawUrl;
+    return rawUrl.includes('token') ? rawUrl.split('?')[0] : rawUrl;
   }
 }
 

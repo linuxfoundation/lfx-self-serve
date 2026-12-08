@@ -20,7 +20,6 @@ describe('shouldRecordReplay', () => {
     expect(shouldRecordReplay(`${ORIGIN}/meetings/m-1?password=${SECRET}`, ORIGIN)).toBe(false);
     expect(shouldRecordReplay(`/meetings/m-1?passcode=${SECRET}`, ORIGIN)).toBe(false);
     expect(shouldRecordReplay(`${ORIGIN}/invite?token=${SECRET}`, ORIGIN)).toBe(false);
-    expect(shouldRecordReplay(`${ORIGIN}/api/gatewaze/supabase/storage/v1/object/sign/a?token=${SECRET}`, ORIGIN)).toBe(false);
     expect(shouldRecordReplay(`${ORIGIN}/meetings/m-1?tab=a`, ORIGIN)).toBe(true);
     expect(shouldRecordReplay('/meetings/m-1', ORIGIN)).toBe(true);
   });
@@ -36,7 +35,6 @@ describe('shouldRecordReplay', () => {
     expect(shouldRecordReplay(`${ORIGIN}/invite?token=redacted`, ORIGIN)).toBe(false);
     expect(shouldRecordReplay(`${ORIGIN}/login?returnTo=${encodeURIComponent('/meetings/m-1?password=redacted')}`, ORIGIN)).toBe(false);
     expect(shouldRecordReplay(`${ORIGIN}/meetings/m-1?password=%72edacted`, ORIGIN)).toBe(false);
-    expect(shouldRecordReplay(`${ORIGIN}/api/gatewaze/supabase/storage/v1/object/sign/a?token=redacted`, ORIGIN)).toBe(false);
   });
 
   it('records a clean URL that merely mentions the redaction marker outside a credential', () => {

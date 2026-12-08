@@ -390,8 +390,7 @@ export interface PendingSurveyRow {
  * (#6419): `ProjectService.getCompleteWriterSummary` covers direct, inherited (one level below a
  * direct grant) and global-team grants in one ROOT check, one check per direct grant (early exit)
  * and a capped number of inherited checks, cached per user on the
- * server. There is no client-side sweep. The gw-embed middleware still uses the direct-only
- * `ProjectService.getWriterSummary` (LFXV2-2857), which reduces `getDirectGrantProjects`.
+ * server. There is no client-side sweep.
  */
 export interface WriterSummary {
   hasWriterFoundation: boolean;
@@ -400,7 +399,7 @@ export interface WriterSummary {
    * Set on a `GET /api/projects/writer-summary` answer when a lookup step failed (the ROOT probe or
    * an inherited-grant listing/check) while a boolean is still `false`, so that `false` is
    * unconfirmed (#6419). The `true` values are still confirmed: `WriterGrantsService` keeps them and
-   * still offers a retry. Never set by the direct-only gw-embed summary.
+   * still offers a retry.
    */
   incomplete?: boolean;
 }

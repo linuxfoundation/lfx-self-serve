@@ -510,8 +510,7 @@ export class OrgLensEventsService {
     // bearer, but whether the exchanged token still satisfies `lf-staff#member` is the auth service's
     // business, not something this disclosure gate should depend on. The whole point of "view as" is
     // to see the member company's view, and that view has no goal in it — so an impersonated session
-    // is never staff here, whoever the target is. Same direction as the gw-embed gate, which refuses
-    // outright while impersonating because the two identities diverge.
+    // is never staff here, whoever the target is.
     if (isImpersonating(req)) {
       return false;
     }

@@ -4,7 +4,7 @@
 import { APP_BASE_HREF } from '@angular/common';
 import { REQUEST } from '@angular/core';
 import { AngularNodeAppEngine, createNodeRequestHandler, isMainModule, writeResponseToNodeResponse } from '@angular/ssr/node';
-import { GW_EMBED_ROUTE_PREFIXES, GW_EMBED_STYLESHEET_ROUTE, LOGGED_URL_MAX_LENGTH } from '@lfx-one/shared/constants';
+import { LOGGED_URL_MAX_LENGTH } from '@lfx-one/shared/constants';
 import { AuthContext, RuntimeConfig, ServerRequestContext, User } from '@lfx-one/shared/interfaces';
 import { redactLoggedUrl } from '@lfx-one/shared/utils/credential-redaction.utils';
 import express, { NextFunction, Request, Response } from 'express';
@@ -18,8 +18,6 @@ import pinoHttp from 'pino-http';
 import { ProfileController } from './controllers/profile.controller';
 import { logAiModelConfig } from './helpers/ai-model.helper';
 import { customErrorSerializer } from './helpers/error-serializer';
-import { attachGwDrainGuard, gwMountPath, isGwProxyPath } from './helpers/gw-api.helper';
-import { buildGwRuntimeConfig } from './helpers/gw-runtime-config.helper';
 import { withMentorshipLoginId } from './helpers/mentorship-api.helper';
 import { applySsrCacheHeaders } from './helpers/ssr-cache-headers.helper';
 import { resolveStoredDisplayName } from './helpers/ssr-display-name.helper';
@@ -32,7 +30,6 @@ import { apiBodyParsers, publicApiBodyParsers } from './middleware/body-parser.m
 import { createBrowserAssetsMiddleware } from './middleware/browser-assets.middleware';
 import { clearIntercomCookies } from './middleware/clear-intercom-cookies.middleware';
 import { redirectLegacyUrls } from './middleware/redirect-legacy-urls.middleware';
-import { endGatewazeSessionOnLogout } from './middleware/end-gatewaze-session-on-logout.middleware';
 import { apiErrorHandler } from './middleware/error-handler.middleware';
 import { openprofileRedirect } from './middleware/openprofile-redirect.middleware';
 import { apiRateLimiter, authRateLimiter, publicApiRateLimiter } from './middleware/rate-limit.middleware';
@@ -51,9 +48,7 @@ import eventsRouter from './routes/events.route';
 import { createEventsRegisterHandler } from './routes/events-register.route';
 import formationPipelineRouter from './routes/formation-pipeline.route';
 import formationsRouter from './routes/formations.route';
-import gatewazeRouter from './routes/gatewaze.route';
 import projectApplicationsRouter from './routes/project-applications.route';
-import gwEmbedStylesheetRouter from './routes/gw-embed-stylesheet.route';
 import impersonationRouter from './routes/impersonation.route';
 import mailingListsRouter from './routes/mailing-lists.route';
 import meetingsRouter from './routes/meetings.route';
@@ -95,7 +90,6 @@ import akritesRouter from './routes/akrites.route';
 import mktgAgentsRouter from './routes/mktg-agents.route';
 import weeklyBriefRouter from './routes/weekly-brief.route';
 import { reqSerializer, resSerializer, serverLogger } from './server-logger';
-import { getGatewazeRealtimeService } from './services/gatewaze-realtime.service';
 import { LaunchDarklyServerService } from './services/launchdarkly-server.service';
 import { logger } from './services/logger.service';
 import { NatsService } from './services/nats.service';
@@ -160,37 +154,8 @@ app.use(
   compression({
     level: 6,
     threshold: 1024,
-    // Exclude /api/gatewaze: gatewaze-proxy.controller.ts streams the upstream response body
-    // straight through byte-for-byte, so this middleware must never re-compress or re-wrap it. The
-    // body is still encoded, because @gatewaze/host-session forwards over node:http, and its
-    // Content-Encoding is passed through with it, so compressing it again would corrupt it.
-    //
-    // This is the exclusion that silently did nothing, and `gwMountPath` is why it now works: the
-    // filter is deferred to the first `res.write`, by which point `req.path` has been trimmed to
-    // `/newsletters/123` and no longer names the mount. It returned false and gzipped every
-    // proxied response.
-    //
-    // The cost was not only a re-compressed byte-for-byte stream: zlib buffers, so a streaming
-    // endpoint behind this proxy (`ai` and `editor-ai-copilot` are both enabled modules) delivered
-    // its whole response in one chunk at the end instead of incrementally.
-    filter: (req: Request, res: Response) => {
-      if (isGwProxyPath(gwMountPath(req))) {
-        return false;
-      }
-      return compression.filter(req, res);
-    },
   })
 );
-
-// See `attachGwDrainGuard`: /api/gatewaze is excluded from the body parsers (mounted after the rate
-// limiters below), so a middleware between here and the proxy router that answers on its own (401,
-// 429) would otherwise leave an in-progress upload unread and the connection unable to close.
-app.use((req: Request, res: Response, next: NextFunction) => {
-  if (isGwProxyPath(gwMountPath(req))) {
-    attachGwDrainGuard(req, res);
-  }
-  next();
-});
 
 // Liveness and readiness endpoints registered before the static handler,
 // logger, auth, and rate-limit middleware so:
@@ -357,9 +322,6 @@ if (sessionStoreEnabled) {
 
 // Also registered before auth(authConfig), for the same /logout reason as above.
 app.use('/logout', clearIntercomCookies(authConfig.baseURL as string));
-// Same reason: revokes and deletes the user's Gatewaze host session. Bounded, and always calls
-// next(), so a Gatewaze or Valkey fault never blocks the LFX logout.
-app.use('/logout', endGatewazeSessionOnLogout);
 
 // Old openprofile.dev paths (ID-1147). Before auth so signed-out visitors are redirected, then logged in on the new URL.
 app.use(openprofileRedirect);
@@ -419,9 +381,6 @@ app.use('/public/api/groups', publicGroupsRouter);
 app.use('/public/api/profile', publicProfileRouter);
 app.use('/public/api/projects', publicProjectsRouter);
 app.use('/public/api/events', publicShareKitsRouter);
-// The Gatewaze embed's stylesheet, scoped to the LFX chrome and cached by hashed name. Public:
-// the loader fetches it without credentials and the content is public (see the controller).
-app.use(GW_EMBED_STYLESHEET_ROUTE, gwEmbedStylesheetRouter);
 
 app.use('/api/projects', projectsRouter);
 app.use('/api/committees', committeesRouter);
@@ -489,13 +448,6 @@ app.use('/api/ossprey', (req, res) => {
 });
 // Marketing OS Agents: Guild proxy, gated to authenticated users (LD flag controls UI visibility).
 app.use('/api/mktg-agents', mktgAgentsRouter);
-// Gatewaze host-session mode, the embed's only server surface: its session check and sign-out, and
-// its Supabase and API proxies (the latter forwards to GW_API_URL), answered with the session LFX
-// One holds for the user (gw-host-session.md). A uniform 404 unless LFX_GATEWAZE_HOST_SESSION,
-// LFX_GATEWAZE_EMBED_ENABLED and the host-session config are all on, then `requireGwEmbedAccess`.
-// Mounted here, after authMiddleware and the rate limiters above. The proxies stream the raw body,
-// so `isGwProxyPath` gives this mount the body-parser, compression and drain-guard exclusions above.
-app.use('/api/gatewaze', gatewazeRouter);
 
 // Register deep link (#6530): after authMiddleware so sign-in returns to the full URL; cvent/other 302 here, native/mixed fall through to SSR.
 app.get('/events/:slug/register', apiRateLimiter, createEventsRegisterHandler());
@@ -511,21 +463,6 @@ app.get('/passwordless/callback', authRateLimiter, (req, res) => profileCallback
 
 // GitHub/LinkedIn OAuth redirect target. Same in-handler impersonation guard as above.
 app.get('/social/callback', authRateLimiter, (req, res) => profileCallbackController.handleSocialCallback(req, res));
-
-// Minimal frame protection for the embedded Gatewaze admin pilot pages only — NOT applied
-// globally. Scoped narrowly because the rest of the app's framing behavior is out of scope for
-// this pilot; a global change here would be a much bigger blast radius than this task calls for.
-//
-// Driven by the shared prefix list rather than a literal: the embed is mounted twice (foundation
-// lens and project lens), and the two drifted apart once already — the project mount shipped with
-// no framing headers at all because this was written when there was only one.
-for (const prefix of GW_EMBED_ROUTE_PREFIXES) {
-  app.use(prefix, (_req: Request, res: Response, next: NextFunction) => {
-    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-    res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
-    next();
-  });
-}
 
 app.use('/**', async (req: Request, res: Response, next: NextFunction) => {
   const ssrStartTime = Date.now();
@@ -621,7 +558,6 @@ app.use('/**', async (req: Request, res: Response, next: NextFunction) => {
     allowedTracingUrls: [process.env['LFX_V2_SERVICE'], process.env['PCC_BASE_URL']].filter(Boolean) as string[],
     intercomAppId: process.env['INTERCOM_APP_ID'] || '',
     stripePublishableKey: process.env['STRIPE_PUBLISHABLE_KEY'] || '',
-    ...buildGwRuntimeConfig(req),
   };
 
   logger.debug(req, 'intercom_ssr_context', 'Intercom SSR inputs resolved', {
@@ -860,10 +796,6 @@ export function startServer() {
     // Once per process: which model AI_MODEL resolved to and which sampling params it gets.
     logAiModelConfig();
   });
-  // Gatewaze Realtime WebSocket upgrades. Hooked here because only this server sees them: under
-  // `ng serve` Express is mounted through `createNodeRequestHandler` and upgrades go to the dev
-  // server, so Realtime works only on a built server. Each upgrade runs through `app`.
-  getGatewazeRealtimeService().attach(httpServer, app);
 }
 
 const metaUrl = import.meta.url;

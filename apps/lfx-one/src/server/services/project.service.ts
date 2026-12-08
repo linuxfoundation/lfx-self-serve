@@ -203,7 +203,6 @@ import {
   normalizeToUrl,
   nullifyEmptyStrings,
   resolvePeriodRange,
-  summarizeWriterGrants,
 } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 import FormData from 'form-data';
@@ -322,9 +321,8 @@ function parseSlugLookupError(reply: string): string {
 
 /**
  * Per-user cache for {@link ProjectService.getCompleteWriterSummary} (#6419), keyed `u:<username>` /
- * `e:<email>` by the effective (impersonated, when impersonating) identity. Same shape as the
- * gw-embed middleware's writer-summary cache: the promise is stored before it is awaited so
- * concurrent page loads from one user share one lookup, and a failed lookup is evicted only while it
+ * `e:<email>` by the effective (impersonated, when impersonating) identity. The promise is stored
+ * before it is awaited so concurrent page loads from one user share one lookup, and a failed lookup is evicted only while it
  * is still the stored entry. Per pod, like the persona cache.
  */
 const completeWriterSummaryCache = new Map<string, { promise: Promise<WriterSummary>; expiresAt: number; settled: boolean }>();
@@ -628,30 +626,6 @@ export class ProjectService {
   public async getDirectGrantProjects(req: Request, includeMeetingCoordinator: boolean = false): Promise<Project[]> {
     const rows = await this.getDirectGrantProjectRows(req);
     return this.filterToCreatableProjects(req, rows, includeMeetingCoordinator);
-  }
-
-  /**
-   * Boolean summary of the caller's DIRECT writer grants (LFXV2-2857). Kept for the gw-embed
-   * authorization middleware; the page-load `GET /api/projects/writer-summary` endpoint uses
-   * {@link getCompleteWriterSummary}, which also covers inherited and global-team grants (#6419).
-   * Reduces `getDirectGrantProjects` (direct-tuple-only, cheap — see its docstring) instead of
-   * `getProjects`'s unscoped sweep + batch access-check, via the shared `summarizeWriterGrants`
-   * reducer (which filters to
-   * `writer === true` itself, so this stays correct even if `getDirectGrantProjects`'s
-   * `includeMeetingCoordinator` default ever changes). Not short-circuited: `getDirectGrantProjects`
-   * always fully paginates and access-checks every direct grant, even once a foundation and a
-   * non-foundation row have both already been seen — bounded by the caller's own direct-grant
-   * count, which is normally small, but not by anything this method enforces.
-   */
-  public async getWriterSummary(req: Request): Promise<WriterSummary> {
-    const projects = await this.getDirectGrantProjects(req);
-    const summary = summarizeWriterGrants(projects);
-
-    logger.debug(req, 'get_writer_summary', 'Reduced direct-grant projects to writer summary', {
-      direct_grant_count: projects.length,
-    });
-
-    return summary;
   }
 
   /**
