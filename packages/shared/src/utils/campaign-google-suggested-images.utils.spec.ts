@@ -1,0 +1,57 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { describe, expect, it } from 'vitest';
+
+import { GOOGLE_ASSET_PLAN_SLOT_CONTROLS } from '../constants/campaign.constants';
+import type { CreativeSlotAssignment } from '../interfaces/campaign.interface';
+import { googleSuggestedLogoInAdSlot, isGoogleLogoSlot } from './campaign-google-suggested-images.utils';
+
+const slot = (name: string, assetIds: string[], platform = 'google-ads'): CreativeSlotAssignment => ({
+  slotKey: `${platform}/DEMAND_GEN/${name}`,
+  platform,
+  channel: 'DEMAND_GEN',
+  slot: name,
+  label: name,
+  requirement: '',
+  assetIds,
+  minCount: 0,
+  maxCount: 5,
+});
+
+describe('isGoogleLogoSlot', () => {
+  it.each([
+    ['LOGO', true],
+    ['LANDSCAPE_LOGO', true],
+    ['logoImages', true],
+    ['squareLogoImages', true],
+    ['businessLogoImages', true],
+    ['squareMarketingImages', false],
+    ['adImages', false],
+    ['MARKETING_IMAGE', false],
+  ])('%s → %s', (name, expected) => {
+    expect(isGoogleLogoSlot(name)).toBe(expected);
+  });
+
+  // Drift guard: every plan slot the tab maps is a logo slot exactly when the field it fills is a logo field.
+  it('agrees with the slot table on which slots are logos', () => {
+    for (const slots of Object.values(GOOGLE_ASSET_PLAN_SLOT_CONTROLS)) {
+      for (const [slot, control] of Object.entries(slots)) {
+        expect(isGoogleLogoSlot(slot), slot).toBe(/logo/i.test(control));
+      }
+    }
+  });
+});
+
+describe('googleSuggestedLogoInAdSlot (#6825)', () => {
+  const plan = [slot('logoImages', ['logo']), slot('squareMarketingImages', ['logo', 'photo']), slot('marketingImages', ['wide'])];
+
+  it.each([
+    ['the logo placed in an ad image slot', plan, ['logo'], true],
+    ['only photos placed in ad image slots', plan, ['photo', 'wide'], false],
+    ['nothing placed in an ad image slot', plan, [], false],
+    ['a logo pick from another platform', [slot('logoImages', ['logo'], 'linkedin-ads'), slot('squareMarketingImages', ['logo'])], ['logo'], false],
+  ] as const)('%s → %s', (_label, assignments, placed, expected) => {
+    expect(googleSuggestedLogoInAdSlot(assignments, placed)).toBe(expected);
+  });
+});
