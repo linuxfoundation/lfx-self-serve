@@ -29,12 +29,6 @@ environment:
   PCC_AUTH0_CLIENT_SECRET:
     value: 'your-auth0-client-secret'
 
-  # Required: Supabase configuration for database access
-  SUPABASE_URL:
-    value: 'https://your-project.supabase.co'
-  POSTGRES_API_KEY:
-    value: 'your-supabase-api-key'
-
   # Required: LFX Auth configuration for service-to-service authentication
   M2M_AUTH_CLIENT_ID:
     value: 'your-lfx-auth-client-id'
@@ -80,11 +74,11 @@ Environment variables can also be set from Kubernetes secrets for better securit
 
 ```yaml
 environment:
-  POSTGRES_API_KEY:
+  M2M_AUTH_CLIENT_SECRET:
     valueFrom:
       secretKeyRef:
         name: pcc-env-secrets
-        key: postgres_api_key
+        key: m2m_client_secret
 
   PCC_AUTH0_CLIENT_SECRET:
     valueFrom:
@@ -170,13 +164,6 @@ environment:
 | `environment.M2M_AUTH_AUDIENCE`        | LFX Auth API audience identifier              | No       | `https://api-gw.dev.platform.linuxfoundation.org/` |
 | `environment.M2M_AUTH_CLIENT_ID`       | LFX Auth client ID for M2M authentication     | **Yes**  | -                                                  |
 | `environment.M2M_AUTH_CLIENT_SECRET`   | LFX Auth client secret for M2M authentication | **Yes**  | -                                                  |
-
-#### Database Configuration
-
-| Parameter                      | Description                                              | Required | Default |
-| ------------------------------ | -------------------------------------------------------- | -------- | ------- |
-| `environment.SUPABASE_URL`     | Supabase project URL (for user profile email management) | **Yes**  | -       |
-| `environment.POSTGRES_API_KEY` | Supabase Postgres API key (anon/service role)            | **Yes**  | -       |
 
 #### External Services
 
@@ -1187,10 +1174,9 @@ environment:
 Common issues and solutions:
 
 1. **Auth0 callback errors**: Ensure `PCC_BASE_URL` matches the callback URL configured in Auth0
-2. **Database connection errors**: Verify `SUPABASE_URL` and `POSTGRES_API_KEY` are correct
-3. **API service errors**: Check that `LFX_V2_SERVICE` endpoint is accessible from the cluster
-4. **NATS connection issues**: Ensure `NATS_URL` points to a reachable NATS server
-5. **AI service failures**: Verify `AI_PROXY_URL` and `AI_API_KEY` are valid and have sufficient quota
+2. **API service errors**: Check that `LFX_V2_SERVICE` endpoint is accessible from the cluster
+3. **NATS connection issues**: Ensure `NATS_URL` points to a reachable NATS server
+4. **AI service failures**: Verify `AI_PROXY_URL` and `AI_API_KEY` are valid and have sufficient quota
 
 ### Service Parameters
 
