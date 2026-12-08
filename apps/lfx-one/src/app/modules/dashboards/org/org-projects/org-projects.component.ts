@@ -340,7 +340,7 @@ export class OrgProjectsComponent {
   /** No Employees filter: the all employee view and a CDP company both serve anonymous people only. */
   protected readonly hidesEmployees: Signal<boolean> = computed(() => this.isEmployeeView() || this.isCdp());
   protected readonly canManageWorkspaces = computed(() => this.orgEditAccess.canEditSelected() && !this.isEmployeeView() && !this.isRollUp() && !this.isCdp());
-  /** A CDP company has one derived workspace and no way to add more (DR-071); the selector shows its name, disabled. */
+  /** A CDP company has one derived workspace and no way to add more; the selector shows its name, disabled. */
   protected readonly cdpWorkspaceName = DEFAULT_ORG_PROJECTS_WORKSPACE_NAME;
   protected readonly canAddProjects = computed(() => this.canManageWorkspaces() && !!this.selectedWorkspace() && !this.loading() && !this.error());
   protected readonly addProjectDisabledReason = computed(() => this.initAddProjectDisabledReason());
