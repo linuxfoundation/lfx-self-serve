@@ -305,9 +305,6 @@
     "src/app/modules/mktg-os-agents/components/mktg-family-export-actions/mktg-family-export-actions.component.spec.ts": {
       "msPerTest": 224
     },
-    "src/app/modules/mktg-os-agents/mktg-agent-run/mktg-agent-run.component.spec.ts": {
-      "seconds": 30.6
-    },
     "src/app/modules/mktg-os-agents/mktg-document-flow.spec.ts": {
       "msPerTest": 155
     },
