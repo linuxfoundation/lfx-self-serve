@@ -528,6 +528,12 @@ export class PlanningTabComponent implements OnInit {
    * the brief's keywords and targeting live in its block. On by default, so a new brief plans both, as before.
    */
   protected readonly planDemandGen = signal(true);
+  /**
+   * The ad copy the Plan step shows in its raw-copy pane and puts on the clipboard: the brief's checked copy, not the raw
+   * stream, which the server's brief check has since trimmed and stripped of unplanned Google blocks (#6828). The stream
+   * shows only while it is still arriving, or when the model's answer did not parse.
+   */
+  protected readonly briefCopyText = computed(() => campaignBriefCopyText(this.structuredCopy(), this.copyBuffer()));
   /** The Google campaign types sent to the generator; it writes copy only for these. */
   protected readonly googleCampaignTypes = computed<GoogleBriefCampaignType[]>(() => (this.planDemandGen() ? ['search', 'demand-gen'] : ['search']));
   protected readonly statusMessages = signal<string[]>([]);
@@ -2299,8 +2305,7 @@ export class PlanningTabComponent implements OnInit {
 
   protected copyToClipboard(): void {
     if (isPlatformBrowser(this.platformId) && navigator.clipboard) {
-      // The checked copy, not the raw stream: the server drops unplanned Google blocks and trims lines after streaming (#6828).
-      navigator.clipboard.writeText(campaignBriefCopyText(this.structuredCopy(), this.copyBuffer())).catch(() => {
+      navigator.clipboard.writeText(this.briefCopyText()).catch(() => {
         /* clipboard access denied — fail gracefully */
       });
     }

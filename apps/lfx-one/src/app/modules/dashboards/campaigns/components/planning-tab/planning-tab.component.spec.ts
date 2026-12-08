@@ -1720,13 +1720,15 @@ describe('PlanningTabComponent editing an existing brief', () => {
     await openInEditor();
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
-    const internal = fixture.componentInstance as unknown as { copyBuffer: { set(v: string): void }; copyToClipboard(): void };
+    const internal = fixture.componentInstance as unknown as { copyBuffer: { set(v: string): void }; copyToClipboard(): void; briefCopyText(): string };
     internal.copyBuffer.set('{"google_search":{},"google_display":{}}');
 
     internal.copyToClipboard();
     vi.unstubAllGlobals();
 
     expect(writeText).toHaveBeenCalledWith(JSON.stringify(storedBrief.structuredCopy, null, 2));
+    // The raw-copy pane renders the same text, so what is shown and what is copied agree.
+    expect(internal.briefCopyText()).toBe(JSON.stringify(storedBrief.structuredCopy, null, 2));
   });
 
   it('offers Open to edit beside Restore, and emits the offer with its provenance rather than proceeding', async () => {
