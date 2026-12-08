@@ -248,6 +248,11 @@ export interface SocialAdCopyField {
   maxWidth: number;
   /** Whether a variant without this field cannot run, so one left empty is only kept when nothing better remains. */
   required: boolean;
+  /**
+   * Whether the event's name in this field counts as the ad naming the event; `true` when absent. `false` for a field
+   * the published ad does not show, such as a Reddit body, which an image post leaves out.
+   */
+  namesEvent?: boolean;
 }
 
 /** What `checkSocialAdVariants` needs besides the variants (#6860). */

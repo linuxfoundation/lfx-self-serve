@@ -706,7 +706,7 @@ REDDIT COPY RULES:
 - Ask questions or share insights rather than making demands
 - Avoid exclamation marks — Reddit culture finds them inauthentic
 - Include event dates and key value props naturally. Any date must be one of the event's own dates; another day is removed
-- Every variant names the event, by its name, in the headline or the body; one that does not gets the name put at the start of its headline
+- Every headline names the event by its name: an image post shows only the headline, so one that does not gets the name put at its start
 - Write complete sentences that end inside each limit: text over a limit is cut back to its last complete sentence, and a body with no complete sentence that fits is left out
 - NEVER use em-dashes (—) or en-dashes (–) — use commas or periods`;
 
@@ -3168,7 +3168,7 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
   for (const rd of all('reddit_promoted')) {
     checkVariants(rd, [
       { key: 'headline', maxWidth: MAX_REDDIT_HEADLINE_LENGTH, required: true },
-      { key: 'body', maxWidth: REDDIT_GENERATED_BODY_MAX_CHARS, required: false },
+      { key: 'body', maxWidth: REDDIT_GENERATED_BODY_MAX_CHARS, required: false, namesEvent: false },
     ]);
   }
   for (const ma of all('meta_ads')) {

@@ -62,20 +62,26 @@ function fitField(text: string, maxWidth: number, days: GoogleEventDayRange | nu
   return { text: out, wordCut: refitted.wordCut, offDate: true };
 }
 
-/** A variant's rank: 0 reads well, then a wrong date taken out (1), a field cut at a word (2), both (3), a required field left empty (4). */
+/**
+ * A variant's rank: 0 reads well, then a wrong date taken out (1), a field cut at a word (2), both (3), a required field
+ * left empty (4). With `headFilled`, an empty headline (the first field) does not count as missing: the event's name
+ * fills it afterwards, so a variant whose only headline was an off-event date is not ranked below a weaker one.
+ */
 function checkVariant(
   variant: Record<string, unknown>,
   fields: readonly SocialAdCopyField[],
-  days: GoogleEventDayRange | null
+  days: GoogleEventDayRange | null,
+  headFilled: boolean
 ): { record: Record<string, unknown>; rank: number } {
   const record = { ...variant };
   let wordCut = false;
   let offDate = false;
   let missing = false;
-  for (const field of fields) {
+  for (const [position, field] of fields.entries()) {
+    const fillable = headFilled && position === 0;
     const value = record[field.key];
     if (typeof value !== 'string') {
-      if (field.required) missing = true;
+      if (field.required && !fillable) missing = true;
       continue;
     }
     const fitted = fitField(value, field.maxWidth, days);
@@ -84,16 +90,21 @@ function checkVariant(
     record[field.key] = text;
     if (field.required) {
       wordCut ||= fitted.wordCut;
-      missing ||= text.trim() === '';
+      missing ||= text.trim() === '' && !fillable;
     }
     offDate ||= fitted.offDate;
   }
-  return { record, rank: missing ? 4 : (wordCut ? 2 : 0) + (offDate ? 1 : 0) };
+  let rank = 0;
+  if (wordCut) rank += 2;
+  if (offDate) rank += 1;
+  if (missing) rank = 4;
+  return { record, rank };
 }
 
 /** Whether any of the variant's fields names the event, by its full name or the shortened one the check would insert. */
 function variantNamesEvent(record: Record<string, unknown>, fields: readonly SocialAdCopyField[], name: string, shortName: string): boolean {
   return fields.some((field) => {
+    if (field.namesEvent === false) return false;
     const value = record[field.key];
     return typeof value === 'string' && (googleHeadlineNamesEvent(value, name) || (shortName !== '' && googleHeadlineNamesEvent(value, shortName)));
   });
@@ -107,7 +118,8 @@ function variantNamesEvent(record: Record<string, unknown>, fields: readonly Soc
  * 2. A day the event does not run on is taken out of every field (B10).
  * 3. Variants that needed neither are kept; the others are added back, best first, only while fewer than `minVariants`
  *    remain. A non-empty list therefore never comes back empty, and anything that is not an object is dropped.
- * 4. Every kept variant names the event (B3). One that does not gets the event's name in its first field, the headline:
+ * 4. Every kept variant names the event (B3), in a field its ad shows (`namesEvent`), and has a headline when one is
+ *    required. One that does not gets the event's name in its first field, the headline:
  *    "KubeCon Europe 2027: Register now", with the longest form of the name that leaves room for the headline, or the
  *    longest form that fits alone when no form leaves room or the headline only gives a place and a date.
  *
@@ -116,9 +128,12 @@ function variantNamesEvent(record: Record<string, unknown>, fields: readonly Soc
 export function checkSocialAdVariants(variants: readonly unknown[], options: SocialAdVariantCheckOptions): Record<string, unknown>[] {
   const { fields, minVariants, event } = options;
   const days = parseGoogleEventDayRange(event?.dates);
+  const name = typeof event?.name === 'string' ? event.name.trim() : '';
+  const [head] = fields;
+  const shortName = name === '' || head === undefined ? '' : googleEventNameHeadline(name, head.maxWidth);
   const candidates = variants
     .filter((variant): variant is Record<string, unknown> => variant !== null && typeof variant === 'object' && !Array.isArray(variant))
-    .map((variant, index) => ({ index, ...checkVariant(variant, fields, days) }));
+    .map((variant, index) => ({ index, ...checkVariant(variant, fields, days, shortName !== '') }));
 
   const kept = candidates.filter((candidate) => candidate.rank === 0);
   for (const rank of [1, 2, 3, 4]) {
@@ -129,14 +144,11 @@ export function checkSocialAdVariants(variants: readonly unknown[], options: Soc
   }
   const records = kept.sort((a, b) => a.index - b.index).map((candidate) => candidate.record);
 
-  const name = typeof event?.name === 'string' ? event.name.trim() : '';
-  const [head] = fields;
-  if (name === '' || head === undefined) return records;
-  const shortName = googleEventNameHeadline(name, head.maxWidth);
-  if (shortName === '') return records;
+  if (shortName === '' || head === undefined) return records;
   for (const record of records) {
-    if (variantNamesEvent(record, fields, name, shortName)) continue;
     const current = typeof record[head.key] === 'string' ? (record[head.key] as string).trim() : '';
+    // A required headline left empty (a date sentence taken out whole) gets the name even when another field names it.
+    if (!(head.required && current === '') && variantNamesEvent(record, fields, name, shortName)) continue;
     // The longest form of the name that leaves room for ": " and the headline ("KubeCon + CloudNativeCon: Register Now").
     const prefixName =
       current === '' || isPlaceAndDateOnlyHeadline(current, event ?? {}) ? '' : googleEventNameHeadline(name, head.maxWidth - current.length - 2);

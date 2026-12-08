@@ -13,7 +13,7 @@ const META: SocialAdCopyField[] = [
 ];
 const REDDIT: SocialAdCopyField[] = [
   { key: 'headline', maxWidth: 300, required: true },
-  { key: 'body', maxWidth: 500, required: false },
+  { key: 'body', maxWidth: 500, required: false, namesEvent: false },
 ];
 const JAPAN = { name: 'KubeCon + CloudNativeCon Japan 2026', dates: 'August 25-26, 2026', city: 'Yokohama', countryCode: 'JP' };
 
@@ -75,6 +75,31 @@ describe('checkSocialAdVariants (#6860)', () => {
       { fields: META, minVariants: 1, event: JAPAN }
     );
     expect(variants.map((variant) => variant['headline'])).toEqual(['KubeCon Japan 2026: Register Now', 'KubeCon + CloudNativeCon Japan 2026', 'Register Now']);
+  });
+
+  it('counts only fields the ad shows: a Reddit body naming the event still gets the name in the headline', () => {
+    const [variant] = checkSocialAdVariants([{ headline: 'Meet cloud native maintainers', body: 'Join us at KubeCon Japan.' }], {
+      fields: REDDIT,
+      minVariants: 1,
+      event: JAPAN,
+    });
+    expect(variant['headline']).toBe('KubeCon + CloudNativeCon Japan 2026: Meet cloud native maintainers');
+  });
+
+  it('gives a required headline emptied by the date check the event name, even when another field names it', () => {
+    const [variant] = checkSocialAdVariants([{ headline: 'Doors open Aug 27.', primary_text: 'Join KubeCon Japan.' }], {
+      fields: META,
+      minVariants: 1,
+      event: JAPAN,
+    });
+    expect(variant['headline']).toBe('KubeCon + CloudNativeCon Japan 2026');
+  });
+
+  it('does not rank a variant below a weaker one because the date check emptied the headline the name fills', () => {
+    const emptied = { headline: 'Doors open Aug 27.', primary_text: 'Join KubeCon Japan.' };
+    const fragment = { headline: 'KubeCon Japan', primary_text: `Two days of ${'cloud native '.repeat(12)}` };
+    const [kept] = checkSocialAdVariants([fragment, emptied], { fields: META, minVariants: 1, event: JAPAN });
+    expect(kept).toEqual({ headline: 'KubeCon + CloudNativeCon Japan 2026', primary_text: 'Join KubeCon Japan.' });
   });
 
   it('never returns an empty list for a non-empty one, and drops anything that is not an object', () => {
