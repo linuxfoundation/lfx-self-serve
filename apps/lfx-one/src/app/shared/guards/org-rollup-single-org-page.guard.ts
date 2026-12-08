@@ -17,6 +17,9 @@ import { AccountContextService } from '../services/account-context.service';
  * `/api/crowdfunding/org-donations`, which takes one `orgUid` — none has anything for a combined
  * view to render, and none ever will.
  *
+ * Meetings, Groups and ROI Metrics use it too: product put them out of roll-up scope, so no
+ * combined view is planned and the roll-up is sent home rather than shown an empty state (#4137).
+ *
  * Dropping their sidebar items is not enough on its own. `navigateToSelectedOrg` canonicalizes a
  * legacy `/org/profile` by inserting the selected segment, so in roll-up mode the app itself
  * rewrites that address to `/org/family-{id}/profile`, where the page asks for `/api/orgs/uid/family-{id}`, the

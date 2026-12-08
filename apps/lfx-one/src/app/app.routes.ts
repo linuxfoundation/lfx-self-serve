@@ -201,6 +201,7 @@ function orgLensPageRoutes(): Routes {
         description: "Modelled return on your company's open source investment.",
         icon: 'fa-light fa-chart-mixed-up-circle-dollar',
       },
+      canActivate: [orgRollUpSingleOrgPageGuard],
       children: [
         {
           path: '',
@@ -260,6 +261,7 @@ function orgLensPageRoutes(): Routes {
         description: "How your company's employees engage across Linux Foundation projects.",
         icon: 'fa-light fa-video',
       },
+      canActivate: [orgRollUpSingleOrgPageGuard],
       loadComponent: () => import('./modules/dashboards/org/org-meetings/org-meetings.component').then((m) => m.OrgMeetingsComponent),
     },
     {
@@ -270,7 +272,7 @@ function orgLensPageRoutes(): Routes {
         description: "Working groups and committees your company's employees participate in.",
         icon: 'fa-light fa-users-rectangle',
       },
-      canActivate: [orgLensFullViewOnlyGuard()],
+      canActivate: [orgRollUpSingleOrgPageGuard, orgLensFullViewOnlyGuard()],
       loadComponent: () => import('./modules/dashboards/org/org-groups/org-groups.component').then((m) => m.OrgGroupsComponent),
     },
     {

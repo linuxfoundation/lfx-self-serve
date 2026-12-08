@@ -740,6 +740,35 @@ describe('SidebarNavService', () => {
     expect(labels(sectionItems(items, 'Company Engagement'))).not.toContain('Crowdfunding');
   });
 
+  it('drops Meetings, Groups and ROI Metrics in roll-up mode, closing Company Engagement on Training & Certification', () => {
+    activeLens.set('org');
+    orgSegment.set('family-0014100000RootAAAA');
+    selectedOrgUid.set('family-0014100000RootAAAA');
+
+    const items = TestBed.inject(SidebarNavService).sidebarItems();
+    const engagement = labels(sectionItems(items, 'Company Engagement'));
+
+    expect(findByLink(items, '/company/family-0014100000RootAAAA/memberships')).toBeDefined();
+    expect(engagement).not.toContain('Meetings');
+    expect(engagement).not.toContain(COMMITTEE_LABEL.plural);
+    expect(engagement[engagement.length - 1]).toBe('Training & Certification');
+    expect(labels(items)).not.toContain('ROI Metrics');
+    for (const page of ['meetings', 'groups', 'roi']) {
+      expect(findByLink(items, `/company/family-0014100000RootAAAA/${page}`)).toBeUndefined();
+    }
+  });
+
+  it('keeps Meetings, Groups and ROI Metrics for a concrete organization', () => {
+    activeLens.set('org');
+    selectedOrgUid.set('0014100000MgaAAAAA');
+
+    const items = TestBed.inject(SidebarNavService).sidebarItems();
+    const engagement = labels(sectionItems(items, 'Company Engagement'));
+
+    expect(engagement.slice(-2)).toEqual(['Meetings', COMMITTEE_LABEL.plural]);
+    expect(labels(items)).toContain('ROI Metrics');
+  });
+
   it('keeps Company Profile for a concrete organization', () => {
     activeLens.set('org');
     selectedOrgUid.set('0014100000MgaAAAAA');

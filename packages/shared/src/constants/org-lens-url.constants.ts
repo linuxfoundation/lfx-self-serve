@@ -90,6 +90,7 @@ export const ORG_LENS_ROLL_UP_HOME_PAGE = 'memberships';
  * page shows the roll-up-unavailable empty state on a roll-up instead of loading, so a page joins this
  * map in the PR that teaches it the roll-up (#4125). Profile, EasyCLA and the donations pages are not
  * listed either: they redirect a roll-up home, because they cover one organization by definition.
+ * Meetings, Groups and ROI Metrics redirect home as well, being out of roll-up scope (#4137).
  * Membership test as `ORG_LENS_PAGE_SEGMENTS`: `=== true`.
  */
 export const ORG_LENS_ROLL_UP_PAGES: Readonly<Record<string, true>> = {

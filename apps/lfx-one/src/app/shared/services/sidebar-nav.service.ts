@@ -1043,6 +1043,7 @@ export class SidebarNavService {
    */
   private readonly orgLensItems: Signal<SidebarMenuItem[]> = computed((): SidebarMenuItem[] => {
     const org = (page: string): string => this.orgLensNavigation.orgLensPath(page);
+    const isRollUp = this.accountContext.isRollUp();
     return [
       // The organization scope carries between the pages with a scope picker — Projects, People, Code Contributions, and
       // Project Detail through Projects (lfx-self-serve-ops#1219) — so a pick of All related organizations survives the
@@ -1097,11 +1098,15 @@ export class SidebarNavService {
             icon: 'fa-light fa-graduation-cap',
             routerLink: org('training'),
           },
-          { label: 'Meetings', icon: 'fa-light fa-calendar', routerLink: org('meetings') },
-          { label: COMMITTEE_LABEL.plural, icon: 'fa-light fa-users-between-lines', routerLink: org('groups') },
+          ...(isRollUp
+            ? []
+            : [
+                { label: 'Meetings', icon: 'fa-light fa-calendar', routerLink: org('meetings') },
+                { label: COMMITTEE_LABEL.plural, icon: 'fa-light fa-users-between-lines', routerLink: org('groups') },
+              ]),
         ],
       },
-      this.orgRoiNavItem(),
+      ...(isRollUp ? [] : [this.orgRoiNavItem()]),
       // Org admin — divider only (no section label); Profile sits under it, with EasyCLA above it.
       //
       // Profile is dropped in roll-up mode. It is single-org by definition (#4125) and will never
@@ -1109,7 +1114,7 @@ export class SidebarNavService {
       // — so the link read `/company/family-{id}/profile`, where the page asks for
       // `/api/orgs/uid/family-{id}`, the SFID validator refuses the roll-up key and the caller lands on an error page (#4415, Copilot).
       // `withEasyclaNavItem` already handles Profile being absent.
-      ...(this.accountContext.isRollUp()
+      ...(isRollUp
         ? []
         : [
             {
