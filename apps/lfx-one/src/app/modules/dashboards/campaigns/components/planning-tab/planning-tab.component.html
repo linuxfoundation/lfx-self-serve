@@ -895,6 +895,14 @@
           }
         </div>
       }
+      <!-- A typed URL for an edition that has already run still gives a full brief (#6819). Said here,
+           outside the paid strip, so an event email's review says it too. A warning, not a block. -->
+      @if (eventAlreadyStarted() && eventDetails(); as details) {
+        <div class="mt-1 pl-7 text-xs text-amber-800" data-testid="planning-past-edition">
+          This brief is for an edition that has already started{{ details.dates ? ' (' + details.dates + ')' : '' }}. To plan the next one, check that the event
+          URL is for the upcoming edition.
+        </div>
+      }
       <!-- The event is fixed while an existing brief is edited (#4983), so this says so and shows the
            event read-only rather than leaving the user to find out at the URL field. Its Registration
            URL is not part of that: the editor below changes it (#5490). -->

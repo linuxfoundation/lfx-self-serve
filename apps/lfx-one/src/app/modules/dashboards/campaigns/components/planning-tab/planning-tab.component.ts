@@ -42,6 +42,7 @@ import {
 } from '@lfx-one/shared/constants';
 import {
   briefSlugYearCandidates,
+  campaignBriefIsEarlierEdition,
   campaignBriefIsOtherEdition,
   campaignBriefLookupKeepsLooking,
   campaignBriefLookupPick,
@@ -322,6 +323,19 @@ export class PlanningTabComponent implements OnInit {
    * gated off for email, so on this surface they were three inputs that changed nothing.
    */
   protected readonly isEventEmail = computed(() => this.deliveryType() === 'email');
+
+  /**
+   * Whether the event brief on screen is for an edition that has already started (#6819), so the review step can say
+   * so. The event picker offers only upcoming editions, but a typed URL for one that has run (KubeCon NA in December)
+   * still produced a full brief with no warning. A warning, not a block: the rule, `campaignBriefIsEarlierEdition`,
+   * already lets a Post-Event send through for the edition that just ran. Surveys and newsletters have no edition.
+   */
+  protected readonly eventAlreadyStarted = computed(() => {
+    const details = this.eventDetails();
+    return (
+      details !== null && !this.isSurvey() && !this.isNewsletter() && campaignBriefIsEarlierEdition(details, new Date(), this.emailStage() === 'Post-Event')
+    );
+  });
 
   /**
    * Where the planner hands off to. An email-like surface goes to its Audience tab first -- except

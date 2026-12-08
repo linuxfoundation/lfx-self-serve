@@ -3333,6 +3333,34 @@ describe('PlanningTabComponent email brief editing', () => {
     // The other half of the guard: scoping the strip to paid must not remove it from paid.
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-event-strip"]')).not.toBeNull();
   });
+
+  // #6819: wiring only; the rule is `campaignBriefIsEarlierEdition`, tested in the shared package.
+  it('says when the brief is for an edition that has already started, and not for an upcoming one', async () => {
+    await buildWithScrape('paid-marketing');
+    const pastEdition = (): Element | null => (fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-past-edition"]');
+
+    internals().eventDetails.set({ ...scraped, dates: 'March 3-4, 2020' });
+    fixture.detectChanges();
+    expect(pastEdition()?.textContent).toContain('(March 3-4, 2020)');
+
+    internals().eventDetails.set({ ...scraped, dates: 'March 3-4, 2099' });
+    fixture.detectChanges();
+    expect(pastEdition()).toBeNull();
+  });
+
+  it('passes the Post-Event stage to the rule, so the edition that just ran gets no warning', async () => {
+    await buildWithScrape();
+    const ran = new Date();
+    ran.setDate(ran.getDate() - 30);
+    const dates = `${ran.toLocaleString('en-US', { month: 'long' })} ${ran.getDate()}, ${ran.getFullYear()}`;
+    internals().eventDetails.set({ ...scraped, dates });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-past-edition"]')).not.toBeNull();
+
+    fixture.componentRef.setInput('emailStage', 'Post-Event');
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-past-edition"]')).toBeNull();
+  });
   // The scrape is best-effort: a page that does not state its dates or venue yields an `event`
   // payload with those keys MISSING, while `CampaignEventDetails` declares every field as a
   // non-optional `string`. The stream handler previously asserted that shape with a cast instead
