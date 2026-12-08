@@ -68,6 +68,8 @@ function build(
         endDate: '2027-04-29T17:00:00Z',
         status: null,
         timezone: 'America/Los_Angeles',
+        venueName: null,
+        venueCity: null,
       })
     ),
     getAdmissionItems: vi.fn(async () => ok([{ id: 'item-1', name: 'Member' }])),
@@ -95,6 +97,29 @@ describe('CventRegistrationLookup (interim)', () => {
       venue: '',
       timezone: 'America/Los_Angeles',
     });
+  });
+
+  it('maps the Cvent venue name and city onto the pass, and leaves both blank when Cvent lists none', async () => {
+    const { lookup, events } = build();
+    events.getEvent.mockResolvedValueOnce(
+      ok({
+        id: TEST_EVENT,
+        name: 'E',
+        code: null,
+        startDate: '2027-04-28T16:00:00Z',
+        endDate: '2027-04-29T00:00:00Z',
+        status: null,
+        timezone: 'America/Los_Angeles',
+        venueName: 'Moscone Center',
+        venueCity: 'San Francisco',
+      }) as never
+    );
+    const withVenue = await lookup.findAcceptedRegistration(SLUG, 'jane@acme.example', { username: 'jdoe' });
+    expect(withVenue).toMatchObject({ venue: 'Moscone Center', venueCity: 'San Francisco' });
+
+    const blank = await build().lookup.findAcceptedRegistration(SLUG, 'jane@acme.example', { username: 'jdoe' });
+    expect(blank?.venue).toBe('');
+    expect(blank).not.toHaveProperty('venueCity');
   });
 
   it('matches on LFID username Source ID first, then the verified email', async () => {
@@ -267,7 +292,17 @@ describe('CventRegistrationLookup (interim)', () => {
   it.each([[null], ['not a zone']])('keeps UTC and logs a warning, without throwing, when the event time zone is %j', async (timezone) => {
     const { lookup, events } = build();
     events.getEvent.mockResolvedValue(
-      ok({ id: TEST_EVENT, name: 'E', code: null, startDate: '2027-04-28T16:00:00Z', endDate: '2027-04-29T00:00:00Z', status: null, timezone }) as never
+      ok({
+        id: TEST_EVENT,
+        name: 'E',
+        code: null,
+        startDate: '2027-04-28T16:00:00Z',
+        endDate: '2027-04-29T00:00:00Z',
+        status: null,
+        timezone,
+        venueName: null,
+        venueCity: null,
+      }) as never
     );
     const registration = await lookup.findAcceptedRegistration(SLUG, 'jane@acme.example', { username: null });
     expect(registration).not.toBeNull();

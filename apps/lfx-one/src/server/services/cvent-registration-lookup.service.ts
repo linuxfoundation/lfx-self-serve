@@ -187,8 +187,9 @@ export class CventRegistrationLookup implements RegistrationLookup {
       eventName: event.name,
       startDate: event.startDate ?? '',
       endDate: event.endDate ?? event.startDate ?? '',
-      // The Cvent event read does not carry a venue yet; the pass leaves the venue out until the real source returns one.
-      venue: '',
+      // Blank when Cvent lists no venue: the pass then leaves the venue and city out instead of printing a placeholder.
+      venue: event.venueName ?? '',
+      ...(event.venueCity ? { venueCity: event.venueCity } : {}),
       ...(timezone ? { timezone } : {}),
     };
   }

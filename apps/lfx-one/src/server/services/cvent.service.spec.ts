@@ -223,9 +223,25 @@ describe('CventService', () => {
         endDate: '2027-01-02',
         status: 'Active',
         timezone: 'America/Los_Angeles',
+        venueName: null,
+        venueCity: null,
       },
     });
     expect(JSON.stringify(result)).not.toContain('staff@example.test');
+  });
+
+  it.each([
+    ['a venues array, city on the venue', { venues: [{ name: 'Moscone Center', city: 'San Francisco' }] }, 'Moscone Center', 'San Francisco'],
+    ['a single venue object, city in its address', { venue: { name: 'Hall A', address: { city: 'Tokyo' } } }, 'Hall A', 'Tokyo'],
+    ['a venue with a name and no city', { venues: [{ name: 'Online Hub' }] }, 'Online Hub', null],
+    ['a venue without a name', { venues: [{ city: 'Berlin' }] }, null, null],
+    ['no venue at all', {}, null, null],
+  ])('maps the venue from %s', async (_label, venueFields, venueName, venueCity) => {
+    const { service } = setup();
+    fetchMock.mockResolvedValueOnce(tokenResponse());
+    fetchMock.mockResolvedValueOnce(json({ id: EVENT_ID, title: 'Test Event', ...venueFields }));
+    const result = await service.getEvent(undefined, EVENT_ID);
+    expect(result).toMatchObject({ status: 'ok', data: { venueName, venueCity } });
   });
 
   it('reads questions with an optional code and choices, including a choice without an id', async () => {

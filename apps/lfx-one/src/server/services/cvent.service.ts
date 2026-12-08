@@ -637,7 +637,26 @@ function mapEvent(raw: CventRawRecord): CventEvent | null {
     endDate: str(raw['end']),
     status: str(raw['status']),
     timezone: str(raw['timezone']),
+    ...mapVenue(raw),
   };
+}
+
+/** Cvent lists venues as an array (or a single object); the first one with a name wins. Every field is optional and read defensively. */
+function mapVenue(raw: CventRawRecord): { venueName: string | null; venueCity: string | null } {
+  const candidates = Array.isArray(raw['venues']) ? (raw['venues'] as unknown[]) : [raw['venue']];
+  for (const candidate of candidates) {
+    if (!candidate || typeof candidate !== 'object') {
+      continue;
+    }
+    const venue = candidate as CventRawRecord;
+    const name = str(venue['name']);
+    if (!name) {
+      continue;
+    }
+    const address = venue['address'] && typeof venue['address'] === 'object' ? (venue['address'] as CventRawRecord) : {};
+    return { venueName: name, venueCity: str(venue['city']) ?? str(address['city']) };
+  }
+  return { venueName: null, venueCity: null };
 }
 
 /** The default type has an empty code and name, so only `id` is required; callers skip the all-zero id. */
