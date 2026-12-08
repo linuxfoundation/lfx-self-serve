@@ -10,6 +10,14 @@ import { LINKED_GITHUB_PRESENCE, openAboutMeFor, TRAVEL_FUND_EVENTS } from './he
 test.beforeEach(() => skipWhenAuthMissing());
 
 /**
+ * The First Name input itself. Its label can't be used: the field passes `id` rather than `inputId` to the input
+ * wrapper, so the host element carries the same id and the label's `for` resolves to the host, not the input.
+ */
+function firstNameInput(page: Page) {
+  return page.locator('input[data-test="about-me-first-name"]');
+}
+
+/**
  * Starts an application with no linked GitHub account, types a first name, and selects Connect GitHub. The
  * social connect redirect is answered by sending the browser straight back to My Events with `query`, as the
  * callback does, so the dialog's real save and the page's real restore both run. After the return, the
@@ -17,7 +25,7 @@ test.beforeEach(() => skipWhenAuthMissing());
  */
 async function connectGithubAndReturn(page: Page, query: string, presenceAfterReturn = NO_ONLINE_PRESENCE): Promise<void> {
   await openAboutMeFor(page, TRAVEL_FUND_EVENTS.other, NO_ONLINE_PRESENCE);
-  await page.getByLabel('First Name').fill('Ada');
+  await firstNameInput(page).fill('Ada');
 
   await page.route('**/api/profile/identities/social/connect**', (route) => route.fulfill({ status: 302, headers: { location: `/events${query}` } }));
   // Registered after the shared events mock, so it answers the lookups made once the page comes back.
@@ -86,14 +94,14 @@ test.describe('Travel Fund — verified GitHub account', () => {
     await connectGithubAndReturn(page, '?error=social_auth_failed');
 
     await expect(page).not.toHaveURL(/error=/);
-    await expect(page.getByLabel('First Name')).toHaveValue('Ada');
+    await expect(firstNameInput(page)).toHaveValue('Ada');
     await expect(page.getByTestId('about-me-github-error')).toHaveText("Couldn't connect GitHub. Please try again.");
   });
 
   test('coming back from a cancelled sign-in shows no connect error', async ({ page }) => {
     await connectGithubAndReturn(page, '?error=social_auth_cancelled');
 
-    await expect(page.getByLabel('First Name')).toHaveValue('Ada');
+    await expect(firstNameInput(page)).toHaveValue('Ada');
     await expect(page.getByTestId('about-me-github-error')).toHaveText('GitHub is required — please connect your GitHub account.');
   });
 
@@ -101,6 +109,6 @@ test.describe('Travel Fund — verified GitHub account', () => {
     await connectGithubAndReturn(page, '?success=identity_linked', LINKED_GITHUB_PRESENCE);
 
     await expect(page.getByTestId('about-me-github-connected')).toContainText('Connected as @example-octocat');
-    await expect(page.getByLabel('First Name')).toHaveValue('Ada');
+    await expect(firstNameInput(page)).toHaveValue('Ada');
   });
 });
