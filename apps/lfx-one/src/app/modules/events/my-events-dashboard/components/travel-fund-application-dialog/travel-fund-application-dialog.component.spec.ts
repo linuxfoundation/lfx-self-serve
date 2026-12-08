@@ -1,12 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { EventsService } from '@app/shared/services/events.service';
 import { UserService } from '@app/shared/services/user.service';
-import { TRAVEL_FUND_PENDING_APPLICATION_KEY } from '@lfx-one/shared/constants';
+import { TRAVEL_FUND_GITHUB_NOT_LINKED_ON_SUBMIT_MESSAGE, TRAVEL_FUND_PENDING_APPLICATION_KEY } from '@lfx-one/shared/constants';
 import type { MyEvent, TravelFundAboutMe, TravelFundPendingApplication, TravelFundRestoredApplication } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -14,6 +15,7 @@ import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CommunityEventFormComponent } from '../community-event-form/community-event-form.component';
+import { TravelExpensesFormComponent } from '../travel-expenses-form/travel-expenses-form.component';
 import { TravelFundApplicationDialogComponent } from './travel-fund-application-dialog.component';
 
 const COMMUNITY_EVENT = { id: 'sf-community', name: 'Community Event', isCommunityEvent: true } as MyEvent;
@@ -49,10 +51,14 @@ async function render(data: Record<string, unknown> = {}, events: MyEvent[] = []
   return fixture;
 }
 
-async function createState(impersonating = false): Promise<TravelFundApplicationDialogStateComponent> {
+async function createState(
+  impersonating = false,
+  data: Record<string, unknown> = {},
+  events: MyEvent[] = []
+): Promise<TravelFundApplicationDialogStateComponent> {
   await TestBed.configureTestingModule({
     imports: [TravelFundApplicationDialogStateComponent],
-    providers: providers({}, [], impersonating),
+    providers: providers(data, events, impersonating),
   }).compileComponents();
 
   return TestBed.createComponent(TravelFundApplicationDialogStateComponent).componentInstance;
@@ -143,6 +149,31 @@ describe('TravelFundApplicationDialogComponent', () => {
     expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
     expect(state.submitting()).toBe(false);
     expect(state.submitted()).toBe(false);
+  });
+
+  it('sends the applicant back to About Me to reconnect when the server no longer finds the GitHub account', async () => {
+    const dialog = await createState();
+    const state = dialog as unknown as {
+      selectedEvent: { set(event: MyEvent): void };
+      aboutMeData: { set(aboutMe: TravelFundAboutMe): void };
+      step: { set(step: string): void; (): string };
+      submitting(): boolean;
+    };
+    const eventsService = TestBed.inject(EventsService) as unknown as { submitTravelFundApplication: ReturnType<typeof vi.fn> };
+    eventsService.submitTravelFundApplication = vi.fn(() =>
+      throwError(() => new HttpErrorResponse({ status: 422, error: { code: 'GITHUB_ACCOUNT_NOT_LINKED', message: 'not linked' } }))
+    );
+    const messageService = TestBed.inject(MessageService) as unknown as { add: ReturnType<typeof vi.fn> };
+    state.selectedEvent.set({ ...COMMUNITY_EVENT, id: 'sf-1', isCommunityEvent: false });
+    state.aboutMeData.set({} as TravelFundAboutMe);
+    state.step.set('expenses');
+
+    dialog.onSubmitApplication();
+
+    expect(messageService.add).toHaveBeenCalledOnce();
+    expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: TRAVEL_FUND_GITHUB_NOT_LINKED_ON_SUBMIT_MESSAGE }));
+    expect(state.step()).toBe('about-me');
+    expect(state.submitting()).toBe(false);
   });
 
   it('does not submit while impersonating', async () => {
@@ -236,15 +267,38 @@ describe('TravelFundApplicationDialogComponent', () => {
       );
     });
 
-    it('says so and starts over when the saved event is no longer open', async () => {
-      const fixture = await render({ restoredApplication: restored }, []);
+    it('reopens on the Expenses step with the saved costs and notes', async () => {
+      const expenses = {
+        airfareCost: 120,
+        airfareNotes: 'Return flight',
+        hotelCost: 300,
+        hotelNotes: '',
+        groundTransportCost: 0,
+        groundTransportNotes: '',
+        estimatedTotal: 420,
+      };
+      const fixture = await render({ restoredApplication: { ...restored, application: { ...restored.application, step: 'expenses', expenses } } }, [
+        COMMUNITY_EVENT,
+      ]);
+      fixture.detectChanges();
       const dialog = fixture.componentInstance as unknown as { step(): string };
+      const expensesForm = fixture.debugElement.query((el) => el.name === 'lfx-travel-expenses-form')?.componentInstance as
+        | TravelExpensesFormComponent
+        | undefined;
+
+      expect(dialog.step()).toBe('expenses');
+      expect(expensesForm?.form.getRawValue()).toMatchObject({ airfareCost: '120', airfareNotes: 'Return flight', hotelCost: '300' });
+    });
+
+    it('says so and starts over when the saved event is no longer open', async () => {
+      const dialog = await createState(false, { restoredApplication: restored }, []);
+      const state = dialog as unknown as { step(): string };
       const messageService = TestBed.inject(MessageService) as unknown as { add: ReturnType<typeof vi.fn> };
 
-      expect(dialog.step()).toBe('select-event');
+      expect(state.step()).toBe('select-event');
       expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Application not restored' }));
       // Answers saved for that event must not carry over to whichever event the applicant picks instead.
-      const initial = fixture.componentInstance as unknown as { initialAboutMe(): unknown; initialCommunityEvent(): unknown; initialExpenses(): unknown };
+      const initial = dialog as unknown as { initialAboutMe(): unknown; initialCommunityEvent(): unknown; initialExpenses(): unknown };
       expect(initial.initialAboutMe()).toBeNull();
       expect(initial.initialCommunityEvent()).toBeNull();
       expect(initial.initialExpenses()).toBeNull();

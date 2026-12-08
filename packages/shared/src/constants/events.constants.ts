@@ -14,6 +14,7 @@ import type {
   MyEventsUpcomingView,
   MyEventStatus,
   TagSeverity,
+  TravelFundAboutMe,
   TravelFundOrgFundingType,
   TravelFundRequestsResponse,
   VisaRequestsResponse,
@@ -232,16 +233,20 @@ export const TRAVEL_FUND_GITHUB_CONNECT_RETURN_PATH = '/events';
 /**
  * About Me answers left out of the application saved while the applicant connects GitHub: the email is
  * always re-read from the session, and the underrepresented-group answers are special-category data that
- * shouldn't sit in browser storage, so the applicant ticks them again.
+ * shouldn't sit in browser storage, so the applicant ticks them again. Typed against `TravelFundAboutMe`
+ * so renaming one of these fields fails the build instead of letting its answer into storage.
  */
-export const TRAVEL_FUND_PENDING_OMITTED_FIELDS: readonly string[] = [
+export const TRAVEL_FUND_PENDING_OMITTED_FIELDS = [
   'email',
   'isLgbtqia',
   'isWoman',
   'isPersonWithDisability',
   'isDiversityOther',
   'preferNotToAnswer',
-];
+] as const satisfies readonly (keyof TravelFundAboutMe)[];
+
+/** The error code the server returns when the GitHub account named on submit is no longer linked. */
+export const TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR = 'GITHUB_ACCOUNT_NOT_LINKED';
 
 export const TRAVEL_FUND_GITHUB_REQUIRED_MESSAGE = 'GitHub is required — please connect your GitHub account.';
 export const TRAVEL_FUND_GITHUB_CONNECT_FAILED_MESSAGE = "Couldn't connect GitHub. Please try again.";
@@ -249,6 +254,8 @@ export const TRAVEL_FUND_GITHUB_LOOKUP_FAILED_MESSAGE = "Couldn't check your lin
 export const TRAVEL_FUND_GITHUB_ALREADY_LINKED_MESSAGE =
   'This GitHub account is already linked to another LFX account. Connect a different GitHub account, or contact support.';
 export const TRAVEL_FUND_GITHUB_IMPERSONATING_MESSAGE = 'Connecting GitHub is not available while impersonating another user';
+export const TRAVEL_FUND_GITHUB_NOT_LINKED_ON_SUBMIT_MESSAGE =
+  'Your GitHub account is no longer linked to your LFX account. Connect it again in About Me, then submit.';
 export const TRAVEL_FUND_SUBMIT_IMPERSONATING_MESSAGE = 'Submitting an application is not available while impersonating another user';
 export const TRAVEL_FUND_GITHUB_NO_USERNAME_MESSAGE = "Couldn't read your GitHub username after connecting. Please try again.";
 export const TRAVEL_FUND_LINKEDIN_INVALID_MESSAGE = 'Enter a valid LinkedIn URL or handle (letters, numbers, and hyphens only).';

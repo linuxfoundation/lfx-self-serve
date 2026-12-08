@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-// No Angular imports: the server and e2e deep-import this file.
+// No Angular imports: events.service.spec.ts loads this file directly with vi.importActual, outside Angular.
 import {
   TRAVEL_FUND_GITHUB_HANDLE_REGEX,
   TRAVEL_FUND_LINKEDIN_SLUG_REGEX,
@@ -68,7 +68,10 @@ export function isWebsiteUrlWithinMaxLength(value: string | null | undefined): b
   return String(value ?? '').length <= TRAVEL_FUND_WEBSITE_MAX_LENGTH;
 }
 
-/** `githubHandle` as user-service stores it, or '' without a username. */
+/**
+ * `githubHandle` as myprofile sends it to user-service: the full profile URL, not the bare username
+ * (myprofile `frontend/src/views/TravelFundApplication.vue` `buildLetterPayload()`), or '' without a username.
+ */
 export function buildTravelFundGithubHandle(githubUsername: string | null | undefined): string {
   const handle = normalizeGithubHandle(githubUsername);
   return handle ? `https://github.com/${handle}` : '';

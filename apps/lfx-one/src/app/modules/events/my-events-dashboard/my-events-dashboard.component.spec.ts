@@ -105,6 +105,17 @@ describe('MyEventsDashboardComponent — reopening a travel fund application aft
     expect(page.opened[0]?.connectOutcome).toBe(outcome);
   });
 
+  // Back from the GitHub page lands here with no callback params. The application was saved for this
+  // round trip moments before, so it comes back too, with no connect outcome to report.
+  it('reopens the saved application on a landing without callback params, such as Back from GitHub', async () => {
+    const { page, current } = await land({}, saved());
+
+    expect(page.opened).toHaveLength(1);
+    expect(page.opened[0]?.connectOutcome).toBe('none');
+    expect(current()).toEqual({ tab: 'travel-funding' });
+    expect(sessionStorage.getItem(TRAVEL_FUND_PENDING_APPLICATION_KEY)).toBeNull();
+  });
+
   it.each([
     ['nothing saved', null],
     ['an expired save', saved({ savedAt: Date.now() - TRAVEL_FUND_PENDING_APPLICATION_TTL_MS - 1 })],

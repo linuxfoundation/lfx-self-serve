@@ -4,7 +4,7 @@ description: Request travel funding to attend a Linux Foundation event that is a
 audience: [all]
 product_area: Events
 tags: [events, travel-funding, travel-fund, attendance]
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 intercom_collection: Events
 ---
 
@@ -38,7 +38,7 @@ If no GitHub account is linked, the card says _GitHub is required — please con
 2. Sign in to GitHub and approve the request. You may first be asked to confirm your LFX account.
 3. You come back to the **Travel Funding** tab, and your application reopens on the **About Me** step with your answers kept, except the underrepresented-group checkboxes, which you tick again. The GitHub card now shows your account.
 
-If you cancel the GitHub sign-in, you come back with your answers kept and no error. If connecting fails, the card says _Couldn't connect GitHub. Please try again._ If that GitHub account is already linked to a different LFX account, the card says so; connect a different GitHub account, or contact support. If your linked accounts can't be checked, the card says _Couldn't check your linked GitHub account. Please try again._ and offers **Try again**. Your application is kept for 10 minutes while you connect; after that, start a new one. **Connect GitHub** and **Submit Application** are not available while you are impersonating another user.
+If you cancel the GitHub sign-in, you come back with your answers kept and no error. If connecting fails, the card says _Couldn't connect GitHub. Please try again._ If that GitHub account is already linked to a different LFX account, the card says so; connect a different GitHub account, or contact support. If your linked accounts can't be checked, the card says _Couldn't check your linked GitHub account. Please try again._ and offers **Try again**. Your application is kept for 10 minutes while you connect; after that, start a new one. If you unlink your GitHub account after the **About Me** step, **Submit Application** takes you back to **About Me** to connect it again. **Connect GitHub** and **Submit Application** are not available while you are impersonating another user.
 
 To link or remove GitHub accounts outside an application, see [Identities](../../account/identities/).
 

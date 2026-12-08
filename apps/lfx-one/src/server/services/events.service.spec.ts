@@ -34,6 +34,7 @@ vi.mock('@lfx-one/shared/constants', async () => {
     TRAVEL_FUND_EVENTS_TABLE,
     // Real travel fund question rules, so the payload and validation tests check the shipped values
     TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH: actual.TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
+    TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR: actual.TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR,
     TRAVEL_FUND_ORG_FUNDING_OPTIONS: actual.TRAVEL_FUND_ORG_FUNDING_OPTIONS,
     TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF: actual.TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF,
     TRAVEL_FUND_PROJECT_IDS: actual.TRAVEL_FUND_PROJECT_IDS,
@@ -1520,6 +1521,13 @@ describe('EventsService.submitTravelFundApplication', () => {
       auth0Mocks.getUserIdentities.mockResolvedValue([]);
 
       await expect(call(otherEvent)).rejects.toMatchObject({ statusCode: 422, code: 'GITHUB_ACCOUNT_NOT_LINKED' });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses the application when the linked accounts cannot be read, instead of skipping the check', async () => {
+      auth0Mocks.getUserIdentities.mockRejectedValue(new Error('auth-service down'));
+
+      await expect(call(otherEvent)).rejects.toThrow('auth-service down');
       expect(fetchMock).not.toHaveBeenCalled();
     });
 

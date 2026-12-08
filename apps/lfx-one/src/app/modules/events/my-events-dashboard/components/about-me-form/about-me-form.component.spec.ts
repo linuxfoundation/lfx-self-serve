@@ -254,6 +254,29 @@ describe('AboutMeFormComponent Online presence (state)', () => {
     expect(blocked).not.toHaveBeenCalled();
   });
 
+  it('re-enables Connect GitHub when Back restores the page from the back/forward cache', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, {}, { presence: of(NOT_LINKED) });
+    state(form).onConnectGithub();
+
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }));
+    expect(state(form).githubConnecting()).toBe(true);
+
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    expect(state(form).githubConnecting()).toBe(false);
+  });
+
+  it('reads the linked accounts again when asked', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent);
+    const lookup = TestBed.inject(EventsService).getTravelFundOnlinePresence as ReturnType<typeof vi.fn>;
+    lookup.mockReturnValue(of(NOT_LINKED));
+
+    form.reloadOnlinePresence();
+
+    expect(lookup).toHaveBeenCalledTimes(2);
+    expect(state(form).githubAccount()).toBeNull();
+    expect(form.form.controls.githubId.value).toBe('');
+  });
+
   it.each([
     ['https://www.linkedin.com/in/jane-doe/', 'jane-doe'],
     ['https://de.linkedin.com/pub/jane-doe', 'jane-doe'],
@@ -296,6 +319,13 @@ describe('AboutMeFormComponent Online presence (state)', () => {
     presence.next({ ...LINKED, linkedinHandle: 'jane-doe' });
 
     expect(kept.form.controls.linkedinHandle.value).toBe('typed-before');
+  });
+
+  it('leaves out a stored LinkedIn value the field would reject', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, {}, { presence: of({ ...LINKED, linkedinHandle: 'linkedin.com/in/jo' }) });
+
+    expect(form.form.controls.linkedinHandle.value).toBe('');
+    expect(form.form.controls.linkedinHandle.valid).toBe(true);
   });
 
   it("keeps a reopened application's empty LinkedIn answer empty", async () => {
@@ -371,6 +401,28 @@ describe('AboutMeFormComponent Online presence (state)', () => {
     expect(controls.githubId.value).toBe('11');
     expect(controls.email.value).toBe('');
   });
+
+  it('marks the restored answers as entered, so one that was invalid shows its error again', async () => {
+    const restored = {
+      firstName: 'Ada',
+      lastName: '',
+      websiteUrl: 'foo',
+      linkedinHandle: 'jane doe',
+      isWoman: false,
+      accommodationNumberOfNights: 2,
+    } as TravelFundAboutMe;
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, { initialValue: restored });
+    const controls = form.form.controls;
+
+    expect(state(form).websiteShowsError()).toBe(true);
+    expect(state(form).linkedinShowsError()).toBe(true);
+    expect(controls.firstName.touched).toBe(true);
+    expect(controls.accommodationNumberOfNights.touched).toBe(true);
+    // Empty answers stay as a fresh form leaves them, and the GitHub account isn't a restored answer.
+    expect(controls.lastName.touched).toBe(false);
+    expect(controls.isWoman.touched).toBe(false);
+    expect(controls.githubId.touched).toBe(false);
+  });
 });
 
 describe('AboutMeFormComponent (render)', () => {
@@ -417,6 +469,15 @@ describe('AboutMeFormComponent (render)', () => {
     expect(root.querySelector('[data-testid="about-me-github-retry"]')).not.toBeNull();
     expect(root.querySelector('[data-testid="about-me-github-connect"]')).toBeNull();
     expect(root.querySelector('[data-testid="about-me-github-error"]')?.textContent).toContain("Couldn't check your linked GitHub account.");
+  });
+
+  it('shows the error of an invalid answer restored after connecting GitHub', async () => {
+    const fixture = await mount(AboutMeFormComponent, { initialValue: { websiteUrl: 'foo', accommodationNumberOfNights: 2 } as TravelFundAboutMe });
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="about-me-website-error"]')?.textContent).toContain(
+      'Enter a valid URL starting with http:// or https://'
+    );
   });
 
   it('shows the LinkedIn and website errors', async () => {

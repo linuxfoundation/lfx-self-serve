@@ -204,8 +204,9 @@ export class MyEventsDashboardComponent {
   /**
    * Coming back from the GitHub connect the travel fund application started: take the saved application,
    * read how the connect ended from the callback's query params, put the page on Travel Funding with those
-   * params removed, and reopen the dialog once that tab's list has rendered. Browser only: the saved
-   * application lives in sessionStorage.
+   * params removed, and reopen the dialog once that tab's list has rendered. A landing with no callback params
+   * (Back from the GitHub page, before it finished) reopens it too, with no outcome: the record exists only for
+   * this round trip and expires after the TTL. Browser only: the saved application lives in sessionStorage.
    */
   private reopenTravelFundApplication(): void {
     if (!isPlatformBrowser(this.platformId)) return;

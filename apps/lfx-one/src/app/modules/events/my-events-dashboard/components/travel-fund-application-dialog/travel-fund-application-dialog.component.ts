@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, PLATFORM_ID, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, PLATFORM_ID, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { EventsService } from '@app/shared/services/events.service';
 import { UserService } from '@app/shared/services/user.service';
@@ -28,7 +29,13 @@ import { TravelFundTermsComponent } from '../travel-fund-terms/travel-fund-terms
 import { AboutMeFormComponent } from '../about-me-form/about-me-form.component';
 import { CommunityEventFormComponent } from '../community-event-form/community-event-form.component';
 import { TravelExpensesFormComponent } from '../travel-expenses-form/travel-expenses-form.component';
-import { TRAVEL_FUND_PROJECT_IDS, TRAVEL_FUND_STEP_ORDER, TRAVEL_FUND_SUBMIT_IMPERSONATING_MESSAGE } from '@lfx-one/shared/constants';
+import {
+  TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR,
+  TRAVEL_FUND_GITHUB_NOT_LINKED_ON_SUBMIT_MESSAGE,
+  TRAVEL_FUND_PROJECT_IDS,
+  TRAVEL_FUND_STEP_ORDER,
+  TRAVEL_FUND_SUBMIT_IMPERSONATING_MESSAGE,
+} from '@lfx-one/shared/constants';
 import {
   browserSessionStorage,
   buildTravelFundGithubConnectUrl,
@@ -62,6 +69,8 @@ export class TravelFundApplicationDialogComponent {
   private readonly messageService = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly platformId = inject(PLATFORM_ID);
+
+  private readonly aboutMeForm = viewChild(AboutMeFormComponent);
 
   /** An application saved before the applicant left to connect GitHub, reopened by My Events on the way back */
   private readonly restored = (this.config.data?.restoredApplication as TravelFundRestoredApplication | null | undefined) ?? null;
@@ -196,13 +205,17 @@ export class TravelFundApplicationDialogComponent {
             this.submitting.set(false);
           }
         },
-        error: () => {
+        error: (error: unknown) => {
+          this.submitting.set(false);
+          if (error instanceof HttpErrorResponse && error.error?.code === TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR) {
+            this.onGithubAccountNotLinked();
+            return;
+          }
           this.messageService.add({
             severity: 'error',
             summary: 'Error',
             detail: 'An unexpected error occurred. Please try again.',
           });
-          this.submitting.set(false);
         },
       });
   }
@@ -238,6 +251,16 @@ export class TravelFundApplicationDialogComponent {
       });
     }
     window.location.href = buildTravelFundGithubConnectUrl();
+  }
+
+  /**
+   * The server no longer finds the GitHub account the form named (unlinked in another tab, say). Trying again
+   * can't fix that, so the applicant goes back to About Me, whose GitHub card is read again to show the real state.
+   */
+  private onGithubAccountNotLinked(): void {
+    this.messageService.add({ severity: 'error', summary: 'GitHub Not Linked', detail: TRAVEL_FUND_GITHUB_NOT_LINKED_ON_SUBMIT_MESSAGE });
+    this.step.set('about-me');
+    this.aboutMeForm()?.reloadOnlinePresence();
   }
 
   /** Reopens a saved application on its event and step; the step's forms start from the saved answers. */

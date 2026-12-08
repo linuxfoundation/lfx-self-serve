@@ -1,7 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, output, Signal, signal } from '@angular/core';
+import { DOCUMENT, isPlatformBrowser } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, output, PLATFORM_ID, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { AbstractControl, NonNullableFormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
 import { EventsService } from '@app/shared/services/events.service';
@@ -61,6 +62,8 @@ export class AboutMeFormComponent {
   private readonly eventsService = inject(EventsService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly fb = inject(NonNullableFormBuilder);
+  private readonly document = inject(DOCUMENT);
+  private readonly platformId = inject(PLATFORM_ID);
 
   /** The selected event's ID; a change resets the project-specific answers so they never carry over to another event */
   public readonly eventId = input<string | undefined>(undefined);
@@ -195,6 +198,12 @@ export class AboutMeFormComponent {
     });
 
     this.loadOnlinePresence();
+    this.resetConnectingOnBackForwardRestore();
+  }
+
+  /** Reads the linked accounts again, e.g. after the server refused a GitHub account that is no longer linked. */
+  public reloadOnlinePresence(): void {
+    this.loadOnlinePresence();
   }
 
   protected onRetryOnlinePresence(): void {
@@ -205,6 +214,20 @@ export class AboutMeFormComponent {
     if (this.githubConnecting() || this.impersonating()) return;
     this.githubConnecting.set(true);
     this.connectGithub.emit();
+  }
+
+  /**
+   * Back from the GitHub sign-in can restore this page from the back/forward cache, as it was when it left:
+   * re-enable Connect GitHub so the applicant can try again. Browser only.
+   */
+  private resetConnectingOnBackForwardRestore(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+    const view = this.document.defaultView;
+    const onPageShow = (event: PageTransitionEvent): void => {
+      if (event.persisted) this.githubConnecting.set(false);
+    };
+    view?.addEventListener('pageshow', onPageShow);
+    this.destroyRef.onDestroy(() => view?.removeEventListener('pageshow', onPageShow));
   }
 
   private initIsPartialFunding(): Signal<boolean> {
@@ -263,9 +286,10 @@ export class AboutMeFormComponent {
         this.form.controls.githubId.setValue(githubAccount?.githubId ?? '');
         // Pre-fill only a field the applicant hasn't touched, and never a reopened application: its saved answer,
         // even an empty one, is what they chose, and so is a value they edited or cleared while this loaded.
+        // A stored value the field would reject is left out, so it can't block Next with no error showing.
         const linkedin = this.form.controls.linkedinHandle;
         const restoredAnswer = typeof this.initialValue()?.linkedinHandle === 'string';
-        if (linkedinHandle && !restoredAnswer && linkedin.pristine && !linkedin.value) {
+        if (linkedinHandle && isValidLinkedinHandle(linkedinHandle) && !restoredAnswer && linkedin.pristine && !linkedin.value) {
           linkedin.setValue(linkedinHandle);
         }
       });
@@ -284,6 +308,16 @@ export class AboutMeFormComponent {
     const { githubId, email } = this.form.controls;
     // The GitHub account is re-read from the linked accounts, and the email always comes from the session.
     this.form.patchValue({ ...answers, githubId: githubId.value, email: email.value, accommodationNumberOfNights: nights });
+
+    // The applicant already entered these, so an answer that was invalid before the redirect shows its error
+    // again instead of leaving Next disabled with nothing to explain why. Empty answers stay untouched.
+    const restored = { ...answers, accommodationNumberOfNights: nights } as Record<string, unknown>;
+    for (const [field, value] of Object.entries(restored)) {
+      const control = this.form.get(field);
+      if (!control || control === githubId || control === email || value === '' || value === null || value === undefined || value === false) continue;
+      control.markAsTouched();
+      control.markAsDirty();
+    }
   }
 
   private applyEventValidators(isCncf: boolean, isPytorch: boolean): void {

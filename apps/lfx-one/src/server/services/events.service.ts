@@ -12,6 +12,7 @@ import {
   GITHUB_PRIMARY_SUB_PREFIX,
   MY_EVENT_STATUS,
   TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
+  TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR,
   TRAVEL_FUND_EVENTS_TABLE,
   TRAVEL_FUND_ORG_FUNDING_OPTIONS,
   TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF,
@@ -77,7 +78,7 @@ import { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
 import { registrantFilterSql } from '../helpers/event-registrant.helper';
-import { mapGithubIdentities, normalizeGithubId } from '../helpers/github-identities.helper';
+import { mapGithubIdentities } from '../helpers/github-identities.helper';
 import { getEffectiveSub, isImpersonating } from '../utils/auth-helper';
 import { Auth0Service } from './auth0.service';
 import { logger } from './logger.service';
@@ -1017,7 +1018,7 @@ export class EventsService {
     // The client names the account; the handle sent upstream is re-read from the identity provider, never taken from the request.
     const githubAccount = await this.getLinkedTravelFundGithubAccount(req);
     if (!githubAccount || githubAccount.githubId !== onlinePresence.githubId || !isValidGithubHandle(githubAccount.githubUsername)) {
-      throw new MicroserviceError('The GitHub account is not linked to this account', 422, 'GITHUB_ACCOUNT_NOT_LINKED', {
+      throw new MicroserviceError('The GitHub account is not linked to this account', 422, TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR, {
         operation: 'submit_travel_fund_application',
       });
     }
@@ -1562,20 +1563,20 @@ export class EventsService {
    * Fills in the username of an applicant whose primary login is GitHub. The identity list carries no
    * profile data for the primary identity, so that account comes back without a username, and connecting it
    * again can't change that. The session's own `nickname` claim is that GitHub login, so it's used for the
-   * account whose id matches the session subject (`github|<id>`). Never while impersonating: the session's
-   * claims are then the operator's, not the applicant's.
+   * account whose subject (`github|<id>`, built from the identity) equals the session's. The `sub` itself is
+   * only compared, never parsed (docs/architecture/backend/authentication.md). Never while impersonating: the
+   * session's claims are then the operator's, not the applicant's.
    */
   private withPrimaryGithubUsername(req: Request, accounts: TravelFundGithubAccount[]): TravelFundGithubAccount[] {
     if (isImpersonating(req)) return accounts;
 
     const sessionSub = req.oidc?.user?.['sub'];
     const nickname = req.oidc?.user?.['nickname'];
-    if (typeof sessionSub !== 'string' || !sessionSub.startsWith(GITHUB_PRIMARY_SUB_PREFIX) || typeof nickname !== 'string' || !nickname.trim()) {
-      return accounts;
-    }
+    if (typeof sessionSub !== 'string' || typeof nickname !== 'string' || !nickname.trim()) return accounts;
 
-    const primaryId = normalizeGithubId(sessionSub);
-    return accounts.map((account) => (account.githubId === primaryId && !account.githubUsername ? { ...account, githubUsername: nickname.trim() } : account));
+    return accounts.map((account) =>
+      !account.githubUsername && `${GITHUB_PRIMARY_SUB_PREFIX}${account.githubId}` === sessionSub ? { ...account, githubUsername: nickname.trim() } : account
+    );
   }
 
   /**

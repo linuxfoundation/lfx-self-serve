@@ -32,7 +32,9 @@ export function buildTravelFundGithubConnectUrl(): string {
 
 /** The About Me answers worth keeping across the redirect: everything but the omitted fields. */
 export function toPendingAboutMe(aboutMe: TravelFundAboutMe): Partial<TravelFundAboutMe> {
-  return Object.fromEntries(Object.entries(aboutMe).filter(([field]) => !TRAVEL_FUND_PENDING_OMITTED_FIELDS.includes(field))) as Partial<TravelFundAboutMe>;
+  return Object.fromEntries(
+    Object.entries(aboutMe).filter(([field]) => !(TRAVEL_FUND_PENDING_OMITTED_FIELDS as readonly string[]).includes(field))
+  ) as Partial<TravelFundAboutMe>;
 }
 
 /** Saves the in-progress application before the page leaves. False when the browser refuses storage. */
