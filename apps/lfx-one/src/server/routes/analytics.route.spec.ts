@@ -554,7 +554,11 @@ describe('analytics router — org-lens-account-context resolves only accounts t
   });
 });
 
-const FAMILY_READ_ROWS = new Set<string>(['/org-involvement-contributors-monthly', '/org-involvement-maintainers-monthly']);
+const FAMILY_READ_ROWS = new Set<string>([
+  '/org-involvement-contributors-monthly',
+  '/org-involvement-maintainers-monthly',
+  '/org-involvement-event-attendance-monthly',
+]);
 
 // The all employee view (epic #5845): an employee with no grant on the company. Only the four Overview involvement rows
 // return aggregate counts and opt in; every other org-scoped analytics row must keep refusing them (it would answer unredacted).

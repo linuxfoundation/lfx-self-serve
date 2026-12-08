@@ -2106,6 +2106,31 @@ export class AnalyticsController {
     }
   }
 
+  public async orgFamilyEventAttendanceMonthly(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const scope = overviewFamilyScopeOf(res);
+    const startTime = logger.startOperation(req, 'get_org_involvement_family_event_attendance_monthly', {
+      roll_up_key: scope.rollUpKey,
+      members: scope.members.length,
+    });
+
+    try {
+      const response = await this.orgInvolvementService.getFamilyEventAttendanceMonthly(scope);
+
+      logger.success(req, 'get_org_involvement_family_event_attendance_monthly', startTime, {
+        roll_up_key: scope.rollUpKey,
+        members: scope.members.length,
+        total_attended: response.totalAttended,
+        total_speakers: response.totalSpeakers,
+        monthly_data_points: response.monthlyLabels.length,
+        roll_up_complete: scope.coverage.complete,
+      });
+
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   // Marketing Analytics Endpoints
   // All marketing endpoints (Web Activities, Email CTR, Social Reach, Social Media, and the
   // ED dashboard KPIs) use `foundationSlug` — underlying Snowflake Platinum views key on a
