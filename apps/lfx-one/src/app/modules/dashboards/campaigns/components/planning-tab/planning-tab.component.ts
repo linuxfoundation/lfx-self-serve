@@ -1638,10 +1638,6 @@ export class PlanningTabComponent implements OnInit {
     this.selectedPlatforms.set(current);
   }
 
-  protected onPlanDemandGenChange(event: Event): void {
-    this.planDemandGen.set((event.target as HTMLInputElement).checked);
-  }
-
   protected isPlatformSelected(platformId: CampaignPlatform): boolean {
     return this.selectedPlatforms().has(platformId);
   }

@@ -1163,6 +1163,51 @@ describe('CampaignProxyService Google extensions', () => {
     expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'] } });
   });
 
+  // A refinement through streamBrief keeps the types of the copy it revises, as the dedicated refine endpoint does.
+  it('keeps a Search-only brief Search-only when refining it through streamBrief', async () => {
+    stubStream({
+      scrape: false,
+      copy: JSON.stringify({ google_search: { headlines: ['KubeCon EU 2026'] }, google_display: { headlines: ['KubeCon EU 2026'] } }),
+    });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        {
+          url: 'https://events.example.com/kubecon-eu-2026',
+          platforms: ['google-ads'],
+          refineFeedback: 'more technical',
+          previousCopy: { google_search: { headlines: ['KubeCon EU 2026'] } },
+        },
+        new AbortController().signal
+      ) as AsyncGenerator<{ type: string; data: unknown }>
+    );
+
+    expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'] } });
+  });
+
+  it('keeps a Search-only brief Search-only on the refine endpoint', async () => {
+    stubStream({
+      scrape: false,
+      copy: JSON.stringify({ google_search: { headlines: ['KubeCon EU 2026'] }, google_display: { headlines: ['KubeCon EU 2026'] } }),
+    });
+
+    const events = await drain(
+      service.streamRefinedBrief(
+        req,
+        { currentCopy: { google_search: { headlines: ['KubeCon EU 2026'] } }, currentKeywords: [], feedback: 'more technical', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{ type: string; data: unknown }>
+    );
+
+    const copyCall = vi
+      .mocked(fetch)
+      .mock.calls.map(([, init]) => String((init as { body?: string } | undefined)?.body ?? ''))
+      .find((body) => body.includes('PLATFORM SPECIFICATIONS'));
+    expect(copyCall).not.toContain('GOOGLE DEMAND GEN');
+    expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'] } });
+  });
+
   // Refinement reworks copy the operator is already looking at and never re-scrapes, so it has no
   // verified links to build sitelinks from — and re-generating callouts there would overwrite an
   // extension list the operator may have edited by hand for a reason unrelated to the feedback.

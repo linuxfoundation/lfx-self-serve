@@ -2037,8 +2037,9 @@ export class CampaignProxyService {
       const platformList = selectedPlatforms.filter(contributesAdCopy).join(', ');
       yield { type: 'status', data: `Generating copy for ${platformList}...` };
 
-      // The Google campaign types the operator planned on the Plan step (#6828); absent means both.
-      const googleTypes = googleBriefCampaignTypes(body.googleCampaignTypes);
+      // The Google campaign types the operator planned on the Plan step (#6828); absent means both. A refinement keeps
+      // the types of the copy it revises, as the dedicated refine endpoint does.
+      const googleTypes = isRefinement ? googleBriefCampaignTypesFromCopy(body.previousCopy) : googleBriefCampaignTypes(body.googleCampaignTypes);
       const copySystemPrompt = buildCopySystemPrompt(selectedPlatforms, body.programType, googleTypes);
       const userPrompt = buildCopyPrompt(body, eventDetails, googleTypes);
       let fullCopy = '';

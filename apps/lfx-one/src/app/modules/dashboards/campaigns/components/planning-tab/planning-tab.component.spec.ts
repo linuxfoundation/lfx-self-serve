@@ -1708,6 +1708,13 @@ describe('PlanningTabComponent editing an existing brief', () => {
     await fixture.whenStable();
   };
 
+  // The stored copy holds a Search block only, so the Plan step's Google campaign types reopen as Search alone (#6828).
+  it('restores Search alone from a Search-only brief', async () => {
+    await openInEditor();
+
+    expect((fixture.componentInstance as unknown as { planDemandGen(): boolean }).planDemandGen()).toBe(false);
+  });
+
   it('offers Open to edit beside Restore, and emits the offer with its provenance rather than proceeding', async () => {
     loadBrief.mockReturnValue(of({ status: 'loaded', brief: storedBrief, briefId: 'brief-123', etag: 'W/"v1"', approved: true }));
     internals().briefForm.controls['url'].setValue('https://events.example.com/kubecon-eu-2026');
@@ -2568,7 +2575,9 @@ describe('PlanningTabComponent delivery-type mode', () => {
   it('sends Search alone once Demand Gen is unticked', async () => {
     await build('paid-marketing');
     fixture.detectChanges();
-    const demandGen = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-google-type-demand-gen"]') as HTMLInputElement;
+    const demandGen = (fixture.nativeElement as HTMLElement).querySelector(
+      '[data-testid="planning-google-type-demand-gen"] [data-testid="ui-checkbox-input"]'
+    ) as HTMLInputElement;
     demandGen.checked = false;
     demandGen.dispatchEvent(new Event('change'));
     fillRequiredFields();
