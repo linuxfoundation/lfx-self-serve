@@ -152,12 +152,17 @@ export interface GoogleChannelCreateOutcome {
 /** One platform's budget as the Implement tab holds it, for the budget across channels (#6869). */
 export interface CampaignBudgetOverviewChannel {
   platform: CampaignPlatform;
-  /** The amount as entered; null while the field is empty or not a number. */
+  /** The amount as entered; null, zero or negative reads as not entered (a cleared field holds 0). */
   amount: number | null;
   /** Whether `amount` is spent each day or once over the whole flight. */
   period: 'daily' | 'lifetime';
   /** A daily budget with no end date runs until it is stopped, so it has no flight total. */
   openEnded?: boolean;
+  /**
+   * The platform stops at the start of the end date, so a daily budget spends one day fewer than the
+   * inclusive count: X, whose `end_time` campaign-service sends as midnight UTC on the end date.
+   */
+  endDayExcluded?: boolean;
 }
 
 /** One row of the budget across channels. */

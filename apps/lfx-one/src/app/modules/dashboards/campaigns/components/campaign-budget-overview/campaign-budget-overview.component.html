@@ -6,11 +6,11 @@
     Budget across channels
     @if (overview().left !== null) {
       <span class="font-normal text-gray-600">
-        · {{ overview().left | number: '1.0-0' }} of {{ overview().briefTotal | number: '1.0-0' }} left for other channels
+        · {{ overview().left | number: '1.0-2' }} of {{ overview().briefTotal | number: '1.0-0' }} left for other channels
       </span>
     } @else if (overview().overBy !== null) {
       <span class="font-normal text-gray-600">
-        · {{ overview().overBy | number: '1.0-0' }} over the brief's {{ overview().briefTotal | number: '1.0-0' }}
+        · {{ overview().overBy | number: '1.0-2' }} over the brief's {{ overview().briefTotal | number: '1.0-0' }}
       </span>
     }
   </summary>

@@ -75,13 +75,32 @@ describe('campaignBudgetOverview (#6869, A2)', () => {
         { platform: 'google-ads', amount: Number.NaN, period: 'daily' },
         { platform: 'meta-ads', amount: -5, period: 'lifetime' },
         { platform: 'reddit-ads', amount: 33.333, period: 'daily' },
+        // A cleared budget field holds 0: not entered, so no sum is shown as the whole.
+        { platform: 'linkedin-ads', amount: 0, period: 'lifetime' },
       ],
       0,
       3
     );
-    expect(overview.rows.map((r) => r.amount)).toEqual([null, null, 33.333]);
+    expect(overview.rows.map((r) => r.amount)).toEqual([null, null, 33.333, null]);
     expect(overview.rows[2].flightTotal).toBe(100);
+    expect(overview.plannedTotal).toBeNull();
     expect(overview.briefTotal).toBeNull();
+  });
+
+  it('counts one day fewer for a platform that stops at the start of the end date', () => {
+    const overview = campaignBudgetOverview(
+      [
+        { platform: 'google-ads', amount: 100, period: 'daily' },
+        { platform: 'twitter-ads', amount: 100, period: 'daily', endDayExcluded: true },
+      ],
+      1000,
+      2
+    );
+    expect(overview.rows.map((r) => r.flightTotal)).toEqual([200, 100]);
+  });
+
+  it('keeps cents in what is left or over', () => {
+    expect(campaignBudgetOverview([{ platform: 'google-ads', amount: 16.67, period: 'daily' }], 500, 30)).toMatchObject({ left: null, overBy: 0.1 });
   });
 
   it('has no planned total with no rows', () => {

@@ -12480,7 +12480,7 @@ export class ImplementationTabComponent implements OnInit {
         const { budgetType } = redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities());
         channels.push({ platform: 'reddit-ads', amount: this.redditBudgetUsd(), period: budgetType === 'daily' ? 'daily' : 'lifetime' });
       }
-      if (this.showTwitterSection()) channels.push({ platform: 'twitter-ads', amount: this.twitterBudgetAmount(), period: 'daily' });
+      if (this.showTwitterSection()) channels.push({ platform: 'twitter-ads', amount: this.twitterBudgetAmount(), period: 'daily', endDayExcluded: true });
       if (channels.length === 0) return null;
       return campaignBudgetOverview(channels, this.briefTotalBudget(), campaignFlightDays(start, end));
     });

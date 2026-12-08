@@ -14,7 +14,10 @@ const positive = (n: number | null | undefined): n is number => typeof n === 'nu
  *
  * - A daily budget spends `amount × flightDays`; a lifetime budget spends `amount` once.
  * - A daily budget with no end date (`openEnded`, Microsoft without a schedule) has no flight total.
- * - A row with no usable amount, or a daily row without a valid flight, has no flight total either.
+ * - A daily budget on a platform that stops at the start of the end date (`endDayExcluded`, X) spends
+ *   one day fewer than the inclusive count.
+ * - A row with no amount above zero, or a daily row without a valid flight, has no flight total either.
+ *   Zero counts as not entered, because a cleared budget field holds 0 and no platform runs on it.
  * - `plannedTotal` is null while any row has no flight total, so a partial sum is never shown as the whole;
  *   `remaining` needs both it and the brief's total, and is also split into `left` and `overBy` for display.
  *
@@ -29,11 +32,12 @@ export function campaignBudgetOverview(
   const days = flightDays !== null && Number.isInteger(flightDays) && flightDays > 0 ? flightDays : null;
   const total = positive(briefTotal) ? briefTotal : null;
   const rows = channels.map((channel) => {
-    const amount = typeof channel.amount === 'number' && Number.isFinite(channel.amount) && channel.amount >= 0 ? channel.amount : null;
+    const amount = positive(channel.amount) ? channel.amount : null;
+    const spendDays = days !== null && channel.endDayExcluded ? days - 1 : days;
     let flightTotal: number | null = null;
     if (amount !== null) {
       if (channel.period === 'lifetime') flightTotal = cents(amount);
-      else if (days !== null && !channel.openEnded) flightTotal = cents(amount * days);
+      else if (spendDays !== null && spendDays > 0 && !channel.openEnded) flightTotal = cents(amount * spendDays);
     }
     const sharePct = flightTotal !== null && total !== null ? Math.round((flightTotal / total) * 100) : null;
     return {
