@@ -143,6 +143,10 @@ After its specs finish, each shard reads Vitest's per-file lines
   PR. Do not raise an entry to make a slower spec pass. `--write-budget-baseline` on the refresh
   script below regenerates the whole file from one run, which resets the ratchet; use it only when
   the budget itself changes.
+- **Splitting a listed file.** The baseline is keyed by path, so the new files fall back to the
+  budget. Delete the old entry and give each new file the old `msPerTest`, never more; drop its
+  `seconds`, since each part should fit the 20 s budget. Splitting does not lower the per-test cost,
+  so without the entry a file listed for `msPerTest` fails as soon as it is split.
 
 When a shard fails with `Spec runtime budget: <file> took …`:
 
