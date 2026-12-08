@@ -675,7 +675,7 @@ export interface TravelFundGithubAccount {
 export interface TravelFundOnlinePresence {
   /** First linked GitHub identity with a username; null when none is linked */
   githubAccount: TravelFundGithubAccount | null;
-  /** LinkedIn slug to pre-fill: the LinkedIn identity's vanity name, else the profile's LinkedIn; '' when neither */
+  /** LinkedIn slug to pre-fill from the profile's LinkedIn; '' when there is none */
   linkedinHandle: string;
 }
 

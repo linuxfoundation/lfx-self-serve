@@ -928,15 +928,13 @@ export class EventsService {
    * The GitHub account comes from the identities linked to the account right now, never from a
    * GitHub value stored on the profile, which can outlive an unlinked identity. A failed identity
    * lookup throws: an empty answer would send an applicant who has an account into linking another.
+   *
+   * LinkedIn comes from the profile's `LinkedInID`: the identity list carries no LinkedIn vanity name.
    */
   public async getTravelFundOnlinePresence(req: Request): Promise<TravelFundOnlinePresence> {
     const auth0Sub = this.requireAuth0Sub(req, 'get_travel_fund_online_presence');
 
-    const [identities, profileLinkedinHandle] = await Promise.all([this.auth0Service.getUserIdentities(req, auth0Sub), this.getProfileLinkedinHandle(req)]);
-
-    // The LinkedIn identity's vanity name first, as myprofile does; its display name would make an invalid URL.
-    const vanityName = identities.find((identity) => identity.provider === 'linkedin' && !!identity.profileData?.email)?.profileData?.['vanityName'];
-    const linkedinHandle = typeof vanityName === 'string' && vanityName.trim() ? vanityName.trim() : profileLinkedinHandle;
+    const [identities, linkedinHandle] = await Promise.all([this.auth0Service.getUserIdentities(req, auth0Sub), this.getProfileLinkedinHandle(req)]);
 
     const githubAccount = this.firstTravelFundGithubAccount(mapGithubIdentities(identities));
     logger.debug(req, 'get_travel_fund_online_presence', 'Resolved online presence', {

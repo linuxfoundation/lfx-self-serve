@@ -1568,23 +1568,10 @@ describe('EventsService.getTravelFundOnlinePresence', () => {
     expect((await service.getTravelFundOnlinePresence(req)).githubAccount).toBeNull();
   });
 
-  it("pre-fills LinkedIn from the LinkedIn identity's vanity name first", async () => {
+  it("pre-fills LinkedIn from the profile's LinkedIn, normalized to the slug, never from a linked identity", async () => {
     auth0Mocks.getUserIdentities.mockResolvedValue([
-      {
-        provider: 'linkedin',
-        user_id: 'li-1',
-        connection: 'linkedin',
-        isSocial: true,
-        profileData: { email: 'a@acme-motors.example', vanityName: ' jane-doe ' },
-      },
+      { provider: 'linkedin', user_id: 'li-1', connection: 'linkedin', isSocial: true, profileData: { email: 'a@acme-motors.example', name: 'Jane Doe' } },
     ]);
-    getApiGatewayProfile.mockResolvedValue({ ID: SALESFORCE_ID, LinkedInID: 'https://www.linkedin.com/in/someone-else/' });
-
-    expect((await service.getTravelFundOnlinePresence(req)).linkedinHandle).toBe('jane-doe');
-  });
-
-  it("falls back to the profile's LinkedIn, normalized to the slug", async () => {
-    auth0Mocks.getUserIdentities.mockResolvedValue([]);
     getApiGatewayProfile.mockResolvedValue({ ID: SALESFORCE_ID, LinkedInID: 'https://www.linkedin.com/in/jane-doe/' });
 
     expect((await service.getTravelFundOnlinePresence(req)).linkedinHandle).toBe('jane-doe');
