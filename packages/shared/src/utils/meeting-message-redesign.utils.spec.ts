@@ -1,0 +1,209 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+// The utils import meeting.utils, which transitively loads @angular/common/http and needs the JIT compiler facade under Vitest.
+import '@angular/compiler';
+
+import { describe, expect, it } from 'vitest';
+
+import type { Meeting, MeetingOccurrence, MeetingRegistrant } from '../interfaces/meeting.interface';
+import type { MeetingMessageAudience } from '../interfaces/meeting-message.interface';
+import {
+  buildMeetingMessageAudienceOptions,
+  canMessageMeetingGuests,
+  countMeetingMessageMissingEmail,
+  emptyMeetingMessageAudience,
+  formatMeetingMessageOccurrenceLabel,
+  getMeetingInviteResendToast,
+  getMeetingMessageAudienceLabel,
+  getMeetingMessageDefaultAudience,
+  getMeetingMessageDefaultOccurrence,
+  getMeetingMessageDefaultSubject,
+  getMeetingMessageErrorDescription,
+  getMeetingMessageOccurrences,
+  getMeetingMessagePreviewDetails,
+  getMeetingMessageSendToast,
+  hasMeetingMessageBodyText,
+  toggleMeetingMessageAudience,
+} from './meeting-message-redesign.utils';
+
+const occurrence = (id: string, start: string, extra: Partial<MeetingOccurrence> = {}): MeetingOccurrence =>
+  ({ occurrence_id: id, start_time: start, duration: 30, title: '', ...extra }) as MeetingOccurrence;
+
+const meeting = (extra: Partial<Meeting> = {}): Meeting =>
+  ({
+    id: 'm-1',
+    title: 'Weekly sync',
+    organizer: true,
+    start_time: '2026-12-07T18:00:00Z',
+    duration: 60,
+    timezone: 'America/New_York',
+    recurrence: null,
+    occurrences: [],
+    cancelled_occurrences: [],
+    committees: [{ uid: 'c-tsc', name: 'TSC' }],
+    is_invite_responses_enabled: true,
+    ...extra,
+  }) as unknown as Meeting;
+
+const registrant = (uid: string, extra: Partial<MeetingRegistrant> = {}): MeetingRegistrant =>
+  ({ uid, email: `${uid}@example.com`, first_name: uid, last_name: 'Guest', type: 'direct', ...extra }) as MeetingRegistrant;
+
+const audience = (extra: Partial<MeetingMessageAudience>): MeetingMessageAudience => ({ ...emptyMeetingMessageAudience(), ...extra });
+
+describe('meeting-message-redesign utils', () => {
+  describe('canMessageMeetingGuests', () => {
+    const cancelled = occurrence('o-1', '2026-12-07T18:00:00Z', { status: 'cancel' } as Partial<MeetingOccurrence>);
+    it.each([
+      ['organizer, upcoming', meeting(), null, true, true],
+      ['not an organizer', meeting({ organizer: false }), null, true, false],
+      ['ended', meeting(), null, false, false],
+      ['cancelled occurrence', meeting(), cancelled, true, false],
+      ['active occurrence', meeting(), occurrence('o-2', '2026-12-14T18:00:00Z'), true, true],
+    ])('%s', (_name, value, date, upcoming, expected) => {
+      expect(canMessageMeetingGuests(value, date, upcoming)).toBe(expected);
+    });
+  });
+
+  it('formats the occurrence chip and the default subject in the given zone', () => {
+    expect(formatMeetingMessageOccurrenceLabel('2026-12-07T18:00:00Z', 'UTC')).toBe('Mon, Dec 7 · 6:00 PM');
+    expect(formatMeetingMessageOccurrenceLabel('nope', 'UTC')).toBe('');
+    expect(getMeetingMessageDefaultSubject('Weekly sync', '2026-12-07T18:00:00Z', 'UTC')).toBe('Weekly sync · Mon, Dec 7');
+    expect(getMeetingMessageDefaultSubject('Weekly sync', 'nope')).toBe('Weekly sync');
+  });
+
+  it('lists upcoming, non-cancelled occurrences in order, or the one-time meeting itself', () => {
+    const now = new Date('2026-12-08T00:00:00Z');
+    const series = meeting({
+      recurrence: { type: 2 } as Meeting['recurrence'],
+      cancelled_occurrences: ['o-3'],
+      occurrences: [
+        occurrence('o-4', '2026-12-28T18:00:00Z', { title: 'Year end' }),
+        occurrence('o-1', '2026-12-07T18:00:00Z'),
+        occurrence('o-2', '2026-12-14T18:00:00Z'),
+        occurrence('o-3', '2026-12-21T18:00:00Z'),
+      ],
+    });
+    const options = getMeetingMessageOccurrences(series, now, 'UTC');
+    expect(options.map((option) => option.id)).toEqual(['o-2', 'o-4']);
+    expect(options[1].title).toBe('Year end');
+    expect(getMeetingMessageDefaultOccurrence(options, 'o-4')?.id).toBe('o-4');
+    expect(getMeetingMessageDefaultOccurrence(options, 'o-1')?.id).toBe('o-2');
+    expect(getMeetingMessageOccurrences(meeting(), now, 'UTC')).toEqual([
+      { id: '', startTime: '2026-12-07T18:00:00Z', durationMinutes: 60, title: 'Weekly sync', label: 'Mon, Dec 7 · 6:00 PM' },
+    ]);
+  });
+
+  it('defaults to the selection, else everyone to message and awaiting to resend', () => {
+    expect(getMeetingMessageDefaultAudience('message', ['r-1'], true)).toEqual(audience({ registrant_uids: ['r-1'] }));
+    expect(getMeetingMessageDefaultAudience('message', [], true)).toEqual(audience({ all: true }));
+    expect(getMeetingMessageDefaultAudience('resend', [], true)).toEqual(audience({ responses: ['pending'] }));
+    expect(getMeetingMessageDefaultAudience('resend', [], false)).toEqual(audience({ all: true }));
+  });
+
+  it('toggles groups as a union and keeps All guests exclusive', () => {
+    const all = toggleMeetingMessageAudience(audience({ responses: ['maybe'] }), 'all', true);
+    expect(all).toEqual(audience({ all: true }));
+    const accepted = toggleMeetingMessageAudience(all, 'responses', true, 'accepted');
+    expect(accepted).toEqual(audience({ responses: ['accepted'] }));
+    const withCommittee = toggleMeetingMessageAudience(accepted, 'committees', true, 'c-tsc');
+    expect(withCommittee).toEqual(audience({ responses: ['accepted'], committee_uids: ['c-tsc'] }));
+    expect(toggleMeetingMessageAudience(withCommittee, 'responses', false, 'accepted')).toEqual(audience({ committee_uids: ['c-tsc'] }));
+    expect(toggleMeetingMessageAudience(withCommittee, 'selected', true, '', ['r-1'])).toEqual(
+      audience({ responses: ['accepted'], committee_uids: ['c-tsc'], registrant_uids: ['r-1'] })
+    );
+  });
+
+  describe('audience options, label and missing emails', () => {
+    const roster = [
+      registrant('r-1', { rsvp: { response_type: 'accepted', scope: 'all' } as MeetingRegistrant['rsvp'] }),
+      registrant('r-2', { committee_uid: 'c-tsc', committee_name: 'Technical Steering Committee', type: 'committee' }),
+      registrant('r-3', { email: '' }),
+    ];
+
+    it('counts every group on the roster', () => {
+      const options = buildMeetingMessageAudienceOptions(roster, meeting(), null, ['r-1', 'r-3']);
+      expect(options.total).toBe(2);
+      expect(options.selected).toBe(1);
+      expect(options.responses.map((option) => [option.label, option.count])).toEqual([
+        ['Accepted', 1],
+        ['Maybe', 0],
+        ['Awaiting', 1],
+        ['Declined', 0],
+      ]);
+      expect(options.committees).toEqual([{ value: 'c-tsc', label: 'Technical Steering Committee', count: 1 }]);
+      expect(buildMeetingMessageAudienceOptions(roster, meeting({ is_invite_responses_enabled: false }), null, []).responses).toEqual([]);
+    });
+
+    it('labels the audience', () => {
+      const options = buildMeetingMessageAudienceOptions(roster, meeting(), null, []);
+      expect(getMeetingMessageAudienceLabel(audience({ all: true }), options)).toBe('All guests');
+      expect(getMeetingMessageAudienceLabel(audience({}), options)).toBe('No guests');
+      expect(getMeetingMessageAudienceLabel(audience({ responses: ['accepted', 'pending'] }), options)).toBe('Accepted, Awaiting');
+      expect(getMeetingMessageAudienceLabel(audience({ responses: ['accepted'], committee_uids: ['c-tsc'], registrant_uids: ['r-1'] }), options)).toBe(
+        'Selected guests +2 more'
+      );
+    });
+
+    it('counts selected guests without an email address', () => {
+      expect(countMeetingMessageMissingEmail(roster, audience({ all: true }), null)).toBe(1);
+      expect(countMeetingMessageMissingEmail(roster, audience({ responses: ['accepted'] }), null)).toBe(0);
+    });
+  });
+
+  it('builds the preview meeting card like the server', () => {
+    const option = { id: 'o-2', startTime: '2026-12-14T18:00:00Z', durationMinutes: 30, title: 'Weekly sync', label: '' };
+    expect(getMeetingMessagePreviewDetails(meeting(), option, 'https://app.example.org')).toEqual({
+      title: 'Weekly sync',
+      start_time: '2026-12-14T18:00:00Z',
+      duration: 30,
+      timezone: 'America/New_York',
+      join_url: `https://app.example.org/meetings/m-1?occurrence=${Date.parse('2026-12-14T18:00:00Z')}`,
+    });
+    expect(getMeetingMessagePreviewDetails(meeting(), { ...option, id: '' }, 'https://app.example.org').join_url).toBe('https://app.example.org/meetings/m-1');
+  });
+
+  it('needs visible text in the body after sanitizing', () => {
+    expect(hasMeetingMessageBodyText('<p><strong>Hi</strong></p>')).toBe(true);
+    expect(hasMeetingMessageBodyText('<p> </p><script>alert(1)</script>')).toBe(false);
+    expect(hasMeetingMessageBodyText('')).toBe(false);
+  });
+
+  describe('result toasts', () => {
+    const failed = ['Ada', 'Alan', 'Grace', 'Linus'].map((name, index) => ({ registrant_uid: `r-${index}`, name }));
+
+    it('reports a full send as a success', () => {
+      expect(getMeetingMessageSendToast({ total: 4, sent: 3, failed: 0, uncertain: 0, skipped: 1, failed_recipients: [] })).toEqual({
+        variant: 'success',
+        message: 'Message sent to 3 guests',
+      });
+    });
+
+    it('reports failed and uncertain emails as a warning', () => {
+      expect(getMeetingMessageSendToast({ total: 10, sent: 4, failed: 4, uncertain: 2, skipped: 0, failed_recipients: failed })).toEqual({
+        variant: 'warning',
+        message: 'Sent to 4 of 10 guests',
+        description: "4 couldn't be sent: Ada, Alan, Grace +1 more. 2 may not have been delivered.",
+      });
+    });
+
+    it('reports resends', () => {
+      expect(getMeetingInviteResendToast({ total: 1, sent: 1, failed: 0, failed_recipients: [] })).toEqual({
+        variant: 'success',
+        message: 'Invite resent to 1 guest',
+      });
+      expect(getMeetingInviteResendToast({ total: 3, sent: 2, failed: 1, failed_recipients: failed.slice(0, 1) })).toEqual({
+        variant: 'warning',
+        message: 'Resent to 2 of 3 guests',
+        description: "1 couldn't be resent: Ada.",
+      });
+    });
+
+    it('maps errors to clear copy', () => {
+      expect(getMeetingMessageErrorDescription(429, 'x', 'message')).toBe("You've sent several messages recently. Try again later.");
+      expect(getMeetingMessageErrorDescription(403, 'x', 'resend')).toBe('Only organizers of this meeting can resend its invitations.');
+      expect(getMeetingMessageErrorDescription(409, 'x', 'message')).toContain('cancelled');
+      expect(getMeetingMessageErrorDescription(502, 'No messages were sent. Please try again.', 'message')).toBe('No messages were sent. Please try again.');
+    });
+  });
+});

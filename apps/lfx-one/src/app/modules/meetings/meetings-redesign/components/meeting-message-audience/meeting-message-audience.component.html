@@ -1,0 +1,94 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
+
+<div class="flex items-center gap-[12px]">
+  <span class="w-[48px] shrink-0 text-[13px] text-gray-500" id="meeting-message-to-label">To</span>
+  @if (state.roster().status === 'error') {
+    <span class="text-[13px] text-red-600" data-testid="meeting-message-audience-error">Couldn't load the guests.</span>
+    <lfx-ui-button
+      variant="tertiary-accent"
+      size="small"
+      icon="fa-light fa-arrow-rotate-right"
+      (click)="state.retry()"
+      data-testid="meeting-message-audience-retry"
+      >Try Again</lfx-ui-button
+    >
+  } @else {
+    <lfx-ui-button
+      variant="secondary"
+      size="small"
+      icon="fa-light fa-users"
+      trailingIcon="fa-light fa-chevron-down"
+      popoverLabel="Recipients"
+      popoverPadding="none"
+      [popover]="audiencePanel"
+      [popoverWidth]="300"
+      [loading]="!state.ready()"
+      [ariaLabel]="triggerLabel()"
+      data-testid="meeting-message-audience-trigger"
+      >{{ chipText() }}</lfx-ui-button
+    >
+  }
+</div>
+@if (state.ready()) {
+  @if (state.count() === 0) {
+    <p class="pl-[60px] text-[13px] text-red-600" id="meeting-message-audience-empty" data-testid="meeting-message-audience-empty">{{ emptyHint() }}</p>
+  }
+  @if (state.missingEmail() > 0) {
+    <p class="pl-[60px] text-[13px] text-gray-500" data-testid="meeting-message-audience-missing-email">
+      {{ state.missingEmail() }} {{ state.missingEmail() === 1 ? 'guest has' : 'guests have' }} no email address and will be skipped
+    </p>
+  }
+}
+
+<ng-template #audiencePanel>
+  @let audience = state.audience();
+  @let options = state.options();
+  <div class="flex max-h-[420px] flex-col gap-[4px] overflow-y-auto p-[8px]" data-testid="meeting-message-audience-panel">
+    <div class="flex items-center justify-between gap-[8px] px-[8px] py-[6px]">
+      <lfx-ui-checkbox label="All guests" [checked]="audience.all" (checkedChange)="toggle('all', $event)" data-testid="meeting-message-audience-all" />
+      <span class="text-[13px] text-gray-500">{{ options.total }}</span>
+    </div>
+    @if (state.selectedUids.length) {
+      <div class="flex items-center justify-between gap-[8px] px-[8px] py-[6px]">
+        <lfx-ui-checkbox
+          [label]="'Selected guests (' + state.selectedUids.length + ')'"
+          [checked]="audience.registrant_uids.length > 0"
+          (checkedChange)="toggle('selected', $event)"
+          data-testid="meeting-message-audience-selected" />
+        <span class="text-[13px] text-gray-500">{{ options.selected }}</span>
+      </div>
+    }
+    @if (options.responses.length) {
+      <p class="px-[8px] pt-[8px] text-[12px] font-medium text-gray-500" id="meeting-message-audience-responses">By response</p>
+      <div class="flex flex-col" role="group" aria-labelledby="meeting-message-audience-responses">
+        @for (option of options.responses; track option.value) {
+          <div class="flex items-center justify-between gap-[8px] px-[8px] py-[6px]">
+            <lfx-ui-checkbox
+              [label]="option.label"
+              [checked]="isResponseChosen(option.value)"
+              (checkedChange)="toggle('responses', $event, option.value)"
+              [attr.data-testid]="'meeting-message-audience-response-' + option.value" />
+            <span class="text-[13px] text-gray-500">{{ option.count }}</span>
+          </div>
+        }
+      </div>
+    }
+    @if (options.committees.length) {
+      <p class="px-[8px] pt-[8px] text-[12px] font-medium text-gray-500" id="meeting-message-audience-committees">By committee</p>
+      <div class="flex flex-col" role="group" aria-labelledby="meeting-message-audience-committees">
+        @for (option of options.committees; track option.value) {
+          <div class="flex items-center justify-between gap-[8px] px-[8px] py-[6px]">
+            <lfx-ui-checkbox
+              [label]="option.label"
+              [checked]="audience.committee_uids.includes(option.value)"
+              (checkedChange)="toggle('committees', $event, option.value)"
+              [attr.data-testid]="'meeting-message-audience-committee-' + option.value" />
+            <span class="text-[13px] text-gray-500">{{ option.count }}</span>
+          </div>
+        }
+      </div>
+    }
+  </div>
+</ng-template>

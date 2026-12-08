@@ -1,0 +1,37 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
+
+@if (state.occurrence(); as occurrence) {
+  @if (state.occurrences.length > 1) {
+    <lfx-ui-button
+      variant="secondary"
+      size="small"
+      icon="fa-light fa-calendar"
+      trailingIcon="fa-light fa-chevron-down"
+      [ariaLabel]="'Date: ' + occurrence.label + '. Change date'"
+      [menu]="datesMenu"
+      data-testid="meeting-message-occurrence-trigger"
+      >{{ occurrence.label }}</lfx-ui-button
+    >
+  } @else {
+    <span
+      class="inline-flex h-[28px] items-center gap-[6px] rounded-full bg-gray-100 px-[10px] text-[13px] text-gray-700"
+      data-testid="meeting-message-occurrence-label">
+      <i class="fa-light fa-calendar" aria-hidden="true"></i>{{ occurrence.label }}
+    </span>
+  }
+}
+
+<ng-template #datesMenu>
+  <lfx-ui-menu ariaLabel="Upcoming dates" data-testid="meeting-message-occurrence-menu">
+    @for (option of state.occurrences; track option.id) {
+      <lfx-ui-menu-item
+        [icon]="option.id === state.occurrence()?.id ? 'fa-light fa-check' : ''"
+        (triggered)="pick(option)"
+        [attr.data-testid]="'meeting-message-occurrence-' + option.id"
+        >{{ option.label }}</lfx-ui-menu-item
+      >
+    }
+  </lfx-ui-menu>
+</ng-template>
