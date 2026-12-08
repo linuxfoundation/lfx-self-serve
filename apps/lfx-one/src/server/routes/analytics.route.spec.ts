@@ -554,7 +554,7 @@ describe('analytics router — org-lens-account-context resolves only accounts t
   });
 });
 
-const FAMILY_READ_ROWS = new Set<string>([]);
+const FAMILY_READ_ROWS = new Set<string>(['/org-involvement-contributors-monthly']);
 
 // The all employee view (epic #5845): an employee with no grant on the company. Only the four Overview involvement rows
 // return aggregate counts and opt in; every other org-scoped analytics row must keep refusing them (it would answer unredacted).
@@ -710,6 +710,18 @@ describe('analytics router — a family roll-up key on the Overview rows goes th
 
     expect(res.status).toBe(400);
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([...FAMILY_READ_ROWS])('%s answers the family from the served companies, uncached by the browser', async (path) => {
+    const res = await fetch(`${baseUrl}/api/analytics${path}?accountId=${ROLL_UP_KEY}`);
+    const body = (await res.json()) as { accountId: string; organizations: unknown };
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(body.accountId).toBe(ROLL_UP_KEY);
+    expect(body.organizations).toEqual([{ accountId: MEMBER.accountId, name: MEMBER.name }]);
+    expect(execute.mock.calls.some(([, binds]) => Array.isArray(binds) && binds.includes(MEMBER.accountId))).toBe(true);
+    expect(getAccessAwareOrgs).not.toHaveBeenCalled();
   });
 
   it.each(overviewPaths.filter((path) => !FAMILY_READ_ROWS.has(path)))('%s has no family read yet and refuses the key with a 400', async (path) => {
