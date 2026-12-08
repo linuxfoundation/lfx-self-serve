@@ -314,9 +314,6 @@
     "src/app/modules/mktg-os-agents/mktg-document-view/mktg-document-view-aeo-print.component.spec.ts": {
       "msPerTest": 457
     },
-    "src/app/modules/mktg-os-agents/mktg-document-view/mktg-document-view.component.spec.ts": {
-      "seconds": 38.6
-    },
     "src/app/modules/mktg-os-agents/mktg-family/mktg-family.component.spec.ts": {
       "msPerTest": 155
     },
