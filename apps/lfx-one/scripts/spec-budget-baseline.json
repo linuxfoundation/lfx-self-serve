@@ -355,6 +355,7 @@
       "msPerTest": 601
     },
     "src/app/modules/votes/components/votes-table/votes-table.component.cancel-empty-state-and-reminder.spec.ts": {
+      "seconds": 20.9,
       "msPerTest": 601
     },
     "src/app/modules/votes/components/votes-table/votes-table.component.close-and-row-menu.spec.ts": {
