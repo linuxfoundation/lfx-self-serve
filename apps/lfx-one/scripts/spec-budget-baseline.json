@@ -364,10 +364,11 @@
       "msPerTest": 601
     },
     "src/app/modules/votes/components/votes-table/votes-table.component.cancel-empty-state-and-reminder.spec.ts": {
-      "seconds": 20.9,
+      "seconds": 21.4,
       "msPerTest": 601
     },
     "src/app/modules/votes/components/votes-table/votes-table.component.close-and-row-menu.spec.ts": {
+      "seconds": 20.5,
       "msPerTest": 601
     },
     "src/app/modules/votes/components/votes-table/votes-table.component.extend-and-progress.spec.ts": {
@@ -377,6 +378,7 @@
       "msPerTest": 601
     },
     "src/app/modules/votes/components/votes-table/votes-table.component.send-summary-and-filters.spec.ts": {
+      "seconds": 20.9,
       "msPerTest": 601
     },
     "src/app/modules/votes/vote-manage/vote-manage.component.spec.ts": {
