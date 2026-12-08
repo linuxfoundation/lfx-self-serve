@@ -3585,3 +3585,56 @@ describe('MeetingComposerFormService — hydration does not emit valueChanges (G
     expect(service.form().get('title')?.hasError('maxlength')).toBe(false);
   });
 });
+
+/**
+ * Covers the saved groups the group picker keeps offered.
+ * @description The live `committees` control loses a group the moment it is unticked, so the picker needs
+ * the saved set from somewhere the form cannot change. It is read from the loaded meeting.
+ */
+describe('MeetingComposerFormService — saved committee uids', () => {
+  let service: MeetingComposerFormService;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        MeetingComposerFormService,
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: CommitteeService, useValue: {} },
+        { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+        { provide: MeetingService, useValue: {} },
+      ],
+    });
+
+    service = TestBed.inject(MeetingComposerFormService);
+    service.initialize({ mode: 'create', projectUid: 'project-1' });
+  });
+
+  it('is empty on a create and until an edit has loaded', () => {
+    expect(service.savedCommitteeUids()).toEqual([]);
+  });
+
+  it('reads the groups the loaded meeting was saved with', () => {
+    service.meeting.set({ committees: [{ uid: 'committee-1' }, { uid: 'committee-2' }] } as Meeting);
+
+    expect(service.savedCommitteeUids()).toEqual(['committee-1', 'committee-2']);
+  });
+
+  it('does not lose a saved group when it is unticked in the form', () => {
+    service.meeting.set({ committees: [{ uid: 'committee-1' }, { uid: 'committee-2' }] } as Meeting);
+
+    service
+      .form()
+      .get('committees')
+      ?.setValue([{ uid: 'committee-2' }]);
+
+    expect(service.selectedCommitteeUids()).toEqual(['committee-2']);
+    expect(service.savedCommitteeUids()).toEqual(['committee-1', 'committee-2']);
+  });
+
+  it('clears when the composer is reinitialised', () => {
+    service.meeting.set({ committees: [{ uid: 'committee-1' }] } as Meeting);
+    service.initialize({ mode: 'create', projectUid: 'project-1' });
+
+    expect(service.savedCommitteeUids()).toEqual([]);
+  });
+});
