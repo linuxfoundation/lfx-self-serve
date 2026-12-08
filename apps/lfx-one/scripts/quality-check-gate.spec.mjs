@@ -113,4 +113,12 @@ describe('Angular CI cache safety contract', () => {
     expect(validation).toContain('run: node scripts/run-app-test-shard.mjs');
     expect(validation).not.toMatch(/^\s+if:/m);
   });
+
+  // Static Checks (types) is what fails a spec type error once the shard build stops checking (#6789).
+  it('skips the shard build type check only while the types job still checks every app spec', () => {
+    expect(step(job('frontend-tests'), 'Run frontend shard')).toMatch(/^\s+NG_BUILD_TYPE_CHECK: "0"$/m);
+    expect(step(job('types'), 'Type checking')).toContain('run: yarn check-types');
+    const app = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    expect(app.scripts['check-types']).toContain('tsc --noEmit -p tsconfig.spec.json');
+  });
 });

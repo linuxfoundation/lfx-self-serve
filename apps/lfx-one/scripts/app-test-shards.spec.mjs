@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { spawnSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
@@ -120,12 +120,16 @@ describe('shard CLI', () => {
   it('passes only selected files to Angular, propagates failures and signals, and enforces the runtime budget', async () => {
     const { EventEmitter } = await import('node:events');
     const { vitestNameForSpec } = await import('./lib/spec-timings.mjs');
+    // Each run's temp tsconfig, read while the fake child is alive (the runner deletes it afterwards).
+    const tsConfigs = [];
     // A fake child: prints one Vitest file line per selected spec (none when ms is null), then exits.
     const fakeChild =
       ({ status = 0, signal = null, error, ms = 100 } = {}) =>
       (_command, args) => {
         const child = new EventEmitter();
         child.stdout = new EventEmitter();
+        const path = join(APP_ROOT, args.find((arg) => arg.startsWith('--ts-config=')).slice('--ts-config='.length));
+        tsConfigs.push({ path, config: JSON.parse(readFileSync(path, 'utf8')) });
         setImmediate(() => {
           if (error) return child.emit('error', error);
           if (ms !== null) {
@@ -156,7 +160,16 @@ describe('shard CLI', () => {
       const [command, args, options] = spawn.mock.calls[0];
       expect(command).toBe('yarn');
       expect(args.slice(0, 2)).toEqual(['test:app', '--watch=false']);
-      expect(args.slice(2).every((arg) => arg.startsWith('--include=src/app/') && arg.endsWith('.spec.ts'))).toBe(true);
+      expect(args[2]).toMatch(/^--ts-config=(?!\/)/);
+      const included = args.slice(3).map((arg) => arg.replace(/^--include=/, ''));
+      expect(included.length).toBeGreaterThan(0);
+      expect(included.every((file) => file.startsWith('src/app/') && file.endsWith('.spec.ts'))).toBe(true);
+      // The shard program holds exactly the selected specs; the spec glob's siblings carry over.
+      const [{ path, config }] = tsConfigs;
+      expect(path.startsWith(APP_ROOT)).toBe(false);
+      expect(config.extends).toBe(join(APP_ROOT, 'tsconfig.spec.json'));
+      expect(config.files).toEqual(included.map((file) => join(APP_ROOT, file)));
+      expect(config.include).toEqual(['src/app/**/*.d.ts', 'src/types/**/*.d.ts', 'src/test-providers.ts'].map((pattern) => join(APP_ROOT, pattern)));
       expect(options).toMatchObject({ cwd: APP_ROOT, shell: false, stdio: ['inherit', 'pipe', 'inherit'] });
       expect(process.exitCode).toBe(7);
       expect(write).toHaveBeenCalled();
@@ -188,6 +201,10 @@ describe('shard CLI', () => {
       await run({ error: new Error('Failed to start yarn') });
       expect(process.exitCode).toBe(1);
       expect(errorLog).toHaveBeenCalledWith(expect.stringContaining('Failed to start yarn'));
+
+      // Every run, including the failed, killed and unspawnable ones, removed its temp tsconfig.
+      expect(tsConfigs).toHaveLength(7);
+      expect(tsConfigs.filter(({ path }) => existsSync(dirname(path)))).toEqual([]);
     } finally {
       process.argv = argv;
       process.exitCode = exitCode;

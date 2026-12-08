@@ -3,15 +3,19 @@
 // SPDX-License-Identifier: MIT
 
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import ts from 'typescript';
 
 import { createAppTestShards, discoverSpecs, parseShard } from './lib/app-test-shards.mjs';
 import { budgetBlocks, checkSpecBudget, formatViolation } from './lib/check-spec-budget.mjs';
 import { attachSpecPaths, missingSpecs, parseVitestFileLines } from './lib/spec-timings.mjs';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const SPEC_GLOB = 'src/app/**/*.spec.ts';
 
 try {
   const [value, ...options] = process.argv.slice(2);
@@ -25,7 +29,7 @@ try {
   // discovery update, not a green CI run that silently leaves new patterns untested.
   if (
     target.builder !== '@angular/build:unit-test' ||
-    JSON.stringify(target.options.include) !== JSON.stringify(['src/app/**/*.spec.ts']) ||
+    JSON.stringify(target.options.include) !== JSON.stringify([SPEC_GLOB]) ||
     (target.options.exclude?.length ?? 0) > 0 ||
     target.defaultConfiguration
   ) {
@@ -41,7 +45,14 @@ try {
   if (options.includes('--list')) {
     console.log(selected.join('\n'));
   } else {
-    const { status, output } = await runShard(selected, `${index}/${count}`);
+    const tsConfigDir = writeShardTsConfig(target.options.tsConfig, selected);
+    let result;
+    try {
+      result = await runShard(selected, `${index}/${count}`, join(tsConfigDir, 'tsconfig.json'));
+    } finally {
+      rmSync(tsConfigDir, { recursive: true, force: true });
+    }
+    const { status, output } = result;
     // Only a completed run has timings to check. A compile error or crash already fails the
     // shard, and checking its output would wrongly blame the timing parser.
     if (status !== 0) console.error('[test:app] Spec runtime budget not checked: the test run did not complete successfully.');
@@ -54,14 +65,40 @@ try {
 }
 
 /**
+ * Writes a tsconfig to a temp directory that extends the test target's config but lists only this
+ * shard's specs (#6789). Every other entry of the base `include` (the .d.ts globs and the providers
+ * file) carries over. Without this, Angular analyzes all app specs in every shard. Returns the directory.
+ */
+function writeShardTsConfig(baseName, selected) {
+  const base = join(APP_ROOT, baseName);
+  const { config, error } = ts.readConfigFile(base, ts.sys.readFile);
+  if (error) throw new Error(`Could not read ${baseName}: ${ts.flattenDiagnosticMessageText(error.messageText, '\n')}`);
+  if (config.files || !config.include?.includes(SPEC_GLOB)) {
+    throw new Error(`${baseName} no longer includes ${SPEC_GLOB} without files; update the shard tsconfig to match.`);
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'lfx-one-shard-'));
+  // The config lives outside the app, so every path is absolute.
+  const shardConfig = {
+    extends: base,
+    files: selected.map((file) => join(APP_ROOT, file)),
+    // Always set: an omitted include is inherited from the base and brings every spec back.
+    include: config.include.filter((pattern) => pattern !== SPEC_GLOB).map((pattern) => join(APP_ROOT, pattern)),
+  };
+  writeFileSync(join(dir, 'tsconfig.json'), `${JSON.stringify(shardConfig, null, 2)}\n`);
+  return dir;
+}
+
+/**
  * Keep Angular compilation and TestBed initialization; plain Vitest cannot run these specs.
  * Stdout is mirrored live and kept, so the per-file timing lines can be checked afterwards.
  */
-function runShard(selected, label) {
+function runShard(selected, label, tsConfig) {
   return new Promise((resolvePromise, reject) => {
     // Piping stdout would otherwise turn colours off for a developer running a shard locally.
     const env = process.stdout.isTTY && !('FORCE_COLOR' in process.env) ? { ...process.env, FORCE_COLOR: '1' } : process.env;
-    const child = spawn('yarn', ['test:app', '--watch=false', ...selected.map((file) => `--include=${file}`)], {
+    // The builder joins tsConfig onto the workspace root, so it has to be relative.
+    const args = ['test:app', '--watch=false', `--ts-config=${relative(APP_ROOT, tsConfig)}`, ...selected.map((file) => `--include=${file}`)];
+    const child = spawn('yarn', args, {
       cwd: APP_ROOT,
       env,
       stdio: ['inherit', 'pipe', 'inherit'],
