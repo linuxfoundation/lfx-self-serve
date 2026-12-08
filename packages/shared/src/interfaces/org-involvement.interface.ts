@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { OrgLensRowOrganization } from './org-memberships.interface';
 import type { OrgLensRollUpCoverage, OrgRollUpSetOrg } from './org-selector.interface';
 
 export interface OrgOverviewFamilyScope {
@@ -8,6 +9,11 @@ export interface OrgOverviewFamilyScope {
   readonly members: readonly OrgRollUpSetOrg[];
   readonly organizations: readonly OrgRollUpSetOrg[];
   readonly coverage: OrgLensRollUpCoverage;
+}
+
+export interface OrgOverviewRollUpFields {
+  organizations?: OrgLensRowOrganization[];
+  rollUp?: OrgLensRollUpCoverage;
 }
 
 /** Foundation entry in the org foundation coverage response. */
@@ -26,7 +32,7 @@ export interface OrgFoundationCoverageResponse {
 }
 
 /** GET /api/analytics/org-involvement-contributors-monthly — active contributors in all projects (lfx-self-serve#4694). */
-export interface OrgInvolvementContributorsMonthlyResponse {
+export interface OrgInvolvementContributorsMonthlyResponse extends OrgOverviewRollUpFields {
   accountId: string;
   /** `null` when the headline could not be read (a CDP company's table missing or failing); never a 0 that was not measured. */
   totalActiveContributors: number | null;

@@ -173,7 +173,7 @@ router.get(
 router.get(
   '/org-involvement-contributors-monthly',
   cdpOverviewByAccountIdParam((req, res, next) => cdpOverviewController.contributorsMonthly(req, res, next)),
-  overviewRollUpByAccountIdParam(),
+  overviewRollUpByAccountIdParam((req, res, next) => analyticsController.orgFamilyContributorsMonthly(req, res, next)),
   requireOrgAnalyticsAccessAllowingEmployeeView,
   (req, res, next) => analyticsController.orgContributorsMonthly(req, res, next)
 );
