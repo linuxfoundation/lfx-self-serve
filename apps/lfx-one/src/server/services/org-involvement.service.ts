@@ -13,6 +13,7 @@ import {
 } from '@lfx-one/shared';
 import {
   DEFAULT_ORG_COMMIT_FILTERS,
+  DEFAULT_ORG_EVENTS_PARTICIPATION,
   DEFAULT_ORG_SCOPE,
   DEFAULT_ORG_TEAM_MEMBERS,
   ORG_CONTRIBUTORS_MONTHLY_EXCLUDING_COLUMN,
@@ -26,6 +27,7 @@ import {
 } from '@lfx-one/shared/constants';
 import type {
   OrgEventAttendanceMonthlyRow,
+  OrgFamilyEventAttendanceMonthlyRow,
   OrgLensRowOrganization,
   OrgOverviewFamilyScope,
   OrgOverviewRollUpFields,
@@ -35,6 +37,7 @@ import type {
 import { orgRollUpRootUid } from '@lfx-one/shared/utils/org-lens-url.utils';
 
 import { orgContributorsActivityPredicate } from '../helpers/org-contributors-sql.helper';
+import { orgEventsAttendeePredicate, orgEventsRangeWindow, orgEventsSpeakerPredicate } from '../helpers/org-events-filters.helper';
 import { orgMaintainerRoleOverlap, readMaintainerRoles } from '../helpers/org-maintainer-roles-sql.helper';
 import { orgProjectScopePredicate } from '../helpers/org-project-scope-sql.helper';
 import { groupAccountsByOrgScope, orgScopeColumn, orgScopeRowPredicate, readOrgLensFamilyOrgScopes, resolveOrgScope } from '../helpers/org-scope.helper';
@@ -189,6 +192,31 @@ export class OrgInvolvementService {
       () => this.fetchEventAttendanceMonthly(accountId),
       OrgInvolvementService.hasAccountId
     );
+  }
+
+  public async getFamilyEventAttendanceMonthly(scope: OrgOverviewFamilyScope): Promise<OrgInvolvementEventAttendanceMonthlyResponse> {
+    const companies = OrgInvolvementService.memberAccountIds(scope);
+    const familyAccountId = orgRollUpRootUid(scope.rollUpKey);
+    if (companies.length === 0 || familyAccountId === null) {
+      return {
+        accountId: scope.rollUpKey,
+        accountName: '',
+        totalAttended: 0,
+        totalSpeakers: 0,
+        attendeesMonthlyData: [],
+        speakersMonthlyData: [],
+        monthlyLabels: [],
+        ...OrgInvolvementService.rollUpFields(scope),
+      };
+    }
+    const response = await withOrgCache(
+      scope.rollUpKey,
+      `events-family:v1:${OrgInvolvementService.digest(companies)}`,
+      VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
+      () => this.fetchFamilyEventAttendanceMonthly(scope.rollUpKey, familyAccountId, companies),
+      OrgInvolvementService.hasAccountId
+    );
+    return { ...response, ...OrgInvolvementService.rollUpFields(scope) };
   }
 
   // Rejects a corrupt/legacy entry (degrade to a miss); every response in this service carries `accountId`.
@@ -574,6 +602,48 @@ export class OrgInvolvementService {
       attendeesMonthlyData: result.rows.map((row) => row.ATTENDEES_ALL_VERIFIED || 0),
       speakersMonthlyData: result.rows.map((row) => row.SPEAKERS_VERIFIED || 0),
       monthlyLabels: result.rows.map((row) => formatMonthLabel(row.MONTH_START_DATE)),
+    };
+  }
+
+  private async fetchFamilyEventAttendanceMonthly(
+    rollUpKey: string,
+    familyAccountId: string,
+    companies: readonly string[]
+  ): Promise<OrgInvolvementEventAttendanceMonthlyResponse> {
+    const query = `
+      WITH participants AS (
+        SELECT
+          DATE_TRUNC('MONTH', EVENT_DATE)::DATE AS MONTH_START_DATE,
+          CROSS_ACCOUNT_PARTICIPANT_REF AS PARTICIPANT,
+          ${orgEventsAttendeePredicate(DEFAULT_ORG_EVENTS_PARTICIPATION)} AS IS_ATTENDEE,
+          ${orgEventsSpeakerPredicate()} AS IS_SPEAKER
+        FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_EVENT_PARTICIPATION
+        WHERE ACCOUNT_ID IN (${companies.map(() => '?').join(', ')})
+          AND FAMILY_ACCOUNT_ID = ?
+          AND EVENT_DATE < CURRENT_DATE()
+          ${orgEventsRangeWindow('EVENT_DATE', ORG_LENS_DEFAULT_TIME_RANGE)}
+      )
+      SELECT
+        p.MONTH_START_DATE,
+        COUNT(DISTINCT IFF(p.IS_ATTENDEE, p.PARTICIPANT, NULL)) AS ATTENDEES,
+        COUNT(DISTINCT IFF(p.IS_SPEAKER, p.PARTICIPANT, NULL)) AS SPEAKERS,
+        (SELECT COUNT(DISTINCT IFF(IS_ATTENDEE, PARTICIPANT, NULL)) FROM participants) AS TOTAL_ATTENDEES,
+        (SELECT COUNT(DISTINCT IFF(IS_SPEAKER, PARTICIPANT, NULL)) FROM participants) AS TOTAL_SPEAKERS
+      FROM participants AS p
+      GROUP BY p.MONTH_START_DATE
+      ORDER BY p.MONTH_START_DATE ASC
+    `;
+
+    const { rows } = await this.snowflakeService.execute<OrgFamilyEventAttendanceMonthlyRow>(query, [...companies, familyAccountId]);
+
+    return {
+      accountId: rollUpKey,
+      accountName: '',
+      totalAttended: rows[0]?.TOTAL_ATTENDEES ?? 0,
+      totalSpeakers: rows[0]?.TOTAL_SPEAKERS ?? 0,
+      attendeesMonthlyData: rows.map((row) => row.ATTENDEES ?? 0),
+      speakersMonthlyData: rows.map((row) => row.SPEAKERS ?? 0),
+      monthlyLabels: rows.map((row) => formatMonthLabel(row.MONTH_START_DATE)),
     };
   }
 }

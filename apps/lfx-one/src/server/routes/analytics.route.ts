@@ -187,7 +187,7 @@ router.get(
 router.get(
   '/org-involvement-event-attendance-monthly',
   cdpOverviewByAccountIdParam((req, res, next) => cdpOverviewController.eventAttendanceMonthly(req, res, next)),
-  overviewRollUpByAccountIdParam(),
+  overviewRollUpByAccountIdParam((req, res, next) => analyticsController.orgFamilyEventAttendanceMonthly(req, res, next)),
   requireOrgAnalyticsAccessAllowingEmployeeView,
   (req, res, next) => analyticsController.orgEventAttendanceMonthly(req, res, next)
 );

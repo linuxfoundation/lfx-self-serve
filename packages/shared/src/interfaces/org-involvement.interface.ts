@@ -54,7 +54,7 @@ export interface OrgInvolvementMaintainersMonthlyResponse extends OrgOverviewRol
 }
 
 /** GET /api/analytics/org-involvement-event-attendance-monthly — cross-foundation event attendance (12-month window). */
-export interface OrgInvolvementEventAttendanceMonthlyResponse {
+export interface OrgInvolvementEventAttendanceMonthlyResponse extends OrgOverviewRollUpFields {
   accountId: string;
   accountName: string;
   /** Distinct people who registered or attended foundation events over the window — NOT the sum of the monthly points. */
