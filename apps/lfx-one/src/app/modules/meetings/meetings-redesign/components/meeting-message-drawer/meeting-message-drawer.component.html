@@ -36,6 +36,7 @@
         placeholder="Write your message"
         ariaLabelledBy="meeting-message-body-label"
         [editorStyle]="{ minHeight: '200px' }"
+        [toolbarButtons]="toolbarButtons"
         dataTest="meeting-message-body" />
       @if (bodyError()) {
         <p class="text-[13px] text-red-600" role="alert" data-testid="meeting-message-body-error">{{ bodyError() }}</p>

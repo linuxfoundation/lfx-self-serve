@@ -7,7 +7,7 @@ import { Component, computed, DestroyRef, inject, linkedSignal, Signal, signal, 
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import { environment } from '@environments/environment';
-import { MEETING_MESSAGE_BODY_MAX_LENGTH, MEETING_MESSAGE_SUBJECT_MAX_LENGTH } from '@lfx-one/shared/constants';
+import { MEETING_MESSAGE_BODY_MAX_LENGTH, MEETING_MESSAGE_EDITOR_TOOLBAR_BUTTONS, MEETING_MESSAGE_SUBJECT_MAX_LENGTH } from '@lfx-one/shared/constants';
 import { RenderedEmail, SendMeetingMessageRequest } from '@lfx-one/shared/interfaces';
 import { MeetingMessageOccurrenceOption } from '@lfx-one/shared/interfaces/meeting-message-redesign.interface';
 import { renderMeetingMessageEmail, sanitizeMeetingMessageHtml } from '@lfx-one/shared/utils';
@@ -82,6 +82,7 @@ export class MeetingMessageDrawerComponent {
   private readonly subjectEdited = signal(false);
 
   protected readonly subjectMax = MEETING_MESSAGE_SUBJECT_MAX_LENGTH;
+  protected readonly toolbarButtons = MEETING_MESSAGE_EDITOR_TOOLBAR_BUTTONS;
   /** Prefilled from the chosen date, and again when the date changes until the organizer edits it. */
   protected readonly subject: WritableSignal<string> = this.initSubject();
   private readonly body: Signal<string> = toSignal(this.form.controls.body.valueChanges, { initialValue: '' });
@@ -176,13 +177,17 @@ export class MeetingMessageDrawerComponent {
   private initPreview(): Signal<RenderedEmail> {
     return computed(() => {
       const occurrence = this.state.occurrence();
-      return renderMeetingMessageEmail({
-        subject: this.subject().trim(),
-        body_html: sanitizeMeetingMessageHtml(this.body()),
-        organizer_name: this.organizerName(),
-        organizer_email: this.organizerEmail(),
-        meeting: this.includeDetails() && occurrence ? getMeetingMessagePreviewDetails(this.state.data.meeting, occurrence, environment.urls.home) : null,
-      });
+      return renderMeetingMessageEmail(
+        {
+          subject: this.subject().trim(),
+          body_html: sanitizeMeetingMessageHtml(this.body()),
+          organizer_name: this.organizerName(),
+          organizer_email: this.organizerEmail(),
+          meeting: this.includeDetails() && occurrence ? getMeetingMessagePreviewDetails(this.state.data.meeting, occurrence, environment.urls.home) : null,
+        },
+        undefined,
+        { include_logo: false }
+      );
     });
   }
 

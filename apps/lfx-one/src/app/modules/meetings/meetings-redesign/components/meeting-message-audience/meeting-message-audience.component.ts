@@ -24,8 +24,8 @@ import { MeetingMessageAudienceState } from '../meeting-message-drawer/meeting-m
 export class MeetingMessageAudienceComponent {
   protected readonly state = inject(MeetingMessageAudienceState);
 
-  /** Shown under the chip when the audience is empty, e.g. "Choose at least one group of guests". */
-  public readonly emptyHint = input('Choose at least one group of guests');
+  /** Shown under the chip when the audience is empty, e.g. "No guests match this selection". */
+  public readonly emptyHint = input('No guests match this selection');
 
   /** "All guests · 653"; the label alone while the roster loads. */
   protected readonly chipText: Signal<string> = computed(() => (this.state.ready() ? `${this.state.label()} · ${this.state.count()}` : this.state.label()));

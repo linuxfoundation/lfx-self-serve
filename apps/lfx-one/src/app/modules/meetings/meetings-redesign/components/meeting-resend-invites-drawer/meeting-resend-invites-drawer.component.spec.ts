@@ -101,7 +101,7 @@ describe('MeetingResendInvitesDrawerComponent', () => {
 
     overlay.querySelector<HTMLInputElement>('[data-testid="meeting-message-audience-response-pending"] input')?.click();
     await fixture.whenStable();
-    expect(query('meeting-message-audience-empty')?.textContent?.trim()).toBe('Choose at least one group of guests');
+    expect(query('meeting-message-audience-empty')?.textContent?.trim()).toBe('No guests match this selection');
     expect(query('meeting-resend-invites-send')?.querySelector('button')?.disabled).toBe(true);
 
     overlay.querySelector<HTMLInputElement>('[data-testid="meeting-message-audience-response-accepted"] input')?.click();
