@@ -177,7 +177,7 @@ Infrastructure services that don't map to a single HTTP boundary:
 - **`etag.service.ts`** — ETag-based optimistic concurrency control for CRUD resources.
 - **`launchdarkly-server.service.ts`** — lazy singleton LaunchDarkly Node SDK client for per-user flag evaluation on the server (needs `LD_SDK_KEY`; fails closed to the caller's default).
 - **`persona-detection.service.ts` / `persona-enrichment.service.ts`** — persona classification used by the lens system.
-- **`auth0.service.ts`, `supabase.service.ts`, `cdp.service.ts`, `credly.service.ts`, `ti.service.ts`** — third-party integrations (authentication, profile email, analytics, badging).
+- **`auth0.service.ts`, `cdp.service.ts`, `credly.service.ts`, `ti.service.ts`** — third-party integrations (authentication, analytics, badging).
 
 ### Errors
 

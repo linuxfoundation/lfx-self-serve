@@ -386,12 +386,6 @@ environment:
   PCC_AUTH0_SECRET:
     value:
 
-  SUPABASE_URL:
-    value:
-
-  POSTGRES_API_KEY:
-    value:
-
   M2M_AUTH_CLIENT_ID:
     value:
 
