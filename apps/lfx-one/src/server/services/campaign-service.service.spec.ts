@@ -7014,6 +7014,29 @@ describe('CampaignServiceClient.listGoogleAdsUserLists', () => {
   });
 });
 
+describe('CampaignServiceClient.listGoogleAdsSharedNegativeKeywordLists', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's shared negative keyword list read with no query or body", async () => {
+    const lists = { account_id: '1234567890', lists: [], list_count: 0, truncated: false };
+    proxyRequest.mockResolvedValueOnce(lists);
+
+    const result = await new CampaignServiceClient().listGoogleAdsSharedNegativeKeywordLists(req, 'lf/ai');
+
+    expect(result).toBe(lists);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/google-ads/shared-negative-keyword-lists', 'GET');
+  });
+
+  it('refuses an empty project without calling the proxy', async () => {
+    const caught = await new CampaignServiceClient().listGoogleAdsSharedNegativeKeywordLists(req, '').catch((e: unknown) => e);
+
+    expect(caught).toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
 describe('CampaignServiceClient.listMetaCustomAudiences', () => {
   const audiences = { account_id: 'act_100000001', audiences: [], audience_count: 0, truncated: false };
 

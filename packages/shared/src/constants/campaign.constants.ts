@@ -6564,6 +6564,8 @@ export const GOOGLE_CUTOVER_ONLY_CREATE_FIELDS = [
   { field: 'path2', label: 'display path 2' },
   { field: 'additionalSearchAds', label: 'additional search ads' },
   { field: 'negativeKeywords', label: 'negative keywords' },
+  // The account's shared negative keyword lists (#6837), attached on the Search cascade alone.
+  { field: 'sharedNegativeKeywordLists', label: 'shared negative keyword lists' },
   // `false` asks for nothing (Google Search only), like an empty list: see `unservedGoogleCriteriaField`.
   { field: 'searchPartners', label: 'Search partners' },
   // Display placement exclusions (#462), judged in `validateDisplayTargeting`.
@@ -6834,6 +6836,30 @@ export const GOOGLE_ADS_MAX_PLACEMENT_DOMAIN_BYTES = 253;
  * lists now go (linuxfoundation/lfx-v2-campaign-service#525).
  */
 export const GOOGLE_CHANNELS_WITH_AUDIENCE_SEGMENTS = ['search'] as const;
+
+/**
+ * The channels that attach shared negative keyword lists (#6837): Search alone. Upstream refuses a non-empty
+ * `sharedNegativeKeywordLists` on every other channel rather than dropping it
+ * (`internal/platform/googleads/shared_negative_lists.go` `validateSharedNegativeKeywordLists`).
+ */
+export const GOOGLE_CHANNELS_WITH_SHARED_NEGATIVE_KEYWORD_LISTS = ['search'] as const;
+
+/** Upstream's cap on the DISTINCT shared negative keyword lists one Search campaign attaches (`maxSharedNegativeKeywordLists`). */
+export const GOOGLE_ADS_MAX_SHARED_NEGATIVE_KEYWORD_LISTS = 20;
+
+/**
+ * The error `code` (HTTP 403) of a shared negative keyword list read refused because the caller does not hold
+ * `global_marketing_ops` on the project (#6837). The account is shared, so the read lists every foundation's lists.
+ */
+export const GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_CODE = 'GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED';
+/** The user-facing message of that refusal. */
+export const GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_MESSAGE =
+  "This Google Ads account's shared negative keyword lists can only be listed by the LF marketing team, because every foundation shares one Google Ads account.";
+/** The error `code` (HTTP 503) of that read when the caller's access could not be verified. Nothing was read. */
+export const GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_CODE = 'GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE';
+/** The user-facing message of that refusal. */
+export const GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_MESSAGE =
+  'Your access to the Google Ads shared negative keyword lists could not be verified. Try again in a few minutes.';
 
 /**
  * Upstream's own bound on a Google Ads audience segment list (`targeting.go`'s

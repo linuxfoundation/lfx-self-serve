@@ -2964,6 +2964,8 @@
           [pathsError]="googleSearchPathsError()"
           [adsError]="googleAdditionalSearchAdsError()"
           [negativeKeywordsError]="googleNegativeKeywordsError()" />
+        <!-- The account's shared negative keyword lists (#6837). The picker shows only when the read answers. -->
+        <lfx-google-shared-negative-lists-picker [projectSlug]="activeFoundationSlug()" [(selected)]="googleSharedNegativeKeywordLists" />
       }
       @if (googleSearchAdsWithheldMessage(); as warning) {
         <p class="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="implementation-google-search-ads-withheld">

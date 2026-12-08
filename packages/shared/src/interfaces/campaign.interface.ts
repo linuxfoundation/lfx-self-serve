@@ -5217,6 +5217,41 @@ export interface GoogleUserListTypeFilterView<T> {
   lists: T[];
 }
 
+/**
+ * One shared negative keyword list on the Google Ads account a create uses (#6837), camel-cased. `resourceName` is the
+ * `customers/{customerId}/sharedSets/{id}` form `sharedNegativeKeywordLists` accepts; `memberCount` is how many keywords
+ * the list holds, `null` when Google reported none.
+ */
+export interface GoogleAdsSharedNegativeKeywordList {
+  resourceName: string;
+  id: string;
+  name: string;
+  memberCount: number | null;
+}
+
+/** The shared negative keyword list read: the account it came from, its lists sorted by name, and whether more exist. */
+export interface GoogleAdsSharedNegativeKeywordListsResult {
+  accountId: string;
+  lists: GoogleAdsSharedNegativeKeywordList[];
+  truncated: boolean;
+}
+
+/** One row of the Search campaign's shared negative keyword list picker: the list's resource name and its label. */
+export interface GoogleSharedNegativeKeywordListPickerOption {
+  resourceName: string;
+  label: string;
+}
+
+/**
+ * Where the shared negative keyword list picker stands (#6837). Only `loaded` shows the picker: any other state,
+ * a refused or unserved read included, shows nothing.
+ */
+export interface GoogleSharedNegativeKeywordListPickerState {
+  status: 'idle' | 'loading' | 'loaded' | 'unavailable';
+  options: GoogleSharedNegativeKeywordListPickerOption[];
+  truncated: boolean;
+}
+
 /** The user list read: the account it came from, its lists sorted by name, and whether more exist than were returned. */
 export interface GoogleAdsUserListsResult {
   accountId: string;
@@ -6991,6 +7026,14 @@ export interface CampaignCreateRequest {
    */
   campaignAudienceSegments?: string[];
   /**
+   * The account's existing shared negative keyword lists to attach to the Search campaign, as full
+   * resource names (`customers/{customerId}/sharedSets/{id}`), dispatched as
+   * `googleAdsConfig.sharedNegativeKeywordLists` (linuxfoundation/lfx-v2-campaign-service#477, #536, #548).
+   * Omitted when empty. SEARCH ONLY, at most `GOOGLE_ADS_MAX_SHARED_NEGATIVE_KEYWORD_LISTS` distinct lists;
+   * repeats are collapsed. Needs `global_marketing_ops` on the project, which campaign-service checks (#6837).
+   */
+  sharedNegativeKeywordLists?: string[];
+  /**
    * The Google campaign's call extensions — a phone number shown with the text ad.
    *
    * Omitted when empty, on the same rule as {@link callouts}, and SEARCH ONLY
@@ -7969,6 +8012,30 @@ export interface CampaignServiceMetaLeadForms {
   page_id: string;
   forms: CampaignServiceMetaLeadForm[];
   form_count: number;
+}
+
+/**
+ * One element of campaign-service's shared negative keyword list read (`google-ads-shared-negative-keyword-list`,
+ * linuxfoundation/lfx-v2-campaign-service#715). `member_count` is absent when Google sent none.
+ */
+export interface CampaignServiceGoogleAdsSharedNegativeKeywordList {
+  resource_name: string;
+  id: string;
+  name: string;
+  member_count?: number;
+  status: string;
+}
+
+/**
+ * campaign-service `GET /projects/{project_id}/google-ads/shared-negative-keyword-lists` (`global_marketing_ops` on the
+ * project; linuxfoundation/lfx-v2-campaign-service#715): the account's ENABLED negative keyword lists, sorted by name,
+ * at most 500.
+ */
+export interface CampaignServiceGoogleAdsSharedNegativeKeywordLists {
+  account_id: string;
+  lists: CampaignServiceGoogleAdsSharedNegativeKeywordList[];
+  list_count: number;
+  truncated: boolean;
 }
 
 /** campaign-service `GET /projects/{project_id}/google-ads/user-lists` (`global_marketing_ops` on the project; linuxfoundation/lfx-v2-campaign-service#508). */

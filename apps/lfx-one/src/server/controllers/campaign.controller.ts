@@ -11,6 +11,11 @@ import { campaignSurveySourceTextTooLong, deriveNewsletterSlug, normalizeSponsor
 import { campaignMonitorScope, withAccountWideSystemAccountRead, withRecordedProjects } from '@lfx-one/shared/utils/campaign-monitor-scope.utils';
 import { withRelatedMatches } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import { googleCampaignConventionName } from '@lfx-one/shared/utils/campaign-google-name.utils';
+import {
+  googleSharedNegativeKeywordListsPayload,
+  googleSharedNegativeKeywordListsRefusal,
+  isGoogleSharedNegativeKeywordListResourceName,
+} from '@lfx-one/shared/utils/campaign-google-shared-negative-lists.utils';
 import { twitterTweetTextError } from '@lfx-one/shared/utils/campaign-twitter.utils';
 import { resolveLinkedInTargetingProfileId, roundUsdToCentsLikeGo } from '@lfx-one/shared/utils/campaign-linkedin.utils';
 import { correctLinkedInGeoTargets, linkedInConfigKeyRefusal } from '@lfx-one/shared/utils/campaign-linkedin-config.utils';
@@ -178,6 +183,7 @@ import type {
   GoogleAdsConversionActionsResult,
   GoogleAdsAudienceReadType,
   GoogleAdsAudiencesResult,
+  GoogleAdsSharedNegativeKeywordListsResult,
   GoogleAdsUserListsResult,
   TwitterAdsAccountOption,
   TwitterAdsAccountsResult,
@@ -346,6 +352,10 @@ import {
   GOOGLE_PERFORMANCE_MAX_SEARCH_THEMES_NEED_CREATIVE_REFUSAL,
   GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_REFUSAL,
   GOOGLE_SEARCH_AD_GROUP_NAME,
+  GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_CODE,
+  GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_MESSAGE,
+  GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_CODE,
+  GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_MESSAGE,
   GOOGLE_USER_LISTS_ACCESS_UNAVAILABLE_CODE,
   GOOGLE_USER_LISTS_ACCESS_UNAVAILABLE_MESSAGE,
   GOOGLE_USER_LISTS_RESTRICTED_CODE,
@@ -1057,6 +1067,41 @@ export class CampaignController {
                   path: req.path,
                   clientMessage: GOOGLE_AUDIENCE_SEGMENTS_ACCESS_UNAVAILABLE_MESSAGE,
                 })
+          );
+          return;
+        }
+      }
+      // Shared negative keyword lists (#6837) on the same terms: each names a shared set on the one shared LF account,
+      // so campaign-service attaches them only for `global_marketing_ops` on the path project (`GoogleAdsMarketingOpsInputs`,
+      // `sharedNegativeKeywordLists`, linuxfoundation/lfx-v2-campaign-service#477). Counted as the segments are: any value but
+      // an absent, null or empty list, a malformed one included, so a shape refusal is never a probe.
+      if (googleImplied && carriesList(body?.sharedNegativeKeywordLists as unknown)) {
+        const access = await this.googleMarketingOpsAccess(
+          req,
+          projectSlug,
+          'check_google_shared_negative_keyword_lists_access',
+          'shared negative keyword lists'
+        );
+        if (access !== 'granted') {
+          next(
+            access === 'denied'
+              ? new AuthorizationError(GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_MESSAGE, {
+                  operation: 'campaign_create',
+                  service: 'campaign_controller',
+                  path: req.path,
+                  code: GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_CODE,
+                })
+              : new MicroserviceError(
+                  GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_MESSAGE,
+                  503,
+                  GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_CODE,
+                  {
+                    operation: 'campaign_create',
+                    service: 'campaign_controller',
+                    path: req.path,
+                    clientMessage: GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_MESSAGE,
+                  }
+                )
           );
           return;
         }
@@ -2435,6 +2480,18 @@ export class CampaignController {
         const refusal = this.googleCampaignAudienceSegmentsRefusal(body, rawCampaignSegments, googleChannel);
         if (refusal !== null) {
           next(ServiceValidationError.forField('campaignAudienceSegments', refusal, { operation: 'campaign_create', service: 'campaign_controller' }));
+          return;
+        }
+      }
+
+      // The Search campaign's shared negative keyword lists (#6837), in `validateSharedNegativeKeywordLists`' order
+      // (`internal/platform/googleads/shared_negative_lists.go`): the decode, nothing for an empty list, the Search-only
+      // fence, each entry, then the cap on the distinct lists. The account match and the list's type are upstream's.
+      const rawSharedNegativeLists = body?.sharedNegativeKeywordLists as unknown;
+      if (cutoverOn && platforms.includes('google-ads') && rawSharedNegativeLists !== undefined && rawSharedNegativeLists !== null) {
+        const refusal = googleSharedNegativeKeywordListsRefusal(rawSharedNegativeLists, typeof googleChannel === 'string' ? googleChannel : null);
+        if (refusal !== null) {
+          next(ServiceValidationError.forField('sharedNegativeKeywordLists', refusal, { operation: 'campaign_create', service: 'campaign_controller' }));
           return;
         }
       }
@@ -5041,6 +5098,85 @@ export class CampaignController {
         truncated: payload.truncated === true,
       };
       logger.success(req, operation, startTime, { count: result.userLists.length, truncated: result.truncated });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * The ENABLED shared negative keyword lists on the Google Ads account a create for this project uses, for the
+   * Implement tab's Search picker (#6837), camel-cased. Like the user list read, the account is shared, so it is
+   * answered on `global_marketing_ops` on the project, the relation campaign-service checks first
+   * (linuxfoundation/lfx-v2-campaign-service#715): a coded 403 when refused, a coded 503 when the check cannot be made,
+   * both before any upstream call. Answers 404, as if it were not mounted, while the campaign-service Google create
+   * road is off; campaign-service answers 404 itself until it serves the read. The tab shows no picker on any failure.
+   */
+  public async getGoogleAdsSharedNegativeKeywordLists(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'google_ads_shared_negative_keyword_lists';
+    if (!canCreateWithGoogleCriteria()) {
+      next(this.monitorDisabledError(operation));
+      return;
+    }
+    const projectSlug = this.requireMonitorProject(req, next, operation);
+    if (projectSlug === null) {
+      return;
+    }
+    const access = await this.googleMarketingOpsAccess(req, projectSlug, operation, 'the shared negative keyword list read');
+    if (access !== 'granted') {
+      next(
+        access === 'denied'
+          ? new AuthorizationError(GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_MESSAGE, {
+              operation,
+              service: 'campaign_controller',
+              path: req.path,
+              code: GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_CODE,
+            })
+          : new MicroserviceError(
+              GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_MESSAGE,
+              503,
+              GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_CODE,
+              {
+                operation,
+                service: 'campaign_controller',
+                path: req.path,
+                clientMessage: GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_MESSAGE,
+              }
+            )
+      );
+      return;
+    }
+    const startTime = logger.startOperation(req, operation, { viaCampaignService: true });
+
+    try {
+      const payload = await this.campaignServiceClient.listGoogleAdsSharedNegativeKeywordLists(req, projectSlug);
+      // `lists` is required upstream; reading its absence as an empty list would say the account has none.
+      if (!Array.isArray(payload?.lists)) {
+        throw new MicroserviceError('campaign-service returned an unreadable Google Ads shared negative keyword list read.', 502, 'BAD_GATEWAY', {
+          operation,
+          service: 'campaign_controller',
+        });
+      }
+      const result: GoogleAdsSharedNegativeKeywordListsResult = {
+        accountId: typeof payload.account_id === 'string' ? payload.account_id : '',
+        // A row whose resource name a create would refuse is dropped rather than offered; a repeat is offered once,
+        // since the picker keys its rows by it.
+        lists: payload.lists
+          .filter(
+            (l, i, all) =>
+              typeof l?.resource_name === 'string' &&
+              isGoogleSharedNegativeKeywordListResourceName(l.resource_name) &&
+              all.findIndex((other) => other?.resource_name === l.resource_name) === i
+          )
+          .map((l) => ({
+            resourceName: l.resource_name,
+            id: typeof l.id === 'string' ? l.id : '',
+            name: typeof l.name === 'string' && l.name.trim() !== '' ? l.name : l.resource_name,
+            memberCount: typeof l.member_count === 'number' && Number.isFinite(l.member_count) ? l.member_count : null,
+          })),
+        truncated: payload.truncated === true,
+      };
+      logger.success(req, operation, startTime, { count: result.lists.length, truncated: result.truncated });
       res.json(result);
     } catch (error) {
       next(error);
@@ -8551,6 +8687,8 @@ export class CampaignController {
       ...searchLanguages,
       ...audienceSegments,
       ...campaignAudienceSegments,
+      // Normalized only — `createCampaign` names every shared negative keyword list refusal first.
+      ...googleSharedNegativeKeywordListsPayload('search', Array.isArray(body?.sharedNegativeKeywordLists) ? body.sharedNegativeKeywordLists : []),
       ...callouts,
       ...sitelinks,
       ...structuredSnippets,
