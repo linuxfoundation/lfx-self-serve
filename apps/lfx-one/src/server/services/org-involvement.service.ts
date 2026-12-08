@@ -157,6 +157,28 @@ export class OrgInvolvementService {
     );
   }
 
+  public async getFamilyMaintainersMonthly(scope: OrgOverviewFamilyScope): Promise<OrgInvolvementMaintainersMonthlyResponse> {
+    const companies = OrgInvolvementService.memberAccountIds(scope);
+    const familyAccountId = orgRollUpRootUid(scope.rollUpKey);
+    if (companies.length === 0 || familyAccountId === null) {
+      return { accountId: scope.rollUpKey, maintainerRoles: 0, monthlyData: [], monthlyLabels: [], ...OrgInvolvementService.rollUpFields(scope) };
+    }
+    let degraded = false;
+    const response = await withOrgCache(
+      scope.rollUpKey,
+      `maintainer-roles-family:v1:${OrgInvolvementService.digest(companies)}`,
+      VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
+      async () => {
+        const fetched = await this.fetchFamilyMaintainersMonthly(scope.rollUpKey, familyAccountId, companies);
+        degraded = fetched.rolesMissing;
+        return fetched.response;
+      },
+      OrgInvolvementService.hasAccountId,
+      () => !degraded
+    );
+    return { ...response, ...OrgInvolvementService.rollUpFields(scope) };
+  }
+
   public async getEventAttendanceMonthly(accountId: string): Promise<OrgInvolvementEventAttendanceMonthlyResponse> {
     return withOrgCache(
       accountId,
@@ -436,6 +458,65 @@ export class OrgInvolvementService {
         monthlyLabels: (trend.value ?? []).map((row) => formatMonthLabel(row.METRIC_MONTH)),
       },
       rolesMissing: headline.value === null || trend.value === null || headline.teamMembersUnavailable || trend.teamMembersUnavailable,
+    };
+  }
+
+  private async fetchFamilyMaintainersMonthly(
+    rollUpKey: string,
+    familyAccountId: string,
+    companies: readonly string[]
+  ): Promise<{ response: OrgInvolvementMaintainersMonthlyResponse; rolesMissing: boolean }> {
+    const accountList = companies.map(() => '?').join(', ');
+    const overlap = orgMaintainerRoleOverlap(ORG_OVERVIEW_MAINTAINER_ROLES_RANGE);
+    const headlineQuery = `
+      SELECT COUNT(DISTINCT MEMBER_ID, SEGMENT_ID) AS MAINTAINER_ROLES
+      FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_MAINTAINER_ROLES
+      WHERE ACCOUNT_ID IN (${accountList})
+        AND FAMILY_ACCOUNT_ID = ?
+        AND ${overlap.sql}
+        ${orgProjectScopePredicate(DEFAULT_ORG_COMMIT_FILTERS.projectScope, 'IS_LF_PROJECT')}
+        ${orgTeamMembersPredicate(DEFAULT_ORG_TEAM_MEMBERS, 'IS_CDP_TEAM_MEMBER')}
+    `;
+    const trendQuery = `
+      WITH family_companies AS (
+        SELECT DISTINCT ACCOUNT_ID
+        FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_MAINTAINER_ROLE_MONTHS
+        WHERE ACCOUNT_ID IN (${accountList})
+          AND FAMILY_ACCOUNT_ID = ?
+      ),
+      months AS (
+        SELECT DISTINCT METRIC_MONTH
+        FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_MAINTAINER_ROLES_MONTHLY
+        WHERE ACCOUNT_ID IN (SELECT ACCOUNT_ID FROM family_companies)
+      )
+      SELECT m.METRIC_MONTH, COUNT(DISTINCT r.MEMBER_ID, r.SEGMENT_ID) AS ACTIVE_ROLES
+      FROM months AS m
+      LEFT JOIN ANALYTICS.PLATINUM_LFX_ONE.ORG_MAINTAINER_ROLE_MONTHS AS r
+        ON r.METRIC_MONTH = m.METRIC_MONTH
+        AND r.ACCOUNT_ID IN (SELECT ACCOUNT_ID FROM family_companies)
+        ${orgProjectScopePredicate(DEFAULT_ORG_COMMIT_FILTERS.projectScope, 'r.IS_LF_PROJECT')}
+        ${orgTeamMembersPredicate(DEFAULT_ORG_TEAM_MEMBERS, 'r.IS_CDP_TEAM_MEMBER')}
+      GROUP BY m.METRIC_MONTH
+      ORDER BY m.METRIC_MONTH ASC
+    `;
+
+    const [headline, trend] = await Promise.all([
+      readMaintainerRoles<OrgMaintainerRolesCountRow>(this.snowflakeService, 'ORG_MAINTAINER_ROLES', headlineQuery, [
+        ...companies,
+        familyAccountId,
+        ...overlap.binds,
+      ]),
+      readMaintainerRoles<OrgMaintainerRolesMonthlyRow>(this.snowflakeService, 'ORG_MAINTAINER_ROLE_MONTHS', trendQuery, [...companies, familyAccountId]),
+    ]);
+
+    return {
+      response: {
+        accountId: rollUpKey,
+        maintainerRoles: headline === null ? null : (headline[0]?.MAINTAINER_ROLES ?? 0),
+        monthlyData: (trend ?? []).map((row) => row.ACTIVE_ROLES ?? 0),
+        monthlyLabels: (trend ?? []).map((row) => formatMonthLabel(row.METRIC_MONTH)),
+      },
+      rolesMissing: headline === null || trend === null,
     };
   }
 

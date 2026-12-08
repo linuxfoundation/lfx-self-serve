@@ -180,7 +180,7 @@ router.get(
 router.get(
   '/org-involvement-maintainers-monthly',
   cdpOverviewByAccountIdParam((req, res, next) => cdpOverviewController.maintainersMonthly(req, res, next)),
-  overviewRollUpByAccountIdParam(),
+  overviewRollUpByAccountIdParam((req, res, next) => analyticsController.orgFamilyMaintainersMonthly(req, res, next)),
   requireOrgAnalyticsAccessAllowingEmployeeView,
   (req, res, next) => analyticsController.orgMaintainersMonthly(req, res, next)
 );
