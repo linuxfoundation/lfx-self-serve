@@ -233,8 +233,14 @@ describe('campaignPickedEditionFacts (#6851)', () => {
   const dated = (dates: string) => ({ name: 'KubeCon Europe', dates, slug: 'kubecon-cloudnativecon-europe' });
 
   it.each([
-    [{ name: 'KubeCon Europe', startDate: '2027-03-15' }, { name: 'KubeCon Europe', dates: '2027-03-15', slug: '' }],
-    [{ name: 'KubeCon Europe', startDate: ' 2027-03-15 ' }, { name: 'KubeCon Europe', dates: '2027-03-15', slug: '' }],
+    [
+      { name: 'KubeCon Europe', startDate: '2027-03-15' },
+      { name: 'KubeCon Europe', dates: '2027-03-15', slug: '' },
+    ],
+    [
+      { name: 'KubeCon Europe', startDate: ' 2027-03-15 ' },
+      { name: 'KubeCon Europe', dates: '2027-03-15', slug: '' },
+    ],
     [{ name: 'KubeCon Europe' }, null],
     [{ name: 'KubeCon Europe', startDate: '' }, null],
     [{ name: 'KubeCon Europe 2027', startDate: 'soon' }, null],

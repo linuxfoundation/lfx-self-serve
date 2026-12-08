@@ -3280,10 +3280,9 @@ export class PlanningTabComponent implements OnInit {
    * A loaded brief for another edition, reported as a miss (#6654, #6666). The URL lookup runs before
    * generation and cannot always know the edition being planned, but one that has already started cannot be
    * it, nor, once a brief has been generated or the event picked from the list (#6851), one naming another
-   * year; offering either to edit filed
-   * this edition's campaigns on it. The answer is judged when it arrives, so a late answer for another
-   * edition is a miss too and cannot bring back an offer a date correction has dropped. Event briefs
-   * only; the rule is `campaignBriefIsOtherEdition`.
+   * year; offering either to edit filed this edition's campaigns on it. The answer is judged when it
+   * arrives, so a late answer for another edition is a miss too and cannot bring back an offer a date
+   * correction has dropped. Event briefs only; the rule is `campaignBriefIsOtherEdition`.
    */
   private skipOtherEdition(result: CampaignBriefLoadResult, now: Date): CampaignBriefLoadResult {
     if (this.isSurvey() || this.isNewsletter() || result.status !== 'loaded' || result.brief === null) {
