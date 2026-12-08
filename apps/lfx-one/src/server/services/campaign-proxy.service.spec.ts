@@ -992,18 +992,21 @@ describe('CampaignProxyService Google extensions', () => {
 
   it('skips a filled page that repeats a drafted destination or label, and never fills an education brief (#6835 B7)', async () => {
     const event = 'https://events.example.com/kubecon-eu-2026';
-    // Keyed: the venue without its trailing slash and the co-located overview. Linked: the same venue page with the
-    // slash, and a second co-located page whose fill label repeats the keyed one.
-    const links = { venue_url: `${event}/attend/venue-travel`, colocated_url: `${event}/co-located-events/` };
-    const linked = [
-      links.venue_url,
-      `${event}/attend/venue-travel/`,
-      links.colocated_url,
-      `${event}/co-located-events/about-co-located-events/`,
-      `${event}/attend/visa-request/`,
-    ];
+    // Each guard has a case only it catches. The keyed agenda is a fragment of the schedule page the fill table also
+    // matches: a different href and label, the same destination. The keyed co-located page is one the fill table does
+    // not match, and the overview it does match is a different destination with the same label.
+    const links = { agenda_url: `${event}/program/schedule#day-one`, colocated_url: `${event}/co-located-events/schedule/` };
+    const linked = [links.agenda_url, `${event}/program/schedule/`, links.colocated_url, `${event}/co-located-events/`, `${event}/attend/visa-request/`];
     const html = `<html><body>${linked.map((href) => `<a href="${href}">link</a>`).join('')}</body></html>`;
-    const answer = JSON.stringify({ ...JSON.parse(payload), ...links, agenda_url: null, speakers_url: null });
+    const answer = JSON.stringify({
+      ...JSON.parse(payload),
+      speakers_url: null,
+      venue_url: null,
+      attend_url: null,
+      pricing_url: null,
+      faq_url: null,
+      ...links,
+    });
     const texts = async (programType?: 'education'): Promise<string[]> => {
       stubStream({ payload: answer, html });
       const events = await drain(
@@ -1019,8 +1022,8 @@ describe('CampaignProxyService Google extensions', () => {
       return ((events.find((e) => e.type === 'sitelinks')?.data ?? []) as { text: string }[]).map((s) => s.text);
     };
 
-    expect(await texts()).toEqual(['Venue & Travel', 'Co-located Events', 'Visa Letters']);
-    expect(await texts('education')).toEqual(['Training Details']);
+    expect(await texts()).toEqual(['View the Agenda', 'Co-located Events', 'Visa Letters']);
+    expect(await texts('education')).toEqual(['Course Outline']);
   });
 
   it('drops a sitelink that is the ad’s own registration page, one the page does not link, and a call for papers under another key (#6512, #6736)', async () => {
