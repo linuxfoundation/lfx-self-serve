@@ -716,6 +716,19 @@
             </button>
           }
         </div>
+        <!-- The Google campaign types the brief writes copy for (#6828). Search is always planned: it carries the
+             brief's keywords and targeting. -->
+        @if (isPlatformSelected('google-ads')) {
+          <fieldset class="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-4" data-testid="planning-google-types">
+            <legend class="mb-2 text-xs font-medium text-gray-700">Google campaign types</legend>
+            <lfx-ui-checkbox
+              label="Search (always planned: it carries the keywords and targeting)"
+              [checked]="true"
+              [disabled]="true"
+              data-testid="planning-google-type-search" />
+            <lfx-ui-checkbox label="Demand Gen" [(checked)]="planDemandGen" data-testid="planning-google-type-demand-gen" />
+          </fieldset>
+        }
       </div>
     }
 
@@ -1546,7 +1559,7 @@
               ariaLabel="Copy ad copy to clipboard"
               data-testid="planning-copy-ad-copy-btn" />
           </div>
-          <pre class="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 p-4 font-mono text-xs text-gray-800">{{ copyBuffer() }}</pre>
+          <pre class="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 p-4 font-mono text-xs text-gray-800">{{ briefCopyText() }}</pre>
         </div>
       }
 

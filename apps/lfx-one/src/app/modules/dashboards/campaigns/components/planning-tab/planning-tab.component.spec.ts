@@ -1708,6 +1708,29 @@ describe('PlanningTabComponent editing an existing brief', () => {
     await fixture.whenStable();
   };
 
+  // The stored copy holds a Search block only, so the Plan step's Google campaign types reopen as Search alone (#6828).
+  it('restores Search alone from a Search-only brief', async () => {
+    await openInEditor();
+
+    expect((fixture.componentInstance as unknown as { planDemandGen(): boolean }).planDemandGen()).toBe(false);
+  });
+
+  // Copy All copies the checked copy, not the raw stream the server's brief check has since trimmed (#6828).
+  it('copies the brief copy rather than the streamed text', async () => {
+    await openInEditor();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const internal = fixture.componentInstance as unknown as { copyBuffer: { set(v: string): void }; copyToClipboard(): void; briefCopyText(): string };
+    internal.copyBuffer.set('{"google_search":{},"google_display":{}}');
+
+    internal.copyToClipboard();
+    vi.unstubAllGlobals();
+
+    expect(writeText).toHaveBeenCalledWith(JSON.stringify(storedBrief.structuredCopy, null, 2));
+    // The raw-copy pane renders the same text, so what is shown and what is copied agree.
+    expect(internal.briefCopyText()).toBe(JSON.stringify(storedBrief.structuredCopy, null, 2));
+  });
+
   it('offers Open to edit beside Restore, and emits the offer with its provenance rather than proceeding', async () => {
     loadBrief.mockReturnValue(of({ status: 'loaded', brief: storedBrief, briefId: 'brief-123', etag: 'W/"v1"', approved: true }));
     internals().briefForm.controls['url'].setValue('https://events.example.com/kubecon-eu-2026');
@@ -2561,6 +2584,23 @@ describe('PlanningTabComponent delivery-type mode', () => {
     expect(generateBrief).toHaveBeenCalledTimes(1);
     expect(generateBrief.mock.calls[0][0]).toBe('foundation-a');
     expect(generateBrief.mock.calls[0][1].platforms).toEqual(['google-ads']);
+    expect(generateBrief.mock.calls[0][1].googleCampaignTypes).toEqual(['search', 'demand-gen']);
+  });
+
+  // The Plan step's Google campaign types (#6828): unticking Demand Gen plans Search alone.
+  it('sends Search alone once Demand Gen is unticked', async () => {
+    await build('paid-marketing');
+    fixture.detectChanges();
+    const demandGen = (fixture.nativeElement as HTMLElement).querySelector(
+      '[data-testid="planning-google-type-demand-gen"] [data-testid="ui-checkbox-input"]'
+    ) as HTMLInputElement;
+    demandGen.checked = false;
+    demandGen.dispatchEvent(new Event('change'));
+    fillRequiredFields();
+    (fixture.componentInstance as unknown as { generate(): void }).generate();
+    await fixture.whenStable();
+
+    expect(generateBrief.mock.calls[0][1].googleCampaignTypes).toEqual(['search']);
   });
 
   /**
