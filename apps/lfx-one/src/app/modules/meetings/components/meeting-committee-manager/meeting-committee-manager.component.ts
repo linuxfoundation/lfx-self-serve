@@ -59,6 +59,12 @@ export class MeetingCommitteeManagerComponent {
 
   // Inputs
   public readonly selectedCommittees: InputSignal<MeetingCommittee[]> = input<MeetingCommittee[]>([]);
+  /**
+   * The groups the meeting was saved with, kept offered however the selection changes.
+   * @description Separate from {@link selectedCommittees}, which follows the live form: unticking a group
+   * rewrites the form, so that input loses it too. Empty on a create.
+   */
+  public readonly savedCommitteeUids = input<readonly string[]>([]);
   public readonly form: InputSignal<FormGroup> = input.required<FormGroup>();
   public readonly committeeContext = input<Committee | null>(null);
   /**
@@ -439,9 +445,7 @@ export class MeetingCommitteeManagerComponent {
   }
 
   private initSelectableCommittees(): Signal<Committee[]> {
-    return computed(() =>
-      getSelectableMeetingCommittees(this.committeeOptions(), [...this.selectedCommitteeIds(), ...this.selectedCommittees().map((committee) => committee.uid)])
-    );
+    return computed(() => getSelectableMeetingCommittees(this.committeeOptions(), [...this.selectedCommitteeIds(), ...this.savedCommitteeUids()]));
   }
 
   /**

@@ -1347,15 +1347,38 @@ describe('MeetingCommitteeManagerComponent — groups the caller can manage', ()
     expect(hint(fixture)).toBeNull();
   });
 
+  /**
+   * Unticks the group the way the composer does. `updateParentForm` writes the new selection to the parent
+   * form, and the host hands that value straight back as `selectedCommittees`, so the live selection is
+   * empty afterwards. Leaving `selectedCommittees` as a fixed input would hide exactly this.
+   */
+  const untick = async (
+    fixture: { componentRef: { setInput(name: string, value: unknown): void }; whenStable(): Promise<unknown> },
+    component: MeetingCommitteeManagerComponent
+  ) => {
+    component['committeeForm'].get('committees')?.setValue([]);
+    fixture.componentRef.setInput('selectedCommittees', component['form']().get('committees')?.value ?? []);
+    await fixture.whenStable();
+  };
+
   it('keeps a saved group the caller cannot manage offered after it is unticked', async () => {
     const { component, fixture } = await mount([{ uid: READ_ONLY.uid } as MeetingCommittee], {}, [MANAGEABLE, READ_ONLY], 'project-1', true);
+    fixture.componentRef.setInput('savedCommitteeUids', [READ_ONLY.uid]);
     expect(component.selectableCommittees().map((committee) => committee.uid)).toEqual([MANAGEABLE.uid, READ_ONLY.uid]);
 
-    component['committeeForm'].get('committees')?.setValue([]);
-    await fixture.whenStable();
+    await untick(fixture, component);
     fixture.detectChanges();
 
+    expect(component.selectedCommitteeIds()).toEqual([]);
     expect(component.selectableCommittees().map((committee) => committee.uid)).toEqual([MANAGEABLE.uid, READ_ONLY.uid]);
     expect(hint(fixture)).toBeNull();
+  });
+
+  it('loses the group on untick when the saved groups are not passed, which is why the input exists', async () => {
+    const { component, fixture } = await mount([{ uid: READ_ONLY.uid } as MeetingCommittee], {}, [MANAGEABLE, READ_ONLY], 'project-1', true);
+
+    await untick(fixture, component);
+
+    expect(component.selectableCommittees().map((committee) => committee.uid)).toEqual([MANAGEABLE.uid]);
   });
 });
