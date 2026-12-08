@@ -8,6 +8,9 @@ import {
   GOOGLE_BRIEF_RETIRED_SEGMENT_PATTERN,
   GOOGLE_BRIEF_TARGETING_LIMITS,
   GOOGLE_GEO_REGION,
+  BRIEF_GEO_NAME_ALIASES,
+  BRIEF_GEO_REGION,
+  LINKEDIN_GEO_RESOLVE_MAP,
 } from '../constants/campaign.constants';
 import { COUNTRIES, getCountryByCode } from '../constants/countries.constants';
 import type { GoogleBriefAudience, GoogleBriefAudienceApproach, GoogleBriefTargeting } from '../interfaces/campaign.interface';
@@ -85,40 +88,89 @@ export function googleBriefVenueRegionGeos(geos: readonly unknown[], hostCountry
   return [...kept];
 }
 
-/** The ISO code for a country name as {@link COUNTRIES} spells it ("United Kingdom" → "GB"), case ignored; a two-letter code is read as one. `''` otherwise. */
+/** Whether `code` is an ISO 3166-1 alpha-2 code in {@link COUNTRIES}. */
+function isCountryCode(code: string): boolean {
+  return COUNTRIES.some((country) => country.value === code);
+}
+
+/**
+ * The ISO code for a country as a model names it (#6861): an alias such as "USA", "UK" or "Hong Kong"
+ * ({@link BRIEF_GEO_NAME_ALIASES}), a two-letter ISO code, or a {@link COUNTRIES} label, case ignored. `''` otherwise.
+ */
 function countryCodeForName(name: string): string {
   const text = name.replace(/\s+/g, ' ').trim();
-  if (/^[A-Za-z]{2}$/.test(text)) return text.toUpperCase();
   const lower = text.toLowerCase();
+  const alias = BRIEF_GEO_NAME_ALIASES[lower];
+  if (alias !== undefined && Object.hasOwn(BRIEF_GEO_NAME_ALIASES, lower)) return alias;
+  if (/^[A-Za-z]{2}$/.test(text) && isCountryCode(text.toUpperCase())) return text.toUpperCase();
   return COUNTRIES.find((country) => country.label.toLowerCase() === lower)?.value ?? '';
 }
 
 /**
- * {@link googleBriefVenueRegionGeos} for a brief that names its countries, as LinkedIn's copy and targeting strategy do
- * ("United States", "Germany"), so the venue-region rule holds there too (#6861, Google Ads reviewer B4). Each name is
- * read as a country ({@link COUNTRIES}, case ignored), held to the rule, and returned in that list's spelling, the host
- * country first. A name that is not a country ("Europe", "Bay Area") cannot be placed in a region, so it is kept only
- * when the event's region is unknown; with a known region a short list beats padding.
+ * The name LinkedIn resolves for a country: its `LINKEDIN_GEO_RESOLVE_MAP` label when it has one ("Hong Kong"), the
+ * {@link COUNTRIES} label otherwise.
+ */
+function linkedInCountryName(code: string): string {
+  return Object.values(LINKEDIN_GEO_RESOLVE_MAP).find((target) => countryCodeForName(target.label) === code)?.label ?? getCountryByCode(code);
+}
+
+/**
+ * The venue-region rule (#6734, Google Ads reviewer B4) for the countries a LinkedIn, Meta or Reddit brief suggests
+ * (#6861). It works like {@link googleBriefVenueRegionGeos}, but with {@link BRIEF_GEO_REGION}, which covers the countries
+ * those platforms target beyond Google's curated list:
+ * - a country is kept only when it shares the host country's region;
+ * - India and China ({@link GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST}) are kept only when the event is held there;
+ * - the host country goes first, added when the model left it out.
+ *
+ * Without a known region, only the India and China rule applies. Codes are trimmed, upper-cased and de-duplicated, and
+ * anything that is not an ISO code is dropped.
+ */
+export function briefVenueRegionCodes(geos: readonly unknown[], hostCountry?: string | null): string[] {
+  const host = typeof hostCountry === 'string' ? hostCountry.trim().toUpperCase() : '';
+  const hostKnown = isCountryCode(host);
+  const region = hostKnown && Object.hasOwn(BRIEF_GEO_REGION, host) ? BRIEF_GEO_REGION[host] : '';
+  const kept = new Set<string>(hostKnown ? [host] : []);
+  for (const entry of geos) {
+    if (typeof entry !== 'string') continue;
+    const code = entry.trim().toUpperCase();
+    if (!isCountryCode(code) || (code !== host && GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST.includes(code))) continue;
+    if (region !== '' && (!Object.hasOwn(BRIEF_GEO_REGION, code) || BRIEF_GEO_REGION[code] !== region)) continue;
+    kept.add(code);
+  }
+  return [...kept];
+}
+
+/**
+ * {@link briefVenueRegionCodes} for a brief that names its countries, as LinkedIn's copy and targeting strategy do (#6861).
+ * Each name is read as a country ({@link countryCodeForName}, aliases such as "USA" and "Hong Kong" included) and held to
+ * the rule. A kept name keeps the model's spelling, which LinkedIn's resolver already reads. A host country the model left
+ * out is added first, under the name LinkedIn resolves. A name that is not a country ("Europe", "Bay Area") cannot be
+ * placed in a region, so it is kept only when the event's region is unknown; with a known region a short list beats
+ * padding.
  */
 export function briefVenueRegionGeoNames(names: readonly unknown[], hostCountry?: string | null): string[] {
   const host = typeof hostCountry === 'string' ? hostCountry.trim().toUpperCase() : '';
-  const regionKnown = Object.hasOwn(GOOGLE_ADS_GEO_TARGET_MAP, host) && (GOOGLE_GEO_REGION[host] ?? '') !== '';
-  const codes: string[] = [];
+  const regionKnown = isCountryCode(host) && Object.hasOwn(BRIEF_GEO_REGION, host);
+  const spelling = new Map<string, string>();
   const unplaced: string[] = [];
   for (const entry of names) {
     if (typeof entry !== 'string' || entry.trim() === '') continue;
     const code = countryCodeForName(entry);
-    if (code !== '') codes.push(code);
-    else if (!regionKnown && !unplaced.some((name) => name.toLowerCase() === entry.trim().toLowerCase())) unplaced.push(entry.trim());
+    if (code !== '') {
+      if (!spelling.has(code)) spelling.set(code, entry.trim());
+    } else if (!regionKnown && !unplaced.some((name) => name.toLowerCase() === entry.trim().toLowerCase())) {
+      unplaced.push(entry.trim());
+    }
   }
-  return [...googleBriefVenueRegionGeos(codes, host).map((code) => getCountryByCode(code)), ...unplaced];
+  return [...briefVenueRegionCodes([...spelling.keys()], host).map((code) => spelling.get(code) ?? linkedInCountryName(code)), ...unplaced];
 }
 
 /**
  * Hold the LinkedIn, Meta and Reddit blocks' suggested countries to the venue's region, in place (#6861, Google Ads
  * reviewer B4), on the generate and refine paths, the way {@link normalizeGoogleBriefTargetingFields} holds Google's.
- * Meta and Reddit suggest ISO codes and go through {@link googleBriefVenueRegionGeos}; LinkedIn suggests names and goes
- * through {@link briefVenueRegionGeoNames}. Top-level blocks and those nested under `platforms` alike.
+ * Meta and Reddit suggest ISO codes ({@link briefVenueRegionCodes}); LinkedIn suggests names ({@link briefVenueRegionGeoNames}),
+ * and the `resolved_geo_targets` a refine echoes back from the saved brief are held to the same names, so the Implement
+ * tab does not seed a country the rule took out. Top-level blocks and those nested under `platforms` alike.
  */
 export function holdSocialBriefGeosToVenueRegion(copy: Record<string, unknown>, hostCountry?: string | null): void {
   const nested = copy['platforms'];
@@ -128,29 +180,37 @@ export function holdSocialBriefGeosToVenueRegion(copy: Record<string, unknown>, 
     for (const key of ['meta_ads', 'reddit_promoted', 'linkedin_sponsored']) {
       const block = record[key];
       if (block === null || typeof block !== 'object' || Array.isArray(block)) continue;
-      const geos = (block as Record<string, unknown>)['recommended_geos'];
-      if (!Array.isArray(geos)) continue;
-      (block as Record<string, unknown>)['recommended_geos'] =
-        key === 'linkedin_sponsored' ? briefVenueRegionGeoNames(geos, hostCountry) : googleBriefVenueRegionGeos(geos, hostCountry);
+      const fields = block as Record<string, unknown>;
+      if (Array.isArray(fields['recommended_geos'])) {
+        fields['recommended_geos'] =
+          key === 'linkedin_sponsored'
+            ? briefVenueRegionGeoNames(fields['recommended_geos'], hostCountry)
+            : briefVenueRegionCodes(fields['recommended_geos'], hostCountry);
+      }
+      if (key === 'linkedin_sponsored' && Array.isArray(fields['resolved_geo_targets'])) {
+        fields['resolved_geo_targets'] = briefVenueRegionGeoTargets(fields['resolved_geo_targets'], hostCountry, 'label');
+      }
     }
   }
 }
 
 /**
- * The LinkedIn targeting strategy's `geo_targets` held to the venue's region (#6861): an entry is kept when its `name`
- * survives {@link briefVenueRegionGeoNames}. Entries keep their rationale and order; anything that is not an object with
- * a string `name` passes through for the Plan tab's own filter.
+ * Geo-target entries held to the venue's region (#6861): the LinkedIn targeting strategy's `geo_targets` (named by `name`)
+ * or a brief's resolved LinkedIn targets (named by `label`). An entry is kept when its name survives
+ * {@link briefVenueRegionGeoNames}. Entries keep their other fields and their order, and none is added; anything that is not
+ * an object with a string name passes through for the Plan tab's own filter.
  */
-export function briefVenueRegionGeoTargets(targets: readonly unknown[], hostCountry?: string | null): unknown[] {
+export function briefVenueRegionGeoTargets(targets: readonly unknown[], hostCountry?: string | null, nameKey: 'name' | 'label' = 'name'): unknown[] {
   const named = (entry: unknown): string | null => {
     if (entry === null || typeof entry !== 'object') return null;
-    const name = (entry as Record<string, unknown>)['name'];
+    const name = (entry as Record<string, unknown>)[nameKey];
     return typeof name === 'string' ? name : null;
   };
-  const kept = new Set(briefVenueRegionGeoNames(targets.map(named), hostCountry).map((name) => countryCodeForName(name) || name.toLowerCase()));
+  const keyOf = (name: string): string => countryCodeForName(name) || name.trim().toLowerCase();
+  const kept = new Set(briefVenueRegionGeoNames(targets.map(named), hostCountry).map(keyOf));
   return targets.filter((entry) => {
     const name = named(entry);
-    return name === null || kept.has(countryCodeForName(name) || name.trim().toLowerCase());
+    return name === null || kept.has(keyOf(name));
   });
 }
 
