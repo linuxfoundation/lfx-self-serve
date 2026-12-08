@@ -25,16 +25,24 @@ export function googleChannelEvenPcts(channels: readonly GoogleCampaignChannel[]
  * shares that do not add up to 100, or a channel left under the $1-a-day floor the single-channel
  * budget already enforces. Budgets are rounded to the cent. A missing or invalid total budget is left
  * to the budget field's own check.
+ *
+ * With the flight's length in `flightDays` (start and end days counted), each share also says what it
+ * spends over the flight (#6823), so "how much goes to Search and how much to Demand Gen" needs no
+ * arithmetic. Left null for an unknown or non-positive length, or a daily budget that is not a number.
  */
 export function googleChannelBudgetSplit(
   channels: readonly GoogleCampaignChannel[],
   pcts: Partial<Record<GoogleCampaignChannel, number>>,
-  dailyBudgetUsd: number
+  dailyBudgetUsd: number,
+  flightDays: number | null = null
 ): GoogleChannelBudgetSplit {
   const even = googleChannelEvenPcts(channels);
+  const days = flightDays !== null && Number.isInteger(flightDays) && flightDays > 0 ? flightDays : null;
   const shares = channels.map((channel) => {
     const pct = pcts[channel] ?? even[channel] ?? 0;
-    return { channel, pct, budgetUsd: Math.round(dailyBudgetUsd * pct) / 100 };
+    const budgetUsd = Math.round(dailyBudgetUsd * pct) / 100;
+    const flightTotalUsd = days !== null && Number.isFinite(budgetUsd) ? Math.round(budgetUsd * days * 100) / 100 : null;
+    return { channel, pct, budgetUsd, flightTotalUsd };
   });
   if (channels.length < 2) return { shares, error: null };
 

@@ -3651,7 +3651,7 @@ export class ImplementationTabComponent implements OnInit {
     return this.showGoogleSection() && this.googleCreativeAvailable() && this.selectedGoogleChannels().length > 1;
   });
 
-  /** How the Google daily budget splits across the ticked types on a multi-channel create; null otherwise. */
+  /** How the Google daily budget splits across the ticked types on a multi-channel create, each with its total over the flight (#6823); null otherwise. */
   protected readonly googleChannelSplit = computed<GoogleChannelBudgetSplit | null>(() => {
     void this.campaignFormRevision();
     if (!this.googleMultiChannelCreate()) return null;
@@ -3660,7 +3660,12 @@ export class ImplementationTabComponent implements OnInit {
     for (const [channel, raw] of Object.entries(typed) as [keyof typeof typed, string][]) {
       if (raw.trim() !== '') pcts[channel] = Number(raw.trim());
     }
-    return googleChannelBudgetSplit(this.selectedGoogleChannels(), pcts, Number(this.campaignForm.controls.budgetUsd.value));
+    return googleChannelBudgetSplit(
+      this.selectedGoogleChannels(),
+      pcts,
+      Number(this.campaignForm.controls.budgetUsd.value),
+      this.googleBudgetFlight()?.days ?? null
+    );
   });
 
   protected readonly googleChannelLabels = GOOGLE_CAMPAIGN_CHANNEL_LABELS;
