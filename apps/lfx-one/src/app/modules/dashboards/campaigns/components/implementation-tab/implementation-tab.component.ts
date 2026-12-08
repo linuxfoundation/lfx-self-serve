@@ -850,7 +850,10 @@ type PlatformResultRow = CampaignPlatformResult & {
   nextStep: string | null;
   /** The Google Ads UI link for a Google row with an upstream campaign id (`googleAdsCampaignUrl`), else `''`. */
   platformUrl: string;
-  /** For a `reused` row, when the campaign was first created and that this page's settings did not reach it (#6654); else `''`. */
+  /**
+   * For a `reused` row: when the campaign was first created, whether it is paused or running and its budget, each when
+   * the brief's campaign list has it, and that this page's settings did not reach it (#6654, #6833); else `''`.
+   */
   reusedNote: string;
 };
 
