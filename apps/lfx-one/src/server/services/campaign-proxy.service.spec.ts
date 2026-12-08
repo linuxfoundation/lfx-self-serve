@@ -3189,7 +3189,7 @@ describe('CampaignProxyService generated copy and keywords', () => {
     it('gives the Google copy a description of 60 or fewer when the model wrote none (#5494)', () => {
       const long = (n: number): string => `${words(13)} ${n}`.padEnd(85, '!');
       const copy: Record<string, unknown> = {
-        google_search: { descriptions: [long(1), long(2), words(13), long(3)] },
+        google_search: { descriptions: [long(1), long(2), 'Meet the maintainers in Barcelona. Learn from the engineers who build it.', long(3)] },
         google_display: { descriptions: [long(4)] },
       };
 
@@ -3197,60 +3197,47 @@ describe('CampaignProxyService generated copy and keywords', () => {
 
       const search = (copy['google_search'] as { descriptions: string[] }).descriptions;
       expect(search).toHaveLength(4);
-      expect(search.filter((line) => weight(line) <= 60)).toEqual([words(10)]);
+      expect(search.filter((line) => weight(line) <= 60)).toEqual(['Meet the maintainers in Barcelona.']);
     });
   });
 
   describe('ensureShortGoogleDescription', () => {
     const over = (n: number): string => `${words(14)} number ${n}`;
+    const sentenced = 'Meet the maintainers in Barcelona. Learn from the engineers who build Kubernetes.';
 
-    it('shortens the shortest Search description in place, keeping the count', () => {
-      const search = { descriptions: [over(1), words(13), over(2)] };
+    it('cuts a Search line back to the whole sentences that fit, in place, keeping the count', () => {
+      const search = { descriptions: [over(1), sentenced] };
 
-      ensureShortGoogleDescription(search, { descriptions: [over(3)] });
+      ensureShortGoogleDescription(search, { descriptions: [over(2)] });
 
-      expect(search.descriptions).toEqual([over(1), words(10), over(2)]);
+      expect(search.descriptions).toEqual([over(1), 'Meet the maintainers in Barcelona.']);
     });
 
-    it('changes nothing when either list already holds a short line', () => {
+    it('cuts a Demand Gen line when no Search line has a sentence that fits', () => {
       const search = { descriptions: [over(1)] };
+      const demandGen = { descriptions: [sentenced] };
 
-      ensureShortGoogleDescription(search, { descriptions: [over(2), 'Register today.'] });
+      ensureShortGoogleDescription(search, demandGen);
 
-      expect(search.descriptions).toEqual([over(1)]);
+      expect([search.descriptions, demandGen.descriptions]).toEqual([[over(1)], ['Meet the maintainers in Barcelona.']]);
     });
 
-    it('does not take a blank line as the short one', () => {
-      const search = { descriptions: ['   ', over(1)] };
+    // #6850: a cut at a word ("…community in Barcelona, March") would also reach the Search ad.
+    it('leaves the copy as written when every line could only be cut at a word', () => {
+      const search = { descriptions: [over(1), words(13)] };
 
       ensureShortGoogleDescription(search, undefined);
 
-      expect(search.descriptions).toEqual(['   ', words(10)]);
+      expect(search.descriptions).toEqual([over(1), words(13)]);
     });
 
-    it('shortens a Demand Gen description when there are no Search descriptions', () => {
-      const demandGen = { descriptions: [over(1)] };
-
-      ensureShortGoogleDescription({ headlines: ['Join us'] }, demandGen);
-
-      expect(demandGen.descriptions).toEqual([words(10)]);
-    });
-
-    /** 31 ideographs are 31 characters but 62 wide, so they do not count as short. */
-    it('counts a CJK description by display width', () => {
-      const search = { descriptions: ['会'.repeat(31)] };
+    /** 31 ideographs are 31 characters but 62 wide by Google's count, so they are not short and have no sentence to keep. */
+    it('measures by Google display width', () => {
+      const search = { descriptions: [`${'会'.repeat(25)}。${'会'.repeat(10)}`, '会'.repeat(31)] };
 
       ensureShortGoogleDescription(search, undefined);
 
-      expect(search.descriptions).toEqual(['会'.repeat(30)]);
-    });
-
-    it('leaves a line alone when nothing would survive the cut', () => {
-      const search = { descriptions: ['&'.repeat(70)] };
-
-      ensureShortGoogleDescription(search, undefined);
-
-      expect(search.descriptions).toEqual(['&'.repeat(70)]);
+      expect(search.descriptions).toEqual([`${'会'.repeat(25)}。`, '会'.repeat(31)]);
     });
   });
 
@@ -3350,7 +3337,10 @@ describe('CampaignProxyService generated copy and keywords', () => {
 
     it('asks for Demand Gen headlines within 30 and one description within 60, and fits what comes back', async () => {
       const service = stub(event, {
-        google_search: { headlines: ['Register for ArgoCon Europe today'], descriptions: [`${words(17)} innovation`] },
+        google_search: {
+          headlines: ['Register for ArgoCon Europe today'],
+          descriptions: [`Meet the maintainers in Barcelona, Spain. ${words(10)} innovation.`],
+        },
         google_display: { headlines: ['Register now for ArgoCon in Barcelona'], descriptions: [words(16)] },
       });
 
@@ -3370,7 +3360,7 @@ describe('CampaignProxyService generated copy and keywords', () => {
       const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, { headlines: string[]; descriptions: string[] }>;
       // The fitted Search headline fills the Demand Gen list too (#6679), ahead of the Implement tab's own padding.
       expect(copy['google_display'].headlines).toEqual(['Register now for ArgoCon', 'Register for ArgoCon Europe']);
-      expect(copy['google_search'].descriptions).toEqual([words(10)]);
+      expect(copy['google_search'].descriptions).toEqual(['Meet the maintainers in Barcelona, Spain.']);
     });
 
     it('asks for the Google audience and assets note and bounds what comes back (#6560)', async () => {

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { googleAdsToLower, googleAdsTrimSpace } from '../constants/campaign.constants';
-import { GoogleBriefEventFacts, GoogleDescriptionFitOptions, GoogleEventDayRange } from '../interfaces/campaign.interface';
+import { GoogleBriefEventFacts, GoogleDescriptionFitOptions, GoogleEventDayRange, GoogleShortDescriptionCut } from '../interfaces/campaign.interface';
 import { fitAdCopyToWidth, trimDanglingTail } from './campaign-ad-copy.utils';
 
 /**
@@ -72,6 +72,41 @@ function closesAbbreviationInLine(text: string, index: number): boolean {
  */
 export function fitGoogleDescription(text: string, maxWidth: number, charWidth?: CharWidth): string {
   return fitDescription(text, maxWidth, charWidth).text;
+}
+
+/**
+ * The short description a brief offers a Performance Max creative (#5494), found without cutting a line mid-phrase (#6850).
+ *
+ * Performance Max needs one description of `maxWidth` or less, and the model does not always write one. The lines are tried
+ * Search first, then Demand Gen, each list shortest first, and the first one whose last whole sentence within `maxWidth`
+ * is not empty is cut back to that sentence. `null` when either list already holds a short line, or when no line has a
+ * whole sentence that fits: a cut at a word ("…community in Barcelona, March") would also ship in the Search or Demand
+ * Gen ad, so the copy stays as written and the Implement tab's Performance Max check asks for a short line instead.
+ * Lines are measured and cut trimmed (Go `TrimSpace`); a blank line or one that is not a string is skipped.
+ */
+export function googleShortDescriptionCut(
+  search: readonly unknown[],
+  demandGen: readonly unknown[],
+  maxWidth: number,
+  charWidth?: CharWidth
+): GoogleShortDescriptionCut | null {
+  const widthOf = (text: string): number => (charWidth ? Array.from(text).reduce((sum, char) => sum + charWidth(char), 0) : text.length);
+  const lists = [
+    { list: 'search' as const, lines: search },
+    { list: 'demandGen' as const, lines: demandGen },
+  ].map(({ list, lines }) => ({
+    list,
+    lines: lines.map((line, index) => ({ index, text: typeof line === 'string' ? googleAdsTrimSpace(line) : '' })).filter((line) => line.text !== ''),
+  }));
+  if (lists.some(({ lines }) => lines.some((line) => widthOf(line.text) <= maxWidth))) return null;
+
+  for (const { list, lines } of lists) {
+    for (const line of [...lines].sort((a, b) => widthOf(a.text) - widthOf(b.text))) {
+      const cut = fitDescription(line.text, maxWidth, charWidth);
+      if (!cut.wordCut && googleAdsTrimSpace(cut.text) !== '') return { list, index: line.index, text: cut.text };
+    }
+  }
+  return null;
 }
 
 /**
