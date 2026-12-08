@@ -626,7 +626,12 @@ export interface TravelFundAboutMe {
   lastName: string;
   email: string;
   citizenshipCountry: string;
-  profileLink: string;
+  /** Immutable id of the linked GitHub account the applicant connected; the server re-reads the handle from the identity provider */
+  githubId: string;
+  /** Bare LinkedIn vanity slug (optional) */
+  linkedinHandle?: string;
+  /** Personal website URL (optional) */
+  websiteUrl?: string;
   company: string;
   organizationID: string;
   canReceiveFunds: string;
@@ -657,6 +662,43 @@ export interface TravelFundAboutMe {
   /** PyTorch events only: 'yes' | 'no' */
   isActivePytorchContributorOrMaintainer?: string;
 }
+
+/** The linked GitHub account a travel fund application is made with. */
+export interface TravelFundGithubAccount {
+  /** Immutable GitHub account number */
+  githubId: string;
+  /** GitHub username (Auth0 nickname) */
+  githubUsername: string;
+}
+
+/** What the About Me step's Online presence cards start from. */
+export interface TravelFundOnlinePresence {
+  /** First linked GitHub identity with a username; null when none is linked */
+  githubAccount: TravelFundGithubAccount | null;
+  /** LinkedIn slug to pre-fill: the LinkedIn identity's vanity name, else the profile's LinkedIn; '' when neither */
+  linkedinHandle: string;
+}
+
+/** An in-progress travel fund application saved to sessionStorage while the applicant leaves to connect GitHub. */
+export interface TravelFundPendingApplication {
+  /** Epoch ms when saved; older than the TTL is discarded */
+  savedAt: number;
+  eventId: string;
+  step: TravelFundStep;
+  aboutMe: TravelFundAboutMe;
+  communityEvent?: TravelFundCommunityEvent;
+  expenses?: TravelFundExpenses;
+}
+
+/** What the My Events page hands the travel fund dialog to reopen a saved application. */
+export interface TravelFundRestoredApplication {
+  application: TravelFundPendingApplication;
+  /** The GitHub connect outcome the return carried */
+  connectOutcome: TravelFundGithubConnectOutcome;
+}
+
+/** How a GitHub connect round trip ended, as the About Me step reports it. */
+export type TravelFundGithubConnectOutcome = 'none' | 'failed' | 'linked';
 
 /** How the applicant's company will fund the trip — maps to fundingTypeFromOrganization in the user-service API. 'yes' is CNCF only. */
 export type TravelFundOrgFundingType = 'yes' | 'partial_assistance' | 'no_funding';

@@ -1,17 +1,27 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, computed, inject, input, output, Signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { AbstractControl, NonNullableFormBuilder, ReactiveFormsModule, ValidatorFn, Validators } from '@angular/forms';
+import { AbstractControl, NonNullableFormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
+import { EventsService } from '@app/shared/services/events.service';
 import { UserService } from '@app/shared/services/user.service';
+import { ButtonComponent } from '@components/button/button.component';
 import { CheckboxComponent } from '@components/checkbox/checkbox.component';
 import { InputNumberComponent } from '@components/input-number/input-number.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { SelectComponent } from '@components/select/select.component';
+import { TagComponent } from '@components/tag/tag.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
 import {
   COUNTRIES,
+  TRAVEL_FUND_GITHUB_CONNECT_FAILED_MESSAGE,
+  TRAVEL_FUND_GITHUB_NO_USERNAME_MESSAGE,
+  TRAVEL_FUND_GITHUB_REQUIRED_MESSAGE,
+  TRAVEL_FUND_LINKEDIN_INVALID_MESSAGE,
+  TRAVEL_FUND_WEBSITE_INVALID_MESSAGE,
+  TRAVEL_FUND_WEBSITE_MAX_LENGTH,
+  TRAVEL_FUND_WEBSITE_TOO_LONG_MESSAGE,
   TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
   TRAVEL_FUND_DEFAULT_ORG_FUNDING,
   TRAVEL_FUND_ORG_FUNDING_OPTIONS,
@@ -20,34 +30,57 @@ import {
   WHOLE_NUMBER_PATTERN,
   YES_NO_OPTIONS,
 } from '@lfx-one/shared/constants';
-import { TravelFundAboutMe } from '@lfx-one/shared/interfaces';
-import { map, startWith } from 'rxjs';
+import { TravelFundAboutMe, TravelFundGithubAccount, TravelFundGithubConnectOutcome, TravelFundOnlinePresence } from '@lfx-one/shared/interfaces';
+import { isValidLinkedinHandle, isValidWebsiteUrl, normalizeLinkedinHandle } from '@lfx-one/shared/utils';
+import { TooltipModule } from 'primeng/tooltip';
+import { catchError, finalize, map, of, startWith } from 'rxjs';
 import { OrgSearchFieldComponent } from '../org-search-field/org-search-field.component';
 
 @Component({
   selector: 'lfx-about-me-form',
-  imports: [ReactiveFormsModule, InputNumberComponent, InputTextComponent, SelectComponent, TextareaComponent, CheckboxComponent, OrgSearchFieldComponent],
+  imports: [
+    ReactiveFormsModule,
+    ButtonComponent,
+    InputNumberComponent,
+    InputTextComponent,
+    SelectComponent,
+    TagComponent,
+    TextareaComponent,
+    CheckboxComponent,
+    OrgSearchFieldComponent,
+    TooltipModule,
+  ],
   templateUrl: './about-me-form.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AboutMeFormComponent {
   private readonly userService = inject(UserService);
+  private readonly eventsService = inject(EventsService);
   private readonly fb = inject(NonNullableFormBuilder);
 
   /** The selected event's ID; a change resets the project-specific answers so they never carry over to another event */
   public readonly eventId = input<string | undefined>(undefined);
   public readonly isCncfEvent = input(false);
   public readonly isPytorchEvent = input(false);
+  /** Answers to put back when the application reopens after the applicant left to connect GitHub */
+  public readonly initialValue = input<TravelFundAboutMe | null>(null);
+  /** How the GitHub connect the applicant just came back from ended */
+  public readonly githubConnectOutcome = input<TravelFundGithubConnectOutcome>('none');
 
   public readonly formValidityChange = output<boolean>();
   public readonly formChange = output<TravelFundAboutMe>();
+  /** The applicant asked to connect GitHub; the dialog saves the application before the page leaves */
+  public readonly connectGithub = output<void>();
 
   public readonly form = this.fb.group({
     firstName: ['', Validators.required],
     lastName: ['', Validators.required],
     email: [''],
     citizenshipCountry: ['', Validators.required],
-    profileLink: ['', Validators.required],
+    // Set only from the linked account the server reports; the applicant can't type one
+    githubId: ['', Validators.required],
+    linkedinHandle: ['', linkedinHandleValidator],
+    websiteUrl: ['', [websiteUrlValidator, Validators.maxLength(TRAVEL_FUND_WEBSITE_MAX_LENGTH)]],
     company: ['', Validators.required],
     organizationID: ['', Validators.required],
     canReceiveFunds: [TRAVEL_FUND_DEFAULT_ORG_FUNDING as string, Validators.required],
@@ -75,6 +108,17 @@ export class AboutMeFormComponent {
   public readonly yesNoOptions = YES_NO_OPTIONS;
   public readonly scholarshipReasonMaxLength = TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH;
   public readonly cncfProjectsListMaxLength = TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH;
+  public readonly linkedinInvalidMessage = TRAVEL_FUND_LINKEDIN_INVALID_MESSAGE;
+  public readonly websiteInvalidMessage = TRAVEL_FUND_WEBSITE_INVALID_MESSAGE;
+  public readonly websiteTooLongMessage = TRAVEL_FUND_WEBSITE_TOO_LONG_MESSAGE;
+
+  /** True until the linked accounts load, so the GitHub required error never flashes while they do */
+  protected readonly onlinePresenceLoading = signal(true);
+  protected readonly githubAccount = signal<TravelFundGithubAccount | null>(null);
+  /** The page is leaving for the GitHub sign-in */
+  protected readonly githubConnecting = signal(false);
+  /** Social connect is blocked while impersonating */
+  protected readonly impersonating = this.userService.impersonating;
 
   /** The partial funding description is asked only for Partial Assistance */
   protected readonly isPartialFunding: Signal<boolean> = this.initIsPartialFunding();
@@ -92,6 +136,19 @@ export class AboutMeFormComponent {
 
   /** One emission per event change (as openprofile's single selected-event watcher), so validators never see a half-switched pair of flags */
   private readonly eventQuestions = computed(() => ({ eventId: this.eventId(), isCncf: this.isCncfEvent(), isPytorch: this.isPytorchEvent() }));
+  private readonly linkedinValue: Signal<string> = this.initControlValue(this.form.controls.linkedinHandle);
+  /** The "Valid" badge shows as soon as a well-formed LinkedIn handle is in the field, without waiting for blur */
+  protected readonly linkedinValid = computed(() => !!this.linkedinValue() && isValidLinkedinHandle(this.linkedinValue()));
+  /** LinkedIn's format error waits for the field to lose focus, so it never shows mid-typing */
+  protected readonly linkedinShowsError: Signal<boolean> = this.initControlFlag(
+    this.form.controls.linkedinHandle,
+    (control) => control.touched && control.invalid
+  );
+  /** The website's errors show once its value changes, as myprofile's did */
+  protected readonly websiteShowsError: Signal<boolean> = this.initControlFlag(this.form.controls.websiteUrl, (control) => control.dirty && control.invalid);
+  /** The one error the GitHub card shows, or null: a failed connect first, then the missing account */
+  protected readonly githubError: Signal<string | null> = this.initGithubError();
+  private initialValueApplied = false;
 
   public constructor() {
     this.form.get('email')?.disable();
@@ -114,13 +171,29 @@ export class AboutMeFormComponent {
     });
 
     // On an event change, clear the project answers (a CNCF-only 'yes' must not carry over), then require
-    // only the questions the new event asks, so hidden ones stop blocking Next.
+    // only the questions the new event asks, so hidden ones stop blocking Next. A restored application is
+    // put back after the first pass, so that reset can't wipe the answers it carries.
     toObservable(this.eventQuestions)
       .pipe(takeUntilDestroyed())
       .subscribe(({ isCncf, isPytorch }) => {
         this.resetProjectAnswers();
         this.applyEventValidators(isCncf, isPytorch);
+        this.applyInitialValueOnce();
       });
+
+    // A pasted LinkedIn URL collapses to the bare slug as it lands in the field.
+    this.form.controls.linkedinHandle.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => {
+      const slug = normalizeLinkedinHandle(value);
+      if (slug !== value) this.form.controls.linkedinHandle.setValue(slug);
+    });
+
+    this.loadOnlinePresence();
+  }
+
+  protected onConnectGithub(): void {
+    if (this.githubConnecting() || this.impersonating()) return;
+    this.githubConnecting.set(true);
+    this.connectGithub.emit();
   }
 
   private initIsPartialFunding(): Signal<boolean> {
@@ -132,6 +205,63 @@ export class AboutMeFormComponent {
       ),
       { initialValue: false }
     );
+  }
+
+  private initControlValue(control: AbstractControl<string>): Signal<string> {
+    return toSignal(control.valueChanges.pipe(startWith(control.value)), { initialValue: control.value });
+  }
+
+  /** A control state (touched, dirty, valid) as a signal, re-read on each of the control's events */
+  private initControlFlag(control: AbstractControl<string>, read: (control: AbstractControl<string>) => boolean): Signal<boolean> {
+    return toSignal(control.events.pipe(map(() => read(control))), { initialValue: read(control) });
+  }
+
+  private initGithubError(): Signal<string | null> {
+    return computed(() => {
+      if (this.onlinePresenceLoading() || this.githubAccount()) return null;
+      const outcome = this.githubConnectOutcome();
+      if (outcome === 'failed') return TRAVEL_FUND_GITHUB_CONNECT_FAILED_MESSAGE;
+      if (outcome === 'linked') return TRAVEL_FUND_GITHUB_NO_USERNAME_MESSAGE;
+      return TRAVEL_FUND_GITHUB_REQUIRED_MESSAGE;
+    });
+  }
+
+  /**
+   * The GitHub account comes only from the accounts linked right now, never from the profile. A failed
+   * read is treated as none linked, as myprofile does: the applicant can still connect, and the server
+   * checks the account again on submit.
+   */
+  private loadOnlinePresence(): void {
+    this.eventsService
+      .getTravelFundOnlinePresence()
+      .pipe(
+        catchError(() => of<TravelFundOnlinePresence>({ githubAccount: null, linkedinHandle: '' })),
+        finalize(() => this.onlinePresenceLoading.set(false)),
+        takeUntilDestroyed()
+      )
+      .subscribe(({ githubAccount, linkedinHandle }) => {
+        this.githubAccount.set(githubAccount);
+        this.form.controls.githubId.setValue(githubAccount?.githubId ?? '');
+        // Pre-fill only an empty field, so neither a restored answer nor one typed while this loaded is overwritten.
+        if (linkedinHandle && !this.form.controls.linkedinHandle.value) {
+          this.form.controls.linkedinHandle.setValue(linkedinHandle);
+        }
+      });
+  }
+
+  /** Puts back a restored application's answers, except the GitHub account, which is always read again. */
+  private applyInitialValueOnce(): void {
+    if (this.initialValueApplied) return;
+    this.initialValueApplied = true;
+
+    const initial = this.initialValue();
+    if (!initial) return;
+
+    const { accommodationNumberOfNights, ...answers } = initial;
+    const nights = Number.isFinite(accommodationNumberOfNights) ? String(accommodationNumberOfNights) : '';
+    const { githubId, email } = this.form.controls;
+    // The GitHub account is re-read from the linked accounts, and the email always comes from the session.
+    this.form.patchValue({ ...answers, githubId: githubId.value, email: email.value, accommodationNumberOfNights: nights });
   }
 
   private applyEventValidators(isCncf: boolean, isPytorch: boolean): void {
@@ -177,4 +307,14 @@ export class AboutMeFormComponent {
       accommodationNumberOfNights: WHOLE_NUMBER_PATTERN.test(rawNights) ? Number(rawNights) : Number.NaN,
     };
   }
+}
+
+/** Empty passes (LinkedIn is optional); otherwise a bare vanity slug. */
+function linkedinHandleValidator(control: AbstractControl<string>): ValidationErrors | null {
+  return isValidLinkedinHandle(control.value) ? null : { linkedinHandle: true };
+}
+
+/** Empty passes (the website is optional); otherwise an http(s) URL with a dotted host. */
+function websiteUrlValidator(control: AbstractControl<string>): ValidationErrors | null {
+  return isValidWebsiteUrl(control.value) ? null : { websiteUrl: true };
 }

@@ -5,6 +5,8 @@ import { Page } from '@playwright/test';
 
 const EMPTY_EVENTS_RESPONSE = { data: [], total: 0, pageSize: 10, offset: 0 };
 const EMPTY_COUNTRIES_RESPONSE = { data: [] };
+/** The travel fund Online presence answer when the applicant has linked no GitHub account. */
+export const NO_ONLINE_PRESENCE = { githubAccount: null, linkedinHandle: '' };
 
 /** Query params the deep-link lookup must send for each request type; `null` means the param must be absent. */
 export const VISA_DEEP_LINK_PARAMS: Record<string, string | null> = {
@@ -27,6 +29,8 @@ export interface MockEventRoutesOptions<T extends { id: string }> {
   matchedEvent?: T;
   /** When set, `matchedEvent` is only returned if the lookup sends exactly these eligibility params. */
   matchParams?: Record<string, string | null>;
+  /** The travel fund About Me step's linked GitHub account and LinkedIn pre-fill (default: none linked). */
+  onlinePresence?: { githubAccount: { githubId: string; githubUsername: string } | null; linkedinHandle: string };
 }
 
 /**
@@ -36,10 +40,14 @@ export interface MockEventRoutesOptions<T extends { id: string }> {
  */
 export async function mockEventRoutes<T extends { id: string }>(
   page: Page,
-  { probeTotal = 0, mainStatus = 200, matchedEvent, matchParams = {} }: MockEventRoutesOptions<T> = {}
+  { probeTotal = 0, mainStatus = 200, matchedEvent, matchParams = {}, onlinePresence = NO_ONLINE_PRESENCE }: MockEventRoutesOptions<T> = {}
 ): Promise<void> {
   await page.route('**/api/events**', (route) => {
     const url = route.request().url();
+
+    if (url.includes('/travel-fund-online-presence')) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(onlinePresence) });
+    }
 
     if (url.includes('/countries')) {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(EMPTY_COUNTRIES_RESPONSE) });

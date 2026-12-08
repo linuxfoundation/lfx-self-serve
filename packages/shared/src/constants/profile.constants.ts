@@ -825,6 +825,8 @@ export const PROFILE_AUTH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
  */
 export const IDENTITY_LINK_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   social_auth_failed: 'Social authentication failed. Please try again.',
+  // A cancelled sign-in has its own code so the travel fund application can stay quiet about it; these pages keep today's message.
+  social_auth_cancelled: 'Social authentication failed. Please try again.',
   link_failed: 'Failed to link identity. Please try again.',
   social_verification_failed: 'Identity verification failed. Please try again.',
   invalid_provider: 'Invalid identity provider specified.',

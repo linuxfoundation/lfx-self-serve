@@ -442,6 +442,26 @@ export class EventsController {
   }
 
   /**
+   * GET /api/events/travel-fund-online-presence
+   * The signed-in user's linked GitHub account and LinkedIn pre-fill for the travel fund About Me step
+   */
+  public async getTravelFundOnlinePresence(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'get_travel_fund_online_presence', {});
+
+    try {
+      if (!getEffectiveEmail(req)) {
+        throw new AuthenticationError('User authentication required', { operation: 'get_travel_fund_online_presence' });
+      }
+
+      const response = await this.eventsService.getTravelFundOnlinePresence(req);
+      logger.success(req, 'get_travel_fund_online_presence', startTime, { has_github_account: !!response.githubAccount });
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * POST /api/events/visa-applications
    * Submit a visa letter application
    */

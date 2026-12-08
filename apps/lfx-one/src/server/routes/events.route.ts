@@ -15,6 +15,7 @@ router.get('/travel-fund-events', (req, res, next) => eventsController.getTravel
 router.get('/countries', (req, res, next) => eventsController.getUpcomingCountries(req, res, next));
 router.get('/visa-requests', (req, res, next) => eventsController.getVisaRequests(req, res, next));
 router.get('/travel-fund-requests', (req, res, next) => eventsController.getTravelFundRequests(req, res, next));
+router.get('/travel-fund-online-presence', (req, res, next) => eventsController.getTravelFundOnlinePresence(req, res, next));
 router.post('/visa-applications', (req, res, next) => eventsController.submitVisaRequestApplication(req, res, next));
 router.post('/travel-fund-applications', (req, res, next) => eventsController.submitTravelFundApplication(req, res, next));
 router.get('/search-organizations', (req, res, next) => eventsController.searchOrganizations(req, res, next));

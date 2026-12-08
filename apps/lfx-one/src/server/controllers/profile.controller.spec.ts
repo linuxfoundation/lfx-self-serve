@@ -178,6 +178,7 @@ vi.mock('@lfx-one/shared/constants', () => ({
   GITLAB_AUTH0_PROVIDER: 'oauth2',
   IDENTITY_ALREADY_CONNECTED_STATUS,
   PURCHASE_LINUX_URL: 'https://example.com',
+  SOCIAL_AUTH_CANCELLED_ERROR: 'social_auth_cancelled',
   VALKEY_CACHE,
   PROFILE_EMAIL_PATH: '/profile/email',
   PROFILE_EMAILS_PATH: '/profile/emails',
@@ -1540,7 +1541,7 @@ describe('ProfileController social connect — returnTo', () => {
     socialVerificationSvc.getConnectReturnTo.mockReturnValue('/mentorship/mentor');
     const res = buildRes();
 
-    await controller.handleSocialCallback(buildReq({ path: '/social/callback', query: { error: 'access_denied' } }), res);
+    await controller.handleSocialCallback(buildReq({ path: '/social/callback', query: { error: 'server_error' } }), res);
 
     expect(res.redirect).toHaveBeenCalledWith('/mentorship/mentor?error=social_auth_failed');
     // Cleared on the way through, so the next callback can't inherit this page.
@@ -1551,9 +1552,28 @@ describe('ProfileController social connect — returnTo', () => {
     socialVerificationSvc.getConnectReturnTo.mockReturnValue(undefined);
     const res = buildRes();
 
-    await controller.handleSocialCallback(buildReq({ path: '/social/callback', query: { error: 'access_denied' } }), res);
+    await controller.handleSocialCallback(buildReq({ path: '/social/callback', query: { error: 'server_error' } }), res);
 
     expect(res.redirect).toHaveBeenCalledWith('/profile/identities?error=social_auth_failed');
+  });
+
+  it('reports a sign-in cancelled at the provider with its own code, so the page can stay quiet', async () => {
+    socialVerificationSvc.getConnectReturnTo.mockReturnValue('/events');
+    const res = buildRes();
+
+    await controller.handleSocialCallback(buildReq({ path: '/social/callback', query: { error: 'access_denied' } }), res);
+
+    expect(res.redirect).toHaveBeenCalledExactlyOnceWith('/events?error=social_auth_cancelled');
+    expect(socialVerificationSvc.exchangeCodeForToken).not.toHaveBeenCalled();
+  });
+
+  it('lets the travel fund application on My Events start a connect and come back to it', async () => {
+    profileAuthSvc.getManagementToken.mockReturnValue('mgmt-token');
+    const res = buildRes();
+
+    await controller.startSocialConnect(buildReq({ query: { provider: 'github', returnTo: '/events' } }), res);
+
+    expect(socialVerificationSvc.storeConnectReturnTo).toHaveBeenCalledWith(expect.anything(), '/events');
   });
 
   // #4124: the Identities conflict banner keys off error=already_linked. Driven through the real
@@ -1688,6 +1708,7 @@ describe('ProfileController social callback — already-connected identity (#432
     '/profile/linux-email',
     '/profile/settings',
     '/mentorship/mentor',
+    '/events',
   ])('returns the already-connected marker to the initiating page %s', async (page) => {
     socialVerificationSvc.getConnectReturnTo.mockReturnValue(page);
 
@@ -1811,7 +1832,7 @@ describe('ProfileController social callback — already-connected identity (#432
     });
 
     it('an Auth0 error wins', async () => {
-      const res = await run(buildReq({ path: '/social/callback', query: { error: 'access_denied' }, oidc: { user: { sub: sessionSub } } }));
+      const res = await run(buildReq({ path: '/social/callback', query: { error: 'server_error' }, oidc: { user: { sub: sessionSub } } }));
 
       expect(res.redirect).toHaveBeenCalledExactlyOnceWith('/profile/identities?error=social_auth_failed');
       expect(socialVerificationSvc.exchangeCodeForToken).not.toHaveBeenCalled();

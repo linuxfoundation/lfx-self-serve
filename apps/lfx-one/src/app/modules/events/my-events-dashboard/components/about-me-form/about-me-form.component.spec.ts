@@ -7,8 +7,9 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { EventsService } from '@app/shared/services/events.service';
 import { SelectComponent } from '@components/select/select.component';
 import { UserService } from '@app/shared/services/user.service';
+import { TravelFundAboutMe, TravelFundGithubConnectOutcome, TravelFundOnlinePresence } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
-import { of } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AboutMeFormComponent } from './about-me-form.component';
@@ -21,15 +22,29 @@ interface EventInputs {
   eventId?: string;
   isCncfEvent?: boolean;
   isPytorchEvent?: boolean;
+  initialValue?: TravelFundAboutMe | null;
+  githubConnectOutcome?: TravelFundGithubConnectOutcome;
 }
 
-async function mount<T extends AboutMeFormComponent>(component: Type<T>, inputs: EventInputs = {}): Promise<ComponentFixture<T>> {
+interface MountOptions {
+  /** What the online presence endpoint answers; defaults to one linked GitHub account */
+  presence?: Observable<TravelFundOnlinePresence>;
+  impersonating?: boolean;
+}
+
+const LINKED: TravelFundOnlinePresence = { githubAccount: { githubId: '11', githubUsername: 'octocat' }, linkedinHandle: '' };
+const NOT_LINKED: TravelFundOnlinePresence = { githubAccount: null, linkedinHandle: '' };
+
+async function mount<T extends AboutMeFormComponent>(component: Type<T>, inputs: EventInputs = {}, options: MountOptions = {}): Promise<ComponentFixture<T>> {
   await TestBed.configureTestingModule({
     imports: [component],
     providers: [
       provideNoopAnimations(),
-      { provide: UserService, useValue: { user: signal(null) } },
-      { provide: EventsService, useValue: { searchOrganizations: vi.fn(() => of({ data: [] })) } },
+      { provide: UserService, useValue: { user: signal(null), impersonating: signal(options.impersonating ?? false) } },
+      {
+        provide: EventsService,
+        useValue: { searchOrganizations: vi.fn(() => of({ data: [] })), getTravelFundOnlinePresence: vi.fn(() => options.presence ?? of(LINKED)) },
+      },
       { provide: MessageService, useValue: { add: vi.fn() } },
     ],
   }).compileComponents();
@@ -38,6 +53,20 @@ async function mount<T extends AboutMeFormComponent>(component: Type<T>, inputs:
   setInputs(fixture, { eventId: 'evt-1', ...inputs });
   return fixture;
 }
+
+/** Exposes the protected Online presence state to the state-only tests. */
+type OnlinePresenceState = AboutMeFormComponent & {
+  onlinePresenceLoading: () => boolean;
+  githubAccount: () => TravelFundOnlinePresence['githubAccount'];
+  githubConnecting: () => boolean;
+  githubError: () => string | null;
+  linkedinValid: () => boolean;
+  linkedinShowsError: () => boolean;
+  websiteShowsError: () => boolean;
+  onConnectGithub: () => void;
+};
+
+const state = (form: AboutMeFormComponent): OnlinePresenceState => form as OnlinePresenceState;
 
 function setInputs(fixture: ComponentFixture<AboutMeFormComponent>, inputs: EventInputs): void {
   for (const [name, value] of Object.entries(inputs)) fixture.componentRef.setInput(name, value);
@@ -146,7 +175,219 @@ describe('AboutMeFormComponent (state)', () => {
   });
 });
 
+describe('AboutMeFormComponent Online presence (state)', () => {
+  it('uses the linked GitHub account and needs no further action', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent);
+
+    expect(form.form.controls.githubId.value).toBe('11');
+    expect(form.form.controls.githubId.valid).toBe(true);
+    expect(state(form).githubError()).toBeNull();
+  });
+
+  it('shows no required error while the linked accounts load, then shows it at once when none is linked', async () => {
+    const presence = new Subject<TravelFundOnlinePresence>();
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, {}, { presence });
+
+    expect(state(form).onlinePresenceLoading()).toBe(true);
+    expect(state(form).githubError()).toBeNull();
+
+    presence.next(NOT_LINKED);
+    presence.complete();
+
+    expect(state(form).onlinePresenceLoading()).toBe(false);
+    expect(form.form.controls.githubId.hasError('required')).toBe(true);
+    expect(state(form).githubError()).toBe('GitHub is required — please connect your GitHub account.');
+  });
+
+  it('treats a failed lookup as no linked account', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, {}, { presence: throwError(() => new Error('down')) });
+
+    expect(form.form.controls.githubId.value).toBe('');
+    expect(state(form).githubError()).toBe('GitHub is required — please connect your GitHub account.');
+  });
+
+  it.each<[TravelFundGithubConnectOutcome, string]>([
+    ['failed', "Couldn't connect GitHub. Please try again."],
+    ['linked', "Couldn't read your GitHub username after connecting. Please try again."],
+    ['none', 'GitHub is required — please connect your GitHub account.'],
+  ])('reports a %s connect with no usable account', async (githubConnectOutcome, message) => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, { githubConnectOutcome }, { presence: of(NOT_LINKED) });
+
+    expect(state(form).githubError()).toBe(message);
+  });
+
+  it('shows no error once a connect succeeded', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, { githubConnectOutcome: 'failed' });
+
+    expect(state(form).githubError()).toBeNull();
+  });
+
+  it('asks the dialog to connect GitHub once, and not while impersonating', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, {}, { presence: of(NOT_LINKED) });
+    const connect = vi.fn();
+    form.connectGithub.subscribe(connect);
+
+    state(form).onConnectGithub();
+    state(form).onConnectGithub();
+
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(state(form).githubConnecting()).toBe(true);
+
+    TestBed.resetTestingModule();
+    const { componentInstance: impersonated } = await mount(StateOnlyAboutMeFormComponent, {}, { presence: of(NOT_LINKED), impersonating: true });
+    const blocked = vi.fn();
+    impersonated.connectGithub.subscribe(blocked);
+
+    state(impersonated).onConnectGithub();
+
+    expect(blocked).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['https://www.linkedin.com/in/jane-doe/', 'jane-doe'],
+    ['https://de.linkedin.com/pub/jane-doe', 'jane-doe'],
+    ['  jane-doe ', 'jane-doe'],
+  ])('normalizes the LinkedIn value %j and shows it as valid straight away', async (typed, slug) => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent);
+
+    form.form.controls.linkedinHandle.setValue(typed);
+
+    expect(form.form.controls.linkedinHandle.value).toBe(slug);
+    expect(state(form).linkedinValid()).toBe(true);
+  });
+
+  it('shows the LinkedIn error only after the field loses focus, and allows it empty', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent);
+    const control = form.form.controls.linkedinHandle;
+
+    control.setValue('jane doe');
+    expect(control.invalid).toBe(true);
+    expect(state(form).linkedinShowsError()).toBe(false);
+
+    control.markAsTouched();
+    expect(state(form).linkedinShowsError()).toBe(true);
+
+    control.setValue('');
+    expect(control.valid).toBe(true);
+    expect(state(form).linkedinValid()).toBe(false);
+  });
+
+  it('pre-fills LinkedIn only when the field is empty', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, {}, { presence: of({ ...LINKED, linkedinHandle: 'jane-doe' }) });
+
+    expect(form.form.controls.linkedinHandle.value).toBe('jane-doe');
+
+    TestBed.resetTestingModule();
+    const restored = { linkedinHandle: 'typed-before', accommodationNumberOfNights: 2 } as TravelFundAboutMe;
+    const presence = new Subject<TravelFundOnlinePresence>();
+    const { componentInstance: kept } = await mount(StateOnlyAboutMeFormComponent, { initialValue: restored }, { presence });
+    presence.next({ ...LINKED, linkedinHandle: 'jane-doe' });
+
+    expect(kept.form.controls.linkedinHandle.value).toBe('typed-before');
+  });
+
+  it('checks the website once it changes: an http(s) URL with a dotted host, at most 500 characters', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent);
+    const control = form.form.controls.websiteUrl;
+
+    expect(state(form).websiteShowsError()).toBe(false);
+
+    control.setValue('yoursite.dev');
+    control.markAsDirty();
+    expect(control.hasError('websiteUrl')).toBe(true);
+    expect(state(form).websiteShowsError()).toBe(true);
+
+    control.setValue(`https://example.org/${'a'.repeat(481)}`);
+    expect(control.hasError('maxlength')).toBe(true);
+
+    control.setValue('https://yoursite.dev');
+    expect(control.valid).toBe(true);
+  });
+
+  it('emits the Online presence answers, and no free-text profile link', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent);
+    const changes: TravelFundAboutMe[] = [];
+    form.formChange.subscribe((value) => changes.push(value));
+
+    form.form.patchValue({ linkedinHandle: 'jane-doe', websiteUrl: 'https://yoursite.dev' });
+
+    expect(changes.at(-1)).toMatchObject({ githubId: '11', linkedinHandle: 'jane-doe', websiteUrl: 'https://yoursite.dev' });
+    expect(changes.at(-1)).not.toHaveProperty('profileLink');
+  });
+
+  it("puts back a restored application's answers after the event's reset, but re-reads the GitHub account", async () => {
+    const restored = {
+      githubId: 'stale-99',
+      email: 'someone-else@acme-motors.example',
+      firstName: 'Ada',
+      citizenshipCountry: 'Example Country',
+      accommodationNumberOfNights: 3,
+      scholarshipReason: 'Reason',
+      isCncfAmbassador: 'yes',
+      linkedinHandle: 'jane-doe',
+    } as TravelFundAboutMe;
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, { isCncfEvent: true, initialValue: restored });
+    const controls = form.form.controls;
+
+    expect(controls.firstName.value).toBe('Ada');
+    expect(controls.accommodationNumberOfNights.value).toBe('3');
+    expect(controls.scholarshipReason.value).toBe('Reason');
+    expect(controls.isCncfAmbassador.value).toBe('yes');
+    expect(controls.linkedinHandle.value).toBe('jane-doe');
+    expect(controls.githubId.value).toBe('11');
+    expect(controls.email.value).toBe('');
+  });
+});
+
 describe('AboutMeFormComponent (render)', () => {
+  it('opens the step with the Online presence section', async () => {
+    const fixture = await mount(AboutMeFormComponent);
+    const ids = testIds(fixture);
+
+    expect(ids.indexOf('about-me-online-presence')).toBeGreaterThanOrEqual(0);
+    expect(ids.indexOf('about-me-online-presence')).toBeLessThan(ids.indexOf('about-me-can-receive-funds'));
+  });
+
+  it('shows the connected GitHub account and no Connect button', async () => {
+    const fixture = await mount(AboutMeFormComponent);
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(root.querySelector('[data-testid="about-me-github-connected"]')?.textContent).toContain('Connected as @octocat');
+    expect(root.querySelector('[data-testid="about-me-github-card"]')?.textContent).toContain('Connected');
+    expect(root.querySelector('[data-testid="about-me-github-connect"]')).toBeNull();
+    expect(root.querySelector('[data-testid="about-me-github-error"]')).toBeNull();
+  });
+
+  it('shows Connect GitHub and the required error when no account is linked', async () => {
+    const fixture = await mount(AboutMeFormComponent, {}, { presence: of(NOT_LINKED) });
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(root.querySelector('[data-testid="about-me-github-connect"] button')?.textContent).toContain('Connect GitHub');
+    expect(root.querySelector('[data-testid="about-me-github-error"]')?.textContent).toContain('GitHub is required — please connect your GitHub account.');
+  });
+
+  it('disables Connect GitHub while impersonating', async () => {
+    const fixture = await mount(AboutMeFormComponent, {}, { presence: of(NOT_LINKED), impersonating: true });
+    const button = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('[data-testid="about-me-github-connect"] button');
+
+    expect(button?.disabled).toBe(true);
+  });
+
+  it('shows the LinkedIn and website errors', async () => {
+    const fixture = await mount(AboutMeFormComponent);
+    const root = fixture.nativeElement as HTMLElement;
+    const { linkedinHandle, websiteUrl } = fixture.componentInstance.form.controls;
+
+    linkedinHandle.setValue('jane doe');
+    linkedinHandle.markAsTouched();
+    websiteUrl.setValue('yoursite.dev');
+    websiteUrl.markAsDirty();
+    fixture.detectChanges();
+
+    expect(root.querySelector('[data-testid="about-me-linkedin-error"]')?.textContent).toContain('Enter a valid LinkedIn URL or handle');
+    expect(root.querySelector('[data-testid="about-me-website-error"]')?.textContent).toContain('Enter a valid URL starting with http:// or https://');
+  });
+
   it('shows the CNCF questions and hides the generic ones it replaces', async () => {
     const ids = testIds(await mount(AboutMeFormComponent, { isCncfEvent: true }));
 

@@ -1,12 +1,22 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, PLATFORM_ID, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { EventsService } from '@app/shared/services/events.service';
 import { UserService } from '@app/shared/services/user.service';
 import { ButtonComponent } from '@components/button/button.component';
-import { MyEvent, TravelFundAboutMe, TravelFundApplication, TravelFundCommunityEvent, TravelFundExpenses, TravelFundStep } from '@lfx-one/shared/interfaces';
+import {
+  MyEvent,
+  TravelFundAboutMe,
+  TravelFundApplication,
+  TravelFundCommunityEvent,
+  TravelFundExpenses,
+  TravelFundGithubConnectOutcome,
+  TravelFundRestoredApplication,
+  TravelFundStep,
+} from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { finalize } from 'rxjs';
@@ -18,6 +28,7 @@ import { AboutMeFormComponent } from '../about-me-form/about-me-form.component';
 import { CommunityEventFormComponent } from '../community-event-form/community-event-form.component';
 import { TravelExpensesFormComponent } from '../travel-expenses-form/travel-expenses-form.component';
 import { TRAVEL_FUND_PROJECT_IDS, TRAVEL_FUND_STEP_ORDER } from '@lfx-one/shared/constants';
+import { buildTravelFundGithubConnectUrl, savePendingTravelFundApplication } from '../../utils/pending-travel-fund-application.util';
 import { resolveDeepLinkedEvent$ } from '../../utils/resolve-deep-linked-event.util';
 
 @Component({
@@ -43,6 +54,10 @@ export class TravelFundApplicationDialogComponent {
   private readonly userService = inject(UserService);
   private readonly messageService = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly platformId = inject(PLATFORM_ID);
+
+  /** An application saved before the applicant left to connect GitHub, reopened by My Events on the way back */
+  private readonly restored = (this.config.data?.restoredApplication as TravelFundRestoredApplication | null | undefined) ?? null;
 
   protected step = signal<TravelFundStep>('select-event');
   protected selectedEvent = signal<MyEvent | null>(null);
@@ -66,6 +81,11 @@ export class TravelFundApplicationDialogComponent {
   protected submittedEventName = signal('');
   /** True while resolving a deep-linked `?event=<id>` — gates the select-event step so it doesn't flash before snapping to Terms. */
   protected readonly resolvingDeepLink = signal(false);
+  /** Answers the reopened forms start from; null for a fresh application */
+  protected readonly initialAboutMe: TravelFundAboutMe | null = this.restored?.application.aboutMe ?? null;
+  protected readonly initialCommunityEvent: TravelFundCommunityEvent | null = this.restored?.application.communityEvent ?? null;
+  protected readonly initialExpenses: TravelFundExpenses | null = this.restored?.application.expenses ?? null;
+  protected readonly githubConnectOutcome: TravelFundGithubConnectOutcome = this.restored?.connectOutcome ?? 'none';
 
   protected readonly isNextDisabled = computed(() => {
     if (this.step() === 'select-event') return !this.selectedEvent();
@@ -89,7 +109,11 @@ export class TravelFundApplicationDialogComponent {
   );
 
   public constructor() {
-    this.resolveDeepLinkedEvent();
+    if (this.restored) {
+      this.restoreApplication(this.restored);
+    } else {
+      this.resolveDeepLinkedEvent();
+    }
   }
 
   public onNextStep(): void {
@@ -172,6 +196,56 @@ export class TravelFundApplicationDialogComponent {
 
   public onCancel(): void {
     this.ref.close(null);
+  }
+
+  /**
+   * Connecting GitHub leaves the page, so the application is saved first and My Events reopens it
+   * on the way back. If the browser refuses the save the connect still goes ahead: the GitHub
+   * account is the step's first question, so little else has been entered yet.
+   */
+  public onConnectGithub(): void {
+    const event = this.selectedEvent();
+    const aboutMe = this.aboutMeData();
+    if (!event || !aboutMe || !isPlatformBrowser(this.platformId)) return;
+
+    const communityEvent = this.isCommunityEvent() ? this.communityEventData() : null;
+    const expenses = this.expensesReached() ? this.expensesData() : null;
+    savePendingTravelFundApplication(sessionStorage, {
+      savedAt: Date.now(),
+      eventId: event.id,
+      step: this.step(),
+      aboutMe,
+      ...(communityEvent ? { communityEvent } : {}),
+      ...(expenses ? { expenses } : {}),
+    });
+    window.location.href = buildTravelFundGithubConnectUrl();
+  }
+
+  /** Reopens a saved application on its event and step; the step's forms start from the saved answers. */
+  private restoreApplication({ application }: TravelFundRestoredApplication): void {
+    this.resolvingDeepLink.set(true);
+    resolveDeepLinkedEvent$(this.eventsService.getTravelFundEvents({ eventId: application.eventId }), application.eventId, 'travel fund request')
+      .pipe(
+        finalize(() => this.resolvingDeepLink.set(false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((event) => {
+        if (event === 'error' || !event) {
+          this.messageService.add({
+            severity: 'error',
+            summary: 'Application not restored',
+            detail: "We couldn't reopen your application for that event. Please choose the event again.",
+          });
+          return;
+        }
+
+        const stepIndex = TRAVEL_FUND_STEP_ORDER.indexOf(application.step);
+        this.selectedEvent.set(event);
+        this.termsAccepted.set(true);
+        this.aboutMeReached.set(stepIndex >= TRAVEL_FUND_STEP_ORDER.indexOf('about-me'));
+        this.expensesReached.set(stepIndex >= TRAVEL_FUND_STEP_ORDER.indexOf('expenses'));
+        this.step.set(application.step);
+      });
   }
 
   /** Preselects the event from a deep link (`?tab=travel-funding&event=<id>`), skipping to the Terms step on a match. */
