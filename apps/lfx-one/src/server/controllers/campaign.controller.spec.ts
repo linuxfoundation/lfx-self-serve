@@ -4623,6 +4623,7 @@ describe('CampaignController.createCampaign cutover', () => {
       path2: 'na',
       additionalSearchAds: [{ headlines: ['Register today'], descriptions: ['Join the community in Salt Lake City.'] }],
       negativeKeywords: [{ text: 'free tickets', matchType: 'Exact' }],
+      sharedNegativeKeywordLists: ['customers/1234567890/sharedSets/11223344'],
       searchPartners: true,
       excludedPlacements: ['spam.example'],
       displayAdGroups: [{ name: 'Retargeting', creative: { headlines: ['Join us this spring'] } }],
@@ -8969,6 +8970,33 @@ describe('CampaignController.createCampaign cutover', () => {
         { text: 'Register', finalUrl: 'https://events.example.org/register' },
         { text: 'Agenda', description1: 'Talks', description2: 'Workshops', finalUrl: 'https://events.example.org/agenda' },
       ],
+    });
+  });
+
+  // The rules are table rows in campaign-google-shared-negative-lists.utils.spec.ts; these check the wiring (#6837).
+  describe('sharedNegativeKeywordLists (#6837)', () => {
+    const LIST_A = 'customers/1234567890/sharedSets/111';
+    const create = (overrides: Record<string, unknown>) =>
+      controller.createCampaign(buildReq(googleBody(overrides as never), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    beforeEach(() => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-0000000000d1', error: null });
+    });
+
+    it('dispatches the lists on the Search googleAdsConfig, each once', async () => {
+      await create({ sharedNegativeKeywordLists: [LIST_A, ` ${LIST_A}`] });
+
+      expect(next).not.toHaveBeenCalled();
+      expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['sharedNegativeKeywordLists']).toEqual([LIST_A]);
+    });
+
+    it('refuses the lists off Search by name, creating nothing', async () => {
+      await create({ campaignTypes: ['display'], sharedNegativeKeywordLists: [LIST_A] });
+
+      const error = refusalFrom();
+      expect(error.field).toBe('sharedNegativeKeywordLists');
+      expect(error.message).toContain('Display');
+      expect(createCampaigns).not.toHaveBeenCalled();
     });
   });
 

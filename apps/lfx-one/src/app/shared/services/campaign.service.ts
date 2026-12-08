@@ -110,6 +110,7 @@ import {
   LinkedInTargetingSearchResult,
   GoogleAdsAudienceReadType,
   GoogleAdsAudiencesResult,
+  GoogleAdsSharedNegativeKeywordListsResult,
   GoogleAdsUserListsResult,
   HubSpotEmailMonitorResponse,
   HubSpotEmailSearchResult,
@@ -839,6 +840,17 @@ export class CampaignService {
    */
   public getGoogleAdsUserLists(projectSlug: string): Observable<GoogleAdsUserListsResult> {
     return this.http.get<GoogleAdsUserListsResult>('/api/campaigns/google/user-lists', { params: { project: projectSlug } });
+  }
+
+  /**
+   * The shared negative keyword lists on the Google Ads account a create for this project uses, for the Implement tab's
+   * Search picker (#6837). A coded 403 for a caller without `global_marketing_ops` on the project, a coded 503 when that
+   * check cannot be made, and a 404 while the campaign-service create road is off or campaign-service has no such read.
+   */
+  public getGoogleAdsSharedNegativeKeywordLists(projectSlug: string): Observable<GoogleAdsSharedNegativeKeywordListsResult> {
+    return this.http.get<GoogleAdsSharedNegativeKeywordListsResult>('/api/campaigns/google/shared-negative-keyword-lists', {
+      params: { project: projectSlug },
+    });
   }
 
   /**

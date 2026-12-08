@@ -100,6 +100,7 @@ import type {
   CampaignServiceGoogleAdsConversionActions,
   CampaignServiceGoogleAdsGeoTargetSuggestions,
   CampaignServiceGoogleAdsAudiences,
+  CampaignServiceGoogleAdsSharedNegativeKeywordLists,
   CampaignServiceGoogleAdsUserLists,
   CampaignServiceMetaCustomAudiences,
   CampaignServiceRedditCustomAudiences,
@@ -4204,6 +4205,28 @@ export class CampaignServiceClient {
       req,
       'LFX_V2_CAMPAIGN_SERVICE',
       `/projects/${encodePathSegment(projectSlug)}/google-ads/user-lists`,
+      'GET'
+    );
+  }
+
+  /**
+   * The ENABLED shared negative keyword lists on the Google Ads account a create for this project uses
+   * (`list-google-ads-shared-negative-keyword-lists`, linuxfoundation/lfx-v2-campaign-service#715), for the Implement
+   * tab's Search picker (#6837). Upstream answers it on `global_marketing_ops` of the path project, the relation the BFF
+   * checks first; at most 500 sorted by name, `truncated` when the account holds more. Failures are left to the caller,
+   * which then shows no picker.
+   */
+  public async listGoogleAdsSharedNegativeKeywordLists(req: Request, projectSlug: string): Promise<CampaignServiceGoogleAdsSharedNegativeKeywordLists> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A shared negative keyword list read requires the project it belongs to.', {
+        operation: 'list_google_ads_shared_negative_keyword_lists',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceGoogleAdsSharedNegativeKeywordLists>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/google-ads/shared-negative-keyword-lists`,
       'GET'
     );
   }

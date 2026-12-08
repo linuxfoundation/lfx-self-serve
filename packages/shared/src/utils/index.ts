@@ -206,6 +206,7 @@ export * from './campaign-linkedin-draft.utils';
 export * from './campaign-google-assets.utils';
 export * from './campaign-google-conversion-actions.utils';
 export * from './campaign-google-user-lists.utils';
+export * from './campaign-google-shared-negative-lists.utils';
 export * from './campaign-google-create-gate.utils';
 export * from './campaign-google-brief-types.utils';
 export * from './campaign-brief-copy.utils';

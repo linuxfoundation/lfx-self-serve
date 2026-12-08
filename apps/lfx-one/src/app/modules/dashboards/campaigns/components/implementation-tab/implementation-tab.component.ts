@@ -788,6 +788,7 @@ import {
   twitterTweetTextError,
   googleChannelBudgetSplit,
   googleCampaignConventionName,
+  googleSharedNegativeKeywordListsPayload,
   utf8ByteLength,
 } from '@lfx-one/shared/utils';
 
@@ -809,6 +810,7 @@ import { RedditDeliveryComponent } from '../reddit-delivery/reddit-delivery.comp
 import { RedditAdVariantsComponent } from '../reddit-ad-variants/reddit-ad-variants.component';
 import { RedditVideoPostComponent } from '../reddit-video-post/reddit-video-post.component';
 import { RedditPixelPickerComponent } from '../reddit-pixel-picker/reddit-pixel-picker.component';
+import { GoogleSharedNegativeListsPickerComponent } from '../google-shared-negative-lists-picker/google-shared-negative-lists-picker.component';
 import { MetaDeliveryOptionsComponent } from '../meta-delivery-options/meta-delivery-options.component';
 import { MetaDeviceOsOptionsComponent } from '../meta-device-os-options/meta-device-os-options.component';
 import { MetaDetailedTargetingComponent } from '../meta-detailed-targeting/meta-detailed-targeting.component';
@@ -918,6 +920,7 @@ let linkedInVariantKeySequence = 0;
     RedditAdVariantsComponent,
     RedditVideoPostComponent,
     RedditPixelPickerComponent,
+    GoogleSharedNegativeListsPickerComponent,
     MetaDetailedTargetingComponent,
     MetaDeliveryOptionsComponent,
     MetaDeviceOsOptionsComponent,
@@ -3062,6 +3065,12 @@ export class ImplementationTabComponent implements OnInit {
    * only, as before.
    */
   protected readonly googleSearchPartners = signal(false);
+  /**
+   * The account's shared negative keyword lists picked for the Search campaign (#6837), as resource names. The picker
+   * (`lfx-google-shared-negative-lists-picker`) owns the read and the rules of a pick; the tab only holds the lists and
+   * sends them, on Search alone (`googleSharedNegativeKeywordListsPayload`). Not drafted.
+   */
+  protected readonly googleSharedNegativeKeywordLists = signal<string[]>([]);
   protected readonly googleNegativeKeywordsText = signal('');
   protected readonly googleNegativeKeywordMatchType = signal<CampaignNegativeKeywordMatchType>(
     CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['google-ads'].defaultMatchType
@@ -8801,6 +8810,10 @@ export class ImplementationTabComponent implements OnInit {
       // The audience segments, Google-gated for the same reason, and already withheld unless the
       // dispatched channel is Search, the one channel upstream attaches audience criteria on.
       ...(platforms.includes('google-ads') ? this.googleAudienceSegmentsPayload() : {}),
+      // The shared negative keyword lists (#6837), withheld unless the dispatched channel is Search.
+      ...(platforms.includes('google-ads')
+        ? googleSharedNegativeKeywordListsPayload(this.googleBiddingChannel(), this.googleSharedNegativeKeywordLists())
+        : {}),
       // The callout extensions, Google-gated for the same reason the creative and the bidding plan
       // are, and already narrowed by `googleCalloutsAvailable` to Search and Performance Max, where
       // upstream accepts them.
