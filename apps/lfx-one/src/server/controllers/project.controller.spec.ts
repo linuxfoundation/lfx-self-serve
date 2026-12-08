@@ -28,7 +28,6 @@ const { computeIsFoundationMock, generateM2MTokenMock, isUuidMock, meetingSvc, p
     getProjectBySlug: vi.fn(),
     getProjectSlugs: vi.fn(),
     getCompleteWriterSummary: vi.fn(),
-    getWriterSummary: vi.fn(),
     getProjectSettings: vi.fn(),
     updateProjectStaff: vi.fn(),
     updateProjectPermissions: vi.fn(),
@@ -414,7 +413,6 @@ describe('ProjectController.getWriterSummary', () => {
     await controller.getWriterSummary(req, res, next);
 
     expect(projectSvc.getCompleteWriterSummary).toHaveBeenCalledWith(req);
-    expect(projectSvc.getWriterSummary).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith(summary);
     expect(logger.success).toHaveBeenCalledWith(req, 'get_writer_summary', 0, { has_writer_foundation: true, has_writer_project: true, incomplete: false });
     expect(next).not.toHaveBeenCalled();

@@ -36,6 +36,7 @@ import {
   getGroupEditLink,
   getGroupRoleLabel,
   getMissingCommitteeMemberRequirements,
+  getSelectableMeetingCommittees,
   getMissingStagedMemberDetails,
   getSelectableCommitteeCategories,
   groupCommitteesByFoundation,
@@ -959,5 +960,32 @@ describe('getGroupCreatedToast', () => {
     [2, false, 2, 'warning', '“TSC” · the mailing list couldn’t be linked · 2 members couldn’t be added'],
   ])('describes %i staged, linked %s, %i failed', (total, linked, failed, variant, description) => {
     expect(getGroupCreatedToast('TSC', total, linked, failed)).toMatchObject({ variant, description });
+  });
+});
+
+describe('getSelectableMeetingCommittees', () => {
+  const MANAGEABLE = { uid: 'committee-manageable', writer: true };
+  const READ_ONLY = { uid: 'committee-read-only', writer: false };
+  const NO_FLAG = { uid: 'committee-no-flag' };
+
+  it.each([
+    ['keeps manageable groups only', [MANAGEABLE, READ_ONLY], [], [MANAGEABLE.uid]],
+    ['treats a missing writer flag as not manageable', [MANAGEABLE, NO_FLAG], [], [MANAGEABLE.uid]],
+    ['keeps a group the caller cannot manage when it is kept', [MANAGEABLE, READ_ONLY], [READ_ONLY.uid], [MANAGEABLE.uid, READ_ONLY.uid]],
+    ['keeps a kept group that has no writer flag', [NO_FLAG], [NO_FLAG.uid], [NO_FLAG.uid]],
+    ['ignores kept uids that are not in the options', [MANAGEABLE], ['committee-elsewhere'], [MANAGEABLE.uid]],
+    ['offers everything when every group is manageable', [MANAGEABLE], [], [MANAGEABLE.uid]],
+    ['offers nothing for an empty project', [], [READ_ONLY.uid], []],
+  ])('%s', (_name, options, kept, expected) => {
+    expect(getSelectableMeetingCommittees(options, kept).map((committee) => committee.uid)).toEqual(expected);
+  });
+
+  it('keeps the options order', () => {
+    const second = { uid: 'committee-second', writer: true };
+    expect(getSelectableMeetingCommittees([second, READ_ONLY, MANAGEABLE], [READ_ONLY.uid]).map((committee) => committee.uid)).toEqual([
+      second.uid,
+      READ_ONLY.uid,
+      MANAGEABLE.uid,
+    ]);
   });
 });

@@ -801,3 +801,17 @@ export function getGroupRoleLabel(role: CommitteeMemberRole | 'Member' | undefin
   if (!role) return '';
   return role === CommitteeMemberRole.NONE ? 'Member' : role;
 }
+
+/**
+ * The groups a meeting picker may offer: those the caller can manage, plus any in `keptUids`.
+ * @description The meeting service refuses to attach a group the caller lacks `writer` on (inherited
+ * project `writer` counts, which is what the list's `writer` flag resolves), so offering one only ends
+ * in a 403 on save. A missing flag counts as not manageable. `keptUids` are the groups already on the
+ * meeting — the live selection and the saved ones — which stay offered so a saved meeting keeps
+ * rendering and a group the caller cannot manage can be put back after it is unticked, since the service
+ * only checks groups added on update.
+ */
+export function getSelectableMeetingCommittees<T extends Pick<Committee, 'uid' | 'writer'>>(options: readonly T[], keptUids: Iterable<string>): T[] {
+  const kept = new Set(keptUids);
+  return options.filter((committee) => committee.writer === true || kept.has(committee.uid));
+}

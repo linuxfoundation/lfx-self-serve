@@ -117,21 +117,6 @@ export const MARKETING_OPS_FGA_ENABLED_FLAG = 'marketing-ops-fga-enabled';
 export const HEALTH_METRICS_OVERVIEW_ENABLED_FLAG = 'health-metrics-overview-enabled';
 
 /**
- * Dark-launch gate for the embedded Gatewaze admin pilot — the route trees (see
- * GW_EMBED_ROUTE_PREFIXES) that
- * mounts the `@gatewaze/admin-embed` React app natively (no iframe) inside LFX One. Default false:
- * this is a pilot for a small cohort, and the route guard fails closed like `akritesEnabledGuard`
- * rather than open, since the embed is not ready for general users.
- *
- * **UI-only** — evaluated through `FeatureFlagService.getBooleanFlag`, which is the OpenFeature Web
- * SDK and never runs server-side, so it cannot gate an Express handler. The BFF routes
- * (`/api/gatewaze/*`) are gated independently, server-side, by `ServerFeatureFlag.GatewazeEmbedEnabled`
- * and `ServerFeatureFlag.GatewazeHostSession` (`server-feature-flag.helper.ts`), env-var kill
- * switches that also default off. All three must be enabled for the pilot to actually be reachable.
- */
-export const GATEWAZE_EMBED_ENABLED_FLAG = 'gatewaze-embed-enabled';
-
-/**
  * Dark-launch gate for the Profile, Account & Settings and public profile redesign (#6067). Default false:
  * `/profile` keeps the Profile & Account hub and `/account` sends a user back to the matching hub tab.
  * **UI-only**, read by `profileRedesignEnabledGuard` and `profileRedesignRedirectGuard`.

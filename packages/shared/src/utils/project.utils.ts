@@ -4,7 +4,7 @@
 import { DRAFT_STAGE_SENTINEL, PROJECT_FORMATION_STAGE_LABELS, TEST_PROJECT_NAMES } from '../constants/project-formation.constants';
 import { ProjectFunding } from '../enums/project-funding.enum';
 import { ProjectStage } from '../enums/project-stage.enum';
-import type { EnrichedPersonaProject, LensItem, Project, ProjectContext, WriterSummary } from '../interfaces';
+import type { EnrichedPersonaProject, LensItem, Project, ProjectContext } from '../interfaces';
 
 export function toProjectContext(project: EnrichedPersonaProject): ProjectContext {
   return {
@@ -91,21 +91,4 @@ export function getFormationSubStageLabel(stage: string | undefined | null): str
     return DRAFT_STAGE_SENTINEL;
   }
   return Object.hasOwn(PROJECT_FORMATION_STAGE_LABELS, stage) ? (PROJECT_FORMATION_STAGE_LABELS[stage as ProjectStage] ?? null) : null;
-}
-
-/**
- * Reduces a project list to a {@link WriterSummary} — whether it contains at least one
- * writer-held foundation, and at least one writer-held non-foundation project. Filters to
- * `writer === true` itself so callers can't accidentally widen access by passing an
- * un-access-checked or differently-scoped list (LFXV2-2857). Used by the server's direct-only
- * `ProjectService.getWriterSummary` (over the already writer-filtered `getDirectGrantProjects()`
- * result); the complete page-load resolver, `getCompleteWriterSummary` (#6419), classifies with
- * the same {@link computeIsFoundation}, so both agree on what counts as a writer-held foundation/project.
- */
-export function summarizeWriterGrants(projects: Project[]): WriterSummary {
-  const writerProjects = projects.filter((project) => project.writer === true);
-  return {
-    hasWriterFoundation: writerProjects.some((project) => computeIsFoundation(project)),
-    hasWriterProject: writerProjects.some((project) => !computeIsFoundation(project)),
-  };
 }

@@ -262,6 +262,21 @@ export interface UpdateDocumentRequest {
   parent_uid?: string | null;
 }
 
+/**
+ * What a page remembers of a rename or move it made, to lay over a fetched list that may not have caught up. It is built from
+ * the returned document, with both `name` and `parent_uid` every time: a patch holding only the edited field would carry the
+ * other field's older value under the newer `updated_at` and revive it over someone else's change. The BFF omits an absent
+ * folder from its JSON, so the pages store that as `null` (the root).
+ */
+export interface DocumentUpdatePatch {
+  /** The name it was renamed to. */
+  name?: string;
+  /** The folder it was moved into, or `null` for the root. */
+  parent_uid?: string | null;
+  /** When the update happened, as the service stamped it; a fetched copy stamped later wins over the patch. */
+  updated_at?: string;
+}
+
 /** The editable fields of a group or project document, link or folder as the upstream services return them. */
 export interface UpstreamDocumentRecord {
   name: string;
@@ -375,8 +390,7 @@ export interface PendingSurveyRow {
  * (#6419): `ProjectService.getCompleteWriterSummary` covers direct, inherited (one level below a
  * direct grant) and global-team grants in one ROOT check, one check per direct grant (early exit)
  * and a capped number of inherited checks, cached per user on the
- * server. There is no client-side sweep. The gw-embed middleware still uses the direct-only
- * `ProjectService.getWriterSummary` (LFXV2-2857), which reduces `getDirectGrantProjects`.
+ * server. There is no client-side sweep.
  */
 export interface WriterSummary {
   hasWriterFoundation: boolean;
@@ -385,7 +399,7 @@ export interface WriterSummary {
    * Set on a `GET /api/projects/writer-summary` answer when a lookup step failed (the ROOT probe or
    * an inherited-grant listing/check) while a boolean is still `false`, so that `false` is
    * unconfirmed (#6419). The `true` values are still confirmed: `WriterGrantsService` keeps them and
-   * still offers a retry. Never set by the direct-only gw-embed summary.
+   * still offers a retry.
    */
   incomplete?: boolean;
 }

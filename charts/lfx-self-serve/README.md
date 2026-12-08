@@ -29,12 +29,6 @@ environment:
   PCC_AUTH0_CLIENT_SECRET:
     value: 'your-auth0-client-secret'
 
-  # Required: Supabase configuration for database access
-  SUPABASE_URL:
-    value: 'https://your-project.supabase.co'
-  POSTGRES_API_KEY:
-    value: 'your-supabase-api-key'
-
   # Required: LFX Auth configuration for service-to-service authentication
   M2M_AUTH_CLIENT_ID:
     value: 'your-lfx-auth-client-id'
@@ -80,11 +74,11 @@ Environment variables can also be set from Kubernetes secrets for better securit
 
 ```yaml
 environment:
-  POSTGRES_API_KEY:
+  M2M_AUTH_CLIENT_SECRET:
     valueFrom:
       secretKeyRef:
         name: pcc-env-secrets
-        key: postgres_api_key
+        key: m2m_client_secret
 
   PCC_AUTH0_CLIENT_SECRET:
     valueFrom:
@@ -170,13 +164,6 @@ environment:
 | `environment.M2M_AUTH_AUDIENCE`        | LFX Auth API audience identifier              | No       | `https://api-gw.dev.platform.linuxfoundation.org/` |
 | `environment.M2M_AUTH_CLIENT_ID`       | LFX Auth client ID for M2M authentication     | **Yes**  | -                                                  |
 | `environment.M2M_AUTH_CLIENT_SECRET`   | LFX Auth client secret for M2M authentication | **Yes**  | -                                                  |
-
-#### Database Configuration
-
-| Parameter                      | Description                                              | Required | Default |
-| ------------------------------ | -------------------------------------------------------- | -------- | ------- |
-| `environment.SUPABASE_URL`     | Supabase project URL (for user profile email management) | **Yes**  | -       |
-| `environment.POSTGRES_API_KEY` | Supabase Postgres API key (anon/service role)            | **Yes**  | -       |
 
 #### External Services
 
@@ -980,44 +967,6 @@ server flag. Rolling the server flag back while the client flag is still on leav
 advertising Campaigns/Analytics access to marketing-ops users that the BFF will now reject —
 broken UX, not a security hazard, but avoidable by sequencing the rollback.
 
-#### Gatewaze Newsletter Embed
-
-| Parameter                                | Description                                                                                                                                                                                                                                                                                            | Required | Default   |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- | --------- |
-| `environment.LFX_GATEWAZE_EMBED_ENABLED` | Server-side kill switch for the `/api/gatewaze` routes; off answers a uniform 404. Does **not** gate the Angular routes — the client-side `gatewaze-embed-enabled` flag controls those                                                                                                                 | No       | off       |
-| `environment.GW_PROXY_TIMEOUT_MS`        | Idle timeout on the `/api/gatewaze` upstream socket, in ms. Falls back to 60000 when unset or invalid                                                                                                                                                                                                  | No       | 60000     |
-| `environment.GW_PROXY_MAX_BODY_BYTES`    | Ceiling on a proxied request body, in bytes. Falls back to 104857600 (100MB) when unset or invalid                                                                                                                                                                                                     | No       | 104857600 |
-| `environment.GW_API_URL`                 | Origin of the Gatewaze admin API that `/api/gatewaze/api` proxies to; https-only outside dev, no path, no trailing slash                                                                                                                                                                               | No       | unset     |
-| `environment.GW_SUPABASE_URL`            | Supabase project URL the embedded Gatewaze admin authenticates against; unset means the embed refuses to mount                                                                                                                                                                                         | No       | unset     |
-| `environment.GW_SUPABASE_ANON_KEY`       | Supabase **anon** (publishable) key for the embed — never the service-role key; it reaches the browser                                                                                                                                                                                                 | No       | unset     |
-| `environment.GW_EMBED_URL`               | Where the Gatewaze deployment serves the embeddable admin, e.g. `https://admin.example.org/embed`; https-only outside localhost, no trailing slash; unset means the embed refuses to mount                                                                                                             | No       | unset     |
-| `environment.LFX_GATEWAZE_HOST_SESSION`  | Host-session mode, the embed's only mode: LFX One mints and holds each user's Gatewaze session server-side so the browser never gets a Gatewaze token. Needs `LFX_GATEWAZE_EMBED_ENABLED`, the Valkey session store and the Gatewaze Supabase config; off means the embed shows a not-configured panel | No       | off       |
-
-`LFX_GATEWAZE_EMBED_ENABLED` is the server half of a dark launch. The client-side
-`gatewaze-embed-enabled` OpenFeature flag hides the routes and nav, but it never runs server-side —
-on its own it would leave `/api/gatewaze` reachable by direct call. The pilot needs both, plus
-`LFX_GATEWAZE_HOST_SESSION`, and this one is what makes the switch a real kill switch.
-`LFX_GATEWAZE_HOST_SESSION` stays a separate flag so the server-held sessions can be turned off on
-their own, and so an environment that has the embed flag and Supabase config does not start
-minting sessions until someone turns it on.
-
-The UI is additionally restricted to a hard-coded tenant allowlist (currently the Agentic AI
-Foundation only), because Gatewaze has no multi-foundation scoping yet. That is a constant in the
-code, not a value here, because it is a data-presentation control rather than a rollout control.
-
-Note what it does **not** do: the allowlist runs in the browser, so it keeps the embed out of the
-wrong foundation's chrome but places no restriction on `/api/gatewaze` itself. The routes are
-bounded by `requireGwEmbedAccess` (the caller must hold ED, root writer, or a writer grant
-somewhere) and by the upstream's own Supabase auth — the Gatewaze session is the caller's own, so
-enabling this flag confers no data access a caller did not already have.
-
-**Three of these reach the browser.** `GW_SUPABASE_URL`, `GW_SUPABASE_ANON_KEY` and
-`GW_EMBED_URL` are serialised into `RuntimeConfig` and served in every
-page response. `GW_EMBED_URL` is also what the server fetches the embed's stylesheet from
-(`/public/api/gw-embed-stylesheet/:name`) to scope it to the LFX chrome. The anon
-key is publishable and protected by RLS, so that is correct — but a **service-role key in that slot
-would be published to every visitor**. Check the `role` claim before setting it.
-
 #### EasyCLA Signing Return Address
 
 | Parameter                                | Description                                                                                                                                                                             | Required | Default   |
@@ -1187,10 +1136,9 @@ environment:
 Common issues and solutions:
 
 1. **Auth0 callback errors**: Ensure `PCC_BASE_URL` matches the callback URL configured in Auth0
-2. **Database connection errors**: Verify `SUPABASE_URL` and `POSTGRES_API_KEY` are correct
-3. **API service errors**: Check that `LFX_V2_SERVICE` endpoint is accessible from the cluster
-4. **NATS connection issues**: Ensure `NATS_URL` points to a reachable NATS server
-5. **AI service failures**: Verify `AI_PROXY_URL` and `AI_API_KEY` are valid and have sufficient quota
+2. **API service errors**: Check that `LFX_V2_SERVICE` endpoint is accessible from the cluster
+3. **NATS connection issues**: Ensure `NATS_URL` points to a reachable NATS server
+4. **AI service failures**: Verify `AI_PROXY_URL` and `AI_API_KEY` are valid and have sufficient quota
 
 ### Service Parameters
 

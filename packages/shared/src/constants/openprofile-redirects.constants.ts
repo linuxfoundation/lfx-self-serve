@@ -5,8 +5,11 @@ import type { EventTabId } from '../interfaces';
 
 import { PROFILE_DEVELOPER_SETTINGS_PATH, PROFILE_EMAIL_PATH, PROFILE_PASSWORD_PATH } from './profile.constants';
 
-/** Query param added to every openprofile redirect target, so old-path hits are searchable in Datadog RUM. */
-export const OPENPROFILE_REDIRECT_MARKER = { key: 'from', value: 'openprofile' } as const;
+/**
+ * The UTM source added to an openprofile redirect target, so old-path hits count as openprofile traffic in
+ * source-based analytics and Datadog RUM. Added only when the old link has no `utm_source` of its own (#6857).
+ */
+export const OPENPROFILE_REDIRECT_MARKER = { key: 'utm_source', value: 'openprofile' } as const;
 
 /** No old openprofile path comes close; longer paths skip the lookup entirely. */
 export const OPENPROFILE_MAX_PATH_LENGTH = 512;

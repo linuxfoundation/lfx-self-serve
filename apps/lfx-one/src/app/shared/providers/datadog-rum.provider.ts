@@ -8,21 +8,20 @@ import { environment } from '@environments/environment';
 import { fromEvent, Observable, Subscription } from 'rxjs';
 
 import { CREDENTIAL_REDACTION_MARKER } from '@lfx-one/shared/constants';
-import { redactGatewazeProxyCredentials, redactInviteToken, redactMeetingPassword, redactMeetingPasswordInText } from '@lfx-one/shared/utils';
+import { redactInviteToken, redactMeetingPassword, redactMeetingPasswordInText } from '@lfx-one/shared/utils';
 
 import { TranscendService } from '../services/transcend.service';
 import { getRuntimeConfig } from './runtime-config.provider';
 
 /**
  * Redacts every credential a URL can carry into Datadog: an invite `?token=`, a meeting passcode,
- * a Storage signed-URL `token` or `access_token` on the Gatewaze proxies, and any URL fragment. Returns the URL
- * unchanged when it carries none.
+ * and any URL fragment. Returns the URL unchanged when it carries none.
  *
  * @param url Absolute or relative URL.
  * @param origin Origin a relative URL is resolved against.
  */
 export function redactRumUrl(url: string, origin: string): string {
-  return stripUrlFragment(redactGatewazeProxyCredentials(redactMeetingPassword(redactInviteToken(url, origin), origin), origin));
+  return stripUrlFragment(redactMeetingPassword(redactInviteToken(url, origin), origin));
 }
 
 /**
@@ -60,8 +59,7 @@ export function shouldRecordReplay(url: string, origin: string): boolean {
  * RUM starts, so this runs ahead of RUM's own listener, which records the new view. Once a
  * navigation settles, recording follows the URL actually shown.
  *
- * A URL change made outside the router, such as the Gatewaze embed's own `pushState`, is not
- * observed. Recording keeps its current state until the next router navigation or history
+ * A URL change made outside the router (a direct `pushState`) is not observed. Recording keeps its current state until the next router navigation or history
  * traversal. That is safe only while no such change adds a credential to the URL.
  *
  * @param routerEvents The router's event stream.
@@ -221,9 +219,6 @@ async function initializeDataDogRum(): Promise<void> {
       // path, so redactMeetingPassword runs too — on every other modifiable URL field as well
       // (trackResources records the initial document load; LCP and long-task script attribution
       // can name the page URL), and on free-text error/long-task fields that may quote a URL.
-      //
-      // A Storage signed URL fetched through the Gatewaze proxies carries its credential in `?token=`,
-      // so redactGatewazeProxyCredentials runs on every URL field as well.
       //
       // beforeSend does not see Session Replay records, which is why replay is gated above.
       beforeSend: (event) => {

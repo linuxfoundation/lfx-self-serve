@@ -7,9 +7,6 @@ import {
   AKRITES_ENABLED_FLAG,
   COMMITTEE_LABEL,
   FORMATION_ENABLED_FLAG,
-  GATEWAZE_EMBED_ENABLED_FLAG,
-  GW_EMBED_FOUNDATION_NEWSLETTERS_LINK,
-  GW_EMBED_PROJECT_NEWSLETTERS_LINK,
   MAILING_LIST_LABEL,
   MKTG_OS_AGENTS_ENABLED_FLAG,
   MKTG_OS_AGENTS_LABEL,
@@ -58,13 +55,12 @@ describe('SidebarNavService', () => {
   const currentPersona = signal('executive-director');
   const personaProjects = signal<Record<string, { projectUid: string; projectSlug: string; projectName: string | null }[]>>({});
   const isAuditor = signal(false);
-  const gatewazeEmbedEnabled = signal(false);
   const canWrite = signal(false);
   const selectedOrgUid = signal<string | null>(null);
   const employeeViewOrgUids = signal<ReadonlySet<string>>(new Set());
   const orgWriterSet = signal(new Set<string>());
   const claManagerOrgSet = signal(new Set<string>());
-  /** Settable so the Gatewaze embed's tenant gate can be exercised; the embed is AAIF-only. */
+  /** Settable so tests can pick the selected project. */
   const selectedProject = signal<{ slug: string } | null>(null);
   const activeProject = signal<{ uid: string; parent_uid?: string } | null>(null);
   const selectedFoundation = signal<{ slug: string } | null>(null);
@@ -118,7 +114,6 @@ describe('SidebarNavService', () => {
     currentPersona.set('executive-director');
     personaProjects.set({});
     isAuditor.set(false);
-    gatewazeEmbedEnabled.set(false);
     canWrite.set(false);
     selectedOrgUid.set(null);
     employeeViewOrgUids.set(new Set());
@@ -148,7 +143,6 @@ describe('SidebarNavService', () => {
               if (key === MENTORSHIP_ENABLED_FLAG) return mentorshipEnabled;
               if (key === AKRITES_ENABLED_FLAG) return akritesEnabled;
               if (key === FORMATION_ENABLED_FLAG) return formationEnabled;
-              if (key === GATEWAZE_EMBED_ENABLED_FLAG) return gatewazeEmbedEnabled;
               if (key === MARKETING_OPS_FGA_ENABLED_FLAG) return marketingOpsEnabled;
               return signal(false);
             }),
@@ -1072,71 +1066,29 @@ describe('SidebarNavService', () => {
 
     expect(findByLink(items, '/foundation/formations')).toBeUndefined();
   });
-  describe('foundation-lens Communications (Gatewaze embed pilot)', () => {
-    // The foundation lens reads `selectedFoundation` ONLY — a project slot holding AAIF while the
-    // foundation is something else is not the allowed tenant at this level, and must not open the
-    // embed under the wrong foundation's chrome.
+  describe('foundation-lens Communications', () => {
     beforeEach(() => {
       activeLens.set('foundation');
-      selectedFoundation.set({ slug: 'agentic-ai-foundation' } as never);
-    });
-
-    it("points Newsletters at LFX's own page when the embed flag is off", () => {
-      const items = sectionItems(TestBed.inject(SidebarNavService).sidebarItems(), 'Communications');
-
-      expect(findByLink(items, '/foundation/newsletters')).toBeDefined();
-      expect(findByLink(items, GW_EMBED_FOUNDATION_NEWSLETTERS_LINK)).toBeUndefined();
-      expect(labels(items)).not.toContain('Broadcasts');
-    });
-
-    it('points Newsletters at the embed and adds Broadcasts when the flag is on', () => {
-      gatewazeEmbedEnabled.set(true);
-
-      const items = sectionItems(TestBed.inject(SidebarNavService).sidebarItems(), 'Communications');
-
-      expect(findByLink(items, GW_EMBED_FOUNDATION_NEWSLETTERS_LINK)).toBeDefined();
-      // Broadcasts is out of pilot scope (#2260/#2261), so the embed being on must not add it.
-      expect(items.some((i) => i.label === 'Broadcasts')).toBe(false);
-      expect(findByLink(items, '/foundation/newsletters')).toBeUndefined();
-    });
-
-    it('keeps the embed out of a foundation Gatewaze cannot serve, even with the flag on', () => {
-      gatewazeEmbedEnabled.set(true);
       selectedFoundation.set({ slug: 'tlf' } as never);
-
-      const items = sectionItems(TestBed.inject(SidebarNavService).sidebarItems(), 'Communications');
-
-      expect(findByLink(items, '/foundation/newsletters')).toBeDefined();
-      expect(findByLink(items, GW_EMBED_FOUNDATION_NEWSLETTERS_LINK)).toBeUndefined();
-      expect(labels(items)).not.toContain('Broadcasts');
     });
 
-    it('does not let an allowed project slot open the embed under a different foundation', () => {
-      gatewazeEmbedEnabled.set(true);
-      selectedFoundation.set({ slug: 'tlf' } as never);
-      selectedProject.set({ slug: 'agentic-ai-foundation' } as never);
-
+    it("points Newsletters at LFX's own page", () => {
       const items = sectionItems(TestBed.inject(SidebarNavService).sidebarItems(), 'Communications');
 
-      expect(findByLink(items, GW_EMBED_FOUNDATION_NEWSLETTERS_LINK)).toBeUndefined();
+      expect(findByLink(items, '/foundation/newsletters')).toEqual(expect.objectContaining({ testId: 'sidebar-foundation-newsletters' }));
     });
 
-    it('keeps the embed out when the foundation context is not yet known', () => {
-      gatewazeEmbedEnabled.set(true);
-      selectedFoundation.set(null as never);
+    it('hides Communications from a non-ED without write access', () => {
+      currentPersona.set('contributor');
 
-      const items = sectionItems(TestBed.inject(SidebarNavService).sidebarItems(), 'Communications');
-
-      expect(findByLink(items, GW_EMBED_FOUNDATION_NEWSLETTERS_LINK)).toBeUndefined();
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Communications');
     });
   });
 
-  describe('project-lens Newsletters (Gatewaze embed pilot)', () => {
+  describe('project-lens Newsletters', () => {
     beforeEach(() => {
       activeLens.set('project');
-      // The embed is gated on tenant as well as flag — Gatewaze serves one tenant's content, so
-      // every "flag on" case below also has to be in the allowed foundation to be meaningful.
-      selectedProject.set({ slug: 'agentic-ai-foundation' } as never);
+      selectedProject.set({ slug: 'tlf' } as never);
     });
 
     it('lists Newsletters directly after Mailing Lists, with no Communications section', () => {
@@ -1148,77 +1100,7 @@ describe('SidebarNavService', () => {
       expect(findByLink(items, '/project/newsletters')).toEqual(expect.objectContaining({ testId: 'sidebar-project-newsletters' }));
     });
 
-    it("points Newsletters at LFX's own page when the embed flag is off", () => {
-      // The embed's routes only MATCH while the flag is on — linking to them unconditionally sent
-      // every ED and writer to the dashboard and took LFX's newsletters page out of the sidebar.
-      const items = TestBed.inject(SidebarNavService).sidebarItems();
-
-      expect(findByLink(items, '/project/newsletters')).toBeDefined();
-      expect(findByLink(items, GW_EMBED_PROJECT_NEWSLETTERS_LINK)).toBeUndefined();
-    });
-
-    it('offers no Broadcasts entry when the embed flag is off, since LFX has no such page', () => {
-      const items = TestBed.inject(SidebarNavService).sidebarItems();
-
-      expect(labels(items)).not.toContain('Broadcasts');
-    });
-
-    it('keeps the embed out of a foundation Gatewaze cannot serve, even with the flag on', () => {
-      // Data isolation, not rollout: showing it here would render AAIF's newsletters inside
-      // another foundation's chrome.
-      gatewazeEmbedEnabled.set(true);
-      selectedProject.set({ slug: 'tlf' } as never);
-
-      const items = TestBed.inject(SidebarNavService).sidebarItems();
-
-      expect(findByLink(items, '/project/newsletters')).toBeDefined();
-      expect(findByLink(items, GW_EMBED_PROJECT_NEWSLETTERS_LINK)).toBeUndefined();
-      expect(labels(items)).not.toContain('Broadcasts');
-    });
-
-    it('does not let a stale allowed foundation open the embed for an unrelated project', () => {
-      // selectedFoundation persists across lens switches, so visiting AAIF in the Foundation Lens
-      // and then opening another project used to retarget Newsletters and add Broadcasts there.
-      gatewazeEmbedEnabled.set(true);
-      selectedFoundation.set({ slug: 'agentic-ai-foundation' } as never);
-      selectedProject.set({ slug: 'tlf' } as never);
-
-      const items = TestBed.inject(SidebarNavService).sidebarItems();
-
-      expect(findByLink(items, '/project/newsletters')).toBeDefined();
-      expect(findByLink(items, GW_EMBED_PROJECT_NEWSLETTERS_LINK)).toBeUndefined();
-      expect(labels(items)).not.toContain('Broadcasts');
-    });
-
-    it('keeps the embed out when the project context is not yet known', () => {
-      gatewazeEmbedEnabled.set(true);
-      selectedProject.set(null as never);
-
-      const items = TestBed.inject(SidebarNavService).sidebarItems();
-
-      expect(findByLink(items, GW_EMBED_PROJECT_NEWSLETTERS_LINK)).toBeUndefined();
-    });
-
-    it('points Newsletters at the embed and adds Broadcasts when the flag is on', () => {
-      gatewazeEmbedEnabled.set(true);
-
-      const items = TestBed.inject(SidebarNavService).sidebarItems();
-
-      expect(findByLink(items, GW_EMBED_PROJECT_NEWSLETTERS_LINK)).toBeDefined();
-      // Broadcasts is out of pilot scope (#2260/#2261), so the embed being on must not add it.
-      expect(items.some((i) => i.label === 'Broadcasts')).toBe(false);
-    });
-
-    it('hides Newsletters from a non-ED without write access, even with the flag on', () => {
-      // The flag decides where the links POINT, never who may see them — both mounts are guarded by
-      // newsletterAccessGuard, so a widened sidebar would only ever offer a dead end.
-      currentPersona.set('contributor');
-      gatewazeEmbedEnabled.set(true);
-
-      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Newsletters');
-    });
-
-    it('keeps the persona gate when the flag is off', () => {
+    it('hides Newsletters from a non-ED without write access', () => {
       currentPersona.set('contributor');
 
       expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Newsletters');
@@ -1229,29 +1111,14 @@ describe('SidebarNavService', () => {
       // ED branch, so without this the writer half is never exercised.
       currentPersona.set('contributor');
       canWrite.set(true);
-      gatewazeEmbedEnabled.set(true);
 
       const items = TestBed.inject(SidebarNavService).sidebarItems();
 
-      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).toContain('Newsletters');
-      expect(findByLink(items, GW_EMBED_PROJECT_NEWSLETTERS_LINK)).toBeDefined();
-    });
-
-    it('shows Newsletters to an ED with the flag on', () => {
-      currentPersona.set('executive-director');
-      gatewazeEmbedEnabled.set(true);
-
-      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).toContain('Newsletters');
-    });
-
-    it('leaves the Foundation Lens gate untouched', () => {
-      activeLens.set('foundation');
-      currentPersona.set('contributor');
-      gatewazeEmbedEnabled.set(true);
-
-      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).not.toContain('Communications');
+      expect(labels(items)).toContain('Newsletters');
+      expect(findByLink(items, '/project/newsletters')).toBeDefined();
     });
   });
+
   describe('foundation-lens Metrics for group members (lfx-self-serve-ops#387)', () => {
     beforeEach(() => {
       authenticated.set(true);

@@ -32,6 +32,10 @@ import {
   MAX_NEGATIVE_KEYWORDS_PER_REQUEST,
   META_CHAR_LIMITS,
   CAMPAIGN_NEWSLETTER_SUGGESTION_KINDS,
+  LINKEDIN_CHAR_LIMITS,
+  MAX_REDDIT_HEADLINE_LENGTH,
+  REDDIT_GENERATED_BODY_MAX_CHARS,
+  SOCIAL_AD_MIN_VARIANTS,
 } from '@lfx-one/shared/constants';
 import { NEWSLETTER_SUGGESTION_TEXT_ADDRESS, NEWSLETTER_SUGGESTIONS_SYSTEM_PROMPT } from '../constants/campaign-newsletter.constants';
 import {
@@ -44,6 +48,7 @@ import {
   surveySourceTitle,
 } from '@lfx-one/shared/utils/campaign.utils';
 import { fitAdCopyToWidth } from '@lfx-one/shared/utils/campaign-ad-copy.utils';
+import { briefVenueRegionGeoTargets, holdSocialBriefGeosToVenueRegion } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
 import {
   checkDemandGenHeadlines,
   checkGoogleLinesAgainstEventDates,
@@ -53,6 +58,7 @@ import {
   parseGoogleEventDayRange,
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
+import { checkSocialAdVariants } from '@lfx-one/shared/utils/campaign-social-copy-check.utils';
 import {
   googleBriefCampaignTypes,
   googleBriefCampaignTypesFromCopy,
@@ -105,6 +111,7 @@ import type {
   CampaignNewsletterSuggestionsResult,
   GoogleBriefCampaignType,
   GoogleBriefEventFacts,
+  SocialAdCopyField,
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 import { instance as gaxiosInstance } from 'gaxios';
@@ -671,15 +678,18 @@ LINKEDIN SPONSORED CONTENT (key: "linkedin_sponsored"):
 - variants: array of 2-4 ad variations, each containing:
   - intro_text: ≤ 600 characters (the post body — compelling, professional, conversational)
   - headline: ≤ 200 characters (appears below the link card — clear CTA)
-- recommended_geos: array of 3-8 location names (e.g. "United States", "India", "Germany") — select based on event location, audience, and topic relevance. Use full country/region names.
+- recommended_geos: array of country names, host country first (e.g. "Germany", "France", "Netherlands" for an event in Europe). For a course, return the countries its audience is concentrated in. For an event, return the host country and only countries in its own region whose people realistically travel to it; never a country in another region. There is no minimum: a short list is better than padding. Never include India or China unless the event is held there: clicks there cost so much less that they take the whole budget. Use full country names, not regions or cities.
 - recommended_targeting_profile: one of "cloud-native" or "mcp" — select "cloud-native" for Kubernetes, CNCF, DevOps, infrastructure, containers, or cloud events; select "mcp" for AI, GenAI, LLM, agents, or machine learning events.
 
 LINKEDIN COPY RULES:
 - Intro text tone: professional but engaging, speak to the developer community, highlight learning opportunities and networking
 - Use line breaks in intro text for readability (\\n between paragraphs)
 - NEVER use em-dashes (—) or en-dashes (–) — use commas or periods
-- Include event dates and location naturally in at least one variant
-- Headline should drive action: "Register Now", "Secure Your Spot", "Join Us in [City]"`;
+- Include event dates and location naturally in at least one variant. Any date must be one of the event's own dates; another day is removed
+- Every variant names the event, by its name, in the headline or the intro text; one that does not gets the name put in its headline
+- Headline names the event and drives action ("[Event name]: Register Now"), never only a city and a date
+- Write complete sentences that end inside each limit: text over a limit is cut back to its last complete sentence
+- LinkedIn shows about the first 150 characters of intro text and 70 of the headline before "see more", so lead with the point`;
 
 const COPY_REDDIT_SECTION = `
 REDDIT PROMOTED POSTS (key: "reddit_promoted"):
@@ -689,14 +699,16 @@ REDDIT PROMOTED POSTS (key: "reddit_promoted"):
 - recommended_subreddits: array of 10-15 REAL subreddit names that exist on Reddit (e.g. "kubernetes", "devops", "opensource", "programming", "cloudcomputing", "docker", "homelab", "sysadmin", "linux", "CNCF"). Use lowercase subreddit names WITHOUT the "r/" prefix. Only include subreddits that actually exist and are active. Select based on event topic and target audience.
 - recommended_interests: array of 3-5 Reddit interest categories (e.g. "Technology", "Programming", "Cloud Computing")
 - recommended_keywords: array of 10-15 high-intent keywords related to the event topic (e.g. "kubernetes conference", "cloud native summit", "devops training", "container orchestration"). These are used for Reddit keyword targeting.
-- recommended_geos: array of 2-5 ISO 3166-1 alpha-2 country codes for geo targeting, based on the event location and surrounding high-intent countries. For example, an event in Japan should target ["JP", "KR", "SG", "AU", "IN"]. An event in San Francisco should target ["US", "CA"]. Always include the event's host country first.
+- recommended_geos: array of ISO 3166-1 alpha-2 country codes, host country first. For a course, return the countries its audience is concentrated in. For an event, return the host country and only countries in its own region whose people realistically travel to it: an event in Japan targets ["JP", "KR", "TW"], one in San Francisco ["US", "CA"]. Never a country in another region, and never "IN" or "CN" unless the event is held there. There is no minimum: a short list is better than padding.
 
 REDDIT COPY RULES:
 - Headlines must feel like organic Reddit posts — no marketing jargon, no ALL CAPS
 - Use a conversational, community tone — Reddit users reject overtly corporate messaging
 - Ask questions or share insights rather than making demands
 - Avoid exclamation marks — Reddit culture finds them inauthentic
-- Include event dates and key value props naturally
+- Include event dates and key value props naturally. Any date must be one of the event's own dates; another day is removed
+- Every headline names the event by its name: an image post shows only the headline, so one that does not gets the name put at its start
+- Write complete sentences that end inside each limit: text over a limit is cut back to its last complete sentence, and a body with no complete sentence that fits is left out
 - NEVER use em-dashes (—) or en-dashes (–) — use commas or periods`;
 
 const COPY_META_SECTION = `
@@ -705,13 +717,15 @@ META ADS (key: "meta_ads"):
   - primary_text: ≤ ${META_CHAR_LIMITS.primaryText} characters (the main ad body — concise, benefit-focused)
   - headline: ≤ ${META_CHAR_LIMITS.headline} characters (appears below the image — clear CTA)
   - description: ≤ ${META_CHAR_LIMITS.description} characters (optional secondary text below headline)
-- recommended_geos: array of 2-5 ISO 3166-1 alpha-2 country codes for geo targeting, based on the event location and surrounding high-intent countries.
+- recommended_geos: array of ISO 3166-1 alpha-2 country codes, host country first. For a course, return the countries its audience is concentrated in. For an event, return the host country and only countries in its own region whose people realistically travel to it; never a country in another region, and never "IN" or "CN" unless the event is held there (clicks there cost so much less that they take the whole budget). There is no minimum: a short list is better than padding.
 
 META COPY RULES:
 - Primary text must be punchy and benefit-driven — Facebook/Instagram users scroll fast
-- Headlines should drive action: "Register Now", "Save Your Spot", "Learn More"
+- Every variant names the event, by its name, in the headline or the primary text; one that does not gets the name put in its headline
+- Headlines drive action and, where it fits, name the event ("KubeCon Europe: Register Now"), never only a city and a date
 - NEVER use em-dashes (—) or en-dashes (–) — use commas or periods
-- Include event dates naturally in at least one variant's primary text`;
+- Include event dates naturally in at least one variant's primary text. Any date must be one of the event's own dates; another day is removed
+- Write complete sentences that end inside each limit: text over a limit is cut back to its last complete sentence, and a description with no complete sentence that fits is left out`;
 
 const COPY_RULES_SECTION = `
 IMPORTANT RULES:
@@ -2130,6 +2144,12 @@ export class CampaignProxyService {
 
           withoutUnplannedGoogleCopy(structured, googleTypes);
           truncateAdCopy(structured, eventDetails ? googleBriefEventFacts(eventDetails) : undefined);
+          // An event's countries stay in its region (#6861, B4); a course's stay global, as its LinkedIn strategy's do.
+          // Without the event's details (this route's own refine mode skips extraction) the host is unknown, and the
+          // filter would drop India from an India-hosted brief, so the model's countries are left as they are.
+          if (body.programType !== 'education' && eventDetails) {
+            holdSocialBriefGeosToVenueRegion(structured, googleBriefEventFacts(eventDetails).countryCode);
+          }
 
           if (selectedPlatforms.includes('linkedin-ads')) {
             const liData = (structured['linkedin_sponsored'] || (structured['platforms'] as Record<string, unknown> | undefined)?.['linkedin_sponsored']) as
@@ -2320,6 +2340,13 @@ export class CampaignProxyService {
         const strategyPrompt = buildLinkedInStrategyPrompt(body, eventDetails);
         const strategyText = await aiChat(getLinkedInStrategySystemPrompt(body.programType), strategyPrompt);
         const strategy = JSON.parse(stripJsonFences(strategyText)) as Record<string, unknown>;
+        // The strategy's countries are held to the venue's region, as the copy's are (#6861, B4).
+        if (Array.isArray(strategy['geo_targets']) && body.programType !== 'education') {
+          strategy['geo_targets'] = briefVenueRegionGeoTargets(
+            strategy['geo_targets'],
+            eventDetails ? googleBriefEventFacts(eventDetails).countryCode : undefined
+          );
+        }
         yield { type: 'linkedin_strategy', data: strategy };
       } catch (error) {
         logger.warning(req, 'campaign_brief_linkedin_strategy', 'LinkedIn strategy generation failed', { err: error });
@@ -2392,6 +2419,9 @@ export class CampaignProxyService {
           const structured = JSON.parse(text) as Record<string, unknown>;
           withoutUnplannedGoogleCopy(structured, googleTypes);
           truncateAdCopy(structured, body.eventDetails ? googleBriefEventFacts(body.eventDetails) : undefined);
+          if (body.programType !== 'education' && body.eventDetails) {
+            holdSocialBriefGeosToVenueRegion(structured, googleBriefEventFacts(body.eventDetails).countryCode);
+          }
           yield { type: 'copy_structured', data: structured };
         } catch {
           yield { type: 'copy_structured', data: { raw: fullCopy } };
@@ -3063,7 +3093,10 @@ function normalizeBudgetSplit(searchBudgetPct: number, campaignTypes: string[]):
  * to cut back to is dropped while its ad keeps the minimum it needs (#6794, {@link fitGoogleDescriptions}). Google lines are measured by Google's display width ({@link googleAdsTextWeight}, CJK and
  * full-width characters count double), the width the Implement tab and campaign-service judge them
  * by, so a Japanese line is not passed through at twice its allowance only to be dropped by the seed.
- * LinkedIn, Reddit and Meta keep the UTF-16 count `slice` used before.
+ * LinkedIn, Reddit and Meta keep the UTF-16 count `slice` used before, and their variants get the same sentence, date
+ * and event-name checks ({@link checkSocialAdVariants}, #6860): a field is cut back to its last whole sentence, a day
+ * the event does not run on is taken out, a variant that needed either is dropped while a better one remains, and
+ * every variant names the event.
  *
  * The Google copy then gets one description short enough for Performance Max when a line can be cut back to whole
  * sentences that fit ({@link ensureShortGoogleDescription}, #5494, #6850); otherwise the Implement tab asks for one. The older nesting under `platforms`, and the older
@@ -3095,8 +3128,6 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
   const fitField = (rec: Record<string, unknown>, key: string, max: number, charWidth?: (char: string) => number): void => {
     if (typeof rec[key] === 'string') rec[key] = fitAdCopyToWidth(rec[key] as string, max, charWidth);
   };
-  const variantsOf = (copy: Record<string, unknown> | undefined): Record<string, unknown>[] =>
-    Array.isArray(copy?.['variants']) ? (copy['variants'] as unknown[]).filter((v): v is Record<string, unknown> => v !== null && typeof v === 'object') : [];
 
   const nested = obj['platforms'] as Record<string, unknown> | undefined;
   const pick = (...keys: string[]): Record<string, unknown> | undefined => {
@@ -3141,24 +3172,28 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
   }
   ensureShortGoogleDescription(pick('google_search'), pick('google_display', 'demand_gen'));
 
+  // The same sentence, date and event-name checks for the other platforms' variants (#6860).
+  const checkVariants = (copy: Record<string, unknown>, fields: SocialAdCopyField[]): void => {
+    if (Array.isArray(copy['variants'])) copy['variants'] = checkSocialAdVariants(copy['variants'], { fields, minVariants: SOCIAL_AD_MIN_VARIANTS, event });
+  };
   for (const li of all('linkedin_sponsored')) {
-    for (const rec of variantsOf(li)) {
-      fitField(rec, 'intro_text', 600);
-      fitField(rec, 'headline', 200);
-    }
+    checkVariants(li, [
+      { key: 'headline', maxWidth: LINKEDIN_CHAR_LIMITS.headline, required: true },
+      { key: 'intro_text', maxWidth: LINKEDIN_CHAR_LIMITS.introText, required: true },
+    ]);
   }
   for (const rd of all('reddit_promoted')) {
-    for (const rec of variantsOf(rd)) {
-      fitField(rec, 'headline', 300);
-      fitField(rec, 'body', 500);
-    }
+    checkVariants(rd, [
+      { key: 'headline', maxWidth: MAX_REDDIT_HEADLINE_LENGTH, required: true },
+      { key: 'body', maxWidth: REDDIT_GENERATED_BODY_MAX_CHARS, required: false, namesEvent: false },
+    ]);
   }
   for (const ma of all('meta_ads')) {
-    for (const rec of variantsOf(ma)) {
-      fitField(rec, 'primary_text', META_CHAR_LIMITS.primaryText);
-      fitField(rec, 'headline', META_CHAR_LIMITS.headline);
-      fitField(rec, 'description', META_CHAR_LIMITS.description);
-    }
+    checkVariants(ma, [
+      { key: 'headline', maxWidth: META_CHAR_LIMITS.headline, required: true },
+      { key: 'primary_text', maxWidth: META_CHAR_LIMITS.primaryText, required: true },
+      { key: 'description', maxWidth: META_CHAR_LIMITS.description, required: false },
+    ]);
   }
 }
 
@@ -3838,7 +3873,7 @@ Return a JSON object with these keys:
 }
 
 RULES:
-- Select 3-8 geo targets based on ${isEducation ? 'audience demographics and course topic relevance (education campaigns are always-on and global)' : 'event location, audience, and topic relevance'}
+- ${isEducation ? 'Select 3-8 geo targets based on audience demographics and course topic relevance (education campaigns are always-on and global)' : 'Select geo targets by country name, host country first: the host country and only countries in its own region whose people realistically travel to it, never India or China unless the event is held there. There is no minimum: a short list is better than padding'}
 - Budget should be realistic for LinkedIn CPMs ($8-15 range)
 - Skills and groups should be specific to the ${isEducation ? "course's" : "event's"} technology focus
 - Job functions should target ${isEducation ? 'career-changers, practitioners seeking certification, and hiring managers who value certified professionals' : 'decision-makers and practitioners'}`;

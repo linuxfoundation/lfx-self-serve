@@ -311,6 +311,14 @@ export class MeetingComposerFormService {
     return sanitizeMeetingCommittees(this.form().getRawValue().committees).map((committee) => committee.uid);
   });
 
+  /**
+   * The groups the meeting was saved with: empty on a create and until an edit has loaded.
+   * @description Read from the loaded meeting, not the form. The live `committees` control loses a group
+   * the moment it is unticked, and `resolvedCommitteeUids` is rewritten by the picker, so neither can say
+   * what was saved. This one is fixed for the edit session and survives the Guests section remounting.
+   */
+  public readonly savedCommitteeUids = computed<string[]>(() => sanitizeMeetingCommittees(this.meeting()?.committees).map((committee) => committee.uid));
+
   /** Emails of unsaved guests the organizer removed, so a group re-emission can't resurrect them. */
   public readonly suppressedGuestEmails = signal<Set<string>>(new Set());
 

@@ -247,9 +247,6 @@ export * from './rewards.interface';
 // Transaction interfaces
 export * from './transaction.interface';
 
-// Supabase interfaces
-export * from './supabase.interface';
-
 // Stat card interfaces
 export * from './stat-card.interface';
 
@@ -442,12 +439,6 @@ export * from './icp.interface';
 
 // Social Listening interfaces (LFXV2-3002)
 export * from './social-listening.interface';
-
-// Gatewaze admin embed host-context contract (embedded React-in-Angular pilot)
-export * from './gw-embed.interface';
-
-// Gatewaze host-session mode: the server-held Gatewaze session (#2738)
-export * from './gw-host-session.interface';
 
 // Per-user preference store + BFF wire contracts (LFXV2-3002 Block 0)
 export * from './user-preference.interface';

@@ -17,11 +17,9 @@ DOM involvement, so they need the same environment `src/server/` does. They are 
 only because the path does not fall under `src/`.
 
 `*.integration.spec.ts` files ride the same server runner and need no separate configuration. They
-exist where a unit test structurally cannot see the behaviour: `gatewaze-proxy.controller.integration.spec.ts`
-stands up a real `http.Server` and drives it with a real client socket, because the proxy's
-oversized-upload rejection depends on socket and response-lifecycle semantics that a substituted
-`Readable.from()` request simply does not have. Two defects shipped through a green unit suite
-before the first such spec existed, on the proxy it replaced. Reach for one only when that is the case — a fake is cheaper everywhere else.
+exist where a unit test structurally cannot see the behaviour, such as socket or response-lifecycle
+semantics that a substituted `Readable.from()` request does not have. Reach for one only when that is
+the case — a fake is cheaper everywhere else.
 
 ```bash
 yarn test          # local: server then app; root Turbo also runs shared tests
@@ -55,10 +53,12 @@ independently, so a failure in one does not prevent the others from reporting:
 - Static Checks, as four parallel jobs:
   - `guards`: fixture-data, company-address and company-copy guards, plus the campaign spec
     growth warning. It installs no dependencies and is the only job that fetches full history.
-  - `format`: `yarn format:check`.
-  - `lint`: `yarn lint:check`, its three ESLint runs in sequence on an 8 GB heap.
+  - `format`: `yarn format:check`, with a restored prettier cache (see
+    [Prettier and tsc caches](#prettier-and-tsc-caches)).
+  - `lint`: `yarn lint:check`, its three ESLint runs in sequence on an 8 GB heap. It has no cache.
   - `types`: `yarn check-types` (shared's `tsc`, then apps/lfx-one's `docs:build` and its four
-    `tsc --noEmit` projects), then E2E collection (no browser execution).
+    `tsc --noEmit` projects) with a restored `tsc --incremental` cache, then E2E collection (no
+    browser execution).
 - `build`: the full `yarn build`.
 - `unit-tests`: a matrix with `fail-fast: false` of three server shards (Vitest `--shard=1/3`,
   `2/3` and `3/3`) and the shared package suite. Each server shard builds the shared package and
@@ -96,6 +96,50 @@ benchmarking showed too little warm-compilation improvement to justify transfer/
 Compare compilation and cache-transfer durations on later runs before extending cache persistence
 to another job. From `apps/lfx-one`, `yarn ng cache info` reports
 the effective setting and cache size; `yarn ng cache clean` clears this workspace's compiler state.
+
+### Prettier and tsc caches
+
+The `format` and `types` jobs restore and save per-file caches under `node_modules/.cache/`:
+
+- **tsc, local and CI.** Each `tsc --noEmit` call in shared's and apps/lfx-one's `check-types`
+  scripts passes `--incremental` and a `--tsBuildInfoFile` under `node_modules/.cache/tsc/`, so a
+  local `yarn check-types` (including the pre-commit hook's) uses the same files as CI. Keep these
+  flags on the command line, not in a tsconfig: the Angular builder and type-aware ESLint read those
+  files too.
+- **Prettier, CI only.** The `Check formatting` step appends `--cache --cache-strategy content` and
+  a `--cache-location` under `node_modules/.cache/prettier/` to `yarn format:check`. The content
+  strategy matters because a fresh checkout resets every mtime. The root script stays uncached on
+  purpose (see below).
+
+Both jobs follow the `build` job's Angular cache pattern: a key of a namespace plus `github.sha`,
+`restore-keys` set to the namespace, and the same save rules. Each namespace hashes the runner
+OS/architecture, the resolved Node version, `yarn.lock`, `.yarnrc.yml` and the root
+`package.json`, plus the tool's own configuration. For prettier that is both `.prettierrc.js` and
+both `.prettierignore` files. For tsc it is the workspace `package.json` files and every tsconfig
+that `check-types` reads, including `.storybook/tsconfig*.json`. The prettier flags live in the
+workflow file, which is not in the key, so bump the `prettier-ci-v1` prefix when they change.
+
+Unlike the Angular cache, these caches hold per-file **results**. They are safe because each result
+depends only on things the tool itself or the key checks:
+
+- Prettier skips a file only when its content checksum and a hash of the prettier version, the Node
+  version and the file's resolved options all match the stored entry. A file it reformats is
+  dropped from the cache. Plugin versions are not in that hash, which is why `yarn.lock` is in the
+  key.
+- A **parse error** is the exception. Prettier 3.7 neither updates nor drops that file's entry, and
+  then records the file's new checksum next to the old passing result, so the next run with the
+  same cache passes the broken file. CI stays correct only because a failed run never saves. That
+  is why the save step requires `success()`, why the check step must never get `continue-on-error`,
+  and why local runs do not use this cache.
+- `tsc` identifies each file by a hash of its content, re-checks every file whose content or
+  dependencies changed, and replays the stored errors of files it does not re-check, syntax errors
+  included. It discards a `.tsbuildinfo` written by another TypeScript version or with different
+  compiler options. A change in `packages/shared` therefore re-checks the apps/lfx-one files that
+  import it through the `@lfx-one/shared` path aliases.
+
+ESLint has no cache and must not get one: lint is type-aware, and `eslint --cache` can report a
+stale pass when a file's dependencies change but the file does not. To reset the local tsc cache,
+delete `node_modules/.cache/tsc`.
 
 ### Running an app shard locally
 

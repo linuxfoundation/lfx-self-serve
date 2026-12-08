@@ -4018,23 +4018,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@gatewaze/admin-embed@npm:1.2.0":
-  version: 1.2.0
-  resolution: "@gatewaze/admin-embed@npm:1.2.0"
-  checksum: 10c0/6d7c110a774cf32a240168e58f7dd55a3deca4ea5e238bdd0210cf3bdfcd4fa72c3961394859665b94cc9f598aaa46dd5fa1a743aa696d0e176f51f58f4df9ce
-  languageName: node
-  linkType: hard
-
-"@gatewaze/host-session@npm:1.2.0":
-  version: 1.2.0
-  resolution: "@gatewaze/host-session@npm:1.2.0"
-  dependencies:
-    ioredis: "npm:^5.10.1"
-    ws: "npm:^8.21.1"
-  checksum: 10c0/7f39564cf8c593a346834d6eedfe9132faaa8a297e5599eb72d1ebf1cb6351cc6d91b227104f48b2abedba593c9987529c0dff164f0be8cad2ba1848bfec5e9a
-  languageName: node
-  linkType: hard
-
 "@grpc/grpc-js@npm:^1.12.6, @grpc/grpc-js@npm:^1.14.3":
   version: 1.14.6
   resolution: "@grpc/grpc-js@npm:1.14.6"
@@ -8489,7 +8472,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/ws@npm:8.18.1, @types/ws@npm:^8.5.10":
+"@types/ws@npm:^8.5.10":
   version: 8.18.1
   resolution: "@types/ws@npm:8.18.1"
   dependencies:
@@ -14376,7 +14359,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"ioredis@npm:^5.10.1, ioredis@npm:^5.11.1":
+"ioredis@npm:^5.11.1":
   version: 5.11.1
   resolution: "ioredis@npm:5.11.1"
   dependencies:
@@ -15470,8 +15453,6 @@ __metadata:
     "@fullcalendar/core": "npm:6.1.20"
     "@fullcalendar/daygrid": "npm:6.1.20"
     "@fullcalendar/timegrid": "npm:6.1.20"
-    "@gatewaze/admin-embed": "npm:1.2.0"
-    "@gatewaze/host-session": "npm:1.2.0"
     "@launchdarkly/node-server-sdk": "npm:^9.14.0"
     "@lfx-one/shared": "workspace:*"
     "@linuxfoundation/lfx-ui-core": "npm:^0.3.1"
@@ -15502,7 +15483,6 @@ __metadata:
     "@types/node": "npm:^18.18.0"
     "@types/pdfkit": "npm:^0.13.9"
     "@types/sanitize-html": "npm:^2.16.0"
-    "@types/ws": "npm:8.18.1"
     ajv: "npm:^8.17.1"
     ajv-formats: "npm:^3.0.1"
     angular-eslint: "npm:21.0.1"
@@ -15557,7 +15537,6 @@ __metadata:
     unpdf: "npm:^1.8.1"
     uqr: "npm:0.1.3"
     vitest: "npm:^4.1.12"
-    ws: "npm:^8.21.1"
   languageName: unknown
   linkType: soft
 

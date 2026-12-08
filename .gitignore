@@ -83,5 +83,5 @@ design/
 playwright/.auth/
 
 
-# Local dev-server logs (see docs/architecture/frontend/gw-embed.md)
+# Local dev-server logs
 .devserver.log*

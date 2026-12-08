@@ -89,6 +89,7 @@ jobs:
         run: corepack enable
 
       - name: Setup Node.js
+        id: node
         uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -97,8 +98,41 @@ jobs:
       - name: Install dependencies
         run: yarn install --immutable
 
+      # Prettier's own cache entry hashes the prettier version, the Node version and each file's resolved
+      # options. The key adds what that hash misses: package versions (yarn.lock) and the root script.
+      - name: Compute prettier cache namespace
+        id: prettier-cache-key
+        env:
+          NODE_VERSION: ${{ steps.node.outputs.node-version }}
+          CONFIG_HASH: ${{ hashFiles('yarn.lock', '.yarnrc.yml', 'package.json', '.prettierrc.js', '.prettierignore', 'apps/lfx-one/.prettierrc.js', 'apps/lfx-one/.prettierignore') }}
+        run: echo "prefix=prettier-ci-v1-${RUNNER_OS}-${RUNNER_ARCH}-node${NODE_VERSION}-${CONFIG_HASH}-" >> "$GITHUB_OUTPUT"
+
+      # Per-file results keyed by content (--cache-strategy content), so a fresh checkout's mtimes do not matter.
+      - name: Restore prettier cache
+        id: prettier-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: node_modules/.cache/prettier
+          key: ${{ steps.prettier-cache-key.outputs.prefix }}${{ github.sha }}
+          restore-keys: ${{ steps.prettier-cache-key.outputs.prefix }}
+
+      # CI-only flags: after a run that hits a parse error, prettier 3.7's cache marks that file as passing,
+      # so local runs stay uncached. CI is safe because only successful runs save. Bump prettier-ci-v1 when
+      # these flags change, since this file is not in the key.
       - name: Check formatting
-        run: yarn format:check
+        run: yarn format:check --cache --cache-strategy content --cache-location node_modules/.cache/prettier/format-check.json
+
+      # Same trust rules as the Angular cache in build: trusted runs save, merge-queue runs only restore.
+      # success() is also what keeps a parse-error entry out of the cache, so never relax it here.
+      - name: Save prettier cache
+        if: >-
+          success() && steps.prettier-cache.outputs.cache-hit != 'true' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: node_modules/.cache/prettier
+          key: ${{ steps.prettier-cache.outputs.cache-primary-key }}
 
   lint:
     name: Static Checks (lint)
@@ -144,6 +178,7 @@ jobs:
         run: corepack enable
 
       - name: Setup Node.js
+        id: node
         uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -152,9 +187,39 @@ jobs:
       - name: Install dependencies
         run: yarn install --immutable
 
+      # Each tsbuildinfo records the TypeScript version and the compiler options, and tsc re-checks from
+      # scratch when either changes. The key also covers every tsconfig, package versions and the scripts.
+      - name: Compute tsc cache namespace
+        id: tsc-cache-key
+        env:
+          NODE_VERSION: ${{ steps.node.outputs.node-version }}
+          CONFIG_HASH: ${{ hashFiles('yarn.lock', '.yarnrc.yml', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'apps/lfx-one/tsconfig*.json', 'apps/lfx-one/.storybook/tsconfig*.json', 'packages/shared/tsconfig*.json') }}
+        run: echo "prefix=tsc-ci-v1-${RUNNER_OS}-${RUNNER_ARCH}-node${NODE_VERSION}-${CONFIG_HASH}-" >> "$GITHUB_OUTPUT"
+
+      # tsc --incremental state for shared's tsc and the four apps/lfx-one projects. tsc hashes file contents,
+      # so it re-checks every file whose content or dependencies changed and replays stored diagnostics.
+      - name: Restore tsc cache
+        id: tsc-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: node_modules/.cache/tsc
+          key: ${{ steps.tsc-cache-key.outputs.prefix }}${{ github.sha }}
+          restore-keys: ${{ steps.tsc-cache-key.outputs.prefix }}
+
       # Turbo runs shared's tsc first, then apps/lfx-one's docs:build and its four tsc --noEmit projects.
+      # Every tsc call passes --incremental --tsBuildInfoFile under node_modules/.cache/tsc.
       - name: Type checking
         run: yarn check-types
+
+      - name: Save tsc cache
+        if: >-
+          success() && steps.tsc-cache.outputs.cache-hit != 'true' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: node_modules/.cache/tsc
+          key: ${{ steps.tsc-cache.outputs.cache-primary-key }}
 
       - name: Check E2E collection
         working-directory: apps/lfx-one

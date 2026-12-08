@@ -2524,6 +2524,83 @@ export const GOOGLE_GEO_REGION: Readonly<Record<string, string>> = {
 export const GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST: readonly string[] = ['IN', 'CN'];
 
 /**
+ * The region of each country a LinkedIn, Meta or Reddit brief may suggest, for the venue-region rule on those platforms
+ * (#6861, Google Ads reviewer B4). {@link GOOGLE_GEO_REGION} plus the countries those platforms target that Google's
+ * curated list leaves out, so a Portugal or Malaysia venue is held to its region too. A country missing here is kept
+ * only for an event held there.
+ */
+export const BRIEF_GEO_REGION: Readonly<Record<string, string>> = {
+  ...GOOGLE_GEO_REGION,
+  PT: 'europe',
+  GR: 'europe',
+  HU: 'europe',
+  RO: 'europe',
+  BG: 'europe',
+  HR: 'europe',
+  SI: 'europe',
+  SK: 'europe',
+  LT: 'europe',
+  LV: 'europe',
+  EE: 'europe',
+  LU: 'europe',
+  IS: 'europe',
+  MT: 'europe',
+  CY: 'europe',
+  RS: 'europe',
+  UA: 'europe',
+  MY: 'east-asia-pacific',
+  TH: 'east-asia-pacific',
+  ID: 'east-asia-pacific',
+  PH: 'east-asia-pacific',
+  VN: 'east-asia-pacific',
+  AR: 'south-america',
+  CL: 'south-america',
+  CO: 'south-america',
+  PE: 'south-america',
+  UY: 'south-america',
+  CR: 'north-america',
+  PA: 'north-america',
+  AE: 'middle-east',
+  SA: 'middle-east',
+  QA: 'middle-east',
+  TR: 'middle-east',
+  JO: 'middle-east',
+  ZA: 'africa',
+  NG: 'africa',
+  KE: 'africa',
+  EG: 'africa',
+  MA: 'africa',
+  GH: 'africa',
+  PK: 'south-asia',
+  BD: 'south-asia',
+  LK: 'south-asia',
+};
+
+/**
+ * Country names a model writes that are not {@link COUNTRIES} labels, mapped to their ISO code (#6861): LinkedIn's own
+ * spellings ("Hong Kong", "USA", `LINKEDIN_GEO_RESOLVE_MAP`) and other common short forms. Keys are lower case.
+ */
+export const BRIEF_GEO_NAME_ALIASES: Readonly<Record<string, string>> = {
+  usa: 'US',
+  'united states of america': 'US',
+  us: 'US',
+  uk: 'GB',
+  'great britain': 'GB',
+  britain: 'GB',
+  england: 'GB',
+  'hong kong': 'HK',
+  korea: 'KR',
+  'republic of korea': 'KR',
+  czechia: 'CZ',
+  'czech republic': 'CZ',
+  holland: 'NL',
+  'the netherlands': 'NL',
+  vietnam: 'VN',
+  turkiye: 'TR',
+  uae: 'AE',
+};
+
+/**
  * Segment types a brief never recommends (#6734, Google Ads reviewer B8): Google retired similar audiences
  * (lookalikes) in 2023, so a segment naming one cannot be built. The words may be joined by spaces, an ASCII
  * hyphen or a Unicode hyphen or dash ("Look alike", "Look‑alike", "Similar-audiences"), or not at all.
@@ -4678,6 +4755,15 @@ export const DEFAULT_REDDIT_CALL_TO_ACTION = 'Learn More';
  * mirroring upstream must not have. Use `[...headline].length`.
  */
 export const MAX_REDDIT_HEADLINE_LENGTH = 300;
+
+/** The longest body the brief generator writes for a Reddit promoted post: the prompt asks for 500 characters or fewer, and the BFF cuts at it. */
+export const REDDIT_GENERATED_BODY_MAX_CHARS = 500;
+
+/**
+ * The fewest LinkedIn, Meta or Reddit variants a generated brief keeps (#6860). Each platform's ad runs with one, so a
+ * variant whose copy reads badly (cut mid-sentence, a date taken out) is dropped while a better one remains.
+ */
+export const SOCIAL_AD_MIN_VARIANTS = 1;
 
 /**
  * The image types a creative-asset upload accepts — campaign-service's `upload-creative-asset`
