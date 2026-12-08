@@ -524,6 +524,7 @@ import {
   googleGeoTargetTypeHeldMessage,
   googleImageAdHeadlineSource,
   isGoogleAdsGeoTargetType,
+  isGoogleLogoSlot,
   googleObservedDemographicsRefusal,
   googlePerformanceMaxAudienceSignalRefusal,
   googlePerformanceMaxSearchThemesRefusal,
@@ -540,6 +541,7 @@ import {
   googleSharedAdCopyApplies,
   googleSharedAdCopyLabel,
   googleStrategyTakesScheduleAdjustments,
+  googleSuggestedLogoInAdSlot,
   googleSuggestedNegativeKeywordsText,
   googleUnknownDemographicExclusionWarning,
   googleUnpickedUserLists,
@@ -7104,6 +7106,8 @@ export class ImplementationTabComponent implements OnInit {
     const held = this.googleHeldImages();
     let filled = 0;
     let kept = 0;
+    // The images this click puts in ad image (non-logo) slots, checked against the plan's logo picks below (#6825).
+    const placedInAdSlots: string[] = [];
     for (const assignment of assignments) {
       if (assignment.platform !== 'google-ads' || assignment.assetIds.length === 0) continue;
       const channel = GOOGLE_CHANNELS_WITH_CREATIVE.find((candidate) => GOOGLE_ADS_CHANNEL_TYPE_ENUMS[candidate] === assignment.channel);
@@ -7124,6 +7128,7 @@ export class ImplementationTabComponent implements OnInit {
       const max = fields.find((field) => field.control === control)?.max ?? assignment.assetIds.length;
       for (const assetId of assignment.assetIds.slice(0, max)) {
         this.holdGoogleImage(key, { id: assetId, name: '', briefId });
+        if (!isGoogleLogoSlot(assignment.slot)) placedInAdSlots.push(assetId);
       }
       filled += 1;
     }
@@ -7136,6 +7141,10 @@ export class ImplementationTabComponent implements OnInit {
     }
     if (filled > 0 && kept > 0) {
       message += ` Left ${kept} ${slotWord(kept)} you had already filled as ${kept === 1 ? 'it was' : 'they were'}.`;
+    }
+    // The plan can't tell a logo from a photo, so a square logo may land in an ad image slot too (#6825, C4).
+    if (googleSuggestedLogoInAdSlot(assignments, placedInAdSlots)) {
+      message += ' An image suggested as your logo also went into an ad image slot. If it is your logo, remove it from the ad image slots.';
     }
     this.googleSuggestedApply.update((previous) => ({ briefId, message, seq: (previous?.seq ?? 0) + 1 }));
     if (filled > 0) this.emitDraft();
