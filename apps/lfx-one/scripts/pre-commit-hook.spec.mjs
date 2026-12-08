@@ -78,12 +78,22 @@ describe('pre-commit fail-closed checks', () => {
     expect(result.commands.at(-1)).toBe('exec lint-staged');
   });
 
-  it.each(['check-headers.sh', 'check-fixture-emails.sh', 'check-company-email-guards.sh', 'format:check', 'lint:check', 'check-types'])(
-    'stops after %s fails even without Husky passing sh -e',
-    (failedCheck) => {
-      const result = runHook({ failedCheck });
-      expect(result.status).not.toBe(0);
-      expect(result.commands.at(-1)).toBe(failedCheck);
+  it.each([
+    ['check-headers.sh', 'License header check failed. Please add missing headers.'],
+    ['check-fixture-emails.sh', 'Fixture data check failed. Replace real organization names, account ids, domains and emails with synthetic test data.'],
+    ['check-company-email-guards.sh', 'Company-address guard check failed. See the output above.'],
+    ['format:check', ''],
+    ['lint:check', ''],
+    ['check-types', ''],
+  ])('stops after %s fails and preserves guard guidance even without Husky passing sh -e', (failedCheck, guidance) => {
+    const result = runHook({ failedCheck });
+    expect(result.status).not.toBe(0);
+    expect(result.commands.at(-1)).toBe(failedCheck);
+    if (guidance) {
+      expect(result.stdout).toContain(guidance);
     }
-  );
+    if (failedCheck === 'check-headers.sh') {
+      expect(result.stdout).toContain('Run ./check-headers.sh to see which files are missing headers.');
+    }
+  });
 });

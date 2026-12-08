@@ -4,23 +4,20 @@
 set -e
 
 # Check license headers
-./check-headers.sh
-if [ $? -ne 0 ]; then
+if ! ./check-headers.sh; then
   echo "❌ License header check failed. Please add missing headers."
   echo "Run ./check-headers.sh to see which files are missing headers."
   exit 1
 fi
 
 # Check for real customer/vendor PII in staged test fixtures
-./check-fixture-emails.sh
-if [ $? -ne 0 ]; then
+if ! ./check-fixture-emails.sh; then
   echo "❌ Fixture data check failed. Replace real organization names, account ids, domains and emails with synthetic test data."
   exit 1
 fi
 
 # Check the Org Lens company-address panel guards (no fabricated addresses, no address-keyed lookup)
-./check-company-email-guards.sh
-if [ $? -ne 0 ]; then
+if ! ./check-company-email-guards.sh; then
   echo "❌ Company-address guard check failed. See the output above."
   exit 1
 fi
