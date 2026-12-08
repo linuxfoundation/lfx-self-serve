@@ -135,7 +135,7 @@ export interface GoogleChannelBudgetShare {
   pct: number;
   /** The channel's daily budget: the total × `pct` / 100, rounded to the cent. */
   budgetUsd: number;
-  /** What the channel spends over the flight: `budgetUsd` × the flight's days, rounded to the cent; null when the flight length is unknown (#6823). */
+  /** What the channel spends over the flight: `budgetUsd` × the flight's days, rounded to the cent; null when the flight length or the daily budget is unusable (#6823). */
   flightTotalUsd: number | null;
 }
 

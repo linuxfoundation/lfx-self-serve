@@ -28,7 +28,7 @@ export function googleChannelEvenPcts(channels: readonly GoogleCampaignChannel[]
  *
  * With the flight's length in `flightDays` (start and end days counted), each share also says what it
  * spends over the flight (#6823), so "how much goes to Search and how much to Demand Gen" needs no
- * arithmetic. Left null for an unknown or non-positive length, or a daily budget that is not a number.
+ * arithmetic. Left null for an unknown length, one that is not a positive whole number of days, or a daily budget that is not a number.
  */
 export function googleChannelBudgetSplit(
   channels: readonly GoogleCampaignChannel[],
