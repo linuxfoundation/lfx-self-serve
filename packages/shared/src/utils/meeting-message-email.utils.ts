@@ -1,8 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { MeetingMessageEmailContext, MeetingMessageEmailMeetingDetails } from '../interfaces/meeting-message.interface';
+import type { MeetingMessageEmailContext, MeetingMessageEmailMeetingDetails, MeetingMessageEmailRenderOptions } from '../interfaces/meeting-message.interface';
 import type { RenderedEmail } from '../interfaces/newsletter.interface';
+import { MEETING_MESSAGE_EMAIL_LOGO_HTML } from '../constants/meeting-message.constants';
 import { escapeHtml, htmlClipboardToText } from './html-utils';
 
 /**
@@ -70,13 +71,18 @@ function renderMeetingCardText(meeting: MeetingMessageEmailMeetingDetails): stri
  * transactional email layout used by `vote-summary-email.helper.ts` (logo header, Linux Foundation
  * footer). The body is the organizer's rich text, which the caller must already have run through
  * `sanitizeMeetingMessageHtml`; every other interpolated value is escaped. The same rendered email
- * is sent unchanged to every recipient.
+ * is sent unchanged to every recipient. `options.include_logo: false` drops the remote logo header for
+ * the in-app preview, whose frame blocks images.
  *
  * The footer names the organizer and links their address with `mailto:`, because the email service
  * sends from its own allowlisted address and has no Reply-To yet (#6841). The meeting card carries
  * no meeting passcode and no calendar link: the BFF has no per-meeting `.ics` URL to link to.
  */
-export function renderMeetingMessageEmail(context: MeetingMessageEmailContext, now: Date = new Date()): RenderedEmail {
+export function renderMeetingMessageEmail(
+  context: MeetingMessageEmailContext,
+  now: Date = new Date(),
+  options: MeetingMessageEmailRenderOptions = {}
+): RenderedEmail {
   const year = now.getUTCFullYear();
   const subject = context.subject;
   const organizerName = escapeHtml(context.organizer_name);
@@ -112,10 +118,7 @@ export function renderMeetingMessageEmail(context: MeetingMessageEmailContext, n
 <body>
 <div class="wrapper">
 
-    <div class="logo">
-        <img src="https://itx-project-logos-png-prod.s3.us-west-2.amazonaws.com/lfx-logo-color.png" alt="LFX" width="120" height="32">
-    </div>
-    <hr>
+    ${options.include_logo === false ? '' : MEETING_MESSAGE_EMAIL_LOGO_HTML}
 
     <div class="body">${context.body_html}</div>
 

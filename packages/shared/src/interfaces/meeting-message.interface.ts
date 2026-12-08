@@ -133,6 +133,17 @@ export interface MeetingMessageEmailContext {
 }
 
 /**
+ * Optional switches for `renderMeetingMessageEmail` (#6840).
+ */
+export interface MeetingMessageEmailRenderOptions {
+  /**
+   * Render the remote LFX logo header. Defaults to true. The in-app preview passes false because
+   * `lfx-email-body-preview` blocks every subresource, which would show a broken image.
+   */
+  include_logo?: boolean;
+}
+
+/**
  * Where a meeting message or resend request validation error came from, for its log context.
  */
 export interface MeetingMessageValidationContext {

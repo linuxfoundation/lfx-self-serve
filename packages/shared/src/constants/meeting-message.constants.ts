@@ -54,3 +54,9 @@ export const MEETING_MESSAGE_SEND_FAILED = 'MEETING_MESSAGE_SEND_FAILED';
 
 /** Every invitation of a bulk resend failed. */
 export const MEETING_INVITE_RESEND_FAILED = 'MEETING_INVITE_RESEND_FAILED';
+
+/** LFX logo header of the meeting message email; `include_logo: false` leaves it out of the in-app preview. */
+export const MEETING_MESSAGE_EMAIL_LOGO_HTML = `<div class="logo">
+        <img src="https://itx-project-logos-png-prod.s3.us-west-2.amazonaws.com/lfx-logo-color.png" alt="LFX" width="120" height="32">
+    </div>
+    <hr>`;
