@@ -188,6 +188,7 @@ export class MeetingMessageDrawerComponent {
       acceptButtonStyleClass: 'p-button-danger p-button-sm',
       rejectButtonStyleClass: 'p-button-secondary p-button-sm p-button-outlined',
       accept: () => this.visible.set(false),
+      reject: () => this.focusHeading(),
     });
   }
 
@@ -213,6 +214,7 @@ export class MeetingMessageDrawerComponent {
       acceptButtonStyleClass: 'p-button-sm',
       rejectButtonStyleClass: 'p-button-secondary p-button-sm p-button-outlined',
       accept: () => this.send(false),
+      reject: () => this.focusHeading(),
     });
   }
 
@@ -330,12 +332,16 @@ export class MeetingMessageDrawerComponent {
   private renderPreview(): string {
     const { subject, body, includeDetails } = this.form.getRawValue();
     const sender = this.sender();
-    return renderMeetingMessageEmail({
-      subject: subject.trim(),
-      body_html: sanitizeMeetingMessageHtml(body),
-      organizer_name: sender.name,
-      organizer_email: sender.email || null,
-      meeting: includeDetails ? buildMeetingMessagePreviewDetails(this.meeting(), this.selectedOccurrence(), environment.urls.home) : null,
-    }).html;
+    return renderMeetingMessageEmail(
+      {
+        subject: subject.trim(),
+        body_html: sanitizeMeetingMessageHtml(body),
+        organizer_name: sender.name,
+        organizer_email: sender.email || null,
+        meeting: includeDetails ? buildMeetingMessagePreviewDetails(this.meeting(), this.selectedOccurrence(), environment.urls.home) : null,
+      },
+      undefined,
+      { include_logo: false }
+    ).html;
   }
 }
