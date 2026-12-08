@@ -1057,11 +1057,12 @@ export class PlanningTabComponent implements OnInit {
   private pickedEdition: { url: string; facts: CampaignBriefEditionFacts } | null = null;
 
   /**
-   * The picked edition as part of the saved-brief lookup key (#6851). Picking an event whose page is already on the form
-   * pushes an unchanged slug, which the lookup's `distinctUntilChanged` drops, so without this the offer found before
-   * the pick (perhaps a later edition's) would never be judged against it.
+   * Counts picks from the upcoming-events list, as part of the saved-brief lookup key (#6851). Picking an event whose page
+   * is already on the form pushes an unchanged slug, which the lookup's `distinctUntilChanged` drops, so without this the
+   * offer found before the pick (perhaps a later edition's, or a late answer that arrived while the URL was cleared) would
+   * never be judged against the picked edition. Every pick therefore looks again.
    */
-  private readonly pickedEditionKey$ = new BehaviorSubject<string>('');
+  private readonly pickedEditionKey$ = new BehaviorSubject<number>(0);
 
   /**
    * The slug the page is currently showing, as opposed to the one a given lookup was issued for.
@@ -1756,13 +1757,10 @@ export class PlanningTabComponent implements OnInit {
   protected onEventPicked(event: CampaignUpcomingEvent): void {
     const facts = campaignPickedEditionFacts(event);
     this.pickedEdition = facts === null ? null : { url: event.url.trim(), facts };
-    const key = facts === null ? '' : `${event.url.trim()}|${facts.dates}`;
-    if (key !== this.pickedEditionKey$.value) {
-      // The offer on screen was judged without this edition: clear it now (the lookup below replaces it), the same eager
-      // clear `refreshBriefLookup` does when the slug changes.
-      this.currentSlug = '';
-      this.pickedEditionKey$.next(key);
-    }
+    // The offer on screen may have been judged without this edition: clear it now (the lookup below replaces it), the same
+    // eager clear `refreshBriefLookup` does when the slug changes.
+    this.currentSlug = '';
+    this.pickedEditionKey$.next(this.pickedEditionKey$.value + 1);
     const url = this.briefForm.controls.url;
     url.setValue(event.url);
     url.markAsDirty();

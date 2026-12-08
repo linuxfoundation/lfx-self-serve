@@ -437,6 +437,14 @@ describe('PlanningTabComponent brief read-back', () => {
       await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
       await fixture.whenStable();
       expect(savedBrief()?.eventDetails.slug).toBe(`kubecon-cloudnativecon-europe-${year + 1}`);
+
+      // Picking it again looks again, so an offer that slipped in while the pick did not apply is judged anew.
+      const calls = campaignService.loadBrief.mock.calls.length;
+      picker.onEventPicked({ id: '1', name: 'KubeCon Europe', url, startDate: `${year + 1}-03-15`, virtual: false });
+      await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
+      await fixture.whenStable();
+      expect(campaignService.loadBrief.mock.calls.length).toBeGreaterThan(calls);
+      expect(savedBrief()?.eventDetails.slug).toBe(`kubecon-cloudnativecon-europe-${year + 1}`);
     });
 
     it('reports a failed lookup as it is, without guessing further', async () => {
