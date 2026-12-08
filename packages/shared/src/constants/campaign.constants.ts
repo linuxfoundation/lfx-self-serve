@@ -437,8 +437,11 @@ export const CAMPAIGN_BUDGET_DEFAULTS = {
   displayBudgetPct: 30,
 } as const;
 
-/** Each platform's name in the budget across channels (#6869), in the order the Implement tab shows the platforms. */
-export const CAMPAIGN_BUDGET_OVERVIEW_PLATFORM_LABELS: Readonly<Record<CampaignPlatform, string>> = {
+/**
+ * Each platform's short name, as a sentence or a table row names it ("Not reported by LinkedIn", the budget across
+ * channels in #6869). Separate from the picker's labels ("LinkedIn Ads").
+ */
+export const CAMPAIGN_PLATFORM_SHORT_NAMES: Readonly<Record<CampaignPlatform, string>> = {
   'google-ads': 'Google Ads',
   'microsoft-ads': 'Microsoft Advertising',
   'linkedin-ads': 'LinkedIn',

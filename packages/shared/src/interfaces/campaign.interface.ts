@@ -168,6 +168,8 @@ export interface CampaignBudgetOverviewRow {
   period: 'daily' | 'lifetime';
   /** What the row spends over the flight; null when the amount, the flight or an end date is missing. */
   flightTotal: number | null;
+  /** The amount and flight are set, but the daily budget has no end date, so it has no flight total. */
+  noEndDate: boolean;
   /** `flightTotal` as a whole percent of the brief's total; null without either. */
   sharePct: number | null;
 }
@@ -182,6 +184,10 @@ export interface CampaignBudgetOverview {
   plannedTotal: number | null;
   /** `briefTotal - plannedTotal`: left for other channels when positive, over the plan when negative. Null without both. */
   remaining: number | null;
+  /** `remaining` when zero or more: left for other channels. Null otherwise. */
+  left: number | null;
+  /** `-remaining` when below zero: how far the rows go over the brief's total. Null otherwise. */
+  overBy: number | null;
 }
 
 /** The split of the Google daily budget across the ticked channels, and why it can't be used, if it can't. */

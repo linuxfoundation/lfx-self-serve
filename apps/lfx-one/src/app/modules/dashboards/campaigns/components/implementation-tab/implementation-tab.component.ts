@@ -5313,35 +5313,16 @@ export class ImplementationTabComponent implements OnInit {
   private readonly googleBudgetInputs: Signal<GoogleBudgetInputs> = this.initGoogleBudgetInputs();
   protected readonly googleBudgetFlight: Signal<GoogleBudgetFlight | null> = this.initGoogleBudgetFlight();
   /**
-   * Whether the flight on screen spends more than the brief's total (#1614): the seed floors the daily
-   * budget at the minimum when the total cannot fund the flight, and the operator may raise it. Said
-   * beside the field rather than refused, because spending more than the plan is the operator's call.
-   */
-  /**
    * The brief's total against what every selected platform's budget spends over the shared flight (A2, #6869), or
    * null with no platform selected. Rules in `campaignBudgetOverview`; this only reads each platform's budget as its
    * section holds it: daily or lifetime, and Microsoft as open-ended while the deployment sends it no schedule.
    */
-  protected readonly budgetOverview: Signal<CampaignBudgetOverview | null> = computed(() => {
-    void this.campaignFormRevision();
-    const { daily, start, end } = this.googleBudgetInputs();
-    const channels: CampaignBudgetOverviewChannel[] = [];
-    if (this.showGoogleSection()) channels.push({ platform: 'google-ads', amount: daily, period: 'daily' });
-    if (this.showMicrosoftSection()) {
-      channels.push({ platform: 'microsoft-ads', amount: this.microsoftBudgetUsd(), period: 'daily', openEnded: !this.microsoftScheduleAvailable() });
-    }
-    if (this.showLinkedInSection()) {
-      channels.push({ platform: 'linkedin-ads', amount: this.linkedInBudgetUsd(), period: this.linkedInLifetimeBudget() ? 'lifetime' : 'daily' });
-    }
-    if (this.showMetaSection()) channels.push({ platform: 'meta-ads', amount: this.metaBudgetUsd(), period: this.metaLifetimeBudget() ? 'lifetime' : 'daily' });
-    if (this.showRedditSection()) {
-      const { budgetType } = redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities());
-      channels.push({ platform: 'reddit-ads', amount: this.redditBudgetUsd(), period: budgetType === 'daily' ? 'daily' : 'lifetime' });
-    }
-    if (this.showTwitterSection()) channels.push({ platform: 'twitter-ads', amount: this.twitterBudgetAmount(), period: 'daily' });
-    if (channels.length === 0) return null;
-    return campaignBudgetOverview(channels, this.briefTotalBudget(), campaignFlightDays(start, end));
-  });
+  protected readonly budgetOverview: Signal<CampaignBudgetOverview | null> = this.initBudgetOverview();
+  /**
+   * Whether the flight on screen spends more than the brief's total (#1614): the seed floors the daily
+   * budget at the minimum when the total cannot fund the flight, and the operator may raise it. Said
+   * beside the field rather than refused, because spending more than the plan is the operator's call.
+   */
   protected readonly googleBudgetOverPlan: Signal<boolean> = computed(() => {
     const flight = this.googleBudgetFlight();
     const planned = this.googleBriefTotalBudget();
@@ -12478,6 +12459,31 @@ export class ImplementationTabComponent implements OnInit {
       ),
       { initialValue: 100 - CAMPAIGN_BUDGET_DEFAULTS.searchBudgetPct }
     );
+  }
+
+  /** Each selected platform's budget as its section holds it, in the tab's order, against the brief's total (#6869). */
+  private initBudgetOverview(): Signal<CampaignBudgetOverview | null> {
+    return computed(() => {
+      void this.campaignFormRevision();
+      const { daily, start, end } = this.googleBudgetInputs();
+      const channels: CampaignBudgetOverviewChannel[] = [];
+      if (this.showGoogleSection()) channels.push({ platform: 'google-ads', amount: daily, period: 'daily' });
+      if (this.showLinkedInSection()) {
+        channels.push({ platform: 'linkedin-ads', amount: this.linkedInBudgetUsd(), period: this.linkedInLifetimeBudget() ? 'lifetime' : 'daily' });
+      }
+      if (this.showMetaSection())
+        channels.push({ platform: 'meta-ads', amount: this.metaBudgetUsd(), period: this.metaLifetimeBudget() ? 'lifetime' : 'daily' });
+      if (this.showMicrosoftSection()) {
+        channels.push({ platform: 'microsoft-ads', amount: this.microsoftBudgetUsd(), period: 'daily', openEnded: !this.microsoftScheduleAvailable() });
+      }
+      if (this.showRedditSection()) {
+        const { budgetType } = redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities());
+        channels.push({ platform: 'reddit-ads', amount: this.redditBudgetUsd(), period: budgetType === 'daily' ? 'daily' : 'lifetime' });
+      }
+      if (this.showTwitterSection()) channels.push({ platform: 'twitter-ads', amount: this.twitterBudgetAmount(), period: 'daily' });
+      if (channels.length === 0) return null;
+      return campaignBudgetOverview(channels, this.briefTotalBudget(), campaignFlightDays(start, end));
+    });
   }
 
   private initGoogleBudgetInputs(): Signal<GoogleBudgetInputs> {

@@ -21,13 +21,13 @@ describe('campaignBudgetOverview (#6869, A2)', () => {
       ['LinkedIn', 3000, 15],
       ['Reddit', 1000, 5],
     ]);
-    expect(overview).toMatchObject({ flightDays: 66, briefTotal: 20000, plannedTotal: 13900, remaining: 6100 });
+    expect(overview).toMatchObject({ flightDays: 66, briefTotal: 20000, plannedTotal: 13900, remaining: 6100, left: 6100, overBy: null });
   });
 
   it('reports how far over the plan the rows go as a negative remainder', () => {
     // The reviewer's case: the whole $20,000 on Search at a daily rate over a longer flight.
     const overview = campaignBudgetOverview([{ platform: 'google-ads', amount: 400, period: 'daily' }], 20000, 66);
-    expect(overview).toMatchObject({ plannedTotal: 26400, remaining: -6400 });
+    expect(overview).toMatchObject({ plannedTotal: 26400, remaining: -6400, left: null, overBy: 6400 });
     expect(overview.rows[0].sharePct).toBe(132);
   });
 
@@ -39,7 +39,8 @@ describe('campaignBudgetOverview (#6869, A2)', () => {
       const overview = campaignBudgetOverview([{ platform: 'google-ads', amount: 100, period: 'daily' }, channel], 20000, 10);
       expect(overview.rows[1].flightTotal).toBeNull();
       expect(overview.rows[1].sharePct).toBeNull();
-      expect(overview).toMatchObject({ plannedTotal: null, remaining: null });
+      expect(overview.rows[1].noEndDate).toBe(channel.openEnded === true);
+      expect(overview).toMatchObject({ plannedTotal: null, remaining: null, left: null, overBy: null });
     }
   });
 

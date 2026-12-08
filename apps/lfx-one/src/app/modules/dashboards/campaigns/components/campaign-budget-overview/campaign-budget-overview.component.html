@@ -4,14 +4,13 @@
 <details class="rounded-md border border-gray-200 bg-gray-50 px-4 py-3" data-testid="implementation-budget-overview">
   <summary class="cursor-pointer text-sm font-medium text-gray-900" data-testid="implementation-budget-overview-summary">
     Budget across channels
-    @if (overview().briefTotal !== null && overview().remaining !== null) {
+    @if (overview().left !== null) {
       <span class="font-normal text-gray-600">
-        ·
-        @if (overview().remaining! >= 0) {
-          {{ overview().remaining | number: '1.0-0' }} of {{ overview().briefTotal | number: '1.0-0' }} left for other channels
-        } @else {
-          {{ -overview().remaining! | number: '1.0-0' }} over the brief's {{ overview().briefTotal | number: '1.0-0' }}
-        }
+        · {{ overview().left | number: '1.0-0' }} of {{ overview().briefTotal | number: '1.0-0' }} left for other channels
+      </span>
+    } @else if (overview().overBy !== null) {
+      <span class="font-normal text-gray-600">
+        · {{ overview().overBy | number: '1.0-0' }} over the brief's {{ overview().briefTotal | number: '1.0-0' }}
       </span>
     }
   </summary>
@@ -42,7 +41,7 @@
           <td class="py-1.5">
             @if (row.flightTotal !== null) {
               {{ row.flightTotal | number: '1.0-0' }}
-            } @else if (row.amount !== null && row.period === 'daily' && overview().flightDays !== null) {
+            } @else if (row.noEndDate) {
               No end date
             } @else {
               —
