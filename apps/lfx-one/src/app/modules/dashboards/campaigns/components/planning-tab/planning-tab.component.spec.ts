@@ -430,9 +430,10 @@ describe('PlanningTabComponent brief read-back', () => {
       await typeEventUrl(url);
       expect(savedBrief()?.eventDetails.slug).toBe(`kubecon-cloudnativecon-europe-${year + 2}`);
 
-      await typeEventUrl('https://events.example.com/kubecon-cloudnativecon-japan/');
+      // Picking that same page leaves the slug unchanged, so the pick itself must clear the offer and look again.
       const picker = fixture.componentInstance as unknown as { onEventPicked(event: CampaignUpcomingEvent): void };
       picker.onEventPicked({ id: '1', name: 'KubeCon Europe', url, startDate: `${year + 1}-03-15`, virtual: false });
+      expect(savedBrief()).toBeNull();
       await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
       await fixture.whenStable();
       expect(savedBrief()?.eventDetails.slug).toBe(`kubecon-cloudnativecon-europe-${year + 1}`);

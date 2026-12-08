@@ -66,6 +66,7 @@ import {
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 import {
+  BehaviorSubject,
   catchError,
   combineLatest,
   debounceTime,
@@ -1056,6 +1057,13 @@ export class PlanningTabComponent implements OnInit {
   private pickedEdition: { url: string; facts: CampaignBriefEditionFacts } | null = null;
 
   /**
+   * The picked edition as part of the saved-brief lookup key (#6851). Picking an event whose page is already on the form
+   * pushes an unchanged slug, which the lookup's `distinctUntilChanged` drops, so without this the offer found before
+   * the pick (perhaps a later edition's) would never be judged against it.
+   */
+  private readonly pickedEditionKey$ = new BehaviorSubject<string>('');
+
+  /**
    * The slug the page is currently showing, as opposed to the one a given lookup was issued for.
    *
    * Read by the lookup subscription to drop a response whose key is no longer current. Kept as a
@@ -1378,7 +1386,7 @@ export class PlanningTabComponent implements OnInit {
     // exists. `onUrlInput` and the foundation subscription below both clear the offer
     // eagerly; without this guard the late response simply sets it again, for an event or a
     // foundation the user has already left.
-    combineLatest([this.slugInput$, this.activeFoundationSlug$, this.deliveryType$, this.emailStage$, this.savedBriefRefreshToken$])
+    combineLatest([this.slugInput$, this.activeFoundationSlug$, this.deliveryType$, this.emailStage$, this.savedBriefRefreshToken$, this.pickedEditionKey$])
       .pipe(
         // Runs for BOTH surfaces. This was `filter(() => !this.isEmail())` while brief storage had
         // no delivery dimension: one row per `(foundation, event)` meant the row an email caller
@@ -1397,8 +1405,8 @@ export class PlanningTabComponent implements OnInit {
         // the surfaces apart now, but a stale upstream mid-rollout is exactly when a mismatched row
         // would arrive.
         distinctUntilChanged(
-          ([slug, project, delivery, stage, token], [nextSlug, nextProject, nextDelivery, nextStage, nextToken]) =>
-            slug === nextSlug && project === nextProject && delivery === nextDelivery && stage === nextStage && token === nextToken
+          ([slug, project, delivery, stage, token, picked], [nextSlug, nextProject, nextDelivery, nextStage, nextToken, nextPicked]) =>
+            slug === nextSlug && project === nextProject && delivery === nextDelivery && stage === nextStage && token === nextToken && picked === nextPicked
         ),
         debounceTime(500),
         // `token` rides along for the same reason the key parts do, but it is not a staleness
@@ -1748,6 +1756,13 @@ export class PlanningTabComponent implements OnInit {
   protected onEventPicked(event: CampaignUpcomingEvent): void {
     const facts = campaignPickedEditionFacts(event);
     this.pickedEdition = facts === null ? null : { url: event.url.trim(), facts };
+    const key = facts === null ? '' : `${event.url.trim()}|${facts.dates}`;
+    if (key !== this.pickedEditionKey$.value) {
+      // The offer on screen was judged without this edition: clear it now (the lookup below replaces it), the same eager
+      // clear `refreshBriefLookup` does when the slug changes.
+      this.currentSlug = '';
+      this.pickedEditionKey$.next(key);
+    }
     const url = this.briefForm.controls.url;
     url.setValue(event.url);
     url.markAsDirty();
