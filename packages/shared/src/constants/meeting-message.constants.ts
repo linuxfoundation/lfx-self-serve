@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { MeetingMessageResponseFilter } from '../interfaces/meeting-message.interface';
+import type { RichEditorToolbarButton } from '../interfaces/rich-editor.interface';
 
 /** Every response a meeting message or bulk resend audience can filter on (#6840). */
 export const MEETING_MESSAGE_RESPONSE_FILTERS: readonly MeetingMessageResponseFilter[] = ['accepted', 'maybe', 'declined', 'pending'];
@@ -60,3 +61,11 @@ export const MEETING_MESSAGE_EMAIL_LOGO_HTML = `<div class="logo">
         <img src="https://itx-project-logos-png-prod.s3.us-west-2.amazonaws.com/lfx-logo-color.png" alt="LFX" width="120" height="32">
     </div>
     <hr>`;
+
+/** The guest message editor's formatting: what the server keeps that the email reads well with. */
+export const MEETING_MESSAGE_EDITOR_TOOLBAR_BUTTONS: readonly RichEditorToolbarButton[] = [
+  { id: 'bold', icon: 'fa-light fa-bold', label: 'Bold', command: 'bold', activeKey: 'bold' },
+  { id: 'italic', icon: 'fa-light fa-italic', label: 'Italic', command: 'italic', activeKey: 'italic', divider: true },
+  { id: 'link', icon: 'fa-light fa-link', label: 'Link', command: 'link', activeKey: 'link' },
+  { id: 'bulletList', icon: 'fa-light fa-list-ul', label: 'Bullet list', command: 'bulletList', activeKey: 'bulletList' },
+];
