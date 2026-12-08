@@ -3205,7 +3205,7 @@ describe('CampaignProxyService generated copy and keywords', () => {
     const over = (n: number): string => `${words(14)} number ${n}`;
     const sentenced = 'Meet the maintainers in Barcelona. Learn from the engineers who build Kubernetes.';
 
-    it('cuts a Search line back to its first sentence in place, keeping the count', () => {
+    it('cuts a Search line back to the whole sentences that fit, in place, keeping the count', () => {
       const search = { descriptions: [over(1), sentenced] };
 
       ensureShortGoogleDescription(search, { descriptions: [over(2)] });
@@ -3229,6 +3229,15 @@ describe('CampaignProxyService generated copy and keywords', () => {
       ensureShortGoogleDescription(search, undefined);
 
       expect(search.descriptions).toEqual([over(1), words(13)]);
+    });
+
+    /** 31 ideographs are 31 characters but 62 wide by Google's count, so they are not short and have no sentence to keep. */
+    it('measures by Google display width', () => {
+      const search = { descriptions: [`${'会'.repeat(25)}。${'会'.repeat(10)}`, '会'.repeat(31)] };
+
+      ensureShortGoogleDescription(search, undefined);
+
+      expect(search.descriptions).toEqual([`${'会'.repeat(25)}。`, '会'.repeat(31)]);
     });
   });
 

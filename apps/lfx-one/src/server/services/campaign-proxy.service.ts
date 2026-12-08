@@ -26,7 +26,6 @@ import {
   GOOGLE_SHARED_CALLS_TO_ACTION,
   googleAdsBoundExtensionText,
   googleAdsToLower,
-  googleAdsTrimSpace,
   isGoogleAdsServableUrl,
   JOB_LOST_MESSAGE,
   MAX_GOOGLE_NEGATIVE_KEYWORD_TEXT_LENGTH,
@@ -2998,8 +2997,8 @@ function normalizeBudgetSplit(searchBudgetPct: number, campaignTypes: string[]):
  * by, so a Japanese line is not passed through at twice its allowance only to be dropped by the seed.
  * LinkedIn, Reddit and Meta keep the UTF-16 count `slice` used before.
  *
- * The Google copy then gets one description short enough for Performance Max
- * ({@link ensureShortGoogleDescription}, #5494). The older nesting under `platforms`, and the older
+ * The Google copy then gets one description short enough for Performance Max when a line can be cut back to whole
+ * sentences that fit ({@link ensureShortGoogleDescription}, #5494, #6850); otherwise the Implement tab asks for one. The older nesting under `platforms`, and the older
  * `demand_gen` key, are held to the same limits. The Google Search block's targeting fields
  * (`recommended_audience`, `assets_note`) are bounded too ({@link normalizeGoogleBriefTargetingFields}, #6560), so the
  * brief saves what the Plan tab's Targeting block shows. Similar-audience segments are dropped (B8), and with the

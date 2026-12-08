@@ -7629,8 +7629,9 @@ export const GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_WIDTH = 60;
  * read from the catalogues the Implement tab validates against so the generator cannot ask for copy
  * the seed then drops. Demand Gen headlines are the IMAGE ad's 30 (#5384, campaign-service
  * `maxHeadlineWeight`): it is the only Demand Gen ad the brief seeds, and the video ad's 40 would hand
- * it headlines it cannot use. `shortDescription` is the one description every brief writes for
- * Performance Max's short slot (#5494).
+ * it headlines it cannot use. `shortDescription` is the width of the one description the prompt asks every brief to
+ * write for Performance Max's short slot (#5494); the BFF cuts a line back to whole sentences that fit when the model
+ * writes none, so a brief can still lack it (#6850).
  */
 export const GENERATED_GOOGLE_COPY_WIDTHS = {
   searchHeadline: CAMPAIGN_CHAR_LIMITS.searchHeadline,
