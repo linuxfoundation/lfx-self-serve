@@ -990,6 +990,39 @@ describe('CampaignProxyService Google extensions', () => {
     ]);
   });
 
+  it('skips a filled page that repeats a drafted destination or label, and never fills an education brief (#6835 B7)', async () => {
+    const event = 'https://events.example.com/kubecon-eu-2026';
+    // Keyed: the venue without its trailing slash and the co-located overview. Linked: the same venue page with the
+    // slash, and a second co-located page whose fill label repeats the keyed one.
+    const links = { venue_url: `${event}/attend/venue-travel`, colocated_url: `${event}/co-located-events/` };
+    const linked = [
+      links.venue_url,
+      `${event}/attend/venue-travel/`,
+      links.colocated_url,
+      `${event}/co-located-events/about-co-located-events/`,
+      `${event}/attend/visa-request/`,
+    ];
+    const html = `<html><body>${linked.map((href) => `<a href="${href}">link</a>`).join('')}</body></html>`;
+    const answer = JSON.stringify({ ...JSON.parse(payload), ...links, agenda_url: null, speakers_url: null });
+    const texts = async (programType?: 'education'): Promise<string[]> => {
+      stubStream({ payload: answer, html });
+      const events = await drain(
+        service.streamBrief(
+          req,
+          { url: event, platforms: ['google-ads'], ...(programType && { programType }) },
+          new AbortController().signal
+        ) as AsyncGenerator<{
+          type: string;
+          data: unknown;
+        }>
+      );
+      return ((events.find((e) => e.type === 'sitelinks')?.data ?? []) as { text: string }[]).map((s) => s.text);
+    };
+
+    expect(await texts()).toEqual(['Venue & Travel', 'Co-located Events', 'Visa Letters']);
+    expect(await texts('education')).toEqual(['Training Details']);
+  });
+
   it('drops a sitelink that is the ad’s own registration page, one the page does not link, and a call for papers under another key (#6512, #6736)', async () => {
     const registration = 'https://events.example.com/register/';
     const links = {

@@ -2198,7 +2198,7 @@ export class CampaignProxyService {
       // The ad's own destination, so no sitelink repeats it (#6512): an event's fees are often on its
       // registration page.
       const registrationUrl = eventDetails ? resolveRegistrationUrl(eventDetails['registration_url'], pageLinks, pageBaseUrl) : '';
-      const sitelinks = buildSitelinksFromPage(eventDetails, pageLinks, pageBaseUrl, body.programType, registrationUrl);
+      const sitelinks = buildSitelinksFromPage(eventDetails, pageLinks, pageBaseUrl, body.programType, registrationUrl, pageUrl);
       if (sitelinks.length > 0) {
         yield { type: 'sitelinks', data: sitelinks };
       }
@@ -3313,7 +3313,7 @@ function sitelinkDestinationKey(url: string): string {
  *
  * When the extracted keys give fewer than six, an events brief fills the rest from the page's own links to the
  * standard attendee pages (`googleBriefFillSitelinkCandidates`, #6835): the schedule, keynotes, tracks, scholarships
- * and the like, each with a fixed label. Those are links the page really carries too, put through every check below,
+ * and the like, each with a fixed label, below the path of `pageUrl`, the page that was fetched. Those are links the page really carries too, put through every check below,
  * and skipped when they repeat a drafted destination or label. A save-the-date page links none of them, so it still
  * drafts fewer than six rather than any URL nobody has seen.
  *
@@ -3327,7 +3327,8 @@ function buildSitelinksFromPage(
   pageLinks: Map<string, string>,
   pageBaseUrl: string,
   programType?: CampaignProgramType,
-  registrationUrl = ''
+  registrationUrl = '',
+  pageUrl = ''
 ): CampaignSitelink[] {
   if (!eventDetails) return [];
   const sources = programType === 'education' ? SITELINK_SOURCES_EDUCATION : SITELINK_SOURCES_EVENTS;
@@ -3389,7 +3390,8 @@ function buildSitelinksFromPage(
   // Fewer than six from the extracted keys (#6835, B7): fill from the page's own links to the standard attendee pages.
   // Events only, because the fill table's labels describe an event's pages, not a course's.
   if (programType !== 'education') {
-    for (const candidate of googleBriefFillSitelinkCandidates(pageLinks.values(), pageBaseUrl)) {
+    // Scoped to the page that was fetched, not its `<base href>`, which can point anywhere the page likes.
+    for (const candidate of googleBriefFillSitelinkCandidates(pageLinks.values(), pageUrl)) {
       add(candidate.finalUrl, candidate.text, true);
       if (sitelinks.length === GOOGLE_BRIEF_SITELINK_COUNT) break;
     }
