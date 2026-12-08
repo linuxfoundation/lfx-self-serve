@@ -4,7 +4,7 @@ description: How to switch lenses and use the LFX Self Serve dashboard effective
 audience: [all]
 product_area: Dashboards
 tags: [dashboard, lens, navigation, company, employer, home, project picker, favorites]
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 intercom_collection: Dashboards
 ---
 
@@ -51,7 +51,7 @@ The **Projects** lens (`/project/overview`) focuses on a single project. Select 
 
 ## Company lens
 
-The **Company** lens shows your company's membership status and participation across Linux Foundation projects. Its left navigation has **Dashboard**, **Memberships**, **Projects**, a **Company Engagement** section (People, Code Contributions, Events, Training & Certification, Meetings, Groups and, where it applies, Crowdfunding), **ROI Metrics**, **EasyCLA** and **Company Profile**. See [Company](../../company/) for each page. "Company" here means your company or employer, not a project group or committee. Everyone can open the lens, but your company's pages show only if your company has granted you access. See [Who can access this](../#who-can-access-this).
+The **Company** lens shows your company's membership status and participation across Linux Foundation projects. Its left navigation has **Dashboard**, **Memberships**, **Projects**, a **Company Engagement** section (People, Code Contributions, Events, Training & Certification, Meetings, Groups and, where it applies, Crowdfunding), **ROI Metrics**, **EasyCLA** and **Company Profile**. See [Company](../../company/) for each page. When you pick a company family in the company selector, listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**), the navigation leaves out **Meetings**, **Groups**, **Crowdfunding**, **ROI Metrics**, **EasyCLA** and **Company Profile**, and opening one of those pages' addresses takes you to the family's **Memberships** page. "Company" here means your company or employer, not a project group or committee. Everyone can open the lens, but your company's pages show only if your company has granted you access. See [Who can access this](../#who-can-access-this).
 
 ## Switch project context
 
