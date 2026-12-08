@@ -1715,6 +1715,20 @@ describe('PlanningTabComponent editing an existing brief', () => {
     expect((fixture.componentInstance as unknown as { planDemandGen(): boolean }).planDemandGen()).toBe(false);
   });
 
+  // Copy All copies the checked copy, not the raw stream the server's brief check has since trimmed (#6828).
+  it('copies the brief copy rather than the streamed text', async () => {
+    await openInEditor();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const internal = fixture.componentInstance as unknown as { copyBuffer: { set(v: string): void }; copyToClipboard(): void };
+    internal.copyBuffer.set('{"google_search":{},"google_display":{}}');
+
+    internal.copyToClipboard();
+    vi.unstubAllGlobals();
+
+    expect(writeText).toHaveBeenCalledWith(JSON.stringify(storedBrief.structuredCopy, null, 2));
+  });
+
   it('offers Open to edit beside Restore, and emits the offer with its provenance rather than proceeding', async () => {
     loadBrief.mockReturnValue(of({ status: 'loaded', brief: storedBrief, briefId: 'brief-123', etag: 'W/"v1"', approved: true }));
     internals().briefForm.controls['url'].setValue('https://events.example.com/kubecon-eu-2026');

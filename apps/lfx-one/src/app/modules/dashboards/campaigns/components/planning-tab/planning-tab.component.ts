@@ -56,6 +56,7 @@ import {
   deriveNewsletterSlug,
   deriveSurveySlug,
   extractHttpLinks,
+  campaignBriefCopyText,
   googleBriefCampaignTypesFromCopy,
   googleBriefTargeting,
   hubSpotUtmTokenFromInput,
@@ -2298,7 +2299,8 @@ export class PlanningTabComponent implements OnInit {
 
   protected copyToClipboard(): void {
     if (isPlatformBrowser(this.platformId) && navigator.clipboard) {
-      navigator.clipboard.writeText(this.copyBuffer()).catch(() => {
+      // The checked copy, not the raw stream: the server drops unplanned Google blocks and trims lines after streaming (#6828).
+      navigator.clipboard.writeText(campaignBriefCopyText(this.structuredCopy(), this.copyBuffer())).catch(() => {
         /* clipboard access denied — fail gracefully */
       });
     }
