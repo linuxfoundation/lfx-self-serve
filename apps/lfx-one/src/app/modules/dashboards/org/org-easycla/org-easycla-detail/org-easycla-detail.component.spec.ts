@@ -28,6 +28,7 @@ import { DEFAULT_RUNTIME_CONFIG, RUNTIME_CONFIG_KEY } from '@app/shared/provider
 import type { OrgClaGroup, OrgClaGroupList, OrgClaManagerQuestionDialogData, OrgClaSignSelection, OrgItem } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
 import { IntercomService } from '@services/intercom.service';
+import { OrgEditAccessService } from '@services/org-edit-access.service';
 import { OrgLensClaService } from '@services/org-lens-cla.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
@@ -80,6 +81,7 @@ describe('OrgEasyclaDetailComponent', () => {
   const selectedUrlSegment = computed(() => selectedAccount()?.uid ?? null);
   const hasOrgSelectorAccess = signal(true);
   const grantsLoaded = signal(true);
+  const canEditSelected = signal(false);
   const personaLoaded = signal(true);
   const navLoaded = signal(true);
   const correlationId = signal<string | null>(null);
@@ -161,6 +163,7 @@ describe('OrgEasyclaDetailComponent', () => {
           provide: OrgRoleGrantsService,
           useValue: { loaded: grantsLoaded, correlationId, noteEmployeeViewAddressed: vi.fn(), noteFullAccessAddressed: vi.fn() },
         },
+        { provide: OrgEditAccessService, useValue: { canEditSelected } },
         { provide: PersonaService, useValue: { personaLoaded } },
         { provide: OrgNavigationService, useValue: { loaded: navLoaded } },
         { provide: OrgLensEmptyStateService, useValue: emptyStateService },
@@ -288,6 +291,7 @@ describe('OrgEasyclaDetailComponent', () => {
     selectedAccount.set(SELECTED_ACCOUNT);
     hasOrgSelectorAccess.set(true);
     grantsLoaded.set(true);
+    canEditSelected.set(false);
     personaLoaded.set(true);
     navLoaded.set(true);
     paramMap.next(convertToParamMap({ claGroupId: GROUP_ID }));
@@ -2156,6 +2160,44 @@ describe('OrgEasyclaDetailComponent', () => {
       expect(byTestId(fixture, 'org-easycla-detail-view-only-reason')).toBeNull();
     });
 
+    it('leaves a CCLA with no CLA Manager unmarked for someone who can edit the company, who is the one able to add one', async () => {
+      canEditSelected.set(true);
+      getClaGroups.mockReturnValue(of({ orgUid: SELECTED_ACCOUNT.uid, claGroups: [claGroup({ viewerIsClaManager: false, claManagersCount: 0 })] }));
+
+      const fixture = await render();
+
+      expect(byTestId(fixture, 'org-easycla-detail-view-only')).toBeNull();
+      expect(byTestId(fixture, 'org-easycla-detail-view-only-reason')).toBeNull();
+    });
+
+    it('marks it again once the CLA Managers tab loads a roster that is not empty', async () => {
+      canEditSelected.set(true);
+      getClaGroups.mockReturnValue(of({ orgUid: SELECTED_ACCOUNT.uid, claGroups: [claGroup({ viewerIsClaManager: false, claManagersCount: 0 })] }));
+
+      const fixture = await render();
+      fixture.componentInstance['onManagerCountChanged'](1);
+      fixture.detectChanges();
+
+      expect(byTestId(fixture, 'org-easycla-detail-view-only')).not.toBeNull();
+    });
+
+    it('still marks a CCLA with no CLA Manager for someone who cannot edit the company', async () => {
+      getClaGroups.mockReturnValue(of({ orgUid: SELECTED_ACCOUNT.uid, claGroups: [claGroup({ viewerIsClaManager: false, claManagersCount: 0 })] }));
+
+      const fixture = await render();
+
+      expect(byTestId(fixture, 'org-easycla-detail-view-only')).not.toBeNull();
+    });
+
+    it('still marks a managed CCLA for someone who can edit the company but is not its CLA Manager', async () => {
+      canEditSelected.set(true);
+      getClaGroups.mockReturnValue(of({ orgUid: SELECTED_ACCOUNT.uid, claGroups: [claGroup({ viewerIsClaManager: false, claManagersCount: 1 })] }));
+
+      const fixture = await render();
+
+      expect(byTestId(fixture, 'org-easycla-detail-view-only')).not.toBeNull();
+    });
+
     it('leaves an unsigned agreement unmarked', async () => {
       getClaGroups.mockReturnValue(
         of({ orgUid: SELECTED_ACCOUNT.uid, claGroups: [claGroup({ status: 'not-started', signed: false, signedOn: undefined, viewerIsClaManager: false })] })
@@ -3026,6 +3068,7 @@ describe('OrgEasyclaDetailComponent', () => {
             provide: OrgRoleGrantsService,
             useValue: { loaded: grantsLoaded, correlationId, noteEmployeeViewAddressed: vi.fn(), noteFullAccessAddressed: vi.fn() },
           },
+          { provide: OrgEditAccessService, useValue: { canEditSelected } },
           { provide: PersonaService, useValue: { personaLoaded } },
           {
             provide: OrgNavigationService,
@@ -3820,6 +3863,7 @@ describe('OrgEasyclaDetailComponent — the approval tab', () => {
           provide: OrgRoleGrantsService,
           useValue: { loaded: signal(true), correlationId: signal(null), noteEmployeeViewAddressed: vi.fn(), noteFullAccessAddressed: vi.fn() },
         },
+        { provide: OrgEditAccessService, useValue: { canEditSelected: signal(false) } },
         { provide: PersonaService, useValue: { personaLoaded: signal(true) } },
         { provide: OrgNavigationService, useValue: { loaded: signal(true) } },
         {
@@ -4014,6 +4058,7 @@ describe('OrgEasyclaDetailComponent — the Auto ECLA toggle', () => {
           provide: OrgRoleGrantsService,
           useValue: { loaded: signal(true), correlationId: signal(null), noteEmployeeViewAddressed: vi.fn(), noteFullAccessAddressed: vi.fn() },
         },
+        { provide: OrgEditAccessService, useValue: { canEditSelected: signal(false) } },
         { provide: PersonaService, useValue: { personaLoaded: signal(true) } },
         { provide: OrgNavigationService, useValue: { loaded: signal(true) } },
         {

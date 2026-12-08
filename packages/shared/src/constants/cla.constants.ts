@@ -713,7 +713,15 @@ export const ORG_CLA_APPROVAL_RECEIPT = {
   removed: { summary: 'Entry removed', detail: () => 'The entry was removed. Acknowledgments it covered now show as Not Authorized.' },
 } as const;
 
-export const ORG_CLA_MANAGER_REFUSALS = ['no-lf-login', 'lf-username-required', 'not-authorized', 'last-manager', 'already-manager', 'unknown'] as const;
+export const ORG_CLA_MANAGER_REFUSALS = [
+  'no-lf-login',
+  'lf-username-required',
+  'not-authorized',
+  'last-manager',
+  'already-manager',
+  'has-managers',
+  'unknown',
+] as const;
 
 export const ORG_CLA_MANAGER_REFUSAL_COPY: Record<OrgClaManagerRefusal, string> = {
   'no-lf-login': 'This person needs an LF Login account before they can be added as a CLA Manager. Ask them to create one, then try again.',
@@ -722,6 +730,7 @@ export const ORG_CLA_MANAGER_REFUSAL_COPY: Record<OrgClaManagerRefusal, string> 
   'not-authorized': 'You do not have permission to change the CLA Managers for this CLA.',
   'last-manager': 'A CLA must always have at least one CLA Manager, so this person cannot be removed. Add another CLA Manager first.',
   'already-manager': 'This person is already a CLA Manager for this CLA.',
+  'has-managers': 'This CLA already has a CLA Manager on record, so only that CLA Manager can add others. Reload the list to see who it is.',
   unknown: 'Something went wrong. Please try again.',
 };
 
@@ -735,6 +744,7 @@ export const ORG_CLA_MANAGERS_COPY = {
   loadFailed: 'Could not load the CLA Managers for this CLA.',
   retry: 'Try again',
   empty: 'This CLA has no CLA Managers yet.',
+  emptyCanAdd: 'Use Add CLA Manager to add the first one.',
   lastManagerHint: 'A CLA must always have at least one CLA Manager.',
   addDialogTitle: 'Add CLA Manager',
   addDialogIntro: "Add someone as a CLA Manager for this CLA. They'll be able to maintain its approval list and manage contributor approvals.",
@@ -742,6 +752,7 @@ export const ORG_CLA_MANAGERS_COPY = {
   removeAction: 'Remove',
   removeBlockedLabel: 'Remove. A CLA must always have at least one CLA Manager.',
   offRosterReason: 'Only a CLA Manager named on this CCLA can add or remove CLA Managers',
+  firstManagerReason: 'Only someone who can edit this company can add the first CLA Manager',
 } as const;
 
 export const ORG_CLA_MANAGER_REMOVE_COPY = {
