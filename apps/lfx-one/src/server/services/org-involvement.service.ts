@@ -37,7 +37,7 @@ import { orgRollUpRootUid } from '@lfx-one/shared/utils/org-lens-url.utils';
 import { orgContributorsActivityPredicate } from '../helpers/org-contributors-sql.helper';
 import { orgMaintainerRoleOverlap, readMaintainerRoles } from '../helpers/org-maintainer-roles-sql.helper';
 import { orgProjectScopePredicate } from '../helpers/org-project-scope-sql.helper';
-import { orgScopeColumn, orgScopeRowPredicate, resolveOrgScope } from '../helpers/org-scope.helper';
+import { groupAccountsByOrgScope, orgScopeColumn, orgScopeRowPredicate, readOrgLensFamilyOrgScopes, resolveOrgScope } from '../helpers/org-scope.helper';
 import { orgTeamMembersPredicate, orgTeamMembersQueryOptions, readWithOrgTeamMembersFallback } from '../helpers/org-team-members.helper';
 import { isMissingObjectError } from '../helpers/snowflake-error.helper';
 import { SnowflakeService } from './snowflake.service';
@@ -117,9 +117,9 @@ export class OrgInvolvementService {
     if (companies.length === 0 || familyAccountId === null) {
       return { accountId: scope.rollUpKey, totalActiveContributors: 0, monthlyData: [], monthlyLabels: [], ...OrgInvolvementService.rollUpFields(scope) };
     }
-    const scopes = await Promise.all(companies.map((accountId) => resolveOrgScope(this.snowflakeService, accountId, DEFAULT_ORG_SCOPE)));
-    const insightsCompanies = companies.filter((_accountId, index) => scopes[index] === 'insights');
-    const allCompanies = companies.filter((_accountId, index) => scopes[index] !== 'insights');
+    const groups = groupAccountsByOrgScope(DEFAULT_ORG_SCOPE, await readOrgLensFamilyOrgScopes(this.snowflakeService, scope.rollUpKey, companies));
+    const insightsCompanies = groups.find((group) => group.scope === 'insights')?.accounts ?? [];
+    const allCompanies = groups.find((group) => group.scope === 'all')?.accounts ?? [];
     let degraded = false;
     const response = await withOrgCache(
       scope.rollUpKey,
@@ -315,7 +315,8 @@ export class OrgInvolvementService {
         ${orgTeamMembersPredicate(teamMembers)}
         ${scopePredicate('insights_daily_code_activities > 0')}
     `;
-    const trendQuery = `
+    const trendViews = [ORG_CONTRIBUTORS_MONTHLY_PEOPLE_VIEW, ORG_CONTRIBUTORS_MONTHLY_VIEW];
+    const trendQuery = (teamMembers: OrgTeamMembersFilter): string => `
       WITH family_companies AS (
         SELECT DISTINCT account_id
         FROM ANALYTICS.PLATINUM_LFX_ONE.${ORG_CONTRIBUTORS_MONTHLY_PEOPLE_VIEW}
@@ -331,7 +332,8 @@ export class OrgInvolvementService {
         SELECT month_start_date, person_key
         FROM ANALYTICS.PLATINUM_LFX_ONE.${ORG_CONTRIBUTORS_MONTHLY_PEOPLE_VIEW}
         WHERE account_id IN (SELECT account_id FROM family_companies)
-          ${orgTeamMembersPredicate(DEFAULT_ORG_TEAM_MEMBERS)}
+          AND family_account_id = ?
+          ${orgTeamMembersPredicate(teamMembers)}
           ${scopePredicate('is_insights_scope')}
       )
       SELECT m.MONTH_START_DATE, COUNT(DISTINCT p.person_key) AS UNIQUE_CONTRIBUTORS
@@ -349,26 +351,29 @@ export class OrgInvolvementService {
           orgTeamMembersQueryOptions(teamMembers)
         )
       ),
-      this.snowflakeService
-        .execute<ContributorsMonthlyRow>(trendQuery, [...companies, familyAccountId, ...scopeBinds], {
-          expectMissingObject: ORG_CONTRIBUTORS_MONTHLY_PEOPLE_VIEW,
-        })
-        .then((result) => result.rows)
-        .catch((error: unknown) => {
-          if (isMissingObjectError(error, ORG_CONTRIBUTORS_MONTHLY_PEOPLE_VIEW)) return null;
-          throw error;
-        }),
+      readWithOrgTeamMembersFallback(DEFAULT_ORG_TEAM_MEMBERS, 'get_org_involvement_family_contributors_trend', (teamMembers) =>
+        this.snowflakeService
+          .execute<ContributorsMonthlyRow>(trendQuery(teamMembers), [...companies, familyAccountId, familyAccountId, ...scopeBinds], {
+            expectMissingObject: trendViews,
+            ...orgTeamMembersQueryOptions(teamMembers),
+          })
+          .then((result) => result.rows)
+          .catch((error: unknown) => {
+            if (trendViews.some((view) => isMissingObjectError(error, view))) return null;
+            throw error;
+          })
+      ),
     ]);
 
     return {
       response: {
         accountId: rollUpKey,
         totalActiveContributors: headline.value.rows[0]?.ACTIVE_CONTRIBUTORS ?? 0,
-        monthlyData: (trend ?? []).map((row) => row.UNIQUE_CONTRIBUTORS || 0),
-        monthlyLabels: (trend ?? []).map((row) => formatMonthLabel(row.MONTH_START_DATE)),
+        monthlyData: (trend.value ?? []).map((row) => row.UNIQUE_CONTRIBUTORS || 0),
+        monthlyLabels: (trend.value ?? []).map((row) => formatMonthLabel(row.MONTH_START_DATE)),
       },
-      trendMissing: trend === null,
-      teamMembersUnavailable: headline.teamMembersUnavailable,
+      trendMissing: trend.value === null,
+      teamMembersUnavailable: headline.teamMembersUnavailable || trend.teamMembersUnavailable,
     };
   }
 

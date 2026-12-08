@@ -9,6 +9,7 @@ const { execute } = vi.hoisted(() => ({ execute: vi.fn() }));
 vi.mock('@lfx-one/shared/utils', async () => ({
   ...(await import('../../../../../packages/shared/src/utils/org-lens-time-range.utils')),
   ...(await import('../../../../../packages/shared/src/utils/org-events-filters.utils')),
+  ...(await import('../../../../../packages/shared/src/utils/org-scope.utils')),
 }));
 const { withOrgCache } = vi.hoisted(() => ({
   withOrgCache: vi.fn<
@@ -18,8 +19,13 @@ const { withOrgCache } = vi.hoisted(() => ({
 vi.mock('./valkey.service', () => ({ withOrgCache }));
 vi.mock('./snowflake.service', () => ({ SnowflakeService: { getInstance: () => ({ execute }) } }));
 // The scope read is its own spec's concern; here it answers the pick, or `all` for an account without an Insights org.
-const { resolveOrgScope } = vi.hoisted(() => ({ resolveOrgScope: vi.fn(async (_snowflake: unknown, _accountId: string, scope: string) => scope) }));
-vi.mock('../helpers/org-scope.helper', async (importOriginal) => ({ ...(await importOriginal<object>()), resolveOrgScope }));
+const { resolveOrgScope, readOrgLensFamilyOrgScopes } = vi.hoisted(() => ({
+  resolveOrgScope: vi.fn(async (_snowflake: unknown, _accountId: string, scope: string) => scope),
+  readOrgLensFamilyOrgScopes: vi.fn(async (_snowflake: unknown, _rollUpKey: string, accounts: readonly string[]) =>
+    accounts.map((accountId) => ({ accountId, hasInsightsOrg: false, insightsOrgId: null, insightsOrgName: null, relatedOrgCount: 0 }))
+  ),
+}));
+vi.mock('../helpers/org-scope.helper', async (importOriginal) => ({ ...(await importOriginal<object>()), resolveOrgScope, readOrgLensFamilyOrgScopes }));
 vi.mock('./logger.service', () => ({ logger: { warning: vi.fn(), info: vi.fn(), debug: vi.fn(), error: vi.fn() } }));
 
 /** Snowflake's answer to a column lf-dbt has not built yet. */
@@ -443,7 +449,7 @@ describe('OrgInvolvementService.getFamilyContributorsMonthly — a person counts
     execute.mockReset();
     withOrgCache.mockClear();
     resolveOrgScope.mockClear();
-    resolveOrgScope.mockImplementation(async () => 'all');
+    readOrgLensFamilyOrgScopes.mockClear();
     execute.mockImplementation(async (sql: string) =>
       isTrend(sql)
         ? {
@@ -495,12 +501,33 @@ describe('OrgInvolvementService.getFamilyContributorsMonthly — a person counts
     expect(sql).toContain('COUNT(DISTINCT p.person_key) AS UNIQUE_CONTRIBUTORS');
     expect(sql).toContain('LEFT JOIN people AS p ON p.month_start_date = m.MONTH_START_DATE');
     expect(sql).toContain('AND NOT COALESCE(is_cdp_team_member, FALSE)');
-    expect(binds).toEqual([ALPHA.accountId, ZETA.accountId, FAMILY_ACCOUNT_ID]);
-    expect(options).toEqual({ expectMissingObject: 'ORG_CONTRIBUTORS_MONTHLY_PEOPLE' });
+    expect(binds).toEqual([ALPHA.accountId, ZETA.accountId, FAMILY_ACCOUNT_ID, FAMILY_ACCOUNT_ID]);
+    expect(options).toEqual({
+      expectMissingObject: ['ORG_CONTRIBUTORS_MONTHLY_PEOPLE', 'ORG_CONTRIBUTORS_MONTHLY'],
+      expectInvalidIdentifier: 'IS_CDP_TEAM_MEMBER',
+    });
+  });
+
+  it("limits the trend's person rows to the roll-up's warehouse family, as the headline does", async () => {
+    await new OrgInvolvementService().getFamilyContributorsMonthly(familyScope());
+
+    const [sql] = execute.mock.calls.find(([query]) => isTrend(String(query)))!;
+    const people = String(sql).slice(String(sql).indexOf('people AS ('));
+    expect(people).toContain('AND family_account_id = ?');
+  });
+
+  it("reads every served company's organization scope in one family read, never one read per company", async () => {
+    await new OrgInvolvementService().getFamilyContributorsMonthly(familyScope());
+
+    expect(readOrgLensFamilyOrgScopes).toHaveBeenCalledTimes(1);
+    expect(readOrgLensFamilyOrgScopes).toHaveBeenCalledWith(expect.anything(), ROLL_UP_KEY, [ALPHA.accountId, ZETA.accountId]);
+    expect(resolveOrgScope).not.toHaveBeenCalled();
   });
 
   it("keeps an Insights-scoped company to its Insights organization's code while the other companies keep every row", async () => {
-    resolveOrgScope.mockImplementation(async (_snowflake: unknown, accountId: string) => (accountId === ZETA.accountId ? 'insights' : 'all'));
+    readOrgLensFamilyOrgScopes.mockImplementationOnce(async (_snowflake: unknown, _rollUpKey: string, accounts: readonly string[]) =>
+      accounts.map((accountId) => ({ accountId, hasInsightsOrg: accountId === ZETA.accountId, insightsOrgId: null, insightsOrgName: null, relatedOrgCount: 0 }))
+    );
 
     await new OrgInvolvementService().getFamilyContributorsMonthly(familyScope());
 
@@ -509,7 +536,7 @@ describe('OrgInvolvementService.getFamilyContributorsMonthly — a person counts
     expect(binds).toEqual([ALPHA.accountId, ZETA.accountId, FAMILY_ACCOUNT_ID, ZETA.accountId, ALPHA.accountId]);
     const [trendSql, trendBinds] = execute.mock.calls.find(([query]) => isTrend(String(query)))!;
     expect(trendSql).toContain('AND ((account_id IN (?) AND is_insights_scope) OR account_id IN (?))');
-    expect(trendBinds).toEqual([ALPHA.accountId, ZETA.accountId, FAMILY_ACCOUNT_ID, ZETA.accountId, ALPHA.accountId]);
+    expect(trendBinds).toEqual([ALPHA.accountId, ZETA.accountId, FAMILY_ACCOUNT_ID, FAMILY_ACCOUNT_ID, ZETA.accountId, ALPHA.accountId]);
   });
 
   it('reads one company, keeping every served organization, when the Company filter names it', async () => {
@@ -543,6 +570,32 @@ describe('OrgInvolvementService.getFamilyContributorsMonthly — a person counts
 
     expect(response.totalActiveContributors).toBe(42);
     expect(response.monthlyData).toEqual([]);
+    expect(withOrgCache.mock.calls.at(-1)?.[5]?.(response)).toBe(false);
+  });
+
+  it('keeps the headline and answers an empty trend when the monthly view is missing, and does not store the card', async () => {
+    execute.mockImplementation(async (sql: string) => {
+      if (isTrend(sql)) throw missing('ORG_CONTRIBUTORS_MONTHLY');
+      return { rows: [{ ACTIVE_CONTRIBUTORS: 42 }] };
+    });
+
+    const response = await new OrgInvolvementService().getFamilyContributorsMonthly(familyScope());
+
+    expect(response.totalActiveContributors).toBe(42);
+    expect(response.monthlyData).toEqual([]);
+    expect(withOrgCache.mock.calls.at(-1)?.[5]?.(response)).toBe(false);
+  });
+
+  it('reads the trend with team members included when the team-member column is missing, and does not store the card', async () => {
+    execute.mockImplementation(async (sql: string) => {
+      if (isTrend(sql) && sql.includes('is_cdp_team_member')) throw invalidIdentifier('IS_CDP_TEAM_MEMBER');
+      return isTrend(sql) ? { rows: [{ MONTH_START_DATE: new Date(2030, 0, 15), UNIQUE_CONTRIBUTORS: 9 }] } : { rows: [{ ACTIVE_CONTRIBUTORS: 42 }] };
+    });
+
+    const response = await new OrgInvolvementService().getFamilyContributorsMonthly(familyScope());
+
+    expect(response.totalActiveContributors).toBe(42);
+    expect(response.monthlyData).toEqual([9]);
     expect(withOrgCache.mock.calls.at(-1)?.[5]?.(response)).toBe(false);
   });
 
