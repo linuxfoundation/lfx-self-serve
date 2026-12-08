@@ -48,9 +48,9 @@ import { fitAdCopyToWidth } from '@lfx-one/shared/utils/campaign-ad-copy.utils';
 import {
   checkDemandGenHeadlines,
   checkGoogleLinesAgainstEventDates,
-  fitGoogleDescription,
   fitGoogleDescriptions,
   googleBriefEventFacts,
+  googleShortDescriptionCut,
   parseGoogleEventDayRange,
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
@@ -3096,34 +3096,25 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
 }
 
 /**
- * Make sure the brief's Google copy holds at least one description of
- * `GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_WIDTH` or fewer by Google's display width (#5494),
- * so the Performance Max seed has one to pick for Google's short slot and an untouched brief creates.
+ * Give the brief's Google copy a description of `GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_WIDTH` or fewer by Google's
+ * display width (#5494) when one can be had without cutting a line mid-phrase (#6850), so the Performance Max seed has
+ * one to pick for Google's short slot.
  *
- * The prompt asks for one; this is the net for when the model does not write it. When neither the
- * Search nor the Demand Gen descriptions hold a short line, the SHORTEST Search description (or,
- * with no Search descriptions, the shortest Demand Gen one) is cut to the short width, in place, back
- * to its last whole sentence or, holding none, to its last whole word ({@link fitGoogleDescription}), so neither list grows past the count its ad accepts. The cut line cannot repeat
- * another line, since every other line is wider than it; a line that would lose everything to the cut
- * is left as it was.
+ * The prompt asks for one; this is the net for when the model does not write it. {@link googleShortDescriptionCut} picks
+ * the line, Search first, and the cut back to its last whole sentence replaces it in place, so neither list grows past the
+ * count its ad accepts. When no line has a whole sentence that fits, nothing changes: a word cut would also reach the
+ * Search or Demand Gen ad, and the Implement tab's Performance Max check asks for a short line instead.
  */
 export function ensureShortGoogleDescription(search: Record<string, unknown> | undefined, demandGen: Record<string, unknown> | undefined): void {
-  const max = GENERATED_GOOGLE_COPY_WIDTHS.shortDescription;
-  const written = (line: unknown): line is string => typeof line === 'string' && googleAdsTrimSpace(line) !== '';
-  const isShort = (line: unknown): boolean => written(line) && googleAdsTextWeight(googleAdsTrimSpace(line)) <= max;
-  const lists = [search, demandGen].map((copy) => copy?.['descriptions']).filter((list): list is unknown[] => Array.isArray(list));
-  if (lists.some((list) => list.some(isShort))) return;
-
-  const target = [search, demandGen].find((copy) => Array.isArray(copy?.['descriptions']) && (copy['descriptions'] as unknown[]).some(written));
-  if (!target) return;
-  const descriptions = target['descriptions'] as unknown[];
-  const width = (index: number): number => googleAdsTextWeight(googleAdsTrimSpace(descriptions[index] as string));
-  let shortest = -1;
-  descriptions.forEach((line, index) => {
-    if (written(line) && (shortest === -1 || width(index) < width(shortest))) shortest = index;
-  });
-  const shortened = fitGoogleDescription(googleAdsTrimSpace(descriptions[shortest] as string), max, (char) => googleAdsTextWeight(char));
-  if (shortened !== '') descriptions[shortest] = shortened;
+  const listOf = (copy: Record<string, unknown> | undefined): unknown[] | null =>
+    Array.isArray(copy?.['descriptions']) ? (copy['descriptions'] as unknown[]) : null;
+  const searchLines = listOf(search);
+  const demandGenLines = listOf(demandGen);
+  const cut = googleShortDescriptionCut(searchLines ?? [], demandGenLines ?? [], GENERATED_GOOGLE_COPY_WIDTHS.shortDescription, (char) =>
+    googleAdsTextWeight(char)
+  );
+  const target = cut?.list === 'search' ? searchLines : demandGenLines;
+  if (cut && target) target[cut.index] = cut.text;
 }
 
 function extractEventNameFromUrl(url: string): string {

@@ -11108,7 +11108,8 @@ export class ImplementationTabComponent implements OnInit {
    * Every value is held to its field's own catalogue bounds by {@link fittingCreativeCopy} and
    * {@link cappedCreativeCopy}, so the seed never puts a value on screen its own validator refuses.
    * One description short enough for Google's short slot is kept in the set whenever the brief has one,
-   * and a brief generated since #5494 always has one (`ensureShortGoogleDescription` in the BFF).
+   * and a brief generated since #5494 usually has one (`ensureShortGoogleDescription` in the BFF). Since #6850 that net
+   * only cuts a line back to a whole sentence, so a brief can have none; the Performance Max check then asks for one.
    *
    * A brief with none of this copy leaves the group as `resetGoogleFields` left it, empty.
    */

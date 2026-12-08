@@ -12,6 +12,7 @@ import {
   googleEventNameHeadline,
   googleHeadlineNamesEvent,
   googleImageAdHeadlineSource,
+  googleShortDescriptionCut,
   hasDateOutsideEvent,
   isPlaceAndDateOnlyHeadline,
   parseGoogleEventDayRange,
@@ -157,6 +158,45 @@ describe('fitGoogleDescription (B2)', () => {
   it('measures by the given width, so a CJK line is cut by display width', () => {
     const weight = (char: string): number => (/[　-鿿]/u.test(char) ? 2 : 1);
     expect(fitGoogleDescription('会議に参加。詳細はこちらをご覧ください', 16, weight)).toBe('会議に参加。');
+  });
+});
+
+describe('googleShortDescriptionCut (#6850)', () => {
+  const sentenceThenMore = 'Meet the maintainers in Barcelona. Learn from the engineers who build Kubernetes.';
+  const oneSentence = 'Connect with the cloud native community in Barcelona, March 15-18, 2027';
+  const cjkWidth = (char: string): number => (/[\u3000-\u9fff]/u.test(char) ? 2 : 1);
+
+  it.each([
+    ['a Search line cut back to its first sentence', [sentenceThenMore], [], { list: 'search', index: 0, text: 'Meet the maintainers in Barcelona.' }],
+    ['nothing when every line could only be cut at a word', [oneSentence], [oneSentence], null],
+    ['nothing when Demand Gen already holds a short line', [sentenceThenMore], ['Register today.'], null],
+    [
+      'a Demand Gen line when no Search line has a sentence that fits',
+      [oneSentence],
+      ['Join us in Barcelona. Hands-on labs, talks and the hallway track.'],
+      { list: 'demandGen', index: 0, text: 'Join us in Barcelona.' },
+    ],
+    [
+      'the shorter of two Search lines first',
+      [`Register for KubeCon today. ${oneSentence}`, 'Save your seat now. Hands-on labs and talks for everyone there.'],
+      [],
+      { list: 'search', index: 1, text: 'Save your seat now.' },
+    ],
+    [
+      'a blank or non-string entry skipped, keeping the index',
+      ['   ', 42, sentenceThenMore],
+      [],
+      { list: 'search', index: 2, text: 'Meet the maintainers in Barcelona.' },
+    ],
+    ['nothing with no lines', [], [], null],
+  ] as const)('%s', (_label, search, demandGen, expected) => {
+    expect(googleShortDescriptionCut(search, demandGen, 60)).toEqual(expected);
+  });
+
+  it('measures a CJK line by display width', () => {
+    const line = `${'会'.repeat(25)}。${'会'.repeat(10)}`;
+    expect(googleShortDescriptionCut([line], [], 60, cjkWidth)).toEqual({ list: 'search', index: 0, text: `${'会'.repeat(25)}。` });
+    expect(googleShortDescriptionCut(['会'.repeat(31)], [], 60, cjkWidth)).toBeNull();
   });
 });
 

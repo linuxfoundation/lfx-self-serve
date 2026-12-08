@@ -219,6 +219,16 @@ export interface GoogleEventDayRange {
   wraps: boolean;
 }
 
+/** Where `googleShortDescriptionCut` found a short Google description, and the line it becomes (#6850). */
+export interface GoogleShortDescriptionCut {
+  /** The copy the line is in: the Search ad's descriptions or the Demand Gen ad's. */
+  list: 'search' | 'demandGen';
+  /** The line's index in that list. */
+  index: number;
+  /** The line cut back to its last whole sentence that fits. */
+  text: string;
+}
+
 /** What `fitGoogleDescriptions` needs besides the lines (#6794). */
 export interface GoogleDescriptionFitOptions {
   maxWidth: number;
