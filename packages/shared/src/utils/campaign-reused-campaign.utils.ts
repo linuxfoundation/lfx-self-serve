@@ -1,13 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { CAMPAIGN_REUSED_BUDGET_PACING_WORDS, CAMPAIGN_REUSED_RUN_STATE_WORDS } from '../constants/campaign.constants';
 import { CampaignBudgetType, CampaignReusedNoteSource } from '../interfaces/campaign.interface';
-
-/** The run states campaign-service's status toggle writes (`CampaignRunActive`/`CampaignRunPaused`), as the note words them. */
-const RUN_STATE_WORDS: Readonly<Record<string, string>> = { active: 'running', paused: 'paused' };
-
-/** The budget pacings campaign-service records, as the note words them. */
-const BUDGET_PACING_WORDS: Readonly<Record<CampaignBudgetType, string>> = { daily: 'a day', lifetime: 'in total' };
 
 /**
  * What the Implement tab says under a campaign that campaign-service returned instead of creating
@@ -44,12 +39,15 @@ function reusedCreatedFact(createdAt: string | undefined): string {
 }
 
 function reusedRunStateFact(status: string | undefined): string {
-  const words = status !== undefined && Object.hasOwn(RUN_STATE_WORDS, status) ? RUN_STATE_WORDS[status] : undefined;
+  const words = status !== undefined && Object.hasOwn(CAMPAIGN_REUSED_RUN_STATE_WORDS, status) ? CAMPAIGN_REUSED_RUN_STATE_WORDS[status] : undefined;
   return words ? `It is ${words}.` : '';
 }
 
 function reusedBudgetFact(amount: number | undefined, type: string | undefined): string {
-  const pacing = type !== undefined && Object.hasOwn(BUDGET_PACING_WORDS, type) ? BUDGET_PACING_WORDS[type as CampaignBudgetType] : undefined;
+  const pacing =
+    type !== undefined && Object.hasOwn(CAMPAIGN_REUSED_BUDGET_PACING_WORDS, type)
+      ? CAMPAIGN_REUSED_BUDGET_PACING_WORDS[type as CampaignBudgetType]
+      : undefined;
   if (pacing === undefined || typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return '';
   // Whole amounts without decimals, so a zero-decimal currency such as JPY does not read "5,000.00".
   const decimals = Number.isInteger(amount) ? 0 : 2;
