@@ -4,7 +4,7 @@ description: Plan, create, monitor and optimize a foundation's events, education
 audience: [executive-director]
 product_area: Dashboards
 tags: [dashboard, foundation, marketing, campaigns, paid marketing, email, survey, newsletter, brief, google ads, linkedin]
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 intercom_collection: Dashboards
 ---
 
@@ -36,7 +36,7 @@ Use the two menus at the top of the page:
 | **Email**, **Survey & Report** | **Plan**, **Audience**, **Implement**, **Monitor** |
 | **Newsletter Campaigns**       | **Plan**, **Implement**, **Monitor**               |
 
-- **Plan**: generate a brief with **Scrape & Generate Brief** (**Generate Brief** for a newsletter), then refine or edit it. Continue with **Proceed to Implement** for paid marketing, or **Choose Audience** for email.
+- **Plan**: generate a brief with **Scrape & Generate Brief** (**Generate Brief** for a newsletter), then refine or edit it. Continue with **Proceed to Implement** for paid marketing, or **Choose Audience** for email. If the event page you entered is for an edition that has already started, the brief still generates, and a line under the event name says so: check that the address is for the upcoming edition.
 - **Audience**: build the email audience. For events, see [Events campaign event and audience](../events-campaign-audience/).
 - **Implement**: set up the campaign and select **Create Campaign**, or **Stage Email Draft** for email. If **Create Campaign** is unavailable, the page tells you why.
 - **Monitor**: for **Paid Marketing**, each campaign's status, budget, spend, pacing, impressions, clicks, click-through rate and conversions, and keyword performance. For **Email**, **Survey & Report** and **Newsletter Campaigns**, **Sent**, **Delivered**, **Opens**, **Clicks**, **Bounces** and **Unsubscribes** for each email staged in HubSpot. A staged draft reports nothing until it is sent in HubSpot.
