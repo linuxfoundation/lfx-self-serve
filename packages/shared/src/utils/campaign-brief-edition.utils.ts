@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CampaignBriefEditionFacts, CampaignBriefLookupHit } from '../interfaces/campaign.interface';
+import { CampaignBriefEditionFacts, CampaignBriefLookupHit, CampaignUpcomingEvent } from '../interfaces/campaign.interface';
 import { campaignEventStartDate } from './campaign.utils';
 
 const YEAR_IN_TEXT = /\b(20\d{2})\b/;
@@ -17,6 +17,20 @@ const POST_EVENT_EDITION_WINDOW_DAYS = 183;
  * edition is never on offer while this year's still is (#6666).
  */
 const POST_EVENT_ADVANCE_DRAFT_DAYS = 60;
+
+/**
+ * The edition an event picked from the upcoming-events list is, as the facts `campaignBriefIsOtherEdition` compares (#6851).
+ *
+ * The saved-brief lookup runs before generation and knows only the URL, which every edition of a yearly event shares, so
+ * it tries the year keys latest first and would offer a later edition's brief (KubeCon Europe 2028 for the 2027 pick).
+ * A picked event names its edition by its start date, which this carries as `dates`; `null` when the event has no start
+ * date the date reader can place, so the lookup keeps its URL-only behaviour.
+ */
+export function campaignPickedEditionFacts(event: Pick<CampaignUpcomingEvent, 'name' | 'startDate'>): CampaignBriefEditionFacts | null {
+  const dates = typeof event.startDate === 'string' ? event.startDate.trim() : '';
+  if (campaignEventStartDate(dates) === null) return null;
+  return { name: event.name, dates, slug: '' };
+}
 
 /**
  * The year of the event edition a brief is about, or `null` when nothing names one.
