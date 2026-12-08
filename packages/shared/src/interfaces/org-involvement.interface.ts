@@ -1,6 +1,15 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { OrgLensRollUpCoverage, OrgRollUpSetOrg } from './org-selector.interface';
+
+export interface OrgOverviewFamilyScope {
+  readonly rollUpKey: string;
+  readonly members: readonly OrgRollUpSetOrg[];
+  readonly organizations: readonly OrgRollUpSetOrg[];
+  readonly coverage: OrgLensRollUpCoverage;
+}
+
 /** Foundation entry in the org foundation coverage response. */
 export interface OrgFoundationCoverageFoundation {
   foundationId: string;
