@@ -150,7 +150,7 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
 
   private initOptionRows(): Signal<ComposerGroupRow[]> {
     return computed(() =>
-      this.committeeOptions().map((committee) => ({
+      this.selectableCommittees().map((committee) => ({
         uid: committee.uid,
         name: committee.name,
         meta: composerGroupMeta(committee),

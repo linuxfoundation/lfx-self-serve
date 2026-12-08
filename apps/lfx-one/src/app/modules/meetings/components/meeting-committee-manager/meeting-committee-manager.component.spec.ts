@@ -1317,3 +1317,47 @@ describe('MeetingCommitteeManagerComponent — layout switches by width and surf
     expect(await flags(false, true, true)).toEqual({ chips: false, radios: false });
   });
 });
+
+/**
+ * Covers which groups the pickers offer.
+ * @description The meeting service refuses to attach a group the caller has no `writer` on (inherited
+ * `writer` included), so a group the caller cannot manage must not be offered. `committeeOptions()`
+ * stays the full list because a saved selection still needs its name, voting and attendee metadata.
+ */
+describe('MeetingCommitteeManagerComponent — groups the caller can manage', () => {
+  const MANAGEABLE = { ...BOARD, writer: true } as Committee;
+  const READ_ONLY = { ...LEGAL, writer: false } as Committee;
+  const NO_FLAG = { ...LEGAL, uid: 'committee-no-flag' } as Committee;
+
+  it('offers only manageable groups and counts the ones it leaves out', async () => {
+    const { component } = await mount([], {}, [MANAGEABLE, READ_ONLY]);
+
+    expect(component.selectableCommittees().map((committee) => committee.uid)).toEqual([MANAGEABLE.uid]);
+    expect(component.hiddenCommitteeCount()).toBe(1);
+  });
+
+  it('keeps the full list for lookups', async () => {
+    const { component } = await mount([], {}, [MANAGEABLE, READ_ONLY]);
+
+    expect(component.committeeOptions().map((committee) => committee.uid)).toEqual([MANAGEABLE.uid, READ_ONLY.uid]);
+  });
+
+  it('keeps an already-picked group the caller cannot manage', async () => {
+    const { component } = await mount([{ uid: READ_ONLY.uid } as MeetingCommittee], {}, [MANAGEABLE, READ_ONLY], 'project-1', true);
+
+    expect(component.selectableCommittees().map((committee) => committee.uid)).toEqual([MANAGEABLE.uid, READ_ONLY.uid]);
+    expect(component.hiddenCommitteeCount()).toBe(0);
+  });
+
+  it('treats a group with no writer flag as not manageable', async () => {
+    const { component } = await mount([], {}, [MANAGEABLE, NO_FLAG]);
+
+    expect(component.selectableCommittees().map((committee) => committee.uid)).toEqual([MANAGEABLE.uid]);
+  });
+
+  it('hides nothing when the caller can manage every group', async () => {
+    const { component } = await mount([], {}, [MANAGEABLE]);
+
+    expect(component.hiddenCommitteeCount()).toBe(0);
+  });
+});
