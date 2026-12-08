@@ -38,6 +38,10 @@ export const MENTOR_INVITE_UPSTREAM_PATH = '/mentorship/v1/mentor-invites/';
 // Upstream mentor candidate search, whose `?search=` can be a full email address. Mirrors the path the BFF builds in
 // MentorshipAdminService.getMentorCandidates (MENTORSHIP_PROGRAMS_PATH + /{id}/mentor-candidates).
 export const MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN = /\/mentorship\/v1\/programs\/[^/]+\/mentor-candidates\/?$/;
+// Upstream Cvent contact search (GET {CVENT_DEFAULT_API_BASE_URL}/contacts?filter=email eq '...' | sourceId eq '...'): the filter holds a person's
+// email address or LFID username, and url.full keeps the query string. Matches the '/contacts' path CventService.listContacts requests; CVENT_API_BASE_URL can move the base, so only the trailing path is
+// matched. Suppressing any `/contacts` upstream call is the safe direction.
+export const CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN = /\/contacts\/?$/;
 
 /**
  * Returns a root-relative request URL with every invite `token` replaced by `redacted`, on the
@@ -285,14 +289,15 @@ if (!otlpEndpoint) {
         // The mentor-invite upstream call carries the signed invite token as a path segment, so it
         // is suppressed the same way: url.full/url.path would export the credential. The mentor
         // candidate search is suppressed too: its query can be a full email address, and url.full
-        // keeps the query string.
+        // keeps the query string. So is the Cvent contact search, whose filter holds an email or an LFID username.
         ignoreRequestHook: (request) => {
           try {
             const url = new URL(request.path, request.origin);
             return (
               url.hostname === 'hooks.slack.com' ||
               url.pathname.includes(MENTOR_INVITE_UPSTREAM_PATH) ||
-              MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN.test(url.pathname)
+              MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN.test(url.pathname) ||
+              CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN.test(url.pathname)
             );
           } catch {
             return false;

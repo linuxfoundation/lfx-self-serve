@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 // Without OTEL_EXPORTER_OTLP_ENDPOINT the module only logs that tracing is disabled, so importing it here is side-effect free.
-const { MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN, MENTOR_INVITE_UPSTREAM_PATH, redactCredentialUrl } = await import('../../otel.mjs');
+const { CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN, MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN, MENTOR_INVITE_UPSTREAM_PATH, redactCredentialUrl } =
+  await import('../../otel.mjs');
 
 describe('otel.mjs invite-token redaction', () => {
   it.each([
@@ -125,5 +126,34 @@ describe('otel.mjs invite-token redaction', () => {
     expect(MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN.test(`/mentorship/v1/programs/${programId}/members`)).toBe(false);
     expect(MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN.test(`/mentorship/v1/programs/${programId}/member-management`)).toBe(false);
     expect(otel).toMatch(/ignoreRequestHook:[\s\S]*?MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN\.test\(url\.pathname\)/);
+  });
+
+  describe('Cvent contact search spans', () => {
+    const ORIGIN = 'https://api-platform.cvent.com';
+
+    it.each([
+      ['an email lookup', "email eq 'jane.doe@acme.example'"],
+      ['a Source ID (LFID username) lookup', "sourceId eq 'jdoe'"],
+    ])('suppresses the outgoing span for %s, whose filter is PII in url.full', (_label, filter) => {
+      const url = new URL(`/ea/contacts?${new URLSearchParams({ filter })}`, ORIGIN);
+      expect(url.toString()).toMatch(/jane\.doe|jdoe/);
+      expect(CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN.test(url.pathname)).toBe(true);
+    });
+
+    it('is the path CventService requests for both lookups, and still suppressed when CVENT_API_BASE_URL moves the base', () => {
+      const service = readFileSync(new URL('./services/cvent.service.ts', import.meta.url), 'utf8');
+      const otel = readFileSync(new URL('../../otel.mjs', import.meta.url), 'utf8');
+
+      expect(service).toContain("this.getList(req, '/contacts', { filter })");
+      expect(service).toContain('`email eq ${odataQuote(email)}`');
+      expect(service).toContain('`sourceId eq ${odataQuote(sourceId)}`');
+      expect(CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN.test('/some/other/base/contacts')).toBe(true);
+      expect(otel).toMatch(/ignoreRequestHook:[\s\S]*?CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN\.test\(url\.pathname\)/);
+    });
+
+    it('does not suppress other Cvent calls (events, attendees by contact id)', () => {
+      expect(CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN.test('/ea/events/6b0e14bf-42c2-4621-a35c-9d0b3eeb8042')).toBe(false);
+      expect(CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN.test('/ea/contacts/c-1/attendees')).toBe(false);
+    });
   });
 });
