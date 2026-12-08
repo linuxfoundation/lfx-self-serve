@@ -1,6 +1,6 @@
 ---
 title: Google campaign settings
-description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display bidding, conversion actions, audience segments, Search partners, display paths, more ads, negative keywords, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes and audience signals, Search ad images, business logo and business name, ad extensions and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
+description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display bidding, conversion actions, audience segments, Search partners, display paths, more ads, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes and audience signals, Search ad images, business logo and business name, ad extensions and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -18,6 +18,7 @@ tags:
     display path,
     responsive search ads,
     negative keywords,
+    shared negative keyword lists,
     search partners,
     conversion actions,
     audience segments,
@@ -228,6 +229,12 @@ The lists apply to the whole campaign, including any ad group added later, for e
 - Enter one keyword per line, up to 60 keywords of up to 80 characters each. Use only letters, digits, spaces and & ' - .
 - **Match type** (Exact, Phrase or Broad) applies to every keyword in the box. Exact is the default.
 - You can add more negative keywords from **Optimize** once the campaign is live.
+
+**Shared negative keyword lists** are lists of negative keywords kept once in the Google Ads account and attached to many campaigns. On a Search campaign, a **Shared negative keyword lists** picker below the negative keywords lets you attach lists the account already has. The lists themselves are built and edited in Google Ads.
+
+- The picker appears only for the LF marketing team, because every foundation shares one Google Ads account. For everyone else, or when the lists cannot be read, nothing is shown and the campaign is created without them.
+- Each list shows its name and how many keywords it holds.
+- You can attach up to 20 lists. They are attached when the campaign is created, and only to a Search campaign.
 
 ## Images, logo and business name (Search only)
 
