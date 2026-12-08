@@ -29,6 +29,7 @@ import { CommitteeMemberVotingStatus, MeetingVisibility } from '@lfx-one/shared/
 import { CANCEL_ON_COMMITTEE_REMOVAL_OPTIONS, COMMITTEE_LABEL, MEETING_VOTING_STATUSES } from '@lfx-one/shared/constants';
 import {
   fromMeetingApiVotingStatuses,
+  getSelectableMeetingCommittees,
   isShowMeetingAttendeesLocked,
   meetingSelectionHasVotingFilter,
   sanitizeMeetingCommittees,
@@ -226,12 +227,11 @@ export class MeetingCommitteeManagerComponent {
   // Committee options loaded from API
   public readonly committeeOptions: Signal<Committee[]> = this.initCommitteeOptions();
   /**
-   * The groups the pickers offer: the ones the caller can manage, plus any already picked.
-   * @description The meeting service refuses to attach a group the caller lacks `writer` on (inherited
-   * `writer` from the project counts, which is what the list's `writer` flag resolves), so offering one
-   * only ends in a 403 on save. `committeeOptions()` stays the full list because name, voting and
-   * attendee lookups for a selection need every group; an already-picked group that is not manageable
-   * stays visible so a saved meeting keeps rendering, since the service only checks groups added on update.
+   * The groups the pickers offer: the ones the caller can manage, plus any already on the meeting.
+   * @description See `getSelectableMeetingCommittees`. `committeeOptions()` stays the full list because
+   * name, voting and attendee lookups for a selection need every group. The list's `writer` flag comes
+   * from a non-strict access check that reads a failed check as "no", so an access-check outage hides
+   * every group the meeting does not already hold.
    */
   public readonly selectableCommittees: Signal<Committee[]> = this.initSelectableCommittees();
   /** How many of the project's groups the pickers leave out because the caller cannot manage them. */
@@ -439,10 +439,9 @@ export class MeetingCommitteeManagerComponent {
   }
 
   private initSelectableCommittees(): Signal<Committee[]> {
-    return computed(() => {
-      const selected = new Set(this.selectedCommitteeIds());
-      return this.committeeOptions().filter((committee) => committee.writer === true || selected.has(committee.uid));
-    });
+    return computed(() =>
+      getSelectableMeetingCommittees(this.committeeOptions(), [...this.selectedCommitteeIds(), ...this.selectedCommittees().map((committee) => committee.uid)])
+    );
   }
 
   /**

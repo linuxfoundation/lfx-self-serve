@@ -1327,37 +1327,35 @@ describe('MeetingCommitteeManagerComponent — layout switches by width and surf
 describe('MeetingCommitteeManagerComponent — groups the caller can manage', () => {
   const MANAGEABLE = { ...BOARD, writer: true } as Committee;
   const READ_ONLY = { ...LEGAL, writer: false } as Committee;
-  const NO_FLAG = { ...LEGAL, uid: 'committee-no-flag' } as Committee;
+  const hint = (fixture: { nativeElement: HTMLElement }): Element | null =>
+    fixture.nativeElement.querySelector('[data-testid="meeting-committee-unmanageable-hint"]');
 
-  it('offers only manageable groups and counts the ones it leaves out', async () => {
-    const { component } = await mount([], {}, [MANAGEABLE, READ_ONLY]);
+  // The filter rules are table-tested on `getSelectableMeetingCommittees`; these cover how the component feeds it.
+  it('offers only manageable groups, keeps the full list for lookups, and says groups are left out', async () => {
+    const { component, fixture } = await mount([], {}, [MANAGEABLE, READ_ONLY]);
+    fixture.detectChanges();
 
     expect(component.selectableCommittees().map((committee) => committee.uid)).toEqual([MANAGEABLE.uid]);
-    expect(component.hiddenCommitteeCount()).toBe(1);
-  });
-
-  it('keeps the full list for lookups', async () => {
-    const { component } = await mount([], {}, [MANAGEABLE, READ_ONLY]);
-
     expect(component.committeeOptions().map((committee) => committee.uid)).toEqual([MANAGEABLE.uid, READ_ONLY.uid]);
+    expect(hint(fixture)?.textContent).toContain('Only groups you can manage are listed');
   });
 
-  it('keeps an already-picked group the caller cannot manage', async () => {
-    const { component } = await mount([{ uid: READ_ONLY.uid } as MeetingCommittee], {}, [MANAGEABLE, READ_ONLY], 'project-1', true);
+  it('shows no hint when the caller can manage every group', async () => {
+    const { fixture } = await mount([], {}, [MANAGEABLE]);
+    fixture.detectChanges();
+
+    expect(hint(fixture)).toBeNull();
+  });
+
+  it('keeps a saved group the caller cannot manage offered after it is unticked', async () => {
+    const { component, fixture } = await mount([{ uid: READ_ONLY.uid } as MeetingCommittee], {}, [MANAGEABLE, READ_ONLY], 'project-1', true);
+    expect(component.selectableCommittees().map((committee) => committee.uid)).toEqual([MANAGEABLE.uid, READ_ONLY.uid]);
+
+    component['committeeForm'].get('committees')?.setValue([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
 
     expect(component.selectableCommittees().map((committee) => committee.uid)).toEqual([MANAGEABLE.uid, READ_ONLY.uid]);
-    expect(component.hiddenCommitteeCount()).toBe(0);
-  });
-
-  it('treats a group with no writer flag as not manageable', async () => {
-    const { component } = await mount([], {}, [MANAGEABLE, NO_FLAG]);
-
-    expect(component.selectableCommittees().map((committee) => committee.uid)).toEqual([MANAGEABLE.uid]);
-  });
-
-  it('hides nothing when the caller can manage every group', async () => {
-    const { component } = await mount([], {}, [MANAGEABLE]);
-
-    expect(component.hiddenCommitteeCount()).toBe(0);
+    expect(hint(fixture)).toBeNull();
   });
 });
