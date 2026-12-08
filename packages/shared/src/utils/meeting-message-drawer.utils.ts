@@ -1,0 +1,234 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { MEETING_INVITE_RESEND_FAILED, MEETING_MESSAGE_OCCURRENCE_CANCELLED, MEETING_MESSAGE_SEND_FAILED } from '../constants/meeting-message.constants';
+import {
+  MEETING_MESSAGE_EMPTY_AUDIENCE,
+  MEETING_MESSAGE_FAILED_NAMES_SHOWN,
+  MEETING_MESSAGE_RATE_LIMITED_TEXT,
+  MEETING_MESSAGE_RESPONSE_GROUPS,
+} from '../constants/meeting-message-drawer.constants';
+import type { Meeting, MeetingOccurrence, MeetingRegistrant } from '../interfaces/meeting.interface';
+import type {
+  MeetingMessageAudience,
+  MeetingMessageEmailMeetingDetails,
+  MeetingMessageFailedRecipient,
+  ResendMeetingInvitesResponse,
+  SendMeetingMessageResponse,
+} from '../interfaces/meeting-message.interface';
+import type {
+  MeetingMessageAudienceGroup,
+  MeetingMessageOccurrenceOption,
+  MeetingMessageResponseGroup,
+  MeetingMessageResultToast,
+} from '../interfaces/meeting-message-drawer.interface';
+import { getMeetingShareUrl } from './meeting-details.utils';
+import { countMeetingMessageRecipients, groupMeetingMessageRecipientsByEmail, selectMeetingMessageRecipients } from './meeting-message.utils';
+import { getActiveOccurrences, isMeetingOccurrenceCancelled } from './meeting.utils';
+import { isSameOccurrenceId } from './rsvp-calculator.util';
+
+/** "1 guest", "3 guests". */
+export function formatMeetingGuestCount(count: number, noun = 'guest'): string {
+  return `${count} ${count === 1 ? noun : `${noun}s`}`;
+}
+
+/**
+ * Whether the viewer may message or bulk-resend to a meeting's guests (#6840): organizers of an
+ * upcoming meeting whose shown date is not cancelled.
+ */
+export function canMessageMeetingGuests(
+  meeting: Pick<Meeting, 'organizer' | 'cancelled_occurrences'>,
+  occurrence: MeetingOccurrence | null,
+  isPast: boolean
+): boolean {
+  if (!meeting.organizer || isPast) return false;
+  return !occurrence || !isMeetingOccurrenceCancelled(occurrence, meeting.cancelled_occurrences);
+}
+
+/** "Mon, Dec 7 · 1:00 PM" in `timeZone`, the viewer's own zone when omitted. Empty for an invalid start. */
+export function formatMeetingMessageOccurrenceLabel(startTime: string, timeZone?: string): string {
+  const start = new Date(startTime);
+  if (Number.isNaN(start.getTime())) return '';
+  const date = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone }).format(start);
+  const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone }).format(start);
+  return `${date} · ${time}`;
+}
+
+/**
+ * The dates a guest message or resend can be about: a recurring meeting's upcoming, non-cancelled
+ * occurrences in start order, or the meeting itself when it does not recur. A date stays listed
+ * until it ends.
+ */
+export function getMeetingMessageOccurrenceOptions(meeting: Meeting, now: Date = new Date(), timeZone?: string): MeetingMessageOccurrenceOption[] {
+  const isUpcoming = (start: string, duration: number): boolean => {
+    const startMs = new Date(start).getTime();
+    return !Number.isNaN(startMs) && startMs + (duration || 0) * 60_000 > now.getTime();
+  };
+
+  if (!meeting.recurrence || !meeting.occurrences?.length) {
+    return [{ value: null, label: formatMeetingMessageOccurrenceLabel(meeting.start_time, timeZone), start_time: meeting.start_time }];
+  }
+
+  return getActiveOccurrences(meeting.occurrences, meeting.cancelled_occurrences)
+    .filter((occurrence) => isUpcoming(occurrence.start_time, occurrence.duration ?? meeting.duration))
+    .sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime())
+    .map((occurrence) => ({
+      value: occurrence.occurrence_id,
+      label: formatMeetingMessageOccurrenceLabel(occurrence.start_time, timeZone),
+      start_time: occurrence.start_time,
+    }));
+}
+
+/** The option for `preferredId` when it is listed, else the first (next) date, else null. */
+export function resolveMeetingMessageOccurrence(
+  options: readonly MeetingMessageOccurrenceOption[],
+  preferredId: string | null | undefined
+): MeetingMessageOccurrenceOption | null {
+  if (preferredId) {
+    const preferred = options.find((option) => isSameOccurrenceId(option.value, preferredId));
+    if (preferred) return preferred;
+  }
+  return options[0] ?? null;
+}
+
+/** "<Meeting title> · Mon, Dec 7", the subject a new message starts with. */
+export function buildMeetingMessageSubject(title: string, startTime: string, timeZone?: string): string {
+  const start = new Date(startTime);
+  if (Number.isNaN(start.getTime())) return title;
+  const date = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone }).format(start);
+  return `${title} · ${date}`;
+}
+
+/** Each response group with the number of email addresses it reaches on the date. */
+export function getMeetingMessageResponseGroups(registrants: readonly MeetingRegistrant[], occurrenceId: string | null): MeetingMessageResponseGroup[] {
+  return MEETING_MESSAGE_RESPONSE_GROUPS.map((group) => ({
+    ...group,
+    count: countMeetingMessageRecipients(registrants, { ...MEETING_MESSAGE_EMPTY_AUDIENCE, responses: [group.value] }, occurrenceId),
+  }));
+}
+
+/**
+ * The meeting's committees that have guests on the date, with the email addresses each reaches.
+ * @description Only v2 committee UIDs listed on the meeting are offered; a roster row still carrying
+ * an upstream SFID matches none of them, so it is never sent as a committee UID.
+ */
+export function getMeetingMessageCommitteeGroups(
+  registrants: readonly MeetingRegistrant[],
+  committees: Meeting['committees'] | undefined,
+  occurrenceId: string | null
+): MeetingMessageAudienceGroup[] {
+  return (committees ?? []).flatMap((committee) => {
+    if (!committee.uid) return [];
+    const audience = { ...MEETING_MESSAGE_EMPTY_AUDIENCE, committee_uids: [committee.uid] };
+    const members = selectMeetingMessageRecipients(registrants, audience, occurrenceId);
+    if (!members.length) return [];
+    return [
+      {
+        value: committee.uid,
+        label: committee.name || members.find((member) => member.committee_name)?.committee_name || 'Group',
+        count: countMeetingMessageRecipients(registrants, audience, occurrenceId),
+      },
+    ];
+  });
+}
+
+/** Guests the audience selects who have no email address and are skipped. */
+export function countMeetingMessageMissingEmail(
+  registrants: readonly MeetingRegistrant[],
+  audience: MeetingMessageAudience,
+  occurrenceId: string | null
+): number {
+  return groupMeetingMessageRecipientsByEmail(selectMeetingMessageRecipients(registrants, audience, occurrenceId), occurrenceId).missingEmail.length;
+}
+
+/** "All guests", or the chosen groups, e.g. "Accepted, Maybe · TSC · 3 selected guests". */
+export function describeMeetingMessageAudience(audience: MeetingMessageAudience, committeeGroups: readonly MeetingMessageAudienceGroup[]): string {
+  if (audience.all) return 'All guests';
+  const parts: string[] = [];
+  const responses = MEETING_MESSAGE_RESPONSE_GROUPS.filter((group) => audience.responses.includes(group.value)).map((group) => group.label);
+  if (responses.length) parts.push(responses.join(', '));
+  const committees = committeeGroups.filter((group) => audience.committee_uids.includes(group.value)).map((group) => group.label);
+  if (committees.length) parts.push(committees.join(', '));
+  if (audience.registrant_uids.length) parts.push(`${formatMeetingGuestCount(audience.registrant_uids.length, 'selected guest')}`);
+  return parts.length ? parts.join(' · ') : 'No guests';
+}
+
+/** "Ana Lima, Bo Chen, Cy Diaz +2 more". */
+function formatFailedNames(failed: readonly MeetingMessageFailedRecipient[], total: number): string {
+  const names = failed.slice(0, MEETING_MESSAGE_FAILED_NAMES_SHOWN).map((recipient) => recipient.name);
+  const more = Math.max(total, failed.length) - names.length;
+  return names.length ? `${names.join(', ')}${more > 0 ? ` +${more} more` : ''}` : '';
+}
+
+/** The toast for a guest message the server answered with counts (at least one email may have gone out). */
+export function getMeetingMessageSendToast(response: SendMeetingMessageResponse): MeetingMessageResultToast {
+  const attempted = response.total - response.skipped;
+  const skipped =
+    response.skipped > 0 ? ` ${formatMeetingGuestCount(response.skipped)} without an email address ${response.skipped === 1 ? 'was' : 'were'} skipped.` : '';
+
+  if (response.failed === 0 && response.uncertain === 0) {
+    return { severity: 'success', summary: 'Message sent', detail: `Message sent to ${formatMeetingGuestCount(response.sent)}.${skipped}` };
+  }
+
+  const details: string[] = [];
+  if (response.failed > 0) {
+    const names = formatFailedNames(response.failed_recipients, response.failed);
+    details.push(`${response.failed} couldn't be sent${names ? `: ${names}` : ''}.`);
+  }
+  if (response.uncertain > 0) {
+    details.push(`${response.uncertain} may not have been delivered.`);
+  }
+  return { severity: 'warn', summary: `Sent to ${response.sent} of ${formatMeetingGuestCount(attempted)}`, detail: `${details.join(' ')}${skipped}` };
+}
+
+/** The toast for a bulk invite resend the server answered with counts. */
+export function getMeetingInviteResendToast(response: ResendMeetingInvitesResponse): MeetingMessageResultToast {
+  if (response.failed === 0) {
+    return { severity: 'success', summary: 'Invites resent', detail: `Invite resent to ${formatMeetingGuestCount(response.sent)}.` };
+  }
+  const names = formatFailedNames(response.failed_recipients, response.failed);
+  return {
+    severity: 'warn',
+    summary: `Resent to ${response.sent} of ${formatMeetingGuestCount(response.total)}`,
+    detail: `${response.failed} couldn't be resent${names ? `: ${names}` : ''}.`,
+  };
+}
+
+/**
+ * The error text for a refused or failed guest message (`kind: 'message'`) or bulk resend
+ * (`kind: 'resend'`), from the response status and error code.
+ */
+export function getMeetingMessageErrorText(kind: 'message' | 'resend', status: number, code?: string | null, serverMessage?: string | null): string {
+  if (status === 429) return MEETING_MESSAGE_RATE_LIMITED_TEXT;
+  if (status === 403) {
+    return kind === 'message' ? 'Only organizers of this meeting can message its guests.' : 'Only organizers of this meeting can resend its invitations.';
+  }
+  if (status === 409 || code === MEETING_MESSAGE_OCCURRENCE_CANCELLED) return 'This meeting date was cancelled. Choose another date.';
+  if (code === MEETING_MESSAGE_SEND_FAILED) return "Your message couldn't be sent to any guest. Your draft is still here, so you can try again.";
+  if (code === MEETING_INVITE_RESEND_FAILED) return 'None of the invitations could be resent. Try again later.';
+  if (status === 400 && serverMessage) return serverMessage;
+  return kind === 'message' ? 'Nothing was sent. Try again in a moment.' : 'No invitations were resent. Try again in a moment.';
+}
+
+/**
+ * The meeting card a guest message carries, built the way the BFF builds it so the preview matches
+ * the email: the occurrence's title, start and duration, the meeting's time zone, and the meeting
+ * page as the join link (`?occurrence=` for an occurrence).
+ */
+export function buildMeetingMessagePreviewDetails(meeting: Meeting, occurrence: MeetingOccurrence | null, baseUrl: string): MeetingMessageEmailMeetingDetails {
+  const startTime = occurrence?.start_time || meeting.start_time;
+  let joinUrl = getMeetingShareUrl(baseUrl, meeting.id);
+  const startMs = new Date(startTime).getTime();
+  if (joinUrl && occurrence && !Number.isNaN(startMs)) {
+    const url = new URL(joinUrl);
+    url.searchParams.set('occurrence', String(startMs));
+    joinUrl = url.toString();
+  }
+  return {
+    title: occurrence?.title || meeting.title,
+    start_time: startTime,
+    duration: occurrence?.duration ?? meeting.duration,
+    timezone: meeting.timezone,
+    join_url: joinUrl,
+  };
+}

@@ -1,0 +1,125 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-3" data-testid="meeting-message-audience">
+  <!-- When: the date the message is about -->
+  <div class="flex items-center gap-3">
+    <span class="w-12 flex-none text-sm text-gray-500" [id]="idPrefix() + '-when-label'">When</span>
+    @if (occurrenceOptions().length > 1) {
+      <lfx-select
+        [form]="form"
+        control="occurrence"
+        [options]="occurrenceOptions()"
+        optionLabel="label"
+        optionValue="value"
+        size="small"
+        [ariaLabelledBy]="idPrefix() + '-when-label'"
+        data-testid="meeting-message-occurrence-select">
+      </lfx-select>
+    } @else {
+      <span
+        class="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-3 py-1 text-sm text-gray-700"
+        data-testid="meeting-message-occurrence-chip">
+        <i class="fa-light fa-calendar text-gray-400" aria-hidden="true"></i>
+        {{ selectedOccurrence()?.label }}
+      </span>
+    }
+  </div>
+
+  <!-- To: who receives it -->
+  <div class="flex flex-col gap-2">
+    <div class="flex items-center gap-3">
+      <span class="w-12 flex-none text-sm text-gray-500" [id]="idPrefix() + '-to-label'">To</span>
+      <button
+        #toggleButton
+        type="button"
+        class="inline-flex min-w-0 items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-sm font-medium text-blue-700 transition-colors hover:border-blue-400 disabled:opacity-50"
+        [attr.aria-expanded]="expanded()"
+        [attr.aria-controls]="panelId()"
+        [attr.aria-labelledby]="idPrefix() + '-to-label ' + idPrefix() + '-to-value'"
+        [disabled]="disabled() || loading() || loadFailed()"
+        (click)="toggleExpanded()"
+        data-testid="meeting-message-audience-toggle">
+        <span class="truncate" [id]="idPrefix() + '-to-value'">
+          {{ audienceLabel() }}
+          @if (!loading()) {
+            · {{ recipientCount() }}
+          }
+        </span>
+        <i class="fa-light flex-none text-xs" [class]="expanded() ? 'fa-chevron-up' : 'fa-chevron-down'" aria-hidden="true"></i>
+      </button>
+      @if (loading()) {
+        <i class="fa-light fa-spinner-third fa-spin text-gray-400" aria-hidden="true"></i>
+        <span class="sr-only" role="status">Loading guests</span>
+      }
+    </div>
+
+    @if (loadFailed()) {
+      <div class="flex items-center gap-2 text-sm text-red-600" role="alert" data-testid="meeting-message-audience-error">
+        <span>We couldn't load the guest list for this date.</span>
+        <lfx-button label="Retry" size="small" [text]="true" severity="secondary" (onClick)="retry()" data-testid="meeting-message-audience-retry" />
+      </div>
+    }
+
+    @if (expanded() && !loading() && !loadFailed()) {
+      <div
+        [id]="panelId()"
+        class="flex flex-col gap-4 rounded-lg border border-gray-200 bg-white p-4"
+        role="group"
+        aria-label="Choose guests"
+        (keydown.escape)="collapse($event)"
+        data-testid="meeting-message-audience-panel">
+        <lfx-ui-checkbox
+          [label]="'All guests (' + allCount() + ')'"
+          [checked]="audience().all"
+          (checkedChange)="setAll($event)"
+          data-testid="meeting-message-audience-all" />
+
+        @if (selectedUids().length) {
+          <lfx-ui-checkbox
+            [label]="'Selected guests (' + selectedCount() + ')'"
+            [checked]="audience().registrant_uids.length > 0"
+            (checkedChange)="setSelected($event)"
+            data-testid="meeting-message-audience-selected" />
+        }
+
+        @if (responsesEnabled()) {
+          <fieldset class="flex flex-col gap-2">
+            <legend class="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">By response</legend>
+            @for (group of responseGroups(); track group.value) {
+              <lfx-ui-checkbox
+                [label]="group.label + ' (' + group.count + ')'"
+                [checked]="audience().responses.includes(group.value)"
+                (checkedChange)="setResponse(group.value, $event)"
+                [attr.data-testid]="'meeting-message-audience-response-' + group.value" />
+            }
+          </fieldset>
+        }
+
+        @if (committeeOptions().length) {
+          <div class="flex flex-col gap-2">
+            <label class="text-xs font-medium uppercase tracking-wide text-gray-500" [for]="idPrefix() + '-committees'">By committee</label>
+            <lfx-multi-select
+              [form]="form"
+              control="committees"
+              [options]="committeeOptions()"
+              placeholder="Choose committees"
+              [filter]="false"
+              [inputId]="idPrefix() + '-committees'"
+              data-testid="meeting-message-audience-committees" />
+          </div>
+        }
+
+        <div class="flex justify-end">
+          <lfx-button label="Done" size="small" severity="secondary" [outlined]="true" (onClick)="collapse()" data-testid="meeting-message-audience-done" />
+        </div>
+      </div>
+    }
+
+    @if (missingEmailCount() > 0) {
+      <p class="text-xs text-gray-500" data-testid="meeting-message-audience-missing-email">
+        {{ missingEmailCount() }} {{ missingEmailCount() === 1 ? 'guest has' : 'guests have' }} no email address and will be skipped
+      </p>
+    }
+  </div>
+</div>

@@ -1,0 +1,221 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+// meeting.utils (imported by the code under test) pulls in @angular/common/http, which needs the JIT compiler under Vitest.
+import '@angular/compiler';
+
+import { describe, expect, it } from 'vitest';
+
+import { MEETING_MESSAGE_EMPTY_AUDIENCE, MEETING_MESSAGE_RATE_LIMITED_TEXT } from '../constants/meeting-message-drawer.constants';
+import type { Meeting, MeetingOccurrence, MeetingRegistrant, MeetingRsvp, RsvpResponse } from '../interfaces/meeting.interface';
+import {
+  buildMeetingMessagePreviewDetails,
+  buildMeetingMessageSubject,
+  canMessageMeetingGuests,
+  countMeetingMessageMissingEmail,
+  describeMeetingMessageAudience,
+  formatMeetingMessageOccurrenceLabel,
+  getMeetingInviteResendToast,
+  getMeetingMessageCommitteeGroups,
+  getMeetingMessageErrorText,
+  getMeetingMessageOccurrenceOptions,
+  getMeetingMessageResponseGroups,
+  getMeetingMessageSendToast,
+  resolveMeetingMessageOccurrence,
+} from './meeting-message-drawer.utils';
+
+const TZ = 'UTC';
+
+function rsvp(response: RsvpResponse): MeetingRsvp {
+  return {
+    id: `rsvp-${response}`,
+    meeting_id: 'm-1',
+    registrant_id: 'r',
+    username: 'u',
+    email: 'x@example.com',
+    response_type: response,
+    scope: 'all',
+    occurrence_id: '',
+    created_at: '2026-01-01T00:00:00Z',
+  };
+}
+
+function registrant(uid: string, overrides: Partial<MeetingRegistrant> = {}): MeetingRegistrant {
+  return {
+    uid,
+    meeting_id: 'm-1',
+    email: `${uid}@example.com`,
+    first_name: uid,
+    last_name: 'Last',
+    host: false,
+    job_title: null,
+    org_name: null,
+    occurrence_id: null,
+    org_is_member: false,
+    org_is_project_member: false,
+    avatar_url: null,
+    username: null,
+    linkedin_profile: null,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    type: 'direct',
+    invite_accepted: null,
+    attended: null,
+    rsvp: null,
+    ...overrides,
+  };
+}
+
+function occurrence(id: string, start: string, overrides: Partial<MeetingOccurrence> = {}): MeetingOccurrence {
+  return { occurrence_id: id, start_time: start, duration: 60, ...overrides };
+}
+
+const ROSTER: MeetingRegistrant[] = [
+  registrant('a', { rsvp: rsvp('accepted') }),
+  registrant('b', { rsvp: rsvp('declined') }),
+  registrant('c', { rsvp: rsvp('accepted'), committee_uid: 'tsc', committee_name: 'TSC', type: 'committee' }),
+  registrant('d', { email: '' }),
+];
+
+describe('canMessageMeetingGuests', () => {
+  const cancelled = occurrence('1', '2030-01-01T00:00:00Z', { status: 'cancel' });
+  it.each([
+    [{ organizer: true }, null, false, true],
+    [{ organizer: false }, null, false, false],
+    [{ organizer: true }, null, true, false],
+    [{ organizer: true }, cancelled, false, false],
+    [{ organizer: true, cancelled_occurrences: ['2'] }, occurrence('2', '2030-01-01T00:00:00Z'), false, false],
+  ])('%o, %o, past %s -> %s', (meeting, occ, past, expected) => {
+    expect(canMessageMeetingGuests(meeting as Meeting, occ, past)).toBe(expected);
+  });
+});
+
+describe('occurrence options', () => {
+  const now = new Date('2030-01-08T12:00:00Z');
+  const meeting = {
+    id: 'm-1',
+    title: 'Weekly sync',
+    start_time: '2030-01-01T13:00:00Z',
+    duration: 60,
+    recurrence: { type: 2 },
+    cancelled_occurrences: ['1894201200'],
+    occurrences: [
+      occurrence('1894028400', '2030-01-08T11:30:00Z'), // in progress until 12:30: still listed
+      occurrence('1893510000', '2030-01-01T13:00:00Z'), // ended
+      occurrence('1894633200', '2030-01-15T13:00:00Z'),
+      occurrence('1894201200', '2030-01-10T13:00:00Z'), // cancelled
+    ],
+  } as unknown as Meeting;
+
+  it('lists upcoming, non-cancelled dates in start order', () => {
+    const options = getMeetingMessageOccurrenceOptions(meeting, now, TZ);
+    expect(options.map((option) => option.value)).toEqual(['1894028400', '1894633200']);
+    expect(options[1].label).toBe('Tue, Jan 15 · 1:00 PM');
+  });
+
+  it('lists the meeting itself when it does not recur', () => {
+    const single = { ...meeting, recurrence: null, occurrences: [] } as unknown as Meeting;
+    expect(getMeetingMessageOccurrenceOptions(single, now, TZ)).toEqual([{ value: null, label: 'Tue, Jan 1 · 1:00 PM', start_time: '2030-01-01T13:00:00Z' }]);
+  });
+
+  it('resolves the preferred date (seconds or ms), else the next', () => {
+    const options = getMeetingMessageOccurrenceOptions(meeting, now, TZ);
+    expect(resolveMeetingMessageOccurrence(options, '1894633200000')?.value).toBe('1894633200');
+    expect(resolveMeetingMessageOccurrence(options, '1894201200')?.value).toBe('1894028400');
+    expect(resolveMeetingMessageOccurrence([], null)).toBeNull();
+  });
+
+  it('formats labels and subjects, tolerating invalid dates', () => {
+    expect(formatMeetingMessageOccurrenceLabel('nope', TZ)).toBe('');
+    expect(buildMeetingMessageSubject('Weekly sync', '2030-01-15T13:00:00Z', TZ)).toBe('Weekly sync · Tue, Jan 15');
+    expect(buildMeetingMessageSubject('Weekly sync', 'nope', TZ)).toBe('Weekly sync');
+  });
+});
+
+describe('audience groups', () => {
+  it('counts each response by distinct email address', () => {
+    expect(getMeetingMessageResponseGroups(ROSTER, null).map((group) => [group.value, group.label, group.count])).toEqual([
+      ['accepted', 'Accepted', 2],
+      ['maybe', 'Maybe', 0],
+      ['pending', 'Awaiting', 0], // d has no email
+      ['declined', 'Declined', 1],
+    ]);
+  });
+
+  it('offers only meeting committees that have guests', () => {
+    const groups = getMeetingMessageCommitteeGroups(ROSTER, [{ uid: 'tsc' }, { uid: 'board', name: 'Board' }], null);
+    expect(groups).toEqual([{ value: 'tsc', label: 'TSC', count: 1 }]);
+  });
+
+  it('counts selected guests without an email address', () => {
+    expect(countMeetingMessageMissingEmail(ROSTER, { ...MEETING_MESSAGE_EMPTY_AUDIENCE, all: true }, null)).toBe(1);
+    expect(countMeetingMessageMissingEmail(ROSTER, { ...MEETING_MESSAGE_EMPTY_AUDIENCE, responses: ['accepted'] }, null)).toBe(0);
+  });
+
+  it('describes the audience', () => {
+    const committees = [{ value: 'tsc', label: 'TSC', count: 1 }];
+    expect(describeMeetingMessageAudience({ ...MEETING_MESSAGE_EMPTY_AUDIENCE, all: true }, committees)).toBe('All guests');
+    expect(
+      describeMeetingMessageAudience({ all: false, responses: ['pending', 'accepted'], committee_uids: ['tsc'], registrant_uids: ['a'] }, committees)
+    ).toBe('Accepted, Awaiting · TSC · 1 selected guest');
+    expect(describeMeetingMessageAudience(MEETING_MESSAGE_EMPTY_AUDIENCE, committees)).toBe('No guests');
+  });
+});
+
+describe('result toasts', () => {
+  it('reports a full send', () => {
+    expect(getMeetingMessageSendToast({ total: 3, sent: 3, failed: 0, uncertain: 0, skipped: 0, failed_recipients: [] })).toEqual({
+      severity: 'success',
+      summary: 'Message sent',
+      detail: 'Message sent to 3 guests.',
+    });
+  });
+
+  it('reports a partial send with failed names and uncertain emails', () => {
+    const failed = ['Ana', 'Bo', 'Cy', 'Di'].map((name) => ({ registrant_uid: name, name }));
+    const toast = getMeetingMessageSendToast({ total: 11, sent: 5, failed: 4, uncertain: 1, skipped: 1, failed_recipients: failed });
+    expect(toast.severity).toBe('warn');
+    expect(toast.summary).toBe('Sent to 5 of 10 guests');
+    expect(toast.detail).toBe("4 couldn't be sent: Ana, Bo, Cy +1 more. 1 may not have been delivered. 1 guest without an email address was skipped.");
+  });
+
+  it('reports resends', () => {
+    expect(getMeetingInviteResendToast({ total: 1, sent: 1, failed: 0, failed_recipients: [] }).detail).toBe('Invite resent to 1 guest.');
+    const partial = getMeetingInviteResendToast({ total: 2, sent: 1, failed: 1, failed_recipients: [{ registrant_uid: 'b', name: 'Bo' }] });
+    expect([partial.severity, partial.summary, partial.detail]).toEqual(['warn', 'Resent to 1 of 2 guests', "1 couldn't be resent: Bo."]);
+  });
+
+  it.each([
+    ['message', 429, undefined, MEETING_MESSAGE_RATE_LIMITED_TEXT],
+    ['message', 403, undefined, 'Only organizers of this meeting can message its guests.'],
+    ['resend', 409, undefined, 'This meeting date was cancelled. Choose another date.'],
+    ['message', 502, 'MEETING_MESSAGE_SEND_FAILED', "Your message couldn't be sent to any guest. Your draft is still here, so you can try again."],
+    ['resend', 502, 'MEETING_INVITE_RESEND_FAILED', 'None of the invitations could be resent. Try again later.'],
+    ['message', 500, undefined, 'Nothing was sent. Try again in a moment.'],
+  ] as const)('%s %s %s', (kind, status, code, expected) => {
+    expect(getMeetingMessageErrorText(kind, status, code)).toBe(expected);
+  });
+
+  it('shows the server message for a 400', () => {
+    expect(getMeetingMessageErrorText('message', 400, 'VALIDATION', 'Subject is too long')).toBe('Subject is too long');
+  });
+});
+
+describe('buildMeetingMessagePreviewDetails', () => {
+  const meeting = { id: 'm-1', title: 'Sync', start_time: '2030-01-01T13:00:00Z', duration: 30, timezone: 'Europe/Lisbon' } as Meeting;
+
+  it('links the occurrence on the meeting page', () => {
+    const details = buildMeetingMessagePreviewDetails(meeting, occurrence('1894633200', '2030-01-15T13:00:00Z', { duration: 45 }), 'https://app.example');
+    expect(details).toEqual({
+      title: 'Sync',
+      start_time: '2030-01-15T13:00:00Z',
+      duration: 45,
+      timezone: 'Europe/Lisbon',
+      join_url: 'https://app.example/meetings/m-1?occurrence=1894712400000',
+    });
+  });
+
+  it('uses the meeting itself without an occurrence', () => {
+    expect(buildMeetingMessagePreviewDetails(meeting, null, 'https://app.example').join_url).toBe('https://app.example/meetings/m-1');
+  });
+});
