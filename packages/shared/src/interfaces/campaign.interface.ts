@@ -216,6 +216,17 @@ export interface GoogleEventDayRange {
   wraps: boolean;
 }
 
+/** What `fitGoogleDescriptions` needs besides the lines (#6794). */
+export interface GoogleDescriptionFitOptions {
+  maxWidth: number;
+  /** The fewest descriptions the ad must keep (Search 2, Demand Gen its own minimum). */
+  minLines: number;
+  /** A character's width (Google's display width for Google lines); UTF-16 units when absent. */
+  charWidth?: (char: string) => number;
+  /** The event's days, to check the dates each fitted line names; `null` or absent when unknown. */
+  eventDays?: GoogleEventDayRange | null;
+}
+
 export type DateRangeOption = 7 | 14 | 30;
 
 export type CampaignGoal = 'conversions' | 'brand-awareness' | 'traffic' | 'lead-generation' | 'engagement';

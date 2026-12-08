@@ -1,8 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { GoogleBriefEventFacts, GoogleEventDayRange } from '../interfaces/campaign.interface';
-import { fitAdCopyToWidth } from './campaign-ad-copy.utils';
+import { googleAdsToLower, googleAdsTrimSpace } from '../constants/campaign.constants';
+import { GoogleBriefEventFacts, GoogleDescriptionFitOptions, GoogleEventDayRange } from '../interfaces/campaign.interface';
+import { fitAdCopyToWidth, trimDanglingTail } from './campaign-ad-copy.utils';
 
 /**
  * The checks the brief generator runs on its own Google copy before anyone sees it (#6679, Google Ads
@@ -70,16 +71,84 @@ function closesAbbreviationInLine(text: string, index: number): boolean {
  * word cut, since there is no whole sentence to fall back to. A line that already fits is unchanged.
  */
 export function fitGoogleDescription(text: string, maxWidth: number, charWidth?: CharWidth): string {
+  return fitDescription(text, maxWidth, charWidth).text;
+}
+
+/**
+ * The Google descriptions an ad keeps: each fitted within `maxWidth` as {@link fitGoogleDescription} fits it, then chosen
+ * so the ad keeps `minLines` while dropping what reads badly (B2 and B10, #6794).
+ *
+ * Every line is fitted FIRST and judged as it would reach Google, so a date past the cut cannot condemn a line and a
+ * cut that turns "Aug 25 and 30 sessions" into "Aug 25 and 30" is checked as written. Then, in order of preference:
+ *
+ * 1. a whole line whose dates are the event's: always kept;
+ * 2. a whole line naming a day the event does not run on, with that date taken out ({@link withoutDates});
+ * 3. a line the fit could only cut mid-sentence ("…with hands-on sessions and expert");
+ * 4. such a cut line with its wrong date taken out.
+ *
+ * A wrong date is found in the fitted line, but taken out of the whole one, which is then fitted again: the date no
+ * longer uses up width, so the words that fit once it is gone are kept rather than a line ending on "for" or "with".
+ * When the refit makes a wrong date again (a cut that ends "Aug 25 and 30 sessions" at 30), that date is taken out too.
+ *
+ * Lines from 2 to 4 are added, earliest first, only while the ad has fewer than `minLines`. Only a distinct, non-blank
+ * line counts toward that, distinct under campaign-service's key (Go `TrimSpace`, then lower case), as the Implement tab
+ * drops a repeat before the request. Each line is first folded and trimmed as the Implement tab folds it (a whitespace
+ * run holding a line break becomes one space, then JS `trim()`), so "Register\nnow." repeats "Register now." here as
+ * it does there. Anything that is not a string, and a blank line, is dropped. Order is kept.
+ */
+export function fitGoogleDescriptions(lines: readonly unknown[], options: GoogleDescriptionFitOptions): string[] {
+  const { maxWidth, minLines, charWidth, eventDays = null } = options;
+  const candidates = lines
+    .filter((line): line is string => typeof line === 'string')
+    .map(foldLineBreaks)
+    .map((line) => {
+      const fitted = fitDescription(line, maxWidth, charWidth);
+      if (eventDays === null || !hasDateOutsideEvent(fitted.text, eventDays)) return { ...fitted, offDate: false };
+      const refitted = fitDescription(withoutDates(line, eventDays), maxWidth, charWidth);
+      // The refit can make the same wrong date again: "Aug 25 and 30 sessions" reads as a count until a cut ends it at 30.
+      // Taking it out of a cut line can leave the cut's lead-in ("for", "with") at the end, so the fit's tail trim runs again.
+      const text = hasDateOutsideEvent(refitted.text, eventDays) ? trimDanglingTail(withoutDates(refitted.text, eventDays)) : refitted.text;
+      return { text, wordCut: refitted.wordCut, offDate: true };
+    })
+    .filter((line) => googleAdsTrimSpace(line.text) !== '')
+    .map((line, index) => ({ index, text: line.text, rank: (line.wordCut ? 2 : 0) + (line.offDate ? 1 : 0) }));
+  const keyOf = (text: string): string => googleAdsToLower(googleAdsTrimSpace(text));
+  const kept = candidates.filter((line) => line.rank === 0);
+  const keys = new Set(kept.map((line) => keyOf(line.text)));
+  for (const rank of [1, 2, 3]) {
+    for (const line of candidates) {
+      if (keys.size >= minLines) break;
+      const key = keyOf(line.text);
+      if (line.rank !== rank || key === '' || keys.has(key)) continue;
+      keys.add(key);
+      kept.push(line);
+    }
+  }
+  return kept.sort((a, b) => a.index - b.index).map((line) => line.text);
+}
+
+/**
+ * The Implement tab's fold (`implementation-tab.component.ts`, the Google creative seed): each whitespace run holding a
+ * line break becomes one space, then JS `trim()`. A callback on each run rather than one pattern spanning the break, whose
+ * optional space prefix would overlap the break class and backtrack quadratically on a long run of spaces.
+ */
+function foldLineBreaks(line: string): string {
+  return line.replace(/\s+/gu, (run) => (/[\r\n]/u.test(run) ? ' ' : run)).trim();
+}
+
+/** {@link fitGoogleDescription}'s cut, and whether it could only cut at a word (no whole sentence to fall back to). */
+function fitDescription(text: string, maxWidth: number, charWidth?: CharWidth): { text: string; wordCut: boolean } {
   const fitted = fitAdCopyToWidth(text, maxWidth, charWidth);
-  if (fitted === text) return text;
+  if (fitted === text) return { text, wordCut: false };
   let end = -1;
   for (const match of fitted.matchAll(SENTENCE_END)) {
     const index = match.index ?? -1;
     if (match[0] === '.' && closesAbbreviation(fitted, index)) continue;
     end = index;
   }
-  if (end < 0 || end === fitted.length - 1) return fitted;
-  return fitted.slice(0, end + 1).trim();
+  if (end < 0) return { text: fitted, wordCut: true };
+  if (end === fitted.length - 1) return { text: fitted, wordCut: false };
+  return { text: fitted.slice(0, end + 1).trim(), wordCut: false };
 }
 
 const MONTHS: readonly (readonly [RegExp, number])[] = [

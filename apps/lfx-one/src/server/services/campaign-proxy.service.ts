@@ -48,6 +48,7 @@ import {
   checkDemandGenHeadlines,
   checkGoogleLinesAgainstEventDates,
   fitGoogleDescription,
+  fitGoogleDescriptions,
   googleBriefEventFacts,
   parseGoogleEventDayRange,
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
@@ -639,7 +640,7 @@ GOOGLE SEARCH (RSA):
 GOOGLE DEMAND GEN (key: "google_display" — runs on YouTube, Discover, Gmail, Display):
 - headlines: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline} characters (STRICT — the Demand Gen image ad takes ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline})
 - Headline content: these ads reach people who are not searching for the event, so each headline must give them a reason to click: what they will learn, who they will meet at an event, or what they can do afterwards. Write about the event or program itself, not its logistics. At most ONE of the 5 headlines may name a city or dates; never write a headline that is only a place and a date (e.g. "Barcelona, March 15-18"). At least ONE headline must name the event itself (e.g. "KubeCon Europe 2027"), since people who do not know it see nothing else; one that is only a place and a date is removed.
-- descriptions: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription} characters (STRICT)
+- descriptions: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription} characters (STRICT), and each one or two COMPLETE sentences of about 80 characters ending in a full stop, so none runs into the limit. A description cut at the limit mid-sentence is removed.
 - business_name: ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.businessName} chars — use the event's parent organization (e.g. "CNCF" for KubeCon). Default to "Linux Foundation" only if no specific foundation is identifiable.
 - call_to_action: one of ${GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => `"${option.value}"`).join(', ')} (exactly as written; Google Ads refuses any other text, "Register" included; used on the Demand Gen image ad and the Display ad)
 
@@ -2955,7 +2956,8 @@ function normalizeBudgetSplit(searchBudgetPct: number, campaignTypes: string[]):
  * Every line over its limit is cut at the last whole word that fits, never mid-word, and loses any
  * dangling "&", comma or connective word ({@link fitAdCopyToWidth}, #5378); a line left empty is
  * dropped. A Google description is cut further, back to its last whole sentence when it holds one, so
- * it never ends on the first word of the next (#6679 B2, {@link fitGoogleDescription}). Google lines are measured by Google's display width ({@link googleAdsTextWeight}, CJK and
+ * it never ends on the first word of the next (#6679 B2, {@link fitGoogleDescription}); one holding no whole sentence
+ * to cut back to is dropped while its ad keeps the minimum it needs (#6794, {@link fitGoogleDescriptions}). Google lines are measured by Google's display width ({@link googleAdsTextWeight}, CJK and
  * full-width characters count double), the width the Implement tab and campaign-service judge them
  * by, so a Japanese line is not passed through at twice its allowance only to be dropped by the seed.
  * LinkedIn, Reddit and Meta keep the UTF-16 count `slice` used before.
@@ -2975,12 +2977,10 @@ function normalizeBudgetSplit(searchBudgetPct: number, campaignTypes: string[]):
  */
 export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBriefEventFacts): void {
   const googleWidth = (char: string): number => googleAdsTextWeight(char);
-  const fitDescriptions = (arr: unknown[], max: number): string[] =>
-    arr
-      .filter((line): line is string => typeof line === 'string')
-      .map((line) => fitGoogleDescription(line, max, googleWidth))
-      .filter((line) => line !== '');
   const days = parseGoogleEventDayRange(event?.dates);
+  // Fitted, then checked against the event's dates and chosen so each ad keeps its minimum, in one pass (B2, B10, #6794).
+  const fitDescriptions = (arr: unknown[], max: number, min: number): string[] =>
+    fitGoogleDescriptions(arr, { maxWidth: max, minLines: min, charWidth: googleWidth, eventDays: days });
   const onEventDates = (rec: Record<string, unknown>, key: string, min: number): void => {
     if (Array.isArray(rec[key])) rec[key] = checkGoogleLinesAgainstEventDates(rec[key] as string[], days, min);
   };
@@ -3016,18 +3016,18 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
   for (const gs of all('google_search')) {
     normalizeGoogleBriefTargetingFields(gs, event?.countryCode);
     if (Array.isArray(gs['headlines'])) gs['headlines'] = fitLines(gs['headlines'], widths.searchHeadline, googleWidth);
-    if (Array.isArray(gs['descriptions'])) gs['descriptions'] = fitDescriptions(gs['descriptions'], widths.searchDescription);
+    if (Array.isArray(gs['descriptions']))
+      gs['descriptions'] = fitDescriptions(gs['descriptions'], widths.searchDescription, GOOGLE_SEARCH_AD_MIN_LINES.descriptions);
     onEventDates(gs, 'headlines', GOOGLE_SEARCH_AD_MIN_LINES.headlines);
-    onEventDates(gs, 'descriptions', GOOGLE_SEARCH_AD_MIN_LINES.descriptions);
   }
   const pickedSearchHeadlines = pick('google_search')?.['headlines'];
   const searchHeadlines = Array.isArray(pickedSearchHeadlines) ? pickedSearchHeadlines.filter((line): line is string => typeof line === 'string') : [];
   for (const gd of all('google_display', 'demand_gen')) {
     if (Array.isArray(gd['headlines'])) gd['headlines'] = fitLines(gd['headlines'], widths.demandGenHeadline, googleWidth);
-    if (Array.isArray(gd['descriptions'])) gd['descriptions'] = fitDescriptions(gd['descriptions'], widths.demandGenDescription);
+    if (Array.isArray(gd['descriptions']))
+      gd['descriptions'] = fitDescriptions(gd['descriptions'], widths.demandGenDescription, GOOGLE_DEMAND_GEN_IMAGE_AD_LINES.minDescriptions);
     fitField(gd, 'business_name', widths.businessName, googleWidth);
     onEventDates(gd, 'headlines', GOOGLE_DEMAND_GEN_IMAGE_AD_LINES.minHeadlines);
-    onEventDates(gd, 'descriptions', GOOGLE_DEMAND_GEN_IMAGE_AD_LINES.minDescriptions);
     if (event && Array.isArray(gd['headlines'])) {
       gd['headlines'] = checkDemandGenHeadlines(gd['headlines'] as string[], searchHeadlines, event, {
         max: GOOGLE_DEMAND_GEN_IMAGE_AD_LINES.maxHeadlines,
