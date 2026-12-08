@@ -1,0 +1,52 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { CAMPAIGN_BUDGET_OVERVIEW_PLATFORM_LABELS } from '../constants/campaign.constants';
+import type { CampaignBudgetOverview, CampaignBudgetOverviewChannel } from '../interfaces/campaign.interface';
+
+const cents = (n: number): number => Math.round(n * 100) / 100;
+const positive = (n: number | null | undefined): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
+
+/**
+ * What the brief's total buys across every platform on the Implement tab (round-2 Google Ads review, A2,
+ * #6869): each platform's budget as entered, what it spends over the flight, and its share of the total,
+ * then what the rows add up to and what is left for other channels or how far over the plan they go.
+ *
+ * - A daily budget spends `amount × flightDays`; a lifetime budget spends `amount` once.
+ * - A daily budget with no end date (`openEnded`, Microsoft without a schedule) has no flight total.
+ * - A row with no usable amount, or a daily row without a valid flight, has no flight total either.
+ * - `plannedTotal` is null while any row has no flight total, so a partial sum is never shown as the whole;
+ *   `remaining` needs both it and the brief's total.
+ *
+ * Amounts are rounded to the cent and shares to a whole percent. Currencies are the ad accounts' own, as
+ * the budget fields say; this adds them as entered, like the brief's single total does.
+ */
+export function campaignBudgetOverview(
+  channels: readonly CampaignBudgetOverviewChannel[],
+  briefTotal: number | null,
+  flightDays: number | null
+): CampaignBudgetOverview {
+  const days = flightDays !== null && Number.isInteger(flightDays) && flightDays > 0 ? flightDays : null;
+  const total = positive(briefTotal) ? briefTotal : null;
+  const rows = channels.map((channel) => {
+    const amount = typeof channel.amount === 'number' && Number.isFinite(channel.amount) && channel.amount >= 0 ? channel.amount : null;
+    let flightTotal: number | null = null;
+    if (amount !== null) {
+      if (channel.period === 'lifetime') flightTotal = cents(amount);
+      else if (days !== null && !channel.openEnded) flightTotal = cents(amount * days);
+    }
+    const sharePct = flightTotal !== null && total !== null ? Math.round((flightTotal / total) * 100) : null;
+    return {
+      platform: channel.platform,
+      label: CAMPAIGN_BUDGET_OVERVIEW_PLATFORM_LABELS[channel.platform],
+      amount,
+      period: channel.period,
+      flightTotal,
+      sharePct,
+    };
+  });
+  const plannedTotal =
+    rows.length > 0 && rows.every((row) => row.flightTotal !== null) ? cents(rows.reduce((sum, row) => sum + (row.flightTotal ?? 0), 0)) : null;
+  const remaining = plannedTotal !== null && total !== null ? cents(total - plannedTotal) : null;
+  return { rows, flightDays: days, briefTotal: total, plannedTotal, remaining };
+}

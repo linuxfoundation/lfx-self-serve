@@ -743,6 +743,12 @@
             <p role="alert" class="mt-2 text-xs text-red-600" data-testid="implementation-google-search-keywords-error">{{ error }}</p>
           }
         }
+        <!-- The brief's total against every selected platform's budget over the flight (A2, #6869), collapsed. -->
+        @if (budgetOverview(); as overview) {
+          <div class="mt-4">
+            <lfx-campaign-budget-overview [overview]="overview" />
+          </div>
+        }
       </div>
 
       <!--

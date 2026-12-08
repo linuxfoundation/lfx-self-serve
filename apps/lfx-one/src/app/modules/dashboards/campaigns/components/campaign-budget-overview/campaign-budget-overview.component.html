@@ -1,0 +1,73 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<details class="rounded-md border border-gray-200 bg-gray-50 px-4 py-3" data-testid="implementation-budget-overview">
+  <summary class="cursor-pointer text-sm font-medium text-gray-900" data-testid="implementation-budget-overview-summary">
+    Budget across channels
+    @if (overview().briefTotal !== null && overview().remaining !== null) {
+      <span class="font-normal text-gray-600">
+        ·
+        @if (overview().remaining! >= 0) {
+          {{ overview().remaining | number: '1.0-0' }} of {{ overview().briefTotal | number: '1.0-0' }} left for other channels
+        } @else {
+          {{ -overview().remaining! | number: '1.0-0' }} over the brief's {{ overview().briefTotal | number: '1.0-0' }}
+        }
+      </span>
+    }
+  </summary>
+
+  <table class="mt-3 w-full text-left text-xs text-gray-700">
+    <caption class="sr-only">
+      Each platform's budget and what it spends over the flight
+    </caption>
+    <thead class="text-gray-500">
+      <tr>
+        <th scope="col" class="py-1 font-medium">Platform</th>
+        <th scope="col" class="py-1 font-medium">Budget</th>
+        <th scope="col" class="py-1 font-medium">Over the flight</th>
+        <th scope="col" class="py-1 font-medium">Share of the brief</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (row of overview().rows; track row.platform) {
+        <tr class="border-t border-gray-200" [attr.data-testid]="'implementation-budget-overview-row-' + row.platform">
+          <th scope="row" class="py-1.5 font-medium text-gray-900">{{ row.label }}</th>
+          <td class="py-1.5">
+            @if (row.amount !== null) {
+              {{ row.amount | number: '1.0-2' }} {{ row.period === 'daily' ? 'a day' : 'in total' }}
+            } @else {
+              Not entered
+            }
+          </td>
+          <td class="py-1.5">
+            @if (row.flightTotal !== null) {
+              {{ row.flightTotal | number: '1.0-0' }}
+            } @else if (row.amount !== null && row.period === 'daily' && overview().flightDays !== null) {
+              No end date
+            } @else {
+              —
+            }
+          </td>
+          <td class="py-1.5">{{ row.sharePct !== null ? row.sharePct + '%' : '—' }}</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+
+  <p class="mt-3 text-xs text-gray-600" data-testid="implementation-budget-overview-totals">
+    @if (overview().flightDays !== null) {
+      Over {{ overview().flightDays }} {{ overview().flightDays === 1 ? 'day' : 'days' }}, start and end days included.
+    } @else {
+      Set the start and end dates to see daily budgets over the flight.
+    }
+    @if (overview().plannedTotal !== null) {
+      These budgets spend {{ overview().plannedTotal | number: '1.0-0' }} in all.
+    }
+    @if (overview().briefTotal !== null) {
+      The brief plans {{ overview().briefTotal | number: '1.0-0' }}.
+    } @else {
+      The brief has no total budget to compare against.
+    }
+    Amounts are in each ad account's currency.
+  </p>
+</details>
