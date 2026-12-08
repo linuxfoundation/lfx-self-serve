@@ -50,6 +50,17 @@ describe('OrgSearchFieldComponent', () => {
     expect(field.orgForm.controls.company.value).toEqual({ id: 'org-1', name: 'Acme Motors Example' });
   });
 
+  it('keeps a company the applicant cleared cleared, even when the form changes before they leave the field', async () => {
+    const { field, parent } = await mount('Acme Motors Example', 'org-1');
+    field.orgForm.controls.company.setValue(null);
+    field.orgForm.controls.company.markAsDirty();
+
+    // Any later change to the form, such as the GitHub lookup filling in the account, re-runs the mirror.
+    parent.patchValue({ organizationID: 'org-1' });
+
+    expect(field.orgForm.controls.company.value).toBeNull();
+  });
+
   it('never overwrites a search the applicant is typing', async () => {
     const { field, parent } = await mount('Acme Motors Example', 'org-1');
     field.orgForm.controls.company.setValue('Vendor' as never);

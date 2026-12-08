@@ -75,13 +75,16 @@ export class OrgSearchFieldComponent {
     }
   }
 
-  /** Mirrors the parent's company into the picker while the picker is empty, so a search the applicant is typing is never overwritten. */
+  /**
+   * Mirrors the parent's company into the picker until the applicant first edits the picker: after that the
+   * picker is theirs, so neither a search they're typing nor a company they've just cleared is overwritten.
+   */
   private showParentCompany(): void {
     const parent = this.form();
     const id = parent.get('organizationID')?.value as string | undefined;
     const name = parent.get('company')?.value as string | undefined;
     const picker = this.orgForm.controls.company;
-    if (id && name && !picker.value) {
+    if (id && name && !picker.value && picker.pristine) {
       picker.setValue({ id, name }, { emitEvent: false });
     }
   }

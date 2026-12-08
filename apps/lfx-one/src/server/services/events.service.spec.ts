@@ -29,6 +29,7 @@ vi.mock('@lfx-one/shared/constants', async () => {
     DEFAULT_VISA_REQUEST_SORT_FIELD: 'APPLICATION_DATE',
     EVENT_REQUEST_SOURCE_TABLES,
     EVENT_SOURCE_BACKFILL: 'backfill',
+    GITHUB_PRIMARY_SUB_PREFIX: 'github|',
     MY_EVENT_STATUS: { ATTENDED: 'Attended', REGISTERED: 'Registered', NOT_REGISTERED: 'Not Registered' },
     TRAVEL_FUND_EVENTS_TABLE,
     // Real travel fund question rules, so the payload and validation tests check the shipped values
@@ -1529,6 +1530,20 @@ describe('EventsService.submitTravelFundApplication', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
+    it("accepts a primary GitHub login, sending the session's GitHub login as the handle", async () => {
+      auth0Mocks.getUserIdentities.mockResolvedValue([{ provider: 'github', user_id: '11', connection: 'github', isSocial: true }]);
+      await service
+        .submitTravelFundApplication(
+          { apiGatewayToken: 'token', oidc: { user: { sub: 'github|11', nickname: 'octocat' } } } as never,
+          { eventId: 'platform-1', eventName: 'Example', termsAccepted: true, userId: '', aboutMe: baseAboutMe, expenses: { estimatedTotal: 100 } } as never,
+          otherEvent
+        )
+        .catch(() => undefined);
+
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body) as Record<string, unknown>;
+      expect(body['githubHandle']).toBe('https://github.com/octocat');
+    });
+
     it('uses the first linked GitHub account with a username', async () => {
       auth0Mocks.getUserIdentities.mockResolvedValue([
         { ...GITHUB_IDENTITY, user_id: 'github|5', profileData: {} },
@@ -1596,6 +1611,35 @@ describe('EventsService.getTravelFundOnlinePresence', () => {
     getApiGatewayProfile.mockRejectedValue(new Error('gateway down'));
 
     expect(await service.getTravelFundOnlinePresence(req)).toEqual({ githubAccount: { githubId: '11', githubUsername: 'octocat' }, linkedinHandle: '' });
+  });
+
+  describe('an applicant whose primary login is GitHub', () => {
+    // The identity list gives the primary identity no profile data, so its username comes from the session.
+    const PRIMARY = { provider: 'github', user_id: '11', connection: 'github', isSocial: true };
+    const session = (sub: string, nickname?: string) => ({ apiGatewayToken: 'token', oidc: { user: { sub, ...(nickname ? { nickname } : {}) } } }) as never;
+
+    it("uses the session's GitHub login for the primary identity", async () => {
+      auth0Mocks.getUserIdentities.mockResolvedValue([PRIMARY]);
+
+      const presence = await service.getTravelFundOnlinePresence(session('github|11', ' octocat '));
+
+      expect(presence.githubAccount).toEqual({ githubId: '11', githubUsername: 'octocat' });
+    });
+
+    it('never applies the session login to a different account, or while impersonating', async () => {
+      auth0Mocks.getUserIdentities.mockResolvedValue([PRIMARY]);
+
+      expect((await service.getTravelFundOnlinePresence(session('github|99', 'octocat'))).githubAccount).toBeNull();
+      expect((await service.getTravelFundOnlinePresence(session('auth0|applicant', 'octocat'))).githubAccount).toBeNull();
+      expect((await service.getTravelFundOnlinePresence(session('github|11'))).githubAccount).toBeNull();
+
+      auth0Mocks.isImpersonating.mockReturnValue(true);
+      try {
+        expect((await service.getTravelFundOnlinePresence(session('github|11', 'octocat'))).githubAccount).toBeNull();
+      } finally {
+        auth0Mocks.isImpersonating.mockReturnValue(false);
+      }
+    });
   });
 
   it('surfaces a failed identity lookup instead of reporting no account', async () => {

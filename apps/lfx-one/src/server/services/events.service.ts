@@ -9,6 +9,7 @@ import {
   DEFAULT_VISA_REQUEST_SORT_FIELD,
   EVENT_REQUEST_SOURCE_TABLES,
   EVENT_SOURCE_BACKFILL,
+  GITHUB_PRIMARY_SUB_PREFIX,
   MY_EVENT_STATUS,
   TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
   TRAVEL_FUND_EVENTS_TABLE,
@@ -76,7 +77,7 @@ import { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
 import { registrantFilterSql } from '../helpers/event-registrant.helper';
-import { mapGithubIdentities } from '../helpers/github-identities.helper';
+import { mapGithubIdentities, normalizeGithubId } from '../helpers/github-identities.helper';
 import { getEffectiveSub, isImpersonating } from '../utils/auth-helper';
 import { Auth0Service } from './auth0.service';
 import { logger } from './logger.service';
@@ -936,7 +937,7 @@ export class EventsService {
 
     const [identities, linkedinHandle] = await Promise.all([this.auth0Service.getUserIdentities(req, auth0Sub), this.getProfileLinkedinHandle(req)]);
 
-    const githubAccount = this.firstTravelFundGithubAccount(mapGithubIdentities(identities));
+    const githubAccount = this.firstTravelFundGithubAccount(this.withPrimaryGithubUsername(req, mapGithubIdentities(identities)));
     logger.debug(req, 'get_travel_fund_online_presence', 'Resolved online presence', {
       has_github_account: !!githubAccount,
       has_linkedin_handle: !!linkedinHandle,
@@ -1554,7 +1555,27 @@ export class EventsService {
   private async getLinkedTravelFundGithubAccount(req: Request): Promise<TravelFundGithubAccount | null> {
     const auth0Sub = this.requireAuth0Sub(req, 'submit_travel_fund_application');
     const identities = await this.auth0Service.getUserIdentities(req, auth0Sub);
-    return this.firstTravelFundGithubAccount(mapGithubIdentities(identities));
+    return this.firstTravelFundGithubAccount(this.withPrimaryGithubUsername(req, mapGithubIdentities(identities)));
+  }
+
+  /**
+   * Fills in the username of an applicant whose primary login is GitHub. The identity list carries no
+   * profile data for the primary identity, so that account comes back without a username, and connecting it
+   * again can't change that. The session's own `nickname` claim is that GitHub login, so it's used for the
+   * account whose id matches the session subject (`github|<id>`). Never while impersonating: the session's
+   * claims are then the operator's, not the applicant's.
+   */
+  private withPrimaryGithubUsername(req: Request, accounts: TravelFundGithubAccount[]): TravelFundGithubAccount[] {
+    if (isImpersonating(req)) return accounts;
+
+    const sessionSub = req.oidc?.user?.['sub'];
+    const nickname = req.oidc?.user?.['nickname'];
+    if (typeof sessionSub !== 'string' || !sessionSub.startsWith(GITHUB_PRIMARY_SUB_PREFIX) || typeof nickname !== 'string' || !nickname.trim()) {
+      return accounts;
+    }
+
+    const primaryId = normalizeGithubId(sessionSub);
+    return accounts.map((account) => (account.githubId === primaryId && !account.githubUsername ? { ...account, githubUsername: nickname.trim() } : account));
   }
 
   /**

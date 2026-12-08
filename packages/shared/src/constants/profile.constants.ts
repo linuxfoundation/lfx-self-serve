@@ -167,6 +167,8 @@ export const GITLAB_AUTH0_CONNECTION = 'gitlab';
  * connection name.
  */
 export const GITLAB_AUTH0_PROVIDER = 'oauth2';
+/** Session subject prefix of an account whose primary login is GitHub (`github|<GitHub account number>`). */
+export const GITHUB_PRIMARY_SUB_PREFIX = 'github|';
 
 /**
  * Default mapping from CDP platform → identity type, used when LFX One POSTs
