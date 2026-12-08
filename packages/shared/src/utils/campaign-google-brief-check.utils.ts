@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { googleAdsToLower, googleAdsTrimSpace } from '../constants/campaign.constants';
-import { GoogleBriefEventFacts, GoogleEventDayRange } from '../interfaces/campaign.interface';
+import { GoogleBriefEventFacts, GoogleDescriptionFitOptions, GoogleEventDayRange } from '../interfaces/campaign.interface';
 import { fitAdCopyToWidth } from './campaign-ad-copy.utils';
 
 /**
@@ -74,16 +74,6 @@ export function fitGoogleDescription(text: string, maxWidth: number, charWidth?:
   return fitDescription(text, maxWidth, charWidth).text;
 }
 
-/** What {@link fitGoogleDescriptions} needs besides the lines. */
-export interface GoogleDescriptionFitOptions {
-  maxWidth: number;
-  /** The fewest descriptions the ad must keep (Search 2, Demand Gen its own minimum). */
-  minLines: number;
-  charWidth?: CharWidth;
-  /** The event's days, to check the dates each fitted line names; `null` or absent when unknown. */
-  eventDays?: GoogleEventDayRange | null;
-}
-
 /**
  * The Google descriptions an ad keeps: each fitted within `maxWidth` as {@link fitGoogleDescription} fits it, then chosen
  * so the ad keeps `minLines` while dropping what reads badly (B2 and B10, #6794).
@@ -96,21 +86,27 @@ export interface GoogleDescriptionFitOptions {
  * 3. a line the fit could only cut mid-sentence ("…with hands-on sessions and expert");
  * 4. such a cut line with its wrong date taken out.
  *
+ * A wrong date is found in the fitted line, but taken out of the whole one, which is then fitted again: the date no
+ * longer uses up width, so the words that fit once it is gone are kept rather than a line ending on "for" or "with".
+ *
  * Lines from 2 to 4 are added, earliest first, only while the ad has fewer than `minLines`. Only a distinct, non-blank
  * line counts toward that, distinct under campaign-service's key (Go `TrimSpace`, then lower case), as the Implement tab
- * drops a repeat before the request. Anything that is not a string, and a blank line, is dropped. Order is kept.
+ * drops a repeat before the request. Each line is first folded and trimmed as the Implement tab folds it (a whitespace
+ * run holding a line break becomes one space, then JS `trim()`), so "Register\nnow." repeats "Register now." here as
+ * it does there. Anything that is not a string, and a blank line, is dropped. Order is kept.
  */
 export function fitGoogleDescriptions(lines: readonly unknown[], options: GoogleDescriptionFitOptions): string[] {
   const { maxWidth, minLines, charWidth, eventDays = null } = options;
   const candidates = lines
     .filter((line): line is string => typeof line === 'string')
-    .map((line) => fitDescription(line, maxWidth, charWidth))
+    .map(foldLineBreaks)
+    .map((line) => {
+      const fitted = fitDescription(line, maxWidth, charWidth);
+      if (eventDays === null || !hasDateOutsideEvent(fitted.text, eventDays)) return { ...fitted, offDate: false };
+      return { ...fitDescription(withoutDates(line, eventDays), maxWidth, charWidth), offDate: true };
+    })
     .filter((line) => googleAdsTrimSpace(line.text) !== '')
-    .map((line, index) => {
-      const offDate = eventDays !== null && hasDateOutsideEvent(line.text, eventDays);
-      const text = offDate && eventDays !== null ? withoutDates(line.text, eventDays) : line.text;
-      return { index, text, rank: (line.wordCut ? 2 : 0) + (offDate ? 1 : 0) };
-    });
+    .map((line, index) => ({ index, text: line.text, rank: (line.wordCut ? 2 : 0) + (line.offDate ? 1 : 0) }));
   const keyOf = (text: string): string => googleAdsToLower(googleAdsTrimSpace(text));
   const kept = candidates.filter((line) => line.rank === 0);
   const keys = new Set(kept.map((line) => keyOf(line.text)));
@@ -124,6 +120,15 @@ export function fitGoogleDescriptions(lines: readonly unknown[], options: Google
     }
   }
   return kept.sort((a, b) => a.index - b.index).map((line) => line.text);
+}
+
+/**
+ * The Implement tab's fold (`implementation-tab.component.ts`, the Google creative seed): each whitespace run holding a
+ * line break becomes one space, then JS `trim()`. A callback on each run rather than one pattern spanning the break, whose
+ * optional space prefix would overlap the break class and backtrack quadratically on a long run of spaces.
+ */
+function foldLineBreaks(line: string): string {
+  return line.replace(/\s+/gu, (run) => (/[\r\n]/u.test(run) ? ' ' : run)).trim();
 }
 
 /** {@link fitGoogleDescription}'s cut, and whether it could only cut at a word (no whole sentence to fall back to). */

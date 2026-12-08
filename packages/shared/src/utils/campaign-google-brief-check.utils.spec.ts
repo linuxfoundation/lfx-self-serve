@@ -50,6 +50,7 @@ describe('fitGoogleDescriptions (B2, B10, #6794)', () => {
     ['leaves lines that fit alone', [whole, 'Network with experts. Register'], [whole, 'Network with experts. Register']],
     ['drops empty, blank and non-string entries without counting them', ['', ' ', null, 42, wordCut, whole], [cut, whole]],
     ['does not count a repeat toward the minimum', [whole, wordCut, whole.toUpperCase()], [whole, cut, whole.toUpperCase()]],
+    ['counts a line broken over two lines as a repeat, as the Implement tab folds it', ['Register now.', 'Register\nnow.', wordCut], ['Register now.', 'Register now.', cut]],
   ])('%s', (_name, lines, expected) => {
     expect(fit(lines)).toEqual(expected);
   });
@@ -67,10 +68,10 @@ describe('fitGoogleDescriptions (B2, B10, #6794)', () => {
       ],
       ['keeps a cut line before an unusable wrong-date one', [wordCut, 'Early bird ends Jul 15.', whole], 2, [cut, whole]],
       [
-        'repairs a cut line that names a wrong date when nothing else is left',
+        'repairs a cut line that names a wrong date when nothing else is left, fitting it again once the date is gone',
         ['Meet maintainers on Aug 27 and explore cloud native, AI and platform engineering talks today'],
         1,
-        ['Meet maintainers and explore cloud native, AI'],
+        ['Meet maintainers and explore cloud native, AI and platform'],
       ],
     ])('%s', (_name, lines, minLines, expected) => {
       expect(dated(lines, minLines, 60)).toEqual(expected);
