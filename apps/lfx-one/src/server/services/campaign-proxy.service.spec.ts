@@ -959,6 +959,73 @@ describe('CampaignProxyService Google extensions', () => {
     ]);
   });
 
+  it('fills up to six from the page’s own links to the standard attendee pages when the extracted keys give fewer (#6835 B7)', async () => {
+    const event = 'https://events.example.com/kubecon-eu-2026';
+    const fill = [
+      `${event}/program/schedule-at-a-glance/`,
+      `${event}/attend/scholarships-travel-funding/`,
+      `${event}/attend/convince-your-boss/`,
+      `${event}/attend/visa-request/`,
+      `${event}/attend/see-whos-attending/`,
+      'https://events.example.com/kubecon-na-2026/program/keynote-speakers/',
+    ];
+    const html = `<html><body>${[AGENDA_URL, SPEAKERS_URL, ...fill].map((href) => `<a href="${href}">link</a>`).join('')}</body></html>`;
+    stubStream({ html });
+
+    const events = await drain(
+      service.streamBrief(req, { url: event, platforms: ['google-ads'] }, new AbortController().signal) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    // The two extracted keys first, then four of the page's own attendee pages; never another event's page.
+    expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([
+      { text: 'View the Agenda', finalUrl: AGENDA_URL },
+      { text: 'Featured Speakers', finalUrl: SPEAKERS_URL },
+      { text: 'View the Schedule', finalUrl: fill[0] },
+      { text: 'Scholarships & Funding', finalUrl: fill[1] },
+      { text: 'Convince Your Boss', finalUrl: fill[2] },
+      { text: 'Who Attends', finalUrl: fill[4] },
+    ]);
+  });
+
+  it('skips a filled page that repeats a drafted destination or label, and never fills an education brief (#6835 B7)', async () => {
+    const event = 'https://events.example.com/kubecon-eu-2026';
+    // Each guard has a case only it catches. The keyed agenda is a fragment of the schedule page the fill table also
+    // matches: a different href and label, the same destination. The keyed co-located page is one the fill table does
+    // not match, and the overview it does match is a different destination with the same label.
+    const links = { agenda_url: `${event}/program/schedule#day-one`, colocated_url: `${event}/co-located-events/schedule/` };
+    const linked = [links.agenda_url, `${event}/program/schedule/`, links.colocated_url, `${event}/co-located-events/`, `${event}/attend/visa-request/`];
+    const html = `<html><body>${linked.map((href) => `<a href="${href}">link</a>`).join('')}</body></html>`;
+    const answer = JSON.stringify({
+      ...JSON.parse(payload),
+      speakers_url: null,
+      venue_url: null,
+      attend_url: null,
+      pricing_url: null,
+      faq_url: null,
+      ...links,
+    });
+    const texts = async (programType?: 'education'): Promise<string[]> => {
+      stubStream({ payload: answer, html });
+      const events = await drain(
+        service.streamBrief(
+          req,
+          { url: event, platforms: ['google-ads'], ...(programType && { programType }) },
+          new AbortController().signal
+        ) as AsyncGenerator<{
+          type: string;
+          data: unknown;
+        }>
+      );
+      return ((events.find((e) => e.type === 'sitelinks')?.data ?? []) as { text: string }[]).map((s) => s.text);
+    };
+
+    expect(await texts()).toEqual(['View the Agenda', 'Co-located Events', 'Visa Letters']);
+    expect(await texts('education')).toEqual(['Course Outline']);
+  });
+
   it('drops a sitelink that is the ad’s own registration page, one the page does not link, and a call for papers under another key (#6512, #6736)', async () => {
     const registration = 'https://events.example.com/register/';
     const links = {

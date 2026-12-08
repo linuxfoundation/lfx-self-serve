@@ -11,6 +11,7 @@ import {
 } from '../constants/campaign.constants';
 import {
   carriesBriefExtensionEdits,
+  googleBriefFillSitelinkCandidates,
   googleStructuredSnippetFromInput,
   isOffGoalSitelinkUrl,
   restoreGoogleStructuredSnippets,
@@ -193,5 +194,46 @@ describe('carriesBriefExtensionEdits (B9)', () => {
     ['no draft list', ['Gen'], ['Gen'], undefined, false],
   ])('%s', (_label, brief, generated, draft, expected) => {
     expect(carriesBriefExtensionEdits(brief, generated, draft, same)).toBe(expected);
+  });
+});
+
+describe('googleBriefFillSitelinkCandidates (#6835, B7)', () => {
+  const EVENT = 'https://events.example.com/kubecon-eu/';
+  const at = (path: string): string => `${EVENT}${path}`;
+
+  it('fills from the event page’s own links to the standard attendee pages, in the table’s order', () => {
+    const hrefs = [
+      at('attend/visa-request/'),
+      at('attend/convince-your-boss/'),
+      at('program/schedule-at-a-glance/'),
+      at('attend/scholarships-travel-funding/'),
+      at('co-located-events/about-co-located-events/'),
+      at('register/'),
+      at('sponsor/'),
+    ];
+    expect(googleBriefFillSitelinkCandidates(hrefs, EVENT)).toEqual([
+      { text: 'View the Schedule', finalUrl: at('program/schedule-at-a-glance/') },
+      { text: 'Co-located Events', finalUrl: at('co-located-events/about-co-located-events/') },
+      { text: 'Scholarships & Funding', finalUrl: at('attend/scholarships-travel-funding/') },
+      { text: 'Convince Your Boss', finalUrl: at('attend/convince-your-boss/') },
+      { text: 'Visa Letters', finalUrl: at('attend/visa-request/') },
+    ]);
+  });
+
+  it.each([
+    ['another event on the same host', 'https://events.example.com/kubecon-na/program/schedule/'],
+    ['another host', 'https://other.example.com/kubecon-eu/program/schedule/'],
+    ['one session of the schedule (a query)', at('program/schedule/?id=42')],
+    ['a section of a page (a fragment)', at('program/schedule/#day-2')],
+    ['a page not in the table', at('attend/code-of-conduct/')],
+    ['a link that does not parse', 'not a url'],
+  ])('leaves out %s', (_label, href) => {
+    expect(googleBriefFillSitelinkCandidates([href], EVENT)).toEqual([]);
+  });
+
+  it('scopes to the event page’s path with or without its trailing slash, and offers nothing for a page that does not parse', () => {
+    const schedule = at('program/schedule/');
+    expect(googleBriefFillSitelinkCandidates([schedule], 'https://events.example.com/kubecon-eu')).toEqual([{ text: 'View the Schedule', finalUrl: schedule }]);
+    expect(googleBriefFillSitelinkCandidates([schedule], 'not a url')).toEqual([]);
   });
 });

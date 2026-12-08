@@ -25,6 +25,7 @@ import {
   GOOGLE_BRIEF_TARGETING_LIMITS,
   GOOGLE_SHARED_CALLS_TO_ACTION,
   googleAdsBoundExtensionText,
+  googleAdsToLower,
   googleAdsTrimSpace,
   isGoogleAdsServableUrl,
   JOB_LOST_MESSAGE,
@@ -59,7 +60,12 @@ import {
   googleBriefCopyKeys,
   withoutUnplannedGoogleCopy,
 } from '@lfx-one/shared/utils/campaign-google-brief-types.utils';
-import { isOffGoalSitelinkUrl, shapeGoogleCallouts, shapeGoogleStructuredSnippets } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
+import {
+  googleBriefFillSitelinkCandidates,
+  isOffGoalSitelinkUrl,
+  shapeGoogleCallouts,
+  shapeGoogleStructuredSnippets,
+} from '@lfx-one/shared/utils/campaign-google-extensions.utils';
 import { googleAdsTextWeight } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 import { keywordsForCampaignGoal, negativeKeywordsWithoutYears } from '@lfx-one/shared/utils/campaign-search-keywords.utils';
 import { campaignNameRegion } from '@lfx-one/shared/utils/campaign-google-name.utils';
@@ -2192,7 +2198,7 @@ export class CampaignProxyService {
       // The ad's own destination, so no sitelink repeats it (#6512): an event's fees are often on its
       // registration page.
       const registrationUrl = eventDetails ? resolveRegistrationUrl(eventDetails['registration_url'], pageLinks, pageBaseUrl) : '';
-      const sitelinks = buildSitelinksFromPage(eventDetails, pageLinks, pageBaseUrl, body.programType, registrationUrl);
+      const sitelinks = buildSitelinksFromPage(eventDetails, pageLinks, pageBaseUrl, body.programType, registrationUrl, pageUrl);
       if (sitelinks.length > 0) {
         yield { type: 'sitelinks', data: sitelinks };
       }
@@ -3305,6 +3311,12 @@ function sitelinkDestinationKey(url: string): string {
  * there. A sponsorship, call-for-papers or volunteer page is left out by its path
  * ({@link isOffGoalSitelinkUrl}), whichever key it was extracted under.
  *
+ * When the extracted keys give fewer than six, an events brief fills the rest from the page's own links to the
+ * standard attendee pages (`googleBriefFillSitelinkCandidates`, #6835): the schedule, keynotes, tracks, scholarships
+ * and the like, each with a fixed label, below the path of `pageUrl`, the page that was fetched. Those are links the page really carries too, put through every check below,
+ * and skipped when they repeat a drafted destination or label. A save-the-date page links none of them, so it still
+ * drafts fewer than six rather than any URL nobody has seen.
+ *
  * An entry whose destination is past {@link GOOGLE_ADS_MAX_FINAL_URL_BYTES}, or that
  * {@link isGoogleAdsServableUrl} refuses, is dropped on the same terms, for the reason the editor's
  * add-guard and the controller's dispatch check exist: a chip the operator can neither have typed
@@ -3315,18 +3327,22 @@ function buildSitelinksFromPage(
   pageLinks: Map<string, string>,
   pageBaseUrl: string,
   programType?: CampaignProgramType,
-  registrationUrl = ''
+  registrationUrl = '',
+  pageUrl = ''
 ): CampaignSitelink[] {
   if (!eventDetails) return [];
   const sources = programType === 'education' ? SITELINK_SOURCES_EDUCATION : SITELINK_SOURCES_EVENTS;
   const sitelinks: CampaignSitelink[] = [];
   const seen = new Set<string>();
+  // Destinations and labels already drafted, for the fill below: a filled page can be spelled differently from a keyed
+  // one (a trailing slash), and Google refuses two sitelinks with the same text.
+  const seenDestinations = new Set<string>();
+  const seenTexts = new Set<string>();
   // The ad's own destination, which is why `registration_url` is not a source: a key that resolves to
   // the same page, as `pricing_url` often does, is dropped too (#6512).
   const registration = sitelinkDestinationKey(registrationUrl);
-  for (const source of sources) {
-    const finalUrl = verifyPageLink(eventDetails[source.key], pageLinks, pageBaseUrl);
-    if (!finalUrl) continue;
+  const add = (finalUrl: string, label: string, filled: boolean): void => {
+    if (filled && (seenDestinations.has(sitelinkDestinationKey(finalUrl)) || seenTexts.has(googleAdsToLower(label)))) return;
     // Being a real href on the event's own page is not the same as being a destination Google will
     // serve. `verifyPageLink` answers provenance and nothing more.
     //
@@ -3341,17 +3357,17 @@ function buildSitelinksFromPage(
     // The whole predicate is applied rather than the flaw test alone, because which parts are
     // already guaranteed is a fact about `verifyPageLink`'s internals, and a guard that silently
     // depends on them breaks the day they change.
-    if (!isGoogleAdsServableUrl(finalUrl)) continue;
+    if (!isGoogleAdsServableUrl(finalUrl)) return;
     // A sponsor, call-for-papers or volunteer page is left out by its path too (#6736, B7), so a page
     // the extraction step filed under an on-goal key ("speakers" for a speaker-submission form) is not drafted.
-    if (isOffGoalSitelinkUrl(finalUrl)) continue;
+    if (isOffGoalSitelinkUrl(finalUrl)) return;
     // One page can legitimately answer two of these keys with the same href — a combined
     // "attend" page serving as both venue and agenda is common. Google refuses duplicate
     // sitelink TEXT, not duplicate destinations, so this is about the operator's list rather
     // than upstream: two rows they must read twice to tell apart, one of them mislabelled.
-    if (seen.has(finalUrl)) continue;
+    if (seen.has(finalUrl)) return;
     seen.add(finalUrl);
-    if (registration !== '' && sitelinkDestinationKey(finalUrl) === registration) continue;
+    if (registration !== '' && sitelinkDestinationKey(finalUrl) === registration) return;
     // The same byte cap the other four places enforce, applied here because this is the one path
     // into the editor that bypasses the editor. `addGoogleSitelink` refuses an over-long URL the
     // operator types, the controller refuses the create, and the brief-restore path drops a stored
@@ -3359,11 +3375,26 @@ function buildSitelinksFromPage(
     // have typed and cannot submit. A page href really can run past it — a registration link
     // carrying a long tracking query is the realistic shape. Bytes, not runes: the limit is
     // Google's and it counts the encoded URL.
-    if (SITELINK_URL_ENCODER.encode(finalUrl).length > GOOGLE_ADS_MAX_FINAL_URL_BYTES) continue;
-    const text = googleAdsBoundExtensionText(source.text, GOOGLE_ADS_MAX_SITELINK_TEXT_RUNES);
-    if (!text) continue;
+    if (SITELINK_URL_ENCODER.encode(finalUrl).length > GOOGLE_ADS_MAX_FINAL_URL_BYTES) return;
+    const text = googleAdsBoundExtensionText(label, GOOGLE_ADS_MAX_SITELINK_TEXT_RUNES);
+    if (!text) return;
     sitelinks.push({ text, finalUrl });
-    if (sitelinks.length === GOOGLE_BRIEF_SITELINK_COUNT) break;
+    seenDestinations.add(sitelinkDestinationKey(finalUrl));
+    seenTexts.add(googleAdsToLower(text));
+  };
+  for (const source of sources) {
+    const finalUrl = verifyPageLink(eventDetails[source.key], pageLinks, pageBaseUrl);
+    if (finalUrl) add(finalUrl, source.text, false);
+    if (sitelinks.length === GOOGLE_BRIEF_SITELINK_COUNT) return sitelinks;
+  }
+  // Fewer than six from the extracted keys (#6835, B7): fill from the page's own links to the standard attendee pages.
+  // Events only, because the fill table's labels describe an event's pages, not a course's.
+  if (programType !== 'education') {
+    // Scoped to the page that was fetched, not its `<base href>`, which can point anywhere the page likes.
+    for (const candidate of googleBriefFillSitelinkCandidates(pageLinks.values(), pageUrl)) {
+      add(candidate.finalUrl, candidate.text, true);
+      if (sitelinks.length === GOOGLE_BRIEF_SITELINK_COUNT) break;
+    }
   }
   return sitelinks;
 }

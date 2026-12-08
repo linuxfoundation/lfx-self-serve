@@ -6091,6 +6091,16 @@ export interface CampaignSitelink {
 }
 
 /**
+ * One attendee page a brief may fill a sitelink from when the extracted page keys give fewer than six (#6835, Google Ads
+ * reviewer B7): the page's path below the event's own path, and the fixed label it is given.
+ */
+export interface GoogleBriefFillSitelinkPage {
+  /** Matched against the link's path below the event page's path, with no leading or trailing slash. */
+  path: RegExp;
+  text: string;
+}
+
+/**
  * One Google structured snippet: a header and the list of things it enumerates, rendered under the
  * text ad as a single "Header: value, value, value" line.
  *
