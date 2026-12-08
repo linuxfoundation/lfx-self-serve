@@ -83,6 +83,7 @@ const RESTORED_EXPENSES = {
 };
 
 interface ConnectState {
+  onEventSelected(event: MyEvent | null): void;
   selectedEvent: { set(event: MyEvent): void };
   aboutMeData: { set(aboutMe: TravelFundAboutMe): void };
   expensesReached: { set(reached: boolean): void };
@@ -141,6 +142,19 @@ describe('TravelFundApplicationDialogComponent', () => {
 
     expect(communityForm(fixture)).toBe(form);
     expect(communityForm(fixture)?.form.getRawValue()).toMatchObject({ name: 'Example Meetup', city: 'Example City' });
+  });
+
+  it("routes the event picker's choice through onEventSelected, which clears Expenses on a switch", async () => {
+    const fixture = await render();
+    const dialog = fixture.componentInstance;
+    const state = dialog as unknown as { expensesReached: { set(reached: boolean): void; (): boolean } };
+    dialog.onEventSelected({ ...COMMUNITY_EVENT, id: 'sf-1', isCommunityEvent: false });
+    state.expensesReached.set(true);
+    fixture.detectChanges();
+
+    fixture.debugElement.query((el) => el.name === 'lfx-event-selection').triggerEventHandler('selectedEventChange', { ...COMMUNITY_EVENT, id: 'sf-2' });
+
+    expect(state.expensesReached()).toBe(false);
   });
 
   it('hides the community event section for a regular event', async () => {
@@ -293,6 +307,46 @@ describe('TravelFundApplicationDialogComponent', () => {
       expect(saved).toMatchObject({ eventId: 'sf-2' });
       expect(saved.expenses).toBeUndefined();
       expect((dialog as unknown as { restoredExpenses(): unknown }).restoredExpenses()).toBeNull();
+    });
+
+    it("clears the Expenses step when the applicant switches to another event, so its costs don't follow", async () => {
+      const dialog = await connectAfterRestore((state) => {
+        state.expensesReached.set(true);
+        state.expensesData.set({ ...RESTORED_EXPENSES, airfareCost: 250, estimatedTotal: 550 });
+        state.onEventSelected({ ...COMMUNITY_EVENT, id: 'sf-2', isCommunityEvent: false });
+      });
+      const state = dialog as unknown as { expensesReached(): boolean; expensesData(): unknown };
+
+      const saved = JSON.parse(sessionStorage.getItem(TRAVEL_FUND_PENDING_APPLICATION_KEY) ?? 'null') as TravelFundPendingApplication;
+      expect(saved).toMatchObject({ eventId: 'sf-2' });
+      expect(saved.expenses).toBeUndefined();
+      expect(state.expensesReached()).toBe(false);
+      expect(state.expensesData()).toBeNull();
+    });
+
+    it('brings the restored costs back when the applicant switches back to the event they were saved for', async () => {
+      await connectAfterRestore((state) => {
+        state.onEventSelected({ ...COMMUNITY_EVENT, id: 'sf-2', isCommunityEvent: false });
+        // Expenses opened for the other event starts at zero.
+        state.expensesReached.set(true);
+        state.expensesData.set({ ...RESTORED_EXPENSES, airfareCost: 0, hotelCost: 0, estimatedTotal: 0 });
+        state.onEventSelected({ ...COMMUNITY_EVENT, id: 'sf-1', isCommunityEvent: false });
+      });
+
+      const saved = JSON.parse(sessionStorage.getItem(TRAVEL_FUND_PENDING_APPLICATION_KEY) ?? 'null') as TravelFundPendingApplication;
+      expect(saved).toMatchObject({ eventId: 'sf-1', expenses: RESTORED_EXPENSES });
+    });
+
+    it('keeps the entered expenses when the same event is picked again', async () => {
+      const edited = { ...RESTORED_EXPENSES, airfareCost: 250, estimatedTotal: 550 };
+      await connectAfterRestore((state) => {
+        state.expensesReached.set(true);
+        state.expensesData.set(edited);
+        state.onEventSelected({ ...COMMUNITY_EVENT, id: 'sf-1', isCommunityEvent: false });
+      });
+
+      const saved = JSON.parse(sessionStorage.getItem(TRAVEL_FUND_PENDING_APPLICATION_KEY) ?? 'null') as TravelFundPendingApplication;
+      expect(saved.expenses).toEqual(edited);
     });
 
     it('saves the edited expenses, not the restored copy, once the applicant has reached Expenses again', async () => {

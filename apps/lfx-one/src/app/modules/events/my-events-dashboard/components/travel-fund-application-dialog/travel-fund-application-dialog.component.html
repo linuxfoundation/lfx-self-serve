@@ -23,7 +23,7 @@
             <span class="sr-only">Loading event...</span>
           </div>
         } @else {
-          <lfx-event-selection [(selectedEvent)]="selectedEvent" requestType="travel-fund" />
+          <lfx-event-selection [selectedEvent]="selectedEvent()" (selectedEventChange)="onEventSelected($event)" requestType="travel-fund" />
         }
       } @else if (step() === 'terms') {
         <lfx-travel-fund-terms />

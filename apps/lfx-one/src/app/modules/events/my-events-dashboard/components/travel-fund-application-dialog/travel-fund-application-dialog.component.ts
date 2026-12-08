@@ -157,6 +157,20 @@ export class TravelFundApplicationDialogComponent {
     }
   }
 
+  /**
+   * The applicant picked an event. Costs belong to one event, so a switch to a different event clears the Expenses
+   * step: it opens fresh next time, from the restored costs only if they were saved for that event.
+   */
+  public onEventSelected(event: MyEvent | null): void {
+    const previousId = this.selectedEvent()?.id;
+    if (previousId && event?.id !== previousId) {
+      this.expensesReached.set(false);
+      this.expensesData.set(null);
+      this.expensesFormValid.set(true);
+    }
+    this.selectedEvent.set(event);
+  }
+
   public onPreviousStep(): void {
     const currentIndex = TRAVEL_FUND_STEP_ORDER.indexOf(this.step());
     if (currentIndex > 0) {
