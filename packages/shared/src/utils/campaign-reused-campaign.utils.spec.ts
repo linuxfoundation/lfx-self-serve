@@ -32,11 +32,11 @@ describe('campaignReusedCampaignNote', () => {
       `First created 3 Dec 2026. It is paused. Its budget is 194.17 a day, in the ad account's currency. ${SETTINGS}`
     );
     expect(campaignReusedCampaignNote('microsoft-ads', '111', campaigns)).toBe(
-      `First created 1 Jan 2025. It is running. Its budget is 50.00 a day, in the ad account's currency. ${SETTINGS}`
+      `First created 1 Jan 2025. It is running. Its budget is 50 a day, in the ad account's currency. ${SETTINGS}`
     );
     const lifetime = [{ platform: 'google-ads', platform_campaign_id: '555', status: 'paused', budget_amount: 20000, budget_type: 'lifetime' }];
     expect(campaignReusedCampaignNote('google-ads', '555', lifetime)).toBe(
-      `It is paused. Its budget is 20,000.00 in total, in the ad account's currency. ${SETTINGS}`
+      `It is paused. Its budget is 20,000 in total, in the ad account's currency. ${SETTINGS}`
     );
   });
 
@@ -44,7 +44,7 @@ describe('campaignReusedCampaignNote', () => {
     [
       'a provisioning status',
       { status: 'created_degraded', budget_amount: 10, budget_type: 'daily' },
-      `Its budget is 10.00 a day, in the ad account's currency. ${SETTINGS}`,
+      `Its budget is 10 a day, in the ad account's currency. ${SETTINGS}`,
     ],
     ['an unknown status', { status: 'toString' }, SETTINGS],
     ['an amount without a pacing', { budget_amount: 10 }, SETTINGS],

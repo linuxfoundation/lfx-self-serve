@@ -1,13 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CampaignReusedNoteSource } from '../interfaces/campaign.interface';
+import { CampaignBudgetType, CampaignReusedNoteSource } from '../interfaces/campaign.interface';
 
 /** The run states campaign-service's status toggle writes (`CampaignRunActive`/`CampaignRunPaused`), as the note words them. */
 const RUN_STATE_WORDS: Readonly<Record<string, string>> = { active: 'running', paused: 'paused' };
 
 /** The budget pacings campaign-service records, as the note words them. */
-const BUDGET_PACING_WORDS: Readonly<Record<string, string>> = { daily: 'a day', lifetime: 'in total' };
+const BUDGET_PACING_WORDS: Readonly<Record<CampaignBudgetType, string>> = { daily: 'a day', lifetime: 'in total' };
 
 /**
  * What the Implement tab says under a campaign that campaign-service returned instead of creating
@@ -24,7 +24,7 @@ const BUDGET_PACING_WORDS: Readonly<Record<string, string>> = { daily: 'a day', 
  * the date when it is missing or unreadable; the run state unless the toggle recorded one
  * (`created` and the other provisioning states say nothing about delivery); and the budget unless
  * campaign-service indexed a positive amount with a known pacing (from v1.0.49). The amount carries
- * no currency symbol, because it is in the ad account's own currency.
+ * no currency symbol, because it is in the ad account's own currency, and no decimals when whole.
  */
 export function campaignReusedCampaignNote(platform: string, campaignId: string | undefined, campaigns: readonly CampaignReusedNoteSource[] | null): string {
   const campaign = campaignId ? campaigns?.find((entry) => entry.platform === platform && entry.platform_campaign_id === campaignId) : undefined;
@@ -49,8 +49,10 @@ function reusedRunStateFact(status: string | undefined): string {
 }
 
 function reusedBudgetFact(amount: number | undefined, type: string | undefined): string {
-  const pacing = type !== undefined && Object.hasOwn(BUDGET_PACING_WORDS, type) ? BUDGET_PACING_WORDS[type] : undefined;
+  const pacing = type !== undefined && Object.hasOwn(BUDGET_PACING_WORDS, type) ? BUDGET_PACING_WORDS[type as CampaignBudgetType] : undefined;
   if (pacing === undefined || typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return '';
-  const shown = amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // Whole amounts without decimals, so a zero-decimal currency such as JPY does not read "5,000.00".
+  const decimals = Number.isInteger(amount) ? 0 : 2;
+  const shown = amount.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
   return `Its budget is ${shown} ${pacing}, in the ad account's currency.`;
 }

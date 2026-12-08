@@ -8993,6 +8993,9 @@ export interface CampaignIndexDoc {
   created_at?: string;
 }
 
+/** The brief-campaign index fields `campaignReusedCampaignNote` reads to describe a campaign a create handed back (#6833). */
+export type CampaignReusedNoteSource = Pick<CampaignIndexDoc, 'platform' | 'platform_campaign_id' | 'created_at' | 'status' | 'budget_amount' | 'budget_type'>;
+
 /**
  * The labels that tell a brief's several campaigns on one platform apart, as display text: the Google
  * channel, funnel stage, tactic and created date. Each is "—" when the index does not record it (a
@@ -10600,9 +10603,6 @@ export interface CampaignBiddingControlView {
 // ---------------------------------------------------------------------------
 // Campaign Budget Change
 // ---------------------------------------------------------------------------
-
-/** The brief-campaign index fields `campaignReusedCampaignNote` reads to describe a campaign a create handed back (#6833). */
-export type CampaignReusedNoteSource = Pick<CampaignIndexDoc, 'platform' | 'platform_campaign_id' | 'created_at' | 'status' | 'budget_amount' | 'budget_type'>;
 
 /**
  * The pacing a budget amount is expressed in. Mirrors the `budget_type` enum of campaign-service's
