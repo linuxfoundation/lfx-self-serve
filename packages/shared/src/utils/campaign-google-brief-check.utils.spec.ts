@@ -325,6 +325,7 @@ describe('event name in Demand Gen headlines (B3)', () => {
     ['Open Nexus India Featuring: AGNTSummit + KubeCon + CloudNativeCon + Open Source Summit + PyTorch Conference', 30, 'Open Nexus India'],
     ['Open Nexus India Featuring: AGNTSummit + KubeCon', 30, 'Open Nexus India'],
     ['Open Nexus India feat.: AGNTSummit + KubeCon', 30, 'Open Nexus India'],
+    ['Open Nexus India Featuring: AGNTSummit + PyTorch Conference India', 30, 'Open Nexus India'],
   ])('googleEventNameHeadline(%s, %i) → %s', (name, width, expected) => {
     expect(googleEventNameHeadline(name, width)).toBe(expected);
   });

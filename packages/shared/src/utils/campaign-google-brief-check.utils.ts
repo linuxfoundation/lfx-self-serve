@@ -411,7 +411,7 @@ function words(text: string): string {
 const YEAR_SUFFIX = / (?:19|20)\d{2}$/u;
 /** "+", "|", a dash or a colon set off by spaces, a pipe however spaced, or a colon ending a word ("Featuring: AGNTSummit", #6821). */
 const NAME_SEPARATOR = / [+|:–—-] | ?\| ?|: /u;
-/** A joining word left at the end of a name's leading part once the rest is split off ("Open Nexus India Featuring", #6821). */
+/** A joining word left at the end of a part of a name once the rest is split off ("Open Nexus India Featuring", #6821). */
 const DANGLING_JOIN = / (?:featuring|feat\.?|ft\.?|with|and|&)$/iu;
 /** Where an event runs, at the end of its name ("Open Source Summit North America"). */
 const REGION_SUFFIX =
@@ -478,7 +478,9 @@ export function googleHeadlineNamesEvent(line: string, name: string | null | und
  */
 export function googleEventNameHeadline(name: string | null | undefined, maxWidth: number, charWidth: CharWidth = (char) => char.length): string {
   if (typeof name !== 'string' || name.trim() === '') return '';
-  const { full, noYear, base, region, year } = nameParts(name);
+  const { full, noYear, base, region: nameRegion, year } = nameParts(name);
+  // A leading part that already ends in the region ("Open Nexus India Featuring: … India") gets it once (#6821).
+  const region = nameRegion !== '' && !base.toLowerCase().endsWith(nameRegion.toLowerCase()) ? nameRegion : '';
   const join = (...parts: string[]): string => parts.filter((part) => part !== '').join(' ');
   const leading = base.split(' ');
   const shorter = leading.slice(3).map((_word, dropped) => leading.slice(0, leading.length - 1 - dropped).join(' '));
