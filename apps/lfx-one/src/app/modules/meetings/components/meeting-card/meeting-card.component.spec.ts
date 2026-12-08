@@ -1395,11 +1395,23 @@ describe('MeetingCardComponent — add myself', () => {
     expect(row?.querySelector('[data-testid="add-myself-button"]')?.textContent).toContain('Add Myself');
     expect(card.querySelector('[data-testid="leave-meeting-button"]')).toBeNull();
     expect(card.querySelector('[data-testid="resend-invite-button"]')).toBeNull();
+    // Organizers of an upcoming meeting can message its guests (#6840); the icon button carries its name.
+    expect(card.querySelector('[data-testid="message-guests-button"]')?.getAttribute('aria-label')).toBe('Message guests');
     fixture.componentInstance.addMyself();
     fixture.detectChanges();
     const syncing = card.querySelector('[data-testid="self-invite-syncing"]');
     expect(syncing?.getAttribute('role')).toBe('status');
     expect(syncing?.textContent).toContain('Your invitation is saved');
+  });
+
+  it.each([
+    ['an organizer of an upcoming meeting', ORGANIZER, {}, true],
+    ['a past meeting', ORGANIZER, { past: true }, false],
+    ['a guest', { ...ORGANIZER, organizer: false } as Meeting, {}, false],
+  ])('offers Message guests (#6840) to %s: %s', async (_, meeting, options, expected) => {
+    const component = await mount(meeting, options);
+
+    expect(component.canMessageGuests()).toBe(expected);
   });
 
   it('offers the action to a signed-in organizer of an upcoming meeting who is not a guest', async () => {

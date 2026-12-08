@@ -755,6 +755,7 @@ describe('MeetingJoinComponent', () => {
 
     interface OccurrenceActions {
       canManageOccurrence: () => boolean;
+      canMessageGuests: () => boolean;
       rescheduleCurrentOccurrence: () => void;
       cancelCurrentOccurrence: () => void;
     }
@@ -798,6 +799,25 @@ describe('MeetingJoinComponent', () => {
       const { component } = await mountWithDialog();
 
       expect(component.canManageOccurrence()).toBe(false);
+    });
+
+    it.each([
+      ['a recurring meeting', () => useRecurring(), true],
+      ['a one-time meeting', () => undefined, true],
+      ['a non-organizer', () => useRecurring({ organizer: false }), false],
+      [
+        'an anonymous viewer',
+        () => {
+          useRecurring();
+          authenticated.set(false);
+        },
+        false,
+      ],
+    ])('offers Message Guests and Resend Invites (#6840) for %s: %s', async (_label, arrange, expected) => {
+      arrange();
+      const { component } = await mountWithDialog();
+
+      expect(component.canMessageGuests()).toBe(expected);
     });
 
     it('caps the occurrence dialog at the composer maximum duration', async () => {

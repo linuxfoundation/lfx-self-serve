@@ -25,6 +25,7 @@ import {
   buildJoinUrlWithParams,
   buildOccurrenceNavTimeline,
   canJoinMeeting,
+  canMessageMeetingGuests,
   DEFAULT_EARLY_JOIN_TIME,
   DEFAULT_MEETING_TYPE_CONFIG,
   getActiveOccurrences,
@@ -127,6 +128,8 @@ import { GuestFormComponent } from '../components/guest-form/guest-form.componen
 import { AttachmentScopeBadgeComponent } from '../components/attachment-scope-badge/attachment-scope-badge.component';
 import { HostKeyPanelComponent } from '../components/host-key-panel/host-key-panel.component';
 import { MeetingMaterialsDrawerComponent } from '../components/meeting-materials-drawer/meeting-materials-drawer.component';
+import { MeetingMessageDrawerComponent } from '../components/meeting-message-drawer/meeting-message-drawer.component';
+import { MeetingResendInvitesDrawerComponent } from '../components/meeting-resend-invites-drawer/meeting-resend-invites-drawer.component';
 import { MeetingRsvpDetailsComponent } from '../components/meeting-rsvp-details/meeting-rsvp-details.component';
 import { PublicRegistrationModalComponent } from '../components/public-registration-modal/public-registration-modal.component';
 import { RescheduleOccurrenceDialogComponent } from '../components/reschedule-occurrence-dialog/reschedule-occurrence-dialog.component';
@@ -161,6 +164,8 @@ import { MeetingPageDataService } from '../services/meeting-page-data.service';
     FileTypeDisplayPipe,
     DynamicDialogModule,
     MeetingMaterialsDrawerComponent,
+    MeetingMessageDrawerComponent,
+    MeetingResendInvitesDrawerComponent,
     AttachmentScopeBadgeComponent,
     ImpersonationBannerComponent,
   ],
@@ -257,7 +262,9 @@ export class MeetingJoinComponent implements OnInit {
   // The project whose public calendar feed Subscribe opens.
   protected readonly calendarProjectUid: Signal<string> = computed(() => this.project()?.uid || this.meeting()?.project_uid || '');
   // The bar yields to full-screen overlays (the guests drawer covers the viewport) and the materials drawer.
-  protected readonly stickyBarSuppressed: Signal<boolean> = computed(() => this.showRegistrants() || this.materialsDrawerVisible());
+  protected readonly stickyBarSuppressed: Signal<boolean> = computed(
+    () => this.showRegistrants() || this.materialsDrawerVisible() || this.messageDrawerVisible() || this.resendDrawerVisible()
+  );
   // "Join opens 11:50 AM", in the viewer's zone; the date is added when the window opens on a different day. Waits for the zone
   // (resolved after first render) so server and client markup agree.
   protected readonly joinUnlockLabel: Signal<string> = this.initJoinUnlockLabel();
@@ -266,11 +273,14 @@ export class MeetingJoinComponent implements OnInit {
   // newly-added rows (see additionalRegistrantsCount computed below).
   private optimisticAdditional = signal(0);
   public materialsDrawerVisible = signal(false);
+  public messageDrawerVisible = signal(false);
+  public resendDrawerVisible = signal(false);
   protected showAllFiles = signal(false);
   // Single gate for the host-key callout: BFF authorized (can_view_host_key + key sent) and inside the
   // 70-min pre / 40-min post window applied server-side. The frontend trusts the BFF's flag directly.
   protected readonly hostKeyVisible: Signal<boolean> = computed(() => isHostKeyVisible(this.meeting()));
   protected readonly canManageOccurrence: Signal<boolean> = this.initCanManageOccurrence();
+  protected readonly canMessageGuests: Signal<boolean> = this.initCanMessageGuests();
   protected visibleFiles = computed(() => (this.showAllFiles() ? this.materialFiles() : this.materialFiles().slice(0, 5)));
   protected hasMoreFiles = computed(() => this.materialFiles().length > 5);
   // Authoritative "view as past" flag derived from the hyphenated occurrence ID URL pattern —
@@ -1136,6 +1146,16 @@ export class MeetingJoinComponent implements OnInit {
         !this.isPastMeeting() &&
         !!this.currentOccurrence()
     );
+  }
+
+  /** Organizers message or bulk-resend to the guests of an upcoming meeting whose shown date is not cancelled (#6840). */
+  private initCanMessageGuests(): Signal<boolean> {
+    return computed(() => {
+      const meeting = this.meeting();
+      return (
+        this.authenticated() && !!meeting && !this.loadedViaPastMeetingId() && canMessageMeetingGuests(meeting, this.currentOccurrence(), this.isPastMeeting())
+      );
+    });
   }
 
   /**

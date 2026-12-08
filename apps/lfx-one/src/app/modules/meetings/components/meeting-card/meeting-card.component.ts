@@ -40,6 +40,7 @@ import { environment } from '@environments/environment';
 import {
   buildJoinUrlWithParams,
   canJoinMeeting,
+  canMessageMeetingGuests,
   COMMITTEE_LABEL,
   resolveMeetingBaseCount,
   DEFAULT_MEETING_TYPE_CONFIG,
@@ -127,6 +128,7 @@ import {
 import { CancelOccurrenceConfirmationComponent } from '../../components/cancel-occurrence-confirmation/cancel-occurrence-confirmation.component';
 import { AttachmentScopeBadgeComponent } from '../attachment-scope-badge/attachment-scope-badge.component';
 import { MeetingMaterialsDrawerComponent } from '../meeting-materials-drawer/meeting-materials-drawer.component';
+import { MeetingMessageDrawerComponent } from '../meeting-message-drawer/meeting-message-drawer.component';
 import { MeetingRsvpDetailsComponent } from '../../components/meeting-rsvp-details/meeting-rsvp-details.component';
 import { PublicRegistrationModalComponent } from '../../components/public-registration-modal/public-registration-modal.component';
 import { RecurringMeetingEditOptionsComponent } from '../../components/recurring-meeting-edit-options/recurring-meeting-edit-options.component';
@@ -153,6 +155,7 @@ import { RecurringMeetingEditOptionsComponent } from '../../components/recurring
     MeetingRegistrantsDisplayComponent,
     MeetingInviteeAttendeesComponent,
     MeetingMaterialsDrawerComponent,
+    MeetingMessageDrawerComponent,
     AttachmentScopeBadgeComponent,
     MeetingOrganizerComponent,
     HostKeyPopoverComponent,
@@ -262,6 +265,10 @@ export class MeetingCardComponent implements OnInit {
   public readonly canScopeToOccurrence: Signal<boolean> = computed(
     () => this.showAttachmentScopes() && canScopeAttachmentToOccurrence(this.meeting() as Meeting, this.occurrence())
   );
+  /** Organizers can message the guests of an upcoming meeting whose shown date is not cancelled (#6840). */
+  public readonly canMessageGuests: Signal<boolean> = computed(() => canMessageMeetingGuests(this.meeting() as Meeting, this.occurrence(), this.pastMeeting()));
+  public readonly messageDrawerVisible: WritableSignal<boolean> = signal(false);
+  protected readonly upcomingMeeting: Signal<Meeting> = computed(() => this.meeting() as Meeting);
   public readonly enabledFeaturesCount: Signal<number> = this.initEnabledFeaturesCount();
   public readonly meetingTypeBadge: Signal<{
     severity: TagSeverity;

@@ -16,6 +16,7 @@ import {
   OutputEmitterRef,
   Signal,
   signal,
+  untracked,
   WritableSignal,
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -26,6 +27,7 @@ import { ButtonComponent } from '@components/button/button.component';
 import { MenuComponent } from '@components/menu/menu.component';
 import { RadioButtonComponent } from '@components/radio-button/radio-button.component';
 import { SelectComponent } from '@components/select/select.component';
+import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
 import {
   CommitteeMember,
   EnrichedPastMeetingParticipant,
@@ -47,6 +49,7 @@ import {
 import {
   avatarInitials,
   buildMeetingOrganizerKeys,
+  canMessageMeetingGuests,
   compareMeetingPeopleByHostThenName,
   filterPastMeetingParticipants,
   filterUnindexedMeetingRegistrants,
@@ -76,6 +79,8 @@ import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { TooltipModule } from 'primeng/tooltip';
 import { BehaviorSubject, catchError, combineLatest, debounceTime, defer, filter, finalize, map, of, pairwise, startWith, switchMap, take, tap } from 'rxjs';
 
+import { MeetingMessageDrawerComponent } from '../meeting-message-drawer/meeting-message-drawer.component';
+import { MeetingResendInvitesDrawerComponent } from '../meeting-resend-invites-drawer/meeting-resend-invites-drawer.component';
 import { RegistrantFormComponent } from '../registrant-form/registrant-form.component';
 
 type RegistrantWithAttendance = MeetingRegistrant & {
@@ -104,6 +109,9 @@ type RegistrantWithAttendance = MeetingRegistrant & {
     SelectComponent,
     NgTemplateOutlet,
     MeetingTimePipe,
+    MeetingMessageDrawerComponent,
+    MeetingResendInvitesDrawerComponent,
+    UiCheckboxComponent,
   ],
   providers: [ConfirmationService],
   templateUrl: './meeting-registrants-display.component.html',
@@ -319,6 +327,30 @@ export class MeetingRegistrantsDisplayComponent {
   // Filtered past meeting participants based on search
   public readonly filteredPastParticipants = this.initFilteredPastParticipants();
 
+  // Guest messages and bulk invite resend (#6840): organizers of an upcoming, non-cancelled date only.
+  protected readonly canMessageGuests: Signal<boolean> = computed(
+    () => !this.pastMeeting() && this.showAddRegistrant() && canMessageMeetingGuests(this.meeting() as Meeting, this.occurrence(), this.pastMeeting())
+  );
+  /** Guests picked with the row checkboxes; cleared when the filters, the date or the drawer change. */
+  protected readonly selectedGuestUids = signal<ReadonlySet<string>>(new Set());
+  /** Saved rows the current filters show — what "Select all" selects, whether or not a section is collapsed. */
+  private readonly selectableGuestUids: Signal<string[]> = computed(() =>
+    this.filteredRegistrants()
+      .filter((registrant) => !!registrant.uid && !this.unconfirmedGuestUids().has(registrant.uid))
+      .map((registrant) => registrant.uid)
+  );
+  protected readonly allGuestsSelected: Signal<boolean> = computed(() => {
+    const selectable = this.selectableGuestUids();
+    return selectable.length > 0 && selectable.every((uid) => this.selectedGuestUids().has(uid));
+  });
+  protected readonly someGuestsSelected: Signal<boolean> = computed(() => this.selectedGuestUids().size > 0 && !this.allGuestsSelected());
+  /** The meeting as the message drawers take it; they only open for upcoming meetings. */
+  protected readonly upcomingMeeting: Signal<Meeting> = computed(() => this.meeting() as Meeting);
+  public readonly messageDrawerVisible = signal(false);
+  public readonly resendDrawerVisible = signal(false);
+  /** The guests a message or resend drawer was opened for; empty when opened for everyone. */
+  protected readonly drawerGuestUids = signal<string[]>([]);
+
   // Host-flagged people (the organizer set) derived from whichever list is active.
   private readonly resolvedHosts: Signal<MeetingHostCandidate[]> = computed(() =>
     (this.pastMeeting() ? this.pastMeetingParticipants() : this.registrants()).filter((person) => person.host)
@@ -440,6 +472,18 @@ export class MeetingRegistrantsDisplayComponent {
         this.stagedGuests.set([]);
         this.hostOverrides.set(new Map());
       });
+
+    // A selection belongs to the rows on screen: new filters, another date or a closed drawer start over.
+    effect(() => {
+      this.searchQuery();
+      this.rsvpFilter();
+      this.groupFilter();
+      this.organizerFilter();
+      // Meeting, past flag and date as one string, so a refreshed but identical meeting object keeps the selection.
+      this.selfFocusContextKey();
+      this.visible();
+      untracked(() => this.clearGuestSelection());
+    });
 
     afterRenderEffect(() => {
       const pending = this.pendingSelfFocusContext();
@@ -590,6 +634,38 @@ export class MeetingRegistrantsDisplayComponent {
   }
 
   // === Protected Methods (template helpers) ===
+  protected toggleGuestSelection(uid: string, selected: boolean): void {
+    this.selectedGuestUids.update((uids) => {
+      const next = new Set(uids);
+      if (selected) {
+        next.add(uid);
+      } else {
+        next.delete(uid);
+      }
+      return next;
+    });
+  }
+
+  protected toggleAllGuests(selected: boolean): void {
+    this.selectedGuestUids.set(selected ? new Set(this.selectableGuestUids()) : new Set());
+  }
+
+  protected clearGuestSelection(): void {
+    if (this.selectedGuestUids().size) this.selectedGuestUids.set(new Set());
+  }
+
+  /** Opens the composer for the picked guests, or for everyone when `selectedOnly` is false. */
+  protected openMessageGuests(selectedOnly: boolean): void {
+    this.drawerGuestUids.set(selectedOnly ? [...this.selectedGuestUids()] : []);
+    this.messageDrawerVisible.set(true);
+  }
+
+  /** Opens the bulk resend for the picked guests, or for everyone awaiting a response when `selectedOnly` is false. */
+  protected openResendInvites(selectedOnly: boolean): void {
+    this.drawerGuestUids.set(selectedOnly ? [...this.selectedGuestUids()] : []);
+    this.resendDrawerVisible.set(true);
+  }
+
   protected statusLabelClass(status: RegistrantAttendanceStatus): string {
     return this.statusLabelClasses[status];
   }
