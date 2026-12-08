@@ -297,3 +297,4 @@ export * from './share-kit.utils';
 export * from './event-registration-link.utils';
 export * from './campaign-google-brief-check.utils';
 export * from './campaign-google-extensions.utils';
+export * from './travel-fund-profile.utils';

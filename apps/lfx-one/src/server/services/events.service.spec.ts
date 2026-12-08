@@ -29,10 +29,12 @@ vi.mock('@lfx-one/shared/constants', async () => {
     DEFAULT_VISA_REQUEST_SORT_FIELD: 'APPLICATION_DATE',
     EVENT_REQUEST_SOURCE_TABLES,
     EVENT_SOURCE_BACKFILL: 'backfill',
+    GITHUB_PRIMARY_SUB_PREFIX: 'github|',
     MY_EVENT_STATUS: { ATTENDED: 'Attended', REGISTERED: 'Registered', NOT_REGISTERED: 'Not Registered' },
     TRAVEL_FUND_EVENTS_TABLE,
     // Real travel fund question rules, so the payload and validation tests check the shipped values
     TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH: actual.TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
+    TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR: actual.TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR,
     TRAVEL_FUND_ORG_FUNDING_OPTIONS: actual.TRAVEL_FUND_ORG_FUNDING_OPTIONS,
     TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF: actual.TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF,
     TRAVEL_FUND_PROJECT_IDS: actual.TRAVEL_FUND_PROJECT_IDS,
@@ -56,7 +58,12 @@ vi.mock('@lfx-one/shared/utils', async () => {
   const linkUtils = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/event-registration-link.utils')>(
     '../../../../../packages/shared/src/utils/event-registration-link.utils'
   );
+  // Real Online presence rules, so the travel fund payload tests check the shipped regexes and link order
+  const profileUtils = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/travel-fund-profile.utils')>(
+    '../../../../../packages/shared/src/utils/travel-fund-profile.utils'
+  );
   return {
+    ...profileUtils,
     isBackfillEventSource: eventUtils.isBackfillEventSource,
     extractEventSlugFromUrl: linkUtils.extractEventSlugFromUrl,
     canonicalEventPageIdentity: linkUtils.canonicalEventPageIdentity,
@@ -73,6 +80,13 @@ vi.mock('./snowflake.service', () => ({
 vi.mock('./user.service', () => ({
   UserService: class {},
 }));
+const auth0Mocks = vi.hoisted(() => ({ getUserIdentities: vi.fn(), getEffectiveSub: vi.fn(), isImpersonating: vi.fn(() => false) }));
+vi.mock('./auth0.service', () => ({
+  Auth0Service: class {
+    public getUserIdentities = auth0Mocks.getUserIdentities;
+  },
+}));
+vi.mock('../utils/auth-helper', () => ({ getEffectiveSub: auth0Mocks.getEffectiveSub, isImpersonating: auth0Mocks.isImpersonating }));
 // The real resolver reaches Cvent and LaunchDarkly; this spec covers the events service, so the resolver is a controllable stub.
 const { resolveMany } = vi.hoisted(() => ({ resolveMany: vi.fn() }));
 vi.mock('./registration-mode-resolver.service', () => ({ getRegistrationModeResolver: () => ({ resolveMany }) }));
@@ -1157,6 +1171,9 @@ describe('EventsService.submitVisaRequestApplication dates', () => {
   });
 });
 
+/** The applicant's linked GitHub identity, as the identity provider lists it. */
+const GITHUB_IDENTITY = { provider: 'github', user_id: 'github|11', connection: 'github', isSocial: true, profileData: { nickname: 'octocat' } };
+
 describe('EventsService.submitTravelFundApplication', () => {
   let service: InstanceType<typeof EventsService>;
   const fetchMock = vi.fn();
@@ -1180,6 +1197,8 @@ describe('EventsService.submitTravelFundApplication', () => {
     (service as unknown as { userService: unknown }).userService = {
       getApiGatewayProfile: vi.fn().mockResolvedValue({ ID: SALESFORCE_ID }),
     };
+    auth0Mocks.getEffectiveSub.mockReturnValue('auth0|applicant');
+    auth0Mocks.getUserIdentities.mockResolvedValue([GITHUB_IDENTITY]);
   });
 
   afterEach(() => {
@@ -1194,6 +1213,7 @@ describe('EventsService.submitTravelFundApplication', () => {
   const pytorchEvent = { userServiceEventId: 'sf-pytorch', isCommunityEvent: false, projectId: PYTORCH_PROJECT_ID };
 
   const baseAboutMe = {
+    githubId: '11',
     firstName: 'Ada',
     lastName: 'Example',
     email: USER_EMAIL,
@@ -1445,5 +1465,201 @@ describe('EventsService.submitTravelFundApplication', () => {
       'projectInvolvementDescription',
       'attendingOnBehalfOfOrg',
     ]);
+  });
+
+  describe('Online presence', () => {
+    it('sends the GitHub handle from the linked identity and the GitHub profile as the only link', async () => {
+      const body = await submit(otherEvent);
+
+      expect(body['githubHandle']).toBe('https://github.com/octocat');
+      expect(body['publicProfileLink']).toBe('https://github.com/octocat');
+    });
+
+    it('puts the website first, then the canonical LinkedIn URL', async () => {
+      const withWebsite = await submit(otherEvent, {}, { websiteUrl: ' https://yoursite.dev ', linkedinHandle: 'jane-doe' });
+      expect(withWebsite['publicProfileLink']).toBe('https://yoursite.dev');
+
+      fetchMock.mockClear();
+      const withLinkedin = await submit(otherEvent, {}, { websiteUrl: '', linkedinHandle: 'https://de.linkedin.com/in/jane-doe/' });
+      expect(withLinkedin['publicProfileLink']).toBe('https://www.linkedin.com/in/jane-doe/');
+
+      fetchMock.mockClear();
+      const withShareLink = await submit(otherEvent, {}, { websiteUrl: '', linkedinHandle: 'https://www.linkedin.com/in/jane-doe?utm_source=share' });
+      expect(withShareLink['publicProfileLink']).toBe('https://www.linkedin.com/in/jane-doe/');
+    });
+
+    it('ignores GitHub and profile links the client sends', async () => {
+      const body = await submit(
+        otherEvent,
+        {},
+        { githubHandle: 'https://github.com/someone-else', publicProfileLink: 'https://evil.example', profileLink: 'x' }
+      );
+
+      expect(body['githubHandle']).toBe('https://github.com/octocat');
+      expect(body['publicProfileLink']).toBe('https://github.com/octocat');
+    });
+
+    it('requires a GitHub account', async () => {
+      await expectValidationErrors(otherEvent, { githubId: '' }, ['githubAccount']);
+      await expectValidationErrors(otherEvent, { githubId: 11 }, ['githubAccount']);
+    });
+
+    it('rejects an invalid LinkedIn or website, and a website over 500 characters', async () => {
+      await expectValidationErrors(otherEvent, { linkedinHandle: 'jane doe', websiteUrl: 'yoursite.dev' }, ['linkedinHandle', 'websiteUrl']);
+      await expectValidationErrors(otherEvent, { websiteUrl: `https://example.org/${'a'.repeat(481)}` }, ['websiteUrl']);
+      await expectValidationErrors(otherEvent, { linkedinHandle: ['jane-doe'], websiteUrl: { href: 'https://example.org' } }, ['linkedinHandle', 'websiteUrl']);
+    });
+
+    it('refuses a GitHub account that is not the linked one', async () => {
+      const error = await call(otherEvent, { githubId: '99' }).catch((err: unknown) => err);
+
+      expect(error).toMatchObject({ statusCode: 422, code: 'GITHUB_ACCOUNT_NOT_LINKED' });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses when no GitHub account is linked any more', async () => {
+      auth0Mocks.getUserIdentities.mockResolvedValue([]);
+
+      await expect(call(otherEvent)).rejects.toMatchObject({ statusCode: 422, code: 'GITHUB_ACCOUNT_NOT_LINKED' });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses the application when the linked accounts cannot be read, instead of skipping the check', async () => {
+      auth0Mocks.getUserIdentities.mockRejectedValue(new Error('auth-service down'));
+
+      await expect(call(otherEvent)).rejects.toThrow('auth-service down');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses a linked account whose username is not a valid GitHub username', async () => {
+      auth0Mocks.getUserIdentities.mockResolvedValue([{ ...GITHUB_IDENTITY, profileData: { nickname: 'octo--cat' } }]);
+
+      await expect(call(otherEvent)).rejects.toMatchObject({ statusCode: 422, code: 'GITHUB_ACCOUNT_NOT_LINKED' });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("accepts a primary GitHub login, sending the session's GitHub login as the handle", async () => {
+      auth0Mocks.getUserIdentities.mockResolvedValue([{ provider: 'github', user_id: '11', connection: 'github', isSocial: true }]);
+      await service
+        .submitTravelFundApplication(
+          { apiGatewayToken: 'token', oidc: { user: { sub: 'github|11', nickname: 'octocat' } } } as never,
+          { eventId: 'platform-1', eventName: 'Example', termsAccepted: true, userId: '', aboutMe: baseAboutMe, expenses: { estimatedTotal: 100 } } as never,
+          otherEvent
+        )
+        .catch(() => undefined);
+
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body) as Record<string, unknown>;
+      expect(body['githubHandle']).toBe('https://github.com/octocat');
+    });
+
+    it('uses the first linked GitHub account with a username', async () => {
+      auth0Mocks.getUserIdentities.mockResolvedValue([
+        { ...GITHUB_IDENTITY, user_id: 'github|5', profileData: {} },
+        GITHUB_IDENTITY,
+        { ...GITHUB_IDENTITY, user_id: 'github|12', profileData: { nickname: 'hubot' } },
+      ]);
+
+      const body = await submit(otherEvent);
+
+      expect(body['githubHandle']).toBe('https://github.com/octocat');
+    });
+  });
+});
+
+describe('EventsService.getTravelFundOnlinePresence', () => {
+  let service: InstanceType<typeof EventsService>;
+  const getApiGatewayProfile = vi.fn();
+  const req = { apiGatewayToken: 'token' } as never;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    service = new EventsService();
+    (service as unknown as { userService: unknown }).userService = { getApiGatewayProfile };
+    getApiGatewayProfile.mockResolvedValue({ ID: SALESFORCE_ID });
+    auth0Mocks.getEffectiveSub.mockReturnValue('auth0|applicant');
+  });
+
+  it('returns the first linked GitHub account with a username', async () => {
+    auth0Mocks.getUserIdentities.mockResolvedValue([
+      { ...GITHUB_IDENTITY, user_id: 'github|5', profileData: { nickname: '  ' } },
+      GITHUB_IDENTITY,
+      { ...GITHUB_IDENTITY, user_id: 'github|12', profileData: { nickname: 'hubot' } },
+    ]);
+
+    expect(await service.getTravelFundOnlinePresence(req)).toEqual({ githubAccount: { githubId: '11', githubUsername: 'octocat' }, linkedinHandle: '' });
+  });
+
+  it('returns no account when none is linked', async () => {
+    auth0Mocks.getUserIdentities.mockResolvedValue([]);
+
+    expect((await service.getTravelFundOnlinePresence(req)).githubAccount).toBeNull();
+  });
+
+  it("pre-fills LinkedIn from the profile's LinkedIn, normalized to the slug, never from a linked identity", async () => {
+    auth0Mocks.getUserIdentities.mockResolvedValue([
+      { provider: 'linkedin', user_id: 'li-1', connection: 'linkedin', isSocial: true, profileData: { email: 'a@acme-motors.example', name: 'Jane Doe' } },
+    ]);
+    getApiGatewayProfile.mockResolvedValue({ ID: SALESFORCE_ID, LinkedInID: 'https://www.linkedin.com/in/jane-doe/' });
+
+    expect((await service.getTravelFundOnlinePresence(req)).linkedinHandle).toBe('jane-doe');
+  });
+
+  it("reads the impersonated user's own profile, not the operator's", async () => {
+    auth0Mocks.getUserIdentities.mockResolvedValue([]);
+    auth0Mocks.isImpersonating.mockReturnValueOnce(true);
+    getApiGatewayProfile.mockResolvedValue({ ID: SALESFORCE_ID, LinkedInID: 'jane-doe' });
+
+    await service.getTravelFundOnlinePresence({ apiGatewayToken: 'operator-token', bearerToken: 'target-token' } as never);
+
+    expect(getApiGatewayProfile).toHaveBeenCalledWith(expect.anything(), 'target-token');
+  });
+
+  it('degrades to no LinkedIn pre-fill when the profile read fails', async () => {
+    auth0Mocks.getUserIdentities.mockResolvedValue([GITHUB_IDENTITY]);
+    getApiGatewayProfile.mockRejectedValue(new Error('gateway down'));
+
+    expect(await service.getTravelFundOnlinePresence(req)).toEqual({ githubAccount: { githubId: '11', githubUsername: 'octocat' }, linkedinHandle: '' });
+  });
+
+  describe('an applicant whose primary login is GitHub', () => {
+    // The identity list gives the primary identity no profile data, so its username comes from the session.
+    const PRIMARY = { provider: 'github', user_id: '11', connection: 'github', isSocial: true };
+    const session = (sub: string, nickname?: string) => ({ apiGatewayToken: 'token', oidc: { user: { sub, ...(nickname ? { nickname } : {}) } } }) as never;
+
+    it("uses the session's GitHub login for the primary identity", async () => {
+      auth0Mocks.getUserIdentities.mockResolvedValue([PRIMARY]);
+
+      const presence = await service.getTravelFundOnlinePresence(session('github|11', ' octocat '));
+
+      expect(presence.githubAccount).toEqual({ githubId: '11', githubUsername: 'octocat' });
+    });
+
+    it('never applies the session login to a different account, or while impersonating', async () => {
+      auth0Mocks.getUserIdentities.mockResolvedValue([PRIMARY]);
+
+      expect((await service.getTravelFundOnlinePresence(session('github|99', 'octocat'))).githubAccount).toBeNull();
+      expect((await service.getTravelFundOnlinePresence(session('auth0|applicant', 'octocat'))).githubAccount).toBeNull();
+      expect((await service.getTravelFundOnlinePresence(session('github|11'))).githubAccount).toBeNull();
+
+      auth0Mocks.isImpersonating.mockReturnValue(true);
+      try {
+        expect((await service.getTravelFundOnlinePresence(session('github|11', 'octocat'))).githubAccount).toBeNull();
+      } finally {
+        auth0Mocks.isImpersonating.mockReturnValue(false);
+      }
+    });
+  });
+
+  it('surfaces a failed identity lookup instead of reporting no account', async () => {
+    auth0Mocks.getUserIdentities.mockRejectedValue(new Error('auth-service down'));
+
+    await expect(service.getTravelFundOnlinePresence(req)).rejects.toThrow('auth-service down');
+  });
+
+  it('refuses a session with no identity subject', async () => {
+    auth0Mocks.getEffectiveSub.mockReturnValue(null);
+
+    await expect(service.getTravelFundOnlinePresence(req)).rejects.toMatchObject({ statusCode: 401 });
+    expect(auth0Mocks.getUserIdentities).not.toHaveBeenCalled();
   });
 });

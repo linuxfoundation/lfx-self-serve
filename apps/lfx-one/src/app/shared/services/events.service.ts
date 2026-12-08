@@ -26,6 +26,7 @@ import {
   RequestType,
   TravelFundApplication,
   TravelFundApplicationResponse,
+  TravelFundOnlinePresence,
   TravelFundRequestsResponse,
   VisaRequestApplication,
   VisaRequestApplicationResponse,
@@ -139,6 +140,11 @@ export class EventsService {
 
   public submitVisaRequestApplication(payload: VisaRequestApplication): Observable<VisaRequestApplicationResponse> {
     return this.http.post<VisaRequestApplicationResponse>('/api/events/visa-applications', payload);
+  }
+
+  /** The signed-in user's linked GitHub account and LinkedIn pre-fill for the travel fund About Me step. */
+  public getTravelFundOnlinePresence(): Observable<TravelFundOnlinePresence> {
+    return this.http.get<TravelFundOnlinePresence>('/api/events/travel-fund-online-presence');
   }
 
   public submitTravelFundApplication(payload: TravelFundApplication): Observable<TravelFundApplicationResponse> {

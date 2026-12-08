@@ -9,8 +9,10 @@ import {
   DEFAULT_VISA_REQUEST_SORT_FIELD,
   EVENT_REQUEST_SOURCE_TABLES,
   EVENT_SOURCE_BACKFILL,
+  GITHUB_PRIMARY_SUB_PREFIX,
   MY_EVENT_STATUS,
   TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
+  TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR,
   TRAVEL_FUND_EVENTS_TABLE,
   TRAVEL_FUND_ORG_FUNDING_OPTIONS,
   TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF,
@@ -43,6 +45,8 @@ import {
   TravelFundAboutMe,
   TravelFundApplication,
   TravelFundApplicationResponse,
+  TravelFundGithubAccount,
+  TravelFundOnlinePresence,
   TravelFundProjectFlags,
   TravelFundRequestsResponse,
   OrgSearchResponse,
@@ -54,12 +58,19 @@ import {
   VisaRequestsResponse,
 } from '@lfx-one/shared/interfaces';
 import {
+  buildTravelFundGithubHandle,
+  buildTravelFundPublicProfileLink,
   canonicalEventPageIdentity,
   dateOnlyToUtcMidnightIso,
   extractEventSlugFromUrl,
   formatDateToUTC,
   isBackfillEventSource,
   isLocalDateOnlyString,
+  isValidGithubHandle,
+  isValidLinkedinHandle,
+  isValidWebsiteUrl,
+  isWebsiteUrlWithinMaxLength,
+  normalizeLinkedinHandle,
   normalizeToUrl,
   toSafeHttpsUrl,
 } from '@lfx-one/shared/utils';
@@ -67,6 +78,9 @@ import { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
 import { registrantFilterSql } from '../helpers/event-registrant.helper';
+import { mapGithubIdentities } from '../helpers/github-identities.helper';
+import { getEffectiveSub, isImpersonating } from '../utils/auth-helper';
+import { Auth0Service } from './auth0.service';
 import { logger } from './logger.service';
 import { getRegistrationModeResolver } from './registration-mode-resolver.service';
 import { SnowflakeService } from './snowflake.service';
@@ -75,6 +89,7 @@ import { UserService } from './user.service';
 export class EventsService {
   private snowflakeService: SnowflakeService;
   private userService: UserService;
+  private readonly auth0Service = new Auth0Service();
 
   public constructor() {
     this.snowflakeService = SnowflakeService.getInstance();
@@ -909,6 +924,30 @@ export class EventsService {
   }
 
   /**
+   * What the travel fund About Me step's Online presence cards start from: the GitHub account an
+   * application is made with, and a LinkedIn slug to pre-fill.
+   *
+   * The GitHub account comes from the identities linked to the account right now, never from a
+   * GitHub value stored on the profile, which can outlive an unlinked identity. A failed identity
+   * lookup throws: an empty answer would send an applicant who has an account into linking another.
+   *
+   * LinkedIn comes from the profile's `LinkedInID`: the identity list carries no LinkedIn vanity name.
+   */
+  public async getTravelFundOnlinePresence(req: Request): Promise<TravelFundOnlinePresence> {
+    const auth0Sub = this.requireAuth0Sub(req, 'get_travel_fund_online_presence');
+
+    const [identities, linkedinHandle] = await Promise.all([this.auth0Service.getUserIdentities(req, auth0Sub), this.getProfileLinkedinHandle(req)]);
+
+    const githubAccount = this.firstTravelFundGithubAccount(this.withPrimaryGithubUsername(req, mapGithubIdentities(identities)));
+    logger.debug(req, 'get_travel_fund_online_presence', 'Resolved online presence', {
+      has_github_account: !!githubAccount,
+      has_linkedin_handle: !!linkedinHandle,
+    });
+
+    return { githubAccount, linkedinHandle };
+  }
+
+  /**
    * Submit a travel fund application.
    * `travelFundEvent` is the server-resolved event; its `userServiceEventId` is the ID user-service looks the event up by.
    */
@@ -967,10 +1006,20 @@ export class EventsService {
     }
     if (!Number.isFinite(estimatedTotal) || estimatedTotal <= 0) validationErrors.push('estimatedTotal');
     validationErrors.push(...this.validateTravelFundProjectQuestions(aboutMe, projectFlags));
+    const onlinePresence = this.readTravelFundOnlinePresence(aboutMe);
+    validationErrors.push(...onlinePresence.errors);
     if (validationErrors.length > 0) {
       throw new MicroserviceError(`Invalid travel fund request fields: ${validationErrors.join(', ')}`, 422, 'INVALID_REQUEST_FIELDS', {
         operation: 'submit_travel_fund_application',
         errorBody: { validationErrors },
+      });
+    }
+
+    // The client names the account; the handle sent upstream is re-read from the identity provider, never taken from the request.
+    const githubAccount = await this.getLinkedTravelFundGithubAccount(req);
+    if (!githubAccount || githubAccount.githubId !== onlinePresence.githubId || !isValidGithubHandle(githubAccount.githubUsername)) {
+      throw new MicroserviceError('The GitHub account is not linked to this account', 422, TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR, {
+        operation: 'submit_travel_fund_application',
       });
     }
 
@@ -1003,7 +1052,8 @@ export class EventsService {
       isDiversityPersonWithDisability: aboutMe.isPersonWithDisability,
       isDiversityPreferNotToAnswer: aboutMe.preferNotToAnswer,
       isDiversityWoman: aboutMe.isWoman,
-      publicProfileLink: aboutMe.profileLink,
+      githubHandle: buildTravelFundGithubHandle(githubAccount.githubUsername),
+      publicProfileLink: buildTravelFundPublicProfileLink(onlinePresence.websiteUrl, onlinePresence.linkedinHandle, githubAccount.githubUsername),
       willingToWriteBlogOnEvent: aboutMe.willingToBlog === 'yes',
       ...this.buildTravelFundProjectFields(aboutMe, projectFlags),
     };
@@ -1487,6 +1537,87 @@ export class EventsService {
     const startStr = startDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     const endStr = endDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
     return `${startStr} – ${endStr}`;
+  }
+
+  /** The session's identity subject; reading or checking linked accounts needs one. */
+  private requireAuth0Sub(req: Request, operation: string): string {
+    const auth0Sub = getEffectiveSub(req);
+    if (!auth0Sub) {
+      throw new MicroserviceError('No identity subject on the session', 401, 'IDENTITY_UNAVAILABLE', { operation });
+    }
+    return auth0Sub;
+  }
+
+  /** The first linked GitHub account with a username (myprofile uses the first and offers no picker), or null. */
+  private firstTravelFundGithubAccount(accounts: TravelFundGithubAccount[]): TravelFundGithubAccount | null {
+    return accounts.find((account) => !!account.githubUsername) ?? null;
+  }
+
+  private async getLinkedTravelFundGithubAccount(req: Request): Promise<TravelFundGithubAccount | null> {
+    const auth0Sub = this.requireAuth0Sub(req, 'submit_travel_fund_application');
+    const identities = await this.auth0Service.getUserIdentities(req, auth0Sub);
+    return this.firstTravelFundGithubAccount(this.withPrimaryGithubUsername(req, mapGithubIdentities(identities)));
+  }
+
+  /**
+   * Fills in the username of an applicant whose primary login is GitHub. The identity list carries no
+   * profile data for the primary identity, so that account comes back without a username, and connecting it
+   * again can't change that. The session's own `nickname` claim is that GitHub login, so it's used for the
+   * account whose subject (`github|<id>`, built from the identity) equals the session's. The `sub` itself is
+   * only compared, never parsed (docs/architecture/backend/authentication.md). Never while impersonating: the
+   * session's claims are then the operator's, not the applicant's.
+   */
+  private withPrimaryGithubUsername(req: Request, accounts: TravelFundGithubAccount[]): TravelFundGithubAccount[] {
+    if (isImpersonating(req)) return accounts;
+
+    const sessionSub = req.oidc?.user?.['sub'];
+    const nickname = req.oidc?.user?.['nickname'];
+    if (typeof sessionSub !== 'string' || typeof nickname !== 'string' || !nickname.trim()) return accounts;
+
+    return accounts.map((account) =>
+      !account.githubUsername && `${GITHUB_PRIMARY_SUB_PREFIX}${account.githubId}` === sessionSub ? { ...account, githubUsername: nickname.trim() } : account
+    );
+  }
+
+  /**
+   * The profile's LinkedIn as a bare slug, or '' — only a pre-fill, so a failed profile read degrades to none.
+   * While impersonating, `req.apiGatewayToken` is the operator's, so the target's own token reads the profile
+   * (as `UserService.getProfileVisibility` does), matching the target's GitHub account beside it.
+   */
+  private async getProfileLinkedinHandle(req: Request): Promise<string> {
+    try {
+      const profile = await this.userService.getApiGatewayProfile(req, isImpersonating(req) ? req.bearerToken : undefined);
+      const linkedinId = profile.LinkedInID;
+      return typeof linkedinId === 'string' ? normalizeLinkedinHandle(linkedinId) : '';
+    } catch (error) {
+      logger.warning(req, 'get_travel_fund_online_presence', 'Profile read failed; no LinkedIn pre-fill', {
+        err: error instanceof Error ? error.message : String(error),
+      });
+      return '';
+    }
+  }
+
+  /**
+   * The Online presence answers from an untrusted request body, normalized, with the fields that
+   * fail the rules the About Me step applies. Values the client sends for the user-service fields
+   * themselves (`githubHandle`, `publicProfileLink`) are never read.
+   */
+  private readTravelFundOnlinePresence(aboutMe: TravelFundAboutMe): { githubId: string; linkedinHandle: string; websiteUrl: string; errors: string[] } {
+    const errors: string[] = [];
+    const isOptionalString = (value: unknown): value is string | null | undefined => value === undefined || value === null || typeof value === 'string';
+
+    const githubId = typeof aboutMe.githubId === 'string' ? aboutMe.githubId.trim() : '';
+    if (!githubId) errors.push('githubAccount');
+
+    const rawLinkedin: unknown = aboutMe.linkedinHandle;
+    const linkedinHandle = isOptionalString(rawLinkedin) ? normalizeLinkedinHandle(rawLinkedin) : '';
+    if (!isOptionalString(rawLinkedin) || !isValidLinkedinHandle(linkedinHandle)) errors.push('linkedinHandle');
+
+    const rawWebsite: unknown = aboutMe.websiteUrl;
+    const websiteUrl = isOptionalString(rawWebsite) ? (rawWebsite ?? '').trim() : '';
+    if (!isOptionalString(rawWebsite) || !isValidWebsiteUrl(websiteUrl) || !isWebsiteUrlWithinMaxLength(rawWebsite)) errors.push('websiteUrl');
+
+    return { githubId, linkedinHandle, websiteUrl, errors };
   }
 
   /**

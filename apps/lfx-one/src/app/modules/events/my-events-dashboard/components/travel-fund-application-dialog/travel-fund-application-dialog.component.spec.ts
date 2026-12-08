@@ -1,18 +1,21 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { EventsService } from '@app/shared/services/events.service';
 import { UserService } from '@app/shared/services/user.service';
-import type { MyEvent, TravelFundAboutMe } from '@lfx-one/shared/interfaces';
+import { TRAVEL_FUND_GITHUB_NOT_LINKED_ON_SUBMIT_MESSAGE, TRAVEL_FUND_PENDING_APPLICATION_KEY } from '@lfx-one/shared/constants';
+import type { MyEvent, TravelFundAboutMe, TravelFundPendingApplication, TravelFundRestoredApplication } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CommunityEventFormComponent } from '../community-event-form/community-event-form.component';
+import { TravelExpensesFormComponent } from '../travel-expenses-form/travel-expenses-form.component';
 import { TravelFundApplicationDialogComponent } from './travel-fund-application-dialog.component';
 
 const COMMUNITY_EVENT = { id: 'sf-community', name: 'Community Event', isCommunityEvent: true } as MyEvent;
@@ -21,28 +24,42 @@ const COMMUNITY_EVENT = { id: 'sf-community', name: 'Community Event', isCommuni
 @Component({ selector: 'lfx-travel-fund-application-dialog-state', template: '' })
 class TravelFundApplicationDialogStateComponent extends TravelFundApplicationDialogComponent {}
 
-function providers() {
-  const empty = of({ data: [], total: 0, offset: 0, pageSize: 12 });
+function providers(data: Record<string, unknown> = {}, events: MyEvent[] = [], impersonating = false) {
+  const travelFundEvents = of({ data: events, total: events.length, offset: 0, pageSize: 12 });
   return [
     provideNoopAnimations(),
     { provide: DynamicDialogRef, useValue: { close: vi.fn() } },
-    { provide: DynamicDialogConfig, useValue: { data: {} } },
-    { provide: EventsService, useValue: { getTravelFundEvents: vi.fn(() => empty), getUpcomingCountries: vi.fn(() => of({ data: [] })) } },
-    { provide: UserService, useValue: { user: signal(null), apiGatewayUserId: signal('sfid-1') } },
+    { provide: DynamicDialogConfig, useValue: { data } },
+    {
+      provide: EventsService,
+      useValue: {
+        getTravelFundEvents: vi.fn(() => travelFundEvents),
+        getUpcomingCountries: vi.fn(() => of({ data: [] })),
+        getTravelFundOnlinePresence: vi.fn(() => of({ githubAccount: null, linkedinHandle: '' })),
+      },
+    },
+    { provide: UserService, useValue: { user: signal({ sub: 'auth0|applicant' }), apiGatewayUserId: signal('sfid-1'), impersonating: signal(impersonating) } },
     { provide: MessageService, useValue: { add: vi.fn() } },
   ];
 }
 
-async function render() {
-  await TestBed.configureTestingModule({ imports: [TravelFundApplicationDialogComponent], providers: providers() }).compileComponents();
+async function render(data: Record<string, unknown> = {}, events: MyEvent[] = []) {
+  await TestBed.configureTestingModule({ imports: [TravelFundApplicationDialogComponent], providers: providers(data, events) }).compileComponents();
 
   const fixture = TestBed.createComponent(TravelFundApplicationDialogComponent);
   fixture.detectChanges();
   return fixture;
 }
 
-async function createState(): Promise<TravelFundApplicationDialogStateComponent> {
-  await TestBed.configureTestingModule({ imports: [TravelFundApplicationDialogStateComponent], providers: providers() }).compileComponents();
+async function createState(
+  impersonating = false,
+  data: Record<string, unknown> = {},
+  events: MyEvent[] = []
+): Promise<TravelFundApplicationDialogStateComponent> {
+  await TestBed.configureTestingModule({
+    imports: [TravelFundApplicationDialogStateComponent],
+    providers: providers(data, events, impersonating),
+  }).compileComponents();
 
   return TestBed.createComponent(TravelFundApplicationDialogStateComponent).componentInstance;
 }
@@ -132,5 +149,197 @@ describe('TravelFundApplicationDialogComponent', () => {
     expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
     expect(state.submitting()).toBe(false);
     expect(state.submitted()).toBe(false);
+  });
+
+  it('sends the applicant back to About Me to reconnect when the server no longer finds the GitHub account', async () => {
+    const dialog = await createState();
+    const state = dialog as unknown as {
+      selectedEvent: { set(event: MyEvent): void };
+      aboutMeData: { set(aboutMe: TravelFundAboutMe): void };
+      step: { set(step: string): void; (): string };
+      submitting(): boolean;
+    };
+    const eventsService = TestBed.inject(EventsService) as unknown as { submitTravelFundApplication: ReturnType<typeof vi.fn> };
+    eventsService.submitTravelFundApplication = vi.fn(() =>
+      throwError(() => new HttpErrorResponse({ status: 422, error: { code: 'GITHUB_ACCOUNT_NOT_LINKED', message: 'not linked' } }))
+    );
+    const messageService = TestBed.inject(MessageService) as unknown as { add: ReturnType<typeof vi.fn> };
+    // No template here, so stand in for the mounted About Me form to see that its GitHub card is read again.
+    const reloadOnlinePresence = vi.fn();
+    (dialog as unknown as { aboutMeForm: () => { reloadOnlinePresence: () => void } }).aboutMeForm = () => ({ reloadOnlinePresence });
+    state.selectedEvent.set({ ...COMMUNITY_EVENT, id: 'sf-1', isCommunityEvent: false });
+    state.aboutMeData.set({} as TravelFundAboutMe);
+    state.step.set('expenses');
+
+    dialog.onSubmitApplication();
+
+    expect(reloadOnlinePresence).toHaveBeenCalledOnce();
+    expect(messageService.add).toHaveBeenCalledOnce();
+    expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: TRAVEL_FUND_GITHUB_NOT_LINKED_ON_SUBMIT_MESSAGE }));
+    expect(state.step()).toBe('about-me');
+    expect(state.submitting()).toBe(false);
+  });
+
+  it('does not submit while impersonating', async () => {
+    const dialog = await createState(true);
+    const state = dialog as unknown as { selectedEvent: { set(event: MyEvent): void }; aboutMeData: { set(aboutMe: TravelFundAboutMe): void } };
+    const eventsService = TestBed.inject(EventsService) as unknown as { submitTravelFundApplication: ReturnType<typeof vi.fn> };
+    eventsService.submitTravelFundApplication = vi.fn();
+    state.selectedEvent.set({ ...COMMUNITY_EVENT, id: 'sf-1', isCommunityEvent: false });
+    state.aboutMeData.set({} as TravelFundAboutMe);
+
+    dialog.onSubmitApplication();
+
+    expect(eventsService.submitTravelFundApplication).not.toHaveBeenCalled();
+  });
+
+  describe('connecting GitHub', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      sessionStorage.clear();
+    });
+
+    it('saves the application, then leaves for the GitHub sign-in', async () => {
+      const fixture = await render();
+      const dialog = fixture.componentInstance;
+      (dialog as unknown as { selectedEvent: { set(event: MyEvent): void } }).selectedEvent.set(COMMUNITY_EVENT);
+      dialog.onNextStep();
+      dialog.onNextStep();
+      fixture.detectChanges();
+      communityForm(fixture)?.form.patchValue({ name: 'Example Meetup' });
+      const location = { href: '' };
+      vi.stubGlobal(
+        'window',
+        new Proxy(window, {
+          get: (target, property) => {
+            if (property === 'location') return location;
+            const value = Reflect.get(target, property);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        })
+      );
+
+      dialog.onConnectGithub();
+
+      const saved = JSON.parse(sessionStorage.getItem(TRAVEL_FUND_PENDING_APPLICATION_KEY) ?? 'null') as TravelFundPendingApplication;
+      expect(saved).toMatchObject({ ownerSub: 'auth0|applicant', eventId: COMMUNITY_EVENT.id, step: 'about-me', communityEvent: { name: 'Example Meetup' } });
+      expect(saved.expenses).toBeUndefined();
+      expect(saved.aboutMe).not.toHaveProperty('email');
+      expect(saved.aboutMe).not.toHaveProperty('isLgbtqia');
+      expect(location.href).toBe('/api/profile/identities/social/connect?provider=github&returnTo=%2Fevents');
+    });
+
+    it('keeps the expenses restored on About Me when the applicant connects GitHub again', async () => {
+      const expenses = {
+        airfareCost: 120,
+        airfareNotes: 'Return flight',
+        hotelCost: 300,
+        hotelNotes: '',
+        groundTransportCost: 0,
+        groundTransportNotes: '',
+        estimatedTotal: 420,
+      };
+      const event = { ...COMMUNITY_EVENT, id: 'sf-1', isCommunityEvent: false };
+      const restoredApplication: TravelFundRestoredApplication = {
+        application: { savedAt: Date.now(), ownerSub: 'auth0|applicant', eventId: event.id, step: 'about-me', aboutMe: { firstName: 'Ada' }, expenses },
+        connectOutcome: 'none',
+      };
+      const dialog = await createState(false, { restoredApplication }, [event]);
+      (dialog as unknown as { aboutMeData: { set(aboutMe: TravelFundAboutMe): void } }).aboutMeData.set({ firstName: 'Ada' } as TravelFundAboutMe);
+      vi.stubGlobal(
+        'window',
+        new Proxy(window, {
+          get: (target, property) => {
+            if (property === 'location') return { href: '' };
+            const value = Reflect.get(target, property);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        })
+      );
+
+      dialog.onConnectGithub();
+
+      const saved = JSON.parse(sessionStorage.getItem(TRAVEL_FUND_PENDING_APPLICATION_KEY) ?? 'null') as TravelFundPendingApplication;
+      expect(saved).toMatchObject({ step: 'about-me', expenses });
+    });
+  });
+
+  describe('reopening after connecting GitHub', () => {
+    const restored: TravelFundRestoredApplication = {
+      application: {
+        savedAt: Date.now(),
+        ownerSub: 'auth0|applicant',
+        eventId: COMMUNITY_EVENT.id,
+        step: 'about-me',
+        aboutMe: { firstName: 'Ada', citizenshipCountry: 'Example Country', accommodationNumberOfNights: 2 } as TravelFundAboutMe,
+        communityEvent: {
+          name: 'Example Meetup',
+          country: 'Example Country',
+          address: '1 Example Street',
+          city: 'Example City',
+          state: 'Example State',
+          zip: '00000',
+          startDate: '2099-03-01',
+          endDate: '2099-03-02',
+        },
+      },
+      connectOutcome: 'failed',
+    };
+
+    it('reopens on the saved event and step with the saved answers', async () => {
+      const fixture = await render({ restoredApplication: restored }, [COMMUNITY_EVENT]);
+      fixture.detectChanges();
+      const dialog = fixture.componentInstance as unknown as { step(): string; selectedEvent(): MyEvent | null };
+
+      expect(dialog.step()).toBe('about-me');
+      expect(dialog.selectedEvent()).toEqual(COMMUNITY_EVENT);
+      expect(communityForm(fixture)?.form.getRawValue().name).toBe('Example Meetup');
+      const aboutMe = fixture.debugElement.query((el) => el.name === 'lfx-about-me-form').componentInstance as {
+        form: { getRawValue(): TravelFundAboutMe };
+        githubConnectOutcome(): string;
+      };
+      expect(aboutMe.form.getRawValue()).toMatchObject({ firstName: 'Ada', citizenshipCountry: 'Example Country' });
+      expect(aboutMe.githubConnectOutcome()).toBe('failed');
+      expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="about-me-github-error"]')?.textContent).toContain(
+        "Couldn't connect GitHub. Please try again."
+      );
+    });
+
+    it('reopens on the Expenses step with the saved costs and notes', async () => {
+      const expenses = {
+        airfareCost: 120,
+        airfareNotes: 'Return flight',
+        hotelCost: 300,
+        hotelNotes: '',
+        groundTransportCost: 0,
+        groundTransportNotes: '',
+        estimatedTotal: 420,
+      };
+      const fixture = await render({ restoredApplication: { ...restored, application: { ...restored.application, step: 'expenses', expenses } } }, [
+        COMMUNITY_EVENT,
+      ]);
+      fixture.detectChanges();
+      const dialog = fixture.componentInstance as unknown as { step(): string };
+      const expensesForm = fixture.debugElement.query((el) => el.name === 'lfx-travel-expenses-form')?.componentInstance as
+        | TravelExpensesFormComponent
+        | undefined;
+
+      expect(dialog.step()).toBe('expenses');
+      expect(expensesForm?.form.getRawValue()).toMatchObject({ airfareCost: '120', airfareNotes: 'Return flight', hotelCost: '300' });
+    });
+
+    it('says so and starts over when the saved event is no longer open', async () => {
+      const dialog = await createState(false, { restoredApplication: restored }, []);
+      const state = dialog as unknown as { step(): string };
+      const messageService = TestBed.inject(MessageService) as unknown as { add: ReturnType<typeof vi.fn> };
+
+      expect(state.step()).toBe('select-event');
+      expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Application not restored' }));
+      // Answers saved for that event must not carry over to whichever event the applicant picks instead.
+      const initial = dialog as unknown as { initialAboutMe(): unknown; initialCommunityEvent(): unknown; initialExpenses(): unknown };
+      expect(initial.initialAboutMe()).toBeNull();
+      expect(initial.initialCommunityEvent()).toBeNull();
+      expect(initial.initialExpenses()).toBeNull();
+    });
   });
 });

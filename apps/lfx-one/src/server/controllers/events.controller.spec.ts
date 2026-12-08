@@ -10,6 +10,7 @@ import { ServiceValidationError } from '../errors';
 const {
   getEffectiveEmail,
   getTravelFundEvents,
+  getTravelFundOnlinePresence,
   getOpenTravelFundEvent,
   submitTravelFundApplication,
   getVisaRequestEventId,
@@ -26,6 +27,7 @@ const {
 } = vi.hoisted(() => ({
   getEffectiveEmail: vi.fn(() => 'user@example.com'),
   getTravelFundEvents: vi.fn(),
+  getTravelFundOnlinePresence: vi.fn(),
   getOpenTravelFundEvent: vi.fn(),
   submitTravelFundApplication: vi.fn(),
   getVisaRequestEventId: vi.fn(),
@@ -53,6 +55,7 @@ vi.mock('../services/events.service', () => ({
   EventsService: class {
     public getMyEvents = getMyEvents;
     public getTravelFundEvents = getTravelFundEvents;
+    public getTravelFundOnlinePresence = getTravelFundOnlinePresence;
     public getOpenTravelFundEvent = getOpenTravelFundEvent;
     public submitTravelFundApplication = submitTravelFundApplication;
     public getVisaRequestEventId = getVisaRequestEventId;
@@ -160,6 +163,45 @@ describe('EventsController.getTravelFundEvents', () => {
 
     expect(getTravelFundEvents.mock.calls[0][1]).toMatchObject({ eventId: 'evt-1', searchQuery: 'summit', country: 'China' });
     expect(res.json).toHaveBeenCalledWith({ data: [], total: 0 });
+  });
+});
+
+describe('EventsController.getTravelFundOnlinePresence', () => {
+  const controller = new EventsController();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getEffectiveEmail.mockReturnValue('user@example.com');
+  });
+
+  it('returns the online presence for the signed-in user', async () => {
+    const presence = { githubAccount: { githubId: '11', githubUsername: 'octocat' }, linkedinHandle: 'jane-doe' };
+    getTravelFundOnlinePresence.mockResolvedValue(presence);
+    const res = buildRes();
+
+    await controller.getTravelFundOnlinePresence(buildReq({}), res, vi.fn());
+
+    expect(res.json).toHaveBeenCalledWith(presence);
+  });
+
+  it('refuses an unauthenticated request without reading identities', async () => {
+    getEffectiveEmail.mockReturnValueOnce(null as never);
+    const next = vi.fn();
+
+    await controller.getTravelFundOnlinePresence(buildReq({}), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 401 }));
+    expect(getTravelFundOnlinePresence).not.toHaveBeenCalled();
+  });
+
+  it('passes a failed lookup to the error handler', async () => {
+    const failure = new Error('auth-service down');
+    getTravelFundOnlinePresence.mockRejectedValue(failure);
+    const next = vi.fn();
+
+    await controller.getTravelFundOnlinePresence(buildReq({}), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(failure);
   });
 });
 
