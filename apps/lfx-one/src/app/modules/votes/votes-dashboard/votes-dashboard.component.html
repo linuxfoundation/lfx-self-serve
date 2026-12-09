@@ -93,6 +93,7 @@
         [rowsPerPage]="rowsPerPage()"
         [first]="currentFirst()"
         [lazy]="!isMeLens()"
+        [sortNowMs]="managementSortNowMs()"
         [isMeLens]="isMeLens()"
         [canCancelVotes]="isManagementVotesLens()"
         [serverFiltersActive]="!isMeLens() && hasActiveFilters()"

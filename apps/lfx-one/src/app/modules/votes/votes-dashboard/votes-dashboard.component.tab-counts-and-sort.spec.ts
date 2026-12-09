@@ -525,6 +525,23 @@ describe('VotesDashboardComponent personal summary', () => {
       expect(rows()).toEqual(['older']);
     });
 
+    it.each([false, true])('preserves server cutoff ordering with changed carrier sort fields: %s', async (changed) => {
+      const service = TestBed.inject(VoteService);
+      const cutoff = NOW - 2 * 86400000;
+      const page = [vote('known', -4, { status: PollStatus.ENDED }), vote('crossing', -1, { status: PollStatus.ENDED })];
+      vi.mocked(service.getVotesByProjectPaginated).mockReturnValue(of({ data: page, sort_as_of: cutoff }));
+      // A fresh array alone is not a changed page; a changed sort field does require re-sorting.
+      vi.spyOn(service, 'mergeRecentlyCreatedVotes').mockImplementation((votes) =>
+        votes.map((row) => (changed ? { ...row, creation_time: '2025-01-01T00:00:00Z' } : row))
+      );
+      await management();
+      table['onStatusTabChange'](PollStatus.ENDED);
+      await settle();
+      expect(rows()).toEqual(['known', 'crossing']);
+      expect(table.sortNowMs()).toBe(cutoff);
+      expect(page.map((row) => row.uid)).toEqual(['known', 'crossing']);
+    });
+
     it.each<Lens>(['project', 'foundation'])('sends the %s Active default sort, then returns to page 1 with a new sort', async (lens) => {
       const service = TestBed.inject(VoteService);
       await management(lens);

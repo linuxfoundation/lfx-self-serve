@@ -145,6 +145,8 @@ export class VotesTableComponent {
   public readonly rowsPerPage = input<number>(10);
   public readonly first = input<number>(0);
   public readonly lazy = input<boolean>(false);
+  /** Server cutoff for page-local Recently closed overlays; absent on locally sorted feeds. */
+  public readonly sortNowMs = input<number | null>(null);
   public readonly serverFiltersActive = input<boolean>(false);
   public readonly groupOptions = input<{ label: string; value: string | null }[]>([{ label: 'All Groups', value: null }]);
   public readonly foundationOptions = input<{ label: string; value: string | null }[]>([]);
@@ -734,18 +736,20 @@ export class VotesTableComponent {
       const nowMs = Date.now();
       const overrides = this.extendedDeadlines();
       const closed = this.closedVotes();
-      const allVotes =
-        overrides.size === 0 && closed.size === 0
-          ? this.votes()
-          : this.votes().map((vote) => ({ ...vote, ...overrides.get(vote.uid), ...closed.get(vote.uid) }));
+      const page = this.votes();
+      const hasPageOverlay = page.some((vote) => overrides.has(vote.uid) || closed.has(vote.uid));
+      const allVotes = hasPageOverlay ? page.map((vote) => ({ ...vote, ...overrides.get(vote.uid), ...closed.get(vote.uid) })) : page;
 
       // For lazy (server-side paginated) mode, the server handles all filtering and ordering via filtersChange
       if (this.lazy()) {
         // A confirmed extension or close can move a row's closing-sort position before the index catches up (#6568).
         // Re-sort only this page with the BFF's comparator so Due/Status match the selected order; membership and cursors stay put.
-        if (allVotes === this.votes()) return allVotes.map((vote) => this.toVoteTableRow(vote));
+        if (!hasPageOverlay) return allVotes.map((vote) => this.toVoteTableRow(vote));
         const sort = this.sort();
-        return allVotes.sort((a, b) => compareVotesBySort(a, b, sort, nowMs)).map((vote) => this.toVoteTableRow(vote));
+        const cutoff = this.sortNowMs();
+        // Older responses without a cutoff cannot safely be re-ranked using the browser's clock.
+        if (sort === VoteSort.RECENTLY_CLOSED && cutoff === null) return allVotes.map((vote) => this.toVoteTableRow(vote));
+        return allVotes.sort((a, b) => compareVotesBySort(a, b, sort, cutoff ?? nowMs)).map((vote) => this.toVoteTableRow(vote));
       }
 
       // For client-side mode (Me lens), apply all filters locally

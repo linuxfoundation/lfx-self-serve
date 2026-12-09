@@ -42,6 +42,8 @@ export interface VoteStatusCounts {
 /** Closing-filtered lists carry their authoritative pre-pagination count. */
 export interface VoteListResponse extends PaginatedResponse<Vote> {
   total_records?: number;
+  /** BFF sort cutoff in epoch milliseconds; reuse when applying page-local overlays. */
+  sort_as_of?: number;
 }
 
 /**

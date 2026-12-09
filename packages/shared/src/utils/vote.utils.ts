@@ -990,9 +990,15 @@ function voteRecentlyClosedBucket(vote: Vote, closureMs: number | null): number 
  * Status is not checked here; callers only trust the result for ended votes.
  */
 function voteActualClosureMs(vote: Vote, nowMs: number): number | null {
-  if (vote.early_end_time) return parseVoteSortTime(vote.early_end_time);
-  const endMs = parseVoteSortTime(vote.end_time);
+  if (vote.early_end_time) return parseVoteClosureTime(vote.early_end_time);
+  const endMs = parseVoteClosureTime(vote.end_time);
   return endMs !== null && endMs <= nowMs ? endMs : null;
+}
+
+/** Closure dates must identify an instant, never an inferred midnight or a machine-local timezone. */
+function parseVoteClosureTime(value: string | null | undefined): number | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return null;
+  return parseVoteSortTime(value);
 }
 
 /** `creation_time` order with a missing or unparseable value last in either direction. */

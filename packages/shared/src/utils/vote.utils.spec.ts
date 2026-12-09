@@ -2617,6 +2617,25 @@ describe('compareVotesBySort', () => {
       ]);
     });
 
+    it.each(['2025-06-14', '2025-06-14T12:00:00'])('does not infer a closure instant from %s', (ambiguous) => {
+      const known = sortVote('known', { status: PollStatus.ENDED, end_time: '2025-06-01T00:00:00Z' });
+      const ambiguousEnd = sortVote('ambiguous-end', { status: PollStatus.ENDED, end_time: ambiguous });
+      const ambiguousEarly = sortVote('ambiguous-early', { status: PollStatus.ENDED, early_end_time: ambiguous, end_time: '2025-06-12T00:00:00Z' });
+      expect(recent([ambiguousEnd, known])).toEqual(['known', 'ambiguous-end']);
+      expect(recent([ambiguousEarly, known])).toEqual(['known', 'ambiguous-early']);
+      // Existing deadline sorts intentionally keep their previous permissive parsing.
+      expect(order([known, ambiguousEnd], VoteSort.CLOSING_LATEST)).toEqual(['ambiguous-end', 'known']);
+    });
+
+    it('accepts explicit timezone offsets as closure instants', () => {
+      expect(
+        recent([
+          sortVote('utc', { status: PollStatus.ENDED, end_time: '2025-06-14T11:00:00Z' }),
+          sortVote('offset', { status: PollStatus.ENDED, end_time: '2025-06-14T13:00:00+01:00' }),
+        ])
+      ).toEqual(['offset', 'utc']);
+    });
+
     it('trusts an end_time exactly at nowMs and not one a millisecond later', () => {
       const votes = [
         sortVote('closed-at-now', { status: PollStatus.ENDED, end_time: '2025-06-15T00:00:00Z', creation_time: '2025-01-01T00:00:00Z' }),

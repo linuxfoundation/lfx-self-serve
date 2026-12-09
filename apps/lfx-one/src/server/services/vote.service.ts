@@ -282,7 +282,7 @@ export class VoteService {
       has_more_pages: !!pageToken,
     });
 
-    return { data: votes, page_token: pageToken, ...(closingSoon === 'true' && { total_records: sorted.length }) };
+    return { data: votes, page_token: pageToken, sort_as_of: nowMs, ...(closingSoon === 'true' && { total_records: sorted.length }) };
   }
 
   /** Complete management scope; no personal participation lookup or project enrichment. */

@@ -1750,6 +1750,7 @@ describe('VoteService', () => {
         );
         const first = await service.getVotes(req, { parent: `project:${PROJECT_UID}`, sort, page_size: '2' }, { includeProject: false });
         expect(first.page_token).toBe('offset:2');
+        expect(first.sort_as_of).toBe(Date.now());
         const second = await service.getVotes(
           req,
           { parent: `project:${PROJECT_UID}`, sort, page_size: '2', page_token: first.page_token },

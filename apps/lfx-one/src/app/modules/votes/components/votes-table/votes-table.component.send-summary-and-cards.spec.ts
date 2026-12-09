@@ -531,11 +531,29 @@ describe('VotesTableComponent — Sort menu (#6568)', () => {
       expect(page.map((row) => row.uid)).toEqual(['soon', 'late', 'ended']);
     });
 
+    it.each([null, 'unrelated', 'on-page'])('preserves the server cutoff with a %s override and an ahead browser clock', async (overlay) => {
+      vi.setSystemTime(new Date('2026-10-12T00:00:00Z'));
+      const page = [
+        vote('known', { status: PollStatus.ENDED, end_time: '2026-10-01T00:00:00Z' }),
+        vote('crossing', { status: PollStatus.ENDED, end_time: '2026-10-11T00:00:00Z' }),
+      ];
+      await create('all');
+      fixture.componentRef.setInput('lazy', true);
+      fixture.componentRef.setInput('sortNowMs', Date.parse('2026-10-10T00:00:00Z'));
+      fixture.componentRef.setInput('votes', page);
+      table['onSortSelect'](VoteSort.RECENTLY_CLOSED);
+      if (overlay) table['closedVotes'].set(new Map([[overlay === 'on-page' ? 'known' : 'another-page', { status: PollStatus.ENDED }]]));
+      await settle();
+      expect(order()).toEqual(['known', 'crossing']);
+      expect(page.map((row) => row.uid)).toEqual(['known', 'crossing']);
+    });
+
     it('moves a just-closed row to the top of a lazy Recently closed page (#6939)', async () => {
       vi.setSystemTime(new Date('2026-10-12T00:00:00Z'));
       const page = [SORT_VOTES[1], SORT_VOTES[4], SORT_VOTES[2]]; // ended, soon, late: the server's Recently closed page
       await create('all');
       fixture.componentRef.setInput('lazy', true);
+      fixture.componentRef.setInput('sortNowMs', Date.parse('2026-10-12T00:00:00Z'));
       table['onSortSelect'](VoteSort.RECENTLY_CLOSED);
       fixture.componentRef.setInput('votes', page);
       await settle();

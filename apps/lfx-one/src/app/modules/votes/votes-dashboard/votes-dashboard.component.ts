@@ -113,6 +113,7 @@ export class VotesDashboardComponent {
   protected readonly rowsPerPage = signal<number>(10);
   protected readonly currentFirst = signal<number>(0);
   protected readonly totalRecords = signal<number>(0);
+  protected readonly managementSortNowMs = signal<number | null>(null);
   protected readonly totalCountReady = signal(false);
   protected readonly myVotesLoading = signal<boolean>(true);
   protected readonly foundationFilter = signal<string | null>(null);
@@ -676,7 +677,6 @@ export class VotesDashboardComponent {
             tap((response) => {
               if (this.managementClosingOnly() && response.total_records !== undefined) this.totalRecords.set(response.total_records);
             }),
-            map((response: VoteListResponse) => response.data),
             // Optimistic merge (GH-2730): overlay just-opened votes' known-active status over stale
             // index rows. Skipped under a server-side `status:` filter — the filtered response can't
             // contain the just-opened row (Active tab: absent until convergence) and mustn't re-badge
@@ -699,27 +699,39 @@ export class VotesDashboardComponent {
             // overlay ran first it would see an already-rebadged Active row and evict the carrier
             // while the index is still actually lagging — losing the new vote again on the next tab
             // that skips the overlay (e.g. the server-filtered Active tab).
-            map((votes) =>
-              this.voteService.mergeRecentlyCreatedVotes(votes, {
+            map((response: VoteListResponse) => {
+              const original = response.data;
+              const cutoff = response.sort_as_of ?? null;
+              this.managementSortNowMs.set(cutoff);
+              const created = this.voteService.mergeRecentlyCreatedVotes(original, {
                 projectUid: project.uid,
                 statusFilter: filterState.status,
                 closingOnly: this.managementClosingOnly(),
-                nowMs: Date.now(),
+                nowMs: cutoff ?? Date.now(),
                 searchName: searchName || undefined,
                 group: filterState.group || undefined,
                 pollType: filterState.pollType,
                 isFirstPage: pageIndex === 0,
-              })
-            ),
-            map((votes) => (filterState.status ? votes : this.voteService.mergeRecentlyOpenedVotes(votes))),
-            // Carriers can add rows or change a closing-sort status bucket after BFF ordering (#6568).
-            // Reorder only this page; keep indexed page membership/cursors and first-page insertion intact.
-            map((votes) => {
+              });
+              const votes = filterState.status ? created : this.voteService.mergeRecentlyOpenedVotes(created);
               const sort = filterState.sort;
-              if (!sort) return votes;
-              // One clock read per page so Recently closed trusts the same past end_times throughout the sort (#6939).
-              const nowMs = Date.now();
-              return [...votes].sort((a, b) => compareVotesBySort(a, b, sort, nowMs));
+              // Carrier helpers may return a new array even when no row on this page changed.
+              const changed =
+                votes.length !== original.length ||
+                votes.some((vote, index) => {
+                  const before = original[index];
+                  return (
+                    !before ||
+                    vote.uid !== before.uid ||
+                    vote.status !== before.status ||
+                    vote.end_time !== before.end_time ||
+                    vote.early_end_time !== before.early_end_time ||
+                    vote.creation_time !== before.creation_time
+                  );
+                });
+              if (!sort || !changed || (sort === VoteSort.RECENTLY_CLOSED && cutoff === null)) return votes;
+              // Preserve page membership, using exactly the BFF cutoff rather than the browser clock.
+              return [...votes].sort((a, b) => compareVotesBySort(a, b, sort, cutoff ?? Date.now()));
             }),
             catchError(() => {
               this.loading.set(false);
