@@ -1053,7 +1053,9 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     f.detectChanges();
     const section = (fixture: ComponentFixture<ImplementationTabComponent>): string =>
       (fixture.nativeElement.querySelector('[data-testid="implementation-reddit-section"]')?.textContent as string) ?? '';
-    for (const seeded of ['briefsub', 'brief-interest', 'brief-keyword', 'Brief reddit headline']) expect(section(f)).toContain(seeded);
+    for (const seeded of ['briefsub', 'brief-keyword', 'Brief reddit headline']) expect(section(f)).toContain(seeded);
+    // A brief's interests never seed (#6977): campaign-service refuses the whole create on one Reddit does not know.
+    expect(section(f)).not.toContain('brief-interest');
     expect(at(f).redditGeoTargets()).toEqual(['US']);
 
     const next = otherBrief(['redditCopy']);
