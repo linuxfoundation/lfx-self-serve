@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 const workflow = readFileSync(new URL('../../../.github/workflows/quality-check.yml', import.meta.url), 'utf8');
 const gate = workflow.slice(workflow.indexOf('\n  quality-checks:'));
 const script = /node <<'NODE'\n([\s\S]*?)\n\s*NODE/.exec(gate)?.[1];
-const dependencies = ['static-checks', 'build', 'unit-tests', 'frontend-tests'];
+const dependencies = ['guards', 'format', 'lint', 'types', 'build', 'unit-tests', 'frontend-tests'];
 
 function run(results) {
   return spawnSync(process.execPath, ['-e', script], {
@@ -23,10 +23,20 @@ function successfulJobs() {
 }
 
 describe('aggregate Code Quality Checks gate', () => {
-  it('always waits for all four prerequisite jobs', () => {
+  it('always waits for every prerequisite job', () => {
     expect(gate).toContain('if: always()');
     expect(gate).toContain(`needs: [${dependencies.join(', ')}]`);
     expect(script).toBeTruthy();
+  });
+
+  // A job that runs after the gate (`needs: quality-checks`, like the commented-out e2e-tests) is not a prerequisite.
+  it('gates every upstream job in the workflow', () => {
+    const jobs = workflow.slice(workflow.indexOf('\njobs:\n')).split(/^(?=  [a-z][\w-]*:$)/m).slice(1);
+    const upstream = jobs
+      .filter((body) => !/^    needs:.*\bquality-checks\b/m.test(body))
+      .map((body) => /^  ([\w-]+):/.exec(body)[1])
+      .filter((id) => id !== 'quality-checks');
+    expect(upstream.sort()).toEqual([...dependencies].sort());
   });
 
   it('succeeds when every prerequisite succeeds', () => {
@@ -102,5 +112,13 @@ describe('Angular CI cache safety contract', () => {
     const validation = step(body, 'Run frontend shard');
     expect(validation).toContain('run: node scripts/run-app-test-shard.mjs');
     expect(validation).not.toMatch(/^\s+if:/m);
+  });
+
+  // Static Checks (types) is what fails a spec type error once the shard build stops checking (#6789).
+  it('skips the shard build type check only while the types job still checks every app spec', () => {
+    expect(step(job('frontend-tests'), 'Run frontend shard')).toMatch(/^\s+NG_BUILD_TYPE_CHECK: "0"$/m);
+    expect(step(job('types'), 'Type checking')).toContain('run: yarn check-types');
+    const app = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    expect(app.scripts['check-types']).toContain('tsc --noEmit -p tsconfig.spec.json');
   });
 });

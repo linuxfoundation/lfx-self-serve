@@ -5,7 +5,7 @@ audience: [all]
 product_area: Account
 tags:
   [account, faq, api, mcp, settings, sidebar, theme, affiliations, cla, easycla, transactions, billing, privacy, contributions, github, lfid, merge-accounts]
-last_updated: 2026-12-05
+last_updated: 2026-12-07
 intercom_collection: Account
 ---
 
@@ -81,7 +81,7 @@ An unverified identity is an account connected to your profile that hasn't been 
 
 ## What is the Linux.com email alias?
 
-The Linux.com email alias is a one-time add-on for Individual Supporters that gives you a personal `@linux.com` address forwarding to an inbox you choose. Manage it on [**Account & Settings › Linux.com email**](https://app.lfx.dev/account/linux-email): purchase the add-on, then claim an alias and choose a **Forward to** address. The alias can't be changed after claiming; the forwarding address can. See [Linux.com email](../linux-email/).
+The Linux.com email alias is a one-time add-on for Individual Supporters that gives you a personal `@linux.com` address forwarding to an inbox you choose. You need an active Individual Supporter membership to buy it. Email is only forwarded: there's no Linux.com mailbox, and you can't send email from the alias. Manage it on [**Account & Settings › Linux.com email**](https://app.lfx.dev/account/linux-email): purchase the add-on, then claim an alias and choose a **Forward to** address. The alias can't be changed after claiming; the forwarding address can. See [Linux.com email](../linux-email/).
 
 ## How do I enroll as an Individual Supporter?
 

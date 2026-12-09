@@ -104,6 +104,15 @@ describe('OrgLensClaService manager client', () => {
     expect(http.post).toHaveBeenCalledWith(managersBase, request);
   });
 
+  it('addInitialManager POSTs the same payload to the first-manager BFF route', async () => {
+    const request: OrgClaManagerAddRequest = { firstName: 'Ada', lastName: 'Porter', email: 'ada.porter@example.org' };
+    const manager = { lfUsername: 'aporter', name: 'Ada Porter', email: request.email };
+    http.post.mockReturnValue(of(manager));
+
+    await expect(firstValueFrom(service.addInitialManager(ORG, SIGNATURE, request))).resolves.toEqual(manager);
+    expect(http.post).toHaveBeenCalledWith(`${managersBase}/initial`, request);
+  });
+
   it('removeManager DELETEs with an encoded LF username path segment', async () => {
     const lfUsername = 'a+b/c';
     http.delete.mockReturnValue(of(undefined));

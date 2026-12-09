@@ -838,11 +838,22 @@ describe('CampaignProxyService Google extensions', () => {
    * `KEYWORD_SYSTEM_PROMPT` differ by two words, so a marker taken from it would fail the positive
    * keyword call as well and the negative catch would never be the thing under test. The user
    * prompt's opening line is unique to this one call.
+   *
+   * `copy` is what the streamed copy call answers, `{}` when not given.
    */
   function stubStream(
-    overrides: { payload?: string; html?: string; scrape?: boolean; failCallouts?: boolean; failNegatives?: boolean; failSnippets?: boolean } = {}
+    overrides: {
+      payload?: string;
+      html?: string;
+      scrape?: boolean;
+      failCallouts?: boolean;
+      failNegatives?: boolean;
+      failSnippets?: boolean;
+      copy?: string;
+    } = {}
   ): void {
     const body = overrides.payload ?? payload;
+    const streamed = JSON.stringify({ choices: [{ delta: { content: overrides.copy ?? '{}' } }] });
     process.env['AI_PROXY_URL'] = 'https://ai.example.test/v1/chat';
     process.env['AI_API_KEY'] = 'test-key';
     // Queued per test rather than set for the block: an unconsumed `mockImplementation` would
@@ -878,7 +889,7 @@ describe('CampaignProxyService Google extensions', () => {
           text: async () => JSON.stringify({ choices: [{ message: { content: body } }] }),
           body: new ReadableStream<Uint8Array>({
             start(controller) {
-              controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"{}"}}]}\n\ndata: [DONE]\n\n'));
+              controller.enqueue(new TextEncoder().encode(`data: ${streamed}\n\ndata: [DONE]\n\n`));
               controller.close();
             },
           }),
@@ -946,6 +957,73 @@ describe('CampaignProxyService Google extensions', () => {
       'Registration Fees',
       'Co-located Events',
     ]);
+  });
+
+  it('fills up to six from the page’s own links to the standard attendee pages when the extracted keys give fewer (#6835 B7)', async () => {
+    const event = 'https://events.example.com/kubecon-eu-2026';
+    const fill = [
+      `${event}/program/schedule-at-a-glance/`,
+      `${event}/attend/scholarships-travel-funding/`,
+      `${event}/attend/convince-your-boss/`,
+      `${event}/attend/visa-request/`,
+      `${event}/attend/see-whos-attending/`,
+      'https://events.example.com/kubecon-na-2026/program/keynote-speakers/',
+    ];
+    const html = `<html><body>${[AGENDA_URL, SPEAKERS_URL, ...fill].map((href) => `<a href="${href}">link</a>`).join('')}</body></html>`;
+    stubStream({ html });
+
+    const events = await drain(
+      service.streamBrief(req, { url: event, platforms: ['google-ads'] }, new AbortController().signal) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    // The two extracted keys first, then four of the page's own attendee pages; never another event's page.
+    expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([
+      { text: 'View the Agenda', finalUrl: AGENDA_URL },
+      { text: 'Featured Speakers', finalUrl: SPEAKERS_URL },
+      { text: 'View the Schedule', finalUrl: fill[0] },
+      { text: 'Scholarships & Funding', finalUrl: fill[1] },
+      { text: 'Convince Your Boss', finalUrl: fill[2] },
+      { text: 'Who Attends', finalUrl: fill[4] },
+    ]);
+  });
+
+  it('skips a filled page that repeats a drafted destination or label, and never fills an education brief (#6835 B7)', async () => {
+    const event = 'https://events.example.com/kubecon-eu-2026';
+    // Each guard has a case only it catches. The keyed agenda is a fragment of the schedule page the fill table also
+    // matches: a different href and label, the same destination. The keyed co-located page is one the fill table does
+    // not match, and the overview it does match is a different destination with the same label.
+    const links = { agenda_url: `${event}/program/schedule#day-one`, colocated_url: `${event}/co-located-events/schedule/` };
+    const linked = [links.agenda_url, `${event}/program/schedule/`, links.colocated_url, `${event}/co-located-events/`, `${event}/attend/visa-request/`];
+    const html = `<html><body>${linked.map((href) => `<a href="${href}">link</a>`).join('')}</body></html>`;
+    const answer = JSON.stringify({
+      ...JSON.parse(payload),
+      speakers_url: null,
+      venue_url: null,
+      attend_url: null,
+      pricing_url: null,
+      faq_url: null,
+      ...links,
+    });
+    const texts = async (programType?: 'education'): Promise<string[]> => {
+      stubStream({ payload: answer, html });
+      const events = await drain(
+        service.streamBrief(
+          req,
+          { url: event, platforms: ['google-ads'], ...(programType && { programType }) },
+          new AbortController().signal
+        ) as AsyncGenerator<{
+          type: string;
+          data: unknown;
+        }>
+      );
+      return ((events.find((e) => e.type === 'sitelinks')?.data ?? []) as { text: string }[]).map((s) => s.text);
+    };
+
+    expect(await texts()).toEqual(['View the Agenda', 'Co-located Events', 'Visa Letters']);
+    expect(await texts('education')).toEqual(['Course Outline']);
   });
 
   it('drops a sitelink that is the ad’s own registration page, one the page does not link, and a call for papers under another key (#6512, #6736)', async () => {
@@ -1129,6 +1207,72 @@ describe('CampaignProxyService Google extensions', () => {
     // absence alone would pass against a brief that never got as far as the gate.
     expect(events.some((e) => e.type === 'done')).toBe(true);
     expect(events.some((e) => e.type === 'sitelinks' || e.type === 'callouts')).toBe(false);
+  });
+
+  // The Plan step's Google campaign types (#6828): Search alone asks for no Demand Gen copy, and drops one the model returns anyway.
+  it('asks for and keeps only the Search block when Demand Gen is not planned', async () => {
+    stubStream({ copy: JSON.stringify({ google_search: { headlines: ['KubeCon EU 2026'] }, google_display: { headlines: ['KubeCon EU 2026'] } }) });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'], googleCampaignTypes: ['search'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{ type: string; data: unknown }>
+    );
+
+    const copyCall = vi
+      .mocked(fetch)
+      .mock.calls.map(([, init]) => String((init as { body?: string } | undefined)?.body ?? ''))
+      .find((body) => body.includes('PLATFORM SPECIFICATIONS'));
+    expect(copyCall).toContain('Keys: \\"google_search\\".');
+    expect(copyCall).not.toContain('GOOGLE DEMAND GEN');
+    expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'] } });
+  });
+
+  // A refinement through streamBrief keeps the types of the copy it revises, as the dedicated refine endpoint does.
+  it('keeps a Search-only brief Search-only when refining it through streamBrief', async () => {
+    stubStream({
+      scrape: false,
+      copy: JSON.stringify({ google_search: { headlines: ['KubeCon EU 2026'] }, google_display: { headlines: ['KubeCon EU 2026'] } }),
+    });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        {
+          url: 'https://events.example.com/kubecon-eu-2026',
+          platforms: ['google-ads'],
+          refineFeedback: 'more technical',
+          previousCopy: { google_search: { headlines: ['KubeCon EU 2026'] } },
+        },
+        new AbortController().signal
+      ) as AsyncGenerator<{ type: string; data: unknown }>
+    );
+
+    expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'] } });
+  });
+
+  it('keeps a Search-only brief Search-only on the refine endpoint', async () => {
+    stubStream({
+      scrape: false,
+      copy: JSON.stringify({ google_search: { headlines: ['KubeCon EU 2026'] }, google_display: { headlines: ['KubeCon EU 2026'] } }),
+    });
+
+    const events = await drain(
+      service.streamRefinedBrief(
+        req,
+        { currentCopy: { google_search: { headlines: ['KubeCon EU 2026'] } }, currentKeywords: [], feedback: 'more technical', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{ type: string; data: unknown }>
+    );
+
+    const copyCall = vi
+      .mocked(fetch)
+      .mock.calls.map(([, init]) => String((init as { body?: string } | undefined)?.body ?? ''))
+      .find((body) => body.includes('PLATFORM SPECIFICATIONS'));
+    expect(copyCall).not.toContain('GOOGLE DEMAND GEN');
+    expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'] } });
   });
 
   // Refinement reworks copy the operator is already looking at and never re-scrapes, so it has no
@@ -2903,6 +3047,42 @@ describe('CampaignProxyService generated copy and keywords', () => {
         const [fitted] = (copy[key] as { descriptions: string[] }).descriptions;
         expect(fitted).toBe('Two days of GitOps talks and labs with the people who build it.');
       }
+    });
+
+    // #6794 (B2): one long sentence has no whole sentence to cut back to, so its word cut would reach Google mid-phrase.
+    it('drops a Google description that could only be cut mid-sentence while its ad keeps its minimum', () => {
+      const cutOnly = 'Explore Kubernetes, AI infrastructure, and CNCF projects with hands-on sessions and expert speakers';
+      const copy: Record<string, unknown> = {
+        google_search: { descriptions: [cutOnly, 'Register today for KubeCon.', 'Meet the maintainers who build Kubernetes.'] },
+        google_display: { descriptions: [cutOnly, 'Register today.', 'Meet the maintainers.'] },
+      };
+
+      truncateAdCopy(copy);
+
+      expect((copy['google_search'] as { descriptions: string[] }).descriptions).toEqual([
+        'Register today for KubeCon.',
+        'Meet the maintainers who build Kubernetes.',
+      ]);
+      expect((copy['google_display'] as { descriptions: string[] }).descriptions).toEqual(['Register today.', 'Meet the maintainers.']);
+    });
+
+    it('runs the event-date check before the description fit, so neither takes an ad under its minimum', () => {
+      const cutOnly = 'Explore Kubernetes, AI infrastructure, and CNCF projects with hands-on sessions and expert speakers';
+      const offDate = 'Early bird ends Jul 15.';
+      const copy: Record<string, unknown> = {
+        google_search: { descriptions: [cutOnly, offDate, 'Register now.'] },
+        google_display: { descriptions: ['Meet maintainers on Aug 27 and explore cloud native, AI and platform engineering talks'] },
+      };
+
+      truncateAdCopy(copy, { name: 'KubeCon + CloudNativeCon Japan 2026', dates: 'August 25–26, 2026', city: 'Yokohama', countryCode: 'JP' });
+
+      const search = (copy['google_search'] as { descriptions: string[] }).descriptions;
+      const display = (copy['google_display'] as { descriptions: string[] }).descriptions;
+      expect(search).toHaveLength(2);
+      expect(search[0]).toMatch(/^Explore Kubernetes/);
+      expect(search[1]).toBe('Register now.');
+      expect(display).toHaveLength(1);
+      expect(display[0]).not.toMatch(/Aug 27/);
     });
 
     it("checks the Google copy against the event's name and dates when it has them (#6679 B3, B10)", () => {

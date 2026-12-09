@@ -52,6 +52,7 @@ import type {
   CreativeAssetQueueItemStatus,
   CreativeAssetQueueStatusView,
   GoogleBriefAudienceApproach,
+  GoogleBriefFillSitelinkPage,
   GoogleCreativeEitherOrRule,
   GoogleCreativeFieldOption,
   GoogleCreativeFieldSpec,
@@ -3667,6 +3668,29 @@ export const GOOGLE_BRIEF_OFF_GOAL_SITELINK_PATH =
   /(?:^|[/_.#-])(?:sponsor(?:s|ing|ships?)?(?![-_]hosted)|cfp|call[-_]?for[-_]?(?:papers|proposals|speakers|talks)|submit[-_]?a[-_]?talk|(?:speaker|talk)[-_]?submissions?|volunteer(?:s|ing)?)(?:$|[/_.-])/i;
 
 /**
+ * Attendee pages a brief fills sitelinks from when the extracted page keys give fewer than six (#6835, Google Ads
+ * reviewer B7), in the order they are tried, each with the fixed label it is given. A path is matched below the event
+ * page's own path, so `program/schedule` is `/kubecon-cloudnativecon-europe/program/schedule/` on a site that hosts
+ * many events. The paths are the ones LF event sites use: on 8 Dec 2026 KubeCon EU linked `program/schedule-at-a-glance`,
+ * `attend/scholarships-travel-funding`, `attend/convince-your-boss` and `attend/visa-request`, and KubeCon NA linked
+ * `program/keynote-speakers`, `program/explore-the-tracks` and `attend/see-whos-attending`. Only a link the page
+ * really carries is ever used, so an entry a site does not have simply fills nothing. Labels are well inside
+ * {@link GOOGLE_ADS_MAX_SITELINK_TEXT_RUNES}.
+ */
+export const GOOGLE_BRIEF_FILL_SITELINK_PAGES: readonly GoogleBriefFillSitelinkPage[] = [
+  { path: /^program\/schedule(?:-at-a-glance)?$/i, text: 'View the Schedule' },
+  { path: /^program\/keynote-speakers$/i, text: 'Keynote Speakers' },
+  { path: /^program\/(?:explore-the-)?tracks$/i, text: 'Explore the Tracks' },
+  { path: /^attend\/venue-travel$/i, text: 'Venue & Travel' },
+  { path: /^attend\/faq$/i, text: 'Event FAQ' },
+  { path: /^co-located-events(?:\/about-co-located-events)?$/i, text: 'Co-located Events' },
+  { path: /^attend\/scholarships(?:-travel-funding)?$/i, text: 'Scholarships & Funding' },
+  { path: /^attend\/convince-your-boss$/i, text: 'Convince Your Boss' },
+  { path: /^attend\/see-whos-attending$/i, text: 'Who Attends' },
+  { path: /^attend\/visa-request$/i, text: 'Visa Letters' },
+];
+
+/**
  * Upstream's per-sitelink link-text bound (`assets.go`'s `maxSitelinkTextRunes`), in RUNES.
  *
  * Count it with the spread (`[...text].length`), never `.length` — see
@@ -4011,6 +4035,22 @@ export const VALID_CAMPAIGN_TOGGLE_STATUSES: ReadonlySet<CampaignToggleStatus> =
 
 /** Valid `budgetType` values for the campaign budget change endpoint (campaign-service's `budget_type` enum). */
 export const VALID_CAMPAIGN_BUDGET_TYPES: ReadonlySet<CampaignBudgetType> = new Set<CampaignBudgetType>(['daily', 'lifetime']);
+
+/**
+ * The run states campaign-service's status toggle writes on a campaign (`CampaignRunActive`/`CampaignRunPaused`), as the
+ * Implement tab's reused-campaign note words them (#6833). The provisioning states (`created` and the rest) are not
+ * here, because they say nothing about whether the campaign delivers.
+ */
+export const CAMPAIGN_REUSED_RUN_STATE_WORDS: Readonly<Record<string, string>> = { active: 'running', paused: 'paused' };
+
+/** The budget pacings campaign-service records, as the Implement tab's reused-campaign note words them (#6833). */
+export const CAMPAIGN_REUSED_BUDGET_PACING_WORDS: Readonly<Record<CampaignBudgetType, string>> = { daily: 'a day', lifetime: 'in total' };
+
+/**
+ * Platforms whose recorded `budget_amount` is in USD rather than the ad account's own currency
+ * (campaign-service `design/brief.go`, `budget_amount`): LinkedIn and Reddit budget in USD.
+ */
+export const CAMPAIGN_REUSED_USD_BUDGET_PLATFORMS: ReadonlySet<string> = new Set(['linkedin-ads', 'reddit-ads']);
 
 /**
  * An etag the BFF can send as `If-Match`: visible ASCII only, which keeps `"3"` and `W/"3"` valid.
@@ -4682,6 +4722,12 @@ export const CREATIVE_ASSET_DOCUMENT_MIME_TYPE = 'application/pdf';
 
 /** Every type the creative-asset upload route parses: the images, the MP4 video and the PDF document. */
 export const CREATIVE_ASSET_UPLOAD_MIME_TYPES = [...CREATIVE_ASSET_MIME_TYPES, CREATIVE_ASSET_VIDEO_MIME_TYPE, CREATIVE_ASSET_DOCUMENT_MIME_TYPE] as const;
+
+/**
+ * What a creative asset is for (linuxfoundation/lfx-v2-campaign-service#717): campaign-service's asset plan keeps a
+ * `logo` in logo slots and an `image` out of them. Absent means unset: the asset is placed by shape alone, as before.
+ */
+export const CREATIVE_ASSET_ROLES = ['logo', 'image'] as const;
 
 /**
  * The largest video this app uploads as a creative asset, in bytes (30 MiB): campaign-service's own decoded ceiling for
@@ -6524,6 +6570,8 @@ export const GOOGLE_CUTOVER_ONLY_CREATE_FIELDS = [
   { field: 'path2', label: 'display path 2' },
   { field: 'additionalSearchAds', label: 'additional search ads' },
   { field: 'negativeKeywords', label: 'negative keywords' },
+  // The account's shared negative keyword lists (#6837), attached on the Search cascade alone.
+  { field: 'sharedNegativeKeywordLists', label: 'shared negative keyword lists' },
   // `false` asks for nothing (Google Search only), like an empty list: see `unservedGoogleCriteriaField`.
   { field: 'searchPartners', label: 'Search partners' },
   // Display placement exclusions (#462), judged in `validateDisplayTargeting`.
@@ -6702,6 +6750,13 @@ export const GOOGLE_ASSET_PLAN_SLOT_CONTROLS: Readonly<Record<(typeof GOOGLE_CHA
 };
 
 /**
+ * The Google image controls that hold a logo (#6839): the fields campaign-service's logo slots fill — Performance Max
+ * `LOGO` and `LANDSCAPE_LOGO`, Demand Gen and Display `logoImages`, Display `squareLogoImages`, Search
+ * `businessLogoImages` (`internal/platform/googleads/slot_catalog.go`). An upload into one is sent with role `logo`.
+ */
+export const GOOGLE_LOGO_SLOT_CONTROLS: readonly string[] = ['logoImages', 'landscapeLogoImages', 'squareLogoImages', 'businessLogoImages'];
+
+/**
  * The member `slot_key`s of each Google channel's cross-slot "any of" rule, keyed `platform/CHANNEL`
  * (#4833). campaign-service reports a shortfall on such a rule with no `slot_key` (it spans several
  * slots), so the slot grid needs the members to tell whether the form already satisfies it. Mirrors
@@ -6794,6 +6849,30 @@ export const GOOGLE_ADS_MAX_PLACEMENT_DOMAIN_BYTES = 253;
  * lists now go (linuxfoundation/lfx-v2-campaign-service#525).
  */
 export const GOOGLE_CHANNELS_WITH_AUDIENCE_SEGMENTS = ['search'] as const;
+
+/**
+ * The channels that attach shared negative keyword lists (#6837): Search alone. Upstream refuses a non-empty
+ * `sharedNegativeKeywordLists` on every other channel rather than dropping it
+ * (`internal/platform/googleads/shared_negative_lists.go` `validateSharedNegativeKeywordLists`).
+ */
+export const GOOGLE_CHANNELS_WITH_SHARED_NEGATIVE_KEYWORD_LISTS = ['search'] as const;
+
+/** Upstream's cap on the DISTINCT shared negative keyword lists one Search campaign attaches (`maxSharedNegativeKeywordLists`). */
+export const GOOGLE_ADS_MAX_SHARED_NEGATIVE_KEYWORD_LISTS = 20;
+
+/**
+ * The error `code` (HTTP 403) of a shared negative keyword list read refused because the caller does not hold
+ * `global_marketing_ops` on the project (#6837). The account is shared, so the read lists every foundation's lists.
+ */
+export const GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_CODE = 'GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED';
+/** The user-facing message of that refusal. */
+export const GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_MESSAGE =
+  "This Google Ads account's shared negative keyword lists can only be listed by the LF marketing team, because every foundation shares one Google Ads account.";
+/** The error `code` (HTTP 503) of that read when the caller's access could not be verified. Nothing was read. */
+export const GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_CODE = 'GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE';
+/** The user-facing message of that refusal. */
+export const GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_MESSAGE =
+  'Your access to the Google Ads shared negative keyword lists could not be verified. Try again in a few minutes.';
 
 /**
  * Upstream's own bound on a Google Ads audience segment list (`targeting.go`'s

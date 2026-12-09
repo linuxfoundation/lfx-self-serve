@@ -27,7 +27,7 @@ describe('OrgEasyclaCardComponent', () => {
     };
   }
 
-  async function render(group: OrgClaGroup): Promise<ComponentFixture<OrgEasyclaCardComponent>> {
+  async function render(group: OrgClaGroup, canEditCompany = false): Promise<ComponentFixture<OrgEasyclaCardComponent>> {
     TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
       imports: [OrgEasyclaCardComponent],
@@ -36,6 +36,7 @@ describe('OrgEasyclaCardComponent', () => {
 
     const fixture = TestBed.createComponent(OrgEasyclaCardComponent);
     fixture.componentRef.setInput('claGroup', group);
+    fixture.componentRef.setInput('canEditCompany', canEditCompany);
     fixture.detectChanges();
     return fixture;
   }
@@ -73,6 +74,18 @@ describe('OrgEasyclaCardComponent', () => {
       const fixture = await render(claGroup({ signed: false, status: 'not-started', viewerIsClaManager: false }));
 
       expect(viewOnlyPill(fixture)).toBeNull();
+    });
+
+    it('leaves a CCLA with no CLA Manager unmarked for someone who can edit the company', async () => {
+      const fixture = await render(claGroup({ viewerIsClaManager: false, claManagersCount: 0 }), true);
+
+      expect(viewOnlyPill(fixture)).toBeNull();
+    });
+
+    it('marks a CCLA with no CLA Manager for someone who cannot edit the company', async () => {
+      const fixture = await render(claGroup({ viewerIsClaManager: false, claManagersCount: 0 }));
+
+      expect(viewOnlyPill(fixture)).not.toBeNull();
     });
 
     it('marks a signed agreement that is also sanctioned, which is no less read-only', async () => {

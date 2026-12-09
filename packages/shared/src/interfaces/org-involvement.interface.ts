@@ -1,6 +1,21 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { OrgLensRowOrganization } from './org-memberships.interface';
+import type { OrgLensRollUpCoverage, OrgRollUpSetOrg } from './org-selector.interface';
+
+export interface OrgOverviewFamilyScope {
+  readonly rollUpKey: string;
+  readonly members: readonly OrgRollUpSetOrg[];
+  readonly organizations: readonly OrgRollUpSetOrg[];
+  readonly coverage: OrgLensRollUpCoverage;
+}
+
+export interface OrgOverviewRollUpFields {
+  organizations?: OrgLensRowOrganization[];
+  rollUp?: OrgLensRollUpCoverage;
+}
+
 /** Foundation entry in the org foundation coverage response. */
 export interface OrgFoundationCoverageFoundation {
   foundationId: string;
@@ -17,7 +32,7 @@ export interface OrgFoundationCoverageResponse {
 }
 
 /** GET /api/analytics/org-involvement-contributors-monthly — active contributors in all projects (lfx-self-serve#4694). */
-export interface OrgInvolvementContributorsMonthlyResponse {
+export interface OrgInvolvementContributorsMonthlyResponse extends OrgOverviewRollUpFields {
   accountId: string;
   /** `null` when the headline could not be read (a CDP company's table missing or failing); never a 0 that was not measured. */
   totalActiveContributors: number | null;
@@ -26,7 +41,7 @@ export interface OrgInvolvementContributorsMonthlyResponse {
 }
 
 /** GET /api/analytics/org-involvement-maintainers-monthly — the account's maintainer roles in all projects (lfx-self-serve#4482, #4694). */
-export interface OrgInvolvementMaintainersMonthlyResponse {
+export interface OrgInvolvementMaintainersMonthlyResponse extends OrgOverviewRollUpFields {
   accountId: string;
   /**
    * Maintainer roles in all projects overlapping the last 2 years to today — the same count as People -> Contributors at its defaults.

@@ -15,6 +15,7 @@ import type {
   CAMPAIGN_EMAIL_VARIANTS,
   CAMPAIGN_METRICS_WINDOWS,
   CREATIVE_ASSET_MIME_TYPES,
+  CREATIVE_ASSET_ROLES,
   CREATIVE_ASSET_UPLOAD_MIME_TYPES,
   GOOGLE_ADS_AGE_RANGE_MAP,
   GOOGLE_ADS_AUDIENCE_READ_TYPES,
@@ -135,6 +136,8 @@ export interface GoogleChannelBudgetShare {
   pct: number;
   /** The channel's daily budget: the total × `pct` / 100, rounded to the cent. */
   budgetUsd: number;
+  /** What the channel spends over the flight: `budgetUsd` × the flight's days, rounded to the cent; null when the flight length or the daily budget is unusable (#6823). */
+  flightTotalUsd: number | null;
 }
 
 /** One Google type's settled create in a multi-type create: its outcome, its label, and whether a job started. */
@@ -216,6 +219,17 @@ export interface GoogleEventDayRange {
   wraps: boolean;
 }
 
+/** What `fitGoogleDescriptions` needs besides the lines (#6794). */
+export interface GoogleDescriptionFitOptions {
+  maxWidth: number;
+  /** The fewest descriptions the ad must keep (Search 2, Demand Gen its own minimum). */
+  minLines: number;
+  /** A character's width (Google's display width for Google lines); UTF-16 units when absent. */
+  charWidth?: (char: string) => number;
+  /** The event's days, to check the dates each fitted line names; `null` or absent when unknown. */
+  eventDays?: GoogleEventDayRange | null;
+}
+
 export type DateRangeOption = 7 | 14 | 30;
 
 export type CampaignGoal = 'conversions' | 'brand-awareness' | 'traffic' | 'lead-generation' | 'engagement';
@@ -246,6 +260,9 @@ export type CreativeAssetMimeType = (typeof CREATIVE_ASSET_MIME_TYPES)[number];
 
 /** A type the creative-asset upload route accepts: an image, the MP4 video (#5764 row 18) or the PDF (campaign-service#665) — see `CREATIVE_ASSET_UPLOAD_MIME_TYPES`. */
 export type CreativeAssetUploadMimeType = (typeof CREATIVE_ASSET_UPLOAD_MIME_TYPES)[number];
+
+/** What a creative asset is for (lfx-v2-campaign-service#717): a `logo` fills only logo slots, an `image` never does. */
+export type CreativeAssetRole = (typeof CREATIVE_ASSET_ROLES)[number];
 
 /** Where an image upload in the create form stands; a finished upload is its asset id being set. */
 export type CreativeAssetUploadStatus = 'idle' | 'uploading' | 'error';
@@ -279,6 +296,8 @@ export interface CreativeAssetUploadResult {
   byteSize: number;
   checksum: string;
   created: boolean;
+  /** The role campaign-service stored (#6839); absent when it has none. */
+  role?: CreativeAssetRole;
 }
 
 /**
@@ -300,6 +319,8 @@ export interface CampaignServiceCreativeAsset {
    */
   width?: number;
   height?: number;
+  /** OPTIONAL upstream (lfx-v2-campaign-service#717): absent means unset, placed by shape alone. */
+  role?: string;
   created?: 'true' | 'false';
 }
 
@@ -361,6 +382,8 @@ export interface StoredCreativeAsset {
   checksum: string;
   width?: number;
   height?: number;
+  /** What campaign-service stored the asset as (#6839); absent means unset. */
+  role?: CreativeAssetRole;
 }
 
 /**
@@ -779,6 +802,12 @@ export type CampaignSSEEventType =
 export interface CampaignBriefRequest {
   url: string;
   platforms?: CampaignPlatform[];
+  /**
+   * The Google campaign types the brief plans copy for, when `platforms` includes `google-ads` (#6828, Google Ads
+   * reviewer A1). Absent means both, as before this field existed. Search is always planned: it carries the brief's
+   * keywords and targeting. See `googleBriefCampaignTypes` for how the server reads it.
+   */
+  googleCampaignTypes?: GoogleBriefCampaignType[];
   /**
    * Which delivery channel the brief is for. Absent means `paid-marketing`.
    *
@@ -5198,6 +5227,41 @@ export interface GoogleUserListTypeFilterView<T> {
   lists: T[];
 }
 
+/**
+ * One shared negative keyword list on the Google Ads account a create uses (#6837), camel-cased. `resourceName` is the
+ * `customers/{customerId}/sharedSets/{id}` form `sharedNegativeKeywordLists` accepts; `memberCount` is how many keywords
+ * the list holds, `null` when Google reported none.
+ */
+export interface GoogleAdsSharedNegativeKeywordList {
+  resourceName: string;
+  id: string;
+  name: string;
+  memberCount: number | null;
+}
+
+/** The shared negative keyword list read: the account it came from, its lists sorted by name, and whether more exist. */
+export interface GoogleAdsSharedNegativeKeywordListsResult {
+  accountId: string;
+  lists: GoogleAdsSharedNegativeKeywordList[];
+  truncated: boolean;
+}
+
+/** One row of the Search campaign's shared negative keyword list picker: the list's resource name and its label. */
+export interface GoogleSharedNegativeKeywordListPickerOption {
+  resourceName: string;
+  label: string;
+}
+
+/**
+ * Where the shared negative keyword list picker stands (#6837). Only `loaded` shows the picker: any other state,
+ * a refused or unserved read included, shows nothing.
+ */
+export interface GoogleSharedNegativeKeywordListPickerState {
+  status: 'idle' | 'loading' | 'loaded' | 'unavailable';
+  options: GoogleSharedNegativeKeywordListPickerOption[];
+  truncated: boolean;
+}
+
 /** The user list read: the account it came from, its lists sorted by name, and whether more exist than were returned. */
 export interface GoogleAdsUserListsResult {
   accountId: string;
@@ -6069,6 +6133,16 @@ export interface CampaignSitelink {
   description1?: string;
   description2?: string;
   finalUrl: string;
+}
+
+/**
+ * One attendee page a brief may fill a sitelink from when the extracted page keys give fewer than six (#6835, Google Ads
+ * reviewer B7): the page's path below the event's own path, and the fixed label it is given.
+ */
+export interface GoogleBriefFillSitelinkPage {
+  /** Matched against the link's path below the event page's path, with no leading or trailing slash. */
+  path: RegExp;
+  text: string;
 }
 
 /**
@@ -6961,6 +7035,14 @@ export interface CampaignCreateRequest {
    * match, which it cannot see. Needs `global_marketing_ops` on the project, as `audienceSegments` does.
    */
   campaignAudienceSegments?: string[];
+  /**
+   * The account's existing shared negative keyword lists to attach to the Search campaign, as full
+   * resource names (`customers/{customerId}/sharedSets/{id}`), dispatched as
+   * `googleAdsConfig.sharedNegativeKeywordLists` (linuxfoundation/lfx-v2-campaign-service#477, #536, #548).
+   * Omitted when empty. SEARCH ONLY, at most `GOOGLE_ADS_MAX_SHARED_NEGATIVE_KEYWORD_LISTS` distinct lists;
+   * repeats are collapsed. Needs `global_marketing_ops` on the project, which campaign-service checks (#6837).
+   */
+  sharedNegativeKeywordLists?: string[];
   /**
    * The Google campaign's call extensions — a phone number shown with the text ad.
    *
@@ -7940,6 +8022,30 @@ export interface CampaignServiceMetaLeadForms {
   page_id: string;
   forms: CampaignServiceMetaLeadForm[];
   form_count: number;
+}
+
+/**
+ * One element of campaign-service's shared negative keyword list read (`google-ads-shared-negative-keyword-list`,
+ * linuxfoundation/lfx-v2-campaign-service#715). `member_count` is absent when Google sent none.
+ */
+export interface CampaignServiceGoogleAdsSharedNegativeKeywordList {
+  resource_name: string;
+  id: string;
+  name: string;
+  member_count?: number;
+  status: string;
+}
+
+/**
+ * campaign-service `GET /projects/{project_id}/google-ads/shared-negative-keyword-lists` (`global_marketing_ops` on the
+ * project; linuxfoundation/lfx-v2-campaign-service#715): the account's ENABLED negative keyword lists, sorted by name,
+ * at most 500.
+ */
+export interface CampaignServiceGoogleAdsSharedNegativeKeywordLists {
+  account_id: string;
+  lists: CampaignServiceGoogleAdsSharedNegativeKeywordList[];
+  list_count: number;
+  truncated: boolean;
 }
 
 /** campaign-service `GET /projects/{project_id}/google-ads/user-lists` (`global_marketing_ops` on the project; linuxfoundation/lfx-v2-campaign-service#508). */
@@ -8931,6 +9037,16 @@ export interface CampaignIndexDoc {
    */
   max_cpc_bid?: number;
   /**
+   * The budget campaign-service recorded for this campaign: the create's, then whatever the budget
+   * lever set, in whole units of the currency the platform budgets in: USD for LinkedIn and Reddit,
+   * the ad account's own currency for Google Ads, Meta, Microsoft Advertising and X. Indexed from campaign-service v1.0.49
+   * (lfx-v2-campaign-service#712), together with `budget_type` or not at all. ABSENT on a document
+   * indexed before that release, or when the service recorded no budget.
+   */
+  budget_amount?: number;
+  /** The pacing of `budget_amount`. Typed `string` because it is read from the index, which this app does not control. */
+  budget_type?: string;
+  /**
    * `true` when campaign-service bound this campaign by adopting it rather than creating it
    * (lfx-v2-campaign-service#366), ABSENT otherwise — never `false`. Absent also means "not
    * recorded": a deployment before #366, or a campaign adopted before the marker existed on its
@@ -8964,6 +9080,9 @@ export interface CampaignIndexDoc {
    */
   created_at?: string;
 }
+
+/** The brief-campaign index fields `campaignReusedCampaignNote` reads to describe a campaign a create handed back (#6833). */
+export type CampaignReusedNoteSource = Pick<CampaignIndexDoc, 'platform' | 'platform_campaign_id' | 'created_at' | 'status' | 'budget_amount' | 'budget_type'>;
 
 /**
  * The labels that tell a brief's several campaigns on one platform apart, as display text: the Google
@@ -10110,6 +10229,12 @@ export type CampaignBiddingDrafts = Partial<Record<CampaignBiddingPlatform, Camp
  * else will. The answer itself travels separately (`biddingEnabled`).
  */
 export type CampaignCapabilityReadState = 'unknown' | 'pending' | 'ready' | 'failed';
+
+/**
+ * A Google campaign type the Plan step can plan copy for (#6828): `search` is the Google Search block
+ * (`google_search`) and `demand-gen` the Demand Gen block (`google_display`). Performance Max is not one yet.
+ */
+export type GoogleBriefCampaignType = 'search' | 'demand-gen';
 
 /** The Google channels a brief's copy plans, as the Implement tab's channel boxes take them (#6655). */
 export interface GoogleBriefChannelSeed {

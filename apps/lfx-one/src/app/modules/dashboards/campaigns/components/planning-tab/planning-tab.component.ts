@@ -42,7 +42,10 @@ import {
 } from '@lfx-one/shared/constants';
 import {
   briefSlugYearCandidates,
+  campaignBriefIsEarlierEdition,
   campaignBriefIsOtherEdition,
+  campaignBriefLookupKeepsLooking,
+  campaignBriefLookupPick,
   campaignEditedEditionSlug,
   campaignEventEditionYear,
   campaignGeneratedBriefSlug,
@@ -53,6 +56,8 @@ import {
   deriveNewsletterSlug,
   deriveSurveySlug,
   extractHttpLinks,
+  campaignBriefCopyText,
+  googleBriefCampaignTypesFromCopy,
   googleBriefTargeting,
   hubSpotUtmTokenFromInput,
   normaliseForMatch,
@@ -103,6 +108,7 @@ import type {
   CampaignSitelink,
   CampaignStructuredSnippet,
   CampaignSSEEventType,
+  GoogleBriefCampaignType,
   GoogleBriefTargeting,
   HubSpotUtmLookupResult,
   LinkedInBriefCopy,
@@ -322,6 +328,19 @@ export class PlanningTabComponent implements OnInit {
   protected readonly isEventEmail = computed(() => this.deliveryType() === 'email');
 
   /**
+   * Whether the event brief on screen is for an edition that has already started (#6819), so the review step can say
+   * so. The event picker offers only upcoming editions, but a typed URL for one that has run (KubeCon NA in December)
+   * still produced a full brief with no warning. A warning, not a block: the rule, `campaignBriefIsEarlierEdition`,
+   * already lets a Post-Event send through for the edition that just ran. Surveys and newsletters have no edition.
+   */
+  protected readonly eventAlreadyStarted = computed(() => {
+    const details = this.eventDetails();
+    return (
+      details !== null && !this.isSurvey() && !this.isNewsletter() && campaignBriefIsEarlierEdition(details, new Date(), this.emailStage() === 'Post-Event')
+    );
+  });
+
+  /**
    * Where the planner hands off to. An email-like surface goes to its Audience tab first -- except
    * a newsletter, which has none and reuses its previous issue's lists on Implement.
    */
@@ -504,6 +523,19 @@ export class PlanningTabComponent implements OnInit {
     }));
   });
   protected readonly selectedPlatforms = signal<Set<CampaignPlatform>>(new Set(['google-ads']));
+  /**
+   * Whether the brief plans Demand Gen beside Google Search (#6828, Google Ads reviewer A1). Search is always planned:
+   * the brief's keywords and targeting live in its block. On by default, so a new brief plans both, as before.
+   */
+  protected readonly planDemandGen = signal(true);
+  /**
+   * The ad copy the Plan step shows in its raw-copy pane and puts on the clipboard: the brief's checked copy, not the raw
+   * stream, which the server's brief check has since trimmed and stripped of unplanned Google blocks (#6828). The stream
+   * shows only while it is still arriving, or when the model's answer did not parse.
+   */
+  protected readonly briefCopyText = computed(() => campaignBriefCopyText(this.structuredCopy(), this.copyBuffer()));
+  /** The Google campaign types sent to the generator; it writes copy only for these. */
+  protected readonly googleCampaignTypes = computed<GoogleBriefCampaignType[]>(() => (this.planDemandGen() ? ['search', 'demand-gen'] : ['search']));
   protected readonly statusMessages = signal<string[]>([]);
   protected readonly eventDetails = signal<CampaignEventDetails | null>(null);
   /**
@@ -2152,6 +2184,8 @@ export class PlanningTabComponent implements OnInit {
       // that ad channels do not apply here. With `deliveryType` above, the server no longer has
       // to infer anything from its absence.
       ...(this.isEmailLike() ? {} : { platforms: [...this.selectedPlatforms()] as CampaignPlatform[] }),
+      // Only with Google Ads picked: the generator reads an absent list as both types.
+      ...(!this.isEmailLike() && this.selectedPlatforms().has('google-ads') ? { googleCampaignTypes: this.googleCampaignTypes() } : {}),
       campaignGoal: (this.briefForm.controls.campaignGoal.value || undefined) as CampaignGoal | undefined,
       targetAudience: this.briefForm.controls.targetAudience.value.trim() || undefined,
       valueProp: this.briefForm.controls.valueProp.value.trim() || undefined,
@@ -2271,7 +2305,7 @@ export class PlanningTabComponent implements OnInit {
 
   protected copyToClipboard(): void {
     if (isPlatformBrowser(this.platformId) && navigator.clipboard) {
-      navigator.clipboard.writeText(this.copyBuffer()).catch(() => {
+      navigator.clipboard.writeText(this.briefCopyText()).catch(() => {
         /* clipboard access denied — fail gracefully */
       });
     }
@@ -2760,6 +2794,8 @@ export class PlanningTabComponent implements OnInit {
     this.isEditingEmailBrief.set(false);
     this.copyBuffer.set('');
     this.structuredCopy.set(brief.structuredCopy);
+    // The Google types the saved copy plans, so a regenerate writes the same blocks (#6828).
+    this.planDemandGen.set(googleBriefCampaignTypesFromCopy(brief.structuredCopy).includes('demand-gen'));
     this.keywords.set(brief.keywords ?? []);
     this.googleCallouts.set(brief.googleCallouts ?? []);
     this.googleSitelinks.set(brief.googleSitelinks ?? []);
@@ -3047,7 +3083,8 @@ export class PlanningTabComponent implements OnInit {
    * to the URL's last segment, while this lookup runs before generation and knows only the URL. So
    * a miss on the bare segment tries `briefSlugYearCandidates` in order. Only a `none` moves on: a
    * found, unreadable or failed answer is the answer, except that a brief for another edition
-   * counts as a miss (`skipOtherEdition`, #6654, #6666). A survey is skipped, since its
+   * counts as a miss (`skipOtherEdition`, #6654, #6666), and a brief that names no edition at all is
+   * offered only when no year-suffixed key holds one (#6803). A survey is skipped, since its
    * slug is not a URL segment and the generator does not write it.
    *
    * `null` is a transport failure, as the subscription that applies this expects.
@@ -3061,8 +3098,14 @@ export class PlanningTabComponent implements OnInit {
       );
     // Nor a newsletter: its slug already names the issue.
     const candidates = this.isSurvey() || this.isNewsletter() ? [] : briefSlugYearCandidates(slug, now.getFullYear(), stage === 'Post-Event');
+    // A brief that names no edition is held while the edition keys are asked, and yields to one found there (#6803).
     return candidates.reduce(
-      (found$, candidate) => found$.pipe(switchMap((found) => (found.result !== null && found.result.status === 'none' ? lookup(candidate) : of(found)))),
+      (found$, candidate) =>
+        found$.pipe(
+          switchMap((found) =>
+            campaignBriefLookupKeepsLooking(found) ? lookup(candidate).pipe(map((next) => campaignBriefLookupPick(found, next))) : of(found)
+          )
+        ),
       lookup(slug)
     );
   }
@@ -3101,7 +3144,9 @@ export class PlanningTabComponent implements OnInit {
     const edition = this.generatedEdition;
     const baseSlug = edition !== null && edition.slug === generatedSlug ? edition.details.slug : generatedSlug;
     const lookUpKey = generatedSlug !== urlSlug && !this.offerIsFor(generatedSlug);
-    const lookUpBase = baseSlug !== generatedSlug && !this.offerIsFor(baseSlug);
+    // Not when the offer is already the brief under the generated key: the save meets that one, and a brief under the
+    // year-less slug that names no edition would otherwise take its place and the key back (#6803).
+    const lookUpBase = baseSlug !== generatedSlug && !this.offerIsFor(baseSlug) && !this.offerIsFor(generatedSlug);
     if (!lookUpKey && !lookUpBase) {
       return;
     }

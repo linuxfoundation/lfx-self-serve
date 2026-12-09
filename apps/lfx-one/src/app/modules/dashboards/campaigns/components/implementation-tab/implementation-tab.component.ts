@@ -524,6 +524,7 @@ import {
   googleGeoTargetTypeHeldMessage,
   googleImageAdHeadlineSource,
   isGoogleAdsGeoTargetType,
+  isGoogleLogoSlot,
   googleObservedDemographicsRefusal,
   googlePerformanceMaxAudienceSignalRefusal,
   googlePerformanceMaxSearchThemesRefusal,
@@ -540,9 +541,11 @@ import {
   googleSharedAdCopyApplies,
   googleSharedAdCopyLabel,
   googleStrategyTakesScheduleAdjustments,
+  googleSuggestedLogoInAdSlot,
   googleSuggestedNegativeKeywordsText,
   googleUnknownDemographicExclusionWarning,
   googleUnpickedUserLists,
+  googleUploadRoleForSlot,
   googleUserListsOfType,
   googleUserListTypeFilterInEffect,
   googleUserListTypeFilterOptions,
@@ -786,6 +789,7 @@ import {
   twitterTweetTextError,
   googleChannelBudgetSplit,
   googleCampaignConventionName,
+  googleSharedNegativeKeywordListsPayload,
   utf8ByteLength,
 } from '@lfx-one/shared/utils';
 
@@ -807,6 +811,7 @@ import { RedditDeliveryComponent } from '../reddit-delivery/reddit-delivery.comp
 import { RedditAdVariantsComponent } from '../reddit-ad-variants/reddit-ad-variants.component';
 import { RedditVideoPostComponent } from '../reddit-video-post/reddit-video-post.component';
 import { RedditPixelPickerComponent } from '../reddit-pixel-picker/reddit-pixel-picker.component';
+import { GoogleSharedNegativeListsPickerComponent } from '../google-shared-negative-lists-picker/google-shared-negative-lists-picker.component';
 import { MetaDeliveryOptionsComponent } from '../meta-delivery-options/meta-delivery-options.component';
 import { MetaDeviceOsOptionsComponent } from '../meta-device-os-options/meta-device-os-options.component';
 import { MetaDetailedTargetingComponent } from '../meta-detailed-targeting/meta-detailed-targeting.component';
@@ -848,7 +853,10 @@ type PlatformResultRow = CampaignPlatformResult & {
   nextStep: string | null;
   /** The Google Ads UI link for a Google row with an upstream campaign id (`googleAdsCampaignUrl`), else `''`. */
   platformUrl: string;
-  /** For a `reused` row, when the campaign was first created and that this page's settings did not reach it (#6654); else `''`. */
+  /**
+   * For a `reused` row: when the campaign was first created, whether it is paused or running and its budget, each when
+   * the brief's campaign list has it, and that this page's settings did not reach it (#6654, #6833); else `''`.
+   */
   reusedNote: string;
 };
 
@@ -913,6 +921,7 @@ let linkedInVariantKeySequence = 0;
     RedditAdVariantsComponent,
     RedditVideoPostComponent,
     RedditPixelPickerComponent,
+    GoogleSharedNegativeListsPickerComponent,
     MetaDetailedTargetingComponent,
     MetaDeliveryOptionsComponent,
     MetaDeviceOsOptionsComponent,
@@ -3057,6 +3066,12 @@ export class ImplementationTabComponent implements OnInit {
    * only, as before.
    */
   protected readonly googleSearchPartners = signal(false);
+  /**
+   * The account's shared negative keyword lists picked for the Search campaign (#6837), as resource names. The picker
+   * (`lfx-google-shared-negative-lists-picker`) owns the read and the rules of a pick; the tab only holds the lists and
+   * sends them, on Search alone (`googleSharedNegativeKeywordListsPayload`). Not drafted.
+   */
+  protected readonly googleSharedNegativeKeywordLists = signal<string[]>([]);
   protected readonly googleNegativeKeywordsText = signal('');
   protected readonly googleNegativeKeywordMatchType = signal<CampaignNegativeKeywordMatchType>(
     CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['google-ads'].defaultMatchType
@@ -3651,7 +3666,7 @@ export class ImplementationTabComponent implements OnInit {
     return this.showGoogleSection() && this.googleCreativeAvailable() && this.selectedGoogleChannels().length > 1;
   });
 
-  /** How the Google daily budget splits across the ticked types on a multi-channel create; null otherwise. */
+  /** How the Google daily budget splits across the ticked types on a multi-channel create, each with its total over the flight (#6823); null otherwise. */
   protected readonly googleChannelSplit = computed<GoogleChannelBudgetSplit | null>(() => {
     void this.campaignFormRevision();
     if (!this.googleMultiChannelCreate()) return null;
@@ -3660,7 +3675,12 @@ export class ImplementationTabComponent implements OnInit {
     for (const [channel, raw] of Object.entries(typed) as [keyof typeof typed, string][]) {
       if (raw.trim() !== '') pcts[channel] = Number(raw.trim());
     }
-    return googleChannelBudgetSplit(this.selectedGoogleChannels(), pcts, Number(this.campaignForm.controls.budgetUsd.value));
+    return googleChannelBudgetSplit(
+      this.selectedGoogleChannels(),
+      pcts,
+      Number(this.campaignForm.controls.budgetUsd.value),
+      this.googleBudgetFlight()?.days ?? null
+    );
   });
 
   protected readonly googleChannelLabels = GOOGLE_CAMPAIGN_CHANNEL_LABELS;
@@ -7099,6 +7119,8 @@ export class ImplementationTabComponent implements OnInit {
     const held = this.googleHeldImages();
     let filled = 0;
     let kept = 0;
+    // The images this click puts in ad image (non-logo) slots, checked against the plan's logo picks below (#6825).
+    const placedInAdSlots: string[] = [];
     for (const assignment of assignments) {
       if (assignment.platform !== 'google-ads' || assignment.assetIds.length === 0) continue;
       const channel = GOOGLE_CHANNELS_WITH_CREATIVE.find((candidate) => GOOGLE_ADS_CHANNEL_TYPE_ENUMS[candidate] === assignment.channel);
@@ -7119,6 +7141,7 @@ export class ImplementationTabComponent implements OnInit {
       const max = fields.find((field) => field.control === control)?.max ?? assignment.assetIds.length;
       for (const assetId of assignment.assetIds.slice(0, max)) {
         this.holdGoogleImage(key, { id: assetId, name: '', briefId });
+        if (!isGoogleLogoSlot(assignment.slot)) placedInAdSlots.push(assetId);
       }
       filled += 1;
     }
@@ -7131,6 +7154,11 @@ export class ImplementationTabComponent implements OnInit {
     }
     if (filled > 0 && kept > 0) {
       message += ` Left ${kept} ${slotWord(kept)} you had already filled as ${kept === 1 ? 'it was' : 'they were'}.`;
+    }
+    // A plan can't tell a logo from a photo stored with no role, so a square logo may land in an ad image slot too
+    // (#6825, C4); one stored with a role (#6839) is placed by it.
+    if (googleSuggestedLogoInAdSlot(assignments, placedInAdSlots, this.googleCreativeLibrary().assets)) {
+      message += ' An image suggested as your logo also went into an ad image slot. If it is your logo, remove it from the ad image slots.';
     }
     this.googleSuggestedApply.update((previous) => ({ briefId, message, seq: (previous?.seq ?? 0) + 1 }));
     if (filled > 0) this.emitDraft();
@@ -7183,7 +7211,9 @@ export class ImplementationTabComponent implements OnInit {
       return;
     }
 
-    this.followGoogleImageUpload(this.campaignService.uploadCreativeAsset(file, projectSlug, briefId, 'google'), briefId, file.name, slotKey);
+    // A logo field's upload is stored as a logo, so the asset plan keeps it out of ad image slots (#6839).
+    const upload$ = this.campaignService.uploadCreativeAsset(file, projectSlug, briefId, 'google', googleUploadRoleForSlot(slotKey));
+    this.followGoogleImageUpload(upload$, briefId, file.name, slotKey);
     this.emitDraft();
   }
 
@@ -8784,6 +8814,10 @@ export class ImplementationTabComponent implements OnInit {
       // The audience segments, Google-gated for the same reason, and already withheld unless the
       // dispatched channel is Search, the one channel upstream attaches audience criteria on.
       ...(platforms.includes('google-ads') ? this.googleAudienceSegmentsPayload() : {}),
+      // The shared negative keyword lists (#6837), withheld unless the dispatched channel is Search.
+      ...(platforms.includes('google-ads')
+        ? googleSharedNegativeKeywordListsPayload(this.googleBiddingChannel(), this.googleSharedNegativeKeywordLists())
+        : {}),
       // The callout extensions, Google-gated for the same reason the creative and the bidding plan
       // are, and already narrowed by `googleCalloutsAvailable` to Search and Performance Max, where
       // upstream accepts them.
@@ -11993,6 +12027,8 @@ export class ImplementationTabComponent implements OnInit {
    */
   private resetGoogleFields(): void {
     this.googleCreativeSeeds.set({});
+    // Another brief, even on the same foundation, starts with no shared negative keyword lists (#6837).
+    this.googleSharedNegativeKeywordLists.set([]);
     this.googleChannelPctForm.reset();
     this.campaignForm.patchValue({
       searchBudgetPct: CAMPAIGN_BUDGET_DEFAULTS.searchBudgetPct,

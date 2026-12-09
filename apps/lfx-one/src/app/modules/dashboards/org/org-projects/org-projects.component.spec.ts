@@ -39,7 +39,7 @@ import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { OrgNavigationService } from '@services/org-navigation.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { MessageService } from 'primeng/api';
-import { NEVER, of, throwError } from 'rxjs';
+import { NEVER, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OrgProjectsComponent } from './org-projects.component';
@@ -1340,5 +1340,104 @@ describe('OrgProjectsComponent — CDP company', () => {
     expect(empty?.textContent).toContain('No projects with activity yet');
     expect(empty?.textContent).toContain('Linux Foundation projects will appear here once this company has activity in them.');
     expect(empty?.textContent).not.toMatch(/Add Project|workspace/i);
+  });
+});
+
+describe('OrgProjectsComponent — editing the synthetic default workspace (lfx-self-serve#6681)', () => {
+  const ACCOUNT = { uid: '001Dn00000ExAmPleA', accountName: 'Acme' };
+  const OTHER_ACCOUNT = { uid: '001Dn00000OtHeRb', accountName: 'Other' };
+  const REAL_ID = 'ws-real-uuid';
+  const selectedAccount = signal(ACCOUNT);
+  const removeProjectFromWorkspace = vi.fn();
+  let fixture: ComponentFixture<OrgProjectsComponent>;
+
+  beforeEach(async () => {
+    selectedAccount.set(ACCOUNT);
+    removeProjectFromWorkspace.mockReset();
+    removeProjectFromWorkspace.mockReturnValue(of({ workspace: { id: REAL_ID, name: '', projectSlugs: ['k8s'] } }));
+    await TestBed.configureTestingModule({
+      imports: [OrgProjectsComponent],
+      providers: [
+        provideNoopAnimations(),
+        provideRouter([]),
+        MessageService,
+        { provide: AccountContextService, useValue: { selectedAccount, isRollUp: signal(false) } },
+        { provide: OrgRoleGrantsService, useValue: { correlationId: signal(null) } },
+        { provide: OrgEditAccessService, useValue: { canEditSelected: signal(true) } },
+        { provide: OrgLensViewModeService, useValue: { isEmployeeView: employeeView } },
+        { provide: OrgNavigationService, useValue: { loaded: signal(true) } },
+        { provide: OrgLensNavigationService, useValue: { orgLensLink: vi.fn(() => []) } },
+        { provide: OrgLensOrgScopeService, useValue: { current: signal(null), getOrgScope: vi.fn(() => of(null)), retryFailedRead: () => undefined } },
+        {
+          provide: OrgLensProjectsService,
+          useValue: {
+            getWorkspaces: () =>
+              of({ workspaces: [{ id: DEFAULT_ORG_PROJECTS_WORKSPACE_ID, name: DEFAULT_ORG_PROJECTS_WORKSPACE_NAME, projectSlugs: ['k8s', 'envoy'] }] }),
+            getProjects: () => NEVER,
+            removeProjectFromWorkspace,
+          },
+        },
+        {
+          provide: OrgLensEmptyStateService,
+          useValue: {
+            pageState: signal(null),
+            hasPageState: computed(() => false),
+            pageReady: signal(true),
+            settled: signal(true),
+            retrying: signal(false),
+            retry: vi.fn(),
+          },
+        },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(OrgProjectsComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  it('sends the real workspace id on the next edit once the server answered with it', async () => {
+    const component = fixture.componentInstance as unknown as { hideFromWorkspace(slug: string): Promise<void> };
+
+    await component.hideFromWorkspace('envoy');
+    await component.hideFromWorkspace('k8s');
+
+    expect(removeProjectFromWorkspace.mock.calls.map((call) => call[1])).toEqual([DEFAULT_ORG_PROJECTS_WORKSPACE_ID, REAL_ID]);
+  });
+
+  it('applies a second hide that started before the first swapped the synthetic default for its real id', async () => {
+    removeProjectFromWorkspace
+      .mockReturnValueOnce(of({ workspace: { id: REAL_ID, name: '', projectSlugs: ['k8s'] } }))
+      .mockReturnValueOnce(of({ workspace: { id: REAL_ID, name: '', projectSlugs: [] } }));
+    const component = fixture.componentInstance as unknown as {
+      hideFromWorkspace(slug: string): Promise<void>;
+      workspaces: () => { id: string; name: string; projectSlugs: string[] }[];
+    };
+
+    const first = component.hideFromWorkspace('envoy');
+    const second = component.hideFromWorkspace('k8s');
+    await Promise.all([first, second]);
+
+    const canonical = component.workspaces().filter((item) => item.name === DEFAULT_ORG_PROJECTS_WORKSPACE_NAME);
+    expect(canonical).toHaveLength(1);
+    expect(canonical[0].id).toBe(REAL_ID);
+    expect(canonical[0].projectSlugs).toEqual([]);
+  });
+
+  it('does not merge a hide answer into the company the writer switched to', async () => {
+    const answer = new Subject<{ workspace: { id: string; name: string; projectSlugs: string[] } }>();
+    removeProjectFromWorkspace.mockReturnValueOnce(answer.asObservable());
+    const component = fixture.componentInstance as unknown as {
+      hideFromWorkspace(slug: string): Promise<void>;
+      workspaces: () => { id: string; name: string; projectSlugs: string[] }[];
+    };
+
+    const pending = component.hideFromWorkspace('envoy');
+    selectedAccount.set(OTHER_ACCOUNT);
+    answer.next({ workspace: { id: REAL_ID, name: '', projectSlugs: ['k8s'] } });
+    answer.complete();
+    await pending;
+
+    const canonical = component.workspaces().filter((item) => item.name === DEFAULT_ORG_PROJECTS_WORKSPACE_NAME);
+    expect(canonical[0].id).toBe(DEFAULT_ORG_PROJECTS_WORKSPACE_ID);
   });
 });

@@ -53,7 +53,7 @@ import { readFileSync } from 'node:fs';
 
 import type { Request } from 'express';
 
-import type { CampaignBriefOutput, CampaignType } from '@lfx-one/shared/interfaces';
+import type { CampaignBriefOutput, CampaignType, CreativeAssetRole } from '@lfx-one/shared/interfaces';
 
 import { MicroserviceError } from '../errors/microservice.error';
 import { ServiceValidationError } from '../errors/service-validation.error';
@@ -7014,6 +7014,29 @@ describe('CampaignServiceClient.listGoogleAdsUserLists', () => {
   });
 });
 
+describe('CampaignServiceClient.listGoogleAdsSharedNegativeKeywordLists', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's shared negative keyword list read with no query or body", async () => {
+    const lists = { account_id: '1234567890', lists: [], list_count: 0, truncated: false };
+    proxyRequest.mockResolvedValueOnce(lists);
+
+    const result = await new CampaignServiceClient().listGoogleAdsSharedNegativeKeywordLists(req, 'lf/ai');
+
+    expect(result).toBe(lists);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/google-ads/shared-negative-keyword-lists', 'GET');
+  });
+
+  it('refuses an empty project without calling the proxy', async () => {
+    const caught = await new CampaignServiceClient().listGoogleAdsSharedNegativeKeywordLists(req, '').catch((e: unknown) => e);
+
+    expect(caught).toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
 describe('CampaignServiceClient.listMetaCustomAudiences', () => {
   const audiences = { account_id: 'act_100000001', audiences: [], audience_count: 0, truncated: false };
 
@@ -7337,6 +7360,17 @@ describe('CampaignServiceClient.uploadCreativeAsset', () => {
     expect(Buffer.isBuffer(body)).toBe(true);
     expect(JSON.parse((body as Buffer).toString('utf8'))).toEqual({ content_type: 'image/png', bytes: PNG.toString('base64') });
     expect(headers).toEqual({ 'Content-Type': 'application/json' });
+  });
+
+  // #6839: the role is written into the JSON body, and the role campaign-service stored comes back.
+  it('sends a role in the body and returns the role campaign-service stored', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce({ ...apiResponse({ ...stored, role: 'logo', created: 'true' }), status: 201 });
+
+    const result = await new CampaignServiceClient().uploadCreativeAsset(req, 'tlf', BRIEF, 'image/png', PNG, 'logo');
+
+    expect(result.role).toBe('logo');
+    const body = proxyRequestWithResponse.mock.calls[0][5] as Buffer;
+    expect(JSON.parse(body.toString('utf8'))).toEqual({ content_type: 'image/png', role: 'logo', bytes: PNG.toString('base64') });
   });
 
   it('reports an identical image already stored (200) as not created, with the same usable id', async () => {
@@ -7972,5 +8006,14 @@ describe('creativeAssetUploadBody', () => {
     const bytes = Buffer.from(Array.from({ length: size }, (_v, i) => (i * 37) % 256));
     const expected = JSON.stringify({ content_type: 'video/mp4', bytes: bytes.toString('base64') });
     expect(creativeAssetUploadBody('video/mp4', bytes).toString('utf8')).toBe(expected);
+  });
+
+  it.each([
+    ['logo', { content_type: 'image/png', role: 'logo', bytes: 'AQID' }],
+    ['image', { content_type: 'image/png', role: 'image', bytes: 'AQID' }],
+    ['banner', { content_type: 'image/png', bytes: 'AQID' }],
+    [undefined, { content_type: 'image/png', bytes: 'AQID' }],
+  ])('writes role %s as fixed text (#6839)', (role, expected) => {
+    expect(JSON.parse(creativeAssetUploadBody('image/png', Buffer.from([1, 2, 3]), role as CreativeAssetRole).toString('utf8'))).toEqual(expected);
   });
 });

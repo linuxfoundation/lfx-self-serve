@@ -7,6 +7,7 @@ import {
   checkDemandGenHeadlines,
   checkGoogleLinesAgainstEventDates,
   fitGoogleDescription,
+  fitGoogleDescriptions,
   googleBriefEventFacts,
   googleEventNameHeadline,
   googleHeadlineNamesEvent,
@@ -26,6 +27,81 @@ describe('googleBriefEventFacts', () => {
     });
     expect(googleBriefEventFacts({ countryCode: 'DE' })).toEqual({ name: '', dates: '', city: '', countryCode: 'DE' });
     expect(googleBriefEventFacts(undefined)).toEqual({ name: '', dates: '', city: '', countryCode: '' });
+  });
+});
+
+describe('fitGoogleDescriptions (B2, B10, #6794)', () => {
+  const whole = 'Meet the maintainers of the projects you run.';
+  const sentenceCut = 'Meet the maintainers of the projects you run! Register now for early pricing today';
+  const wordCut = 'Two days of GitOps talks and labs with the people who build Argo CD and its tools';
+  const other = 'Learn from the people who build Kubernetes.';
+  const cut = 'Two days of GitOps talks and labs with the people who build';
+  const otherCut = 'Hands-on labs and talks from the maintainers of every graduated CNCF project in one place';
+  const fit = (lines: unknown[], minLines = 2): string[] => fitGoogleDescriptions(lines, { maxWidth: 60, minLines });
+  it.each<[string, unknown[], string[]]>([
+    ['drops a line the fit could only cut mid-sentence', [whole, wordCut, other], [whole, other]],
+    ['keeps a line cut back to a whole sentence', [sentenceCut, wordCut, whole], ['Meet the maintainers of the projects you run!', whole]],
+    ['keeps the earliest cut line when dropping would go below the minimum', [wordCut, whole, wordCut], [cut, whole]],
+    [
+      'keeps distinct cut lines the minimum needs, never a repeat',
+      [wordCut, wordCut, otherCut],
+      [cut, 'Hands-on labs and talks from the maintainers of every'],
+    ],
+    ['leaves lines that fit alone', [whole, 'Network with experts. Register'], [whole, 'Network with experts. Register']],
+    ['drops empty, blank and non-string entries without counting them', ['', ' ', null, 42, wordCut, whole], [cut, whole]],
+    ['does not count a repeat toward the minimum', [whole, wordCut, whole.toUpperCase()], [whole, cut, whole.toUpperCase()]],
+    [
+      'counts a line broken over two lines as a repeat, as the Implement tab folds it',
+      ['Register now.', 'Register\nnow.', wordCut],
+      ['Register now.', 'Register now.', cut],
+    ],
+  ])('%s', (_name, lines, expected) => {
+    expect(fit(lines)).toEqual(expected);
+  });
+
+  describe('with the event days (August 25-26)', () => {
+    const eventDays = parseGoogleEventDayRange('August 25-26, 2027');
+    const dated = (lines: unknown[], minLines = 2, maxWidth = 90): string[] => fitGoogleDescriptions(lines, { maxWidth, minLines, eventDays });
+    it.each<[string, unknown[], number, string[]]>([
+      ['drops a wrong-date line while the ad keeps its minimum', ['Early bird ends Jul 15.', whole, other], 2, [whole, other]],
+      [
+        'repairs a wrong-date line before keeping a cut one',
+        [wordCut, 'Join us on Aug 27 to meet maintainers.', whole],
+        2,
+        ['Join us to meet maintainers.', whole],
+      ],
+      ['keeps a cut line before an unusable wrong-date one', [wordCut, 'Early bird ends Jul 15.', whole], 2, [cut, whole]],
+      [
+        'repairs a cut line that names a wrong date when nothing else is left, fitting it again once the date is gone',
+        ['Meet maintainers on Aug 27 and explore cloud native, AI and platform engineering talks today'],
+        1,
+        ['Meet maintainers and explore cloud native, AI and platform'],
+      ],
+    ])('%s', (_name, lines, minLines, expected) => {
+      expect(dated(lines, minLines, 60)).toEqual(expected);
+    });
+
+    it('judges a line as cut, so a date past the limit does not drop it', () => {
+      expect(dated(['Meet the maintainers who build Kubernetes. Early bird pricing ends on July 15 for all passes', 'Register now.'], 2)).toEqual([
+        'Meet the maintainers who build Kubernetes.',
+        'Register now.',
+      ]);
+    });
+
+    it('checks the dates a cut creates ("Aug 25 and 30 sessions" cut to "Aug 25 and 30")', () => {
+      const line = 'Join developers for cloud native talks and hands-on labs in Yokohama on Aug 25 and 30 sessions.';
+      expect(dated([line, 'Register now.', whole], 2)).toEqual(['Register now.', whole]);
+    });
+
+    it('trims a lead-in the second date strip leaves at the end of a cut line', () => {
+      const line = 'Join developers for cloud native talks and hands-on labs in Yokohama with Aug 25 and 30 sessions.';
+      expect(dated([line, 'Register now.'], 2)).toEqual(['Join developers for cloud native talks and hands-on labs in Yokohama', 'Register now.']);
+    });
+
+    it('takes out a wrong date the refit makes again when the minimum needs the line', () => {
+      const line = 'Join developers for cloud native talks and hands-on labs in Yokohama on Aug 25 and 30 sessions.';
+      expect(dated([line, 'Register now.'], 2)).toEqual(['Join developers for cloud native talks and hands-on labs in Yokohama', 'Register now.']);
+    });
   });
 });
 
@@ -229,6 +305,8 @@ describe('event name in Demand Gen headlines (B3)', () => {
     ['Visit ONS in Antwerp', 'ONS Europe 2026', true],
     ['Open source returns', 'Open Source Summit India 2026', false],
     ['Anything', '', false],
+    ['Open Nexus India is coming', 'Open Nexus India Featuring: AGNTSummit + KubeCon', true],
+    ['Open Nexus returns', 'Open Nexus India Featuring: AGNTSummit + KubeCon', false],
   ])('googleHeadlineNamesEvent(%s, %s) → %s', (line, name, expected) => {
     expect(googleHeadlineNamesEvent(line, name)).toBe(expected);
   });
@@ -243,6 +321,20 @@ describe('event name in Demand Gen headlines (B3)', () => {
     ['Open Source Summit North America 2026', 30, 'Open Source Summit'],
     ['Open Source Summit + Embedded Linux Conference North America', 30, 'Open Source Summit'],
     ['ArgoCon Europe 2027', 10, 'ArgoCon'],
+    // #6821: a colon ending a word splits the name, and the joining word it leaves is dropped.
+    ['Open Nexus India Featuring: AGNTSummit + KubeCon + CloudNativeCon + Open Source Summit + PyTorch Conference', 30, 'Open Nexus India'],
+    ['Open Nexus India Featuring: AGNTSummit + KubeCon', 30, 'Open Nexus India'],
+    ['Open Nexus India feat.: AGNTSummit + KubeCon', 30, 'Open Nexus India'],
+    ['Open Nexus India Featuring: AGNTSummit + PyTorch Conference India', 30, 'Open Nexus India'],
+    ['Open Nexus India ft.: AGNTSummit + KubeCon', 30, 'Open Nexus India'],
+    ['Open Nexus India with: AGNTSummit + KubeCon', 30, 'Open Nexus India'],
+    ['Open Nexus India &: AGNTSummit + KubeCon', 30, 'Open Nexus India'],
+    // Stacked joins all go, and so does the punctuation before them.
+    ['Open Nexus India, and featuring: AGNTSummit + KubeCon', 30, 'Open Nexus India'],
+    // A part with no joining word keeps its punctuation.
+    ['Open Nexus India Inc.: AGNTSummit + KubeCon', 30, 'Open Nexus India Inc.'],
+    // A leading part that ends in the region's letters but not the word still gets the region.
+    ['Open NexusIndia Featuring: AGNTSummit + KubeCon India', 30, 'Open NexusIndia India'],
   ])('googleEventNameHeadline(%s, %i) → %s', (name, width, expected) => {
     expect(googleEventNameHeadline(name, width)).toBe(expected);
   });

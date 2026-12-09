@@ -25,6 +25,7 @@ import {
   getLongTimezoneName,
   isNonBlankCommentPrompt,
   isRankedPollType,
+  parseMeekStvSeats,
   resolveMajorityRuleValue,
 } from '@lfx-one/shared/utils';
 import { LinkifyHtmlPipe } from '@pipes/linkify-html.pipe';
@@ -65,6 +66,9 @@ export class VoteReviewComponent {
   public readonly isMajority: Signal<boolean> = computed(() => this.pollType() === PollType.MAJORITY);
   public readonly quorumLabel: Signal<string> = this.initMajorityRuleLabel('quorum_percentage', 'quorum');
   public readonly thresholdLabel: Signal<string> = this.initMajorityRuleLabel('winning_threshold_percentage', 'threshold');
+  /** Meek STV votes (#6630) list their Seats to fill under the method. */
+  public readonly isMeekStv: Signal<boolean> = computed(() => this.pollType() === PollType.MEEK_STV);
+  public readonly seatsLabel: Signal<string> = this.initSeatsLabel();
   private readonly closeInstant: Signal<string> = this.initCloseInstant();
   public readonly closeDate: Signal<string> = this.initCloseDate();
   public readonly closeTimezoneName: Signal<string> = this.initCloseTimezoneName();
@@ -159,6 +163,15 @@ export class VoteReviewComponent {
       const value = resolveMajorityRuleValue(choice, this.form().get(`${control}_custom`)?.value);
       if (choice === 'custom' && value === null) return 'Invalid custom value';
       return formatMajorityRule(value, kind);
+    });
+  }
+
+  /** The seat count the request will send; an out-of-range value is flagged rather than shown as if it would be saved. */
+  private initSeatsLabel(): Signal<string> {
+    return computed(() => {
+      this.formValue();
+      const seats = parseMeekStvSeats(this.form().get('num_winners')?.value);
+      return seats === null ? 'Invalid seat count' : String(seats);
     });
   }
 

@@ -81,6 +81,7 @@ import {
   parseEntityType,
   parseOffsetPagination,
 } from '../helpers/validation.helper';
+import { overviewFamilyScopeOf } from '../middleware/require-overview-roll-up.middleware';
 import { HealthMetricsEngagementService, isSupportedEngagementRange } from '../services/health-metrics-engagement.service';
 import { HealthMetricsEventsService, isSupportedEventsRange } from '../services/health-metrics-events.service';
 import { HealthMetricsMembersService, isSupportedMembersRange } from '../services/health-metrics-members.service';
@@ -2006,6 +2007,30 @@ export class AnalyticsController {
     }
   }
 
+  public async orgFamilyContributorsMonthly(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const scope = overviewFamilyScopeOf(res);
+    const startTime = logger.startOperation(req, 'get_org_involvement_family_contributors_monthly', {
+      roll_up_key: scope.rollUpKey,
+      members: scope.members.length,
+    });
+
+    try {
+      const response = await this.orgInvolvementService.getFamilyContributorsMonthly(scope);
+
+      logger.success(req, 'get_org_involvement_family_contributors_monthly', startTime, {
+        roll_up_key: scope.rollUpKey,
+        members: scope.members.length,
+        total_active_contributors: response.totalActiveContributors,
+        monthly_data_points: response.monthlyData.length,
+        roll_up_complete: scope.coverage.complete,
+      });
+
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   /**
    * GET /api/analytics/org-involvement-maintainers-monthly
    * The organization's maintainer roles in all projects: headline over the Org Lens default range and monthly trend
@@ -2026,6 +2051,30 @@ export class AnalyticsController {
       });
 
       res.json(redactForEmployeeView(req, accountId, response, { page: 'overview' }));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public async orgFamilyMaintainersMonthly(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const scope = overviewFamilyScopeOf(res);
+    const startTime = logger.startOperation(req, 'get_org_involvement_family_maintainers_monthly', {
+      roll_up_key: scope.rollUpKey,
+      members: scope.members.length,
+    });
+
+    try {
+      const response = await this.orgInvolvementService.getFamilyMaintainersMonthly(scope);
+
+      logger.success(req, 'get_org_involvement_family_maintainers_monthly', startTime, {
+        roll_up_key: scope.rollUpKey,
+        members: scope.members.length,
+        maintainer_roles: response.maintainerRoles,
+        monthly_data_points: response.monthlyData.length,
+        roll_up_complete: scope.coverage.complete,
+      });
+
+      res.json(response);
     } catch (error) {
       next(error);
     }

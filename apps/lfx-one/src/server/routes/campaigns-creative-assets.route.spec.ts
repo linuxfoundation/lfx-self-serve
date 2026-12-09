@@ -55,6 +55,7 @@ vi.mock('../middleware/require-marketing-access.middleware', () => ({
   requireGoogleMonitorAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireGoogleConversionActionsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireGoogleUserListsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
+  requireGoogleSharedNegativeKeywordListsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireGoogleAudiencesAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireMetaCustomAudiencesAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireMetaLeadFormsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
@@ -150,6 +151,17 @@ describe('POST /api/campaigns/brief/creative-assets', () => {
     const [, project, brief, contentType, bytes] = uploadCreativeAsset.mock.calls[0];
     expect([project, brief, contentType]).toEqual(['tlf', BRIEF, 'image/png']);
     expect(Buffer.compare(bytes as Buffer, PNG)).toBe(0);
+  });
+
+  // #6839: `role` is optional; a known one is forwarded, anything else is refused before the upstream call.
+  it('forwards role=logo to campaign-service and refuses an unknown role with a 400', async () => {
+    uploadCreativeAsset.mockResolvedValue({ ...ASSET, role: 'logo' });
+
+    expect((await upload(PNG, 'image/png', `project=tlf&brief_id=${BRIEF}&role=logo`)).status).toBe(201);
+    expect(uploadCreativeAsset.mock.calls[0][5]).toBe('logo');
+
+    expect((await upload(PNG, 'image/png', `project=tlf&brief_id=${BRIEF}&role=banner`)).status).toBe(400);
+    expect(uploadCreativeAsset).toHaveBeenCalledTimes(1);
   });
 
   it('answers 200 when campaign-service already held the identical image', async () => {

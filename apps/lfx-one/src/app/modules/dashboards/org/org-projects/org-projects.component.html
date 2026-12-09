@@ -73,7 +73,7 @@
               </button>
             </div>
           }
-          <!-- A CDP company has the default workspace only and cannot create workspaces (DR-071): the selector keeps the account page's layout, disabled.
+          <!-- A CDP company has the default workspace only and cannot create workspaces: the selector keeps the account page's layout, disabled.
                aria-disabled (not disabled) keeps it focusable, and the reason is in its accessible name as well as the hover tooltip. -->
           @if (isCdp()) {
             <div class="w-full sm:w-64" pTooltip="Not available for CDP companies" tooltipPosition="top" data-testid="org-projects-workspace-wrapper">
@@ -113,7 +113,7 @@
               styleClass="w-full"
               data-testid="org-projects-foundation-filter" />
           </div>
-          <!-- The Employees filter lists people, which a CDP company's Projects page never carries (DR-071): the control keeps the account page's layout, disabled. -->
+          <!-- The Employees filter lists people, which a CDP company's Projects page never carries: the control keeps the account page's layout, disabled. -->
           @if (!isEmployeeView()) {
             <div
               class="w-full sm:w-56"

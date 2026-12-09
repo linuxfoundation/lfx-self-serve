@@ -1,11 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import express, { Router } from 'express';
+import { Router } from 'express';
 
 import { CommitteeActivityController } from '../controllers/committee-activity.controller';
 import { CommitteeController } from '../controllers/committee.controller';
 import { CommitteeEngagementController } from '../controllers/committee-engagement.controller';
+import { uploadBodyParser } from '../middleware/upload-body.middleware';
 
 const router = Router();
 
@@ -54,9 +55,7 @@ router.get('/:id/children', (req, res, next) => committeeController.getCommittee
 router.get('/:id/documents', (req, res, next) => committeeController.getCommitteeDocuments(req, res, next));
 router.post('/:id/documents', (req, res, next) => committeeController.createCommitteeDocument(req, res, next));
 // Upload a file document — receives raw binary, BFF forwards multipart/form-data to upstream
-router.post('/:id/documents/upload', express.raw({ type: '*/*', limit: '100mb' }), (req, res, next) =>
-  committeeController.uploadCommitteeDocument(req, res, next)
-);
+router.post('/:id/documents/upload', uploadBodyParser, (req, res, next) => committeeController.uploadCommitteeDocument(req, res, next));
 // Stream a committee document file binary back to the browser with Content-Disposition.
 router.get('/:id/documents/:documentId/download', (req, res, next) => committeeController.downloadCommitteeDocument(req, res, next));
 router.patch('/:id/documents/:documentId', (req, res, next) => committeeController.updateCommitteeDocument(req, res, next));

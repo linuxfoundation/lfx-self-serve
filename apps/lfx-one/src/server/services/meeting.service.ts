@@ -2268,7 +2268,8 @@ export class MeetingService {
 
     const s3Response = await fetch(presignResponse.file_url, {
       method: 'PUT',
-      body: new Uint8Array(fileBuffer),
+      // Wraps the received bytes instead of copying them first; fetch still copies the body it sends.
+      body: new Uint8Array(fileBuffer.buffer as ArrayBuffer, fileBuffer.byteOffset, fileBuffer.byteLength),
       headers: {
         'Content-Type': presignData.file_type,
         'Content-Length': String(presignData.file_size),
@@ -2414,7 +2415,8 @@ export class MeetingService {
 
     const s3Response = await fetch(presignResponse.file_url, {
       method: 'PUT',
-      body: new Uint8Array(fileBuffer),
+      // Wraps the received bytes instead of copying them first; fetch still copies the body it sends.
+      body: new Uint8Array(fileBuffer.buffer as ArrayBuffer, fileBuffer.byteOffset, fileBuffer.byteLength),
       headers: {
         'Content-Type': presignData.file_type,
         'Content-Length': String(presignData.file_size),

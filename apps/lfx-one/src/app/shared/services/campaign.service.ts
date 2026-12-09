@@ -95,6 +95,7 @@ import {
   CreativeAssetQueueItem,
   CreativeAssetQueueKind,
   CreativeAssetQueueRefusal,
+  CreativeAssetRole,
   CreativeAssetUploadOwner,
   CreativeAssetUploadResult,
   GenerateEmailCopyResult,
@@ -110,6 +111,7 @@ import {
   LinkedInTargetingSearchResult,
   GoogleAdsAudienceReadType,
   GoogleAdsAudiencesResult,
+  GoogleAdsSharedNegativeKeywordListsResult,
   GoogleAdsUserListsResult,
   HubSpotEmailMonitorResponse,
   HubSpotEmailSearchResult,
@@ -461,9 +463,16 @@ export class CampaignService {
    * Google, Microsoft or X create names as `imageAssetId`; `owner` says which control the upload belongs to. The body is the file's raw bytes typed with its own MIME type — the BFF route
    * refuses anything but PNG/JPEG up to `CREATIVE_ASSET_MAX_BYTES` and does the base64 encoding
    * campaign-service's JSON wire needs. `project` and `brief_id` travel as query params, as for
-   * `createCampaign`, because they are path segments upstream.
+   * `createCampaign`, because they are path segments upstream. `role` (#6839) says what the image is for — a Google
+   * logo field sends `logo` — and travels as a query param too, since the body is the file; omitted, none is sent.
    */
-  public uploadCreativeAsset(file: Blob, projectSlug: string, briefId: string, owner: CreativeAssetUploadOwner): Observable<CreativeAssetUploadResult> {
+  public uploadCreativeAsset(
+    file: Blob,
+    projectSlug: string,
+    briefId: string,
+    owner: CreativeAssetUploadOwner,
+    role?: CreativeAssetRole
+  ): Observable<CreativeAssetUploadResult> {
     // A new upload replaces the same owner's previous one outright, and aborts it: two concurrent
     // uploads compete for campaign-service's upload budget, which sheds with a 503, so a discarded
     // one could fail the pick. Another owner's upload is left running — it is a different image the
@@ -474,7 +483,7 @@ export class CampaignService {
     // unsubscribing must not abort the upload or lose its answer. A remount resumes it by brief
     // (`resumeCreativeAssetUpload`) and gets the id, or the refusal, it would have seen. Only
     // `cancel` (a new pick, or Remove) aborts the request.
-    const upload$ = this.postCreativeAsset(file, projectSlug, briefId).pipe(
+    const upload$ = this.postCreativeAsset(file, projectSlug, briefId, role).pipe(
       takeUntil(cancel),
       share({ connector: () => new ReplaySubject<CreativeAssetUploadResult>(1), resetOnError: false, resetOnComplete: false, resetOnRefCountZero: false })
     );
@@ -839,6 +848,17 @@ export class CampaignService {
    */
   public getGoogleAdsUserLists(projectSlug: string): Observable<GoogleAdsUserListsResult> {
     return this.http.get<GoogleAdsUserListsResult>('/api/campaigns/google/user-lists', { params: { project: projectSlug } });
+  }
+
+  /**
+   * The shared negative keyword lists on the Google Ads account a create for this project uses, for the Implement tab's
+   * Search picker (#6837). A coded 403 for a caller without `global_marketing_ops` on the project, a coded 503 when that
+   * check cannot be made, and a 404 while the campaign-service create road is off or campaign-service has no such read.
+   */
+  public getGoogleAdsSharedNegativeKeywordLists(projectSlug: string): Observable<GoogleAdsSharedNegativeKeywordListsResult> {
+    return this.http.get<GoogleAdsSharedNegativeKeywordListsResult>('/api/campaigns/google/shared-negative-keyword-lists', {
+      params: { project: projectSlug },
+    });
   }
 
   /**
@@ -1686,9 +1706,10 @@ export class CampaignService {
   }
 
   /** The upload request both paths share: the file's raw bytes, typed with its own MIME type. */
-  private postCreativeAsset(file: Blob, projectSlug: string, briefId: string): Observable<CreativeAssetUploadResult> {
+  private postCreativeAsset(file: Blob, projectSlug: string, briefId: string, role?: CreativeAssetRole): Observable<CreativeAssetUploadResult> {
+    const params = new HttpParams().set('project', projectSlug).set('brief_id', briefId);
     return this.http.post<CreativeAssetUploadResult>('/api/campaigns/brief/creative-assets', file, {
-      params: new HttpParams().set('project', projectSlug).set('brief_id', briefId),
+      params: role ? params.set('role', role) : params,
       headers: { 'Content-Type': file.type },
     });
   }

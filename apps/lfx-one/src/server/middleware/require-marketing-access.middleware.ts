@@ -277,6 +277,14 @@ export async function requireGoogleUserListsAccess(req: Request, res: Response, 
 }
 
 /**
+ * Google shared negative keyword list read only (#6837; lfx-v2-campaign-service#715): `deferToControllerMarketingOpsCheck`.
+ * Never use for any other route.
+ */
+export async function requireGoogleSharedNegativeKeywordListsAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
+  await deferToControllerMarketingOpsCheck(req, res, next);
+}
+
+/**
  * Google Ads Audience read only (#5244; lfx-v2-campaign-service#504): `deferToControllerMarketingOpsCheck`.
  * Never use for any other route.
  */
