@@ -3124,6 +3124,20 @@ describe('VoteService', () => {
       }
     });
 
+    it.each([false, true])(
+      'counts ended responses without timestamps as submitted without exposing pseudo-anonymous ballots (abstained=%s)',
+      async (abstained) => {
+        proxyRequest.mockResolvedValue({ ...namedVote, status: 'ended', pseudo_anonymity: true });
+        fetchAllQueryResources.mockResolvedValue([
+          row({ vote_status: IndexedVoteResponseStatus.ENDED, abstained, poll_answers: [genericAnswer], comment_responses: [comment] }),
+        ]);
+
+        expect(await service.getVoteVoters(req, VOTE_UID)).toEqual([
+          { user_name: 'Avery Example', user_org_name: 'Acme Motors', user_role: 'Member', user_voting_status: 'Voting Rep', status: 'responded' },
+        ]);
+      }
+    );
+
     it('propagates a vote lookup failure without reading any ballot', async () => {
       const upstream = new MicroserviceError('vote lookup failed', 502, 'BAD_GATEWAY', {});
       proxyRequest.mockRejectedValue(upstream);
@@ -3240,6 +3254,12 @@ describe('VoteService', () => {
 
     it.each([
       { label: 'responded without a submission time', overrides: { vote_status: IndexedVoteResponseStatus.RESPONDED }, expected: VoteVoterStatus.VOTED },
+      { label: 'ended without a submission time', overrides: { vote_status: IndexedVoteResponseStatus.ENDED }, expected: VoteVoterStatus.VOTED },
+      {
+        label: 'an ended abstention without a submission time',
+        overrides: { vote_status: IndexedVoteResponseStatus.ENDED, abstained: true },
+        expected: VoteVoterStatus.ABSTAINED,
+      },
       {
         label: 'a submission time with an ended status',
         overrides: { vote_status: IndexedVoteResponseStatus.ENDED, vote_creation_time: '2026-10-02T09:30:00Z' },

@@ -1751,11 +1751,11 @@ export class VoteService {
   }
 
   /**
-   * A row with a submission time, or marked `responded`, has been submitted — either one alone is
-   * enough, so a mismatch between them can't hide a ballot. ITX rewrites `vote_creation_time` on every ballot change.
+   * A row with a submission time, or marked `responded` or ITX's `ended`, has been submitted.
+   * An `ended` response is a ballot submitted before closure, even without a timestamp. ITX rewrites `vote_creation_time` on every ballot change.
    */
   private isVoteResponseSubmitted(row: IndexedVoteResponse): boolean {
-    return !!row.vote_creation_time || row.vote_status === IndexedVoteResponseStatus.RESPONDED;
+    return !!row.vote_creation_time || row.vote_status === IndexedVoteResponseStatus.RESPONDED || row.vote_status === IndexedVoteResponseStatus.ENDED;
   }
 
   /**
@@ -1764,7 +1764,7 @@ export class VoteService {
    * `awaiting_response` and `awaiting_response_but_poll_ended` confirm an uncast ballot. Anything else is unknown.
    */
   private toMyVoteResponseStatus(row: IndexedVoteResponse): VoteResponseStatus | undefined {
-    if (this.isVoteResponseSubmitted(row) || row.vote_status === IndexedVoteResponseStatus.ENDED) return VoteResponseStatus.RESPONDED;
+    if (this.isVoteResponseSubmitted(row)) return VoteResponseStatus.RESPONDED;
     if (row.vote_status === IndexedVoteResponseStatus.AWAITING_RESPONSE || row.vote_status === IndexedVoteResponseStatus.AWAITING_RESPONSE_BUT_POLL_ENDED) {
       return VoteResponseStatus.AWAITING_RESPONSE;
     }

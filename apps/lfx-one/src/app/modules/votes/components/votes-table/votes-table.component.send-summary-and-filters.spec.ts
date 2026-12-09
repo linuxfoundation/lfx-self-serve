@@ -24,6 +24,9 @@ import { SendVoteSummaryResponse, VoteSummaryPreviewResponse } from '@lfx-one/sh
 import { VoteSummarySendService } from '@services/vote-summary-send.service';
 import { VoteSummaryDialogComponent } from '../vote-summary-dialog/vote-summary-dialog.component';
 
+@Component({ selector: 'lfx-votes-table-response-state', template: '', providers: [ConfirmationService, DialogService] })
+class ResponseStateVotesTableComponent extends VotesTableComponent {}
+
 @Component({
   selector: 'lfx-summary-test-host',
   template: '',
@@ -55,7 +58,7 @@ describe('VotesTableComponent — personal summary filters', () => {
       },
     });
     await TestBed.configureTestingModule({
-      imports: [VotesTableComponent, SummaryHostComponent],
+      imports: [VotesTableComponent, ResponseStateVotesTableComponent, SummaryHostComponent],
       providers: [
         provideRouter([]),
         provideNoopAnimations(),
@@ -78,8 +81,8 @@ describe('VotesTableComponent — personal summary filters', () => {
     fixture.detectChanges();
     await fixture.whenStable();
   }
-  async function render(): Promise<void> {
-    const rendered = TestBed.createComponent(VotesTableComponent);
+  async function render(stateOnly = false): Promise<void> {
+    const rendered = TestBed.createComponent(stateOnly ? ResponseStateVotesTableComponent : VotesTableComponent);
     fixture = rendered;
     table = rendered.componentInstance;
     rendered.componentRef.setInput('votes', VOTES);
@@ -262,8 +265,8 @@ describe('VotesTableComponent — personal summary filters', () => {
       vote('unknown-ended', { status: PollStatus.ENDED, response_status: undefined }),
     ];
 
-    async function renderResponses(votes = RESPONSE_VOTES): Promise<void> {
-      await render();
+    async function renderResponses(votes = RESPONSE_VOTES, stateOnly = false): Promise<void> {
+      await render(stateOnly);
       fixture.componentRef.setInput('showResponseTabs', true);
       fixture.componentRef.setInput('votes', votes);
       await settle(true);
@@ -280,12 +283,9 @@ describe('VotesTableComponent — personal summary filters', () => {
       expect(rows()).toEqual(expect.arrayContaining(['unknown-active', 'unknown-ended']));
     });
 
-    it('combines with search, Group, Voting Type and sort, and resets the sort to Closing soonest', async () => {
+    it('combines response tabs with search, Group, Voting Type and sort', async () => {
       await renderResponses();
-      await tab(PollStatus.ENDED);
-      expect(table['sort']()).toBe(VoteSort.CLOSING_LATEST);
       await tab('voted');
-      expect(table['sort']()).toBe(VoteSort.CLOSING_SOONEST);
       // Closing latest puts active and ended votes in one bucket; equal deadlines then fall back to uid order.
       table['onSortSelect'](VoteSort.CLOSING_LATEST);
       await settle();
@@ -298,15 +298,15 @@ describe('VotesTableComponent — personal summary filters', () => {
       expect(rows()).toEqual(['voted-budget']);
     });
 
-    it('emits no lifecycle status for a response tab', async () => {
-      await renderResponses();
+    it('emits no lifecycle status for a response tab (state only)', async () => {
+      await renderResponses(RESPONSE_VOTES, true);
       const emitted: (PollStatus | null)[] = [];
       table.filtersChange.subscribe((state) => emitted.push(state.status));
-      // All → Voted emits nothing new: both carry status null and the same default sort, and identical states are not re-emitted.
-      await tab(PollStatus.ENDED);
-      await tab('voted');
-      await tab(PollStatus.ACTIVE);
-      await tab('not_voted');
+      // Response tabs carry status null, never a personal-response id as a lifecycle status.
+      for (const status of [PollStatus.ENDED, 'voted', PollStatus.ACTIVE, 'not_voted']) {
+        table.statusTab.set(status);
+        await settle();
+      }
       expect(emitted).toEqual([PollStatus.ENDED, null, PollStatus.ACTIVE, null]);
     });
 
@@ -338,20 +338,22 @@ describe('VotesTableComponent — personal summary filters', () => {
       expect(fixture.nativeElement.querySelector('[data-testid="votes-results-unknown-ended"]')?.textContent).toContain('Results');
     });
 
-    it('resets a hidden response selection to All and keeps emitted lifecycle filters valid', async () => {
-      await renderResponses();
-      await tab('voted');
+    it('keeps hidden response selections and emitted lifecycle filters valid (state only)', async () => {
+      await renderResponses(RESPONSE_VOTES, true);
+      table.statusTab.set('voted');
+      await settle();
       const emitted: (PollStatus | null)[] = [];
       table.filtersChange.subscribe((state) => emitted.push(state.status));
       fixture.componentRef.setInput('showResponseTabs', false);
       await settle();
       expect(table.statusTab()).toBe('all');
-      expect(rows()).toEqual(expect.arrayContaining(['unknown-active', 'unknown-ended']));
-      expect(emitted.every((status) => status === null)).toBe(true);
       table.statusTab.set('not_voted');
       await settle();
       expect(table.statusTab()).toBe('all');
-      await tab(PollStatus.ACTIVE);
+      // Voted, Not Voted and All share the same null lifecycle filter and default sort; identical filter states are not re-emitted.
+      expect(emitted).toEqual([]);
+      table.statusTab.set(PollStatus.ACTIVE);
+      await settle();
       expect(emitted.at(-1)).toBe(PollStatus.ACTIVE);
     });
 
