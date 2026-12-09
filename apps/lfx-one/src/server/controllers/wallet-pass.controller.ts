@@ -95,7 +95,9 @@ export class WalletPassController {
 
   /**
    * GET /api/events/:slug/my-pass/google?token=...
-   * Creates the attendee's Google Wallet object on tap (not when the drawer opens), then redirects to the skinny Save to Google Wallet link.
+   * Creates the attendee's Google Wallet object on tap (not when the drawer opens), then returns the skinny Save to Google Wallet link as `{ url }`.
+   * JSON rather than a redirect: the client calls it with XHR and navigates only on success, so a Google outage surfaces as an error the drawer
+   * handles instead of raw 503 JSON replacing the app.
    */
   public async getGooglePass(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'get_my_pass_google';
@@ -116,7 +118,7 @@ export class WalletPassController {
       logger.success(req, operation, startTime, {});
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Referrer-Policy', 'no-referrer');
-      res.redirect(302, saveUrl);
+      res.json({ url: saveUrl });
     } catch (error) {
       next(error);
     }

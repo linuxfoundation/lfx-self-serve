@@ -6,9 +6,11 @@ import { DOCUMENT } from '@angular/common';
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { QrCodeComponent } from '@components/qr-code/qr-code.component';
+import { WALLET_GOOGLE_SAVE_URL } from '@lfx-one/shared/constants';
 import { MyPassResponse, WalletPassDrawerData } from '@lfx-one/shared/interfaces';
 import { EventsService } from '@services/events.service';
 import { UiDrawerComponent } from '@shared/uikit/drawer/drawer.component';
+import { switchMap, throwError } from 'rxjs';
 
 type PassLoadState = 'loading' | 'ready' | 'unavailable';
 
@@ -34,6 +36,9 @@ export class WalletPassDrawerComponent {
   protected readonly pass = signal<MyPassResponse | null>(null);
   protected readonly loading = signal(true);
   protected readonly failed = signal(false);
+  /** Google Wallet could not be reached on tap; the drawer stays open with the QR. */
+  protected readonly googleFailed = signal(false);
+  protected readonly googleBusy = signal(false);
   protected readonly state = computed<PassLoadState>(() => {
     if (this.loading()) return 'loading';
     return this.failed() || !this.pass() ? 'unavailable' : 'ready';
@@ -60,17 +65,50 @@ export class WalletPassDrawerComponent {
    * on screen. Google's link also creates the pass at Google, which therefore happens on tap and not when the drawer opens.
    */
   protected addToWallet(platform: 'apple' | 'google'): void {
+    if (platform === 'google') {
+      this.addToGoogleWallet();
+      return;
+    }
     // Cancelled with the component: a slow fresh-pass request must not redirect someone who has already navigated away.
     this.eventsService
       .getMyPass(this.data.slug)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (fresh) => {
-          const url = fresh.passUrls[platform];
+          const url = fresh.passUrls.apple;
           if (url) this.navigate(url);
           else this.failed.set(true);
         },
         error: () => this.failed.set(true),
+      });
+  }
+
+  /**
+   * Resolves the save link through an error-handled API call and navigates only on success. On any failure (the pass read, the Google call, or an
+   * unexpected link) the drawer stays open with the QR and a short message, instead of the browser landing on a raw error response.
+   */
+  private addToGoogleWallet(): void {
+    this.googleFailed.set(false);
+    this.googleBusy.set(true);
+    this.eventsService
+      .getMyPass(this.data.slug)
+      .pipe(
+        switchMap((fresh) => {
+          const passUrl = fresh.passUrls.google;
+          return passUrl ? this.eventsService.getGoogleSaveUrl(passUrl) : throwError(() => new Error('no google url'));
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: ({ url }) => {
+          this.googleBusy.set(false);
+          if (url?.startsWith(WALLET_GOOGLE_SAVE_URL)) this.navigate(url);
+          else this.googleFailed.set(true);
+        },
+        error: () => {
+          this.googleBusy.set(false);
+          this.googleFailed.set(true);
+        },
       });
   }
 

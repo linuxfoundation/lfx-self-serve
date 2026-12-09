@@ -65,11 +65,15 @@
                 <button
                   type="button"
                   (click)="addToWallet('google')"
+                  [disabled]="googleBusy()"
                   class="self-start rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                   data-dd-action-name="Add to Google Wallet"
                   data-testid="wallet-pass-google">
                   <img src="/images/wallet/add-to-google-wallet.svg" alt="Add to Google Wallet" class="h-12 w-auto" data-testid="wallet-pass-google-badge" />
                 </button>
+              }
+              @if (googleFailed()) {
+                <p class="text-sm text-gray-900" role="alert" data-testid="wallet-pass-google-unavailable">Google Wallet is unavailable, use the QR.</p>
               }
               @if (current.passUrls.apple || current.passUrls.google) {
                 <p class="text-xs text-gray-500" data-testid="wallet-pass-privacy-note">

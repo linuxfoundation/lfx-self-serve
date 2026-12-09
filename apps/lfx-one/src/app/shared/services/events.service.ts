@@ -46,6 +46,14 @@ export class EventsService {
     return this.http.get<MyPassResponse>(`/api/events/${encodeURIComponent(slug)}/my-pass`);
   }
 
+  /**
+   * Resolves a Google Wallet pass URL from `getMyPass` to the Save to Google Wallet link. The server creates the pass at Google on this call, so a Google
+   * outage is an HTTP error here, which the caller handles, rather than a navigation to an error page.
+   */
+  public getGoogleSaveUrl(passUrl: string): Observable<{ url: string }> {
+    return this.http.get<{ url: string }>(passUrl);
+  }
+
   public getMyEvents(params: GetMyEventsParams = {}): Observable<MyEventsResponse> {
     let httpParams = new HttpParams();
 

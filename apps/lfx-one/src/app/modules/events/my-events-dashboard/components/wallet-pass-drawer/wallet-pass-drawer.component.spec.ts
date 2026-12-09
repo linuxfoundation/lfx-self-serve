@@ -22,12 +22,15 @@ const PASS: MyPassResponse = {
   passUrls: { apple: '/api/events/test-summit/my-pass/apple?token=t', google: 'https://pay.google.com/gp/v/save/jwt' },
 };
 
-async function open(getMyPass: ReturnType<typeof vi.fn>): Promise<ComponentFixture<WalletPassDrawerComponent>> {
+async function open(
+  getMyPass: ReturnType<typeof vi.fn>,
+  getGoogleSaveUrl: ReturnType<typeof vi.fn> = vi.fn()
+): Promise<ComponentFixture<WalletPassDrawerComponent>> {
   await TestBed.configureTestingModule({
     imports: [WalletPassDrawerComponent],
     providers: [
       provideNoopAnimations(),
-      { provide: EventsService, useValue: { getMyPass } },
+      { provide: EventsService, useValue: { getMyPass, getGoogleSaveUrl } },
       { provide: DIALOG_DATA, useValue: { slug: 'test-summit', eventName: 'Test Summit 2027' } },
     ],
   }).compileComponents();
@@ -132,30 +135,86 @@ describe('WalletPassDrawerComponent', () => {
     expect(navigate).toHaveBeenCalledWith('/api/events/test-summit/my-pass/apple?token=fresh');
   });
 
-  it('asks for a fresh Google URL on tap, then follows it (the server creates the pass at Google then)', async () => {
-    const fresh = { ...PASS, passUrls: { ...PASS.passUrls, google: '/api/events/test-summit/my-pass/google?token=fresh' } };
-    const getMyPass = vi.fn().mockReturnValueOnce(of(PASS)).mockReturnValueOnce(of(fresh));
-    const fixture = await open(getMyPass);
-    const navigate = vi.spyOn(fixture.componentInstance as unknown as { navigate: (url: string) => void }, 'navigate').mockImplementation(() => undefined);
+  describe('Add to Google Wallet', () => {
+    const SAVE = 'https://pay.google.com/gp/v/save/jwt';
+    const FRESH_GOOGLE = '/api/events/test-summit/my-pass/google?token=fresh';
+    const fresh = { ...PASS, passUrls: { ...PASS.passUrls, google: FRESH_GOOGLE } };
+    const spyNavigate = (fixture: ComponentFixture<WalletPassDrawerComponent>) =>
+      vi.spyOn(fixture.componentInstance as unknown as { navigate: (url: string) => void }, 'navigate').mockImplementation(() => undefined);
 
-    (q('wallet-pass-google') as HTMLButtonElement).click();
+    it('asks for a fresh URL on tap, resolves the save link through the API, and navigates to it only on success', async () => {
+      const getMyPass = vi.fn().mockReturnValueOnce(of(PASS)).mockReturnValueOnce(of(fresh));
+      const getGoogleSaveUrl = vi.fn(() => of({ url: SAVE }));
+      const fixture = await open(getMyPass, getGoogleSaveUrl);
+      const navigate = spyNavigate(fixture);
 
-    expect(getMyPass).toHaveBeenCalledTimes(2);
-    expect(navigate).toHaveBeenCalledWith('/api/events/test-summit/my-pass/google?token=fresh');
-  });
+      (q('wallet-pass-google') as HTMLButtonElement).click();
+      fixture.detectChanges();
 
-  it('does not redirect when the drawer is destroyed before the fresh URL arrives', async () => {
-    const fresh = new Subject<MyPassResponse>();
-    const getMyPass = vi.fn().mockReturnValueOnce(of(PASS)).mockReturnValueOnce(fresh);
-    const fixture = await open(getMyPass);
-    const navigate = vi.spyOn(fixture.componentInstance as unknown as { navigate: (url: string) => void }, 'navigate').mockImplementation(() => undefined);
+      expect(getMyPass).toHaveBeenCalledTimes(2);
+      expect(getGoogleSaveUrl).toHaveBeenCalledWith(FRESH_GOOGLE);
+      expect(navigate).toHaveBeenCalledWith(SAVE);
+      expect(q('wallet-pass-google-unavailable')).toBeNull();
+    });
 
-    (q('wallet-pass-google') as HTMLButtonElement).click();
-    fixture.destroy();
-    fresh.next({ ...PASS, passUrls: { ...PASS.passUrls, google: '/api/events/test-summit/my-pass/google?token=late' } });
-    fresh.complete();
+    it('keeps the drawer open with the QR and a short message, and navigates nowhere, when Google fails (503)', async () => {
+      const getMyPass = vi.fn().mockReturnValueOnce(of(PASS)).mockReturnValueOnce(of(fresh));
+      const getGoogleSaveUrl = vi.fn(() => throwError(() => ({ status: 503 })));
+      const fixture = await open(getMyPass, getGoogleSaveUrl);
+      const navigate = spyNavigate(fixture);
 
-    expect(navigate).not.toHaveBeenCalled();
+      (q('wallet-pass-google') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(navigate).not.toHaveBeenCalled();
+      expect(q('wallet-pass-google-unavailable')?.textContent?.trim()).toBe('Google Wallet is unavailable, use the QR.');
+      expect(q('wallet-pass-confirmation')?.textContent?.trim()).toBe('CONF-12345');
+      expect(document.body.querySelector('lfx-qr-code')).not.toBeNull();
+      expect(q('wallet-pass-unavailable')).toBeNull();
+      expect((q('wallet-pass-google') as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('treats a fresh pass without a Google URL as unavailable', async () => {
+      const noGoogle = { ...PASS, passUrls: { ...PASS.passUrls, google: null } };
+      const fixture = await open(vi.fn().mockReturnValueOnce(of(PASS)).mockReturnValueOnce(of(noGoogle)), vi.fn());
+      const navigate = spyNavigate(fixture);
+
+      (q('wallet-pass-google') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(navigate).not.toHaveBeenCalled();
+      expect(q('wallet-pass-google-unavailable')).not.toBeNull();
+    });
+
+    it('does not navigate to a link that is not a Google save link', async () => {
+      const fixture = await open(
+        vi.fn().mockReturnValueOnce(of(PASS)).mockReturnValueOnce(of(fresh)),
+        vi.fn(() => of({ url: 'https://evil.example/save' }))
+      );
+      const navigate = spyNavigate(fixture);
+
+      (q('wallet-pass-google') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(navigate).not.toHaveBeenCalled();
+      expect(q('wallet-pass-google-unavailable')).not.toBeNull();
+    });
+
+    it('does not navigate when the drawer is destroyed before the save link arrives', async () => {
+      const link = new Subject<{ url: string }>();
+      const fixture = await open(
+        vi.fn().mockReturnValueOnce(of(PASS)).mockReturnValueOnce(of(fresh)),
+        vi.fn(() => link)
+      );
+      const navigate = spyNavigate(fixture);
+
+      (q('wallet-pass-google') as HTMLButtonElement).click();
+      fixture.destroy();
+      link.next({ url: SAVE });
+      link.complete();
+
+      expect(navigate).not.toHaveBeenCalled();
+    });
   });
 
   it('shows the unavailable message when the fresh Apple URL cannot be read', async () => {

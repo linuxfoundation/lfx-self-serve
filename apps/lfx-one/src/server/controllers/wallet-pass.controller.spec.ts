@@ -222,12 +222,13 @@ describe('WalletPassController', () => {
   });
 
   describe('GET my-pass/google', () => {
-    it('redirects to the skinny save link for a token issued to this user and event', async () => {
+    it('returns the skinny save link as JSON, not a redirect, for a token issued to this user and event', async () => {
       const { controller, passes } = build();
       const { res, next } = await run(controller.getGooglePass.bind(controller), { token: signWalletPassToken(JANE, SLUG) });
       expect(next).not.toHaveBeenCalled();
       expect(passes.buildGoogleSaveUrl).toHaveBeenCalledWith(expect.anything(), registration, SLUG);
-      expect(res.redirect).toHaveBeenCalledWith(302, 'https://pay.google.com/gp/v/save/jwt');
+      expect(res.json).toHaveBeenCalledWith({ url: 'https://pay.google.com/gp/v/save/jwt' });
+      expect(res.redirect).not.toHaveBeenCalled();
       expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
     });
 
