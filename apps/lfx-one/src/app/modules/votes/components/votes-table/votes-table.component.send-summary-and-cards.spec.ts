@@ -435,6 +435,29 @@ describe('VotesTableComponent — Sort menu (#6568)', () => {
 
     afterEach(() => fixture?.destroy());
 
+    it.each(['not-a-date', '2026-02-30T12:00:00Z', '2026-10-01', '2026-10-01T12:00:00', '', undefined])(
+      'keeps Recently closed rows usable without a dated tooltip for an untrusted early close (%s)',
+      async (earlyEndTime) => {
+        await create(PollStatus.ENDED);
+        fixture.componentRef.setInput('votes', [vote('unknown-close', { status: PollStatus.ENDED, early_end_time: earlyEndTime }), SORT_VOTES[1]]);
+
+        const rows = table['displayedVotes']();
+        expect(rows.map((row) => row.uid)).toContain('unknown-close');
+        expect(rows).toHaveLength(2);
+        expect(rows.find((row) => row.uid === 'unknown-close')?.endedEarlyTooltip).toBeNull();
+      }
+    );
+
+    it.each(['2026-08-30T12:00:00Z', '2026-08-30T12:00:00+02:00', '1970-01-01T00:00:00Z'])(
+      'keeps a dated tooltip for a trusted early close (%s)',
+      async (earlyEndTime) => {
+        await create(PollStatus.ENDED);
+        fixture.componentRef.setInput('votes', [vote('known-close', { status: PollStatus.ENDED, early_end_time: earlyEndTime })]);
+
+        expect(table['displayedVotes']()[0].endedEarlyTooltip).toMatch(/^Vote closed early on .+\.$/);
+      }
+    );
+
     it.each([
       ['all', 'Closing soonest'],
       [PollStatus.ACTIVE, 'Closing soonest'],

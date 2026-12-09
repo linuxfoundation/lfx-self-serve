@@ -1046,8 +1046,8 @@ function voteActualClosureMs(vote: Vote, nowMs: number): number | null {
   return endMs !== null && endMs <= nowMs ? endMs : null;
 }
 
-/** Closure dates must identify an instant, never an inferred midnight or a machine-local timezone. */
-function parseVoteClosureTime(value: string | null | undefined): number | null {
+/** Epoch ms of a trusted closure instant, or null; never infer midnight or a machine-local timezone. */
+export function parseVoteClosureTime(value: string | null | undefined): number | null {
   if (!value || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return null;
   // Date.parse normalizes impossible calendar dates (for example February 30); parseISO rejects them.
   if (!isValid(parseISO(value.toUpperCase()))) return null;

@@ -54,7 +54,7 @@ import {
   getVoteEndedEarlyDetailTooltip,
   isMailtoSafeEmail,
   isMyVotesResponseTab,
-  isVoteEndedEarly,
+  parseVoteClosureTime,
   matchesMyVotesQuickFilter,
   matchesMyVotesResponseTab,
   matchesVotePollTypeFilter,
@@ -984,8 +984,9 @@ export class VotesTableComponent {
   private toVoteTableRow(vote: Vote): VoteTableRow {
     let endedEarlyTooltip: string | null = null;
 
-    if (isVoteEndedEarly(vote)) {
-      const formattedEarlyClose = formatDate(vote.early_end_time!, 'MMM d, y', 'en-US');
+    const earlyCloseMs = parseVoteClosureTime(vote.early_end_time);
+    if (earlyCloseMs !== null) {
+      const formattedEarlyClose = formatDate(earlyCloseMs, 'MMM d, y', 'en-US');
       endedEarlyTooltip = getVoteEndedEarlyDetailTooltip(formattedEarlyClose);
     }
 
