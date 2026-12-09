@@ -8,7 +8,7 @@ import { environment } from '@environments/environment';
 import { fromEvent, Observable, Subscription } from 'rxjs';
 
 import { CREDENTIAL_REDACTION_MARKER } from '@lfx-one/shared/constants';
-import { redactInviteToken, redactMeetingPassword, redactMeetingPasswordInText } from '@lfx-one/shared/utils';
+import { redactInviteToken, redactMeetingPassword, redactMeetingPasswordInText, redactWalletPassToken } from '@lfx-one/shared/utils';
 
 import { TranscendService } from '../services/transcend.service';
 import { getRuntimeConfig } from './runtime-config.provider';
@@ -21,7 +21,7 @@ import { getRuntimeConfig } from './runtime-config.provider';
  * @param origin Origin a relative URL is resolved against.
  */
 export function redactRumUrl(url: string, origin: string): string {
-  return stripUrlFragment(redactMeetingPassword(redactInviteToken(url, origin), origin));
+  return stripUrlFragment(redactWalletPassToken(redactMeetingPassword(redactInviteToken(url, origin), origin), origin));
 }
 
 /**
