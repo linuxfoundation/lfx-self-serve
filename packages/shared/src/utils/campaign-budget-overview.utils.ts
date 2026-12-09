@@ -7,6 +7,12 @@ import type { CampaignBudgetOverview, CampaignBudgetOverviewChannel } from '../i
 const cents = (n: number): number => Math.round(n * 100) / 100;
 const positive = (n: number | null | undefined): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
 
+/** The footer's sentence naming the platforms whose daily budget stops at the start of the end day, or null. */
+function endDayExcludedNote(labels: readonly string[]): string | null {
+  if (labels.length === 0) return null;
+  return `${labels.join(' and ')} ${labels.length === 1 ? 'stops' : 'stop'} at the start of the end day, so a daily budget there counts one day fewer.`;
+}
+
 /**
  * What the brief's total buys across every platform on the Implement tab (round-2 Google Ads review, A2,
  * #6869): each platform's budget as entered, what it spends over the flight, and its share of the total,
@@ -16,7 +22,7 @@ const positive = (n: number | null | undefined): n is number => typeof n === 'nu
  * - A daily budget with no end date (`openEnded`, Microsoft without a schedule) has no flight total.
  * - A daily budget on a platform that stops at the start of the end date (`endDayExcluded`: X and Reddit,
  *   whose end time campaign-service sends as midnight UTC) spends one day fewer than the inclusive count;
- *   `endDayExcludedLabels` names those rows so the footer can say so.
+ *   `endDayExcludedNote` names those rows for the footer.
  * - A row with no amount above zero, or a daily row without a valid flight, has no flight total either.
  *   Zero counts as not entered, because a cleared budget field holds 0 and no platform runs on it.
  * - `plannedTotal` is null while any row has no flight total, so a partial sum is never shown as the whole;
@@ -61,7 +67,7 @@ export function campaignBudgetOverview(
     briefTotal: total,
     plannedTotal,
     remaining,
-    endDayExcludedLabels: rows.filter((row) => row.endDayExcluded).map((row) => row.label),
+    endDayExcludedNote: endDayExcludedNote(rows.filter((row) => row.endDayExcluded).map((row) => row.label)),
     left: remaining !== null && remaining >= 0 ? remaining : null,
     overBy: remaining !== null && remaining < 0 ? cents(-remaining) : null,
   };

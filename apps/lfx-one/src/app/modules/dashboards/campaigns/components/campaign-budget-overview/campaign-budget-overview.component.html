@@ -56,9 +56,8 @@
   <p class="mt-3 text-xs text-gray-600" data-testid="implementation-budget-overview-totals">
     @if (overview().flightDays !== null) {
       Over {{ overview().flightDays }} {{ overview().flightDays === 1 ? 'day' : 'days' }}, start and end days included.
-      @if (overview().endDayExcludedLabels.length > 0) {
-        {{ overview().endDayExcludedLabels.join(' and ') }} {{ overview().endDayExcludedLabels.length === 1 ? 'stops' : 'stop' }} at the start of the end day,
-        so a daily budget there counts one day fewer.
+      @if (overview().endDayExcludedNote; as note) {
+        {{ note }}
       }
     } @else {
       Set the start and end dates to see daily budgets over the flight.

@@ -97,7 +97,7 @@ describe('campaignBudgetOverview (#6869, A2)', () => {
       2
     );
     expect(overview.rows.map((r) => r.flightTotal)).toEqual([200, 100]);
-    expect(overview.endDayExcludedLabels).toEqual(['X']);
+    expect(overview.endDayExcludedNote).toBe('X stops at the start of the end day, so a daily budget there counts one day fewer.');
   });
 
   it('marks a daily budget with no end date even before the flight is set', () => {

@@ -191,8 +191,8 @@ export interface CampaignBudgetOverview {
   plannedTotal: number | null;
   /** `briefTotal - plannedTotal`: left for other channels when positive, over the plan when negative. Null without both. */
   remaining: number | null;
-  /** The rows whose daily budget stops at the start of the end date, by label, for the footer. */
-  endDayExcludedLabels: string[];
+  /** The footer's sentence naming the rows whose daily budget stops at the start of the end date; null when none does. */
+  endDayExcludedNote: string | null;
   /** `remaining` when zero or more: left for other channels. Null otherwise. */
   left: number | null;
   /** `-remaining` when below zero: how far the rows go over the brief's total. Null otherwise. */
