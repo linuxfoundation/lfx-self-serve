@@ -44,12 +44,16 @@ export interface GroupsIOArtifactQueryResult {
   project_uid?: string;
   committee_uid?: string;
   type?: string;
+  /** Display name set in LFX; takes precedence over `filename`/`link_url`, which mirror Groups.io and are never edited. */
+  name?: string;
   filename?: string;
   link_url?: string;
   download_url?: string;
   media_type?: string;
   last_posted_at?: string;
   created_at: string;
+  /** Set when the artifact was soft deleted in LFX. Soft-deleted artifacts stay indexed, so lists must skip them. */
+  deleted_at?: string;
 }
 
 /** Raw shape returned by query service for `v1_meeting_registrant` resource type */
@@ -134,6 +138,8 @@ export interface MyDocumentItem {
   mailingListId?: string;
   /** Mailing list UID for mailing list attachments — the id the mailing list details page opens by, unlike the numeric groups.io `mailingListId`; absent when the list could not be resolved */
   mailingListUid?: string;
+  /** Whether the viewer has writer access on the mailing list a mailing list artifact belongs to. Gates the row's Rename and Delete actions. */
+  mailingListWritable?: boolean;
   /** File extension or MIME type for icon display (e.g., 'pdf', 'pptx') */
   fileType?: string;
   /** Raw markdown content for summary-type documents — used by the preview dialog */

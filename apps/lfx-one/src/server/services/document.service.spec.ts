@@ -6,11 +6,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const COMMITTEE_UID = 'committee-1111';
 
-const { getMyCommitteesMock, getPastMeetingOccurrenceIdsMock, proxyRequestMock, fetchAllQueryResourcesMock } = vi.hoisted(() => ({
+const { getMyCommitteesMock, getPastMeetingOccurrenceIdsMock, proxyRequestMock, fetchAllQueryResourcesMock, checkAccessMock } = vi.hoisted(() => ({
   getMyCommitteesMock: vi.fn(),
   getPastMeetingOccurrenceIdsMock: vi.fn(),
   proxyRequestMock: vi.fn(),
   fetchAllQueryResourcesMock: vi.fn(),
+  checkAccessMock: vi.fn(),
+}));
+
+vi.mock('./access-check.service', () => ({
+  AccessCheckService: class {
+    public checkAccess = checkAccessMock;
+  },
 }));
 
 vi.mock('./committee.service', () => ({
@@ -132,10 +139,33 @@ describe('DocumentService.getCommitteeDocumentCount', () => {
       'v1_past_meeting_recording',
       'v1_past_meeting_transcript',
       'v1_past_meeting_summary',
+      'groupsio_artifact',
     ]);
     expect(calls[0].params['tags']).toBe(`committee_uid:${COMMITTEE_UID}`);
     expect(calls[7].params['parent']).toBe(`committee:${COMMITTEE_UID}`);
-    expect(total).toBe(16);
+    // Soft-deleted mailing list documents stay indexed, so the total is the eight sources less the deleted count.
+    expect(calls[8].params['tags_all']).toEqual([`committee_uid:${COMMITTEE_UID}`, 'deleted:true']);
+    expect(total).toBe(14);
+  });
+
+  it('takes soft-deleted mailing list documents off the total', async () => {
+    proxyRequestMock.mockImplementation(async (_req: Request, _service: string, _path: string, _method: string, params: Record<string, unknown>) => ({
+      count: params['tags_all'] ? 3 : 5,
+      has_more: false,
+    }));
+
+    const total = await new DocumentService().getCommitteeDocumentCount(req, COMMITTEE_UID);
+
+    expect(total).toBe(8 * 5 - 3);
+  });
+
+  it('counts no deleted documents when the deleted filter is unsatisfiable (no soft-deleted artifact exists yet)', async () => {
+    proxyRequestMock.mockImplementation(async (_req: Request, _service: string, _path: string, _method: string, params: Record<string, unknown>) => {
+      if (params['tags_all']) throw unsatisfiable('tag "deleted:true" is not carried by any indexed groupsio_artifact document');
+      return { count: 2, has_more: false };
+    });
+
+    expect(await new DocumentService().getCommitteeDocumentCount(req, COMMITTEE_UID)).toBe(16);
   });
 
   it('throws when a source fails, so a partial total is never presented as exact', async () => {
@@ -243,6 +273,7 @@ describe('DocumentService.getMyDocuments — mailing list documents', () => {
     vi.clearAllMocks();
     getMyCommitteesMock.mockResolvedValue([]);
     getPastMeetingOccurrenceIdsMock.mockResolvedValue([]);
+    checkAccessMock.mockResolvedValue(new Map([['list-uuid-1#writer', true]]));
 
     // The fetchers run in parallel, so each page response echoes the type it was asked for.
     proxyRequestMock.mockImplementation(async (_req: Request, _service: string, _path: string, _method: string, params: Record<string, unknown>) => ({
@@ -271,6 +302,50 @@ describe('DocumentService.getMyDocuments — mailing list documents', () => {
     const unresolved = documents.find((doc) => doc.id === 'groupsio_artifact:a2');
     expect(unresolved?.groupOrMeetingName).toBe('');
     expect(unresolved?.mailingListUid).toBeUndefined();
+  });
+
+  it('shows a renamed document under its LFX name and an unrenamed one under its link', async () => {
+    fetchAllQueryResourcesMock.mockImplementation(async (_req: Request, fetchPage: (pageToken?: string) => Promise<{ type?: string }>) => {
+      const { type } = await fetchPage();
+      if (type === 'groupsio_artifact') return [{ ...artifact('a1', 154980), name: 'Q3 roadmap', filename: 'old.pdf' }, artifact('a2', 154980)];
+      if (type === 'groupsio_mailing_list') return [{ uid: 'list-uuid-1', group_id: 154980, title: 'Maintainers' }];
+      return [];
+    });
+
+    const documents = await new DocumentService().getMyDocuments(req, { committee_uid: COMMITTEE_UID });
+
+    expect(documents.find((doc) => doc.id === 'groupsio_artifact:a1')?.name).toBe('Q3 roadmap');
+    expect(documents.find((doc) => doc.id === 'groupsio_artifact:a2')?.name).toBe('https://example.com/a2');
+  });
+
+  it('leaves soft-deleted documents out of the list', async () => {
+    fetchAllQueryResourcesMock.mockImplementation(async (_req: Request, fetchPage: (pageToken?: string) => Promise<{ type?: string }>) => {
+      const { type } = await fetchPage();
+      if (type === 'groupsio_artifact') return [artifact('a1', 154980), { ...artifact('a2', 154980), deleted_at: '2026-11-01T00:00:00Z' }];
+      if (type === 'groupsio_mailing_list') return [{ uid: 'list-uuid-1', group_id: 154980, title: 'Maintainers' }];
+      return [];
+    });
+
+    const documents = await new DocumentService().getMyDocuments(req, { committee_uid: COMMITTEE_UID });
+
+    const ids = documents.filter((doc) => doc.id.startsWith('groupsio_artifact:')).map((doc) => doc.id);
+    expect(ids).toEqual(['groupsio_artifact:a1']);
+  });
+
+  it('marks a document writable only when the viewer is a writer on its list', async () => {
+    const documents = await new DocumentService().getMyDocuments(req, { committee_uid: COMMITTEE_UID });
+
+    expect(documents.find((doc) => doc.id === 'groupsio_artifact:a1')?.mailingListWritable).toBe(true);
+    // a2's list could not be resolved, so there is nothing to check access on.
+    expect(documents.find((doc) => doc.id === 'groupsio_artifact:a2')?.mailingListWritable).toBe(false);
+  });
+
+  it('marks nothing writable when the viewer has no writer access', async () => {
+    checkAccessMock.mockResolvedValue(new Map([['list-uuid-1#writer', false]]));
+
+    const documents = await new DocumentService().getMyDocuments(req, { committee_uid: COMMITTEE_UID });
+
+    expect(documents.find((doc) => doc.id === 'groupsio_artifact:a1')?.mailingListWritable).toBe(false);
   });
 
   it('lists no mailing list documents, without a warning, when the committee filter is unsatisfiable (#6184)', async () => {

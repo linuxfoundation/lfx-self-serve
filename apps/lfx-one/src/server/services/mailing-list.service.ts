@@ -14,6 +14,7 @@ import {
   CreateGroupsIOServiceRequest,
   CreateMailingListMemberRequest,
   CreateMailingListRequest,
+  GroupsIOArtifact,
   GroupsIOMailingList,
   GroupsIOMemberResponse,
   GroupsIOService,
@@ -29,6 +30,7 @@ import {
   SyncDiffJobStatus,
   SyncJobStart,
   UpdateGroupsIOServiceRequest,
+  UpdateMailingListArtifactRequest,
   UpdateMailingListMemberRequest,
 } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
@@ -43,6 +45,8 @@ import { AccessCheckService } from './access-check.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { ProjectService } from './project.service';
+
+const ARTIFACT_WRITE_DENIED_MESSAGE = 'You do not have permission to manage documents on this mailing list';
 
 /** Reduces a service to the identity fields safe to return for a service the caller has no direct access to. */
 function toInheritedService(service: GroupsIOService): InheritedGroupsIOService {
@@ -880,6 +884,39 @@ export class MailingListService {
   }
 
   /**
+   * Renames a mailing list artifact: sets the display name shown in LFX. The Groups.io filename or link is never changed.
+   * Requires writer access on the mailing list.
+   */
+  public async updateArtifactName(req: Request, mailingListId: string, artifactId: string, data: UpdateMailingListArtifactRequest): Promise<GroupsIOArtifact> {
+    await this.assertWriterAccess(req, mailingListId, ARTIFACT_WRITE_DENIED_MESSAGE);
+
+    const artifact = await this.microserviceProxy.proxyRequest<GroupsIOArtifact>(
+      req,
+      'LFX_V2_SERVICE',
+      `/groupsio/mailing-lists/${mailingListId}/artifacts/${artifactId}`,
+      'PUT',
+      undefined,
+      { name: data.name }
+    );
+
+    logger.debug(req, 'update_mailing_list_artifact', 'Mailing list artifact renamed', { mailing_list_uid: mailingListId, artifact_id: artifactId });
+
+    return artifact;
+  }
+
+  /**
+   * Deletes a mailing list artifact from LFX. The record is soft deleted upstream and the message in Groups.io is untouched.
+   * Requires writer access on the mailing list.
+   */
+  public async deleteArtifact(req: Request, mailingListId: string, artifactId: string): Promise<void> {
+    await this.assertWriterAccess(req, mailingListId, ARTIFACT_WRITE_DENIED_MESSAGE);
+
+    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', `/groupsio/mailing-lists/${mailingListId}/artifacts/${artifactId}`, 'DELETE');
+
+    logger.debug(req, 'delete_mailing_list_artifact', 'Mailing list artifact deleted', { mailing_list_uid: mailingListId, artifact_id: artifactId });
+  }
+
+  /**
    * Allows the action when the caller has writer access on the mailing list, or when
    * targetEmail or targetUsername matches the caller's own authenticated identity
    * (self-service). Throws AuthorizationError (403) otherwise. Returns which grant applied
@@ -911,7 +948,11 @@ export class MailingListService {
    * Requires writer access on the mailing list, regardless of caller identity. Throws
    * AuthorizationError (403) when the caller lacks it.
    */
-  private async assertWriterAccess(req: Request, mailingListId: string): Promise<void> {
+  private async assertWriterAccess(
+    req: Request,
+    mailingListId: string,
+    message = 'You do not have permission to manage this mailing list member'
+  ): Promise<void> {
     const canWrite = await this.accessCheckService.checkSingleAccessStrict(req, {
       resource: 'groupsio_mailing_list',
       id: mailingListId,
@@ -919,7 +960,7 @@ export class MailingListService {
     });
 
     if (!canWrite) {
-      throw new AuthorizationError('You do not have permission to manage this mailing list member', {
+      throw new AuthorizationError(message, {
         operation: 'assert_member_write_access',
         service: 'mailing_list_service',
       });

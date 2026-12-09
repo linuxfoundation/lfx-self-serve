@@ -220,6 +220,7 @@ import {
 import { buildDocumentUpdateBody } from '../helpers/document-update.helper';
 import { assertMergedRecordValid, mergeFormationRecord, validateFormationRecordBody } from '../helpers/formation-record.helper';
 import { checkFormationTeamMembership } from '../helpers/formation-team.helper';
+import { getArtifactDisplayName, getWritableMailingListUids, isArtifactDeleted } from '../helpers/groupsio-artifact.helper';
 import { isInvalidIdentifierError } from '../helpers/snowflake-error.helper';
 import { pollEndpoint } from '../helpers/poll-endpoint.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
@@ -7869,13 +7870,24 @@ export class ProjectService {
       }
     }
 
-    const groupsioDocs: ProjectDocument[] = (groupsioArtifacts || []).map((a) => {
+    // Soft-deleted artifacts stay indexed (so history is kept); the list just doesn't show them.
+    const liveGroupsioArtifacts = (groupsioArtifacts || []).filter((a) => !isArtifactDeleted(a));
+    const writableMailingListUids =
+      liveGroupsioArtifacts.length > 0
+        ? await getWritableMailingListUids(
+            req,
+            this.accessCheckService,
+            [...mailingListByGroupId.values()].map((ml) => ml.uid)
+          )
+        : new Set<string>();
+
+    const groupsioDocs: ProjectDocument[] = liveGroupsioArtifacts.map((a) => {
       const mailingList = a.group_id ? mailingListByGroupId.get(a.group_id) : undefined;
       const mailingListTitle = mailingList?.title;
       return {
         uid: `groupsio_artifact:${a.artifact_id}`,
         type: 'link' as const,
-        name: a.filename || a.link_url || mailingListTitle || a.artifact_id,
+        name: getArtifactDisplayName(a, mailingListTitle || a.artifact_id),
         url: a.type === 'link' ? a.link_url : (a.download_url ?? a.link_url),
         mime_type: a.media_type,
         created_at: a.last_posted_at || a.created_at,
@@ -7883,6 +7895,7 @@ export class ProjectService {
         document_source: 'mailing_list' as const,
         document_source_name: mailingListTitle ?? '',
         mailing_list_uid: mailingList?.uid,
+        mailing_list_writable: mailingList ? writableMailingListUids.has(mailingList.uid) : false,
         document_kind: a.type === 'link' ? ('link' as const) : ('file' as const),
       };
     });

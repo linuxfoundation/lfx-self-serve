@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { QUERY_SERVICE_FILTERS_OR_BATCH_SIZE } from '@lfx-one/shared/constants';
+import { DELETED_ARTIFACT_TAG, QUERY_SERVICE_FILTERS_OR_BATCH_SIZE } from '@lfx-one/shared/constants';
 import {
   CommitteeLinkQueryResult,
   GroupsIOArtifactQueryResult,
@@ -19,8 +19,10 @@ import {
 } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
+import { getArtifactDisplayName, getWritableMailingListUids, isArtifactDeleted } from '../helpers/groupsio-artifact.helper';
 import { fetchAllQueryResources, isUnsatisfiableFilterError } from '../helpers/query-service.helper';
 import { getEffectiveEmail } from '../utils/auth-helper';
+import { AccessCheckService } from './access-check.service';
 import { CommitteeService } from './committee.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
@@ -41,11 +43,13 @@ export class DocumentService {
   private readonly microserviceProxy: MicroserviceProxyService;
   private readonly committeeService: CommitteeService;
   private readonly userService: UserService;
+  private readonly accessCheckService: AccessCheckService;
 
   public constructor() {
     this.microserviceProxy = new MicroserviceProxyService();
     this.committeeService = new CommitteeService();
     this.userService = new UserService();
+    this.accessCheckService = new AccessCheckService();
   }
 
   /**
@@ -178,8 +182,12 @@ export class DocumentService {
       'v1_past_meeting_summary',
     ].map((type) => ({ type, parent: `committee:${committeeUid}` }));
 
+    // Soft-deleted mailing list artifacts stay indexed, and the count endpoint has no negative filter, so they are counted
+    // by their `deleted:true` tag and taken off the total below.
+    const deleted = { type: 'groupsio_artifact', tags_all: [`committee_uid:${committeeUid}`, DELETED_ARTIFACT_TAG] };
+
     const counts = await Promise.all(
-      [...byTag, ...byParent].map(async (params) => {
+      [...byTag, ...byParent, deleted].map(async (params) => {
         try {
           const { count, has_more } = await this.microserviceProxy.proxyRequest<QueryServiceCountResponse>(
             req,
@@ -211,7 +219,9 @@ export class DocumentService {
       })
     );
 
-    return counts.reduce((total, count) => total + count, 0);
+    const deletedCount = counts[counts.length - 1];
+    const liveCount = counts.slice(0, -1).reduce((total, count) => total + count, 0);
+    return Math.max(0, liveCount - deletedCount);
   }
 
   // ─── Committee / Group Documents ────────────────────────────────────────────
@@ -275,7 +285,7 @@ export class DocumentService {
 
     logger.debug(req, 'get_my_documents', 'Fetching groupsio artifacts', { tags });
 
-    const artifacts = await fetchAllQueryResources<GroupsIOArtifactQueryResult>(req, (pageToken) =>
+    const indexedArtifacts = await fetchAllQueryResources<GroupsIOArtifactQueryResult>(req, (pageToken) =>
       this.microserviceProxy.proxyRequest<QueryServiceResponse<GroupsIOArtifactQueryResult>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
         type: 'groupsio_artifact',
         tags,
@@ -293,9 +303,21 @@ export class DocumentService {
       return [];
     });
 
-    logger.info(req, 'get_my_documents', 'Fetched groupsio artifacts', { tags, artifact_count: artifacts.length });
+    // Soft-deleted artifacts stay indexed (so history is kept); the list just doesn't show them.
+    const artifacts = indexedArtifacts.filter((a) => !isArtifactDeleted(a));
+
+    logger.info(req, 'get_my_documents', 'Fetched groupsio artifacts', {
+      tags,
+      artifact_count: artifacts.length,
+      deleted_count: indexedArtifacts.length - artifacts.length,
+    });
 
     const mailingListByGroupId = await this.fetchMailingLists(req, artifacts);
+    const writableMailingListUids = await getWritableMailingListUids(
+      req,
+      this.accessCheckService,
+      [...mailingListByGroupId.values()].map((ml) => ml.uid)
+    );
 
     return artifacts.map((a): MyDocumentItem => {
       const url = a.type === 'link' ? a.link_url : (a.download_url ?? a.link_url);
@@ -303,7 +325,7 @@ export class DocumentService {
       const mailingListName = mailingList?.title;
       return {
         id: `groupsio_artifact:${a.artifact_id}`,
-        name: a.filename || a.link_url || mailingListName || a.artifact_id,
+        name: getArtifactDisplayName(a, mailingListName || a.artifact_id),
         source: 'mailing_list' as MyDocumentSource,
         foundationName: '',
         foundationUid: a.project_uid || undefined,
@@ -313,7 +335,9 @@ export class DocumentService {
         url,
         mailingListId: a.group_id ? String(a.group_id) : undefined,
         mailingListUid: mailingList?.uid,
+        mailingListWritable: mailingList ? writableMailingListUids.has(mailingList.uid) : false,
         fileType: a.media_type,
+        documentKind: a.type === 'link' ? 'link' : 'file',
       };
     });
   }
