@@ -16674,8 +16674,8 @@ export class ImplementationTabComponent implements OnInit {
    * Seed an events brief's objective from the rule read (#6881, `linkedInEventObjectiveSeed`), once per project and ad
    * account. Runs only while the seed is pending, so the draft's objective and rules are the seed's own (for another
    * account, or a restored draft) and start again from the default: another account's rules are never kept or
-   * relabelled. A loading read changes nothing (Create holds); a failed read leaves the default, unsettled, so a later
-   * read can still seed.
+   * relabelled. A loading read changes nothing (Create holds). A failed read is unsettled, so a later read can still
+   * seed: it keeps rules the seed picked for this same account (a restored draft), and otherwise leaves the default.
    */
   private seedLinkedInEventObjective(rules: LinkedInConversionsState): void {
     if (rules.status === 'loading') return;
@@ -16684,7 +16684,9 @@ export class ImplementationTabComponent implements OnInit {
     const current = this.linkedInObjectiveDraft();
     const seed = linkedInEventObjectiveSeed(linkedInEventObjectiveSeedBase(current), input, owner);
     if (seed.settled) this.linkedInEventObjectiveSeededFor.set(owner);
-    if (!linkedInObjectiveEditIsAnswer(current, seed.draft)) return;
+    else if (current.conversionsOwner === owner) return;
+    // The owner too: the same rule ids can come back for another owner key (the default account named explicitly).
+    if (!linkedInObjectiveEditIsAnswer(current, seed.draft) && current.conversionsOwner === seed.draft.conversionsOwner) return;
     this.linkedInObjectiveDraft.set(seed.draft);
     this.emitDraft();
   }

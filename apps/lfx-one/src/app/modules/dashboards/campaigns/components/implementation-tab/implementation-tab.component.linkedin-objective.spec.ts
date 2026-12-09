@@ -214,6 +214,9 @@ describe('ImplementationTabComponent linkedin objective', () => {
       // never relabelling the first's rule, and Create waits for that account's read.
       const back = await mount(saved, 'events');
       expect(c(back.f)['linkedInObjectiveDraft']().objective).toBe('conversions');
+      // A failed read for the same account keeps the seed's rule for it.
+      await report(back.f, { status: 'unavailable', conversions: [], failure: 'try again' });
+      expect(c(back.f)['linkedInObjectiveDraft']()).toMatchObject({ objective: 'conversions', conversions: ['104010'] });
       c(back.f)['campaignForm'].controls['linkedInAccountId'].setValue(SECOND.accountId);
       expect(c(back.f)['createBlockedReason']()).toBe(LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE);
       // Its read fails: the first account's choice still goes, leaving the default with the clicks note, and Create goes.

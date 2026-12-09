@@ -191,7 +191,10 @@ describe('linkedInEventObjectiveSeedPendingFromDraft', () => {
     [{ linkedInEventObjectiveSeedPending: false, linkedInObjectiveDraft: emptyLinkedInObjectiveDraft() }, false],
     [{ linkedInObjectiveDraft: emptyLinkedInObjectiveDraft() }, false],
     [{}, null],
-  ] as [Pick<CampaignImplementationDraft, 'linkedInEventObjectiveSeedPending' | 'linkedInObjectiveDraft'>, boolean | null][])('%o → %s', (draft, expected) => {
-    expect(linkedInEventObjectiveSeedPendingFromDraft(draft)).toBe(expected);
-  });
+  ] satisfies [Pick<CampaignImplementationDraft, 'linkedInEventObjectiveSeedPending' | 'linkedInObjectiveDraft'>, boolean | null][])(
+    '%o → %s',
+    (draft, expected) => {
+      expect(linkedInEventObjectiveSeedPendingFromDraft(draft)).toBe(expected);
+    }
+  );
 });
