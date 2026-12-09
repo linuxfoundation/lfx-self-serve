@@ -88,6 +88,21 @@ export function linkedInEventObjectiveCreateRefusal(input: LinkedInEventObjectiv
 }
 
 /**
+ * Whether `next` answers the events seed against `prev`: the objective or its rules changed. A target cost alone does
+ * not, so while the seed is pending the draft's objective and rules are the seed's own (or the default).
+ */
+export function linkedInObjectiveEditIsAnswer(prev: LinkedInObjectiveDraft, next: LinkedInObjectiveDraft): boolean {
+  return (
+    next.objective !== prev.objective || next.conversions.length !== prev.conversions.length || next.conversions.some((id, i) => id !== prev.conversions[i])
+  );
+}
+
+/** The draft a pending seed starts from: its objective and rules back to the default, anything else (a target cost) kept. */
+export function linkedInEventObjectiveSeedBase(draft: LinkedInObjectiveDraft): LinkedInObjectiveDraft {
+  return { ...draft, objective: null, conversions: [], conversionsOwner: null };
+}
+
+/**
  * What a restored draft says about the events objective seed: its saved `linkedInEventObjectiveSeedPending` when it has
  * one. A draft saved before that flag existed but holding an objective draft is the operator's answer (`false`); any
  * other draft says nothing (`null`), and the brief's own seed state stands.
