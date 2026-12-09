@@ -48,6 +48,8 @@ Every Votes list has a **Sort** control after **All Voting Types** that shows th
 
 Under **Closing soonest** and **Closing latest**, drafts and votes without a valid deadline appear last, newest created first; they are never given a deadline they don't have. **Recently closed** never gives a vote a closing time it doesn't have, and an active vote is never listed as closed. Under the creation-date orders, a vote without a creation date appears last. The **Due** column header isn't a sort control.
 
+For **Recently closed**, a closing time must include a full date, time and time zone. A date alone or a timestamp without a time zone is treated as unknown, rather than assuming midnight or your device's time zone.
+
 Each status tab opens with its own order: **Active** and **All** use **Closing soonest**, **Ended** uses **Recently closed**, and **Draft** uses **Newest created**. Selecting a different tab resets the order to that tab's default, and **Reset filters** restores **Closing soonest**. The order stays selected while you search, filter or change pages, and choosing a new one returns the list to its first page.
 
 On the Project and Foundation dashboards, the order applies to every matching vote, not just the visible page. In **Me**, it orders your returned personal feed. A group's **Votes** tab orders only its loaded feed of up to 100 votes, so choosing an order doesn't bring in votes outside that feed. Sorting doesn't change which votes you can see or what you can do with them.

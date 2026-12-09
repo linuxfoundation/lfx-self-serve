@@ -86,6 +86,10 @@ The `page_token` from the query service passes through unchanged.
 > upstream work and the key is never forwarded to the query service. A supplied key uses shared
 > `compareVotesBySort`; `recently_closed` prefers `early_end_time` and trusts a past `end_time`
 > against one `now` per request, so all comparisons within that request use the same cutoff.
+> The response carries that cutoff as `sort_as_of` (epoch milliseconds). Dashboard and table
+> overlays reuse it and preserve server order on untouched pages; a legacy response without
+> a cutoff is not locally re-sorted under `recently_closed`. Closure fields must contain complete
+> timezone-qualified timestamps; date-only and timezone-free values remain undated in this mode.
 > The cutoff advances between page requests: an ended vote without `early_end_time` whose
 > `end_time` passes between page loads can shift across `offset:` pages. Omitting `sort` preserves
 > `compareVotesByRecency` (active first, then `creation_time` descending).
