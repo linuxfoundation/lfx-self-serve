@@ -235,30 +235,20 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     (f.nativeElement.querySelector('[data-testid="implementation-reddit-no-ad-warning"]') as HTMLElement | null)?.textContent?.trim();
 
   /**
-   * The warning, and the fact that it is only a warning.
-   *
-   * Both creators accept a Reddit create with no post and no image — they make the campaign and its
-   * ad group, return success, and leave nothing that can serve — so the button must stay live. The
-   * `canSubmit` assertion is the half that matters most: turning this into a refusal would block a
-   * create the platform makes, which is the one thing this section's controls are forbidden to do.
-   *
-   * The activation clause says "will not change that" rather than "stays refused permanently", for
-   * the reason the post-submit sibling was corrected to the same wording in #3451: the clause has
-   * to hold on BOTH arms, and only campaign-service refuses
-   * (`RedditDispatcher.ToggleStatus` in `internal/dispatch/reddit.go`).
-   * The legacy toggle has no ad-existence guard at all and goes through — to a campaign with
-   * nothing to serve. Claiming a refusal there would be a sentence the running code never delivers.
+   * Both creators accept a Reddit create with no post and no image: they make the campaign and its ad group, report
+   * success, and leave nothing that can serve. Since #6877 the tab holds Create instead of only warning; the message under
+   * the post fields says why, and the Create reason points to it.
    */
-  it('warns before submit when a reddit create would make no ad, without blocking it', async () => {
+  it('holds Create when a reddit create would make no ad', async () => {
     const f = (await mount(null, true)).fixture;
     const c = selectReddit(f);
 
     expect(c.redditNoAdWarning()).toBe(
-      'No post URL and no image URL, so this campaign is created with no ad: the campaign and its ad group are made and the create reports success, ' +
-        'but nothing serves. Activating it from LFX will not change that, so either supply a post above or build and launch the campaign in Reddit Ads Manager.'
+      'No post URL and no image URL, so this campaign would be created with no ad: the campaign and its ad group would be made, ' +
+        'but nothing would serve. Supply a post above, or build the campaign in Reddit Ads Manager.'
     );
     expect(warningText(f)).toBe(c.redditNoAdWarning());
-    expect(c.canSubmit()).toBe(true);
+    expect(c.canSubmit()).toBe(false);
   });
 
   /** A typed post URL reaches the warning and clears it; every capability state is `redditNoAdWarning`'s rows. */

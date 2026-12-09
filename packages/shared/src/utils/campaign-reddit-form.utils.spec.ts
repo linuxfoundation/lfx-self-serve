@@ -7,6 +7,7 @@ import { REDDIT_SELECTABLE_OBJECTIVES } from '../constants/campaign.constants';
 import type { RedditCreateRefusalInput } from '../interfaces/campaign.interface';
 import {
   normaliseRedditGeoCodes,
+  redditBriefBudgetSeed,
   redditBudgetFloorWarning,
   redditBudgetIsUsable,
   redditCallToActionIsUnavailable,
@@ -53,6 +54,30 @@ describe('redditEffectiveKeywords', () => {
     [[], ['cloud', 'native'], ['cloud', 'native']],
   ])('uses %j over the brief keywords %j', (own, brief, expected) => {
     expect(redditEffectiveKeywords(own, brief)).toEqual(expected);
+  });
+});
+
+describe('redditBriefBudgetSeed', () => {
+  const now = Date.parse('2027-01-01T08:00:00Z');
+  const seed = (briefTotal: number | null, redditOnly: boolean, endDate = '2027-02-01') =>
+    redditBriefBudgetSeed({ briefTotal, redditOnly, startDate: '2027-01-01', endDate, nowMs: now });
+
+  it.each([
+    ['the brief total when Reddit is the only platform', 3000, true, '2027-02-01', 3000],
+    ['the default beside other platforms', 3000, false, '2027-02-01', 500],
+    ['the default when the brief names no total', null, true, '2027-02-01', 500],
+    ['the default for an unusable total', 0, true, '2027-02-01', 500],
+    ['$5 a day when the total is below it', 20, true, '2027-02-01', 154],
+    ['$5 a day when the default is below it, on a long flight', null, false, '2027-06-01', 754],
+    ['the default for unusable dates', null, false, 'not-a-date', 500],
+    ['the most Reddit accepts', 5e9, true, '2027-02-01', 1e9],
+  ])('seeds %s', (_label, total, redditOnly, endDate, expected) => {
+    expect(seed(total, redditOnly, endDate)).toBe(expected);
+  });
+
+  it('never seeds a budget its own floor warning refuses', () => {
+    const budget = seed(null, false, '2027-06-01');
+    expect(redditBudgetFloorWarning(budget, 'lifetime', '2027-01-01', '2027-06-01', now)).toBeNull();
   });
 });
 
@@ -163,6 +188,8 @@ describe('redditCreateRefusal', () => {
     demographicsBlock: null,
     demographicsRefusal: null,
     variantsRefusal: null,
+    budgetFloorWarning: null,
+    noAdWarning: null,
   };
 
   it.each([
@@ -192,6 +219,14 @@ describe('redditCreateRefusal', () => {
     ['held demographics, after delivery', { deliveryRefusal: 'Placement.', demographicsBlock: 'Held.' }, 'Reddit Ads: Placement.'],
     ['held and refused demographics, the hold first', { demographicsBlock: 'Held.', demographicsRefusal: 'Refused.' }, 'Reddit Ads: Held.'],
     ['a refused schedule, before variants', { demographicsRefusal: 'Window.', variantsRefusal: 'Variant.' }, 'Reddit Ads: Window.'],
+    ['a budget under $5 a day', { budgetFloorWarning: 'Floor.' }, "Reddit Ads: raise the budget to Reddit's $5 a day minimum."],
+    [
+      'a budget under $5 a day, before the geo',
+      { budgetFloorWarning: 'Floor.', geoTargetCount: 0 },
+      "Reddit Ads: raise the budget to Reddit's $5 a day minimum.",
+    ],
+    ['no ad', { noAdWarning: 'No post.' }, 'Reddit Ads: add a post or an image, or the campaign has no ad.'],
+    ['no ad, after the Video Views post error', { videoPostError: 'x', noAdWarning: 'No post.' }, 'Reddit Ads: Video Views needs a video post.'],
   ])('%s', (_name, over, expected) => {
     expect(redditCreateRefusal({ ...ok, ...over })).toBe(expected);
   });

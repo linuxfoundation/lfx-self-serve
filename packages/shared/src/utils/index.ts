@@ -163,6 +163,7 @@ export * from './campaign-bidding.utils';
 export * from './campaign-monitor-scope.utils';
 export * from './campaign-twitter.utils';
 export * from './campaign-linkedin.utils';
+export * from './campaign-reddit-create-gate.utils';
 export * from './campaign-reddit-conversion-event.utils';
 export * from './campaign-reddit-custom-audiences.utils';
 export * from './campaign-reddit-targeting-exclusions.utils';

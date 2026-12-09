@@ -727,6 +727,8 @@ import {
   googleBriefChannelSeed,
   googleBriefGeoSeed,
   googleCreateCapabilityBlock,
+  redditCreateCapabilityBlock,
+  redditBriefBudgetSeed,
   googleEventConversionActionSeed,
   googleEventConversionSeedPendingFromDraft,
   googleSlotGroupsNotShown,
@@ -4647,6 +4649,21 @@ export class ImplementationTabComponent implements OnInit {
   /** The always-mounted live region's text for `googleCreateCapabilityBlock`; `''` when nothing blocks. */
   protected readonly googleCreateCapabilityMessage = computed(() => this.googleCreateCapabilityBlock()?.message ?? '');
 
+  /** Why a Reddit create waits for the create-capability read (#6877), or `null`; rule in `redditCreateCapabilityBlock`. */
+  protected readonly redditCreateCapabilityBlock = computed<CampaignBiddingCapabilityBlock | null>(() => {
+    const persistence = this.briefPersistence();
+    return redditCreateCapabilityBlock({
+      redditSelected: this.showRedditSection(),
+      redditCreativeEnabled: this.redditCreativeEnabled(),
+      read: this.createCapabilityRead(),
+      briefSaved: !!persistence.briefId,
+      persistenceOff: persistence.status === 'off' && persistence.briefId === null,
+    });
+  });
+
+  /** The always-mounted live region's text for `redditCreateCapabilityBlock`; `''` when nothing blocks. */
+  protected readonly redditCreateCapabilityMessage = computed(() => this.redditCreateCapabilityBlock()?.message ?? '');
+
   /**
    * Why Create is blocked for an uploaded Reddit image this tab still holds but cannot send, or
    * `null`. `redditImageField` withholds the asset unless the upload capability is an explicit yes,
@@ -5060,6 +5077,8 @@ export class ImplementationTabComponent implements OnInit {
     // Most of Reddit's other inputs are AI-recommended from the brief and rendered read-only for
     // review; the user-entered ones that can make a create fail are held, in order, by `redditCreateRefusal`
     // (`campaign-reddit-form.utils`, #5980). Deliberately not an enumeration here — a list is a claim the next field falsifies.
+    // The capability notice first (#6877): until the read answers, the variants and lists below show the brief's values.
+    if (redditSelected && this.redditCreateCapabilityBlock() !== null) return 'Reddit Ads: resolve the Reddit settings notice.';
     const redditRefusal = redditSelected
       ? redditCreateRefusal({
           budgetUsd: this.redditBudgetUsd(),
@@ -5091,6 +5110,18 @@ export class ImplementationTabComponent implements OnInit {
           variantsRefusal:
             redditAdPerVariantRefusal(this.redditAdVariantsConfig(), this.redditAdVariantsAvailable())?.message ??
             redditAdVariantsFirstHeadlineRefusal(this.redditAdVariants(), this.redditAdVariantsCheck()),
+          budgetFloorWarning: this.redditBudgetFloorWarning(),
+          // Left to the image checks below while an upload is running or a retained image waits on its notice, which name the real fix.
+          noAdWarning:
+            this.redditImageAssetBlock() !== null ||
+            redditImageUploadHoldsCreate({
+              showRedditSection: this.showRedditSection(),
+              uploadAvailable: this.redditAssetUploadAvailable(),
+              postUrl: this.redditPostUrl(),
+              uploadStatus: this.redditImageUploadStatus(),
+            })
+              ? null
+              : this.redditNoAdWarning(),
         })
       : null;
     if (redditRefusal !== null) return redditRefusal;
@@ -11787,6 +11818,17 @@ export class ImplementationTabComponent implements OnInit {
       twitterBudget: '',
       twitterTweetText: '',
     });
+    // Reddit's lifetime budget from the brief (#6877): its total when Reddit is the only platform, never below $5 a day.
+    // After the reset above and before `applyDraft`, so a saved draft's own budget still wins.
+    this.redditBudgetUsd.set(
+      redditBriefBudgetSeed({
+        briefTotal,
+        redditOnly: seededPlatforms.length === 1 && seededPlatforms[0] === 'reddit-ads',
+        startDate: this.todayDate,
+        endDate,
+        nowMs: Date.now(),
+      })
+    );
 
     if (brief.selectedPlatforms?.length) {
       // A brief saved BEFORE a platform was disabled still names it, and the Plan picker cannot
