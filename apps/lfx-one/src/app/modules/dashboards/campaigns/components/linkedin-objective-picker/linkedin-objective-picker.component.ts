@@ -99,7 +99,11 @@ export class LinkedInObjectivePickerComponent {
   protected readonly targetCostError = computed(() => linkedInTargetCostInputError(this.draft().targetCost, this.targetCostOffered()));
 
   protected onObjectiveChange(value: string | null): void {
-    this.draft.update((draft) => ({ ...draft, objective: linkedInObjectiveChoice(value) }));
+    const objective = linkedInObjectiveChoice(value);
+    // With `readRules` on the trigger does not move, so the operator choosing conversions anew reads afresh here, so a
+    // rule added in Campaign Manager shows. A seed from the tab does not come through here, so it reads nothing more.
+    if (this.readRules() && objective === 'conversions' && this.draft().objective !== 'conversions') this.attempt.update((attempt) => attempt + 1);
+    this.draft.update((draft) => ({ ...draft, objective }));
   }
 
   /** The target cost as typed; blank removes it, so nothing is sent. */
@@ -135,20 +139,17 @@ export class LinkedInObjectivePickerComponent {
   private initConversions(): Signal<LinkedInConversionsRead> {
     const loading: LinkedInConversionsState = { status: 'loading', conversions: [], failure: null };
     // Compared by value: the draft changes on every pick, and an object literal is a new identity each time, which
-    // would read the rules again (and flash the loading state) on every add or remove. `chosen` keeps a fresh read when
-    // conversions is chosen anew while `readRules` already holds `wanted` on.
+    // would read the rules again (and flash the loading state) on every add or remove. With `readRules` on, `wanted`
+    // stays on whatever the objective, so a seed to conversions reads nothing more; the operator choosing it does
+    // (`onObjectiveChange`).
     const trigger = computed(
       () => ({
         projectSlug: this.projectSlug(),
         accountId: this.accountId(),
         wanted: this.available() && (this.readRules() || this.draft().objective === 'conversions'),
-        chosen: this.draft().objective === 'conversions',
         attempt: this.attempt(),
       }),
-      {
-        equal: (a, b) =>
-          a.projectSlug === b.projectSlug && a.accountId === b.accountId && a.wanted === b.wanted && a.chosen === b.chosen && a.attempt === b.attempt,
-      }
+      { equal: (a, b) => a.projectSlug === b.projectSlug && a.accountId === b.accountId && a.wanted === b.wanted && a.attempt === b.attempt }
     );
     return toSignal(
       toObservable(trigger).pipe(

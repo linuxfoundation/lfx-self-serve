@@ -188,24 +188,38 @@ describe('ImplementationTabComponent linkedin objective', () => {
     await f.whenStable();
   }
 
-  it('seeds an events brief with Website conversions and its rule once read, after a document ad, and leaves a course brief alone', STATE_ONLY, async () => {
-    const event = await mount(null, 'events');
-    event.f.componentRef.setInput('linkedInDocumentEnabled', true);
-    c(event.f)['linkedInFormat'].set('document');
-    await report(event.f, rules(1));
-    expect(c(event.f)['linkedInObjectiveDraft']().objective).toBeNull();
-    c(event.f)['linkedInFormat'].set('single_image');
-    event.f.detectChanges();
-    await event.f.whenStable();
-    expect(c(event.f)['linkedInObjectiveDraft']()).toEqual({ objective: 'conversions', conversions: ['104010'], conversionsOwner: `tlf|${ACCOUNT.accountId}` });
-    expect(event.latest()).toMatchObject({ linkedInObjectiveDraft: { objective: 'conversions' } });
-    expect(c(event.f)['linkedInEventClicksNote']()).toBeNull();
-    event.f.destroy();
+  it(
+    'seeds an events brief with Website conversions and its rule once read, after a document ad and per ad account, and leaves a course brief alone',
+    STATE_ONLY,
+    async () => {
+      const event = await mount(null, 'events');
+      event.f.componentRef.setInput('linkedInDocumentEnabled', true);
+      c(event.f)['linkedInFormat'].set('document');
+      await report(event.f, rules(1));
+      expect(c(event.f)['linkedInObjectiveDraft']().objective).toBeNull();
+      c(event.f)['linkedInFormat'].set('single_image');
+      event.f.detectChanges();
+      await event.f.whenStable();
+      expect(c(event.f)['linkedInObjectiveDraft']()).toEqual({
+        objective: 'conversions',
+        conversions: ['104010'],
+        conversionsOwner: `tlf|${ACCOUNT.accountId}`,
+      });
+      expect(event.latest()).toMatchObject({ linkedInObjectiveDraft: { objective: 'conversions' } });
+      expect(c(event.f)['linkedInEventClicksNote']()).toBeNull();
+      // Another ad account replaces the seed's untouched choice with its own default, never relabelling the first's rule.
+      c(event.f)['campaignForm'].controls['linkedInAccountId'].setValue(SECOND.accountId);
+      expect(c(event.f)['createBlockedReason']()).toBe(LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE);
+      await report(event.f, rules(0));
+      expect(c(event.f)['linkedInObjectiveDraft']()).toEqual(emptyLinkedInObjectiveDraft());
+      expect(c(event.f)['linkedInEventClicksNote']()).toContain('no enabled conversion rule');
+      event.f.destroy();
 
-    const course = await mount(null, 'education');
-    await report(course.f, rules(1));
-    expect(c(course.f)['linkedInObjectiveDraft']()).toEqual(emptyLinkedInObjectiveDraft());
-  });
+      const course = await mount(null, 'education');
+      await report(course.f, rules(1));
+      expect(c(course.f)['linkedInObjectiveDraft']()).toEqual(emptyLinkedInObjectiveDraft());
+    }
+  );
 
   it('shows the clicks note without a rule, and never seeds over a restored draft or an operator choice', STATE_ONLY, async () => {
     const { f } = await mount(null, 'events');

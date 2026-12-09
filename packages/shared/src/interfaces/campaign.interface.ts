@@ -3359,16 +3359,19 @@ export interface LinkedInEventObjectiveSeed {
   draft: LinkedInObjectiveDraft;
 }
 
-/** What the clicks note reads beside the events default: the objective as chosen and whether LinkedIn bids manually. */
 /** What `linkedInEventObjectiveCreateRefusal` reads (#6881): the events input, the seed's state and the objective as chosen. */
 export interface LinkedInEventObjectiveHoldInput extends LinkedInEventObjectiveInput {
   /** The events seed still waits on a read for the current project and ad account. */
   seedPending: boolean;
+  /** The objective as chosen, or `null` while it is untouched (a seed's own choice, not yet edited, counts as untouched). */
   objective: LinkedInObjectiveDraft['objective'];
   /** A document ad is chosen: it is never seeded, so nothing waits on the read. */
   documentChosen: boolean;
+  /** Where the create-capability read stands (`createCapabilityRead`), for a `null` `conversionsEnabled`. */
+  capabilityRead: CampaignCapabilityReadState;
 }
 
+/** What the clicks note reads beside the events default: the objective as chosen and whether LinkedIn bids manually. */
 export interface LinkedInEventClicksNoteInput extends LinkedInEventObjectiveInput {
   objective: LinkedInObjectiveDraft['objective'];
   manualBid: boolean;

@@ -1097,6 +1097,10 @@ export const LINKEDIN_CONVERSIONS_LOADING_MESSAGE = 'Loading LinkedIn conversion
 export const LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE =
   "LinkedIn Ads: the ad account's conversion rules are still loading, to set this event campaign's objective. Wait, or choose an objective.";
 
+/** What Create says while an events brief's LinkedIn objective waits on the conversions capability read (#6881). */
+export const LINKEDIN_EVENT_OBJECTIVE_CAPABILITY_PENDING_MESSAGE =
+  'LinkedIn Ads: still checking whether this event campaign can optimize for website conversions. Wait a moment.';
+
 /** What it says when the conversion rule read failed another way than the coded 403 or 503. */
 export const LINKEDIN_CONVERSIONS_FAILED_MESSAGE = "LinkedIn conversion rules didn't load. Try again.";
 

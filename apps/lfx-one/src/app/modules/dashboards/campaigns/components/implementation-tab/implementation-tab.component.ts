@@ -2528,6 +2528,23 @@ export class ImplementationTabComponent implements OnInit {
   private readonly linkedInEventObjectiveSeedPending = signal(false);
   /** The project and ad account (`linkedInSegmentsOwner`) the seed last settled for, so another account is seeded anew. */
   private readonly linkedInEventObjectiveSeededFor = signal<string | null>(null);
+  /**
+   * The objective and rules the seed last wrote, or `null`. While the draft still holds them (a target cost aside), the
+   * choice is the seed's, not the operator's: another ad account replaces it with its own default.
+   */
+  private readonly linkedInEventObjectiveSeeded = signal<Pick<LinkedInObjectiveDraft, 'objective' | 'conversions' | 'conversionsOwner'> | null>(null);
+  /** Whether the objective draft is still the seed's own choice, untouched by the operator. */
+  private readonly linkedInEventObjectiveSeedUntouched = computed<boolean>(() => {
+    const seeded = this.linkedInEventObjectiveSeeded();
+    const draft = this.linkedInObjectiveDraft();
+    return (
+      seeded !== null &&
+      draft.objective === seeded.objective &&
+      draft.conversionsOwner === seeded.conversionsOwner &&
+      draft.conversions.length === seeded.conversions.length &&
+      draft.conversions.every((id, i) => id === seeded.conversions[i])
+    );
+  });
   /** Whether the seed still waits on a rule read for the current project and ad account. */
   private readonly linkedInEventObjectiveSeedWaiting = computed<boolean>(
     () => this.linkedInEventObjectiveSeedPending() && this.linkedInEventObjectiveSeededFor() !== this.linkedInSegmentsOwner()
@@ -10679,8 +10696,10 @@ export class ImplementationTabComponent implements OnInit {
           conversionsEnabled: this.linkedInConversionsEnabled(),
           rules: this.linkedInConversionRules(),
           seedPending: this.linkedInEventObjectiveSeedWaiting(),
-          objective: this.linkedInObjectiveDraft().objective,
+          // The seed's own choice for another account is replaced once this account's read arrives, so it waits too.
+          objective: this.linkedInEventObjectiveSeedUntouched() ? null : this.linkedInObjectiveDraft().objective,
           documentChosen: this.linkedInDocumentSelected(),
+          capabilityRead: this.createCapabilityRead(),
         }) ??
         linkedInObjectiveCreateRefusal({
           draft: this.linkedInObjectiveDraft(),
@@ -12024,6 +12043,7 @@ export class ImplementationTabComponent implements OnInit {
     // runs after this, so a saved draft still wins.
     this.linkedInEventObjectiveSeedPending.set(brief.programType === 'events');
     this.linkedInEventObjectiveSeededFor.set(null);
+    this.linkedInEventObjectiveSeeded.set(null);
 
     const metaSeed = metaBriefSeed(brief);
     if (metaSeed) {
@@ -16631,9 +16651,17 @@ export class ImplementationTabComponent implements OnInit {
   private seedLinkedInEventObjective(rules: LinkedInConversionsState): void {
     const owner = this.linkedInSegmentsOwner();
     const input = { programType: this.briefData()?.programType, conversionsEnabled: this.linkedInConversionsEnabled(), rules };
-    const seed = linkedInEventObjectiveSeed(this.linkedInObjectiveDraft(), input, owner);
+    // The seed's untouched choice for another account starts again from the default, so its rules are never relabelled.
+    const current = this.linkedInObjectiveDraft();
+    const base = this.linkedInEventObjectiveSeedUntouched() ? { ...current, objective: null, conversions: [], conversionsOwner: null } : current;
+    const seed = linkedInEventObjectiveSeed(base, input, owner);
     if (!seed.settled) return;
     this.linkedInEventObjectiveSeededFor.set(owner);
+    // Recorded only when the seed itself chose: a draft it left alone (an operator's choice, or the default) is not its.
+    const chose = seed.draft !== base && seed.draft.objective !== null;
+    this.linkedInEventObjectiveSeeded.set(
+      chose ? { objective: seed.draft.objective, conversions: seed.draft.conversions, conversionsOwner: seed.draft.conversionsOwner } : null
+    );
     this.linkedInObjectiveDraft.set(seed.draft);
     this.emitDraft();
   }
