@@ -328,7 +328,8 @@ export class MeetingDetailsGuestsComponent {
       .subscribe({
         next: (response) => {
           this.toast.show(getMeetingInviteResendToast(response));
-          if (response.sent > 0) this.clearSelectionIfUnchanged(meetingId, picked);
+          // Cleared once an invitation went out or may have: a second click on the same picks could invite them twice.
+          if (response.sent > 0 || response.uncertain > 0) this.clearSelectionIfUnchanged(meetingId, picked);
         },
         error: (error: unknown) => {
           const http = error instanceof HttpErrorResponse ? error : null;

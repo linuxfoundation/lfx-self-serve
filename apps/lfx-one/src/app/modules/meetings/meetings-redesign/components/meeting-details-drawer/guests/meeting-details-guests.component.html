@@ -288,7 +288,8 @@
           data-testid="meeting-details-guests-bulk-message"
           >Message</lfx-ui-button
         >
-        @if (selectionReachable()) {
+        <!-- A running resend keeps its spinner even if the picks change meanwhile and leave nobody with an email address. -->
+        @if (bulkResending() || selectionReachable()) {
           <lfx-ui-button
             class="max-[400px]:[&_i]:hidden"
             variant="secondary"

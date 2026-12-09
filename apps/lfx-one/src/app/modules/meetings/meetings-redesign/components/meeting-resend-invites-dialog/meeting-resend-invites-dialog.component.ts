@@ -56,9 +56,10 @@ export class MeetingResendInvitesDialogComponent {
       .subscribe({
         next: (response) => {
           this.toast.show(getMeetingInviteResendToast(response));
-          // Nobody got it: stay open so the organizer can try again.
-          if (response.sent === 0) return;
-          this.state.data.onSent?.();
+          // Stays open only when none can have gone out, so the organizer can try again. An uncertain resend closes, as the
+          // message dialog does: the toast says to check with those guests, and one more click could invite them twice.
+          if (response.sent === 0 && response.uncertain === 0) return;
+          if (response.sent > 0) this.state.data.onSent?.();
           this.dialogRef.close();
         },
         error: (error: unknown) => {

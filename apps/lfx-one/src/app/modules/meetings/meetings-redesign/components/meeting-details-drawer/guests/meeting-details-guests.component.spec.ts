@@ -1374,6 +1374,38 @@ describe('MeetingDetailsGuestsComponent', () => {
       expect(query('meeting-details-guests-selected-count')?.textContent?.trim()).toBe('2 selected');
     });
 
+    it('clears the selection after a bar resend that may have gone out, so it cannot be resent twice by accident', async () => {
+      meetingService['resendMeetingInvites'] = vi.fn(() => of({ total: 1, sent: 0, failed: 0, uncertain: 1, failed_recipients: [] }));
+      await render();
+      check(all('meeting-details-guests-select')[1]);
+      await fixture.whenStable();
+      query('meeting-details-guests-bulk-resend')?.querySelector('button')?.click();
+      await fixture.whenStable();
+      expect(toastShow).toHaveBeenCalled();
+      expect(query('meeting-details-guests-bulk-bar')).toBeNull();
+    });
+
+    it('keeps the bar resend spinner while it runs, even once no picked guest has an email address', async () => {
+      const reply = new Subject<{ total: number; sent: number; failed: number; uncertain: number; failed_recipients: [] }>();
+      meetingService['resendMeetingInvites'] = vi.fn(() => reply);
+      meetingService['getMyMeetingRegistrants'].mockReturnValue(of(registrants.map((guest) => (guest.uid === 'r-3' ? { ...guest, email: '' } : guest))));
+      await render();
+      check(all('meeting-details-guests-select')[1]);
+      check(all('meeting-details-guests-select')[2]);
+      await fixture.whenStable();
+      query('meeting-details-guests-bulk-resend')?.querySelector('button')?.click();
+
+      check(all('meeting-details-guests-select')[1]);
+      await fixture.whenStable();
+      expect(query('meeting-details-guests-bulk-resend-unreachable')).toBeNull();
+      expect(query('meeting-details-guests-bulk-resend')?.querySelector('button')?.getAttribute('aria-busy')).toBe('true');
+
+      reply.next({ total: 1, sent: 1, failed: 0, uncertain: 0, failed_recipients: [] });
+      reply.complete();
+      await fixture.whenStable();
+      expect(query('meeting-details-guests-bulk-resend-unreachable')).not.toBeNull();
+    });
+
     it('turns the bar resend off, and says why, while no picked guest has an email address', async () => {
       meetingService['resendMeetingInvites'] = vi.fn(() => of({ total: 0, sent: 0, failed: 0, uncertain: 0, failed_recipients: [] }));
       meetingService['getMyMeetingRegistrants'].mockReturnValue(of(registrants.map((guest) => (guest.uid === 'r-3' ? { ...guest, email: '' } : guest))));

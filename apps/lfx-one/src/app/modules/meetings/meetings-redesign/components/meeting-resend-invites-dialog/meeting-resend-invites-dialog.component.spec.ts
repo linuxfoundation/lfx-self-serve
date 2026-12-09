@@ -163,6 +163,14 @@ describe('MeetingResendInvitesDialogComponent', () => {
     expect(close).not.toHaveBeenCalled();
   });
 
+  it('closes after a resend that may have gone out, so one more click cannot invite those guests twice', async () => {
+    resendMeetingInvites.mockReturnValueOnce(of({ total: 2, sent: 0, failed: 0, uncertain: 2, failed_recipients: [] }));
+    await render();
+    await resend();
+    expect(toastShow).toHaveBeenCalled();
+    expect(close).toHaveBeenCalled();
+  });
+
   it('closes on Cancel, Escape or the backdrop, but not while the resend runs', async () => {
     await render();
     query('meeting-resend-invites-cancel')?.querySelector('button')?.click();
