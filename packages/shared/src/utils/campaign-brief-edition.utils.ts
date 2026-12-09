@@ -22,8 +22,8 @@ const POST_EVENT_ADVANCE_DRAFT_DAYS = 60;
  * The edition an event picked from the upcoming-events list is, as the facts `campaignBriefIsOtherEdition` compares (#6851).
  *
  * The saved-brief lookup runs before generation and knows only the URL, which every edition of a yearly event shares, so
- * it tries the year keys latest first and would offer a later edition's brief (KubeCon Europe 2028 for the 2027 pick).
- * A picked event names its edition by its start date, which this carries as `dates`; `null` when the event has no start
+ * it offers the nearest year key holding a brief for an edition that has not started (#6885), whichever edition was
+ * picked: the 2027 brief for a pick of KubeCon Europe 2028. A picked event names its edition by its start date, which this carries as `dates`; `null` when the event has no start
  * date the date reader can place, so the lookup keeps its URL-only behaviour.
  */
 export function campaignPickedEditionFacts(event: Pick<CampaignUpcomingEvent, 'name' | 'startDate'>): CampaignBriefEditionFacts | null {
@@ -101,27 +101,49 @@ export function campaignBriefNamesNoEdition(details: CampaignBriefEditionFacts):
 }
 
 /**
- * Whether the Plan tab's URL lookup asks the next key after `found` (#5492, #6803): after a miss, and after a brief that
- * names no edition ({@link campaignBriefNamesNoEdition}), which is held while the edition keys are asked. A failed
- * request (`null`) and any other answer stop the lookup.
+ * Whether the Plan tab's URL lookup asks the next key after `found` (#5492, #6803): after a miss, and after a held answer,
+ * which is kept while the later keys are asked: a brief that names no edition ({@link campaignBriefNamesNoEdition}), and,
+ * given `currentYear`, an answer under this year's key the started-edition skip cannot judge (#6885). A failed request
+ * (`null`) and any other answer stop the lookup.
  */
-export function campaignBriefLookupKeepsLooking(found: CampaignBriefLookupHit): boolean {
+export function campaignBriefLookupKeepsLooking(found: CampaignBriefLookupHit, currentYear?: number): boolean {
   const result = found.result;
-  return result !== null && (result.status === 'none' || isUndatedHit(found));
+  return result !== null && (result.status === 'none' || isHeldHit(found, currentYear));
 }
 
 /**
- * Which answer the URL lookup keeps after asking the next key (#6803). A held brief that names no edition is kept when
- * the next key misses or its request fails; any other answer there (a dated brief, or an unreadable one, which is that
- * edition's row and the save would meet it) takes its place. Otherwise the next answer is the answer.
+ * Which answer the URL lookup keeps after asking the next key (#6803, #6885). A held answer (see
+ * {@link campaignBriefLookupKeepsLooking}) is kept when the next key misses or its request fails; any other answer there
+ * (a dated brief, or an unreadable one, which is that edition's row and the save would meet it) takes its place.
+ * Otherwise the next answer is the answer.
  */
-export function campaignBriefLookupPick(held: CampaignBriefLookupHit, next: CampaignBriefLookupHit): CampaignBriefLookupHit {
-  return isUndatedHit(held) && (next.result === null || next.result.status === 'none') ? held : next;
+export function campaignBriefLookupPick(held: CampaignBriefLookupHit, next: CampaignBriefLookupHit, currentYear?: number): CampaignBriefLookupHit {
+  return isHeldHit(held, currentYear) && (next.result === null || next.result.status === 'none') ? held : next;
+}
+
+/** An answer the lookup holds while it asks the later keys: undated, or this year's and not placeable. */
+function isHeldHit(found: CampaignBriefLookupHit, currentYear: number | undefined): boolean {
+  return isUndatedHit(found) || (currentYear !== undefined && isUnplacedCurrentYearHit(found, currentYear));
 }
 
 /** A loaded brief that names no edition. */
 function isUndatedHit(found: CampaignBriefLookupHit): boolean {
   return found.result?.status === 'loaded' && found.result.brief !== null && campaignBriefNamesNoEdition(found.result.brief.eventDetails);
+}
+
+/**
+ * An answer under this year's key that may be an edition that has already run, which the started-edition skip
+ * ({@link campaignBriefIsEarlierEdition}) cannot tell (#6885): an unreadable row, or a brief for this year whose dates
+ * name no full day ("March 2026"). Nearest-first asks this year's key first, so such an answer must not hide the
+ * upcoming edition's brief under a later key; it is offered only when no later key holds one.
+ */
+function isUnplacedCurrentYearHit(found: CampaignBriefLookupHit, currentYear: number): boolean {
+  const result = found.result;
+  if (result === null || !found.matchedSlug.endsWith(`-${currentYear}`)) return false;
+  if (result.status === 'unreadable') return true;
+  if (result.status !== 'loaded' || result.brief === null) return false;
+  const details = result.brief.eventDetails;
+  return campaignEventStartDate(details.dates) === null && campaignEventEditionYear(details) === currentYear;
 }
 
 /**
@@ -186,6 +208,20 @@ export function campaignBriefIsOtherEdition(
   const offeredYear = campaignEventEditionYear(saved);
   const generatedYear = campaignEventEditionYear(generated);
   return offeredYear !== null && generatedYear !== null && offeredYear !== generatedYear;
+}
+
+/**
+ * Whether an unreadable row found under `matchedSlug` belongs to another edition than the one known to be planned
+ * (`known`: the generated brief's, or the picked event's), so the URL lookup counts it as a miss (#6885). The row
+ * cannot be read, so its key's year segment stands in for its dates: an unreadable `-2027` row must not end the
+ * lookup for a pick of the 2028 edition, which the nearest-first keys reach after it. A key with no year, or no
+ * known edition, decides nothing.
+ */
+export function campaignBriefUnreadableRowIsOtherEdition(matchedSlug: string, known: CampaignBriefEditionFacts | null): boolean {
+  if (known === null) return false;
+  const segment = YEAR_IN_SLUG.exec(matchedSlug);
+  const knownYear = campaignEventEditionYear(known);
+  return segment !== null && knownYear !== null && Number(segment[1]) !== knownYear;
 }
 
 /** A local date as `YYYY-MM-DD`, the form `campaignEventStartDate` returns. */
