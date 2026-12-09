@@ -4,7 +4,7 @@ description: How to find a past meeting, read its attendance, watch its recordin
 audience: [all]
 product_area: Meetings
 tags: [meetings, past meetings, attendance, participants, recording, transcript, ai summary, delete recording]
-last_updated: 2026-12-07
+last_updated: 2026-12-09
 intercom_collection: Meetings
 ---
 
@@ -110,7 +110,7 @@ Organizers can delete a past meeting's recording, transcript, or AI summary, for
 2. Select the **⋯** button next to it, then **Delete recording**, **Delete AI summary**, or **Delete transcript**. You can also select **Delete** in the summary or transcript window.
 3. Confirm in the window that opens.
 
-Deleting removes it for everyone, and it can't be undone. Afterwards the button stays on the page but is greyed out, and hovering over it shows, for example, "Recording deleted by meeting organizer".
+Deleting removes it for everyone, and from everywhere else it appears in LFX, such as **Documents**. It can't be undone. Afterwards the button stays on the page but is greyed out, and hovering over it shows, for example, "Recording deleted by meeting organizer".
 
 Only organizers can delete these. Meeting Hosts and guests don't see the **⋯** button.
 
