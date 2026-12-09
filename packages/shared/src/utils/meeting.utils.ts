@@ -59,6 +59,7 @@ import type {
   V1SummaryDetail,
   Vote,
 } from '../interfaces';
+import { firstValidTimestampMs } from './iso-timestamp.utils';
 import { normalizePollStatus } from './poll.utils';
 
 const RECURRENCE_NEVER_ENDS_YEARS_OFFSET = 100;
@@ -1045,13 +1046,8 @@ export function transformV1SummaryToV2(summary: PastMeetingSummary): PastMeeting
 }
 
 function summaryRecency(summary: PastMeetingSummary): number {
-  // Try updated_at first, but fall back to created_at when it's missing or unparsable
-  const updated = summary.updated_at ? Date.parse(summary.updated_at) : NaN;
-  if (!Number.isNaN(updated)) {
-    return updated;
-  }
-  const created = summary.created_at ? Date.parse(summary.created_at) : NaN;
-  return Number.isNaN(created) ? 0 : created;
+  // Try updated_at first, but fall back to created_at when it's missing, unparsable or Go's zero date
+  return firstValidTimestampMs(summary.updated_at, summary.created_at) ?? 0;
 }
 
 function summaryHasContent(summary: PastMeetingSummary): boolean {
@@ -1085,8 +1081,9 @@ export function selectPrimaryPastMeetingSummary(resources: QueryServiceItem<Past
  * time, except a deleted one, whose update time is the delete.
  */
 function candidateOrder(summary: PastMeetingSummary): number {
-  const created = summary.created_at ? Date.parse(summary.created_at) : NaN;
-  if (!Number.isNaN(created)) return created;
+  // Go's zero date ("0001-01-01T00:00:00Z") marks an unset creation time, so it counts as missing.
+  const created = firstValidTimestampMs(summary.created_at);
+  if (created !== null) return created;
   return summary.deleted_at ? 0 : summaryRecency(summary);
 }
 
