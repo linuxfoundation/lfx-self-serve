@@ -23,6 +23,8 @@ export * from './meeting-guests.constants';
 export * from './meeting-list.constants';
 export * from './meeting-attendee-grid.constants';
 export * from './meeting-registrant.constants';
+export * from './meeting-message.constants';
+export * from './meeting-message-drawer.constants';
 export * from './public-live-meeting.constants';
 export * from './public-past-meeting.constants';
 export * from './persona.constants';

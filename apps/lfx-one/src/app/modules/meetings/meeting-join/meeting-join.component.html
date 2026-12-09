@@ -115,8 +115,32 @@
                 }
               </div>
 
-              <!-- Right: Occurrence actions (organizers only) + Copy Link Button -->
+              <!-- Right: Guest messages + occurrence actions (organizers only) + Copy Link Button -->
               <div class="flex items-center gap-1">
+                @if (canMessageGuests()) {
+                  <button
+                    type="button"
+                    class="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700"
+                    aria-label="Message guests"
+                    pTooltip="Message guests"
+                    tooltipPosition="top"
+                    tooltipEvent="both"
+                    data-testid="meeting-message-guests-button"
+                    (click)="messageDrawerVisible.set(true)">
+                    <i class="fa-light fa-envelope" aria-hidden="true"></i>
+                  </button>
+                  <button
+                    type="button"
+                    class="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700"
+                    aria-label="Resend invites"
+                    pTooltip="Resend invites"
+                    tooltipPosition="top"
+                    tooltipEvent="both"
+                    data-testid="meeting-resend-invites-button"
+                    (click)="resendDialogVisible.set(true)">
+                    <i class="fa-light fa-paper-plane" aria-hidden="true"></i>
+                  </button>
+                }
                 @if (canManageOccurrence()) {
                   <lfx-button
                     icon="fa-light fa-calendar-pen"
@@ -987,6 +1011,13 @@
           (refreshRequested)="onRegistrantsRefreshRequested($event)">
         </lfx-meeting-registrants-display>
       </p-drawer>
+
+      <!-- Message Guests drawer and Resend Invites dialog (#6840) -->
+      <!-- Mounted while either is open too: the page clock can end the meeting's eligibility mid-draft, and that must not discard it. -->
+      @if (canMessageGuests() || messageDrawerVisible() || resendDialogVisible()) {
+        <lfx-meeting-message-drawer [(visible)]="messageDrawerVisible" [meeting]="meeting()" [occurrence]="currentOccurrence()" />
+        <lfx-meeting-resend-invites-dialog [(visible)]="resendDialogVisible" [meeting]="meeting()" [occurrence]="currentOccurrence()" />
+      }
 
       <!-- Meeting Materials Drawer -->
       @if (meeting().organizer && (!isPastMeeting() || loadedViaPastMeetingId())) {

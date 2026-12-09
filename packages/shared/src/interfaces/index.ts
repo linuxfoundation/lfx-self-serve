@@ -55,6 +55,8 @@ export * from './permissions.interface';
 // Meeting interfaces
 export * from './meeting.interface';
 export * from './meeting-list.interface';
+export * from './meeting-message.interface';
+export * from './meeting-message-drawer.interface';
 
 // Calendar interfaces
 export * from './calendar.interface';

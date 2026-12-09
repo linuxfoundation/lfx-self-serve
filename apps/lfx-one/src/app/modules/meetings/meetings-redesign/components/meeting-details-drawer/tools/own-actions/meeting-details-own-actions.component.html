@@ -8,12 +8,12 @@
       <lfx-ui-button
         variant="tertiary"
         size="large"
-        icon="fa-light fa-paper-plane"
+        icon="fa-light fa-share"
         fullWidth
         [loading]="resending()"
         (click)="confirmResend()"
         data-testid="meeting-details-resend"
-        >Resend Invite</lfx-ui-button
+        >Resend your Invitation</lfx-ui-button
       >
     }
     <lfx-ui-button
@@ -54,7 +54,7 @@
 </ng-template>
 
 <ng-template #resendDialog let-ref="dialogRef">
-  <lfx-ui-modal heading="Resend Your Invitation" data-testid="meeting-details-resend-dialog">
+  <lfx-ui-modal heading="Resend your Invitation" data-testid="meeting-details-resend-dialog">
     <!-- The subtitle id makes the question the alertdialog's description. -->
     <p [id]="ref.id + '-subtitle'" class="m-0 text-[14px] leading-[1.6] text-gray-700" data-testid="meeting-details-resend-message">{{ resendQuestion() }}</p>
     <ng-container modalActions>
