@@ -2376,10 +2376,11 @@ export class ImplementationTabComponent implements OnInit {
   /**
    * How a Search create splits the keywords into ad groups (#6872), or `null` when they go out as one
    * group: the BFF splits them with the same helper on the same event name, so the note matches the request.
+   * Only on the campaign-service create (`googleCreativeAvailable`): the legacy path builds one ad group.
    */
   protected readonly googleSearchKeywordGroups: Signal<GoogleSearchKeywordGroups<CampaignKeyword> | null> = computed(() => {
     void this.campaignFormRevision();
-    if (!this.selectedGoogleChannels().includes('search')) return null;
+    if (!this.googleCreativeAvailable() || !this.selectedGoogleChannels().includes('search')) return null;
     return googleSearchKeywordGroups(this.googleSearchKeywords(), (keyword) => keyword.term, this.campaignForm.controls.eventName.value);
   });
   /**
