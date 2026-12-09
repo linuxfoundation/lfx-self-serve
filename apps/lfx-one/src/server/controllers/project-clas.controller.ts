@@ -4,15 +4,13 @@
 import type { ProjectClaGroup, ProjectClaGroupList } from '@lfx-one/shared/interfaces';
 import type { NextFunction, Request, Response } from 'express';
 
-import { PROJECT_CLA_GROUP_LOCALS_KEY, PROJECT_CLA_SFID_LOCALS_KEY } from '../middleware/require-project-cla-scope.middleware';
+import { PROJECT_CLA_GROUP_LOCALS_KEY, PROJECT_CLA_SFID_LOCALS_KEY } from '../constants';
 import { logger } from '../services/logger.service';
 import { ProjectClaService } from '../services/project-cla.service';
 
-/** Project Lens EasyCLA (#6709). Routes run behind `requireProjectClaScope`, which has resolved the Salesforce id. */
 export class ProjectClasController {
   private readonly projectClaService = new ProjectClaService();
 
-  // GET /api/projects/:projectUid/easycla/cla-groups
   public async listClaGroups(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'list_project_cla_groups');
 
@@ -31,9 +29,11 @@ export class ProjectClasController {
     }
   }
 
-  // GET /api/projects/:projectUid/easycla/cla-groups/:claGroupId — the group was loaded by `requireProjectClaGroup`.
   public getClaGroup(req: Request, res: Response): void {
+    const startTime = logger.startOperation(req, 'get_project_cla_group');
     const group = res.locals[PROJECT_CLA_GROUP_LOCALS_KEY] as ProjectClaGroup;
+
+    logger.success(req, 'get_project_cla_group', startTime, { project_uid: req.params['projectUid'], cla_group_id: group.claGroupId });
     res.setHeader('Cache-Control', 'no-store');
     res.json(group);
   }

@@ -59,7 +59,6 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   app.use('/api/projects/:projectUid/easycla', router);
-  // Stand-in for the app's API error handler: status and code are the contract under test.
   app.use((error: { statusCode?: number; code?: string }, _req: Request, res: Response, _next: NextFunction) => {
     res.status(error.statusCode ?? 500).json({ code: error.code });
   });
@@ -142,7 +141,9 @@ describe('project lens EasyCLA routes (#6709)', () => {
   });
 
   describe('a CLA Group of the project', () => {
-    it('returns the group when it belongs to the project', async () => {
+    it('returns the group when it belongs to the project, wherever it sits in the list', async () => {
+      listClaGroups.mockResolvedValue([{ ...GROUP, claGroupId: OTHER_GROUP_ID, claGroupName: 'Another group' }, GROUP]);
+
       const { status, body } = await call(`/cla-groups/${GROUP_ID.toUpperCase()}`);
 
       expect(status).toBe(200);
@@ -151,6 +152,8 @@ describe('project lens EasyCLA routes (#6709)', () => {
 
     it('answers EASYCLA_CLA_GROUP_NOT_IN_PROJECT for a group of another project', async () => {
       const { status, body } = await call(`/cla-groups/${OTHER_GROUP_ID}`);
+
+      expect(listClaGroups).toHaveBeenCalledWith(expect.anything(), PROJECT_SFID);
 
       expect(status).toBe(404);
       expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.claGroupNotInProject);
