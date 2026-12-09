@@ -5,6 +5,7 @@ import { SHARE_KIT_SLUG_PATTERN, WALLET_PASS_FLAG } from '@lfx-one/shared/consta
 import { RegistrationLookup } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
+import { isImpersonating } from '../utils/auth-helper';
 import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { getRegistrationLookup } from './registration-lookup.service';
 
@@ -23,8 +24,14 @@ export class WalletPassAvailability {
     private readonly resolveLookup: () => RegistrationLookup = () => getRegistrationLookup()
   ) {}
 
-  /** Evaluates the flag once and returns the slugs the lookup can serve, for lists. Any failure for a slug leaves it out. */
+  /**
+   * Evaluates the flag once and returns the slugs the lookup can serve, for lists. Any failure for a slug leaves it out. Nothing is available while
+   * staff are impersonating: the pass endpoints answer 404 then (a pass is a check-in credential bound to the real session), so a button would be dead.
+   */
   public async availableSlugs(req: Request, slugs: readonly (string | null | undefined)[]): Promise<Set<string>> {
+    if (isImpersonating(req)) {
+      return new Set();
+    }
     if (!(await this.flags.isFlagEnabled(req, WALLET_PASS_FLAG, false))) {
       return new Set();
     }

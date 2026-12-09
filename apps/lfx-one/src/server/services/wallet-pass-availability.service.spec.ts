@@ -3,9 +3,11 @@
 
 import type { RegistrationLookup } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: vi.fn() } }));
+const { isImpersonating } = vi.hoisted(() => ({ isImpersonating: vi.fn<(req: unknown) => boolean>(() => false) }));
+vi.mock('../utils/auth-helper', () => ({ isImpersonating }));
 vi.mock('./registration-lookup.service', () => ({ getRegistrationLookup: vi.fn() }));
 
 import { WalletPassAvailability } from './wallet-pass-availability.service';
@@ -20,11 +22,22 @@ function build(enabled: boolean, served: string[] | null) {
 }
 
 describe('WalletPassAvailability', () => {
+  beforeEach(() => isImpersonating.mockReturnValue(false));
+
   it('is true only when the one flag is on and the lookup can serve the event', async () => {
     const { availability } = build(true, ['test-summit']);
     expect([...(await availability.availableSlugs(req, ['test-summit', 'oss-asia-2026']))]).toEqual(['test-summit']);
     expect(await availability.isAvailable(req, 'test-summit')).toBe(true);
     expect(await availability.isAvailable(req, 'oss-asia-2026')).toBe(false);
+  });
+
+  it('is false for every slug while staff are impersonating, without evaluating the flag or asking the lookup', async () => {
+    isImpersonating.mockReturnValue(true);
+    const { availability, flags, canServe } = build(true, ['test-summit']);
+    expect((await availability.availableSlugs(req, ['test-summit'])).size).toBe(0);
+    expect(await availability.isAvailable(req, 'test-summit')).toBe(false);
+    expect(flags.isFlagEnabled).not.toHaveBeenCalled();
+    expect(canServe).not.toHaveBeenCalled();
   });
 
   it('is false for every slug when the flag is off, without asking the lookup', async () => {
