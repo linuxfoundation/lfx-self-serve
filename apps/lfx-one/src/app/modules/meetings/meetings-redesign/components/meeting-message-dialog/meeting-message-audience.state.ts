@@ -17,8 +17,7 @@ import {
   countMeetingMessageMissingEmail,
   getMeetingMessageAudienceLabel,
   getMeetingMessageDefaultAudience,
-  getMeetingMessageDefaultOccurrence,
-  getMeetingMessageOccurrences,
+  getMeetingMessageRowOccurrence,
 } from '@lfx-one/shared/utils/meeting-message-redesign.utils';
 import { MeetingService } from '@services/meeting.service';
 import { catchError, combineLatest, map, of, startWith, switchMap } from 'rxjs';
@@ -36,7 +35,7 @@ export class MeetingMessageAudienceState {
   public readonly selectedUids: readonly string[] = this.data.selectedRegistrantUids;
   /** The date the dialog was opened from, else the next upcoming one; null when there is none (a series without upcoming dates). */
   public readonly occurrence: Signal<MeetingMessageOccurrenceOption | null> = signal(
-    getMeetingMessageDefaultOccurrence(getMeetingMessageOccurrences(this.data.meeting), this.data.occurrence?.occurrence_id)
+    getMeetingMessageRowOccurrence(this.data.meeting, this.data.row)
   ).asReadonly();
   public readonly audience: WritableSignal<MeetingMessageAudience> = signal(getMeetingMessageDefaultAudience(this.selectedUids));
   private readonly reload = signal(0);

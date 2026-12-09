@@ -105,7 +105,9 @@ export class MeetingMessageDialogComponent {
       .subscribe({
         next: (response) => {
           this.toast.show(getMeetingMessageSendToast(response));
-          this.state.data.onSent?.();
+          // Nobody got it: keep the draft and the guest list's selection so the organizer can try again.
+          if (response.sent === 0 && response.uncertain === 0) return;
+          if (response.sent > 0) this.state.data.onSent?.();
           this.dialogRef.close();
         },
         error: (error: unknown) => this.showFailure(error),

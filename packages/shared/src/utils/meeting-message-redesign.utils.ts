@@ -7,6 +7,7 @@ import {
   MEETING_MESSAGE_RESPONSE_LABELS,
 } from '../constants/meeting-message-redesign.constants';
 import type { Meeting, MeetingOccurrence, MeetingRegistrant } from '../interfaces/meeting.interface';
+import type { MeetingHomeRow } from '../interfaces/meeting-list.interface';
 import type {
   MeetingMessageAudience,
   MeetingMessageEmailMeetingDetails,
@@ -65,10 +66,15 @@ export function getMeetingMessageDefaultSubject(title: string, start: string, ti
 }
 
 /**
- * The dates a message can be about: the meeting itself when one-time, else its upcoming, non-cancelled occurrences in order. The
- * date the dialog opened from stays listed while it runs.
+ * The dates a message can be about: the meeting itself when one-time, else its upcoming, non-cancelled occurrences in order.
+ * `keepId`, the date the dialog was opened from, stays listed after it ends, so the drawer's post-end live window still addresses it.
  */
-export function getMeetingMessageOccurrences(meeting: Meeting, now: Date = new Date(), timeZone?: string): MeetingMessageOccurrenceOption[] {
+export function getMeetingMessageOccurrences(
+  meeting: Meeting,
+  now: Date = new Date(),
+  timeZone?: string,
+  keepId?: string | null
+): MeetingMessageOccurrenceOption[] {
   if (!meeting.recurrence || !meeting.occurrences?.length) {
     return meeting.start_time
       ? [
@@ -84,7 +90,10 @@ export function getMeetingMessageOccurrences(meeting: Meeting, now: Date = new D
   }
   return getActiveOccurrences(meeting.occurrences, meeting.cancelled_occurrences)
     .map((occurrence) => ({ occurrence, start: Date.parse(occurrence.start_time) }))
-    .filter(({ occurrence, start }) => start + (occurrence.duration || meeting.duration || 0) * 60000 > now.getTime())
+    .filter(
+      ({ occurrence, start }) =>
+        start + (occurrence.duration || meeting.duration || 0) * 60000 > now.getTime() || isOpenedOccurrence(occurrence.occurrence_id, keepId)
+    )
     .sort((a, b) => a.start - b.start)
     .map(({ occurrence }) => ({
       id: occurrence.occurrence_id,
@@ -100,7 +109,33 @@ export function getMeetingMessageDefaultOccurrence(
   options: readonly MeetingMessageOccurrenceOption[],
   fromId: string | null | undefined
 ): MeetingMessageOccurrenceOption | null {
-  return (fromId ? options.find((option) => option.id === fromId || isSameOccurrenceId(option.id, fromId)) : undefined) ?? options[0] ?? null;
+  return options.find((option) => isOpenedOccurrence(option.id, fromId)) ?? options[0] ?? null;
+}
+
+function isOpenedOccurrence(id: string, openedId: string | null | undefined): boolean {
+  return !!openedId && (id === openedId || isSameOccurrenceId(id, openedId));
+}
+
+/**
+ * The date a dialog or the selection bar addresses for the row it was opened from: that row's date while the meeting lists it, else
+ * the next one. A series without an occurrence list addresses the row's own resolved date and id, never the series' first start.
+ */
+export function getMeetingMessageRowOccurrence(
+  meeting: Meeting,
+  row: Pick<MeetingHomeRow, 'occurrenceId' | 'startTime' | 'durationMinutes' | 'title'>,
+  now: Date = new Date(),
+  timeZone?: string
+): MeetingMessageOccurrenceOption | null {
+  if (meeting.recurrence && !meeting.occurrences?.length && row.startTime) {
+    return {
+      id: row.occurrenceId ?? '',
+      startTime: row.startTime,
+      durationMinutes: row.durationMinutes,
+      title: row.title,
+      label: formatMeetingMessageOccurrenceLabel(row.startTime, timeZone),
+    };
+  }
+  return getMeetingMessageDefaultOccurrence(getMeetingMessageOccurrences(meeting, now, timeZone, row.occurrenceId), row.occurrenceId);
 }
 
 /** Who a dialog addresses when it opens: the guests picked on the list, else everyone. */

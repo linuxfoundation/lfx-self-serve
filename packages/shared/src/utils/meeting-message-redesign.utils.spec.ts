@@ -21,6 +21,7 @@ import {
   getMeetingMessageDefaultSubject,
   getMeetingMessageErrorDescription,
   getMeetingMessageOccurrences,
+  getMeetingMessageRowOccurrence,
   getMeetingMessagePreviewDetails,
   getMeetingMessageSendToast,
   hasMeetingMessageBodyText,
@@ -92,6 +93,31 @@ describe('meeting-message-redesign utils', () => {
     expect(getMeetingMessageOccurrences(meeting(), now, 'UTC')).toEqual([
       { id: '', startTime: '2026-12-07T18:00:00Z', durationMinutes: 60, title: 'Weekly sync', label: 'Mon, Dec 7 · 6:00 PM' },
     ]);
+  });
+
+  it('keeps the opened date listed after it ends, so the post-end live window addresses it', () => {
+    const series = meeting({
+      recurrence: { type: 2 } as Meeting['recurrence'],
+      occurrences: [occurrence('o-1', '2026-12-07T18:00:00Z'), occurrence('o-2', '2026-12-14T18:00:00Z')],
+    });
+    const afterEnd = new Date('2026-12-07T19:20:00Z');
+    expect(getMeetingMessageOccurrences(series, afterEnd, 'UTC').map((option) => option.id)).toEqual(['o-2']);
+    expect(getMeetingMessageOccurrences(series, afterEnd, 'UTC', 'o-1').map((option) => option.id)).toEqual(['o-1', 'o-2']);
+    const row = { occurrenceId: 'o-1', startTime: '2026-12-07T18:00:00Z', durationMinutes: 60, title: 'Weekly sync' };
+    expect(getMeetingMessageRowOccurrence(series, row, afterEnd, 'UTC')?.id).toBe('o-1');
+  });
+
+  it("addresses a series without an occurrence list at the row's resolved date, not its first start", () => {
+    const series = meeting({ recurrence: { type: 2 } as Meeting['recurrence'], occurrences: [] });
+    const row = { occurrenceId: '1797339600', startTime: '2026-12-14T18:00:00Z', durationMinutes: 45, title: 'Weekly sync' };
+    expect(getMeetingMessageRowOccurrence(series, row, new Date('2026-12-08T00:00:00Z'), 'UTC')).toEqual({
+      id: '1797339600',
+      startTime: '2026-12-14T18:00:00Z',
+      durationMinutes: 45,
+      title: 'Weekly sync',
+      label: 'Mon, Dec 14 · 6:00 PM',
+    });
+    expect(getMeetingMessageRowOccurrence(meeting(), { ...row, occurrenceId: null }, new Date('2026-12-08T00:00:00Z'), 'UTC')?.id).toBe('');
   });
 
   it('defaults to the selection, else everyone to message and awaiting to resend', () => {

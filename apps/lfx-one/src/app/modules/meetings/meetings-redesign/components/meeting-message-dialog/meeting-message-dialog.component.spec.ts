@@ -36,7 +36,7 @@ const MEETING = {
   is_invite_responses_enabled: true,
 } as unknown as Meeting;
 
-const ROW = { meeting: MEETING, title: MEETING.title } as MeetingHomeRow;
+const ROW = { meeting: MEETING, title: MEETING.title, occurrence: OCCURRENCES[1], occurrenceId: '2525850000' } as MeetingHomeRow;
 
 const ROSTER = [
   { uid: 'r-1', email: 'ada@example.com', first_name: 'Ada', last_name: 'Lane', type: 'direct' },
@@ -176,6 +176,26 @@ describe('MeetingMessageDialogComponent', () => {
     expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Message sent to 2 guests' });
     expect(onSent).toHaveBeenCalled();
     expect(close).toHaveBeenCalled();
+  });
+
+  it('keeps the dialog, the draft and the selection when nobody got the message', async () => {
+    sendMeetingMessage.mockReturnValue(of({ ...SENT, sent: 0, failed: 2, skipped: 1 }));
+    await render();
+    await writeBody('<p>Hi</p>');
+    await click('meeting-message-send');
+
+    expect(toastShow).toHaveBeenCalled();
+    expect(onSent).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect(instance().form.controls.body.value).toBe('<p>Hi</p>');
+  });
+
+  it('keeps the draft and its guests out of Session Replay', async () => {
+    await render();
+    expect(document.querySelector('[data-testid="meeting-message-dialog"]')?.getAttribute('data-dd-privacy')).toBe('mask');
+    for (const name of ['Message subject', 'Message body', 'Message sender note']) {
+      expect(document.querySelector(`[data-dd-action-name="${name}"]`)).not.toBeNull();
+    }
   });
 
   it('keeps the dialog and the draft open on a rate limit', async () => {

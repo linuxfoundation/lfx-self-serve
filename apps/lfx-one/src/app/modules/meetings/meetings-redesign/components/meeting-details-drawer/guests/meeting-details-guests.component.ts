@@ -57,6 +57,7 @@ import {
   isMeetingInviteResponsesEnabled,
   isMeetingSelfGuestListed,
   isSameOccurrenceId,
+  isMeetingMessageGuestOfOccurrence,
   occurrenceIdToSeconds,
   resolveMeetingOrganizer,
   resortMeetingGuestRows,
@@ -66,9 +67,8 @@ import {
   canMessageMeetingGuests,
   getMeetingInviteResendToast,
   getMeetingMessageDefaultAudience,
-  getMeetingMessageDefaultOccurrence,
   getMeetingMessageErrorDescription,
-  getMeetingMessageOccurrences,
+  getMeetingMessageRowOccurrence,
 } from '@lfx-one/shared/utils/meeting-message-redesign.utils';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingSelfInviteService } from '@services/meeting-self-invite.service';
@@ -218,10 +218,19 @@ export class MeetingDetailsGuestsComponent {
     source: () => `${this.searchTerm()}|${JSON.stringify(this.applied())}|${this.context.shownRow().occurrenceId ?? ''}`,
     computation: () => new Set(),
   });
-  /** Shown rows a checkbox can pick: registrant rows with a uid; select-all covers all of them, not only the rows on screen. */
-  protected readonly selectable: Signal<MeetingGuestRow[]> = computed(() =>
-    this.canMessage() ? this.shown().filter((row) => !!row.registrant && !!row.uid) : []
+  /** The date the selection bar's resend addresses, resolved the same way as the dialogs. */
+  private readonly messageOccurrenceId: Signal<string | null> = computed(
+    () => getMeetingMessageRowOccurrence(this.context.meeting(), this.context.shownRow())?.id || null
   );
+  /**
+   * Shown rows a checkbox can pick: registrant rows with a uid on that date's roster, the same rule the send applies, so a guest of
+   * another date is never picked. Select-all covers all of them, not only the rows on screen.
+   */
+  protected readonly selectable: Signal<MeetingGuestRow[]> = computed(() => {
+    if (!this.canMessage()) return [];
+    const occurrenceId = this.messageOccurrenceId();
+    return this.shown().filter((row) => !!row.registrant && !!row.uid && isMeetingMessageGuestOfOccurrence(row.registrant, occurrenceId));
+  });
   /** Picked rows still listed. */
   protected readonly selectedUids: Signal<string[]> = computed(() => this.selectable().flatMap((row) => (this.selected().has(row.uid) ? [row.uid] : [])));
   protected readonly allSelected: Signal<boolean> = computed(() => this.selectable().length > 0 && this.selectedUids().length === this.selectable().length);
@@ -299,19 +308,20 @@ export class MeetingDetailsGuestsComponent {
   protected resendSelected(): void {
     const uids = this.selectedUids();
     if (!uids.length || this.bulkResending()) return;
-    const meeting = this.context.meeting();
-    const occurrence = getMeetingMessageDefaultOccurrence(getMeetingMessageOccurrences(meeting), this.context.shownRow().occurrence?.occurrence_id);
+    const meetingId = this.context.meeting().id;
     this.bulkResending.set(true);
+    // take(1), not takeUntilDestroyed: the server keeps sending after the drawer closes, so the organizer still gets the outcome.
     this.meetingService
-      .resendMeetingInvites(meeting.id, { occurrence_id: occurrence?.id || null, audience: getMeetingMessageDefaultAudience(uids) })
+      .resendMeetingInvites(meetingId, { occurrence_id: this.messageOccurrenceId(), audience: getMeetingMessageDefaultAudience(uids) })
       .pipe(
-        finalize(() => this.bulkResending.set(false)),
-        takeUntilDestroyed(this.destroyRef)
+        take(1),
+        finalize(() => this.bulkResending.set(false))
       )
       .subscribe({
         next: (response) => {
           this.toast.show(getMeetingInviteResendToast(response));
-          if (response.sent > 0) this.clearSelection();
+          // A late reply must not clear the selection of a destroyed view or of another meeting.
+          if (response.sent > 0 && !this.destroyRef.destroyed && this.context.meeting().id === meetingId) this.clearSelection();
         },
         error: (error: unknown) => {
           const status = error instanceof HttpErrorResponse ? error.status : 0;

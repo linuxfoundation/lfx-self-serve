@@ -1311,6 +1311,50 @@ describe('MeetingDetailsGuestsComponent', () => {
       expect(query('meeting-details-guests-bulk-bar')).toBeNull();
     });
 
+    it('offers no checkbox for a guest of another date, which the send would skip', async () => {
+      current.set(meeting({ recurrence: { type: RecurrenceType.WEEKLY } as Meeting['recurrence'], occurrences: [OCCURRENCE] }));
+      occurrence.set(OCCURRENCE);
+      meetingService['getMyMeetingRegistrants'].mockReturnValue(
+        of(registrants.map((guest) => (guest.uid === 'r-3' ? { ...guest, occurrence_id: '2525850000' } : guest)))
+      );
+      await render();
+      check(query('meeting-details-guests-select-all'));
+      await fixture.whenStable();
+      expect(query('meeting-details-guests-selected-count')?.textContent?.trim()).toBe('2 selected');
+    });
+
+    it('keeps a bar resend running after the drawer closes and still reports it', async () => {
+      const reply = new Subject<{ total: number; sent: number; failed: number; failed_recipients: [] }>();
+      meetingService['resendMeetingInvites'] = vi.fn(() => reply);
+      await render();
+      check(all('meeting-details-guests-select')[1]);
+      await fixture.whenStable();
+      query('meeting-details-guests-bulk-resend')?.querySelector('button')?.click();
+      fixture.destroy();
+
+      expect(reply.observed).toBe(true);
+      reply.next({ total: 1, sent: 1, failed: 0, failed_recipients: [] });
+      expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Meeting invitation resent to 1 guest' });
+    });
+
+    it('leaves the selection alone when a bar resend answers after the drawer moved to another meeting', async () => {
+      const reply = new Subject<{ total: number; sent: number; failed: number; failed_recipients: [] }>();
+      meetingService['resendMeetingInvites'] = vi.fn(() => reply);
+      await render();
+      check(all('meeting-details-guests-select')[1]);
+      await fixture.whenStable();
+      query('meeting-details-guests-bulk-resend')?.querySelector('button')?.click();
+
+      current.set(meeting({ id: 'other-meeting' }));
+      await fixture.whenStable();
+      check(all('meeting-details-guests-select')[0]);
+      await fixture.whenStable();
+      reply.next({ total: 1, sent: 1, failed: 0, failed_recipients: [] });
+      reply.complete();
+      await fixture.whenStable();
+      expect(query('meeting-details-guests-bulk-bar')).not.toBeNull();
+    });
+
     it.each([
       [
         'an invitee',

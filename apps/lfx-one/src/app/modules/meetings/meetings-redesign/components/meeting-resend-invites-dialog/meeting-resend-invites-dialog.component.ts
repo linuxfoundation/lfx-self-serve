@@ -56,6 +56,8 @@ export class MeetingResendInvitesDialogComponent {
       .subscribe({
         next: (response) => {
           this.toast.show(getMeetingInviteResendToast(response));
+          // Nobody got it: stay open so the organizer can try again.
+          if (response.sent === 0) return;
           this.state.data.onSent?.();
           this.dialogRef.close();
         },

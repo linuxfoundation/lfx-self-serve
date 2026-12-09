@@ -31,7 +31,7 @@ export function getMeetingMessageResponse(registrant: MeetingRegistrant, occurre
  * Whether a registrant is a guest of the given occurrence: series-wide rows always are, rows
  * scoped to one occurrence only for that occurrence. Without an occurrence every row is.
  */
-function isGuestOfOccurrence(registrant: MeetingRegistrant, occurrenceId?: string | null): boolean {
+export function isMeetingMessageGuestOfOccurrence(registrant: MeetingRegistrant, occurrenceId?: string | null): boolean {
   if (!occurrenceId || !registrant.occurrence_id) return true;
   return isSameOccurrenceId(registrant.occurrence_id, occurrenceId);
 }
@@ -58,7 +58,7 @@ export function selectMeetingMessageRecipients(
   const selected: MeetingRegistrant[] = [];
 
   for (const registrant of registrants) {
-    if (!registrant?.uid || seen.has(registrant.uid) || !isGuestOfOccurrence(registrant, occurrenceId)) continue;
+    if (!registrant?.uid || seen.has(registrant.uid) || !isMeetingMessageGuestOfOccurrence(registrant, occurrenceId)) continue;
 
     const matches =
       audience.all ||
