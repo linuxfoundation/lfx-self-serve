@@ -99,6 +99,15 @@ If you set an adjustment under Manual CPC and then switch to another strategy, t
 
 Tick an age range (18 to 24, 25 to 34, 35 to 44, 45 to 54, 55 to 64, 65 or more) or a gender (Male, Female) to stop the campaign serving to it. **Unknown**, in both lists, is the people Google could not classify. With nothing ticked, the campaign serves to everyone. Unknown is often most of the audience, so if you tick it here or in **More demographics** a warning names the list and says it can cost most of the campaign's reach. The exclusion is still sent if you keep it.
 
+## Different countries for Demand Gen
+
+When **Search Campaign** and **Demand Gen** are both ticked, **Google Geo Targets** shows **Use different countries for Demand Gen**. It is off by default, and both campaigns then target the same countries.
+
+- Tick it to give Demand Gen its own countries. Its list starts as a copy of the countries above, which then apply to Search only.
+- Add and remove Demand Gen countries the same way. If you remove them all, Demand Gen targets the event country.
+- Untick it to go back to one list for both campaigns.
+- Postal codes and excluded locations still apply to both campaigns, and a place cannot be excluded if either list targets it. Radius targets apply to Search only, as before.
+
 ## Who to reach in your locations
 
 Once this option is turned on for your deployment, **Who to reach in these locations** appears at the bottom of **Google Geo Targets**. It applies to every campaign type.
