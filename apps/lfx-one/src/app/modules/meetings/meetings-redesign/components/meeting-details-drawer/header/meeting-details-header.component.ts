@@ -8,6 +8,7 @@ import { environment } from '@environments/environment';
 import { PHONE_MEDIA_QUERY } from '@lfx-one/shared/constants';
 import { MeetingHomeRowProject } from '@lfx-one/shared/interfaces';
 import { getMeetingHomeRowProject, getMeetingShareUrl, isPastMeetingCalendarRow } from '@lfx-one/shared/utils';
+import { MeetingMessageDialogData } from '@lfx-one/shared/interfaces/meeting-message-redesign.interface';
 import { canMessageMeetingGuests } from '@lfx-one/shared/utils/meeting-message-redesign.utils';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiDrawerContext } from '@shared/uikit/drawer/drawer.context';
@@ -20,7 +21,7 @@ import { injectIsMobileViewport } from '@shared/utils/mobile-viewport.util';
 
 import { MeetingsHomeDeleteService } from '../../../services/meetings-home-delete.service';
 import { MeetingsHomeEditService } from '../../../services/meetings-home-edit.service';
-import { MeetingMessageDrawersService } from '../../../services/meeting-message-drawers.service';
+import { MeetingMessageDialogsService } from '../../../services/meeting-message-dialogs.service';
 import { MeetingDetailsContext } from '../meeting-details.context';
 import { MeetingDetailsSource } from '../meeting-details.source';
 import { MeetingDetailsProjectLinkComponent } from '../project-link/meeting-details-project-link.component';
@@ -44,7 +45,7 @@ export class MeetingDetailsHeaderComponent {
   private readonly source = inject(MeetingDetailsSource);
   private readonly editService = inject(MeetingsHomeEditService);
   private readonly deleteService = inject(MeetingsHomeDeleteService);
-  private readonly messageDrawers = inject(MeetingMessageDrawersService);
+  private readonly messageDialogs = inject(MeetingMessageDialogsService);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly context = inject(MeetingDetailsContext);
   private readonly moreButton = viewChild<UiButtonComponent>('moreButton');
@@ -125,12 +126,12 @@ export class MeetingDetailsHeaderComponent {
   /** The menu item goes away with the menu, so the drawer hands focus back to ⋯ when it closes. */
   protected messageGuests(): void {
     this.moreButton()?.focus();
-    this.messageDrawers.openMessage({ meeting: this.context.meeting(), occurrence: this.context.shownRow().occurrence, selectedRegistrantUids: [] });
+    this.messageDialogs.openMessage(this.messageDialogData());
   }
 
   protected resendInvites(): void {
     this.moreButton()?.focus();
-    this.messageDrawers.openResend({ meeting: this.context.meeting(), occurrence: this.context.shownRow().occurrence, selectedRegistrantUids: [] });
+    this.messageDialogs.openResend(this.messageDialogData());
   }
 
   protected editMeeting(): void {
@@ -170,5 +171,11 @@ export class MeetingDetailsHeaderComponent {
 
   protected close(): void {
     this.drawer?.requestClose();
+  }
+
+  /** The meeting details already show the meeting, so the dialog only draws a divider. */
+  private messageDialogData(): MeetingMessageDialogData {
+    const row = this.context.shownRow();
+    return { meeting: this.context.meeting(), occurrence: row.occurrence, row, origin: 'drawer', selectedRegistrantUids: [] };
   }
 }

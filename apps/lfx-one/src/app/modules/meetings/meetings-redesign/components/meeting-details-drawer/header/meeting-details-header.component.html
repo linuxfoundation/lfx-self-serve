@@ -65,16 +65,15 @@
 </div>
 
 <ng-template #moreMenu>
-  <lfx-ui-menu ariaLabel="Meeting actions" data-testid="meeting-details-more-menu">
+  <!-- Wide enough for "Resend your Invitation" in full. -->
+  <lfx-ui-menu ariaLabel="Meeting actions" class="!w-[224px]" data-testid="meeting-details-more-menu">
     @if (canEdit()) {
       <lfx-ui-menu-item icon="fa-light fa-pen" (triggered)="editMeeting()" data-testid="meeting-details-edit">Edit Meeting</lfx-ui-menu-item>
     }
     @if (canMessage()) {
-      <lfx-ui-menu-item icon="fa-light fa-envelope" (triggered)="messageGuests()" data-testid="meeting-details-message-guests"
-        >Message Guests…</lfx-ui-menu-item
-      >
-      <lfx-ui-menu-item icon="fa-light fa-envelopes" (triggered)="resendInvites()" data-testid="meeting-details-resend-invites"
-        >Resend Invites…</lfx-ui-menu-item
+      <lfx-ui-menu-item icon="fa-light fa-envelope" (triggered)="messageGuests()" data-testid="meeting-details-message-guests">Message guests</lfx-ui-menu-item>
+      <lfx-ui-menu-item icon="fa-light fa-share-all" (triggered)="resendInvites()" data-testid="meeting-details-resend-invites"
+        >Resend Invites</lfx-ui-menu-item
       >
     }
     @if (canSubscribe()) {
@@ -84,11 +83,11 @@
     }
     @if (canResend()) {
       <lfx-ui-menu-item
-        icon="fa-light fa-paper-plane"
+        icon="fa-light fa-share"
         [disabled]="!!ownActions()?.resending()"
         (triggered)="confirmResend()"
         data-testid="meeting-details-menu-resend"
-        >Resend Invite</lfx-ui-menu-item
+        >Resend your Invitation</lfx-ui-menu-item
       >
     }
     @if (canRemove()) {

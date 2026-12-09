@@ -95,10 +95,8 @@ describe('meeting-message-redesign utils', () => {
   });
 
   it('defaults to the selection, else everyone to message and awaiting to resend', () => {
-    expect(getMeetingMessageDefaultAudience('message', ['r-1'], true)).toEqual(audience({ registrant_uids: ['r-1'] }));
-    expect(getMeetingMessageDefaultAudience('message', [], true)).toEqual(audience({ all: true }));
-    expect(getMeetingMessageDefaultAudience('resend', [], true)).toEqual(audience({ responses: ['pending'] }));
-    expect(getMeetingMessageDefaultAudience('resend', [], false)).toEqual(audience({ all: true }));
+    expect(getMeetingMessageDefaultAudience(['r-1'])).toEqual(audience({ registrant_uids: ['r-1'] }));
+    expect(getMeetingMessageDefaultAudience([])).toEqual(audience({ all: true }));
   });
 
   it('toggles groups as a union and keeps All guests exclusive', () => {
@@ -172,9 +170,9 @@ describe('meeting-message-redesign utils', () => {
   describe('result toasts', () => {
     const failed = ['Ada', 'Alan', 'Grace', 'Linus'].map((name, index) => ({ registrant_uid: `r-${index}`, name }));
 
-    it('reports a full send as a success', () => {
+    it('reports a full send in the dark toast the other meeting actions use', () => {
       expect(getMeetingMessageSendToast({ total: 4, sent: 3, failed: 0, uncertain: 0, skipped: 1, failed_recipients: [] })).toEqual({
-        variant: 'success',
+        variant: 'dark',
         message: 'Message sent to 3 guests',
       });
     });
@@ -182,6 +180,7 @@ describe('meeting-message-redesign utils', () => {
     it('reports failed and uncertain emails as a warning', () => {
       expect(getMeetingMessageSendToast({ total: 10, sent: 4, failed: 4, uncertain: 2, skipped: 0, failed_recipients: failed })).toEqual({
         variant: 'warning',
+        position: 'bottom-center',
         message: 'Sent to 4 of 10 guests',
         description: "4 couldn't be sent: Ada, Alan, Grace +1 more. 2 may not have been delivered.",
       });
@@ -189,11 +188,12 @@ describe('meeting-message-redesign utils', () => {
 
     it('reports resends', () => {
       expect(getMeetingInviteResendToast({ total: 1, sent: 1, failed: 0, failed_recipients: [] })).toEqual({
-        variant: 'success',
-        message: 'Invite resent to 1 guest',
+        variant: 'dark',
+        message: 'Meeting invitation resent to 1 guest',
       });
       expect(getMeetingInviteResendToast({ total: 3, sent: 2, failed: 1, failed_recipients: failed.slice(0, 1) })).toEqual({
         variant: 'warning',
+        position: 'bottom-center',
         message: 'Resent to 2 of 3 guests',
         description: "1 couldn't be resent: Ada.",
       });

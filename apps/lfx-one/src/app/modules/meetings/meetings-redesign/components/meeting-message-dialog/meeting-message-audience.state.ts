@@ -7,11 +7,11 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { MeetingMessageAudience } from '@lfx-one/shared/interfaces';
 import {
   MeetingMessageAudienceOptions,
-  MeetingMessageDrawerData,
+  MeetingMessageDialogData,
   MeetingMessageOccurrenceOption,
   MeetingMessageRosterLoad,
 } from '@lfx-one/shared/interfaces/meeting-message-redesign.interface';
-import { countMeetingMessageRecipients, isMeetingInviteResponsesEnabled } from '@lfx-one/shared/utils';
+import { countMeetingMessageRecipients } from '@lfx-one/shared/utils';
 import {
   buildMeetingMessageAudienceOptions,
   countMeetingMessageMissingEmail,
@@ -24,23 +24,21 @@ import { MeetingService } from '@services/meeting.service';
 import { catchError, combineLatest, map, of, startWith, switchMap } from 'rxjs';
 
 /**
- * What the Message Guests and Resend Invites drawers share: the date, the organizer roster of that date and the audience counted on it.
- * @description Provided by each drawer. The roster is the complete organizer read with RSVPs and committee attribution, the one the
- * server resolves recipients from, so the live count matches the send. A plain class, built in the drawer's injection context by
- * {@link provideMeetingMessageAudienceState} with the drawer's mode.
+ * What the Message Guests and Resend Invites dialogs share: the date they are about, its organizer roster and the audience counted on it.
+ * @description Provided by each dialog. The roster is the complete organizer read with RSVPs and committee attribution, the one the
+ * server resolves recipients from, so the live count matches the send. A plain class, built in the dialog's injection context by
+ * {@link provideMeetingMessageAudienceState}.
  */
 export class MeetingMessageAudienceState {
   private readonly meetingService = inject(MeetingService);
-  public readonly data = inject<MeetingMessageDrawerData>(DIALOG_DATA);
+  public readonly data = inject<MeetingMessageDialogData>(DIALOG_DATA);
 
-  public readonly rsvpEnabled = isMeetingInviteResponsesEnabled(this.data.meeting);
   public readonly selectedUids: readonly string[] = this.data.selectedRegistrantUids;
-  public readonly occurrences: MeetingMessageOccurrenceOption[] = getMeetingMessageOccurrences(this.data.meeting);
-  /** The chosen date; null when the meeting has none to choose (a series without upcoming dates). */
-  public readonly occurrence: WritableSignal<MeetingMessageOccurrenceOption | null> = signal(
-    getMeetingMessageDefaultOccurrence(this.occurrences, this.data.occurrence?.occurrence_id)
-  );
-  public readonly audience: WritableSignal<MeetingMessageAudience>;
+  /** The date the dialog was opened from, else the next upcoming one; null when there is none (a series without upcoming dates). */
+  public readonly occurrence: Signal<MeetingMessageOccurrenceOption | null> = signal(
+    getMeetingMessageDefaultOccurrence(getMeetingMessageOccurrences(this.data.meeting), this.data.occurrence?.occurrence_id)
+  ).asReadonly();
+  public readonly audience: WritableSignal<MeetingMessageAudience> = signal(getMeetingMessageDefaultAudience(this.selectedUids));
   private readonly reload = signal(0);
 
   /** Occurrence id the requests carry; null for a one-time meeting. */
@@ -56,10 +54,6 @@ export class MeetingMessageAudienceState {
   );
   public readonly label: Signal<string> = computed(() => getMeetingMessageAudienceLabel(this.audience(), this.options()));
   public readonly ready: Signal<boolean> = computed(() => this.roster().status === 'ready');
-
-  public constructor(mode: 'message' | 'resend') {
-    this.audience = signal(getMeetingMessageDefaultAudience(mode, this.selectedUids, this.rsvpEnabled));
-  }
 
   public retry(): void {
     this.reload.update((count) => count + 1);
@@ -85,7 +79,7 @@ export class MeetingMessageAudienceState {
   }
 }
 
-/** Provides the state for a message drawer or a resend drawer. */
-export function provideMeetingMessageAudienceState(mode: 'message' | 'resend'): Provider {
-  return { provide: MeetingMessageAudienceState, useFactory: () => new MeetingMessageAudienceState(mode) };
+/** Provides the state for a message dialog or a resend dialog. */
+export function provideMeetingMessageAudienceState(): Provider {
+  return { provide: MeetingMessageAudienceState, useFactory: () => new MeetingMessageAudienceState() };
 }

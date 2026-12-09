@@ -6,8 +6,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormControl, FormGroup } from '@angular/forms';
-import { Meeting, MeetingOccurrence, MeetingRegistrant, RenderedEmail, SendMeetingMessageResponse } from '@lfx-one/shared/interfaces';
-import { MeetingMessageDrawerData } from '@lfx-one/shared/interfaces/meeting-message-redesign.interface';
+import { Meeting, MeetingHomeRow, MeetingOccurrence, MeetingRegistrant, SendMeetingMessageResponse } from '@lfx-one/shared/interfaces';
+import { MeetingMessageDialogData } from '@lfx-one/shared/interfaces/meeting-message-redesign.interface';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
@@ -15,7 +15,7 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MeetingMessageDrawerComponent } from './meeting-message-drawer.component';
+import { MeetingMessageDialogComponent } from './meeting-message-dialog.component';
 
 const OCCURRENCES = [
   { occurrence_id: '2525245200', start_time: '2050-01-08T09:00:00.000Z', duration: 30 },
@@ -36,6 +36,8 @@ const MEETING = {
   is_invite_responses_enabled: true,
 } as unknown as Meeting;
 
+const ROW = { meeting: MEETING, title: MEETING.title } as MeetingHomeRow;
+
 const ROSTER = [
   { uid: 'r-1', email: 'ada@example.com', first_name: 'Ada', last_name: 'Lane', type: 'direct' },
   { uid: 'r-2', email: 'bo@example.com', first_name: 'Bo', last_name: 'Kim', type: 'direct' },
@@ -44,8 +46,8 @@ const ROSTER = [
 
 const SENT: SendMeetingMessageResponse = { total: 3, sent: 2, failed: 0, uncertain: 0, skipped: 1, failed_recipients: [] };
 
-describe('MeetingMessageDrawerComponent', () => {
-  let fixture: ComponentFixture<MeetingMessageDrawerComponent>;
+describe('MeetingMessageDialogComponent', () => {
+  let fixture: ComponentFixture<MeetingMessageDialogComponent>;
   let getMeetingRegistrants: ReturnType<typeof vi.fn>;
   let sendMeetingMessage: ReturnType<typeof vi.fn>;
   let close: ReturnType<typeof vi.fn>;
@@ -63,15 +65,16 @@ describe('MeetingMessageDrawerComponent', () => {
       form: FormGroup<{ body: FormControl<string> }>;
       subject: () => string;
       editSubject: (value: string) => void;
-      preview: () => RenderedEmail;
     };
   const writeBody = async (html: string): Promise<void> => {
     instance().form.controls.body.setValue(html);
     await fixture.whenStable();
   };
-  const render = async (data: Partial<MeetingMessageDrawerData> = {}): Promise<void> => {
-    TestBed.overrideProvider(DIALOG_DATA, { useValue: { meeting: MEETING, occurrence: OCCURRENCES[1], selectedRegistrantUids: [], onSent, ...data } });
-    fixture = TestBed.createComponent(MeetingMessageDrawerComponent);
+  const render = async (data: Partial<MeetingMessageDialogData> = {}): Promise<void> => {
+    TestBed.overrideProvider(DIALOG_DATA, {
+      useValue: { meeting: MEETING, occurrence: OCCURRENCES[1], row: ROW, origin: 'drawer', selectedRegistrantUids: [], onSent, ...data },
+    });
+    fixture = TestBed.createComponent(MeetingMessageDialogComponent);
     await fixture.whenStable();
   };
 
@@ -84,10 +87,10 @@ describe('MeetingMessageDrawerComponent', () => {
     onSent = vi.fn();
 
     TestBed.configureTestingModule({
-      imports: [MeetingMessageDrawerComponent],
+      imports: [MeetingMessageDialogComponent],
       providers: [
         { provide: DIALOG_DATA, useValue: {} },
-        { provide: DialogRef, useValue: { close, id: 'drawer' } },
+        { provide: DialogRef, useValue: { close, id: 'dialog' } },
         { provide: MeetingService, useValue: { getMeetingRegistrants, sendMeetingMessage } },
         { provide: UserService, useValue: { user: signal({ name: 'Pat Organizer', email: 'pat@example.com' }), viewerUsername: signal('pat') } },
         { provide: UiToastService, useValue: { show: toastShow } },
@@ -96,11 +99,10 @@ describe('MeetingMessageDrawerComponent', () => {
     });
   });
 
-  it('opens on the chosen date with the organizer roster, the counted audience and a prefilled subject', async () => {
+  it('opens on the date it was opened for with the organizer roster, the counted audience and a prefilled subject', async () => {
     await render();
 
     expect(getMeetingRegistrants).toHaveBeenCalledWith('m-1', true, '2525850000', true, undefined, true);
-    expect(query('meeting-message-occurrence-trigger')?.textContent).toContain('Jan 15');
     expect(query('meeting-message-audience-trigger')?.textContent).toContain('All guests · 2');
     expect(query('meeting-message-audience-missing-email')?.textContent?.trim()).toBe('1 guest has no email address and will be skipped');
     expect(query('meeting-message-from')?.textContent).toContain('Pat Organizer via LFX');
@@ -115,17 +117,51 @@ describe('MeetingMessageDrawerComponent', () => {
     expect(query('meeting-message-audience-trigger')?.textContent).toContain('Selected guests · 1');
   });
 
-  it('asks for a subject and a message before sending', async () => {
+  it('enables Send only once a message is written', async () => {
     await render();
+    const send = (): HTMLButtonElement | null | undefined => query('meeting-message-send')?.querySelector('button');
+    expect(send()?.disabled).toBe(true);
+
+    await writeBody('<p>   </p>');
+    expect(send()?.disabled).toBe(true);
+
+    await writeBody('<p>Hi</p>');
+    expect(send()?.disabled).toBe(false);
+  });
+
+  it('asks for a subject before sending', async () => {
+    await render();
+    await writeBody('<p>Hi</p>');
     instance().editSubject('');
     await click('meeting-message-send');
 
     expect(query('meeting-message-subject')?.textContent).toContain('Enter a subject');
-    expect(query('meeting-message-body-error')?.textContent?.trim()).toBe('Write a message');
     expect(sendMeetingMessage).not.toHaveBeenCalled();
   });
 
-  it('confirms, sends, reports the result and closes', async () => {
+  it('sends with no test, preview or confirmation, and notes that each guest gets their own email', async () => {
+    await render();
+
+    expect(query('meeting-message-send-test')).toBeNull();
+    expect(query('meeting-message-preview-toggle')).toBeNull();
+    expect(query('meeting-message-include-details')).toBeNull();
+    expect(query('meeting-message-note')?.textContent).toContain('Each guest receives an individual email.');
+    expect(TestBed.inject(UiModalService).open).not.toHaveBeenCalled();
+  });
+
+  it('closes from Cancel like Close, asking before it discards a draft', async () => {
+    await render();
+    await click('meeting-message-cancel');
+    expect(close).toHaveBeenCalledTimes(1);
+
+    close.mockClear();
+    await writeBody('<p>Draft</p>');
+    modalAnswer = false;
+    await click('meeting-message-cancel');
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('sends, reports the result and closes', async () => {
     await render();
     await writeBody('<p>See you <strong>Thursday</strong></p>');
     await click('meeting-message-send');
@@ -137,21 +173,12 @@ describe('MeetingMessageDrawerComponent', () => {
       body_html: '<p>See you <strong>Thursday</strong></p>',
       include_meeting_details: true,
     });
-    expect(toastShow).toHaveBeenCalledWith({ variant: 'success', message: 'Message sent to 2 guests' });
+    expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Message sent to 2 guests' });
     expect(onSent).toHaveBeenCalled();
     expect(close).toHaveBeenCalled();
   });
 
-  it('does not send when the confirmation is cancelled', async () => {
-    modalAnswer = false;
-    await render();
-    await writeBody('<p>Hi</p>');
-    await click('meeting-message-send');
-
-    expect(sendMeetingMessage).not.toHaveBeenCalled();
-  });
-
-  it('keeps the drawer and the draft open on a rate limit', async () => {
+  it('keeps the dialog and the draft open on a rate limit', async () => {
     sendMeetingMessage.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 429, error: { error: 'Too many requests' } })));
     await render();
     await writeBody('<p>Hi</p>');
@@ -162,31 +189,6 @@ describe('MeetingMessageDrawerComponent', () => {
     );
     expect(close).not.toHaveBeenCalled();
     expect(instance().form.controls.body.value).toBe('<p>Hi</p>');
-  });
-
-  it('sends a test to the organizer and confirms it inline', async () => {
-    await render();
-    await writeBody('<p>Hi</p>');
-    await click('meeting-message-send-test');
-
-    expect(sendMeetingMessage).toHaveBeenCalledWith('m-1', expect.objectContaining({ test: true }));
-    expect(query('meeting-message-test-status')?.textContent?.trim()).toBe('Test sent to pat@example.com');
-    expect(close).not.toHaveBeenCalled();
-  });
-
-  it('previews the email as the server renders it', async () => {
-    await render();
-    await writeBody('<p>Hello <em>all</em></p><script>alert(1)</script>');
-    await click('meeting-message-preview-toggle');
-
-    const html: string = instance().preview().html;
-    expect(query('meeting-message-preview')).not.toBeNull();
-    expect(html).toContain('<p>Hello <em>all</em></p>');
-    expect(html).not.toContain('<script>');
-    expect(html).toContain('Join meeting');
-    expect(html).toContain('Sent by LFX on behalf of Pat Organizer.');
-    await click('meeting-message-back');
-    expect(query('meeting-message-subject')).not.toBeNull();
   });
 
   it('asks before discarding a draft and refuses to close while sending', async () => {
@@ -202,5 +204,18 @@ describe('MeetingMessageDrawerComponent', () => {
     sendMeetingMessage.mockReturnValue(new Subject());
     await click('meeting-message-send');
     expect(fixture.componentInstance.canClose()).toBe(false);
+  });
+
+  it('closes on request once the organizer agrees to discard the draft', async () => {
+    await render();
+    await writeBody('<p>Draft</p>');
+
+    modalAnswer = false;
+    await fixture.componentInstance.requestClose();
+    expect(close).not.toHaveBeenCalled();
+
+    modalAnswer = true;
+    await fixture.componentInstance.requestClose();
+    expect(close).toHaveBeenCalled();
   });
 });

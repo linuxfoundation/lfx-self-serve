@@ -11,8 +11,8 @@ export const MEETING_MESSAGE_RESPONSE_LABELS: Readonly<Record<MeetingMessageResp
   declined: 'Declined',
 };
 
-/** Width of the Message Guests and Resend Invites drawers, in px; they open over the 1080px details drawer. */
-export const MEETING_MESSAGE_DRAWER_WIDTH = 640;
+/** Width of the Message Guests dialog, in px. */
+export const MEETING_MESSAGE_DIALOG_WIDTH = 640;
 
 /** Failed guests a result toast names before "+N more". */
 export const MEETING_MESSAGE_FAILED_NAMES_SHOWN = 3;

@@ -75,11 +75,21 @@
   <div #stickSentinel class="h-px" aria-hidden="true"></div>
   <!-- Sticks 8px under the drawer header and its 42px tabs bar; the shadow fills that gap and the fade shows while stuck. -->
   <div
-    class="sticky top-[calc(var(--md-head,0px)+50px)] z-[5] -mt-[8px] flex flex-wrap items-center gap-[8px] bg-white py-[8px] shadow-[0_-8px_0_white]"
+    class="sticky top-[calc(var(--md-head,0px)+50px)] z-[5] -mt-[8px] flex items-center gap-[8px] bg-white py-[8px] shadow-[0_-8px_0_white]"
     data-testid="meeting-details-guests-toolbar">
-    <!-- ! beats the search input's own 300px minimum, so Filters stays on the row. -->
+    @if (selectable().length) {
+      <!-- Picks every guest the search and filters show; each row's box picks one. -->
+      <lfx-ui-checkbox
+        class="mr-[4px]"
+        [ariaLabel]="'Select all ' + selectable().length + ' guests'"
+        [checked]="allSelected()"
+        [indeterminate]="someSelected()"
+        (checkedChange)="toggleAll($event)"
+        data-testid="meeting-details-guests-select-all" />
+    }
+    <!-- One row at every width: the search takes what is left. ! beats the search input's own 300px minimum. -->
     <lfx-ui-search-input
-      class="!min-w-0 flex-[1_1_220px]"
+      class="!min-w-0 flex-1"
       [placeholder]="searchLabel()"
       [ariaLabel]="searchLabel()"
       [(value)]="query"
@@ -100,29 +110,18 @@
         <lfx-ui-badge tone="accent" variant="solid" size="sm">{{ chips().length }}</lfx-ui-badge>
       }
     </lfx-ui-button>
-    @if (canAddGuests()) {
-      <lfx-ui-button variant="tertiary-accent" icon="fa-light fa-user-plus" (click)="addGuests()" data-testid="meeting-details-guests-add"
-        >Add Guests</lfx-ui-button
-      >
-    }
-    @if (canAddSelf()) {
+    <!-- Guest actions live in one menu beside Filters, so the toolbar never wraps a button onto its own line. -->
+    @if (hasActions()) {
       <lfx-ui-button
-        variant="tertiary-accent"
-        icon="fa-light fa-plus"
+        #actionsButton
+        variant="tertiary"
+        icon="fa-light fa-ellipsis"
+        ariaLabel="Guest list actions"
+        iconOnly
+        [menu]="actionsMenu"
+        menuAlign="end"
         [loading]="selfSubmitting()"
-        [disabled]="selfSubmitting()"
-        (click)="addSelf()"
-        data-testid="meeting-details-guests-add-self">
-        Add myself
-      </lfx-ui-button>
-    }
-    @if (canMessage()) {
-      <lfx-ui-button variant="tertiary-accent" icon="fa-light fa-envelope" (click)="messageGuests()" data-testid="meeting-details-guests-message"
-        >Message Guests</lfx-ui-button
-      >
-      <lfx-ui-button variant="tertiary-accent" icon="fa-light fa-envelopes" (click)="resendInvites()" data-testid="meeting-details-guests-resend-invites"
-        >Resend Invites</lfx-ui-button
-      >
+        data-testid="meeting-details-guests-toolbar-actions" />
     }
     @if (stuck()) {
       <span
@@ -159,18 +158,8 @@
     </lfx-ui-empty-state>
   }
 
-  @if (selectable().length) {
-    <div class="flex items-center gap-[12px] border-b border-gray-100 pb-[8px]" data-testid="meeting-details-guests-select-all-row">
-      <lfx-ui-checkbox
-        [label]="'Select all (' + selectable().length + ')'"
-        [checked]="allSelected()"
-        [indeterminate]="someSelected()"
-        (checkedChange)="toggleAll($event)"
-        data-testid="meeting-details-guests-select-all" />
-    </div>
-  }
-
-  <ul class="m-0 flex list-none flex-col p-0">
+  <!-- Room under the last row while the selection bar floats over the list. -->
+  <ul class="m-0 flex list-none flex-col p-0" [style.padding-bottom.px]="selectedUids().length ? 64 : null">
     @for (row of shown(); track row.uid) {
       <li class="flex min-w-0 items-center gap-[12px] border-b border-gray-100 py-[12px]" data-testid="meeting-details-guests-row">
         @if (canMessage()) {
@@ -274,30 +263,73 @@
   </ul>
 
   @if (selectedUids().length) {
-    <!-- Sticks to the bottom of the drawer's scroller while rows are picked. -->
+    <!-- Fixed to the bottom of the viewport, centred over the list (barFrame), floating over the rows. A hidden tab hides it with the panel. -->
     <div
-      class="sticky bottom-[8px] z-[5] mt-[8px] flex flex-wrap items-center gap-[8px] rounded-lg border border-gray-200 bg-white px-[12px] py-[8px] shadow-md"
-      role="region"
-      aria-label="Selected guests"
-      data-testid="meeting-details-guests-bulk-bar">
-      <span class="mr-auto text-[13px] font-medium text-gray-900" aria-live="polite" data-testid="meeting-details-guests-selected-count"
-        >{{ selectedUids().length }} selected</span
-      >
-      <lfx-ui-button size="small" icon="fa-light fa-envelope" (click)="messageGuests(true)" data-testid="meeting-details-guests-bulk-message"
-        >Message ({{ selectedUids().length }})</lfx-ui-button
-      >
-      <lfx-ui-button
-        variant="secondary"
-        size="small"
-        icon="fa-light fa-envelopes"
-        (click)="resendInvites(true)"
-        data-testid="meeting-details-guests-bulk-resend"
-        >Resend Invite ({{ selectedUids().length }})</lfx-ui-button
-      >
-      <lfx-ui-button variant="tertiary" size="small" (click)="clearSelection()" data-testid="meeting-details-guests-bulk-clear">Clear</lfx-ui-button>
+      class="pointer-events-none fixed bottom-[24px] z-[20] flex justify-center"
+      [style.left.px]="barFrame()?.left ?? 0"
+      [style.width.px]="barFrame()?.width ?? null"
+      [class.invisible]="!barFrame()">
+      <div
+        class="pointer-events-auto flex max-w-[calc(100vw-16px)] shrink-0 items-center gap-[6px] whitespace-nowrap rounded-ui-lg border border-ui-neutral-alpha-100 bg-ui-neutral-50 py-[6px] pl-[14px] pr-[6px] shadow-lg"
+        role="region"
+        aria-label="Selected guests"
+        data-testid="meeting-details-guests-bulk-bar">
+        <span class="mr-[6px] text-[13px] font-medium text-gray-900" aria-live="polite" data-testid="meeting-details-guests-selected-count"
+          >{{ selectedUids().length }} selected</span
+        >
+        <!-- Under 400px the two icons go, so the bar fits a phone; it may overhang the list evenly, never the screen. -->
+        <lfx-ui-button
+          class="max-[400px]:[&_i]:hidden"
+          variant="secondary"
+          size="small"
+          icon="fa-light fa-envelope"
+          [disabled]="bulkResending()"
+          (click)="messageGuests(true)"
+          data-testid="meeting-details-guests-bulk-message"
+          >Message</lfx-ui-button
+        >
+        <lfx-ui-button
+          class="max-[400px]:[&_i]:hidden"
+          variant="secondary"
+          size="small"
+          icon="fa-light fa-share-all"
+          [loading]="bulkResending()"
+          (click)="resendSelected()"
+          data-testid="meeting-details-guests-bulk-resend"
+          >Resend Invites</lfx-ui-button
+        >
+        <lfx-ui-button
+          variant="tertiary"
+          size="small"
+          icon="fa-light fa-xmark"
+          iconOnly
+          ariaLabel="Clear selection"
+          [disabled]="bulkResending()"
+          (click)="clearSelection()"
+          data-testid="meeting-details-guests-bulk-clear" />
+      </div>
     </div>
   }
 }
+
+<ng-template #actionsMenu>
+  <lfx-ui-menu ariaLabel="Guest list actions" class="!w-[224px]" data-testid="meeting-details-guests-toolbar-actions-menu">
+    @if (canAddGuests()) {
+      <lfx-ui-menu-item icon="fa-light fa-user-plus" (triggered)="addGuests()" data-testid="meeting-details-guests-add">Add Guests</lfx-ui-menu-item>
+    }
+    @if (canAddSelf()) {
+      <lfx-ui-menu-item icon="fa-light fa-plus" [disabled]="selfSubmitting()" (triggered)="addSelf()" data-testid="meeting-details-guests-add-self"
+        >Add myself</lfx-ui-menu-item
+      >
+    }
+    @if (canMessage()) {
+      <lfx-ui-menu-item icon="fa-light fa-envelope" (triggered)="messageGuests()" data-testid="meeting-details-guests-message">Message guests</lfx-ui-menu-item>
+      <lfx-ui-menu-item icon="fa-light fa-share-all" (triggered)="resendInvites()" data-testid="meeting-details-guests-resend-invites"
+        >Resend Invites</lfx-ui-menu-item
+      >
+    }
+  </lfx-ui-menu>
+</ng-template>
 
 <ng-template #filtersPanel let-close="close">
   <div class="flex flex-col" data-testid="meeting-details-guests-filters-panel">

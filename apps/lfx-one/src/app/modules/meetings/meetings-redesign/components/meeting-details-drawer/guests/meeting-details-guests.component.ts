@@ -42,7 +42,7 @@ import {
   MeetingSelfGuest,
   PastMeetingParticipant,
 } from '@lfx-one/shared/interfaces';
-import { MeetingMessageDrawerData } from '@lfx-one/shared/interfaces/meeting-message-redesign.interface';
+import { MeetingMessageDialogData } from '@lfx-one/shared/interfaces/meeting-message-redesign.interface';
 import {
   buildMeetingOccurrenceOptions,
   buildParticipantGuestRows,
@@ -62,7 +62,14 @@ import {
   resortMeetingGuestRows,
   selectApplicableRsvp,
 } from '@lfx-one/shared/utils';
-import { canMessageMeetingGuests } from '@lfx-one/shared/utils/meeting-message-redesign.utils';
+import {
+  canMessageMeetingGuests,
+  getMeetingInviteResendToast,
+  getMeetingMessageDefaultAudience,
+  getMeetingMessageDefaultOccurrence,
+  getMeetingMessageErrorDescription,
+  getMeetingMessageOccurrences,
+} from '@lfx-one/shared/utils/meeting-message-redesign.utils';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingSelfInviteService } from '@services/meeting-self-invite.service';
 import { MeetingService } from '@services/meeting.service';
@@ -87,11 +94,11 @@ import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
-import { extractErrorMessage } from '@shared/utils/http-error.utils';
+import { extractErrorMessage, extractFieldOrEnvelopeMessage } from '@shared/utils/http-error.utils';
 import { catchError, combineLatest, debounceTime, filter, finalize, map, Observable, of, startWith, switchMap, take, tap, throwError } from 'rxjs';
 
 import { MeetingsHomeEditService } from '../../../services/meetings-home-edit.service';
-import { MeetingMessageDrawersService } from '../../../services/meeting-message-drawers.service';
+import { MeetingMessageDialogsService } from '../../../services/meeting-message-dialogs.service';
 import { MeetingDetailsContext } from '../meeting-details.context';
 import { MeetingDetailsSource } from '../meeting-details.source';
 
@@ -134,12 +141,13 @@ export class MeetingDetailsGuestsComponent {
   private readonly committeeService = inject(CommitteeService);
   private readonly userService = inject(UserService);
   private readonly editService = inject(MeetingsHomeEditService);
-  private readonly messageDrawers = inject(MeetingMessageDrawersService);
+  private readonly messageDialogs = inject(MeetingMessageDialogsService);
   private readonly source = inject(MeetingDetailsSource);
   private readonly hostRef = this.source.hostRef;
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly stickSentinel = viewChild<ElementRef<HTMLElement>>('stickSentinel');
+  private readonly actionsButton = viewChild<UiButtonComponent>('actionsButton');
   private readonly modal = inject(UiModalService);
   private readonly toast = inject(UiToastService);
   private readonly destroyRef = inject(DestroyRef);
@@ -154,6 +162,10 @@ export class MeetingDetailsGuestsComponent {
   /** The toolbar is stuck under the drawer header, so the rows scroll under its fade. */
   protected readonly stuck = signal(false);
   protected readonly resending = signal<ReadonlySet<string>>(new Set());
+  /** A Resend Invites for the picked rows is running. */
+  protected readonly bulkResending = signal(false);
+  /** Left edge and width of the guest list on screen, so the fixed selection bar centres over the list. */
+  protected readonly barFrame = signal<{ left: number; width: number } | null>(null);
   protected readonly hostUpdating = signal<ReadonlySet<string>>(new Set());
   protected readonly deleting = signal(false);
   /** Host changes made here, applied without a refetch until the drawer closes. */
@@ -199,6 +211,8 @@ export class MeetingDetailsGuestsComponent {
   protected readonly canMessage: Signal<boolean> = computed(
     () => this.context.canViewGuests() && canMessageMeetingGuests(this.context.meeting(), this.context.shownRow().occurrence, !this.ended())
   );
+  /** Whether the ⋯ guest actions menu has anything in it. */
+  protected readonly hasActions: Signal<boolean> = computed(() => this.canAddGuests() || this.canAddSelf() || this.canMessage());
   /** Picked registrant uids; cleared when the search, the filters or the date change. */
   protected readonly selected: WritableSignal<ReadonlySet<string>> = linkedSignal<string, ReadonlySet<string>>({
     source: () => `${this.searchTerm()}|${JSON.stringify(this.applied())}|${this.context.shownRow().occurrenceId ?? ''}`,
@@ -218,6 +232,7 @@ export class MeetingDetailsGuestsComponent {
 
   public constructor() {
     this.watchToolbarStick();
+    this.watchBarFrame();
     this.destroyRef.onDestroy(() => {
       this.confirmRef?.close();
       this.selfScopeRef?.close();
@@ -276,12 +291,40 @@ export class MeetingDetailsGuestsComponent {
 
   /** Opens Message Guests over the drawer, for the picked rows when `fromSelection`, else for everyone. */
   protected messageGuests(fromSelection = false): void {
-    this.messageDrawers.openMessage(this.messageDrawerData(fromSelection));
+    this.focusActions(fromSelection);
+    this.messageDialogs.openMessage(this.messageDialogData(fromSelection));
   }
 
-  /** Opens Resend Invites over the drawer, for the picked rows when `fromSelection`, else for the guests who have not answered. */
-  protected resendInvites(fromSelection = false): void {
-    this.messageDrawers.openResend(this.messageDrawerData(fromSelection));
+  /** Resends the original invitation to the picked rows straight away: picking them was the choice, so no dialog asks again. */
+  protected resendSelected(): void {
+    const uids = this.selectedUids();
+    if (!uids.length || this.bulkResending()) return;
+    const meeting = this.context.meeting();
+    const occurrence = getMeetingMessageDefaultOccurrence(getMeetingMessageOccurrences(meeting), this.context.shownRow().occurrence?.occurrence_id);
+    this.bulkResending.set(true);
+    this.meetingService
+      .resendMeetingInvites(meeting.id, { occurrence_id: occurrence?.id || null, audience: getMeetingMessageDefaultAudience(uids) })
+      .pipe(
+        finalize(() => this.bulkResending.set(false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (response) => {
+          this.toast.show(getMeetingInviteResendToast(response));
+          if (response.sent > 0) this.clearSelection();
+        },
+        error: (error: unknown) => {
+          const status = error instanceof HttpErrorResponse ? error.status : 0;
+          const message = extractFieldOrEnvelopeMessage(error, 'The invitations could not be resent. Please try again.');
+          this.showError(getMeetingMessageErrorDescription(status, message, 'resend'));
+        },
+      });
+  }
+
+  /** Opens Resend Invites over the drawer for everyone; picked rows resend straight from the selection bar. */
+  protected resendInvites(): void {
+    this.focusActions(false);
+    this.messageDialogs.openResend(this.messageDialogData(false));
   }
 
   /** Saves immediately for a one-time meeting; recurring meetings ask which dates to invite to. */
@@ -560,6 +603,26 @@ export class MeetingDetailsGuestsComponent {
   }
 
   /** Watches a sentinel above the toolbar: once it scrolls above the toolbar's stuck position, the toolbar is stuck. */
+  /** The selection bar is fixed to the bottom of the viewport; this keeps it over the list as the drawer or window resizes. */
+  private watchBarFrame(): void {
+    afterRenderEffect((onCleanup) => {
+      if (!this.selectedUids().length || !this.isBrowser || typeof ResizeObserver === 'undefined') return;
+      const host = this.host.nativeElement;
+      const measure = (): void => {
+        const rect = host.getBoundingClientRect();
+        this.barFrame.set({ left: rect.left, width: rect.width });
+      };
+      const observer = new ResizeObserver(measure);
+      observer.observe(host);
+      window.addEventListener('resize', measure);
+      measure();
+      onCleanup(() => {
+        observer.disconnect();
+        window.removeEventListener('resize', measure);
+      });
+    });
+  }
+
   private watchToolbarStick(): void {
     afterRenderEffect((onCleanup) => {
       const sentinel = this.stickSentinel()?.nativeElement;
@@ -650,7 +713,7 @@ export class MeetingDetailsGuestsComponent {
           this.shareChanges();
           this.showSuccess('You were added to the meeting.');
           this.context.refreshParticipants();
-          afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('[data-testid="meeting-details-guests-add"] button')?.focus(), {
+          afterNextRender(() => this.actionsButton()?.focus(), {
             injector: this.injector,
           });
         },
@@ -678,10 +741,18 @@ export class MeetingDetailsGuestsComponent {
     return resortMeetingGuestRows([...rows, ...buildRegistrantGuestRows(confirmed, meeting, viewer, isMeetingInviteResponsesEnabled(meeting))]);
   }
 
-  private messageDrawerData(fromSelection: boolean): MeetingMessageDrawerData {
+  /** A menu item goes away with its menu, so focus moves to ⋯ first and the dialog hands it back there when it closes. */
+  private focusActions(fromSelection: boolean): void {
+    if (!fromSelection) this.actionsButton()?.focus();
+  }
+
+  private messageDialogData(fromSelection: boolean): MeetingMessageDialogData {
     return {
       meeting: this.context.meeting(),
       occurrence: this.context.shownRow().occurrence,
+      // The meeting details already show the meeting, so the dialog only draws a divider.
+      row: this.context.shownRow(),
+      origin: 'drawer',
       selectedRegistrantUids: fromSelection ? this.selectedUids() : [],
       // A send that reached someone ends the selection it was made from.
       onSent: fromSelection ? () => this.clearSelection() : undefined,

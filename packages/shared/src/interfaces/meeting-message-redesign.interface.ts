@@ -1,16 +1,21 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { MeetingDialogOrigin, MeetingHomeRow } from './meeting-list.interface';
 import type { Meeting, MeetingOccurrence, MeetingRegistrant } from './meeting.interface';
 
 /**
- * What the meetings redesign's Message Guests and Resend Invites drawers open on (#6840).
+ * What the meetings redesign's Message Guests and Resend Invites dialogs open on (#6840).
  */
-export interface MeetingMessageDrawerData {
-  /** The meeting, with its occurrences for the date picker. */
+export interface MeetingMessageDialogData {
+  /** The meeting, with its occurrences to find the date. */
   meeting: Meeting;
-  /** The date the drawer was opened from; null for a one-time meeting or a series without one. */
+  /** The date the dialog was opened from; null for a one-time meeting or a series without one. */
   occurrence: MeetingOccurrence | null;
+  /** The row the dialog was opened for, shown as its meeting context. */
+  row: MeetingHomeRow;
+  /** `drawer` when opened over the meeting details drawer, which already shows the meeting. */
+  origin: MeetingDialogOrigin;
   /** Registrant UIDs picked on the guest list; empty when opened from a menu. */
   selectedRegistrantUids: string[];
   /** Called after a send that reached at least one guest, e.g. to clear the guest list's selection. */
@@ -53,7 +58,7 @@ export interface MeetingMessageAudienceOptions {
 /** A group of the To popover a checkbox toggles. */
 export type MeetingMessageAudienceGroup = 'all' | 'responses' | 'committees' | 'selected';
 
-/** The organizer roster a drawer counts recipients on. */
+/** The organizer roster a dialog counts recipients on. */
 export interface MeetingMessageRosterLoad {
   status: 'loading' | 'ready' | 'error';
   registrants: MeetingRegistrant[];

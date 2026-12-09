@@ -1,0 +1,83 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
+
+<lfx-ui-modal heading="Message guests" [width]="dialogWidth" sticky data-testid="meeting-message-dialog">
+  <lfx-ui-button
+    modalHeaderActions
+    variant="tertiary"
+    [iconOnly]="true"
+    icon="fa-light fa-xmark"
+    ariaLabel="Close"
+    (click)="requestClose()"
+    data-testid="meeting-message-close" />
+  <lfx-meeting-dialog-context [row]="state.data.row" [origin]="state.data.origin" data-testid="meeting-message-context" />
+
+  <!-- To, Subject and Message share the meeting composer's field labels; To keeps a compact dropdown beside its label. -->
+  <lfx-meeting-message-audience label="To" compact />
+
+  <div class="flex flex-col gap-[8px]">
+    <span class="text-sm font-medium text-gray-900" aria-hidden="true">Subject</span>
+    <lfx-ui-input
+      ariaLabel="Subject"
+      required
+      [maxlength]="subjectMax"
+      [value]="subject()"
+      (valueChange)="editSubject($event)"
+      [error]="subjectError()"
+      data-testid="meeting-message-subject" />
+  </div>
+
+  <div class="flex flex-col gap-[8px]">
+    <span class="text-sm font-medium text-gray-900" id="meeting-message-body-label">Message</span>
+    <!-- Rounded like the Subject field and the To dropdown. -->
+    <lfx-rich-editor
+      class="[&_.lfx-rich-editor]:rounded-ui-sm"
+      [form]="form"
+      control="body"
+      placeholder="Write your message"
+      ariaLabelledBy="meeting-message-body-label"
+      [editorStyle]="{ minHeight: '200px' }"
+      [toolbarButtons]="toolbarButtons"
+      dataTest="meeting-message-body" />
+    @if (bodyError()) {
+      <p class="text-[13px] text-red-600" role="alert" data-testid="meeting-message-body-error">{{ bodyError() }}</p>
+    }
+  </div>
+
+  <ng-container modalActions>
+    <!-- Wraps on narrow screens: the note takes its own row above the buttons instead of running under them. -->
+    <div class="flex w-full flex-wrap items-center justify-end gap-x-[12px] gap-y-[12px]">
+      <p
+        class="flex min-w-0 flex-[1_1_240px] items-start gap-[6px] text-[12px] leading-[16px] text-ui-neutral-500 [overflow-wrap:anywhere]"
+        data-testid="meeting-message-note">
+        <i class="fa-light fa-circle-info mt-[2px] shrink-0" aria-hidden="true"></i>
+        <span id="meeting-message-note" data-testid="meeting-message-from"
+          >Sent as {{ organizerName() }} via LFX{{ organizerEmail() ? ', replies go to ' + organizerEmail() : '' }}. Each guest receives an individual
+          email.</span
+        >
+      </p>
+      <div class="flex shrink-0 items-center gap-[12px]">
+        <lfx-ui-button variant="secondary" [disabled]="sending()" (click)="cancel()" data-testid="meeting-message-cancel">Cancel</lfx-ui-button>
+        <lfx-ui-button
+          icon="fa-light fa-paper-plane"
+          [disabled]="!canSend()"
+          [loading]="sending()"
+          [ariaDescribedBy]="state.ready() && state.count() === 0 ? 'meeting-message-audience-empty meeting-message-note' : 'meeting-message-note'"
+          (click)="send()"
+          data-testid="meeting-message-send"
+          >{{ peopleLabel() }}</lfx-ui-button
+        >
+      </div>
+    </div>
+  </ng-container>
+</lfx-ui-modal>
+
+<ng-template #discardDialog let-ref="dialogRef">
+  <lfx-ui-modal size="sm" heading="Discard this message?" subtitle="Your draft will be lost." data-testid="meeting-message-discard">
+    <ng-container modalActions>
+      <lfx-ui-button variant="secondary" (click)="ref.close(false)" data-testid="meeting-message-discard-cancel">Keep Editing</lfx-ui-button>
+      <lfx-ui-button variant="danger" (click)="ref.close(true)" data-testid="meeting-message-discard-confirm">Discard</lfx-ui-button>
+    </ng-container>
+  </lfx-ui-modal>
+</ng-template>

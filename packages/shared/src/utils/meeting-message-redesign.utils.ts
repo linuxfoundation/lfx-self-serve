@@ -66,7 +66,7 @@ export function getMeetingMessageDefaultSubject(title: string, start: string, ti
 
 /**
  * The dates a message can be about: the meeting itself when one-time, else its upcoming, non-cancelled occurrences in order. The
- * date the drawer opened from stays listed while it runs.
+ * date the dialog opened from stays listed while it runs.
  */
 export function getMeetingMessageOccurrences(meeting: Meeting, now: Date = new Date(), timeZone?: string): MeetingMessageOccurrenceOption[] {
   if (!meeting.recurrence || !meeting.occurrences?.length) {
@@ -95,7 +95,7 @@ export function getMeetingMessageOccurrences(meeting: Meeting, now: Date = new D
     }));
 }
 
-/** The date the drawer starts on: the one it was opened from when it is listed, else the next one. */
+/** The date the dialog starts on: the one it was opened from when it is listed, else the next one. */
 export function getMeetingMessageDefaultOccurrence(
   options: readonly MeetingMessageOccurrenceOption[],
   fromId: string | null | undefined
@@ -103,14 +103,10 @@ export function getMeetingMessageDefaultOccurrence(
   return (fromId ? options.find((option) => option.id === fromId || isSameOccurrenceId(option.id, fromId)) : undefined) ?? options[0] ?? null;
 }
 
-/**
- * Who a drawer addresses when it opens: the guests picked on the list; else everyone for a message, and the guests who have not
- * answered for a resend (everyone when the meeting does not collect RSVPs).
- */
-export function getMeetingMessageDefaultAudience(mode: 'message' | 'resend', selectedUids: readonly string[], rsvpEnabled: boolean): MeetingMessageAudience {
+/** Who a dialog addresses when it opens: the guests picked on the list, else everyone. */
+export function getMeetingMessageDefaultAudience(selectedUids: readonly string[]): MeetingMessageAudience {
   const audience = emptyMeetingMessageAudience();
   if (selectedUids.length) return { ...audience, registrant_uids: [...selectedUids] };
-  if (mode === 'resend' && rsvpEnabled) return { ...audience, responses: ['pending'] };
   return { ...audience, all: true };
 }
 
@@ -226,25 +222,31 @@ function formatFailedNames(failed: readonly MeetingMessageFailedRecipient[]): st
   return more > 0 ? `${names.join(', ')} +${more} more` : names.join(', ');
 }
 
-/** Result toast of a message send that did not throw: success when every email went out, else a warning with what did not. */
+/** Result toast of a message send that did not throw, styled like the other meeting actions: dark when every email went out, else a warning with what did not. */
 export function getMeetingMessageSendToast(response: SendMeetingMessageResponse): UiToastConfig {
   const attempted = response.sent + response.failed + response.uncertain;
-  if (response.failed === 0 && response.uncertain === 0) return { variant: 'success', message: `Message sent to ${formatMeetingMessageGuests(response.sent)}` };
+  if (response.failed === 0 && response.uncertain === 0) return { variant: 'dark', message: `Message sent to ${formatMeetingMessageGuests(response.sent)}` };
   const lines: string[] = [];
   if (response.failed > 0) {
     const names = formatFailedNames(response.failed_recipients);
     lines.push(`${response.failed} couldn't be sent${names ? `: ${names}` : ''}.`);
   }
   if (response.uncertain > 0) lines.push(`${response.uncertain} may not have been delivered.`);
-  return { variant: 'warning', message: `Sent to ${response.sent} of ${formatMeetingMessageGuests(attempted)}`, description: lines.join(' ') };
+  return {
+    variant: 'warning',
+    position: 'bottom-center',
+    message: `Sent to ${response.sent} of ${formatMeetingMessageGuests(attempted)}`,
+    description: lines.join(' '),
+  };
 }
 
 /** Result toast of a bulk resend that did not throw. */
 export function getMeetingInviteResendToast(response: ResendMeetingInvitesResponse): UiToastConfig {
-  if (response.failed === 0) return { variant: 'success', message: `Invite resent to ${formatMeetingMessageGuests(response.sent)}` };
+  if (response.failed === 0) return { variant: 'dark', message: `Meeting invitation resent to ${formatMeetingMessageGuests(response.sent)}` };
   const names = formatFailedNames(response.failed_recipients);
   return {
     variant: 'warning',
+    position: 'bottom-center',
     message: `Resent to ${response.sent} of ${formatMeetingMessageGuests(response.total)}`,
     description: `${response.failed} couldn't be resent${names ? `: ${names}` : ''}.`,
   };

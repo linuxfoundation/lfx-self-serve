@@ -20,7 +20,7 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MeetingMessageDrawersService } from '../../services/meeting-message-drawers.service';
+import { MeetingMessageDialogsService } from '../../services/meeting-message-dialogs.service';
 import { MeetingsHomeDeleteService } from '../../services/meetings-home-delete.service';
 import { MeetingsHomeEditService } from '../../services/meetings-home-edit.service';
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
@@ -143,7 +143,7 @@ describe('MeetingDetailsDrawerComponent', () => {
         { provide: UiDrawerContext, useValue: drawerContext },
         { provide: DialogRef, useValue: { close: closeDialog, closed: dialogClosed } },
         { provide: Clipboard, useValue: { copy } },
-        { provide: MeetingMessageDrawersService, useValue: { openMessage, openResend } },
+        { provide: MeetingMessageDialogsService, useValue: { openMessage, openResend } },
         { provide: BreakpointObserver, useValue: { observe: () => of({ matches: phone, breakpoints: {} }) } },
         { provide: UiToastService, useValue: { show: toastShow } },
         {

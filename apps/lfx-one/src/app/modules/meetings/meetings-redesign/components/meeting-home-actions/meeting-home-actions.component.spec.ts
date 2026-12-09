@@ -29,7 +29,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingsHomeDeleteService } from '../../services/meetings-home-delete.service';
 import { MeetingsHomeEditService } from '../../services/meetings-home-edit.service';
-import { MeetingMessageDrawersService } from '../../services/meeting-message-drawers.service';
+import { MeetingMessageDialogsService } from '../../services/meeting-message-dialogs.service';
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
 import { MeetingHomeActionsComponent } from './meeting-home-actions.component';
 
@@ -158,7 +158,7 @@ describe('MeetingHomeActionsComponent', () => {
         { provide: MeetingSelfRemovalService, useValue: { remove$, describeFailure: () => 'Unable to remove you from this meeting. Please try again.' } },
         { provide: MeetingsHomeEditService, useValue: { edit, isChecking: () => checkingEdit() } },
         { provide: MeetingsHomeDeleteService, useValue: { delete: deleteMeeting, cancelOccurrence } },
-        { provide: MeetingMessageDrawersService, useValue: { openMessage, openResend } },
+        { provide: MeetingMessageDialogsService, useValue: { openMessage, openResend } },
         {
           provide: MeetingSelfInviteService,
           useValue: { add$, isPending: () => addingSelf(), describeFailure: () => 'Unable to add you to this meeting. Please try again.' },
@@ -182,7 +182,7 @@ describe('MeetingHomeActionsComponent', () => {
       await render(row(INVITEE));
 
       expect(trigger().getAttribute('aria-label')).toBe('More actions');
-      expect(await openMenu()).toEqual(['Copy Link', 'Resend Invite', 'Remove Myself']);
+      expect(await openMenu()).toEqual(['Copy Link', 'Resend your Invitation', 'Remove Myself']);
     });
 
     it('offers only Copy Link on a past meeting', async () => {
@@ -200,20 +200,20 @@ describe('MeetingHomeActionsComponent', () => {
     it('offers an organizer Add Myself without a registration of their own', async () => {
       await render(row({ ...INVITEE, organizer: true, my_registrant_ids: [] }));
 
-      expect(await openMenu()).toEqual(['Copy Link', 'Message Guests…', 'Resend Invites…', 'Add Myself', 'Delete Meeting']);
+      expect(await openMenu()).toEqual(['Copy Link', 'Message guests', 'Resend Invites', 'Add Myself', 'Delete Meeting']);
     });
 
     it('offers an organizer who is not invited Add Myself', async () => {
       await render(row({ ...INVITEE, organizer: true, invited: false, my_registrant_ids: [] }));
 
-      expect(await openMenu()).toEqual(['Copy Link', 'Message Guests…', 'Resend Invites…', 'Add Myself', 'Delete Meeting']);
+      expect(await openMenu()).toEqual(['Copy Link', 'Message guests', 'Resend Invites', 'Add Myself', 'Delete Meeting']);
     });
 
     it('offers an organizer Add Myself again once their registration was removed', async () => {
       removedIds.set(new Set([INVITEE.id]));
       await render(row({ ...INVITEE, organizer: true }));
 
-      expect(await openMenu()).toEqual(['Copy Link', 'Message Guests…', 'Resend Invites…', 'Add Myself', 'Delete Meeting']);
+      expect(await openMenu()).toEqual(['Copy Link', 'Message guests', 'Resend Invites', 'Add Myself', 'Delete Meeting']);
     });
 
     it('never offers Add Myself on a past meeting', async () => {
@@ -225,7 +225,7 @@ describe('MeetingHomeActionsComponent', () => {
     it('offers a registered organizer the attendee actions', async () => {
       await render(row({ ...INVITEE, organizer: true }));
 
-      expect(await openMenu()).toEqual(['Copy Link', 'Message Guests…', 'Resend Invites…', 'Resend Invite', 'Remove Myself', 'Delete Meeting']);
+      expect(await openMenu()).toEqual(['Copy Link', 'Message guests', 'Resend Invites', 'Resend your Invitation', 'Remove Myself', 'Delete Meeting']);
     });
 
     it('stops offering Resend and Remove once the registration was removed', async () => {
@@ -248,7 +248,15 @@ describe('MeetingHomeActionsComponent', () => {
     it('goes first for an organizer of an upcoming meeting', async () => {
       await render(row(ORGANIZER));
 
-      expect(await openMenu()).toEqual(['Edit Meeting', 'Copy Link', 'Message Guests…', 'Resend Invites…', 'Resend Invite', 'Remove Myself', 'Delete Meeting']);
+      expect(await openMenu()).toEqual([
+        'Edit Meeting',
+        'Copy Link',
+        'Message guests',
+        'Resend Invites',
+        'Resend your Invitation',
+        'Remove Myself',
+        'Delete Meeting',
+      ]);
     });
 
     it.each([
@@ -316,9 +324,9 @@ describe('MeetingHomeActionsComponent', () => {
 
       expect(await openMenu()).toEqual([
         'Copy Link',
-        'Message Guests…',
-        'Resend Invites…',
-        'Resend Invite',
+        'Message guests',
+        'Resend Invites',
+        'Resend your Invitation',
         'Remove Myself',
         'Cancel Occurrence',
         'Delete Meeting',
@@ -384,7 +392,7 @@ describe('MeetingHomeActionsComponent', () => {
     });
   });
 
-  describe('Resend Invite', () => {
+  describe('Resend your Invitation', () => {
     it('offers a confirmation refresh while syncing and removes it after indexing', async () => {
       selfInvites.set(INVITEE.id, []);
       await render(row(INVITEE));
@@ -402,7 +410,7 @@ describe('MeetingHomeActionsComponent', () => {
       await render(row(INVITEE));
       const items = await openMenu();
       expect(items).toContain('Remove Myself');
-      expect(items).not.toContain('Resend Invite');
+      expect(items).not.toContain('Resend your Invitation');
 
       selfInvites.delete(INVITEE.id);
       fixture.componentRef.setInput('row', row(INVITEE));
@@ -428,7 +436,7 @@ describe('MeetingHomeActionsComponent', () => {
 
       const dialog = overlay.querySelector('[role="alertdialog"]');
       expect(dialog).not.toBeNull();
-      expect(find('meetings-home-row-actions-resend-dialog')?.textContent).toContain('Resend Your Invitation');
+      expect(find('meetings-home-row-actions-resend-dialog')?.textContent).toContain('Resend your Invitation');
       expect(find('meetings-home-row-actions-resend-info')?.textContent).toContain('Synthetic sync');
       const message = find('meetings-home-row-actions-resend-message');
       expect(dialog?.getAttribute('aria-describedby')).toBe(message?.id);
@@ -711,17 +719,17 @@ describe('MeetingHomeActionsComponent', () => {
   describe('Message Guests and Resend Invites (#6840)', () => {
     const ORGANIZER = { ...INVITEE, organizer: true, my_registrant_ids: [] } as Meeting;
 
-    it('opens the drawers on the row date for an organizer of an upcoming meeting', async () => {
+    it('opens the dialogs on the row date for an organizer of an upcoming meeting', async () => {
       const date = { occurrence_id: 'synthetic-occurrence', start_time: '2026-11-05T15:00:00Z' } as MeetingOccurrence;
       await render(row(ORGANIZER, { occurrence: date }));
 
-      expect(await openMenu()).toContain('Message Guests…');
+      expect(await openMenu()).toContain('Message guests');
       find('meetings-home-row-actions-message-guests')?.click();
       await settle();
-      expect(openMessage).toHaveBeenCalledWith({ meeting: ORGANIZER, occurrence: date, selectedRegistrantUids: [] });
+      expect(openMessage).toHaveBeenCalledWith(expect.objectContaining({ meeting: ORGANIZER, occurrence: date, origin: 'page', selectedRegistrantUids: [] }));
 
       await choose('meetings-home-row-actions-resend-invites');
-      expect(openResend).toHaveBeenCalledWith({ meeting: ORGANIZER, occurrence: date, selectedRegistrantUids: [] });
+      expect(openResend).toHaveBeenCalledWith(expect.objectContaining({ meeting: ORGANIZER, occurrence: date, origin: 'page', selectedRegistrantUids: [] }));
     });
 
     it.each([
@@ -731,7 +739,7 @@ describe('MeetingHomeActionsComponent', () => {
     ] as [string, MeetingHomeRow, MeetingDashboardView][])('hides them on %s', async (_name, value, view) => {
       await render(value, view);
 
-      expect(await openMenu()).not.toContain('Message Guests…');
+      expect(await openMenu()).not.toContain('Message guests');
       expect(find('meetings-home-row-actions-resend-invites')).toBeNull();
     });
   });

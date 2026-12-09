@@ -13,6 +13,7 @@ import {
   getMeetingSelfRemovalQuestion,
   getPastMeetingResourceId,
 } from '@lfx-one/shared/utils';
+import { MeetingMessageDialogData } from '@lfx-one/shared/interfaces/meeting-message-redesign.interface';
 import { canMessageMeetingGuests } from '@lfx-one/shared/utils/meeting-message-redesign.utils';
 import { environment } from '@environments/environment';
 import { MeetingOwnInviteResendService } from '@services/meeting-own-invite-resend.service';
@@ -32,7 +33,7 @@ import { finalize, take } from 'rxjs';
 import { MeetingsHomeDeleteService } from '../../services/meetings-home-delete.service';
 import { MeetingsHomeEditService } from '../../services/meetings-home-edit.service';
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
-import { MeetingMessageDrawersService } from '../../services/meeting-message-drawers.service';
+import { MeetingMessageDialogsService } from '../../services/meeting-message-dialogs.service';
 import { MeetingDialogContextComponent } from '../meeting-dialog-context/meeting-dialog-context.component';
 
 /**
@@ -58,7 +59,7 @@ export class MeetingHomeActionsComponent {
   private readonly editService = inject(MeetingsHomeEditService);
   private readonly deleteService = inject(MeetingsHomeDeleteService);
   private readonly store = inject(MeetingsHomeStore, { optional: true });
-  private readonly messageDrawers = inject(MeetingMessageDrawersService);
+  private readonly messageDialogs = inject(MeetingMessageDialogsService);
   private readonly removeDialog = viewChild.required<TemplateRef<unknown>>('removeDialog');
   private readonly resendDialog = viewChild.required<TemplateRef<unknown>>('resendDialog');
   private dialogRef: DialogRef | null = null;
@@ -147,11 +148,11 @@ export class MeetingHomeActionsComponent {
   }
 
   protected messageGuests(): void {
-    this.messageDrawers.openMessage({ meeting: this.row().meeting, occurrence: this.row().occurrence, selectedRegistrantUids: [] });
+    this.messageDialogs.openMessage(this.messageDialogData());
   }
 
   protected resendInvites(): void {
-    this.messageDrawers.openResend({ meeting: this.row().meeting, occurrence: this.row().occurrence, selectedRegistrantUids: [] });
+    this.messageDialogs.openResend(this.messageDialogData());
   }
 
   protected refreshInvitation(): void {
@@ -294,5 +295,10 @@ export class MeetingHomeActionsComponent {
 
   private showError(message: string, description: string): void {
     this.toast.show({ variant: 'error', position: 'bottom-center', message, description });
+  }
+
+  private messageDialogData(): MeetingMessageDialogData {
+    const row = this.row();
+    return { meeting: row.meeting, occurrence: row.occurrence, row, origin: 'page', selectedRegistrantUids: [] };
   }
 }

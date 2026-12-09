@@ -30,7 +30,7 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { BehaviorSubject, NEVER, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MeetingMessageDrawersService } from '../../../services/meeting-message-drawers.service';
+import { MeetingMessageDialogsService } from '../../../services/meeting-message-dialogs.service';
 import { MeetingsHomeEditService } from '../../../services/meetings-home-edit.service';
 import { MeetingEditScopeModalComponent } from '../../meeting-edit-scope-modal/meeting-edit-scope-modal.component';
 import { MeetingDetailsContext } from '../meeting-details.context';
@@ -120,6 +120,18 @@ describe('MeetingDetailsGuestsComponent', () => {
     fixture = TestBed.createComponent(MeetingDetailsGuestsComponent);
     await fixture.whenStable();
   };
+  /** Returns a guest action: the empty state's own button, else the item in the ⋯ menu, opened if closed; null when not offered. */
+  const item = async (testId: string): Promise<HTMLElement | null> => {
+    const inline = query(testId);
+    if (inline) return inline;
+    if (!document.querySelector('[data-testid="meeting-details-guests-toolbar-actions-menu"]')) {
+      const trigger = query('meeting-details-guests-toolbar-actions')?.querySelector('button');
+      if (!trigger || trigger.disabled || trigger.getAttribute('aria-busy') === 'true') return null;
+      trigger.click();
+      await fixture.whenStable();
+    }
+    return document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+  };
   const component = () => fixture.componentInstance as unknown as Record<string, (...args: unknown[]) => unknown>;
 
   beforeEach(() => {
@@ -203,7 +215,7 @@ describe('MeetingDetailsGuestsComponent', () => {
           },
         },
         MeetingsHomeEditService,
-        { provide: MeetingMessageDrawersService, useValue: { openMessage, openResend } },
+        { provide: MeetingMessageDialogsService, useValue: { openMessage, openResend } },
         { provide: MeetingComposerService, useValue: { open: composerOpen } },
         { provide: UiModalService, useValue: { open: modalOpen } },
         { provide: UiToastService, useValue: { show: toastShow } },
@@ -233,7 +245,7 @@ describe('MeetingDetailsGuestsComponent', () => {
     expect(query('meeting-details-guests-meta')?.textContent?.trim()).toBe('Lead · Acme');
     const avatars = all('meeting-details-guests-row').map((row) => row.querySelector('lfx-ui-avatar')?.getAttribute('aria-label'));
     expect(avatars).toEqual(['RSVP: Yes', 'RSVP: No response', 'RSVP: No']);
-    expect(query('meeting-details-guests-add')).not.toBeNull();
+    expect(await item('meeting-details-guests-add')).not.toBeNull();
   });
 
   it('hides Add Guests from an invitee', async () => {
@@ -241,7 +253,7 @@ describe('MeetingDetailsGuestsComponent', () => {
     await render();
 
     expect(all('meeting-details-guests-row')).toHaveLength(3);
-    expect(query('meeting-details-guests-add')).toBeNull();
+    expect(await item('meeting-details-guests-add')).toBeNull();
   });
 
   it('lists participants once the meeting has ended', async () => {
@@ -509,7 +521,7 @@ describe('MeetingDetailsGuestsComponent', () => {
 
   it('closes the drawer and opens the editor at Guests after the permission re-check', async () => {
     await render();
-    query('meeting-details-guests-add')?.querySelector('button')?.click();
+    (await item('meeting-details-guests-add'))?.click();
 
     expect(closeDialog).toHaveBeenCalled();
     expect(meetingService['getMeetingDetail'].mock.invocationCallOrder[0]).toBeLessThan(closeDialog.mock.invocationCallOrder[0]);
@@ -532,7 +544,7 @@ describe('MeetingDetailsGuestsComponent', () => {
     current.set(meeting({ recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 }, occurrences: [OCCURRENCE] } as Partial<Meeting>));
     occurrence.set(OCCURRENCE);
     await render();
-    query('meeting-details-guests-add')?.querySelector('button')?.click();
+    (await item('meeting-details-guests-add'))?.click();
 
     expect(modalOpen).toHaveBeenCalledWith(
       MeetingEditScopeModalComponent,
@@ -795,7 +807,7 @@ describe('MeetingDetailsGuestsComponent', () => {
       successes: [added],
       failures: [],
     };
-    const clickSelf = () => query('meeting-details-guests-add-self')?.querySelector('button')?.click();
+    const clickSelf = async (): Promise<void> => (await item('meeting-details-guests-add-self'))?.click();
     const recurring = () => {
       current.set(meeting({ recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 }, occurrences: [OCCURRENCE] } as Partial<Meeting>));
       occurrence.set(OCCURRENCE);
@@ -810,10 +822,10 @@ describe('MeetingDetailsGuestsComponent', () => {
     it.each([false, true])('offers the action with an empty list: %s', async (empty) => {
       if (empty) meetingService['getMyMeetingRegistrants'].mockReturnValue(of([]));
       await render();
-      expect(query('meeting-details-guests-add-self')?.textContent).toContain('Add myself');
-      clickSelf();
+      expect((await item('meeting-details-guests-add-self'))?.textContent).toContain('Add myself');
+      await clickSelf();
       await fixture.whenStable();
-      expect(query('meeting-details-guests-add-self')).toBeNull();
+      expect(await item('meeting-details-guests-add-self')).toBeNull();
       expect(names()).toContain('Pat Doe (You)');
       expect(guestCount()).toBe(empty ? 1 : 4);
       expect(listedSelfRegistrantUids()).toContain('self-1');
@@ -821,7 +833,7 @@ describe('MeetingDetailsGuestsComponent', () => {
 
     it('sends the preferred email and profile details as a direct, non-host guest, and restores focus', async () => {
       await render();
-      clickSelf();
+      await clickSelf();
       await fixture.whenStable();
       expect(meetingService['addMeetingRegistrants']).toHaveBeenCalledWith('synthetic-meeting', [
         {
@@ -839,7 +851,7 @@ describe('MeetingDetailsGuestsComponent', () => {
       expect(modalOpen).not.toHaveBeenCalled();
       expect(refreshList).toHaveBeenCalled();
       expect(markSelfInvited).toHaveBeenCalledWith('synthetic-meeting', ['self-1']);
-      expect(document.activeElement).toBe(query('meeting-details-guests-add')?.querySelector('button'));
+      expect(document.activeElement).toBe(query('meeting-details-guests-toolbar-actions')?.querySelector('button'));
     });
 
     it.each([' Pat@Vendor-Corp.example ', 'PAT.DOE@ACME-MOTORS.EXAMPLE'])('hides for a listed alias, even behind a filter: %s', async (email) => {
@@ -848,14 +860,14 @@ describe('MeetingDetailsGuestsComponent', () => {
       component()['setDraft']('role', 'host');
       component()['apply'](vi.fn());
       await fixture.whenStable();
-      expect(query('meeting-details-guests-add-self')).toBeNull();
+      expect(await item('meeting-details-guests-add-self')).toBeNull();
     });
 
     it('hides when the user is listed under another address with their LFID, as the "You" row shows', async () => {
       meetingService['getMyMeetingRegistrants'].mockReturnValue(of([{ ...registrants[1], email: 'work@acme-motors.example', username: 'Viewer' }]));
       await render();
       expect(names()).toContain(`${registrants[1].first_name} ${registrants[1].last_name} (You)`);
-      expect(query('meeting-details-guests-add-self')).toBeNull();
+      expect(await item('meeting-details-guests-add-self')).toBeNull();
     });
 
     it.each(['invitee', 'ended', 'hidden', 'loading', 'error', 'missing name', 'missing identity'])('does not offer or submit for %s', async (condition) => {
@@ -867,7 +879,7 @@ describe('MeetingDetailsGuestsComponent', () => {
       if (condition === 'missing name') selfGuest$.next({ ...SELF, last_name: '' });
       if (condition === 'missing identity') selfGuest$.next(null);
       await render();
-      expect(query('meeting-details-guests-add-self')).toBeNull();
+      expect(await item('meeting-details-guests-add-self')).toBeNull();
       component()['addSelf']();
       expect(meetingService['addMeetingRegistrants']).not.toHaveBeenCalled();
       if (condition === 'invitee' || condition === 'ended') expect(TestBed.inject(UserService).getMeetingSelfGuest).not.toHaveBeenCalled();
@@ -877,14 +889,15 @@ describe('MeetingDetailsGuestsComponent', () => {
       const response = new Subject<BatchRegistrantOperationResponse<MeetingRegistrant>>();
       meetingService['addMeetingRegistrants'].mockReturnValue(response);
       await render();
-      clickSelf();
+      await clickSelf();
       await fixture.whenStable();
-      expect(query('meeting-details-guests-add-self')?.querySelector('button')?.disabled).toBe(true);
+      // The ⋯ trigger shows the spinner while the add is pending, so neither it nor Add myself can be used again.
+      expect(query('meeting-details-guests-toolbar-actions')?.querySelector('button')?.getAttribute('aria-busy')).toBe('true');
       component()['addSelf']();
       expect(meetingService['addMeetingRegistrants']).toHaveBeenCalledTimes(1);
       response.next(success);
       await fixture.whenStable();
-      expect(query('meeting-details-guests-add-self')).toBeNull();
+      expect(await item('meeting-details-guests-add-self')).toBeNull();
     });
 
     it('hides and blocks self-add while another entry point owns the shared pending guard', async () => {
@@ -894,22 +907,22 @@ describe('MeetingDetailsGuestsComponent', () => {
       invite.withPendingInvite$('synthetic-meeting', () => response).subscribe();
       await fixture.whenStable();
 
-      expect(query('meeting-details-guests-add-self')).toBeNull();
+      expect(await item('meeting-details-guests-add-self')).toBeNull();
       component()['addSelf']();
       expect(meetingService['addMeetingRegistrants']).not.toHaveBeenCalled();
 
       response.complete();
       await fixture.whenStable();
-      expect(query('meeting-details-guests-add-self')).not.toBeNull();
+      expect(await item('meeting-details-guests-add-self')).not.toBeNull();
     });
 
     it.each([[], ['self-1']])('honors a confirmed host self-invite while this drawer roster is stale: %j', async (...uids) => {
       await render();
-      expect(query('meeting-details-guests-add-self')).not.toBeNull();
+      expect(await item('meeting-details-guests-add-self')).not.toBeNull();
       expect(TestBed.inject(MeetingSelfInviteService).isPending('synthetic-meeting')).toBe(false);
       hostSelfInvite.set(uids);
       await fixture.whenStable();
-      expect(query('meeting-details-guests-add-self')).toBeNull();
+      expect(await item('meeting-details-guests-add-self')).toBeNull();
       component()['addSelf']();
       expect(meetingService['addMeetingRegistrants']).not.toHaveBeenCalled();
 
@@ -917,18 +930,18 @@ describe('MeetingDetailsGuestsComponent', () => {
       hostRows.set([row({ ...current(), invited: true, my_registrant_ids: ['self-1'] })]);
       hostSelfInvite.set(undefined);
       await fixture.whenStable();
-      expect(query('meeting-details-guests-add-self')).toBeNull();
+      expect(await item('meeting-details-guests-add-self')).toBeNull();
 
       removedIds.set(new Set(['synthetic-meeting']));
       await fixture.whenStable();
-      expect(query('meeting-details-guests-add-self')).not.toBeNull();
+      expect(await item('meeting-details-guests-add-self')).not.toBeNull();
     });
 
     it.each(['success', 'failure'])('keeps a confirmed write alive after destruction and skips late %s view updates', async (outcome) => {
       const response = new Subject<BatchRegistrantOperationResponse<MeetingRegistrant>>();
       meetingService['addMeetingRegistrants'].mockReturnValue(response);
       await render();
-      clickSelf();
+      await clickSelf();
       const refreshParticipants = TestBed.inject(MeetingDetailsContext).refreshParticipants;
       vi.mocked(refreshParticipants).mockClear();
       toastShow.mockClear();
@@ -959,7 +972,7 @@ describe('MeetingDetailsGuestsComponent', () => {
       const response = new Subject<BatchRegistrantOperationResponse<MeetingRegistrant>>();
       meetingService['addMeetingRegistrants'].mockReturnValue(response);
       await render();
-      clickSelf();
+      await clickSelf();
       current.set(meeting({ id: 'replacement-meeting' }));
       await fixture.whenStable();
       const refreshParticipants = TestBed.inject(MeetingDetailsContext).refreshParticipants;
@@ -971,7 +984,7 @@ describe('MeetingDetailsGuestsComponent', () => {
       expect(meetingService['clearRemovedRegistration']).toHaveBeenCalledWith('synthetic-meeting');
       expect(refreshParticipants).not.toHaveBeenCalled();
       expect(toastShow).not.toHaveBeenCalled();
-      expect(query('meeting-details-guests-add-self')).not.toBeNull();
+      expect(await item('meeting-details-guests-add-self')).not.toBeNull();
     });
 
     it.each(['network', 'batch'])('keeps the button and supports retry after a %s failure', async (failure) => {
@@ -979,22 +992,22 @@ describe('MeetingDetailsGuestsComponent', () => {
       const response = failure === 'network' ? throwError(() => new HttpErrorResponse({ status: 503 })) : of(failed);
       meetingService['addMeetingRegistrants'].mockReturnValueOnce(response);
       await render();
-      clickSelf();
+      await clickSelf();
       await fixture.whenStable();
-      expect(query('meeting-details-guests-add-self')).not.toBeNull();
+      expect(await item('meeting-details-guests-add-self')).not.toBeNull();
       expect(guestCount()).toBe(3);
       expect(toastShow).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error' }));
       expect(markSelfInvited).not.toHaveBeenCalled();
-      clickSelf();
+      await clickSelf();
       await fixture.whenStable();
-      expect(query('meeting-details-guests-add-self')).toBeNull();
+      expect(await item('meeting-details-guests-add-self')).toBeNull();
     });
 
     it('does not invite when the recurring scope choice is cancelled', async () => {
       recurring();
       modalOpen.mockReturnValueOnce({ closed: of(undefined), close: vi.fn() });
       await render();
-      clickSelf();
+      await clickSelf();
       expect(modalOpen).toHaveBeenCalled();
       expect(meetingService['addMeetingRegistrants']).not.toHaveBeenCalled();
       expect(closeDialog).not.toHaveBeenCalled();
@@ -1004,7 +1017,7 @@ describe('MeetingDetailsGuestsComponent', () => {
       recurring();
       modalOpen.mockReturnValueOnce({ closed: of('all'), close: vi.fn() });
       await render();
-      clickSelf();
+      await clickSelf();
       expect(meetingService['addMeetingRegistrants']).toHaveBeenCalledWith('synthetic-meeting', [
         expect.not.objectContaining({ occurrence_id: expect.anything() }),
       ]);
@@ -1016,18 +1029,18 @@ describe('MeetingDetailsGuestsComponent', () => {
       modalOpen.mockReturnValueOnce({ closed: of('occurrence'), close: vi.fn() });
       meetingService['addMeetingRegistrants'].mockReturnValue(of({ ...success, successes: [{ ...added, occurrence_id: OCCURRENCE.occurrence_id }] }));
       await render();
-      clickSelf();
+      await clickSelf();
       expect(meetingService['addMeetingRegistrants']).toHaveBeenCalledWith('synthetic-meeting', [expect.objectContaining({ occurrence_id: '2525245200' })]);
       await fixture.whenStable();
       occurrence.set({ ...OCCURRENCE, occurrence_id: '2525850000', start_time: '2050-01-15T09:00:00.000Z' });
       await fixture.whenStable();
       // Like the composer, eligibility is meeting-wide, even when the invitation targets just one date.
-      expect(query('meeting-details-guests-add-self')).toBeNull();
+      expect(await item('meeting-details-guests-add-self')).toBeNull();
       expect(names()).toContain('Pat Doe (You)');
       meetingService['getMyMeetingRegistrants'].mockReturnValue(of([...registrants, { ...added, occurrence_id: OCCURRENCE.occurrence_id }]));
       participantsVersion.update((version) => version + 1);
       await fixture.whenStable();
-      expect(query('meeting-details-guests-add-self')).toBeNull();
+      expect(await item('meeting-details-guests-add-self')).toBeNull();
       expect(guestCount()).toBe(4);
     });
 
@@ -1036,7 +1049,7 @@ describe('MeetingDetailsGuestsComponent', () => {
       const modal = TestBed.runInInjectionContext(() => new UiModalService());
       modalOpen.mockImplementationOnce((template) => modal.open(template));
       await render();
-      clickSelf();
+      await clickSelf();
       await fixture.whenStable();
       const dialog = document.querySelector<HTMLElement>('[data-testid="meeting-details-guests-self-scope"]');
       expect(dialog).not.toBeNull();
@@ -1056,7 +1069,7 @@ describe('MeetingDetailsGuestsComponent', () => {
       const closed = new Subject<string>();
       modalOpen.mockReturnValueOnce({ closed, close: vi.fn() });
       await render();
-      clickSelf();
+      await clickSelf();
       component()['addSelf']();
       expect(modalOpen).toHaveBeenCalledTimes(1);
       organizer.set(false);
@@ -1074,7 +1087,7 @@ describe('MeetingDetailsGuestsComponent', () => {
       modalOpen.mockReturnValueOnce({ closed: of(occurrenceId ? 'occurrence' : 'all'), close: vi.fn() });
       meetingService['addMeetingRegistrants'].mockReturnValue(of({ ...success, successes: [{ ...added, uid, occurrence_id: occurrenceId }] }));
       await render();
-      clickSelf();
+      await clickSelf();
       await fixture.whenStable();
       expect(guestCount()).toBe(4);
 
@@ -1102,7 +1115,7 @@ describe('MeetingDetailsGuestsComponent', () => {
       expect(guestCount()).toBe(3);
       expect(names()).not.toContain('Pat Doe (You)');
       expect(listedSelfRegistrantUids()).toEqual([]);
-      expect(query('meeting-details-guests-add-self')).not.toBeNull();
+      expect(await item('meeting-details-guests-add-self')).not.toBeNull();
     });
 
     it.each([null, '2525850000'])('keeps a UID-less hint when the indexed invite targets another scope: %s', async (otherScope) => {
@@ -1110,7 +1123,7 @@ describe('MeetingDetailsGuestsComponent', () => {
       modalOpen.mockReturnValueOnce({ closed: of('occurrence'), close: vi.fn() });
       meetingService['addMeetingRegistrants'].mockReturnValue(of({ ...success, successes: [] }));
       await render();
-      clickSelf();
+      await clickSelf();
       await fixture.whenStable();
       meetingService['getMyMeetingRegistrants'].mockReturnValue(of([...registrants, { ...added, occurrence_id: null, occurrence: otherScope }]));
       participantsVersion.update((version) => version + 1);
@@ -1121,12 +1134,12 @@ describe('MeetingDetailsGuestsComponent', () => {
       participantsVersion.update((version) => version + 1);
       await fixture.whenStable();
       expect(guestCount()).toBe(4);
-      expect(query('meeting-details-guests-add-self')).toBeNull();
+      expect(await item('meeting-details-guests-add-self')).toBeNull();
     });
 
     it('keeps an unacknowledged self-add through a failed roster reload', async () => {
       await render();
-      clickSelf();
+      await clickSelf();
       await fixture.whenStable();
       meetingService['getMyMeetingRegistrants'].mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
       participantsVersion.update((version) => version + 1);
@@ -1135,12 +1148,12 @@ describe('MeetingDetailsGuestsComponent', () => {
       participantsVersion.update((version) => version + 1);
       await fixture.whenStable();
       expect(guestCount()).toBe(4);
-      expect(query('meeting-details-guests-add-self')).toBeNull();
+      expect(await item('meeting-details-guests-add-self')).toBeNull();
     });
 
     it.each([false, true])('does not resurrect a removed self-add after re-inviting, indexed before removal: %s', async (indexed) => {
       await render();
-      clickSelf();
+      await clickSelf();
       await fixture.whenStable();
       expect(guestCount()).toBe(4);
       if (indexed) {
@@ -1152,11 +1165,11 @@ describe('MeetingDetailsGuestsComponent', () => {
       // Actual Remove Myself sets the meeting-level marker, not the context's per-row marker.
       removedIds.set(new Set(['synthetic-meeting']));
       await fixture.whenStable();
-      expect(query('meeting-details-guests-add-self')).not.toBeNull();
+      expect(await item('meeting-details-guests-add-self')).not.toBeNull();
       expect(guestCount()).toBe(3);
       const reinvited = { ...added, uid: 'self-2' };
       meetingService['addMeetingRegistrants'].mockReturnValue(of({ ...success, successes: [reinvited] }));
-      clickSelf();
+      await clickSelf();
       await fixture.whenStable();
       expect(guestCount()).toBe(4);
       expect(names().filter((name) => name === 'Pat Doe (You)')).toHaveLength(1);
@@ -1165,16 +1178,16 @@ describe('MeetingDetailsGuestsComponent', () => {
       await fixture.whenStable();
       expect(guestCount()).toBe(4);
       expect(listedSelfRegistrantUids()).toEqual(['self-2']);
-      expect(query('meeting-details-guests-add-self')).toBeNull();
+      expect(await item('meeting-details-guests-add-self')).toBeNull();
     });
 
     it('does not send row writes with an invented UID when a successful batch omits details', async () => {
       meetingService['getMyMeetingRegistrants'].mockReturnValue(of([]));
       meetingService['addMeetingRegistrants'].mockReturnValue(of({ ...success, successes: [] }));
       await render();
-      clickSelf();
+      await clickSelf();
       await fixture.whenStable();
-      expect(query('meeting-details-guests-add-self')).toBeNull();
+      expect(await item('meeting-details-guests-add-self')).toBeNull();
       expect(query('meeting-details-guests-actions')).toBeNull();
       meetingService['getMyMeetingRegistrants'].mockReturnValue(of([added]));
       participantsVersion.update((version) => version + 1);
@@ -1183,12 +1196,12 @@ describe('MeetingDetailsGuestsComponent', () => {
       expect(query('meeting-details-guests-actions')).not.toBeNull();
       removedIds.set(new Set(['synthetic-meeting']));
       await fixture.whenStable();
-      clickSelf();
+      await clickSelf();
       await fixture.whenStable();
       // The old indexed UID cannot hide the replacement while its response also lacks a UID.
       expect(guestCount()).toBe(1);
       expect(names()).toEqual(['Pat Doe (You)']);
-      expect(query('meeting-details-guests-add-self')).toBeNull();
+      expect(await item('meeting-details-guests-add-self')).toBeNull();
     });
   });
 
@@ -1200,8 +1213,8 @@ describe('MeetingDetailsGuestsComponent', () => {
     it('lets an organizer select rows, select all filtered rows and act on the selection', async () => {
       await render();
 
-      expect(query('meeting-details-guests-message')).not.toBeNull();
-      expect(query('meeting-details-guests-resend-invites')).not.toBeNull();
+      expect(await item('meeting-details-guests-message')).not.toBeNull();
+      expect(await item('meeting-details-guests-resend-invites')).not.toBeNull();
       expect(all('meeting-details-guests-select')).toHaveLength(3);
       expect(query('meeting-details-guests-bulk-bar')).toBeNull();
       expect(all('meeting-details-guests-select')[0].querySelector('input')?.getAttribute('aria-label')).toBe('Select Bo Kim (You)');
@@ -1225,11 +1238,63 @@ describe('MeetingDetailsGuestsComponent', () => {
       expect(query('meeting-details-guests-bulk-bar')).toBeNull();
     });
 
-    it('opens the drawers for everyone from the toolbar', async () => {
+    it('labels select all for screen readers only', async () => {
+      await render();
+      const box = query('meeting-details-guests-select-all');
+      expect(box?.querySelector('input')?.getAttribute('aria-label')).toBe('Select all 3 guests');
+      expect(box?.textContent?.trim()).toBe('');
+      expect(query('meeting-details-guests-toolbar')?.contains(box)).toBe(true);
+    });
+
+    it('resends the picked rows straight from the bar, without a dialog', async () => {
+      meetingService['resendMeetingInvites'] = vi.fn(() => of({ total: 2, sent: 2, failed: 0, failed_recipients: [] }));
+      await render();
+      check(all('meeting-details-guests-select')[1]);
+      check(all('meeting-details-guests-select')[2]);
+      await fixture.whenStable();
+
+      // The bar's "2 selected" carries the count, so the buttons stay short enough for a phone.
+      expect(query('meeting-details-guests-bulk-message')?.textContent?.trim()).toBe('Message');
+      expect(query('meeting-details-guests-bulk-resend')?.textContent?.trim()).toBe('Resend Invites');
+      query('meeting-details-guests-bulk-resend')?.querySelector('button')?.click();
+      await fixture.whenStable();
+      expect(openResend).not.toHaveBeenCalled();
+      expect(meetingService['resendMeetingInvites']).toHaveBeenCalledWith('synthetic-meeting', {
+        occurrence_id: null,
+        audience: { all: false, responses: [], committee_uids: [], registrant_uids: ['r-1', 'r-3'] },
+      });
+      expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Meeting invitation resent to 2 guests' });
+      expect(query('meeting-details-guests-bulk-bar')).toBeNull();
+    });
+
+    it('keeps the selection and explains a failed bar resend', async () => {
+      meetingService['resendMeetingInvites'] = vi.fn(() => throwError(() => new HttpErrorResponse({ status: 502 })));
+      await render();
+      check(all('meeting-details-guests-select')[1]);
+      await fixture.whenStable();
+
+      query('meeting-details-guests-bulk-resend')?.querySelector('button')?.click();
+      await fixture.whenStable();
+      expect(toastShow).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error', message: 'Error' }));
+      expect(query('meeting-details-guests-selected-count')?.textContent?.trim()).toBe('1 selected');
+    });
+
+    it('clears the selection with the icon button', async () => {
+      await render();
+      check(all('meeting-details-guests-select')[0]);
+      await fixture.whenStable();
+      const clear = query('meeting-details-guests-bulk-clear')?.querySelector('button');
+      expect(clear?.getAttribute('aria-label')).toBe('Clear selection');
+      clear?.click();
+      await fixture.whenStable();
+      expect(query('meeting-details-guests-bulk-bar')).toBeNull();
+    });
+
+    it('opens the dialogs for everyone from the guest actions menu', async () => {
       await render();
 
-      query('meeting-details-guests-message')?.querySelector('button')?.click();
-      query('meeting-details-guests-resend-invites')?.querySelector('button')?.click();
+      (await item('meeting-details-guests-message'))?.click();
+      (await item('meeting-details-guests-resend-invites'))?.click();
       expect(openMessage).toHaveBeenCalledWith(expect.objectContaining({ selectedRegistrantUids: [], onSent: undefined }));
       expect(openResend).toHaveBeenCalledWith(expect.objectContaining({ selectedRegistrantUids: [] }));
     });
@@ -1260,7 +1325,7 @@ describe('MeetingDetailsGuestsComponent', () => {
       arrange();
       await render();
 
-      expect(query('meeting-details-guests-message')).toBeNull();
+      expect(await item('meeting-details-guests-message')).toBeNull();
       expect(all('meeting-details-guests-select')).toHaveLength(0);
     });
   });
