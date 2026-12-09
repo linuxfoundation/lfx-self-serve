@@ -1027,6 +1027,33 @@ describe('ImplementationTabComponent linkedin ad variants', () => {
     expect(q(f, 'implementation-linkedin-budget-per-day')?.textContent).toContain('About $10 a day over 45 days.');
   });
 
+  // The clock (#6887 review): with the page left open, the minimum falls when the start buffer moves the flight's first day
+  // to tomorrow, at 23:50 UTC, without the form changing. The boundary itself is a table row in the helper's spec.
+  it('lowers the minimum when the flight loses its first day with the page left open', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      vi.setSystemTime(new Date('2099-01-01T23:45:00Z'));
+      const f = (await mount(null)).fixture;
+      const c = f.componentInstance as unknown as Internals & {
+        linkedInBudgetUsd: { set(v: number): void };
+        linkedInLifetimeBudget: { set(v: boolean): void };
+      };
+      c.campaignForm.controls['startDate'].setValue('2099-01-01');
+      c.campaignForm.controls['endDate'].setValue('2099-02-14');
+      c.linkedInLifetimeBudget.set(true);
+      c.linkedInBudgetUsd.set(440);
+      f.detectChanges();
+      expect(c.createBlockedReason()).toContain('LinkedIn needs at least $450 for a 45-day flight.');
+
+      vi.advanceTimersByTime(5 * 60 * 1000);
+      f.detectChanges();
+      expect(q(f, 'implementation-linkedin-budget-floor')).toBeNull();
+      expect(q(f, 'implementation-linkedin-budget-per-day')?.textContent).toContain('About $10 a day over 44 days.');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe('copy', () => {
     it('seeds one editable variant per brief variant and sends the brief copy untouched', async () => {
       const f = (await mount(null)).fixture;

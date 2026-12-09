@@ -565,6 +565,7 @@ import {
   linkedInAdFormatChoiceFrom,
   linkedInBudgetPlan,
   linkedInCreateRefusal,
+  linkedInNextFlightDayChangeMs,
   linkedInDailyCapError,
   linkedInDailyCapField,
   linkedInEffectiveAccount,
@@ -2556,6 +2557,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly linkedInLifetimeBudget = signal(false);
   /** The optional daily cap beside a lifetime budget (#5774). null is no cap; cleared when the lifetime budget is turned off. */
   protected readonly linkedInDailyCapUsd = signal<number | null>(null);
+  /** Now, as the LinkedIn budget plan reads it: refreshed whenever the flight's counted first day can change (#6880). */
+  private readonly linkedInFlightClockMs: Signal<number> = this.initLinkedInFlightClock();
   /** The LinkedIn budget over the flight (#6880): the per-day line under the budget, and LinkedIn's minimum, which holds Create. */
   protected readonly linkedInBudgetPlan = computed<LinkedInBudgetPlan>(() => {
     const { start, end } = this.googleBudgetInputs();
@@ -2565,7 +2568,7 @@ export class ImplementationTabComponent implements OnInit {
       dailyCapped: 'dailyCapUsd' in linkedInDailyCapField(this.linkedInDailyCapInput()),
       startDate: start,
       endDate: end,
-      nowMs: Date.now(),
+      nowMs: this.linkedInFlightClockMs(),
     });
   });
   /**
@@ -10480,6 +10483,30 @@ export class ImplementationTabComponent implements OnInit {
 
   private initLinkedInEffectiveAccount(): Signal<LinkedInCreateAccountOption | null> {
     return computed(() => linkedInEffectiveAccount(this.linkedInCreateAccount().account, this.linkedInChosenAccountId()));
+  }
+
+  /**
+   * A clock that ticks only at `linkedInNextFlightDayChangeMs`, the moments the LinkedIn flight's counted first day can
+   * change, so LinkedIn's minimum falls as the flight shortens with the page left open, without polling (#6880). Browser
+   * only: a server render reads the time once. The pending timer is cleared when the tab is destroyed.
+   */
+  private initLinkedInFlightClock(): Signal<number> {
+    const clock = signal(Date.now());
+    if (!isPlatformBrowser(this.platformId)) return clock.asReadonly();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = (): void => {
+      const now = Date.now();
+      timer = setTimeout(
+        () => {
+          clock.set(Date.now());
+          schedule();
+        },
+        Math.max(0, linkedInNextFlightDayChangeMs(now) - now)
+      );
+    };
+    schedule();
+    this.destroyRef.onDestroy(() => clearTimeout(timer));
+    return clock.asReadonly();
   }
 
   /** The inputs `linkedInDailyCapError` and `linkedInDailyCapField` read (#5774). */

@@ -3093,7 +3093,7 @@ export interface LinkedInBudgetPlan {
   minimumUsd: number;
   /** Why the budget is under `minimumUsd`, or `null`. */
   refusal: string | null;
-  /** The line under the budget, e.g. "About $10 a day over 45 days."; null without a flight. */
+  /** The line under the budget, e.g. "About $10 a day over 45 days."; null without a flight, or beside a daily cap, which sets the daily spend instead. */
   perDayLine: string | null;
 }
 

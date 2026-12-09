@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { linkedInBudgetPlan, linkedInFlightDays } from './campaign-linkedin-budget.utils';
+import { linkedInBudgetPlan, linkedInFlightDays, linkedInNextFlightDayChangeMs } from './campaign-linkedin-budget.utils';
 
 describe('linkedInFlightDays', () => {
   const now = Date.parse('2027-01-01T08:00:00Z');
@@ -70,8 +70,8 @@ describe('linkedInBudgetPlan', () => {
       'LinkedIn needs at least $3,340 for a 334-day flight. Raise the budget or shorten the flight.',
       'About $2.99 a day over 334 days.',
     ],
-    ['a daily cap leaves only the $100 lifetime minimum', 300, true, '2027-03-17', true, 100, null, 'About $6.67 a day over 45 days.'],
-    ['a capped budget under $100', 99, true, '2027-03-17', true, 100, 'LinkedIn needs at least $100 for a lifetime budget.', 'About $2.20 a day over 45 days.'],
+    ['a daily cap leaves only the $100 lifetime minimum, and no even-spread line', 300, true, '2027-03-17', true, 100, null, null],
+    ['a capped budget under $100', 99, true, '2027-03-17', true, 100, 'LinkedIn needs at least $100 for a lifetime budget.', null],
     ['a lifetime budget with no end date yet', 50, true, '', false, 100, 'LinkedIn needs at least $100 for a lifetime budget.', null],
     ['a daily budget at the $10 minimum', 10, false, '2027-02-01', false, 10, null, '$10 a day over 1 day, about $10 in total.'],
     [
@@ -92,5 +92,29 @@ describe('linkedInBudgetPlan', () => {
 
   it('checks the amount rounded to the cent, as campaign-service sends it', () => {
     expect(plan(449.996, true).refusal).toBeNull();
+  });
+});
+
+describe('linkedInNextFlightDayChangeMs', () => {
+  it.each([
+    ['mid-day: tonight at 23:50 UTC', '2027-01-01T12:00:00Z', '2027-01-01T23:50:00Z'],
+    ['just before the boundary', '2027-01-01T23:49:59.999Z', '2027-01-01T23:50:00Z'],
+    ['at the boundary: the next night', '2027-01-01T23:50:00Z', '2027-01-02T23:50:00Z'],
+    ['after the boundary, before midnight', '2027-01-01T23:55:00Z', '2027-01-02T23:50:00Z'],
+  ])('%s', (_name, now, want) => {
+    expect(linkedInNextFlightDayChangeMs(Date.parse(now))).toBe(Date.parse(want));
+  });
+
+  // The Greptile case on #6887: $440 over 1 Jan to 14 Feb is held at 23:45 UTC (45 days, $450), and allowed once the
+  // clock reaches the boundary this returns, where the start buffer moves the flight to 2 Jan (44 days, $440).
+  it('is when the minimum falls as the flight loses its first day', () => {
+    const at = (nowMs: number) =>
+      linkedInBudgetPlan({ budgetUsd: 440, lifetimeBudget: true, dailyCapped: false, startDate: '2027-01-01', endDate: '2027-02-14', nowMs });
+    const before = Date.parse('2027-01-01T23:45:00Z');
+    expect(at(before)).toMatchObject({ flightDays: 45, minimumUsd: 450 });
+    expect(at(before).refusal).not.toBeNull();
+    const next = linkedInNextFlightDayChangeMs(before);
+    expect(at(next - 1).flightDays).toBe(45);
+    expect(at(next)).toMatchObject({ flightDays: 44, minimumUsd: 440, refusal: null });
   });
 });

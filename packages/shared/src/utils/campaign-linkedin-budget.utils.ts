@@ -35,6 +35,16 @@ export function linkedInFlightDays(startDate: string, endDate: string, nowMs: nu
 }
 
 /**
+ * The next moment the day `linkedInFlightDays` counts the flight from can change: the UTC midnight minus campaign-service's
+ * 10-minute start buffer, strictly after `nowMs`. A start that has already begun counts from now plus the buffer, so the
+ * flight loses its first day there, and an end date can pass there too. The Implement tab refreshes its clock at this
+ * moment, so LinkedIn's minimum falls when the flight shortens without the operator touching the form (#6880).
+ */
+export function linkedInNextFlightDayChangeMs(nowMs: number): number {
+  return (Math.floor((nowMs + LINKEDIN_START_TIME_BUFFER_MS) / CAMPAIGN_DAY_MS) + 1) * CAMPAIGN_DAY_MS - LINKEDIN_START_TIME_BUFFER_MS;
+}
+
+/**
  * The LinkedIn budget's per-day figure and minimum, mirroring campaign-service, which checks the amount rounded to the
  * cent as it is sent:
  * - a daily budget needs LinkedIn's $10 (`linkedin.ValidateBudgetAmount`);
@@ -47,7 +57,10 @@ export function linkedInBudgetPlan(input: LinkedInBudgetPlanInput): LinkedInBudg
   const flightDays = linkedInFlightDays(input.startDate, input.endDate, input.nowMs);
   const usable = Number.isFinite(input.budgetUsd) && input.budgetUsd > 0;
   const rounded = usable ? roundUsdToCentsLikeGo(input.budgetUsd) : 0;
-  const perDayLine = usable && flightDays !== null ? linkedInPerDayLine(rounded, input.lifetimeBudget, flightDays) : null;
+  // A daily cap is what campaign-service sends LinkedIn as the campaign's daily budget, on a continuous schedule, so an
+  // even spread over the flight would claim more a day than the cap allows: no line then (#6887 review).
+  const capped = input.lifetimeBudget && input.dailyCapped;
+  const perDayLine = usable && flightDays !== null && !capped ? linkedInPerDayLine(rounded, input.lifetimeBudget, flightDays) : null;
 
   if (!input.lifetimeBudget) {
     const minimumUsd = LINKEDIN_MIN_DAILY_BUDGET_USD;
