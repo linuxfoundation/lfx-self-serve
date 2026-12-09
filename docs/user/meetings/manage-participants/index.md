@@ -98,7 +98,7 @@ Open the composer in any of these ways:
 
 The message is about the occurrence you came from, or the next one for a recurring meeting. In the composer:
 
-1. **Send to** shows who receives the message and how many people that is. Open the dropdown to choose **All guests**, guests **By response** (**Accepted**, **Maybe**, **Awaiting** or **Declined**), guests **By committee**, or, when you opened the composer from a selection, **Selected guests**. Groups combine, and a person on the list more than once gets one email. Guests without an email address are skipped, and the composer tells you how many.
+1. **Send to** shows who receives the message and how many people that is. Open the dropdown to choose **All guests**, guests **By response** (**Accepted**, **Maybe**, **Awaiting** or **Declined**, when the meeting collects responses), guests **By committee** (when guests were added from a committee), or, when you opened the composer from a selection, **Selected guests**. Groups combine, and a person on the list more than once gets one email. Guests without an email address are skipped, and the composer tells you how many.
 2. Edit the **Subject**. It starts as the meeting title and date.
 3. Write your **Message**. You can use bold, italic, links and bulleted lists. Every message also carries the meeting title, date and time, and a **Join meeting** button; guests see the time in the meeting's time zone and in UTC.
 4. Select **Send to N People**. It's available once you've written a message and sends straight away. Sending can't be undone. **Cancel** closes the composer.

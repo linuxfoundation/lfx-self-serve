@@ -13,6 +13,7 @@ import {
   MEETING_MESSAGE_EDITOR_TOOLBAR_BUTTONS,
   MEETING_MESSAGE_EMPTY_AUDIENCE,
   MEETING_MESSAGE_SUBJECT_MAX_LENGTH,
+  MEETING_MESSAGE_TOAST_STYLE_CLASS,
 } from '@lfx-one/shared/constants';
 import { Meeting, MeetingMessageAudience, MeetingOccurrence, SendMeetingMessageRequest, SendMeetingMessageResponse } from '@lfx-one/shared/interfaces';
 import {
@@ -232,7 +233,7 @@ export class MeetingMessageDrawerComponent {
         if (settle()) {
           this.onSent(response);
         } else {
-          this.messageService.add({ ...getMeetingMessageSendToast(response), life: 8000 });
+          this.messageService.add({ ...getMeetingMessageSendToast(response), life: 8000, styleClass: MEETING_MESSAGE_TOAST_STYLE_CLASS });
         }
       },
       error: (error: unknown) => {
@@ -244,6 +245,7 @@ export class MeetingMessageDrawerComponent {
           summary: isMeetingMessageOutcomeUnknown(status, http?.error?.code) ? 'Message may not have been sent' : "Message wasn't sent",
           detail: getMeetingMessageErrorText('message', status, http?.error?.code, extractFieldOrEnvelopeMessage(error, '')),
           life: 8000,
+          styleClass: MEETING_MESSAGE_TOAST_STYLE_CLASS,
         });
       },
     });
@@ -251,7 +253,7 @@ export class MeetingMessageDrawerComponent {
 
   /** Closes and clears the draft only when an email went out or may have; when every one was held back, the draft stays for another try. */
   private onSent(response: SendMeetingMessageResponse): void {
-    this.messageService.add({ ...getMeetingMessageSendToast(response), life: 8000 });
+    this.messageService.add({ ...getMeetingMessageSendToast(response), life: 8000, styleClass: MEETING_MESSAGE_TOAST_STYLE_CLASS });
     if (response.sent === 0 && response.uncertain === 0) return;
     if (response.sent > 0) this.sent.emit();
     this.form.reset({ subject: '', body: '' });

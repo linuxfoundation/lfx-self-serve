@@ -263,6 +263,20 @@ describe('MeetingMessageService', () => {
       });
     });
 
+    it('names a failed address once, even when the guest is invited directly and through a committee', async () => {
+      meetingService.getMeetingRegistrants.mockResolvedValue([
+        registrant('c1', { email: 'a@acme-motors.example', type: 'committee', committee_uid: 'tsc', first_name: 'Committee' }),
+        registrant('a'),
+        registrant('b'),
+      ]);
+      sendEmail.mockRejectedValueOnce(new MicroserviceError('rejected', 502, 'EMAIL_SEND_FAILED', {})).mockResolvedValue({ email_id: 'ok' });
+
+      const result = await service.sendMeetingMessage(req, 'meeting-1', message());
+
+      expect(result.failed).toBe(1);
+      expect(result.failed_recipients).toEqual([{ registrant_uid: 'a', name: 'A Example' }]);
+    });
+
     it('counts an email the service accepted without sending as filtered, not failed', async () => {
       meetingService.getMeetingRegistrants.mockResolvedValue([registrant('a'), registrant('b')]);
       sendEmail.mockResolvedValue({});

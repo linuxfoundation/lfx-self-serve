@@ -167,7 +167,10 @@ export class MeetingMessageService {
         if (request.test) {
           failedRecipients.push({ registrant_uid: '', name: organizerName });
         } else {
-          failedRecipients.push(...group.map((registrant) => ({ registrant_uid: registrant.uid, name: getMeetingMessageRecipientName(registrant) })));
+          // One name per failed address, so the names agree with `failed`: a guest invited directly and through a committee has
+          // a row for each. The direct row is named first.
+          const shown = group.find((registrant) => registrant.type !== 'committee') ?? group[0];
+          if (shown) failedRecipients.push({ registrant_uid: shown.uid, name: getMeetingMessageRecipientName(shown) });
         }
       }
 

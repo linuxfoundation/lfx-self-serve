@@ -112,7 +112,8 @@ describe('MeetingMessageDrawerComponent', () => {
       body_html: '<p>Agenda moved</p>',
       include_meeting_details: true,
     });
-    expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: 'Message sent to 3 guests.' }));
+    // Masked in Session Replay: a partial result names guests, and the toast renders outside the drawer.
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: 'Message sent to 3 guests.', styleClass: 'dd-privacy-mask' }));
     expect(sent).toHaveBeenCalled();
     expect(component.visible()).toBe(false);
   });

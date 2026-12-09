@@ -332,10 +332,9 @@ export class MeetingRegistrantsDisplayComponent {
   protected readonly canMessageGuests: Signal<boolean> = computed(
     () => this.showAddRegistrant() && canMessageMeetingGuests(this.meeting() as Meeting, this.occurrence(), !this.pastMeeting())
   );
-  /** Guests picked with the row checkboxes; cleared when the filters, the date or the drawer change. */
   /**
-   * A selection belongs to the rows on screen: new filters, another date or a closed drawer start over. Meeting, past flag and
-   * date come as one string, so a refreshed but identical meeting object keeps the selection.
+   * Guests picked with the row checkboxes. A selection belongs to the rows on screen: new filters, another date or a closed drawer
+   * start over. Meeting, past flag and date come as one string, so a refreshed but identical meeting object keeps the selection.
    */
   protected readonly selectedGuestUids: WritableSignal<ReadonlySet<string>> = linkedSignal<string, ReadonlySet<string>>({
     source: () =>
@@ -665,7 +664,7 @@ export class MeetingRegistrantsDisplayComponent {
     this.messageDrawerVisible.set(true);
   }
 
-  /** Opens the bulk resend for the picked guests, or for everyone awaiting a response when `selectedOnly` is false. */
+  /** Opens the bulk resend for the picked guests, or for all guests when `selectedOnly` is false. */
   protected openResendInvites(selectedOnly: boolean): void {
     this.drawerGuestUids.set(selectedOnly ? [...this.selectedGuestUids()] : []);
     this.resendDialogVisible.set(true);

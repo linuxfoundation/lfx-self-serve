@@ -86,6 +86,7 @@
             placeholder="Write your message"
             [toolbarButtons]="toolbarButtons"
             [readonly]="sending()"
+            [attr.inert]="sending() ? '' : null"
             [editorStyle]="{ minHeight: '200px' }"
             [ariaLabelledBy]="'meeting-message-body-label-' + meeting().id"
             dataTest="meeting-message-body" />

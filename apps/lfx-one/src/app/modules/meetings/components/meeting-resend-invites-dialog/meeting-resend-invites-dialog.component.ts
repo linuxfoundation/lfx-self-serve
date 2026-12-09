@@ -5,7 +5,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, input, model, output, Signal, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
-import { MEETING_MESSAGE_EMPTY_AUDIENCE } from '@lfx-one/shared/constants';
+import { MEETING_MESSAGE_EMPTY_AUDIENCE, MEETING_MESSAGE_TOAST_STYLE_CLASS } from '@lfx-one/shared/constants';
 import { Meeting, MeetingMessageAudience, MeetingOccurrence, ResendMeetingInvitesResponse } from '@lfx-one/shared/interfaces';
 import {
   getMeetingInviteResendToast,
@@ -95,9 +95,12 @@ export class MeetingResendInvitesDialogComponent {
     this.sending.set(true);
     this.meetingService.resendMeetingInvites(this.meeting().id, { occurrence_id: this.occurrenceId(), audience: this.audience() }).subscribe({
       next: (response: ResendMeetingInvitesResponse) => {
-        this.messageService.add({ ...getMeetingInviteResendToast(response), life: 8000 });
+        this.messageService.add({ ...getMeetingInviteResendToast(response), life: 8000, styleClass: MEETING_MESSAGE_TOAST_STYLE_CLASS });
         if (!settle()) return;
-        this.resent.emit();
+        // Like the message composer: stays open only when none can have gone out, and clears the guest selection only once an
+        // invitation was confirmed resent.
+        if (response.sent === 0 && response.uncertain === 0) return;
+        if (response.sent > 0) this.resent.emit();
         this.visible.set(false);
       },
       error: (error: unknown) => {
@@ -109,6 +112,7 @@ export class MeetingResendInvitesDialogComponent {
           summary: isMeetingMessageOutcomeUnknown(status, http?.error?.code) ? 'Invites may not have been resent' : "Invites weren't resent",
           detail: getMeetingMessageErrorText('resend', status, http?.error?.code, extractFieldOrEnvelopeMessage(error, '')),
           life: 8000,
+          styleClass: MEETING_MESSAGE_TOAST_STYLE_CLASS,
         });
       },
     });

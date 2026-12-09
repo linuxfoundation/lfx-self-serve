@@ -83,6 +83,31 @@ describe('MeetingResendInvitesDialogComponent', () => {
     expect(component.visible()).toBe(false);
   });
 
+  it('closes without clearing the selection when the resend may not have gone out', async () => {
+    const { component, add, resent } = await mount({
+      resend: vi.fn().mockReturnValue(of({ total: 2, sent: 0, failed: 0, uncertain: 2, failed_recipients: [] })),
+    });
+
+    component.onResend();
+
+    expect(add).toHaveBeenCalled();
+    expect(resent).not.toHaveBeenCalled();
+    expect(component.visible()).toBe(false);
+  });
+
+  it('stays open, with the selection, when no invitation could be resent', async () => {
+    const { component, add, resent } = await mount({
+      resend: vi.fn().mockReturnValue(of({ total: 2, sent: 0, failed: 2, uncertain: 0, failed_recipients: [] })),
+    });
+
+    component.onResend();
+
+    expect(add).toHaveBeenCalled();
+    expect(resent).not.toHaveBeenCalled();
+    expect(component.visible()).toBe(true);
+    expect(component.sending()).toBe(false);
+  });
+
   it('lets a reply to a resend from an earlier opening report its outcome without closing the new one', async () => {
     const reply = new Subject<ResendMeetingInvitesResponse>();
     const { fixture, component, add, resent } = await mount({ resend: vi.fn().mockReturnValue(reply) });

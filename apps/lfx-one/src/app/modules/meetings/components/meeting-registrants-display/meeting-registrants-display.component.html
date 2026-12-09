@@ -521,14 +521,15 @@
         <!-- Bulk actions for the selected guests: fixed to the bottom of the viewport over this list, overlaying the rows.
              The spacer keeps the last rows reachable above it. -->
         @if (canMessageGuests() && selectedGuestUids().size > 0) {
-          <div class="col-span-2 h-16" aria-hidden="true"></div>
+          <!-- Taller on phones, where the bar can wrap onto two lines. -->
+          <div class="col-span-2 h-28 sm:h-16" aria-hidden="true"></div>
           <div
             class="pointer-events-none fixed bottom-6 z-[1200] flex justify-center px-4"
             [style.left.px]="bulkBarFrame()?.left ?? 0"
             [style.width.px]="bulkBarFrame()?.width ?? null"
             [class.invisible]="!bulkBarFrame()">
             <div
-              class="pointer-events-auto flex max-w-full items-center gap-2 whitespace-nowrap rounded-xl border border-gray-200 bg-gray-50 py-1.5 pl-4 pr-1.5 shadow-lg"
+              class="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-gray-200 bg-gray-50 py-1.5 pl-4 pr-1.5 shadow-lg"
               role="region"
               aria-label="Selected guests"
               data-testid="registrants-bulk-bar">

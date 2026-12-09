@@ -248,6 +248,9 @@ describe('result toasts', () => {
     expect(isMeetingMessageOutcomeUnknown(0)).toBe(true);
     expect(isMeetingMessageOutcomeUnknown(504)).toBe(true);
     expect(isMeetingMessageOutcomeUnknown(502, 'MEETING_MESSAGE_SEND_FAILED')).toBe(false);
+    // Failed before any email went out, so a retry is safe.
+    expect(isMeetingMessageOutcomeUnknown(503, 'MEETING_MESSAGE_PRECHECK_FAILED')).toBe(false);
+    expect(getMeetingMessageErrorText('message', 503, 'MEETING_MESSAGE_PRECHECK_FAILED')).toBe('Nothing was sent. Try again in a moment.');
     expect(isMeetingMessageOutcomeUnknown(400)).toBe(false);
   });
 

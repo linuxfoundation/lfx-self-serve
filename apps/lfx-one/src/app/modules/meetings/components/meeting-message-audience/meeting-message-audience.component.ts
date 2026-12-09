@@ -24,7 +24,7 @@ import {
 } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
-import { PopoverModule } from 'primeng/popover';
+import { Popover, PopoverModule } from 'primeng/popover';
 import { catchError, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
 
 /**
@@ -59,6 +59,9 @@ export class MeetingMessageAudienceComponent {
   // === Writable Signals ===
   private readonly reload = signal(0);
   private readonly toggleButton = viewChild<ElementRef<HTMLButtonElement>>('toggleButton');
+  private readonly panel = viewChild<Popover>('panel');
+  /** Whether the dropdown is open, for `aria-expanded`: PrimeNG's own flag is a plain field, which zoneless change detection does not track. */
+  protected readonly panelOpen = signal(false);
 
   // === Computed Signals ===
   public readonly responsesEnabled: Signal<boolean> = computed(() => isMeetingInviteResponsesEnabled(this.meeting()));
@@ -96,9 +99,24 @@ export class MeetingMessageAudienceComponent {
   }
 
   // === Protected Methods ===
+  protected onPanelShow(): void {
+    this.panelOpen.set(true);
+  }
+
   /** The dropdown hands focus back to its trigger when it closes. */
   protected onPanelHide(): void {
+    this.panelOpen.set(false);
     this.toggleButton()?.nativeElement.focus();
+  }
+
+  /**
+   * Escape closes only the dropdown. It is appended to the body, outside the drawer or dialog that stops Escape, so it stops the
+   * key here: otherwise the guest list drawer underneath, which closes on any Escape that reaches the document, would close too.
+   */
+  protected onPanelEscape(event: Event): void {
+    event.preventDefault();
+    event.stopPropagation();
+    this.panel()?.hide();
   }
 
   protected setAll(checked: boolean): void {

@@ -19,3 +19,9 @@ export const MEETING_MESSAGE_FAILED_NAMES_SHOWN = 3;
 
 /** Shown when the message or resend rate limiter answers 429. */
 export const MEETING_MESSAGE_RATE_LIMITED_TEXT = "You've sent several messages recently. Try again later.";
+
+/**
+ * Class for the send and resend result toasts: Datadog Session Replay masks it like `data-dd-privacy="mask"`. They can name the
+ * guests an email failed for, and render in the app's global toast, outside the drawer's and dialog's masked overlays.
+ */
+export const MEETING_MESSAGE_TOAST_STYLE_CLASS = 'dd-privacy-mask';

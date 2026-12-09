@@ -24,6 +24,18 @@ class AudienceStateComponent extends MeetingMessageAudienceComponent {
   public committee(uid: string, checked: boolean): void {
     this.setCommittee(uid, checked);
   }
+  public shown(): void {
+    this.onPanelShow();
+  }
+  public hidden(): void {
+    this.onPanelHide();
+  }
+  public escape(event: Event): void {
+    this.onPanelEscape(event);
+  }
+  public expanded(): boolean {
+    return this.panelOpen();
+  }
 }
 
 const MEETING = {
@@ -96,6 +108,26 @@ describe('MeetingMessageAudienceComponent', () => {
     component.committee('tsc', false);
     expect(component.audience().committee_uids).toEqual([]);
     expect(component.recipientCount()).toBe(0);
+  });
+
+  it('tracks whether the dropdown is open for aria-expanded', async () => {
+    const { component } = await mount();
+    expect(component.expanded()).toBe(false);
+    component.shown();
+    expect(component.expanded()).toBe(true);
+    component.hidden();
+    expect(component.expanded()).toBe(false);
+  });
+
+  it('keeps Escape in the dropdown from reaching the guest list drawer underneath', async () => {
+    const { component } = await mount();
+    const event = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+    const stop = vi.spyOn(event, 'stopPropagation');
+
+    component.escape(event);
+
+    expect(stop).toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it('reports loading, then a failure that can be retried', async () => {

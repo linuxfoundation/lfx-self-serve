@@ -4,6 +4,7 @@
 import {
   MEETING_INVITE_RESEND_FAILED,
   MEETING_MESSAGE_OCCURRENCE_CANCELLED,
+  MEETING_MESSAGE_PRECHECK_FAILED,
   MEETING_MESSAGE_SEND_FAILED,
   MEETING_MESSAGE_SUBJECT_MAX_LENGTH,
 } from '../constants/meeting-message.constants';
@@ -247,7 +248,8 @@ export function getMeetingInviteResendToast(response: ResendMeetingInvitesRespon
  * other than the BFF's own "none went out" codes. Retrying then risks a second copy.
  */
 export function isMeetingMessageOutcomeUnknown(status: number, code?: string | null): boolean {
-  if (code === MEETING_MESSAGE_SEND_FAILED || code === MEETING_INVITE_RESEND_FAILED) return false;
+  // The BFF's own codes for a request that failed before any email went out: retrying is safe.
+  if (code === MEETING_MESSAGE_SEND_FAILED || code === MEETING_INVITE_RESEND_FAILED || code === MEETING_MESSAGE_PRECHECK_FAILED) return false;
   return status === 0 || status >= 500;
 }
 
