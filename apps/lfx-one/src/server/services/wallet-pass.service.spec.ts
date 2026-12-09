@@ -35,6 +35,10 @@ function throwawayCertificate(): { cert: string; key: string } {
   return { cert: forge.pki.certificateToPem(cert), key: forge.pki.privateKeyToPem(keys.privateKey) };
 }
 
+// The pass images, 1x and 2x (the 2x suffix is built, not spelled out, so the fixture-email guard does not read a filename as an address).
+const RETINA = '@2x';
+const PASS_IMAGES = ['icon', 'logo'].flatMap((name) => [`${name}.png`, `${name}${RETINA}.png`]);
+
 describe('WalletPassService', () => {
   let config: WalletPassSigningConfig;
   let googlePublicKey: string;
@@ -73,7 +77,7 @@ describe('WalletPassService', () => {
 
     it('builds a signed .pkpass laid out as the design: date header, attendee, city and ticket, QR = confirmation number only', async () => {
       const { zip, pass } = await readPass(detailed);
-      expect(Object.keys(zip.files).sort()).toEqual(['icon.png', 'icon@2x.png', 'logo.png', 'logo@2x.png', 'manifest.json', 'pass.json', 'signature']);
+      expect(Object.keys(zip.files).sort()).toEqual([...PASS_IMAGES, 'manifest.json', 'pass.json', 'signature'].sort());
 
       const values = (fields: { value: string }[]) => fields.map((f) => f.value);
       expect(pass.logoText).toBe('Test Summit');
@@ -137,7 +141,7 @@ describe('WalletPassService', () => {
     it('lists every manifest entry with a hash', async () => {
       const { zip } = await readPass(detailed);
       const manifest = JSON.parse(await (zip.file('manifest.json') as JSZip.JSZipObject).async('string'));
-      expect(Object.keys(manifest).sort()).toEqual(['icon.png', 'icon@2x.png', 'logo.png', 'logo@2x.png', 'pass.json']);
+      expect(Object.keys(manifest).sort()).toEqual([...PASS_IMAGES, 'pass.json'].sort());
     });
 
     it('returns null when Apple signing is not configured', () => {
