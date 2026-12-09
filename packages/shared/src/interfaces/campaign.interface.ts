@@ -2130,6 +2130,8 @@ export interface CampaignImplementationDraft {
    * an absent field and an empty list agree, and neither is a silent change of target.
    */
   googleGeoTargets?: string[];
+  /** Demand Gen's own countries (#6899); `null` or absent while "Use different countries for Demand Gen" is off. */
+  googleDemandGenGeoTargets?: string[] | null;
   /**
    * Google's postal-code targets, as the raw geo target constant ids the operator typed.
    *

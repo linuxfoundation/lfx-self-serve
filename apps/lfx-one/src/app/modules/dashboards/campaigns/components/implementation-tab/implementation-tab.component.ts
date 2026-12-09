@@ -740,6 +740,9 @@ import {
   googleBriefBiddingSeed,
   googleBriefChannelSeed,
   googleBriefGeoSeed,
+  googleChannelCountryTargets,
+  googleDemandGenCountries,
+  googleGeoListWith,
   googleCreateCapabilityBlock,
   redditCreateCapabilityBlock,
   redditBriefBudgetSeed,
@@ -2974,6 +2977,12 @@ export class ImplementationTabComponent implements OnInit {
    * a postal code or radius target will be sent, which {@link googleEffectiveGeoTargets} explains.
    */
   protected readonly googleGeoTargets = signal<string[]>([]);
+  /**
+   * Demand Gen's own countries, or `null` while "Use different countries for Demand Gen" is off (#6899, A4). Applies
+   * only while Search and Demand Gen are both ticked ({@link googleDemandGenCountryTargets}); empty falls back to the
+   * event country, as {@link googleGeoTargets} does.
+   */
+  protected readonly googleDemandGenGeoTargets = signal<string[] | null>(null);
   protected readonly googleMaxGeoTargets = GOOGLE_ADS_MAX_GEO_TARGETS;
   /**
    * The country codes Google Ads can actually target on this path, offered as a closed list.
@@ -3683,7 +3692,7 @@ export class ImplementationTabComponent implements OnInit {
    * BFF's own guard names the country in the error instead.
    */
   protected readonly googleEffectiveGeoTargets = computed<string[]>(() => {
-    const chips = this.googleGeoTargets();
+    const chips = this.googleChannelCountries();
     const postal = this.googleDispatchedPostalGeoTargets();
     // Countries first, then postal-code ids, in the ONE list upstream reads both spellings from.
     if (chips.length > 0 || postal.length > 0) return [...chips, ...postal];
@@ -3701,7 +3710,35 @@ export class ImplementationTabComponent implements OnInit {
    * targeted while the request carries only postal codes.
    */
   protected readonly googleGeoUsesEventCountry = computed(
-    () => this.googleGeoTargets().length === 0 && this.googleDispatchedPostalGeoTargets().length === 0 && this.googleDispatchedProximityTargets().length === 0
+    () =>
+      this.googleChannelCountries().length === 0 && this.googleDispatchedPostalGeoTargets().length === 0 && this.googleDispatchedProximityTargets().length === 0
+  );
+
+  /**
+   * Whether the Google section offers Demand Gen its own countries (#6899): Search and Demand Gen both ticked. Read
+   * from the form, not `selectedGoogleChannels`, which answers one channel during a per-channel build.
+   */
+  protected readonly googleDemandGenOwnCountriesOffered = computed(() => {
+    const ticked = this.googleSearchAndDemandGenTicked();
+    return ticked.search && ticked.demandGen;
+  });
+
+  /** Demand Gen's own countries while they apply, else `null` (`googleDemandGenCountries`, #6899). */
+  protected readonly googleDemandGenCountryTargets = computed(() => {
+    const ticked = this.googleSearchAndDemandGenTicked();
+    return googleDemandGenCountries(this.googleDemandGenGeoTargets(), ticked.search, ticked.demandGen);
+  });
+
+  /** Whether Search and Demand Gen are ticked, Demand Gen capability-gated as `selectedGoogleChannels` gates it. */
+  private readonly googleSearchAndDemandGenTicked = computed(() => {
+    void this.campaignFormRevision();
+    const form = this.campaignForm.getRawValue();
+    return { search: form.includeSearch, demandGen: this.demandGenAvailable() && form.includeDemandGen };
+  });
+
+  /** The countries the channel being built sends: Demand Gen's own on Demand Gen, else the main list (#6899). */
+  private readonly googleChannelCountries = computed(() =>
+    googleChannelCountryTargets(this.googleChannelOverride(), this.googleGeoTargets(), this.googleDemandGenCountryTargets())
   );
 
   /**
@@ -7693,6 +7730,31 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** Turn Demand Gen's own countries on, starting from a copy of the main list, or off (#6899). */
+  protected onGoogleDemandGenOwnCountriesToggle(event: Event): void {
+    const on = (event.target as HTMLInputElement).checked;
+    this.googleDemandGenGeoTargets.set(on ? [...this.googleGeoTargets()] : null);
+    this.emitDraft();
+  }
+
+  protected onGoogleDemandGenGeoTargetAdd(event: Event): void {
+    const select = event.target as HTMLSelectElement;
+    const own = this.googleDemandGenGeoTargets();
+    if (own !== null) {
+      const next = googleGeoListWith(own, select.value, this.googleDispatchedPostalGeoTargets().length, GOOGLE_ADS_MAX_GEO_TARGETS);
+      if (next !== own) {
+        this.googleDemandGenGeoTargets.set([...next]);
+        this.emitDraft();
+      }
+    }
+    select.value = '';
+  }
+
+  protected removeGoogleDemandGenGeoTarget(index: number): void {
+    this.googleDemandGenGeoTargets.update((targets) => (targets === null ? null : targets.filter((_, i) => i !== index)));
+    this.emitDraft();
+  }
+
   /**
    * Add one postal-code target, reporting whether it was actually added.
    *
@@ -11005,6 +11067,10 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.googleGeoTargets !== undefined) {
       this.googleGeoTargets.set([...draft.googleGeoTargets]);
     }
+    // Same rule; `null` is the option off (#6899).
+    if (draft.googleDemandGenGeoTargets !== undefined) {
+      this.googleDemandGenGeoTargets.set(draft.googleDemandGenGeoTargets === null ? null : [...draft.googleDemandGenGeoTargets]);
+    }
     // Copied on the same rule, and restored whatever the capability is: the section and the request
     // both gate on `googlePostalGeoAvailable`, so a list restored on the legacy road is held, not sent.
     if (draft.googlePostalGeoTargets !== undefined) {
@@ -11665,6 +11731,7 @@ export class ImplementationTabComponent implements OnInit {
       googleImageUploadFailedSlot: this.googleImageUploadFailedBriefId() ? this.googleImageUploadSlot() : '',
       // Spread, not referenced, for the same reason the Meta and Microsoft geo lists below are.
       googleGeoTargets: [...this.googleGeoTargets()],
+      googleDemandGenGeoTargets: this.googleDemandGenGeoTargets()?.slice() ?? null,
       googlePostalGeoTargets: [...this.googlePostalGeoTargets()],
       // Copied, as the list is. Pruned by `removeGooglePostalGeoTarget`, so it names held ids only.
       googlePostalGeoLabels: { ...this.googlePostalGeoLabels() },
@@ -12271,6 +12338,7 @@ export class ImplementationTabComponent implements OnInit {
     this.displayInterestSearchForm.reset();
     this.displayInterestQuery.set('');
     this.googleGeoTargets.set([]);
+    this.googleDemandGenGeoTargets.set(null);
     this.googlePostalGeoTargets.set([]);
     this.googlePostalGeoLabels.set({});
     this.googleProximityTargets.set([]);
@@ -13366,7 +13434,9 @@ export class ImplementationTabComponent implements OnInit {
   private initGoogleExcludedGeoTargetsError(): Signal<string | null> {
     return computed(() => {
       if (!this.googleExcludedGeoTargetsAvailable()) return null;
-      return googleExcludedGeoListRefusal(googleUpperCodeList(this.googleExcludedGeoTargets()), googleUpperCodeList(this.googleEffectiveGeoTargets()));
+      // Demand Gen's own countries too (#6899): the exclusions go to both campaigns, so a clash with either is refused here.
+      const targeted = [...this.googleEffectiveGeoTargets(), ...(this.googleDemandGenCountryTargets() ?? [])];
+      return googleExcludedGeoListRefusal(googleUpperCodeList(this.googleExcludedGeoTargets()), googleUpperCodeList(targeted));
     });
   }
 

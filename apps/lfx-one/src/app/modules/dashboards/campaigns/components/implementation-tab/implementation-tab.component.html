@@ -854,6 +854,66 @@
           }
 
           <!--
+            Demand Gen's own countries (#6899, the reviewer's A4), offered while Search and Demand Gen are both ticked.
+            Off, both campaigns take the list above; on, the list above is Search's and Demand Gen takes this one,
+            starting from a copy. Either list left empty falls back to the event country.
+          -->
+          @if (googleDemandGenOwnCountriesOffered()) {
+            <div class="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-4" data-testid="implementation-google-demand-gen-geo">
+              <label class="flex items-center gap-2 text-xs font-medium text-gray-700">
+                <input
+                  type="checkbox"
+                  [checked]="googleDemandGenGeoTargets() !== null"
+                  (change)="onGoogleDemandGenOwnCountriesToggle($event)"
+                  data-testid="implementation-google-demand-gen-geo-toggle"
+                  class="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
+                Use different countries for Demand Gen
+              </label>
+              @if (googleDemandGenGeoTargets(); as own) {
+                <span class="text-xs text-gray-500" data-testid="implementation-google-demand-gen-geo-note">
+                  The countries above now apply to Search only. Demand Gen targets these.
+                </span>
+                <div class="flex flex-wrap items-center gap-2">
+                  @for (geo of own; track geo; let i = $index) {
+                    <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
+                      {{ geo }}
+                      <button
+                        type="button"
+                        (click)="removeGoogleDemandGenGeoTarget(i)"
+                        class="ml-0.5 text-blue-600 hover:text-blue-800"
+                        [attr.aria-label]="'Remove ' + geo + ' from Demand Gen'"
+                        [attr.data-testid]="'implementation-google-demand-gen-geo-remove-' + geo">
+                        <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
+                      </button>
+                    </span>
+                  }
+                  <select
+                    (change)="onGoogleDemandGenGeoTargetAdd($event)"
+                    aria-label="Add a Demand Gen country"
+                    class="rounded-md border border-dashed border-blue-300 bg-white px-2 py-1 text-xs text-blue-600"
+                    data-testid="implementation-google-demand-gen-geo-add">
+                    <option value="">+ Add country</option>
+                    @for (code of googleGeoOptions; track code) {
+                      <option [value]="code">{{ code }}</option>
+                    }
+                  </select>
+                </div>
+                @if (own.length === 0) {
+                  @if (googleGeoFallbackCode() !== '') {
+                    <span class="text-xs text-gray-500" data-testid="implementation-google-demand-gen-geo-default">
+                      No countries added — Demand Gen targets {{ googleGeoFallbackCode() }}, the event country.
+                    </span>
+                  } @else {
+                    <p role="alert" class="text-xs text-red-600" data-testid="implementation-google-demand-gen-geo-none">
+                      Add at least one country for Demand Gen — the event country is blank.
+                    </p>
+                  }
+                }
+              }
+            </div>
+          }
+
+          <!--
             Postal-code targets, as Google geo target constant ids.
 
             Ids, not postal codes, because that is all the wire takes: upstream reads a numeric
