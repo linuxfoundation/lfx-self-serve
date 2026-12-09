@@ -4,7 +4,7 @@ description: How to invite guests, add a group, resend invitations, remove peopl
 audience: [all]
 product_area: Meetings
 tags: [meetings, participants, guests, invite, registrants, groups, resend invite, add myself, message guests]
-last_updated: 2026-12-08
+last_updated: 2026-12-09
 intercom_collection: Meetings
 ---
 
@@ -108,29 +108,29 @@ The redesigned Meetings view is in preview and isn't available to everyone yet. 
 
 Open them from:
 
-- the **⋯** menu on a meeting in the list (**Message Guests…** and **Resend Invites…**);
+- the **⋯** menu on a meeting in the list (**Message guests** and **Resend Invites**);
 - the **⋯** menu at the top of the meeting's details;
-- the **Guests** tab of the meeting's details, with **Message Guests** and **Resend Invites**.
+- the **Guests** tab of the meeting's details, in the **⋯** menu next to **Filters**, which also holds **Add Guests** and **Add myself**.
+
+Each opens in a dialog about the date you opened it from: for a recurring meeting, open it from that date's row or details.
 
 ### Choose who gets it
 
-For a recurring meeting, the date at the top says which occurrence the message is about. Select it to pick another upcoming date. The **To** chip shows who gets the email and how many people that is. Select it to choose **All guests**, or any mix of guests **By response** (**Accepted**, **Maybe**, **Awaiting**, **Declined**) and **By committee**. Everyone in any of the groups you tick gets one email, even if they belong to several groups. Guests without an email address are skipped, and the drawer tells you how many.
+The **To** field (**Send to** in **Resend Invites**) shows who gets the email and how many people that is. Select it to choose **All guests**, or tick any mix of guests **By response** (**Accepted**, **Maybe**, **Awaiting**, **Declined**) and **By committee**. Everyone in any of the groups you tick gets one email, even if they belong to several groups. Guests without an email address are skipped, and the dialog tells you how many.
 
-To pick people yourself, tick the box next to each guest in the **Guests** tab, or the **Select all** box to pick every guest that matches your search and filters. A bar shows how many you picked, with **Message**, **Resend Invite** and **Clear**. The drawer then starts with **Selected guests**. Changing the search, the filters or the date clears your picks.
+To pick people yourself, tick the box next to each guest in the **Guests** tab, or the box left of the search to pick every guest that matches your search and filters. A bar at the bottom of the list shows how many you picked. **Message** opens **Message guests** with **Selected guests** already chosen. **Resend Invites** resends their original invitation straight away, with no dialog. The **×** clears your picks, as does changing the search, the filters or the date.
 
 ### Send a message
 
-**Message guests** shows who it's from (your name via LFX, with replies going to your email address), a **Subject** filled in with the meeting title and date, and the **Message**. Leave **Include meeting details** on to add the meeting title, date and time, and a **Join meeting** button under your message. The email shows the time in the meeting's time zone and in UTC.
+**Message guests** shows who it's from (your name via LFX, with replies going to your email address), a **Subject** filled in with the meeting title and date, and the **Message**. Every message also carries the meeting title, date and time, and a **Join meeting** button under your text. The email shows the time in the meeting's time zone and in UTC.
 
-- **Send Test to Me** sends one copy to your own email address first.
-- **Preview** shows the email as guests will get it. **Back to Edit** returns to the draft.
-- **Send to N People** asks you to confirm, then sends each guest their own email. This can't be undone.
+**Send to N People** is available once you've written a message. It sends straight away, each guest getting their own email, and can't be undone. **Cancel** closes the dialog.
 
-A message tells you how many guests it reached. If some emails couldn't be sent, it names up to three of those guests. If you close the drawer with a draft, you're asked whether to discard it.
+A message tells you how many guests it reached. If some emails couldn't be sent, it names up to three of those guests. If you close the dialog with a draft, you're asked whether to discard it.
 
 ### Resend invitations in bulk
 
-**Resend invite** starts with the guests who haven't answered yet (everyone, when the meeting doesn't collect RSVPs). **Resend Invite to N People** sends them the original invitation again. You can't add a note to it yet.
+**Resend Invites** starts with all guests. Change who gets it with the **Send to** field, then select **Resend to N People** to send them the original invitation again. You can't add a note to it.
 
 ## Recurring meetings
 
