@@ -1358,6 +1358,38 @@ describe('MeetingDetailsGuestsComponent', () => {
       expect(query('meeting-details-guests-bulk-bar')).not.toBeNull();
     });
 
+    it('frees the bar when the drawer moves to another meeting mid-resend, and names the meeting in the late result', async () => {
+      const reply = new Subject<{ total: number; sent: number; failed: number; uncertain: number; failed_recipients: [] }>();
+      meetingService['resendMeetingInvites'] = vi.fn(() => reply);
+      current.set(meeting({ title: 'Board sync' }));
+      await render();
+      check(all('meeting-details-guests-select')[1]);
+      await fixture.whenStable();
+      query('meeting-details-guests-bulk-resend')?.querySelector('button')?.click();
+
+      current.set(meeting({ id: 'other-meeting', title: 'Other' }));
+      await fixture.whenStable();
+      check(all('meeting-details-guests-select')[0]);
+      await fixture.whenStable();
+      expect(query('meeting-details-guests-bulk-resend')?.querySelector('button')?.getAttribute('aria-busy')).toBeNull();
+      expect(query('meeting-details-guests-bulk-clear')?.querySelector('button')?.disabled).toBe(false);
+
+      reply.next({ total: 1, sent: 1, failed: 0, uncertain: 0, failed_recipients: [] });
+      reply.complete();
+      expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Board sync: Meeting invitation resent to 1 guest' });
+    });
+
+    it('starts a new selection when the drawer moves to another one-time meeting', async () => {
+      await render();
+      check(all('meeting-details-guests-select')[0]);
+      await fixture.whenStable();
+      expect(query('meeting-details-guests-bulk-bar')).not.toBeNull();
+
+      current.set(meeting({ id: 'other-meeting' }));
+      await fixture.whenStable();
+      expect(query('meeting-details-guests-bulk-bar')).toBeNull();
+    });
+
     it('leaves a selection changed while a bar resend runs alone when the reply comes in', async () => {
       const reply = new Subject<{ total: number; sent: number; failed: number; uncertain: number; failed_recipients: [] }>();
       meetingService['resendMeetingInvites'] = vi.fn(() => reply);

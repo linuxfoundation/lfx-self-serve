@@ -15,10 +15,11 @@
     data-testid="meeting-message-close" />
   <lfx-meeting-dialog-context [row]="state.data.row" [origin]="state.data.origin" data-testid="meeting-message-context" />
 
-  <!-- To, Subject and Message share the meeting composer's field labels; To keeps a compact dropdown beside its label. -->
-  <lfx-meeting-message-audience label="To" compact />
+  <!-- To, Subject and Message share the meeting composer's field labels; To keeps a compact dropdown beside its label. All three are
+       inert while the send runs: the request already holds the draft, and anything typed meanwhile would be lost when it closes. -->
+  <lfx-meeting-message-audience label="To" compact [attr.inert]="sending() ? '' : null" />
 
-  <div class="flex flex-col gap-[8px]" data-dd-action-name="Message subject">
+  <div class="flex flex-col gap-[8px]" data-dd-action-name="Message subject" [attr.inert]="sending() ? '' : null">
     <span class="text-sm font-medium text-gray-900" aria-hidden="true">Subject</span>
     <lfx-ui-input
       ariaLabel="Subject"
@@ -30,7 +31,7 @@
       data-testid="meeting-message-subject" />
   </div>
 
-  <div class="flex flex-col gap-[8px]" data-dd-action-name="Message body">
+  <div class="flex flex-col gap-[8px]" data-dd-action-name="Message body" [attr.inert]="sending() ? '' : null">
     <span class="text-sm font-medium text-gray-900" id="meeting-message-body-label">Message</span>
     <!-- Rounded like the Subject field and the To dropdown. -->
     <lfx-rich-editor

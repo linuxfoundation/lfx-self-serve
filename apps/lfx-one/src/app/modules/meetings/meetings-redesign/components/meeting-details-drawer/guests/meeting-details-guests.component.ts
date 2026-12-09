@@ -163,8 +163,8 @@ export class MeetingDetailsGuestsComponent {
   /** The toolbar is stuck under the drawer header, so the rows scroll under its fade. */
   protected readonly stuck = signal(false);
   protected readonly resending = signal<ReadonlySet<string>>(new Set());
-  /** A Resend Invites for the picked rows is running. */
-  protected readonly bulkResending = signal(false);
+  /** The meeting a selection bar Resend Invites is running for. */
+  private readonly bulkResendingFor = signal<string | null>(null);
   /** Left edge and width of the guest list on screen, so the fixed selection bar centres over the list. */
   protected readonly barFrame = signal<{ left: number; width: number } | null>(null);
   protected readonly hostUpdating = signal<ReadonlySet<string>>(new Set());
@@ -214,9 +214,14 @@ export class MeetingDetailsGuestsComponent {
   );
   /** Whether the ⋯ guest actions menu has anything in it. */
   protected readonly hasActions: Signal<boolean> = computed(() => this.canAddGuests() || this.canAddSelf() || this.canMessage());
-  /** Picked registrant uids; cleared when the search, the filters or the date change. */
+  /**
+   * Whether that resend is for the meeting on screen: the drawer reuses this view for another meeting, which must not inherit its
+   * spinner and locked bar.
+   */
+  protected readonly bulkResending: Signal<boolean> = computed(() => this.bulkResendingFor() === this.context.meeting().id);
+  /** Picked registrant uids; cleared when the search, the filters, the date or the meeting change (one-time meetings share no date id). */
   protected readonly selected: WritableSignal<ReadonlySet<string>> = linkedSignal<string, ReadonlySet<string>>({
-    source: () => `${this.searchTerm()}|${JSON.stringify(this.applied())}|${this.context.shownRow().occurrenceId ?? ''}`,
+    source: () => `${this.context.meeting().id}|${this.searchTerm()}|${JSON.stringify(this.applied())}|${this.context.shownRow().occurrenceId ?? ''}`,
     computation: () => new Set(),
   });
   /** The date the selection bar's resend addresses, resolved the same way as the dialogs. */
@@ -316,18 +321,24 @@ export class MeetingDetailsGuestsComponent {
     const uids = this.selectedUids();
     if (!uids.length || this.bulkResending() || !this.selectionReachable()) return;
     const meetingId = this.context.meeting().id;
+    const meetingTitle = this.context.meeting().title;
     const picked = this.selected();
-    this.bulkResending.set(true);
+    this.bulkResendingFor.set(meetingId);
     // take(1), not takeUntilDestroyed: the server keeps sending after the drawer closes, so the organizer still gets the outcome.
     this.meetingService
       .resendMeetingInvites(meetingId, { occurrence_id: this.messageOccurrenceId(), audience: getMeetingMessageDefaultAudience(uids) })
       .pipe(
         take(1),
-        finalize(() => this.bulkResending.set(false))
+        finalize(() => {
+          if (this.bulkResendingFor() === meetingId) this.bulkResendingFor.set(null);
+        })
       )
       .subscribe({
         next: (response) => {
-          this.toast.show(getMeetingInviteResendToast(response));
+          const toast = getMeetingInviteResendToast(response);
+          // Once the drawer shows another meeting or has closed, the toast names the meeting it is about.
+          const elsewhere = this.destroyRef.destroyed || this.context.meeting().id !== meetingId;
+          this.toast.show(elsewhere && meetingTitle ? { ...toast, message: `${meetingTitle}: ${toast.message}` } : toast);
           // Cleared once an invitation went out or may have: a second click on the same picks could invite them twice.
           if (response.sent > 0 || response.uncertain > 0) this.clearSelectionIfUnchanged(meetingId, picked);
         },

@@ -73,7 +73,10 @@ export class MeetingMessageDialogComponent {
   protected readonly bodyError: Signal<string> = this.initBodyError();
   protected readonly peopleLabel: Signal<string> = computed(() => `Send to ${this.state.count()} ${this.state.count() === 1 ? 'Person' : 'People'}`);
   protected readonly hasMessage: Signal<boolean> = computed(() => hasMeetingMessageBodyText(this.body()));
-  protected readonly canSend: Signal<boolean> = computed(() => this.hasMessage() && this.state.ready() && this.state.count() > 0 && !this.sending());
+  protected readonly canSend: Signal<boolean> = computed(
+    () =>
+      this.hasMessage() && this.subject().trim().length <= MEETING_MESSAGE_SUBJECT_MAX_LENGTH && this.state.ready() && this.state.count() > 0 && !this.sending()
+  );
 
   /** Escape, the backdrop and Close: refused while sending, and a draft is only dismissed after the organizer agrees to discard it. */
   public async requestClose(): Promise<void> {
@@ -126,7 +129,7 @@ export class MeetingMessageDialogComponent {
 
   private defaultSubject(): string {
     const occurrence = this.state.occurrence();
-    return occurrence ? getMeetingMessageDefaultSubject(occurrence.title, occurrence.startTime) : this.state.data.meeting.title;
+    return getMeetingMessageDefaultSubject(occurrence?.title ?? this.state.data.meeting.title, occurrence?.startTime ?? '');
   }
 
   private initSubjectError(): Signal<string> {

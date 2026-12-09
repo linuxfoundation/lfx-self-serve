@@ -21,7 +21,9 @@ import { MeetingMessageAudienceState } from '../meeting-message-dialog/meeting-m
   imports: [NgTemplateOutlet, UiButtonComponent, UiCheckboxComponent, UiPopoverDirective],
   templateUrl: './meeting-message-audience.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'flex flex-col gap-[6px]' },
+  // Masked in both dialogs: the trigger names the chosen committees, so Session Replay must not record it, and clicks get a fixed
+  // action name instead of that text. The detached panel carries its own mask and action names.
+  host: { class: 'flex flex-col gap-[6px]', 'data-dd-privacy': 'mask', 'data-dd-action-name': 'Message audience' },
 })
 export class MeetingMessageAudienceComponent {
   protected readonly state = inject(MeetingMessageAudienceState);

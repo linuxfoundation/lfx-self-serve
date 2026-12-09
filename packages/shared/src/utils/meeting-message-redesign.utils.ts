@@ -7,6 +7,7 @@ import {
   MEETING_MESSAGE_RATE_LIMITED_DESCRIPTION,
   MEETING_MESSAGE_RESPONSE_LABELS,
 } from '../constants/meeting-message-redesign.constants';
+import { MEETING_MESSAGE_SUBJECT_MAX_LENGTH } from '../constants/meeting-message.constants';
 import type { Meeting, MeetingOccurrence, MeetingRegistrant } from '../interfaces/meeting.interface';
 import type { MeetingHomeRow } from '../interfaces/meeting-list.interface';
 import type {
@@ -66,8 +67,13 @@ export function formatMeetingMessageOccurrenceLabel(start: string, timeZone?: st
 /** The prefilled subject: "<title> · Mon, Dec 7" in `timeZone` (the viewer's by default); the title alone for an invalid start. */
 export function getMeetingMessageDefaultSubject(title: string, start: string, timeZone?: string): string {
   const date = new Date(start);
-  if (Number.isNaN(date.getTime())) return title;
-  return `${title} · ${new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone }).format(date)}`;
+  const suffix = Number.isNaN(date.getTime())
+    ? ''
+    : ` · ${new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone }).format(date)}`;
+  // Within the subject limit, so a long title never prefills a subject Send refuses: the title is shortened and the date kept.
+  const room = MEETING_MESSAGE_SUBJECT_MAX_LENGTH - suffix.length;
+  const shortTitle = title.length > room ? `${title.slice(0, room - 1).trimEnd()}…` : title;
+  return `${shortTitle}${suffix}`;
 }
 
 /**

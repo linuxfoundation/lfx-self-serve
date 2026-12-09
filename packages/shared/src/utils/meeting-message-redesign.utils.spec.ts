@@ -110,6 +110,10 @@ describe('meeting-message-redesign utils', () => {
     expect(formatMeetingMessageOccurrenceLabel('nope', 'UTC')).toBe('');
     expect(getMeetingMessageDefaultSubject('Weekly sync', '2026-12-07T18:00:00Z', 'UTC')).toBe('Weekly sync · Mon, Dec 7');
     expect(getMeetingMessageDefaultSubject('Weekly sync', 'nope')).toBe('Weekly sync');
+    // A long title is shortened, so the prefilled subject stays within the limit and keeps its date.
+    const long = getMeetingMessageDefaultSubject('x'.repeat(300), '2026-12-07T18:00:00Z', 'UTC');
+    expect(long).toHaveLength(200);
+    expect(long.endsWith('… · Mon, Dec 7')).toBe(true);
   });
 
   it('lists upcoming, non-cancelled occurrences in order, or the one-time meeting itself', () => {

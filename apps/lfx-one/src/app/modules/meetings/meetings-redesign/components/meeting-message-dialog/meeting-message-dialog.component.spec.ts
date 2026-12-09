@@ -129,6 +129,17 @@ describe('MeetingMessageDialogComponent', () => {
     expect(send()?.disabled).toBe(false);
   });
 
+  it('prefills a subject within the limit for a long meeting title, so Send stays usable', async () => {
+    await render({ meeting: { ...MEETING, title: 'x'.repeat(300) }, occurrence: null });
+    expect(instance().subject().length).toBeLessThanOrEqual(200);
+    await writeBody('<p>Hi</p>');
+    expect(query('meeting-message-send')?.querySelector('button')?.disabled).toBe(false);
+
+    instance().editSubject('y'.repeat(201));
+    await fixture.whenStable();
+    expect(query('meeting-message-send')?.querySelector('button')?.disabled).toBe(true);
+  });
+
   it('asks for a subject before sending', async () => {
     await render();
     await writeBody('<p>Hi</p>');
@@ -193,9 +204,31 @@ describe('MeetingMessageDialogComponent', () => {
   it('keeps the draft and its guests out of Session Replay', async () => {
     await render();
     expect(document.querySelector('[data-testid="meeting-message-dialog"]')?.getAttribute('data-dd-privacy')).toBe('mask');
+    // The To trigger names the chosen committees, so it is masked with a fixed action name too.
+    const audience = document.querySelector('lfx-meeting-message-audience');
+    expect(audience?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(audience?.getAttribute('data-dd-action-name')).toBe('Message audience');
     for (const name of ['Message subject', 'Message body', 'Message sender note']) {
       expect(document.querySelector(`[data-dd-action-name="${name}"]`)).not.toBeNull();
     }
+  });
+
+  it('freezes the recipients, subject and message while the send runs, and frees them if it fails', async () => {
+    const reply = new Subject<typeof SENT>();
+    sendMeetingMessage.mockReturnValue(reply);
+    await render();
+    await writeBody('<p>Hi</p>');
+    await click('meeting-message-send');
+
+    const frozen = (): (string | null | undefined)[] =>
+      ['lfx-meeting-message-audience', '[data-dd-action-name="Message subject"]', '[data-dd-action-name="Message body"]'].map((selector) =>
+        document.querySelector(selector)?.getAttribute('inert')
+      );
+    expect(frozen()).toEqual(['', '', '']);
+
+    reply.error(new HttpErrorResponse({ status: 502 }));
+    await fixture.whenStable();
+    expect(frozen()).toEqual([null, null, null]);
   });
 
   it('keeps the dialog and the draft open on a rate limit', async () => {
