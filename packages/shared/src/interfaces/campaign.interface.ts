@@ -1520,6 +1520,16 @@ export interface GoogleBudgetFlight {
   total: number;
 }
 
+/** What a Meta budget comes to over the flight (#6879): a daily budget's total, or a lifetime budget's amount a day. */
+export interface MetaBudgetFlight {
+  /** Flight length in days, start and end days both counted (`campaignFlightDays`), as Meta runs to the end day's 23:59:59. */
+  days: number;
+  /** What the flight spends: the daily budget times {@link MetaBudgetFlight.days}, or the lifetime budget. */
+  total: number;
+  /** About what a day spends: the daily budget, or the lifetime budget spread over the flight, rounded down to the cent. */
+  perDay: number;
+}
+
 /**
  * The Implementation tab's in-progress edits, held by the PARENT so they survive a tab switch.
  *
@@ -3806,6 +3816,8 @@ export interface MetaCarouselCardDraft {
 export interface MetaCarouselCardView extends MetaCarouselCardDraft {
   position: number;
   imageProblem: string;
+  /** A warning that does not hold Create, or `''`: the picked image was stored as a logo (#6879). */
+  imageWarning: string;
   imageOptions: LinkedInCarouselImageOption[];
 }
 

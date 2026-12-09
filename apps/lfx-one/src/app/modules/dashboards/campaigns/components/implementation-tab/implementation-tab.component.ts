@@ -363,6 +363,7 @@ import type {
   GoogleBiddingOption,
   GoogleBiddingStrategy,
   GoogleBudgetFlight,
+  MetaBudgetFlight,
   GoogleBudgetInputs,
   GoogleCampaignChannel,
   GoogleChannelBudgetSplit,
@@ -704,9 +705,10 @@ import {
   linkedInDraftRestore,
   newLinkedInVariantDraft,
   metaAcceptedGeos,
+  metaBudgetFlight,
   metaAdOptionsBlock,
   metaAdOptionsForCreate,
-  metaAdOptionsForObjective,
+  metaAdOptionsAfterObjectiveChange,
   metaAdOptionsRefusal,
   metaAdOptionsWithChoice,
   metaAdOptionsWithoutUnsupported,
@@ -5416,6 +5418,11 @@ export class ImplementationTabComponent implements OnInit {
   /** The Google budget and flight controls as a signal, so the two readings below recompute on any edit (#4847). */
   private readonly googleBudgetInputs: Signal<GoogleBudgetInputs> = this.initGoogleBudgetInputs();
   protected readonly googleBudgetFlight: Signal<GoogleBudgetFlight | null> = this.initGoogleBudgetFlight();
+  /** What the Meta budget comes to over the flight on screen (#6879); the flight dates are the form's, shared with Google. */
+  protected readonly metaBudgetFlight: Signal<MetaBudgetFlight | null> = computed(() => {
+    const { start, end } = this.googleBudgetInputs();
+    return metaBudgetFlight(this.metaBudgetUsd(), this.metaLifetimeBudget(), start, end);
+  });
   /**
    * The brief's total against what every selected platform's budget spends over the shared flight (A2, #6869), or
    * null with no platform selected. Rules in `campaignBudgetOverview`; this only reads each platform's budget as its
@@ -6696,7 +6703,10 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
-  /** Upload the chosen Meta image for this brief — `onRedditImageFileChange`'s sibling, step for step. */
+  /**
+   * Upload the chosen Meta image for this brief — `onRedditImageFileChange`'s sibling, step for step. Stored as an ad
+   * image (#6879), so a later pick can tell it from a logo.
+   */
   protected onMetaImageFileChange(event: Event): void {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0] ?? null;
@@ -6714,7 +6724,7 @@ export class ImplementationTabComponent implements OnInit {
       return;
     }
 
-    this.followMetaImageUpload(this.campaignService.uploadCreativeAsset(file, projectSlug, briefId, 'meta'), briefId, file.name);
+    this.followMetaImageUpload(this.campaignService.uploadCreativeAsset(file, projectSlug, briefId, 'meta', 'image'), briefId, file.name);
     this.emitDraft();
   }
 
@@ -7409,8 +7419,9 @@ export class ImplementationTabComponent implements OnInit {
     // A choice made while the foundation is unknown wins over the draft still waiting for it (#6107).
     this.pendingMetaDraft = null;
     this.metaObjective.set((event.target as HTMLSelectElement).value as MetaObjective);
-    // A conversion event or optimization goal the new objective does not take is cleared, not kept hidden (#5934).
-    this.dropInapplicableMetaAdOptions();
+    // A conversion event or optimization goal the new objective does not take is cleared, not kept hidden (#5934),
+    // and a switch to conversions starts on Complete registration rather than the unsent PURCHASE default (#6879).
+    this.metaAdOptions.update((options) => metaAdOptionsAfterObjectiveChange(options, this.metaObjective(), this.metaAdOptionsEnabled()));
     // Only `leads` carries a lead form, so leaving it clears the form (#5940).
     this.metaLeadFormId.set(metaLeadFormForObjective(this.metaObjective(), this.metaLeadFormId()));
     // Only awareness takes a frequency cap, so leaving it clears the cap (#5904 row 5).
@@ -16619,11 +16630,6 @@ export class ImplementationTabComponent implements OnInit {
   /** Clears the schedule off a daily budget and the cap off any objective but awareness (#5904 row 5). */
   private dropInapplicableMetaDelivery(): void {
     this.metaDelivery.update((delivery) => metaDeliveryApplicable(delivery, this.metaLifetimeBudget(), this.metaObjective()));
-  }
-
-  /** Clears each Meta ad choice the current objective does not take (#5934). */
-  private dropInapplicableMetaAdOptions(): void {
-    this.metaAdOptions.update((options) => metaAdOptionsForObjective(options, this.metaObjective()));
   }
 
   /**

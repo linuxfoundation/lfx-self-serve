@@ -1607,6 +1607,12 @@ export const META_CALL_TO_ACTIONS = [
   'CONTACT_US',
 ] as const;
 export const META_CONVERSION_EVENTS = ['PURCHASE', 'COMPLETE_REGISTRATION', 'LEAD', 'SUBMIT_APPLICATION', 'SUBSCRIBE'] as const;
+
+/**
+ * The conversion event a switch to `conversions` starts on (#6879). Event registration is usually free, so an event
+ * campaign optimizes toward the registration, not campaign-service's absent-value default of PURCHASE.
+ */
+export const META_EVENT_CONVERSION_EVENT: (typeof META_CONVERSION_EVENTS)[number] = 'COMPLETE_REGISTRATION';
 /** LANDING_PAGE_VIEWS is refused with manual bidding, which campaign-service creates as a link-click bid cap. */
 export const META_OPTIMIZATION_GOALS = ['LINK_CLICKS', 'LANDING_PAGE_VIEWS'] as const;
 export const META_AD_OPTION_FIELDS: readonly MetaAdOptionField[] = [

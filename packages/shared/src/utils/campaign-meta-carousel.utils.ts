@@ -147,11 +147,11 @@ export function metaCarouselSeed(variants: readonly MetaAdVariant[]): { cards: M
 }
 
 /**
- * The stored images a card's picker offers, a held image the library does not list kept by id, and, while one is held, a
+ * The stored images a card's picker offers, a logo marked as one (#6879), a held image the library does not list kept by id, and, while one is held, a
  * first "No image" option (`''`) that clears it.
  */
 function metaCarouselImageOptions(library: CreativeAssetLibraryState, held: string): LinkedInCarouselImageOption[] {
-  const options = library.assets.map((asset) => ({ value: asset.id, label: storedCreativeAssetLabel(asset) }));
+  const options = library.assets.map((asset) => ({ value: asset.id, label: `${storedCreativeAssetLabel(asset)}${asset.role === 'logo' ? ' · logo' : ''}` }));
   if (held !== '' && !library.assets.some((asset) => asset.id === held)) options.unshift({ value: held, label: `Stored image ${held.slice(0, 8)}` });
   if (held !== '') options.unshift({ value: '', label: 'No image (choose again)' });
   return options;
@@ -166,12 +166,23 @@ function metaCarouselImageProblem(card: MetaCarouselCardDraft, library: Creative
   return '';
 }
 
+/**
+ * Why a card's picked image may not suit an ad, or `''` (#6879): it was stored as a logo, which a card shows full size.
+ * A warning, not a refusal, as Google's C4 check: the operator may mean it. Only an image stored with a role says so.
+ */
+function metaCarouselImageWarning(card: MetaCarouselCardDraft, library: CreativeAssetLibraryState): string {
+  if (card.imageAssetId === '') return '';
+  const asset = library.assets.find((candidate) => candidate.id === card.imageAssetId);
+  return asset?.role === 'logo' ? 'This image was stored as a logo. A carousel card shows it full size, so choose an ad image unless you mean it.' : '';
+}
+
 /** Each card as the editor shows it. */
 export function metaCarouselCardViews(cards: readonly MetaCarouselCardDraft[], library: CreativeAssetLibraryState, briefId: string): MetaCarouselCardView[] {
   return cards.map((card, index) => ({
     ...card,
     position: index + 1,
     imageProblem: metaCarouselImageProblem(card, library, briefId),
+    imageWarning: metaCarouselImageWarning(card, library),
     imageOptions: metaCarouselImageOptions(library, card.imageAssetId),
   }));
 }

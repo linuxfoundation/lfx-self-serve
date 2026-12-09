@@ -443,4 +443,17 @@ describe('ImplementationTabComponent Meta objective, placements and pixel', () =
     expect(config['pixelId']).toBe('123456789012345');
     expect(config['objective']).toBe('conversions');
   });
+
+  it('sends Complete registration after a switch to conversions on a deployment that sends the event (#6879)', async () => {
+    fixture.componentRef.setInput('metaAdOptionsEnabled', { conversionEvent: true });
+    await selectObjective('conversions');
+    await typePixelId('123456789012345');
+
+    expect((await submittedMetaConfig())['conversionEvent']).toBe('COMPLETE_REGISTRATION');
+  });
+
+  it('shows what the Meta budget comes to over the flight (#6879)', async () => {
+    // The default $500 a day over 1 to 30 September.
+    expect(require('implementation-meta-budget-hint').textContent).toContain('About 15,000 over 30 days');
+  });
 });

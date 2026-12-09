@@ -9,6 +9,7 @@ import {
   metaAcceptedGeos,
   metaBasicsRefusal,
   metaBriefSeed,
+  metaBudgetFlight,
   metaCreateRefusal,
   metaDsaCountries,
   metaDsaFieldError,
@@ -338,6 +339,31 @@ describe('metaBriefSeed', () => {
   it('seeds nothing for a brief without Meta copy', () => {
     expect(metaBriefSeed({ structuredCopy: null, metaCopy: undefined })).toBeNull();
     expect(metaBriefSeed({ structuredCopy: { google_ads: {} }, metaCopy: undefined })).toBeNull();
+  });
+});
+
+describe('metaBudgetFlight', () => {
+  it('multiplies a daily budget by the flight, start and end days included', () => {
+    expect(metaBudgetFlight(25.5, false, '2027-03-01', '2027-03-10')).toEqual({ days: 10, total: 255, perDay: 25.5 });
+  });
+
+  it('spreads a lifetime budget over the flight, rounded down to the cent', () => {
+    expect(metaBudgetFlight(1000, true, '2027-03-01', '2027-03-03')).toEqual({ days: 3, total: 1000, perDay: 333.33 });
+  });
+
+  it('counts a same-day flight as one day', () => {
+    expect(metaBudgetFlight(40, false, '2027-03-01', '2027-03-01')).toEqual({ days: 1, total: 40, perDay: 40 });
+  });
+
+  it.each<[unknown, string, string]>([
+    [0, '2027-03-01', '2027-03-10'],
+    [Number.NaN, '2027-03-01', '2027-03-10'],
+    ['500', '2027-03-01', '2027-03-10'],
+    [500, '', '2027-03-10'],
+    [500, '2027-03-10', '2027-03-01'],
+  ])('is null for budget %j from %j to %j', (budget, start, end) => {
+    expect(metaBudgetFlight(budget, false, start, end)).toBeNull();
+    expect(metaBudgetFlight(budget, true, start, end)).toBeNull();
   });
 });
 
