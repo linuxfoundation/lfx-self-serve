@@ -721,11 +721,19 @@
         @if (isPlatformSelected('google-ads')) {
           <fieldset class="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-4" data-testid="planning-google-types">
             <legend class="mb-2 text-xs font-medium text-gray-700">Google campaign types</legend>
-            <lfx-ui-checkbox label="Search" [(checked)]="planSearch" [disabled]="planSearch() && !planDemandGen()" data-testid="planning-google-type-search" />
+            <!-- Read from the planned types, not the boxes' own signals: Search stays planned, and locked, where this
+                 deployment cannot create Demand Gen. -->
+            <lfx-ui-checkbox
+              label="Search"
+              [checked]="googleCampaignTypes().includes('search')"
+              (checkedChange)="planSearch.set($event)"
+              [disabled]="demandGenEnabled() === false || googleCampaignTypes().length === 1"
+              data-testid="planning-google-type-search" />
             <lfx-ui-checkbox
               label="Demand Gen"
-              [(checked)]="planDemandGen"
-              [disabled]="planDemandGen() && !planSearch()"
+              [checked]="googleCampaignTypes().includes('demand-gen')"
+              (checkedChange)="planDemandGen.set($event)"
+              [disabled]="googleCampaignTypes().length === 1 && googleCampaignTypes().includes('demand-gen')"
               data-testid="planning-google-type-demand-gen" />
           </fieldset>
         }

@@ -131,4 +131,12 @@ describe('googlePlannedCampaignTypes', () => {
   ])('plans Search %s and Demand Gen %s as %j', (search, demandGen, expected) => {
     expect(googlePlannedCampaignTypes(search, demandGen)).toEqual(expected);
   });
+
+  it.each([
+    [false, BOTH],
+    [null, DEMAND_GEN],
+    [true, DEMAND_GEN],
+  ])('keeps Search planned only when Demand Gen creatable is %s', (creatable, expected) => {
+    expect(googlePlannedCampaignTypes(false, true, creatable)).toEqual(expected);
+  });
 });

@@ -32,11 +32,13 @@ export function googleBriefCampaignTypes(value: unknown): GoogleBriefCampaignTyp
 }
 
 /**
- * The Google campaign types the Plan step's two boxes plan (#6901): the ticked ones, in a fixed order. With neither
- * ticked, which the step does not allow, Search alone, as {@link googleBriefCampaignTypes} reads an empty list.
+ * The Google campaign types the Plan step's two boxes plan (#6901): the ticked ones, in a fixed order. Search stays
+ * planned when the deployment says it cannot create Demand Gen (`demandGenCreatable === false`), so a brief is never
+ * written only for a type it cannot create; `null` (not known yet) does not hold it. With neither ticked, which the
+ * step does not allow, Search alone, as {@link googleBriefCampaignTypes} reads an empty list.
  */
-export function googlePlannedCampaignTypes(search: boolean, demandGen: boolean): GoogleBriefCampaignType[] {
-  const ticked = GOOGLE_BRIEF_CAMPAIGN_TYPES.filter((type) => (type === 'search' ? search : demandGen));
+export function googlePlannedCampaignTypes(search: boolean, demandGen: boolean, demandGenCreatable: boolean | null = null): GoogleBriefCampaignType[] {
+  const ticked = GOOGLE_BRIEF_CAMPAIGN_TYPES.filter((type) => (type === 'search' ? search || demandGenCreatable === false : demandGen));
   return ticked.length > 0 ? ticked : ['search'];
 }
 

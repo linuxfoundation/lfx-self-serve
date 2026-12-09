@@ -272,6 +272,13 @@ export class PlanningTabComponent implements OnInit {
   public readonly twitterCreateEnabled = input<boolean | null>(null);
 
   /**
+   * Whether this deployment can create Google Demand Gen campaigns, as the parent reads it for the open brief (the
+   * Implement tab's `demandGenEnabled`). `false` keeps Search planned on the Plan step (#6901), so a brief is not
+   * written for Demand Gen alone where Demand Gen cannot be created; `null` (not read yet) does not.
+   */
+  public readonly demandGenEnabled = input<boolean | null>(null);
+
+  /**
    * A brief the page asks this planner to open in its editor (#4983): the saved brief after Open to
    * edit, or the Implement tab's brief after Edit brief.
    *
@@ -542,7 +549,9 @@ export class PlanningTabComponent implements OnInit {
    */
   protected readonly briefCopyText = computed(() => campaignBriefCopyText(this.structuredCopy(), this.copyBuffer()));
   /** The Google campaign types sent to the generator; it writes copy only for these. */
-  protected readonly googleCampaignTypes = computed<GoogleBriefCampaignType[]>(() => googlePlannedCampaignTypes(this.planSearch(), this.planDemandGen()));
+  protected readonly googleCampaignTypes = computed<GoogleBriefCampaignType[]>(() =>
+    googlePlannedCampaignTypes(this.planSearch(), this.planDemandGen(), this.demandGenEnabled())
+  );
   protected readonly statusMessages = signal<string[]>([]);
   protected readonly eventDetails = signal<CampaignEventDetails | null>(null);
   /**

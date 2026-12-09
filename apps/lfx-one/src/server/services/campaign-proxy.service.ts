@@ -3115,8 +3115,8 @@ function normalizeBudgetSplit(searchBudgetPct: number, campaignTypes: string[]):
  *
  * The Google copy then gets one description short enough for Performance Max when a line can be cut back to whole
  * sentences that fit ({@link ensureShortGoogleDescription}, #5494, #6850); otherwise the Implement tab asks for one. The older nesting under `platforms`, and the older
- * `demand_gen` key, are held to the same limits. The Google Search block's targeting fields
- * (`recommended_audience`, `assets_note`) are bounded too ({@link normalizeGoogleBriefTargetingFields}, #6560), so the
+ * `demand_gen` key, are held to the same limits. The Google targeting fields (`recommended_audience`, `assets_note`),
+ * in the Search block or in the Demand Gen block of a Demand Gen-only brief (#6901), are bounded too ({@link normalizeGoogleBriefTargetingFields}, #6560), so the
  * brief saves what the Plan tab's Targeting block shows. Similar-audience segments are dropped (B8), and with the
  * event's country the suggested countries are held to the venue's region (B4, #6734).
  *
