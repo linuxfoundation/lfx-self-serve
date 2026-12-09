@@ -22,10 +22,10 @@ import { MeetingMessageService } from './meeting-message.service';
 import type { MeetingService } from './meeting.service';
 import type { NatsService } from './nats.service';
 
-const { checkSingleAccessStrict, sendEmail, resolveCommitteeV2UidsToV1Ids, getEffectiveEmail, getEffectiveName } = vi.hoisted(() => ({
+const { checkSingleAccessStrict, sendEmail, resolveCommitteeV2UidMappings, getEffectiveEmail, getEffectiveName } = vi.hoisted(() => ({
   checkSingleAccessStrict: vi.fn(),
   sendEmail: vi.fn(),
-  resolveCommitteeV2UidsToV1Ids: vi.fn(),
+  resolveCommitteeV2UidMappings: vi.fn(),
   getEffectiveEmail: vi.fn(),
   getEffectiveName: vi.fn(),
 }));
@@ -45,7 +45,7 @@ vi.mock('./email.service', () => ({
 }));
 vi.mock('./meeting.service', () => ({ MeetingService: class {} }));
 vi.mock('./nats.service', () => ({ NatsService: class {} }));
-vi.mock('../helpers/committee-v1-mapping.helper', () => ({ resolveCommitteeV2UidsToV1Ids }));
+vi.mock('../helpers/committee-v1-mapping.helper', () => ({ resolveCommitteeV2UidMappings }));
 vi.mock('../utils/auth-helper', () => ({
   getEffectiveEmail,
   getEffectiveName,
@@ -119,7 +119,7 @@ describe('MeetingMessageService', () => {
     checkSingleAccessStrict.mockResolvedValue(true);
     getEffectiveEmail.mockReturnValue('organizer@acme-motors.example');
     getEffectiveName.mockReturnValue('Org Anizer');
-    resolveCommitteeV2UidsToV1Ids.mockResolvedValue(new Map());
+    resolveCommitteeV2UidMappings.mockResolvedValue({ resolved: new Map(), confirmedUnresolved: new Set() });
     sendEmail.mockResolvedValue({ email_id: 'email-1' });
     meetingService = {
       getMeetingById: vi.fn().mockResolvedValue(MEETING),
@@ -149,7 +149,7 @@ describe('MeetingMessageService', () => {
         subject: '[Test] Agenda update',
         from_display_name: 'Org Anizer via LFX',
       });
-      expect(result).toEqual({ total: 1, sent: 1, failed: 0, uncertain: 0, skipped: 0, failed_recipients: [] });
+      expect(result).toEqual({ total: 1, sent: 1, failed: 0, uncertain: 0, skipped: 0, filtered: 0, failed_recipients: [] });
     });
 
     it('cleans control characters out of the organizer name and caps it before it becomes the From name', async () => {
@@ -183,7 +183,7 @@ describe('MeetingMessageService', () => {
       expect(email.html).toContain('UTC');
       expect(email.html).toContain('mailto:organizer@acme-motors.example');
       expect(email.text).toContain('Sent by LFX on behalf of Org Anizer. Reply to organizer@acme-motors.example.');
-      expect(result).toEqual({ total: 3, sent: 2, failed: 0, uncertain: 0, skipped: 1, failed_recipients: [] });
+      expect(result).toEqual({ total: 3, sent: 2, failed: 0, uncertain: 0, skipped: 1, filtered: 0, failed_recipients: [] });
     });
 
     it('filters by response for the occurrence and links the join button to that date', async () => {
@@ -200,7 +200,7 @@ describe('MeetingMessageService', () => {
     });
 
     it('matches committee guests whose rows carry the v1 SFID against the v2 UID the audience names', async () => {
-      resolveCommitteeV2UidsToV1Ids.mockResolvedValue(new Map([['committee-v2', 'sfid-1']]));
+      resolveCommitteeV2UidMappings.mockResolvedValue({ resolved: new Map([['committee-v2', 'sfid-1']]), confirmedUnresolved: new Set() });
       meetingService.getMeetingRegistrants.mockResolvedValue([registrant('c', { committee_uid: 'sfid-1' }), registrant('d')]);
 
       await service.sendMeetingMessage(
@@ -212,6 +212,37 @@ describe('MeetingMessageService', () => {
       expect(sendEmail.mock.calls.map((call) => call[1].to)).toEqual(['c@acme-motors.example']);
     });
 
+    it('sends nothing when a selected committee lookup did not answer', async () => {
+      resolveCommitteeV2UidMappings.mockResolvedValue({ resolved: new Map([['committee-v2', 'sfid-1']]), confirmedUnresolved: new Set() });
+      meetingService.getMeetingRegistrants.mockResolvedValue([registrant('c', { committee_uid: 'sfid-1' })]);
+
+      await expect(
+        service.sendMeetingMessage(
+          req,
+          'meeting-1',
+          message({ audience: { all: false, responses: [], committee_uids: ['committee-v2', 'committee-slow'], registrant_uids: [] } })
+        )
+      ).rejects.toMatchObject({ statusCode: 503 });
+      expect(sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('reads a response like the guest list: accepted calendar invite without an RSVP, and query-index occurrence scope', async () => {
+      meetingService.getMeetingById.mockResolvedValue({ ...MEETING, is_invite_responses_enabled: true });
+      meetingService.getMeetingRegistrants.mockResolvedValue([
+        registrant('a', { rsvp: null, invite_accepted: true }),
+        registrant('other-date', { rsvp: null, invite_accepted: true, occurrence: '1894060800' } as Partial<MeetingRegistrant>),
+        registrant('p', { rsvp: null, invite_accepted: null }),
+      ]);
+
+      await service.sendMeetingMessage(
+        req,
+        'meeting-1',
+        message({ occurrence_id: OCCURRENCE, audience: { all: false, responses: ['accepted'], committee_uids: [], registrant_uids: [] } })
+      );
+
+      expect(sendEmail.mock.calls.map((call) => call[1].to)).toEqual(['a@acme-motors.example']);
+    });
+
     it('counts confirmed failures and uncertain outcomes without stopping the rest', async () => {
       meetingService.getMeetingRegistrants.mockResolvedValue([registrant('a'), registrant('b'), registrant('c')]);
       sendEmail
@@ -221,12 +252,29 @@ describe('MeetingMessageService', () => {
 
       const result = await service.sendMeetingMessage(req, 'meeting-1', message());
 
-      expect(result).toEqual({ total: 3, sent: 1, failed: 1, uncertain: 1, skipped: 0, failed_recipients: [{ registrant_uid: 'a', name: 'A Example' }] });
+      expect(result).toEqual({
+        total: 3,
+        sent: 1,
+        failed: 1,
+        uncertain: 1,
+        skipped: 0,
+        filtered: 0,
+        failed_recipients: [{ registrant_uid: 'a', name: 'A Example' }],
+      });
+    });
+
+    it('counts an email the service accepted without sending as filtered, not failed', async () => {
+      meetingService.getMeetingRegistrants.mockResolvedValue([registrant('a'), registrant('b')]);
+      sendEmail.mockResolvedValue({});
+
+      const result = await service.sendMeetingMessage(req, 'meeting-1', message());
+
+      expect(result).toEqual({ total: 2, sent: 0, failed: 0, uncertain: 0, skipped: 0, filtered: 2, failed_recipients: [] });
     });
 
     it('throws MEETING_MESSAGE_SEND_FAILED with the counts when every attempt was confirmed failed', async () => {
       meetingService.getMeetingRegistrants.mockResolvedValue([registrant('a')]);
-      sendEmail.mockResolvedValue({});
+      sendEmail.mockRejectedValue(new MicroserviceError('rejected', 502, 'EMAIL_SEND_FAILED', {}));
 
       await expect(service.sendMeetingMessage(req, 'meeting-1', message())).rejects.toMatchObject({
         statusCode: 502,
@@ -276,20 +324,49 @@ describe('MeetingMessageService', () => {
         registrant('nomail', { email: '' }),
       ]);
       meetingService.resendMeetingInvitation.mockImplementation(async (_req: Request, _uid: string, registrantUid: string) => {
-        if (registrantUid === 'b') throw new Error('upstream');
+        if (registrantUid === 'b') throw new MicroserviceError('Not found', 404, 'NOT_FOUND', { operation: 'resend', service: 'itx' });
       });
 
       const result = await service.resendMeetingInvites(req, 'meeting-1', { occurrence_id: OCCURRENCE, audience });
 
       expect(meetingService.resendMeetingInvitation.mock.calls.map((call) => call[2])).toEqual(['scoped', 'b']);
-      expect(result).toEqual({ total: 2, sent: 1, failed: 1, failed_recipients: [{ registrant_uid: 'b', name: 'B Example' }] });
+      expect(result).toEqual({ total: 2, sent: 1, failed: 1, uncertain: 0, failed_recipients: [{ registrant_uid: 'b', name: 'B Example' }] });
     });
 
-    it('throws MEETING_INVITE_RESEND_FAILED when every resend failed', async () => {
+    it('counts a timeout, lost response or server error as uncertain, never as a confirmed failure', async () => {
+      meetingService.getMeetingRegistrants.mockResolvedValue([registrant('a'), registrant('b'), registrant('c')]);
+      meetingService.resendMeetingInvitation.mockImplementation(async (_req: Request, _uid: string, registrantUid: string) => {
+        if (registrantUid === 'a') throw new MicroserviceError('Timed out', 504, 'TIMEOUT', { operation: 'resend', service: 'itx', transportFailure: true });
+        if (registrantUid === 'b') throw new Error('socket hang up');
+      });
+
+      const result = await service.resendMeetingInvites(req, 'meeting-1', { audience });
+
+      expect(result).toEqual({ total: 3, sent: 1, failed: 0, uncertain: 2, failed_recipients: [] });
+    });
+
+    it('answers with the uncertain counts instead of "try again" when no resend was confirmed', async () => {
       meetingService.getMeetingRegistrants.mockResolvedValue([registrant('a')]);
       meetingService.resendMeetingInvitation.mockRejectedValue(new Error('upstream'));
 
+      await expect(service.resendMeetingInvites(req, 'meeting-1', { audience })).resolves.toMatchObject({ sent: 0, uncertain: 1 });
+    });
+
+    it('throws MEETING_INVITE_RESEND_FAILED only when every resend was confirmed refused', async () => {
+      meetingService.getMeetingRegistrants.mockResolvedValue([registrant('a')]);
+      meetingService.resendMeetingInvitation.mockRejectedValue(
+        new MicroserviceError('Bad request', 400, 'BAD_REQUEST', { operation: 'resend', service: 'itx' })
+      );
+
       await expect(service.resendMeetingInvites(req, 'meeting-1', { audience })).rejects.toMatchObject({ statusCode: 502, code: MEETING_INVITE_RESEND_FAILED });
+    });
+
+    it('refuses a cancelled occurrence with a 409 before resending', async () => {
+      await expect(service.resendMeetingInvites(req, 'meeting-1', { occurrence_id: '1894060800', audience })).rejects.toMatchObject({
+        statusCode: 409,
+        code: MEETING_MESSAGE_OCCURRENCE_CANCELLED,
+      });
+      expect(meetingService.resendMeetingInvitation).not.toHaveBeenCalled();
     });
   });
 });
