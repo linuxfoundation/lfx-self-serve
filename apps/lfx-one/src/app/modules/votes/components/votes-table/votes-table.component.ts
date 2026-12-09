@@ -20,6 +20,7 @@ import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { PollStatus, VOTE_LABEL, VoteResponseStatus } from '@lfx-one/shared';
 import {
+  MY_VOTES_RESPONSE_TAB,
   VOTE_CANCEL_CONFIRMATION,
   VOTE_CLOSE_CONFIRMATION,
   VOTE_DELETE_ENDED,
@@ -52,8 +53,10 @@ import {
   getUserTimezone,
   getVoteEndedEarlyDetailTooltip,
   isMailtoSafeEmail,
+  isMyVotesResponseTab,
   isVoteEndedEarly,
   matchesMyVotesQuickFilter,
+  matchesMyVotesResponseTab,
   matchesVotePollTypeFilter,
   toAbsoluteUrl,
   votePermalinkPath,
@@ -153,6 +156,8 @@ export class VotesTableComponent {
   public readonly showProjectFilter = input<boolean>(false);
   // Draft tab is only meaningful in management contexts (project/committee lens); hide it in the Me lens.
   public readonly showDraftTab = input<boolean>(true);
+  // Voted / Not Voted personal-response tabs after Ended (#6940). Only the Me lens opts in; its feed carries each row's response_status.
+  public readonly showResponseTabs = input<boolean>(false);
   // Management contexts (project/foundation lens, committee tab) show "N of M responded" progress; the Me lens shows the user's voting status.
   public readonly showParticipationProgress = input<boolean>(false);
   // Merged UNDER each row's own derived params — the committee tab passes its committee_uid here so a
@@ -297,6 +302,12 @@ export class VotesTableComponent {
         untracked(() => this.statusTab.set('all'));
       }
     });
+    const hiddenResponseTabSelected = computed(() => !this.showResponseTabs() && isMyVotesResponseTab(this.statusTab()));
+    toObservable(hiddenResponseTabSelected)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((hidden) => {
+        if (hidden) this.statusTab.set('all');
+      });
     // toObservable().subscribe() rather than effect() — effect() side-effect writes are disallowed in this
     // codebase (per @cursor), matching the drawer's initVote() fix.
     toObservable(this.votes)
@@ -646,12 +657,16 @@ export class VotesTableComponent {
         base.push({ id: PollStatus.DISABLED, label: 'Draft' });
       }
       base.push({ id: PollStatus.ENDED, label: 'Ended' });
+      if (this.showResponseTabs()) {
+        base.push({ id: MY_VOTES_RESPONSE_TAB.VOTED, label: 'Voted' }, { id: MY_VOTES_RESPONSE_TAB.NOT_VOTED, label: 'Not Voted' });
+      }
       if (!this.showStatusCounts()) return base;
 
       const counts = this.statusCounts();
       if (!counts) return base;
       return base.map((option) => {
-        const count = counts[option.id as keyof VoteStatusCounts];
+        // Response counts are optional (Me lens only), so an absent count renders the plain tab like a zero.
+        const count = counts[option.id as keyof VoteStatusCounts] ?? 0;
         if (count > 0) {
           const noun = count === 1 ? 'vote' : 'votes';
           return { ...option, count, ariaLabel: `${option.label}, ${count} ${noun}` };
@@ -693,7 +708,8 @@ export class VotesTableComponent {
         map(
           ([formValue, { statusTab, sort }]): VoteFilterState => ({
             search: (formValue.search ?? '').trim(),
-            status: statusTab !== 'all' ? (statusTab as PollStatus) : null,
+            // Response tabs are not lifecycle statuses (#6940), so they never reach a status filter.
+            status: statusTab === 'all' || isMyVotesResponseTab(statusTab) ? null : (statusTab as PollStatus),
             group: formValue.group ?? null,
             pollType: formValue.pollType ?? null,
             sort,
@@ -722,6 +738,10 @@ export class VotesTableComponent {
             return { title: 'No draft votes', subtitle: 'Votes saved as drafts will appear here before they are opened for voting.' };
           case PollStatus.ENDED:
             return { title: 'No ended votes yet', subtitle: 'Votes will appear here after voting ends.' };
+          case MY_VOTES_RESPONSE_TAB.VOTED:
+            return { title: "No votes you've voted on", subtitle: 'Votes you have voted on, including abstentions, will appear here.' };
+          case MY_VOTES_RESPONSE_TAB.NOT_VOTED:
+            return { title: 'No votes without your vote', subtitle: "Votes you haven't voted on will appear here." };
         }
       }
       return { title: 'No votes match your filters', subtitle: 'Try changing your search or filters, or reset filters to see all votes.' };
@@ -751,7 +771,10 @@ export class VotesTableComponent {
       let filtered = allVotes;
 
       const tab = this.statusTab();
-      if (tab !== 'all') {
+      if (isMyVotesResponseTab(tab)) {
+        // Personal-response tabs keep every lifecycle status; each row still shows its own Active/Ended status (#6940).
+        filtered = filtered.filter((v) => matchesMyVotesResponseTab(v, tab));
+      } else if (tab !== 'all') {
         filtered = filtered.filter((v) => (v.status as string).toLowerCase() === tab);
       }
 

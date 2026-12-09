@@ -24,6 +24,7 @@ import {
 } from '@lfx-one/shared/interfaces';
 import {
   compareVotesBySort,
+  countVotesByMyResponse,
   countVotesByStatus,
   findCursorWalkStartIndex,
   getUserTimezone,
@@ -881,6 +882,7 @@ export class VotesDashboardComponent {
 
   /**
    * Personal status-tab counts over the same scope as the list; quick filters and the status tab never narrow them.
+   * The Voted / Not Voted counts (#6940) bucket the same set with the table's response-tab rule.
    * Voting Type narrows these counts but not `myVotesSummaryScope`, so the summary tiles keep their contextual totals (#6361).
    */
   private initMyVotesStatusCounts(): Signal<VoteStatusCounts | null> {
@@ -890,7 +892,8 @@ export class VotesDashboardComponent {
       const { search, pollType } = this.filters();
       const term = search.toLowerCase();
       const votes = this.myVotesSummaryScope().filter((vote) => matchesVotePollTypeFilter(vote, pollType));
-      return countVotesByStatus(term ? votes.filter((vote) => vote.name.toLowerCase().includes(term)) : votes);
+      const matching = term ? votes.filter((vote) => vote.name.toLowerCase().includes(term)) : votes;
+      return { ...countVotesByStatus(matching), ...countVotesByMyResponse(matching) };
     });
   }
 
