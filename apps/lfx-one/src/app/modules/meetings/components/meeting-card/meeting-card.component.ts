@@ -1024,6 +1024,22 @@ export class MeetingCardComponent implements OnInit {
   }
 
   /**
+   * Opens the composer to duplicate this meeting (#6847).
+   * @description An upcoming meeting is its own source (`meetingUid`); a past meeting has no live
+   * meeting record to edit, so it is seeded via `sourcePastMeetingUid` instead — the form service
+   * still fetches guests from the source's live `meeting_id`, not from past-meeting attendance.
+   */
+  public onDuplicateMeeting(): void {
+    const meeting = this.meeting();
+
+    this.composer.open(
+      this.pastMeeting()
+        ? { mode: 'duplicate', sourcePastMeetingUid: this.pastMeetingResourceId(), projectUid: meeting.project_uid }
+        : { mode: 'duplicate', meetingUid: meeting.id, projectUid: meeting.project_uid }
+    );
+  }
+
+  /**
    * The occurrence a recurring-meeting edit targets, read off the just-fetched meeting.
    * @description `occurrence()` is derived from the payload the card rendered with, which another
    * organizer may have moved or cancelled since. It still decides which slot is meant — the one the

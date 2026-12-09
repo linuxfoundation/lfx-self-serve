@@ -2510,7 +2510,7 @@ export interface MeetingAttachmentOperationResults {
 }
 
 /** Whether the meeting composer is creating a new meeting or editing an existing one. */
-export type MeetingComposerMode = 'create' | 'edit';
+export type MeetingComposerMode = 'create' | 'edit' | 'duplicate';
 
 /**
  * Identifier of a meeting composer section.
@@ -2613,8 +2613,18 @@ export interface MeetingComposerInitOptions {
  */
 export interface MeetingComposerContext {
   mode: MeetingComposerMode;
-  /** Required in edit mode — the meeting being edited. */
+  /**
+   * Required in edit mode — the meeting being edited.
+   * @description Also used by duplicate mode when the source is an upcoming (live) meeting;
+   * use `sourcePastMeetingUid` instead when the source is a past meeting.
+   */
   meetingUid?: string;
+  /**
+   * Duplicate mode only: the past meeting record to seed the form from, when the source is a
+   * past meeting rather than a live one. Guests are still fetched from the source's live
+   * `meeting_id`, not from past-meeting attendance.
+   */
+  sourcePastMeetingUid?: string;
   /** Group/committee the meeting is scoped to; in create mode it pre-fills and locks the committees field. */
   committeeUid?: string;
   /**

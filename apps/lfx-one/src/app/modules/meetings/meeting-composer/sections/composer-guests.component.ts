@@ -336,7 +336,12 @@ export class ComposerGuestsComponent {
     this.focusGuestRemoveButton(null);
   }
 
-  /** Resend is only offered once the meeting exists upstream (edit mode) and the guest is saved. */
+  /**
+   * Resend is only offered once the meeting exists upstream (edit mode) and the guest is saved.
+   * @description Edit-only, not {@link MeetingComposerFormService#needsHydration} — a duplicate's
+   * guests are tagged `'new'` (#6847) and the meeting itself doesn't exist until the organizer saves,
+   * so there is no upstream invite yet to resend.
+   */
   protected canResendInvite(guest: MeetingRegistrantWithState): boolean {
     return this.formService.isEditMode() && !!this.formService.meetingId() && this.inviteResend.canResend(guest);
   }
@@ -374,8 +379,9 @@ export class ComposerGuestsComponent {
 
   protected onRemoveGuest(guest: MeetingRegistrantWithState): void {
     const label = this.guestLabel(guest);
-    // When editing, Undo appears above the list; focus goes to a neighbouring row, so say Undo is there.
-    const undoHint = this.formService.isEditMode() ? ' Undo is available above the list.' : '';
+    // When editing or duplicating, Undo appears above the list (#6847 — a duplicate starts with a
+    // prefilled list the same way edit does); focus goes to a neighbouring row, so say Undo is there.
+    const undoHint = this.formService.needsHydration() ? ' Undo is available above the list.' : '';
     void this.liveAnnouncer.announce(`${label} removed from the guest list.${undoHint}`, 'polite');
 
     // Null, not `undefined`, so the reduce below can tell "no identity" apart from a key that
@@ -394,10 +400,12 @@ export class ComposerGuestsComponent {
     // `trackId` is exactly what the template builds the button's test id from, so the two can't drift apart.
     this.focusGuestRemoveButton(neighbour?.trackId ?? null);
 
-    // Undo only when editing: a removed saved guest there is an invite withdrawn on save. On a create
-    // nobody is invited yet, and picking the person again is the whole way back. A removal joins the
-    // current batch while the list is still as the last one left it; otherwise it starts a new one.
-    const ongoing = this.formService.isEditMode() ? this.undoBatch() : null;
+    // Undo only when editing or duplicating: a removed guest there is pulled from an existing invite
+    // list (the source meeting's own guests, for a duplicate — #6847), so losing one to a stray click
+    // shouldn't mean re-finding them by search. On a create nobody is invited yet, and picking the
+    // person again is the whole way back. A removal joins the current batch while the list is still as
+    // the last one left it; otherwise it starts a new one.
+    const ongoing = this.formService.needsHydration() ? this.undoBatch() : null;
     const base = ongoing ?? {
       before: this.formService.guests(),
       suppressedBefore: new Set(this.formService.suppressedGuestEmails()),
@@ -436,7 +444,7 @@ export class ComposerGuestsComponent {
       }, [])
     );
 
-    if (this.formService.isEditMode()) {
+    if (this.formService.needsHydration()) {
       this.removalBatch.set({ ...base, labels: [...base.labels, label], signature: this.guestListSignature() });
     }
   }

@@ -39,13 +39,13 @@
           data-testid="meeting-composer-mobile-header">
           <span class="flex min-w-0 flex-col pr-[40px]">
             <h2 class="heading-24 m-0 text-[20px] leading-[28px] text-gray-900" data-testid="meeting-composer-mobile-title">{{ heading() }}</h2>
-            @if (!isEditMode()) {
+            @if (!needsHydration()) {
               <span class="truncate text-[12px] leading-[16px] text-gray-500" data-testid="meeting-composer-mobile-step">
                 Step {{ activeIndex() + 1 }} of {{ sections().length }} · <b class="font-medium text-gray-700">{{ activeSection()?.label }}</b>
               </span>
             }
           </span>
-          @if (isEditMode() && !formService.meetingLoadFailed()) {
+          @if (needsHydration() && !formService.meetingLoadFailed()) {
             <lfx-ui-select
               ariaLabel="Section"
               [value]="composer.activeSection()"
@@ -206,7 +206,7 @@
           class="flex flex-wrap items-center justify-between gap-[12px] border-t border-gray-200 bg-white px-[max(40px,calc((100%-760px)/2))] py-[14px] max-[972px]:px-[24px] max-[640px]:px-[20px] max-[640px]:py-[12px]"
           data-testid="meeting-composer-footer">
           <span class="flex items-center gap-[8px]">
-            @if (!isEditMode()) {
+            @if (!needsHydration()) {
               <lfx-ui-button
                 variant="secondary"
                 [size]="footerButtonSize()"
@@ -241,7 +241,7 @@
           </span>
 
           <div class="ml-auto flex flex-wrap items-center justify-end gap-[8px]">
-            @if (isEditMode()) {
+            @if (needsHydration()) {
               <lfx-ui-button
                 variant="secondary"
                 [size]="footerButtonSize()"
@@ -256,7 +256,7 @@
                 [disabled]="!canSubmit()"
                 data-testid="meeting-composer-save"
                 (click)="submitted.emit()">
-                {{ formService.submitting() ? 'Saving…' : 'Save changes' }}
+                {{ submitLabel() }}
               </lfx-ui-button>
             } @else {
               @if (activeIndex() > 0) {

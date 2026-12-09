@@ -54,6 +54,7 @@ import {
   MeetingRegistrantWithState,
   MeetingUserInfo,
   OccurrenceOverrideInfo,
+  PastMeeting,
   PendingAttachment,
   RegistrantPendingChanges,
   UpdateMeetingOccurrenceRequest,
@@ -142,6 +143,18 @@ export class MeetingComposerFormService {
   public readonly mode = linkedSignal<MeetingComposerMode>(() => this.composer.context()?.mode ?? 'create');
   public readonly meetingId = signal<string | null>(null);
   public readonly isEditMode = computed(() => this.mode() === 'edit');
+  /**
+   * Whether this open hydrates from an existing record before the organizer can see or save it.
+   * @description Edit hydrates from the meeting being edited; duplicate hydrates from the source meeting
+   * it's copying (#6847). Create needs neither — it starts from the group's construction defaults.
+   */
+  public readonly needsHydration: Signal<boolean> = computed(() => this.isEditMode() || this.mode() === 'duplicate');
+  /**
+   * The source a duplicate-mode open is copying, kept so {@link retryLoadMeeting} can re-fetch it.
+   * @description `null` outside duplicate mode. Written once by {@link initialize}, never by the retry
+   * itself, so a retry always re-reads the same source the open started with.
+   */
+  private readonly duplicateSource = signal<{ meetingUid?: string; sourcePastMeetingUid?: string } | null>(null);
 
   public readonly meeting = signal<Meeting | null>(null);
   public readonly loading = signal<boolean>(false);
@@ -162,7 +175,7 @@ export class MeetingComposerFormService {
    * whole form, so submitting one that never hydrated would overwrite the stored meeting with the
    * group's construction defaults.
    */
-  public readonly isHydrated: Signal<boolean> = computed(() => !this.isEditMode() || this.meeting() !== null);
+  public readonly isHydrated: Signal<boolean> = computed(() => !this.needsHydration() || this.meeting() !== null);
   /**
    * Id of the single occurrence being edited, or `null` when the edit covers the whole series.
    * @description Written by {@link initialize} alone, from `context.occurrenceId` — and only in edit mode,
@@ -498,8 +511,9 @@ export class MeetingComposerFormService {
     this.generation++;
 
     this.mode.set(context.mode);
-    this.meetingId.set(context.meetingUid ?? null);
+    this.meetingId.set(context.mode === 'duplicate' ? null : (context.meetingUid ?? null));
     this.occurrenceId.set(context.mode === 'edit' ? (context.occurrenceId ?? null) : null);
+    this.duplicateSource.set(context.mode === 'duplicate' ? { meetingUid: context.meetingUid, sourcePastMeetingUid: context.sourcePastMeetingUid } : null);
     this.occurrence.set(null);
     this.savedSnapshot.set(null);
     this.meeting.set(null);
@@ -544,6 +558,10 @@ export class MeetingComposerFormService {
       this.loadMeeting(context.meetingUid);
       // Loaded for an occurrence edit too: it lists who attends that occurrence, and invites to it alone.
       this.loadGuests(context.meetingUid);
+    }
+
+    if (context.mode === 'duplicate') {
+      this.loadDuplicateSource({ meetingUid: context.meetingUid, sourcePastMeetingUid: context.sourcePastMeetingUid });
     }
 
     // Create only: preselect the organizer's own timezone, read from the browser (the OS setting). Left
@@ -704,13 +722,13 @@ export class MeetingComposerFormService {
    * organizer would get a disabled Save and five clean sections.
    */
   public sectionNeedsAttention(section: MeetingComposerSection, visitedSections: ReadonlySet<MeetingComposerSectionId>): boolean {
-    const isEditMode = this.isEditMode();
+    const needsHydration = this.needsHydration();
 
-    if (isEditMode && !this.meeting()) {
+    if (needsHydration && !this.meeting()) {
       return false;
     }
 
-    return (isEditMode || visitedSections.has(section.id)) && !this.isSectionValid(section.id);
+    return (needsHydration || visitedSections.has(section.id)) && !this.isSectionValid(section.id);
   }
 
   /**
@@ -790,18 +808,30 @@ export class MeetingComposerFormService {
   }
 
   /**
-   * Re-runs the edit-mode fetch after a failure, so retrying doesn't mean reopening the composer.
-   * @description Edit mode only: `meetingId` is also set by a successful create, and re-fetching there
-   * would hydrate a create form from the meeting it just saved. The two fetches are independent, so a
-   * guest list that arrived fine isn't thrown away here; a guests-only failure has
-   * {@link retryLoadGuests}, since the meeting-level error state this one backs never renders for it.
+   * Re-runs the hydrating fetch after a failure, so retrying doesn't mean reopening the composer.
+   * @description Edit and duplicate only (see {@link needsHydration}): `meetingId` is also set by a
+   * successful create, and re-fetching there would hydrate a create form from the meeting it just saved.
+   * The two fetches are independent, so a guest list that arrived fine isn't thrown away here; a
+   * guests-only failure has {@link retryLoadGuests}, since the meeting-level error state this one backs
+   * never renders for it.
    */
   public retryLoadMeeting(): void {
-    const meetingUid = this.meetingId();
-
     // `denied` never retries: the 403 that produced it will produce it again, and the drawer
     // doesn't render the action for it. Guarded here too so a caller can't route around that.
-    if (!this.isEditMode() || !meetingUid || this.loading() || this.meetingLoadFailure() === 'denied') {
+    if (!this.needsHydration() || this.loading() || this.meetingLoadFailure() === 'denied') {
+      return;
+    }
+
+    if (this.mode() === 'duplicate') {
+      const source = this.duplicateSource();
+      if (source) {
+        this.loadDuplicateSource(source);
+      }
+      return;
+    }
+
+    const meetingUid = this.meetingId();
+    if (!meetingUid) {
       return;
     }
 
@@ -819,14 +849,14 @@ export class MeetingComposerFormService {
    * open: the buffered group members in {@link hasUnreconciledGroupSelection} have nothing to drain
    * into, so the organizer's only way out is to close the composer and lose the rest of their edit.
    *
-   * Edit mode only, on the same reasoning as {@link retryLoadMeeting}: `meetingId` is also set by a
-   * successful create, where there is no saved roster to fetch. `guestsLoading` is deliberately not
+   * Edit and duplicate only, on the same reasoning as {@link retryLoadMeeting}: `meetingId` is also set
+   * by a successful create, where there is no saved roster to fetch. `guestsLoading` is deliberately not
    * guarded against — `loadGuests` stamps each fetch with a generation and drops the superseded one.
    */
   public retryLoadGuests(): void {
     const meetingUid = this.meetingId();
 
-    if (!this.isEditMode() || !meetingUid) {
+    if (!this.needsHydration() || !meetingUid) {
       return;
     }
 
@@ -1636,8 +1666,64 @@ export class MeetingComposerFormService {
   }
 
   /**
-   * Loads the saved guests for an edit-mode open, merging them over whatever the organizer has already
-   * done to the list.
+   * Hydrates a duplicate-mode open from the meeting it's copying — a past meeting record when
+   * `sourcePastMeetingUid` is set, otherwise the live detail of an upcoming `meetingUid` (#6847).
+   * @description Reuses {@link populateFormWithMeetingData} unmodified: it only ever writes
+   * configuration/metadata controls (title, type, description, agenda, duration, timezone, platform
+   * features, visibility, join restriction, recurrence), never recording/transcript/summary *content* or
+   * attendance — so excluding recordings, summaries and attendance from the duplicate falls out of reusing
+   * that method rather than needing separate stripping logic. The date/time it populates is cleared right
+   * after, since the organizer must choose a new one before this can be saved.
+   */
+  private loadDuplicateSource(source: { meetingUid?: string; sourcePastMeetingUid?: string }): void {
+    this.loading.set(true);
+    this.meetingLoadFailure.set(null);
+
+    const source$: Observable<Meeting | PastMeeting> = source.sourcePastMeetingUid
+      ? this.meetingService.getPastMeetingById(source.sourcePastMeetingUid)
+      : this.meetingService.getMeeting(source.meetingUid ?? '');
+
+    source$
+      .pipe(
+        finalize(() => this.loading.set(false)),
+        takeUntil(this.reset$),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (sourceMeeting) => {
+          this.populateFormWithMeetingData(sourceMeeting);
+          this.clearStartDateTimeForDuplicate();
+          this.meeting.set(sourceMeeting);
+
+          // Registrants (invited guests), never past-meeting attendance — see `sourcePastMeetingUid`'s
+          // doc comment on `MeetingComposerContext`.
+          const guestSourceUid = source.sourcePastMeetingUid ? (sourceMeeting as PastMeeting).meeting_id : source.meetingUid;
+
+          if (guestSourceUid) {
+            this.meetingId.set(guestSourceUid);
+            this.loadGuests(guestSourceUid);
+          } else {
+            // No live series left to fetch guests from (e.g. an orphaned source meeting) — the duplicate
+            // still opens, with an empty guest list and the usual retry banner, rather than dead-ending.
+            this.guestsLoadFailed.set(true);
+          }
+        },
+        error: (error: unknown) => {
+          console.error('Error loading duplicate source meeting:', error);
+          const status = error instanceof HttpErrorResponse ? error.status : null;
+          this.meetingLoadFailure.set(status === 403 ? 'denied' : 'retryable');
+        },
+      });
+  }
+
+  /** Clears the start date/time a duplicate inherited from its source, so saving requires a new one (#6847). */
+  private clearStartDateTimeForDuplicate(): void {
+    this.form().patchValue({ startDate: null, startTime: '' });
+  }
+
+  /**
+   * Loads the saved guests for an edit-mode open, or a duplicate-mode open's source guests, merging them
+   * over whatever the organizer has already done to the list.
    * @description A plain replace would be correct only for the first fetch of an open. "Try again"
    * re-runs this against a list the organizer has meanwhile added to, removed from and edited, so every
    * loaded row is reconciled against its local counterpart rather than overwriting it: the fetch is the
@@ -1738,9 +1824,13 @@ export class MeetingComposerFormService {
    *   suppressed email counts as removed too, which covers a group guest removed while still unsaved.
    * - `modified` — the organizer's edits win, but `originalData` is refreshed from the loaded copy so
    *   `getChangedFields` diffs against what is stored now rather than against a stale snapshot.
-   * - anything else, or no local row at all — hydrated from the fetch as `existing`.
+   * - anything else, or no local row at all — hydrated from the fetch as `existing` (or `new` in
+   *   duplicate mode (#6847): these rows belong to the *source* meeting, not the one being created, so
+   *   they must flow through {@link MeetingComposerFormService#setGuests}'s `toAdd` path rather than
+   *   read as already-saved on a meeting that doesn't exist yet).
    */
   private mergeLoadedGuests(loaded: MeetingRegistrant[]): MeetingRegistrantWithState[] {
+    const restoredState: MeetingRegistrantWithState['state'] = this.mode() === 'duplicate' ? 'new' : 'existing';
     const localByUid = new Map<string, MeetingRegistrantWithState>();
     const localByEmail = new Map<string, MeetingRegistrantWithState>();
     this.guests().forEach((guest) => {
@@ -1771,7 +1861,7 @@ export class MeetingComposerFormService {
         return { ...local, originalData };
       }
 
-      return { ...registrant, state: 'existing' as const, originalData };
+      return { ...registrant, state: restoredState, originalData };
     });
 
     return [...pending, ...restored];

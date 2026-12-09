@@ -75,7 +75,18 @@
             severity="secondary"
             data-testid="copy-meeting-button"
             (click)="copyMeetingLink()"
-            tooltip="Copy Meeting"></lfx-button>
+            tooltip="Copy meeting link"></lfx-button>
+        }
+        @if (meeting().organizer) {
+          <lfx-button
+            icon="fa-light fa-clone"
+            [text]="true"
+            [rounded]="true"
+            size="small"
+            severity="secondary"
+            data-testid="duplicate-meeting-button"
+            tooltip="Duplicate meeting"
+            (onClick)="onDuplicateMeeting()"></lfx-button>
         }
         @if (meeting().visibility === 'public') {
           <lfx-button
