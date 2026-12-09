@@ -2685,6 +2685,49 @@ describe('VoteService', () => {
       });
     });
 
+    describe.each(['vote_uid', 'poll_id'] as const)('duplicate owned rows via %s (#6940)', (parentKey) => {
+      describe.each([false, true])('submitted row first: %s', (submittedFirst) => {
+        it.each([
+          ['responded', IndexedVoteResponseStatus.RESPONDED, undefined],
+          ['timestamp-bearing awaiting', IndexedVoteResponseStatus.AWAITING_RESPONSE, detail.vote_creation_time],
+          ['ended without a timestamp', IndexedVoteResponseStatus.ENDED, undefined],
+        ])('reviews and updates the submitted ballot for %s', async (_label, status, submittedAt) => {
+          getUsernameFromAuth.mockResolvedValue('spec-user');
+          getEffectiveEmail.mockReturnValue('spec-user@example.org');
+          const submitted = {
+            uid: OWN_ROW_UID,
+            [parentKey]: VOTE_UID,
+            user_email: 'spec-user@example.org',
+            vote_status: status,
+            vote_creation_time: submittedAt,
+          };
+          const awaiting = { uid: 'owned-awaiting', [parentKey]: VOTE_UID, username: 'spec-user', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE };
+          const rows = submittedFirst ? [submitted, awaiting] : [awaiting, submitted];
+          fetchAllQueryResources.mockResolvedValue([
+            { ...submitted, uid: 'foreign-submitted', user_email: 'another-user@example.org' },
+            { ...submitted, uid: 'other-vote', [parentKey]: 'other-vote', vote_uid: 'other-vote' },
+            { ...submitted, uid: undefined },
+            { ...submitted, uid: 'removed-submitted', voter_removed: true },
+            ...rows,
+          ]);
+          getProjectsByIds.mockResolvedValue(new Map());
+          proxyRequest.mockImplementation(async (_req, _service, path, method) => {
+            if (path === `/votes/${VOTE_UID}`) return { uid: VOTE_UID, status: 'active' };
+            if (path === `/vote_responses/${OWN_ROW_UID}` && method === 'GET') return detail;
+            if (path === `/vote_responses/${OWN_ROW_UID}` && method === 'PUT') return undefined;
+            throw new Error('Unexpected upstream path');
+          });
+
+          const { votes } = await service.getMyVotes(req);
+          expect(votes).toContainEqual(expect.objectContaining({ uid: VOTE_UID, response_status: VoteResponseStatus.RESPONDED }));
+          await expect(service.getMyVoteBallot(req, VOTE_UID)).resolves.toMatchObject({ vote_response_uid: OWN_ROW_UID });
+          const payload = { abstain: true, comment_responses: [] };
+          await expect(service.updateMyVoteResponse(req, VOTE_UID, payload)).resolves.toBeUndefined();
+          expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload);
+        });
+      });
+    });
+
     it.each([false, true])('preserves impersonation privacy for timestamp-bearing submitted rows: named=%s', async (named) => {
       req.impersonationActive = true;
       getUsernameFromAuth.mockResolvedValue('spec-user');

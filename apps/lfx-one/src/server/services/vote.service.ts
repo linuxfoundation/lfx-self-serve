@@ -1247,11 +1247,12 @@ export class VoteService {
 
   /** POST /vote_responses requires the pre-allocated invitation row's UID — a fresh UUID returns 404 upstream. */
   public async getMyVoteResponse(req: Request, voteUid: string): Promise<MyVoteResponse | null> {
-    // Apply the shared parent-key rule and require a usable row id. A re-invitation's current
-    // row wins over historical removed rows, regardless of query-service ordering.
+    // Apply the shared parent-key rule and require a usable row id. Prefer a submitted current
+    // owned row, matching My Votes; any current invitation still wins over historical removed rows.
     const findMatch = (rows: IndexedVoteResponse[]): IndexedVoteResponse | undefined => {
       const matches = rows.filter((r) => getParentVoteId(r) === voteUid && (!!r?.uid || !!r?.vote_id));
-      return matches.find((r) => !r.voter_removed) ?? matches[0];
+      const current = matches.filter((r) => !r.voter_removed);
+      return current.find((r) => this.toMyVoteResponseStatus(r) === VoteResponseStatus.RESPONDED) ?? current[0] ?? matches[0];
     };
 
     // `filters` narrows on vote_uid at the index, avoiding a full-history scan per drawer open;
