@@ -1719,6 +1719,12 @@ describe('VoteService', () => {
     );
 
     describe('sort (#6568)', () => {
+      const sortCutoff = Date.parse('2026-06-15T12:00:00Z');
+      beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(sortCutoff);
+      });
+
       // Drained in name order across two upstream pages; each sort must reorder the whole set before slicing.
       const sortRows: IndexedVote[] = [
         { ...indexRow, vote_uid: 'a-active-late', status: 'active', end_time: '2099-03-01T00:00:00Z', creation_time: '2025-01-01T00:00:00Z' },
@@ -1737,6 +1743,7 @@ describe('VoteService', () => {
       ] as IndexedVote[];
 
       afterEach(() => {
+        vi.useRealTimers();
         proxyRequest.mockReset();
         fetchAllQueryResources.mockReset();
       });
@@ -1750,7 +1757,7 @@ describe('VoteService', () => {
         );
         const first = await service.getVotes(req, { parent: `project:${PROJECT_UID}`, sort, page_size: '2' }, { includeProject: false });
         expect(first.page_token).toBe('offset:2');
-        expect(first.sort_as_of).toBe(Date.now());
+        expect(first.sort_as_of).toBe(sortCutoff);
         const second = await service.getVotes(
           req,
           { parent: `project:${PROJECT_UID}`, sort, page_size: '2', page_token: first.page_token },

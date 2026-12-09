@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { addDays } from 'date-fns';
+import { addDays, isValid, parseISO } from 'date-fns';
 import { FormControl, type FormGroup } from '@angular/forms';
 import {
   CLONE_VOTE_DEFAULT_DURATION_DAYS,
@@ -997,7 +997,9 @@ function voteActualClosureMs(vote: Vote, nowMs: number): number | null {
 
 /** Closure dates must identify an instant, never an inferred midnight or a machine-local timezone. */
 function parseVoteClosureTime(value: string | null | undefined): number | null {
-  if (!value || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return null;
+  if (!value || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return null;
+  // Date.parse normalizes impossible calendar dates (for example February 30); parseISO rejects them.
+  if (!isValid(parseISO(value.toUpperCase()))) return null;
   return parseVoteSortTime(value);
 }
 

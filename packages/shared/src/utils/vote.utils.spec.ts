@@ -2627,6 +2627,34 @@ describe('compareVotesBySort', () => {
       expect(order([known, ambiguousEnd], VoteSort.CLOSING_LATEST)).toEqual(['ambiguous-end', 'known']);
     });
 
+    it.each([
+      '2025-02-30T12:00:00Z',
+      '2025-02-29T12:00:00Z',
+      '2025-04-31T12:00:00+01:00',
+      '2025-06-01T24:00:00Z',
+      '2025-06-01T12:60:00Z',
+      '2025-06-01T12:00:60Z',
+      '2025-06-01T12:00:00+24:00',
+    ])('treats impossible closure timestamp %s as unknown in either field', (invalid) => {
+      const known = sortVote('known', { status: PollStatus.ENDED, end_time: '2025-01-01T00:00:00Z' });
+      const invalidEnd = sortVote('invalid-end', { status: PollStatus.ENDED, end_time: invalid });
+      const invalidEarly = sortVote('invalid-early', { status: PollStatus.ENDED, early_end_time: invalid, end_time: '2025-06-12T00:00:00Z' });
+      expect(recent([invalidEnd, known])).toEqual(['known', 'invalid-end']);
+      // A present, invalid early close must not fall back to the valid deadline.
+      expect(recent([invalidEarly, known])).toEqual(['known', 'invalid-early']);
+    });
+
+    it.each(['2024-02-29T12:00:00.123Z', '2024-02-29t12:00:00z', '2024-03-01T00:30:00+01:00', '2024-02-29T23:30:00-01:00'])(
+      'accepts valid leap-day and offset-boundary closure %s in either field',
+      (valid) => {
+        const older = sortVote('older', { status: PollStatus.ENDED, end_time: '2024-02-28T00:00:00Z' });
+        const end = sortVote('end', { status: PollStatus.ENDED, end_time: valid });
+        const early = sortVote('early', { status: PollStatus.ENDED, early_end_time: valid });
+        expect(recent([older, end])).toEqual(['end', 'older']);
+        expect(recent([older, early])).toEqual(['early', 'older']);
+      }
+    );
+
     it('accepts explicit timezone offsets as closure instants', () => {
       expect(
         recent([

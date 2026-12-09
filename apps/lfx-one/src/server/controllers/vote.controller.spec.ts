@@ -227,6 +227,23 @@ describe('VoteController management reads', () => {
     await controller.getVotes(request({}), res, next);
     expect(json).toHaveBeenCalledWith(result);
   });
+
+  it.each([undefined, 0, Date.parse('2026-06-15T12:00:00Z')])('forwards optional sort_as_of without changing ordinary responses: %s', async (sortAsOf) => {
+    const result = {
+      data: [{ uid: 'synthetic-vote' }],
+      page_token: 'offset:1',
+      total_records: 2,
+      ...(sortAsOf !== undefined && { sort_as_of: sortAsOf }),
+    };
+    getVotes.mockResolvedValue(result);
+    const req = request({ sort: 'recently_closed' });
+
+    await controller.getVotes(req, res, next);
+
+    expect(getVotes).toHaveBeenCalledWith(req, req.query);
+    expect(json).toHaveBeenCalledExactlyOnceWith(result);
+    expect(next).not.toHaveBeenCalled();
+  });
 });
 
 describe('VoteController reminders (#3769)', () => {
