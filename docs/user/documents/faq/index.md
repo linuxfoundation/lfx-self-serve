@@ -4,7 +4,7 @@ description: Frequently asked questions about project documents in LFX Self Serv
 audience: [maintainer, board-member, executive-director]
 product_area: Documents
 tags: [documents, faq]
-last_updated: 2026-11-24
+last_updated: 2026-12-09
 intercom_collection: Documents
 ---
 
@@ -26,7 +26,7 @@ Yes, if you have write access to the active project or foundation. Use **Upload 
 
 ## Why can't I add a document to a meeting, group, or mailing list from this page?
 
-The Documents page only adds to the project's own documents. The other sources are managed where they come from: meeting attachments on the meeting, group documents on the group's **Documents** tab, and mailing-list files on the mailing list. Recordings, transcripts, and summaries are created after a meeting runs. See [Manage Documents](../manage-documents/#where-documents-come-from).
+The Documents page only adds to the project's own documents. The other sources are managed where they come from: meeting attachments on the meeting, group documents on the group's **Documents** tab, and mailing-list files on the mailing list (you can rename or delete those here if you have write access to the list). Recordings, transcripts, and summaries are created after a meeting runs. See [Manage Documents](../manage-documents/#where-documents-come-from).
 
 ## How do I see or add a group's documents?
 
