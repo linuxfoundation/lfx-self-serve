@@ -288,6 +288,8 @@ import type {
   CampaignBiddingPlatform,
   CampaignBriefOutput,
   CampaignBriefPersistenceState,
+  CampaignBudgetOverview,
+  CampaignBudgetOverviewChannel,
   CampaignCapabilityReadState,
   CampaignCreateRequest,
   CampaignCreateResult,
@@ -465,10 +467,12 @@ import type {
   MetaVariantVideoView,
   MetaVideoStoredAt,
   MetaVideoUploadPending,
+  GoogleSearchKeywordGroups,
 } from '@lfx-one/shared/interfaces';
 import {
   campaignBiddingError,
   campaignBiddingPayload,
+  campaignBudgetOverview,
   campaignFlightDays,
   campaignLabelColumns,
   campaignReusedCampaignNote,
@@ -791,9 +795,11 @@ import {
   googleCampaignConventionName,
   googleSharedNegativeKeywordListsPayload,
   utf8ByteLength,
+  googleSearchKeywordGroups,
 } from '@lfx-one/shared/utils';
 
 import { CampaignBiddingControlComponent } from '../campaign-bidding-control/campaign-bidding-control.component';
+import { CampaignBudgetOverviewComponent } from '../campaign-budget-overview/campaign-budget-overview.component';
 import { CampaignCreateAnotherDialogComponent } from '../campaign-create-another-dialog/campaign-create-another-dialog.component';
 import { CampaignGoogleDemographicTargetingComponent } from '../campaign-google-demographic-targeting/campaign-google-demographic-targeting.component';
 import { LinkedInObjectivePickerComponent } from '../linkedin-objective-picker/linkedin-objective-picker.component';
@@ -910,6 +916,7 @@ let linkedInVariantKeySequence = 0;
     DisplayAudiencesContextDirective,
     SlicePipe,
     CampaignBiddingControlComponent,
+    CampaignBudgetOverviewComponent,
     CampaignGoogleDemographicTargetingComponent,
     MetaAudienceTargetingComponent,
     RedditCustomAudiencesComponent,
@@ -2372,6 +2379,16 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googleSearchKeywords = computed(() => this.briefKeywords().filter((k) => typeof k.term === 'string' && k.term.trim() !== ''));
   /**
+   * How a Search create splits the keywords into ad groups (#6872), or `null` when they go out as one
+   * group: the BFF splits them with the same helper on the same event name, so the note matches the request.
+   * Only on the campaign-service create (`googleCreativeAvailable`): the legacy path builds one ad group.
+   */
+  protected readonly googleSearchKeywordGroups: Signal<GoogleSearchKeywordGroups<CampaignKeyword> | null> = computed(() => {
+    void this.campaignFormRevision();
+    if (!this.googleCreativeAvailable() || !this.selectedGoogleChannels().includes('search')) return null;
+    return googleSearchKeywordGroups(this.googleSearchKeywords(), (keyword) => keyword.term, this.campaignForm.controls.eventName.value);
+  });
+  /**
    * Why a Search create would make a campaign that can never serve, or `null` (#4848). With no
    * keyword the create succeeds and LFX activation then refuses the campaign, so Create waits.
    */
@@ -3154,6 +3171,11 @@ export class ImplementationTabComponent implements OnInit {
    * total. Set by every brief seed, so a brief switch never shows the previous brief's figure.
    */
   protected readonly googleBriefTotalBudget = signal<number | null>(null);
+  /**
+   * The loaded brief's total budget for the budget across channels (#6869). Not `googleBriefTotalBudget`, which is
+   * null whenever the Google daily budget was not seeded from it, so a brief without Google would show no total.
+   */
+  protected readonly briefTotalBudget = signal<number | null>(null);
   protected readonly googleMaxCallouts = GOOGLE_ADS_MAX_CALLOUTS;
   protected readonly googleMaxCalloutRunes = GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES;
   /**
@@ -5302,6 +5324,12 @@ export class ImplementationTabComponent implements OnInit {
   /** The Google budget and flight controls as a signal, so the two readings below recompute on any edit (#4847). */
   private readonly googleBudgetInputs: Signal<GoogleBudgetInputs> = this.initGoogleBudgetInputs();
   protected readonly googleBudgetFlight: Signal<GoogleBudgetFlight | null> = this.initGoogleBudgetFlight();
+  /**
+   * The brief's total against what every selected platform's budget spends over the shared flight (A2, #6869), or
+   * null with no platform selected. Rules in `campaignBudgetOverview`; this only reads each platform's budget as its
+   * section holds it: daily or lifetime, and Microsoft as open-ended while the deployment sends it no schedule.
+   */
+  protected readonly budgetOverview: Signal<CampaignBudgetOverview | null> = this.initBudgetOverview();
   /**
    * Whether the flight on screen spends more than the brief's total (#1614): the seed floors the daily
    * budget at the minimum when the total cannot fund the flight, and the operator may raise it. Said
@@ -11745,6 +11773,7 @@ export class ImplementationTabComponent implements OnInit {
       seededPlatforms.length === 1 && seededPlatforms[0] === 'google-ads'
     );
     this.googleBriefTotalBudget.set(seededDailyBudget === null ? null : briefTotal);
+    this.briefTotalBudget.set(briefTotal);
     this.campaignForm.patchValue({
       eventName: details.name,
       eventSlug: details.slug,
@@ -12442,6 +12471,37 @@ export class ImplementationTabComponent implements OnInit {
       ),
       { initialValue: 100 - CAMPAIGN_BUDGET_DEFAULTS.searchBudgetPct }
     );
+  }
+
+  /** Each selected platform's budget as its section holds it, in the tab's order, against the brief's total (#6869). */
+  private initBudgetOverview(): Signal<CampaignBudgetOverview | null> {
+    return computed(() => {
+      void this.campaignFormRevision();
+      const { daily, start, end } = this.googleBudgetInputs();
+      const channels: CampaignBudgetOverviewChannel[] = [];
+      if (this.showGoogleSection()) {
+        // With several types ticked, each type's share is rounded to the cent and sent as its own budget,
+        // so the row adds up what is sent rather than the entered total.
+        const split = this.googleChannelSplit();
+        const sent = split !== null && split.error === null ? Math.round(split.shares.reduce((sum, share) => sum + share.budgetUsd, 0) * 100) / 100 : daily;
+        channels.push({ platform: 'google-ads', amount: sent, period: 'daily' });
+      }
+      if (this.showLinkedInSection()) {
+        channels.push({ platform: 'linkedin-ads', amount: this.linkedInBudgetUsd(), period: this.linkedInLifetimeBudget() ? 'lifetime' : 'daily' });
+      }
+      if (this.showMetaSection())
+        channels.push({ platform: 'meta-ads', amount: this.metaBudgetUsd(), period: this.metaLifetimeBudget() ? 'lifetime' : 'daily' });
+      if (this.showMicrosoftSection()) {
+        channels.push({ platform: 'microsoft-ads', amount: this.microsoftBudgetUsd(), period: 'daily', openEnded: !this.microsoftScheduleAvailable() });
+      }
+      if (this.showRedditSection()) {
+        const { budgetType } = redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities());
+        channels.push({ platform: 'reddit-ads', amount: this.redditBudgetUsd(), period: budgetType === 'daily' ? 'daily' : 'lifetime', endDayExcluded: true });
+      }
+      if (this.showTwitterSection()) channels.push({ platform: 'twitter-ads', amount: this.twitterBudgetAmount(), period: 'daily', endDayExcluded: true });
+      if (channels.length === 0) return null;
+      return campaignBudgetOverview(channels, this.briefTotalBudget(), campaignFlightDays(start, end));
+    });
   }
 
   private initGoogleBudgetInputs(): Signal<GoogleBudgetInputs> {

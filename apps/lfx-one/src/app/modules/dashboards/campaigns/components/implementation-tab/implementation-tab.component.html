@@ -742,6 +742,20 @@
           @if (googleSearchKeywordsError(); as error) {
             <p role="alert" class="mt-2 text-xs text-red-600" data-testid="implementation-google-search-keywords-error">{{ error }}</p>
           }
+          <!-- Keywords that name the event go in their own ad group, topic keywords in another (#6872); same rule as the request. -->
+          @if (googleSearchKeywordGroups(); as groups) {
+            <p class="mt-2 text-xs text-gray-600" data-testid="implementation-google-search-keyword-groups">
+              Search keywords go out in two ad groups with the same ads: Event ({{ groups.event.length }}
+              {{ groups.event.length === 1 ? 'keyword' : 'keywords' }} naming the event) and Topics ({{ groups.topics.length }}
+              {{ groups.topics.length === 1 ? 'keyword' : 'keywords' }}).
+            </p>
+          }
+        }
+        <!-- The brief's total against every selected platform's budget over the flight (A2, #6869), collapsed. -->
+        @if (budgetOverview(); as overview) {
+          <div class="mt-4">
+            <lfx-campaign-budget-overview [overview]="overview" />
+          </div>
         }
       </div>
 

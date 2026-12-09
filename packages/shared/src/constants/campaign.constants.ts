@@ -437,6 +437,19 @@ export const CAMPAIGN_BUDGET_DEFAULTS = {
   displayBudgetPct: 30,
 } as const;
 
+/**
+ * Each platform's short name, as a sentence or a table row names it ("Not reported by LinkedIn", the budget across
+ * channels in #6869). Separate from the picker's labels ("LinkedIn Ads").
+ */
+export const CAMPAIGN_PLATFORM_SHORT_NAMES: Readonly<Record<CampaignPlatform, string>> = {
+  'google-ads': 'Google Ads',
+  'microsoft-ads': 'Microsoft Advertising',
+  'linkedin-ads': 'LinkedIn',
+  'meta-ads': 'Meta',
+  'reddit-ads': 'Reddit',
+  'twitter-ads': 'X',
+};
+
 export const VALID_CAMPAIGN_STATUSES: ReadonlySet<CampaignStatus> = new Set<CampaignStatus>(['enabled', 'paused', 'removed', 'limited', 'draft']);
 
 /**
@@ -3222,6 +3235,46 @@ export const GOOGLE_ADS_SEARCH_AD_PATH_REFUSED_CHARACTERS = '/?#&=';
  * sent without `adGroups` and keeps the name it has always had.
  */
 export const GOOGLE_SEARCH_AD_GROUP_NAME = 'Main';
+
+/**
+ * The theme labels of a Search campaign whose keywords are split by theme (#6872): keywords that name
+ * the event, and the topic keywords. Appended to the composed ad group name, as `Main` is, and distinct
+ * from each other, as campaign-service requires.
+ */
+export const GOOGLE_SEARCH_EVENT_AD_GROUP_NAME = 'Event';
+export const GOOGLE_SEARCH_TOPICS_AD_GROUP_NAME = 'Topics';
+
+/**
+ * Words that place or date an event edition rather than name the event (#6872), dropped from the end of
+ * each part of the event's name before its keywords are matched: "KubeCon + CloudNativeCon Europe" is
+ * named by "kubecon" and "cloudnativecon", "Open Source Summit North America" by "open source summit".
+ */
+export const GOOGLE_SEARCH_EVENT_NAME_PLACE_WORDS: ReadonlySet<string> = new Set([
+  'africa',
+  'america',
+  'apac',
+  'asia',
+  'australia',
+  'china',
+  'east',
+  'emea',
+  'eu',
+  'europe',
+  'hong',
+  'india',
+  'japan',
+  'kong',
+  'korea',
+  'latam',
+  'latin',
+  'middle',
+  'na',
+  'north',
+  'pacific',
+  'singapore',
+  'south',
+  'virtual',
+]);
 
 /**
  * The age ranges accepted on a campaign-level exclusion, mapped to Google's `AgeRangeType` enum

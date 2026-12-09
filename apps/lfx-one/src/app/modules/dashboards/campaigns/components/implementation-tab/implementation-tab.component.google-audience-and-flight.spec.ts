@@ -515,6 +515,22 @@ describe('ImplementationTabComponent google flight and keywords', () => {
     expect(c['canSubmit']()).toBe(false);
   });
 
+  /** #6872: the note says how the keywords will split into ad groups; the rule is the shared helper's. */
+  it('says how Search keywords split into ad groups', () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    c['campaignForm'].controls.eventName.setValue('KubeCon + CloudNativeCon Japan 2026');
+    c['briefKeywords'].set([
+      { ...SEED_KEYWORD, term: 'kubecon japan' },
+      { ...SEED_KEYWORD, term: 'kubernetes ai conference' },
+      { ...SEED_KEYWORD, term: 'platform engineering event' },
+    ]);
+    fixture.detectChanges();
+
+    expect(text('implementation-google-search-keyword-groups')?.replace(/\s+/g, ' ').trim()).toBe(
+      'Search keywords go out in two ad groups with the same ads: Event (1 keyword naming the event) and Topics (2 keywords).'
+    );
+  });
+
   /** Only Search carries keywords upstream, so another type is not held for having none. */
   it('does not hold a non-Search create for having no keywords', STATE_ONLY, () => {
     const c = seedChannel(fixture, { includeDisplay: true });

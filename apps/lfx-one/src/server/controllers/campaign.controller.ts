@@ -11,6 +11,7 @@ import { campaignSurveySourceTextTooLong, deriveNewsletterSlug, normalizeSponsor
 import { campaignMonitorScope, withAccountWideSystemAccountRead, withRecordedProjects } from '@lfx-one/shared/utils/campaign-monitor-scope.utils';
 import { withRelatedMatches } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import { googleCampaignConventionName } from '@lfx-one/shared/utils/campaign-google-name.utils';
+import { googleSearchKeywordGroups } from '@lfx-one/shared/utils/campaign-google-keyword-groups.utils';
 import {
   googleSharedNegativeKeywordListsPayload,
   googleSharedNegativeKeywordListsRefusal,
@@ -353,6 +354,8 @@ import {
   GOOGLE_PERFORMANCE_MAX_SEARCH_THEMES_NEED_CREATIVE_REFUSAL,
   GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_REFUSAL,
   GOOGLE_SEARCH_AD_GROUP_NAME,
+  GOOGLE_SEARCH_EVENT_AD_GROUP_NAME,
+  GOOGLE_SEARCH_TOPICS_AD_GROUP_NAME,
   GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_CODE,
   GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_MESSAGE,
   GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_CODE,
@@ -8650,6 +8653,14 @@ export class CampaignController {
     // takes. Normalized only, as every creative is: campaign-service judges each count, shape and
     // width before the budget mutate (`validateSearchAssets`), and the Implement tab first.
     const searchAssets = this.googleCreative(body, 'search');
+    // The service's keyword shape is `{text, matchType}` with an upper-case enum; the UI carries
+    // `{term, matchType}` in title case alongside brief-only fields (intentLevel, notes) the
+    // dispatcher has no field for.
+    // A blank term is dropped, as the Implement tab drops it (#4848): campaign-service refuses it,
+    // and the operator would see only the generic failure.
+    const searchKeywords = (body.keywords ?? [])
+      .filter((k) => typeof k?.term === 'string' && k.term.trim() !== '')
+      .map((k) => ({ text: k.term, matchType: k.matchType.toUpperCase() }));
 
     return {
       budget,
@@ -8663,15 +8674,10 @@ export class CampaignController {
       ...this.googleBidding(body),
       headlines: body.headlines ?? [],
       descriptions: body.descriptions ?? [],
-      // The service's keyword shape is `{text, matchType}` with an upper-case enum; the UI carries
-      // `{term, matchType}` in title case alongside brief-only fields (intentLevel, notes) the
-      // dispatcher has no field for.
-      // A blank term is dropped, as the Implement tab drops it (#4848): campaign-service refuses it,
-      // and the operator would see only the generic failure.
-      keywords: (body.keywords ?? [])
-        .filter((k) => typeof k?.term === 'string' && k.term.trim() !== '')
-        .map((k) => ({ text: k.term, matchType: k.matchType.toUpperCase() })),
-      ...this.googleSearchAds(body),
+      // Still sent with the ad groups below: a group's own list replaces it upstream, so it only
+      // matters when the campaign is one ad group.
+      keywords: searchKeywords,
+      ...this.googleSearchAds(body, searchKeywords),
       ...this.googleCreateNegativeKeywords(body),
       // Only `true` is sent: absent and `false` both mean Google Search only upstream (#4991).
       ...(body.searchPartners === true ? { searchPartners: true } : {}),
@@ -9006,16 +9012,22 @@ export class CampaignController {
    * audiences are not repeated there because upstream inherits each from the campaign level. An ad
    * that sets no path of its own inherits the campaign-level pair upstream.
    *
+   * When the keywords split by theme (#6872, `googleSearchKeywordGroups`), the campaign is instead two
+   * named ad groups, `Event` and `Topics`, each with its own keywords and every ad, so the copy is the
+   * same in both. With no further ad a group carries no `ads`, and upstream builds its one ad from the
+   * campaign-level copy, as it does for the single group.
+   *
    * Normalized only — blank lines dropped, text trimmed — as `createCampaign` names every refusal first.
    */
-  private googleSearchAds(body: CampaignCreateRequest): Record<string, unknown> {
+  private googleSearchAds(body: CampaignCreateRequest, keywords: readonly { text: string; matchType: string }[]): Record<string, unknown> {
     const out: Record<string, unknown> = {};
     const path1 = typeof body.path1 === 'string' ? googleAdsTrimSpace(body.path1) : '';
     const path2 = typeof body.path2 === 'string' ? googleAdsTrimSpace(body.path2) : '';
     if (path1 !== '') out['path1'] = path1;
     if (path2 !== '') out['path2'] = path2;
     const extra = Array.isArray(body.additionalSearchAds) ? body.additionalSearchAds : [];
-    if (extra.length === 0) return out;
+    const groups = googleSearchKeywordGroups(keywords, (keyword) => keyword.text, body.eventName);
+    if (extra.length === 0 && groups === null) return out;
     const lines = (list: unknown): string[] =>
       Array.isArray(list)
         ? list
@@ -9028,15 +9040,22 @@ export class CampaignController {
       const p2 = typeof adPath2 === 'string' ? googleAdsTrimSpace(adPath2) : '';
       return { headlines: lines(headlines), descriptions: lines(descriptions), ...(p1 !== '' ? { path1: p1 } : {}), ...(p2 !== '' ? { path2: p2 } : {}) };
     };
-    out['adGroups'] = [
-      {
-        name: GOOGLE_SEARCH_AD_GROUP_NAME,
-        ads: [
-          ad(body.headlines, body.descriptions, body.path1, body.path2),
-          ...extra.map((entry) => ad(entry?.headlines, entry?.descriptions, entry?.path1, entry?.path2)),
-        ],
-      },
-    ];
+    const ads =
+      extra.length === 0
+        ? {}
+        : {
+            ads: [
+              ad(body.headlines, body.descriptions, body.path1, body.path2),
+              ...extra.map((entry) => ad(entry?.headlines, entry?.descriptions, entry?.path1, entry?.path2)),
+            ],
+          };
+    out['adGroups'] =
+      groups === null
+        ? [{ name: GOOGLE_SEARCH_AD_GROUP_NAME, ...ads }]
+        : [
+            { name: GOOGLE_SEARCH_EVENT_AD_GROUP_NAME, keywords: groups.event, ...ads },
+            { name: GOOGLE_SEARCH_TOPICS_AD_GROUP_NAME, keywords: groups.topics, ...ads },
+          ];
     return out;
   }
 
