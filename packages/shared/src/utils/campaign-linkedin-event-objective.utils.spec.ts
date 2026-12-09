@@ -4,13 +4,20 @@
 import { describe, expect, it } from 'vitest';
 
 import { LINKEDIN_EVENT_OBJECTIVE_CAPABILITY_PENDING_MESSAGE, LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE } from '../constants/campaign.constants';
-import type { CampaignCapabilityReadState, LinkedInConversionsState, LinkedInObjectiveDraft } from '../interfaces/campaign.interface';
+import type {
+  CampaignCapabilityReadState,
+  CampaignImplementationDraft,
+  LinkedInConversionsState,
+  LinkedInObjectiveDraft,
+} from '../interfaces/campaign.interface';
 import {
   linkedInEventClicksNote,
   linkedInEventObjectiveCreateRefusal,
   linkedInEventDefaultObjective,
   linkedInEventObjectiveSeed,
+  linkedInEventObjectiveSeedBase,
   linkedInEventObjectiveSeedPendingFromDraft,
+  linkedInObjectiveEditIsAnswer,
 } from './campaign-linkedin-event-objective.utils';
 import { emptyLinkedInObjectiveDraft } from './campaign-linkedin-objective-form.utils';
 
@@ -157,13 +164,37 @@ describe('linkedInEventObjectiveCreateRefusal', () => {
   );
 });
 
+describe('linkedInObjectiveEditIsAnswer', () => {
+  const seeded: LinkedInObjectiveDraft = { objective: 'conversions', conversions: ['104010'], conversionsOwner: OWNER };
+  it.each([
+    ['a target cost alone', { ...seeded, targetCost: '17.88' }, false],
+    ['the same draft', { ...seeded }, false],
+    ['another objective', { ...seeded, objective: 'traffic' }, true],
+    ['back to the default', { ...seeded, objective: null }, true],
+    ['a rule added', { ...seeded, conversions: ['104010', '104011'] }, true],
+    ['a rule removed', { ...seeded, conversions: [] }, true],
+    ['another rule', { ...seeded, conversions: ['104011'] }, true],
+  ] as const)('%s → %s', (_label, next, expected) => {
+    expect(linkedInObjectiveEditIsAnswer(seeded, next as LinkedInObjectiveDraft)).toBe(expected);
+  });
+
+  it('starts a pending seed from the default, keeping the target cost', () => {
+    expect(linkedInEventObjectiveSeedBase({ ...seeded, targetCost: '17.88' })).toEqual({ ...emptyLinkedInObjectiveDraft(), targetCost: '17.88' });
+  });
+});
+
 describe('linkedInEventObjectiveSeedPendingFromDraft', () => {
   it.each([
     [{ linkedInEventObjectiveSeedPending: true }, true],
+    // A seeded choice saved while still pending is the seed's own, so it stays pending (an account switch reseeds it).
+    [{ linkedInEventObjectiveSeedPending: true, linkedInObjectiveDraft: { objective: 'conversions', conversions: ['104010'], conversionsOwner: OWNER } }, true],
     [{ linkedInEventObjectiveSeedPending: false, linkedInObjectiveDraft: emptyLinkedInObjectiveDraft() }, false],
     [{ linkedInObjectiveDraft: emptyLinkedInObjectiveDraft() }, false],
     [{}, null],
-  ])('%o → %s', (draft, expected) => {
-    expect(linkedInEventObjectiveSeedPendingFromDraft(draft)).toBe(expected);
-  });
+  ] satisfies [Pick<CampaignImplementationDraft, 'linkedInEventObjectiveSeedPending' | 'linkedInObjectiveDraft'>, boolean | null][])(
+    '%o → %s',
+    (draft, expected) => {
+      expect(linkedInEventObjectiveSeedPendingFromDraft(draft)).toBe(expected);
+    }
+  );
 });

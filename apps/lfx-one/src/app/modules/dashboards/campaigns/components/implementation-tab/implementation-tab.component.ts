@@ -606,6 +606,8 @@ import {
   linkedInEventClicksNote,
   linkedInEventObjectiveCreateRefusal,
   linkedInEventObjectiveSeed,
+  linkedInEventObjectiveSeedBase,
+  linkedInObjectiveEditIsAnswer,
   linkedInEventObjectiveSeedPendingFromDraft,
   linkedInBiddingWithTargetCost,
   linkedInTargetCostCreateRefusal,
@@ -2524,30 +2526,14 @@ export class ImplementationTabComponent implements OnInit {
   /** An events brief (#6881): its LinkedIn objective defaults to Website conversions when it can (`linkedInEventDefaultObjective`). */
   protected readonly linkedInEventBrief = computed<boolean>(() => this.briefData()?.programType === 'events');
   /**
-   * Whether an events brief may still seed its LinkedIn objective (#6881): the operator has not chosen one. Set by
-   * `populateFromBrief`, restored from the draft (`linkedInEventObjectiveSeedPendingFromDraft`), saved with it, and
-   * cleared by an operator change of the objective.
+   * Whether an events brief may still seed its LinkedIn objective (#6881): the operator has not answered, so the
+   * objective and rules the draft holds are the seed's own (or the default). Set by `populateFromBrief`, restored from
+   * the draft (`linkedInEventObjectiveSeedPendingFromDraft`), saved with it, and cleared by an operator change of the
+   * objective or its rules (`linkedInObjectiveEditIsAnswer`).
    */
   private readonly linkedInEventObjectiveSeedPending = signal(false);
   /** The project and ad account (`linkedInSegmentsOwner`) the seed last settled for, so another account is seeded anew. */
   private readonly linkedInEventObjectiveSeededFor = signal<string | null>(null);
-  /**
-   * The objective and rules the seed last wrote, or `null`. While the draft still holds them (a target cost aside), the
-   * choice is the seed's, not the operator's: another ad account replaces it with its own default.
-   */
-  private readonly linkedInEventObjectiveSeeded = signal<Pick<LinkedInObjectiveDraft, 'objective' | 'conversions' | 'conversionsOwner'> | null>(null);
-  /** Whether the objective draft is still the seed's own choice, untouched by the operator. */
-  private readonly linkedInEventObjectiveSeedUntouched = computed<boolean>(() => {
-    const seeded = this.linkedInEventObjectiveSeeded();
-    const draft = this.linkedInObjectiveDraft();
-    return (
-      seeded !== null &&
-      draft.objective === seeded.objective &&
-      draft.conversionsOwner === seeded.conversionsOwner &&
-      draft.conversions.length === seeded.conversions.length &&
-      draft.conversions.every((id, i) => id === seeded.conversions[i])
-    );
-  });
   /** Whether the seed still waits on a rule read for the current project and ad account. */
   private readonly linkedInEventObjectiveSeedWaiting = computed<boolean>(
     () => this.linkedInEventObjectiveSeedPending() && this.linkedInEventObjectiveSeededFor() !== this.linkedInSegmentsOwner()
@@ -6838,9 +6824,9 @@ export class ImplementationTabComponent implements OnInit {
 
   /** The objective picker's draft as edited (#5764 rows 2 and 4). */
   protected onLinkedInObjectiveDraftChange(draft: LinkedInObjectiveDraft): void {
-    // An objective the operator changes is their answer, so the events seed (#6881) stands down; a target cost or a rule
-    // pick alone is not.
-    if (draft.objective !== this.linkedInObjectiveDraft().objective) this.linkedInEventObjectiveSeedPending.set(false);
+    // An objective or rules the operator changes are their answer, so the events seed (#6881) stands down; a target cost
+    // alone is not.
+    if (linkedInObjectiveEditIsAnswer(this.linkedInObjectiveDraft(), draft)) this.linkedInEventObjectiveSeedPending.set(false);
     this.linkedInObjectiveDraft.set(draft);
     this.emitDraft();
   }
@@ -10738,8 +10724,8 @@ export class ImplementationTabComponent implements OnInit {
           conversionsEnabled: this.linkedInConversionsEnabled(),
           rules: this.linkedInConversionRules(),
           seedPending: this.linkedInEventObjectiveSeedWaiting(),
-          // The seed's own choice for another account is replaced once this account's read arrives, so it waits too.
-          objective: this.linkedInEventObjectiveSeedUntouched() ? null : this.linkedInObjectiveDraft().objective,
+          // While the seed waits for this account, the draft holds its choice for another account (or the default).
+          objective: this.linkedInEventObjectiveSeedWaiting() ? null : this.linkedInObjectiveDraft().objective,
           documentChosen: this.linkedInDocumentSelected(),
           capabilityRead: this.createCapabilityRead(),
         }) ??
@@ -12085,7 +12071,6 @@ export class ImplementationTabComponent implements OnInit {
     // runs after this, so a saved draft still wins.
     this.linkedInEventObjectiveSeedPending.set(brief.programType === 'events');
     this.linkedInEventObjectiveSeededFor.set(null);
-    this.linkedInEventObjectiveSeeded.set(null);
 
     const metaSeed = metaBriefSeed(brief);
     if (metaSeed) {
@@ -16686,24 +16671,23 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * Seed an events brief's objective from the rule read (#6881, `linkedInEventObjectiveSeed`): once per project and ad
-   * account, only into an untouched objective. Nothing is recorded while the read has not settled it, so a later read
-   * can; another account is seeded anew, since its rules differ.
+   * Seed an events brief's objective from the rule read (#6881, `linkedInEventObjectiveSeed`), once per project and ad
+   * account. Runs only while the seed is pending, so the draft's objective and rules are the seed's own (for another
+   * account, or a restored draft) and start again from the default: another account's rules are never kept or
+   * relabelled. A loading read changes nothing (Create holds). A failed read is unsettled, so a later read can still
+   * seed: it keeps rules the seed picked for this same account (a restored draft), and otherwise leaves the default.
    */
   private seedLinkedInEventObjective(rules: LinkedInConversionsState): void {
+    if (rules.status === 'loading') return;
     const owner = this.linkedInSegmentsOwner();
     const input = { programType: this.briefData()?.programType, conversionsEnabled: this.linkedInConversionsEnabled(), rules };
-    // The seed's untouched choice for another account starts again from the default, so its rules are never relabelled.
     const current = this.linkedInObjectiveDraft();
-    const base = this.linkedInEventObjectiveSeedUntouched() ? { ...current, objective: null, conversions: [], conversionsOwner: null } : current;
-    const seed = linkedInEventObjectiveSeed(base, input, owner);
-    if (!seed.settled) return;
-    this.linkedInEventObjectiveSeededFor.set(owner);
-    // Recorded only when the seed itself chose: a draft it left alone (an operator's choice, or the default) is not its.
-    const chose = seed.draft !== base && seed.draft.objective !== null;
-    this.linkedInEventObjectiveSeeded.set(
-      chose ? { objective: seed.draft.objective, conversions: seed.draft.conversions, conversionsOwner: seed.draft.conversionsOwner } : null
-    );
+    const seed = linkedInEventObjectiveSeed(linkedInEventObjectiveSeedBase(current), input, owner);
+    // Unsettled, no account counts as seeded any more, so coming back to the one seeded before reads and seeds it again.
+    this.linkedInEventObjectiveSeededFor.set(seed.settled ? owner : null);
+    if (!seed.settled && current.conversionsOwner === owner) return;
+    // The owner too: the same rule ids can come back for another owner key (the default account named explicitly).
+    if (!linkedInObjectiveEditIsAnswer(current, seed.draft) && current.conversionsOwner === seed.draft.conversionsOwner) return;
     this.linkedInObjectiveDraft.set(seed.draft);
     this.emitDraft();
   }
