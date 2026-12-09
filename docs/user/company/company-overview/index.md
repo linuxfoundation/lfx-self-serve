@@ -4,7 +4,7 @@ description: What each card on the Company lens Dashboard (the Company Overview)
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, dashboard, overview, involvement, foundations, projects, governance, meetings, roll-up, company-family]
-last_updated: 2026-12-08
+last_updated: 2026-12-09
 intercom_collection: Company
 ---
 

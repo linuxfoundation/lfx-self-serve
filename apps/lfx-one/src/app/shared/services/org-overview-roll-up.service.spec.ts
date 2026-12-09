@@ -223,6 +223,45 @@ describe('OrgOverviewRollUpService', () => {
       expect(keys()).toEqual([ALPHA.accountId, MIDDLE.accountId, ZETA.accountId]);
     });
 
+    it('re-sorts when the family list changes: an answered list at once, a new company once it answers', () => {
+      const NEWCOMER = { accountId: '001000000000005AAA', name: 'Newcomer Inc' };
+      service.reportSection(ALPHA.accountId, { foundations: 0, projects: 0 });
+      service.reportSection(MIDDLE.accountId, { foundations: 1, projects: 0 });
+      service.reportSection(ZETA.accountId, { foundations: 2, projects: 0 });
+
+      service.setOrganizations(ROLL_UP_KEY, [ALPHA, ZETA]);
+
+      expect(keys()).toEqual([ZETA.accountId, ALPHA.accountId]);
+
+      service.setOrganizations(ROLL_UP_KEY, [ALPHA, MIDDLE, NEWCOMER, ZETA]);
+
+      expect(keys()).toEqual([ALPHA.accountId, MIDDLE.accountId, NEWCOMER.accountId, ZETA.accountId]);
+
+      service.reportSection(NEWCOMER.accountId, { foundations: 7, projects: 0 });
+
+      expect(keys()).toEqual([NEWCOMER.accountId, ZETA.accountId, MIDDLE.accountId, ALPHA.accountId]);
+    });
+
+    it('starts over after leaving the roll-up and coming back, even without a reset', () => {
+      service.reportSection(ALPHA.accountId, { foundations: 0, projects: 0 });
+      service.reportSection(MIDDLE.accountId, { foundations: 0, projects: 0 });
+      service.reportSection(ZETA.accountId, { foundations: 5, projects: 0 });
+      TestBed.tick();
+
+      isRollUp.set(false);
+      TestBed.tick();
+      isRollUp.set(true);
+      TestBed.tick();
+
+      expect(keys()).toEqual([ALPHA.accountId, MIDDLE.accountId, ZETA.accountId]);
+
+      service.reportSection(ALPHA.accountId, { foundations: 0, projects: 0 });
+      service.reportSection(MIDDLE.accountId, { foundations: 3, projects: 0 });
+      service.reportSection(ZETA.accountId, { foundations: 0, projects: 0 });
+
+      expect(keys()).toEqual([MIDDLE.accountId, ALPHA.accountId, ZETA.accountId]);
+    });
+
     it('ignores answers on a single-company Overview', () => {
       isRollUp.set(false);
       service.reportSection(ZETA.accountId, { foundations: 5, projects: 5 });

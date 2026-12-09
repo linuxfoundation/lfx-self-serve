@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { computed, inject, Injectable, Signal, signal } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
 import { ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE, ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE, ORG_OVERVIEW_COMPANY_QUERY_PARAM } from '@lfx-one/shared/constants';
 import type {
@@ -14,7 +14,7 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
 import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
-import { filter, map } from 'rxjs';
+import { filter, map, skip } from 'rxjs';
 
 @Injectable({ providedIn: 'root' })
 export class OrgOverviewRollUpService {
@@ -25,14 +25,12 @@ export class OrgOverviewRollUpService {
   private readonly served = signal<OrgOverviewRollUpAnswer | null>(null);
   private readonly unavailableKey = signal<string | null>(null);
   /**
-   * Each company section's answer for one roll-up, and the order they settle into: company ids by foundations, then
-   * projects, then name. The order is set once, when every company has answered, so the sections move at most once.
+   * Each company section's first answer for one visit to a roll-up. Once every company has answered, the sections sort
+   * by foundations, then projects, then name; later answers are ignored, so the sections move at most once.
    */
-  private readonly sectionAnswers = signal<{
-    rollUpKey: string;
-    counts: ReadonlyMap<string, OrgOverviewSectionCounts>;
-    order: readonly string[] | null;
-  } | null>(null);
+  private readonly sectionAnswers = signal<{ rollUpKey: string; counts: ReadonlyMap<string, OrgOverviewSectionCounts> } | null>(null);
+
+  private static readonly noSectionData: OrgOverviewSectionCounts = { foundations: 0, projects: 0 };
 
   private readonly url: Signal<string> = toSignal(
     this.router.events.pipe(
@@ -44,6 +42,8 @@ export class OrgOverviewRollUpService {
 
   /** A CDP company's Overview keeps the selected account behind it, so a selected family must not turn that page into a roll-up. */
   public readonly isRollUp: Signal<boolean> = computed(() => this.accountContext.isRollUp() && !this.overviewCompany.isCdp());
+
+  private readonly rollUpScope: Signal<string | null> = computed(() => (this.isRollUp() ? (this.accountContext.selectedAccount().uid ?? null) : null));
 
   private readonly answer: Signal<OrgOverviewRollUpAnswer | null> = computed(() => {
     const served = this.served();
@@ -85,13 +85,16 @@ export class OrgOverviewRollUpService {
     const company = this.company();
     if (!organizations || company === null) return null;
     const answers = this.sectionAnswers();
-    const order = answers?.rollUpKey === this.accountContext.selectedAccount().uid ? answers.order : null;
-    const rank = (accountId: string): number => {
-      const index = order?.indexOf(accountId) ?? -1;
-      return index === -1 ? Number.MAX_SAFE_INTEGER : index;
-    };
+    const counts = answers && answers.rollUpKey === this.accountContext.selectedAccount().uid ? answers.counts : null;
+    const settled = !!counts && organizations.every((organization) => counts.has(organization.accountId));
+    const countsFor = (accountId: string): OrgOverviewSectionCounts => counts?.get(accountId) ?? OrgOverviewRollUpService.noSectionData;
     return [...organizations]
-      .sort((a, b) => rank(a.accountId) - rank(b.accountId) || OrgOverviewRollUpService.byName(a, b))
+      .sort((a, b) => {
+        if (!settled) return OrgOverviewRollUpService.byName(a, b);
+        const left = countsFor(a.accountId);
+        const right = countsFor(b.accountId);
+        return right.foundations - left.foundations || right.projects - left.projects || OrgOverviewRollUpService.byName(a, b);
+      })
       .filter((organization) => !company || organization.accountId === company)
       .map(
         (organization): OrgOverviewCompany => ({
@@ -104,6 +107,14 @@ export class OrgOverviewRollUpService {
       );
   });
 
+  public constructor() {
+    // Leaving a roll-up and coming back can reuse the Overview page without its reset(), so the section answers are
+    // dropped on every change of scope rather than only there. `toObservable` because effects must not write state.
+    toObservable(this.rollUpScope)
+      .pipe(skip(1), takeUntilDestroyed())
+      .subscribe(() => this.sectionAnswers.set(null));
+  }
+
   /** Forgets the previous visit's answer, so a company that has since left the family is not accepted from it. */
   public reset(): void {
     this.served.set(null);
@@ -113,25 +124,12 @@ export class OrgOverviewRollUpService {
 
   /** A company section's answer; `null` when its read failed. Only each company's first answer in a roll-up counts toward the order. */
   public reportSection(accountId: string, counts: OrgOverviewSectionCounts | null): void {
-    if (!this.isRollUp()) return;
     const rollUpKey = this.accountContext.selectedAccount().uid;
+    if (!this.isRollUp() || !rollUpKey) return;
     const current = this.sectionAnswers();
-    const answers = current?.rollUpKey === rollUpKey ? current : { rollUpKey, counts: new Map<string, OrgOverviewSectionCounts>(), order: null };
-    if (answers.order || answers.counts.has(accountId)) return;
-    const next = new Map(answers.counts).set(accountId, counts ?? OrgOverviewRollUpService.noSectionData);
-    const organizations = this.organizations() ?? [];
-    const complete = organizations.length > 0 && organizations.every((organization) => next.has(organization.accountId));
-    const countsFor = (id: string): OrgOverviewSectionCounts => next.get(id) ?? OrgOverviewRollUpService.noSectionData;
-    const order = complete
-      ? [...organizations]
-          .sort((a, b) => {
-            const left = countsFor(a.accountId);
-            const right = countsFor(b.accountId);
-            return right.foundations - left.foundations || right.projects - left.projects || OrgOverviewRollUpService.byName(a, b);
-          })
-          .map((organization) => organization.accountId)
-      : null;
-    this.sectionAnswers.set({ rollUpKey, counts: next, order });
+    const answered = current && current.rollUpKey === rollUpKey ? current.counts : new Map<string, OrgOverviewSectionCounts>();
+    if (answered.has(accountId)) return;
+    this.sectionAnswers.set({ rollUpKey, counts: new Map(answered).set(accountId, counts ?? OrgOverviewRollUpService.noSectionData) });
   }
 
   public markUnavailable(rollUpKey: string): void {
@@ -150,8 +148,6 @@ export class OrgOverviewRollUpService {
     }
     this.served.set({ rollUpKey, organizations, coverage });
   }
-
-  private static readonly noSectionData: OrgOverviewSectionCounts = { foundations: 0, projects: 0 };
 
   private static byName(a: OrgLensRowOrganization, b: OrgLensRowOrganization): number {
     return a.name.localeCompare(b.name, 'en-US') || a.accountId.localeCompare(b.accountId, 'en-US');
