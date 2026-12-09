@@ -44,7 +44,7 @@ import {
 import {
   buildMailtoHref,
   buildVoteMailingListReminder,
-  compareVotesBySort,
+  sortVotesBySort,
   computeVoteRowParticipation,
   escapeHtml,
   getEntityCommands,
@@ -147,6 +147,8 @@ export class VotesTableComponent {
   public readonly lazy = input<boolean>(false);
   /** Server cutoff for page-local Recently closed overlays; absent on locally sorted feeds. */
   public readonly sortNowMs = input<number | null>(null);
+  /** Host-selected order, including a server compatibility fallback; local-only tables use tab defaults. */
+  public readonly sortSelection = input<VoteSort>();
   public readonly serverFiltersActive = input<boolean>(false);
   public readonly groupOptions = input<{ label: string; value: string | null }[]>([{ label: 'All Groups', value: null }]);
   public readonly foundationOptions = input<{ label: string; value: string | null }[]>([]);
@@ -205,7 +207,15 @@ export class VotesTableComponent {
 
   // === Writable Signals ===
   /** Selected list order (#6568). Resets to the tab's default whenever `statusTab` changes, including a host write. */
-  protected readonly sort = linkedSignal<VoteSort>(() => VOTE_SORT_DEFAULT_BY_TAB[this.statusTab()] ?? VoteSort.CLOSING_SOONEST);
+  protected readonly sort = linkedSignal({
+    source: () => ({ tab: this.statusTab(), selection: this.sortSelection() }),
+    computation: ({ tab, selection }, previous): VoteSort => {
+      const tabDefault = VOTE_SORT_DEFAULT_BY_TAB[tab] ?? VoteSort.CLOSING_SOONEST;
+      // A tab click must not inherit the previous tab's host selection before filtersChange emits.
+      if (previous && tab !== previous.source.tab) return tabDefault;
+      return selection ?? tabDefault;
+    },
+  });
   protected readonly sortMenuOpen = signal(false);
   protected readonly isDeleting = signal(false);
   /** Items for the shared row "More" (⋮) menu, rebuilt for the clicked row before it opens. */
@@ -749,7 +759,7 @@ export class VotesTableComponent {
         const cutoff = this.sortNowMs();
         // Older responses without a cutoff cannot safely be re-ranked using the browser's clock.
         if (sort === VoteSort.RECENTLY_CLOSED && cutoff === null) return allVotes.map((vote) => this.toVoteTableRow(vote));
-        return allVotes.sort((a, b) => compareVotesBySort(a, b, sort, cutoff ?? nowMs)).map((vote) => this.toVoteTableRow(vote));
+        return sortVotesBySort(allVotes, sort, cutoff ?? nowMs).map((vote) => this.toVoteTableRow(vote));
       }
 
       // For client-side mode (Me lens), apply all filters locally
@@ -783,7 +793,7 @@ export class VotesTableComponent {
 
       // Same comparator as the BFF's paged list, so local and server-paged lists agree (#6568). Copy first: `filtered` may still be the input array.
       const sort = this.sort();
-      return [...filtered].sort((a, b) => compareVotesBySort(a, b, sort, nowMs)).map((vote) => this.toVoteTableRow(vote));
+      return sortVotesBySort(filtered, sort, nowMs).map((vote) => this.toVoteTableRow(vote));
     });
   }
 

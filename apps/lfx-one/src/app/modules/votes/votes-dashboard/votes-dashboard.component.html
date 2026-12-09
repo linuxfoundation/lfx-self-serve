@@ -94,6 +94,7 @@
         [first]="currentFirst()"
         [lazy]="!isMeLens()"
         [sortNowMs]="managementSortNowMs()"
+        [sortSelection]="isMeLens() ? undefined : filters().sort"
         [isMeLens]="isMeLens()"
         [canCancelVotes]="isManagementVotesLens()"
         [serverFiltersActive]="!isMeLens() && hasActiveFilters()"

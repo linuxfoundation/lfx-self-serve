@@ -86,7 +86,7 @@ const {
 vi.mock('@lfx-one/shared/utils', async () => {
   // The real GH-1558 comparator — the ordering specs must exercise the service's actual sort, not
   // a stub. Deep importActual avoids the barrel's @angular/common/http graph (compiler shim above).
-  const { compareVotesByRecency, compareVotesBySort, isVoteClosingSoon, isVoteSort, computeResultPercentage, partitionVoteSummaryRecipients } =
+  const { compareVotesByRecency, sortVotesBySort, isVoteClosingSoon, isVoteSort, computeResultPercentage, partitionVoteSummaryRecipients } =
     await vi.importActual<typeof import('@lfx-one/shared/utils/vote.utils')>('@lfx-one/shared/utils/vote.utils');
   const { countVotesByStatus, matchesVotePollTypeFilter, normalizePollStatus, normalizeVotePollType, sortCommentResponsesByText } =
     await vi.importActual<typeof import('@lfx-one/shared/utils/poll.utils')>('@lfx-one/shared/utils/poll.utils');
@@ -95,7 +95,7 @@ vi.mock('@lfx-one/shared/utils', async () => {
   return {
     computeIsFoundation,
     compareVotesByRecency,
-    compareVotesBySort,
+    sortVotesBySort,
     computeResultPercentage,
     countVotesByStatus,
     isVoteClosingSoon,

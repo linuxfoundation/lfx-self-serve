@@ -56,7 +56,7 @@ import {
 } from '@lfx-one/shared/interfaces';
 import {
   compareVotesByRecency,
-  compareVotesBySort,
+  sortVotesBySort,
   computeIsFoundation,
   computeResultPercentage,
   countVotesByStatus,
@@ -260,7 +260,7 @@ export class VoteService {
     const scoped = await this.fetchScopedIndexedVotes(req, upstreamParams);
     const nowMs = Date.now();
     const filtered = closingSoon === 'true' ? scoped.filter((vote) => isVoteClosingSoon(vote, nowMs)) : scoped;
-    const sorted = sort === undefined ? filtered.sort(compareVotesByRecency) : filtered.sort((a, b) => compareVotesBySort(a, b, sort, nowMs));
+    const sorted = sort === undefined ? filtered.sort(compareVotesByRecency) : sortVotesBySort(filtered, sort, nowMs);
 
     const pageSize = this.parseVoteListPageSize(rawPageSize);
     const offset = this.parseVoteListOffset(rawPageToken);

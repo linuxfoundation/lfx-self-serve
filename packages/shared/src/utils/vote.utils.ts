@@ -929,6 +929,25 @@ export function compareVotesBySort(a: Vote, b: Vote, sort: VoteSort, nowMs: numb
   return a.uid < b.uid ? -1 : 1;
 }
 
+/**
+ * Sorts a copy of the list, preparing Recently closed keys once per row per pass.
+ * @param votes - Rows to order without mutating the caller's array
+ * @param sort - Selected ordering
+ * @param nowMs - One cutoff shared by every row in this pass
+ */
+export function sortVotesBySort(votes: readonly Vote[], sort: VoteSort, nowMs: number = Date.now()): Vote[] {
+  if (sort !== VoteSort.RECENTLY_CLOSED) return [...votes].sort((a, b) => compareVotesBySort(a, b, sort, nowMs));
+  return votes
+    .map((vote) => ({ vote, key: voteRecentlyClosedSortKey(vote, nowMs) }))
+    .sort((a, b) => {
+      const result = compareVoteRecentlyClosedKeys(a.key, b.key);
+      if (result !== 0) return result;
+      if (a.vote.uid === b.vote.uid) return 0;
+      return a.vote.uid < b.vote.uid ? -1 : 1;
+    })
+    .map(({ vote }) => vote);
+}
+
 /** {@link compareVotesBySort} without its uid tiebreak. */
 function compareVotesBySortKey(a: Vote, b: Vote, sort: VoteSort, nowMs: number): number {
   if (sort === VoteSort.CREATED_NEWEST) return compareVotesByCreationTime(a, b, true);
@@ -959,28 +978,31 @@ function voteClosingSortBucket(vote: Vote, sort: VoteSort): number {
 
 /** {@link compareVotesBySort}'s `RECENTLY_CLOSED` order (#6939), without its uid tiebreak. */
 function compareVotesByActualClosure(a: Vote, b: Vote, nowMs: number): number {
-  const closureA = voteActualClosureMs(a, nowMs);
-  const closureB = voteActualClosureMs(b, nowMs);
-  const bucketA = voteRecentlyClosedBucket(a, closureA);
-  const bucketB = voteRecentlyClosedBucket(b, closureB);
-  if (bucketA !== bucketB) return bucketA - bucketB;
-  // Bucket 0: both closure times are trusted, newest first.
-  if (bucketA === 0) return (closureB as number) - (closureA as number);
-  // Bucket 2: both active deadlines parse, soonest first.
-  if (bucketA === 2) return (parseVoteSortTime(a.end_time) as number) - (parseVoteSortTime(b.end_time) as number);
-  // Buckets 1 and 3 have no trustworthy time to compare.
-  return compareVotesByCreationTime(a, b, true);
+  return compareVoteRecentlyClosedKeys(voteRecentlyClosedSortKey(a, nowMs), voteRecentlyClosedSortKey(b, nowMs));
 }
 
-/**
- * Recently-closed bucket: 0 for ended votes with a trusted closure time, 1 for ended votes without one, 2 for active
- * votes with a deadline, 3 for everything else (drafts, unrecognized statuses, undated active votes).
- */
-function voteRecentlyClosedBucket(vote: Vote, closureMs: number | null): number {
+/** Prepare only the timestamp used by the row's bucket; non-ended rows never validate closure dates. */
+function voteRecentlyClosedSortKey(vote: Vote, nowMs: number) {
   const status = normalizePollStatus(vote.status);
-  if (status === PollStatus.ENDED) return closureMs === null ? 1 : 0;
-  if (status === PollStatus.ACTIVE && parseVoteSortTime(vote.end_time) !== null) return 2;
-  return 3;
+  if (status === PollStatus.ENDED) {
+    const closure = voteActualClosureMs(vote, nowMs);
+    if (closure !== null) return { bucket: 0, time: closure };
+    return { bucket: 1, time: parseVoteSortTime(vote.creation_time) };
+  }
+  if (status === PollStatus.ACTIVE) {
+    const deadline = parseVoteSortTime(vote.end_time);
+    if (deadline !== null) return { bucket: 2, time: deadline };
+  }
+  return { bucket: 3, time: parseVoteSortTime(vote.creation_time) };
+}
+
+/** Compare prepared keys with unknown creation times last, without parsing inside the sort loop. */
+function compareVoteRecentlyClosedKeys(a: ReturnType<typeof voteRecentlyClosedSortKey>, b: ReturnType<typeof voteRecentlyClosedSortKey>): number {
+  if (a.bucket !== b.bucket) return a.bucket - b.bucket;
+  if (a.time === b.time) return 0;
+  if (a.time === null) return 1;
+  if (b.time === null) return -1;
+  return a.bucket === 2 ? a.time - b.time : b.time - a.time;
 }
 
 /**

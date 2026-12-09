@@ -128,6 +128,50 @@ describe('VotesDashboardComponent personal summary', () => {
     table = fixture.debugElement.query(By.directive(VotesTableComponent)).componentInstance;
   }
 
+  it.each<Lens>(['project', 'foundation'])('falls back visibly to Closing latest on a legacy %s sort rejection from a later page', async (lens) => {
+    await management(lens);
+    table['onStatusTabChange'](PollStatus.ENDED);
+    await settle();
+    const list = vi.mocked(TestBed.inject(VoteService).getVotesByProjectPaginated);
+    list.mockClear();
+    list.mockReturnValueOnce(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 400,
+            error: { code: 'VALIDATION_ERROR', errors: [{ field: 'sort', code: 'FIELD_VALIDATION_ERROR' }] },
+          })
+      )
+    );
+    dashboard['onPageChange']({ first: 10, rows: 10 });
+    await settle();
+    await settle();
+
+    expect(list).toHaveBeenNthCalledWith(1, 'project-a', 10, 'page-two', undefined, ['status:ended'], undefined, VoteSort.RECENTLY_CLOSED);
+    expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, ['status:ended'], undefined, VoteSort.CLOSING_LATEST);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(dashboard['currentFirst']()).toBe(0);
+    expect(table.first()).toBe(0);
+    expect(element('votes-sort-button')?.textContent).toContain('Closing latest');
+    expect(rows()).toEqual(['ended-first-page']);
+  });
+
+  it.each([
+    { status: 503, error: { code: 'VALIDATION_ERROR', errors: [{ field: 'sort', code: 'FIELD_VALIDATION_ERROR' }] } },
+    { status: 400, error: { code: 'VALIDATION_ERROR', errors: [{ field: 'page_token', code: 'FIELD_VALIDATION_ERROR' }] } },
+    { status: 400, error: { code: 'OTHER_ERROR' } },
+  ])('does not switch sort for an unrelated error: %j', async (response) => {
+    await management();
+    const list = vi.mocked(TestBed.inject(VoteService).getVotesByProjectPaginated);
+    list.mockClear();
+    list.mockReturnValueOnce(throwError(() => new HttpErrorResponse(response)));
+    table['onStatusTabChange'](PollStatus.ENDED);
+    await settle();
+    expect(list).toHaveBeenCalledOnce();
+    expect(table['sort']()).toBe(VoteSort.RECENTLY_CLOSED);
+    expect(rows()).toEqual([]);
+  });
+
   it('preserves plain status labels in the Org lens where counts are not sourced', async () => {
     await management('org');
     const service = TestBed.inject(VoteService);

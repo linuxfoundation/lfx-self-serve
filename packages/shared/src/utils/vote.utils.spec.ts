@@ -57,6 +57,7 @@ import {
   buildVoteSummarySendNotice,
   compareVotesByRecency,
   compareVotesBySort,
+  sortVotesBySort,
   computeParticipationSegments,
   computeVoteParticipationStats,
   computeVoteRowParticipation,
@@ -2596,6 +2597,39 @@ describe('compareVotesBySort', () => {
       sortVote('unknown-status', { status: 'archived' as PollStatus, creation_time: '2025-05-15T00:00:00Z' }),
       sortVote('ended-undated', { status: PollStatus.ENDED, end_time: 'not-a-date', creation_time: '2025-01-01T00:00:00Z' }),
     ];
+
+    it.each(Object.values(VoteSort))('batch %s matches the comparator without mutating input', (sort) => {
+      const input = [
+        ...closures,
+        sortVote('missing-created', { status: PollStatus.ENDED, creation_time: undefined }),
+        sortVote('same-time-a'),
+        sortVote('same-time-B'),
+      ];
+      const original = [...input];
+      expect(sortVotesBySort(input, sort, now)).toEqual([...input].sort((a, b) => compareVotesBySort(a, b, sort, now)));
+      expect(input).toEqual(original);
+    });
+
+    it('prepares closure timestamps once per row per pass and does not read active/draft closure stamps', () => {
+      const stamp = '2025-06-10T01:02:03Z';
+      const ended = sortVote('ended', { status: PollStatus.ENDED, early_end_time: stamp });
+      const staleStamp = vi.fn(() => stamp);
+      const active = sortVote('active');
+      const draft = sortVote('draft', { status: PollStatus.DISABLED });
+      Object.defineProperty(active, 'early_end_time', { get: staleStamp });
+      Object.defineProperty(draft, 'early_end_time', { get: staleStamp });
+      const parse = vi.spyOn(Date, 'parse');
+      try {
+        sortVotesBySort([active, ended, draft, ...closures], VoteSort.RECENTLY_CLOSED, now);
+        expect(parse.mock.calls.filter(([value]) => value === stamp)).toHaveLength(1);
+        expect(staleStamp).not.toHaveBeenCalled();
+        // A later pass must prepare fresh keys, not retain row identities in a global cache.
+        ended.early_end_time = '2025-01-01T00:00:00Z';
+        expect(sortVotesBySort([ended, closures[4]], VoteSort.RECENTLY_CLOSED, now).map((vote) => vote.uid)).toEqual(['closed-early', 'ended']);
+      } finally {
+        parse.mockRestore();
+      }
+    });
 
     it('orders trusted closures newest first, then untrusted ended, then active soonest, then drafts/undated newest created', () => {
       expect(recent(closures)).toEqual([

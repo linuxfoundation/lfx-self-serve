@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser, LowerCasePipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, PLATFORM_ID, signal, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
@@ -16,6 +17,7 @@ import {
   MyVotesQuickFilter,
   ProjectContext,
   StatCardItem,
+  ValidationError,
   Vote,
   VoteFilterState,
   VoteListResponse,
@@ -23,7 +25,7 @@ import {
   VoteSummary,
 } from '@lfx-one/shared/interfaces';
 import {
-  compareVotesBySort,
+  sortVotesBySort,
   countVotesByStatus,
   findCursorWalkStartIndex,
   getUserTimezone,
@@ -731,9 +733,22 @@ export class VotesDashboardComponent {
                 });
               if (!sort || !changed || (sort === VoteSort.RECENTLY_CLOSED && cutoff === null)) return votes;
               // Preserve page membership, using exactly the BFF cutoff rather than the browser clock.
-              return [...votes].sort((a, b) => compareVotesBySort(a, b, sort, cutoff ?? Date.now()));
+              return sortVotesBySort(votes, sort, cutoff ?? Date.now());
             }),
-            catchError(() => {
+            catchError((error: unknown) => {
+              // Mixed-version rollouts can route a new browser to a server without this sort.
+              // Change the visible selection too; never label a deadline-sorted page Recently closed.
+              if (
+                filterState.sort === VoteSort.RECENTLY_CLOSED &&
+                error instanceof HttpErrorResponse &&
+                error.status === 400 &&
+                error.error?.code === 'VALIDATION_ERROR' &&
+                Array.isArray(error.error.errors) &&
+                error.error.errors.some((validation: ValidationError) => validation.field === 'sort' && validation.code === 'FIELD_VALIDATION_ERROR')
+              ) {
+                this.onFiltersChange({ ...filterState, sort: VoteSort.CLOSING_LATEST });
+                return EMPTY;
+              }
               this.loading.set(false);
               // A failed background poll keeps the current rows; the new array re-arms the poll so it
               // retries while the carrier window is still live (GH-4078).
