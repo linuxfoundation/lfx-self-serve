@@ -74,6 +74,8 @@ export interface SendMeetingMessageResponse {
   uncertain: number;
   /** Guests without an email address */
   skipped: number;
+  /** Emails the email service accepted without sending (sending disabled, or the recipient filtered out, as in non-production) */
+  filtered: number;
   /** Guests whose email was confirmed not sent */
   failed_recipients: MeetingMessageFailedRecipient[];
 }

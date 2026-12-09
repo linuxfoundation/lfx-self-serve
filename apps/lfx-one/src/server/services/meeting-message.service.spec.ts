@@ -149,7 +149,7 @@ describe('MeetingMessageService', () => {
         subject: '[Test] Agenda update',
         from_display_name: 'Org Anizer via LFX',
       });
-      expect(result).toEqual({ total: 1, sent: 1, failed: 0, uncertain: 0, skipped: 0, failed_recipients: [] });
+      expect(result).toEqual({ total: 1, sent: 1, failed: 0, uncertain: 0, skipped: 0, filtered: 0, failed_recipients: [] });
     });
 
     it('cleans control characters out of the organizer name and caps it before it becomes the From name', async () => {
@@ -183,7 +183,7 @@ describe('MeetingMessageService', () => {
       expect(email.html).toContain('UTC');
       expect(email.html).toContain('mailto:organizer@acme-motors.example');
       expect(email.text).toContain('Sent by LFX on behalf of Org Anizer. Reply to organizer@acme-motors.example.');
-      expect(result).toEqual({ total: 3, sent: 2, failed: 0, uncertain: 0, skipped: 1, failed_recipients: [] });
+      expect(result).toEqual({ total: 3, sent: 2, failed: 0, uncertain: 0, skipped: 1, filtered: 0, failed_recipients: [] });
     });
 
     it('filters by response for the occurrence and links the join button to that date', async () => {
@@ -252,12 +252,29 @@ describe('MeetingMessageService', () => {
 
       const result = await service.sendMeetingMessage(req, 'meeting-1', message());
 
-      expect(result).toEqual({ total: 3, sent: 1, failed: 1, uncertain: 1, skipped: 0, failed_recipients: [{ registrant_uid: 'a', name: 'A Example' }] });
+      expect(result).toEqual({
+        total: 3,
+        sent: 1,
+        failed: 1,
+        uncertain: 1,
+        skipped: 0,
+        filtered: 0,
+        failed_recipients: [{ registrant_uid: 'a', name: 'A Example' }],
+      });
+    });
+
+    it('counts an email the service accepted without sending as filtered, not failed', async () => {
+      meetingService.getMeetingRegistrants.mockResolvedValue([registrant('a'), registrant('b')]);
+      sendEmail.mockResolvedValue({});
+
+      const result = await service.sendMeetingMessage(req, 'meeting-1', message());
+
+      expect(result).toEqual({ total: 2, sent: 0, failed: 0, uncertain: 0, skipped: 0, filtered: 2, failed_recipients: [] });
     });
 
     it('throws MEETING_MESSAGE_SEND_FAILED with the counts when every attempt was confirmed failed', async () => {
       meetingService.getMeetingRegistrants.mockResolvedValue([registrant('a')]);
-      sendEmail.mockResolvedValue({});
+      sendEmail.mockRejectedValue(new MicroserviceError('rejected', 502, 'EMAIL_SEND_FAILED', {}));
 
       await expect(service.sendMeetingMessage(req, 'meeting-1', message())).rejects.toMatchObject({
         statusCode: 502,

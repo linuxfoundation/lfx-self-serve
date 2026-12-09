@@ -138,6 +138,7 @@ export class MeetingMessageService {
     let sent = 0;
     let failed = 0;
     let uncertain = 0;
+    let filtered = 0;
     const failedRecipients: MeetingMessageFailedRecipient[] = [];
 
     const outcomes = await settleInBatches(emails, MEETING_MESSAGE_SEND_CONCURRENCY, (to) =>
@@ -145,9 +146,13 @@ export class MeetingMessageService {
     );
 
     outcomes.forEach((outcome, index) => {
-      // An `email_id`-less reply means accepted without sending (disabled, or recipient filtered): not a send.
       if (outcome.status === 'fulfilled' && outcome.value.email_id) {
         sent += 1;
+        return;
+      }
+      // An `email_id`-less reply means accepted without sending (disabled, or recipient filtered): neither a send nor a failure.
+      if (outcome.status === 'fulfilled') {
+        filtered += 1;
         return;
       }
 
@@ -174,7 +179,7 @@ export class MeetingMessageService {
         registrant_uid: group[0]?.uid,
         outcome: isUncertain ? 'uncertain' : 'failed',
         code: outcome.status === 'rejected' && outcome.reason instanceof MicroserviceError ? outcome.reason.code : undefined,
-        err: outcome.status === 'rejected' ? outcome.reason : 'Email service accepted the email without sending it',
+        err: outcome.reason,
       });
     });
 
@@ -184,6 +189,7 @@ export class MeetingMessageService {
       failed,
       uncertain,
       skipped: missingEmail.length,
+      filtered,
       failed_recipients: failedRecipients,
     };
 
@@ -204,6 +210,7 @@ export class MeetingMessageService {
       failed: result.failed,
       uncertain: result.uncertain,
       skipped: result.skipped,
+      filtered: result.filtered,
     });
 
     return result;
