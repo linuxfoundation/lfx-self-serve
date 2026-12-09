@@ -32,7 +32,9 @@ describe('past-meeting-artifact utils', () => {
   it('builds the confirmation copy', () => {
     const copy = getPastMeetingArtifactDeleteConfirmation('transcript');
     expect(copy.header).toBe('Delete transcript?');
-    expect(copy.message).toBe("This permanently deletes the transcript of this meeting for everyone. This can't be undone.");
+    expect(copy.message).toBe(
+      "This permanently deletes the transcript of this meeting for everyone. It's also removed everywhere else it appears in LFX, such as Documents. This can't be undone."
+    );
     expect(copy.acceptLabel).toBe('Delete transcript');
   });
 });

@@ -27,12 +27,12 @@ export function getPastMeetingArtifactsDeletedNote(kinds: PastMeetingArtifactKin
   return `${list} deleted`;
 }
 
-/** Confirmation copy before deleting an artifact; the delete also removes it from Zoom and cannot be undone. */
+/** Confirmation copy before deleting an artifact; the delete also removes it from Zoom and from every other LFX surface, and cannot be undone. */
 export function getPastMeetingArtifactDeleteConfirmation(kind: PastMeetingArtifactKind): PastMeetingArtifactDeleteConfirmation {
   const { noun } = PAST_MEETING_ARTIFACT_COPY[kind];
   return {
     header: `Delete ${noun}?`,
-    message: `This permanently deletes the ${noun} of this meeting for everyone. This can't be undone.`,
+    message: `This permanently deletes the ${noun} of this meeting for everyone. It's also removed everywhere else it appears in LFX, such as Documents. This can't be undone.`,
     acceptLabel: `Delete ${noun}`,
   };
 }
