@@ -464,14 +464,29 @@ describe('OrgMembershipsComponent', () => {
       expect(getActiveMemberships).toHaveBeenLastCalledWith('family-001000000000009AAA', expect.objectContaining({ company: undefined }));
     });
 
-    it('links each row to its own organization’s membership page, leaving the roll-up', async () => {
+    it('links each row’s foundation to its own organization’s membership page, leaving the roll-up', async () => {
       const { fixture } = await render([], DEFAULT_PROJECTS, { rollUp: { response: rollUpResponse() } });
       await settleActiveFetch(fixture);
 
-      const hrefs = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="memberships-active-row-link-cncf"]') as NodeListOf<HTMLAnchorElement>).map(
-        (a) => (a as HTMLAnchorElement).getAttribute('href')
-      );
-      expect(hrefs).toEqual([`/company/${PARENT_ORG.accountId}/memberships/cncf`, `/company/${SUBSIDIARY_ORG.accountId}/memberships/cncf`]);
+      const links = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="memberships-active-row-link-cncf"]') as NodeListOf<HTMLAnchorElement>);
+      expect(links.map((a) => a.getAttribute('href'))).toEqual([
+        `/company/${PARENT_ORG.accountId}/memberships/cncf`,
+        `/company/${SUBSIDIARY_ORG.accountId}/memberships/cncf`,
+      ]);
+      expect(links.map((a) => a.closest('td')?.getAttribute('data-testid'))).toEqual([
+        `memberships-active-foundation-cncf-${PARENT_ORG.accountId}`,
+        `memberships-active-foundation-cncf-${SUBSIDIARY_ORG.accountId}`,
+      ]);
+      expect(links[1].getAttribute('aria-label')).toBe('Cloud Native Computing Foundation (CNCF) membership of Subsidiary Co');
+    });
+
+    it('shows each row’s company as plain text, not a link', async () => {
+      const { fixture } = await render([], DEFAULT_PROJECTS, { rollUp: { response: rollUpResponse() } });
+      await settleActiveFetch(fixture);
+
+      const cells = Array.from(fixture.nativeElement.querySelectorAll('td[data-testid^="memberships-active-company-"]') as NodeListOf<HTMLElement>);
+      expect(cells.map((cell) => cell.textContent?.trim())).toEqual(['Parent Co', 'Subsidiary Co']);
+      expect(cells.every((cell) => cell.querySelector('a') === null)).toBe(true);
     });
 
     it('opens the Org Projects panel for the row’s own organization', async () => {

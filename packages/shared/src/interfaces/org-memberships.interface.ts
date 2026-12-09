@@ -434,7 +434,7 @@ export interface ActiveMembershipRow extends OrgActiveMembership {
   tierRange: string;
   memberSinceFormatted: string;
   membershipLink: string[] | null;
-  companyLinkLabel: string | null;
+  foundationLinkLabel: string | null;
 }
 
 export interface ExpiredMembershipRow extends OrgExpiredMembership {

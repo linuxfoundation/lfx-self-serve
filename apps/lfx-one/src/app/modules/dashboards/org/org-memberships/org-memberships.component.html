@@ -221,41 +221,41 @@
                   <tr>
                     @if (isRollUp()) {
                       <td [attr.data-testid]="'memberships-active-foundation-' + membership.foundationId + '-' + membership.organization?.accountId">
-                        <ng-container *ngTemplateOutlet="foundationIdentity; context: { $implicit: membership }" />
+                        @if (membership.membershipLink) {
+                          <a
+                            [routerLink]="membership.membershipLink"
+                            [attr.data-testid]="'memberships-active-row-link-' + membership.foundationSlug"
+                            [attr.aria-label]="membership.foundationLinkLabel"
+                            class="flex items-center gap-3 -mx-2 -my-1.5 px-2 py-1.5 rounded-md hover:bg-gray-50 transition-colors no-underline">
+                            <ng-container *ngTemplateOutlet="foundationIdentity; context: { $implicit: membership }" />
+                          </a>
+                        } @else {
+                          <ng-container *ngTemplateOutlet="foundationIdentity; context: { $implicit: membership }" />
+                        }
+                      </td>
+                      <td
+                        class="text-sm text-gray-700"
+                        [attr.data-testid]="'memberships-active-company-' + membership.foundationId + '-' + membership.organization?.accountId">
+                        {{ membership.organization?.name }}
+                      </td>
+                    } @else {
+                      <td>
+                        @if (membership.membershipLink) {
+                          <a
+                            [routerLink]="membership.membershipLink"
+                            [attr.data-testid]="'memberships-active-row-link-' + membership.foundationSlug"
+                            class="flex items-center gap-3 -mx-2 -my-1.5 px-2 py-1.5 rounded-md hover:bg-gray-50 transition-colors no-underline">
+                            <ng-container *ngTemplateOutlet="foundationIdentity; context: { $implicit: membership }" />
+                          </a>
+                        } @else {
+                          <div
+                            [attr.data-testid]="'memberships-active-row-link-' + membership.foundationId"
+                            class="flex items-center gap-3 -mx-2 -my-1.5 px-2 py-1.5 rounded-md">
+                            <ng-container *ngTemplateOutlet="foundationIdentity; context: { $implicit: membership }" />
+                          </div>
+                        }
                       </td>
                     }
-                    <td>
-                      @if (isRollUp()) {
-                        <div
-                          class="text-sm"
-                          [attr.data-testid]="'memberships-active-company-' + membership.foundationId + '-' + membership.organization?.accountId">
-                          @if (membership.membershipLink) {
-                            <a
-                              [routerLink]="membership.membershipLink"
-                              [attr.data-testid]="'memberships-active-row-link-' + membership.foundationSlug"
-                              [attr.aria-label]="membership.companyLinkLabel"
-                              class="font-medium text-blue-600 hover:underline">
-                              {{ membership.organization?.name }}
-                            </a>
-                          } @else {
-                            <span class="font-medium text-gray-900">{{ membership.organization?.name }}</span>
-                          }
-                        </div>
-                      } @else if (membership.membershipLink) {
-                        <a
-                          [routerLink]="membership.membershipLink"
-                          [attr.data-testid]="'memberships-active-row-link-' + membership.foundationSlug"
-                          class="flex items-center gap-3 -mx-2 -my-1.5 px-2 py-1.5 rounded-md hover:bg-gray-50 transition-colors no-underline">
-                          <ng-container *ngTemplateOutlet="foundationIdentity; context: { $implicit: membership }" />
-                        </a>
-                      } @else {
-                        <div
-                          [attr.data-testid]="'memberships-active-row-link-' + membership.foundationId"
-                          class="flex items-center gap-3 -mx-2 -my-1.5 px-2 py-1.5 rounded-md">
-                          <ng-container *ngTemplateOutlet="foundationIdentity; context: { $implicit: membership }" />
-                        </div>
-                      }
-                    </td>
                     <td>
                       <div class="flex flex-col">
                         <span class="text-sm text-gray-900">{{ membership.membershipTier }}</span>

@@ -308,7 +308,7 @@ export class OrgMembershipsComponent {
       ...m,
       // Hoisted from the template: a method call there allocates a new command array per row on every change-detection pass (frontend-checklist §4).
       membershipLink: this.membershipLink(m),
-      companyLinkLabel: m.organization ? `${m.organization.name} membership in ${m.foundationName}` : null,
+      foundationLinkLabel: m.organization ? `${m.foundationName} membership of ${m.organization.name}` : null,
       initials: foundationInitials(m.foundationName),
       tierRange: `${this.formatDateShort(m.tierStartDate)} – ${this.formatDateShort(m.tierEndDate)}`,
       memberSinceFormatted: this.formatDateShort(m.memberSince),
