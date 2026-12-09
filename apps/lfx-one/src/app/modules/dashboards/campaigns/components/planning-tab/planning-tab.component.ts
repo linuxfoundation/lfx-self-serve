@@ -3267,9 +3267,11 @@ export class PlanningTabComponent implements OnInit {
    * The year of the edition in the draft, else of the event picked for the URL on the form (#6935), else of the saved
    * brief offered for that URL (#6970), or `null`. A source that gives no year does not hide the next one's. The offer
    * is what a page opened from a link or a reload knows: the saved-brief lookup keeps only this edition's brief (#6888).
+   * Surveys and newsletters have no editions, as in the other edition rules here, so their offer names no year.
    */
   private editionYear(): number | null {
-    for (const facts of [this.draftEdition(), this.pickedEditionOnForm(), this.savedBrief()?.eventDetails ?? null]) {
+    const offered = this.isSurvey() || this.isNewsletter() ? null : (this.savedBrief()?.eventDetails ?? null);
+    for (const facts of [this.draftEdition(), this.pickedEditionOnForm(), offered]) {
       const year = facts === null ? null : campaignEventEditionYear(facts);
       if (year !== null) return year;
     }
@@ -3277,7 +3279,8 @@ export class PlanningTabComponent implements OnInit {
   }
 
   /**
-   * Match the edition again once its year may have changed (#6935): a corrected date or another edition picked.
+   * Match the edition again once its year may have changed (#6935): a corrected date, another edition picked, or a saved
+   * brief that names the edition offered (#6970).
    * A campaign matched for `yearBefore` is another edition's now, so it is cleared; then the year now known is matched,
    * whether or not the old one had a match. `preselectEditionMatch`'s guards keep the operator's own choice.
    */
@@ -3294,8 +3297,8 @@ export class PlanningTabComponent implements OnInit {
   /**
    * Pick the offered HubSpot campaign named for this edition's year (#6935). The lookup searches the event
    * name without a year, so every edition's campaign comes back and none is chosen. When exactly one names
-   * the year of the edition on the form or in the draft (`hubspotEditionMatch`), it is selected, and the
-   * others stay offered to change it. Never over a token the operator chose, or one already in place, and
+   * the year of the edition in the draft, on the form, or of the saved brief offered (`editionYear`, `hubspotEditionMatch`),
+   * it is selected, and the others stay offered to change it. Never over a token the operator chose, or one already in place, and
    * never while the panel warns that a create for this event was made or attempted earlier (`hsUnconfirmed`):
    * that warning is the operator's to read.
    */

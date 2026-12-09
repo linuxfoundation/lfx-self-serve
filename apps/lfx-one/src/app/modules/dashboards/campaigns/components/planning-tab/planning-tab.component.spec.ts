@@ -5779,8 +5779,11 @@ describe('PlanningTabComponent event URL in the page address', () => {
 
     const fixture = await mount(`/campaigns?project=foundation-a&event=${encodeURIComponent(url)}`);
     await settle(1000);
+    fixture.detectChanges();
 
-    expect((fixture.componentInstance as unknown as { hsUtm(): string | null }).hsUtm()).toBe(`eu-${year}`);
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-hubspot-status"]')?.textContent).toContain(
+      `Matched this edition: KubeCon-EU-${year}`
+    );
   });
 
   it.each([
