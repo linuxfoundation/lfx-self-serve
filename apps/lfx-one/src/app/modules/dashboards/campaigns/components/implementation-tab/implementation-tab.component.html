@@ -4296,6 +4296,13 @@
                 min="1"
                 class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 data-testid="implementation-linkedin-budget" />
+              <!-- The budget per day over the flight, and LinkedIn's minimum for it (#6880), which holds Create. -->
+              @if (linkedInBudgetPlan().perDayLine; as perDayLine) {
+                <p class="text-xs text-gray-500" data-testid="implementation-linkedin-budget-per-day">{{ perDayLine }}</p>
+              }
+              @if (linkedInBudgetPlan().refusal; as floorRefusal) {
+                <p class="text-xs text-red-600" role="status" data-testid="implementation-linkedin-budget-floor">{{ floorRefusal }}</p>
+              }
             </div>
             <div class="flex items-end gap-2 pb-1">
               <label class="flex items-center gap-2 text-sm text-gray-700">

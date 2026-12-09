@@ -403,6 +403,7 @@ import type {
   GoogleAdsAudienceOption,
   GoogleAudiencePickerState,
   LinkedInAccount,
+  LinkedInBudgetPlan,
   LinkedInCreateAccountOption,
   LinkedInCreateAccountState,
   LinkedInCampaignCreateRequest,
@@ -562,6 +563,7 @@ import {
   joinAsSentenceList,
   linkedInAccountFields,
   linkedInAdFormatChoiceFrom,
+  linkedInBudgetPlan,
   linkedInCreateRefusal,
   linkedInDailyCapError,
   linkedInDailyCapField,
@@ -2554,6 +2556,18 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly linkedInLifetimeBudget = signal(false);
   /** The optional daily cap beside a lifetime budget (#5774). null is no cap; cleared when the lifetime budget is turned off. */
   protected readonly linkedInDailyCapUsd = signal<number | null>(null);
+  /** The LinkedIn budget over the flight (#6880): the per-day line under the budget, and LinkedIn's minimum, which holds Create. */
+  protected readonly linkedInBudgetPlan = computed<LinkedInBudgetPlan>(() => {
+    const { start, end } = this.googleBudgetInputs();
+    return linkedInBudgetPlan({
+      budgetUsd: this.linkedInBudgetUsd(),
+      lifetimeBudget: this.linkedInLifetimeBudget(),
+      dailyCapped: 'dailyCapUsd' in linkedInDailyCapField(this.linkedInDailyCapInput()),
+      startDate: start,
+      endDate: end,
+      nowMs: Date.now(),
+    });
+  });
   /**
    * What the Daily cap box shows. An entry the browser cannot parse (NaN) keeps the previous value, so
    * the binding does not change and never writes back into the box, which would wipe the typed text
@@ -10544,6 +10558,7 @@ export class ImplementationTabComponent implements OnInit {
   private linkedInCreateRefusalNow(): string | null {
     return linkedInCreateRefusal({
       budgetUsd: this.linkedInBudgetUsd(),
+      budgetFloorRefusal: this.linkedInBudgetPlan().refusal,
       dailyCapError: this.linkedInDailyCapError(),
       geoTargetCount: this.linkedInGeoTargets().length,
       variantCount: this.linkedInVariants().length,

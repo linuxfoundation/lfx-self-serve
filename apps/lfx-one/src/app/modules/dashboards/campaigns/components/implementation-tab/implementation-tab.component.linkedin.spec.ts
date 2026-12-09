@@ -1007,6 +1007,26 @@ describe('ImplementationTabComponent linkedin ad variants', () => {
     });
   });
 
+  // The rules are table rows in `campaign-linkedin-budget.utils.spec.ts` (#6880); this pins the wiring: the budget, its
+  // type and the form's flight in, the per-day line and the floor out, and the floor holding Create.
+  it("shows the budget per day and holds Create below LinkedIn's minimum for the flight", async () => {
+    const f = (await mount(null)).fixture;
+    const c = f.componentInstance as unknown as Internals & { linkedInBudgetUsd: { set(v: number): void }; linkedInLifetimeBudget: { set(v: boolean): void } };
+    c.campaignForm.controls['startDate'].setValue('2099-02-01');
+    c.campaignForm.controls['endDate'].setValue('2099-03-17');
+    c.linkedInLifetimeBudget.set(true);
+    c.linkedInBudgetUsd.set(300);
+    f.detectChanges();
+    expect(q(f, 'implementation-linkedin-budget-per-day')?.textContent).toContain('About $6.67 a day over 45 days.');
+    expect(q(f, 'implementation-linkedin-budget-floor')?.textContent).toContain('LinkedIn needs at least $450 for a 45-day flight.');
+    expect(c.createBlockedReason()).toContain('LinkedIn needs at least $450 for a 45-day flight.');
+
+    c.linkedInBudgetUsd.set(450);
+    f.detectChanges();
+    expect(q(f, 'implementation-linkedin-budget-floor')).toBeNull();
+    expect(q(f, 'implementation-linkedin-budget-per-day')?.textContent).toContain('About $10 a day over 45 days.');
+  });
+
   describe('copy', () => {
     it('seeds one editable variant per brief variant and sends the brief copy untouched', async () => {
       const f = (await mount(null)).fixture;
