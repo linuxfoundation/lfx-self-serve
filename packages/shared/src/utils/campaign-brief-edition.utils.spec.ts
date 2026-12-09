@@ -147,6 +147,31 @@ describe('the url lookup over the edition keys (#6803)', () => {
   ])('keeps %s', (_name, held, next, expected) => {
     expect(campaignBriefLookupPick(held, next)).toEqual(expected);
   });
+
+  describe("this year's key, asked first (#6885)", () => {
+    const monthOnly = hit('loaded', { dates: 'March 2026' }, 'kubecon-cloudnativecon-europe-2026');
+    const unreadable = hit('unreadable', {}, 'kubecon-cloudnativecon-europe-2026');
+    const dayDated = hit('loaded', { dates: 'March 15-18, 2026' }, 'kubecon-cloudnativecon-europe-2026');
+    const upcoming = hit('loaded', { dates: 'March 15-18, 2027' }, 'kubecon-cloudnativecon-europe-2027');
+
+    it.each<[string, CampaignBriefLookupHit, number | undefined, boolean]>([
+      ['a brief with no full day', monthOnly, 2026, true],
+      ['an unreadable row', unreadable, 2026, true],
+      ['a brief with a full day, which the skip judges', dayDated, 2026, false],
+      ['a brief with no full day, for a Post-Event send', monthOnly, undefined, false],
+      ['an unreadable row under last year’s key', hit('unreadable', {}, 'kubecon-cloudnativecon-europe-2025'), 2026, false],
+    ])('keeps looking after %s: %s', (_name, found, currentYear, expected) => {
+      expect(campaignBriefLookupKeepsLooking(found, currentYear)).toBe(expected);
+    });
+
+    it.each<[string, CampaignBriefLookupHit, CampaignBriefLookupHit, CampaignBriefLookupHit]>([
+      ['the upcoming edition over an unplaced brief', monthOnly, upcoming, upcoming],
+      ['the upcoming edition over an unreadable row', unreadable, upcoming, upcoming],
+      ['the unplaced brief when no later key holds one', monthOnly, hit('none'), monthOnly],
+    ])('picks %s', (_name, held, next, expected) => {
+      expect(campaignBriefLookupPick(held, next, 2026)).toEqual(expected);
+    });
+  });
 });
 
 describe('campaignBriefIsEarlierEdition', () => {

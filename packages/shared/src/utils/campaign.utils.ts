@@ -317,8 +317,10 @@ export function newsletterBriefName(brand: string, issue: string): string {
  * offers when several are stored. Nearest first, because a year-less event page describes its next
  * edition, and the lookup already skips a brief whose edition has started (`campaignBriefIsEarlierEdition`,
  * #6654): KubeCon Europe's spring edition this year is passed over, and the upcoming one is offered
- * rather than the one after it (#6885). Latest first offered the 2028 brief for the 2027 edition on a
- * reload or a link, where the page knows no picked edition.
+ * rather than the one after it (#6885). A this-year answer the skip cannot judge (an unreadable row, or
+ * dates with no full day) is held until the later keys are asked (`campaignBriefLookupKeepsLooking`).
+ * Latest first offered the 2028 brief for the 2027 edition on a reload or a link, where the page knows
+ * no picked edition.
  *
  * Empty when the slug is empty or already ends in a four-digit year (`open-source-summit-europe-2027`):
  * the URL then names the edition itself, so the bare lookup is the only one that can be right.
