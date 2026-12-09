@@ -8,7 +8,7 @@ import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import { MyVotesQuickFilter, PollStatus, VoteResponseStatus } from '@lfx-one/shared';
-import { PollType } from '@lfx-one/shared/enums';
+import { PollType, VoteSort } from '@lfx-one/shared/enums';
 import { MailingListService } from '@services/mailing-list.service';
 import { UserService } from '@services/user.service';
 import { VoteService } from '@services/vote.service';
@@ -248,6 +248,89 @@ describe('VotesTableComponent — personal summary filters', () => {
     expect(table.searchForm.controls.search.value).toBe('Board');
     await settle(true);
     expect(rows()).toEqual(['other']);
+  });
+
+  describe('Voted / Not Voted response tabs (#6940)', () => {
+    const RESPONSE_VOTES = [
+      vote('voted-active', { response_status: VoteResponseStatus.RESPONDED }),
+      vote('voted-ended', { status: PollStatus.ENDED, response_status: VoteResponseStatus.RESPONDED }),
+      vote('voted-other', { committee_name: 'Other Group', response_status: VoteResponseStatus.RESPONDED }),
+      vote('voted-budget', { name: 'Budget', response_status: VoteResponseStatus.RESPONDED, poll_type: PollType.INSTANT_RUNOFF_VOTE }),
+      vote('pending-active'),
+      vote('pending-ended', { status: PollStatus.ENDED }),
+      vote('unknown-active', { response_status: undefined }),
+      vote('unknown-ended', { status: PollStatus.ENDED, response_status: undefined }),
+    ];
+
+    async function renderResponses(votes = RESPONSE_VOTES): Promise<void> {
+      await render();
+      fixture.componentRef.setInput('showResponseTabs', true);
+      fixture.componentRef.setInput('votes', votes);
+      await settle(true);
+    }
+    const statuses = (): string[] => table['displayedVotes']().map((row) => `${row.uid}:${row.status}`);
+
+    it('shows voted and not-voted rows across active and ended votes, each keeping its status, and never unknown rows', async () => {
+      await renderResponses();
+      await tab('voted');
+      expect(statuses()).toEqual(['voted-active:active', 'voted-budget:active', 'voted-other:active', 'voted-ended:ended']);
+      await tab('not_voted');
+      expect(statuses()).toEqual(['pending-active:active', 'pending-ended:ended']);
+      await tab('all');
+      expect(rows()).toEqual(expect.arrayContaining(['unknown-active', 'unknown-ended']));
+    });
+
+    it('combines with search, Group, Voting Type and sort, and resets the sort to Closing soonest', async () => {
+      await renderResponses();
+      await tab(PollStatus.ENDED);
+      expect(table['sort']()).toBe(VoteSort.CLOSING_LATEST);
+      await tab('voted');
+      expect(table['sort']()).toBe(VoteSort.CLOSING_SOONEST);
+      // Closing latest puts active and ended votes in one bucket; equal deadlines then fall back to uid order.
+      table['onSortSelect'](VoteSort.CLOSING_LATEST);
+      await settle();
+      expect(rows()).toEqual(['voted-active', 'voted-budget', 'voted-ended', 'voted-other']);
+      table.searchForm.patchValue({ search: 'board', group: 'Alpha Group' });
+      await settle(true);
+      expect(rows()).toEqual(['voted-active', 'voted-ended']);
+      table.searchForm.patchValue({ search: '', group: null, pollType: PollType.INSTANT_RUNOFF_VOTE });
+      await settle(true);
+      expect(rows()).toEqual(['voted-budget']);
+    });
+
+    it('emits no lifecycle status for a response tab', async () => {
+      await renderResponses();
+      const emitted: (PollStatus | null)[] = [];
+      table.filtersChange.subscribe((state) => emitted.push(state.status));
+      // All → Voted emits nothing new: both carry status null and the same default sort, and identical states are not re-emitted.
+      await tab(PollStatus.ENDED);
+      await tab('voted');
+      await tab(PollStatus.ACTIVE);
+      await tab('not_voted');
+      expect(emitted).toEqual([PollStatus.ENDED, null, PollStatus.ACTIVE, null]);
+    });
+
+    it('shows response-specific empty states, and the filters copy once another filter applies', async () => {
+      await renderResponses([vote('unknown', { response_status: undefined })]);
+      await tab('voted');
+      expect(emptyState()?.textContent).toContain("No votes you've voted on");
+      expect(emptyState()?.textContent).toContain('Votes you have voted on, including abstentions, will appear here.');
+      await tab('not_voted');
+      expect(emptyState()?.textContent).toContain('No votes without your vote');
+      expect(emptyState()?.textContent).toContain("Votes you haven't voted on will appear here.");
+      table.searchForm.controls.search.setValue('absent');
+      await settle(true);
+      expect(emptyState()?.textContent).toContain('No votes match your filters');
+    });
+
+    it('offers only Results on an ended vote the viewer did not vote on', async () => {
+      await renderResponses();
+      await tab('not_voted');
+      const button = (id: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
+      expect(button('votes-results-pending-ended')?.textContent).toContain('Results');
+      expect(button('votes-cast-pending-ended')).toBeNull();
+      expect(button('votes-cast-pending-active')?.textContent).toContain('Vote');
+    });
   });
 
   describe('Voting Type filter (#6361)', () => {

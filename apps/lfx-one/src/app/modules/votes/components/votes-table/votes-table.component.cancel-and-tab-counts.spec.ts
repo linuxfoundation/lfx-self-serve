@@ -27,6 +27,7 @@ class StatusCountsHostComponent {
   public readonly showCounts = signal(true);
   public readonly counts = signal<VoteStatusCounts | null>({ all: 5, active: 3, disabled: 0, ended: 2 });
   public readonly showDraft = signal(true);
+  public readonly showResponse = signal(false);
   public readonly status = signal<string>('all');
   public readonly selected: string[] = [];
 }
@@ -49,7 +50,7 @@ describe('VotesTableComponent — status tab counts', () => {
       set: {
         imports: [VotesTableComponent],
         template: `<lfx-votes-table [votes]="votes" [showStatusCounts]="showCounts()" [statusCounts]="counts()"
-          [showDraftTab]="showDraft()" [(statusTab)]="status" (statusTabSelected)="selected.push($event)" />`,
+          [showDraftTab]="showDraft()" [showResponseTabs]="showResponse()" [(statusTab)]="status" (statusTabSelected)="selected.push($event)" />`,
       },
     });
     await TestBed.configureTestingModule({
@@ -143,6 +144,49 @@ describe('VotesTableComponent — status tab counts', () => {
     await settle();
     expect(host.selected).toEqual([PollStatus.DISABLED]);
     expect(host.status()).toBe(PollStatus.DISABLED);
+  });
+
+  describe('Voted / Not Voted response tabs (#6940)', () => {
+    beforeEach(async () => {
+      host.showDraft.set(false);
+      host.showResponse.set(true);
+      host.counts.set({ all: 5, active: 3, disabled: 0, ended: 2, voted: 2, not_voted: 1 });
+      await settle();
+    });
+
+    it('adds Voted then Not Voted right after Ended, with count badges and accessible names', () => {
+      expect(labels()).toEqual(['All 5', 'Active 3', 'Ended 2', 'Voted 2', 'Not Voted 1']);
+      expect(badges()).toEqual(['5', '3', '2', '2', '1']);
+      expect(accessibleNames()).toEqual(['All, 5 votes', 'Active, 3 votes', 'Ended, 2 votes', 'Voted, 2 votes', 'Not Voted, 1 vote']);
+      expect(pills().every((pill) => pill.tagName === 'BUTTON')).toBe(true);
+    });
+
+    it('renders plain response labels for zero, absent and unavailable counts', async () => {
+      host.counts.set({ all: 5, active: 3, disabled: 0, ended: 2, voted: 0 });
+      await settle();
+      expect(labels()).toEqual(['All 5', 'Active 3', 'Ended 2', 'Voted', 'Not Voted']);
+      expect(accessibleNames().slice(3)).toEqual(['Voted', 'Not Voted']);
+      host.counts.set(null);
+      await settle();
+      expect(labels()).toEqual(['All', 'Active', 'Ended', 'Voted', 'Not Voted']);
+    });
+
+    it('selects a response tab by its bare id and marks it pressed', async () => {
+      (fixture.nativeElement.querySelector('[data-testid="filter-pill-not_voted"]') as HTMLButtonElement).click();
+      await settle();
+      expect(host.selected).toEqual(['not_voted']);
+      expect(host.status()).toBe('not_voted');
+      expect(fixture.nativeElement.querySelector('[data-testid="filter-pill-not_voted"]').getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('drops the response tabs and falls back to All when the host turns them off', async () => {
+      host.status.set('voted');
+      await settle();
+      host.showResponse.set(false);
+      await settle();
+      expect(labels()).toEqual(['All 5', 'Active 3', 'Ended 2']);
+      expect(host.status()).toBe('all');
+    });
   });
 
   it('still selects counted tabs by their bare status id', async () => {

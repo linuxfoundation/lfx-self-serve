@@ -1186,10 +1186,14 @@ export class VoteService {
     // Parent-vote keying mirrors fetchPendingVotes via the shared getParentVoteId rule (GH #2985):
     // `vote_uid` with its v1 alias `poll_id` as fallback. Without the fallback a poll_id-only
     // legacy row would appear in Pending Actions but vanish here.
-    const respondedVoteUids = new Set<string>();
+    // Tri-state per vote (#6940): any submitted row wins, then a row confirming an uncast ballot; with neither the response
+    // is unknown and stays undecorated, so an unexpected status never presents a possibly cast ballot as Not Voted.
+    const responseStatusByVote = new Map<string, VoteResponseStatus>();
     for (const r of eligibleResponses) {
       const id = getParentVoteId(r);
-      if (id && r.vote_status === IndexedVoteResponseStatus.RESPONDED) respondedVoteUids.add(id);
+      if (!id || responseStatusByVote.get(id) === VoteResponseStatus.RESPONDED) continue;
+      const status = this.toMyVoteResponseStatus(r);
+      if (status) responseStatusByVote.set(id, status);
     }
 
     // Extract unique vote UIDs
@@ -1199,13 +1203,16 @@ export class VoteService {
       return { votes: [], complete };
     }
 
+    const respondedCount = [...responseStatusByVote.values()].filter((status) => status === VoteResponseStatus.RESPONDED).length;
     logger.debug(req, 'get_my_votes', 'Found user vote responses', {
       response_count: responses.length,
       unique_vote_count: voteUids.length,
-      responded_count: respondedVoteUids.size,
+      responded_count: respondedCount,
+      awaiting_count: responseStatusByVote.size - respondedCount,
+      unknown_response_count: voteUids.length - responseStatusByVote.size,
     });
 
-    // Decorate each Vote with response_status so the Me-lens UI can branch cast vs view.
+    // Decorate each Vote with response_status so the Me-lens UI can branch cast vs view; an unknown response stays absent.
     const votes = await Promise.all(
       voteUids.map(async (uid): Promise<Vote | null> => {
         try {
@@ -1214,10 +1221,8 @@ export class VoteService {
             complete = false;
             return null;
           }
-          const decorated: Vote = {
-            ...vote,
-            response_status: respondedVoteUids.has(uid) ? VoteResponseStatus.RESPONDED : VoteResponseStatus.AWAITING_RESPONSE,
-          };
+          const responseStatus = responseStatusByVote.get(uid);
+          const decorated: Vote = responseStatus ? { ...vote, response_status: responseStatus } : vote;
           return decorated;
         } catch (error) {
           // Stale invitations for deleted or inaccessible votes do not belong to the readable feed.
@@ -1746,6 +1751,19 @@ export class VoteService {
    */
   private isVoteResponseSubmitted(row: IndexedVoteResponse): boolean {
     return !!row.vote_creation_time || row.vote_status === IndexedVoteResponseStatus.RESPONDED;
+  }
+
+  /**
+   * The viewer's response on one of their own `vote_response` rows, for My Votes (#6940).
+   * @description Submitted rows, and ITX's `ended` (a ballot submitted before the vote closed), are RESPONDED.
+   * `awaiting_response` and `awaiting_response_but_poll_ended` confirm an uncast ballot. Anything else is unknown.
+   */
+  private toMyVoteResponseStatus(row: IndexedVoteResponse): VoteResponseStatus | undefined {
+    if (this.isVoteResponseSubmitted(row) || row.vote_status === IndexedVoteResponseStatus.ENDED) return VoteResponseStatus.RESPONDED;
+    if (row.vote_status === IndexedVoteResponseStatus.AWAITING_RESPONSE || row.vote_status === IndexedVoteResponseStatus.AWAITING_RESPONSE_BUT_POLL_ENDED) {
+      return VoteResponseStatus.AWAITING_RESPONSE;
+    }
+    return undefined;
   }
 
   /**

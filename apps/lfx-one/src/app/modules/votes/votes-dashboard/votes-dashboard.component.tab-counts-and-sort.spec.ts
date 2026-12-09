@@ -275,14 +275,14 @@ describe('VotesDashboardComponent personal summary', () => {
       table.searchForm.controls.pollType.setValue(PollType.INSTANT_RUNOFF_VOTE);
       await settle();
       expect(rows()).toEqual(['soon', 'ended']);
-      expect(dashboard['tabStatusCounts']()).toEqual({ all: 2, active: 1, disabled: 0, ended: 1 });
+      expect(dashboard['tabStatusCounts']()).toEqual({ all: 2, active: 1, disabled: 0, ended: 1, voted: 0, not_voted: 2 });
       expect(cards().map((card) => card.value)).toEqual(cardsBefore);
 
       table.searchForm.controls.pollType.setValue(PollType.GENERIC);
       await settle();
       // Votes without a stored method count as Plurality.
       expect(rows()).toEqual(['beta', 'outside', 'responded', 'blank', 'later']);
-      expect(dashboard['tabStatusCounts']()).toEqual({ all: 5, active: 5, disabled: 0, ended: 0 });
+      expect(dashboard['tabStatusCounts']()).toEqual({ all: 5, active: 5, disabled: 0, ended: 0, voted: 1, not_voted: 4 });
 
       await selectSummary('needs-vote');
       expect(table.searchForm.controls.pollType.value).toBe(PollType.GENERIC);
@@ -314,29 +314,31 @@ describe('VotesDashboardComponent personal summary', () => {
 
   it('counts the personal list by foundation/project/Group/search, ignoring quick filters and the status tab', async () => {
     const counts = () => dashboard['tabStatusCounts']();
-    expect(counts()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1 });
-    expect(tabLabels()).toEqual(['All 7', 'Active 6', 'Ended 1']);
+    expect(counts()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1, voted: 1, not_voted: 6 });
+    expect(tabLabels()).toEqual(['All 7', 'Active 6', 'Ended 1', 'Voted 1', 'Not Voted 6']);
     await selectSummary('needs-vote');
-    expect(counts()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1 });
+    expect(counts()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1, voted: 1, not_voted: 6 });
     table['onStatusTabChange'](PollStatus.ENDED);
     await settle();
-    expect(counts()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1 });
+    expect(counts()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1, voted: 1, not_voted: 6 });
 
     dashboard['onFoundationFilterChange']('foundation-a');
     await settle();
-    expect(counts()).toEqual({ all: 6, active: 5, disabled: 0, ended: 1 });
+    expect(counts()).toEqual({ all: 6, active: 5, disabled: 0, ended: 1, voted: 1, not_voted: 5 });
     dashboard['onProjectFilterChange']('project-a');
     table.searchForm.patchValue({ group: 'Alpha Group', search: 'ballot ' });
     await settle();
-    expect(counts()).toEqual({ all: 4, active: 3, disabled: 0, ended: 1 });
+    expect(counts()).toEqual({ all: 4, active: 3, disabled: 0, ended: 1, voted: 1, not_voted: 3 });
     for (const [tab, key] of [
       ['all', 'all'],
       [PollStatus.ACTIVE, 'active'],
       [PollStatus.ENDED, 'ended'],
+      ['voted', 'voted'],
+      ['not_voted', 'not_voted'],
     ] as const) {
       table['onStatusTabChange'](tab);
       await settle();
-      expect(rows(), tab).toHaveLength(counts()![key]);
+      expect(rows(), tab).toHaveLength(counts()![key] ?? -1);
     }
   });
 
@@ -346,17 +348,17 @@ describe('VotesDashboardComponent personal summary', () => {
     dashboard['refreshVotes']();
     await settle();
     expect(dashboard['tabStatusCounts']()).toBeNull();
-    expect(tabLabels()).toEqual(['All', 'Active', 'Ended']);
+    expect(tabLabels()).toEqual(['All', 'Active', 'Ended', 'Voted', 'Not Voted']);
     expect(tabAccessibleNames()).toEqual(tabLabels());
     request.error(new HttpErrorResponse({ status: 503 }));
     await settle();
     expect(dashboard['tabStatusCounts']()).toBeNull();
-    expect(tabLabels()).toEqual(['All', 'Active', 'Ended']);
+    expect(tabLabels()).toEqual(['All', 'Active', 'Ended', 'Voted', 'Not Voted']);
     getMyVotes.mockReturnValueOnce(of({ votes: [], complete: true }));
     dashboard['refreshVotes']();
     await settle();
-    expect(dashboard['tabStatusCounts']()).toEqual({ all: 0, active: 0, disabled: 0, ended: 0 });
-    expect(tabLabels()).toEqual(['All', 'Active', 'Ended']);
+    expect(dashboard['tabStatusCounts']()).toEqual({ all: 0, active: 0, disabled: 0, ended: 0, voted: 0, not_voted: 0 });
+    expect(tabLabels()).toEqual(['All', 'Active', 'Ended', 'Voted', 'Not Voted']);
     expect(tabAccessibleNames()).toEqual(tabLabels());
   });
 
@@ -368,13 +370,13 @@ describe('VotesDashboardComponent personal summary', () => {
 
     expect(dashboard['myVotesError']()).toBe(false);
     expect(dashboard['tabStatusCounts']()).toBeNull();
-    expect(tabLabels()).toEqual(['All', 'Active', 'Ended']);
+    expect(tabLabels()).toEqual(['All', 'Active', 'Ended', 'Voted', 'Not Voted']);
     expect(rows()).toEqual(votes.map((vote) => vote.uid));
     expect(element('votes-load-error')).toBeNull();
     expect(table.resultsComplete()).toBe(false);
     expect(element('votes-table-empty-state')?.textContent ?? '').not.toContain('No active votes');
     expect(!!element('votes-table-empty-state')).toBe(empty);
-    expect(tabAccessibleNames()).toEqual(['All', 'Active', 'Ended']);
+    expect(tabAccessibleNames()).toEqual(['All', 'Active', 'Ended', 'Voted', 'Not Voted']);
 
     // Filtering the usable rows cannot turn an unknown scope into a confirmed zero.
     table.searchForm.patchValue({ search: 'no matching vote' });
@@ -391,8 +393,54 @@ describe('VotesDashboardComponent personal summary', () => {
     expect(element('votes-table-empty-state')?.textContent).toContain('No votes match your filters');
     table.searchForm.patchValue({ search: '' });
     await settle();
-    expect(dashboard['tabStatusCounts']()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1 });
-    expect(tabLabels()).toEqual(['All 7', 'Active 6', 'Ended 1']);
+    expect(dashboard['tabStatusCounts']()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1, voted: 1, not_voted: 6 });
+    expect(tabLabels()).toEqual(['All 7', 'Active 6', 'Ended 1', 'Voted 1', 'Not Voted 6']);
+  });
+
+  describe('Voted / Not Voted response tabs (#6940)', () => {
+    it('counts an unknown response in neither tab while keeping it in the lifecycle counts', async () => {
+      getMyVotes.mockReturnValueOnce(
+        of({ votes: feed.map((item) => (item.uid === 'later' ? { ...item, response_status: undefined } : item)), complete: true })
+      );
+      dashboard['refreshVotes']();
+      await settle();
+      expect(dashboard['tabStatusCounts']()).toEqual({ all: 7, active: 6, disabled: 0, ended: 1, voted: 1, not_voted: 5 });
+      table['onStatusTabChange']('not_voted');
+      await settle();
+      expect(rows()).not.toContain('later');
+      expect(rows()).toHaveLength(5);
+      // Response tabs keep each row's lifecycle status: the ended vote stays ended.
+      expect(table['displayedVotes']().find((row) => row.uid === 'ended')?.status).toBe(PollStatus.ENDED);
+    });
+
+    it('clears a summary shortcut, returns to page 1 and sends no status filter when a response tab is selected', async () => {
+      await selectSummary('needs-vote');
+      expect(dashboard['myVotesQuickFilter']()).toBe('needs-vote');
+      dashboard['currentFirst'].set(10);
+      element('filter-pill-voted')!.click();
+      await settle();
+      expect(dashboard['myVotesQuickFilter']()).toBeNull();
+      expect(dashboard['currentFirst']()).toBe(0);
+      expect(dashboard['myVotesStatusTab']()).toBe('voted');
+      expect(dashboard['filters']().status).toBeNull();
+      expect(rows()).toEqual(['responded']);
+    });
+
+    it('returns to Active when a summary card is selected from a response tab', async () => {
+      table['onStatusTabChange']('not_voted');
+      await settle();
+      await selectSummary('needs-vote');
+      expect(table.statusTab()).toBe(PollStatus.ACTIVE);
+      expect(dashboard['myVotesQuickFilter']()).toBe('needs-vote');
+      expect(rows()).not.toContain('ended');
+    });
+
+    it.each<Lens>(['project', 'foundation'])('keeps the %s management tabs and counts free of response tabs', async (lens) => {
+      await management(lens);
+      expect(table.showResponseTabs()).toBe(false);
+      expect(tabLabels()).toEqual(['All 9', 'Active 4', 'Draft 2', 'Ended 3']);
+      expect(dashboard['tabStatusCounts']()).toEqual({ all: 9, active: 4, disabled: 2, ended: 3 });
+    });
   });
 
   it('does not infer an empty Active status from an incomplete feed containing only ended votes', async () => {

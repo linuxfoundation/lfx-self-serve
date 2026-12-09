@@ -2109,6 +2109,96 @@ describe('VoteService', () => {
       expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', `/votes/${MY_VOTE_UID}`, 'GET');
     });
 
+    describe('response_status tri-state (#6940)', () => {
+      const SUBMITTED_AT = '2026-10-02T09:30:00Z';
+      const email = { user_email: 'spec-user@example.org' };
+      const username = { username: 'spec-user' };
+
+      it.each([
+        [
+          'ended with a submission time',
+          [{ ...username, vote_status: IndexedVoteResponseStatus.ENDED, vote_creation_time: SUBMITTED_AT }],
+          VoteResponseStatus.RESPONDED,
+        ],
+        [
+          'ended without a submission time (ITX: submitted before the vote closed)',
+          [{ ...username, vote_status: IndexedVoteResponseStatus.ENDED }],
+          VoteResponseStatus.RESPONDED,
+        ],
+        ['responded without a submission time', [{ ...username, vote_status: IndexedVoteResponseStatus.RESPONDED }], VoteResponseStatus.RESPONDED],
+        [
+          'awaiting with a submission time',
+          [{ ...username, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE, vote_creation_time: SUBMITTED_AT }],
+          VoteResponseStatus.RESPONDED,
+        ],
+        [
+          'awaiting without a submission time',
+          [{ ...username, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE }],
+          VoteResponseStatus.AWAITING_RESPONSE,
+        ],
+        [
+          'awaiting after the poll ended',
+          [{ ...username, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE_BUT_POLL_ENDED }],
+          VoteResponseStatus.AWAITING_RESPONSE,
+        ],
+        [
+          'an email row responded and a username row awaiting',
+          [
+            { ...email, vote_status: IndexedVoteResponseStatus.RESPONDED },
+            { ...username, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE },
+          ],
+          VoteResponseStatus.RESPONDED,
+        ],
+        [
+          'an email row awaiting and a username row responded',
+          [
+            { ...email, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE },
+            { ...username, vote_status: IndexedVoteResponseStatus.RESPONDED },
+          ],
+          VoteResponseStatus.RESPONDED,
+        ],
+        [
+          'an unknown row beside an awaiting row',
+          [
+            { ...email, vote_status: 'withdrawn' },
+            { ...username, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE },
+          ],
+          VoteResponseStatus.AWAITING_RESPONSE,
+        ],
+      ])('decorates %s as %s', async (_label, rows, expected) => {
+        fetchAllQueryResources.mockResolvedValue(rows.map((row) => ({ vote_uid: MY_VOTE_UID, ...row })));
+        proxyRequest.mockResolvedValue(detailVote);
+        getProjectsByIds.mockResolvedValue(new Map());
+
+        const { votes } = await service.getMyVotes(req);
+
+        expect(votes).toEqual([expect.objectContaining({ uid: MY_VOTE_UID, response_status: expected })]);
+      });
+
+      it.each([
+        ['an unknown status', [{ ...username, vote_status: 'withdrawn' }]],
+        ['no status', [{ ...username }]],
+        [
+          'a removed responded row beside a current row with no status',
+          [
+            { ...username, vote_status: IndexedVoteResponseStatus.RESPONDED, voter_removed: true },
+            { ...email, voter_removed: false },
+          ],
+        ],
+      ])('leaves response_status absent for %s, so neither response tab claims it', async (_label, rows) => {
+        fetchAllQueryResources.mockResolvedValue(rows.map((row) => ({ vote_uid: MY_VOTE_UID, ...row })));
+        proxyRequest.mockResolvedValue(detailVote);
+        getProjectsByIds.mockResolvedValue(new Map());
+
+        const { votes, complete } = await service.getMyVotes(req);
+
+        expect(complete).toBe(true);
+        expect(votes).toHaveLength(1);
+        expect(votes[0].uid).toBe(MY_VOTE_UID);
+        expect(votes[0]).not.toHaveProperty('response_status');
+      });
+    });
+
     it('orders by the canonical recency comparator — active tier first, creation_time desc within it (GH-1558)', async () => {
       // end_time desc (the pre-GH-1558 inline sort) would put UID_B before UID_A; creation_time desc must win.
       const UID_A = 'v0000000-0000-0000-0000-00000000d201';
