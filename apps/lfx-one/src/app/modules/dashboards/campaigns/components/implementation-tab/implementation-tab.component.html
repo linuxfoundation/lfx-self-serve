@@ -860,15 +860,11 @@
           -->
           @if (googleDemandGenOwnCountriesOffered()) {
             <div class="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-4" data-testid="implementation-google-demand-gen-geo">
-              <label class="flex items-center gap-2 text-xs font-medium text-gray-700">
-                <input
-                  type="checkbox"
-                  [checked]="googleDemandGenGeoTargets() !== null"
-                  (change)="onGoogleDemandGenOwnCountriesToggle($event)"
-                  data-testid="implementation-google-demand-gen-geo-toggle"
-                  class="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
-                Use different countries for Demand Gen
-              </label>
+              <lfx-ui-checkbox
+                label="Use different countries for Demand Gen"
+                [checked]="googleDemandGenGeoTargets() !== null"
+                (checkedChange)="onGoogleDemandGenOwnCountriesToggle($event)"
+                data-testid="implementation-google-demand-gen-geo-toggle" />
               @if (googleDemandGenGeoTargets(); as own) {
                 <span class="text-xs text-gray-500" data-testid="implementation-google-demand-gen-geo-note">
                   The countries above now apply to every campaign except Demand Gen, which targets these.
@@ -888,16 +884,18 @@
                     </span>
                   }
                   @if (own.length + googleDispatchedPostalGeoTargets().length < googleMaxGeoTargets) {
-                    <select
-                      (change)="onGoogleDemandGenGeoTargetAdd($event)"
-                      aria-label="Add a Demand Gen country"
-                      class="rounded-md border border-dashed border-blue-300 bg-white px-2 py-1 text-xs text-blue-600"
-                      data-testid="implementation-google-demand-gen-geo-add">
-                      <option value="">+ Add country</option>
-                      @for (code of googleGeoOptions; track code) {
-                        <option [value]="code">{{ code }}</option>
-                      }
-                    </select>
+                    <lfx-select
+                      [form]="googleDemandGenGeoForm"
+                      control="code"
+                      [options]="googleGeoSelectOptions"
+                      optionLabel="label"
+                      optionValue="value"
+                      placeholder="+ Add country"
+                      ariaLabel="Add a Demand Gen country"
+                      styleClass="!text-xs"
+                      (onChange)="onGoogleDemandGenGeoTargetAdd($event.value)"
+                      dataTest="implementation-google-demand-gen-geo-add-select"
+                      data-testid="implementation-google-demand-gen-geo-add" />
                   }
                 </div>
                 @if (own.length === 0 && googleDispatchedPostalGeoTargets().length > 0) {

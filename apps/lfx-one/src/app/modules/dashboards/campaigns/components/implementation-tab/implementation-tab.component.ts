@@ -2996,6 +2996,10 @@ export class ImplementationTabComponent implements OnInit {
    * the control that cannot express it is the kinder one.
    */
   protected readonly googleGeoOptions = Object.keys(GOOGLE_ADS_GEO_TARGET_MAP).sort();
+  /** {@link googleGeoOptions} as `lfx-select` options, for Demand Gen's own country picker (#6899). */
+  protected readonly googleGeoSelectOptions = this.googleGeoOptions.map((code) => ({ label: code, value: code }));
+  /** The Demand Gen country picker's control: a pick is added, then the control goes back to empty (#6899). */
+  protected readonly googleDemandGenGeoForm = this.fb.nonNullable.group({ code: '' });
   /**
    * Google's postal-code targets, as raw geo target constant ids.
    *
@@ -3739,11 +3743,16 @@ export class ImplementationTabComponent implements OnInit {
     return googleDemandGenCountries(this.googleDemandGenGeoTargets(), ticked.search, ticked.demandGen);
   });
 
-  /** Whether Search and Demand Gen are ticked, Demand Gen capability-gated as `selectedGoogleChannels` gates it. */
+  /**
+   * Whether Search and Demand Gen are ticked, Demand Gen capability-gated as `selectedGoogleChannels` gates it. Both
+   * read false off the campaign-service create (`googleCreativeAvailable`): only it builds each channel on its own
+   * (`withGoogleChannel`), so the legacy path could not send Demand Gen its own countries and does not offer them.
+   */
   private readonly googleSearchAndDemandGenTicked = computed(() => {
     void this.campaignFormRevision();
     const form = this.campaignForm.getRawValue();
-    return { search: form.includeSearch, demandGen: this.demandGenAvailable() && form.includeDemandGen };
+    const perChannel = this.googleCreativeAvailable();
+    return { search: perChannel && form.includeSearch, demandGen: perChannel && this.demandGenAvailable() && form.includeDemandGen };
   });
 
   /** The countries the channel being built sends: Demand Gen's own on Demand Gen, else the main list (#6899). */
@@ -7750,23 +7759,22 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /** Turn Demand Gen's own countries on, starting from a copy of the main list, or off (#6899). */
-  protected onGoogleDemandGenOwnCountriesToggle(event: Event): void {
-    const on = (event.target as HTMLInputElement).checked;
+  protected onGoogleDemandGenOwnCountriesToggle(on: boolean): void {
     this.googleDemandGenGeoTargets.set(on ? [...this.googleGeoTargets()] : null);
     this.emitDraft();
   }
 
-  protected onGoogleDemandGenGeoTargetAdd(event: Event): void {
-    const select = event.target as HTMLSelectElement;
+  protected onGoogleDemandGenGeoTargetAdd(code: string | null): void {
     const own = this.googleDemandGenGeoTargets();
     if (own !== null) {
-      const next = googleGeoListWith(own, select.value, this.googleDispatchedPostalGeoTargets().length, GOOGLE_ADS_MAX_GEO_TARGETS);
+      const next = googleGeoListWith(own, code ?? '', this.googleDispatchedPostalGeoTargets().length, GOOGLE_ADS_MAX_GEO_TARGETS);
       if (next !== own) {
         this.googleDemandGenGeoTargets.set([...next]);
         this.emitDraft();
       }
     }
-    select.value = '';
+    // Back to the placeholder, so the picker reads "add another" rather than naming the code it just added.
+    this.googleDemandGenGeoForm.controls.code.setValue('');
   }
 
   protected removeGoogleDemandGenGeoTarget(index: number): void {
