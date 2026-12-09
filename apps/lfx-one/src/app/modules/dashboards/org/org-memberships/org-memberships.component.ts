@@ -6,6 +6,7 @@ import { Component, computed, DestroyRef, inject, signal, type Signal } from '@a
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE, ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE } from '@lfx-one/shared/constants';
 import { parseLocalDateString } from '@lfx-one/shared/utils';
 import { catchError, combineLatest, debounceTime, distinctUntilChanged, filter, of, startWith, switchMap, take, tap } from 'rxjs';
 import { TooltipModule } from 'primeng/tooltip';
@@ -183,6 +184,8 @@ export class OrgMembershipsComponent {
 
   protected readonly expiredState: Signal<OrgMembershipsPageState> = computed(() => this.initExpiredState());
 
+  protected readonly rollUpNotices: Signal<string[]> = computed(() => this.initRollUpNotices());
+
   private readonly discoverLoading = signal(false);
   private readonly discoverError = signal(false);
   private readonly discoverData = signal<OrgDiscoverOpportunitiesResponse | null>(null);
@@ -313,6 +316,13 @@ export class OrgMembershipsComponent {
       tierRange: `${this.formatDateShort(m.tierStartDate)} – ${this.formatDateShort(m.tierEndDate)}`,
       memberSinceFormatted: this.formatDateShort(m.memberSince),
     }));
+  }
+
+  private initRollUpNotices(): string[] {
+    if (!this.isRollUp()) return [];
+    const coverage = (this.activeTab() === 'expired' ? this.expiredData() : this.activeData())?.rollUp;
+    if (!coverage) return [];
+    return [...(coverage.excludedCount > 0 ? [ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE] : []), ...(!coverage.complete ? [ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE] : [])];
   }
 
   private initExpiredMemberships(): ExpiredMembershipRow[] {

@@ -44,6 +44,20 @@
   } @else {
     <lfx-page-header [title]="'Membership — ' + companyName()" titleTestId="memberships-page-title" />
 
+    @if (rollUpNotices().length > 0) {
+      <div
+        class="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+        role="status"
+        data-testid="memberships-roll-up-notice">
+        <i class="fa-light fa-circle-info mt-0.5" aria-hidden="true"></i>
+        <div class="flex flex-col gap-1">
+          @for (notice of rollUpNotices(); track notice) {
+            <p>{{ notice }}</p>
+          }
+        </div>
+      </div>
+    }
+
     <div
       role="tablist"
       aria-label="Memberships sections"

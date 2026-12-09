@@ -480,6 +480,44 @@ describe('OrgMembershipsComponent', () => {
       expect(links[1].getAttribute('aria-label')).toBe('Cloud Native Computing Foundation (CNCF) membership of Subsidiary Co');
     });
 
+    it('says when the family is incomplete or leaves out companies the caller cannot read', async () => {
+      const response: OrgActiveMembershipsResponse = { ...rollUpResponse(), rollUp: { complete: false, excludedCount: 1 } };
+      const { fixture } = await render([], DEFAULT_PROJECTS, { rollUp: { response } });
+      await settleActiveFetch(fixture);
+
+      const notice = fixture.nativeElement.querySelector('[data-testid="memberships-roll-up-notice"]') as HTMLElement | null;
+      expect(Array.from(notice?.querySelectorAll('p') ?? []).map((p) => p.textContent?.trim())).toEqual([
+        'Some companies in this family are not included because you do not have access to them.',
+        "This family's companies could not all be loaded, so these figures may be incomplete.",
+      ]);
+    });
+
+    it('shows no coverage notice for a complete family', async () => {
+      const response: OrgActiveMembershipsResponse = { ...rollUpResponse(), rollUp: { complete: true, excludedCount: 0 } };
+      const { fixture } = await render([], DEFAULT_PROJECTS, { rollUp: { response } });
+      await settleActiveFetch(fixture);
+
+      expect(has(fixture, 'memberships-roll-up-notice')).toBe(false);
+    });
+
+    it('reads the coverage notice from the expired answer on the Expired tab', async () => {
+      const expired: OrgExpiredMembershipsResponse = {
+        accountId: ROLL_UP,
+        memberships: [],
+        organizations: [PARENT_ORG, SUBSIDIARY_ORG],
+        rollUp: { complete: false, excludedCount: 0 },
+      };
+      const { fixture } = await render([], DEFAULT_PROJECTS, { rollUp: { response: rollUpResponse(), expired } });
+      await settleActiveFetch(fixture);
+      expect(has(fixture, 'memberships-roll-up-notice')).toBe(false);
+
+      (fixture.nativeElement.querySelector('[data-testid="memberships-tab-expired"]') as HTMLButtonElement).click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('[data-testid="memberships-roll-up-notice"]')?.textContent).toContain('could not all be loaded');
+    });
+
     it('shows each row’s company as plain text, not a link', async () => {
       const { fixture } = await render([], DEFAULT_PROJECTS, { rollUp: { response: rollUpResponse() } });
       await settleActiveFetch(fixture);
@@ -600,6 +638,7 @@ describe('OrgMembershipsComponent', () => {
       await settleActiveFetch(fixture);
 
       expect(has(fixture, 'memberships-active-company-header')).toBe(false);
+      expect(has(fixture, 'memberships-roll-up-notice')).toBe(false);
       expect(has(fixture, 'memberships-company-filter')).toBe(false);
       expect(fixture.nativeElement.querySelector('[data-testid^="memberships-active-foundation-"]')).toBeNull();
       expect(has(fixture, 'memberships-tab-discover')).toBe(true);
