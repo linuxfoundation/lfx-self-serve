@@ -166,7 +166,9 @@ export function redditCreateRefusal(input: RedditCreateRefusalInput): string | n
   // A stored video post that cannot go out (`redditVideoPostCreateRefusal`, #6108 row 8): an incomplete pair, a stale pick, or an image beside it.
   if (input.videoAssetRefusal !== null) return `Reddit Ads: ${input.videoAssetRefusal}`;
   // No post and no image: the campaign and ad group would be created with no ad, so nothing serves (#6877).
-  if (input.noAdWarning !== null) return 'Reddit Ads: add a post or an image, or the campaign has no ad.';
+  // An image is named only where its control is offered, as `redditNoAdWarning` names it.
+  if (input.noAdWarning !== null)
+    return input.creativeAvailable ? 'Reddit Ads: add a post or an image, or the campaign has no ad.' : 'Reddit Ads: add a post, or the campaign has no ad.';
   // A non-default conversion event this deployment has not confirmed: held, never dropped (`redditConversionEventBlock`).
   if (input.conversionEventBlock !== null) return `Reddit Ads: ${input.conversionEventBlock}`;
   // Custom audiences the deployment or the caller has not confirmed: held, never dropped (`redditCustomAudiencesBlock`).

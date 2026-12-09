@@ -733,6 +733,8 @@ export interface RedditCreateRefusalInput {
   budgetFloorWarning: string | null;
   /** Why the create would make no ad (`redditNoAdWarning`), or `null` (#6877). */
   noAdWarning: string | null;
+  /** The image and authored-post controls are offered (`redditCreativeAvailable`), so an image is a remedy for no ad. */
+  creativeAvailable: boolean;
 }
 
 /** What `redditCreateCapabilityBlock` reads (#6877), on the terms of `GoogleCreateCapabilityFacts`. */

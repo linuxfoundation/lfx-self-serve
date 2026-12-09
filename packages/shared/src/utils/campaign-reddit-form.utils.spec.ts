@@ -190,6 +190,7 @@ describe('redditCreateRefusal', () => {
     variantsRefusal: null,
     budgetFloorWarning: null,
     noAdWarning: null,
+    creativeAvailable: true,
   };
 
   it.each([
@@ -226,6 +227,7 @@ describe('redditCreateRefusal', () => {
       "Reddit Ads: raise the budget to Reddit's $5 a day minimum.",
     ],
     ['no ad', { noAdWarning: 'No post.' }, 'Reddit Ads: add a post or an image, or the campaign has no ad.'],
+    ['no ad, with no image control offered', { noAdWarning: 'No post.', creativeAvailable: false }, 'Reddit Ads: add a post, or the campaign has no ad.'],
     ['no ad, after the Video Views post error', { videoPostError: 'x', noAdWarning: 'No post.' }, 'Reddit Ads: Video Views needs a video post.'],
   ])('%s', (_name, over, expected) => {
     expect(redditCreateRefusal({ ...ok, ...over })).toBe(expected);

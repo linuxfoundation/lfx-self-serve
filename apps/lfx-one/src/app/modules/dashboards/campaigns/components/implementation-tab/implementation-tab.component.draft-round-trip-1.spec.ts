@@ -300,10 +300,10 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
    * a blank value is the same decision as an absent key, so sending one only gives a reader
    * something to misread.
    */
-  it('omits the reddit post url when it was never typed', async () => {
-    // An image instead, so the create has an ad (#6877); the image field needs the creative capability and its render.
+  it('omits the reddit post url when it was never typed', STATE_ONLY, async () => {
+    // An image instead, so the create has an ad (#6877); it is sent only with the creative capability.
     const f = (await mount(null, true)).fixture;
-    typeRedditImageUrl(f, 'https://cdn.example.org/promo.png');
+    (f.componentInstance as unknown as { redditImageUrl: WritableSignal<string> }).redditImageUrl.set('https://cdn.example.org/promo.png');
     at(f).selectedPlatforms.set(['reddit-ads']);
     makeSubmittable(f, false);
     f.detectChanges();

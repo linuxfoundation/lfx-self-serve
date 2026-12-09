@@ -5122,6 +5122,7 @@ export class ImplementationTabComponent implements OnInit {
             })
               ? null
               : this.redditNoAdWarning(),
+          creativeAvailable: this.redditCreativeAvailable(),
         })
       : null;
     if (redditRefusal !== null) return redditRefusal;
@@ -14459,11 +14460,11 @@ export class ImplementationTabComponent implements OnInit {
    * after the campaign, its ad group and its budget exist and the operator has nothing left to
    * change. This says the same thing while a post URL can still be typed.
    *
-   * A warning and not a block, for the reason {@link initGoogleCreativeEmptyWarning} is one: both
-   * creators ACCEPT this shape and report success, so refusing it here would refuse a create the
-   * platform makes. The legacy creator's no-post branch is a documented workflow in its own right —
-   * it writes the variant headlines into `steps` for an operator to paste into Reddit Ads Manager
-   * (`reddit-ads.service.ts`) — and `canSubmit` deliberately does not read this.
+   * Since #6877 it holds Create: `createBlockedReason` passes it to `redditCreateRefusal`, except while an
+   * image upload or a retained-image notice holds Create instead. Both creators accept this shape and
+   * report success, but nothing serves, so the tab no longer makes it. That deliberately drops the
+   * legacy creator's no-post path, which wrote the variant headlines into `steps` for an operator to
+   * paste into Reddit Ads Manager (`reddit-ads.service.ts`).
    *
    * Judged on the two gates the payload itself uses, so the warning can never disagree with what is
    * sent. `postUrl` goes on both arms and creates the ad on either (`reddit-ads.service.ts`,
