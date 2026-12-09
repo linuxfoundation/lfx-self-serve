@@ -2695,7 +2695,7 @@ describe('PlanningTabComponent delivery-type mode', () => {
     expect(generateBrief.mock.calls[0][1].googleCampaignTypes).toEqual(['search']);
   });
 
-  // Demand Gen can be planned alone (#6901): unticking Search sends Demand Gen alone, and the last ticked box locks.
+  // Demand Gen can be planned alone (#6901): unticking Search sends Demand Gen alone, and only the last ticked box locks.
   it('sends Demand Gen alone once Search is unticked', async () => {
     await build('paid-marketing');
     fixture.detectChanges();
@@ -2707,6 +2707,7 @@ describe('PlanningTabComponent delivery-type mode', () => {
     box('search').dispatchEvent(new Event('change'));
     fixture.detectChanges();
     expect(box('demand-gen').disabled).toBe(true);
+    expect(box('search').disabled).toBe(false);
     fillRequiredFields();
     (fixture.componentInstance as unknown as { generate(): void }).generate();
     await fixture.whenStable();

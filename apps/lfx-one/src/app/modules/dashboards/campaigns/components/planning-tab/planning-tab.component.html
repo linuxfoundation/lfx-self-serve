@@ -727,7 +727,7 @@
               label="Search"
               [checked]="googleCampaignTypes().includes('search')"
               (checkedChange)="planSearch.set($event)"
-              [disabled]="demandGenEnabled() === false || googleCampaignTypes().length === 1"
+              [disabled]="demandGenEnabled() === false || (googleCampaignTypes().length === 1 && googleCampaignTypes().includes('search'))"
               data-testid="planning-google-type-search" />
             <lfx-ui-checkbox
               label="Demand Gen"
