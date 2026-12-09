@@ -4,7 +4,7 @@ description: How to invite guests, add a group, message guests, resend invitatio
 audience: [all]
 product_area: Meetings
 tags: [meetings, participants, guests, invite, registrants, groups, resend invite, add myself, message guests, email guests]
-last_updated: 2026-12-08
+last_updated: 2026-12-09
 intercom_collection: Meetings
 ---
 
@@ -90,22 +90,20 @@ As an organizer of an upcoming meeting, you can email the guests of one meeting 
 Open the composer in any of these ways:
 
 - On a meeting card, select the envelope icon (**Message guests**).
-- In the guest list of a meeting card or the join page, select **Message Guests** above the list.
+- In the guest list of a meeting card or the join page, open the **⋯** menu next to the filters and choose **Message guests**.
 - On the join page, select the envelope icon next to **Copy meeting link**.
-- In the guest list, select guests with the checkboxes, then select **Message** in the bar that appears at the bottom.
+- In the guest list, select guests with the checkboxes, then select **Message** in the bar that stays at the bottom of the screen while guests are selected. Select **×** in the bar to clear the selection.
 
 **Message guests** isn't offered for past meetings or for a cancelled occurrence.
 
-In the composer:
+The message is about the occurrence you came from, or the next one for a recurring meeting. In the composer:
 
-1. **When** shows the meeting date the message is about. For a recurring meeting, choose another upcoming occurrence from the list. It starts on the occurrence you came from, or the next one.
-2. **To** shows who receives the message and how many people that is. Select it to choose **All guests**, guests **By response** (**Accepted**, **Maybe**, **Awaiting** or **Declined**), guests **By committee**, or, when you opened the composer from a selection, **Selected guests**. Groups combine, and a person on the list more than once gets one email. Guests without an email address are skipped, and the composer tells you how many.
-3. The **From** line shows your name. Replies go to your email address, which appears at the bottom of the email.
-4. Edit the **Subject**. It starts as the meeting title and date.
-5. Write your **Message**. You can use bold, italic, links and bulleted lists.
-6. Leave **Include meeting details** on to add a card with the meeting title, date and time, and a **Join meeting** link. Guests see the time in the meeting's time zone and in UTC.
-7. Optionally, select **Send Test to Me** to email yourself a copy (its subject starts with "[Test]"), or **Preview** to see the email as guests will.
-8. Select **Send to N People** and confirm. Sending can't be undone.
+1. **Send to** shows who receives the message and how many people that is. Open the dropdown to choose **All guests**, guests **By response** (**Accepted**, **Maybe**, **Awaiting** or **Declined**), guests **By committee**, or, when you opened the composer from a selection, **Selected guests**. Groups combine, and a person on the list more than once gets one email. Guests without an email address are skipped, and the composer tells you how many.
+2. Edit the **Subject**. It starts as the meeting title and date.
+3. Write your **Message**. You can use bold, italic, links and bulleted lists. Every message also carries the meeting title, date and time, and a **Join meeting** button; guests see the time in the meeting's time zone and in UTC.
+4. Select **Send to N People**. It's available once you've written a message and sends straight away. Sending can't be undone. **Cancel** closes the composer.
+
+The note at the bottom of the composer says the message is sent as you via LFX, with replies going to your email address, and that each guest gets their own email.
 
 When the message has gone out, a notice says how many guests it reached. If some emails couldn't be sent, the notice names up to three of those guests and says how many others there were. If nothing could be sent, your draft stays open so you can try again. You can send a limited number of messages per meeting each hour. If you reach it, try again later.
 
@@ -115,9 +113,12 @@ Closing the composer with an unsent message asks you to confirm that you want to
 
 As an organizer of an upcoming meeting, you can resend the original invitation to many guests at once:
 
-1. In the guest list of a meeting card or the join page, select **Resend Invites** above the list, or select guests with the checkboxes and then **Resend Invite** in the bar at the bottom. On the join page, you can also select the paper plane icon next to **Copy meeting link**.
-2. Check **When** and **To**. It starts with the guests still awaiting a response (or with all guests, if the meeting doesn't collect RSVPs), or with the guests you selected.
-3. Select **Resend Invite to N People**.
+1. Do one of these:
+   - On the meeting card, select **Resend Invite**. If you're also a guest of the meeting, choose **Resend invites** from the menu; **Resend your invitation** resends only yours.
+   - In the guest list of a meeting card or the join page, open the **⋯** menu next to the filters and choose **Resend invites**, or select guests with the checkboxes and then **Resend Invites** in the bar at the bottom of the screen.
+   - On the join page, select the paper plane icon next to **Copy meeting link**.
+2. In the **Resend invites** dialog, check **Send to**. It's for the occurrence you came from, and starts with **All guests**, or with the guests you selected. Open the dropdown to change it.
+3. Select **Resend to N People**, or **Cancel** to close the dialog.
 
 Guests get the original invitation again. You can't add a note to it.
 
