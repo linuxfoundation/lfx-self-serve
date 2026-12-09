@@ -2998,8 +2998,11 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleGeoOptions = Object.keys(GOOGLE_ADS_GEO_TARGET_MAP).sort();
   /** {@link googleGeoOptions} as `lfx-select` options, for Demand Gen's own country picker (#6899). */
   protected readonly googleGeoSelectOptions = this.googleGeoOptions.map((code) => ({ label: code, value: code }));
-  /** The Demand Gen country picker's control: a pick is added, then the control goes back to empty (#6899). */
-  protected readonly googleDemandGenGeoForm = this.fb.nonNullable.group({ code: '' });
+  /**
+   * The Demand Gen country picker's control: a pick is added, then the control goes back to `null`, which PrimeNG reads
+   * as no selection, so the picker shows its "+ Add country" placeholder again (#6899).
+   */
+  protected readonly googleDemandGenGeoForm = this.fb.group({ code: this.fb.control<string | null>(null) });
   /**
    * Google's postal-code targets, as raw geo target constant ids.
    *
@@ -7774,7 +7777,7 @@ export class ImplementationTabComponent implements OnInit {
       }
     }
     // Back to the placeholder, so the picker reads "add another" rather than naming the code it just added.
-    this.googleDemandGenGeoForm.controls.code.setValue('');
+    this.googleDemandGenGeoForm.controls.code.setValue(null);
   }
 
   protected removeGoogleDemandGenGeoTarget(index: number): void {

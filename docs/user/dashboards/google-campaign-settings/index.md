@@ -101,7 +101,7 @@ Tick an age range (18 to 24, 25 to 34, 35 to 44, 45 to 54, 55 to 64, 65 or more)
 
 ## Different countries for Demand Gen
 
-When **Search Campaign** and **Demand Gen** are both ticked, **Google Geo Targets** shows **Use different countries for Demand Gen**. It is off by default, and every campaign then targets the same countries.
+When **Search Campaign** and **Demand Gen** are both ticked, **Google Geo Targets** shows **Use different countries for Demand Gen**, on deployments where each Google campaign type is created as its own campaign through the campaign service. Elsewhere every type targets the same countries. It is off by default, and every campaign then targets the same countries.
 
 - Tick it to give Demand Gen its own countries. Its list starts as a copy of the countries above, which then apply to every other campaign type.
 - Add and remove Demand Gen countries the same way. If you remove them all and add no postal code, Demand Gen targets the event country.
