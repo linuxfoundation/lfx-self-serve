@@ -424,6 +424,8 @@ export interface MeetingArtifactDeleteDialogData {
   kind: PastMeetingArtifactKind;
   /** Required for the AI summary, which upstream deletes by uid. */
   summaryUid: string | null;
+  /** Runs once the delete succeeds, before the dialog closes; it does not depend on the dialog or its opener still being there. */
+  onDeleted: () => void;
 }
 
 /** The artifacts of an ended date in the meeting details drawer; each is null when it does not exist or its lookup failed. */

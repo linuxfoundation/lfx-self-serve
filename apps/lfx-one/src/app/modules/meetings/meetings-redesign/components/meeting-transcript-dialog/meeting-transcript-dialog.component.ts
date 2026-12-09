@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal, Signal } from '@angular/core';
-import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { ChangeDetectionStrategy, Component, computed, inject, signal, Signal } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { MEETING_TRANSCRIPT_EXPORT_FORMATS } from '@lfx-one/shared/constants';
 import { MeetingExportFormatOption, MeetingTranscriptDialogData, TranscriptCue, TranscriptCueRow } from '@lfx-one/shared/interfaces';
 import {
@@ -49,7 +49,6 @@ export class MeetingTranscriptDialogComponent {
   private readonly meetingService = inject(MeetingService);
   private readonly artifactDelete = inject(MeetingArtifactDeleteService);
   private readonly dialogRef = inject(DialogRef);
-  private readonly destroyRef = inject(DestroyRef);
   private readonly exporter = inject(MeetingsHomeExportService);
 
   /** Only the organizer (write access) may delete; upstream enforces it too. */
@@ -79,14 +78,10 @@ export class MeetingTranscriptDialogComponent {
   /** Organizer only: confirms and deletes, then closes; the opener shows the deletion. */
   protected deleteArtifact(): void {
     if (!this.canDelete) return;
-    this.artifactDelete
-      .delete(this.data.pastMeetingId, 'transcript', null)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((deleted) => {
-        if (!deleted) return;
-        this.data.onDeleted?.();
-        this.dialogRef.close();
-      });
+    this.artifactDelete.delete(this.data.pastMeetingId, 'transcript', null, () => {
+      this.data.onDeleted?.();
+      this.dialogRef.close();
+    });
   }
 
   private initCues(): Signal<TranscriptCue[] | 'error' | undefined> {

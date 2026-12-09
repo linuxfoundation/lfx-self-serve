@@ -17,7 +17,6 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { MEETING_VISIBILITY_BG_CLASSES } from '@lfx-one/shared/constants';
 import { MeetingVisibilityKind } from '@lfx-one/shared/enums';
@@ -212,12 +211,9 @@ export class LastMeetingCardComponent {
     const row = this.row();
     const summaryUid = this.summary()?.uid ?? null;
     if (!row || !this.organizer() || (kind === 'summary' && !summaryUid)) return;
-    this.artifactDelete
-      .delete(row.key, kind, summaryUid)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((deleted) => {
-        if (deleted) this.store?.applyArtifactDeleted(row.key, kind);
-      });
+    // The store outlives this card, so the deletion lands even if the card is gone when the delete finishes.
+    const store = this.store;
+    this.artifactDelete.delete(row.key, kind, summaryUid, () => store?.applyArtifactDeleted(row.key, kind));
   }
 
   protected openRecording(shareUrl: string): void {

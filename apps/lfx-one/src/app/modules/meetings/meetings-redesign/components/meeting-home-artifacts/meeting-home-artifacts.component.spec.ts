@@ -63,7 +63,7 @@ describe('MeetingHomeArtifactsComponent', () => {
     copyRecordingLink = vi.fn();
     openSummary = vi.fn();
     toastShow = vi.fn();
-    deleteArtifact = vi.fn(() => of(true));
+    deleteArtifact = vi.fn((_id: string, _kind: PastMeetingArtifactKind, _uid: string | null, onDeleted: () => void) => onDeleted());
     applyArtifactDeleted = vi.fn();
     lastMeeting = signal(null);
     lastMeetingSummary = signal(undefined);
@@ -256,13 +256,13 @@ describe('MeetingHomeArtifactsComponent', () => {
     recordingMore.click();
     await fixture.whenStable();
     (document.querySelector('[data-testid="meetings-home-row-recording-delete"]') as HTMLElement).click();
-    expect(deleteArtifact).toHaveBeenCalledWith('synthetic-past-key', 'recording', 'synthetic-summary');
+    expect(deleteArtifact).toHaveBeenCalledWith('synthetic-past-key', 'recording', 'synthetic-summary', expect.any(Function));
     expect(applyArtifactDeleted).toHaveBeenCalledWith('synthetic-past-key', 'recording');
 
     summaryMore.click();
     await fixture.whenStable();
     (document.querySelector('[data-testid="meetings-home-row-summary-delete"]') as HTMLElement).click();
-    expect(deleteArtifact).toHaveBeenCalledWith('synthetic-past-key', 'summary', 'synthetic-summary');
+    expect(deleteArtifact).toHaveBeenCalledWith('synthetic-past-key', 'summary', 'synthetic-summary', expect.any(Function));
   });
 
   it('gives an invitee no delete option', async () => {

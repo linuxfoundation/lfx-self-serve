@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, Signal } from '@angular/core';
-import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import {
   MeetingHomeAttendance,
   MeetingReconcileDialogData,
@@ -132,12 +132,8 @@ export class MeetingDetailsToolsComponent {
     if (!pastMeetingId || !this.context.organizer()) return;
     const summary = this.artifactsService.summary();
     if (kind === 'summary' && !summary) return;
-    this.artifactDelete
-      .delete(pastMeetingId, kind, summary?.uid ?? null)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((deleted) => {
-        if (deleted) this.markDeleted(kind);
-      });
+    // Also mirrors the deletion into the host's list, which outlives the drawer.
+    this.artifactDelete.delete(pastMeetingId, kind, summary?.uid ?? null, () => this.markDeleted(kind));
   }
 
   protected openReconcile(): void {

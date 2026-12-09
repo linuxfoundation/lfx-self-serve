@@ -10,6 +10,7 @@ import {
   MyCommittee,
   MyDocumentItem,
   MyDocumentSource,
+  PastMeetingArtifactTombstone,
   PastMeetingAttachment,
   PastMeetingRecordingQueryResult,
   PastMeetingSummaryQueryResult,
@@ -171,48 +172,70 @@ export class DocumentService {
     logger.debug(req, 'get_committee_document_count', 'Counting committee documents', { committee_uid: committeeUid });
 
     const byTag = ['committee_link', 'committee_document', 'groupsio_artifact'].map((type) => ({ type, tags: `committee_uid:${committeeUid}` }));
-    const byParent = [
-      'v1_meeting_attachment',
-      'v1_past_meeting_attachment',
-      'v1_past_meeting_recording',
-      'v1_past_meeting_transcript',
-      'v1_past_meeting_summary',
-    ].map((type) => ({ type, parent: `committee:${committeeUid}` }));
+    const byParent = ['v1_meeting_attachment', 'v1_past_meeting_attachment'].map((type) => ({ type, parent: `committee:${committeeUid}` }));
+    // An organizer's delete leaves these in the index as tombstones, which the count endpoint can't leave out,
+    // so they are listed and counted without the deleted ones, matching what the Documents tab shows.
+    const artifactTypes = ['v1_past_meeting_recording', 'v1_past_meeting_transcript', 'v1_past_meeting_summary'];
 
-    const counts = await Promise.all(
-      [...byTag, ...byParent].map(async (params) => {
-        try {
-          const { count, has_more } = await this.microserviceProxy.proxyRequest<QueryServiceCountResponse>(
-            req,
-            'LFX_V2_SERVICE',
-            '/query/resources/count',
-            'GET',
-            params
-          );
-          if (has_more) {
-            throw new Error('Count is incomplete (has_more)');
-          }
-          return count;
-        } catch (err) {
-          if (isUnsatisfiableFilterError(err)) {
-            logger.debug(req, 'get_committee_document_count', 'Source filter is unsatisfiable, counting it as zero', {
-              committee_uid: committeeUid,
-              type: params.type,
-              error: err instanceof Error ? err.message : 'Unknown error',
-            });
-            return 0;
-          }
-          logger.warning(req, 'get_committee_document_count', 'Failed to count a document source, the total is unavailable', {
-            committee_uid: committeeUid,
-            type: params.type,
-            error: err instanceof Error ? err.message : 'Unknown error',
-          });
-          throw err;
-        }
-      })
-    );
+    const counts = await Promise.all([
+      ...[...byTag, ...byParent].map((params) => this.countDocumentSource(req, committeeUid, params.type, () => this.countQueryResources(req, params))),
+      ...artifactTypes.map((type) =>
+        this.countDocumentSource(req, committeeUid, type, () => this.countLivePastMeetingArtifacts(req, type, `committee:${committeeUid}`))
+      ),
+    ]);
 
     return counts.reduce((total, count) => total + count, 0);
+  }
+
+  /** Runs one source's count; an unsatisfiable filter counts as zero, any other failure fails the total. */
+  private async countDocumentSource(req: Request, committeeUid: string, type: string, count: () => Promise<number>): Promise<number> {
+    try {
+      return await count();
+    } catch (err) {
+      if (isUnsatisfiableFilterError(err)) {
+        logger.debug(req, 'get_committee_document_count', 'Source filter is unsatisfiable, counting it as zero', {
+          committee_uid: committeeUid,
+          type,
+          error: err instanceof Error ? err.message : 'Unknown error',
+        });
+        return 0;
+      }
+      logger.warning(req, 'get_committee_document_count', 'Failed to count a document source, the total is unavailable', {
+        committee_uid: committeeUid,
+        type,
+        error: err instanceof Error ? err.message : 'Unknown error',
+      });
+      throw err;
+    }
+  }
+
+  private async countQueryResources(req: Request, params: Record<string, string>): Promise<number> {
+    const { count, has_more } = await this.microserviceProxy.proxyRequest<QueryServiceCountResponse>(
+      req,
+      'LFX_V2_SERVICE',
+      '/query/resources/count',
+      'GET',
+      params
+    );
+    if (has_more) {
+      throw new Error('Count is incomplete (has_more)');
+    }
+    return count;
+  }
+
+  /** Counts a past meeting artifact type under `parent`, leaving out the ones an organizer deleted. */
+  private async countLivePastMeetingArtifacts(req: Request, type: string, parent: string): Promise<number> {
+    const resources = await fetchAllQueryResources<PastMeetingArtifactTombstone>(
+      req,
+      (pageToken) =>
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<PastMeetingArtifactTombstone>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          type,
+          parent,
+          ...(pageToken && { page_token: pageToken }),
+        }),
+      { failOnPartial: true }
+    );
+    return resources.filter((resource) => !isPastMeetingArtifactDeleted(resource)).length;
   }
 
   // ─── Committee / Group Documents ────────────────────────────────────────────

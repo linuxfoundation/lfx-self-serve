@@ -3,8 +3,7 @@
 
 import { Clipboard } from '@angular/cdk/clipboard';
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, Signal, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ChangeDetectionStrategy, Component, computed, inject, Signal, signal } from '@angular/core';
 import { MarkdownRendererComponent } from '@components/markdown-renderer/markdown-renderer.component';
 import { MEETING_SUMMARY_EXPORT_FORMATS } from '@lfx-one/shared/constants';
 import { MeetingExportFormatOption, MeetingSummaryDialogData, PastMeetingSummary } from '@lfx-one/shared/interfaces';
@@ -48,7 +47,6 @@ export class MeetingsHomeSummaryDialogComponent {
   private readonly meetingService = inject(MeetingService);
   private readonly artifactDelete = inject(MeetingArtifactDeleteService);
   private readonly dialogRef = inject(DialogRef);
-  private readonly destroyRef = inject(DestroyRef);
   private readonly toast = inject(UiToastService);
   private readonly clipboard = inject(Clipboard);
   private readonly exporter = inject(MeetingsHomeExportService);
@@ -152,14 +150,10 @@ export class MeetingsHomeSummaryDialogComponent {
   /** Organizer only: confirms and deletes, then closes; the opener shows the deletion. */
   protected deleteArtifact(): void {
     if (!this.canDelete) return;
-    this.artifactDelete
-      .delete(this.data.row.key, 'summary', this.summary().uid)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((deleted) => {
-        if (!deleted) return;
-        this.data.onDeleted?.();
-        this.dialogRef.close();
-      });
+    this.artifactDelete.delete(this.data.row.key, 'summary', this.summary().uid, () => {
+      this.data.onDeleted?.();
+      this.dialogRef.close();
+    });
   }
 
   /** Reports each saved change straight away, so the opener is in step however the dialog is closed. */

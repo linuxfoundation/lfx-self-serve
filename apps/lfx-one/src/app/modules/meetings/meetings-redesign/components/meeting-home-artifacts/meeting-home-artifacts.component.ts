@@ -92,12 +92,9 @@ export class MeetingHomeArtifactsComponent {
     if (!this.organizer()) return;
     const summaryUid = this.summaryUid();
     if (kind === 'summary' && !summaryUid) return;
-    this.artifactDelete
-      .delete(row.key, kind, summaryUid)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((deleted) => {
-        if (deleted) this.store.applyArtifactDeleted(row.key, kind);
-      });
+    // The store outlives this row, so the deletion lands even if the row is gone when the delete finishes.
+    const store = this.store;
+    this.artifactDelete.delete(row.key, kind, summaryUid, () => store.applyArtifactDeleted(row.key, kind));
   }
 
   protected openSummary(): void {

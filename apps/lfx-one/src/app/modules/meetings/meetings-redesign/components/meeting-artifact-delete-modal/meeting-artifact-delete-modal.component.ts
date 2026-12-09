@@ -3,8 +3,7 @@
 
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { PAST_MEETING_ARTIFACT_COPY } from '@lfx-one/shared/constants';
 import { MeetingArtifactDeleteDialogData, PastMeetingArtifactDeleteConfirmation } from '@lfx-one/shared/interfaces';
 import { getPastMeetingArtifactDeleteConfirmation } from '@lfx-one/shared/utils';
@@ -15,7 +14,7 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { take } from 'rxjs';
 
 /**
- * Confirms deleting a past meeting's recording, transcript or AI summary, then runs the delete; closes with true once done.
+ * Confirms deleting a past meeting's recording, transcript or AI summary, then runs the delete; reports it through `onDeleted` and closes with true.
  * @description On failure it stays open with an error toast so the organizer can retry.
  */
 @Component({
@@ -29,7 +28,6 @@ export class MeetingArtifactDeleteModalComponent {
   private readonly data = inject<MeetingArtifactDeleteDialogData>(DIALOG_DATA);
   private readonly meetingService = inject(MeetingService);
   private readonly toast = inject(UiToastService);
-  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly copy: PastMeetingArtifactDeleteConfirmation = getPastMeetingArtifactDeleteConfirmation(this.data.kind);
   /** True while the request runs; the dialog cannot close meanwhile, or its opener would miss the result. */
@@ -45,9 +43,12 @@ export class MeetingArtifactDeleteModalComponent {
     const { pastMeetingId, kind, summaryUid } = this.data;
     this.meetingService
       .deletePastMeetingArtifact({ kind, pastMeetingUid: pastMeetingId, summaryUid: summaryUid ?? undefined })
-      .pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      // Not tied to this dialog's lifetime: a delete the organizer confirmed runs to the end, and reports success
+      // through onDeleted, even if the dialog is destroyed meanwhile (on navigation, say).
+      .pipe(take(1))
       .subscribe({
         next: () => {
+          this.data.onDeleted();
           this.busy.set(false);
           this.dialogRef.close(true);
         },
