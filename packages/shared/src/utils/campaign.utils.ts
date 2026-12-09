@@ -311,12 +311,14 @@ export function newsletterBriefName(brand: string, issue: string): string {
 /**
  * The year-suffixed slugs a saved-brief lookup tries after the bare one misses (#5492):
  * `<slug>-<year>` for `currentYear` and each of the next `CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD`
- * years, LATEST FIRST.
+ * years, NEAREST FIRST.
  *
  * The lookup offers the first one it finds, so the order decides which edition a yearly event page
- * offers when several are stored. Latest first, because the current year's edition has often
- * already happened (KubeCon Europe is in the spring), and restoring it would file the new campaign
- * on last year's brief.
+ * offers when several are stored. Nearest first, because a year-less event page describes its next
+ * edition, and the lookup already skips a brief whose edition has started (`campaignBriefIsEarlierEdition`,
+ * #6654): KubeCon Europe's spring edition this year is passed over, and the upcoming one is offered
+ * rather than the one after it (#6885). Latest first offered the 2028 brief for the 2027 edition on a
+ * reload or a link, where the page knows no picked edition.
  *
  * Empty when the slug is empty or already ends in a four-digit year (`open-source-summit-europe-2027`):
  * the URL then names the edition itself, so the bare lookup is the only one that can be right.
@@ -328,9 +330,7 @@ export function briefSlugYearCandidates(slug: string, currentYear: number, postE
   if (slug === '' || /-\d{4}$/.test(slug)) {
     return [];
   }
-  const years = postEvent
-    ? [currentYear, currentYear - 1]
-    : Array.from({ length: CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD + 1 }, (_, index) => currentYear + CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD - index);
+  const years = postEvent ? [currentYear, currentYear - 1] : Array.from({ length: CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD + 1 }, (_, index) => currentYear + index);
   return years.map((year) => `${slug}-${year}`);
 }
 
