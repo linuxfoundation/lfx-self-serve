@@ -5754,6 +5754,35 @@ describe('PlanningTabComponent event URL in the page address', () => {
     expect(loadBrief).toHaveBeenCalledWith('kubecon-eu-2026', 'foundation-a', 'paid-marketing', '');
   });
 
+  /** A link or a reload knows the edition only from the saved brief offered for it, so that brief's year picks (#6970). */
+  it("selects the offered HubSpot campaign named for the saved brief's edition when opened from the address", async () => {
+    const url = 'https://events.example.com/kubecon-cloudnativecon-europe/';
+    const year = new Date().getFullYear() + 1;
+    const slug = `kubecon-cloudnativecon-europe-${year}`;
+    loadBrief.mockImplementation((key: string) =>
+      of(
+        (key === slug
+          ? {
+              status: 'loaded',
+              brief: { eventDetails: { name: 'KubeCon + CloudNativeCon Europe', dates: `March 15-18, ${year}`, slug } },
+              briefId: 'brief-eu',
+              etag: null,
+              approved: true,
+            }
+          : { status: 'none', brief: null, briefId: null, etag: null, approved: false }) as unknown as CampaignBriefLoadResult
+      )
+    );
+    const matches = [year - 1, year, year + 1].map((edition) => ({ name: `KubeCon-EU-${edition}`, hs_utm: `eu-${edition}` }));
+    vi.spyOn(TestBed.inject(CampaignService), 'lookupHubSpotUtm').mockReturnValue(
+      of({ found: false, hs_utm: null, campaign_name: '', all_matches: matches, capped: false, inconclusive: true } as HubSpotUtmLookupResult)
+    );
+
+    const fixture = await mount(`/campaigns?project=foundation-a&event=${encodeURIComponent(url)}`);
+    await settle(1000);
+
+    expect((fixture.componentInstance as unknown as { hsUtm(): string | null }).hsUtm()).toBe(`eu-${year}`);
+  });
+
   it.each([
     ['a non-http URL', 'javascript:alert(1)'],
     ['an unparseable value', 'not a url'],

@@ -2953,6 +2953,14 @@ export class PlanningTabComponent implements OnInit {
    * answer was looked up under, recorded for a found or unreadable brief (#5492).
    */
   private applySavedBrief(result: CampaignBriefLoadResult | null, readAt: number, matchedSlug: string): void {
+    // The offered brief can name the edition (#6970), so the HubSpot match is judged again once it is recorded.
+    const yearBefore = this.editionYear();
+    this.recordSavedBrief(result, readAt, matchedSlug);
+    this.rematchEditionMatch(yearBefore);
+  }
+
+  /** `applySavedBrief` without the edition match. */
+  private recordSavedBrief(result: CampaignBriefLoadResult | null, readAt: number, matchedSlug: string): void {
     // Every answer is from the URL lookup unless `lookUpGeneratedSlug` marks it again after this call.
     this.generatedSlugOffer.set(null);
     const stored = result !== null && (result.status === 'loaded' || result.status === 'unreadable');
@@ -3256,15 +3264,16 @@ export class PlanningTabComponent implements OnInit {
   }
 
   /**
-   * The year of the edition in the draft, else of the event picked for the URL on the form, or `null` (#6935). A draft
-   * whose page gave no year does not hide the picked event's year.
+   * The year of the edition in the draft, else of the event picked for the URL on the form (#6935), else of the saved
+   * brief offered for that URL (#6970), or `null`. A source that gives no year does not hide the next one's. The offer
+   * is what a page opened from a link or a reload knows: the saved-brief lookup keeps only this edition's brief (#6888).
    */
   private editionYear(): number | null {
-    const draft = this.draftEdition();
-    const draftYear = draft === null ? null : campaignEventEditionYear(draft);
-    if (draftYear !== null) return draftYear;
-    const picked = this.pickedEditionOnForm();
-    return picked === null ? null : campaignEventEditionYear(picked);
+    for (const facts of [this.draftEdition(), this.pickedEditionOnForm(), this.savedBrief()?.eventDetails ?? null]) {
+      const year = facts === null ? null : campaignEventEditionYear(facts);
+      if (year !== null) return year;
+    }
+    return null;
   }
 
   /**
