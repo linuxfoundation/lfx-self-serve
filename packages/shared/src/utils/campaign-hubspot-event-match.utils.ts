@@ -93,3 +93,14 @@ export function withRelatedMatches<R extends { all_matches: { name: string; hs_u
   }
   return added.length === 0 ? result : { ...result, all_matches: [...result.all_matches, ...added] };
 }
+
+/**
+ * The lookup's choice that names the event edition's year (P1, #6935): the one match whose name carries `year`
+ * ({@link hubspotNameYear}), such as `KubeCon-EU-2027` for the 2027 edition. `null` when the year is unknown, or when
+ * no match or more than one names it, so a tie is still the operator's to settle.
+ */
+export function hubspotEditionMatch<T extends { name: string }>(matches: readonly T[], year: number | null): T | null {
+  if (year === null) return null;
+  const named = matches.filter((match) => hubspotNameYear(match.name) === String(year));
+  return named.length === 1 ? named[0] : null;
+}

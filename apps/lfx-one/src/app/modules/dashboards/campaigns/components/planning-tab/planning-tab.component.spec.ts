@@ -3868,6 +3868,35 @@ describe('PlanningTabComponent — HubSpot UTM states', () => {
     expect(picker?.textContent).not.toContain('create a new campaign');
   });
 
+  /** The lookup has no year, so it offers every edition; the edition's year picks one once it is known (#6935). */
+  it("selects the offered campaign named for the edition's year once the generated event gives the year", () => {
+    runLookup(
+      {
+        found: false,
+        hs_utm: null,
+        campaign_name: '',
+        all_matches: [
+          { name: 'KubeCon-EU-2026', hs_utm: 'eu-2026' },
+          { name: 'KubeCon-EU-2027', hs_utm: 'eu-2027' },
+        ],
+        capped: false,
+        inconclusive: true,
+      },
+      'KubeCon Europe'
+    );
+    const component = fixture.componentInstance as unknown as { hsUtm(): string | null; handleSSEEvent(event: { type: string; data: unknown }): void };
+    expect(component.hsUtm(), 'no year yet, so nothing is picked').toBeNull();
+
+    component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+    component.handleSSEEvent({ type: 'hubspot_utm', data: { hsUtm: null } });
+    fixture.detectChanges();
+
+    expect(component.hsUtm()).toBe('eu-2027');
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="planning-hubspot-status"]')?.textContent).toContain(
+      'Matched this edition: KubeCon-EU-2027'
+    );
+  });
+
   /**
    * An unconfirmed create withdraws the create offer, deliberately — the campaign may already
    * exist. That leaves a fresh lookup as the only way to establish what happened, and
