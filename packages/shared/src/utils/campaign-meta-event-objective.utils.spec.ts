@@ -53,13 +53,15 @@ describe('metaEventObjectiveSeed', () => {
 
 describe('metaEventPixelOffered', () => {
   it.each([
-    ['events', true, true, true],
-    ['events', false, true, false],
-    ['events', null, true, false],
-    ['events', true, false, false],
-    ['education', true, true, false],
-  ] as const)('%s, capability %s, pending %s → %s', (programType, conversionEventEnabled, seedPending, expected) => {
-    expect(metaEventPixelOffered({ programType, conversionEventEnabled, seedPending })).toBe(expected);
+    ['events', true, true, 'traffic', true],
+    ['events', true, true, 'conversions', true],
+    ['events', true, true, 'awareness', false],
+    ['events', false, true, 'traffic', false],
+    ['events', null, true, 'traffic', false],
+    ['events', true, false, 'traffic', false],
+    ['education', true, true, 'traffic', false],
+  ] as const)('%s, capability %s, pending %s, %s → %s', (programType, conversionEventEnabled, seedPending, objective, expected) => {
+    expect(metaEventPixelOffered({ programType, conversionEventEnabled, seedPending, objective })).toBe(expected);
   });
 });
 

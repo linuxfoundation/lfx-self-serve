@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 import { META_NUMERIC_ID_PATTERN } from '../constants/campaign.constants';
-import type { CampaignImplementationDraft, MetaEventClicksNoteInput, MetaEventObjectiveInput, MetaObjective } from '../interfaces/campaign.interface';
+import type {
+  CampaignImplementationDraft,
+  MetaEventClicksNoteInput,
+  MetaEventObjectiveInput,
+  MetaEventPixelOfferInput,
+  MetaObjective,
+} from '../interfaces/campaign.interface';
 
 /**
  * The Meta objective an events brief defaults to on the Implement tab (#6976), and the line that says when an event
@@ -34,10 +40,16 @@ export function metaEventObjectiveSeed(current: MetaObjective, input: MetaEventO
 
 /**
  * Whether the Meta Pixel ID box is offered under `traffic` too: on an events brief while the seed is pending and this
- * deployment sends the conversion event, so a pixel can be entered there and the seed switch to conversions.
+ * deployment sends the conversion event, so a pixel can be entered there and the seed switch to conversions. Only
+ * under the two objectives the seed moves between: under any other a pixel would be neither sent nor acted on.
  */
-export function metaEventPixelOffered(input: Omit<MetaEventObjectiveInput, 'pixelId'> & { seedPending: boolean }): boolean {
-  return input.programType === 'events' && input.seedPending && input.conversionEventEnabled === true;
+export function metaEventPixelOffered(input: MetaEventPixelOfferInput): boolean {
+  return (
+    input.programType === 'events' &&
+    input.seedPending &&
+    input.conversionEventEnabled === true &&
+    (input.objective === 'traffic' || input.objective === 'conversions')
+  );
 }
 
 /**

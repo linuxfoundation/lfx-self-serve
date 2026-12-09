@@ -4574,7 +4574,9 @@ export class ImplementationTabComponent implements OnInit {
    * switch to conversions.
    */
   protected readonly metaPixelShown = computed(
-    () => this.metaRequiresPixel() || metaEventPixelOffered({ ...this.metaEventObjectiveInput(), seedPending: this.metaEventObjectiveSeedPending() })
+    () =>
+      this.metaRequiresPixel() ||
+      metaEventPixelOffered({ ...this.metaEventObjectiveInput(), seedPending: this.metaEventObjectiveSeedPending(), objective: this.metaObjective() })
   );
   /** The line saying an event campaign will optimize for clicks, and why (#6976), or `null`. */
   protected readonly metaEventClicksNote = computed<string | null>(() =>
@@ -7563,8 +7565,9 @@ export class ImplementationTabComponent implements OnInit {
   /** One Meta ad choice (#5934); the empty "Not set" option removes the key, so nothing is sent. */
   protected onMetaAdOptionChange(key: MetaAdOptionKey, value: string | null): void {
     this.pendingMetaDraft = null;
-    // A conversion event the operator chooses is their answer too (#6976): the seed no longer moves the objective.
-    if (key === 'conversionEvent') this.metaEventObjectiveSeedPending.set(false);
+    // A conversion event or optimization goal the operator chooses is their answer too (#6976): moving the objective
+    // would clear it, so the seed no longer does.
+    if (key === 'conversionEvent' || key === 'optimizationGoal') this.metaEventObjectiveSeedPending.set(false);
     this.metaAdOptions.update((options) => metaAdOptionsWithChoice(options, key, value));
     this.emitDraft();
   }

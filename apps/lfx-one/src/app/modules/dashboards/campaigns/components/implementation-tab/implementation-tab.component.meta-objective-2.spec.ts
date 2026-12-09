@@ -463,7 +463,13 @@ describe('ImplementationTabComponent Meta objective, placements and pixel', () =
   async function mountBrief(
     programType: string,
     draft: CampaignImplementationDraft | null = null
-  ): Promise<{ c: Record<string, any>; latest: () => CampaignImplementationDraft | null; stable: () => Promise<void>; destroy: () => void }> {
+  ): Promise<{
+    f: ComponentFixture<ImplementationTabComponent>;
+    c: Record<string, any>;
+    latest: () => CampaignImplementationDraft | null;
+    stable: () => Promise<void>;
+    destroy: () => void;
+  }> {
     const f = TestBed.createComponent(tabComponentUnderTest());
     let captured: CampaignImplementationDraft | null = null;
     f.componentInstance.draftChange.subscribe((d: CampaignImplementationDraft) => (captured = d));
@@ -476,7 +482,7 @@ describe('ImplementationTabComponent Meta objective, placements and pixel', () =
     } as unknown as CampaignBriefOutput);
     f.detectChanges();
     await f.whenStable();
-    return { c: f.componentInstance as unknown as Record<string, any>, latest: () => captured, stable: () => f.whenStable(), destroy: () => f.destroy() };
+    return { f, c: f.componentInstance as unknown as Record<string, any>, latest: () => captured, stable: () => f.whenStable(), destroy: () => f.destroy() };
   }
 
   /** Types a pixel into a mounted tab, then lets its observed seed run. */
@@ -499,6 +505,14 @@ describe('ImplementationTabComponent Meta objective, placements and pixel', () =
       expect(event.c['metaAdOptions']()).toEqual({ conversionEvent: 'COMPLETE_REGISTRATION' });
       expect(event.c['metaEventClicksNote']()).toBeNull();
       expect(event.latest()).toMatchObject({ metaObjective: 'conversions', metaEventObjectiveSeedPending: true });
+
+      // A foundation switch clears the ad options and re-reads the capability: the event comes back once it is read.
+      event.c['metaAdOptions'].set({});
+      event.f.componentRef.setInput('metaAdOptionsEnabled', { conversionEvent: null });
+      await event.stable();
+      event.f.componentRef.setInput('metaAdOptionsEnabled', { conversionEvent: true });
+      await event.stable();
+      expect(event.c['metaAdOptions']()).toEqual({ conversionEvent: 'COMPLETE_REGISTRATION' });
 
       // Clearing the pixel goes back to traffic rather than holding Create on a missing pixel.
       await typePixel(event, '');
@@ -537,5 +551,23 @@ describe('ImplementationTabComponent Meta objective, placements and pixel', () =
     await pending.stable();
     expect(pending.c['metaObjective']()).toBe('conversions');
     pending.destroy();
+  });
+
+  it('offers the pixel box under Traffic on an events brief, and a pixel typed there replaces the clicks note', async () => {
+    const event = await mountBrief('events');
+    event.c['selectedPlatforms'].set(['meta-ads']);
+    event.f.detectChanges();
+    await event.stable();
+    const note = (): HTMLElement | null => event.f.nativeElement.querySelector('[data-testid="implementation-meta-event-clicks-note"]');
+    expect(note()?.textContent).toContain('no Meta Pixel ID is set');
+
+    const input = event.f.nativeElement.querySelector('[data-testid="implementation-meta-pixel-id"]') as HTMLInputElement;
+    input.value = '123456789012345';
+    input.dispatchEvent(new Event('input'));
+    await event.stable();
+    event.f.detectChanges();
+    expect(event.c['metaObjective']()).toBe('conversions');
+    expect(note()).toBeNull();
+    event.destroy();
   });
 });

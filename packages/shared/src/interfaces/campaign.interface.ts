@@ -3435,6 +3435,13 @@ export interface MetaEventObjectiveInput {
   pixelId: string;
 }
 
+/** What decides whether the Meta Pixel ID box is offered under `traffic` (#6976, `metaEventPixelOffered`). */
+export interface MetaEventPixelOfferInput extends Omit<MetaEventObjectiveInput, 'pixelId'> {
+  /** The events seed still decides the objective: the operator has not chosen one. */
+  seedPending: boolean;
+  objective: MetaObjective;
+}
+
 /** What the Meta clicks note reads beside the events default: whether the seed still decides, and the objective now. */
 export interface MetaEventClicksNoteInput extends MetaEventObjectiveInput {
   /** The events seed still decides the objective: the operator has not chosen one. */
