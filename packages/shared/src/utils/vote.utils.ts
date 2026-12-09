@@ -950,7 +950,7 @@ export function isVoteSort(value: unknown): value is VoteSort {
  * @param nowMs - Epoch ms that decides whether a past `end_time` is a trusted closure time; capture it once per sort
  * @returns Negative when `a` sorts before `b`, positive when after, zero when equivalent
  */
-export function compareVotesBySort(a: Vote, b: Vote, sort: VoteSort, nowMs: number = Date.now()): number {
+export function compareVotesBySort(a: Vote, b: Vote, sort: VoteSort, nowMs: number): number {
   const result = compareVotesBySortKey(a, b, sort, nowMs);
   if (result !== 0) return result;
   // Codepoint, not localeCompare: see compareVotesByRecency.

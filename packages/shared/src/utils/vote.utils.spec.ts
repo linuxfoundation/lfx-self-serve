@@ -2571,7 +2571,8 @@ describe('compareVotesBySort', () => {
     };
   }
 
-  const order = (votes: Vote[], sort: VoteSort): string[] => [...votes].sort((a, b) => compareVotesBySort(a, b, sort)).map((vote) => vote.uid);
+  const order = (votes: Vote[], sort: VoteSort): string[] =>
+    [...votes].sort((a, b) => compareVotesBySort(a, b, sort, Date.parse('2025-06-15T00:00:00Z'))).map((vote) => vote.uid);
 
   // Deliberately shuffled; every closing-sort bucket appears.
   const mixed = [
@@ -2793,7 +2794,7 @@ describe('compareVotesBySort', () => {
   it('returns zero for the same vote', () => {
     const vote = sortVote('same');
 
-    expect(compareVotesBySort(vote, { ...vote }, VoteSort.CLOSING_SOONEST)).toBe(0);
+    expect(compareVotesBySort(vote, { ...vote }, VoteSort.CLOSING_SOONEST, Date.parse('2025-06-15T00:00:00Z'))).toBe(0);
   });
 });
 
