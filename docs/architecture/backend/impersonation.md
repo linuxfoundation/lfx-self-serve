@@ -252,6 +252,10 @@ These restrictions apply only while actively impersonating another user, not to 
 
 Creating, updating, deleting, sending, scheduling and test-sending a newsletter, cancelling a schedule, and deleting an opt-out all use `blockDuringImpersonation`, and return **403 `IMPERSONATION_READ_ONLY`** (#4358).
 
+### Project Lens EasyCLA writes
+
+Every request other than `GET` or `HEAD` under `/api/projects/:projectUid/easycla` is refused with **403 `IMPERSONATION_READ_ONLY`** before the project lookup, so write routes added to that router inherit the block (#6709).
+
 ### 6. SSR Handler
 
 **`apps/lfx-one/src/server/server.ts`**
