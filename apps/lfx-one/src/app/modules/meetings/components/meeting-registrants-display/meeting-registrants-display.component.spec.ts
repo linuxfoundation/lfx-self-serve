@@ -1710,6 +1710,8 @@ describe('MeetingRegistrantsDisplayComponent — guest selection (#6840)', () =>
     const fixture = await mount();
     const selectAll = query(fixture, '[data-testid="registrants-select-all"] input') as HTMLInputElement;
 
+    // The guest's name is the checkbox's accessible label, so RUM gets a fixed action name instead.
+    expect(query(fixture, '[data-testid="registrant-select-bo"]')?.getAttribute('data-dd-action-name')).toBe('Select guest');
     await click(fixture, rowCheckbox(fixture, 'bo'));
     expect(query(fixture, '[data-testid="registrants-bulk-count"]')?.textContent?.trim()).toBe('1 selected');
     expect(selectAll.indeterminate).toBe(true);

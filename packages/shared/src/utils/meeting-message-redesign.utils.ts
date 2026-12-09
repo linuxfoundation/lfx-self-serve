@@ -251,7 +251,7 @@ export function formatMeetingMessageGuests(count: number): string {
 
 /**
  * "Ada Lovelace, Alan Turing, Grace Hopper +2 more". A name that falls back to an email address is counted in "+N more" rather than
- * shown, since the toast sits outside the masked dialog and Session Replay records it.
+ * shown. The toast sits outside the masked dialog, so the toasts that list names also set `mask` to keep them out of Session Replay.
  */
 function formatFailedNames(failed: readonly MeetingMessageFailedRecipient[], total: number): string {
   const names = failed
@@ -286,6 +286,8 @@ export function getMeetingMessageSendToast(response: SendMeetingMessageResponse)
     position: 'bottom-center',
     message: `Sent to ${response.sent} of ${formatMeetingMessageGuests(attempted)}`,
     description: lines.join(' '),
+    // Names the guests an email failed for, and the toast renders outside the dialog's masked overlay.
+    mask: true,
   };
 }
 
@@ -302,6 +304,7 @@ export function getMeetingInviteResendToast(response: ResendMeetingInvitesRespon
     position: 'bottom-center',
     message: `Resent to ${response.sent} of ${formatMeetingMessageGuests(response.total)}`,
     description: lines.join(' '),
+    mask: true,
   };
 }
 

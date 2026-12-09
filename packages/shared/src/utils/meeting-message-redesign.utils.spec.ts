@@ -249,6 +249,7 @@ describe('meeting-message-redesign utils', () => {
         position: 'bottom-center',
         message: 'Sent to 4 of 10 guests',
         description: "4 couldn't be sent: Ada, Alan, Grace +1 more. 2 may not have been delivered.",
+        mask: true,
       });
     });
 
@@ -262,6 +263,7 @@ describe('meeting-message-redesign utils', () => {
         position: 'bottom-center',
         message: 'Resent to 2 of 3 guests',
         description: "1 couldn't be resent: Ada.",
+        mask: true,
       });
       expect(getMeetingInviteResendToast({ total: 2, sent: 0, failed: 0, uncertain: 2, failed_recipients: [] }).description).toBe(
         '2 may not have been resent. Check with those guests before resending.'
@@ -297,11 +299,11 @@ describe('meeting-message-redesign utils', () => {
       expect(
         getMeetingMessageErrorDescription(
           503,
-          'No messages were sent because the pre-send checks failed. Please try again.',
+          'Nothing was sent because the pre-send checks failed. Please try again.',
           'resend',
           'MEETING_MESSAGE_PRECHECK_FAILED'
         )
-      ).toBe('No messages were sent because the pre-send checks failed. Please try again.');
+      ).toBe('Nothing was sent because the pre-send checks failed. Please try again.');
       expect(getMeetingMessageErrorDescription(0, '', 'message')).toBe(
         "We couldn't confirm whether your message was sent. Check with a guest before sending it again."
       );

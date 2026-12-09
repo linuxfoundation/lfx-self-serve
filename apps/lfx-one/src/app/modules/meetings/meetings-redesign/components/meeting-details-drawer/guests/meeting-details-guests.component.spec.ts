@@ -1216,6 +1216,8 @@ describe('MeetingDetailsGuestsComponent', () => {
       expect(await item('meeting-details-guests-message')).not.toBeNull();
       expect(await item('meeting-details-guests-resend-invites')).not.toBeNull();
       expect(all('meeting-details-guests-select')).toHaveLength(3);
+      // The guest's name is the checkbox's accessible label, so RUM gets a fixed action name instead.
+      expect(all('meeting-details-guests-select').every((box) => box.getAttribute('data-dd-action-name') === 'Select guest')).toBe(true);
       expect(query('meeting-details-guests-bulk-bar')).toBeNull();
       expect(all('meeting-details-guests-select')[0].querySelector('input')?.getAttribute('aria-label')).toBe('Select Bo Kim (You)');
 

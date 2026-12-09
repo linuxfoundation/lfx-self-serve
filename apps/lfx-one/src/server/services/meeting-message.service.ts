@@ -225,26 +225,32 @@ export class MeetingMessageService {
    * never stops the rest. A refusal the meeting service answered (a 4xx) is a confirmed failure; a
    * timeout, lost response or server error is uncertain, since the invitation may have gone out. Only
    * when every resend was confirmed failed does it throw `MEETING_INVITE_RESEND_FAILED` with the counts
-   * in `details`, so a retry never repeats an invitation that may have been sent.
+   * in `details`, so a retry never repeats an invitation that may have been sent. A failure before the
+   * first resend becomes `MEETING_MESSAGE_PRECHECK_FAILED`, as for messages, so it reads as safe to retry.
    */
   public async resendMeetingInvites(req: Request, meetingUid: string, request: ResendMeetingInvitesRequest): Promise<ResendMeetingInvitesResponse> {
     const operation = 'resend_meeting_invites';
     const occurrenceId = request.occurrence_id || undefined;
+    let targets: MeetingRegistrant[];
 
-    await this.assertOrganizer(req, meetingUid, operation);
+    try {
+      await this.assertOrganizer(req, meetingUid, operation);
 
-    const meeting = await this.meetingService.getMeetingById(req, meetingUid, 'v1_meeting', { access: false });
-    this.assertOccurrenceNotCancelled(meeting, occurrenceId, operation);
+      const meeting = await this.meetingService.getMeetingById(req, meetingUid, 'v1_meeting', { access: false });
+      this.assertOccurrenceNotCancelled(meeting, occurrenceId, operation);
 
-    const selected = await this.resolveRecipients(req, meeting, meetingUid, request.audience, occurrenceId);
-    const { byEmail } = groupMeetingMessageRecipientsByEmail(selected, occurrenceId);
-    const targets = [...byEmail.values()].map((group) => group[0]);
+      const selected = await this.resolveRecipients(req, meeting, meetingUid, request.audience, occurrenceId);
+      const { byEmail } = groupMeetingMessageRecipientsByEmail(selected, occurrenceId);
+      targets = [...byEmail.values()].map((group) => group[0]);
 
-    if (targets.length === 0) {
-      throw ServiceValidationError.forField('audience', 'No guests with an email address match the selected audience.', {
-        operation,
-        service: 'meeting_message_service',
-      });
+      if (targets.length === 0) {
+        throw ServiceValidationError.forField('audience', 'No guests with an email address match the selected audience.', {
+          operation,
+          service: 'meeting_message_service',
+        });
+      }
+    } catch (error) {
+      throw this.wrapPrecheckError(error, operation);
     }
 
     const outcomes = await settleInBatches(targets, MEETING_INVITE_RESEND_CONCURRENCY, (registrant) =>
@@ -400,13 +406,13 @@ export class MeetingMessageService {
     };
   }
 
-  /** Keeps actionable statuses; anything else before the first email becomes `MEETING_MESSAGE_PRECHECK_FAILED`. */
+  /** Keeps actionable statuses; anything else before the first email or resend becomes `MEETING_MESSAGE_PRECHECK_FAILED`. */
   private wrapPrecheckError(error: unknown, operation: string): Error {
     if (error instanceof BaseApiError && MEETING_MESSAGE_PRECHECK_PASSTHROUGH_STATUSES.includes(error.statusCode)) {
       return error;
     }
     return new MicroserviceError(
-      'No messages were sent because the pre-send checks failed. Please try again.',
+      'Nothing was sent because the pre-send checks failed. Please try again.',
       error instanceof BaseApiError ? error.statusCode : 500,
       MEETING_MESSAGE_PRECHECK_FAILED,
       { operation, service: 'meeting_message_service', originalError: error instanceof Error ? error : undefined }

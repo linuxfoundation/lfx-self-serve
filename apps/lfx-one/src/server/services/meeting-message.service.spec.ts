@@ -330,6 +330,18 @@ describe('MeetingMessageService', () => {
       expect(meetingService.resendMeetingInvitation).not.toHaveBeenCalled();
     });
 
+    it('resends nothing and reads as safe to retry when a selected committee lookup did not answer', async () => {
+      resolveCommitteeV2UidMappings.mockResolvedValue({ resolved: new Map([['committee-v2', 'sfid-1']]), confirmedUnresolved: new Set() });
+      meetingService.getMeetingRegistrants.mockResolvedValue([registrant('c', { committee_uid: 'sfid-1' })]);
+
+      await expect(
+        service.resendMeetingInvites(req, 'meeting-1', {
+          audience: { all: false, responses: [], committee_uids: ['committee-v2', 'committee-slow'], registrant_uids: [] },
+        })
+      ).rejects.toMatchObject({ statusCode: 503, code: MEETING_MESSAGE_PRECHECK_FAILED });
+      expect(meetingService.resendMeetingInvitation).not.toHaveBeenCalled();
+    });
+
     it('resends once per address, prefers the occurrence row, and counts failures', async () => {
       meetingService.getMeetingRegistrants.mockResolvedValue([
         registrant('series', { email: 'same@acme-motors.example' }),

@@ -144,6 +144,7 @@
           <lfx-ui-checkbox
             class="flex-shrink-0"
             [ariaLabel]="'Select ' + registrant.displayName"
+            data-dd-action-name="Select guest"
             [checked]="selectedGuestUids().has(registrant.uid)"
             (checkedChange)="toggleGuestSelection(registrant.uid, $event)"
             [attr.data-testid]="'registrant-select-' + registrant.uid" />

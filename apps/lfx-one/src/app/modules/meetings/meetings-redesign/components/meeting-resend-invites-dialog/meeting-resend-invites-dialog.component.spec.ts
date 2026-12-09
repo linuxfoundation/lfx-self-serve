@@ -143,6 +143,7 @@ describe('MeetingResendInvitesDialogComponent', () => {
       position: 'bottom-center',
       message: 'Resent to 1 of 2 guests',
       description: "1 couldn't be resent: Cy.",
+      mask: true,
     });
 
     close.mockClear();
