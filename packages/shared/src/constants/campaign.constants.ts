@@ -4180,6 +4180,20 @@ export const VALID_CAMPAIGN_BUDGET_TYPES: ReadonlySet<CampaignBudgetType> = new 
  */
 export const CAMPAIGN_REUSED_RUN_STATE_WORDS: Readonly<Record<string, string>> = { active: 'running', paused: 'paused' };
 
+/**
+ * The statuses an ad platform reports for a campaign it found by name and kept (LinkedIn's, lower-cased,
+ * lfx-v2-campaign-service#722), as the reused-campaign note words them. Wider than
+ * {@link CAMPAIGN_REUSED_RUN_STATE_WORDS}: a draft or ended campaign is the likeliest leftover to be found, and the ads
+ * just added to it will not run, so the note says so. Archived and deleted campaigns are never found.
+ */
+export const CAMPAIGN_REUSED_PLATFORM_STATUS_WORDS: Readonly<Record<string, string>> = {
+  active: 'running',
+  paused: 'paused',
+  draft: 'a draft and not running',
+  completed: 'completed and no longer running',
+  canceled: 'cancelled and not running',
+};
+
 /** The budget pacings campaign-service records, as the Implement tab's reused-campaign note words them (#6833). */
 export const CAMPAIGN_REUSED_BUDGET_PACING_WORDS: Readonly<Record<CampaignBudgetType, string>> = { daily: 'a day', lifetime: 'in total' };
 

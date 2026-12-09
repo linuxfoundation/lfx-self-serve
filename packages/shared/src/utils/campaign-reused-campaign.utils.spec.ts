@@ -86,8 +86,10 @@ describe('campaignReusedCampaignNote', () => {
         { status: 'active', budgetAmount: 120.5, budgetType: 'daily' },
         `It is running. Its budget is 120.50 a day, in USD. ${FOUND}`,
       ],
-      ['a draft, with no budget reported', { status: 'draft' }, FOUND],
+      ['a draft, with no budget reported', { status: 'draft' }, `It is a draft and not running. ${FOUND}`],
       ['nothing reported', {}, FOUND],
+      ['an ended campaign', { status: 'completed' }, `It is completed and no longer running. ${FOUND}`],
+      ['a cancelled campaign', { status: 'canceled' }, `It is cancelled and not running. ${FOUND}`],
     ] as const)('reads the facts from the platform, never the record: %s', (_label, reported, expected) => {
       expect(campaignReusedCampaignNote('linkedin-ads', '777', record, reported)).toBe(expected);
     });
@@ -108,14 +110,19 @@ describe('campaignReusedCampaignFacts', () => {
     ['a status alone', { status: 'active' }, { status: 'active' }],
     ['a budget without a pacing is dropped', { status: 'draft', budget_amount: 10 }, { status: 'draft' }],
     ['an unknown pacing is dropped', { budget_amount: 10, budget_type: 'monthly', status: 'active' }, { status: 'active' }],
-    ['a non-finite or zero budget is dropped', { budget_amount: Number.POSITIVE_INFINITY, budget_type: 'daily', status: 'active' }, { status: 'active' }],
+    ['an infinite budget is dropped', { budget_amount: Number.POSITIVE_INFINITY, budget_type: 'daily', status: 'active' }, { status: 'active' }],
+    ['a NaN budget is dropped', { budget_amount: Number.NaN, budget_type: 'daily', status: 'active' }, { status: 'active' }],
+    ['a zero budget is dropped', { budget_amount: 0, budget_type: 'daily', status: 'active' }, { status: 'active' }],
+    ['a negative budget is dropped', { budget_amount: -5, budget_type: 'daily', status: 'active' }, { status: 'active' }],
     [
       'a status that is not a short lower-case word is dropped',
       { status: 'Paused <b>', created_at: '2026-03-02T09:15:00Z' },
       { createdAt: '2026-03-02T09:15:00Z' },
     ],
     ['an unreadable date is dropped', { created_at: 'yesterday', status: 'paused' }, { status: 'paused' }],
-    ['nothing usable', { status: 42, budget_amount: '10', created_at: 'x' }, undefined],
+    // Kept though empty: the object alone says the platform found the campaign by name.
+    ['nothing usable', { status: 42, budget_amount: '10', created_at: 'x' }, {}],
+    ['an empty object', {}, {}],
     ['not an object', 'paused', undefined],
     ['absent', undefined, undefined],
     ['null', null, undefined],

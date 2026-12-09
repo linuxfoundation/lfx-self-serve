@@ -1015,8 +1015,9 @@ describe('ImplementationTabComponent create another campaign', () => {
     ]);
 
     const rows = (fixture.componentInstance as unknown as { platformOutcomes(): { reusedNote: string }[] }).platformOutcomes();
-    expect(rows[0].reusedNote).toContain('First created 2 Mar 2026. It is paused. Its budget is 2,500 in total, in USD.');
-    expect(rows[0].reusedNote).toContain("this page's ads were added to it");
+    // Wiring only (the wording is `campaignReusedCampaignNote`'s): LinkedIn's budget and date reach the note, the record's do not.
+    expect(rows[0].reusedNote).toContain('2,500');
+    expect(rows[0].reusedNote).not.toContain('9 Dec 2026');
   });
 
   it('heads a reused row beside a proven pre-create failure as both, not as unconfirmed', STATE_ONLY, () => {
