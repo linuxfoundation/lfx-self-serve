@@ -286,7 +286,6 @@ After `/compact`, re-invoke `/self-serve-dev` if continuing work that depends on
 - ❌ Deviate from or bypass the **Pre-PR review** section above — including any local review once the PR is open
 - ❌ Open a PR without running `/lfx-self-serve-pr-readiness`, clearing every CRITICAL finding, and addressing or documenting every SHOULD_FIX — also non-negotiable
 - ❌ Open a PR without DCO sign-off + GPG (`--signoff -S`)
-- ❌ Commit and claim "done" before `yarn build` passes
 - ❌ Add, remove, or visibly change a feature without updating the affected `docs/user/` articles (or stating "No user docs impact" in the PR)
 - ❌ Re-introduce Figma references — design source is HTML/GitHub
 - ❌ Edit `AGENTS.md` or other preflight-protected files without code-owner review
