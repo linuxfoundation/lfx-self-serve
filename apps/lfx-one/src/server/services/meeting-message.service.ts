@@ -6,6 +6,7 @@ import {
   MEETING_INVITE_RESEND_FAILED,
   MEETING_MESSAGE_OCCURRENCE_CANCELLED,
   MEETING_MESSAGE_PRECHECK_FAILED,
+  MEETING_MESSAGE_PRECHECK_PASSTHROUGH_STATUSES,
   MEETING_MESSAGE_SEND_CONCURRENCY,
   MEETING_MESSAGE_SEND_FAILED,
   MEETING_MESSAGE_SENDER_NAME_MAX_LENGTH,
@@ -47,9 +48,6 @@ import { EmailService } from './email.service';
 import { logger } from './logger.service';
 import { MeetingService } from './meeting.service';
 import { NatsService } from './nats.service';
-
-/** Errors that keep their own status through the pre-send wrapper: validation, permission, not found, conflict, rate limit. */
-const PRECHECK_PASSTHROUGH_STATUSES = [400, 401, 403, 404, 409, 429];
 
 /**
  * Organizer-to-guest messaging and bulk invite resend for a meeting (#6840).
@@ -401,7 +399,7 @@ export class MeetingMessageService {
 
   /** Keeps actionable statuses; anything else before the first email becomes `MEETING_MESSAGE_PRECHECK_FAILED`. */
   private wrapPrecheckError(error: unknown, operation: string): Error {
-    if (error instanceof BaseApiError && PRECHECK_PASSTHROUGH_STATUSES.includes(error.statusCode)) {
+    if (error instanceof BaseApiError && MEETING_MESSAGE_PRECHECK_PASSTHROUGH_STATUSES.includes(error.statusCode)) {
       return error;
     }
     return new MicroserviceError(
