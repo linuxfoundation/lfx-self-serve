@@ -13,11 +13,13 @@ import {
   ElementRef,
   inject,
   Injector,
+  linkedSignal,
   PLATFORM_ID,
   Signal,
   signal,
   TemplateRef,
   viewChild,
+  WritableSignal,
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { MEETING_GUEST_EMPTY_FILTERS, MEETING_GUEST_ROLE_LABELS } from '@lfx-one/shared/constants';
@@ -40,6 +42,7 @@ import {
   MeetingSelfGuest,
   PastMeetingParticipant,
 } from '@lfx-one/shared/interfaces';
+import { MeetingMessageDialogData } from '@lfx-one/shared/interfaces/meeting-message-redesign.interface';
 import {
   buildMeetingOccurrenceOptions,
   buildParticipantGuestRows,
@@ -53,12 +56,21 @@ import {
   isBatchRegistrantOperationResponse,
   isMeetingInviteResponsesEnabled,
   isMeetingSelfGuestListed,
+  getMeetingMessageEmailKey,
   isSameOccurrenceId,
+  isMeetingMessageGuestOfOccurrence,
   occurrenceIdToSeconds,
   resolveMeetingOrganizer,
   resortMeetingGuestRows,
   selectApplicableRsvp,
 } from '@lfx-one/shared/utils';
+import {
+  canMessageMeetingGuests,
+  getMeetingInviteResendToast,
+  getMeetingMessageDefaultAudience,
+  getMeetingMessageErrorDescription,
+  getMeetingMessageRowOccurrence,
+} from '@lfx-one/shared/utils/meeting-message-redesign.utils';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingSelfInviteService } from '@services/meeting-self-invite.service';
 import { MeetingService } from '@services/meeting.service';
@@ -66,6 +78,7 @@ import { UserService } from '@services/user.service';
 import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
 import { UiBadgeComponent } from '@shared/uikit/badge/badge.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
 import { UiChipGroupComponent } from '@shared/uikit/chip/chip-group.component';
 import { UiChipComponent } from '@shared/uikit/chip/chip.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
@@ -82,10 +95,11 @@ import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
-import { extractErrorMessage } from '@shared/utils/http-error.utils';
+import { extractErrorMessage, extractFieldOrEnvelopeMessage } from '@shared/utils/http-error.utils';
 import { catchError, combineLatest, debounceTime, filter, finalize, map, Observable, of, startWith, switchMap, take, tap, throwError } from 'rxjs';
 
 import { MeetingsHomeEditService } from '../../../services/meetings-home-edit.service';
+import { MeetingMessageDialogsService } from '../../../services/meeting-message-dialogs.service';
 import { MeetingDetailsContext } from '../meeting-details.context';
 import { MeetingDetailsSource } from '../meeting-details.source';
 
@@ -93,7 +107,8 @@ import { MeetingDetailsSource } from '../meeting-details.source';
  * Guests tab of the meeting details drawer, Participants once the meeting has ended.
  * @description Loads its own list from the drawer context: registrants upcoming, through the viewer-scoped endpoint the meeting
  * page uses for everyone, and past participants when ended. Search and the Filters popover narrow one flat list client-side.
- * Organizers get Resend Invite, Make / Remove Host and Remove on each upcoming registrant row.
+ * Organizers get Resend Invite, Make / Remove Host and Remove on each upcoming registrant row, and on an upcoming, not cancelled date
+ * Message Guests and Resend Invites for everyone or for the rows they select (#6840).
  */
 @Component({
   selector: 'lfx-meeting-details-guests',
@@ -101,6 +116,7 @@ import { MeetingDetailsSource } from '../meeting-details.source';
     UiAvatarComponent,
     UiBadgeComponent,
     UiButtonComponent,
+    UiCheckboxComponent,
     UiChipComponent,
     UiChipGroupComponent,
     UiEmptyStateComponent,
@@ -126,11 +142,13 @@ export class MeetingDetailsGuestsComponent {
   private readonly committeeService = inject(CommitteeService);
   private readonly userService = inject(UserService);
   private readonly editService = inject(MeetingsHomeEditService);
+  private readonly messageDialogs = inject(MeetingMessageDialogsService);
   private readonly source = inject(MeetingDetailsSource);
   private readonly hostRef = this.source.hostRef;
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly stickSentinel = viewChild<ElementRef<HTMLElement>>('stickSentinel');
+  private readonly actionsButton = viewChild<UiButtonComponent>('actionsButton');
   private readonly modal = inject(UiModalService);
   private readonly toast = inject(UiToastService);
   private readonly destroyRef = inject(DestroyRef);
@@ -145,6 +163,10 @@ export class MeetingDetailsGuestsComponent {
   /** The toolbar is stuck under the drawer header, so the rows scroll under its fade. */
   protected readonly stuck = signal(false);
   protected readonly resending = signal<ReadonlySet<string>>(new Set());
+  /** A Resend Invites for the picked rows is running. */
+  protected readonly bulkResending = signal(false);
+  /** Left edge and width of the guest list on screen, so the fixed selection bar centres over the list. */
+  protected readonly barFrame = signal<{ left: number; width: number } | null>(null);
   protected readonly hostUpdating = signal<ReadonlySet<string>>(new Set());
   protected readonly deleting = signal(false);
   /** Host changes made here, applied without a refetch until the drawer closes. */
@@ -186,12 +208,47 @@ export class MeetingDetailsGuestsComponent {
   protected readonly selfOccurrenceOptions: Signal<MeetingOccurrenceOption[]> = computed(() =>
     buildMeetingOccurrenceOptions(this.context.meeting(), this.context.shownRow().occurrenceId)
   );
+  /** Message Guests, Resend Invites and row selection: an organizer on an upcoming, not cancelled date (#6840). */
+  protected readonly canMessage: Signal<boolean> = computed(
+    () => this.context.canViewGuests() && canMessageMeetingGuests(this.context.meeting(), this.context.shownRow().occurrence, !this.ended())
+  );
+  /** Whether the ⋯ guest actions menu has anything in it. */
+  protected readonly hasActions: Signal<boolean> = computed(() => this.canAddGuests() || this.canAddSelf() || this.canMessage());
+  /** Picked registrant uids; cleared when the search, the filters or the date change. */
+  protected readonly selected: WritableSignal<ReadonlySet<string>> = linkedSignal<string, ReadonlySet<string>>({
+    source: () => `${this.searchTerm()}|${JSON.stringify(this.applied())}|${this.context.shownRow().occurrenceId ?? ''}`,
+    computation: () => new Set(),
+  });
+  /** The date the selection bar's resend addresses, resolved the same way as the dialogs. */
+  private readonly messageOccurrenceId: Signal<string | null> = computed(
+    () => getMeetingMessageRowOccurrence(this.context.meeting(), this.context.shownRow())?.id || null
+  );
+  /**
+   * Shown rows a checkbox can pick: registrant rows with a uid on that date's roster, the same rule the send applies, so a guest of
+   * another date is never picked. Select-all covers all of them, not only the rows on screen.
+   */
+  protected readonly selectable: Signal<MeetingGuestRow[]> = computed(() => {
+    if (!this.canMessage()) return [];
+    const occurrenceId = this.messageOccurrenceId();
+    return this.shown().filter((row) => !!row.registrant && !!row.uid && isMeetingMessageGuestOfOccurrence(row.registrant, occurrenceId));
+  });
+  /** The uids a row checkbox is shown for: the same rule as `selectable`, so a guest of another date gets no checkbox. */
+  protected readonly selectableUids: Signal<ReadonlySet<string>> = computed(() => new Set(this.selectable().map((row) => row.uid)));
+  /** Picked rows still listed. */
+  protected readonly selectedUids: Signal<string[]> = computed(() => this.selectable().flatMap((row) => (this.selected().has(row.uid) ? [row.uid] : [])));
+  /** Whether a picked guest has an email address: a resend skips guests without one, so with none it would reach nobody. */
+  protected readonly selectionReachable: Signal<boolean> = computed(() =>
+    this.selectable().some((row) => this.selected().has(row.uid) && !!row.registrant && !!getMeetingMessageEmailKey(row.registrant))
+  );
+  protected readonly allSelected: Signal<boolean> = computed(() => this.selectable().length > 0 && this.selectedUids().length === this.selectable().length);
+  protected readonly someSelected: Signal<boolean> = computed(() => this.selectedUids().length > 0 && !this.allSelected());
   protected readonly canConfirmSelfScope: Signal<boolean> = computed(
     () => this.selfInviteScope() === 'all' || this.selfOccurrenceOptions().some((option) => option.value === this.selfOccurrenceId())
   );
 
   public constructor() {
     this.watchToolbarStick();
+    this.watchBarFrame();
     this.destroyRef.onDestroy(() => {
       this.confirmRef?.close();
       this.selfScopeRef?.close();
@@ -234,6 +291,57 @@ export class MeetingDetailsGuestsComponent {
   /** Runs Edit Meeting's checks and scope question over the drawer and opens the editor at its Guests step. */
   protected addGuests(): void {
     this.editService.edit(this.context.shownRow(), 'guests', this.hostRef);
+  }
+
+  protected toggleRow(uid: string, checked: boolean): void {
+    this.selected.update((uids) => this.withUid(uids, uid, checked));
+  }
+
+  protected toggleAll(checked: boolean): void {
+    this.selected.set(new Set(checked ? this.selectable().map((row) => row.uid) : []));
+  }
+
+  protected clearSelection(): void {
+    this.selected.set(new Set());
+  }
+
+  /** Opens Message Guests over the drawer, for the picked rows when `fromSelection`, else for everyone. */
+  protected messageGuests(fromSelection = false): void {
+    this.focusActions();
+    this.messageDialogs.openMessage(this.messageDialogData(fromSelection));
+  }
+
+  /** Resends the original invitation to the picked rows straight away: picking them was the choice, so no dialog asks again. */
+  protected resendSelected(): void {
+    const uids = this.selectedUids();
+    if (!uids.length || this.bulkResending() || !this.selectionReachable()) return;
+    const meetingId = this.context.meeting().id;
+    const picked = this.selected();
+    this.bulkResending.set(true);
+    // take(1), not takeUntilDestroyed: the server keeps sending after the drawer closes, so the organizer still gets the outcome.
+    this.meetingService
+      .resendMeetingInvites(meetingId, { occurrence_id: this.messageOccurrenceId(), audience: getMeetingMessageDefaultAudience(uids) })
+      .pipe(
+        take(1),
+        finalize(() => this.bulkResending.set(false))
+      )
+      .subscribe({
+        next: (response) => {
+          this.toast.show(getMeetingInviteResendToast(response));
+          // Cleared once an invitation went out or may have: a second click on the same picks could invite them twice.
+          if (response.sent > 0 || response.uncertain > 0) this.clearSelectionIfUnchanged(meetingId, picked);
+        },
+        error: (error: unknown) => {
+          const http = error instanceof HttpErrorResponse ? error : null;
+          this.showError(getMeetingMessageErrorDescription(http?.status ?? 0, extractFieldOrEnvelopeMessage(error, ''), 'resend', http?.error?.code));
+        },
+      });
+  }
+
+  /** Opens Resend Invites over the drawer for everyone; picked rows resend straight from the selection bar. */
+  protected resendInvites(): void {
+    this.focusActions();
+    this.messageDialogs.openResend(this.messageDialogData(false));
   }
 
   /** Saves immediately for a one-time meeting; recurring meetings ask which dates to invite to. */
@@ -511,6 +619,26 @@ export class MeetingDetailsGuestsComponent {
     ).pipe(map((lists) => lists.flat()));
   }
 
+  /** The selection bar is fixed to the bottom of the viewport; this keeps it over the list as the drawer or window resizes. */
+  private watchBarFrame(): void {
+    afterRenderEffect((onCleanup) => {
+      if (!this.selectedUids().length || !this.isBrowser || typeof ResizeObserver === 'undefined') return;
+      const host = this.host.nativeElement;
+      const measure = (): void => {
+        const rect = host.getBoundingClientRect();
+        this.barFrame.set({ left: rect.left, width: rect.width });
+      };
+      const observer = new ResizeObserver(measure);
+      observer.observe(host);
+      window.addEventListener('resize', measure);
+      measure();
+      onCleanup(() => {
+        observer.disconnect();
+        window.removeEventListener('resize', measure);
+      });
+    });
+  }
+
   /** Watches a sentinel above the toolbar: once it scrolls above the toolbar's stuck position, the toolbar is stuck. */
   private watchToolbarStick(): void {
     afterRenderEffect((onCleanup) => {
@@ -602,7 +730,7 @@ export class MeetingDetailsGuestsComponent {
           this.shareChanges();
           this.showSuccess('You were added to the meeting.');
           this.context.refreshParticipants();
-          afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('[data-testid="meeting-details-guests-add"] button')?.focus(), {
+          afterNextRender(() => this.actionsButton()?.focus(), {
             injector: this.injector,
           });
         },
@@ -628,6 +756,37 @@ export class MeetingDetailsGuestsComponent {
     const allDatesOnly = !!meeting.recurrence && !occurrenceId;
     const confirmed = this.withConfirmedRsvps(missing, this.context.savedRsvps(), occurrenceId ?? undefined, allDatesOnly);
     return resortMeetingGuestRows([...rows, ...buildRegistrantGuestRows(confirmed, meeting, viewer, isMeetingInviteResponsesEnabled(meeting))]);
+  }
+
+  /**
+   * Focus moves to ⋯ first and the dialog hands it back there when it closes: a menu item goes away with its menu, and the selection
+   * bar's Message button goes away with the selection a send clears.
+   */
+  private focusActions(): void {
+    this.actionsButton()?.focus();
+  }
+
+  /**
+   * Clears the selection a send was made from, only if it is still the current one: a late reply must not clear guests picked since,
+   * nor a selection a search, a filter or another date replaced, nor one of another meeting or of a destroyed view.
+   */
+  private clearSelectionIfUnchanged(meetingId: string, picked: ReadonlySet<string>): void {
+    if (!this.destroyRef.destroyed && this.context.meeting().id === meetingId && this.selected() === picked) this.clearSelection();
+  }
+
+  private messageDialogData(fromSelection: boolean): MeetingMessageDialogData {
+    const meetingId = this.context.meeting().id;
+    const picked = this.selected();
+    return {
+      meeting: this.context.meeting(),
+      occurrence: this.context.shownRow().occurrence,
+      // The meeting details already show the meeting, so the dialog only draws a divider.
+      row: this.context.shownRow(),
+      origin: 'drawer',
+      selectedRegistrantUids: fromSelection ? this.selectedUids() : [],
+      // A send that reached someone ends the selection it was made from.
+      onSent: fromSelection ? () => this.clearSelectionIfUnchanged(meetingId, picked) : undefined,
+    };
   }
 
   private sameFilters(a: MeetingGuestFilters, b: MeetingGuestFilters): boolean {

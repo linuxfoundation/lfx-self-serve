@@ -8,6 +8,8 @@ import { environment } from '@environments/environment';
 import { PHONE_MEDIA_QUERY } from '@lfx-one/shared/constants';
 import { MeetingHomeRowProject } from '@lfx-one/shared/interfaces';
 import { getMeetingHomeRowProject, getMeetingShareUrl, isPastMeetingCalendarRow } from '@lfx-one/shared/utils';
+import { MeetingMessageDialogData } from '@lfx-one/shared/interfaces/meeting-message-redesign.interface';
+import { canMessageMeetingGuests } from '@lfx-one/shared/utils/meeting-message-redesign.utils';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiDrawerContext } from '@shared/uikit/drawer/drawer.context';
 import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
@@ -19,6 +21,7 @@ import { injectIsMobileViewport } from '@shared/utils/mobile-viewport.util';
 
 import { MeetingsHomeDeleteService } from '../../../services/meetings-home-delete.service';
 import { MeetingsHomeEditService } from '../../../services/meetings-home-edit.service';
+import { MeetingMessageDialogsService } from '../../../services/meeting-message-dialogs.service';
 import { MeetingDetailsContext } from '../meeting-details.context';
 import { MeetingDetailsSource } from '../meeting-details.source';
 import { MeetingDetailsProjectLinkComponent } from '../project-link/meeting-details-project-link.component';
@@ -42,6 +45,7 @@ export class MeetingDetailsHeaderComponent {
   private readonly source = inject(MeetingDetailsSource);
   private readonly editService = inject(MeetingsHomeEditService);
   private readonly deleteService = inject(MeetingsHomeDeleteService);
+  private readonly messageDialogs = inject(MeetingMessageDialogsService);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly context = inject(MeetingDetailsContext);
   private readonly moreButton = viewChild<UiButtonComponent>('moreButton');
@@ -76,6 +80,15 @@ export class MeetingDetailsHeaderComponent {
       !isPastMeetingCalendarRow(this.context.row().meeting)
   );
 
+  /** Message Guests and Resend Invites: an organizer on an upcoming, not cancelled date; never a past row (#6840). */
+  protected readonly canMessage: Signal<boolean> = computed(() =>
+    canMessageMeetingGuests(
+      this.context.meeting(),
+      this.context.shownRow().occurrence,
+      this.context.state() !== 'ended' && !isPastMeetingCalendarRow(this.context.row().meeting)
+    )
+  );
+
   /** The page's project calendar feed, which lists public meetings only (the legacy page's rule). */
   protected readonly canSubscribe: Signal<boolean> = computed(
     () => !!this.source.subscribeToCalendar && this.context.meeting().visibility === 'public' && !!this.context.meeting().project_uid
@@ -108,6 +121,17 @@ export class MeetingDetailsHeaderComponent {
   protected confirmRemove(): void {
     this.moreButton()?.focus();
     this.ownActions()?.confirmRemove();
+  }
+
+  /** The menu item goes away with the menu, so the drawer hands focus back to ⋯ when it closes. */
+  protected messageGuests(): void {
+    this.moreButton()?.focus();
+    this.messageDialogs.openMessage(this.messageDialogData());
+  }
+
+  protected resendInvites(): void {
+    this.moreButton()?.focus();
+    this.messageDialogs.openResend(this.messageDialogData());
   }
 
   protected editMeeting(): void {
@@ -147,5 +171,11 @@ export class MeetingDetailsHeaderComponent {
 
   protected close(): void {
     this.drawer?.requestClose();
+  }
+
+  /** The meeting details already show the meeting, so the dialog only draws a divider. */
+  private messageDialogData(): MeetingMessageDialogData {
+    const row = this.context.shownRow();
+    return { meeting: this.context.meeting(), occurrence: row.occurrence, row, origin: 'drawer', selectedRegistrantUids: [] };
   }
 }
