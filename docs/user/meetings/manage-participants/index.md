@@ -122,7 +122,7 @@ To pick people yourself, tick the box next to each guest in the **Guests** tab, 
 
 ### Send a message
 
-**Message guests** shows who it's from (your name via LFX, with replies going to your email address), a **Subject** filled in with the meeting title and date, and the **Message**. Every message also carries the meeting title, date and time, and a **Join meeting** button under your text. The email shows the time in the meeting's time zone and in UTC.
+**Message guests** shows who it's from (your name via LFX, with a link guests can use to contact you at your email address; replying to the email itself does not reach you yet), a **Subject** filled in with the meeting title and date, and the **Message**. Every message also carries the meeting title, date and time, and a **Join meeting** button under your text. The email shows the time in the meeting's time zone and in UTC.
 
 **Send to N People** is available once you've written a message. It sends straight away, each guest getting their own email, and can't be undone. **Cancel** closes the dialog.
 

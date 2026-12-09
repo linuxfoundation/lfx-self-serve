@@ -62,13 +62,12 @@ export class MeetingResendInvitesDialogComponent {
           this.dialogRef.close();
         },
         error: (error: unknown) => {
-          const status = error instanceof HttpErrorResponse ? error.status : 0;
-          const message = extractFieldOrEnvelopeMessage(error, 'The invitations could not be resent. Please try again.');
+          const http = error instanceof HttpErrorResponse ? error : null;
           this.toast.show({
             variant: 'error',
             position: 'bottom-center',
             message: 'Error',
-            description: getMeetingMessageErrorDescription(status, message, 'resend'),
+            description: getMeetingMessageErrorDescription(http?.status ?? 0, extractFieldOrEnvelopeMessage(error, ''), 'resend', http?.error?.code),
           });
         },
       });

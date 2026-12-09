@@ -51,7 +51,7 @@ describe('MeetingResendInvitesDialogComponent', () => {
   };
 
   beforeEach(() => {
-    resendMeetingInvites = vi.fn(() => of({ total: 2, sent: 2, failed: 0, failed_recipients: [] }));
+    resendMeetingInvites = vi.fn(() => of({ total: 2, sent: 2, failed: 0, uncertain: 0, failed_recipients: [] }));
     getMeetingRegistrants = vi.fn(() => of(ROSTER));
     close = vi.fn();
     toastShow = vi.fn();
@@ -135,7 +135,7 @@ describe('MeetingResendInvitesDialogComponent', () => {
   });
 
   it('reports a partial resend and keeps the dialog open after a failure', async () => {
-    resendMeetingInvites.mockReturnValueOnce(of({ total: 2, sent: 1, failed: 1, failed_recipients: [{ registrant_uid: 'r-3', name: 'Cy' }] }));
+    resendMeetingInvites.mockReturnValueOnce(of({ total: 2, sent: 1, failed: 1, uncertain: 0, failed_recipients: [{ registrant_uid: 'r-3', name: 'Cy' }] }));
     await render();
     await resend();
     expect(toastShow).toHaveBeenCalledWith({
@@ -146,7 +146,8 @@ describe('MeetingResendInvitesDialogComponent', () => {
     });
 
     close.mockClear();
-    resendMeetingInvites.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 403, error: { error: 'Forbidden' } })));
+    // A 403 without a reason of its own falls back to the organizer copy; one with a reason (an impersonation block) keeps it.
+    resendMeetingInvites.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 403 })));
     await resend();
     expect(toastShow).toHaveBeenLastCalledWith(
       expect.objectContaining({ variant: 'error', description: 'Only organizers of this meeting can resend its invitations.' })
@@ -155,7 +156,7 @@ describe('MeetingResendInvitesDialogComponent', () => {
   });
 
   it('stays open when no invitation could be resent', async () => {
-    resendMeetingInvites.mockReturnValueOnce(of({ total: 2, sent: 0, failed: 2, failed_recipients: [] }));
+    resendMeetingInvites.mockReturnValueOnce(of({ total: 2, sent: 0, failed: 2, uncertain: 0, failed_recipients: [] }));
     await render();
     await resend();
     expect(toastShow).toHaveBeenCalled();

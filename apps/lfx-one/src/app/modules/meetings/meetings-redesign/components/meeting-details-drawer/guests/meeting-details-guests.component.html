@@ -163,9 +163,9 @@
     @for (row of shown(); track row.uid) {
       <li class="flex min-w-0 items-center gap-[12px] border-b border-gray-100 py-[12px]" data-testid="meeting-details-guests-row">
         @if (canMessage()) {
-          <!-- Keeps the avatars aligned on rows nothing can pick (a just-added guest without its uid yet). -->
+          <!-- Keeps the avatars aligned on rows nothing can pick (a just-added guest without its uid yet, or a guest of another date). -->
           <span class="flex w-[16px] shrink-0">
-            @if (row.registrant && row.uid) {
+            @if (selectableUids().has(row.uid)) {
               <lfx-ui-checkbox
                 [ariaLabel]="'Select ' + row.name"
                 [checked]="selected().has(row.uid)"

@@ -6,13 +6,14 @@ import {
   MEETING_MESSAGE_RATE_LIMITED_DESCRIPTION,
   MEETING_MESSAGE_RESPONSE_LABELS,
 } from '../constants/meeting-message-redesign.constants';
+import { MEETING_INVITE_RESEND_FAILED, MEETING_MESSAGE_SEND_FAILED } from '../constants/meeting-message.constants';
 import type { Meeting, MeetingOccurrence, MeetingRegistrant } from '../interfaces/meeting.interface';
 import type { MeetingHomeRow } from '../interfaces/meeting-list.interface';
 import type {
   MeetingMessageAudience,
-  MeetingMessageEmailMeetingDetails,
   MeetingMessageFailedRecipient,
   MeetingMessageResponseFilter,
+  MeetingMessageResponseOptions,
   ResendMeetingInvitesResponse,
   SendMeetingMessageResponse,
 } from '../interfaces/meeting-message.interface';
@@ -24,14 +25,13 @@ import type {
 } from '../interfaces/meeting-message-redesign.interface';
 import type { UiToastConfig } from '../interfaces/uikit.interface';
 import { htmlClipboardToText } from './html-utils';
-import { getMeetingShareUrl } from './meeting-details.utils';
 import {
   countMeetingMessageRecipients,
   groupMeetingMessageRecipientsByEmail,
   sanitizeMeetingMessageHtml,
   selectMeetingMessageRecipients,
 } from './meeting-message.utils';
-import { getActiveOccurrences, isMeetingInviteResponsesEnabled, isMeetingOccurrenceCancelled } from './meeting.utils';
+import { getActiveOccurrences, isMeetingInviteResponsesEnabled, isMeetingOccurrenceCancelled, resolveShownOccurrenceId } from './meeting.utils';
 import { isPastMeetingCalendarRow } from './past-meeting.utils';
 import { isSameOccurrenceId } from './rsvp-calculator.util';
 
@@ -42,11 +42,16 @@ export function emptyMeetingMessageAudience(): MeetingMessageAudience {
 
 /**
  * Whether the organizer may message or bulk-resend to a meeting's guests from the redesign (#6840): an organizer, on an upcoming
- * (not ended) date, never a past meeting record, and not a cancelled occurrence.
+ * (not ended) date, never a past meeting record, and not a cancelled occurrence. Without an occurrence, a series is refused when every
+ * listed date is cancelled or when the date the row resolves from `next_occurrence_start_time` is, so no request goes out without a date.
  */
 export function canMessageMeetingGuests(meeting: Meeting, occurrence: MeetingOccurrence | null, upcoming: boolean): boolean {
   if (!upcoming || meeting.organizer !== true || isPastMeetingCalendarRow(meeting)) return false;
-  return !occurrence || !isMeetingOccurrenceCancelled(occurrence, meeting.cancelled_occurrences);
+  if (occurrence) return !isMeetingOccurrenceCancelled(occurrence, meeting.cancelled_occurrences);
+  if (!meeting.recurrence) return true;
+  if (meeting.occurrences?.length && !getActiveOccurrences(meeting.occurrences, meeting.cancelled_occurrences).length) return false;
+  const shownId = resolveShownOccurrenceId(meeting, null);
+  return !shownId || !(meeting.cancelled_occurrences ?? []).some((id) => isSameOccurrenceId(id, shownId));
 }
 
 /** "Mon, Dec 7 · 1:00 PM" in `timeZone` (the viewer's by default); empty for an invalid start. */
@@ -117,8 +122,9 @@ function isOpenedOccurrence(id: string, openedId: string | null | undefined): bo
 }
 
 /**
- * The date a dialog or the selection bar addresses for the row it was opened from: that row's date while the meeting lists it, else
- * the next one. A series without an occurrence list addresses the row's own resolved date and id, never the series' first start.
+ * The date a dialog or the selection bar addresses for the row it was opened from: that row's date while the meeting lists it. A
+ * series row whose date the list does not hold (no occurrence list, or the row resolved from `next_occurrence_start_time`) addresses
+ * the row's own resolved date and id, never the series' first start or another date.
  */
 export function getMeetingMessageRowOccurrence(
   meeting: Meeting,
@@ -126,16 +132,19 @@ export function getMeetingMessageRowOccurrence(
   now: Date = new Date(),
   timeZone?: string
 ): MeetingMessageOccurrenceOption | null {
-  if (meeting.recurrence && !meeting.occurrences?.length && row.startTime) {
+  const options = getMeetingMessageOccurrences(meeting, now, timeZone, row.occurrenceId);
+  const listed = options.find((option) => isOpenedOccurrence(option.id, row.occurrenceId));
+  if (listed) return listed;
+  if (meeting.recurrence && row.startTime && row.occurrenceId) {
     return {
-      id: row.occurrenceId ?? '',
+      id: row.occurrenceId,
       startTime: row.startTime,
       durationMinutes: row.durationMinutes,
       title: row.title,
       label: formatMeetingMessageOccurrenceLabel(row.startTime, timeZone),
     };
   }
-  return getMeetingMessageDefaultOccurrence(getMeetingMessageOccurrences(meeting, now, timeZone, row.occurrenceId), row.occurrenceId);
+  return options[0] ?? null;
 }
 
 /** Who a dialog addresses when it opens: the guests picked on the list, else everyone. */
@@ -174,8 +183,10 @@ export function buildMeetingMessageAudienceOptions(
   occurrenceId: string | null,
   selectedUids: readonly string[]
 ): MeetingMessageAudienceOptions {
+  // Responses are read as the guest list and the server read them: the calendar invite state counts when responses are collected.
+  const responseOptions = { inviteResponsesEnabled: isMeetingInviteResponsesEnabled(meeting) };
   const count = (audience: Partial<MeetingMessageAudience>): number =>
-    countMeetingMessageRecipients(registrants, { ...emptyMeetingMessageAudience(), ...audience }, occurrenceId);
+    countMeetingMessageRecipients(registrants, { ...emptyMeetingMessageAudience(), ...audience }, occurrenceId, responseOptions);
   const responses: MeetingMessageAudienceOption[] = isMeetingInviteResponsesEnabled(meeting)
     ? (Object.keys(MEETING_MESSAGE_RESPONSE_LABELS) as MeetingMessageResponseFilter[]).map((value) => ({
         value,
@@ -216,28 +227,10 @@ export function getMeetingMessageAudienceLabel(audience: MeetingMessageAudience,
 export function countMeetingMessageMissingEmail(
   registrants: readonly MeetingRegistrant[],
   audience: MeetingMessageAudience,
-  occurrenceId: string | null
+  occurrenceId: string | null,
+  options?: MeetingMessageResponseOptions
 ): number {
-  return groupMeetingMessageRecipientsByEmail(selectMeetingMessageRecipients(registrants, audience, occurrenceId), occurrenceId).missingEmail.length;
-}
-
-/**
- * The meeting card of the preview, built as the server builds it (`MeetingMessageService.buildMeetingDetails`): the chosen date's
- * title, start and duration in the meeting's time zone, and a Join link to the LFX meeting page (`?occurrence=` for a series date).
- */
-export function getMeetingMessagePreviewDetails(
-  meeting: Pick<Meeting, 'id' | 'timezone'>,
-  occurrence: MeetingMessageOccurrenceOption,
-  baseUrl: string
-): MeetingMessageEmailMeetingDetails {
-  let joinUrl = getMeetingShareUrl(baseUrl, meeting.id);
-  const startMs = Date.parse(occurrence.startTime);
-  if (joinUrl && occurrence.id && !Number.isNaN(startMs)) {
-    const url = new URL(joinUrl);
-    url.searchParams.set('occurrence', String(startMs));
-    joinUrl = url.toString();
-  }
-  return { title: occurrence.title, start_time: occurrence.startTime, duration: occurrence.durationMinutes, timezone: meeting.timezone, join_url: joinUrl };
+  return groupMeetingMessageRecipientsByEmail(selectMeetingMessageRecipients(registrants, audience, occurrenceId, options), occurrenceId).missingEmail.length;
 }
 
 /** Whether a message body has visible text once sanitized as the server does. */
@@ -250,23 +243,38 @@ export function formatMeetingMessageGuests(count: number): string {
   return `${count} ${count === 1 ? 'guest' : 'guests'}`;
 }
 
-/** "Ada Lovelace, Alan Turing, Grace Hopper +2 more". */
-function formatFailedNames(failed: readonly MeetingMessageFailedRecipient[]): string {
-  const names = failed.slice(0, MEETING_MESSAGE_FAILED_NAMES_SHOWN).map((recipient) => recipient.name);
-  const more = failed.length - names.length;
-  return more > 0 ? `${names.join(', ')} +${more} more` : names.join(', ');
+/**
+ * "Ada Lovelace, Alan Turing, Grace Hopper +2 more". A name that falls back to an email address is counted in "+N more" rather than
+ * shown, since the toast sits outside the masked dialog and Session Replay records it.
+ */
+function formatFailedNames(failed: readonly MeetingMessageFailedRecipient[], total: number): string {
+  const names = failed
+    .map((recipient) => recipient.name)
+    .filter((name) => !name.includes('@'))
+    .slice(0, MEETING_MESSAGE_FAILED_NAMES_SHOWN);
+  const more = Math.max(total, failed.length) - names.length;
+  if (!names.length) return '';
+  const suffix = more > 0 ? ` +${more} more` : '';
+  return `${names.join(', ')}${suffix}`;
+}
+
+/** "3 couldn't be sent: Ada Lovelace." */
+function formatFailed(count: number, failed: readonly MeetingMessageFailedRecipient[], verb: string): string {
+  const names = formatFailedNames(failed, count);
+  const list = names ? `: ${names}` : '';
+  return `${count} couldn't be ${verb}${list}.`;
 }
 
 /** Result toast of a message send that did not throw, styled like the other meeting actions: dark when every email went out, else a warning with what did not. */
 export function getMeetingMessageSendToast(response: SendMeetingMessageResponse): UiToastConfig {
-  const attempted = response.sent + response.failed + response.uncertain;
-  if (response.failed === 0 && response.uncertain === 0) return { variant: 'dark', message: `Message sent to ${formatMeetingMessageGuests(response.sent)}` };
-  const lines: string[] = [];
-  if (response.failed > 0) {
-    const names = formatFailedNames(response.failed_recipients);
-    lines.push(`${response.failed} couldn't be sent${names ? `: ${names}` : ''}.`);
+  const attempted = response.sent + response.failed + response.uncertain + response.filtered;
+  if (response.failed === 0 && response.uncertain === 0 && response.filtered === 0) {
+    return { variant: 'dark', message: `Message sent to ${formatMeetingMessageGuests(response.sent)}` };
   }
+  const lines: string[] = [];
+  if (response.failed > 0) lines.push(formatFailed(response.failed, response.failed_recipients, 'sent'));
   if (response.uncertain > 0) lines.push(`${response.uncertain} may not have been delivered.`);
+  if (response.filtered > 0) lines.push(`${response.filtered} ${response.filtered === 1 ? 'was' : 'were'} held back by the email service and not delivered.`);
   return {
     variant: 'warning',
     position: 'bottom-center',
@@ -277,24 +285,44 @@ export function getMeetingMessageSendToast(response: SendMeetingMessageResponse)
 
 /** Result toast of a bulk resend that did not throw. */
 export function getMeetingInviteResendToast(response: ResendMeetingInvitesResponse): UiToastConfig {
-  if (response.failed === 0) return { variant: 'dark', message: `Meeting invitation resent to ${formatMeetingMessageGuests(response.sent)}` };
-  const names = formatFailedNames(response.failed_recipients);
+  if (response.failed === 0 && response.uncertain === 0) {
+    return { variant: 'dark', message: `Meeting invitation resent to ${formatMeetingMessageGuests(response.sent)}` };
+  }
+  const lines: string[] = [];
+  if (response.failed > 0) lines.push(formatFailed(response.failed, response.failed_recipients, 'resent'));
+  if (response.uncertain > 0) lines.push(`${response.uncertain} may not have been resent. Check with those guests before resending.`);
   return {
     variant: 'warning',
     position: 'bottom-center',
     message: `Resent to ${response.sent} of ${formatMeetingMessageGuests(response.total)}`,
-    description: `${response.failed} couldn't be resent${names ? `: ${names}` : ''}.`,
+    description: lines.join(' '),
   };
 }
 
 /**
- * Error toast description for a failed send or resend: rate limit, permission and cancelled-date answers get their own copy; anything
- * else keeps the server's message (`serverMessage`, already extracted), which carries validation reasons and "nothing was sent".
+ * Error toast description for a failed send or resend. A rate limit and a cancelled date get their own copy. A 403 keeps the server's
+ * reason (an impersonation block explains itself), falling back to the organizer copy. A dropped connection or a server error never
+ * says nothing went out, since some emails may have been sent. Anything else keeps the server's message (`serverMessage`, already
+ * extracted), which carries validation reasons and "nothing was sent".
  */
-export function getMeetingMessageErrorDescription(status: number, serverMessage: string, mode: 'message' | 'resend'): string {
+export function getMeetingMessageErrorDescription(status: number, serverMessage: string, mode: 'message' | 'resend', code?: string | null): string {
   if (status === 429) return MEETING_MESSAGE_RATE_LIMITED_DESCRIPTION;
-  if (status === 403)
+  if (status === 403) {
+    if (serverMessage) return serverMessage;
     return mode === 'message' ? 'Only organizers of this meeting can message its guests.' : 'Only organizers of this meeting can resend its invitations.';
+  }
   if (status === 409) return 'This date was cancelled. Pick another date and try again.';
-  return serverMessage;
+  if (isMeetingMessageOutcomeUnknown(status, code)) {
+    return mode === 'message'
+      ? "We couldn't confirm whether your message was sent. Check with a guest before sending it again."
+      : "We couldn't confirm whether the invitations were resent. Check with a guest before resending.";
+  }
+  if (serverMessage) return serverMessage;
+  return mode === 'message' ? 'The message could not be sent. Please try again.' : 'The invitations could not be resent. Please try again.';
+}
+
+/** Whether a failed request may still have sent some emails: a dropped connection or a server error other than the "none went out" codes. */
+function isMeetingMessageOutcomeUnknown(status: number, code?: string | null): boolean {
+  if (code === MEETING_MESSAGE_SEND_FAILED || code === MEETING_INVITE_RESEND_FAILED) return false;
+  return status === 0 || status >= 500;
 }

@@ -11,7 +11,7 @@ import {
   MeetingMessageOccurrenceOption,
   MeetingMessageRosterLoad,
 } from '@lfx-one/shared/interfaces/meeting-message-redesign.interface';
-import { countMeetingMessageRecipients } from '@lfx-one/shared/utils';
+import { countMeetingMessageRecipients, isMeetingInviteResponsesEnabled } from '@lfx-one/shared/utils';
 import {
   buildMeetingMessageAudienceOptions,
   countMeetingMessageMissingEmail,
@@ -46,10 +46,14 @@ export class MeetingMessageAudienceState {
   public readonly options: Signal<MeetingMessageAudienceOptions> = computed(() =>
     buildMeetingMessageAudienceOptions(this.roster().registrants, this.data.meeting, this.occurrenceId(), this.selectedUids)
   );
+  /** Responses are read as the guest list and the server read them: the calendar invite state counts when responses are collected. */
+  private readonly responseOptions = { inviteResponsesEnabled: isMeetingInviteResponsesEnabled(this.data.meeting) };
   /** Emails the send would go to: distinct addresses of the chosen guests. */
-  public readonly count: Signal<number> = computed(() => countMeetingMessageRecipients(this.roster().registrants, this.audience(), this.occurrenceId()));
+  public readonly count: Signal<number> = computed(() =>
+    countMeetingMessageRecipients(this.roster().registrants, this.audience(), this.occurrenceId(), this.responseOptions)
+  );
   public readonly missingEmail: Signal<number> = computed(() =>
-    countMeetingMessageMissingEmail(this.roster().registrants, this.audience(), this.occurrenceId())
+    countMeetingMessageMissingEmail(this.roster().registrants, this.audience(), this.occurrenceId(), this.responseOptions)
   );
   public readonly label: Signal<string> = computed(() => getMeetingMessageAudienceLabel(this.audience(), this.options()));
   public readonly ready: Signal<boolean> = computed(() => this.roster().status === 'ready');

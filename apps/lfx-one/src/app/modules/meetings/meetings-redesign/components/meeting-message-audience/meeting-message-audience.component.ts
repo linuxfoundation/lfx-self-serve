@@ -40,16 +40,22 @@ export class MeetingMessageAudienceComponent {
     this.state.ready() ? `${this.label()}: ${this.state.label()}, ${this.state.count()} people. Change recipients` : `${this.label()}: loading guests`
   );
 
+  /** The popover's response and committee rows with whether each is chosen, so the template reads state instead of calling methods. */
+  protected readonly responseRows = computed(() => {
+    const chosen = new Set<string>(this.state.audience().responses);
+    return this.state.options().responses.map((option) => ({ ...option, checked: chosen.has(option.value) }));
+  });
+  protected readonly committeeRows = computed(() => {
+    const chosen = new Set(this.state.audience().committee_uids);
+    return this.state.options().committees.map((option) => ({ ...option, checked: chosen.has(option.value) }));
+  });
+
   /** The field's popover is as wide as the field. */
   protected readonly panelWidth = signal(300);
   protected readonly panelOpen = signal(false);
 
   protected measure(trigger: HTMLElement): void {
     this.panelWidth.set(Math.max(trigger.offsetWidth, 300));
-  }
-
-  protected isResponseChosen(value: string): boolean {
-    return (this.state.audience().responses as string[]).includes(value);
   }
 
   protected toggle(group: MeetingMessageAudienceGroup, checked: boolean, value = ''): void {

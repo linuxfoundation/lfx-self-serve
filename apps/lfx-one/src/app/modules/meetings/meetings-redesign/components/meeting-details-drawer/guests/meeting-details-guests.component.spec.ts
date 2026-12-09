@@ -1247,7 +1247,7 @@ describe('MeetingDetailsGuestsComponent', () => {
     });
 
     it('resends the picked rows straight from the bar, without a dialog', async () => {
-      meetingService['resendMeetingInvites'] = vi.fn(() => of({ total: 2, sent: 2, failed: 0, failed_recipients: [] }));
+      meetingService['resendMeetingInvites'] = vi.fn(() => of({ total: 2, sent: 2, failed: 0, uncertain: 0, failed_recipients: [] }));
       await render();
       check(all('meeting-details-guests-select')[1]);
       check(all('meeting-details-guests-select')[2]);
@@ -1321,10 +1321,11 @@ describe('MeetingDetailsGuestsComponent', () => {
       check(query('meeting-details-guests-select-all'));
       await fixture.whenStable();
       expect(query('meeting-details-guests-selected-count')?.textContent?.trim()).toBe('2 selected');
+      expect(all('meeting-details-guests-select')).toHaveLength(2);
     });
 
     it('keeps a bar resend running after the drawer closes and still reports it', async () => {
-      const reply = new Subject<{ total: number; sent: number; failed: number; failed_recipients: [] }>();
+      const reply = new Subject<{ total: number; sent: number; failed: number; uncertain: number; failed_recipients: [] }>();
       meetingService['resendMeetingInvites'] = vi.fn(() => reply);
       await render();
       check(all('meeting-details-guests-select')[1]);
@@ -1333,12 +1334,12 @@ describe('MeetingDetailsGuestsComponent', () => {
       fixture.destroy();
 
       expect(reply.observed).toBe(true);
-      reply.next({ total: 1, sent: 1, failed: 0, failed_recipients: [] });
+      reply.next({ total: 1, sent: 1, failed: 0, uncertain: 0, failed_recipients: [] });
       expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Meeting invitation resent to 1 guest' });
     });
 
     it('leaves the selection alone when a bar resend answers after the drawer moved to another meeting', async () => {
-      const reply = new Subject<{ total: number; sent: number; failed: number; failed_recipients: [] }>();
+      const reply = new Subject<{ total: number; sent: number; failed: number; uncertain: number; failed_recipients: [] }>();
       meetingService['resendMeetingInvites'] = vi.fn(() => reply);
       await render();
       check(all('meeting-details-guests-select')[1]);
@@ -1349,7 +1350,7 @@ describe('MeetingDetailsGuestsComponent', () => {
       await fixture.whenStable();
       check(all('meeting-details-guests-select')[0]);
       await fixture.whenStable();
-      reply.next({ total: 1, sent: 1, failed: 0, failed_recipients: [] });
+      reply.next({ total: 1, sent: 1, failed: 0, uncertain: 0, failed_recipients: [] });
       reply.complete();
       await fixture.whenStable();
       expect(query('meeting-details-guests-bulk-bar')).not.toBeNull();

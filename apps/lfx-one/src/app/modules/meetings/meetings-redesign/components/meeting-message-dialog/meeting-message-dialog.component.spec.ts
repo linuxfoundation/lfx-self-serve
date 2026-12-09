@@ -44,7 +44,7 @@ const ROSTER = [
   { uid: 'r-3', email: '', first_name: 'Cy', last_name: 'Ng', type: 'direct' },
 ] as MeetingRegistrant[];
 
-const SENT: SendMeetingMessageResponse = { total: 3, sent: 2, failed: 0, uncertain: 0, skipped: 1, failed_recipients: [] };
+const SENT: SendMeetingMessageResponse = { total: 3, sent: 2, failed: 0, uncertain: 0, skipped: 1, filtered: 0, failed_recipients: [] };
 
 describe('MeetingMessageDialogComponent', () => {
   let fixture: ComponentFixture<MeetingMessageDialogComponent>;
@@ -106,7 +106,7 @@ describe('MeetingMessageDialogComponent', () => {
     expect(query('meeting-message-audience-trigger')?.textContent).toContain('All guests · 2');
     expect(query('meeting-message-audience-missing-email')?.textContent?.trim()).toBe('1 guest has no email address and will be skipped');
     expect(query('meeting-message-from')?.textContent).toContain('Pat Organizer via LFX');
-    expect(query('meeting-message-from')?.textContent).toContain('replies go to pat@example.com');
+    expect(query('meeting-message-from')?.textContent).toContain('with a link to contact you at pat@example.com');
     expect(instance().subject()).toMatch(/^Weekly sync · \w{3}, Jan 1[45]$/);
     expect(query('meeting-message-send')?.textContent?.trim()).toBe('Send to 2 People');
   });

@@ -231,6 +231,8 @@ export class MeetingDetailsGuestsComponent {
     const occurrenceId = this.messageOccurrenceId();
     return this.shown().filter((row) => !!row.registrant && !!row.uid && isMeetingMessageGuestOfOccurrence(row.registrant, occurrenceId));
   });
+  /** The uids a row checkbox is shown for: the same rule as `selectable`, so a guest of another date gets no checkbox. */
+  protected readonly selectableUids: Signal<ReadonlySet<string>> = computed(() => new Set(this.selectable().map((row) => row.uid)));
   /** Picked rows still listed. */
   protected readonly selectedUids: Signal<string[]> = computed(() => this.selectable().flatMap((row) => (this.selected().has(row.uid) ? [row.uid] : [])));
   protected readonly allSelected: Signal<boolean> = computed(() => this.selectable().length > 0 && this.selectedUids().length === this.selectable().length);
@@ -324,9 +326,8 @@ export class MeetingDetailsGuestsComponent {
           if (response.sent > 0 && !this.destroyRef.destroyed && this.context.meeting().id === meetingId) this.clearSelection();
         },
         error: (error: unknown) => {
-          const status = error instanceof HttpErrorResponse ? error.status : 0;
-          const message = extractFieldOrEnvelopeMessage(error, 'The invitations could not be resent. Please try again.');
-          this.showError(getMeetingMessageErrorDescription(status, message, 'resend'));
+          const http = error instanceof HttpErrorResponse ? error : null;
+          this.showError(getMeetingMessageErrorDescription(http?.status ?? 0, extractFieldOrEnvelopeMessage(error, ''), 'resend', http?.error?.code));
         },
       });
   }
@@ -612,7 +613,6 @@ export class MeetingDetailsGuestsComponent {
     ).pipe(map((lists) => lists.flat()));
   }
 
-  /** Watches a sentinel above the toolbar: once it scrolls above the toolbar's stuck position, the toolbar is stuck. */
   /** The selection bar is fixed to the bottom of the viewport; this keeps it over the list as the drawer or window resizes. */
   private watchBarFrame(): void {
     afterRenderEffect((onCleanup) => {
@@ -633,6 +633,7 @@ export class MeetingDetailsGuestsComponent {
     });
   }
 
+  /** Watches a sentinel above the toolbar: once it scrolls above the toolbar's stuck position, the toolbar is stuck. */
   private watchToolbarStick(): void {
     afterRenderEffect((onCleanup) => {
       const sentinel = this.stickSentinel()?.nativeElement;

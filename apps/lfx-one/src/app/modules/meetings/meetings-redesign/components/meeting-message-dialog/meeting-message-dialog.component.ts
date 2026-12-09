@@ -146,9 +146,9 @@ export class MeetingMessageDialogComponent {
   }
 
   private showFailure(error: unknown): void {
-    const status = error instanceof HttpErrorResponse ? error.status : 0;
-    const message = extractFieldOrEnvelopeMessage(error, 'The message could not be sent. Please try again.');
-    this.showError('Error', getMeetingMessageErrorDescription(status, message, 'message'));
+    const http = error instanceof HttpErrorResponse ? error : null;
+    const status = http?.status ?? 0;
+    this.showError('Error', getMeetingMessageErrorDescription(status, extractFieldOrEnvelopeMessage(error, ''), 'message', http?.error?.code));
   }
 
   private showError(message: string, description: string): void {

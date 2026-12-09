@@ -102,7 +102,12 @@
 <ng-template #audiencePanel>
   @let audience = state.audience();
   @let options = state.options();
-  <div class="flex max-h-[420px] flex-col gap-[4px] overflow-y-auto p-[8px]" data-testid="meeting-message-audience-panel">
+  <!-- The popover renders in the overlay, outside the dialog's mask: committee names stay out of Session Replay here too. -->
+  <div
+    class="flex max-h-[420px] flex-col gap-[4px] overflow-y-auto p-[8px]"
+    data-dd-privacy="mask"
+    data-dd-action-name="Message audience option"
+    data-testid="meeting-message-audience-panel">
     <!-- Everyone is one choice, not a group to combine: picking it drops the groups, and picking a group drops it. -->
     <button
       type="button"
@@ -127,14 +132,14 @@
         <span class="text-[13px] text-gray-500">{{ options.selected }}</span>
       </div>
     }
-    @if (options.responses.length) {
+    @if (responseRows().length) {
       <p class="px-[8px] pt-[8px] text-[12px] font-medium text-gray-500" id="meeting-message-audience-responses">By response</p>
       <div class="flex flex-col" role="group" aria-labelledby="meeting-message-audience-responses">
-        @for (option of options.responses; track option.value) {
+        @for (option of responseRows(); track option.value) {
           <div class="flex items-center justify-between gap-[8px] px-[8px] py-[6px]">
             <lfx-ui-checkbox
               [label]="option.label"
-              [checked]="isResponseChosen(option.value)"
+              [checked]="option.checked"
               (checkedChange)="toggle('responses', $event, option.value)"
               [attr.data-testid]="'meeting-message-audience-response-' + option.value" />
             <span class="text-[13px] text-gray-500">{{ option.count }}</span>
@@ -142,14 +147,14 @@
         }
       </div>
     }
-    @if (options.committees.length) {
+    @if (committeeRows().length) {
       <p class="px-[8px] pt-[8px] text-[12px] font-medium text-gray-500" id="meeting-message-audience-committees">By committee</p>
       <div class="flex flex-col" role="group" aria-labelledby="meeting-message-audience-committees">
-        @for (option of options.committees; track option.value) {
+        @for (option of committeeRows(); track option.value) {
           <div class="flex items-center justify-between gap-[8px] px-[8px] py-[6px]">
             <lfx-ui-checkbox
               [label]="option.label"
-              [checked]="audience.committee_uids.includes(option.value)"
+              [checked]="option.checked"
               (checkedChange)="toggle('committees', $event, option.value)"
               [attr.data-testid]="'meeting-message-audience-committee-' + option.value" />
             <span class="text-[13px] text-gray-500">{{ option.count }}</span>
