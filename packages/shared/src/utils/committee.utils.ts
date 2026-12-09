@@ -8,6 +8,7 @@ import type {
   CommitteeFoundationGroup,
   CommitteeMailingListLink,
   CommitteeMemberPermissionInfo,
+  CommitteePermissionLevel,
   CommitteeSsoGroupNameDisplay,
   GroupBehavioralClass,
   GroupChannel,
@@ -17,7 +18,15 @@ import type {
 } from '../interfaces/committee.interface';
 import type { GroupsEngagementStats } from '../interfaces/groups-engagement-stats.interface';
 import type { User } from '../interfaces/auth.interface';
-import type { CommitteeMember, CreateCommitteeMemberRequest, StagedCommitteeMemberRequest, StagedMemberBatch } from '../interfaces/member.interface';
+import type {
+  CommitteeMember,
+  CommitteeMemberSort,
+  CommitteeMemberSortField,
+  CommitteeTableRow,
+  CreateCommitteeMemberRequest,
+  StagedCommitteeMemberRequest,
+  StagedMemberBatch,
+} from '../interfaces/member.interface';
 import type { UiToastConfig } from '../interfaces/uikit.interface';
 import type { BadgeSeverity, TagSeverity } from '../interfaces/components.interface';
 import type { PersonaType } from '../interfaces/persona.interface';
@@ -36,6 +45,7 @@ import { SOCIAL_LISTENING_GROUP_CATEGORIES } from '../constants/social-listening
 import { formatRelativeTime } from './date-time.utils';
 import { getMailingListCommands } from './mailing-list.utils';
 import { getEntityCommands } from './entity-route.utils';
+import { composeFullName } from './identity.utils';
 import { slugify } from './string.utils';
 import { isMailtoSafeEmail } from './email.utils';
 import { normalizeToUrl, toAppUrl } from './url.utils';
@@ -405,6 +415,78 @@ export function isVotingRep(member: CommitteeMember): boolean {
 /** Count of members with an active "Voting Rep" status (excludes Alternate Voting Rep). */
 export function countVotingReps(members: CommitteeMember[]): number {
   return members.filter(isVotingRep).length;
+}
+
+/** Members table label for a roster permission; only Manager and Reviewer carry the "(inherited)" suffix. */
+export function getCommitteeMemberPermissionLabel(permission: CommitteePermissionLevel, inherited = false): string {
+  const suffix = inherited ? ' (inherited)' : '';
+  if (permission === 'manage') return `Manager${suffix}`;
+  if (permission === 'review') return `Reviewer${suffix}`;
+  return 'Member';
+}
+
+// ── Members table sorting (#6987) ───────────────────────────────────────────
+
+/**
+ * Sort the committee Members table rows by a column. Member rows are sorted among themselves and
+ * pending-invite rows stay grouped after them, sorted within their group. Text compares
+ * case-insensitively, rows with no value for the column always sort last whatever the direction,
+ * and ties keep their incoming order. A `null` sort returns the rows unchanged.
+ */
+export function sortCommitteeTableRows(
+  rows: CommitteeTableRow[],
+  sort: CommitteeMemberSort | null,
+  committee: Committee | null | undefined
+): CommitteeTableRow[] {
+  if (!sort) return rows;
+
+  const direction = sort.direction === 'asc' ? 1 : -1;
+  const collator = new Intl.Collator('en', { sensitivity: 'base' });
+  const sortGroup = (group: CommitteeTableRow[]): CommitteeTableRow[] =>
+    group
+      .map((row) => ({ row, value: getCommitteeTableRowSortValue(row, sort.field, committee) }))
+      .sort((a, b) => {
+        if (!a.value || !b.value) return Number(!a.value) - Number(!b.value);
+        return collator.compare(a.value, b.value) * direction;
+      })
+      .map(({ row }) => row);
+
+  return [...sortGroup(rows.filter((row) => row.rowType === 'member')), ...sortGroup(rows.filter((row) => row.rowType === 'invite'))];
+}
+
+/** The text a Members table row shows for a sortable column, or `''` when the cell is empty. */
+function getCommitteeTableRowSortValue(row: CommitteeTableRow, field: CommitteeMemberSortField, committee: Committee | null | undefined): string {
+  if (row.rowType === 'invite') {
+    const invite = row.data;
+    switch (field) {
+      case 'email':
+        return invite.invitee_email?.trim() ?? '';
+      case 'organization':
+        return invite.organization?.name?.trim() ?? '';
+      case 'role':
+        return invite.role && invite.role !== CommitteeMemberRole.NONE ? invite.role.trim() : '';
+      default:
+        return '';
+    }
+  }
+
+  const member = row.data;
+  switch (field) {
+    case 'name':
+      return composeFullName(member.first_name, member.last_name);
+    case 'email':
+      return member.email?.trim() ?? '';
+    case 'organization':
+      return member.organization?.name?.trim() ?? '';
+    case 'role':
+      return member.role?.name && member.role.name !== CommitteeMemberRole.NONE ? member.role.name.trim() : '';
+    case 'votingStatus':
+      return member.voting?.status && member.voting.status !== CommitteeMemberVotingStatus.NONE ? member.voting.status.trim() : '';
+    case 'permission': {
+      const permission = resolveCommitteeMemberPermission(committee, member);
+      return getCommitteeMemberPermissionLabel(permission.level, permission.inherited);
+    }
+  }
 }
 
 // ── Add myself (#6117) ──────────────────────────────────────────────────────
