@@ -22,6 +22,12 @@ export const MEETING_MESSAGE_AUDIENCE_MAX_COMMITTEES = 50;
 /** Most registrant IDs one audience may name. */
 export const MEETING_MESSAGE_AUDIENCE_MAX_REGISTRANTS = 5000;
 
+/**
+ * Statuses a failure before the first email keeps as they are (validation, auth, not-found, conflict,
+ * rate limit); any other pre-send failure becomes `MEETING_MESSAGE_PRECHECK_FAILED`.
+ */
+export const MEETING_MESSAGE_PRECHECK_PASSTHROUGH_STATUSES: readonly number[] = [400, 401, 403, 404, 409, 429];
+
 /** Prefix of the subject of a test send, which goes only to the requesting organizer. */
 export const MEETING_MESSAGE_TEST_SUBJECT_PREFIX = '[Test] ';
 

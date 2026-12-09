@@ -5,8 +5,8 @@ import sanitizeHtml from 'sanitize-html';
 
 import { MEETING_MESSAGE_ALLOWED_SCHEMES, MEETING_MESSAGE_ALLOWED_TAGS } from '../constants/meeting-message.constants';
 import type { MeetingRegistrant } from '../interfaces/meeting.interface';
-import type { MeetingMessageAudience, MeetingMessageResponseFilter } from '../interfaces/meeting-message.interface';
-import { isSameOccurrenceId, selectApplicableRsvp } from './rsvp-calculator.util';
+import type { MeetingMessageAudience, MeetingMessageResponseFilter, MeetingMessageResponseOptions } from '../interfaces/meeting-message.interface';
+import { getRegistrantAttendanceStatus, isSameOccurrenceId, selectApplicableRsvp } from './rsvp-calculator.util';
 
 /**
  * Whether an audience selects nobody: not `all`, and every list empty.
@@ -20,11 +20,24 @@ export function isMeetingMessageAudienceEmpty(audience: MeetingMessageAudience |
  * A guest's response to the date a message is about, as the guest lists show it.
  * @description Reads the registrant's attached `rsvp` (the roster's `include_rsvp` read) and keeps it
  * only when it applies to `occurrenceId` (via {@link selectApplicableRsvp}), so a row fetched for
- * another date never counts. No applicable RSVP is `pending`.
+ * another date never counts. Without one, {@link getRegistrantAttendanceStatus} falls back to the
+ * calendar invite state when the meeting collects responses, so the audience matches the guest list.
  */
-export function getMeetingMessageResponse(registrant: MeetingRegistrant, occurrenceId?: string | null): MeetingMessageResponseFilter {
+export function getMeetingMessageResponse(
+  registrant: MeetingRegistrant,
+  occurrenceId?: string | null,
+  options?: MeetingMessageResponseOptions
+): MeetingMessageResponseFilter {
   const rsvp = registrant.rsvp ? selectApplicableRsvp(occurrenceId, [registrant.rsvp]) : null;
-  return rsvp?.response_type ?? 'pending';
+  return getRegistrantAttendanceStatus({ rsvp, invite_accepted: registrant.invite_accepted }, options);
+}
+
+/**
+ * The occurrence a registrant row is scoped to, if any. The query-index roster names it `occurrence`
+ * rather than `occurrence_id`, so both are read.
+ */
+export function getMeetingMessageRegistrantOccurrence(registrant: MeetingRegistrant): string | undefined {
+  return registrant.occurrence_id || (registrant as MeetingRegistrant & { occurrence?: string }).occurrence || undefined;
 }
 
 /**
@@ -32,8 +45,9 @@ export function getMeetingMessageResponse(registrant: MeetingRegistrant, occurre
  * scoped to one occurrence only for that occurrence. Without an occurrence every row is.
  */
 export function isMeetingMessageGuestOfOccurrence(registrant: MeetingRegistrant, occurrenceId?: string | null): boolean {
-  if (!occurrenceId || !registrant.occurrence_id) return true;
-  return isSameOccurrenceId(registrant.occurrence_id, occurrenceId);
+  const scope = getMeetingMessageRegistrantOccurrence(registrant);
+  if (!occurrenceId || !scope) return true;
+  return isSameOccurrenceId(scope, occurrenceId);
 }
 
 /**
@@ -47,7 +61,8 @@ export function isMeetingMessageGuestOfOccurrence(registrant: MeetingRegistrant,
 export function selectMeetingMessageRecipients(
   registrants: readonly MeetingRegistrant[],
   audience: MeetingMessageAudience,
-  occurrenceId?: string | null
+  occurrenceId?: string | null,
+  options?: MeetingMessageResponseOptions
 ): MeetingRegistrant[] {
   if (isMeetingMessageAudienceEmpty(audience)) return [];
 
@@ -64,7 +79,7 @@ export function selectMeetingMessageRecipients(
       audience.all ||
       registrantUids.has(registrant.uid) ||
       (!!registrant.committee_uid && committeeUids.has(registrant.committee_uid)) ||
-      (responses.size > 0 && responses.has(getMeetingMessageResponse(registrant, occurrenceId)));
+      (responses.size > 0 && responses.has(getMeetingMessageResponse(registrant, occurrenceId, options)));
 
     if (matches) {
       seen.add(registrant.uid);
@@ -103,7 +118,7 @@ export function groupMeetingMessageRecipientsByEmail(
     const group = byEmail.get(key);
     if (!group) {
       byEmail.set(key, [recipient]);
-    } else if (occurrenceId && recipient.occurrence_id && isSameOccurrenceId(recipient.occurrence_id, occurrenceId) && !group[0].occurrence_id) {
+    } else if (isScopedTo(recipient, occurrenceId) && !getMeetingMessageRegistrantOccurrence(group[0])) {
       group.unshift(recipient);
     } else {
       group.push(recipient);
@@ -113,6 +128,11 @@ export function groupMeetingMessageRecipientsByEmail(
   return { byEmail, missingEmail };
 }
 
+function isScopedTo(registrant: MeetingRegistrant, occurrenceId?: string | null): boolean {
+  const scope = getMeetingMessageRegistrantOccurrence(registrant);
+  return !!occurrenceId && !!scope && isSameOccurrenceId(scope, occurrenceId);
+}
+
 /**
  * How many emails a meeting message would send: the distinct email addresses of the selected
  * guests. Guests without an address are not counted.
@@ -120,9 +140,10 @@ export function groupMeetingMessageRecipientsByEmail(
 export function countMeetingMessageRecipients(
   registrants: readonly MeetingRegistrant[],
   audience: MeetingMessageAudience,
-  occurrenceId?: string | null
+  occurrenceId?: string | null,
+  options?: MeetingMessageResponseOptions
 ): number {
-  return groupMeetingMessageRecipientsByEmail(selectMeetingMessageRecipients(registrants, audience, occurrenceId), occurrenceId).byEmail.size;
+  return groupMeetingMessageRecipientsByEmail(selectMeetingMessageRecipients(registrants, audience, occurrenceId, options), occurrenceId).byEmail.size;
 }
 
 /** A guest's display name: first and last name, else the email address, else `Guest`. */

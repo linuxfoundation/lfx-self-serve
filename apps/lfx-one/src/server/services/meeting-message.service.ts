@@ -6,6 +6,7 @@ import {
   MEETING_INVITE_RESEND_FAILED,
   MEETING_MESSAGE_OCCURRENCE_CANCELLED,
   MEETING_MESSAGE_PRECHECK_FAILED,
+  MEETING_MESSAGE_PRECHECK_PASSTHROUGH_STATUSES,
   MEETING_MESSAGE_SEND_CONCURRENCY,
   MEETING_MESSAGE_SEND_FAILED,
   MEETING_MESSAGE_SENDER_NAME_MAX_LENGTH,
@@ -28,6 +29,7 @@ import {
   getMeetingMessageRecipientName,
   getMeetingShareUrl,
   groupMeetingMessageRecipientsByEmail,
+  isMeetingInviteResponsesEnabled,
   isMeetingOccurrenceCancelled,
   isSameOccurrenceId,
   occurrenceIdToMs,
@@ -38,7 +40,7 @@ import {
 import { Request } from 'express';
 
 import { AuthorizationError, BaseApiError, ConflictError, MicroserviceError, ServiceValidationError } from '../errors';
-import { resolveCommitteeV2UidsToV1Ids } from '../helpers/committee-v1-mapping.helper';
+import { resolveCommitteeV2UidMappings } from '../helpers/committee-v1-mapping.helper';
 import { settleInBatches } from '../helpers/settle-in-batches.helper';
 import { getEffectiveEmail, getEffectiveName, getEffectiveUsername } from '../utils/auth-helper';
 import { AccessCheckService } from './access-check.service';
@@ -46,9 +48,6 @@ import { EmailService } from './email.service';
 import { logger } from './logger.service';
 import { MeetingService } from './meeting.service';
 import { NatsService } from './nats.service';
-
-/** Errors that keep their own status through the pre-send wrapper: validation, permission, not found, conflict, rate limit. */
-const PRECHECK_PASSTHROUGH_STATUSES = [400, 401, 403, 404, 409, 429];
 
 /**
  * Organizer-to-guest messaging and bulk invite resend for a meeting (#6840).
@@ -115,7 +114,7 @@ export class MeetingMessageService {
         recipientGroups = new Map([[organizerEmail as string, []]]);
         missingEmail = [];
       } else {
-        const selected = await this.resolveRecipients(req, meetingUid, request.audience, occurrenceId);
+        const selected = await this.resolveRecipients(req, meeting, meetingUid, request.audience, occurrenceId);
         if (selected.length === 0) {
           throw ServiceValidationError.forField('audience', 'No guests match the selected audience.', { operation, service: 'meeting_message_service' });
         }
@@ -137,6 +136,7 @@ export class MeetingMessageService {
     let sent = 0;
     let failed = 0;
     let uncertain = 0;
+    let filtered = 0;
     const failedRecipients: MeetingMessageFailedRecipient[] = [];
 
     const outcomes = await settleInBatches(emails, MEETING_MESSAGE_SEND_CONCURRENCY, (to) =>
@@ -144,9 +144,13 @@ export class MeetingMessageService {
     );
 
     outcomes.forEach((outcome, index) => {
-      // An `email_id`-less reply means accepted without sending (disabled, or recipient filtered): not a send.
       if (outcome.status === 'fulfilled' && outcome.value.email_id) {
         sent += 1;
+        return;
+      }
+      // An `email_id`-less reply means accepted without sending (disabled, or recipient filtered): neither a send nor a failure.
+      if (outcome.status === 'fulfilled') {
+        filtered += 1;
         return;
       }
 
@@ -173,7 +177,7 @@ export class MeetingMessageService {
         registrant_uid: group[0]?.uid,
         outcome: isUncertain ? 'uncertain' : 'failed',
         code: outcome.status === 'rejected' && outcome.reason instanceof MicroserviceError ? outcome.reason.code : undefined,
-        err: outcome.status === 'rejected' ? outcome.reason : 'Email service accepted the email without sending it',
+        err: outcome.reason,
       });
     });
 
@@ -183,6 +187,7 @@ export class MeetingMessageService {
       failed,
       uncertain,
       skipped: missingEmail.length,
+      filtered,
       failed_recipients: failedRecipients,
     };
 
@@ -203,6 +208,7 @@ export class MeetingMessageService {
       failed: result.failed,
       uncertain: result.uncertain,
       skipped: result.skipped,
+      filtered: result.filtered,
     });
 
     return result;
@@ -212,8 +218,11 @@ export class MeetingMessageService {
    * Resends the meeting invitation to the selected guests through the existing per-registrant ITX
    * resend (`POST /itx/meetings/:id/registrants/:rid/resend`, the caller's own token), once per
    * distinct email address and in batches of `MEETING_INVITE_RESEND_CONCURRENCY`. Guests without an
-   * address are left out. One failure never stops the rest; only when every resend failed does it
-   * throw `MEETING_INVITE_RESEND_FAILED` with the counts in `details`.
+   * address are left out. A cancelled occurrence is refused with a 409, as for messages. One failure
+   * never stops the rest. A refusal the meeting service answered (a 4xx) is a confirmed failure; a
+   * timeout, lost response or server error is uncertain, since the invitation may have gone out. Only
+   * when every resend was confirmed failed does it throw `MEETING_INVITE_RESEND_FAILED` with the counts
+   * in `details`, so a retry never repeats an invitation that may have been sent.
    */
   public async resendMeetingInvites(req: Request, meetingUid: string, request: ResendMeetingInvitesRequest): Promise<ResendMeetingInvitesResponse> {
     const operation = 'resend_meeting_invites';
@@ -221,7 +230,10 @@ export class MeetingMessageService {
 
     await this.assertOrganizer(req, meetingUid, operation);
 
-    const selected = await this.resolveRecipients(req, meetingUid, request.audience, occurrenceId);
+    const meeting = await this.meetingService.getMeetingById(req, meetingUid, 'v1_meeting', { access: false });
+    this.assertOccurrenceNotCancelled(meeting, occurrenceId, operation);
+
+    const selected = await this.resolveRecipients(req, meeting, meetingUid, request.audience, occurrenceId);
     const { byEmail } = groupMeetingMessageRecipientsByEmail(selected, occurrenceId);
     const targets = [...byEmail.values()].map((group) => group[0]);
 
@@ -237,6 +249,7 @@ export class MeetingMessageService {
     );
 
     let sent = 0;
+    let uncertain = 0;
     const failedRecipients: MeetingMessageFailedRecipient[] = [];
     outcomes.forEach((outcome, index) => {
       if (outcome.status === 'fulfilled') {
@@ -244,17 +257,31 @@ export class MeetingMessageService {
         return;
       }
       const registrant = targets[index];
-      failedRecipients.push({ registrant_uid: registrant.uid, name: getMeetingMessageRecipientName(registrant) });
-      logger.warning(req, operation, 'Meeting invitation resend failed for one registrant', {
+      // Only a refusal the meeting service answered proves the invitation did not go out.
+      const reason: unknown = outcome.reason;
+      const confirmed = reason instanceof MicroserviceError && reason.transportFailure !== true && reason.statusCode >= 400 && reason.statusCode < 500;
+      if (confirmed) {
+        failedRecipients.push({ registrant_uid: registrant.uid, name: getMeetingMessageRecipientName(registrant) });
+      } else {
+        uncertain += 1;
+      }
+      logger.warning(req, operation, 'Meeting invitation resend was not confirmed for one registrant', {
         meeting_id: meetingUid,
         registrant_uid: registrant.uid,
-        err: outcome.reason,
+        outcome: confirmed ? 'failed' : 'uncertain',
+        err: reason,
       });
     });
 
-    const result: ResendMeetingInvitesResponse = { total: targets.length, sent, failed: failedRecipients.length, failed_recipients: failedRecipients };
+    const result: ResendMeetingInvitesResponse = {
+      total: targets.length,
+      sent,
+      failed: failedRecipients.length,
+      uncertain,
+      failed_recipients: failedRecipients,
+    };
 
-    if (sent === 0) {
+    if (sent === 0 && uncertain === 0) {
       throw new MicroserviceError('No invitations were resent. Please try again.', 502, MEETING_INVITE_RESEND_FAILED, {
         operation,
         service: 'meeting_message_service',
@@ -268,6 +295,7 @@ export class MeetingMessageService {
       total: result.total,
       sent: result.sent,
       failed: result.failed,
+      uncertain: result.uncertain,
     });
 
     return result;
@@ -276,11 +304,14 @@ export class MeetingMessageService {
   /**
    * The selected guests, from the complete roster with RSVPs for the occurrence. Roster rows carry the
    * v1 committee SFID while the audience names v2 committee UIDs (as the client's enriched rows do),
-   * so when committees are selected the rows' SFIDs are mapped back to v2 first. A mapping that
-   * cannot be resolved leaves the raw SFID, which still matches an audience that sent one.
+   * so when committees are selected the rows' SFIDs are mapped back to v2 first. A committee confirmed
+   * to have no v1 counterpart leaves the raw value, which still matches an audience that sent one; a
+   * lookup that did not answer fails the request (503) before anything is sent, so a selected
+   * committee's guests are never silently left out. Responses are read as the guest lists read them.
    */
   private async resolveRecipients(
     req: Request,
+    meeting: Meeting,
     meetingUid: string,
     audience: MeetingMessageAudience,
     occurrenceId: string | undefined
@@ -288,7 +319,19 @@ export class MeetingMessageService {
     let registrants = await this.meetingService.getMeetingRegistrants(req, meetingUid, true, occurrenceId, true);
 
     if (!audience.all && audience.committee_uids.length > 0) {
-      const v2ToV1 = await resolveCommitteeV2UidsToV1Ids(req, this.natsService, audience.committee_uids);
+      const { resolved: v2ToV1, confirmedUnresolved } = await resolveCommitteeV2UidMappings(req, this.natsService, audience.committee_uids);
+      const indeterminate = audience.committee_uids.filter((uid) => !v2ToV1.has(uid) && !confirmedUnresolved.has(uid));
+      if (indeterminate.length > 0) {
+        logger.warning(req, 'resolve_meeting_message_recipients', 'Committee UID lookup did not answer; nothing sent', {
+          meeting_id: meetingUid,
+          requested: audience.committee_uids.length,
+          indeterminate_count: indeterminate.length,
+        });
+        throw new MicroserviceError('Could not confirm the selected groups. Nothing was sent. Please try again.', 503, 'SERVICE_UNAVAILABLE', {
+          operation: 'resolve_meeting_message_recipients',
+          service: 'meeting_message_service',
+        });
+      }
       const v1ToV2 = new Map([...v2ToV1].map(([v2, v1]) => [v1, v2]));
       registrants = registrants.map((registrant) => {
         const v2Uid = registrant.committee_uid ? v1ToV2.get(registrant.committee_uid) : undefined;
@@ -296,7 +339,7 @@ export class MeetingMessageService {
       });
     }
 
-    return selectMeetingMessageRecipients(registrants, audience, occurrenceId);
+    return selectMeetingMessageRecipients(registrants, audience, occurrenceId, { inviteResponsesEnabled: isMeetingInviteResponsesEnabled(meeting) });
   }
 
   /** Throws 403 unless the caller organizes the meeting; an unresolvable check propagates as a 5xx (strict probe). */
@@ -307,7 +350,7 @@ export class MeetingMessageService {
     }
   }
 
-  /** Refuses a message about a cancelled occurrence with a 409. */
+  /** Refuses a message or resend about a cancelled occurrence with a 409. */
   private assertOccurrenceNotCancelled(meeting: Meeting, occurrenceId: string | undefined, operation: string): void {
     if (!occurrenceId) return;
     const occurrence = (meeting.occurrences ?? []).find((item) => isSameOccurrenceId(item.occurrence_id, occurrenceId));
@@ -356,7 +399,7 @@ export class MeetingMessageService {
 
   /** Keeps actionable statuses; anything else before the first email becomes `MEETING_MESSAGE_PRECHECK_FAILED`. */
   private wrapPrecheckError(error: unknown, operation: string): Error {
-    if (error instanceof BaseApiError && PRECHECK_PASSTHROUGH_STATUSES.includes(error.statusCode)) {
+    if (error instanceof BaseApiError && MEETING_MESSAGE_PRECHECK_PASSTHROUGH_STATUSES.includes(error.statusCode)) {
       return error;
     }
     return new MicroserviceError(
