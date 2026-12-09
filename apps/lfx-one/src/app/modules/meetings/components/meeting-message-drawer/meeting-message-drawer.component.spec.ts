@@ -55,7 +55,6 @@ describe('MeetingMessageDrawerComponent', () => {
 
     expect(component.audience()).toEqual({ all: true, responses: [], committee_uids: [], registrant_uids: [] });
     expect(component.form.controls.subject.value).toBe(buildMeetingMessageSubject('Sync', MEETING.start_time));
-    expect(component.form.controls.includeDetails.value).toBe(true);
   });
 
   it('starts addressed to the guests picked on the list', async () => {
@@ -64,36 +63,47 @@ describe('MeetingMessageDrawerComponent', () => {
     expect(component.audience()).toEqual({ all: false, responses: [], committee_uids: [], registrant_uids: ['a', 'b'] });
   });
 
-  it('asks for a body before confirming', async () => {
-    const { component, confirm } = await mount();
+  it('asks for a body before sending', async () => {
+    const { component, sendMeetingMessage } = await mount();
 
     component.onSendClick();
 
-    expect(confirm).not.toHaveBeenCalled();
+    expect(sendMeetingMessage).not.toHaveBeenCalled();
     expect(component.form.controls.body.touched).toBe(true);
   });
 
+  it('enables Send only once the message has visible text', async () => {
+    const { component, fixture } = await mount();
+    const canSend = (): boolean => (component as unknown as { canSend: () => boolean }).canSend();
+    expect(canSend()).toBe(false);
+
+    component.form.controls.body.setValue('<p>   </p>');
+    fixture.detectChanges();
+    expect(canSend()).toBe(false);
+
+    component.form.controls.body.setValue('<p>Hi</p>');
+    fixture.detectChanges();
+    expect(canSend()).toBe(true);
+  });
+
   it('treats a subject of only spaces as missing', async () => {
-    const { component, confirm } = await mount();
+    const { component, sendMeetingMessage } = await mount();
     component.form.controls.body.setValue('<p>Hi</p>');
     component.form.controls.subject.setValue('   ');
 
     component.onSendClick();
 
-    expect(confirm).not.toHaveBeenCalled();
+    expect(sendMeetingMessage).not.toHaveBeenCalled();
     expect(component.form.controls.subject.hasError('trimmedRequired')).toBe(true);
   });
 
-  it('confirms, sends one request and reports the result', async () => {
+  it('sends one request straight away, with the meeting details, and reports the result', async () => {
     const { component, confirm, sendMeetingMessage, add, sent } = await mount();
     component.form.controls.body.setValue('<p>Agenda moved</p>');
     const subject = component.form.controls.subject.value;
 
     component.onSendClick();
-    const confirmation = lastConfirmation(confirm);
-    expect(confirmation.header).toBe('Send to 3 people?');
-    expect(confirmation.message).toBe("Each guest receives an individual email. This can't be undone.");
-    confirmation.accept?.();
+    expect(confirm).not.toHaveBeenCalled();
 
     expect(sendMeetingMessage).toHaveBeenCalledWith('m-1', {
       occurrence_id: null,
@@ -109,11 +119,10 @@ describe('MeetingMessageDrawerComponent', () => {
 
   it('keeps the drawer and the draft when every email failed', async () => {
     const error = new HttpErrorResponse({ status: 502, error: { code: 'MEETING_MESSAGE_SEND_FAILED', message: 'x' } });
-    const { component, confirm, add, sent } = await mount({ send: vi.fn().mockReturnValue(throwError(() => error)) });
+    const { component, add, sent } = await mount({ send: vi.fn().mockReturnValue(throwError(() => error)) });
     component.form.controls.body.setValue('<p>Agenda moved</p>');
 
     component.onSendClick();
-    lastConfirmation(confirm).accept?.();
 
     expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: expect.stringContaining("couldn't be sent to any guest") }));
     expect(sent).not.toHaveBeenCalled();
@@ -122,26 +131,14 @@ describe('MeetingMessageDrawerComponent', () => {
     expect(component.sending()).toBe(false);
   });
 
-  it('sends a test to the organizer and says where it went', async () => {
-    const { component, sendMeetingMessage, confirm } = await mount();
-    component.form.controls.body.setValue('<p>Hi</p>');
-
-    component.onSendTest();
-
-    expect(confirm).not.toHaveBeenCalled();
-    expect(sendMeetingMessage).toHaveBeenCalledWith('m-1', expect.objectContaining({ test: true }));
-    expect(component.testSentTo()).toBe('ada@example.com');
-    expect(component.visible()).toBe(true);
-  });
-
   it('withholds sending when nobody is chosen', async () => {
-    const { component, confirm } = await mount();
+    const { component, sendMeetingMessage } = await mount();
     component.form.controls.body.setValue('<p>Hi</p>');
     component.count.set(0);
 
     component.onSendClick();
 
-    expect(confirm).not.toHaveBeenCalled();
+    expect(sendMeetingMessage).not.toHaveBeenCalled();
   });
 
   it('asks before discarding a draft and closes straight away without one', async () => {

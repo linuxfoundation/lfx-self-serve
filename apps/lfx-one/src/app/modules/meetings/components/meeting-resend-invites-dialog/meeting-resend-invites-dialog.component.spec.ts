@@ -11,11 +11,11 @@ import { MessageService } from 'primeng/api';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { MeetingResendInvitesDrawerComponent } from './meeting-resend-invites-drawer.component';
+import { MeetingResendInvitesDialogComponent } from './meeting-resend-invites-dialog.component';
 
 /** State-only: the audience picker is stubbed by its count. */
-@Component({ selector: 'lfx-meeting-resend-invites-drawer-state', template: '' })
-class ResendDrawerStateComponent extends MeetingResendInvitesDrawerComponent {
+@Component({ selector: 'lfx-meeting-resend-invites-dialog-state', template: '' })
+class ResendDialogStateComponent extends MeetingResendInvitesDialogComponent {
   protected override readonly recipientCount = signal(2).asReadonly();
   protected override readonly rosterReady = signal(true).asReadonly();
 }
@@ -43,7 +43,7 @@ async function mount(options: { meeting?: Meeting; selectedUids?: string[]; occu
       { provide: MessageService, useValue: { add } },
     ],
   });
-  const fixture = TestBed.createComponent(ResendDrawerStateComponent);
+  const fixture = TestBed.createComponent(ResendDialogStateComponent);
   fixture.componentRef.setInput('meeting', options.meeting ?? MEETING);
   fixture.componentRef.setInput('selectedUids', options.selectedUids ?? []);
   fixture.componentRef.setInput('occurrence', options.occurrence ?? null);
@@ -55,15 +55,15 @@ async function mount(options: { meeting?: Meeting; selectedUids?: string[]; occu
   return { component, resendMeetingInvites, add, resent };
 }
 
-describe('MeetingResendInvitesDrawerComponent', () => {
-  it('starts on the shown date, addressed to guests still awaiting a response', async () => {
+describe('MeetingResendInvitesDialogComponent', () => {
+  it('starts on the shown date, addressed to all guests even when the meeting collects responses', async () => {
     const { component } = await mount({ meeting: { ...MEETING, is_invite_responses_enabled: true } as Meeting, occurrence: OCCURRENCES[1] });
 
     expect(component.occurrenceId()).toBe('4071553200');
-    expect(component.audience()).toEqual({ all: false, responses: ['pending'], committee_uids: [], registrant_uids: [] });
+    expect(component.audience()).toEqual({ all: true, responses: [], committee_uids: [], registrant_uids: [] });
   });
 
-  it('starts on the next date, for everyone when the meeting takes no responses, or for the picked guests', async () => {
+  it('starts on the next date, for everyone, or for the picked guests', async () => {
     expect((await mount()).component.audience().all).toBe(true);
     TestBed.resetTestingModule();
     const { component } = await mount({ selectedUids: ['a'] });
@@ -83,7 +83,7 @@ describe('MeetingResendInvitesDrawerComponent', () => {
     expect(component.visible()).toBe(false);
   });
 
-  it('keeps the drawer open on a rate limit', async () => {
+  it('keeps the dialog open on a rate limit', async () => {
     const error = new HttpErrorResponse({ status: 429 });
     const { component, add } = await mount({ resend: vi.fn().mockReturnValue(throwError(() => error)) });
 
@@ -94,8 +94,8 @@ describe('MeetingResendInvitesDrawerComponent', () => {
   });
 });
 
-describe('MeetingResendInvitesDrawerComponent — over the guest list', () => {
-  it('moves focus to its title and closes on Escape without the event reaching the drawer underneath', async () => {
+describe('MeetingResendInvitesDialogComponent — over the guest list', () => {
+  it('moves focus to its title and closes on Escape without the event reaching the drawer underneath, as a dialog', async () => {
     TestBed.configureTestingModule({
       providers: [
         provideNoopAnimations(),
@@ -103,17 +103,18 @@ describe('MeetingResendInvitesDrawerComponent — over the guest list', () => {
         { provide: MessageService, useValue: { add: vi.fn() } },
       ],
     });
-    const fixture = TestBed.createComponent(MeetingResendInvitesDrawerComponent);
+    const fixture = TestBed.createComponent(MeetingResendInvitesDialogComponent);
     fixture.componentRef.setInput('meeting', MEETING);
     fixture.componentInstance.visible.set(true);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
 
-    // The drawer panel is appended to the body, outside the host element.
+    // The dialog is appended to the body, outside the host element.
     const note = document.body.querySelector('[data-testid="meeting-resend-invites-note"]') as HTMLElement;
-    expect(document.activeElement?.textContent?.trim()).toBe('Resend invite');
-    expect(note.textContent).toContain("Adding a note isn't supported yet.");
+    expect(document.activeElement?.textContent?.trim()).toBe('Resend invites');
+    expect(note.textContent).toContain('Guests get the original invitation again.');
+    expect(document.body.querySelector('[data-testid="meeting-resend-invites-dialog"]')).not.toBeNull();
     const reachedDocument = vi.fn();
     document.addEventListener('keydown', reachedDocument);
 

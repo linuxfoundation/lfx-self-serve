@@ -83,39 +83,37 @@
             data-testid="group-filter-select">
           </lfx-select>
         }
+
+        <!-- Organizer guest actions (#6840) sit in a ⋯ menu right of the filters -->
+        @if (canMessageGuests()) {
+          <lfx-button
+            class="ml-auto self-center"
+            icon="fa-light fa-ellipsis"
+            size="small"
+            severity="secondary"
+            [text]="true"
+            ariaLabel="Guest list actions"
+            (onClick)="guestActionsMenu.toggle($event)"
+            data-testid="registrants-guest-actions-button" />
+          <lfx-menu
+            #guestActionsMenu
+            [model]="guestActionMenuItems"
+            [popup]="true"
+            appendTo="body"
+            ariaLabel="Guest list actions"
+            data-testid="registrants-guest-actions-menu" />
+        }
       </div>
 
-      <!-- Organizer guest actions (#6840): message or resend to everyone, or select guests below -->
-      @if (canMessageGuests()) {
-        <div class="mt-3 flex flex-wrap items-center justify-between gap-2" data-testid="registrants-guest-actions">
-          @if (!registrantsLoading() && filteredRegistrants().length > 0) {
-            <lfx-ui-checkbox
-              label="Select all"
-              [checked]="allGuestsSelected()"
-              [indeterminate]="someGuestsSelected()"
-              (checkedChange)="toggleAllGuests($event)"
-              data-testid="registrants-select-all" />
-          } @else {
-            <span></span>
-          }
-          <div class="flex items-center gap-2">
-            <lfx-button
-              label="Message Guests"
-              icon="fa-light fa-envelope"
-              size="small"
-              severity="secondary"
-              [outlined]="true"
-              (onClick)="openMessageGuests(false)"
-              data-testid="registrants-message-guests" />
-            <lfx-button
-              label="Resend Invites"
-              icon="fa-light fa-paper-plane"
-              size="small"
-              severity="secondary"
-              [outlined]="true"
-              (onClick)="openResendInvites(false)"
-              data-testid="registrants-resend-invites" />
-          </div>
+      <!-- Select guests below to message or resend to just them (#6840) -->
+      @if (canMessageGuests() && !registrantsLoading() && filteredRegistrants().length > 0) {
+        <div class="mt-3 flex items-center" data-testid="registrants-guest-actions">
+          <lfx-ui-checkbox
+            label="Select all"
+            [checked]="allGuestsSelected()"
+            [indeterminate]="someGuestsSelected()"
+            (checkedChange)="toggleAllGuests($event)"
+            data-testid="registrants-select-all" />
         </div>
       }
     </div>
@@ -520,31 +518,48 @@
           }
         }
 
-        <!-- Bulk actions for the selected guests; sticks to the bottom of the drawer while the list scrolls -->
+        <!-- Bulk actions for the selected guests: fixed to the bottom of the viewport over this list, overlaying the rows.
+             The spacer keeps the last rows reachable above it. -->
         @if (canMessageGuests() && selectedGuestUids().size > 0) {
+          <div class="col-span-2 h-16" aria-hidden="true"></div>
           <div
-            class="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border border-gray-200 bg-white p-3 shadow-md"
-            role="region"
-            aria-label="Selected guests"
-            data-testid="registrants-bulk-bar">
-            <span class="flex-1 text-sm font-medium text-gray-900" aria-live="polite" data-testid="registrants-bulk-count">
-              {{ selectedGuestUids().size }} selected
-            </span>
-            <lfx-button
-              [label]="'Message (' + selectedGuestUids().size + ')'"
-              icon="fa-light fa-envelope"
-              size="small"
-              (onClick)="openMessageGuests(true)"
-              data-testid="registrants-bulk-message" />
-            <lfx-button
-              [label]="'Resend Invite (' + selectedGuestUids().size + ')'"
-              icon="fa-light fa-paper-plane"
-              size="small"
-              severity="secondary"
-              [outlined]="true"
-              (onClick)="openResendInvites(true)"
-              data-testid="registrants-bulk-resend" />
-            <lfx-button label="Clear" size="small" severity="secondary" [text]="true" (onClick)="clearGuestSelection()" data-testid="registrants-bulk-clear" />
+            class="pointer-events-none fixed bottom-6 z-[1200] flex justify-center px-4"
+            [style.left.px]="bulkBarFrame()?.left ?? 0"
+            [style.width.px]="bulkBarFrame()?.width ?? null"
+            [class.invisible]="!bulkBarFrame()">
+            <div
+              class="pointer-events-auto flex max-w-full items-center gap-2 whitespace-nowrap rounded-xl border border-gray-200 bg-gray-50 py-1.5 pl-4 pr-1.5 shadow-lg"
+              role="region"
+              aria-label="Selected guests"
+              data-testid="registrants-bulk-bar">
+              <span class="mr-1 text-sm font-medium text-gray-900" aria-live="polite" data-testid="registrants-bulk-count">
+                {{ selectedGuestUids().size }} selected
+              </span>
+              <lfx-button
+                label="Message"
+                icon="fa-light fa-envelope"
+                size="small"
+                severity="secondary"
+                [outlined]="true"
+                (onClick)="openMessageGuests(true)"
+                data-testid="registrants-bulk-message" />
+              <lfx-button
+                label="Resend Invites"
+                icon="fa-light fa-paper-plane"
+                size="small"
+                severity="secondary"
+                [outlined]="true"
+                (onClick)="openResendInvites(true)"
+                data-testid="registrants-bulk-resend" />
+              <lfx-button
+                icon="fa-light fa-xmark"
+                size="small"
+                severity="secondary"
+                [text]="true"
+                ariaLabel="Clear selection"
+                (onClick)="clearGuestSelection()"
+                data-testid="registrants-bulk-clear" />
+            </div>
           </div>
         }
       </div>
@@ -559,8 +574,8 @@
     [occurrence]="occurrence()"
     [selectedUids]="drawerGuestUids()"
     (sent)="clearGuestSelection()" />
-  <lfx-meeting-resend-invites-drawer
-    [(visible)]="resendDrawerVisible"
+  <lfx-meeting-resend-invites-dialog
+    [(visible)]="resendDialogVisible"
     [meeting]="upcomingMeeting()"
     [occurrence]="occurrence()"
     [selectedUids]="drawerGuestUids()"

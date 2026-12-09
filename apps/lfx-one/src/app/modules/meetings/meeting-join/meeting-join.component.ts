@@ -129,7 +129,7 @@ import { AttachmentScopeBadgeComponent } from '../components/attachment-scope-ba
 import { HostKeyPanelComponent } from '../components/host-key-panel/host-key-panel.component';
 import { MeetingMaterialsDrawerComponent } from '../components/meeting-materials-drawer/meeting-materials-drawer.component';
 import { MeetingMessageDrawerComponent } from '../components/meeting-message-drawer/meeting-message-drawer.component';
-import { MeetingResendInvitesDrawerComponent } from '../components/meeting-resend-invites-drawer/meeting-resend-invites-drawer.component';
+import { MeetingResendInvitesDialogComponent } from '../components/meeting-resend-invites-dialog/meeting-resend-invites-dialog.component';
 import { MeetingRsvpDetailsComponent } from '../components/meeting-rsvp-details/meeting-rsvp-details.component';
 import { PublicRegistrationModalComponent } from '../components/public-registration-modal/public-registration-modal.component';
 import { RescheduleOccurrenceDialogComponent } from '../components/reschedule-occurrence-dialog/reschedule-occurrence-dialog.component';
@@ -165,7 +165,7 @@ import { MeetingPageDataService } from '../services/meeting-page-data.service';
     DynamicDialogModule,
     MeetingMaterialsDrawerComponent,
     MeetingMessageDrawerComponent,
-    MeetingResendInvitesDrawerComponent,
+    MeetingResendInvitesDialogComponent,
     AttachmentScopeBadgeComponent,
     ImpersonationBannerComponent,
   ],
@@ -263,7 +263,7 @@ export class MeetingJoinComponent implements OnInit {
   protected readonly calendarProjectUid: Signal<string> = computed(() => this.project()?.uid || this.meeting()?.project_uid || '');
   // The bar yields to full-screen overlays (the guests drawer covers the viewport) and the materials drawer.
   protected readonly stickyBarSuppressed: Signal<boolean> = computed(
-    () => this.showRegistrants() || this.materialsDrawerVisible() || this.messageDrawerVisible() || this.resendDrawerVisible()
+    () => this.showRegistrants() || this.materialsDrawerVisible() || this.messageDrawerVisible() || this.resendDialogVisible()
   );
   // "Join opens 11:50 AM", in the viewer's zone; the date is added when the window opens on a different day. Waits for the zone
   // (resolved after first render) so server and client markup agree.
@@ -274,7 +274,7 @@ export class MeetingJoinComponent implements OnInit {
   private optimisticAdditional = signal(0);
   public materialsDrawerVisible = signal(false);
   public messageDrawerVisible = signal(false);
-  public resendDrawerVisible = signal(false);
+  public resendDialogVisible = signal(false);
   protected showAllFiles = signal(false);
   // Single gate for the host-key callout: BFF authorized (can_view_host_key + key sent) and inside the
   // 70-min pre / 40-min post window applied server-side. The frontend trusts the BFF's flag directly.

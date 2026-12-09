@@ -1,12 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, effect, ElementRef, inject, input, model, Signal, signal, untracked, viewChild } from '@angular/core';
-import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { FormControl, FormGroup } from '@angular/forms';
+import { Component, computed, ElementRef, inject, input, model, Signal, signal, viewChild } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
-import { MultiSelectComponent } from '@components/multi-select/multi-select.component';
-import { SelectComponent } from '@components/select/select.component';
 import { MEETING_MESSAGE_EMPTY_AUDIENCE } from '@lfx-one/shared/constants';
 import {
   Meeting,
@@ -30,16 +27,17 @@ import {
 } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
+import { PopoverModule } from 'primeng/popover';
 import { catchError, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
 
 /**
- * The date ("When") and audience ("To") of a guest message or bulk invite resend (#6840).
- * @description Loads the organizer roster with RSVPs for the chosen date while `active`, and counts
+ * The audience ("Send to") of a guest message or bulk invite resend (#6840), picked from a dropdown.
+ * @description The date is set by the host (the occurrence the organizer came from). Loads the organizer roster with RSVPs for the chosen date while `active`, and counts
  * recipients with the same shared helpers the BFF resolves the send with, so the count matches.
  */
 @Component({
   selector: 'lfx-meeting-message-audience',
-  imports: [ButtonComponent, MultiSelectComponent, SelectComponent, UiCheckboxComponent],
+  imports: [ButtonComponent, PopoverModule, UiCheckboxComponent],
   templateUrl: './meeting-message-audience.component.html',
 })
 export class MeetingMessageAudienceComponent {
@@ -55,12 +53,6 @@ export class MeetingMessageAudienceComponent {
   public readonly disabled = input<boolean>(false);
   /** Prefix for element ids, unique per hosting drawer. */
   public readonly idPrefix = input<string>('meeting-message');
-
-  // === Forms ===
-  protected readonly form = new FormGroup({
-    occurrence: new FormControl<string | null>(null),
-    committees: new FormControl<string[]>([], { nonNullable: true }),
-  });
 
   // === Model Signals ===
   /** The date the message is about; null for a meeting that does not recur. */
@@ -88,9 +80,6 @@ export class MeetingMessageAudienceComponent {
   public readonly committeeGroups: Signal<MeetingMessageAudienceGroup[]> = computed(() =>
     getMeetingMessageCommitteeGroups(this.registrants(), this.meeting().committees, this.occurrenceId())
   );
-  protected readonly committeeOptions = computed(() =>
-    this.committeeGroups().map((group) => ({ label: `${group.label} (${group.count})`, value: group.value }))
-  );
   protected readonly allCount: Signal<number> = computed(() =>
     countMeetingMessageRecipients(this.registrants(), { ...MEETING_MESSAGE_EMPTY_AUDIENCE, all: true }, this.occurrenceId())
   );
@@ -103,43 +92,18 @@ export class MeetingMessageAudienceComponent {
   public readonly audienceLabel: Signal<string> = computed(() => describeMeetingMessageAudience(this.audience(), this.committeeGroups()));
   protected readonly panelId: Signal<string> = computed(() => `${this.idPrefix()}-audience-panel`);
 
-  public constructor() {
-    // The form mirrors the models, so a parent reset and a user pick land in the same place.
-    effect(() => {
-      const occurrenceId = this.occurrenceId();
-      const committees = this.audience().committee_uids;
-      untracked(() => {
-        if (this.form.controls.occurrence.value !== occurrenceId) this.form.controls.occurrence.setValue(occurrenceId, { emitEvent: false });
-        if (this.form.controls.committees.value.join() !== committees.join()) this.form.controls.committees.setValue([...committees], { emitEvent: false });
-      });
-    });
-    effect(() => {
-      if (this.disabled()) {
-        this.form.disable({ emitEvent: false });
-      } else {
-        this.form.enable({ emitEvent: false });
-      }
-    });
-
-    this.form.controls.occurrence.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => this.occurrenceId.set(value));
-    this.form.controls.committees.valueChanges
-      .pipe(takeUntilDestroyed())
-      .subscribe((committeeUids) => this.audience.update((audience) => ({ ...audience, all: false, committee_uids: committeeUids })));
-  }
-
   // === Public Methods ===
   public retry(): void {
     this.reload.update((count) => count + 1);
   }
 
   // === Protected Methods ===
-  protected toggleExpanded(): void {
-    this.expanded.update((expanded) => !expanded);
+  protected onPanelShow(): void {
+    this.expanded.set(true);
   }
 
-  /** Closes the panel on Escape without letting the drawer treat it as a close request. */
-  protected collapse(event?: Event): void {
-    event?.stopPropagation();
+  /** The dropdown hands focus back to its trigger when it closes. */
+  protected onPanelHide(): void {
     this.expanded.set(false);
     this.toggleButton()?.nativeElement.focus();
   }
@@ -150,6 +114,16 @@ export class MeetingMessageAudienceComponent {
 
   protected setSelected(checked: boolean): void {
     this.audience.update((audience) => ({ ...audience, all: false, registrant_uids: checked ? [...this.selectedUids()] : [] }));
+  }
+
+  protected setCommittee(committeeUid: string, checked: boolean): void {
+    this.audience.update((audience) => ({
+      ...audience,
+      all: false,
+      committee_uids: checked
+        ? [...audience.committee_uids.filter((value) => value !== committeeUid), committeeUid]
+        : audience.committee_uids.filter((value) => value !== committeeUid),
+    }));
   }
 
   protected setResponse(response: MeetingMessageResponseFilter, checked: boolean): void {

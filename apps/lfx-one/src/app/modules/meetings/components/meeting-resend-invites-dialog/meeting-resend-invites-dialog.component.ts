@@ -25,25 +25,24 @@ import {
   getMeetingInviteResendToast,
   getMeetingMessageErrorText,
   getMeetingMessageOccurrenceOptions,
-  isMeetingInviteResponsesEnabled,
   resolveMeetingMessageOccurrence,
 } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { MessageService } from 'primeng/api';
-import { DrawerModule } from 'primeng/drawer';
+import { DialogModule } from 'primeng/dialog';
 
 import { MeetingMessageAudienceComponent } from '../meeting-message-audience/meeting-message-audience.component';
 
 /**
- * The organizer's bulk "Resend invite" drawer (#6840): resends the original meeting invitation to
- * the chosen guests of one date through `POST /api/meetings/:uid/registrants/resend`.
+ * The organizer's bulk "Resend invites" confirmation dialog (#6840): resends the original meeting
+ * invitation to the chosen guests of the shown date through `POST /api/meetings/:uid/registrants/resend`.
  */
 @Component({
-  selector: 'lfx-meeting-resend-invites-drawer',
-  imports: [ButtonComponent, DrawerModule, MeetingMessageAudienceComponent],
-  templateUrl: './meeting-resend-invites-drawer.component.html',
+  selector: 'lfx-meeting-resend-invites-dialog',
+  imports: [ButtonComponent, DialogModule, MeetingMessageAudienceComponent],
+  templateUrl: './meeting-resend-invites-dialog.component.html',
 })
-export class MeetingResendInvitesDrawerComponent {
+export class MeetingResendInvitesDialogComponent {
   // === Services ===
   private readonly meetingService = inject(MeetingService);
   private readonly messageService = inject(MessageService);
@@ -51,7 +50,7 @@ export class MeetingResendInvitesDrawerComponent {
 
   // === Inputs ===
   public readonly meeting = input.required<Meeting>();
-  /** The date the organizer came from; the drawer starts on it, else on the next date. */
+  /** The date the organizer came from; the resend is for it, else for the next date. */
   public readonly occurrence = input<MeetingOccurrence | null>(null);
   /** Guests picked on the guest list; when set the resend starts addressed to them. */
   public readonly selectedUids = input<string[]>([]);
@@ -77,12 +76,10 @@ export class MeetingResendInvitesDrawerComponent {
     return !!picker && !picker.loading() && !picker.loadFailed();
   });
   protected readonly canSend: Signal<boolean> = computed(() => this.rosterReady() && this.recipientCount() > 0 && !this.sending());
-  protected readonly sendLabel: Signal<string> = computed(
-    () => `Resend Invite to ${this.recipientCount()} ${this.recipientCount() === 1 ? 'Person' : 'People'}`
-  );
+  protected readonly sendLabel: Signal<string> = computed(() => `Resend to ${this.recipientCount()} ${this.recipientCount() === 1 ? 'Person' : 'People'}`);
 
   public constructor() {
-    // Each opening starts on the date the organizer came from, addressed to the picked guests or to everyone still awaiting.
+    // Each opening starts on the date the organizer came from, addressed to the picked guests or to all guests.
     effect(() => {
       if (!this.visible()) return;
       untracked(() => this.reset());
@@ -119,7 +116,7 @@ export class MeetingResendInvitesDrawerComponent {
   }
 
   // === Protected Methods ===
-  /** Escape closes only this drawer, leaving the guest list underneath open. */
+  /** Escape closes only this dialog, leaving the guest list underneath open. */
   protected onEscape(event: Event): void {
     event.preventDefault();
     event.stopPropagation();
@@ -145,8 +142,6 @@ export class MeetingResendInvitesDrawerComponent {
     this.occurrenceId.set(resolveMeetingMessageOccurrence(options, this.occurrence()?.occurrence_id)?.value ?? null);
     if (selected.length) {
       this.audience.set({ ...MEETING_MESSAGE_EMPTY_AUDIENCE, registrant_uids: [...selected] });
-    } else if (isMeetingInviteResponsesEnabled(this.meeting())) {
-      this.audience.set({ ...MEETING_MESSAGE_EMPTY_AUDIENCE, responses: ['pending'] });
     } else {
       this.audience.set({ ...MEETING_MESSAGE_EMPTY_AUDIENCE, all: true });
     }

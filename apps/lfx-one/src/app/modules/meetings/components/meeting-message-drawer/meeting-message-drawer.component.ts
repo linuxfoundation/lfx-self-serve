@@ -21,35 +21,22 @@ import {
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
-import { EmailBodyPreviewComponent } from '@components/email-body-preview/email-body-preview.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { RichEditorComponent } from '@components/rich-editor/rich-editor.component';
-import { ToggleComponent } from '@components/toggle/toggle.component';
-import { environment } from '@environments/environment';
 import {
   MEETING_MESSAGE_BODY_MAX_LENGTH,
   MEETING_MESSAGE_EDITOR_TOOLBAR_BUTTONS,
   MEETING_MESSAGE_EMPTY_AUDIENCE,
   MEETING_MESSAGE_SUBJECT_MAX_LENGTH,
 } from '@lfx-one/shared/constants';
+import { Meeting, MeetingMessageAudience, MeetingOccurrence, SendMeetingMessageRequest, SendMeetingMessageResponse } from '@lfx-one/shared/interfaces';
 import {
-  Meeting,
-  MeetingMessageAudience,
-  MeetingMessageConfirmSummary,
-  MeetingOccurrence,
-  SendMeetingMessageRequest,
-  SendMeetingMessageResponse,
-} from '@lfx-one/shared/interfaces';
-import {
-  buildMeetingMessagePreviewDetails,
   buildMeetingMessageSubject,
   getMeetingMessageErrorText,
   getMeetingMessageOccurrenceOptions,
   getMeetingMessageSendToast,
-  isSameOccurrenceId,
-  renderMeetingMessageEmail,
+  htmlClipboardToText,
   resolveMeetingMessageOccurrence,
-  sanitizeMeetingMessageHtml,
 } from '@lfx-one/shared/utils';
 import { trimmedRequired } from '@lfx-one/shared/validators';
 import { MeetingService } from '@services/meeting.service';
@@ -63,20 +50,13 @@ import { MeetingMessageAudienceComponent } from '../meeting-message-audience/mee
 
 /**
  * The organizer's "Message guests" composer (#6840): a side drawer that emails a message to the
- * chosen guests of one meeting date through `POST /api/meetings/:uid/messages`.
+ * chosen guests of one meeting date through `POST /api/meetings/:uid/messages`. Every email carries
+ * the meeting details; Send goes straight out once a message is written, and the footer says who it is
+ * sent as and that each guest gets their own email.
  */
 @Component({
   selector: 'lfx-meeting-message-drawer',
-  imports: [
-    ButtonComponent,
-    ConfirmDialogModule,
-    DrawerModule,
-    EmailBodyPreviewComponent,
-    InputTextComponent,
-    MeetingMessageAudienceComponent,
-    RichEditorComponent,
-    ToggleComponent,
-  ],
+  imports: [ButtonComponent, ConfirmDialogModule, DrawerModule, InputTextComponent, MeetingMessageAudienceComponent, RichEditorComponent],
   providers: [ConfirmationService],
   templateUrl: './meeting-message-drawer.component.html',
 })
@@ -106,7 +86,6 @@ export class MeetingMessageDrawerComponent {
       validators: [Validators.required, trimmedRequired(), Validators.maxLength(MEETING_MESSAGE_SUBJECT_MAX_LENGTH)],
     }),
     body: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(MEETING_MESSAGE_BODY_MAX_LENGTH)] }),
-    includeDetails: new FormControl(true, { nonNullable: true }),
   });
 
   // === Model Signals ===
@@ -115,12 +94,7 @@ export class MeetingMessageDrawerComponent {
   // === Writable Signals ===
   public readonly occurrenceId = signal<string | null>(null);
   public readonly audience = signal<MeetingMessageAudience>(MEETING_MESSAGE_EMPTY_AUDIENCE);
-  public readonly previewing = signal(false);
   public readonly sending = signal(false);
-  public readonly testSending = signal(false);
-  /** The address the last test went to, shown inline until the next send. */
-  public readonly testSentTo = signal<string | null>(null);
-  protected readonly confirmSummary = signal<MeetingMessageConfirmSummary | null>(null);
   protected readonly subjectMaxLength = MEETING_MESSAGE_SUBJECT_MAX_LENGTH;
   protected readonly toolbarButtons = MEETING_MESSAGE_EDITOR_TOOLBAR_BUTTONS;
   private readonly audiencePicker = viewChild(MeetingMessageAudienceComponent);
@@ -133,20 +107,19 @@ export class MeetingMessageDrawerComponent {
     return !!picker && !picker.loading() && !picker.loadFailed();
   });
   protected readonly sendLabel: Signal<string> = computed(() => `Send to ${this.recipientCount()} ${this.recipientCount() === 1 ? 'Person' : 'People'}`);
-  protected readonly canSend: Signal<boolean> = computed(() => this.rosterReady() && this.recipientCount() > 0 && !this.sending() && !this.testSending());
+  /** Whether the message has visible text; spaces and empty paragraphs don't count. */
+  protected readonly hasMessage: Signal<boolean> = toSignal(
+    this.form.controls.body.valueChanges.pipe(
+      startWith(this.form.controls.body.value),
+      map((body) => htmlClipboardToText(body).trim().length > 0)
+    ),
+    { initialValue: false }
+  );
+  protected readonly canSend: Signal<boolean> = computed(() => this.hasMessage() && this.rosterReady() && this.recipientCount() > 0 && !this.sending());
   protected readonly sender: Signal<{ name: string; email: string }> = computed(() => {
     const user = this.userService.user();
     return { name: user?.name || user?.nickname || 'You', email: user?.email ?? '' };
   });
-  protected readonly selectedOccurrence: Signal<MeetingOccurrence | null> = computed(() => {
-    const id = this.occurrenceId();
-    return id ? ((this.meeting().occurrences ?? []).find((occurrence) => isSameOccurrenceId(occurrence.occurrence_id, id)) ?? null) : null;
-  });
-  protected readonly occurrenceLabel: Signal<string> = computed(() => this.audiencePicker()?.selectedOccurrence()?.label ?? '');
-  protected readonly includeDetails: Signal<boolean> = toSignal(
-    this.form.controls.includeDetails.valueChanges.pipe(startWith(this.form.controls.includeDetails.value)),
-    { initialValue: true }
-  );
   /** True once the organizer wrote something worth confirming before it is thrown away. */
   private readonly hasDraft: Signal<boolean> = toSignal(
     this.form.valueChanges.pipe(
@@ -155,7 +128,6 @@ export class MeetingMessageDrawerComponent {
     ),
     { initialValue: false }
   );
-  protected readonly previewHtml: Signal<string> = computed(() => (this.previewing() ? this.renderPreview() : ''));
 
   public constructor() {
     // Each opening starts a fresh draft on the date the organizer came from.
@@ -183,7 +155,6 @@ export class MeetingMessageDrawerComponent {
       this.visible.set(false);
       return;
     }
-    this.confirmSummary.set(null);
     this.confirmationService.confirm({
       header: 'Discard this message?',
       message: "Your draft won't be saved.",
@@ -196,50 +167,17 @@ export class MeetingMessageDrawerComponent {
     });
   }
 
+  /** Sends straight away: the footer note already says each guest gets their own email. */
   public onSendClick(): void {
     if (this.form.invalid) {
       this.form.markAllAsTouched();
-      this.previewing.set(false);
       return;
     }
     if (!this.canSend()) return;
-
-    const count = this.recipientCount();
-    this.confirmSummary.set({
-      audience: `${this.audiencePicker()?.audienceLabel() ?? ''} · ${count}`,
-      date: this.occurrenceLabel(),
-      subject: this.form.controls.subject.value.trim(),
-    });
-    this.confirmationService.confirm({
-      header: `Send to ${count} ${count === 1 ? 'person' : 'people'}?`,
-      message: "Each guest receives an individual email. This can't be undone.",
-      acceptLabel: 'Send',
-      rejectLabel: 'Cancel',
-      acceptButtonStyleClass: 'p-button-sm',
-      rejectButtonStyleClass: 'p-button-secondary p-button-sm p-button-outlined',
-      accept: () => this.send(false),
-      reject: () => this.focusHeading(),
-    });
-  }
-
-  public onSendTest(): void {
-    if (this.form.invalid) {
-      this.form.markAllAsTouched();
-      return;
-    }
-    if (this.testSending() || this.sending()) return;
-    this.send(true);
+    this.send();
   }
 
   // === Protected Methods ===
-  protected togglePreview(): void {
-    if (!this.previewing() && this.form.invalid) {
-      this.form.markAllAsTouched();
-      return;
-    }
-    this.previewing.update((previewing) => !previewing);
-  }
-
   /** Escape asks before closing, and stays inside the composer so the guest list behind it remains open. */
   protected onEscape(event: Event): void {
     event.preventDefault();
@@ -268,45 +206,36 @@ export class MeetingMessageDrawerComponent {
     this.audience.set(
       selected.length ? { ...MEETING_MESSAGE_EMPTY_AUDIENCE, registrant_uids: [...selected] } : { ...MEETING_MESSAGE_EMPTY_AUDIENCE, all: true }
     );
-    this.form.reset({ subject: '', body: '', includeDetails: true });
+    this.form.reset({ subject: '', body: '' });
     const start = resolveMeetingMessageOccurrence(options, this.occurrenceId())?.start_time ?? this.meeting().start_time;
     this.form.controls.subject.setValue(buildMeetingMessageSubject(this.meeting().title, start));
-    this.previewing.set(false);
-    this.testSentTo.set(null);
-    this.confirmSummary.set(null);
   }
 
-  private buildRequest(test: boolean): SendMeetingMessageRequest {
-    const { subject, body, includeDetails } = this.form.getRawValue();
+  /** Every guest message carries the meeting details. */
+  private buildRequest(): SendMeetingMessageRequest {
+    const { subject, body } = this.form.getRawValue();
     return {
       occurrence_id: this.occurrenceId(),
       audience: this.audience(),
       subject: subject.trim(),
       body_html: body,
-      include_meeting_details: includeDetails,
-      ...(test ? { test: true } : {}),
+      include_meeting_details: true,
     };
   }
 
-  private send(test: boolean): void {
-    const busy = test ? this.testSending : this.sending;
-    busy.set(true);
-    this.testSentTo.set(null);
-    this.meetingService.sendMeetingMessage(this.meeting().id, this.buildRequest(test)).subscribe({
+  private send(): void {
+    this.sending.set(true);
+    this.meetingService.sendMeetingMessage(this.meeting().id, this.buildRequest()).subscribe({
       next: (response) => {
-        busy.set(false);
-        if (test) {
-          this.onTestSent(response);
-        } else {
-          this.onSent(response);
-        }
+        this.sending.set(false);
+        this.onSent(response);
       },
       error: (error: unknown) => {
-        busy.set(false);
+        this.sending.set(false);
         const http = error instanceof HttpErrorResponse ? error : null;
         this.messageService.add({
           severity: 'error',
-          summary: test ? "Test wasn't sent" : "Message wasn't sent",
+          summary: "Message wasn't sent",
           detail: getMeetingMessageErrorText('message', http?.status ?? 0, http?.error?.code, http?.error?.message),
           life: 8000,
         });
@@ -314,38 +243,10 @@ export class MeetingMessageDrawerComponent {
     });
   }
 
-  private onTestSent(response: SendMeetingMessageResponse): void {
-    if (response.sent > 0) {
-      this.testSentTo.set(this.sender().email || 'your email address');
-      return;
-    }
-    this.messageService.add({
-      severity: 'warn',
-      summary: "Test wasn't confirmed",
-      detail: "We couldn't confirm the test email was delivered. Check your inbox.",
-    });
-  }
-
   private onSent(response: SendMeetingMessageResponse): void {
     this.messageService.add({ ...getMeetingMessageSendToast(response), life: 8000 });
     this.sent.emit();
-    this.form.reset({ subject: '', body: '', includeDetails: true });
+    this.form.reset({ subject: '', body: '' });
     this.visible.set(false);
-  }
-
-  private renderPreview(): string {
-    const { subject, body, includeDetails } = this.form.getRawValue();
-    const sender = this.sender();
-    return renderMeetingMessageEmail(
-      {
-        subject: subject.trim(),
-        body_html: sanitizeMeetingMessageHtml(body),
-        organizer_name: sender.name,
-        organizer_email: sender.email || null,
-        meeting: includeDetails ? buildMeetingMessagePreviewDetails(this.meeting(), this.selectedOccurrence(), environment.urls.home) : null,
-      },
-      undefined,
-      { include_logo: false }
-    ).html;
   }
 }

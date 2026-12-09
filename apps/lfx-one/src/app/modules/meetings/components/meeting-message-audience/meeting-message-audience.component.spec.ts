@@ -21,6 +21,9 @@ class AudienceStateComponent extends MeetingMessageAudienceComponent {
   public all(checked: boolean): void {
     this.setAll(checked);
   }
+  public committee(uid: string, checked: boolean): void {
+    this.setCommittee(uid, checked);
+  }
 }
 
 const MEETING = {
@@ -78,6 +81,20 @@ describe('MeetingMessageAudienceComponent', () => {
     expect(component.audienceLabel()).toBe('Accepted, Awaiting');
 
     component.all(false);
+    expect(component.recipientCount()).toBe(0);
+  });
+
+  it('picks committees from the dropdown and drops them again', async () => {
+    const { fixture, component } = await mount();
+    fixture.componentRef.setInput('active', true);
+    fixture.detectChanges();
+
+    component.committee('tsc', true);
+    expect(component.audience()).toEqual({ all: false, responses: [], committee_uids: ['tsc'], registrant_uids: [] });
+    expect(component.recipientCount()).toBe(1);
+
+    component.committee('tsc', false);
+    expect(component.audience().committee_uids).toEqual([]);
     expect(component.recipientCount()).toBe(0);
   });
 

@@ -563,9 +563,10 @@
           }
         </div>
         <!-- Viewer's own actions, side by side like Guests / See Meeting Details; a lone button fills the row -->
-        @if (canResendInvite() || canLeaveMeeting() || canAddMyself()) {
+        @if (canResendInvite() || canMessageGuests() || canLeaveMeeting() || canAddMyself()) {
           <div class="flex gap-2 mt-2" data-testid="own-invite-actions">
-            @if (canResendInvite()) {
+            <!-- Organizers who are also guests choose between resending to guests and resending their own invitation (#6840). -->
+            @if (canResendInvite() || canMessageGuests()) {
               <lfx-button
                 class="w-full"
                 styleClass="w-full"
@@ -575,8 +576,16 @@
                 severity="secondary"
                 data-testid="resend-invite-button"
                 [loading]="resendingInvite()"
-                (onClick)="confirmResendInvite()">
+                (onClick)="onResendInviteClick($event)">
               </lfx-button>
+              <lfx-menu
+                #resendMenu
+                [model]="resendMenuItems()"
+                [popup]="true"
+                appendTo="body"
+                ariaLabel="Resend options"
+                (onShow)="alignResendMenu()"
+                data-testid="resend-invite-menu" />
             }
             @if (canLeaveMeeting()) {
               <lfx-button
@@ -680,9 +689,10 @@
       </lfx-meeting-materials-drawer>
     }
 
-    <!-- Message Guests Drawer (#6840) -->
+    <!-- Message Guests drawer and Resend Invites dialog (#6840) -->
     @if (canMessageGuests()) {
       <lfx-meeting-message-drawer [(visible)]="messageDrawerVisible" [meeting]="upcomingMeeting()" [occurrence]="occurrence()" />
+      <lfx-meeting-resend-invites-dialog [(visible)]="resendDialogVisible" [meeting]="upcomingMeeting()" [occurrence]="occurrence()" />
     }
 
     <!-- Confirmation Dialog -->

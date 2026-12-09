@@ -1688,8 +1688,10 @@ describe('MeetingRegistrantsDisplayComponent — guest selection (#6840)', () =>
   it('offers the actions and a labelled checkbox per guest to organizers', async () => {
     const fixture = await mount();
 
-    expect(query(fixture, '[data-testid="registrants-message-guests"]')).not.toBeNull();
-    expect(query(fixture, '[data-testid="registrants-resend-invites"]')).not.toBeNull();
+    // Everyone-wide actions live in the ⋯ menu right of the filters.
+    expect(query(fixture, '[data-testid="registrants-guest-actions-button"] button')?.getAttribute('aria-label')).toBe('Guest list actions');
+    const items = (fixture.componentInstance as unknown as { guestActionMenuItems: { label: string }[] }).guestActionMenuItems;
+    expect(items.map((item) => item.label)).toEqual(['Message guests', 'Resend invites']);
     expect(rowCheckbox(fixture, 'ada').getAttribute('aria-label')).toBe('Select ada Byron');
   });
 
@@ -1700,6 +1702,7 @@ describe('MeetingRegistrantsDisplayComponent — guest selection (#6840)', () =>
     const fixture = await mount(options);
 
     expect(query(fixture, '[data-testid="registrants-guest-actions"]')).toBeNull();
+    expect(query(fixture, '[data-testid="registrants-guest-actions-button"]')).toBeNull();
     expect(query(fixture, '[data-testid^="registrant-select-"]')).toBeNull();
   });
 

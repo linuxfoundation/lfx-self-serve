@@ -137,7 +137,7 @@
                     tooltipPosition="top"
                     tooltipEvent="both"
                     data-testid="meeting-resend-invites-button"
-                    (click)="resendDrawerVisible.set(true)">
+                    (click)="resendDialogVisible.set(true)">
                     <i class="fa-light fa-paper-plane" aria-hidden="true"></i>
                   </button>
                 }
@@ -1012,10 +1012,10 @@
         </lfx-meeting-registrants-display>
       </p-drawer>
 
-      <!-- Message Guests and Resend Invites Drawers (#6840) -->
+      <!-- Message Guests drawer and Resend Invites dialog (#6840) -->
       @if (canMessageGuests()) {
         <lfx-meeting-message-drawer [(visible)]="messageDrawerVisible" [meeting]="meeting()" [occurrence]="currentOccurrence()" />
-        <lfx-meeting-resend-invites-drawer [(visible)]="resendDrawerVisible" [meeting]="meeting()" [occurrence]="currentOccurrence()" />
+        <lfx-meeting-resend-invites-dialog [(visible)]="resendDialogVisible" [meeting]="meeting()" [occurrence]="currentOccurrence()" />
       }
 
       <!-- Meeting Materials Drawer -->
