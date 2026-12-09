@@ -3281,6 +3281,65 @@ describe('MeetingComposerFormService — save payload on an untouched Start date
   });
 });
 
+describe('MeetingComposerFormService — whole-series hydration inside the host zone DST gap (lfx-self-serve-ops#2374)', () => {
+  it("hydrates Start date on the target zone's own calendar day, not the host zone's", () => {
+    // 2027-03-13T17:30Z is 2:30 AM on 2027-03-14 in Tokyo, but that wall time does not exist in
+    // America/New_York (spring forward at 2:00 AM that day). `toZonedTime`'s host-local carrier
+    // would normalize it to Mar 13 -- one calendar day off the organizer's own series -- which only
+    // ever surfaced once the organizer also changed the timezone on a whole-series edit, since the
+    // untouched-origin substitution otherwise hides this field from validation/submission entirely.
+    // Same instant/zone pair as `toZonedDateCarrier`'s own DST-gap spec.
+    const previousTz = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      const getMeeting = vi.fn().mockReturnValue(
+        of({
+          id: 'meeting-1',
+          organizer: true,
+          title: 'Series meeting',
+          duration: 30,
+          start_time: '2027-01-01T17:30:00Z',
+          next_occurrence_start_time: '2027-03-13T17:30:00.000Z',
+          timezone: 'Asia/Tokyo',
+          recurrence: { type: RecurrenceType.MONTHLY, repeat_interval: 1, monthly_day: 14 },
+        } as Meeting)
+      );
+
+      TestBed.configureTestingModule({
+        providers: [
+          MeetingComposerFormService,
+          { provide: MessageService, useValue: { add: vi.fn() } },
+          { provide: CommitteeService, useValue: {} },
+          { provide: ProjectContextService, useValue: { activeContextUid: () => null } },
+          {
+            provide: MeetingService,
+            useValue: {
+              getMeeting,
+              getMeetingAttachments: vi.fn().mockReturnValue(of([])),
+              getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+            },
+          },
+        ],
+      });
+
+      const service = TestBed.inject(MeetingComposerFormService);
+      service.initialize({ mode: 'edit', meetingUid: 'meeting-1' });
+
+      const startDate = service.form().get('startDate')!.value as Date;
+
+      expect(startDate.getFullYear()).toBe(2027);
+      expect(startDate.getMonth()).toBe(2);
+      expect(startDate.getDate()).toBe(14);
+    } finally {
+      if (previousTz === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = previousTz;
+      }
+    }
+  });
+});
+
 /**
  * Covers LFXV2-3393: upstream now rejects a meeting save with 409 once another write has landed since
  * this open read the meeting (PCC-1672/PCC-1676). The composer must surface that as something the

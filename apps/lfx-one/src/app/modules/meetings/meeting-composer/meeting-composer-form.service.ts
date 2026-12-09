@@ -87,7 +87,6 @@ import { editModeDateTimeValidator, futureDateTimeValidator, recurrenceMatchesSt
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { toZonedTime } from 'date-fns-tz';
 import { MessageService } from 'primeng/api';
 import {
   catchError,
@@ -2263,7 +2262,14 @@ export class MeetingComposerFormService {
     if (effectiveStartTime) {
       const utcDate = new Date(effectiveStartTime);
       const meetingTimezone = meeting.timezone || getUserTimezone();
-      startDate = toZonedTime(utcDate, meetingTimezone);
+      // A carrier, not `toZonedTime`: the latter can normalize the wall time when it falls in the
+      // browser zone's own DST gap, hydrating Start date one calendar day off the organizer's own
+      // series -- a mismatch that `effectiveStartDateTimeIso`'s series-origin substitution normally
+      // hides (it skips validating this field whenever the save keeps the stored timezone), so it only
+      // ever surfaced as a false "doesn't match the recurrence pattern" block, or a rejected whole-series
+      // save, once the organizer also changed the timezone (lfx-self-serve-ops#2374). Same fix as
+      // `populateFormWithOccurrenceData` already applies for occurrence edits.
+      startDate = toZonedDateCarrier(utcDate, meetingTimezone);
       this.originalStartDate.set(startDate);
       this.originalTimezone.set(meetingTimezone);
       startTime = formatTo12HourInTimezone(utcDate, meetingTimezone);

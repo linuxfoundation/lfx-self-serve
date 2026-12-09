@@ -1,10 +1,10 @@
 ---
 title: Memberships and membership detail
-description: How to read the Memberships list for the selected company, open a foundation membership, and review or update its key contacts, board and committee seats, and membership agreements.
+description: How to read the Memberships list for the selected company, open a foundation membership, and review or update its key contacts, board and committee seats, and membership agreements, and what a company family roll-up shows.
 audience: [all]
 product_area: Company
-tags: [company, org, org-lens, memberships, membership, key-contacts, board, committee, agreements]
-last_updated: 2026-11-06
+tags: [company, org, org-lens, memberships, membership, key-contacts, board, committee, agreements, roll-up, company-family]
+last_updated: 2026-12-09
 intercom_collection: Company
 ---
 
@@ -14,7 +14,7 @@ These steps apply to anyone who can open a company in the Company lens, such as 
 
 The Memberships page lists the selected company's foundation memberships: which are active, which have expired, and which foundations it can join. Its address is `/company/<company>/memberships`.
 
-The page heading is **Membership —** followed by the company's name. The sidebar item that opens it is **Memberships**. The page has three tabs: **Active**, **Expired**, and **Discover**.
+The page heading is **Membership —** followed by the company's name. The sidebar item that opens it is **Memberships**. For a single company, the page has three tabs: **Active**, **Expired**, and **Discover**. For a company family, it has no **Discover** tab; see [What does the Memberships page show for a company family?](#what-does-the-memberships-page-show-for-a-company-family).
 
 From the [Company Overview dashboard](../company-overview/), **View all on Memberships page ›** also opens this list.
 
@@ -32,7 +32,7 @@ When you cannot open the company, Memberships is replaced by the same access mes
 
 ## What do the summary cards count?
 
-The three cards on **Active** summarize the company's active memberships, and they stay the same when you search or filter the table.
+For a single company, the three cards on **Active** summarize the company's active memberships, and they stay the same when you search or filter the table. For a company family, they count the rows the table shows instead; see [What does the Memberships page show for a company family?](#what-does-the-memberships-page-show-for-a-company-family).
 
 | Card                        | What it counts                                                                                                                                  |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -115,6 +115,37 @@ The **Discover** tab lists foundations where the company's people contribute to 
 | **Actions**       | **Join**                                                                                                     |
 
 When there are no rows, the tab says **No new opportunities available right now** and **Check back later for new membership opportunities.** When the list fails to load, it says **Failed to load discover opportunities** and **Please try again.** Select **Retry**.
+
+## What does the Memberships page show for a company family?
+
+For a company family, the Memberships page lists the foundation memberships of every company in that family that you have access to, with one row per company and foundation. You pick a family in the company selector, where it is listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**). The page heading then reads **Membership — All Acme Companies**. Picking a family in the company selector opens this page.
+
+For a company family, the page has two tabs, **Active** and **Expired**. It has no **Discover** tab.
+
+On **Active**, for a company family:
+
+- A **Company** column, after **Name**, names each row's company. The company name is plain text, not a link. The **Company** column is shown only for a company family.
+- A foundation that two of the family's companies are members of has a row for each company, so the same foundation name can appear more than once. Rows are ordered by foundation name, then company name.
+- Selecting the foundation name opens that row's company membership detail page for that foundation, which leaves the family view.
+- Selecting a number in **Company Projects** opens the **Company Projects** panel for that row's company, and its project links open that company's project detail pages.
+- A **Company** menu, after the renewal menu, narrows the table to one company of the family. It starts on **All Companies**.
+
+For a company family, the three cards count the rows the table shows, so they change with the search, the two menus and the **Company** menu:
+
+| Card                                    | What it counts for a company family                                                                                             |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| **Active Memberships**                  | The rows the table shows. Two of the family's companies that are members of the same foundation count as 2                      |
+| **Memberships Renewing Within 90 Days** | The rows the table shows whose tier end date is between today and 90 days from today                                            |
+| **Governance Roles**                    | The distinct board seats and committee seats on the rows the table shows. A seat listed under more than one company counts once |
+
+On **Expired**, for a company family:
+
+- A **Company** column names each row's company. Each company's expired membership is its own row, also when another company in the family is still an active member of that foundation.
+- When another company in the family is still an active member of that foundation, the company name has an info button. Its text names the company, the foundation and the companies still active there, for example **Acme's membership in LF Networking has expired. Still active through Acme Labs.**
+- A **Company** menu, after the search box, narrows the tab to one company of the family. It starts on **All Companies**.
+- **Contact Us** opens the support chat with a message naming that row's company and foundation, such as **Hi, I need help with Acme's expired LF Networking membership.**
+
+If some of the family's companies are left out, a notice under the page heading says so. It reads **Some companies in this family are not included because you do not have access to them.** when you cannot open some of them, and **This family's companies could not all be loaded, so these figures may be incomplete.** when they could not all be loaded.
 
 ## What does a membership detail page show?
 

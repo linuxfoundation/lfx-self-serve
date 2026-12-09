@@ -11,6 +11,7 @@ import '@angular/compiler';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LEGACY_VOTE_TIMEZONE } from '../constants/timezones.constants';
+import { MY_VOTES_RESPONSE_TAB, VOTE_SORT_DEFAULT_BY_TAB } from '../constants/vote.constants';
 import { CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
 import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteRowParticipationState, VoteSort, VoteVoterStatus } from '../enums';
 import type {
@@ -63,6 +64,7 @@ import {
   computeVoteRowParticipation,
   countEligibleVoters,
   countVoteParticipationByStatus,
+  countVotesByMyResponse,
   eligibleVoterMinimum,
   meekStvSeatsOptionsMessage,
   meekStvSeatsOptionsShortfall,
@@ -72,6 +74,7 @@ import {
   getRecentCommentResponses,
   getVoteVisibilityRules,
   getVoteVoterStatus,
+  isMyVotesResponseTab,
   isRankedPollType,
   isVoteAwaitingMyBallot,
   isVoteBallotReviewable,
@@ -83,6 +86,7 @@ import {
   mapVoteToCloneFormValue,
   mapVoteToFormValue,
   matchesMyVotesQuickFilter,
+  matchesMyVotesResponseTab,
   matchesVoteVoterChoice,
   mergeCommentResults,
   parseVoteMethodParam,
@@ -175,6 +179,62 @@ describe('matchesMyVotesQuickFilter', () => {
     expect(matchesMyVotesQuickFilter(active, 'closing-soon', nowMs)).toBe(true);
     expect(isVoteClosingSoon(active, nowMs)).toBe(true);
     expect(matchesMyVotesQuickFilter(active, 'needs-vote', nowMs)).toBe(true);
+  });
+});
+
+describe('My Votes response tabs (#6940)', () => {
+  const vote = (overrides: Partial<Vote> = {}): Vote => ({
+    uid: 'synthetic-vote',
+    name: 'Synthetic election',
+    project_uid: 'synthetic-project',
+    status: PollStatus.ACTIVE,
+    end_time: '2026-10-10T12:00:00Z',
+    ...overrides,
+  });
+
+  it.each([
+    ['voted', true],
+    ['not_voted', true],
+    ['all', false],
+    [PollStatus.ACTIVE, false],
+    [PollStatus.ENDED, false],
+    [PollStatus.DISABLED, false],
+    ['', false],
+    [null, false],
+    [undefined, false],
+  ])('treats tab %s as a response tab: %s', (tab, expected) => {
+    expect(isMyVotesResponseTab(tab)).toBe(expected);
+  });
+
+  it.each([
+    ['responded active', PollStatus.ACTIVE, VoteResponseStatus.RESPONDED, true, false],
+    ['responded ended', PollStatus.ENDED, VoteResponseStatus.RESPONDED, true, false],
+    ['awaiting active', PollStatus.ACTIVE, VoteResponseStatus.AWAITING_RESPONSE, false, true],
+    ['awaiting ended', PollStatus.ENDED, VoteResponseStatus.AWAITING_RESPONSE, false, true],
+    ['unknown active', PollStatus.ACTIVE, undefined, false, false],
+    ['unknown ended', PollStatus.ENDED, undefined, false, false],
+  ])('matches a %s row regardless of lifecycle status', (_label, status, response_status, voted, notVoted) => {
+    const row = vote({ status, response_status });
+    expect(matchesMyVotesResponseTab(row, MY_VOTES_RESPONSE_TAB.VOTED)).toBe(voted);
+    expect(matchesMyVotesResponseTab(row, MY_VOTES_RESPONSE_TAB.NOT_VOTED)).toBe(notVoted);
+  });
+
+  it('counts each tab with the same rule and leaves unknown responses out of both', () => {
+    const votes = [
+      vote({ response_status: VoteResponseStatus.RESPONDED }),
+      vote({ status: PollStatus.ENDED, response_status: VoteResponseStatus.RESPONDED }),
+      vote({ response_status: VoteResponseStatus.AWAITING_RESPONSE }),
+      vote({ status: PollStatus.ENDED, response_status: VoteResponseStatus.AWAITING_RESPONSE }),
+      vote({ status: PollStatus.ENDED, response_status: VoteResponseStatus.AWAITING_RESPONSE }),
+      vote({ response_status: undefined }),
+    ];
+    expect(countVotesByMyResponse(votes)).toEqual({ voted: 2, not_voted: 3 });
+    expect(countVotesByMyResponse([])).toEqual({ voted: 0, not_voted: 0 });
+  });
+
+  it('defaults both response tabs to Closing soonest, like All', () => {
+    expect(VOTE_SORT_DEFAULT_BY_TAB[MY_VOTES_RESPONSE_TAB.VOTED]).toBe(VoteSort.CLOSING_SOONEST);
+    expect(VOTE_SORT_DEFAULT_BY_TAB[MY_VOTES_RESPONSE_TAB.NOT_VOTED]).toBe(VoteSort.CLOSING_SOONEST);
   });
 });
 

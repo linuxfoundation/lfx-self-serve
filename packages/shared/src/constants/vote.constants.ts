@@ -280,12 +280,24 @@ export const VOTE_SORT_OPTIONS: VoteSortOption[] = [
   { value: VoteSort.CREATED_OLDEST, label: 'Oldest created' },
 ];
 
+/**
+ * Me-lens My Votes personal-response tab ids (#6940), shown after Ended. They filter by the viewer's own response, not the
+ * vote's lifecycle status; each id matches its optional `VoteStatusCounts` field so the tab's count lookup needs no mapping.
+ */
+export const MY_VOTES_RESPONSE_TAB = {
+  VOTED: 'voted',
+  NOT_VOTED: 'not_voted',
+} as const;
+
 /** Default sort per votes-table status tab (#6568; Ended defaults to Recently closed since #6939); a tab change resets the Sort menu to this value. Keys are the table's tab values. */
 export const VOTE_SORT_DEFAULT_BY_TAB: Readonly<Record<string, VoteSort>> = {
   all: VoteSort.CLOSING_SOONEST,
   active: VoteSort.CLOSING_SOONEST,
   ended: VoteSort.RECENTLY_CLOSED,
   disabled: VoteSort.CREATED_NEWEST,
+  // Personal-response tabs mix active and ended votes, so they sort like All (#6940).
+  [MY_VOTES_RESPONSE_TAB.VOTED]: VoteSort.CLOSING_SOONEST,
+  [MY_VOTES_RESPONSE_TAB.NOT_VOTED]: VoteSort.CLOSING_SOONEST,
 };
 
 /** Voting methods offered when creating a vote (#2921, #2936, #6303, #6630) — read by the Create Vote dropdown and the form's Voting Method select. */

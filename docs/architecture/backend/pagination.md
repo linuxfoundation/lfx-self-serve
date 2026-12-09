@@ -167,6 +167,10 @@ clients. New clients request `include_status=true` to receive `{ votes, complete
 the personal-newsletter feed's opt-in convention. Only the exact single string `true` opts in.
 Invitation enumeration retains successfully fetched pages when a later page exhausts retries,
 but marks the feed incomplete.
+An incomplete response scan keeps positive submitted-ballot evidence, but leaves awaiting-only
+responses unknown: an unread page may contain a submitted duplicate. This keeps those rows out
+of Not Voted and prevents offering Vote until a complete scan confirms the awaiting state.
+Response-scan completeness is tracked separately from subsequent vote-detail failures.
 Per-vote detail reads that explicitly return upstream 403/404 are skipped as not visible to the
 caller without marking the feed incomplete; exact counts describe the remaining readable votes.
 Other failed or empty required vote-detail reads still mark it incomplete while keeping usable

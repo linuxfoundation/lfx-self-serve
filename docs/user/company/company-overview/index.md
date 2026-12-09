@@ -4,7 +4,7 @@ description: What each card on the Company lens Dashboard (the Company Overview)
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, dashboard, overview, involvement, foundations, projects, governance, meetings, roll-up, company-family]
-last_updated: 2026-12-08
+last_updated: 2026-12-09
 intercom_collection: Company
 ---
 
@@ -85,6 +85,7 @@ When you pick a company family in the company selector, listed as **All**, the f
 - A **Company** filter, in the row of buttons under the Involvement heading, narrows the cards, the foundation count and the Foundations and Projects sections to one company. **All Companies** shows the whole family. The filter is kept in the page address (`?company=`), and selecting an **Education** card opens Training & Certification with the same company picked.
 - If some of the family's companies are left out because you do not have access to them, or could not all be loaded, a notice under the cards says so.
 - Foundations and Projects is not combined: each company has its own section, headed with that company's name, with its own tiles and foundation table. Selecting a row in a company's section opens that company's **Memberships** or **Projects** page.
+- The companies with the most foundations come first, then those with the most projects, so a company with none of either comes last. Until every company's section has loaded, the sections are in company-name order; they move into place once, when the last one loads.
 
 ## Where do the links on the Company Overview go?
 

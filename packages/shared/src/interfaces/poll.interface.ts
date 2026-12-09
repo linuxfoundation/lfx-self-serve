@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { VOTE_DETAIL_SUMMARY_CARD_ACTIONS } from '../constants/vote.constants';
+import type { MY_VOTES_RESPONSE_TAB, VOTE_DETAIL_SUMMARY_CARD_ACTIONS } from '../constants/vote.constants';
 import type {
   CondorcetOutcome,
   IndexedVoteResponseStatus,
@@ -37,6 +37,10 @@ export interface VoteStatusCounts {
   active: number;
   disabled: number;
   ended: number;
+  /** Me lens only (#6940): votes the viewer has submitted a response to, abstentions included. Management counts never set it. */
+  voted?: number;
+  /** Me lens only (#6940): votes still confirmed as awaiting the viewer's response. Votes with an unknown response count in neither field. */
+  not_voted?: number;
 }
 
 /** Closing-filtered lists carry their authoritative pre-pagination count. */
@@ -312,7 +316,10 @@ export interface Vote {
   total_voting_request_invitations?: number;
   /** Number of responses received */
   num_response_received?: number;
-  /** Server-decorated by getMyVotes (Me-lens only) — RESPONDED iff the indexed vote_response row has IndexedVoteResponseStatus.RESPONDED. Absent on raw upstream Vote responses. */
+  /**
+   * Server-decorated by getMyVotes (Me-lens only, #6940): RESPONDED when any of the viewer's rows is submitted, AWAITING_RESPONSE when
+   * a row confirms the ballot is still uncast, and absent when the response is unknown. Absent on raw upstream Vote responses.
+   */
   response_status?: VoteResponseStatus;
 }
 
@@ -328,6 +335,9 @@ export type MyVotesApiResponse = MyVotesResponse | Vote[];
 
 /** Optional personal-feed filter shared by the summary and client-side table. */
 export type MyVotesQuickFilter = 'closing-soon' | 'needs-vote';
+
+/** Me-lens My Votes personal-response tab id (#6940), derived from `MY_VOTES_RESPONSE_TAB`. */
+export type MyVotesResponseTab = (typeof MY_VOTES_RESPONSE_TAB)[keyof typeof MY_VOTES_RESPONSE_TAB];
 
 /**
  * Participation summary for one votes-table row

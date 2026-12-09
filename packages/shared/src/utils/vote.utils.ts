@@ -15,6 +15,7 @@ import {
 } from '../constants/poll.constants';
 import { LEGACY_VOTE_TIMEZONE } from '../constants/timezones.constants';
 import {
+  MY_VOTES_RESPONSE_TAB,
   VOTE_MAJORITY_DEFAULT_QUORUM,
   VOTE_MAJORITY_DEFAULT_THRESHOLD,
   VOTE_MAJORITY_NO_QUORUM_LABEL,
@@ -56,6 +57,7 @@ import type {
   MyVoteBallot,
   MyVoteResponse,
   MyVotesQuickFilter,
+  MyVotesResponseTab,
   PollAnswer,
   PollCommentPrompt,
   PollCommentResult,
@@ -78,6 +80,7 @@ import type {
   VoteParticipationVoter,
   VoteParticipationVoterRowView,
   VoterResultsState,
+  VoteStatusCounts,
   VoteVoter,
   VoteVoterChoiceFilterOption,
   VoteVoterChoiceSummary,
@@ -148,6 +151,32 @@ export function canChangeSubmittedBallot({ canChangeVote, allowVoteChange, statu
 export function matchesMyVotesQuickFilter(vote: Vote, filter: MyVotesQuickFilter, nowMs: number): boolean {
   if (filter === 'closing-soon') return isVoteClosingSoon(vote, nowMs);
   return isVoteAwaitingMyBallot(vote);
+}
+
+/** True when a votes-table tab value is a Me-lens personal-response tab rather than a lifecycle status (#6940). */
+export function isMyVotesResponseTab(tab: string | null | undefined): tab is MyVotesResponseTab {
+  return tab === MY_VOTES_RESPONSE_TAB.VOTED || tab === MY_VOTES_RESPONSE_TAB.NOT_VOTED;
+}
+
+/**
+ * True when a My Votes row belongs in a personal-response tab (#6940), whatever its lifecycle status.
+ * @description Voted is a RESPONDED row (abstentions included) and Not Voted an AWAITING_RESPONSE row. An absent
+ * `response_status` means the response is unknown, so the row matches neither tab rather than being shown as Not Voted.
+ */
+export function matchesMyVotesResponseTab(vote: Pick<Vote, 'response_status'>, tab: MyVotesResponseTab): boolean {
+  if (tab === MY_VOTES_RESPONSE_TAB.VOTED) return vote.response_status === VoteResponseStatus.RESPONDED;
+  return vote.response_status === VoteResponseStatus.AWAITING_RESPONSE;
+}
+
+/** Me-lens Voted / Not Voted tab counts (#6940), bucketed with {@link matchesMyVotesResponseTab} so badges equal the tab's rows. */
+export function countVotesByMyResponse(votes: readonly Pick<Vote, 'response_status'>[]): Required<Pick<VoteStatusCounts, 'voted' | 'not_voted'>> {
+  let voted = 0;
+  let notVoted = 0;
+  for (const vote of votes) {
+    if (matchesMyVotesResponseTab(vote, MY_VOTES_RESPONSE_TAB.VOTED)) voted++;
+    else if (matchesMyVotesResponseTab(vote, MY_VOTES_RESPONSE_TAB.NOT_VOTED)) notVoted++;
+  }
+  return { voted, not_voted: notVoted };
 }
 
 /**
