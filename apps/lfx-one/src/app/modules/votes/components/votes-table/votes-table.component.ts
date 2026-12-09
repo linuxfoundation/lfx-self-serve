@@ -730,6 +730,8 @@ export class VotesTableComponent {
 
   private initDisplayedVotes(): Signal<VoteTableRow[]> {
     return computed(() => {
+      // One clock read per evaluation so Recently closed trusts the same past end_times throughout a sort (#6939).
+      const nowMs = Date.now();
       const overrides = this.extendedDeadlines();
       const closed = this.closedVotes();
       const allVotes =
@@ -743,7 +745,7 @@ export class VotesTableComponent {
         // Re-sort only this page with the BFF's comparator so Due/Status match the selected order; membership and cursors stay put.
         if (allVotes === this.votes()) return allVotes.map((vote) => this.toVoteTableRow(vote));
         const sort = this.sort();
-        return allVotes.sort((a, b) => compareVotesBySort(a, b, sort)).map((vote) => this.toVoteTableRow(vote));
+        return allVotes.sort((a, b) => compareVotesBySort(a, b, sort, nowMs)).map((vote) => this.toVoteTableRow(vote));
       }
 
       // For client-side mode (Me lens), apply all filters locally
@@ -771,13 +773,13 @@ export class VotesTableComponent {
 
       const quickFilter = this.quickFilter();
       if (quickFilter) {
-        const nowMs = this.quickFilterNowMs();
-        filtered = filtered.filter((vote) => matchesMyVotesQuickFilter(vote, quickFilter, nowMs));
+        const quickFilterNowMs = this.quickFilterNowMs();
+        filtered = filtered.filter((vote) => matchesMyVotesQuickFilter(vote, quickFilter, quickFilterNowMs));
       }
 
       // Same comparator as the BFF's paged list, so local and server-paged lists agree (#6568). Copy first: `filtered` may still be the input array.
       const sort = this.sort();
-      return [...filtered].sort((a, b) => compareVotesBySort(a, b, sort)).map((vote) => this.toVoteTableRow(vote));
+      return [...filtered].sort((a, b) => compareVotesBySort(a, b, sort, nowMs)).map((vote) => this.toVoteTableRow(vote));
     });
   }
 

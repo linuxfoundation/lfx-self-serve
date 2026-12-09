@@ -906,15 +906,23 @@ export function isVoteSort(value: unknown): value is VoteSort {
  * votes, latest scheduled deadline first. `CLOSING_LATEST`: active and ended votes with a deadline, latest first. Under
  * both, drafts, unrecognized statuses and votes with no parseable `end_time` come last, newest created first, so a
  * vote is never placed by a deadline it doesn't show. `CREATED_NEWEST`/`CREATED_OLDEST` order by `creation_time`.
- * A missing or unparseable `creation_time` always sorts last. There is no `now` dependency, so the order is stable
- * across offset pages; remaining ties break on `uid` by codepoint, as in {@link compareVotesByRecency}.
+ * A missing or unparseable `creation_time` always sorts last.
+ * `RECENTLY_CLOSED` (#6939) orders by actual closure time: ended votes with a trusted closure time first, newest
+ * first — `early_end_time` when present (an unparseable one is untrusted, never replaced by the deadline), otherwise
+ * `end_time` only once it is at or before `nowMs`; then ended votes without a trusted closure time, newest created
+ * first, so no closure date is invented; then active votes with a deadline, soonest first (status decides, so a stale
+ * `early_end_time` on an active row is ignored); then drafts, unrecognized statuses and undated active votes, newest
+ * created first. Only `RECENTLY_CLOSED` reads `nowMs`, so callers capture one value per sort pass to keep the order
+ * consistent; the other sorts have no `now` dependency. Remaining ties break on `uid` by codepoint, as in
+ * {@link compareVotesByRecency}.
  * @param a - First vote
  * @param b - Second vote
  * @param sort - Selected sort
+ * @param nowMs - Epoch ms that decides whether a past `end_time` is a trusted closure time; capture it once per sort
  * @returns Negative when `a` sorts before `b`, positive when after, zero when equivalent
  */
-export function compareVotesBySort(a: Vote, b: Vote, sort: VoteSort): number {
-  const result = compareVotesBySortKey(a, b, sort);
+export function compareVotesBySort(a: Vote, b: Vote, sort: VoteSort, nowMs: number = Date.now()): number {
+  const result = compareVotesBySortKey(a, b, sort, nowMs);
   if (result !== 0) return result;
   // Codepoint, not localeCompare: see compareVotesByRecency.
   if (a.uid === b.uid) return 0;
@@ -922,9 +930,10 @@ export function compareVotesBySort(a: Vote, b: Vote, sort: VoteSort): number {
 }
 
 /** {@link compareVotesBySort} without its uid tiebreak. */
-function compareVotesBySortKey(a: Vote, b: Vote, sort: VoteSort): number {
+function compareVotesBySortKey(a: Vote, b: Vote, sort: VoteSort, nowMs: number): number {
   if (sort === VoteSort.CREATED_NEWEST) return compareVotesByCreationTime(a, b, true);
   if (sort === VoteSort.CREATED_OLDEST) return compareVotesByCreationTime(a, b, false);
+  if (sort === VoteSort.RECENTLY_CLOSED) return compareVotesByActualClosure(a, b, nowMs);
 
   const bucketA = voteClosingSortBucket(a, sort);
   const bucketB = voteClosingSortBucket(b, sort);
@@ -946,6 +955,44 @@ function voteClosingSortBucket(vote: Vote, sort: VoteSort): number {
   if (status === PollStatus.ACTIVE) return 0;
   if (status === PollStatus.ENDED) return sort === VoteSort.CLOSING_SOONEST ? 1 : 0;
   return 2;
+}
+
+/** {@link compareVotesBySort}'s `RECENTLY_CLOSED` order (#6939), without its uid tiebreak. */
+function compareVotesByActualClosure(a: Vote, b: Vote, nowMs: number): number {
+  const closureA = voteActualClosureMs(a, nowMs);
+  const closureB = voteActualClosureMs(b, nowMs);
+  const bucketA = voteRecentlyClosedBucket(a, closureA);
+  const bucketB = voteRecentlyClosedBucket(b, closureB);
+  if (bucketA !== bucketB) return bucketA - bucketB;
+  // Bucket 0: both closure times are trusted, newest first.
+  if (bucketA === 0) return (closureB as number) - (closureA as number);
+  // Bucket 2: both active deadlines parse, soonest first.
+  if (bucketA === 2) return (parseVoteSortTime(a.end_time) as number) - (parseVoteSortTime(b.end_time) as number);
+  // Buckets 1 and 3 have no trustworthy time to compare.
+  return compareVotesByCreationTime(a, b, true);
+}
+
+/**
+ * Recently-closed bucket: 0 for ended votes with a trusted closure time, 1 for ended votes without one, 2 for active
+ * votes with a deadline, 3 for everything else (drafts, unrecognized statuses, undated active votes).
+ */
+function voteRecentlyClosedBucket(vote: Vote, closureMs: number | null): number {
+  const status = normalizePollStatus(vote.status);
+  if (status === PollStatus.ENDED) return closureMs === null ? 1 : 0;
+  if (status === PollStatus.ACTIVE && parseVoteSortTime(vote.end_time) !== null) return 2;
+  return 3;
+}
+
+/**
+ * A vote's trusted actual closure time (#6939): a parseable `early_end_time`, otherwise an `end_time` at or before
+ * `nowMs`. A present but unparseable `early_end_time` returns null rather than falling back to the deadline the vote
+ * never reached, and a future `end_time` (an administrative close) returns null rather than inventing a closure date.
+ * Status is not checked here; callers only trust the result for ended votes.
+ */
+function voteActualClosureMs(vote: Vote, nowMs: number): number | null {
+  if (vote.early_end_time) return parseVoteSortTime(vote.early_end_time);
+  const endMs = parseVoteSortTime(vote.end_time);
+  return endMs !== null && endMs <= nowMs ? endMs : null;
 }
 
 /** `creation_time` order with a missing or unparseable value last in either direction. */

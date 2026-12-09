@@ -537,12 +537,12 @@ describe('VotesDashboardComponent personal summary', () => {
       const count = vi.mocked(service.getVotesCountByProject);
       count.mockClear();
 
-      table['onSortSelect'](VoteSort.CREATED_OLDEST);
+      table['onSortSelect'](VoteSort.RECENTLY_CLOSED);
       await settle();
 
       expect(dashboard['currentFirst']()).toBe(0);
       expect(table.first()).toBe(0);
-      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, ['status:active'], undefined, VoteSort.CREATED_OLDEST);
+      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, ['status:active'], undefined, VoteSort.RECENTLY_CLOSED);
       expect(count).not.toHaveBeenCalled();
       expect(dashboard['totalCountReady']()).toBe(true);
       expect(rows()).toEqual(['first-page']);
@@ -557,7 +557,7 @@ describe('VotesDashboardComponent personal summary', () => {
       table['onStatusTabChange'](PollStatus.ENDED);
       await settle();
 
-      expect(list.mock.calls.map((call) => [call[4], call[6]])).toEqual([[['status:ended'], VoteSort.CLOSING_LATEST]]);
+      expect(list.mock.calls.map((call) => [call[4], call[6]])).toEqual([[['status:ended'], VoteSort.RECENTLY_CLOSED]]);
     });
   });
 

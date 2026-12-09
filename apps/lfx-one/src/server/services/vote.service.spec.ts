@@ -1725,6 +1725,15 @@ describe('VoteService', () => {
         { ...indexRow, vote_uid: 'b-draft', status: 'disabled', end_time: '2099-01-01T00:00:00Z', creation_time: '2025-06-01T00:00:00Z' },
         { ...indexRow, vote_uid: 'c-ended', status: 'ended', end_time: '2025-05-01T00:00:00Z', creation_time: '2025-02-01T00:00:00Z' },
         { ...indexRow, vote_uid: 'd-active-soon', status: 'active', end_time: '2099-02-01T00:00:00Z', creation_time: '2025-03-01T00:00:00Z' },
+        // Closed early (#6939): its deadline is later than c-ended's, but it actually closed before c-ended.
+        {
+          ...indexRow,
+          vote_uid: 'e-ended-early',
+          status: 'ended',
+          end_time: '2025-06-01T00:00:00Z',
+          early_end_time: '2025-04-01T00:00:00Z',
+          creation_time: '2025-04-01T00:00:00Z',
+        },
       ] as IndexedVote[];
 
       afterEach(() => {
@@ -1746,15 +1755,22 @@ describe('VoteService', () => {
           { parent: `project:${PROJECT_UID}`, sort, page_size: '2', page_token: first.page_token },
           { includeProject: false }
         );
-        expect(second.page_token).toBeUndefined();
-        return [...first.data, ...second.data].map((vote) => vote.uid);
+        expect(second.page_token).toBe('offset:4');
+        const third = await service.getVotes(
+          req,
+          { parent: `project:${PROJECT_UID}`, sort, page_size: '2', page_token: second.page_token },
+          { includeProject: false }
+        );
+        expect(third.page_token).toBeUndefined();
+        return [...first.data, ...second.data, ...third.data].map((vote) => vote.uid);
       };
 
       it.each([
-        ['closing_soonest', ['d-active-soon', 'a-active-late', 'c-ended', 'b-draft']],
-        ['closing_latest', ['a-active-late', 'd-active-soon', 'c-ended', 'b-draft']],
-        ['created_newest', ['b-draft', 'd-active-soon', 'c-ended', 'a-active-late']],
-        ['created_oldest', ['a-active-late', 'c-ended', 'd-active-soon', 'b-draft']],
+        ['closing_soonest', ['d-active-soon', 'a-active-late', 'e-ended-early', 'c-ended', 'b-draft']],
+        ['closing_latest', ['a-active-late', 'd-active-soon', 'e-ended-early', 'c-ended', 'b-draft']],
+        ['recently_closed', ['c-ended', 'e-ended-early', 'd-active-soon', 'a-active-late', 'b-draft']],
+        ['created_newest', ['b-draft', 'e-ended-early', 'd-active-soon', 'c-ended', 'a-active-late']],
+        ['created_oldest', ['a-active-late', 'c-ended', 'd-active-soon', 'e-ended-early', 'b-draft']],
       ])('%s orders the full drained set before slicing pages', async (sort, expected) => {
         expect(await readAllPages(sort)).toEqual(expected);
       });
@@ -1766,7 +1782,7 @@ describe('VoteService', () => {
         const result = await service.getVotes(req, { parent: `project:${PROJECT_UID}` }, { includeProject: false });
 
         // Active first by creation_time desc, then the rest by creation_time desc.
-        expect(result.data.map((vote) => vote.uid)).toEqual(['d-active-soon', 'a-active-late', 'b-draft', 'c-ended']);
+        expect(result.data.map((vote) => vote.uid)).toEqual(['d-active-soon', 'a-active-late', 'b-draft', 'e-ended-early', 'c-ended']);
       });
 
       it('never forwards sort upstream', async () => {

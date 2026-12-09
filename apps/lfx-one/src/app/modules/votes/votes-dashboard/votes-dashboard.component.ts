@@ -716,7 +716,10 @@ export class VotesDashboardComponent {
             // Reorder only this page; keep indexed page membership/cursors and first-page insertion intact.
             map((votes) => {
               const sort = filterState.sort;
-              return sort ? [...votes].sort((a, b) => compareVotesBySort(a, b, sort)) : votes;
+              if (!sort) return votes;
+              // One clock read per page so Recently closed trusts the same past end_times throughout the sort (#6939).
+              const nowMs = Date.now();
+              return [...votes].sort((a, b) => compareVotesBySort(a, b, sort, nowMs));
             }),
             catchError(() => {
               this.loading.set(false);

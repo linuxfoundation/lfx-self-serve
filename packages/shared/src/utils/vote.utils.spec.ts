@@ -2572,6 +2572,62 @@ describe('compareVotesBySort', () => {
     expect(order(votes, VoteSort.CLOSING_SOONEST)).toEqual(['closed-later', 'closed-early']);
   });
 
+  describe('Recently closed (#6939)', () => {
+    const now = Date.parse('2025-06-15T00:00:00Z');
+    const recent = (votes: Vote[], nowMs = now): string[] =>
+      [...votes].sort((a, b) => compareVotesBySort(a, b, VoteSort.RECENTLY_CLOSED, nowMs)).map((vote) => vote.uid);
+
+    // Deliberately shuffled; every recently-closed bucket appears.
+    const closures = [
+      sortVote('draft', { status: PollStatus.DISABLED, end_time: '2025-01-01T00:00:00Z', creation_time: '2025-05-20T00:00:00Z' }),
+      sortVote('active-late', { end_time: '2025-08-01T00:00:00Z' }),
+      sortVote('on-schedule-old', { status: PollStatus.ENDED, end_time: '2025-03-01T00:00:00Z' }),
+      sortVote('admin-closed', { status: PollStatus.ENDED, end_time: '2025-09-01T00:00:00Z', creation_time: '2025-04-01T00:00:00Z' }),
+      sortVote('closed-early', { status: 'ENDED' as PollStatus, end_time: '2025-07-01T00:00:00Z', early_end_time: '2025-06-10T00:00:00Z' }),
+      sortVote('active-stale-stamp', { end_time: '2025-06-20T00:00:00Z', early_end_time: '2025-06-14T00:00:00Z' }),
+      sortVote('on-schedule-recent', { status: PollStatus.ENDED, end_time: '2025-06-01T00:00:00Z' }),
+      sortVote('invalid-stamp', {
+        status: PollStatus.ENDED,
+        end_time: '2025-06-12T00:00:00Z',
+        early_end_time: 'garbage',
+        creation_time: '2025-02-01T00:00:00Z',
+      }),
+      sortVote('active-undated', { end_time: '', creation_time: '2025-05-10T00:00:00Z' }),
+      sortVote('unknown-status', { status: 'archived' as PollStatus, creation_time: '2025-05-15T00:00:00Z' }),
+      sortVote('ended-undated', { status: PollStatus.ENDED, end_time: 'not-a-date', creation_time: '2025-01-01T00:00:00Z' }),
+    ];
+
+    it('orders trusted closures newest first, then untrusted ended, then active soonest, then drafts/undated newest created', () => {
+      expect(recent(closures)).toEqual([
+        // Trusted: early_end_time beats a later deadline that closed after it; on-schedule closures by end_time.
+        'closed-early',
+        'on-schedule-recent',
+        'on-schedule-old',
+        // Untrusted ended (future end_time, unparseable early_end_time, no dates): newest created first.
+        'admin-closed',
+        'invalid-stamp',
+        'ended-undated',
+        // Active with a deadline, soonest first; a stale early_end_time is ignored.
+        'active-stale-stamp',
+        'active-late',
+        // Drafts, unrecognized statuses and undated active votes: newest created first.
+        'draft',
+        'unknown-status',
+        'active-undated',
+      ]);
+    });
+
+    it('trusts an end_time exactly at nowMs and not one a millisecond later', () => {
+      const votes = [
+        sortVote('closed-at-now', { status: PollStatus.ENDED, end_time: '2025-06-15T00:00:00Z', creation_time: '2025-01-01T00:00:00Z' }),
+        sortVote('older-trusted', { status: PollStatus.ENDED, end_time: '2025-06-01T00:00:00Z', creation_time: '2025-05-01T00:00:00Z' }),
+      ];
+
+      expect(recent(votes, now)).toEqual(['closed-at-now', 'older-trusted']);
+      expect(recent(votes, now - 1)).toEqual(['older-trusted', 'closed-at-now']);
+    });
+  });
+
   const created = [
     sortVote('middle', { creation_time: '2025-05-15T00:00:00Z' }),
     sortVote('missing', { creation_time: undefined }),

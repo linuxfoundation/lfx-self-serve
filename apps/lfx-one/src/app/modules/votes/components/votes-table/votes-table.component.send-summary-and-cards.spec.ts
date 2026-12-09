@@ -438,7 +438,7 @@ describe('VotesTableComponent — Sort menu (#6568)', () => {
     it.each([
       ['all', 'Closing soonest'],
       [PollStatus.ACTIVE, 'Closing soonest'],
-      [PollStatus.ENDED, 'Closing latest'],
+      [PollStatus.ENDED, 'Recently closed'],
       [PollStatus.DISABLED, 'Newest created'],
     ])('opens the %s tab on its default sort, %s, and emits it', async (statusTab, label) => {
       await create(statusTab);
@@ -456,6 +456,15 @@ describe('VotesTableComponent — Sort menu (#6568)', () => {
       expect(announce).toHaveBeenCalledWith('Votes sorted by Oldest created', 'polite');
     });
 
+    it('emits Recently closed through filtersChange (#6939)', async () => {
+      await create(PollStatus.ACTIVE);
+      table['onSortSelect'](VoteSort.RECENTLY_CLOSED);
+      await settle();
+
+      expect(emitted.at(-1)).toEqual(expect.objectContaining({ status: PollStatus.ACTIVE, sort: VoteSort.RECENTLY_CLOSED }));
+      expect(announce).toHaveBeenCalledWith('Votes sorted by Recently closed', 'polite');
+    });
+
     it('resets to the new tab default on a tab click or a host model write, in one emission with the new status', async () => {
       await create(PollStatus.ACTIVE);
       table['onSortSelect'](VoteSort.CREATED_NEWEST);
@@ -464,8 +473,8 @@ describe('VotesTableComponent — Sort menu (#6568)', () => {
 
       table['onStatusTabChange'](PollStatus.ENDED);
       await settle();
-      expect(table['sortLabel']()).toBe('Closing latest');
-      expect(emitted).toEqual([expect.objectContaining({ status: PollStatus.ENDED, sort: VoteSort.CLOSING_LATEST })]);
+      expect(table['sortLabel']()).toBe('Recently closed');
+      expect(emitted).toEqual([expect.objectContaining({ status: PollStatus.ENDED, sort: VoteSort.RECENTLY_CLOSED })]);
 
       table['onSortSelect'](VoteSort.CREATED_OLDEST);
       await settle();
@@ -490,6 +499,7 @@ describe('VotesTableComponent — Sort menu (#6568)', () => {
     it.each([
       [VoteSort.CLOSING_SOONEST, ['soon', 'late', 'ended', 'undated', 'draft']],
       [VoteSort.CLOSING_LATEST, ['late', 'soon', 'ended', 'undated', 'draft']],
+      [VoteSort.RECENTLY_CLOSED, ['ended', 'soon', 'late', 'undated', 'draft']],
       [VoteSort.CREATED_NEWEST, ['undated', 'draft', 'soon', 'late', 'ended']],
       [VoteSort.CREATED_OLDEST, ['ended', 'late', 'soon', 'draft', 'undated']],
     ])('orders client-side rows by %s, with drafts and undated votes last under closing sorts', async (sort, expected) => {
@@ -528,6 +538,21 @@ describe('VotesTableComponent — Sort menu (#6568)', () => {
       expect(order()).toEqual(['soon', 'late', 'ended']);
       // The page itself is never reordered.
       expect(page.map((row) => row.uid)).toEqual(['soon', 'late', 'ended']);
+    });
+
+    it('moves a just-closed row to the top of a lazy Recently closed page (#6939)', async () => {
+      vi.setSystemTime(new Date('2026-10-12T00:00:00Z'));
+      const page = [SORT_VOTES[1], SORT_VOTES[4], SORT_VOTES[2]]; // ended, soon, late: the server's Recently closed page
+      await create('all');
+      fixture.componentRef.setInput('lazy', true);
+      table['onSortSelect'](VoteSort.RECENTLY_CLOSED);
+      fixture.componentRef.setInput('votes', page);
+      await settle();
+      expect(order()).toEqual(['ended', 'soon', 'late']);
+
+      table['closedVotes'].set(new Map([['late', { status: PollStatus.ENDED, early_end_time: '2026-10-12T00:00:00Z' }]]));
+      await settle();
+      expect(order()).toEqual(['late', 'ended', 'soon']);
     });
   });
 
@@ -581,6 +606,25 @@ describe('VotesTableComponent — Sort menu (#6568)', () => {
       expect(trigger().getAttribute('aria-label')).toBe('Sort: Newest created, sort votes');
       expect(trigger().getAttribute('aria-expanded')).toBe('false');
       expect(announce).toHaveBeenCalledWith('Votes sorted by Newest created', 'polite');
+    });
+
+    it('lists every sort option in menu order, with Recently closed selectable and check-marked (#6939)', async () => {
+      trigger().click();
+      await settle();
+
+      const values = Array.from(document.body.querySelectorAll<HTMLElement>('[data-testid^="votes-sort-option-"]')).map((el) =>
+        el.getAttribute('data-testid')!.replace('votes-sort-option-', '')
+      );
+      expect(values).toEqual([VoteSort.CLOSING_SOONEST, VoteSort.CLOSING_LATEST, VoteSort.RECENTLY_CLOSED, VoteSort.CREATED_NEWEST, VoteSort.CREATED_OLDEST]);
+
+      option(VoteSort.RECENTLY_CLOSED)!.click();
+      await settle();
+      expect(trigger().getAttribute('aria-label')).toBe('Sort: Recently closed, sort votes');
+
+      trigger().click();
+      await settle();
+      expect(option(VoteSort.RECENTLY_CLOSED)!.closest('li')?.getAttribute('aria-label')).toBe('Recently closed, selected');
+      expect(option(VoteSort.RECENTLY_CLOSED)!.querySelector('.fa-check')).not.toBeNull();
     });
 
     it('keeps the Due header plain text, not a second sort control', () => {
