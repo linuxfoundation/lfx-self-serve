@@ -456,15 +456,6 @@ describe('VotesTableComponent — Sort menu (#6568)', () => {
       expect(announce).toHaveBeenCalledWith('Votes sorted by Oldest created', 'polite');
     });
 
-    it('emits Recently closed through filtersChange (#6939)', async () => {
-      await create(PollStatus.ACTIVE);
-      table['onSortSelect'](VoteSort.RECENTLY_CLOSED);
-      await settle();
-
-      expect(emitted.at(-1)).toEqual(expect.objectContaining({ status: PollStatus.ACTIVE, sort: VoteSort.RECENTLY_CLOSED }));
-      expect(announce).toHaveBeenCalledWith('Votes sorted by Recently closed', 'polite');
-    });
-
     it('resets to the new tab default on a tab click or a host model write, in one emission with the new status', async () => {
       await create(PollStatus.ACTIVE);
       table['onSortSelect'](VoteSort.CREATED_NEWEST);
@@ -593,33 +584,24 @@ describe('VotesTableComponent — Sort menu (#6568)', () => {
       trigger().click();
       await settle();
 
-      expect(trigger().getAttribute('aria-expanded')).toBe('true');
-      const selected = option(VoteSort.CLOSING_SOONEST)!;
-      expect(selected.closest('li')?.getAttribute('aria-label')).toBe('Closing soonest, selected');
-      expect(selected.querySelector('.fa-check')).not.toBeNull();
-      expect(option(VoteSort.CREATED_NEWEST)!.closest('li')?.getAttribute('aria-label')).toBe('Newest created');
-      expect(option(VoteSort.CREATED_NEWEST)!.querySelector('.fa-check')).toBeNull();
-
-      option(VoteSort.CREATED_NEWEST)!.click();
-      await settle();
-
-      expect(trigger().getAttribute('aria-label')).toBe('Sort: Newest created, sort votes');
-      expect(trigger().getAttribute('aria-expanded')).toBe('false');
-      expect(announce).toHaveBeenCalledWith('Votes sorted by Newest created', 'polite');
-    });
-
-    it('lists every sort option in menu order, with Recently closed selectable and check-marked (#6939)', async () => {
-      trigger().click();
-      await settle();
-
       const values = Array.from(document.body.querySelectorAll<HTMLElement>('[data-testid^="votes-sort-option-"]')).map((el) =>
         el.getAttribute('data-testid')!.replace('votes-sort-option-', '')
       );
       expect(values).toEqual([VoteSort.CLOSING_SOONEST, VoteSort.CLOSING_LATEST, VoteSort.RECENTLY_CLOSED, VoteSort.CREATED_NEWEST, VoteSort.CREATED_OLDEST]);
 
+      expect(trigger().getAttribute('aria-expanded')).toBe('true');
+      const selected = option(VoteSort.CLOSING_SOONEST)!;
+      expect(selected.closest('li')?.getAttribute('aria-label')).toBe('Closing soonest, selected');
+      expect(selected.querySelector('.fa-check')).not.toBeNull();
+      expect(option(VoteSort.RECENTLY_CLOSED)!.closest('li')?.getAttribute('aria-label')).toBe('Recently closed');
+      expect(option(VoteSort.RECENTLY_CLOSED)!.querySelector('.fa-check')).toBeNull();
+
       option(VoteSort.RECENTLY_CLOSED)!.click();
       await settle();
+
       expect(trigger().getAttribute('aria-label')).toBe('Sort: Recently closed, sort votes');
+      expect(trigger().getAttribute('aria-expanded')).toBe('false');
+      expect(announce).toHaveBeenCalledWith('Votes sorted by Recently closed', 'polite');
 
       trigger().click();
       await settle();

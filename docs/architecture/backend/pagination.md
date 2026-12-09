@@ -85,8 +85,10 @@ The `page_token` from the query service passes through unchanged.
 > `recently_closed`, `created_newest`, or `created_oldest`; invalid values are rejected before
 > upstream work and the key is never forwarded to the query service. A supplied key uses shared
 > `compareVotesBySort`; `recently_closed` prefers `early_end_time` and trusts a past `end_time`
-> against the request's single `now`, so every page of one request sees the same cutoff;
-> omitting it preserves `compareVotesByRecency` (active first, then `creation_time` descending).
+> against one `now` per request, so all comparisons within that request use the same cutoff.
+> The cutoff advances between page requests: an ended vote without `early_end_time` whose
+> `end_time` passes between page loads can shift across `offset:` pages. Omitting `sort` preserves
+> `compareVotesByRecency` (active first, then `creation_time` descending).
 > Project/Foundation dashboards supply the selected sort and reapply it after optimistic carrier
 > overlays, and the table reapplies it after its confirmed deadline-extension and close overlays,
 > without changing indexed page membership or cursors. Missing recently-created rows
