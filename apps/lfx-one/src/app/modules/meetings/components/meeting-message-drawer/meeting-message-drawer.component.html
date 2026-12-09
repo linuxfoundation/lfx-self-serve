@@ -4,6 +4,8 @@
 <!-- Mask clicks and PrimeNG's own Escape are off: a draft must not vanish without asking (requestClose). Escape is
      handled on the drawer's sections instead, and stops there so the guest list drawer underneath stays open. The
      sections take tabindex="-1" so a click on plain text inside them keeps focus, and so Escape, in the drawer. -->
+<!-- data-dd-privacy="mask" on each section: Session Replay records with privacy "allow", and the draft, guest names and the
+     organizer's email are private. data-dd-action-name gives clicks fixed names, since RUM names actions from text. -->
 <p-drawer
   [visible]="visible()"
   (visibleChange)="onVisibleChange($event)"
@@ -17,7 +19,12 @@
   styleClass="xl:w-[45%] lg:w-[55%] md:w-[70%] sm:w-[90%] w-full"
   data-testid="meeting-message-drawer">
   <ng-template #header>
-    <div tabindex="-1" class="flex w-full items-start justify-between gap-4 outline-none" (keydown.escape)="onEscape($event)">
+    <div
+      tabindex="-1"
+      class="flex w-full items-start justify-between gap-4 outline-none"
+      data-dd-privacy="mask"
+      data-dd-action-name="Message guests header"
+      (keydown.escape)="onEscape($event)">
       <div class="flex min-w-0 flex-1 flex-col gap-1">
         <h2 #heading tabindex="-1" class="text-lg font-semibold text-gray-900 outline-none" [id]="'meeting-message-title-' + meeting().id">Message guests</h2>
         <p class="break-words text-sm text-gray-500" data-testid="meeting-message-meeting-title">{{ meeting().title }}</p>
@@ -34,11 +41,15 @@
   </ng-template>
 
   <ng-template #content>
-    <div tabindex="-1" class="flex flex-col gap-5 pb-2 outline-none" (keydown.escape)="onEscape($event)">
+    <div
+      tabindex="-1"
+      class="flex flex-col gap-5 pb-2 outline-none"
+      data-dd-privacy="mask"
+      data-dd-action-name="Message guests draft"
+      (keydown.escape)="onEscape($event)">
       <div class="flex flex-col gap-5" data-testid="meeting-message-edit">
         <lfx-meeting-message-audience
           [meeting]="meeting()"
-          [occurrence]="occurrence()"
           [active]="visible()"
           [selectedUids]="selectedUids()"
           [disabled]="sending()"
@@ -90,7 +101,12 @@
   </ng-template>
 
   <ng-template #footer>
-    <div tabindex="-1" class="flex flex-col gap-2 outline-none" (keydown.escape)="onEscape($event)">
+    <div
+      tabindex="-1"
+      class="flex flex-col gap-2 outline-none"
+      data-dd-privacy="mask"
+      data-dd-action-name="Message guests footer"
+      (keydown.escape)="onEscape($event)">
       <!-- Wraps on narrow screens: the note takes its own row above the buttons. -->
       <div class="flex flex-wrap items-center justify-end gap-3">
         <p class="flex min-w-0 flex-[1_1_240px] items-start gap-1.5 text-xs text-gray-500 [overflow-wrap:anywhere]" data-testid="meeting-message-note">

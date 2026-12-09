@@ -1158,7 +1158,7 @@ export class MeetingJoinComponent implements OnInit {
     return computed(() => {
       const meeting = this.meeting();
       return (
-        this.authenticated() && !!meeting && !this.loadedViaPastMeetingId() && canMessageMeetingGuests(meeting, this.currentOccurrence(), this.isPastMeeting())
+        this.authenticated() && !!meeting && !this.loadedViaPastMeetingId() && canMessageMeetingGuests(meeting, this.currentOccurrence(), !this.isPastMeeting())
       );
     });
   }

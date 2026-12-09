@@ -17,6 +17,7 @@ import type { Meeting, MeetingOccurrence, MeetingRegistrant } from '../interface
 import type {
   MeetingMessageAudience,
   MeetingMessageFailedRecipient,
+  MeetingMessageResponseOptions,
   ResendMeetingInvitesResponse,
   SendMeetingMessageResponse,
 } from '../interfaces/meeting-message.interface';
@@ -37,15 +38,15 @@ export function formatMeetingGuestCount(count: number, noun = 'guest'): string {
 
 /**
  * Whether the viewer may message or bulk-resend to a meeting's guests (#6840): organizers of an
- * upcoming meeting whose shown date is not cancelled.
+ * `upcoming` meeting whose shown date is not cancelled. Without an occurrence (a list payload that
+ * omits them), the date the card resolves from `next_occurrence_start_time` is checked instead.
  */
-export function canMessageMeetingGuests(
-  meeting: Pick<Meeting, 'organizer' | 'cancelled_occurrences'>,
-  occurrence: MeetingOccurrence | null,
-  isPast: boolean
-): boolean {
-  if (!meeting.organizer || isPast) return false;
-  return !occurrence || !isMeetingOccurrenceCancelled(occurrence, meeting.cancelled_occurrences);
+export function canMessageMeetingGuests(meeting: Meeting, occurrence: MeetingOccurrence | null, upcoming: boolean): boolean {
+  if (meeting.organizer !== true || !upcoming) return false;
+  if (occurrence) return !isMeetingOccurrenceCancelled(occurrence, meeting.cancelled_occurrences);
+  if (!meeting.recurrence) return true;
+  const shownId = resolveShownOccurrenceId(meeting, null);
+  return !shownId || !(meeting.cancelled_occurrences ?? []).some((id) => isSameOccurrenceId(id, shownId));
 }
 
 /** "Mon, Dec 7 · 1:00 PM" in `timeZone`, the viewer's own zone when omitted. Empty for an invalid start. */
@@ -123,11 +124,15 @@ export function buildMeetingMessageSubject(title: string, startTime: string, tim
   return `${shortTitle}${suffix}`;
 }
 
-/** Each response group with the number of email addresses it reaches on the date. */
-export function getMeetingMessageResponseGroups(registrants: readonly MeetingRegistrant[], occurrenceId: string | null): MeetingMessageResponseGroup[] {
+/** Each response group with the number of email addresses it reaches on the date, responses read as the server reads them. */
+export function getMeetingMessageResponseGroups(
+  registrants: readonly MeetingRegistrant[],
+  occurrenceId: string | null,
+  options?: MeetingMessageResponseOptions
+): MeetingMessageResponseGroup[] {
   return MEETING_MESSAGE_RESPONSE_GROUPS.map((group) => ({
     ...group,
-    count: countMeetingMessageRecipients(registrants, { ...MEETING_MESSAGE_EMPTY_AUDIENCE, responses: [group.value] }, occurrenceId),
+    count: countMeetingMessageRecipients(registrants, { ...MEETING_MESSAGE_EMPTY_AUDIENCE, responses: [group.value] }, occurrenceId, options),
   }));
 }
 
@@ -160,9 +165,10 @@ export function getMeetingMessageCommitteeGroups(
 export function countMeetingMessageMissingEmail(
   registrants: readonly MeetingRegistrant[],
   audience: MeetingMessageAudience,
-  occurrenceId: string | null
+  occurrenceId: string | null,
+  options?: MeetingMessageResponseOptions
 ): number {
-  return groupMeetingMessageRecipientsByEmail(selectMeetingMessageRecipients(registrants, audience, occurrenceId), occurrenceId).missingEmail.length;
+  return groupMeetingMessageRecipientsByEmail(selectMeetingMessageRecipients(registrants, audience, occurrenceId, options), occurrenceId).missingEmail.length;
 }
 
 /** "All guests", or the chosen groups, e.g. "Accepted, Maybe · TSC · 3 selected guests". */
@@ -180,41 +186,56 @@ export function describeMeetingMessageAudience(audience: MeetingMessageAudience,
 /** "Ana Lima, Bo Chen, Cy Diaz +2 more". */
 function formatFailedNames(failed: readonly MeetingMessageFailedRecipient[], total: number): string {
   const names = failed.slice(0, MEETING_MESSAGE_FAILED_NAMES_SHOWN).map((recipient) => recipient.name);
+  if (!names.length) return '';
   const more = Math.max(total, failed.length) - names.length;
-  return names.length ? `${names.join(', ')}${more > 0 ? ` +${more} more` : ''}` : '';
+  const suffix = more > 0 ? ` +${more} more` : '';
+  return `${names.join(', ')}${suffix}`;
+}
+
+/** " 1 guest without an email address was skipped.", or '' when none was. */
+function formatSkipped(skipped: number): string {
+  if (skipped === 0) return '';
+  const verb = skipped === 1 ? 'was' : 'were';
+  return ` ${formatMeetingGuestCount(skipped)} without an email address ${verb} skipped.`;
+}
+
+/** "3 couldn't be sent: Ana Lima, Bo Chen." */
+function formatFailed(count: number, failed: readonly MeetingMessageFailedRecipient[], verb: string): string {
+  const names = formatFailedNames(failed, count);
+  const list = names ? `: ${names}` : '';
+  return `${count} couldn't be ${verb}${list}.`;
 }
 
 /** The toast for a guest message the server answered with counts (at least one email may have gone out). */
 export function getMeetingMessageSendToast(response: SendMeetingMessageResponse): MeetingMessageResultToast {
   const attempted = response.total - response.skipped;
-  const skipped =
-    response.skipped > 0 ? ` ${formatMeetingGuestCount(response.skipped)} without an email address ${response.skipped === 1 ? 'was' : 'were'} skipped.` : '';
+  const filtered = response.filtered;
+  const skipped = formatSkipped(response.skipped);
 
-  if (response.failed === 0 && response.uncertain === 0) {
+  if (response.failed === 0 && response.uncertain === 0 && filtered === 0) {
     return { severity: 'success', summary: 'Message sent', detail: `Message sent to ${formatMeetingGuestCount(response.sent)}.${skipped}` };
   }
 
   const details: string[] = [];
-  if (response.failed > 0) {
-    const names = formatFailedNames(response.failed_recipients, response.failed);
-    details.push(`${response.failed} couldn't be sent${names ? `: ${names}` : ''}.`);
-  }
-  if (response.uncertain > 0) {
-    details.push(`${response.uncertain} may not have been delivered.`);
-  }
+  if (response.failed > 0) details.push(formatFailed(response.failed, response.failed_recipients, 'sent'));
+  if (response.uncertain > 0) details.push(`${response.uncertain} may not have been delivered.`);
+  if (filtered > 0) details.push(`${filtered} ${filtered === 1 ? 'was' : 'were'} held back by the email service and not delivered.`);
   return { severity: 'warn', summary: `Sent to ${response.sent} of ${formatMeetingGuestCount(attempted)}`, detail: `${details.join(' ')}${skipped}` };
 }
 
 /** The toast for a bulk invite resend the server answered with counts. */
 export function getMeetingInviteResendToast(response: ResendMeetingInvitesResponse): MeetingMessageResultToast {
-  if (response.failed === 0) {
+  const uncertain = response.uncertain;
+  if (response.failed === 0 && uncertain === 0) {
     return { severity: 'success', summary: 'Invites resent', detail: `Invite resent to ${formatMeetingGuestCount(response.sent)}.` };
   }
-  const names = formatFailedNames(response.failed_recipients, response.failed);
+  const details: string[] = [];
+  if (response.failed > 0) details.push(formatFailed(response.failed, response.failed_recipients, 'resent'));
+  if (uncertain > 0) details.push(`${uncertain} may not have been resent. Check with those guests before resending.`);
   return {
     severity: 'warn',
     summary: `Resent to ${response.sent} of ${formatMeetingGuestCount(response.total)}`,
-    detail: `${response.failed} couldn't be resent${names ? `: ${names}` : ''}.`,
+    detail: details.join(' '),
   };
 }
 

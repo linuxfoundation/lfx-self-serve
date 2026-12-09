@@ -271,7 +271,9 @@ export class MeetingCardComponent implements OnInit {
     () => this.showAttachmentScopes() && canScopeAttachmentToOccurrence(this.meeting() as Meeting, this.occurrence())
   );
   /** Organizers can message the guests of an upcoming meeting whose shown date is not cancelled (#6840). */
-  public readonly canMessageGuests: Signal<boolean> = computed(() => canMessageMeetingGuests(this.meeting() as Meeting, this.occurrence(), this.pastMeeting()));
+  public readonly canMessageGuests: Signal<boolean> = computed(() =>
+    canMessageMeetingGuests(this.meeting() as Meeting, this.occurrence(), !this.pastMeeting())
+  );
   public readonly messageDrawerVisible: WritableSignal<boolean> = signal(false);
   public readonly resendDialogVisible: WritableSignal<boolean> = signal(false);
   private readonly resendMenu = viewChild<MenuComponent>('resendMenu');

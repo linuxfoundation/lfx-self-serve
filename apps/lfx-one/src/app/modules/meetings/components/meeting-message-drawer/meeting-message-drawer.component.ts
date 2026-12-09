@@ -83,6 +83,8 @@ export class MeetingMessageDrawerComponent {
   public readonly occurrenceId = signal<string | null>(null);
   public readonly audience = signal<MeetingMessageAudience>(MEETING_MESSAGE_EMPTY_AUDIENCE);
   public readonly sending = signal(false);
+  /** Bumped on each opening, so a reply to a send from an earlier opening never touches the new draft. */
+  private draftGeneration = 0;
   protected readonly subjectMaxLength = MEETING_MESSAGE_SUBJECT_MAX_LENGTH;
   protected readonly toolbarButtons = MEETING_MESSAGE_EDITOR_TOOLBAR_BUTTONS;
   private readonly audiencePicker = viewChild(MeetingMessageAudienceComponent);
@@ -185,6 +187,10 @@ export class MeetingMessageDrawerComponent {
   }
 
   private startDraft(): void {
+    // The host can close the drawer while a send is in flight (moving to another meeting); its reply no longer owns the form.
+    this.draftGeneration += 1;
+    this.sending.set(false);
+    this.form.enable({ emitEvent: false });
     const options = getMeetingMessageOccurrenceOptions(this.meeting(), undefined, undefined, this.occurrence());
     const selected = this.selectedUids();
     this.occurrenceId.set(resolveMeetingMessageOccurrence(options, this.occurrence()?.occurrence_id)?.value ?? null);
@@ -211,17 +217,26 @@ export class MeetingMessageDrawerComponent {
   /** The fields lock while sending: the request already holds their values, so later edits would be lost. */
   private send(): void {
     const request = this.buildRequest();
+    const generation = this.draftGeneration;
+    // The result toast always shows, so the organizer learns the outcome; only the current opening's form is unlocked or closed.
+    const settle = (): boolean => {
+      if (generation !== this.draftGeneration) return false;
+      this.sending.set(false);
+      this.form.enable({ emitEvent: false });
+      return true;
+    };
     this.sending.set(true);
     this.form.disable({ emitEvent: false });
     this.meetingService.sendMeetingMessage(this.meeting().id, request).subscribe({
       next: (response) => {
-        this.sending.set(false);
-        this.form.enable({ emitEvent: false });
-        this.onSent(response);
+        if (settle()) {
+          this.onSent(response);
+        } else {
+          this.messageService.add({ ...getMeetingMessageSendToast(response), life: 8000 });
+        }
       },
       error: (error: unknown) => {
-        this.sending.set(false);
-        this.form.enable({ emitEvent: false });
+        settle();
         const http = error instanceof HttpErrorResponse ? error : null;
         const status = http?.status ?? 0;
         this.messageService.add({

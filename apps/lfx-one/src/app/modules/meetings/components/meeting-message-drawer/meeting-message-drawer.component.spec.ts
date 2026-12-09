@@ -23,7 +23,7 @@ class MessageDrawerStateComponent extends MeetingMessageDrawerComponent {
 }
 
 const MEETING = { id: 'm-1', title: 'Sync', start_time: '2099-01-01T13:00:00Z', duration: 60, timezone: 'UTC', organizer: true } as unknown as Meeting;
-const SENT: SendMeetingMessageResponse = { total: 3, sent: 3, failed: 0, uncertain: 0, skipped: 0, failed_recipients: [] };
+const SENT: SendMeetingMessageResponse = { total: 3, sent: 3, failed: 0, uncertain: 0, skipped: 0, filtered: 0, failed_recipients: [] };
 
 async function mount(options: { selectedUids?: string[]; send?: ReturnType<typeof vi.fn> } = {}) {
   const sendMeetingMessage = options.send ?? vi.fn().mockReturnValue(of(SENT));
@@ -178,6 +178,28 @@ describe('MeetingMessageDrawerComponent', () => {
     expect(component.form.disabled).toBe(true);
     reply.error(new HttpErrorResponse({ status: 429 }));
     expect(component.form.enabled).toBe(true);
+  });
+
+  it('lets a reply to a send from an earlier opening report its outcome without touching the new draft', async () => {
+    const reply = new Subject<SendMeetingMessageResponse>();
+    const { fixture, component, add, sent } = await mount({ send: vi.fn().mockReturnValue(reply) });
+    component.form.controls.body.setValue('<p>Hi</p>');
+    component.onSendClick();
+
+    // The host moves to another meeting mid-send, then the organizer starts a new draft.
+    component.visible.set(false);
+    fixture.detectChanges();
+    component.visible.set(true);
+    fixture.detectChanges();
+    expect(component.form.enabled).toBe(true);
+    expect(component.sending()).toBe(false);
+    component.form.controls.body.setValue('<p>New draft</p>');
+
+    reply.next(SENT);
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Message sent' }));
+    expect(sent).not.toHaveBeenCalled();
+    expect(component.visible()).toBe(true);
+    expect(component.form.controls.body.value).toBe('<p>New draft</p>');
   });
 
   it('warns that the outcome is unknown when the connection drops, instead of saying nothing was sent', async () => {

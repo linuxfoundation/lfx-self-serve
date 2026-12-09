@@ -31,9 +31,12 @@
 
   <p-popover #panel appendTo="body" styleClass="meeting-message-audience-popover" (onHide)="onPanelHide()">
     <ng-template #content>
+      <!-- Appended to body, outside the drawer's mask: group and committee names stay out of Session Replay here too. -->
       <div
         [id]="panelId()"
         class="flex max-h-[min(420px,60vh)] w-[min(320px,calc(100vw-2rem))] flex-col gap-4 overflow-y-auto"
+        data-dd-privacy="mask"
+        data-dd-action-name="Message audience option"
         role="group"
         aria-label="Choose guests"
         data-testid="meeting-message-audience-panel">

@@ -56,6 +56,8 @@ export class MeetingResendInvitesDialogComponent {
   public readonly occurrenceId = signal<string | null>(null);
   public readonly audience = signal<MeetingMessageAudience>(MEETING_MESSAGE_EMPTY_AUDIENCE);
   public readonly sending = signal(false);
+  /** Bumped on each opening, so a reply to a resend from an earlier opening never closes the new one. */
+  private generation = 0;
   private readonly audiencePicker = viewChild(MeetingMessageAudienceComponent);
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
 
@@ -83,16 +85,23 @@ export class MeetingResendInvitesDialogComponent {
 
   public onResend(): void {
     if (!this.canSend()) return;
+    const generation = this.generation;
+    // The result toast always shows; only the current opening is unlocked or closed.
+    const settle = (): boolean => {
+      if (generation !== this.generation) return false;
+      this.sending.set(false);
+      return true;
+    };
     this.sending.set(true);
     this.meetingService.resendMeetingInvites(this.meeting().id, { occurrence_id: this.occurrenceId(), audience: this.audience() }).subscribe({
       next: (response: ResendMeetingInvitesResponse) => {
-        this.sending.set(false);
         this.messageService.add({ ...getMeetingInviteResendToast(response), life: 8000 });
+        if (!settle()) return;
         this.resent.emit();
         this.visible.set(false);
       },
       error: (error: unknown) => {
-        this.sending.set(false);
+        settle();
         const http = error instanceof HttpErrorResponse ? error : null;
         const status = http?.status ?? 0;
         this.messageService.add({
@@ -127,6 +136,9 @@ export class MeetingResendInvitesDialogComponent {
 
   // === Private Methods ===
   private reset(): void {
+    // The host can close the dialog while a resend is in flight (moving to another meeting); its reply no longer owns this opening.
+    this.generation += 1;
+    this.sending.set(false);
     const options = getMeetingMessageOccurrenceOptions(this.meeting(), undefined, undefined, this.occurrence());
     const selected = this.selectedUids();
     this.occurrenceId.set(resolveMeetingMessageOccurrence(options, this.occurrence()?.occurrence_id)?.value ?? null);

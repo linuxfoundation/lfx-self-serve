@@ -80,13 +80,20 @@ const ROSTER: MeetingRegistrant[] = [
 describe('canMessageMeetingGuests', () => {
   const cancelled = occurrence('1', '2030-01-01T00:00:00Z', { status: 'cancel' });
   it.each([
-    [{ organizer: true }, null, false, true],
-    [{ organizer: false }, null, false, false],
-    [{ organizer: true }, null, true, false],
-    [{ organizer: true }, cancelled, false, false],
-    [{ organizer: true, cancelled_occurrences: ['2'] }, occurrence('2', '2030-01-01T00:00:00Z'), false, false],
-  ])('%o, %o, past %s -> %s', (meeting, occ, past, expected) => {
-    expect(canMessageMeetingGuests(meeting as Meeting, occ, past)).toBe(expected);
+    [{ organizer: true }, null, true, true],
+    [{ organizer: false }, null, true, false],
+    [{ organizer: true }, null, false, false],
+    [{ organizer: true }, cancelled, true, false],
+    [{ organizer: true, cancelled_occurrences: ['2'] }, occurrence('2', '2030-01-01T00:00:00Z'), true, false],
+  ])('%o, %o, upcoming %s -> %s', (meeting, occ, upcoming, expected) => {
+    expect(canMessageMeetingGuests(meeting as Meeting, occ, upcoming)).toBe(expected);
+  });
+
+  it('checks the resolved shown date of a series whose payload omits its occurrences', () => {
+    const series = { organizer: true, recurrence: { type: 2 }, start_time: '2020-01-01T00:00:00Z', next_occurrence_start_time: '2030-01-01T00:00:00Z' };
+    const shownId = String(Date.parse('2030-01-01T00:00:00Z') / 1000);
+    expect(canMessageMeetingGuests(series as unknown as Meeting, null, true)).toBe(true);
+    expect(canMessageMeetingGuests({ ...series, cancelled_occurrences: [shownId] } as unknown as Meeting, null, true)).toBe(false);
   });
 });
 
@@ -181,7 +188,7 @@ describe('audience groups', () => {
 
 describe('result toasts', () => {
   it('reports a full send', () => {
-    expect(getMeetingMessageSendToast({ total: 3, sent: 3, failed: 0, uncertain: 0, skipped: 0, failed_recipients: [] })).toEqual({
+    expect(getMeetingMessageSendToast({ total: 3, sent: 3, failed: 0, uncertain: 0, skipped: 0, filtered: 0, failed_recipients: [] })).toEqual({
       severity: 'success',
       summary: 'Message sent',
       detail: 'Message sent to 3 guests.',
@@ -190,16 +197,27 @@ describe('result toasts', () => {
 
   it('reports a partial send with failed names and uncertain emails', () => {
     const failed = ['Ana', 'Bo', 'Cy', 'Di'].map((name) => ({ registrant_uid: name, name }));
-    const toast = getMeetingMessageSendToast({ total: 11, sent: 5, failed: 4, uncertain: 1, skipped: 1, failed_recipients: failed });
+    const toast = getMeetingMessageSendToast({ total: 11, sent: 5, failed: 4, uncertain: 1, skipped: 1, filtered: 0, failed_recipients: failed });
     expect(toast.severity).toBe('warn');
     expect(toast.summary).toBe('Sent to 5 of 10 guests');
     expect(toast.detail).toBe("4 couldn't be sent: Ana, Bo, Cy +1 more. 1 may not have been delivered. 1 guest without an email address was skipped.");
   });
 
   it('reports resends', () => {
-    expect(getMeetingInviteResendToast({ total: 1, sent: 1, failed: 0, failed_recipients: [] }).detail).toBe('Invite resent to 1 guest.');
-    const partial = getMeetingInviteResendToast({ total: 2, sent: 1, failed: 1, failed_recipients: [{ registrant_uid: 'b', name: 'Bo' }] });
+    expect(getMeetingInviteResendToast({ total: 1, sent: 1, failed: 0, uncertain: 0, failed_recipients: [] }).detail).toBe('Invite resent to 1 guest.');
+    const partial = getMeetingInviteResendToast({ total: 2, sent: 1, failed: 1, uncertain: 0, failed_recipients: [{ registrant_uid: 'b', name: 'Bo' }] });
     expect([partial.severity, partial.summary, partial.detail]).toEqual(['warn', 'Resent to 1 of 2 guests', "1 couldn't be resent: Bo."]);
+    const unsure = getMeetingInviteResendToast({ total: 2, sent: 0, failed: 0, uncertain: 2, failed_recipients: [] });
+    expect([unsure.severity, unsure.detail]).toEqual(['warn', '2 may not have been resent. Check with those guests before resending.']);
+  });
+
+  it('never reports emails the email service held back as sent', () => {
+    const toast = getMeetingMessageSendToast({ total: 2, sent: 0, failed: 0, uncertain: 0, skipped: 0, filtered: 2, failed_recipients: [] });
+    expect([toast.severity, toast.summary, toast.detail]).toEqual([
+      'warn',
+      'Sent to 0 of 2 guests',
+      '2 were held back by the email service and not delivered.',
+    ]);
   });
 
   it.each([

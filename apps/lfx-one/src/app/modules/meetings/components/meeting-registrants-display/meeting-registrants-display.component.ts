@@ -327,9 +327,10 @@ export class MeetingRegistrantsDisplayComponent {
   // Filtered past meeting participants based on search
   public readonly filteredPastParticipants = this.initFilteredPastParticipants();
 
-  // Guest messages and bulk invite resend (#6840): organizers of an upcoming, non-cancelled date only.
+  // Guest messages and bulk invite resend (#6840): organizers of an upcoming, non-cancelled date only. `showAddRegistrant`
+  // is this list's guest-management permission, the same gate the per-row Resend uses (`canResendInvite`).
   protected readonly canMessageGuests: Signal<boolean> = computed(
-    () => !this.pastMeeting() && this.showAddRegistrant() && canMessageMeetingGuests(this.meeting() as Meeting, this.occurrence(), this.pastMeeting())
+    () => this.showAddRegistrant() && canMessageMeetingGuests(this.meeting() as Meeting, this.occurrence(), !this.pastMeeting())
   );
   /** Guests picked with the row checkboxes; cleared when the filters, the date or the drawer change. */
   /**

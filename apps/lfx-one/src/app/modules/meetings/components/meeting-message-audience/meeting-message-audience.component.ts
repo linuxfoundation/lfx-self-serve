@@ -10,10 +10,8 @@ import {
   MeetingMessageAudience,
   MeetingMessageAudienceGroup,
   MeetingMessageAudienceRoster,
-  MeetingMessageOccurrenceOption,
   MeetingMessageResponseFilter,
   MeetingMessageResponseGroup,
-  MeetingOccurrence,
   MeetingRegistrant,
 } from '@lfx-one/shared/interfaces';
 import {
@@ -21,10 +19,8 @@ import {
   countMeetingMessageRecipients,
   describeMeetingMessageAudience,
   getMeetingMessageCommitteeGroups,
-  getMeetingMessageOccurrenceOptions,
   getMeetingMessageResponseGroups,
   isMeetingInviteResponsesEnabled,
-  isSameOccurrenceId,
 } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
@@ -47,8 +43,6 @@ export class MeetingMessageAudienceComponent {
 
   // === Inputs ===
   public readonly meeting = input.required<Meeting>();
-  /** The date the organizer came from; it stays offered through the end buffer the entry points allow. */
-  public readonly occurrence = input<MeetingOccurrence | null>(null);
   /** Loads the roster only while true (the hosting drawer is open). */
   public readonly active = input<boolean>(false);
   /** Guests picked on the guest list; offers the "Selected guests" group when not empty. */
@@ -67,19 +61,15 @@ export class MeetingMessageAudienceComponent {
   private readonly toggleButton = viewChild<ElementRef<HTMLButtonElement>>('toggleButton');
 
   // === Computed Signals ===
-  public readonly occurrenceOptions: Signal<MeetingMessageOccurrenceOption[]> = computed(() =>
-    getMeetingMessageOccurrenceOptions(this.meeting(), undefined, undefined, this.occurrence())
-  );
-  public readonly selectedOccurrence: Signal<MeetingMessageOccurrenceOption | null> = computed(
-    () => this.occurrenceOptions().find((option) => option.value === this.occurrenceId() || isSameOccurrenceId(option.value, this.occurrenceId())) ?? null
-  );
   public readonly responsesEnabled: Signal<boolean> = computed(() => isMeetingInviteResponsesEnabled(this.meeting()));
+  /** Responses are read as the guest list and the server read them: the calendar invite state counts when responses are collected. */
+  private readonly responseOptions = computed(() => ({ inviteResponsesEnabled: this.responsesEnabled() }));
   private readonly roster: Signal<MeetingMessageAudienceRoster> = this.initRoster();
   public readonly loading: Signal<boolean> = computed(() => this.roster().loading);
   public readonly loadFailed: Signal<boolean> = computed(() => this.roster().failed);
   public readonly registrants: Signal<MeetingRegistrant[]> = computed(() => this.roster().registrants);
   protected readonly responseGroups: Signal<MeetingMessageResponseGroup[]> = computed(() =>
-    getMeetingMessageResponseGroups(this.registrants(), this.occurrenceId())
+    getMeetingMessageResponseGroups(this.registrants(), this.occurrenceId(), this.responseOptions())
   );
   public readonly committeeGroups: Signal<MeetingMessageAudienceGroup[]> = computed(() =>
     getMeetingMessageCommitteeGroups(this.registrants(), this.meeting().committees, this.occurrenceId())
@@ -91,8 +81,12 @@ export class MeetingMessageAudienceComponent {
     countMeetingMessageRecipients(this.registrants(), { ...MEETING_MESSAGE_EMPTY_AUDIENCE, registrant_uids: this.selectedUids() }, this.occurrenceId())
   );
   /** Distinct email addresses the audience reaches on the chosen date. */
-  public readonly recipientCount: Signal<number> = computed(() => countMeetingMessageRecipients(this.registrants(), this.audience(), this.occurrenceId()));
-  public readonly missingEmailCount: Signal<number> = computed(() => countMeetingMessageMissingEmail(this.registrants(), this.audience(), this.occurrenceId()));
+  public readonly recipientCount: Signal<number> = computed(() =>
+    countMeetingMessageRecipients(this.registrants(), this.audience(), this.occurrenceId(), this.responseOptions())
+  );
+  public readonly missingEmailCount: Signal<number> = computed(() =>
+    countMeetingMessageMissingEmail(this.registrants(), this.audience(), this.occurrenceId(), this.responseOptions())
+  );
   public readonly audienceLabel: Signal<string> = computed(() => describeMeetingMessageAudience(this.audience(), this.committeeGroups()));
   protected readonly panelId: Signal<string> = computed(() => `${this.idPrefix()}-audience-panel`);
 

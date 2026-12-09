@@ -5,10 +5,10 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { Meeting, MeetingOccurrence } from '@lfx-one/shared/interfaces';
+import { Meeting, MeetingOccurrence, ResendMeetingInvitesResponse } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
 import { MessageService } from 'primeng/api';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MeetingResendInvitesDialogComponent } from './meeting-resend-invites-dialog.component';
@@ -35,7 +35,7 @@ const MEETING = {
 } as unknown as Meeting;
 
 async function mount(options: { meeting?: Meeting; selectedUids?: string[]; occurrence?: MeetingOccurrence | null; resend?: ReturnType<typeof vi.fn> } = {}) {
-  const resendMeetingInvites = options.resend ?? vi.fn().mockReturnValue(of({ total: 2, sent: 2, failed: 0, failed_recipients: [] }));
+  const resendMeetingInvites = options.resend ?? vi.fn().mockReturnValue(of({ total: 2, sent: 2, failed: 0, uncertain: 0, failed_recipients: [] }));
   const add = vi.fn();
   TestBed.configureTestingModule({
     providers: [
@@ -52,7 +52,7 @@ async function mount(options: { meeting?: Meeting; selectedUids?: string[]; occu
   component.resent.subscribe(resent);
   component.visible.set(true);
   fixture.detectChanges();
-  return { component, resendMeetingInvites, add, resent };
+  return { fixture, component, resendMeetingInvites, add, resent };
 }
 
 describe('MeetingResendInvitesDialogComponent', () => {
@@ -81,6 +81,23 @@ describe('MeetingResendInvitesDialogComponent', () => {
     expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: 'Invite resent to 2 guests.' }));
     expect(resent).toHaveBeenCalled();
     expect(component.visible()).toBe(false);
+  });
+
+  it('lets a reply to a resend from an earlier opening report its outcome without closing the new one', async () => {
+    const reply = new Subject<ResendMeetingInvitesResponse>();
+    const { fixture, component, add, resent } = await mount({ resend: vi.fn().mockReturnValue(reply) });
+    component.onResend();
+
+    component.visible.set(false);
+    fixture.detectChanges();
+    component.visible.set(true);
+    fixture.detectChanges();
+    expect(component.sending()).toBe(false);
+
+    reply.next({ total: 2, sent: 2, failed: 0, uncertain: 0, failed_recipients: [] });
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Invites resent' }));
+    expect(resent).not.toHaveBeenCalled();
+    expect(component.visible()).toBe(true);
   });
 
   it('keeps the dialog open on a rate limit', async () => {
