@@ -97,6 +97,12 @@ describe('campaignBudgetOverview (#6869, A2)', () => {
       2
     );
     expect(overview.rows.map((r) => r.flightTotal)).toEqual([200, 100]);
+    expect(overview.endDayExcludedLabels).toEqual(['X']);
+  });
+
+  it('marks a daily budget with no end date even before the flight is set', () => {
+    const overview = campaignBudgetOverview([{ platform: 'microsoft-ads', amount: 20, period: 'daily', openEnded: true }], 1000, null);
+    expect(overview.rows[0]).toMatchObject({ flightTotal: null, noEndDate: true });
   });
 
   it('keeps cents in what is left or over', () => {

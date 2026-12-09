@@ -14,8 +14,9 @@ const positive = (n: number | null | undefined): n is number => typeof n === 'nu
  *
  * - A daily budget spends `amount × flightDays`; a lifetime budget spends `amount` once.
  * - A daily budget with no end date (`openEnded`, Microsoft without a schedule) has no flight total.
- * - A daily budget on a platform that stops at the start of the end date (`endDayExcluded`, X) spends
- *   one day fewer than the inclusive count.
+ * - A daily budget on a platform that stops at the start of the end date (`endDayExcluded`: X and Reddit,
+ *   whose end time campaign-service sends as midnight UTC) spends one day fewer than the inclusive count;
+ *   `endDayExcludedLabels` names those rows so the footer can say so.
  * - A row with no amount above zero, or a daily row without a valid flight, has no flight total either.
  *   Zero counts as not entered, because a cleared budget field holds 0 and no platform runs on it.
  * - `plannedTotal` is null while any row has no flight total, so a partial sum is never shown as the whole;
@@ -46,7 +47,8 @@ export function campaignBudgetOverview(
       amount,
       period: channel.period,
       flightTotal,
-      noEndDate: amount !== null && channel.period === 'daily' && days !== null && channel.openEnded === true,
+      noEndDate: amount !== null && channel.period === 'daily' && channel.openEnded === true,
+      endDayExcluded: amount !== null && channel.period === 'daily' && channel.endDayExcluded === true,
       sharePct,
     };
   });
@@ -59,6 +61,7 @@ export function campaignBudgetOverview(
     briefTotal: total,
     plannedTotal,
     remaining,
+    endDayExcludedLabels: rows.filter((row) => row.endDayExcluded).map((row) => row.label),
     left: remaining !== null && remaining >= 0 ? remaining : null,
     overBy: remaining !== null && remaining < 0 ? cents(-remaining) : null,
   };

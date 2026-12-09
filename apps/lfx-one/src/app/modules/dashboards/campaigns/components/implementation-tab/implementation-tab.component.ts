@@ -12467,7 +12467,13 @@ export class ImplementationTabComponent implements OnInit {
       void this.campaignFormRevision();
       const { daily, start, end } = this.googleBudgetInputs();
       const channels: CampaignBudgetOverviewChannel[] = [];
-      if (this.showGoogleSection()) channels.push({ platform: 'google-ads', amount: daily, period: 'daily' });
+      if (this.showGoogleSection()) {
+        // With several types ticked, each type's share is rounded to the cent and sent as its own budget,
+        // so the row adds up what is sent rather than the entered total.
+        const split = this.googleChannelSplit();
+        const sent = split !== null && split.error === null ? Math.round(split.shares.reduce((sum, share) => sum + share.budgetUsd, 0) * 100) / 100 : daily;
+        channels.push({ platform: 'google-ads', amount: sent, period: 'daily' });
+      }
       if (this.showLinkedInSection()) {
         channels.push({ platform: 'linkedin-ads', amount: this.linkedInBudgetUsd(), period: this.linkedInLifetimeBudget() ? 'lifetime' : 'daily' });
       }
@@ -12478,7 +12484,7 @@ export class ImplementationTabComponent implements OnInit {
       }
       if (this.showRedditSection()) {
         const { budgetType } = redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities());
-        channels.push({ platform: 'reddit-ads', amount: this.redditBudgetUsd(), period: budgetType === 'daily' ? 'daily' : 'lifetime' });
+        channels.push({ platform: 'reddit-ads', amount: this.redditBudgetUsd(), period: budgetType === 'daily' ? 'daily' : 'lifetime', endDayExcluded: true });
       }
       if (this.showTwitterSection()) channels.push({ platform: 'twitter-ads', amount: this.twitterBudgetAmount(), period: 'daily', endDayExcluded: true });
       if (channels.length === 0) return null;

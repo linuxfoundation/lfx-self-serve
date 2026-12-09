@@ -160,7 +160,7 @@ export interface CampaignBudgetOverviewChannel {
   openEnded?: boolean;
   /**
    * The platform stops at the start of the end date, so a daily budget spends one day fewer than the
-   * inclusive count: X, whose `end_time` campaign-service sends as midnight UTC on the end date.
+   * inclusive count: X and Reddit, whose end time campaign-service sends as midnight UTC on the end date.
    */
   endDayExcluded?: boolean;
 }
@@ -173,8 +173,10 @@ export interface CampaignBudgetOverviewRow {
   period: 'daily' | 'lifetime';
   /** What the row spends over the flight; null when the amount, the flight or an end date is missing. */
   flightTotal: number | null;
-  /** The amount and flight are set, but the daily budget has no end date, so it has no flight total. */
+  /** A daily budget is set but has no end date, so it has no flight total. */
   noEndDate: boolean;
+  /** A daily budget is set on a platform that stops at the start of the end date, so it spends one day fewer. */
+  endDayExcluded: boolean;
   /** `flightTotal` as a whole percent of the brief's total; null without either. */
   sharePct: number | null;
 }
@@ -189,6 +191,8 @@ export interface CampaignBudgetOverview {
   plannedTotal: number | null;
   /** `briefTotal - plannedTotal`: left for other channels when positive, over the plan when negative. Null without both. */
   remaining: number | null;
+  /** The rows whose daily budget stops at the start of the end date, by label, for the footer. */
+  endDayExcludedLabels: string[];
   /** `remaining` when zero or more: left for other channels. Null otherwise. */
   left: number | null;
   /** `-remaining` when below zero: how far the rows go over the brief's total. Null otherwise. */

@@ -6,11 +6,11 @@
     Budget across channels
     @if (overview().left !== null) {
       <span class="font-normal text-gray-600">
-        · {{ overview().left | number: '1.0-2' }} of {{ overview().briefTotal | number: '1.0-0' }} left for other channels
+        · {{ overview().left | number: '1.0-2' }} of {{ overview().briefTotal | number: '1.0-2' }} left for other channels
       </span>
     } @else if (overview().overBy !== null) {
       <span class="font-normal text-gray-600">
-        · {{ overview().overBy | number: '1.0-2' }} over the brief's {{ overview().briefTotal | number: '1.0-0' }}
+        · {{ overview().overBy | number: '1.0-2' }} over the brief's {{ overview().briefTotal | number: '1.0-2' }}
       </span>
     }
   </summary>
@@ -40,7 +40,7 @@
           </td>
           <td class="py-1.5">
             @if (row.flightTotal !== null) {
-              {{ row.flightTotal | number: '1.0-0' }}
+              {{ row.flightTotal | number: '1.0-2' }}
             } @else if (row.noEndDate) {
               No end date
             } @else {
@@ -56,14 +56,18 @@
   <p class="mt-3 text-xs text-gray-600" data-testid="implementation-budget-overview-totals">
     @if (overview().flightDays !== null) {
       Over {{ overview().flightDays }} {{ overview().flightDays === 1 ? 'day' : 'days' }}, start and end days included.
+      @if (overview().endDayExcludedLabels.length > 0) {
+        {{ overview().endDayExcludedLabels.join(' and ') }} {{ overview().endDayExcludedLabels.length === 1 ? 'stops' : 'stop' }} at the start of the end day,
+        so a daily budget there counts one day fewer.
+      }
     } @else {
       Set the start and end dates to see daily budgets over the flight.
     }
     @if (overview().plannedTotal !== null) {
-      These budgets spend {{ overview().plannedTotal | number: '1.0-0' }} in all.
+      These budgets spend {{ overview().plannedTotal | number: '1.0-2' }} in all.
     }
     @if (overview().briefTotal !== null) {
-      The brief plans {{ overview().briefTotal | number: '1.0-0' }}.
+      The brief plans {{ overview().briefTotal | number: '1.0-2' }}.
     } @else {
       The brief has no total budget to compare against.
     }
