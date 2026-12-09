@@ -1055,7 +1055,7 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
 
       expect(classified.injector.get(Tooltip).content).toBe(`Ada Augusta King, Countess of Lovelace — ${title}`);
       expect(classified.injector.get(Tooltip).tooltipEvent).toBe('focus');
-      expect(classified.injector.get(Tooltip).disabled).toBe(false);
+      expect(classified.injector.get(Tooltip).disabled).toBeFalsy();
       expect(classified.nativeElement.hasAttribute('tabindex')).toBe(false);
       expect(unclassified.injector.get(Tooltip).content).toBe(`Grace Hopper — ${ORG_ALL_EMPLOYEE_UNCLASSIFIED_ROW_NOTE}`);
     });

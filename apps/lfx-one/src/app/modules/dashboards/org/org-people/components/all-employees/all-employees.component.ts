@@ -908,14 +908,14 @@ export class AllEmployeesComponent {
     }));
   }
 
-  /**
-   * The folded keys the search box matches (lfx-self-serve#5687), built once per row rather than per keystroke: the name in
-   * either order, title, email and LF username.
-   */
   private static nameTooltipOf(row: OrgAllEmployeeRow): string {
     return [row.name, row.title, row.isUnclassified ? ORG_ALL_EMPLOYEE_UNCLASSIFIED_ROW_NOTE : null].filter(Boolean).join(' — ');
   }
 
+  /**
+   * The folded keys the search box matches (lfx-self-serve#5687), built once per row rather than per keystroke: the name in
+   * either order, title, email and LF username.
+   */
   private static searchKeysOf(row: OrgAllEmployeeRow): string[] {
     return [...nameSearchKeys(row.name, row.firstName, row.lastName), ...[row.title, row.email, row.lfUsername].map(foldForSearch)].filter(Boolean);
   }

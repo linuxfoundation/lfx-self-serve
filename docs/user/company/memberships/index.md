@@ -132,11 +132,11 @@ On **Active**, for a company family:
 
 For a company family, the three cards count the rows the table shows, so they change with the search, the two menus and the **Company** menu:
 
-| Card                                    | What it counts for a company family                                                                        |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| **Active Memberships**                  | The rows the table shows. Two of the family's companies that are members of the same foundation count as 2 |
-| **Memberships Renewing Within 90 Days** | The rows the table shows whose tier end date is between today and 90 days from today                       |
-| **Governance Roles**                    | The board seats and committee seats on the rows the table shows, added together across the companies       |
+| Card                                    | What it counts for a company family                                                                                             |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| **Active Memberships**                  | The rows the table shows. Two of the family's companies that are members of the same foundation count as 2                      |
+| **Memberships Renewing Within 90 Days** | The rows the table shows whose tier end date is between today and 90 days from today                                            |
+| **Governance Roles**                    | The distinct board seats and committee seats on the rows the table shows. A seat listed under more than one company counts once |
 
 On **Expired**, for a company family:
 
