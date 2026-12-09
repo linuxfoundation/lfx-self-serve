@@ -1075,3 +1075,18 @@ export const ORG_CLA_ONLY_ORGS_MAX = 25;
  * is safe: the BFF refuses every non-CLA page's data to a CLA-only caller regardless.
  */
 export const ORG_CLA_ONLY_GRANTS_WAIT_MS = 10_000;
+
+export const PROJECT_CLA_ERROR_CODES = {
+  projectUnavailable: 'EASYCLA_PROJECT_UNAVAILABLE',
+  claGroupNotInProject: 'EASYCLA_CLA_GROUP_NOT_IN_PROJECT',
+  forbidden: 'EASYCLA_FORBIDDEN',
+  notFound: 'EASYCLA_NOT_FOUND',
+  rejected: 'EASYCLA_REJECTED',
+  unavailable: 'EASYCLA_UNAVAILABLE',
+} as const;
+
+export const PROJECT_CLA_ERROR_MESSAGES = {
+  forbidden: "You don't have permission to do this in EasyCLA for this project.",
+  notFound: 'EasyCLA could not find what was requested.',
+  unavailable: 'EasyCLA is not responding right now. Please try again.',
+} as const;

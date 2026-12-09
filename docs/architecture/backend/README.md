@@ -59,6 +59,7 @@ Request → Controller → Service → Microservice/Data Layer
 | [Mentorship Mentor BFF](./mentorship-mentor.md)                                       | Mentor route map, sub-router, controller and services, data source                                      |
 | [Mentorship Admin BFF](./mentorship-admin.md)                                         | Admin route map, sub-router, controller and services, shared mappers                                    |
 | [EasyCLA Org Lens role-bridge](./easycla-org-lens-role-bridge.md)                     | Who sees Sign CLA vs who can mutate the approval list; ACS hop, not Help Center                         |
+| [EasyCLA Project Lens server module](./easycla-project-lens.md)                       | Project-scoped EasyCLA routes, v2 to Salesforce project id, error codes, impersonation block            |
 | [Company Lens all employee view](./company-lens-employee-view.md)                     | The `employee-view` read qualification, the view mode, and the redaction tools page stories apply       |
 | [Employee view personal data register](./company-lens-employee-view-personal-data.md) | Every place a name or email could reach an employee, per page and endpoint, and the test that guards it |
 | [LFX Insights API Tokens](./insights-tokens.md)                                       | PAT service proxy, server-side LaunchDarkly access flag                                                 |
