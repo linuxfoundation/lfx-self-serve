@@ -75,6 +75,7 @@ function isWellFormedClaGroupList(upstream: unknown): upstream is EasyClaGroupSu
 
   return upstream['list'].every((group: unknown) => {
     if (!isRecord(group)) return false;
+    if (typeof group['cla_group_id'] !== 'string' || group['cla_group_id'] === '') return false;
     const projects = group['project_list'];
     return projects === undefined || projects === null || (Array.isArray(projects) && projects.every(isRecord));
   });
@@ -123,6 +124,6 @@ export class ProjectClaService {
       });
     }
 
-    return (upstream?.list ?? []).filter((group) => typeof group?.cla_group_id === 'string' && group.cla_group_id !== '').map(toProjectClaGroup);
+    return (upstream?.list ?? []).map(toProjectClaGroup);
   }
 }

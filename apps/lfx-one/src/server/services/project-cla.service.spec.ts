@@ -143,6 +143,8 @@ describe('ProjectClaService', () => {
       ['a list that is not an array', { list: 'not-a-list' }],
       ['an array envelope', []],
       ['a group that is not an object', { list: [null] }],
+      ['a group with no id', { list: [{ cla_group_name: 'No id', project_list: [] }] }],
+      ['a group with an empty id', { list: [{ cla_group_id: '', project_list: [] }] }],
       ['a project list that is not an array', { list: [{ cla_group_id: CLA_GROUP_ID, project_list: {} }] }],
       ['a project that is not an object', { list: [{ cla_group_id: CLA_GROUP_ID, project_list: [null] }] }],
     ])('answers 502 EASYCLA_UNAVAILABLE for %s', async (_case, answer) => {
