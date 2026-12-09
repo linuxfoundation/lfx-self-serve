@@ -323,6 +323,38 @@ describe('VotesTableComponent — personal summary filters', () => {
       expect(emptyState()?.textContent).toContain('No votes match your filters');
     });
 
+    it('uses a neutral details action for unknown active responses without changing known or ended actions', async () => {
+      await renderResponses();
+      await tab('all');
+      const viewed: string[] = [];
+      table.viewVote.subscribe((uid) => viewed.push(uid));
+      const button = (uid: string): HTMLButtonElement | null => fixture.nativeElement.querySelector(`[data-testid="votes-cast-${uid}"] button`);
+      expect(button('pending-active')?.textContent).toContain('Vote');
+      expect(button('voted-active')?.textContent).toContain('Review');
+      expect(button('unknown-active')?.textContent).toContain('View details');
+      button('unknown-active')!.click();
+      expect(viewed).toEqual(['unknown-active']);
+      expect(button('unknown-ended')).toBeNull();
+      expect(fixture.nativeElement.querySelector('[data-testid="votes-results-unknown-ended"]')?.textContent).toContain('Results');
+    });
+
+    it('resets a hidden response selection to All and keeps emitted lifecycle filters valid', async () => {
+      await renderResponses();
+      await tab('voted');
+      const emitted: (PollStatus | null)[] = [];
+      table.filtersChange.subscribe((state) => emitted.push(state.status));
+      fixture.componentRef.setInput('showResponseTabs', false);
+      await settle();
+      expect(table.statusTab()).toBe('all');
+      expect(rows()).toEqual(expect.arrayContaining(['unknown-active', 'unknown-ended']));
+      expect(emitted.every((status) => status === null)).toBe(true);
+      table.statusTab.set('not_voted');
+      await settle();
+      expect(table.statusTab()).toBe('all');
+      await tab(PollStatus.ACTIVE);
+      expect(emitted.at(-1)).toBe(PollStatus.ACTIVE);
+    });
+
     it('offers only Results on an ended vote the viewer did not vote on', async () => {
       await renderResponses();
       await tab('not_voted');

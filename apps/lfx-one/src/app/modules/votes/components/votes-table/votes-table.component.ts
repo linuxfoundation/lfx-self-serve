@@ -302,11 +302,12 @@ export class VotesTableComponent {
         untracked(() => this.statusTab.set('all'));
       }
     });
-    effect(() => {
-      if (!this.showResponseTabs() && isMyVotesResponseTab(this.statusTab())) {
-        untracked(() => this.statusTab.set('all'));
-      }
-    });
+    const hiddenResponseTabSelected = computed(() => !this.showResponseTabs() && isMyVotesResponseTab(this.statusTab()));
+    toObservable(hiddenResponseTabSelected)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((hidden) => {
+        if (hidden) this.statusTab.set('all');
+      });
     // toObservable().subscribe() rather than effect() — effect() side-effect writes are disallowed in this
     // codebase (per @cursor), matching the drawer's initVote() fix.
     toObservable(this.votes)

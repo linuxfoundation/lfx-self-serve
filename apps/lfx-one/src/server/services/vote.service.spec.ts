@@ -2631,6 +2631,9 @@ describe('VoteService', () => {
       ['no row', null],
       ['a removed row', ownRow({ voter_removed: true })],
       ['an awaiting row', ownRow({ vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE })],
+      ['an unknown row', ownRow({ vote_status: undefined })],
+      ['an unsubmitted ended row', ownRow({ vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE_BUT_POLL_ENDED })],
+      ['a removed submitted row', { ...ownRow({ voter_removed: true }), vote_creation_time: detail.vote_creation_time }],
     ])('returns null without reading upstream for %s', async (_label, row) => {
       vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(row);
 
@@ -2657,6 +2660,50 @@ describe('VoteService', () => {
         comment_responses: [{ prompt_id: 'p-1', comment_text: 'Looks good' }],
         vote_creation_time: '2026-10-20T10:00:00Z',
       });
+    });
+
+    it.each([
+      ['timestamp-bearing awaiting', IndexedVoteResponseStatus.AWAITING_RESPONSE, detail.vote_creation_time],
+      ['ended without a timestamp', IndexedVoteResponseStatus.ENDED, undefined],
+    ])('reads the same owned ballot classified as submitted by My Votes: %s', async (_label, status, submittedAt) => {
+      getUsernameFromAuth.mockResolvedValue('spec-user');
+      getEffectiveEmail.mockReturnValue('spec-user@example.org');
+      fetchAllQueryResources.mockResolvedValue([{ ...ownRow({ vote_status: status }), username: 'spec-user', vote_creation_time: submittedAt }]);
+      getProjectsByIds.mockResolvedValue(new Map());
+      proxyRequest.mockImplementation(async (_req, _service, path) => {
+        if (path === `/votes/${VOTE_UID}`) return { uid: VOTE_UID, status: 'active' };
+        if (path === `/vote_responses/${OWN_ROW_UID}`) return detail;
+        throw new Error('Unexpected upstream path');
+      });
+
+      const { votes } = await service.getMyVotes(req);
+      expect(votes).toEqual([expect.objectContaining({ uid: VOTE_UID, response_status: VoteResponseStatus.RESPONDED })]);
+      await expect(service.getMyVoteBallot(req, VOTE_UID)).resolves.toMatchObject({
+        vote_response_uid: OWN_ROW_UID,
+        vote_uid: VOTE_UID,
+        poll_answers: [{ user_choice: [{ choice_id: 'c-yes', choice_text: 'Yes' }] }],
+      });
+    });
+
+    it.each([false, true])('preserves impersonation privacy for timestamp-bearing submitted rows: named=%s', async (named) => {
+      req.impersonationActive = true;
+      getUsernameFromAuth.mockResolvedValue('spec-user');
+      getEffectiveEmail.mockReturnValue('spec-user@example.org');
+      fetchAllQueryResources.mockResolvedValue([
+        { ...ownRow({ vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE }), username: 'spec-user', vote_creation_time: detail.vote_creation_time },
+      ]);
+      vi.spyOn(service, 'getVoteById').mockResolvedValue({ pseudo_anonymity: !named } as Vote);
+      proxyRequest.mockResolvedValue(detail);
+
+      const response = await service.getMyVoteResponse(req, VOTE_UID);
+      expect(response?.vote_status).toBe(IndexedVoteResponseStatus.RESPONDED);
+      expect(response).not.toHaveProperty('vote_creation_time');
+      if (named) {
+        await expect(service.getMyVoteBallot(req, VOTE_UID)).resolves.toMatchObject({ vote_response_uid: OWN_ROW_UID });
+      } else {
+        await expect(service.getMyVoteBallot(req, VOTE_UID)).rejects.toMatchObject({ code: 'IMPERSONATION_BALLOT_PRIVATE' });
+        expect(proxyRequest).not.toHaveBeenCalled();
+      }
     });
 
     it.each([null, undefined])('rejects an empty upstream ballot body (%s) instead of fabricating a blank ballot', async (body) => {
@@ -2807,6 +2854,23 @@ describe('VoteService', () => {
       vote_status: IndexedVoteResponseStatus.RESPONDED,
       voter_removed: false,
       ...overrides,
+    });
+
+    it.each([false, true])('uses the submitted timestamp without bypassing upstream update enforcement: rejected=%s', async (rejected) => {
+      getUsernameFromAuth.mockResolvedValue('spec-user');
+      getEffectiveEmail.mockReturnValue('spec-user@example.org');
+      fetchAllQueryResources.mockResolvedValue([
+        { ...ownRow({ vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE }), username: 'spec-user', vote_creation_time: '2026-10-20T10:00:00Z' },
+      ]);
+      const failure = Object.assign(new Error('Ballot is final'), { statusCode: 409 });
+      if (rejected) proxyRequest.mockRejectedValue(failure);
+      else proxyRequest.mockResolvedValue(undefined);
+
+      await expect(service.getMyWouldEndVote(req, VOTE_UID)).resolves.toBe(false);
+      expect(proxyRequest).not.toHaveBeenCalled();
+      if (rejected) await expect(service.updateMyVoteResponse(req, VOTE_UID, payload)).rejects.toBe(failure);
+      else await expect(service.updateMyVoteResponse(req, VOTE_UID, payload)).resolves.toBeUndefined();
+      expect(proxyRequest).toHaveBeenCalledExactlyOnceWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload);
     });
 
     it.each([

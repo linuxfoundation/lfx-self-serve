@@ -1286,6 +1286,11 @@ export class VoteService {
       logger.warning(req, 'get_my_vote_response', 'vote_response row missing uid; falling back to vote_id', { vote_uid: voteUid, vote_id: match.vote_id });
       response.uid = match.vote_id;
     }
+    // Share My Votes' submitted-state contract before the Admin Mode projection drops submission timestamps.
+    // Only the identity-matched current row is normalized; ballot ownership and privacy guards still apply.
+    if (this.toMyVoteResponseStatus(match) === VoteResponseStatus.RESPONDED) {
+      response.vote_status = IndexedVoteResponseStatus.RESPONDED;
+    }
     // Admin Mode needs participation metadata, never a legacy index row's ballot content.
     // Named ballot inspection uses the privacy-checked my-ballot path instead.
     if (isImpersonating(req)) {

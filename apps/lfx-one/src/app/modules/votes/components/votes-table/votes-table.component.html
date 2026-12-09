@@ -450,8 +450,9 @@
     } @else {
       @if (vote.status === PollStatus.ACTIVE) {
         @let awaiting = vote.response_status === VoteResponseStatus.AWAITING_RESPONSE;
+        @let otherActionLabel = vote.response_status === VoteResponseStatus.RESPONDED ? 'Review' : 'View details';
         <lfx-button
-          [label]="awaiting ? 'Vote' : 'Review'"
+          [label]="awaiting ? 'Vote' : otherActionLabel"
           [icon]="awaiting ? 'fa-light fa-check-to-slot' : 'fa-light fa-clipboard'"
           severity="primary"
           [outlined]="!awaiting"
