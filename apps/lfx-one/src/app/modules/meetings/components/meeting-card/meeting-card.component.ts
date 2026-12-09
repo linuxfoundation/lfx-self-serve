@@ -749,7 +749,7 @@ export class MeetingCardComponent implements OnInit {
   }
 
   /** Lines the Resend options menu up with the Resend Invite button: same width, just below it with a small gap. */
-  protected alignResendMenu(): void {
+  public alignResendMenu(): void {
     // PrimeNG places the panel as it shows, so this runs on the next frame, after that.
     requestAnimationFrame(() => {
       const panel = this.resendMenu()?.overlayElement();
