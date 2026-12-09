@@ -6668,6 +6668,12 @@ export interface GoogleAdScheduleRowView {
  */
 export type GoogleDeviceBidMode = 'default' | 'adjust' | 'exclude';
 
+/** A Search campaign's keywords split by theme (#6872): those that name the event, and the rest. */
+export interface GoogleSearchKeywordGroups<T> {
+  event: T[];
+  topics: T[];
+}
+
 /**
  * One responsive search ad on a Google Search campaign (#4991): its copy and its optional display
  * paths. Blank lines are dropped before sending; an ad that sets neither path inherits the

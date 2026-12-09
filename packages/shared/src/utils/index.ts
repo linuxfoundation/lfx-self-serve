@@ -238,6 +238,7 @@ export * from './campaign-google-search-ads.utils';
 export * from './campaign-google-slot-groups.utils';
 export * from './campaign-google-suggested-images.utils';
 export * from './campaign-google-name.utils';
+export * from './campaign-google-keyword-groups.utils';
 export * from './campaign-google-geo-labels.utils';
 export * from './campaign-google-geo-target-type.utils';
 export * from './campaign-hubspot-utm.utils';
