@@ -567,8 +567,8 @@ describe('VoteBasicsComponent — voting method (#2921)', () => {
     expect(element('vote-basics-min-voters-warning')).toBeNull();
   });
 
-  it('notes, without blocking, when the eligible count could not be checked', async () => {
-    await render(PollType.CONDORCET_IRV, { eligibleVoterCountState: { status: 'error', count: null } });
+  it.each([PollType.CONDORCET_IRV, PollType.MEEK_STV])('notes, without blocking, when the %s eligible count could not be checked', async (pollType) => {
+    await render(pollType, { eligibleVoterCountState: { status: 'error', count: null } });
 
     expect(element('vote-basics-min-voters-unchecked')?.textContent).toContain("We couldn't check how many people are eligible to vote.");
     expect(element('vote-basics-min-voters-warning')).toBeNull();

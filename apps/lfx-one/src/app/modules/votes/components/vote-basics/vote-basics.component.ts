@@ -95,10 +95,11 @@ export class VoteBasicsComponent {
   public readonly isMeekStv: Signal<boolean> = computed(() => this.formValue()()['poll_type'] === PollType.MEEK_STV);
   /** Set when a Condorcet IRV or Meek STV vote's known eligible count is below its minimum — Next and Open Vote are blocked meanwhile. */
   public readonly minVotersWarning: Signal<string | null> = this.initMinVotersWarning();
-  /** Condorcet IRV only: its minimum couldn't be checked. A failed Majority count stays silent (#6488). */
-  public readonly voterCountUnchecked: Signal<boolean> = computed(
-    () => this.formValue()()['poll_type'] === PollType.CONDORCET_IRV && this.eligibleVoterCountState().status === 'error'
-  );
+  /** Minimum-constrained methods: eligibility couldn't be checked. A failed Majority count stays silent (#6488). */
+  public readonly voterCountUnchecked: Signal<boolean> = computed(() => {
+    const pollType = this.formValue()()['poll_type'];
+    return (pollType === PollType.CONDORCET_IRV || pollType === PollType.MEEK_STV) && this.eligibleVoterCountState().status === 'error';
+  });
   /** Majority quorum in people (#6488), e.g. "50% = 10 of 20 eligible voters must take part"; null until the count loads. */
   public readonly quorumVotersHint: Signal<string | null> = this.initQuorumVotersHint();
   // Cosmetic floor only — the group-level voteDeadlineValidator does the real zone-aware future check.
