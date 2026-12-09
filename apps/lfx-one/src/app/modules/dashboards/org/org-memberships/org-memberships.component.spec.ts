@@ -464,7 +464,7 @@ describe('OrgMembershipsComponent', () => {
       expect(getActiveMemberships).toHaveBeenLastCalledWith('family-001000000000009AAA', expect.objectContaining({ company: undefined }));
     });
 
-    it('links each row’s foundation to its own organization’s membership page, leaving the roll-up', async () => {
+    it('links each row’s foundation to its own company’s membership page, leaving the roll-up', async () => {
       const { fixture } = await render([], DEFAULT_PROJECTS, { rollUp: { response: rollUpResponse() } });
       await settleActiveFetch(fixture);
 
@@ -486,6 +486,7 @@ describe('OrgMembershipsComponent', () => {
       await settleActiveFetch(fixture);
 
       const notice = fixture.nativeElement.querySelector('[data-testid="memberships-roll-up-notice"]') as HTMLElement | null;
+      expect(notice?.getAttribute('role')).toBe('status');
       expect(Array.from(notice?.querySelectorAll('p') ?? []).map((p) => p.textContent?.trim())).toEqual([
         'Some companies in this family are not included because you do not have access to them.',
         "This family's companies could not all be loaded, so these figures may be incomplete.",

@@ -143,9 +143,21 @@ describe('OrgNavigationService — family roll-up labels on a staff search (#594
   });
 
   it('does not climb for an unsearched list', async () => {
-    await new OrgNavigationService().getOrgItems(req, {});
+    getAccessAwareOrgs.mockResolvedValue({
+      resolved: new Map([['owned', { roleSource: 'direct-writer' }]]),
+      orgDocByUid: new Map([['owned', { name: 'Owned Org', parent_uid: 'top' }]]),
+      upstreamFailed: false,
+      loadedAt: 'now',
+      username: 'staffer',
+      isStaff: true,
+      staffCheck: 'ok',
+    });
 
+    const response = await new OrgNavigationService().getOrgItems(req, {});
+
+    expect(response.items.map((item) => item.uid)).toEqual(['owned']);
     expect(resolveFamilyRoots).not.toHaveBeenCalled();
+    expect(response.items[0]).not.toHaveProperty('familyRootUid');
   });
 });
 

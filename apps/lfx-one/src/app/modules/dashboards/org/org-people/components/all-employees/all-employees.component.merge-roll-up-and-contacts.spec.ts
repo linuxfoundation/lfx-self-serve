@@ -1017,6 +1017,7 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
 
     it('cuts long names, titles and companies to a fixed width, with the full text in a tooltip', async () => {
       const title = 'Principal Open Source Program Office Strategy and Community Engineering Lead';
+      getFormerEmployees.mockImplementation(() => of(response([], 0, ROLL_UP)));
       await mount('browser');
       snowflake$.next(response([row('lfid-1', 'Ada Augusta King, Countess of Lovelace', { organization: ACME_LABS, title })], 1, ROLL_UP));
       snowflake$.complete();

@@ -3,7 +3,6 @@
 
 import '@angular/compiler';
 
-import { ORG_ROLLUP_ACCESS_CHECK_CONCURRENCY } from '@lfx-one/shared/constants';
 import type { Request } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -28,7 +27,7 @@ const orgs = Array.from({ length: 10 }, (_, index) => {
   return { uid: accountId, accountId, name: accountId, logoUrl: null };
 });
 
-const run = () => resolveOrgLensRollUp({ path: '/x' } as unknown as Request, `family-${ROOT}`, 'op');
+const run = () => resolveOrgLensRollUp({ path: '/x' } as Request, `family-${ROOT}`, 'op');
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -50,7 +49,7 @@ describe('resolveOrgLensRollUp: per-company read checks', () => {
 
     const scope = await run();
 
-    expect(peak).toBe(ORG_ROLLUP_ACCESS_CHECK_CONCURRENCY);
+    expect(peak).toBe(4);
     expect(mocks.assertOrgLensRead).toHaveBeenCalledTimes(orgs.length);
     expect(scope.members.map((member) => member.accountId)).toEqual(orgs.map((org) => org.accountId));
     expect(scope).toMatchObject({ complete: true, excludedCount: 0 });

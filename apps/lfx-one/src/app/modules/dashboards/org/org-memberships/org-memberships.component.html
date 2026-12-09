@@ -233,41 +233,31 @@
                 </ng-template>
                 <ng-template #body let-membership>
                   <tr>
-                    @if (isRollUp()) {
-                      <td [attr.data-testid]="'memberships-active-foundation-' + membership.foundationId + '-' + membership.organization?.accountId">
-                        @if (membership.membershipLink) {
-                          <a
-                            [routerLink]="membership.membershipLink"
-                            [attr.data-testid]="'memberships-active-row-link-' + membership.foundationSlug"
-                            [attr.aria-label]="membership.foundationLinkLabel"
-                            class="flex items-center gap-3 -mx-2 -my-1.5 px-2 py-1.5 rounded-md hover:bg-gray-50 transition-colors no-underline">
-                            <ng-container *ngTemplateOutlet="foundationIdentity; context: { $implicit: membership }" />
-                          </a>
-                        } @else {
+                    <td
+                      [attr.data-testid]="
+                        isRollUp() ? 'memberships-active-foundation-' + membership.foundationId + '-' + membership.organization?.accountId : null
+                      ">
+                      @if (membership.membershipLink) {
+                        <a
+                          [routerLink]="membership.membershipLink"
+                          [attr.data-testid]="'memberships-active-row-link-' + membership.foundationSlug"
+                          [attr.aria-label]="membership.foundationLinkLabel"
+                          class="flex items-center gap-3 -mx-2 -my-1.5 px-2 py-1.5 rounded-md hover:bg-gray-50 transition-colors no-underline">
                           <ng-container *ngTemplateOutlet="foundationIdentity; context: { $implicit: membership }" />
-                        }
-                      </td>
+                        </a>
+                      } @else {
+                        <div
+                          [attr.data-testid]="'memberships-active-row-link-' + membership.foundationId"
+                          class="flex items-center gap-3 -mx-2 -my-1.5 px-2 py-1.5 rounded-md">
+                          <ng-container *ngTemplateOutlet="foundationIdentity; context: { $implicit: membership }" />
+                        </div>
+                      }
+                    </td>
+                    @if (isRollUp()) {
                       <td
                         class="text-sm text-gray-700"
                         [attr.data-testid]="'memberships-active-company-' + membership.foundationId + '-' + membership.organization?.accountId">
                         {{ membership.organization?.name }}
-                      </td>
-                    } @else {
-                      <td>
-                        @if (membership.membershipLink) {
-                          <a
-                            [routerLink]="membership.membershipLink"
-                            [attr.data-testid]="'memberships-active-row-link-' + membership.foundationSlug"
-                            class="flex items-center gap-3 -mx-2 -my-1.5 px-2 py-1.5 rounded-md hover:bg-gray-50 transition-colors no-underline">
-                            <ng-container *ngTemplateOutlet="foundationIdentity; context: { $implicit: membership }" />
-                          </a>
-                        } @else {
-                          <div
-                            [attr.data-testid]="'memberships-active-row-link-' + membership.foundationId"
-                            class="flex items-center gap-3 -mx-2 -my-1.5 px-2 py-1.5 rounded-md">
-                            <ng-container *ngTemplateOutlet="foundationIdentity; context: { $implicit: membership }" />
-                          </div>
-                        }
                       </td>
                     }
                     <td>
