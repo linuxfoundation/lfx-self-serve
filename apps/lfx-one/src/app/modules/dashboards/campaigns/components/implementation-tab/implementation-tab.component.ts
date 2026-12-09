@@ -16683,8 +16683,9 @@ export class ImplementationTabComponent implements OnInit {
     const input = { programType: this.briefData()?.programType, conversionsEnabled: this.linkedInConversionsEnabled(), rules };
     const current = this.linkedInObjectiveDraft();
     const seed = linkedInEventObjectiveSeed(linkedInEventObjectiveSeedBase(current), input, owner);
-    if (seed.settled) this.linkedInEventObjectiveSeededFor.set(owner);
-    else if (current.conversionsOwner === owner) return;
+    // Unsettled, no account counts as seeded any more, so coming back to the one seeded before reads and seeds it again.
+    this.linkedInEventObjectiveSeededFor.set(seed.settled ? owner : null);
+    if (!seed.settled && current.conversionsOwner === owner) return;
     // The owner too: the same rule ids can come back for another owner key (the default account named explicitly).
     if (!linkedInObjectiveEditIsAnswer(current, seed.draft) && current.conversionsOwner === seed.draft.conversionsOwner) return;
     this.linkedInObjectiveDraft.set(seed.draft);
