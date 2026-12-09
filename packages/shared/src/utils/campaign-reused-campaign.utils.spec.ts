@@ -63,7 +63,7 @@ describe('campaignReusedCampaignNote', () => {
 
   describe('with what the platform reported about a campaign it found by name (lfx-v2-campaign-service#722)', () => {
     // The brief's list holds campaign-service's NEW record of the LinkedIn campaign: today's date and the requested budget.
-    const FOUND = "It keeps the bid, budget and settings it was created with; this page's ads were added to it, but its other settings were not applied.";
+    const FOUND = 'It keeps the bid, budget and settings it was created with; the settings on this page were not applied to it.';
     const record = [
       {
         platform: 'linkedin-ads',

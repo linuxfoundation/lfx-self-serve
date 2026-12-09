@@ -33,8 +33,9 @@ import { CampaignBudgetType, CampaignReusedCampaignFacts, CampaignReusedNoteSour
  * given, even with no field in it, the facts come from it alone, each left out when the platform
  * did not report it, and its status is worded from the platform's own vocabulary (a draft or an
  * ended campaign is said to be one, since its ads will not run). The
- * closing sentence differs too: campaign-service still adds this page's ads (and associates its
- * conversions) to a campaign it found by name, so only the campaign's own settings were kept.
+ * closing sentence differs too, and stays neutral about the ads: the create that found the campaign
+ * added its ads to it, but campaign-service returns the same facts when a later create reuses its
+ * record without sending anything, so the note names only the settings, which neither applied.
  */
 export function campaignReusedCampaignNote(
   platform: string,
@@ -43,7 +44,7 @@ export function campaignReusedCampaignNote(
   reported?: CampaignReusedCampaignFacts
 ): string {
   const settings = reported
-    ? "It keeps the bid, budget and settings it was created with; this page's ads were added to it, but its other settings were not applied."
+    ? 'It keeps the bid, budget and settings it was created with; the settings on this page were not applied to it.'
     : 'It keeps the budget, copy and settings it was created with; nothing set on this page was applied to it.';
   const campaign = reported
     ? { created_at: reported.createdAt, status: reported.status, budget_amount: reported.budgetAmount, budget_type: reported.budgetType }
