@@ -5,7 +5,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import type { CampaignBriefOutput } from '@lfx-one/shared/interfaces';
+import type { CampaignBriefOutput, CampaignImplementationDraft } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { MessageService } from 'primeng/api';
@@ -455,5 +455,87 @@ describe('ImplementationTabComponent Meta objective, placements and pixel', () =
   it('shows what the Meta budget comes to over the flight (#6879)', async () => {
     // The default $500 a day over 1 to 30 September.
     expect(require('implementation-meta-budget-hint').textContent).toContain('About 15,000 over 30 days');
+  });
+
+  // === Events default (#6976): its rules are `campaign-meta-event-objective.utils.ts`'s; here, the wiring ===
+
+  /** A tab on a brief of `programType`, on a deployment that sends the conversion event, with the drafts it emits. */
+  async function mountBrief(
+    programType: string,
+    draft: CampaignImplementationDraft | null = null
+  ): Promise<{ c: Record<string, any>; latest: () => CampaignImplementationDraft | null; destroy: () => void }> {
+    const f = TestBed.createComponent(tabComponentUnderTest());
+    let captured: CampaignImplementationDraft | null = null;
+    f.componentInstance.draftChange.subscribe((d: CampaignImplementationDraft) => (captured = d));
+    f.componentRef.setInput('metaAdOptionsEnabled', { conversionEvent: true });
+    if (draft !== null) f.componentRef.setInput('draft', draft);
+    f.componentRef.setInput('briefData', {
+      programType,
+      eventDetails: { name: 'KubeCon EU 2026', slug: 'kubecon-eu-2026' },
+      selectedPlatforms: ['meta-ads'],
+    } as unknown as CampaignBriefOutput);
+    f.detectChanges();
+    await f.whenStable();
+    return { c: f.componentInstance as unknown as Record<string, any>, latest: () => captured, destroy: () => f.destroy() };
+  }
+
+  async function typePixel(c: Record<string, any>, value: string): Promise<void> {
+    c['onMetaPixelIdInput']({ target: { value } } as unknown as Event);
+    await fixture.whenStable();
+    await new Promise((resolve) => setTimeout(resolve));
+  }
+
+  it(
+    'holds an events brief on conversions with Complete registration while a pixel is set, on traffic with the note otherwise, and leaves a course alone',
+    STATE_ONLY,
+    async () => {
+      const event = await mountBrief('events');
+      expect(event.c['metaObjective']()).toBe('traffic');
+      expect(event.c['metaEventClicksNote']()).toContain('no Meta Pixel ID is set');
+      expect(event.c['metaPixelShown']()).toBe(true);
+
+      await typePixel(event.c, '123456789012345');
+      expect(event.c['metaObjective']()).toBe('conversions');
+      expect(event.c['metaAdOptions']()).toEqual({ conversionEvent: 'COMPLETE_REGISTRATION' });
+      expect(event.c['metaEventClicksNote']()).toBeNull();
+      expect(event.latest()).toMatchObject({ metaObjective: 'conversions', metaEventObjectiveSeedPending: true });
+
+      // Clearing the pixel goes back to traffic rather than holding Create on a missing pixel.
+      await typePixel(event.c, '');
+      expect(event.c['metaObjective']()).toBe('traffic');
+      expect(event.c['metaAdOptions']()).toEqual({});
+      event.destroy();
+
+      const course = await mountBrief('education');
+      await typePixel(course.c, '123456789012345');
+      expect(course.c['metaObjective']()).toBe('traffic');
+      expect(course.c['metaEventClicksNote']()).toBeNull();
+      expect(course.c['metaPixelShown']()).toBe(false);
+      course.destroy();
+    }
+  );
+
+  it('never moves an objective the operator chose, or one a draft from before the default restores', STATE_ONLY, async () => {
+    const chosen = await mountBrief('events');
+    chosen.c['onMetaObjectiveChange']({ target: { value: 'traffic' } } as unknown as Event);
+    await typePixel(chosen.c, '123456789012345');
+    expect(chosen.c['metaObjective']()).toBe('traffic');
+    expect(chosen.c['metaEventClicksNote']()).toBeNull();
+    const saved = chosen.latest() as CampaignImplementationDraft;
+    chosen.destroy();
+
+    // A draft saved before the flag existed: its objective is the operator's answer.
+    const { metaEventObjectiveSeedPending, ...older } = saved;
+    expect(metaEventObjectiveSeedPending).toBe(false);
+    const restored = await mountBrief('events', older as CampaignImplementationDraft);
+    expect(restored.c['metaPixelId']()).toBe('123456789012345');
+    expect(restored.c['metaObjective']()).toBe('traffic');
+    restored.destroy();
+
+    // A draft still pending, with its pixel, reopens on conversions.
+    const pending = await mountBrief('events', { ...saved, metaEventObjectiveSeedPending: true });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(pending.c['metaObjective']()).toBe('conversions');
+    pending.destroy();
   });
 });
