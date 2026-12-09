@@ -134,8 +134,16 @@ depends only on things the tool itself or the key checks:
 - `tsc` identifies each file by a hash of its content, re-checks every file whose content or
   dependencies changed, and replays the stored errors of files it does not re-check, syntax errors
   included. It discards a `.tsbuildinfo` written by another TypeScript version or with different
-  compiler options. A change in `packages/shared` therefore re-checks the apps/lfx-one files that
-  import it through the `@lfx-one/shared` path aliases.
+  compiler options. When a file's declarations change, tsc re-checks its importers and every file
+  that depends on one of them, directly or not. Almost every app file imports a `@lfx-one/shared`
+  barrel, so a `packages/shared` change that touches a declaration (a new export, a changed
+  signature, even a JSDoc edit) costs close to a cold check. Nearly every PR that touches shared
+  does. That is correct, not a cache bug, and #6873 found no safe way around it.
+
+A cold `tsc --noEmit` build stores each file's content hash as its signature. The first later edit
+to a file is compared against that hash, so it re-checks everything that depends on the file even
+when its declarations are unchanged. Building the cache with declaration emit avoids this, but
+replays of recent PRs gained nothing from it, so CI does not do it (#6873).
 
 ESLint has no cache and must not get one: lint is type-aware, and `eslint --cache` can report a
 stale pass when a file's dependencies change but the file does not. To reset the local tsc cache,
