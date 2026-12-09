@@ -106,7 +106,7 @@ Only organizers and Meeting Hosts can edit or approve a summary. Being a Meeting
 
 Organizers can delete a past meeting's recording, transcript, or AI summary, for example when a meeting covered something that shouldn't be kept. Each one is deleted on its own, so you can delete the recording and keep the summary.
 
-1. Find the **Recording**, **AI Summary**, or **Transcript** button on the meeting's card, its details page, or its join page.
+1. Find the **Recording** or **AI Summary** button on the meeting's card, its details page, or its join page. To delete the transcript, use the **Transcript** button on the meeting's join page.
 2. Select the **⋯** button next to it, then **Delete recording**, **Delete AI summary**, or **Delete transcript**. You can also select **Delete** in the summary or transcript window.
 3. Confirm in the window that opens.
 
