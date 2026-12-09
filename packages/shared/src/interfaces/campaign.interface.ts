@@ -1960,9 +1960,9 @@ export interface CampaignImplementationDraft {
    */
   linkedInObjectiveDraft?: LinkedInObjectiveDraft;
   /**
-   * Whether an events brief still waits to seed its LinkedIn objective (#6881) when the ad account's conversion rules
-   * are read: true until the seed is tried or the operator edits the objective. Saved so that leaving Implement while
-   * the rules load does not read the untouched objective as the operator's answer. Absent on drafts saved before #6881.
+   * Whether an events brief may still seed its LinkedIn objective (#6881) from the ad account's conversion rules: true
+   * until the operator changes the objective. Saved so that leaving Implement while the rules load does not read the
+   * untouched objective as the operator's answer. Absent on drafts saved before #6881.
    */
   linkedInEventObjectiveSeedPending?: boolean;
   /**
@@ -3335,6 +3335,14 @@ export interface LinkedInConversionsState {
   failure: string | null;
 }
 
+/** A conversion rule read with the project and account it was made for (#6881), so a read for another account is dropped. */
+export interface LinkedInConversionsRead {
+  projectSlug: string;
+  /** The ad account named, or `null` for the default. */
+  accountId: string | null;
+  state: LinkedInConversionsState;
+}
+
 /** What decides an events brief's LinkedIn objective (#6881, `linkedInEventDefaultObjective`). */
 export interface LinkedInEventObjectiveInput {
   /** The brief's `programType`: only an explicit `'events'` counts, so courses and unknown briefs keep today's default. */
@@ -3352,6 +3360,15 @@ export interface LinkedInEventObjectiveSeed {
 }
 
 /** What the clicks note reads beside the events default: the objective as chosen and whether LinkedIn bids manually. */
+/** What `linkedInEventObjectiveCreateRefusal` reads (#6881): the events input, the seed's state and the objective as chosen. */
+export interface LinkedInEventObjectiveHoldInput extends LinkedInEventObjectiveInput {
+  /** The events seed still waits on a read for the current project and ad account. */
+  seedPending: boolean;
+  objective: LinkedInObjectiveDraft['objective'];
+  /** A document ad is chosen: it is never seeded, so nothing waits on the read. */
+  documentChosen: boolean;
+}
+
 export interface LinkedInEventClicksNoteInput extends LinkedInEventObjectiveInput {
   objective: LinkedInObjectiveDraft['objective'];
   manualBid: boolean;

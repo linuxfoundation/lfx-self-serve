@@ -3,9 +3,11 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE } from '../constants/campaign.constants';
 import type { LinkedInConversionsState, LinkedInObjectiveDraft } from '../interfaces/campaign.interface';
 import {
   linkedInEventClicksNote,
+  linkedInEventObjectiveCreateRefusal,
   linkedInEventDefaultObjective,
   linkedInEventObjectiveSeed,
   linkedInEventObjectiveSeedPendingFromDraft,
@@ -113,6 +115,27 @@ describe('linkedInEventClicksNote', () => {
       });
       expect(note?.toLowerCase()).not.toContain('organization');
     }
+  });
+});
+
+describe('linkedInEventObjectiveCreateRefusal', () => {
+  const HELD = LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE;
+  it.each([
+    // [label, programType, capability, rules, seedPending, objective, documentChosen, expected]
+    ['holds an untouched event while the rules load', 'events', true, LOADING, true, null, false, HELD],
+    ['holds an untouched event before the read reports', 'events', true, null, true, null, false, HELD],
+    ['an operator choice goes through', 'events', true, LOADING, true, 'traffic', false, null],
+    ['a seed no longer pending goes through', 'events', true, LOADING, false, null, false, null],
+    ['a read with a rule goes through (the seed decides)', 'events', true, loaded(1), true, null, false, null],
+    ['a read with no rule goes through', 'events', true, loaded(0), true, null, false, null],
+    ['a failed read goes through', 'events', true, FAILED, true, null, false, null],
+    ['a 403 goes through', 'events', true, RESTRICTED, true, null, false, null],
+    ['conversions off goes through', 'events', false, null, true, null, false, null],
+    ['an unread capability is left to the capability hold', 'events', null, null, true, null, false, null],
+    ['a document ad goes through', 'events', true, LOADING, true, null, true, null],
+    ['a course goes through', 'education', true, LOADING, true, null, false, null],
+  ] as const)('%s', (_label, programType, conversionsEnabled, rules, seedPending, objective, documentChosen, expected) => {
+    expect(linkedInEventObjectiveCreateRefusal({ programType, conversionsEnabled, rules, seedPending, objective, documentChosen })).toBe(expected);
   });
 });
 

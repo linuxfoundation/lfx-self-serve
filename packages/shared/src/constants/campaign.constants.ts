@@ -1093,6 +1093,10 @@ export const LINKEDIN_CONVERSIONS_ACCESS_UNAVAILABLE_MESSAGE = 'Your access to L
 /** What the objective picker says while the ad account's conversion rules load (#5764 row 4). */
 export const LINKEDIN_CONVERSIONS_LOADING_MESSAGE = 'Loading LinkedIn conversion rules…';
 
+/** What Create says while an events brief's LinkedIn objective waits on the ad account's conversion rules (#6881). */
+export const LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE =
+  "LinkedIn Ads: the ad account's conversion rules are still loading, to set this event campaign's objective. Wait, or choose an objective.";
+
 /** What it says when the conversion rule read failed another way than the coded 403 or 503. */
 export const LINKEDIN_CONVERSIONS_FAILED_MESSAGE = "LinkedIn conversion rules didn't load. Try again.";
 

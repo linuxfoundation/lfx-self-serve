@@ -63,15 +63,20 @@ describe('LinkedInObjectivePickerComponent', () => {
     expect(draft.objective).toBeNull();
   });
 
-  it('reads the rules without conversions chosen while told to, and reports the read (#6881)', async () => {
+  it('reads the rules without conversions chosen while told to, reports the read with its account, and reads again once conversions is chosen (#6881)', async () => {
     const reported: string[] = [];
-    fixture.componentInstance.conversionsStateChange.subscribe((state) => reported.push(state.status));
+    fixture.componentInstance.conversionsStateChange.subscribe((read) => reported.push(`${read.accountId} ${read.state.status}`));
     fixture.componentRef.setInput('readRules', true);
     fixture.detectChanges();
     await fixture.whenStable();
     expect(draft.objective).toBeNull();
     expect(getLinkedInConversions).toHaveBeenCalledWith('tlf', '100000002');
-    expect(reported.at(-1)).toBe('loaded');
+    expect(reported.at(-1)).toBe('100000002 loaded');
+
+    // Choosing conversions still reads afresh, so a rule added in Campaign Manager shows.
+    picker()['onObjectiveChange']('conversions');
+    fixture.detectChanges();
+    expect(getLinkedInConversions).toHaveBeenCalledTimes(2);
   });
 
   it('offers the target cost only while told to, and a typed value reaches the draft with the shared rule saying why', () => {

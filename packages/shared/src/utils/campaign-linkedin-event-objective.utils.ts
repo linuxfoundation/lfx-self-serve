@@ -1,10 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE } from '../constants/campaign.constants';
 import type {
   CampaignImplementationDraft,
   LinkedInConversionRule,
   LinkedInEventClicksNoteInput,
+  LinkedInEventObjectiveHoldInput,
   LinkedInEventObjectiveInput,
   LinkedInEventObjectiveSeed,
   LinkedInObjective,
@@ -69,6 +71,18 @@ export function linkedInEventClicksNote(input: LinkedInEventClicksNoteInput): st
   if (input.conversionsEnabled === false) return `${lead} LinkedIn conversion tracking is not turned on here yet.`;
   if (input.rules?.status === 'loaded') return `${lead} the ad account has no enabled conversion rule. Add one in LinkedIn Campaign Manager.`;
   return `${lead} the ad account's conversion rules could not be read.`;
+}
+
+/**
+ * Why Create holds while an events brief's objective is still being decided (#6881), or `null`: the seed still waits,
+ * the objective is untouched, no document ad is chosen, conversions is offered and its rule read has not reported.
+ * A chosen objective goes through, and so does every settled fallback: conversions off, a read with no rule, a failed
+ * read or a 403, which all leave the default. An unread capability is `linkedInCreateRefusal`'s capability hold.
+ */
+export function linkedInEventObjectiveCreateRefusal(input: LinkedInEventObjectiveHoldInput): string | null {
+  if (!input.seedPending || input.objective !== null || input.documentChosen || input.programType !== 'events') return null;
+  if (input.conversionsEnabled !== true) return null;
+  return input.rules === null || input.rules.status === 'loading' ? LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE : null;
 }
 
 /**

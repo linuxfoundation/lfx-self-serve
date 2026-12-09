@@ -422,6 +422,7 @@ import type {
   LinkedInAdFormatChoice,
   LinkedInTargeting,
   LinkedInTargetingDraft,
+  LinkedInConversionsRead,
   LinkedInConversionsState,
   LinkedInObjectiveDraft,
   LinkedInDeliveryOptionsDraft,
@@ -600,6 +601,7 @@ import {
   linkedInObjectiveFieldsForCreate,
   linkedInObjectiveShown,
   linkedInEventClicksNote,
+  linkedInEventObjectiveCreateRefusal,
   linkedInEventObjectiveSeed,
   linkedInEventObjectiveSeedPendingFromDraft,
   linkedInBiddingWithTargetCost,
@@ -2519,13 +2521,24 @@ export class ImplementationTabComponent implements OnInit {
   /** An events brief (#6881): its LinkedIn objective defaults to Website conversions when it can (`linkedInEventDefaultObjective`). */
   protected readonly linkedInEventBrief = computed<boolean>(() => this.briefData()?.programType === 'events');
   /**
-   * Whether an events brief still waits to seed its LinkedIn objective (#6881). Set by `populateFromBrief`, restored from
-   * the draft (`linkedInEventObjectiveSeedPendingFromDraft`), saved with it, and cleared by an operator edit of the
-   * objective and once the rule read settles the seed.
+   * Whether an events brief may still seed its LinkedIn objective (#6881): the operator has not chosen one. Set by
+   * `populateFromBrief`, restored from the draft (`linkedInEventObjectiveSeedPendingFromDraft`), saved with it, and
+   * cleared by an operator change of the objective.
    */
   private readonly linkedInEventObjectiveSeedPending = signal(false);
-  /** The ad account's conversion rule read as the objective picker last reported it, or `null` before it reports. */
-  private readonly linkedInConversionRules = signal<LinkedInConversionsState | null>(null);
+  /** The project and ad account (`linkedInSegmentsOwner`) the seed last settled for, so another account is seeded anew. */
+  private readonly linkedInEventObjectiveSeededFor = signal<string | null>(null);
+  /** Whether the seed still waits on a rule read for the current project and ad account. */
+  private readonly linkedInEventObjectiveSeedWaiting = computed<boolean>(
+    () => this.linkedInEventObjectiveSeedPending() && this.linkedInEventObjectiveSeededFor() !== this.linkedInSegmentsOwner()
+  );
+  /** The objective picker's last conversion rule read, with the project and account it was made for. */
+  private readonly linkedInConversionRulesRead = signal<LinkedInConversionsRead | null>(null);
+  /** That read, only while it is for the project and ad account the create uses; `null` otherwise (none yet, or stale). */
+  private readonly linkedInConversionRules = computed<LinkedInConversionsState | null>(() => {
+    const read = this.linkedInConversionRulesRead();
+    return read && read.projectSlug === this.activeFoundationSlug() && read.accountId === this.linkedInAudienceAccountId() ? read.state : null;
+  });
   /** The line saying an event campaign will optimize for clicks, and why (#6881), or `null`. */
   protected readonly linkedInEventClicksNote = computed<string | null>(() =>
     linkedInEventClicksNote({
@@ -6120,7 +6133,7 @@ export class ImplementationTabComponent implements OnInit {
 
     // The LinkedIn events objective seed (#6881) waits for the rule read, and never runs on a document ad (LinkedIn offers
     // it no website objective); observed, like the Google seed below, so switching back from a document still seeds.
-    toObservable(computed(() => (this.linkedInEventObjectiveSeedPending() && !this.linkedInDocumentSelected() ? this.linkedInConversionRules() : null)))
+    toObservable(computed(() => (this.linkedInEventObjectiveSeedWaiting() && !this.linkedInDocumentSelected() ? this.linkedInConversionRules() : null)))
       .pipe(
         filter((rules): rules is LinkedInConversionsState => rules !== null),
         takeUntilDestroyed(this.destroyRef)
@@ -6791,28 +6804,16 @@ export class ImplementationTabComponent implements OnInit {
 
   /** The objective picker's draft as edited (#5764 rows 2 and 4). */
   protected onLinkedInObjectiveDraftChange(draft: LinkedInObjectiveDraft): void {
-    // Every change the picker reports is the operator's, so the events seed (#6881) stands down.
-    this.linkedInEventObjectiveSeedPending.set(false);
+    // An objective the operator changes is their answer, so the events seed (#6881) stands down; a target cost or a rule
+    // pick alone is not.
+    if (draft.objective !== this.linkedInObjectiveDraft().objective) this.linkedInEventObjectiveSeedPending.set(false);
     this.linkedInObjectiveDraft.set(draft);
     this.emitDraft();
   }
 
   /** The conversion rule read as it settles (#6881), for the events seed and the clicks note. */
-  protected onLinkedInConversionRules(rules: LinkedInConversionsState): void {
-    this.linkedInConversionRules.set(rules);
-  }
-
-  /**
-   * Seed an events brief's objective from the rule read (#6881, `linkedInEventObjectiveSeed`): once, only into an
-   * untouched objective. The pending flag stays set while the read has not settled it, so a later read can.
-   */
-  private seedLinkedInEventObjective(rules: LinkedInConversionsState): void {
-    const input = { programType: this.briefData()?.programType, conversionsEnabled: this.linkedInConversionsEnabled(), rules };
-    const seed = linkedInEventObjectiveSeed(this.linkedInObjectiveDraft(), input, this.linkedInSegmentsOwner());
-    if (!seed.settled) return;
-    this.linkedInEventObjectiveSeedPending.set(false);
-    this.linkedInObjectiveDraft.set(seed.draft);
-    this.emitDraft();
+  protected onLinkedInConversionRules(read: LinkedInConversionsRead): void {
+    this.linkedInConversionRulesRead.set(read);
   }
 
   /** The custom targeting editor's draft as edited (#5764 rows 8–11). */
@@ -10672,15 +10673,24 @@ export class ImplementationTabComponent implements OnInit {
       // Custom targeting (#5764 rows 8–11) holds Create while its clauses cannot be sent, and replaces the profile checks.
       ...(this.linkedInCustomTargetingSelected() ? { customTargeting: { refusal: this.linkedInCustomTargetingRefusalNow() } } : {}),
       // The objective (#5764 rows 2 and 4), checked against the request with its bidding; a withdrawn choice is held.
-      objectiveRefusal: linkedInObjectiveCreateRefusal({
-        draft: this.linkedInObjectiveDraft(),
-        available: this.linkedInConversionsAvailable(),
-        owner: this.linkedInSegmentsOwner(),
-        bidding: this.biddingField('linkedin-ads').bidding,
-        leadGenAvailable: this.linkedInLeadGenAvailable(),
-        format: this.linkedInFormatSent(),
-        trafficManualBidAvailable: this.linkedInTrafficManualBidAvailable(),
-      }),
+      objectiveRefusal:
+        linkedInEventObjectiveCreateRefusal({
+          programType: this.briefData()?.programType,
+          conversionsEnabled: this.linkedInConversionsEnabled(),
+          rules: this.linkedInConversionRules(),
+          seedPending: this.linkedInEventObjectiveSeedWaiting(),
+          objective: this.linkedInObjectiveDraft().objective,
+          documentChosen: this.linkedInDocumentSelected(),
+        }) ??
+        linkedInObjectiveCreateRefusal({
+          draft: this.linkedInObjectiveDraft(),
+          available: this.linkedInConversionsAvailable(),
+          owner: this.linkedInSegmentsOwner(),
+          bidding: this.biddingField('linkedin-ads').bidding,
+          leadGenAvailable: this.linkedInLeadGenAvailable(),
+          format: this.linkedInFormatSent(),
+          trafficManualBidAvailable: this.linkedInTrafficManualBidAvailable(),
+        }),
       // The target cost (campaign-service#674): held while offered and refused; hidden, it is not sent and holds nothing.
       targetCostRefusal: linkedInTargetCostCreateRefusal(
         this.linkedInObjectiveDraft(),
@@ -12013,6 +12023,7 @@ export class ImplementationTabComponent implements OnInit {
     // An events brief's LinkedIn objective defaults to Website conversions once the rules are read (#6881). `applyDraft`
     // runs after this, so a saved draft still wins.
     this.linkedInEventObjectiveSeedPending.set(brief.programType === 'events');
+    this.linkedInEventObjectiveSeededFor.set(null);
 
     const metaSeed = metaBriefSeed(brief);
     if (metaSeed) {
@@ -16610,6 +16621,21 @@ export class ImplementationTabComponent implements OnInit {
       if (typeof value !== 'string') continue;
       this.campaignForm.controls[field].setValue(value, { emitEvent: false });
     }
+  }
+
+  /**
+   * Seed an events brief's objective from the rule read (#6881, `linkedInEventObjectiveSeed`): once per project and ad
+   * account, only into an untouched objective. Nothing is recorded while the read has not settled it, so a later read
+   * can; another account is seeded anew, since its rules differ.
+   */
+  private seedLinkedInEventObjective(rules: LinkedInConversionsState): void {
+    const owner = this.linkedInSegmentsOwner();
+    const input = { programType: this.briefData()?.programType, conversionsEnabled: this.linkedInConversionsEnabled(), rules };
+    const seed = linkedInEventObjectiveSeed(this.linkedInObjectiveDraft(), input, owner);
+    if (!seed.settled) return;
+    this.linkedInEventObjectiveSeededFor.set(owner);
+    this.linkedInObjectiveDraft.set(seed.draft);
+    this.emitDraft();
   }
 
   /**

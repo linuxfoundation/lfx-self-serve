@@ -7,7 +7,7 @@ import { outputFromObservable, toObservable, toSignal } from '@angular/core/rxjs
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
 import { LINKEDIN_MAX_CONVERSIONS } from '@lfx-one/shared/constants';
-import type { LinkedInConversionsState, LinkedInObjectiveDraft } from '@lfx-one/shared/interfaces';
+import type { LinkedInConversionsRead, LinkedInConversionsState, LinkedInObjectiveDraft } from '@lfx-one/shared/interfaces';
 import {
   linkedInCanAddConversion,
   linkedInConversionChoices,
@@ -81,9 +81,11 @@ export class LinkedInObjectivePickerComponent {
 
   /** Bumped by "Try again", so a failed read runs again. */
   private readonly attempt = signal(0);
-  protected readonly conversionsState: Signal<LinkedInConversionsState> = this.initConversions();
-  /** The rule read as it settles, for the events default and its clicks note (#6881). */
-  public readonly conversionsStateChange = outputFromObservable(toObservable(this.conversionsState));
+  /** The rule read with the project and account it is for, so a consumer can drop one for another account. */
+  private readonly conversionsRead: Signal<LinkedInConversionsRead> = this.initConversions();
+  protected readonly conversionsState: Signal<LinkedInConversionsState> = computed(() => this.conversionsRead().state);
+  /** The rule read as it settles, with the project and account it is for, for the events default and its clicks note (#6881). */
+  public readonly conversionsStateChange = outputFromObservable(toObservable(this.conversionsRead));
 
   protected readonly picks = computed(() => linkedInConversionPicks(this.conversionsState(), this.draft().conversions));
   protected readonly choices = computed(() => linkedInConversionChoices(this.conversionsState(), this.draft().conversions));
@@ -124,40 +126,47 @@ export class LinkedInObjectivePickerComponent {
   }
 
   /**
-   * The conversion rule read while conversions is chosen and offered, or while `readRules` asks for it. Not cached: it runs again whenever the project or
-   * account changes, whenever conversions is chosen anew (after another objective, or the capability returning), and on
-   * "Try again"; picks alone never re-read. Everything is read INSIDE the trigger, so a switch drops a read that no
+   * The conversion rule read while conversions is chosen and offered, or while `readRules` asks for it, with the project
+   * and account it is for. Not cached: it runs again whenever the project or account changes, whenever conversions is
+   * chosen anew (after another objective, or the capability returning; on an events brief too, so a rule added in
+   * Campaign Manager shows), and on "Try again"; picks alone never re-read. Everything is read INSIDE the trigger, so a switch drops a read that no
    * longer applies. A 403 is the caller's role, not a fault, so only other failures are logged, by status.
    */
-  private initConversions(): Signal<LinkedInConversionsState> {
+  private initConversions(): Signal<LinkedInConversionsRead> {
     const loading: LinkedInConversionsState = { status: 'loading', conversions: [], failure: null };
     // Compared by value: the draft changes on every pick, and an object literal is a new identity each time, which
-    // would read the rules again (and flash the loading state) on every add or remove.
+    // would read the rules again (and flash the loading state) on every add or remove. `chosen` keeps a fresh read when
+    // conversions is chosen anew while `readRules` already holds `wanted` on.
     const trigger = computed(
       () => ({
         projectSlug: this.projectSlug(),
         accountId: this.accountId(),
         wanted: this.available() && (this.readRules() || this.draft().objective === 'conversions'),
+        chosen: this.draft().objective === 'conversions',
         attempt: this.attempt(),
       }),
-      { equal: (a, b) => a.projectSlug === b.projectSlug && a.accountId === b.accountId && a.wanted === b.wanted && a.attempt === b.attempt }
+      {
+        equal: (a, b) =>
+          a.projectSlug === b.projectSlug && a.accountId === b.accountId && a.wanted === b.wanted && a.chosen === b.chosen && a.attempt === b.attempt,
+      }
     );
     return toSignal(
       toObservable(trigger).pipe(
         switchMap(({ projectSlug, accountId, wanted }) => {
-          if (!wanted || projectSlug === '') return of(loading);
+          const read = (state: LinkedInConversionsState): LinkedInConversionsRead => ({ projectSlug, accountId, state });
+          if (!wanted || projectSlug === '') return of(read(loading));
           return this.campaignService.getLinkedInConversions(projectSlug, accountId ?? undefined).pipe(
-            map((result): LinkedInConversionsState => ({ status: 'loaded', conversions: result.conversions, failure: null })),
+            map((result) => read({ status: 'loaded', conversions: result.conversions, failure: null })),
             catchError((err: unknown) => {
               const status = err instanceof HttpErrorResponse ? err.status : 0;
               if (status !== 403) console.error('LinkedIn conversion rule read failed:', status);
-              return of(linkedInConversionsFailure(status, err instanceof HttpErrorResponse ? err.error?.code : undefined));
+              return of(read(linkedInConversionsFailure(status, err instanceof HttpErrorResponse ? err.error?.code : undefined)));
             }),
-            startWith(loading)
+            startWith(read(loading))
           );
         })
       ),
-      { initialValue: loading }
+      { initialValue: { projectSlug: '', accountId: null, state: loading } }
     );
   }
 }

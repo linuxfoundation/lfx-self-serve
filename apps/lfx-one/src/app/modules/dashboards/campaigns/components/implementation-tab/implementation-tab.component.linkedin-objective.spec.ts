@@ -6,7 +6,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { LINKEDIN_CONVERSIONS_OWNER_MESSAGE } from '@lfx-one/shared/constants';
+import { LINKEDIN_CONVERSIONS_OWNER_MESSAGE, LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE } from '@lfx-one/shared/constants';
 import type { CampaignBriefOutput, CampaignImplementationDraft, LinkedInConversionsState, LinkedInObjectiveDraft } from '@lfx-one/shared/interfaces';
 import { emptyLinkedInObjectiveDraft, linkedInTargetCostCreateRefusal } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
@@ -181,9 +181,9 @@ describe('ImplementationTabComponent linkedin objective', () => {
     conversions: Array.from({ length: count }, (_, i) => ({ id: `10401${i}`, name: `Rule ${i}`, type: 'REGISTRATION' })),
     failure: null,
   });
-  /** The rule read as the picker reports it, then the observed seed's turn. */
+  /** The rule read as the picker reports it, for the account the tab names now, then the observed seed's turn. */
   async function report(f: ComponentFixture<ImplementationTabComponent>, state: LinkedInConversionsState): Promise<void> {
-    c(f)['onLinkedInConversionRules'](state);
+    c(f)['onLinkedInConversionRules']({ projectSlug: 'tlf', accountId: c(f)['linkedInAudienceAccountId'](), state });
     f.detectChanges();
     await f.whenStable();
   }
@@ -198,7 +198,7 @@ describe('ImplementationTabComponent linkedin objective', () => {
     event.f.detectChanges();
     await event.f.whenStable();
     expect(c(event.f)['linkedInObjectiveDraft']()).toEqual({ objective: 'conversions', conversions: ['104010'], conversionsOwner: `tlf|${ACCOUNT.accountId}` });
-    expect(event.latest()).toMatchObject({ linkedInEventObjectiveSeedPending: false, linkedInObjectiveDraft: { objective: 'conversions' } });
+    expect(event.latest()).toMatchObject({ linkedInObjectiveDraft: { objective: 'conversions' } });
     expect(c(event.f)['linkedInEventClicksNote']()).toBeNull();
     event.f.destroy();
 
@@ -209,9 +209,17 @@ describe('ImplementationTabComponent linkedin objective', () => {
 
   it('shows the clicks note without a rule, and never seeds over a restored draft or an operator choice', STATE_ONLY, async () => {
     const { f } = await mount(null, 'events');
+    // Create waits while the default is still being decided, and goes once the read settles it.
+    expect(c(f)['createBlockedReason']()).toBe(LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE);
     await report(f, rules(0));
     expect(c(f)['linkedInObjectiveDraft']().objective).toBeNull();
     expect(c(f)['linkedInEventClicksNote']()).toContain('no enabled conversion rule');
+    expect(c(f)['createBlockedReason']()).toBeNull();
+    // Another ad account: its read is awaited (the first account's is dropped), and its rule seeds the objective.
+    c(f)['campaignForm'].controls['linkedInAccountId'].setValue(SECOND.accountId);
+    expect(c(f)['createBlockedReason']()).toBe(LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE);
+    await report(f, rules(1));
+    expect(c(f)['linkedInObjectiveDraft']()).toMatchObject({ objective: 'conversions', conversions: ['104010'] });
     f.destroy();
 
     // A draft saved before the seed flag existed: its objective is the operator's answer.
@@ -225,6 +233,9 @@ describe('ImplementationTabComponent linkedin objective', () => {
     restored.f.destroy();
 
     const chosen = await mount(null, 'events');
+    // A target cost alone is not an answer; changing the objective is.
+    c(chosen.f)['onLinkedInObjectiveDraftChange']({ ...emptyLinkedInObjectiveDraft(), targetCost: '17.88' });
+    expect(c(chosen.f)['createBlockedReason']()).toBe(LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE);
     c(chosen.f)['onLinkedInObjectiveDraftChange']({ ...emptyLinkedInObjectiveDraft(), objective: 'traffic' });
     c(chosen.f)['onLinkedInObjectiveDraftChange'](emptyLinkedInObjectiveDraft());
     await report(chosen.f, rules(1));
