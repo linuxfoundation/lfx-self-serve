@@ -15,6 +15,8 @@ tags:
     automatic bidding,
     manual bidding,
     website visits,
+    website conversions,
+    event campaigns,
     lifetime budget,
     targeting,
     locations,
@@ -65,6 +67,14 @@ With automatic bidding, you can set an optional **Target cost (USD)** under the 
 The target must be more than 0, no more than 1,000,000 and use at most two decimal places. Otherwise a message appears under it and **Create** stays disabled until you fix or clear it.
 
 The box is only there with automatic bidding, and only where your deployment supports a target cost. Switch to manual bidding and the target is not sent. If you typed a target and the campaign settings are still loading, **Create** waits until they load, so the campaign is never created without the target you entered. If they can't be loaded, clear the target cost to continue.
+
+## Event campaigns default to website conversions
+
+For a brief about an event, the **Campaign objective** starts on **Website conversions** once the ad account's conversion rules load, so the campaign optimizes for registrations rather than clicks. If the account has only one enabled conversion rule, or only one registration rule, it is picked for you. With several, pick the rules to track; **Create** waits until you do. You can change the objective at any time, and a choice you made, or one saved with your draft, is never replaced.
+
+This needs your deployment to support LinkedIn conversion tracking and the ad account to have at least one enabled conversion rule. Without them, the campaign is created as before, optimizing for website visits, and a note under the LinkedIn bidding choice says so and why: for example, "This event campaign will optimize for clicks (website visits), not registrations: the ad account has no enabled conversion rule. Add one in LinkedIn Campaign Manager." The note goes away when you choose an objective yourself or a manual bid.
+
+Briefs for courses keep the **Set by bidding (default)** objective.
 
 ## Website visits with a manual bid
 
