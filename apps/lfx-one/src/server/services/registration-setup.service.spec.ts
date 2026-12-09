@@ -129,7 +129,7 @@ function makeService(options: {
   template?: RegistrationTemplate | null;
 }) {
   const reads: Record<string, CventReadResult<unknown>> = {
-    getEvent: ok({ id: EVENT_ID, name: 'TEST ONE PAGE FORM 2027', code: 'TEST', startDate: null, endDate: null, status: 'Active' }),
+    getEvent: ok({ id: EVENT_ID, name: 'TEST ONE PAGE FORM 2027', code: 'TEST', startDate: null, endDate: null, status: 'Active', timezone: null }),
     getRegistrationTypes: ok([
       { id: '00000000-0000-0000-0000-000000000000', name: '', code: '', pathId: null, openForRegistration: true },
       { id: ATTENDEE_TYPE, name: 'Attendee', code: 'Attendee', pathId: PATH, openForRegistration: true },
