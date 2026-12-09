@@ -52,8 +52,8 @@ interface Harness {
   affiliationRefreshing: WritableSignal<boolean>;
   /** #4314 — a resolved "affiliated with a company that holds no active LF membership". */
   affiliatedToNonMember: WritableSignal<boolean>;
-  /** #4314 — the same probe's *member* answer, which rule 6 accepts alongside #4225's verdict. */
-  probeSaysMember: WritableSignal<boolean>;
+  /** #4314 — #4225's verdict is being re-asked after a work-history edit, so the one in hand is stale. */
+  memberVerdictRefreshing: WritableSignal<boolean>;
   /** #4314 — the caller's own employer name. */
   affiliationEmployerName: WritableSignal<string | null>;
   /** #4314 — the employer lookup did not land, so "no membership" is unknown. */
@@ -107,7 +107,7 @@ function setup(): Harness {
   const affiliationPending = signal(false);
   const affiliationRefreshing = signal(false);
   const affiliatedToNonMember = signal(false);
-  const probeSaysMember = signal(false);
+  const memberVerdictRefreshing = signal(false);
   const affiliationEmployerName = signal<string | null>(null);
   const affiliationLookupFailed = signal(false);
   const refreshAffiliation: Mock<() => void> = vi.fn();
@@ -185,7 +185,7 @@ function setup(): Harness {
           pending: affiliationPending,
           refreshing: affiliationRefreshing,
           affiliatedToNonMember,
-          affiliatedToMember: probeSaysMember,
+          memberVerdictRefreshing,
           employerName: affiliationEmployerName,
           lookupFailed: affiliationLookupFailed,
           refresh: refreshAffiliation,
@@ -226,7 +226,7 @@ function setup(): Harness {
     claOnlyUids,
     claLookupFailed,
     affiliatedToMember,
-    probeSaysMember,
+    memberVerdictRefreshing,
     affiliationPending,
     affiliationRefreshing,
     affiliatedToNonMember,
@@ -519,14 +519,53 @@ describe('OrgLensEmptyStateService.pageState', () => {
     expect(h.service.pageState()).toBe<OrgLensEmptyStateName>('no-organization');
   });
 
-  // After a work-history edit the probe usually answers before the cache-bypassed grants refresh, so
-  // rule 6 must take the member answer from whichever source has it. Otherwise someone who has just
-  // affiliated with a member company is told to add an affiliation — the loop #4314 closes.
-  it('renders affiliated-no-grant when only the probe has the member answer yet', () => {
+  // Copilot (PR #4319): the name match can resolve a unique account that is not the caller's company
+  // (a profile "Acme" matching member "Acme Ltd" while the id route resolves non-member "Acme
+  // International"), so the probe's positive must never stand in for #4225's identity verdict — it
+  // would send a non-member's employee to administrators who cannot grant them anything. The post-edit
+  // readiness gap is closed by waiting for the identity route instead.
+  it('holds the skeleton while the member verdict is being re-asked after an edit', () => {
     h.affiliatedToMember.set(false);
-    h.probeSaysMember.set(true);
+    h.memberVerdictRefreshing.set(true);
+
+    expect(h.service.settled()).toBe(false);
+    expect(h.service.pageState()).toBeNull();
+  });
+
+  it('renders no-organization once the re-asked member verdict comes back negative', () => {
+    h.memberVerdictRefreshing.set(true);
+    h.affiliatedToMember.set(false);
+    h.memberVerdictRefreshing.set(false);
+
+    expect(h.service.settled()).toBe(true);
+    expect(h.service.pageState()).toBe<OrgLensEmptyStateName>('no-organization');
+  });
+
+  it('renders affiliated-no-grant once the re-asked member verdict comes back positive', () => {
+    h.memberVerdictRefreshing.set(true);
+    h.memberVerdictRefreshing.set(false);
+    h.affiliatedToMember.set(true);
 
     expect(h.service.pageState()).toBe<OrgLensEmptyStateName>('affiliated-no-grant');
+  });
+
+  // The hold is checked after rules 1-5, so an outage state and its Retry are never hidden behind it.
+  it('renders could-not-load ahead of the member-verdict re-ask', () => {
+    h.memberVerdictRefreshing.set(true);
+    h.lookupOutcome.set('failed');
+
+    expect(h.service.settled()).toBe(true);
+    expect(h.service.pageState()).toBe<OrgLensEmptyStateName>('could-not-load');
+  });
+
+  it('renders the page for a holder while the member verdict is being re-asked', () => {
+    h.memberVerdictRefreshing.set(true);
+    h.hasOrgSelectorAccess.set(true);
+    h.writerSet.set(new Set([HELD]));
+    h.selectedAccount.set(account(HELD));
+
+    expect(h.service.settled()).toBe(true);
+    expect(h.service.pageState()).toBeNull();
   });
 
   // Rule 6 before 7: the member answer rides the role-grants response the page already waits for, and

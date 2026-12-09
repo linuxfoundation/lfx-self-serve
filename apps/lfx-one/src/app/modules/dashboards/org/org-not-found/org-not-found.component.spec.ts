@@ -71,7 +71,7 @@ function setup(): Harness {
           pending: signal(false),
           affiliatedToNonMember: signal(false),
           refreshing: signal(false),
-          affiliatedToMember: signal(false),
+          memberVerdictRefreshing: signal(false),
           employerName: signal(null),
           lookupFailed: signal(false),
           refresh: vi.fn(),

@@ -163,14 +163,15 @@ describe('OrgLensEmployerAffiliationService', () => {
     expect(h.service.affiliatedToNonMember()).toBe(false);
   });
 
-  // The probe's own member answer, which rule 6 reads alongside #4225's verdict.
-  it('reports a member employer as a member, not as a non-member', () => {
+  // Copilot (PR #4319): a member answer from this probe is a name match, not an identity, so it may
+  // not stand in for #4225's verdict. All it must do is not read as a non-member.
+  it('does not report a member employer as a non-member', () => {
     h = setup();
 
     h.answers[0].next(affiliation({ employerName: 'Beta Coastal', membership: 'member' }));
 
-    expect(h.service.affiliatedToMember()).toBe(true);
     expect(h.service.affiliatedToNonMember()).toBe(false);
+    expect(h.service.lookupFailed()).toBe(false);
   });
 
   it('asks only once the grants lookup has answered and the caller holds nothing', () => {
@@ -200,6 +201,38 @@ describe('OrgLensEmployerAffiliationService', () => {
     flush();
 
     expect(h.refreshGrants).toHaveBeenCalledWith(true);
+  });
+
+  // The verdict in hand answers for the employer the caller has just replaced, so the page holds its
+  // skeleton rather than render from it — the readiness gap the probe's positive used to paper over.
+  it('reports the member verdict as refreshing until the re-ask lands', () => {
+    h = setup({ memberEmployer: true });
+    expect(h.service.memberVerdictRefreshing()).toBe(false);
+
+    h.workExperienceRevision.set(1);
+    flush();
+    expect(h.service.memberVerdictRefreshing()).toBe(true);
+
+    h.grantRefreshes[0].next();
+    h.grantRefreshes[0].complete();
+    flush();
+
+    expect(h.service.memberVerdictRefreshing()).toBe(false);
+  });
+
+  // The flag can never latch the page on its skeleton: a failed re-ask clears it too, and the outage
+  // it reports through `lookupOutcome` is what rule 2 renders.
+  it('clears the refreshing flag when the re-ask fails', () => {
+    h = setup({ memberEmployer: true });
+
+    h.workExperienceRevision.set(1);
+    flush();
+    expect(h.service.memberVerdictRefreshing()).toBe(true);
+
+    h.grantRefreshes[0].error(new Error('grants down'));
+    flush();
+
+    expect(h.service.memberVerdictRefreshing()).toBe(false);
   });
 
   // The whole transition the finding describes: member employer replaced by a non-member one.

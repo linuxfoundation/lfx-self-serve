@@ -150,7 +150,12 @@ export class OrgLensEmptyStateService {
    * a rule that starts answering before rule 6 belongs here too.
    */
   private readonly employerAnswerOwed: Signal<boolean> = computed(() => {
-    if (!this.employerAffiliation.pending()) {
+    // #4225's verdict is being re-asked after a work-history edit, so the one in hand answers for the
+    // employer the caller has just replaced. Rules 6 and 7 both read it, so the page waits for the
+    // identity route rather than rendering from a stale verdict or guessing ahead of it from the name
+    // probe (Copilot, PR #4319 — see `OrgLensEmployerAffiliationService.memberVerdictRefreshing`).
+    const memberVerdictStale = this.employerAffiliation.memberVerdictRefreshing();
+    if (!this.employerAffiliation.pending() && !memberVerdictStale) {
       return false;
     }
     // Rule 1 — the page renders.
@@ -166,6 +171,11 @@ export class OrgLensEmptyStateService {
     // or an answer still owed, which `settled` has already caught through `contractorProbePending`.
     if (this.contractorVerdict(holdsAnything) !== null) {
       return false;
+    }
+    // Checked after rules 1-5, which settle the page whatever the employer turns out to be, so an
+    // outage state and its Retry are never hidden behind the re-ask.
+    if (memberVerdictStale) {
+      return true;
     }
     // Rule 6 (#4225) outranks #4314's states and is already in hand, so a caller whose employer is a
     // known member owes nothing further: waiting on a probe whose answer rule 7 will never reach
@@ -304,10 +314,14 @@ export class OrgLensEmptyStateService {
       // asked first — it rides the role-grants response the page already waits for, and a caller
       // whose employer is a member is by definition not one of #4314's. Both are false whenever the
       // server could not establish them, so an outage or an older server keeps today's wording.
-      // Either source may carry the member answer: after a work-history edit they are refreshed
-      // separately and the probe usually lands first, so reading only #4225's verdict here would drop
-      // a freshly-affiliated member employee into `no-organization` until the grants refresh caught up.
-      if (this.roleGrants.affiliatedToMember() || this.employerAffiliation.affiliatedToMember()) {
+      // Only #4225's identity-resolved verdict may answer this: it reaches the caller's employer by
+      // crowd.dev organization id, where #4314's probe reaches a Salesforce account by reduced name.
+      // A name that matches exactly one account still need not be the caller's company, and a wrong
+      // positive here sends a non-member's employee to administrators who cannot grant them anything
+      // (Copilot, PR #4319). The readiness gap after a work-history edit — #4225's verdict re-asked
+      // separately and landing second — is closed by `employerAnswerOwed` holding the page until it
+      // lands, not by letting the name probe answer in its place.
+      if (this.roleGrants.affiliatedToMember()) {
         return 'affiliated-no-grant';
       }
       if (this.employerAffiliation.affiliatedToNonMember()) {

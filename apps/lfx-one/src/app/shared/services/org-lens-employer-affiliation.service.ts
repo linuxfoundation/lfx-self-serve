@@ -6,7 +6,7 @@ import { computed, inject, Injectable, signal, Signal, WritableSignal } from '@a
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ORG_AFFILIATION_LOOKUP_TIMEOUT_MS } from '@lfx-one/shared/constants';
 import { AffiliationAnswer, AffiliationProbe, OrgLensEmployerAffiliation } from '@lfx-one/shared/interfaces';
-import { catchError, distinctUntilChanged, filter, map, Observable, of, scan, startWith, switchMap, take, timeout } from 'rxjs';
+import { catchError, defer, distinctUntilChanged, filter, finalize, map, Observable, of, scan, startWith, switchMap, take, timeout } from 'rxjs';
 
 import { AccountContextService } from './account-context.service';
 import { OrgClaOnlyAccessService } from './org-cla-only-access.service';
@@ -36,6 +36,9 @@ export class OrgLensEmployerAffiliationService {
 
   /** Bumped by {@link refresh} to re-ask the same question (the shared Retry). */
   private readonly refreshCount: WritableSignal<number> = signal(0);
+
+  /** Backing signal for {@link memberVerdictRefreshing}. */
+  private readonly memberVerdictRefreshingInternal: WritableSignal<boolean> = signal(false);
 
   /**
    * The grants lookup actually answered, and the staff check with it. `loaded()` alone is not that: it
@@ -112,11 +115,18 @@ export class OrgLensEmployerAffiliationService {
       // invalidating #4225's verdict, stranding a caller who moves to a non-member employer on
       // `affiliated-no-grant`.
       switchMap(() =>
-        this.roleGrants.refresh(true).pipe(
+        defer(() => {
+          this.memberVerdictRefreshingInternal.set(true);
+          return this.roleGrants.refresh(true);
+        }).pipe(
           catchError((error: unknown) => {
             console.warn('[OrgLensEmployerAffiliationService] member-verdict invalidation failed', error);
             return of(undefined);
-          })
+          }),
+          // Also on error and on a second edit superseding this one, so the flag can never latch the
+          // page on its skeleton. `refresh` reports its own failure through `lookupOutcome: 'failed'`,
+          // which rule 2 renders as `could-not-load` with a Retry.
+          finalize(() => this.memberVerdictRefreshingInternal.set(false))
         )
       ),
       takeUntilDestroyed()
@@ -194,18 +204,20 @@ export class OrgLensEmployerAffiliationService {
   });
 
   /**
-   * A *checked* "this caller's employer IS an LF member", from this probe rather than #4225's verdict.
+   * #4225's verdict is being re-asked after a work-history edit, so the one in hand is stale: it was
+   * resolved from the employer the caller has just replaced. Rule 6 must neither render from it nor
+   * fall past it to rule 7 in the meantime — the page waits instead.
    *
-   * The two are refreshed separately after a work-history edit, and this one usually lands first, so
-   * rule 6 has to accept either. Without it a caller who has just affiliated with a member company
-   * falls past rule 6 (whose verdict is still the pre-edit one) and past rule 7 (this probe says
-   * `member`, not `non-member`) into `no-organization` — told to add the affiliation they have just
-   * added, which is the loop #4314 exists to close.
+   * This used to be a positive `affiliatedToMember` from this probe, accepted by rule 6 alongside
+   * #4225's. Copilot (PR #4319) was right that it cannot be: the name match resolves "Acme" to a
+   * single member account "Acme Ltd" while the id route resolves the same work-history entry to a
+   * different, non-member "Acme International". Promoting the name-only positive would then render
+   * `affiliated-no-grant` and send a non-member's employee to administrators who cannot grant them
+   * anything — the dead end #4314 exists to close. The ambiguity guard cannot catch this: both names
+   * reduce cleanly, to *different* keys, so nothing looks conflated. Only identity answers it, so the
+   * readiness gap is closed by waiting for the identity route rather than by guessing ahead of it.
    */
-  public readonly affiliatedToMember: Signal<boolean> = computed(() => {
-    const answer = this.probe().answer;
-    return answer?.status === 'answered' && !!answer.affiliation.employerName && answer.affiliation.membership === 'member';
-  });
+  public readonly memberVerdictRefreshing: Signal<boolean> = this.memberVerdictRefreshingInternal.asReadonly();
 
   /** Re-ask the question — the shared Retry's employer half. */
   public refresh(): void {
