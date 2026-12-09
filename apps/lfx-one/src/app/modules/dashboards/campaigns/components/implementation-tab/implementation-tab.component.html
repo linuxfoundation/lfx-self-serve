@@ -93,6 +93,15 @@
 </div>
 
 <!--
+  Reddit create-capability notice, announced (#6877). Top-level for the no-ad region's reason: the Reddit
+  section is created under `@if (showRedditSection())`, and a live region inserted with its text already
+  present is not reliably announced.
+-->
+<div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-reddit-create-capability-live">
+  {{ redditCreateCapabilityMessage() }}
+</div>
+
+<!--
   Google ad extensions withheld, announced. Top-level for the same reason as the regions above:
   the visible notice is created by the change that gives it its text. Polite, because the campaign
   is still created; the visible `<p>` carries no role, or the sentence would be announced twice.
@@ -5825,10 +5834,7 @@
 
           <!-- Create waits for the create-capability read (#6877), as Google's does (#6655): until it answers,
                the variants and the subreddit and interest lists below show the brief's values, and the request
-               leaves out the controls the read unlocks. -->
-          <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-reddit-create-capability-live">
-            {{ redditCreateCapabilityMessage() }}
-          </div>
+               leaves out the controls the read unlocks. Announced by the top-level live region. -->
           @if (redditCreateCapabilityBlock(); as block) {
             <div
               class="mb-4 flex flex-col items-start gap-2 rounded-md px-3 py-2 text-xs"
