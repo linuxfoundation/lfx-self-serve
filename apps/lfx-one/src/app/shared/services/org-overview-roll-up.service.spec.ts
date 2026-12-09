@@ -147,4 +147,129 @@ describe('OrgOverviewRollUpService', () => {
     expect(service.company()).toBe('');
     expect(service.organizations()).toBeNull();
   });
+
+  describe('section order', () => {
+    const MIDDLE = { accountId: '001000000000004AAA', name: 'Middle LLC' };
+    const keys = (): string[] | undefined => service.sections()?.map((section) => section.key);
+
+    beforeEach(() => service.setOrganizations(ROLL_UP_KEY, [ALPHA, MIDDLE, ZETA]));
+
+    it('orders the sections by foundations, then projects, once every company has answered', () => {
+      service.reportSection(ALPHA.accountId, { foundations: 0, projects: 0 });
+      service.reportSection(MIDDLE.accountId, { foundations: 2, projects: 5 });
+
+      expect(keys()).toEqual([ALPHA.accountId, MIDDLE.accountId, ZETA.accountId]);
+
+      service.reportSection(ZETA.accountId, { foundations: 2, projects: 40 });
+
+      expect(keys()).toEqual([ZETA.accountId, MIDDLE.accountId, ALPHA.accountId]);
+    });
+
+    it('breaks a tie on foundations and projects by company name', () => {
+      service.reportSection(ZETA.accountId, { foundations: 1, projects: 3 });
+      service.reportSection(ALPHA.accountId, { foundations: 1, projects: 3 });
+      service.reportSection(MIDDLE.accountId, { foundations: 0, projects: 9 });
+
+      expect(keys()).toEqual([ALPHA.accountId, ZETA.accountId, MIDDLE.accountId]);
+    });
+
+    it('puts a company whose section failed after every company with data', () => {
+      service.reportSection(ALPHA.accountId, null);
+      service.reportSection(MIDDLE.accountId, { foundations: 0, projects: 1 });
+      service.reportSection(ZETA.accountId, { foundations: 0, projects: 0 });
+
+      expect(keys()).toEqual([MIDDLE.accountId, ALPHA.accountId, ZETA.accountId]);
+    });
+
+    it('moves the sections at most once: a later answer, as after a retry, does not reorder them', () => {
+      service.reportSection(ALPHA.accountId, null);
+      service.reportSection(MIDDLE.accountId, { foundations: 1, projects: 1 });
+      service.reportSection(ZETA.accountId, { foundations: 0, projects: 0 });
+      service.reportSection(ALPHA.accountId, { foundations: 9, projects: 9 });
+
+      expect(keys()).toEqual([MIDDLE.accountId, ALPHA.accountId, ZETA.accountId]);
+    });
+
+    it('waits for the companies the Company filter hid, then orders them all once it is cleared', async () => {
+      await router.navigateByUrl(`/company/${ROLL_UP_KEY}/overview?company=${ZETA.accountId}`);
+      service.reportSection(ZETA.accountId, { foundations: 0, projects: 0 });
+
+      expect(keys()).toEqual([ZETA.accountId]);
+
+      await router.navigateByUrl(`/company/${ROLL_UP_KEY}/overview`);
+      service.reportSection(ALPHA.accountId, { foundations: 0, projects: 2 });
+      service.reportSection(MIDDLE.accountId, { foundations: 3, projects: 0 });
+
+      expect(keys()).toEqual([MIDDLE.accountId, ALPHA.accountId, ZETA.accountId]);
+    });
+
+    it("does not carry one roll-up's order to another, and starts over on reset", () => {
+      service.reportSection(ALPHA.accountId, { foundations: 0, projects: 0 });
+      service.reportSection(MIDDLE.accountId, { foundations: 0, projects: 0 });
+      service.reportSection(ZETA.accountId, { foundations: 5, projects: 0 });
+
+      expect(keys()).toEqual([ZETA.accountId, ALPHA.accountId, MIDDLE.accountId]);
+
+      const OTHER = 'family-001000000000009AAA';
+      selectedAccount.set({ accountId: OTHER, accountName: 'All Other Companies', membershipTier: '', uid: OTHER, slug: null });
+      service.setOrganizations(OTHER, [ALPHA, ZETA]);
+
+      expect(keys()).toEqual([ALPHA.accountId, ZETA.accountId]);
+
+      service.reset();
+      selectedAccount.set({ accountId: ROLL_UP_KEY, accountName: 'All Alpha Companies', membershipTier: '', uid: ROLL_UP_KEY, slug: null });
+      service.setOrganizations(ROLL_UP_KEY, [ALPHA, MIDDLE, ZETA]);
+
+      expect(keys()).toEqual([ALPHA.accountId, MIDDLE.accountId, ZETA.accountId]);
+    });
+
+    it('re-sorts when the family list changes: an answered list at once, a new company once it answers', () => {
+      const NEWCOMER = { accountId: '001000000000005AAA', name: 'Newcomer Inc' };
+      service.reportSection(ALPHA.accountId, { foundations: 0, projects: 0 });
+      service.reportSection(MIDDLE.accountId, { foundations: 1, projects: 0 });
+      service.reportSection(ZETA.accountId, { foundations: 2, projects: 0 });
+
+      service.setOrganizations(ROLL_UP_KEY, [ALPHA, ZETA]);
+
+      expect(keys()).toEqual([ZETA.accountId, ALPHA.accountId]);
+
+      service.setOrganizations(ROLL_UP_KEY, [ALPHA, MIDDLE, NEWCOMER, ZETA]);
+
+      expect(keys()).toEqual([ALPHA.accountId, MIDDLE.accountId, NEWCOMER.accountId, ZETA.accountId]);
+
+      service.reportSection(NEWCOMER.accountId, { foundations: 7, projects: 0 });
+
+      expect(keys()).toEqual([NEWCOMER.accountId, ZETA.accountId, MIDDLE.accountId, ALPHA.accountId]);
+    });
+
+    it('starts over after leaving the roll-up and coming back, even without a reset', () => {
+      service.reportSection(ALPHA.accountId, { foundations: 0, projects: 0 });
+      service.reportSection(MIDDLE.accountId, { foundations: 0, projects: 0 });
+      service.reportSection(ZETA.accountId, { foundations: 5, projects: 0 });
+      TestBed.tick();
+
+      isRollUp.set(false);
+      TestBed.tick();
+      isRollUp.set(true);
+      TestBed.tick();
+
+      expect(keys()).toEqual([ALPHA.accountId, MIDDLE.accountId, ZETA.accountId]);
+
+      service.reportSection(ALPHA.accountId, { foundations: 0, projects: 0 });
+      service.reportSection(MIDDLE.accountId, { foundations: 3, projects: 0 });
+      service.reportSection(ZETA.accountId, { foundations: 0, projects: 0 });
+
+      expect(keys()).toEqual([MIDDLE.accountId, ALPHA.accountId, ZETA.accountId]);
+    });
+
+    it('ignores answers on a single-company Overview', () => {
+      isRollUp.set(false);
+      service.reportSection(ZETA.accountId, { foundations: 5, projects: 5 });
+      isRollUp.set(true);
+      service.reportSection(ALPHA.accountId, { foundations: 0, projects: 0 });
+      service.reportSection(MIDDLE.accountId, { foundations: 0, projects: 0 });
+
+      expect(keys()).toEqual([ALPHA.accountId, MIDDLE.accountId, ZETA.accountId]);
+    });
+  });
 });
