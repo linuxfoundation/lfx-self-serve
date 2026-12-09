@@ -716,17 +716,17 @@
             </button>
           }
         </div>
-        <!-- The Google campaign types the brief writes copy for (#6828). Search is always planned: it carries the
-             brief's keywords and targeting. -->
+        <!-- The Google campaign types the brief writes copy for (#6828). Either can be planned alone (#6901); the last
+             ticked box stays ticked, so a Google brief always plans one. -->
         @if (isPlatformSelected('google-ads')) {
           <fieldset class="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-4" data-testid="planning-google-types">
             <legend class="mb-2 text-xs font-medium text-gray-700">Google campaign types</legend>
+            <lfx-ui-checkbox label="Search" [(checked)]="planSearch" [disabled]="planSearch() && !planDemandGen()" data-testid="planning-google-type-search" />
             <lfx-ui-checkbox
-              label="Search (always planned: it carries the keywords and targeting)"
-              [checked]="true"
-              [disabled]="true"
-              data-testid="planning-google-type-search" />
-            <lfx-ui-checkbox label="Demand Gen" [(checked)]="planDemandGen" data-testid="planning-google-type-demand-gen" />
+              label="Demand Gen"
+              [(checked)]="planDemandGen"
+              [disabled]="planDemandGen() && !planSearch()"
+              data-testid="planning-google-type-demand-gen" />
           </fieldset>
         }
       </div>

@@ -740,6 +740,7 @@ import {
   googleBriefBiddingSeed,
   googleBriefChannelSeed,
   googleBriefGeoSeed,
+  googleBriefTargetingBlock,
   googleChannelCountryTargets,
   googleCountriesOrFallback,
   googleLargestGeoListCount,
@@ -12164,9 +12165,10 @@ export class ImplementationTabComponent implements OnInit {
     const redditSeed = redditBriefSeed(brief);
     if (redditSeed) this.setRedditBriefLists(redditSeed);
 
-    // The brief's Google countries (#6451), from the same Search block the copy comes from (either brief shape), only
-    // codes the country picker offers. None leaves the event-country fallback.
-    this.googleGeoTargets.set(googleBriefGeoSeed(this.generatedCopy(brief, ['google_search'])?.['recommended_geos']));
+    // The brief's Google countries (#6451), from the block that carries its targeting (either brief shape): the Search
+    // block, or the Demand Gen block for a Demand Gen-only brief (#6901). Only codes the country picker offers. None
+    // leaves the event-country fallback.
+    this.googleGeoTargets.set(googleBriefGeoSeed(googleBriefTargetingBlock(brief.structuredCopy)?.['recommended_geos']));
 
     // An events brief bids with Maximize Conversions and, once the account's list loads, picks its Events - Purchase
     // conversion action (#6522). `applyDraft` runs after this, so a saved draft still wins over both.

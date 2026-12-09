@@ -2695,6 +2695,25 @@ describe('PlanningTabComponent delivery-type mode', () => {
     expect(generateBrief.mock.calls[0][1].googleCampaignTypes).toEqual(['search']);
   });
 
+  // Demand Gen can be planned alone (#6901): unticking Search sends Demand Gen alone, and the last ticked box locks.
+  it('sends Demand Gen alone once Search is unticked', async () => {
+    await build('paid-marketing');
+    fixture.detectChanges();
+    const box = (type: string): HTMLInputElement =>
+      (fixture.nativeElement as HTMLElement).querySelector(
+        `[data-testid="planning-google-type-${type}"] [data-testid="ui-checkbox-input"]`
+      ) as HTMLInputElement;
+    box('search').checked = false;
+    box('search').dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(box('demand-gen').disabled).toBe(true);
+    fillRequiredFields();
+    (fixture.componentInstance as unknown as { generate(): void }).generate();
+    await fixture.whenStable();
+
+    expect(generateBrief.mock.calls[0][1].googleCampaignTypes).toEqual(['demand-gen']);
+  });
+
   /**
    * X in the picker (`twitterCreateEnabled`). `CAMPAIGN_PLATFORMS` keeps it `disabled: true`; only an
    * explicit yes makes the tile selectable, and a chosen X travels to the generator, which serves it

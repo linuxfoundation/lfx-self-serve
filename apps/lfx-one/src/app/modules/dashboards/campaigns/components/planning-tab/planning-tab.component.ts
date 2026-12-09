@@ -61,6 +61,8 @@ import {
   campaignBriefCopyText,
   googleBriefCampaignTypesFromCopy,
   googleBriefTargeting,
+  googleBriefTargetingBlock,
+  googlePlannedCampaignTypes,
   hubSpotUtmTokenFromInput,
   normaliseForMatch,
 } from '@lfx-one/shared/utils';
@@ -527,9 +529,11 @@ export class PlanningTabComponent implements OnInit {
   });
   protected readonly selectedPlatforms = signal<Set<CampaignPlatform>>(new Set(['google-ads']));
   /**
-   * Whether the brief plans Demand Gen beside Google Search (#6828, Google Ads reviewer A1). Search is always planned:
-   * the brief's keywords and targeting live in its block. On by default, so a new brief plans both, as before.
+   * Whether the brief plans Google Search and Demand Gen (#6828, Google Ads reviewer A1). Either can be planned alone
+   * (#6901), never neither: the step keeps the last ticked box ticked. Both on by default, so a new brief plans both,
+   * as before.
    */
+  protected readonly planSearch = signal(true);
   protected readonly planDemandGen = signal(true);
   /**
    * The ad copy the Plan step shows in its raw-copy pane and puts on the clipboard: the brief's checked copy, not the raw
@@ -538,7 +542,7 @@ export class PlanningTabComponent implements OnInit {
    */
   protected readonly briefCopyText = computed(() => campaignBriefCopyText(this.structuredCopy(), this.copyBuffer()));
   /** The Google campaign types sent to the generator; it writes copy only for these. */
-  protected readonly googleCampaignTypes = computed<GoogleBriefCampaignType[]>(() => (this.planDemandGen() ? ['search', 'demand-gen'] : ['search']));
+  protected readonly googleCampaignTypes = computed<GoogleBriefCampaignType[]>(() => googlePlannedCampaignTypes(this.planSearch(), this.planDemandGen()));
   protected readonly statusMessages = signal<string[]>([]);
   protected readonly eventDetails = signal<CampaignEventDetails | null>(null);
   /**
@@ -1162,11 +1166,12 @@ export class PlanningTabComponent implements OnInit {
     return (copy['linkedin_sponsored'] as Record<string, unknown>) ?? (nested?.['linkedin_sponsored'] as Record<string, unknown>) ?? null;
   });
   /**
-   * The review step's Google targeting block (#6560): locations, audience and assets note read from the Google Search
-   * copy by `googleBriefTargeting`, which owns the rules. Read from `structuredCopy`, so a restored brief shows what it
+   * The review step's Google targeting block (#6560): locations, audience and assets note read by `googleBriefTargeting`,
+   * which owns the rules, from the block that carries them: the Search copy, or the Demand Gen copy of a Demand Gen-only
+   * brief (#6901). Read from `structuredCopy`, so a restored brief shows what it
    * saved; `null` (no Google copy, or one that says nothing about targeting) hides the block.
    */
-  protected readonly googleTargeting = computed<GoogleBriefTargeting | null>(() => googleBriefTargeting(this.getSearchCopy()));
+  protected readonly googleTargeting = computed<GoogleBriefTargeting | null>(() => googleBriefTargeting(googleBriefTargetingBlock(this.structuredCopy())));
 
   // === Private State ===
   private briefSubscription: Subscription | null = null;
@@ -2819,7 +2824,9 @@ export class PlanningTabComponent implements OnInit {
     this.copyBuffer.set('');
     this.structuredCopy.set(brief.structuredCopy);
     // The Google types the saved copy plans, so a regenerate writes the same blocks (#6828).
-    this.planDemandGen.set(googleBriefCampaignTypesFromCopy(brief.structuredCopy).includes('demand-gen'));
+    const googleTypes = googleBriefCampaignTypesFromCopy(brief.structuredCopy);
+    this.planSearch.set(googleTypes.includes('search'));
+    this.planDemandGen.set(googleTypes.includes('demand-gen'));
     this.keywords.set(brief.keywords ?? []);
     this.googleCallouts.set(brief.googleCallouts ?? []);
     this.googleSitelinks.set(brief.googleSitelinks ?? []);

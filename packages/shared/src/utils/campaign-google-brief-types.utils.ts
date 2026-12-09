@@ -21,30 +21,74 @@ export function googleCopyHasBlock(copy: Record<string, unknown> | null | undefi
 
 /**
  * The Google campaign types a brief request plans (#6828, Google Ads reviewer A1). No list means both, which is what
- * every request meant before the field existed. A list plans Search plus Demand Gen when it names `demand-gen`, and
- * Search alone otherwise: Search is always planned, because the brief's keywords and targeting live in its block.
+ * every request meant before the field existed. Otherwise the types the list names, in a fixed order: Demand Gen alone
+ * is a plan of its own (#6901), and its block then carries the brief's targeting. A list that names neither, empty
+ * included, plans Search alone, as it did before Demand Gen could be planned without Search.
  */
 export function googleBriefCampaignTypes(value: unknown): GoogleBriefCampaignType[] {
   if (!Array.isArray(value)) return [...GOOGLE_BRIEF_CAMPAIGN_TYPES];
-  return value.includes('demand-gen') ? ['search', 'demand-gen'] : ['search'];
+  const named = GOOGLE_BRIEF_CAMPAIGN_TYPES.filter((type) => value.includes(type));
+  return named.length > 0 ? named : ['search'];
+}
+
+/**
+ * The Google campaign types the Plan step's two boxes plan (#6901): the ticked ones, in a fixed order. With neither
+ * ticked, which the step does not allow, Search alone, as {@link googleBriefCampaignTypes} reads an empty list.
+ */
+export function googlePlannedCampaignTypes(search: boolean, demandGen: boolean): GoogleBriefCampaignType[] {
+  const ticked = GOOGLE_BRIEF_CAMPAIGN_TYPES.filter((type) => (type === 'search' ? search : demandGen));
+  return ticked.length > 0 ? ticked : ['search'];
 }
 
 /** The copy keys the generator asks the model for, for the planned Google campaign types. */
 export function googleBriefCopyKeys(types: readonly GoogleBriefCampaignType[]): string[] {
-  return types.includes('demand-gen') ? ['google_search', 'google_display'] : ['google_search'];
+  return types.map((type) => (type === 'search' ? 'google_search' : 'google_display'));
 }
 
 /**
- * Drops the Demand Gen block from generated copy when Demand Gen is not planned, flat and nested alike. The prompt
- * already asks only for the planned blocks, and this makes that hold when the model returns one anyway. Mutates
- * `copy`, as the brief check that runs next does.
+ * The block of generated Google copy that carries the brief's targeting (`recommended_geos`, `recommended_audience`,
+ * `assets_note`) for the planned types: the Search block whenever Search is planned, the Demand Gen block when Demand
+ * Gen is planned alone (#6901).
+ */
+export function googleBriefTargetingKey(types: readonly GoogleBriefCampaignType[]): 'google_search' | 'google_display' {
+  return types.includes('search') ? 'google_search' : 'google_display';
+}
+
+/**
+ * The block of a saved or generated brief's copy that holds its Google targeting, flat or nested under `platforms`:
+ * the Search block when there is one, otherwise the Demand Gen block (`google_display`, or `demand_gen` on older
+ * briefs), which carries it when Demand Gen is planned alone (#6901). `null` when the copy has neither.
+ */
+export function googleBriefTargetingBlock(copy: Record<string, unknown> | null | undefined): Record<string, unknown> | null {
+  if (!copy) return null;
+  const sources = googleCopySources(copy);
+  for (const keys of [['google_search'], DEMAND_GEN_COPY_KEYS]) {
+    for (const source of sources) {
+      for (const key of keys) {
+        const block = source?.[key];
+        if (block !== null && typeof block === 'object' && !Array.isArray(block)) return block as Record<string, unknown>;
+      }
+    }
+  }
+  return null;
+}
+
+/** The two places a Google block can sit in stored copy: the top level, and `platforms` when that is an object. */
+function googleCopySources(copy: Record<string, unknown>): (Record<string, unknown> | undefined)[] {
+  const nested = copy['platforms'];
+  return [copy, nested !== null && typeof nested === 'object' && !Array.isArray(nested) ? (nested as Record<string, unknown>) : undefined];
+}
+
+/**
+ * Drops the blocks of unplanned Google campaign types from generated copy, flat and nested alike: the Demand Gen block
+ * when Demand Gen is not planned, and the Search block when Search is not (#6901). The prompt already asks only for
+ * the planned blocks, and this makes that hold when the model returns one anyway. Mutates `copy`, as the brief check
+ * that runs next does.
  */
 export function withoutUnplannedGoogleCopy(copy: Record<string, unknown>, types: readonly GoogleBriefCampaignType[]): void {
-  if (types.includes('demand-gen')) return;
-  const nested = copy['platforms'];
-  const sources = [copy, nested !== null && typeof nested === 'object' && !Array.isArray(nested) ? (nested as Record<string, unknown>) : undefined];
-  for (const source of sources) {
-    for (const key of DEMAND_GEN_COPY_KEYS) {
+  const unplanned: string[] = [...(types.includes('demand-gen') ? [] : DEMAND_GEN_COPY_KEYS), ...(types.includes('search') ? [] : ['google_search'])];
+  for (const source of googleCopySources(copy)) {
+    for (const key of unplanned) {
       if (source && key in source) delete source[key];
     }
   }
@@ -53,10 +97,12 @@ export function withoutUnplannedGoogleCopy(copy: Record<string, unknown>, types:
 /**
  * The Google campaign types a saved or generated brief's copy plans, for the Plan step's choice and for Refine
  * (#6828). Copy with no Google block plans both, the default, so adding Google Ads to a brief that had none starts
- * where a new brief does. Otherwise Search, plus Demand Gen when the copy holds a Demand Gen block.
+ * where a new brief does. Otherwise the types whose blocks the copy holds: a Demand Gen block alone is a Demand Gen
+ * plan (#6901).
  */
 export function googleBriefCampaignTypesFromCopy(copy: Record<string, unknown> | null | undefined): GoogleBriefCampaignType[] {
+  const search = googleCopyHasBlock(copy, ['google_search']);
   const demandGen = googleCopyHasBlock(copy, DEMAND_GEN_COPY_KEYS);
-  if (!demandGen && !googleCopyHasBlock(copy, ['google_search'])) return [...GOOGLE_BRIEF_CAMPAIGN_TYPES];
-  return demandGen ? ['search', 'demand-gen'] : ['search'];
+  if (!search && !demandGen) return [...GOOGLE_BRIEF_CAMPAIGN_TYPES];
+  return GOOGLE_BRIEF_CAMPAIGN_TYPES.filter((type) => (type === 'search' ? search : demandGen));
 }

@@ -63,6 +63,7 @@ import {
   googleBriefCampaignTypes,
   googleBriefCampaignTypesFromCopy,
   googleBriefCopyKeys,
+  googleBriefTargetingKey,
   withoutUnplannedGoogleCopy,
 } from '@lfx-one/shared/utils/campaign-google-brief-types.utils';
 import {
@@ -649,13 +650,24 @@ GOOGLE SEARCH (RSA):
 - Headlines: 15 total, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.searchHeadline} characters (STRICT — Google rejects longer)
 - Descriptions: 4 total, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.searchDescription} characters (STRICT), and each one or two COMPLETE sentences of about 80 characters, so none runs into the limit. At least ONE description must be ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.shortDescription} characters: Performance Max needs one for its short slot.
 - Tone: direct, benefit-led, include CTA (e.g. "Register Now", "Enroll Now", "Learn More")
-- recommended_geos (in "google_search"): array of ISO 3166-1 alpha-2 country codes to target, host country first. For an event in the United States or Canada, return ["US", "CA"]; for an event in Mexico, return ["MX", "US", "CA"] (North America stays this narrow). For an event anywhere else, return the host country and only the countries in its own region whose people realistically travel to it (for an event in Japan, nearby East Asia and Pacific markets; for one in Europe, other European countries); never a country in another region. There is no minimum: a short list is better than padding. Never include ${GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST.map((code) => `"${code}"`).join(' or ')} (India or China) unless the event is held there: clicks in India cost so much less that they take the whole budget, and China has its own sites. For an online program, return the countries its audience is concentrated in. Use only these codes, which are the ones Google targeting accepts here: ${Object.keys(GOOGLE_ADS_GEO_TARGET_MAP).sort().join(', ')}.
-- recommended_audience (in "google_search"): who the Google campaigns should reach, as an object:
+`;
+
+/**
+ * The Google targeting spec (#6560), asked for in the block {@link googleBriefTargetingKey} names: the Search block,
+ * or the Demand Gen block when Demand Gen is planned alone (#6901), so a Demand Gen-only brief still carries the
+ * countries, audience and assets note the Implement tab seeds.
+ */
+function copyGoogleTargetingSection(key: 'google_search' | 'google_display'): string {
+  return `
+GOOGLE TARGETING:
+- recommended_geos (in "${key}"): array of ISO 3166-1 alpha-2 country codes to target, host country first. For an event in the United States or Canada, return ["US", "CA"]; for an event in Mexico, return ["MX", "US", "CA"] (North America stays this narrow). For an event anywhere else, return the host country and only the countries in its own region whose people realistically travel to it (for an event in Japan, nearby East Asia and Pacific markets; for one in Europe, other European countries); never a country in another region. There is no minimum: a short list is better than padding. Never include ${GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST.map((code) => `"${code}"`).join(' or ')} (India or China) unless the event is held there: clicks in India cost so much less that they take the whole budget, and China has its own sites. For an online program, return the countries its audience is concentrated in. Use only these codes, which are the ones Google targeting accepts here: ${Object.keys(GOOGLE_ADS_GEO_TARGET_MAP).sort().join(', ')}.
+- recommended_audience (in "${key}"): who the Google campaigns should reach, as an object:
   - approach: one of ${GOOGLE_BRIEF_AUDIENCE_APPROACHES.map((value) => `"${value}"`).join(', ')}. "prospecting" reaches new people through audience segments; "target_lists" reaches people already known through customer lists and remarketing; "both" does both. When the Campaign Goal is conversions or lead generation, lean "target_lists" or "both" (remarketing to site visitors, past attendees or learners). When it is brand awareness, traffic or engagement, or no goal is given, lean "prospecting".
   - segments: 3-${GOOGLE_BRIEF_TARGETING_LIMITS.maxSegments} short descriptions of audience segment TYPES that Google Ads offers, each naming its type first, e.g. "Website visitors: event site, last 180 days" (retargeting), "Custom segment: people searching Kubernetes, cloud native" (prospecting by intent), "Customer list: past attendees (HubSpot)", and "In-market: Software / Cloud services" or an affinity segment only layered on top of those. Never suggest similar audiences or lookalikes: Google retired them in 2023. Describe segments only; never claim a list already exists in the account.
   - rationale: ≤ ${GOOGLE_BRIEF_TARGETING_LIMITS.rationaleLength} characters, one plain sentence on why this approach fits the goal and audience.
-- assets_note (in "google_search"): ≤ ${GOOGLE_BRIEF_TARGETING_LIMITS.assetsNoteLength} characters, one plain note on the creative assets the Google campaigns need, e.g. landscape and square images and a logo; sitelinks and callouts are generated from the page. A note, not a checklist.
+- assets_note (in "${key}"): ≤ ${GOOGLE_BRIEF_TARGETING_LIMITS.assetsNoteLength} characters, one plain note on the creative assets the Google campaigns need, e.g. landscape and square images and a logo; sitelinks and callouts are generated from the page. A note, not a checklist.
 `;
+}
 
 /** The Demand Gen half of the Google copy spec, sent only when Demand Gen is planned (#6828). */
 const COPY_GOOGLE_DEMAND_GEN_SECTION = `
@@ -740,10 +752,12 @@ const COPY_RULES_DEMAND_GEN_LINE = `
 
 /**
  * The copy system prompt for the selected platforms. `googleTypes` are the Google campaign types the brief plans
- * (#6828): the Demand Gen spec and key are left out when Demand Gen is not planned.
+ * (#6828): the spec and key of a type that is not planned are left out, Search included when Demand Gen is planned
+ * alone (#6901), and the targeting spec goes in the block that carries it.
  */
 function buildCopySystemPrompt(platforms: string[], programType: CampaignProgramType | undefined, googleTypes: readonly GoogleBriefCampaignType[]): string {
   const includeGoogle = platforms.includes('google-ads');
+  const includeSearch = includeGoogle && googleTypes.includes('search');
   const includeDemandGen = includeGoogle && googleTypes.includes('demand-gen');
   const includeLinkedIn = platforms.includes('linkedin-ads');
   const includeReddit = platforms.includes('reddit-ads');
@@ -751,8 +765,9 @@ function buildCopySystemPrompt(platforms: string[], programType: CampaignProgram
 
   let prompt = getCopySystemPromptBase(programType) + '\n\nPLATFORM SPECIFICATIONS (hard limits — never exceed):\n';
 
-  if (includeGoogle) prompt += COPY_GOOGLE_SEARCH_SECTION;
+  if (includeSearch) prompt += COPY_GOOGLE_SEARCH_SECTION;
   if (includeDemandGen) prompt += COPY_GOOGLE_DEMAND_GEN_SECTION;
+  if (includeGoogle) prompt += copyGoogleTargetingSection(googleBriefTargetingKey(googleTypes));
   if (includeGoogle) prompt += COPY_GOOGLE_RULES_SECTION;
   if (includeLinkedIn) prompt += COPY_LINKEDIN_SECTION;
   if (includeReddit) prompt += COPY_REDDIT_SECTION;
@@ -3157,6 +3172,8 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
   const pickedSearchHeadlines = pick('google_search')?.['headlines'];
   const searchHeadlines = Array.isArray(pickedSearchHeadlines) ? pickedSearchHeadlines.filter((line): line is string => typeof line === 'string') : [];
   for (const gd of all('google_display', 'demand_gen')) {
+    // A Demand Gen-only brief carries its targeting here (#6901); with no targeting fields this changes nothing.
+    normalizeGoogleBriefTargetingFields(gd, event?.countryCode);
     if (Array.isArray(gd['headlines'])) gd['headlines'] = fitLines(gd['headlines'], widths.demandGenHeadline, googleWidth);
     if (Array.isArray(gd['descriptions']))
       gd['descriptions'] = fitDescriptions(gd['descriptions'], widths.demandGenDescription, GOOGLE_DEMAND_GEN_IMAGE_AD_LINES.minDescriptions);

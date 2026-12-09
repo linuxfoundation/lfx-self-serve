@@ -922,8 +922,8 @@ export interface CampaignBriefRequest {
   platforms?: CampaignPlatform[];
   /**
    * The Google campaign types the brief plans copy for, when `platforms` includes `google-ads` (#6828, Google Ads
-   * reviewer A1). Absent means both, as before this field existed. Search is always planned: it carries the brief's
-   * keywords and targeting. See `googleBriefCampaignTypes` for how the server reads it.
+   * reviewer A1). Absent means both, as before this field existed. Demand Gen can be planned alone (#6901), and its
+   * block then carries the brief's targeting. See `googleBriefCampaignTypes` for how the server reads it.
    */
   googleCampaignTypes?: GoogleBriefCampaignType[];
   /**
