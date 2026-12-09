@@ -149,6 +149,56 @@ export interface GoogleChannelCreateOutcome {
   started: boolean;
 }
 
+/** One platform's budget as the Implement tab holds it, for the budget across channels (#6869). */
+export interface CampaignBudgetOverviewChannel {
+  platform: CampaignPlatform;
+  /** The amount as entered; null, zero or negative reads as not entered (a cleared field holds 0). */
+  amount: number | null;
+  /** Whether `amount` is spent each day or once over the whole flight. */
+  period: 'daily' | 'lifetime';
+  /** A daily budget with no end date runs until it is stopped, so it has no flight total. */
+  openEnded?: boolean;
+  /**
+   * The platform stops at the start of the end date, so a daily budget spends one day fewer than the
+   * inclusive count: X and Reddit, whose end time campaign-service sends as midnight UTC on the end date.
+   */
+  endDayExcluded?: boolean;
+}
+
+/** One row of the budget across channels. */
+export interface CampaignBudgetOverviewRow {
+  platform: CampaignPlatform;
+  label: string;
+  amount: number | null;
+  period: 'daily' | 'lifetime';
+  /** What the row spends over the flight; null when the amount, the flight or an end date is missing. */
+  flightTotal: number | null;
+  /** A daily budget is set but has no end date, so it has no flight total. */
+  noEndDate: boolean;
+  /** A daily budget is set on a platform that stops at the start of the end date, so it spends one day fewer. */
+  endDayExcluded: boolean;
+  /** `flightTotal` as a whole percent of the brief's total; null without either. */
+  sharePct: number | null;
+}
+
+/** The brief's total against what every platform's budget spends over the flight (A2, #6869). */
+export interface CampaignBudgetOverview {
+  rows: CampaignBudgetOverviewRow[];
+  /** Start and end days counted; null without a valid flight. */
+  flightDays: number | null;
+  briefTotal: number | null;
+  /** The rows' flight totals added up; null when any row has none, so a partial sum is never shown as the whole. */
+  plannedTotal: number | null;
+  /** `briefTotal - plannedTotal`: left for other channels when positive, over the plan when negative. Null without both. */
+  remaining: number | null;
+  /** The footer's sentence naming the rows whose daily budget stops at the start of the end date; null when none does. */
+  endDayExcludedNote: string | null;
+  /** `remaining` when zero or more: left for other channels. Null otherwise. */
+  left: number | null;
+  /** `-remaining` when below zero: how far the rows go over the brief's total. Null otherwise. */
+  overBy: number | null;
+}
+
 /** The split of the Google daily budget across the ticked channels, and why it can't be used, if it can't. */
 export interface GoogleChannelBudgetSplit {
   shares: GoogleChannelBudgetShare[];
@@ -679,6 +729,39 @@ export interface RedditCreateRefusalInput {
   demographicsRefusal: string | null;
   /** Why the variants break campaign-service's one ad per variant rules (`redditAdPerVariantRefusal`), or `null`. */
   variantsRefusal: string | null;
+  /** Why the budget is below Reddit's $5 a day over the flight (`redditBudgetFloorWarning`, cs#703), or `null` (#6877). */
+  budgetFloorWarning: string | null;
+  /** Why the create would make no ad (`redditNoAdWarning`), or `null` (#6877). */
+  noAdWarning: string | null;
+  /** The image and authored-post controls are offered (`redditCreativeAvailable`), so an image is a remedy for no ad. */
+  creativeAvailable: boolean;
+}
+
+/** What `redditCreateCapabilityBlock` reads (#6877), on the terms of `GoogleCreateCapabilityFacts`. */
+export interface RedditCreateCapabilityFacts {
+  /** The Reddit section is shown: Reddit Ads is among the selected platforms. */
+  redditSelected: boolean;
+  /** The Reddit create capability (`redditCreativeEnabled`): `null` until a read has answered. */
+  redditCreativeEnabled: boolean | null;
+  /** Where the create-capability read stands. */
+  read: CampaignCapabilityReadState;
+  /** The brief has been saved, so a read has a brief id to run against. */
+  briefSaved: boolean;
+  /** Briefs are not persisted on this deployment, so no read can run (see `GoogleCreateCapabilityFacts.persistenceOff`). */
+  persistenceOff: boolean;
+}
+
+/** What `redditBriefBudgetSeed` reads (#6877). */
+export interface RedditBriefBudgetSeedInput {
+  /** The brief's total budget for the flight, or `null` when it names none. */
+  briefTotal: number | null;
+  /** Reddit Ads is the brief's only platform, so the whole total is Reddit's. */
+  redditOnly: boolean;
+  /** The flight the seed opens with, `YYYY-MM-DD`. */
+  startDate: string;
+  endDate: string;
+  /** Now, in milliseconds, passed in so the rule stays a pure function. */
+  nowMs: number;
 }
 
 /**
@@ -6617,6 +6700,12 @@ export interface GoogleAdScheduleRowView {
  * the device (a `0` bid modifier, which stops the campaign serving there).
  */
 export type GoogleDeviceBidMode = 'default' | 'adjust' | 'exclude';
+
+/** A Search campaign's keywords split by theme (#6872): those that name the event, and the rest. */
+export interface GoogleSearchKeywordGroups<T> {
+  event: T[];
+  topics: T[];
+}
 
 /**
  * One responsive search ad on a Google Search campaign (#4991): its copy and its optional display
