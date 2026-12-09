@@ -2185,9 +2185,18 @@ describe('getMeetingCommitteeSelectionKey', () => {
 
 describe('transformV1SummaryToV2 tombstone', () => {
   it("keeps an organizer's deletion marker on a v1 summary", () => {
-    const v1 = { id: 'sum-1', content: '', deleted_at: '2026-12-07T12:00:00Z', deleted_by: 'organizer' } as unknown as PastMeetingSummary;
+    const v1 = {
+      id: 'sum-1',
+      content: '',
+      deleted_at: '2026-12-07T12:00:00Z',
+      deleted_by: { username: 'organizer', name: 'Org Anizer' },
+    } as unknown as PastMeetingSummary;
 
-    expect(transformV1SummaryToV2(v1)).toMatchObject({ uid: 'sum-1', deleted_at: '2026-12-07T12:00:00Z', deleted_by: 'organizer' });
+    expect(transformV1SummaryToV2(v1)).toMatchObject({
+      uid: 'sum-1',
+      deleted_at: '2026-12-07T12:00:00Z',
+      deleted_by: { username: 'organizer', name: 'Org Anizer' },
+    });
   });
 
   it('adds no deletion fields to a summary that was never deleted', () => {
