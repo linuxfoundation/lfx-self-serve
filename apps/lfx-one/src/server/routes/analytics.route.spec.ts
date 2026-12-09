@@ -555,6 +555,7 @@ describe('analytics router — org-lens-account-context resolves only accounts t
 });
 
 const FAMILY_READ_ROWS = new Set<string>([
+  '/org-foundation-coverage',
   '/org-involvement-contributors-monthly',
   '/org-involvement-maintainers-monthly',
   '/org-involvement-event-attendance-monthly',
@@ -716,6 +717,10 @@ describe('analytics router — a family roll-up key on the Overview rows goes th
     expect(execute).not.toHaveBeenCalled();
   });
 
+  it('serves a family read on every Overview row', () => {
+    expect([...FAMILY_READ_ROWS].sort()).toEqual([...overviewPaths].sort());
+  });
+
   it.each([...FAMILY_READ_ROWS])('%s answers the family from the served companies, uncached by the browser', async (path) => {
     const res = await fetch(`${baseUrl}/api/analytics${path}?accountId=${ROLL_UP_KEY}`);
     const body = (await res.json()) as { accountId: string; organizations: unknown };
@@ -726,12 +731,5 @@ describe('analytics router — a family roll-up key on the Overview rows goes th
     expect(body.organizations).toEqual([{ accountId: MEMBER.accountId, name: MEMBER.name }]);
     expect(execute.mock.calls.some(([, binds]) => Array.isArray(binds) && binds.includes(MEMBER.accountId))).toBe(true);
     expect(getAccessAwareOrgs).not.toHaveBeenCalled();
-  });
-
-  it.each(overviewPaths.filter((path) => !FAMILY_READ_ROWS.has(path)))('%s has no family read yet and refuses the key with a 400', async (path) => {
-    const res = await fetch(`${baseUrl}/api/analytics${path}?accountId=${ROLL_UP_KEY}`);
-
-    expect(res.status).toBe(400);
-    expect(execute).not.toHaveBeenCalled();
   });
 });

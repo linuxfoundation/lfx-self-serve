@@ -166,7 +166,7 @@ router.get('/org-certified-employees-distribution', requireOrgAnalyticsAccess, (
 router.get(
   '/org-foundation-coverage',
   cdpOverviewByAccountIdParam((req, res, next) => cdpOverviewController.foundationCoverage(req, res, next)),
-  overviewRollUpByAccountIdParam(),
+  overviewRollUpByAccountIdParam((req, res, next) => analyticsController.orgFamilyFoundationCoverage(req, res, next)),
   requireOrgAnalyticsAccessAllowingEmployeeView,
   (req, res, next) => analyticsController.orgFoundationCoverage(req, res, next)
 );

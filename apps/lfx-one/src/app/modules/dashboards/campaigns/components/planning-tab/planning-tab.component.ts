@@ -44,6 +44,7 @@ import {
   briefSlugYearCandidates,
   campaignBriefIsEarlierEdition,
   campaignBriefIsOtherEdition,
+  campaignBriefUnreadableRowIsOtherEdition,
   campaignBriefLookupKeepsLooking,
   campaignBriefLookupPick,
   campaignEditedEditionSlug,
@@ -1051,8 +1052,8 @@ export class PlanningTabComponent implements OnInit {
 
   /**
    * The edition of the event last picked from the upcoming-events list, with the page it set (#6851). The saved-brief
-   * lookup judges each answer against it until a brief is generated, so a pick of the 2027 edition is not offered the
-   * 2028 brief its year keys find first. Applies only while that page is still the URL on the form.
+   * lookup judges each answer against it until a brief is generated, so a pick of the 2028 edition is not offered the
+   * 2027 brief its nearest-first year keys find first (#6885). Applies only while that page is still the URL on the form.
    */
   private pickedEdition: { url: string; facts: CampaignBriefEditionFacts } | null = null;
 
@@ -3116,17 +3117,22 @@ export class PlanningTabComponent implements OnInit {
     const now = new Date();
     const lookup = (candidate: string): Observable<CampaignBriefLookupHit> =>
       this.campaignService.loadBrief(candidate, project, delivery, stage).pipe(
-        map((result): CampaignBriefLookupHit => ({ result: this.skipOtherEdition(result, now), matchedSlug: candidate })),
+        map((result): CampaignBriefLookupHit => ({ result: this.skipOtherEditionUnder(candidate, result, now), matchedSlug: candidate })),
         catchError(() => of({ result: null, matchedSlug: candidate }))
       );
     // Nor a newsletter: its slug already names the issue.
     const candidates = this.isSurvey() || this.isNewsletter() ? [] : briefSlugYearCandidates(slug, now.getFullYear(), stage === 'Post-Event');
-    // A brief that names no edition is held while the edition keys are asked, and yields to one found there (#6803).
+    // A brief that names no edition is held while the edition keys are asked, and yields to one found there (#6803); so is
+    // a this-year answer the started-edition skip cannot judge, since the keys run nearest first (#6885). Not for a
+    // Post-Event send, which looks back for the edition that just ran.
+    const currentYear = stage === 'Post-Event' ? undefined : now.getFullYear();
     return candidates.reduce(
       (found$, candidate) =>
         found$.pipe(
           switchMap((found) =>
-            campaignBriefLookupKeepsLooking(found) ? lookup(candidate).pipe(map((next) => campaignBriefLookupPick(found, next))) : of(found)
+            campaignBriefLookupKeepsLooking(found, currentYear)
+              ? lookup(candidate).pipe(map((next) => campaignBriefLookupPick(this.judgedAgain(found, now), next, currentYear)))
+              : of(found)
           )
         ),
       lookup(slug)
@@ -3306,6 +3312,28 @@ export class PlanningTabComponent implements OnInit {
       return result;
     }
     return { status: 'none', briefId: null, brief: null, etag: null, approved: false };
+  }
+
+  /**
+   * `skipOtherEdition`, plus an unreadable row under another edition's year key counted as a miss once the edition is
+   * known (`campaignBriefUnreadableRowIsOtherEdition`, #6885), so the nearest-first keys reach the picked edition's.
+   */
+  private skipOtherEditionUnder(candidate: string, result: CampaignBriefLoadResult, now: Date): CampaignBriefLoadResult {
+    if (result.status === 'unreadable' && !this.isSurvey() && !this.isNewsletter() && this.emailStage() !== 'Post-Event') {
+      const known = this.draftEdition() ?? this.pickedEditionOnForm();
+      if (campaignBriefUnreadableRowIsOtherEdition(candidate, known)) {
+        return { status: 'none', briefId: null, brief: null, etag: null, approved: false };
+      }
+    }
+    return this.skipOtherEdition(result, now);
+  }
+
+  /**
+   * A held answer judged again when the next key answers (#6885): an event picked while the later keys were asked
+   * names the edition now, so a held answer for another edition is a miss rather than an offer the pick has cleared.
+   */
+  private judgedAgain(found: CampaignBriefLookupHit, now: Date): CampaignBriefLookupHit {
+    return found.result === null ? found : { ...found, result: this.skipOtherEditionUnder(found.matchedSlug, found.result, now) };
   }
 
   /** The picked event's edition while its page is still the URL on the form, or `null` (#6851). */

@@ -1,10 +1,10 @@
 ---
 title: Company Overview dashboard
-description: What each card on the Company lens Dashboard (the Company Overview) shows, how its numbers are counted, and where its links go.
+description: What each card on the Company lens Dashboard (the Company Overview) shows, how its numbers are counted, where its links go, and what a company family roll-up shows.
 audience: [all]
 product_area: Company
-tags: [company, org, org-lens, dashboard, overview, involvement, foundations, projects, governance, meetings]
-last_updated: 2026-12-07
+tags: [company, org, org-lens, dashboard, overview, involvement, foundations, projects, governance, meetings, roll-up, company-family]
+last_updated: 2026-12-09
 intercom_collection: Company
 ---
 
@@ -74,6 +74,18 @@ Select the arrow at the start of a foundation's row to expand it. The expanded r
 
 If the company has no active projects in that foundation, the expanded row says **No projects from this foundation are currently active for your org.**
 
+## What does the Company Overview show for a company family?
+
+When you pick a company family in the company selector, listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**), the Company Overview covers every company in that family that you have access to.
+
+- The heading reads **Overview — All Acme Companies**, with no membership tier label.
+- The Involvement section is headed **Involvement**, followed by **across N LF foundations**, where each foundation counts once even when several of the family's companies are involved in it.
+- The Involvement cards count the whole family. A person who works for, or is credited to, more than one of the family's companies counts once, so a card's figure can be lower than the sum of each company's own figure. **Maintainer roles** counts each role (one person maintaining one project) once, and **Courses taken** counts each person-course pair once. A note under the cards says **A person in more than one company is counted once in the totals.**
+- The **Active Contributors** subtitle reads **credited to each company at the time of their work**.
+- A **Company** filter, in the row of buttons under the Involvement heading, narrows the cards, the foundation count and the Foundations and Projects sections to one company. **All Companies** shows the whole family. The filter is kept in the page address (`?company=`), and selecting an **Education** card opens Training & Certification with the same company picked.
+- If some of the family's companies are left out because you do not have access to them, or could not all be loaded, a notice under the cards says so.
+- Foundations and Projects is not combined: each company has its own section, headed with that company's name, with its own tiles and foundation table. Selecting a row in a company's section opens that company's **Memberships** or **Projects** page.
+
 ## Where do the links on the Company Overview go?
 
 The Company Overview links to the **Memberships**, **Projects** and **Training & Certification** pages of the same company. The other Involvement cards and the summary tiles do not link anywhere.
@@ -103,6 +115,7 @@ The Company Overview shows a message in place of the page or a section when ther
 | **No foundations or projects yet.**                                   | The company is not involved in any foundation or project yet, so the table is empty                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | **No engagement yet**                                                 | Shown next to the Involvement heading. The company is involved in no foundation, or the count of its foundations did not load. If you expected foundations, reload the page                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | **Couldn't load Foundations and Projects.**                           | The Foundations and Projects section did not load. Select **Retry**. The Involvement cards above it are not affected                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| **Couldn't load the companies in this roll-up.**                      | Shown in place of Foundations and Projects when you pick a company family and LFX could not find which of its companies to show. Reload the page. The Involvement cards above it are not affected                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 If a link shows a message such as **You do not have access to this company** in place of the dashboard, the link did not open a company. The company may not exist, you may not have access to it, or the lookup may have failed for a moment. See [What happens when a link does not open a company?](../choose-a-company/#what-happens-when-a-link-does-not-open-a-company).
 

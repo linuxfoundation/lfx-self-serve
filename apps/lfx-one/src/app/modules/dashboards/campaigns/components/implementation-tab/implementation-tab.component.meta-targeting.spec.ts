@@ -403,7 +403,7 @@ describe('ImplementationTabComponent meta ad image', () => {
     const file = png();
     choose(f, file);
 
-    expect(uploadCreativeAsset).toHaveBeenCalledWith(file, 'tlf', BRIEF_ID, 'meta');
+    expect(uploadCreativeAsset).toHaveBeenCalledWith(file, 'tlf', BRIEF_ID, 'meta', 'image');
     expect(at(f).metaImageAssetId()).toBe(ASSET_ID);
     expect(q(f, 'implementation-meta-image-status')?.textContent).toContain('Uploaded: promo.png');
     expect(q(f, 'implementation-meta-variant-image-0')?.textContent).toContain('promo.png');

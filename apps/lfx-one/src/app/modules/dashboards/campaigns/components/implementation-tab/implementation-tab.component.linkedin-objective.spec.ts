@@ -207,13 +207,32 @@ describe('ImplementationTabComponent linkedin objective', () => {
       });
       expect(event.latest()).toMatchObject({ linkedInObjectiveDraft: { objective: 'conversions' } });
       expect(c(event.f)['linkedInEventClicksNote']()).toBeNull();
-      // Another ad account replaces the seed's untouched choice with its own default, never relabelling the first's rule.
-      c(event.f)['campaignForm'].controls['linkedInAccountId'].setValue(SECOND.accountId);
-      expect(c(event.f)['createBlockedReason']()).toBe(LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE);
-      await report(event.f, rules(0));
-      expect(c(event.f)['linkedInObjectiveDraft']()).toEqual(emptyLinkedInObjectiveDraft());
-      expect(c(event.f)['linkedInEventClicksNote']()).toContain('no enabled conversion rule');
+      const saved = event.latest() as CampaignImplementationDraft;
       event.f.destroy();
+
+      // Back on the tab, the restored seed is still the seed's own: another ad account replaces it with its own default,
+      // never relabelling the first's rule, and Create waits for that account's read.
+      const back = await mount(saved, 'events');
+      expect(c(back.f)['linkedInObjectiveDraft']().objective).toBe('conversions');
+      // A failed read for the same account keeps the seed's rule for it.
+      await report(back.f, { status: 'unavailable', conversions: [], failure: 'try again' });
+      expect(c(back.f)['linkedInObjectiveDraft']()).toMatchObject({ objective: 'conversions', conversions: ['104010'] });
+      // The first account named explicitly: seeded and settled for it.
+      c(back.f)['campaignForm'].controls['linkedInAccountId'].setValue(ACCOUNT.accountId);
+      await report(back.f, rules(1));
+      c(back.f)['campaignForm'].controls['linkedInAccountId'].setValue(SECOND.accountId);
+      expect(c(back.f)['createBlockedReason']()).toBe(LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE);
+      // Its read fails: the first account's choice still goes, leaving the default with the clicks note, and Create goes.
+      await report(back.f, { status: 'unavailable', conversions: [], failure: 'try again' });
+      expect(c(back.f)['linkedInObjectiveDraft']()).toEqual(emptyLinkedInObjectiveDraft());
+      expect(c(back.f)['linkedInEventClicksNote']()).toContain('could not be read');
+      expect(c(back.f)['createBlockedReason']()).toBeNull();
+      // Back to the first account: its read seeds it again, rather than the clicks default going out unannounced.
+      c(back.f)['campaignForm'].controls['linkedInAccountId'].setValue(ACCOUNT.accountId);
+      expect(c(back.f)['createBlockedReason']()).toBe(LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE);
+      await report(back.f, rules(1));
+      expect(c(back.f)['linkedInObjectiveDraft']()).toMatchObject({ objective: 'conversions', conversions: ['104010'] });
+      back.f.destroy();
 
       const course = await mount(null, 'education');
       await report(course.f, rules(1));

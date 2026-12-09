@@ -363,6 +363,7 @@ import type {
   GoogleBiddingOption,
   GoogleBiddingStrategy,
   GoogleBudgetFlight,
+  MetaBudgetFlight,
   GoogleBudgetInputs,
   GoogleCampaignChannel,
   GoogleChannelBudgetSplit,
@@ -606,6 +607,8 @@ import {
   linkedInEventClicksNote,
   linkedInEventObjectiveCreateRefusal,
   linkedInEventObjectiveSeed,
+  linkedInEventObjectiveSeedBase,
+  linkedInObjectiveEditIsAnswer,
   linkedInEventObjectiveSeedPendingFromDraft,
   linkedInBiddingWithTargetCost,
   linkedInTargetCostCreateRefusal,
@@ -702,9 +705,10 @@ import {
   linkedInDraftRestore,
   newLinkedInVariantDraft,
   metaAcceptedGeos,
+  metaBudgetFlight,
   metaAdOptionsBlock,
   metaAdOptionsForCreate,
-  metaAdOptionsForObjective,
+  metaAdOptionsAfterObjectiveChange,
   metaAdOptionsRefusal,
   metaAdOptionsWithChoice,
   metaAdOptionsWithoutUnsupported,
@@ -736,6 +740,11 @@ import {
   googleBriefBiddingSeed,
   googleBriefChannelSeed,
   googleBriefGeoSeed,
+  googleChannelCountryTargets,
+  googleCountriesOrFallback,
+  googleLargestGeoListCount,
+  googleDemandGenCountries,
+  googleGeoListWith,
   googleCreateCapabilityBlock,
   redditCreateCapabilityBlock,
   redditBriefBudgetSeed,
@@ -2524,30 +2533,14 @@ export class ImplementationTabComponent implements OnInit {
   /** An events brief (#6881): its LinkedIn objective defaults to Website conversions when it can (`linkedInEventDefaultObjective`). */
   protected readonly linkedInEventBrief = computed<boolean>(() => this.briefData()?.programType === 'events');
   /**
-   * Whether an events brief may still seed its LinkedIn objective (#6881): the operator has not chosen one. Set by
-   * `populateFromBrief`, restored from the draft (`linkedInEventObjectiveSeedPendingFromDraft`), saved with it, and
-   * cleared by an operator change of the objective.
+   * Whether an events brief may still seed its LinkedIn objective (#6881): the operator has not answered, so the
+   * objective and rules the draft holds are the seed's own (or the default). Set by `populateFromBrief`, restored from
+   * the draft (`linkedInEventObjectiveSeedPendingFromDraft`), saved with it, and cleared by an operator change of the
+   * objective or its rules (`linkedInObjectiveEditIsAnswer`).
    */
   private readonly linkedInEventObjectiveSeedPending = signal(false);
   /** The project and ad account (`linkedInSegmentsOwner`) the seed last settled for, so another account is seeded anew. */
   private readonly linkedInEventObjectiveSeededFor = signal<string | null>(null);
-  /**
-   * The objective and rules the seed last wrote, or `null`. While the draft still holds them (a target cost aside), the
-   * choice is the seed's, not the operator's: another ad account replaces it with its own default.
-   */
-  private readonly linkedInEventObjectiveSeeded = signal<Pick<LinkedInObjectiveDraft, 'objective' | 'conversions' | 'conversionsOwner'> | null>(null);
-  /** Whether the objective draft is still the seed's own choice, untouched by the operator. */
-  private readonly linkedInEventObjectiveSeedUntouched = computed<boolean>(() => {
-    const seeded = this.linkedInEventObjectiveSeeded();
-    const draft = this.linkedInObjectiveDraft();
-    return (
-      seeded !== null &&
-      draft.objective === seeded.objective &&
-      draft.conversionsOwner === seeded.conversionsOwner &&
-      draft.conversions.length === seeded.conversions.length &&
-      draft.conversions.every((id, i) => id === seeded.conversions[i])
-    );
-  });
   /** Whether the seed still waits on a rule read for the current project and ad account. */
   private readonly linkedInEventObjectiveSeedWaiting = computed<boolean>(
     () => this.linkedInEventObjectiveSeedPending() && this.linkedInEventObjectiveSeededFor() !== this.linkedInSegmentsOwner()
@@ -2986,6 +2979,12 @@ export class ImplementationTabComponent implements OnInit {
    * a postal code or radius target will be sent, which {@link googleEffectiveGeoTargets} explains.
    */
   protected readonly googleGeoTargets = signal<string[]>([]);
+  /**
+   * Demand Gen's own countries, or `null` while "Use different countries for Demand Gen" is off (#6899, A4). Applies
+   * only while Search and Demand Gen are both ticked ({@link googleDemandGenCountryTargets}); empty falls back to the
+   * event country, as {@link googleGeoTargets} does.
+   */
+  protected readonly googleDemandGenGeoTargets = signal<string[] | null>(null);
   protected readonly googleMaxGeoTargets = GOOGLE_ADS_MAX_GEO_TARGETS;
   /**
    * The country codes Google Ads can actually target on this path, offered as a closed list.
@@ -2997,6 +2996,13 @@ export class ImplementationTabComponent implements OnInit {
    * the control that cannot express it is the kinder one.
    */
   protected readonly googleGeoOptions = Object.keys(GOOGLE_ADS_GEO_TARGET_MAP).sort();
+  /** {@link googleGeoOptions} as `lfx-select` options, for Demand Gen's own country picker (#6899). */
+  protected readonly googleGeoSelectOptions = this.googleGeoOptions.map((code) => ({ label: code, value: code }));
+  /**
+   * The Demand Gen country picker's control: a pick is added, then the control goes back to `null`, which PrimeNG reads
+   * as no selection, so the picker shows its "+ Add country" placeholder again (#6899).
+   */
+  protected readonly googleDemandGenGeoForm = this.fb.group({ code: this.fb.control<string | null>(null) });
   /**
    * Google's postal-code targets, as raw geo target constant ids.
    *
@@ -3695,15 +3701,23 @@ export class ImplementationTabComponent implements OnInit {
    * BFF's own guard names the country in the error instead.
    */
   protected readonly googleEffectiveGeoTargets = computed<string[]>(() => {
-    const chips = this.googleGeoTargets();
-    const postal = this.googleDispatchedPostalGeoTargets();
-    // Countries first, then postal-code ids, in the ONE list upstream reads both spellings from.
-    if (chips.length > 0 || postal.length > 0) return [...chips, ...postal];
-    // A radius-only campaign sends NO geo list. Falling back to the event country here would be
-    // worse than redundant: Google serves the UNION of every location criterion, so a country beside
-    // a 25-mile radius would buy the whole country and make the radius mean nothing.
-    if (this.googleDispatchedProximityTargets().length > 0) return [];
-    return [this.googleGeoFallbackCode()];
+    // Countries first, then postal-code ids, in the ONE list upstream reads both spellings from; the event country
+    // only with neither and no radius (`googleCountriesOrFallback`).
+    return googleCountriesOrFallback(
+      this.googleChannelCountries(),
+      this.googleDispatchedPostalGeoTargets(),
+      this.googleDispatchedProximityTargets().length,
+      this.googleGeoFallbackCode()
+    );
+  });
+
+  /**
+   * What the Demand Gen campaign sends while it has its own countries, or `null` (#6899). No radius: Demand Gen takes
+   * none (`googleProximityChannel`), so an empty own list with no postal id falls back to the event country.
+   */
+  protected readonly googleDemandGenEffectiveGeoTargets = computed<string[] | null>(() => {
+    const own = this.googleDemandGenCountryTargets();
+    return own === null ? null : googleCountriesOrFallback(own, this.googleDispatchedPostalGeoTargets(), 0, this.googleGeoFallbackCode());
   });
 
   /**
@@ -3713,7 +3727,40 @@ export class ImplementationTabComponent implements OnInit {
    * targeted while the request carries only postal codes.
    */
   protected readonly googleGeoUsesEventCountry = computed(
-    () => this.googleGeoTargets().length === 0 && this.googleDispatchedPostalGeoTargets().length === 0 && this.googleDispatchedProximityTargets().length === 0
+    () =>
+      this.googleChannelCountries().length === 0 && this.googleDispatchedPostalGeoTargets().length === 0 && this.googleDispatchedProximityTargets().length === 0
+  );
+
+  /**
+   * Whether the Google section offers Demand Gen its own countries (#6899): Search and Demand Gen both ticked. Read
+   * from the form, not `selectedGoogleChannels`, which answers one channel during a per-channel build.
+   */
+  protected readonly googleDemandGenOwnCountriesOffered = computed(() => {
+    const ticked = this.googleSearchAndDemandGenTicked();
+    return ticked.search && ticked.demandGen;
+  });
+
+  /** Demand Gen's own countries while they apply, else `null` (`googleDemandGenCountries`, #6899). */
+  protected readonly googleDemandGenCountryTargets = computed(() => {
+    const ticked = this.googleSearchAndDemandGenTicked();
+    return googleDemandGenCountries(this.googleDemandGenGeoTargets(), ticked.search, ticked.demandGen);
+  });
+
+  /**
+   * Whether Search and Demand Gen are ticked, Demand Gen capability-gated as `selectedGoogleChannels` gates it. Both
+   * read false off the campaign-service create (`googleCreativeAvailable`): only it builds each channel on its own
+   * (`withGoogleChannel`), so the legacy path could not send Demand Gen its own countries and does not offer them.
+   */
+  private readonly googleSearchAndDemandGenTicked = computed(() => {
+    void this.campaignFormRevision();
+    const form = this.campaignForm.getRawValue();
+    const perChannel = this.googleCreativeAvailable();
+    return { search: perChannel && form.includeSearch, demandGen: perChannel && this.demandGenAvailable() && form.includeDemandGen };
+  });
+
+  /** The countries the channel being built sends: Demand Gen's own on Demand Gen, else the main list (#6899). */
+  private readonly googleChannelCountries = computed(() =>
+    googleChannelCountryTargets(this.googleChannelOverride(), this.googleGeoTargets(), this.googleDemandGenCountryTargets())
   );
 
   /**
@@ -3722,7 +3769,7 @@ export class ImplementationTabComponent implements OnInit {
    * any entry the map lacks, so a postal-code id sent there would be discarded while the campaign
    * was created targeting something else.
    */
-  private readonly googleDispatchedPostalGeoTargets = computed(() => (this.googlePostalGeoAvailable() ? this.googlePostalGeoTargets() : []));
+  protected readonly googleDispatchedPostalGeoTargets = computed(() => (this.googlePostalGeoAvailable() ? this.googlePostalGeoTargets() : []));
 
   /** The radius targets a create would carry: the list on a channel that takes them, else nothing. */
   private readonly googleDispatchedProximityTargets = computed(() => (this.googleProximityChannel() ? this.googleProximityTargets() : []));
@@ -3742,7 +3789,16 @@ export class ImplementationTabComponent implements OnInit {
    * the capability was unanswered are released by a late yes, after countries were added in the
    * meantime (the add guards cannot see held ids). Create waits rather than letting the BFF refuse it.
    */
-  protected readonly googleGeoTargetsOverCap = computed(() => this.googleGeoTargetCount() > GOOGLE_ADS_MAX_GEO_TARGETS);
+  protected readonly googleGeoTargetsOverCap = computed(() => this.googleLargestGeoListCount() > GOOGLE_ADS_MAX_GEO_TARGETS);
+  /**
+   * The longest location list a campaign of this create sends (`googleLargestGeoListCount`, #6899): Demand Gen's own
+   * countries count too, since the postal ids go to both campaigns and each is held to the cap.
+   */
+  protected readonly googleLargestGeoListCount = computed(() =>
+    googleLargestGeoListCount(this.googleGeoTargets(), this.googleDemandGenCountryTargets(), this.googleDispatchedPostalGeoTargets().length)
+  );
+  /** Whether another postal id would put a campaign of this create past the cap (#6899). */
+  protected readonly googlePostalGeoTargetsFull = computed(() => this.googleLargestGeoListCount() >= GOOGLE_ADS_MAX_GEO_TARGETS);
 
   /**
    * Whether the note under the Google type row is shown: only on the campaign-service road, and only
@@ -5430,6 +5486,11 @@ export class ImplementationTabComponent implements OnInit {
   /** The Google budget and flight controls as a signal, so the two readings below recompute on any edit (#4847). */
   private readonly googleBudgetInputs: Signal<GoogleBudgetInputs> = this.initGoogleBudgetInputs();
   protected readonly googleBudgetFlight: Signal<GoogleBudgetFlight | null> = this.initGoogleBudgetFlight();
+  /** What the Meta budget comes to over the flight on screen (#6879); the flight dates are the form's, shared with Google. */
+  protected readonly metaBudgetFlight: Signal<MetaBudgetFlight | null> = computed(() => {
+    const { start, end } = this.googleBudgetInputs();
+    return metaBudgetFlight(this.metaBudgetUsd(), this.metaLifetimeBudget(), start, end);
+  });
   /**
    * The brief's total against what every selected platform's budget spends over the shared flight (A2, #6869), or
    * null with no platform selected. Rules in `campaignBudgetOverview`; this only reads each platform's budget as its
@@ -6710,7 +6771,10 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
-  /** Upload the chosen Meta image for this brief — `onRedditImageFileChange`'s sibling, step for step. */
+  /**
+   * Upload the chosen Meta image for this brief — `onRedditImageFileChange`'s sibling, step for step. Stored as an ad
+   * image (#6879), so a later pick can tell it from a logo.
+   */
   protected onMetaImageFileChange(event: Event): void {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0] ?? null;
@@ -6728,7 +6792,7 @@ export class ImplementationTabComponent implements OnInit {
       return;
     }
 
-    this.followMetaImageUpload(this.campaignService.uploadCreativeAsset(file, projectSlug, briefId, 'meta'), briefId, file.name);
+    this.followMetaImageUpload(this.campaignService.uploadCreativeAsset(file, projectSlug, briefId, 'meta', 'image'), briefId, file.name);
     this.emitDraft();
   }
 
@@ -6838,9 +6902,9 @@ export class ImplementationTabComponent implements OnInit {
 
   /** The objective picker's draft as edited (#5764 rows 2 and 4). */
   protected onLinkedInObjectiveDraftChange(draft: LinkedInObjectiveDraft): void {
-    // An objective the operator changes is their answer, so the events seed (#6881) stands down; a target cost or a rule
-    // pick alone is not.
-    if (draft.objective !== this.linkedInObjectiveDraft().objective) this.linkedInEventObjectiveSeedPending.set(false);
+    // An objective or rules the operator changes are their answer, so the events seed (#6881) stands down; a target cost
+    // alone is not.
+    if (linkedInObjectiveEditIsAnswer(this.linkedInObjectiveDraft(), draft)) this.linkedInEventObjectiveSeedPending.set(false);
     this.linkedInObjectiveDraft.set(draft);
     this.emitDraft();
   }
@@ -7423,8 +7487,9 @@ export class ImplementationTabComponent implements OnInit {
     // A choice made while the foundation is unknown wins over the draft still waiting for it (#6107).
     this.pendingMetaDraft = null;
     this.metaObjective.set((event.target as HTMLSelectElement).value as MetaObjective);
-    // A conversion event or optimization goal the new objective does not take is cleared, not kept hidden (#5934).
-    this.dropInapplicableMetaAdOptions();
+    // A conversion event or optimization goal the new objective does not take is cleared, not kept hidden (#5934),
+    // and a switch to conversions starts on Complete registration rather than the unsent PURCHASE default (#6879).
+    this.metaAdOptions.update((options) => metaAdOptionsAfterObjectiveChange(options, this.metaObjective(), this.metaAdOptionsEnabled()));
     // Only `leads` carries a lead form, so leaving it clears the form (#5940).
     this.metaLeadFormId.set(metaLeadFormForObjective(this.metaObjective(), this.metaLeadFormId()));
     // Only awareness takes a frequency cap, so leaving it clears the cap (#5904 row 5).
@@ -7696,6 +7761,30 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** Turn Demand Gen's own countries on, starting from a copy of the main list, or off (#6899). */
+  protected onGoogleDemandGenOwnCountriesToggle(on: boolean): void {
+    this.googleDemandGenGeoTargets.set(on ? [...this.googleGeoTargets()] : null);
+    this.emitDraft();
+  }
+
+  protected onGoogleDemandGenGeoTargetAdd(code: string | null): void {
+    const own = this.googleDemandGenGeoTargets();
+    if (own !== null) {
+      const next = googleGeoListWith(own, code ?? '', this.googleDispatchedPostalGeoTargets().length, GOOGLE_ADS_MAX_GEO_TARGETS);
+      if (next !== own) {
+        this.googleDemandGenGeoTargets.set([...next]);
+        this.emitDraft();
+      }
+    }
+    // Back to the placeholder, so the picker reads "add another" rather than naming the code it just added.
+    this.googleDemandGenGeoForm.controls.code.setValue(null);
+  }
+
+  protected removeGoogleDemandGenGeoTarget(index: number): void {
+    this.googleDemandGenGeoTargets.update((targets) => (targets === null ? null : targets.filter((_, i) => i !== index)));
+    this.emitDraft();
+  }
+
   /**
    * Add one postal-code target, reporting whether it was actually added.
    *
@@ -7706,7 +7795,7 @@ export class ImplementationTabComponent implements OnInit {
    * that lookup, and a well-formed id naming nothing is refused by Google at the criteria mutate.
    */
   protected addGooglePostalGeoTarget(text: string): boolean {
-    if (this.googleGeoTargetsFull()) return false;
+    if (this.googlePostalGeoTargetsFull()) return false;
     const id = googleAdsTrimSpace(text);
     if (!GOOGLE_ADS_GEO_TARGET_ID_PATTERN.test(id)) return false;
     if (!isCanonicalGoogleAdsResourceId(id)) return false;
@@ -10738,8 +10827,8 @@ export class ImplementationTabComponent implements OnInit {
           conversionsEnabled: this.linkedInConversionsEnabled(),
           rules: this.linkedInConversionRules(),
           seedPending: this.linkedInEventObjectiveSeedWaiting(),
-          // The seed's own choice for another account is replaced once this account's read arrives, so it waits too.
-          objective: this.linkedInEventObjectiveSeedUntouched() ? null : this.linkedInObjectiveDraft().objective,
+          // While the seed waits for this account, the draft holds its choice for another account (or the default).
+          objective: this.linkedInEventObjectiveSeedWaiting() ? null : this.linkedInObjectiveDraft().objective,
           documentChosen: this.linkedInDocumentSelected(),
           capabilityRead: this.createCapabilityRead(),
         }) ??
@@ -11007,6 +11096,10 @@ export class ImplementationTabComponent implements OnInit {
     // the parent still holds — the same rule `metaGeoTargets` follows below.
     if (draft.googleGeoTargets !== undefined) {
       this.googleGeoTargets.set([...draft.googleGeoTargets]);
+    }
+    // Same rule; `null` is the option off (#6899).
+    if (draft.googleDemandGenGeoTargets !== undefined) {
+      this.googleDemandGenGeoTargets.set(draft.googleDemandGenGeoTargets === null ? null : [...draft.googleDemandGenGeoTargets]);
     }
     // Copied on the same rule, and restored whatever the capability is: the section and the request
     // both gate on `googlePostalGeoAvailable`, so a list restored on the legacy road is held, not sent.
@@ -11668,6 +11761,7 @@ export class ImplementationTabComponent implements OnInit {
       googleImageUploadFailedSlot: this.googleImageUploadFailedBriefId() ? this.googleImageUploadSlot() : '',
       // Spread, not referenced, for the same reason the Meta and Microsoft geo lists below are.
       googleGeoTargets: [...this.googleGeoTargets()],
+      googleDemandGenGeoTargets: this.googleDemandGenGeoTargets()?.slice() ?? null,
       googlePostalGeoTargets: [...this.googlePostalGeoTargets()],
       // Copied, as the list is. Pruned by `removeGooglePostalGeoTarget`, so it names held ids only.
       googlePostalGeoLabels: { ...this.googlePostalGeoLabels() },
@@ -12085,7 +12179,6 @@ export class ImplementationTabComponent implements OnInit {
     // runs after this, so a saved draft still wins.
     this.linkedInEventObjectiveSeedPending.set(brief.programType === 'events');
     this.linkedInEventObjectiveSeededFor.set(null);
-    this.linkedInEventObjectiveSeeded.set(null);
 
     const metaSeed = metaBriefSeed(brief);
     if (metaSeed) {
@@ -12275,6 +12368,7 @@ export class ImplementationTabComponent implements OnInit {
     this.displayInterestSearchForm.reset();
     this.displayInterestQuery.set('');
     this.googleGeoTargets.set([]);
+    this.googleDemandGenGeoTargets.set(null);
     this.googlePostalGeoTargets.set([]);
     this.googlePostalGeoLabels.set({});
     this.googleProximityTargets.set([]);
@@ -13370,7 +13464,9 @@ export class ImplementationTabComponent implements OnInit {
   private initGoogleExcludedGeoTargetsError(): Signal<string | null> {
     return computed(() => {
       if (!this.googleExcludedGeoTargetsAvailable()) return null;
-      return googleExcludedGeoListRefusal(googleUpperCodeList(this.googleExcludedGeoTargets()), googleUpperCodeList(this.googleEffectiveGeoTargets()));
+      // Demand Gen's own countries too (#6899): the exclusions go to both campaigns, so a clash with either is refused here.
+      const targeted = [...this.googleEffectiveGeoTargets(), ...(this.googleDemandGenEffectiveGeoTargets() ?? [])];
+      return googleExcludedGeoListRefusal(googleUpperCodeList(this.googleExcludedGeoTargets()), googleUpperCodeList(targeted));
     });
   }
 
@@ -16636,11 +16732,6 @@ export class ImplementationTabComponent implements OnInit {
     this.metaDelivery.update((delivery) => metaDeliveryApplicable(delivery, this.metaLifetimeBudget(), this.metaObjective()));
   }
 
-  /** Clears each Meta ad choice the current objective does not take (#5934). */
-  private dropInapplicableMetaAdOptions(): void {
-    this.metaAdOptions.update((options) => metaAdOptionsForObjective(options, this.metaObjective()));
-  }
-
   /**
    * Applies the foundation-scoped Meta choices of a draft restored while the foundation was unknown (#6107), with
    * the same rules as a restore (`metaDraftRestore`): only what was chosen under this foundation, the lead form last.
@@ -16686,24 +16777,23 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /**
-   * Seed an events brief's objective from the rule read (#6881, `linkedInEventObjectiveSeed`): once per project and ad
-   * account, only into an untouched objective. Nothing is recorded while the read has not settled it, so a later read
-   * can; another account is seeded anew, since its rules differ.
+   * Seed an events brief's objective from the rule read (#6881, `linkedInEventObjectiveSeed`), once per project and ad
+   * account. Runs only while the seed is pending, so the draft's objective and rules are the seed's own (for another
+   * account, or a restored draft) and start again from the default: another account's rules are never kept or
+   * relabelled. A loading read changes nothing (Create holds). A failed read is unsettled, so a later read can still
+   * seed: it keeps rules the seed picked for this same account (a restored draft), and otherwise leaves the default.
    */
   private seedLinkedInEventObjective(rules: LinkedInConversionsState): void {
+    if (rules.status === 'loading') return;
     const owner = this.linkedInSegmentsOwner();
     const input = { programType: this.briefData()?.programType, conversionsEnabled: this.linkedInConversionsEnabled(), rules };
-    // The seed's untouched choice for another account starts again from the default, so its rules are never relabelled.
     const current = this.linkedInObjectiveDraft();
-    const base = this.linkedInEventObjectiveSeedUntouched() ? { ...current, objective: null, conversions: [], conversionsOwner: null } : current;
-    const seed = linkedInEventObjectiveSeed(base, input, owner);
-    if (!seed.settled) return;
-    this.linkedInEventObjectiveSeededFor.set(owner);
-    // Recorded only when the seed itself chose: a draft it left alone (an operator's choice, or the default) is not its.
-    const chose = seed.draft !== base && seed.draft.objective !== null;
-    this.linkedInEventObjectiveSeeded.set(
-      chose ? { objective: seed.draft.objective, conversions: seed.draft.conversions, conversionsOwner: seed.draft.conversionsOwner } : null
-    );
+    const seed = linkedInEventObjectiveSeed(linkedInEventObjectiveSeedBase(current), input, owner);
+    // Unsettled, no account counts as seeded any more, so coming back to the one seeded before reads and seeds it again.
+    this.linkedInEventObjectiveSeededFor.set(seed.settled ? owner : null);
+    if (!seed.settled && current.conversionsOwner === owner) return;
+    // The owner too: the same rule ids can come back for another owner key (the default account named explicitly).
+    if (!linkedInObjectiveEditIsAnswer(current, seed.draft) && current.conversionsOwner === seed.draft.conversionsOwner) return;
     this.linkedInObjectiveDraft.set(seed.draft);
     this.emitDraft();
   }

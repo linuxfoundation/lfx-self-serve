@@ -31,6 +31,7 @@ export class FoundationRowComponent {
   public readonly navigable = input<boolean>(true);
   /** True in the all employee view: the row shows Board member and Committee member (yes or no) in place of the role, voting and governance badges. */
   public readonly employeeView = input<boolean>(false);
+  public readonly membershipsLink = input<string[] | null>(null);
 
   public readonly toggle = output<void>();
   public readonly rowClick = output<{ foundationName: string; isMember: boolean }>();
@@ -82,7 +83,7 @@ export class FoundationRowComponent {
       return;
     }
     this.rowClick.emit({ foundationName: r.foundationName, isMember: r.rowKind === 'member' });
-    void this.router.navigate(this.orgLens.orgLensLink('memberships'));
+    void this.router.navigate(this.membershipsLink() ?? this.orgLens.orgLensLink('memberships'));
   }
 
   public onRowKeydown(event: KeyboardEvent): void {
@@ -94,7 +95,7 @@ export class FoundationRowComponent {
     if (!this.rowOpens()) return;
     event.preventDefault();
     this.rowClick.emit({ foundationName: r.foundationName, isMember: r.rowKind === 'member' });
-    void this.router.navigate(this.orgLens.orgLensLink('memberships'));
+    void this.router.navigate(this.membershipsLink() ?? this.orgLens.orgLensLink('memberships'));
   }
 
   public onChevronClick(event: Event): void {

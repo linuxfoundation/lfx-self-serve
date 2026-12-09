@@ -52,7 +52,7 @@ describe('OrgOverviewComponent page gate', () => {
       providers: [
         provideRouter([]),
         MessageService,
-        { provide: AccountContextService, useValue: { selectedAccount } },
+        { provide: AccountContextService, useValue: { selectedAccount, isRollUp: signal(false) } },
         // The org list has not answered: an admitted contractor without switcher access never gets one.
         { provide: OrgNavigationService, useValue: { loaded: signal(false), items: signal([]) } },
         { provide: OrgRoleGrantsService, useValue: { isStaff: signal(false), correlationId: signal(null) } },
@@ -139,7 +139,10 @@ describe('OrgOverviewComponent for a CDP company', () => {
         provideRouter([]),
         MessageService,
         // The caller has no company selected: the company-selection states must not apply to a CDP address.
-        { provide: AccountContextService, useValue: { selectedAccount: signal<Account>({ accountId: '', accountName: '', membershipTier: '', uid: null }) } },
+        {
+          provide: AccountContextService,
+          useValue: { selectedAccount: signal<Account>({ accountId: '', accountName: '', membershipTier: '', uid: null }), isRollUp: signal(false) },
+        },
         { provide: OrgNavigationService, useValue: { loaded: signal(true), items: signal([]) } },
         { provide: OrgRoleGrantsService, useValue: { isStaff: signal(true), correlationId: signal(null) } },
         {
@@ -176,5 +179,62 @@ describe('OrgOverviewComponent for a CDP company', () => {
     expect(el.querySelector('[data-testid="org-overview-no-access"]')).toBeNull();
     expect(el.querySelector('[data-testid="org-overview-empty-state"]')).toBeNull();
     expect(el.querySelector('[data-testid="organization-involvement-placeholder"]')).not.toBeNull();
+  });
+});
+
+describe('OrgOverviewComponent in a family roll-up', () => {
+  const ROLL_UP_KEY = 'family-001000000000001AAA';
+
+  beforeEach(async () => {
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        public observe(): void {}
+        public unobserve(): void {}
+        public disconnect(): void {}
+      }
+    );
+    const selectedAccount = signal<Account>({
+      accountId: ROLL_UP_KEY,
+      accountName: 'All Alpha Companies',
+      membershipTier: 'Gold',
+      uid: ROLL_UP_KEY,
+      slug: null,
+    });
+
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [OrgOverviewComponent],
+      providers: [
+        provideRouter([]),
+        MessageService,
+        { provide: AccountContextService, useValue: { selectedAccount, isRollUp: signal(true) } },
+        { provide: OrgNavigationService, useValue: { loaded: signal(true), items: signal([]) } },
+        { provide: OrgRoleGrantsService, useValue: { isStaff: signal(false), correlationId: signal(null) } },
+        {
+          provide: OrgLensEmptyStateService,
+          useValue: {
+            pageState: signal(null),
+            hasPageState: signal(false),
+            pageReady: signal(true),
+            settled: signal(true),
+            retrying: signal(false),
+            retry: vi.fn(),
+          },
+        },
+      ],
+    }).compileComponents();
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('titles the page as Memberships does and shows no membership tier badge', async () => {
+    const fixture = TestBed.createComponent(OrgOverviewComponent);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(el.querySelector('[data-testid="org-overview-title"]')?.textContent?.trim()).toBe('Overview — All Alpha Companies');
+    expect(el.querySelector('[data-testid="org-overview-tier-badge"]')).toBeNull();
   });
 });

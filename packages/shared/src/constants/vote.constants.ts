@@ -299,7 +299,7 @@ export const VOTE_METHOD_OPTIONS: VoteMethodOption[] = [
     label: 'Majority',
     value: PollType.MAJORITY,
     icon: 'fa-light fa-percent',
-    description: 'Voters pick one option. An option wins only if it reaches the winning threshold, and the vote only counts if enough voters take part.',
+    description: 'Voters pick one option. The leading option must reach the winning threshold to win, and you can require a minimum turnout (quorum).',
   },
   {
     label: 'Instant Runoff',
@@ -323,20 +323,26 @@ export const VOTE_METHOD_OPTIONS: VoteMethodOption[] = [
   },
 ];
 
-/** Majority Quorum presets (#6303) — mirror PCC's `QUORUM_OPTIONS`; `null` is None and `'custom'` reveals a number input. */
+/** Majority Quorum label for no quorum (#6488) — shared by the Quorum select and every rules line, so they read the same. */
+export const VOTE_MAJORITY_NO_QUORUM_LABEL = 'No quorum';
+
+/** Majority Winning Threshold label for no threshold (#6488) — shared by the Winning Threshold select and every rules line. */
+export const VOTE_MAJORITY_NO_THRESHOLD_LABEL = 'No threshold (most votes wins)';
+
+/** Majority Quorum presets (#6303) — values mirror PCC's `QUORUM_OPTIONS`; labels intentionally differ (#6488). `null` is no quorum and `'custom'` reveals a number input. */
 export const VOTE_QUORUM_OPTIONS: VoteMajorityRuleOption[] = [
-  { label: 'None', value: null },
+  { label: VOTE_MAJORITY_NO_QUORUM_LABEL, value: null },
   { label: '25%', value: 25 },
   { label: '50%', value: 50 },
   { label: '75%', value: 75 },
   { label: 'Custom', value: 'custom' },
 ];
 
-/** Majority Winning Threshold presets (#6303) — mirror PCC's `WINNING_THRESHOLD_OPTIONS`; `null` means the leader wins (plurality). */
+/** Majority Winning Threshold presets (#6303) — values mirror PCC's `WINNING_THRESHOLD_OPTIONS`; labels intentionally differ (#6488). `null` means the leader wins. */
 export const VOTE_WINNING_THRESHOLD_OPTIONS: VoteMajorityRuleOption[] = [
-  { label: 'None (plurality)', value: null },
-  { label: '50%', value: 50 },
-  { label: '75%', value: 75 },
+  { label: VOTE_MAJORITY_NO_THRESHOLD_LABEL, value: null },
+  { label: '50% or more', value: 50 },
+  { label: '75% or more', value: 75 },
   { label: 'Custom', value: 'custom' },
 ];
 

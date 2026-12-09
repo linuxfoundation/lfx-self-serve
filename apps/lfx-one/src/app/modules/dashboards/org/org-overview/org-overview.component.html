@@ -9,7 +9,7 @@
   [attr.data-no-access]="hasPageState()"
   [attr.data-page-state]="pageState()">
   @if (loaded() && !hasPageState()) {
-    <lfx-page-header [title]="companyName() + ' Overview'" titleTestId="org-overview-title" data-testid="org-overview-header">
+    <lfx-page-header [title]="pageTitle()" titleTestId="org-overview-title" data-testid="org-overview-header">
       @if (tierLabel(); as tier) {
         <lfx-tag
           pageHeaderTitleSuffix
@@ -105,7 +105,20 @@
 
     <!-- Foundations and Projects Section -->
     @defer (on viewport) {
-      <lfx-org-overview-foundations-and-projects />
+      @if (!isRollUp()) {
+        <lfx-org-overview-foundations-and-projects />
+      } @else if (rollUpSections(); as sections) {
+        @for (section of sections; track section.key) {
+          <lfx-org-overview-foundations-and-projects [company]="section" />
+        } @empty {
+          <p class="text-sm text-gray-700" data-testid="org-overview-roll-up-sections-unavailable">{{ sectionsUnavailable }}</p>
+        }
+      } @else {
+        <section data-testid="org-overview-roll-up-sections-loading" class="flex flex-col gap-4">
+          <p-skeleton width="20rem" height="1.5rem" />
+          <p-skeleton width="100%" height="12rem" />
+        </section>
+      }
     } @placeholder {
       <section data-testid="org-overview-foundations-and-projects-placeholder" class="flex flex-col gap-4">
         <div class="flex items-center justify-between">

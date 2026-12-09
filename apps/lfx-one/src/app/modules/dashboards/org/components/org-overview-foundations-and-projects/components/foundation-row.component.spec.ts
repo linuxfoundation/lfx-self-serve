@@ -55,6 +55,21 @@ describe('FoundationRowComponent navigation', () => {
     expect(navigate).toHaveBeenCalledWith(['/company', 'memberships']);
   });
 
+  it("opens the row's own company Memberships page when the section names one, by click and by keyboard", async () => {
+    fixture = TestBed.createComponent(FoundationRowComponent);
+    fixture.componentRef.setInput('row', row('member'));
+    fixture.componentRef.setInput('membershipsLink', ['/company', '001000000000003AAA', 'memberships']);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const tr = (fixture.nativeElement as HTMLElement).querySelector('tr') as HTMLElement;
+
+    tr.click();
+    tr.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+
+    expect(navigate).toHaveBeenCalledTimes(2);
+    expect(navigate).toHaveBeenCalledWith(['/company', '001000000000003AAA', 'memberships']);
+  });
+
   it('is not a link in the all employee view: no button role, no tab stop, no navigation by click or keyboard', async () => {
     const tr = await render(false);
 

@@ -382,12 +382,12 @@ describe('briefSlugYearCandidates (#5492)', () => {
     expect(briefSlugYearCandidates('open-source-summit-europe-2027', 2027, true)).toEqual([]);
   });
 
-  it('gives the slug with this year and each of the next two, latest first', () => {
-    // Latest first: this year's edition has often already happened, and the first hit is offered.
+  it('gives the slug with this year and each of the next two, nearest first (#6885)', () => {
+    // Nearest first: the lookup skips an edition that has started, so the first hit is the upcoming edition, not a later one.
     expect(briefSlugYearCandidates('kubecon-cloudnativecon-europe', 2026)).toEqual([
-      'kubecon-cloudnativecon-europe-2028',
-      'kubecon-cloudnativecon-europe-2027',
       'kubecon-cloudnativecon-europe-2026',
+      'kubecon-cloudnativecon-europe-2027',
+      'kubecon-cloudnativecon-europe-2028',
     ]);
   });
 
@@ -397,7 +397,7 @@ describe('briefSlugYearCandidates (#5492)', () => {
   });
 
   it('still guesses when a number in the slug is not a trailing four-digit year', () => {
-    expect(briefSlugYearCandidates('kubeday-26', 2026)).toEqual(['kubeday-26-2028', 'kubeday-26-2027', 'kubeday-26-2026']);
+    expect(briefSlugYearCandidates('kubeday-26', 2026)).toEqual(['kubeday-26-2026', 'kubeday-26-2027', 'kubeday-26-2028']);
   });
 });
 

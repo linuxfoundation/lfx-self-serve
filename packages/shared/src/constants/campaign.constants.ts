@@ -1607,6 +1607,12 @@ export const META_CALL_TO_ACTIONS = [
   'CONTACT_US',
 ] as const;
 export const META_CONVERSION_EVENTS = ['PURCHASE', 'COMPLETE_REGISTRATION', 'LEAD', 'SUBMIT_APPLICATION', 'SUBSCRIBE'] as const;
+
+/**
+ * The conversion event a switch to `conversions` starts on (#6879). Event registration is usually free, so an event
+ * campaign optimizes toward the registration, not campaign-service's absent-value default of PURCHASE.
+ */
+export const META_EVENT_CONVERSION_EVENT: (typeof META_CONVERSION_EVENTS)[number] = 'COMPLETE_REGISTRATION';
 /** LANDING_PAGE_VIEWS is refused with manual bidding, which campaign-service creates as a link-click bid cap. */
 export const META_OPTIMIZATION_GOALS = ['LINK_CLICKS', 'LANDING_PAGE_VIEWS'] as const;
 export const META_AD_OPTION_FIELDS: readonly MetaAdOptionField[] = [
@@ -6011,8 +6017,8 @@ export const CAMPAIGN_SURVEY_GENERIC_PAGE_SEGMENTS: ReadonlySet<string> = new Se
  * A brief is stored under the slug the generator writes (`eventDetails.slug`), which often adds the
  * event's year to the URL's last segment: the KubeCon Europe page `/kubecon-cloudnativecon-europe/`
  * is stored as `kubecon-cloudnativecon-europe-2027`. Before generating, the page knows only the
- * URL, so the lookup tries the bare segment, then the segment with each of the next
- * `CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD` years and this one, latest first (`briefSlugYearCandidates`).
+ * URL, so the lookup tries the bare segment, then the segment with this year and each of the next
+ * `CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD` years, nearest first (`briefSlugYearCandidates`).
  * Events are planned up to about two years out.
  */
 export const CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD = 2;

@@ -7,6 +7,7 @@ import type { CampaignCapabilityReadState, MetaAdOptionsEnabled } from '../inter
 import {
   compactMetaAdOptions,
   metaAdOptionLabel,
+  metaAdOptionsAfterObjectiveChange,
   metaAdOptionsBlock,
   metaAdOptionsForCreate,
   metaAdOptionsForObjective,
@@ -107,6 +108,34 @@ describe('metaAdOptionsForObjective', () => {
   it('drops a key that is not a Meta ad choice', () => {
     const raw: Record<string, string> = { bogus: 'X' };
     expect(metaAdOptionsForObjective(raw, 'traffic')).toEqual({});
+  });
+});
+
+describe('metaAdOptionsAfterObjectiveChange', () => {
+  const on: MetaAdOptionsEnabled = { conversionEvent: true };
+
+  it('starts a switch to conversions on Complete registration, keeping the other choices', () => {
+    expect(metaAdOptionsAfterObjectiveChange({ callToAction: 'SIGN_UP', optimizationGoal: 'LINK_CLICKS' }, 'conversions', on)).toEqual({
+      callToAction: 'SIGN_UP',
+      conversionEvent: 'COMPLETE_REGISTRATION',
+    });
+  });
+
+  it('keeps an event already chosen', () => {
+    expect(metaAdOptionsAfterObjectiveChange({ conversionEvent: 'PURCHASE' }, 'conversions', on)).toEqual({ conversionEvent: 'PURCHASE' });
+  });
+
+  it.each<[string, MetaAdOptionsEnabled]>([
+    ['traffic', on],
+    ['conversions', { conversionEvent: false }],
+    ['conversions', { conversionEvent: null }],
+    ['conversions', {}],
+  ])('adds no event under %j with %j', (objective, enabled) => {
+    expect(metaAdOptionsAfterObjectiveChange({}, objective, enabled)).toEqual({});
+  });
+
+  it('clears an event the new objective does not take', () => {
+    expect(metaAdOptionsAfterObjectiveChange({ conversionEvent: 'LEAD' }, 'traffic', on)).toEqual({});
   });
 });
 
