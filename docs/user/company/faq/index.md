@@ -1,6 +1,6 @@
 ---
 title: Company FAQ
-description: Short answers about the Company lens — what the lens is and what you can do in it, how to switch companies, what the Company Overview dashboard shows, what the Memberships page shows, what the Projects page shows and how to add a project to it, what the People and Code Contributions pages show and how their time range carries between them, what the Events, Training & Certification, Meetings and Groups pages show, what the Company Overview, Projects, People, Code Contributions, Events and Training & Certification pages show for a company family, what the Company Profile page shows and who can edit it, where to see the company's involvement in one foundation, what a leaderboard score breakdown shows, who sees Crowdfunding Initiatives, adding and removing Company Lens access, and, for EasyCLA, who can edit a corporate CLA, what View only means, who can see a company, access after a CLA Manager change, and how a first CLA Manager is added.
+description: Short answers about the Company lens — what the lens is and what you can do in it, how to switch companies, what the Company Overview dashboard shows, what the Memberships page shows, what the Projects page shows and how to add a project to it, what the People and Code Contributions pages show and how their time range carries between them, what the Events, Training & Certification, Meetings and Groups pages show, what the Company Overview, Memberships, Projects, People, Code Contributions, Events and Training & Certification pages show for a company family, what the Company Profile page shows and who can edit it, where to see the company's involvement in one foundation, what a leaderboard score breakdown shows, who sees Crowdfunding Initiatives, adding and removing Company Lens access, and, for EasyCLA, who can edit a corporate CLA, what View only means, who can see a company, access after a CLA Manager change, and how a first CLA Manager is added.
 audience: [all]
 product_area: Company
 tags:
@@ -32,7 +32,7 @@ tags:
     leaderboard,
     crowdfunding,
   ]
-last_updated: 2026-12-08
+last_updated: 2026-12-09
 intercom_collection: Company
 ---
 
@@ -59,6 +59,10 @@ You see a company's involvement in one foundation on the Foundation overview, in
 ## What does the Memberships page show?
 
 The Memberships page lists the selected company's foundation memberships. **Active** lists current memberships, **Expired** lists memberships that have ended, and **Discover** lists foundations where the company's people contribute but it has no active membership. Select a foundation name on **Active** to open that membership's key contacts, board and committee seats, and membership agreements. A CLA Manager or initial CLA Manager designee with no other role on the company sees **EasyCLA** instead of **Memberships**. See [What is the Memberships page?](../memberships/#what-is-the-memberships-page).
+
+## What does the Memberships page show for a company family?
+
+When you pick a company family in the company selector, listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**), the Memberships page lists the foundation memberships of every company in that family that you have access to, with one row per company and foundation. A **Company** column names each row's company as plain text, and selecting the foundation name opens that company's own membership detail page. The cards count the rows the table shows, so two companies in one foundation count as two. A **Company** menu narrows each tab to one company, and there is no **Discover** tab. See [What does the Memberships page show for a company family?](../memberships/#what-does-the-memberships-page-show-for-a-company-family).
 
 ## What does the Projects page show?
 

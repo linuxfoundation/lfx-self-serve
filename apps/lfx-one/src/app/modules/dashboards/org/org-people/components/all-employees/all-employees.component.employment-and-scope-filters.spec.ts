@@ -349,7 +349,7 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
 
       const name = (key: string) => fixture.debugElement.query(By.css(`[data-testid="org-people-all-employees-row-${key}-name"]`));
       const tooltip = name('cdp:p-7').injector.get(Tooltip);
-      expect(tooltip.content).toBe(ORG_ALL_EMPLOYEE_UNCLASSIFIED_ROW_NOTE);
+      expect(tooltip.content).toBe(`Alan Turing — ${ORG_ALL_EMPLOYEE_UNCLASSIFIED_ROW_NOTE}`);
       expect(tooltip.tooltipEvent).toBe('focus');
       expect(tooltip.disabled).toBe(false);
       const describedBy = (name('cdp:p-7').nativeElement as HTMLElement).getAttribute('aria-describedby');
@@ -358,7 +358,8 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
       // Only read as the buttons' description, never on its own in the page.
       expect(note?.hidden).toBe(true);
 
-      expect(name('p-1').injector.get(Tooltip).disabled).toBe(true);
+      expect(name('p-1').injector.get(Tooltip).content).toBe('Ada Lovelace');
+      expect(name('p-1').injector.get(Tooltip).disabled).toBe(false);
       expect((name('p-1').nativeElement as HTMLElement).hasAttribute('aria-describedby')).toBe(false);
     });
 

@@ -231,6 +231,7 @@ export interface OrgAllEmployeeRowVm extends OrgAllEmployeeRow {
   keyContactRolePills: OrgKeyContactRolePillVm[];
   /** Tooltip text listing every key-contact role, shown on the multi-role count chip. Empty when fewer than two roles. */
   keyContactRolesTooltip: string;
+  nameTooltip: string;
   /** Precomputed `<tr>` class list — keeps the template free of conditional class bindings on every cell. */
   rowClass: string;
   /**
