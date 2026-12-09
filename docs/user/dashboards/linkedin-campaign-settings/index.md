@@ -85,7 +85,7 @@ Where your deployment supports them, **Delivery options** has two checkboxes und
 - **Audience Expansion** lets LinkedIn also reach members similar to your targeting.
 - **LinkedIn Audience Network** also shows the ads on partner apps and sites outside LinkedIn. You can't use it with text ads or with the lead generation objective, so the checkbox is greyed out and not sent while either is chosen.
 
-A campaign that reuses an existing LinkedIn campaign keeps that campaign's own settings. If you turned an option on and the campaign settings are still loading, **Create** waits until they load. If they can't be loaded, turn the options off to continue.
+A campaign that reuses an existing LinkedIn campaign keeps that campaign's own settings. When LinkedIn already has a campaign of the same name for this event, the results say "Existing campaign returned; nothing new was created." with when LinkedIn first created it, whether it is paused or running, and its budget, rather than reporting a new campaign. The ads from this page are still added to it, but its bid, budget and other settings stay as they were. If you turned an option on and the campaign settings are still loading, **Create** waits until they load. If they can't be loaded, turn the options off to continue.
 
 ## Locations
 
