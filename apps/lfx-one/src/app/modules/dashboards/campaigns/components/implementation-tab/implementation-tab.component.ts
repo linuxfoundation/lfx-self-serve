@@ -4569,8 +4569,9 @@ export class ImplementationTabComponent implements OnInit {
     pixelId: this.metaPixelId(),
   }));
   /**
-   * The pixel box shows under `conversions`, and on an events brief while the seed decides (#6976), so a pixel can be
-   * entered under `traffic` and the campaign switch to conversions.
+   * The pixel box shows under `conversions`, and on an events brief while the seed decides and this deployment sends
+   * the conversion event (#6976, `metaEventPixelOffered`), so a pixel can be entered under `traffic` and the campaign
+   * switch to conversions.
    */
   protected readonly metaPixelShown = computed(
     () => this.metaRequiresPixel() || metaEventPixelOffered({ ...this.metaEventObjectiveInput(), seedPending: this.metaEventObjectiveSeedPending() })
@@ -6256,8 +6257,15 @@ export class ImplementationTabComponent implements OnInit {
 
     // The LinkedIn events objective seed (#6881) waits for the rule read, and never runs on a document ad (LinkedIn offers
     // it no website objective); observed, like the Google seed below, so switching back from a document still seeds.
+    toObservable(computed(() => (this.linkedInEventObjectiveSeedWaiting() && !this.linkedInDocumentSelected() ? this.linkedInConversionRules() : null)))
+      .pipe(
+        filter((rules): rules is LinkedInConversionsState => rules !== null),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((rules) => this.seedLinkedInEventObjective(rules));
+
     // The Meta events objective seed (#6976) holds an untouched objective on conversions while a valid pixel is set and
-    // the conversion event is sent, and on traffic otherwise. Observed, like the seeds below, since it writes signals;
+    // the conversion event is sent, and on traffic otherwise. Observed, like the seeds around it, since it writes signals;
     // it emits again when the capability returns (a foundation switch clears the ad options), so the event is restored.
     toObservable(computed(() => metaEventObjectiveSeed(this.metaObjective(), this.metaEventObjectiveInput(), this.metaEventObjectiveSeedPending())))
       .pipe(
@@ -6265,13 +6273,6 @@ export class ImplementationTabComponent implements OnInit {
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((objective) => this.seedMetaEventObjective(objective));
-
-    toObservable(computed(() => (this.linkedInEventObjectiveSeedWaiting() && !this.linkedInDocumentSelected() ? this.linkedInConversionRules() : null)))
-      .pipe(
-        filter((rules): rules is LinkedInConversionsState => rules !== null),
-        takeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe((rules) => this.seedLinkedInEventObjective(rules));
 
     // The Events - Purchase seed (#6522) waits for the conversion-action list, which loads only once the section shows.
     // Observed through `toObservable` rather than an `effect()`, which this repo reserves for logging: the seed writes

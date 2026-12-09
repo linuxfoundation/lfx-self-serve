@@ -49,6 +49,8 @@ export function metaEventClicksNote(input: MetaEventClicksNoteInput): string | n
   if (!input.seedPending || input.objective !== 'traffic' || metaEventDefaultObjective(input) !== 'traffic') return null;
   const lead = 'This event campaign will optimize for clicks (link clicks), not registrations:';
   if (input.conversionEventEnabled === false) return `${lead} Meta conversion events are not turned on here yet.`;
+  // Under traffic the box shows no field error, so a pixel that is not numbers only is named here.
+  if (input.pixelId.trim() !== '') return `${lead} the Meta Pixel ID must be numbers only.`;
   return `${lead} no Meta Pixel ID is set. Enter one to optimize for registrations.`;
 }
 

@@ -67,7 +67,8 @@ describe('metaEventClicksNote', () => {
   it.each([
     // [programType, capability, pixelId, seedPending, objective, expected fragment or null]
     ['events', true, '', true, 'traffic', 'no Meta Pixel ID is set'],
-    ['events', true, 'PIX9', true, 'traffic', 'no Meta Pixel ID is set'],
+    ['events', true, 'PIX9', true, 'traffic', 'must be numbers only'],
+    ['events', true, '   ', true, 'traffic', 'no Meta Pixel ID is set'],
     ['events', false, PIXEL, true, 'traffic', 'conversion events are not turned on'],
     ['events', null, '', true, 'traffic', null],
     ['events', true, PIXEL, true, 'conversions', null],

@@ -463,7 +463,7 @@ describe('ImplementationTabComponent Meta objective, placements and pixel', () =
   async function mountBrief(
     programType: string,
     draft: CampaignImplementationDraft | null = null
-  ): Promise<{ c: Record<string, any>; latest: () => CampaignImplementationDraft | null; destroy: () => void }> {
+  ): Promise<{ c: Record<string, any>; latest: () => CampaignImplementationDraft | null; stable: () => Promise<void>; destroy: () => void }> {
     const f = TestBed.createComponent(tabComponentUnderTest());
     let captured: CampaignImplementationDraft | null = null;
     f.componentInstance.draftChange.subscribe((d: CampaignImplementationDraft) => (captured = d));
@@ -476,13 +476,13 @@ describe('ImplementationTabComponent Meta objective, placements and pixel', () =
     } as unknown as CampaignBriefOutput);
     f.detectChanges();
     await f.whenStable();
-    return { c: f.componentInstance as unknown as Record<string, any>, latest: () => captured, destroy: () => f.destroy() };
+    return { c: f.componentInstance as unknown as Record<string, any>, latest: () => captured, stable: () => f.whenStable(), destroy: () => f.destroy() };
   }
 
-  async function typePixel(c: Record<string, any>, value: string): Promise<void> {
-    c['onMetaPixelIdInput']({ target: { value } } as unknown as Event);
-    await fixture.whenStable();
-    await new Promise((resolve) => setTimeout(resolve));
+  /** Types a pixel into a mounted tab, then lets its observed seed run. */
+  async function typePixel(tab: { c: Record<string, any>; stable: () => Promise<void> }, value: string): Promise<void> {
+    tab.c['onMetaPixelIdInput']({ target: { value } } as unknown as Event);
+    await tab.stable();
   }
 
   it(
@@ -494,20 +494,20 @@ describe('ImplementationTabComponent Meta objective, placements and pixel', () =
       expect(event.c['metaEventClicksNote']()).toContain('no Meta Pixel ID is set');
       expect(event.c['metaPixelShown']()).toBe(true);
 
-      await typePixel(event.c, '123456789012345');
+      await typePixel(event, '123456789012345');
       expect(event.c['metaObjective']()).toBe('conversions');
       expect(event.c['metaAdOptions']()).toEqual({ conversionEvent: 'COMPLETE_REGISTRATION' });
       expect(event.c['metaEventClicksNote']()).toBeNull();
       expect(event.latest()).toMatchObject({ metaObjective: 'conversions', metaEventObjectiveSeedPending: true });
 
       // Clearing the pixel goes back to traffic rather than holding Create on a missing pixel.
-      await typePixel(event.c, '');
+      await typePixel(event, '');
       expect(event.c['metaObjective']()).toBe('traffic');
       expect(event.c['metaAdOptions']()).toEqual({});
       event.destroy();
 
       const course = await mountBrief('education');
-      await typePixel(course.c, '123456789012345');
+      await typePixel(course, '123456789012345');
       expect(course.c['metaObjective']()).toBe('traffic');
       expect(course.c['metaEventClicksNote']()).toBeNull();
       expect(course.c['metaPixelShown']()).toBe(false);
@@ -518,7 +518,7 @@ describe('ImplementationTabComponent Meta objective, placements and pixel', () =
   it('never moves an objective the operator chose, or one a draft from before the default restores', STATE_ONLY, async () => {
     const chosen = await mountBrief('events');
     chosen.c['onMetaObjectiveChange']({ target: { value: 'traffic' } } as unknown as Event);
-    await typePixel(chosen.c, '123456789012345');
+    await typePixel(chosen, '123456789012345');
     expect(chosen.c['metaObjective']()).toBe('traffic');
     expect(chosen.c['metaEventClicksNote']()).toBeNull();
     const saved = chosen.latest() as CampaignImplementationDraft;
@@ -534,7 +534,7 @@ describe('ImplementationTabComponent Meta objective, placements and pixel', () =
 
     // A draft still pending, with its pixel, reopens on conversions.
     const pending = await mountBrief('events', { ...saved, metaEventObjectiveSeedPending: true });
-    await new Promise((resolve) => setTimeout(resolve));
+    await pending.stable();
     expect(pending.c['metaObjective']()).toBe('conversions');
     pending.destroy();
   });
