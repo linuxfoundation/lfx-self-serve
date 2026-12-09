@@ -154,9 +154,9 @@ export class VoteManageComponent {
   public readonly isLastStep: Signal<boolean> = this.initIsLastStep();
   public currentStep: Signal<number> = this.initCurrentStep();
   public readonly isDraftSavable: Signal<boolean> = this.initIsDraftSavable();
-  /** Eligible voters for a Condorcet IRV or Meek STV vote's group — fetched only while one of them and a group are both selected (#6630). */
+  /** Eligible voters for Condorcet IRV, Meek STV, or Majority — fetched only while one of those methods and a group are both selected. */
   public readonly eligibleVoterCountState: Signal<VoteEligibleVoterCountState> = this.initEligibleVoterCountState();
-  /** False while a Condorcet IRV or Meek STV vote's eligible count is loading or below its minimum; a failed count never blocks. */
+  /** False while a Condorcet IRV or Meek STV count is loading or below its minimum; a failed count never blocks, and Majority is advisory (#6488). */
   public readonly meetsVoterMinimum: Signal<boolean> = this.initMeetsVoterMinimum();
   /** Loaded Meek STV shortfalls reach onSubmit for an explanation; loading and other methods stay blocked. */
   public readonly blocksOpenForVoterMinimum: Signal<boolean> = this.initBlocksOpenForVoterMinimum();
@@ -781,21 +781,22 @@ export class VoteManageComponent {
   }
 
   /**
-   * Counts the eligible voters of a Condorcet IRV or Meek STV vote's group (#6630), mirroring ITX's recipient resolution.
-   * @description Keyed on the group alone so changing Eligible Participants recounts without a refetch;
+   * Counts the eligible voters of a Condorcet IRV, Meek STV, or Majority vote's group, mirroring ITX's recipient resolution.
+   * @description Ranked methods check their voter minimum; Majority (#6488) only shows an advisory quorum hint and never blocks.
+   * Keyed on the group alone so changing Eligible Participants recounts without a refetch;
    * `switchMap` drops a stale group's fetch. Reads raw form values, so a locked group still counts.
    */
   private initEligibleVoterCountState(): Signal<VoteEligibleVoterCountState> {
     const idle: VoteEligibleVoterCountState = { status: 'idle', count: null };
-    const rankedCommitteeUid = computed(() => {
+    const countedCommitteeUid = computed(() => {
       const value = this.formValue();
-      const needsCount = value['poll_type'] === PollType.CONDORCET_IRV || value['poll_type'] === PollType.MEEK_STV;
+      const needsCount = value['poll_type'] === PollType.CONDORCET_IRV || value['poll_type'] === PollType.MEEK_STV || value['poll_type'] === PollType.MAJORITY;
       return needsCount ? ((value['committee'] as CommitteeReference | null)?.uid ?? null) : null;
     });
     const eligibility$ = toObservable(computed(() => (this.formValue()['eligible_participants'] as string) ?? ''));
 
     return toSignal(
-      toObservable(rankedCommitteeUid).pipe(
+      toObservable(countedCommitteeUid).pipe(
         distinctUntilChanged(),
         switchMap((uid): Observable<VoteEligibleVoterCountState> => {
           if (!uid) {
@@ -816,7 +817,7 @@ export class VoteManageComponent {
               )
             ),
             catchError((error) => {
-              console.error('Failed to count eligible voters for a ranked vote group', { committeeUid: uid, status: error?.status, message: error?.message });
+              console.error("Failed to count eligible voters for a vote's group", { committeeUid: uid, status: error?.status, message: error?.message });
               return of<VoteEligibleVoterCountState>({ status: 'error', count: null });
             }),
             startWith<VoteEligibleVoterCountState>({ status: 'loading', count: null })
@@ -830,7 +831,7 @@ export class VoteManageComponent {
   private initMeetsVoterMinimum(): Signal<boolean> {
     return computed(() => {
       const value = this.formValue();
-      // 3 for Condorcet IRV, seats + 1 for Meek STV (#6630), none for other methods.
+      // 3 for Condorcet IRV, seats + 1 for Meek STV (#6630), none for other methods; Majority is advisory (#6488).
       const minimum = eligibleVoterMinimum(value['poll_type'] as PollType, value['num_winners']);
       if (minimum === null) {
         return true;

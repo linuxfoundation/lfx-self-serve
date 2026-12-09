@@ -3487,14 +3487,14 @@ describe('computeParticipationSegments', () => {
   });
 });
 
-describe('formatMajorityRule (#6303)', () => {
+describe('formatMajorityRule (#6303, #6488)', () => {
   it.each([
     [50, 'quorum', '50%'],
-    [60, 'threshold', '60%'],
+    [60, 'threshold', '60% or more'],
     [null, 'quorum', 'No quorum'],
     [undefined, 'quorum', 'No quorum'],
-    [null, 'threshold', 'None (plurality)'],
-    [undefined, 'threshold', 'None (plurality)'],
+    [null, 'threshold', 'No threshold (most votes wins)'],
+    [undefined, 'threshold', 'No threshold (most votes wins)'],
   ] as const)('%s (%s) -> %s', (value, kind, expected) => {
     expect(formatMajorityRule(value, kind)).toBe(expected);
   });

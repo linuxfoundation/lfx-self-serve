@@ -2189,7 +2189,7 @@ describe('VoteDetailComponent', () => {
         const fixture = await setupMajority();
 
         expect(squash(testId(fixture, 'vote-majority-quorum-status'))).toBe('Quorum met (75% turnout, 50% required)');
-        expect(squash(testId(fixture, 'vote-majority-quorum-rules'))).toBe('Quorum: 50% · Winning threshold: 50%');
+        expect(squash(testId(fixture, 'vote-majority-quorum-rules'))).toBe('Quorum: 50% · Winning threshold: 50% or more');
         expect(resultsRow(fixture, 'choice-yes')).toContain('Winner');
         expect(verdict(fixture)).toBe('Yes won with 2 votes · 67% of votes cast for an option (needs 50% or more)');
         expect(methodNote(fixture)).toBe(
@@ -2249,7 +2249,7 @@ describe('VoteDetailComponent', () => {
         voteService.getVoteResults.mockReturnValue(of({ ...makeResults(), results_held: true }));
         const fixture = await setupMajority();
 
-        expect(squash(testId(fixture, 'vote-majority-quorum-rules'))).toBe('Quorum: 50% · Winning threshold: 50%');
+        expect(squash(testId(fixture, 'vote-majority-quorum-rules'))).toBe('Quorum: 50% · Winning threshold: 50% or more');
         expect(squash(testId(fixture, 'vote-majority-quorum-status'))).toBe('Quorum reached so far (75% turnout, 50% required)');
         expect(testId(fixture, 'vote-majority-quorum-voters-needed')).toBeNull();
         expect(testId(fixture, 'vote-majority-quorum-leaders')).toBeNull();
@@ -2261,7 +2261,7 @@ describe('VoteDetailComponent', () => {
         voteService.fetchVote.mockReturnValue(of(majorityVote({ quorum_percentage: undefined, winning_threshold_percentage: undefined })));
         const fixture = await setupMajority();
 
-        expect(squash(testId(fixture, 'vote-majority-quorum-rules'))).toBe('Quorum: No quorum · Winning threshold: None (plurality)');
+        expect(squash(testId(fixture, 'vote-majority-quorum-rules'))).toBe('Quorum: No quorum · Winning threshold: No threshold (most votes wins)');
         expect(verdict(fixture)).toBe('Yes won with 2 votes · 67% of votes cast for an option (most votes wins)');
         expect(methodNote(fixture)).toBe('There is no minimum turnout, and the option with the most votes wins.');
       });
@@ -2319,7 +2319,7 @@ describe('VoteDetailComponent', () => {
         const firstBar = testId(fixture, 'vote-detail-overview-option-choice-yes');
 
         expect(squash(card?.querySelector('[data-testid="vote-majority-quorum-status"]'))).toBe('Quorum met (75% turnout, 50% required)');
-        expect(squash(card?.querySelector('[data-testid="vote-majority-quorum-rules"]'))).toBe('Quorum: 50% · Winning threshold: 50%');
+        expect(squash(card?.querySelector('[data-testid="vote-majority-quorum-rules"]'))).toBe('Quorum: 50% · Winning threshold: 50% or more');
         expect(bannerPart(fixture, 'label')).toBe('Winner');
         expect(bannerPart(fixture, 'names')).toBe('Yes');
         expect(bannerPart(fixture, 'explanation')).toBe('2 votes · 67% of votes cast for an option (needs 50% or more)');
@@ -2350,7 +2350,7 @@ describe('VoteDetailComponent', () => {
         const fixture = await setupMajority();
         const card = testId(fixture, 'vote-detail-overview-results');
 
-        expect(squash(card?.querySelector('[data-testid="vote-majority-quorum-rules"]'))).toBe('Quorum: 50% · Winning threshold: 50%');
+        expect(squash(card?.querySelector('[data-testid="vote-majority-quorum-rules"]'))).toBe('Quorum: 50% · Winning threshold: 50% or more');
         expect(squash(card?.querySelector('[data-testid="vote-majority-quorum-status"]'))).toBe('Quorum reached so far (75% turnout, 50% required)');
         expect(testId(fixture, 'vote-majority-quorum-leaders')).toBeNull();
       });

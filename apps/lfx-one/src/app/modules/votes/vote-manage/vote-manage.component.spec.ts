@@ -1679,7 +1679,7 @@ describe('VoteManageComponent', () => {
 
       expect(fixture.componentInstance.eligibleVoterCountState()).toEqual({ status: 'error', count: null });
       expect(consoleError).toHaveBeenCalledWith(
-        'Failed to count eligible voters for a ranked vote group',
+        "Failed to count eligible voters for a vote's group",
         expect.objectContaining({ committeeUid: COMMITTEE_UID, message: '503' })
       );
       consoleError.mockRestore();
@@ -1708,6 +1708,53 @@ describe('VoteManageComponent', () => {
       expect(getCommitteeMembers).not.toHaveBeenCalled();
       expect(fixture.componentInstance.eligibleVoterCountState().status).toBe('idle');
       expect(fixture.componentInstance.canGoNext()).toBe(true);
+    });
+
+    it('counts eligible voters for a Majority vote (#6488)', async () => {
+      getCommitteeMembers.mockReturnValue(of(members(3)));
+      const fixture = await createFilled(PollType.MAJORITY);
+
+      expect(fixture.componentInstance.eligibleVoterCountState()).toEqual({ status: 'loaded', count: 3 });
+    });
+
+    it('keeps Next enabled while a Majority count loads (#6488)', async () => {
+      getCommitteeMembers.mockReturnValue(new Subject<CommitteeMember[]>().asObservable());
+      const fixture = await createFilled(PollType.MAJORITY);
+
+      expect(fixture.componentInstance.eligibleVoterCountState().status).toBe('loading');
+      expect(fixture.componentInstance.canGoNext()).toBe(true);
+    });
+
+    it('keeps Next enabled when a Majority count fails (#6488)', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      getCommitteeMembers.mockReturnValue(throwError(() => new Error('503')));
+      const fixture = await createFilled(PollType.MAJORITY);
+
+      expect(fixture.componentInstance.eligibleVoterCountState()).toEqual({ status: 'error', count: null });
+      expect(fixture.componentInstance.canGoNext()).toBe(true);
+      consoleError.mockRestore();
+    });
+
+    it('opens a Majority vote with fewer than three eligible voters (#6488)', async () => {
+      getCommitteeMembers.mockReturnValue(of(members(2)));
+      const fixture = await createFilled(PollType.MAJORITY);
+
+      expect(fixture.componentInstance.meetsVoterMinimum()).toBe(true);
+      fixture.componentInstance.onSubmit();
+
+      expect(voteServiceMock.beginSpeculativeCreate).toHaveBeenCalledWith(expect.objectContaining({ poll_type: PollType.MAJORITY }));
+      expect(capturedConfirmation).not.toBeNull();
+    });
+
+    it('keeps one fetch when switching Condorcet to Majority on the same group (#6488)', async () => {
+      const fixture = await createFilled();
+      expect(fixture.componentInstance.eligibleVoterCountState()).toEqual({ status: 'loaded', count: 3 });
+
+      fixture.componentInstance.form().get('poll_type')?.setValue(PollType.MAJORITY);
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      expect(getCommitteeMembers).toHaveBeenCalledTimes(1);
+      expect(fixture.componentInstance.eligibleVoterCountState()).toEqual({ status: 'loaded', count: 3 });
     });
 
     it('refuses to open a new Condorcet vote below the minimum but still saves a draft', async () => {
@@ -1797,7 +1844,8 @@ describe('VoteManageComponent', () => {
         const request = voteServiceMock.confirmSpeculativeVote.mock.calls[0][0];
         expect(request).toMatchObject({ poll_type: PollType.MAJORITY, winning_threshold_percentage: 75 });
         expect('quorum_percentage' in request).toBe(false);
-        expect(getCommitteeMembers).not.toHaveBeenCalled();
+        // The Majority count is advisory (#6488): fetched for the quorum hint, never a gate on opening.
+        expect(getCommitteeMembers).toHaveBeenCalledTimes(1);
       });
 
       it.each([0, null, 150, 50.5])('blocks Next and Save as Draft on an invalid custom value (%j)', async (custom) => {
