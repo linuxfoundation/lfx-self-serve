@@ -3959,6 +3959,11 @@ describe('PlanningTabComponent — HubSpot UTM states', () => {
     expect(component.hsUtm()).toBe('eu-2027');
     pick('2026-03-15');
     expect(component.hsUtm()).toBe('eu-2026');
+
+    // A generated event naming another year than the pick matches that year.
+    const generated = component as unknown as { handleSSEEvent(event: { type: string; data: unknown }): void };
+    generated.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+    expect(component.hsUtm()).toBe('eu-2027');
   });
 
   /**

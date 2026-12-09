@@ -3239,10 +3239,16 @@ export class PlanningTabComponent implements OnInit {
       });
   }
 
-  /** The year of the edition in the draft, else of the event picked for the URL on the form, or `null` (#6935). */
+  /**
+   * The year of the edition in the draft, else of the event picked for the URL on the form, or `null` (#6935). A draft
+   * whose page gave no year does not hide the picked event's year.
+   */
   private editionYear(): number | null {
-    const edition = this.draftEdition() ?? this.pickedEditionOnForm();
-    return edition === null ? null : campaignEventEditionYear(edition);
+    const draft = this.draftEdition();
+    const draftYear = draft === null ? null : campaignEventEditionYear(draft);
+    if (draftYear !== null) return draftYear;
+    const picked = this.pickedEditionOnForm();
+    return picked === null ? null : campaignEventEditionYear(picked);
   }
 
   /**
@@ -3287,9 +3293,11 @@ export class PlanningTabComponent implements OnInit {
       this.generatedEdition = null;
       return details;
     }
+    const yearBefore = this.editionYear();
     const slug = campaignGeneratedBriefSlug(details, this.savedBrief()?.eventDetails ?? null);
     this.generatedEdition = { details, slug, urlSlug: this.currentSlug };
-    this.preselectEditionMatch();
+    // The generated event may name another year than the event picked from the list: match that year (#6935).
+    this.rematchEditionMatch(yearBefore);
     return { ...details, slug };
   }
 
