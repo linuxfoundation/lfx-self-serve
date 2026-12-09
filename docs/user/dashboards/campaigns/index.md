@@ -1,0 +1,53 @@
+---
+title: Campaigns
+description: Plan, create, monitor and optimize a foundation's events, education and newsletter marketing campaigns from the Campaigns page.
+audience: [executive-director]
+product_area: Dashboards
+tags: [dashboard, foundation, marketing, campaigns, paid marketing, email, survey, newsletter, brief, google ads, linkedin]
+last_updated: 2026-12-09
+intercom_collection: Dashboards
+---
+
+The **Campaigns** page (`/foundation/campaigns`) is where a foundation's executive director plans and creates marketing campaigns. You write a brief, turn it into ads or emails, and then track and tune how they perform.
+
+## Who can see it
+
+The page is available to executive directors. It is under **Marketing** in the left navigation of the Foundation lens. Anyone else who opens it is taken to the Foundation overview.
+
+## Open the page
+
+1. Switch to the **Foundation** lens and select your foundation in the context picker at the top of the sidebar.
+2. Select **Campaigns** under **Marketing** in the left navigation.
+
+The breadcrumb at the top shows where you are, for example **Campaigns › Events Campaigns › Paid Marketing**.
+
+## Choose what to work on
+
+Use the two menus at the top of the page:
+
+1. **Program**: **Events Campaigns**, **Education Campaigns** or **Newsletter Campaigns**.
+2. **Delivery type** (not shown for newsletters): **Paid Marketing** (the default), **Email** or **Survey & Report**.
+
+## Tabs
+
+| Delivery                       | Tabs                                               |
+| ------------------------------ | -------------------------------------------------- |
+| **Paid Marketing**             | **Plan**, **Implement**, **Monitor**, **Optimize** |
+| **Email**, **Survey & Report** | **Plan**, **Audience**, **Implement**, **Monitor** |
+| **Newsletter Campaigns**       | **Plan**, **Implement**, **Monitor**               |
+
+- **Plan**: generate a brief with **Scrape & Generate Brief** (**Generate Brief** for a newsletter), then refine or edit it. Continue with **Proceed to Implement** for paid marketing, or **Choose Audience** for email. If the event page you entered is for an edition that has already started, the brief still generates, and a line in the review banner says so: check that the address is for the upcoming edition. For a saved brief, select **New Brief** to plan the upcoming edition. With **Google Ads** picked under **Ad Channels**, **Google campaign types** sets which Google copy the brief writes. **Search** and **Demand Gen** are both ticked by default. Untick **Demand Gen** to plan Search alone, and the brief has no Demand Gen copy. Untick **Search** to plan Demand Gen alone: the brief then has no Search copy, and its suggested countries, audience and assets note come with the Demand Gen copy. One box always stays ticked. The brief's LinkedIn, Meta and Reddit ad variants are checked the way its Google copy is: text too long for its limit is cut back to its last complete sentence, a date the event doesn't run on is taken out, and every variant names the event.
+- **Audience**: build the email audience. For events, see [Events campaign event and audience](../events-campaign-audience/).
+- **Implement**: set up the campaign and select **Create Campaign**, or **Stage Email Draft** for email. If **Create Campaign** is unavailable, the page tells you why. For paid marketing, open **Budget across channels** under **Budget & Schedule** to see what each platform's budget spends over the flight, its share of the brief's total budget, and how much of the total is left for other channels or how far over it the budgets go. Daily budgets are counted over the days between the start and end dates, both included, except on X and Reddit, which stop at the start of the end date and so spend a daily budget one day fewer; lifetime budgets are counted once. A budget left empty or at 0 counts as not entered. With **Reddit Ads** selected, its budget opens at the brief's total budget when Reddit is the brief's only platform, and at $500 otherwise, never below Reddit's minimum of $5 a day over the flight. **Create Campaign** waits while the page checks which Reddit settings it can send, and stays unavailable while the Reddit budget is under $5 a day or there is no post URL and no image, because the campaign would have no ad. With **Meta Ads** selected, a line under its budget says what the budget comes to over the flight: a daily budget's total, or a lifetime budget's amount a day. Switching the Meta objective to **Conversions** starts the **Conversion event** on **Complete registration**, the step an event's free registration records; choose another event if the campaign sells tickets. In a Meta carousel, an image stored as a logo is marked **logo** in each card's picker, and a card that uses one shows a warning, since the card shows the image full size.
+- **Monitor**: for **Paid Marketing**, each campaign's status, budget, spend, pacing, impressions, clicks, click-through rate and conversions, and keyword performance. For **Email**, **Survey & Report** and **Newsletter Campaigns**, **Sent**, **Delivered**, **Opens**, **Clicks**, **Bounces** and **Unsubscribes** for each email staged in HubSpot. A staged draft reports nothing until it is sent in HubSpot.
+- **Optimize**: action items, keywords that spend without converting, keywords with a low quality score, and Display and Demand Gen campaign performance.
+
+If the page shows **You don't have access to campaigns for this foundation.**, your access to campaigns does not cover the foundation selected in the context picker.
+
+## Related
+
+- [Google campaign settings](../google-campaign-settings/) — settings for Google Ads campaigns on the Implement tab
+- [LinkedIn budget, targeting and ad variants](../linkedin-campaign-settings/) — settings for LinkedIn campaigns
+- [Events campaign event and audience](../events-campaign-audience/) — pick the event and build its audience
+- [Newsletter campaigns](../newsletter-campaigns/) — plan and stage a newsletter issue
+- [Campaign Impact](../campaign-impact/) — see how the foundation's marketing performs

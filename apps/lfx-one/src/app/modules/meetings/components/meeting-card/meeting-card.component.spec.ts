@@ -945,6 +945,27 @@ describe('MeetingCardComponent — remove myself', () => {
     expect(component.canResendInvite()).toBe(false);
   });
 
+  it('goes straight to the own-invitation confirmation for a guest who is not an organizer', async () => {
+    const component = await mount();
+
+    component.onResendInviteClick(new MouseEvent('click'));
+
+    expect(confirm.mock.calls[0][0]).toEqual(expect.objectContaining({ header: 'Resend Your Invitation' }));
+    expect(component.resendDialogVisible()).toBe(false);
+  });
+
+  it('lets an organizer who is also a guest choose between their guests and their own invitation (#6840)', async () => {
+    const component = await mount({ ...INVITEE, organizer: true } as Meeting);
+    expect(component.canResendInvite() && component.canMessageGuests()).toBe(true);
+    const items = (component as unknown as { resendMenuItems: () => { label: string; command: () => void }[] }).resendMenuItems();
+
+    expect(items.map((item) => item.label)).toEqual(['Resend invites', 'Resend your invitation']);
+    items[0].command();
+    expect(component.resendDialogVisible()).toBe(true);
+    items[1].command();
+    expect(confirm.mock.calls[0][0]).toEqual(expect.objectContaining({ header: 'Resend Your Invitation' }));
+  });
+
   it('asks for confirmation before resending, and sends nothing until it is accepted', async () => {
     const component = await mount();
 
@@ -1395,12 +1416,29 @@ describe('MeetingCardComponent — add myself', () => {
     const row = card.querySelector('[data-testid="own-invite-actions"]');
     expect(row?.querySelector('[data-testid="add-myself-button"]')?.textContent).toContain('Add Myself');
     expect(card.querySelector('[data-testid="leave-meeting-button"]')).toBeNull();
-    expect(card.querySelector('[data-testid="resend-invite-button"]')).toBeNull();
+    // Not a guest themselves, so Resend Invite goes straight to resending to the guests (#6840).
+    expect(row?.querySelector('[data-testid="resend-invite-button"]')).not.toBeNull();
+    fixture.componentInstance.onResendInviteClick(new MouseEvent('click'));
+    expect(fixture.componentInstance.resendDialogVisible()).toBe(true);
+    // This render has no animations provider for the dialog itself; only the decision is under test here.
+    fixture.componentInstance.resendDialogVisible.set(false);
+    // Organizers of an upcoming meeting can message its guests (#6840); the icon button carries its name.
+    expect(card.querySelector('[data-testid="message-guests-button"]')?.getAttribute('aria-label')).toBe('Message guests');
     fixture.componentInstance.addMyself();
     fixture.detectChanges();
     const syncing = card.querySelector('[data-testid="self-invite-syncing"]');
     expect(syncing?.getAttribute('role')).toBe('status');
     expect(syncing?.textContent).toContain('Your invitation is saved');
+  });
+
+  it.each([
+    ['an organizer of an upcoming meeting', ORGANIZER, {}, true],
+    ['a past meeting', ORGANIZER, { past: true }, false],
+    ['a guest', { ...ORGANIZER, organizer: false } as Meeting, {}, false],
+  ])('offers Message guests (#6840) to %s: %s', async (_, meeting, options, expected) => {
+    const component = await mount(meeting, options);
+
+    expect(component.canMessageGuests()).toBe(expected);
   });
 
   it('offers the action to a signed-in organizer of an upcoming meeting who is not a guest', async () => {

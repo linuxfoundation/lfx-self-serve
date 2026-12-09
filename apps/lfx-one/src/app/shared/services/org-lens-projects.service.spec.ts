@@ -50,4 +50,25 @@ describe('OrgLensProjectsService', () => {
     request.flush(EMPTY_RESPONSE);
     await read;
   });
+
+  it('sends only the company name for a CDP id: the server answers the default list and refuses every account-only parameter', async () => {
+    const cdpId = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+    const read = firstValueFrom(service.getProjects(cdpId, 'Acme', ['alpha'], 'insights', 'include', '001Dn00000LabsAAAA'));
+    const request = http.expectOne((req) => req.url === `/api/orgs/${cdpId}/lens/projects`);
+
+    expect(request.request.params.keys()).toEqual(['orgName']);
+    expect(request.request.params.get('orgName')).toBe('Acme');
+    request.flush(EMPTY_RESPONSE);
+    await read;
+  });
+
+  it('keeps sending the organization scope and team members for an account', async () => {
+    const read = firstValueFrom(service.getProjects('001Dn00000CloudAAA', 'Acme Cloud', [], 'all', 'exclude'));
+    const request = http.expectOne((req) => req.url === '/api/orgs/001Dn00000CloudAAA/lens/projects');
+
+    expect(request.request.params.get('orgScope')).toBe('all');
+    expect(request.request.params.get('teamMembers')).toBe('exclude');
+    request.flush(EMPTY_RESPONSE);
+    await read;
+  });
 });

@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { UTM_LOG_CREDENTIAL_PARAM_PATTERN, UTM_LOG_KEYS, UTM_LOG_VALUE_MAX_LENGTH } from '@lfx-one/shared/constants';
+import { LOGGED_URL_MAX_LENGTH, UTM_LOG_CREDENTIAL_PARAM_PATTERN, UTM_LOG_KEYS, UTM_LOG_VALUE_MAX_LENGTH } from '@lfx-one/shared/constants';
 // A deep import: the utils barrel reaches Angular, which specs that load the logger do not compile.
 import { redactLoggedUrl } from '@lfx-one/shared/utils/credential-redaction.utils';
 import { trace } from '@opentelemetry/api';
@@ -59,7 +59,8 @@ export function reqSerializer(req: IncomingMessage & { id?: string; originalUrl?
   return {
     id: req.id,
     method: req.method,
-    url: redactedUrl,
+    // Cut after redaction, so the cut can only drop text; the UTM tags above read the whole URL.
+    url: redactedUrl.slice(0, LOGGED_URL_MAX_LENGTH),
     remoteAddress: req.ip || req.socket?.remoteAddress,
     userAgent: req.headers['user-agent'],
     // Absent when the request carried no UTM tag, so an untagged arrival stays distinguishable.

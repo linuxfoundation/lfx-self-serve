@@ -7,8 +7,16 @@
 import type { CdpSectionKey } from '../interfaces/cdp-company.interface';
 import type { CdpCompanyOffNavItem, CdpCompanySectionMeta } from '../interfaces/cdp-company-view.interface';
 
+import { ORG_PROJECTS_PAGE_DESCRIPTION } from './org-lens-projects.constants';
+
 /** The section `/company/{CDP id}` opens on, and the one a merge redirect falls back to. */
 export const CDP_COMPANY_DEFAULT_SECTION: CdpSectionKey = 'overview';
+
+/**
+ * CDP pages that are the Company Lens page an account gets, reading its endpoints with the CDP id: they render their own
+ * page header, and the CDP shell decides their off state from the page payload (they have no section loader).
+ */
+export const CDP_COMPANY_ACCOUNT_PAGE_KEYS: readonly CdpSectionKey[] = ['overview', 'projects'];
 
 /** Navigation label, icon and page-header description of every CDP page. */
 export const CDP_COMPANY_SECTION_META: Record<CdpSectionKey, CdpCompanySectionMeta> = {
@@ -22,7 +30,7 @@ export const CDP_COMPANY_SECTION_META: Record<CdpSectionKey, CdpCompanySectionMe
     key: 'projects',
     label: 'Projects',
     icon: 'fa-light fa-folders',
-    description: 'Linux Foundation projects this company contributed to in the last 2 years.',
+    description: ORG_PROJECTS_PAGE_DESCRIPTION,
   },
   contributions: {
     key: 'contributions',
@@ -80,7 +88,6 @@ export const CDP_COMPANY_OFF_NAV_ITEMS = {
 
 /** Plural nouns of the CDP table sections, for their "nothing recorded" state. */
 export const CDP_COMPANY_SECTION_EMPTY_NOUN: Partial<Record<CdpSectionKey, string>> = {
-  projects: 'project activity',
   contributions: 'code contributions',
   events: 'event attendance',
   meetings: 'meeting attendance',

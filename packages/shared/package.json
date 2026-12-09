@@ -57,7 +57,7 @@
     "build:production": "tsc",
     "build:staging": "tsc",
     "watch": "tsc --watch",
-    "check-types": "tsc --noEmit -p tsconfig.spec.json",
+    "check-types": "tsc --noEmit -p tsconfig.spec.json --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/shared-spec.tsbuildinfo",
     "test": "vitest run"
   },
   "devDependencies": {

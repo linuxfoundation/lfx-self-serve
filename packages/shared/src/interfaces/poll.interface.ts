@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { VOTE_DETAIL_SUMMARY_CARD_ACTIONS } from '../constants/vote.constants';
+import type { MY_VOTES_RESPONSE_TAB, VOTE_DETAIL_SUMMARY_CARD_ACTIONS } from '../constants/vote.constants';
 import type {
   CondorcetOutcome,
   IndexedVoteResponseStatus,
@@ -37,6 +37,10 @@ export interface VoteStatusCounts {
   active: number;
   disabled: number;
   ended: number;
+  /** Me lens only (#6940): votes the viewer has submitted a response to, abstentions included. Management counts never set it. */
+  voted?: number;
+  /** Me lens only (#6940): votes still confirmed as awaiting the viewer's response. Votes with an unknown response count in neither field. */
+  not_voted?: number;
 }
 
 /** Closing-filtered lists carry their authoritative pre-pagination count. */
@@ -310,7 +314,10 @@ export interface Vote {
   total_voting_request_invitations?: number;
   /** Number of responses received */
   num_response_received?: number;
-  /** Server-decorated by getMyVotes (Me-lens only) — RESPONDED iff the indexed vote_response row has IndexedVoteResponseStatus.RESPONDED. Absent on raw upstream Vote responses. */
+  /**
+   * Server-decorated by getMyVotes (Me-lens only, #6940): RESPONDED when any of the viewer's rows is submitted, AWAITING_RESPONSE when
+   * a row confirms the ballot is still uncast, and absent when the response is unknown. Absent on raw upstream Vote responses.
+   */
   response_status?: VoteResponseStatus;
 }
 
@@ -326,6 +333,9 @@ export type MyVotesApiResponse = MyVotesResponse | Vote[];
 
 /** Optional personal-feed filter shared by the summary and client-side table. */
 export type MyVotesQuickFilter = 'closing-soon' | 'needs-vote';
+
+/** Me-lens My Votes personal-response tab id (#6940), derived from `MY_VOTES_RESPONSE_TAB`. */
+export type MyVotesResponseTab = (typeof MY_VOTES_RESPONSE_TAB)[keyof typeof MY_VOTES_RESPONSE_TAB];
 
 /**
  * Participation summary for one votes-table row
@@ -703,6 +713,8 @@ export interface VoteLinkBallot {
   /** Whether voters may change a submitted ballot until the vote ends; absent means allowed */
   allow_vote_change?: boolean;
   pseudo_anonymity?: boolean;
+  /** Meek STV seats to fill (#6669); absent when no winner count is stored upstream */
+  num_winners?: number;
   poll_questions: PollQuestion[];
   poll_comment_prompts?: PollCommentPrompt[];
   ballot: VoteLinkBallotState;
@@ -997,6 +1009,8 @@ export interface VoteFormValue {
   winning_threshold_percentage: VoteMajorityRuleChoice;
   /** Organizer's own winning threshold, read when `winning_threshold_percentage` is `'custom'` */
   winning_threshold_percentage_custom: number | null;
+  /** Meek STV Seats to fill (#6630); sent only for Meek STV votes */
+  num_winners: number | null;
   /** Array of question form values */
   questions: QuestionFormValue[];
   /** Array of comment-prompt form values (optional, creator authoring only) */
@@ -1038,7 +1052,7 @@ export type VoteMajorityRuleChoice = number | 'custom' | null;
 
 /** One preset in the Majority Quorum or Winning Threshold select (#6303). */
 export interface VoteMajorityRuleOption {
-  /** Display label (e.g. "50%", "None (plurality)") */
+  /** Display label (e.g. "50% or more", "No threshold (most votes wins)") */
   label: string;
   /** Select value */
   value: VoteMajorityRuleChoice;
@@ -1066,9 +1080,10 @@ export interface VoteCreateMenuRow {
 }
 
 /**
- * How many group members a Condorcet IRV vote would go to, as the create form knows it
- * @description `idle` when the count doesn't apply (plurality, or no group chosen yet); `error` when
- * the group's members couldn't be fetched, which never blocks the form since the backend accepts the vote.
+ * How many group members a Condorcet IRV or Majority vote would go to, as the create form knows it
+ * @description Condorcet IRV checks it against its voter minimum; Majority shows it as an advisory quorum hint (#6488).
+ * `idle` when the count doesn't apply (other methods, or no group chosen yet); `error` when the group's
+ * members couldn't be fetched, which never blocks the form since the backend accepts the vote.
  */
 export interface VoteEligibleVoterCountState {
   /** Where the count is in its fetch */
@@ -1141,6 +1156,8 @@ export interface VoteMajorityQuestionOutcome {
   reason: VoteMajorityNoWinnerReason | null;
   /** Option texts that won or tied; empty when there is no winner */
   winnerTexts: string[];
+  /** Leading option texts in ballot order, set for every outcome including no winner, so a missed threshold can name the leader (#6487) */
+  leaderTexts: string[];
   /** Votes for the leading option */
   leaderVotes: number;
   /** Leading option's share of the votes cast for an option (abstentions excluded), rounded to a whole percent */
@@ -1192,7 +1209,8 @@ export interface VoteResultsQuestion {
 /**
  * One-line results summary for a question
  * @description Built by `buildVoteResultsSummary` for the vote detail Overview card, which shows the leading choice
- * instead of the full breakdown; an ended ranked vote's final outcome uses `VoteOverviewOutcome` instead (#6124).
+ * instead of the full breakdown; an ended ranked vote or a closed Majority vote shows its final outcome with `VoteOverviewOutcome`
+ * instead (#6124, #6392).
  */
 export interface VoteResultsSummaryLine {
   /** Question identifier */
@@ -1214,10 +1232,11 @@ export interface VoteOverviewStanding {
 }
 
 /**
- * Method-agnostic final outcome of a ranked question for the vote detail Overview card (#6124)
- * @description Built by `buildCondorcetOverviewOutcome` (Condorcet IRV) or `buildRankedOverviewOutcome` (IRV, Meek STV)
- * and rendered by `lfx-vote-overview-outcome`. `standings` holds only the rows after the winners, capped to
- * `VOTE_OVERVIEW_STANDINGS_LIMIT`; `hiddenCount` is how many more rows the Results tab lists.
+ * Method-agnostic final outcome of a ranked (#6124) or closed Majority (#6392, #6487) question for the vote detail Overview card
+ * @description Built by `buildCondorcetOverviewOutcome` (Condorcet IRV), `buildRankedOverviewOutcome` (IRV, Meek STV) or
+ * `buildMajorityOverviewOutcome` (Majority), and rendered by `lfx-vote-overview-outcome`. `standings` holds only the rows
+ * after the winners, capped to `VOTE_OVERVIEW_STANDINGS_LIMIT` (always empty for Majority); `hiddenCount` is how many more
+ * rows the Results tab lists.
  */
 export interface VoteOverviewOutcome {
   questionId: string;
@@ -1228,6 +1247,8 @@ export interface VoteOverviewOutcome {
   winnerTexts: string[];
   /** How the result was decided; null when there is nothing to explain */
   explanation: string | null;
+  /** Majority no-winner reason shown instead of "No winner could be determined"; unset for ranked outcomes (#6487) */
+  noWinnerText?: string | null;
   standings: VoteOverviewStanding[];
   hiddenCount: number;
 }
@@ -1977,6 +1998,8 @@ export interface RankedQuestionView {
   standings: RankedStanding[];
   /** Round-by-round count for an instant-runoff outcome (`outcome.kind === 'irv'`) with round summaries; null otherwise */
   irvRounds: IrvRoundsView | null;
+  /** Seats a Meek STV question fills (#6669); null for other methods or when no count is stored */
+  seatCount: number | null;
 }
 
 /** A candidate in a Condorcet IRV question, in `question.choices` order (#5969). */

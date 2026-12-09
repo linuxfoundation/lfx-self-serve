@@ -87,6 +87,19 @@
             data-testid="share-meeting-button"
             tooltip="Share Meeting"></lfx-button>
         }
+        @if (canMessageGuests()) {
+          <button
+            type="button"
+            class="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700"
+            aria-label="Message guests"
+            pTooltip="Message guests"
+            tooltipPosition="top"
+            tooltipEvent="both"
+            data-testid="message-guests-button"
+            (click)="messageDrawerVisible.set(true)">
+            <i class="fa-light fa-envelope" aria-hidden="true"></i>
+          </button>
+        }
         @if (meeting().project_slug && meeting().organizer && !pastMeeting()) {
           <lfx-button
             icon="fa-light fa-edit"
@@ -556,9 +569,10 @@
           }
         </div>
         <!-- Viewer's own actions, side by side like Guests / See Meeting Details; a lone button fills the row -->
-        @if (canResendInvite() || canLeaveMeeting() || canAddMyself()) {
+        @if (canResendInvite() || canMessageGuests() || canLeaveMeeting() || canAddMyself()) {
           <div class="flex gap-2 mt-2" data-testid="own-invite-actions">
-            @if (canResendInvite()) {
+            <!-- Organizers who are also guests choose between resending to guests and resending their own invitation (#6840). -->
+            @if (canResendInvite() || canMessageGuests()) {
               <lfx-button
                 class="w-full"
                 styleClass="w-full"
@@ -568,8 +582,16 @@
                 severity="secondary"
                 data-testid="resend-invite-button"
                 [loading]="resendingInvite()"
-                (onClick)="confirmResendInvite()">
+                (onClick)="onResendInviteClick($event)">
               </lfx-button>
+              <lfx-menu
+                #resendMenu
+                [model]="resendMenuItems()"
+                [popup]="true"
+                appendTo="body"
+                ariaLabel="Resend options"
+                (onShow)="alignResendMenu()"
+                data-testid="resend-invite-menu" />
             }
             @if (canLeaveMeeting()) {
               <lfx-button
@@ -671,6 +693,13 @@
         (materialsChanged)="onMaterialsChanged()"
         data-testid="meeting-materials-drawer-card">
       </lfx-meeting-materials-drawer>
+    }
+
+    <!-- Message Guests drawer and Resend Invites dialog (#6840) -->
+    <!-- Mounted while either is open too: the page clock can end the meeting's eligibility mid-draft, and that must not discard it. -->
+    @if (canMessageGuests() || messageDrawerVisible() || resendDialogVisible()) {
+      <lfx-meeting-message-drawer [(visible)]="messageDrawerVisible" [meeting]="upcomingMeeting()" [occurrence]="occurrence()" />
+      <lfx-meeting-resend-invites-dialog [(visible)]="resendDialogVisible" [meeting]="upcomingMeeting()" [occurrence]="occurrence()" />
     }
 
     <!-- Confirmation Dialog -->

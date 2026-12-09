@@ -15,6 +15,7 @@ import type {
   CAMPAIGN_EMAIL_VARIANTS,
   CAMPAIGN_METRICS_WINDOWS,
   CREATIVE_ASSET_MIME_TYPES,
+  CREATIVE_ASSET_ROLES,
   CREATIVE_ASSET_UPLOAD_MIME_TYPES,
   GOOGLE_ADS_AGE_RANGE_MAP,
   GOOGLE_ADS_AUDIENCE_READ_TYPES,
@@ -135,6 +136,8 @@ export interface GoogleChannelBudgetShare {
   pct: number;
   /** The channel's daily budget: the total × `pct` / 100, rounded to the cent. */
   budgetUsd: number;
+  /** What the channel spends over the flight: `budgetUsd` × the flight's days, rounded to the cent; null when the flight length or the daily budget is unusable (#6823). */
+  flightTotalUsd: number | null;
 }
 
 /** One Google type's settled create in a multi-type create: its outcome, its label, and whether a job started. */
@@ -144,6 +147,56 @@ export interface GoogleChannelCreateOutcome {
   label: string;
   /** False only when the create was refused before any job started. */
   started: boolean;
+}
+
+/** One platform's budget as the Implement tab holds it, for the budget across channels (#6869). */
+export interface CampaignBudgetOverviewChannel {
+  platform: CampaignPlatform;
+  /** The amount as entered; null, zero or negative reads as not entered (a cleared field holds 0). */
+  amount: number | null;
+  /** Whether `amount` is spent each day or once over the whole flight. */
+  period: 'daily' | 'lifetime';
+  /** A daily budget with no end date runs until it is stopped, so it has no flight total. */
+  openEnded?: boolean;
+  /**
+   * The platform stops at the start of the end date, so a daily budget spends one day fewer than the
+   * inclusive count: X and Reddit, whose end time campaign-service sends as midnight UTC on the end date.
+   */
+  endDayExcluded?: boolean;
+}
+
+/** One row of the budget across channels. */
+export interface CampaignBudgetOverviewRow {
+  platform: CampaignPlatform;
+  label: string;
+  amount: number | null;
+  period: 'daily' | 'lifetime';
+  /** What the row spends over the flight; null when the amount, the flight or an end date is missing. */
+  flightTotal: number | null;
+  /** A daily budget is set but has no end date, so it has no flight total. */
+  noEndDate: boolean;
+  /** A daily budget is set on a platform that stops at the start of the end date, so it spends one day fewer. */
+  endDayExcluded: boolean;
+  /** `flightTotal` as a whole percent of the brief's total; null without either. */
+  sharePct: number | null;
+}
+
+/** The brief's total against what every platform's budget spends over the flight (A2, #6869). */
+export interface CampaignBudgetOverview {
+  rows: CampaignBudgetOverviewRow[];
+  /** Start and end days counted; null without a valid flight. */
+  flightDays: number | null;
+  briefTotal: number | null;
+  /** The rows' flight totals added up; null when any row has none, so a partial sum is never shown as the whole. */
+  plannedTotal: number | null;
+  /** `briefTotal - plannedTotal`: left for other channels when positive, over the plan when negative. Null without both. */
+  remaining: number | null;
+  /** The footer's sentence naming the rows whose daily budget stops at the start of the end date; null when none does. */
+  endDayExcludedNote: string | null;
+  /** `remaining` when zero or more: left for other channels. Null otherwise. */
+  left: number | null;
+  /** `-remaining` when below zero: how far the rows go over the brief's total. Null otherwise. */
+  overBy: number | null;
 }
 
 /** The split of the Google daily budget across the ticked channels, and why it can't be used, if it can't. */
@@ -216,6 +269,52 @@ export interface GoogleEventDayRange {
   wraps: boolean;
 }
 
+/** Where `googleShortDescriptionCut` found a short Google description, and the line it becomes (#6850). */
+export interface GoogleShortDescriptionCut {
+  /** The copy the line is in: the Search ad's descriptions or the Demand Gen ad's. */
+  list: 'search' | 'demandGen';
+  /** The line's index in that list. */
+  index: number;
+  /** The line cut back to its last whole sentence that fits. */
+  text: string;
+}
+
+/** What `fitGoogleDescriptions` needs besides the lines (#6794). */
+export interface GoogleDescriptionFitOptions {
+  maxWidth: number;
+  /** The fewest descriptions the ad must keep (Search 2, Demand Gen its own minimum). */
+  minLines: number;
+  /** A character's width (Google's display width for Google lines); UTF-16 units when absent. */
+  charWidth?: (char: string) => number;
+  /** The event's days, to check the dates each fitted line names; `null` or absent when unknown. */
+  eventDays?: GoogleEventDayRange | null;
+}
+
+/** One text field of a LinkedIn, Meta or Reddit ad variant, as `checkSocialAdVariants` holds it (#6860). */
+export interface SocialAdCopyField {
+  /** The field's key on the variant: `headline`, `intro_text`, `primary_text`, `body` or `description`. */
+  key: string;
+  /** The platform's limit for the field, in characters. */
+  maxWidth: number;
+  /** Whether a variant without this field cannot run, so one left empty is only kept when nothing better remains. */
+  required: boolean;
+  /**
+   * Whether the event's name in this field counts as the ad naming the event; `true` when absent. `false` for a field
+   * the published ad does not show, such as a Reddit body, which an image post leaves out.
+   */
+  namesEvent?: boolean;
+}
+
+/** What `checkSocialAdVariants` needs besides the variants (#6860). */
+export interface SocialAdVariantCheckOptions {
+  /** The variant's text fields, the headline first: an event name, when one is missing, goes into the first. */
+  fields: readonly SocialAdCopyField[];
+  /** The fewest variants the platform's ad takes; lines that read badly are kept only to reach it. */
+  minVariants: number;
+  /** The event's facts, for the date and name checks; absent when the brief has none. */
+  event?: Partial<GoogleBriefEventFacts> | null;
+}
+
 export type DateRangeOption = 7 | 14 | 30;
 
 export type CampaignGoal = 'conversions' | 'brand-awareness' | 'traffic' | 'lead-generation' | 'engagement';
@@ -246,6 +345,9 @@ export type CreativeAssetMimeType = (typeof CREATIVE_ASSET_MIME_TYPES)[number];
 
 /** A type the creative-asset upload route accepts: an image, the MP4 video (#5764 row 18) or the PDF (campaign-service#665) — see `CREATIVE_ASSET_UPLOAD_MIME_TYPES`. */
 export type CreativeAssetUploadMimeType = (typeof CREATIVE_ASSET_UPLOAD_MIME_TYPES)[number];
+
+/** What a creative asset is for (lfx-v2-campaign-service#717): a `logo` fills only logo slots, an `image` never does. */
+export type CreativeAssetRole = (typeof CREATIVE_ASSET_ROLES)[number];
 
 /** Where an image upload in the create form stands; a finished upload is its asset id being set. */
 export type CreativeAssetUploadStatus = 'idle' | 'uploading' | 'error';
@@ -279,6 +381,8 @@ export interface CreativeAssetUploadResult {
   byteSize: number;
   checksum: string;
   created: boolean;
+  /** The role campaign-service stored (#6839); absent when it has none. */
+  role?: CreativeAssetRole;
 }
 
 /**
@@ -300,6 +404,8 @@ export interface CampaignServiceCreativeAsset {
    */
   width?: number;
   height?: number;
+  /** OPTIONAL upstream (lfx-v2-campaign-service#717): absent means unset, placed by shape alone. */
+  role?: string;
   created?: 'true' | 'false';
 }
 
@@ -361,6 +467,8 @@ export interface StoredCreativeAsset {
   checksum: string;
   width?: number;
   height?: number;
+  /** What campaign-service stored the asset as (#6839); absent means unset. */
+  role?: CreativeAssetRole;
 }
 
 /**
@@ -621,6 +729,39 @@ export interface RedditCreateRefusalInput {
   demographicsRefusal: string | null;
   /** Why the variants break campaign-service's one ad per variant rules (`redditAdPerVariantRefusal`), or `null`. */
   variantsRefusal: string | null;
+  /** Why the budget is below Reddit's $5 a day over the flight (`redditBudgetFloorWarning`, cs#703), or `null` (#6877). */
+  budgetFloorWarning: string | null;
+  /** Why the create would make no ad (`redditNoAdWarning`), or `null` (#6877). */
+  noAdWarning: string | null;
+  /** The image and authored-post controls are offered (`redditCreativeAvailable`), so an image is a remedy for no ad. */
+  creativeAvailable: boolean;
+}
+
+/** What `redditCreateCapabilityBlock` reads (#6877), on the terms of `GoogleCreateCapabilityFacts`. */
+export interface RedditCreateCapabilityFacts {
+  /** The Reddit section is shown: Reddit Ads is among the selected platforms. */
+  redditSelected: boolean;
+  /** The Reddit create capability (`redditCreativeEnabled`): `null` until a read has answered. */
+  redditCreativeEnabled: boolean | null;
+  /** Where the create-capability read stands. */
+  read: CampaignCapabilityReadState;
+  /** The brief has been saved, so a read has a brief id to run against. */
+  briefSaved: boolean;
+  /** Briefs are not persisted on this deployment, so no read can run (see `GoogleCreateCapabilityFacts.persistenceOff`). */
+  persistenceOff: boolean;
+}
+
+/** What `redditBriefBudgetSeed` reads (#6877). */
+export interface RedditBriefBudgetSeedInput {
+  /** The brief's total budget for the flight, or `null` when it names none. */
+  briefTotal: number | null;
+  /** Reddit Ads is the brief's only platform, so the whole total is Reddit's. */
+  redditOnly: boolean;
+  /** The flight the seed opens with, `YYYY-MM-DD`. */
+  startDate: string;
+  endDate: string;
+  /** Now, in milliseconds, passed in so the rule stays a pure function. */
+  nowMs: number;
 }
 
 /**
@@ -779,6 +920,12 @@ export type CampaignSSEEventType =
 export interface CampaignBriefRequest {
   url: string;
   platforms?: CampaignPlatform[];
+  /**
+   * The Google campaign types the brief plans copy for, when `platforms` includes `google-ads` (#6828, Google Ads
+   * reviewer A1). Absent means both, as before this field existed. Demand Gen can be planned alone (#6901), and its
+   * block then carries the brief's targeting. See `googleBriefCampaignTypes` for how the server reads it.
+   */
+  googleCampaignTypes?: GoogleBriefCampaignType[];
   /**
    * Which delivery channel the brief is for. Absent means `paid-marketing`.
    *
@@ -1373,6 +1520,16 @@ export interface GoogleBudgetFlight {
   total: number;
 }
 
+/** What a Meta budget comes to over the flight (#6879): a daily budget's total, or a lifetime budget's amount a day. */
+export interface MetaBudgetFlight {
+  /** Flight length in days, start and end days both counted (`campaignFlightDays`), as Meta runs to the end day's 23:59:59. */
+  days: number;
+  /** What the flight spends: the daily budget times {@link MetaBudgetFlight.days}, or the lifetime budget. */
+  total: number;
+  /** About what a day spends: the daily budget, or the lifetime budget spread over the flight, rounded down to the cent. */
+  perDay: number;
+}
+
 /**
  * The Implementation tab's in-progress edits, held by the PARENT so they survive a tab switch.
  *
@@ -1813,6 +1970,12 @@ export interface CampaignImplementationDraft {
    */
   linkedInObjectiveDraft?: LinkedInObjectiveDraft;
   /**
+   * Whether an events brief may still seed its LinkedIn objective (#6881) from the ad account's conversion rules: true
+   * until the operator changes the objective. Saved so that leaving Implement while the rules load does not read the
+   * untouched objective as the operator's answer. Absent on drafts saved before #6881.
+   */
+  linkedInEventObjectiveSeedPending?: boolean;
+  /**
    * The LinkedIn Audience Expansion and Audience Network toggles as set (campaign-service#667). Restored only when
    * present; sent only while `linkedInDeliveryOptionsEnabled` is on, and otherwise kept but neither sent nor held.
    */
@@ -1967,6 +2130,8 @@ export interface CampaignImplementationDraft {
    * an absent field and an empty list agree, and neither is a silent change of target.
    */
   googleGeoTargets?: string[];
+  /** Demand Gen's own countries (#6899); `null` or absent while "Use different countries for Demand Gen" is off. */
+  googleDemandGenGeoTargets?: string[] | null;
   /**
    * Google's postal-code targets, as the raw geo target constant ids the operator typed.
    *
@@ -2920,6 +3085,34 @@ export interface LinkedInCreateRefusalInput {
   targetCostRefusal?: string | null;
   /** Why the delivery options set cannot be sent yet (campaign-service#667), or `null`; see `linkedInDeliveryOptionsCreateRefusal`. */
   deliveryOptionsRefusal?: string | null;
+  /** Why the budget is under LinkedIn's minimum for its type and flight (#6880), or `null`; see `linkedInBudgetPlan`. */
+  budgetFloorRefusal?: string | null;
+}
+
+/** What `linkedInBudgetPlan` reads (#6880): the LinkedIn budget as the Implement tab holds it, and the flight it is sent with. */
+export interface LinkedInBudgetPlanInput {
+  budgetUsd: number;
+  /** A lifetime (total) budget rather than a daily one. */
+  lifetimeBudget: boolean;
+  /** A daily cap is sent beside the lifetime budget (`linkedInDailyCapField`), so campaign-service runs it on a continuous schedule. */
+  dailyCapped: boolean;
+  /** The flight's start and end, `YYYY-MM-DD`, as the create sends them. */
+  startDate: string;
+  endDate: string;
+  /** Now, passed in so the rule stays a pure function. */
+  nowMs: number;
+}
+
+/** The LinkedIn budget over its flight (#6880): the per-day figure, LinkedIn's minimum, and why Create is held below it. */
+export interface LinkedInBudgetPlan {
+  /** UTC start day through end day, inclusive, as campaign-service counts them; null for unusable dates or an ended flight. */
+  flightDays: number | null;
+  /** LinkedIn's minimum for this budget type and flight, in US dollars. */
+  minimumUsd: number;
+  /** Why the budget is under `minimumUsd`, or `null`. */
+  refusal: string | null;
+  /** The line under the budget, e.g. "About $10 a day over 45 days."; null without a flight, or beside a daily cap, which sets the daily spend instead. */
+  perDayLine: string | null;
 }
 
 export interface LinkedInCampaignCreateRequest {
@@ -3180,6 +3373,50 @@ export interface LinkedInConversionsState {
   status: 'loading' | 'loaded' | 'restricted' | 'unavailable';
   conversions: LinkedInConversionRule[];
   failure: string | null;
+}
+
+/** A conversion rule read with the project and account it was made for (#6881), so a read for another account is dropped. */
+export interface LinkedInConversionsRead {
+  projectSlug: string;
+  /** The ad account named, or `null` for the default. */
+  accountId: string | null;
+  state: LinkedInConversionsState;
+}
+
+/** What decides an events brief's LinkedIn objective (#6881, `linkedInEventDefaultObjective`). */
+export interface LinkedInEventObjectiveInput {
+  /** The brief's `programType`: only an explicit `'events'` counts, so courses and unknown briefs keep today's default. */
+  programType: unknown;
+  /** `linkedInConversionsEnabled`: `null` while the capability is unread. */
+  conversionsEnabled: boolean | null;
+  /** The ad account's conversion rule read (the objective picker's), or `null` before it reports. */
+  rules: LinkedInConversionsState | null;
+}
+
+/** What seeding the objective draft from the events default gives: `settled` false while it still waits on a read. */
+export interface LinkedInEventObjectiveSeed {
+  settled: boolean;
+  draft: LinkedInObjectiveDraft;
+}
+
+/** What `linkedInEventObjectiveCreateRefusal` reads (#6881): the events input, the seed's state and the objective as chosen. */
+export interface LinkedInEventObjectiveHoldInput extends LinkedInEventObjectiveInput {
+  /** The events seed still waits on a read for the current project and ad account. */
+  seedPending: boolean;
+  /** The objective as chosen, or `null` while it is untouched (a seed's own choice, not yet edited, counts as untouched). */
+  objective: LinkedInObjectiveDraft['objective'];
+  /** A document ad is chosen: it is never seeded, so nothing waits on the read. */
+  documentChosen: boolean;
+  /** Where the create-capability read stands (`createCapabilityRead`), for a `null` `conversionsEnabled`. */
+  capabilityRead: CampaignCapabilityReadState;
+}
+
+/** What the clicks note reads beside the events default: the objective as chosen and whether LinkedIn bids manually. */
+export interface LinkedInEventClicksNoteInput extends LinkedInEventObjectiveInput {
+  objective: LinkedInObjectiveDraft['objective'];
+  manualBid: boolean;
+  /** A document ad is chosen: an engagement ad by default, so the note does not apply. */
+  documentChosen: boolean;
 }
 
 /** What `linkedInObjectiveCreateRefusal` reads (#5764 rows 2 and 4): the draft, the capability, the create's owner and bidding. */
@@ -3581,6 +3818,8 @@ export interface MetaCarouselCardDraft {
 export interface MetaCarouselCardView extends MetaCarouselCardDraft {
   position: number;
   imageProblem: string;
+  /** A warning that does not hold Create, or `''`: the picked image was stored as a logo (#6879). */
+  imageWarning: string;
   imageOptions: LinkedInCarouselImageOption[];
 }
 
@@ -5198,6 +5437,41 @@ export interface GoogleUserListTypeFilterView<T> {
   lists: T[];
 }
 
+/**
+ * One shared negative keyword list on the Google Ads account a create uses (#6837), camel-cased. `resourceName` is the
+ * `customers/{customerId}/sharedSets/{id}` form `sharedNegativeKeywordLists` accepts; `memberCount` is how many keywords
+ * the list holds, `null` when Google reported none.
+ */
+export interface GoogleAdsSharedNegativeKeywordList {
+  resourceName: string;
+  id: string;
+  name: string;
+  memberCount: number | null;
+}
+
+/** The shared negative keyword list read: the account it came from, its lists sorted by name, and whether more exist. */
+export interface GoogleAdsSharedNegativeKeywordListsResult {
+  accountId: string;
+  lists: GoogleAdsSharedNegativeKeywordList[];
+  truncated: boolean;
+}
+
+/** One row of the Search campaign's shared negative keyword list picker: the list's resource name and its label. */
+export interface GoogleSharedNegativeKeywordListPickerOption {
+  resourceName: string;
+  label: string;
+}
+
+/**
+ * Where the shared negative keyword list picker stands (#6837). Only `loaded` shows the picker: any other state,
+ * a refused or unserved read included, shows nothing.
+ */
+export interface GoogleSharedNegativeKeywordListPickerState {
+  status: 'idle' | 'loading' | 'loaded' | 'unavailable';
+  options: GoogleSharedNegativeKeywordListPickerOption[];
+  truncated: boolean;
+}
+
 /** The user list read: the account it came from, its lists sorted by name, and whether more exist than were returned. */
 export interface GoogleAdsUserListsResult {
   accountId: string;
@@ -6072,6 +6346,16 @@ export interface CampaignSitelink {
 }
 
 /**
+ * One attendee page a brief may fill a sitelink from when the extracted page keys give fewer than six (#6835, Google Ads
+ * reviewer B7): the page's path below the event's own path, and the fixed label it is given.
+ */
+export interface GoogleBriefFillSitelinkPage {
+  /** Matched against the link's path below the event page's path, with no leading or trailing slash. */
+  path: RegExp;
+  text: string;
+}
+
+/**
  * One Google structured snippet: a header and the list of things it enumerates, rendered under the
  * text ad as a single "Header: value, value, value" line.
  *
@@ -6508,6 +6792,12 @@ export interface GoogleAdScheduleRowView {
  * the device (a `0` bid modifier, which stops the campaign serving there).
  */
 export type GoogleDeviceBidMode = 'default' | 'adjust' | 'exclude';
+
+/** A Search campaign's keywords split by theme (#6872): those that name the event, and the rest. */
+export interface GoogleSearchKeywordGroups<T> {
+  event: T[];
+  topics: T[];
+}
 
 /**
  * One responsive search ad on a Google Search campaign (#4991): its copy and its optional display
@@ -6962,6 +7252,14 @@ export interface CampaignCreateRequest {
    */
   campaignAudienceSegments?: string[];
   /**
+   * The account's existing shared negative keyword lists to attach to the Search campaign, as full
+   * resource names (`customers/{customerId}/sharedSets/{id}`), dispatched as
+   * `googleAdsConfig.sharedNegativeKeywordLists` (linuxfoundation/lfx-v2-campaign-service#477, #536, #548).
+   * Omitted when empty. SEARCH ONLY, at most `GOOGLE_ADS_MAX_SHARED_NEGATIVE_KEYWORD_LISTS` distinct lists;
+   * repeats are collapsed. Needs `global_marketing_ops` on the project, which campaign-service checks (#6837).
+   */
+  sharedNegativeKeywordLists?: string[];
+  /**
    * The Google campaign's call extensions — a phone number shown with the text ad.
    *
    * Omitted when empty, on the same rule as {@link callouts}, and SEARCH ONLY
@@ -7104,6 +7402,13 @@ export interface CampaignPlatformResult {
    * a second tab), or a claim lost to a completed row. Absent from an older campaign-service.
    */
   reused?: boolean;
+  /**
+   * With `reused`, when the ad platform found the campaign by name and kept it instead of campaign-service returning its
+   * own record (LinkedIn's same-name campaign in the campaign group, lfx-v2-campaign-service#722): what the platform
+   * reported about that campaign. The brief's campaign list describes campaign-service's new record, not that older
+   * campaign, so the reuse note reads these instead. Absent otherwise, and from an older campaign-service.
+   */
+  reusedCampaign?: CampaignReusedCampaignFacts;
   /** Which campaign on its slot this is (1 for the first). Absent from an older campaign-service. */
   slotVersion?: number;
   /** The slot's variant (Google channel, or `default`). Absent from an older campaign-service. */
@@ -7940,6 +8245,30 @@ export interface CampaignServiceMetaLeadForms {
   page_id: string;
   forms: CampaignServiceMetaLeadForm[];
   form_count: number;
+}
+
+/**
+ * One element of campaign-service's shared negative keyword list read (`google-ads-shared-negative-keyword-list`,
+ * linuxfoundation/lfx-v2-campaign-service#715). `member_count` is absent when Google sent none.
+ */
+export interface CampaignServiceGoogleAdsSharedNegativeKeywordList {
+  resource_name: string;
+  id: string;
+  name: string;
+  member_count?: number;
+  status: string;
+}
+
+/**
+ * campaign-service `GET /projects/{project_id}/google-ads/shared-negative-keyword-lists` (`global_marketing_ops` on the
+ * project; linuxfoundation/lfx-v2-campaign-service#715): the account's ENABLED negative keyword lists, sorted by name,
+ * at most 500.
+ */
+export interface CampaignServiceGoogleAdsSharedNegativeKeywordLists {
+  account_id: string;
+  lists: CampaignServiceGoogleAdsSharedNegativeKeywordList[];
+  list_count: number;
+  truncated: boolean;
 }
 
 /** campaign-service `GET /projects/{project_id}/google-ads/user-lists` (`global_marketing_ops` on the project; linuxfoundation/lfx-v2-campaign-service#508). */
@@ -8931,6 +9260,16 @@ export interface CampaignIndexDoc {
    */
   max_cpc_bid?: number;
   /**
+   * The budget campaign-service recorded for this campaign: the create's, then whatever the budget
+   * lever set, in whole units of the currency the platform budgets in: USD for LinkedIn and Reddit,
+   * the ad account's own currency for Google Ads, Meta, Microsoft Advertising and X. Indexed from campaign-service v1.0.49
+   * (lfx-v2-campaign-service#712), together with `budget_type` or not at all. ABSENT on a document
+   * indexed before that release, or when the service recorded no budget.
+   */
+  budget_amount?: number;
+  /** The pacing of `budget_amount`. Typed `string` because it is read from the index, which this app does not control. */
+  budget_type?: string;
+  /**
    * `true` when campaign-service bound this campaign by adopting it rather than creating it
    * (lfx-v2-campaign-service#366), ABSENT otherwise — never `false`. Absent also means "not
    * recorded": a deployment before #366, or a campaign adopted before the marker existed on its
@@ -8964,6 +9303,23 @@ export interface CampaignIndexDoc {
    */
   created_at?: string;
 }
+
+/**
+ * What an ad platform reported about a campaign it found by name and kept (`reused_campaign` on a campaign-service job
+ * result, lfx-v2-campaign-service#722). Each field is absent when the platform did not report it.
+ */
+export interface CampaignReusedCampaignFacts {
+  /** The platform's status, lower-cased (`active`, `paused`, `draft`, ...). */
+  status?: string;
+  /** Whole units of USD (LinkedIn budgets in USD), present exactly with `budgetType`. */
+  budgetAmount?: number;
+  budgetType?: CampaignBudgetType;
+  /** When the platform created the campaign, RFC 3339. */
+  createdAt?: string;
+}
+
+/** The brief-campaign index fields `campaignReusedCampaignNote` reads to describe a campaign a create handed back (#6833). */
+export type CampaignReusedNoteSource = Pick<CampaignIndexDoc, 'platform' | 'platform_campaign_id' | 'created_at' | 'status' | 'budget_amount' | 'budget_type'>;
 
 /**
  * The labels that tell a brief's several campaigns on one platform apart, as display text: the Google
@@ -10110,6 +10466,12 @@ export type CampaignBiddingDrafts = Partial<Record<CampaignBiddingPlatform, Camp
  * else will. The answer itself travels separately (`biddingEnabled`).
  */
 export type CampaignCapabilityReadState = 'unknown' | 'pending' | 'ready' | 'failed';
+
+/**
+ * A Google campaign type the Plan step can plan copy for (#6828): `search` is the Google Search block
+ * (`google_search`) and `demand-gen` the Demand Gen block (`google_display`). Performance Max is not one yet.
+ */
+export type GoogleBriefCampaignType = 'search' | 'demand-gen';
 
 /** The Google channels a brief's copy plans, as the Implement tab's channel boxes take them (#6655). */
 export interface GoogleBriefChannelSeed {

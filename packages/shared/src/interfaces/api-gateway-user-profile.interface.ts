@@ -99,6 +99,8 @@ export interface ApiGatewayUserProfile {
   LastModifiedDate: string;
   /** User's last name */
   LastName: string;
+  /** LinkedIn profile as stored on the user record: a bare slug or a full URL (may be absent) */
+  LinkedInID?: string;
   /** URL to the user's avatar/logo image */
   LogoURL: string;
   /** User's full display name */

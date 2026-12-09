@@ -1174,22 +1174,29 @@ export class VoteService {
    * Queries vote_response records by user_email and username using filters_or.
    */
   public async getMyVotes(req: Request): Promise<MyVotesResponse> {
-    let complete = true;
+    let responsesComplete = true;
     // Keep usable rows after a later-page failure, but never present them as exact counts.
     const responses = await fetchCurrentUserVoteResponses(req, this.microserviceProxy, {
       onPartial: () => {
-        complete = false;
+        responsesComplete = false;
       },
     });
+    let complete = responsesComplete;
     const eligibleResponses = responses.filter((response) => !response.voter_removed);
 
     // Parent-vote keying mirrors fetchPendingVotes via the shared getParentVoteId rule (GH #2985):
     // `vote_uid` with its v1 alias `poll_id` as fallback. Without the fallback a poll_id-only
     // legacy row would appear in Pending Actions but vanish here.
-    const respondedVoteUids = new Set<string>();
+    // Tri-state per vote (#6940): any submitted row wins, then a row confirming an uncast ballot; with neither the response
+    // is unknown and stays undecorated, so an unexpected status never presents a possibly cast ballot as Not Voted.
+    const responseStatusByVote = new Map<string, VoteResponseStatus>();
     for (const r of eligibleResponses) {
       const id = getParentVoteId(r);
-      if (id && r.vote_status === IndexedVoteResponseStatus.RESPONDED) respondedVoteUids.add(id);
+      if (!id || responseStatusByVote.get(id) === VoteResponseStatus.RESPONDED) continue;
+      const status = this.toMyVoteResponseStatus(r);
+      // An unread page may contain a submitted duplicate; only positive submission evidence survives a partial scan.
+      if (!responsesComplete && status === VoteResponseStatus.AWAITING_RESPONSE) continue;
+      if (status) responseStatusByVote.set(id, status);
     }
 
     // Extract unique vote UIDs
@@ -1199,13 +1206,16 @@ export class VoteService {
       return { votes: [], complete };
     }
 
+    const respondedCount = [...responseStatusByVote.values()].filter((status) => status === VoteResponseStatus.RESPONDED).length;
     logger.debug(req, 'get_my_votes', 'Found user vote responses', {
       response_count: responses.length,
       unique_vote_count: voteUids.length,
-      responded_count: respondedVoteUids.size,
+      responded_count: respondedCount,
+      awaiting_count: responseStatusByVote.size - respondedCount,
+      unknown_response_count: voteUids.length - responseStatusByVote.size,
     });
 
-    // Decorate each Vote with response_status so the Me-lens UI can branch cast vs view.
+    // Decorate each Vote with response_status so the Me-lens UI can branch cast vs view; an unknown response stays absent.
     const votes = await Promise.all(
       voteUids.map(async (uid): Promise<Vote | null> => {
         try {
@@ -1214,10 +1224,8 @@ export class VoteService {
             complete = false;
             return null;
           }
-          const decorated: Vote = {
-            ...vote,
-            response_status: respondedVoteUids.has(uid) ? VoteResponseStatus.RESPONDED : VoteResponseStatus.AWAITING_RESPONSE,
-          };
+          const responseStatus = responseStatusByVote.get(uid);
+          const decorated: Vote = responseStatus ? { ...vote, response_status: responseStatus } : vote;
           return decorated;
         } catch (error) {
           // Stale invitations for deleted or inaccessible votes do not belong to the readable feed.
@@ -1242,11 +1250,12 @@ export class VoteService {
 
   /** POST /vote_responses requires the pre-allocated invitation row's UID — a fresh UUID returns 404 upstream. */
   public async getMyVoteResponse(req: Request, voteUid: string): Promise<MyVoteResponse | null> {
-    // Apply the shared parent-key rule and require a usable row id. A re-invitation's current
-    // row wins over historical removed rows, regardless of query-service ordering.
+    // Apply the shared parent-key rule and require a usable row id. Prefer a submitted current
+    // owned row, matching My Votes; any current invitation still wins over historical removed rows.
     const findMatch = (rows: IndexedVoteResponse[]): IndexedVoteResponse | undefined => {
       const matches = rows.filter((r) => getParentVoteId(r) === voteUid && (!!r?.uid || !!r?.vote_id));
-      return matches.find((r) => !r.voter_removed) ?? matches[0];
+      const current = matches.filter((r) => !r.voter_removed);
+      return current.find((r) => this.toMyVoteResponseStatus(r) === VoteResponseStatus.RESPONDED) ?? current[0] ?? matches[0];
     };
 
     // `filters` narrows on vote_uid at the index, avoiding a full-history scan per drawer open;
@@ -1258,12 +1267,12 @@ export class VoteService {
     // query so a vote that surfaces in My Votes via the `getParentVoteId` fallback also resolves
     // here — otherwise the list/drawer divergence GH #2985 closed just moves one level down.
     // The query service supports a single `filters_or` group (spent on identity), so the two
-    // scoped queries run sequentially. Fall through when no current match exists: an owned
-    // foreign-vote row or a historical removed invitation must not hide a current legacy row.
-    if (!match || match.voter_removed) {
-      const legacyMatch = findMatch(await fetchCurrentUserVoteResponses(req, this.microserviceProxy, { filters: [`poll_id:${voteUid}`], failOnPartial: true }));
-      if (!legacyMatch?.voter_removed) match = legacyMatch ?? match;
-      else match ??= legacyMatch;
+    // scoped queries run sequentially. An unsubmitted canonical invitation must not hide a
+    // submitted legacy ballot. Apply the same current/submitted precedence across both scopes,
+    // retaining the canonical match on ties and never preferring a removed submission.
+    if (!match || match.voter_removed || this.toMyVoteResponseStatus(match) !== VoteResponseStatus.RESPONDED) {
+      const legacyRows = await fetchCurrentUserVoteResponses(req, this.microserviceProxy, { filters: [`poll_id:${voteUid}`], failOnPartial: true });
+      match = findMatch(match ? [match, ...legacyRows] : legacyRows);
     }
 
     if (!match) return null;
@@ -1280,6 +1289,11 @@ export class VoteService {
     if (!match.uid && match.vote_id) {
       logger.warning(req, 'get_my_vote_response', 'vote_response row missing uid; falling back to vote_id', { vote_uid: voteUid, vote_id: match.vote_id });
       response.uid = match.vote_id;
+    }
+    // Share My Votes' submitted-state contract before the Admin Mode projection drops submission timestamps.
+    // Only the identity-matched current row is normalized; ballot ownership and privacy guards still apply.
+    if (this.toMyVoteResponseStatus(match) === VoteResponseStatus.RESPONDED) {
+      response.vote_status = IndexedVoteResponseStatus.RESPONDED;
     }
     // Admin Mode needs participation metadata, never a legacy index row's ballot content.
     // Named ballot inspection uses the privacy-checked my-ballot path instead.
@@ -1741,11 +1755,24 @@ export class VoteService {
   }
 
   /**
-   * A row with a submission time, or marked `responded`, has been submitted — either one alone is
-   * enough, so a mismatch between them can't hide a ballot. ITX rewrites `vote_creation_time` on every ballot change.
+   * A row with a submission time, or marked `responded` or ITX's `ended`, has been submitted.
+   * An `ended` response is a ballot submitted before closure, even without a timestamp. ITX rewrites `vote_creation_time` on every ballot change.
    */
   private isVoteResponseSubmitted(row: IndexedVoteResponse): boolean {
-    return !!row.vote_creation_time || row.vote_status === IndexedVoteResponseStatus.RESPONDED;
+    return !!row.vote_creation_time || row.vote_status === IndexedVoteResponseStatus.RESPONDED || row.vote_status === IndexedVoteResponseStatus.ENDED;
+  }
+
+  /**
+   * The viewer's response on one of their own `vote_response` rows, for My Votes (#6940).
+   * @description Submitted rows, and ITX's `ended` (a ballot submitted before the vote closed), are RESPONDED.
+   * `awaiting_response` and `awaiting_response_but_poll_ended` confirm an uncast ballot. Anything else is unknown.
+   */
+  private toMyVoteResponseStatus(row: IndexedVoteResponse): VoteResponseStatus | undefined {
+    if (this.isVoteResponseSubmitted(row)) return VoteResponseStatus.RESPONDED;
+    if (row.vote_status === IndexedVoteResponseStatus.AWAITING_RESPONSE || row.vote_status === IndexedVoteResponseStatus.AWAITING_RESPONSE_BUT_POLL_ENDED) {
+      return VoteResponseStatus.AWAITING_RESPONSE;
+    }
+    return undefined;
   }
 
   /**

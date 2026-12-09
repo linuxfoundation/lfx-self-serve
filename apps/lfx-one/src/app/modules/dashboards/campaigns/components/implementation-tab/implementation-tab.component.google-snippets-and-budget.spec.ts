@@ -509,6 +509,17 @@ describe('ImplementationTabComponent google daily budget', () => {
     expect(createCampaign.mock.calls[0][0]).toMatchObject({ budgetUsd: 29.03 });
   });
 
+  /** Wiring only (#6869): the platforms' budgets and the brief total reach the budget across channels; rules in its helper spec. */
+  it("shows the budget across channels against the brief's total, and follows the budget and dates", () => {
+    mountBrief({ totalBudget: 900 });
+    c['campaignForm'].patchValue({ budgetUsd: 10, startDate: '2026-12-01', endDate: '2026-12-10' });
+    fixture.detectChanges();
+
+    expect(text('implementation-budget-overview-row-google-ads')).toBe('Google Ads 10 a day 100 11%');
+    expect(text('implementation-budget-overview-summary')).toBe('Budget across channels · 800 of 900 left for other channels');
+    expect(text('implementation-budget-overview-totals')).toContain('Over 10 days');
+  });
+
   /** The error is announced with the field, not only shown under it (#4848, review of #4852). */
   it('ties the budget error to the field only while it shows', () => {
     mountBrief({ totalBudget: 900 });

@@ -72,22 +72,6 @@ export const MAILING_LIST_COMMITTEE_SYNC_ENABLED_FLAG = 'mailing-list-committee-
 export const ORG_LENS_PRIVATE_RELEASE_FLAG = 'org-lens-private-release';
 
 /**
- * Dark-launch gate for the Org Lens family roll-up (#4132): the All Organizations rows in the
- * organization selector and every `/org/family-{top account id}/…` address. Default false. The
- * per-page roll-up views ship behind this same flag, so the public release is one flip once the
- * last page lands.
- *
- * Read through `OrgRollUpFlagService`, which separates "off" from "not known yet": LaunchDarkly
- * answers for an anonymous context before the signed-in one, and a roll-up restored from the
- * cookie or an address must ride that window out rather than be demoted by it.
- *
- * The server also evaluates it for one path (`LaunchDarklyServerService`): the LF staff family
- * (#5901), added to `/api/orgs/me/roll-up-set` for an `anchor` and admitted by the roll-up read gate,
- * only while it is on for the caller. Every other BFF route answers the same with the flag off.
- */
-export const ORG_LENS_ROLLUP_ENABLED_FLAG = 'org-lens-rollup-enabled';
-
-/**
  * Dark-launch gate for FGA-based (`marketing_auditor` / `campaign_manager`) Marketing Impact and
  * Campaigns access (LFXV2-2235/LFXV2-2236). Default false: the reverted PR #1112 caused a total
  * lockout for all users when these guards shipped without a kill switch (see the LFXV2-2231
@@ -115,21 +99,6 @@ export const MARKETING_OPS_FGA_ENABLED_FLAG = 'marketing-ops-fga-enabled';
  * if any, happens client-side after hydration.
  */
 export const HEALTH_METRICS_OVERVIEW_ENABLED_FLAG = 'health-metrics-overview-enabled';
-
-/**
- * Dark-launch gate for the embedded Gatewaze admin pilot — the route trees (see
- * GW_EMBED_ROUTE_PREFIXES) that
- * mounts the `@gatewaze/admin-embed` React app natively (no iframe) inside LFX One. Default false:
- * this is a pilot for a small cohort, and the route guard fails closed like `akritesEnabledGuard`
- * rather than open, since the embed is not ready for general users.
- *
- * **UI-only** — evaluated through `FeatureFlagService.getBooleanFlag`, which is the OpenFeature Web
- * SDK and never runs server-side, so it cannot gate an Express handler. The BFF routes
- * (`/api/gatewaze/*`) are gated independently, server-side, by `ServerFeatureFlag.GatewazeEmbedEnabled`
- * and `ServerFeatureFlag.GatewazeHostSession` (`server-feature-flag.helper.ts`), env-var kill
- * switches that also default off. All three must be enabled for the pilot to actually be reachable.
- */
-export const GATEWAZE_EMBED_ENABLED_FLAG = 'gatewaze-embed-enabled';
 
 /**
  * Dark-launch gate for the Profile, Account & Settings and public profile redesign (#6067). Default false:

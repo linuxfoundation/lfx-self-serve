@@ -1,6 +1,6 @@
 ---
 title: Company FAQ
-description: Short answers about the Company lens — what the lens is and what you can do in it, how to switch companies, what the Company Overview dashboard shows, what the Memberships page shows, what the Projects page shows and how to add a project to it, what the People and Code Contributions pages show and how their time range carries between them, what the Events, Training & Certification, Meetings and Groups pages show, what the Projects, Code Contributions, Events and Training & Certification pages show for a company family, what the Company Profile page shows and who can edit it, where to see the company's involvement in one foundation, what a leaderboard score breakdown shows, who sees Crowdfunding Initiatives, adding and removing Company Lens access, and, for EasyCLA, who can edit a corporate CLA, what View only means, who can see a company, access after a CLA Manager change, and how a first CLA Manager is added.
+description: Short answers about the Company lens — what the lens is and what you can do in it, how to switch companies, what the Company Overview dashboard shows, what the Memberships page shows, what the Projects page shows and how to add a project to it, what the People and Code Contributions pages show and how their time range carries between them, what the Events, Training & Certification, Meetings and Groups pages show, what the Company Overview, Memberships, Projects, People, Code Contributions, Events and Training & Certification pages show for a company family, what the Company Profile page shows and who can edit it, where to see the company's involvement in one foundation, what a leaderboard score breakdown shows, who sees Crowdfunding Initiatives, adding and removing Company Lens access, and, for EasyCLA, who can edit a corporate CLA, what View only means, who can see a company, access after a CLA Manager change, and how a first CLA Manager is added.
 audience: [all]
 product_area: Company
 tags:
@@ -32,13 +32,13 @@ tags:
     leaderboard,
     crowdfunding,
   ]
-last_updated: 2026-12-03
+last_updated: 2026-12-09
 intercom_collection: Company
 ---
 
 ## What is the Company lens, and what can I do in it?
 
-The Company lens in LFX Self Serve shows one company at a time: how it takes part in Linux Foundation foundations and projects, its foundation memberships, its projects, its people and their activity, its profile, and its corporate CLAs (Contributor License Agreements). You can open a company there when you hold a role on it, such as an admin or viewer role, or a CLA Manager or initial CLA Manager designee role. An admin or viewer sees **Dashboard**, **Memberships**, **Projects**, the **Company Engagement** pages (**People**, **Code Contributions**, **Events**, **Training & Certification**, **Meetings**, **Groups** and **Crowdfunding**, which has an **Initiatives** tab, only for an Admin granted directly on that company, and a **Donations** tab), **EasyCLA** and **Company Profile**. A CLA Manager, or an initial CLA Manager designee, with no other role on that company sees only **EasyCLA**. See [What can I do in the Company lens?](../#what-can-i-do-in-the-company-lens).
+The Company lens in LFX Self Serve shows one company at a time: how it takes part in Linux Foundation foundations and projects, its foundation memberships, its projects, its people and their activity, its profile, and its corporate CLAs (Contributor License Agreements). You can open a company there when you hold a role on it, such as an admin or viewer role, or a CLA Manager or initial CLA Manager designee role. An admin or viewer sees **Dashboard**, **Memberships**, **Projects**, the **Company Engagement** pages (**People**, **Code Contributions**, **Events**, **Training & Certification**, **Meetings**, **Groups** and **Crowdfunding**, which has an **Initiatives** tab, only for an Admin granted directly on that company, and a **Donations** tab), **ROI Metrics**, **EasyCLA** and **Company Profile**. A CLA Manager, or an initial CLA Manager designee, with no other role on that company sees only **EasyCLA**. See [What can I do in the Company lens?](../#what-can-i-do-in-the-company-lens).
 
 ## How do I switch to a different company?
 
@@ -46,7 +46,11 @@ You switch companies from the company switcher at the top of the sidebar in the 
 
 ## What does the Company Overview dashboard show?
 
-The Company Overview, the **Dashboard** of the Company lens, summarizes how the selected company takes part in Linux Foundation foundations and projects. Its **Involvement** cards count the company's active contributors, maintainer roles, event attendees (registered or attended, counted by **Employee match**: a company email address on record or an LF account on the company roster) and speakers, and its people's training: people with training activity, certified people and courses taken. Selecting one of the three **Education** cards opens **Training & Certification**. Its **Foundations and Projects** section totals the foundations it is a member of, its projects, governance roles and this week's meetings, then lists each foundation with the company's role, voting status and meeting participation. Selecting a foundation row, other than **Outside LF**, opens **Memberships**, and selecting an LF project opens that project's page. See [What is the Company Overview?](../company-overview/#what-is-the-company-overview).
+The Company Overview, the **Dashboard** of the Company lens, summarizes how the selected company takes part in Linux Foundation foundations and projects. Its **Involvement** cards count the company's active contributors, maintainer roles, event attendees (registered or attended, counted by **Employee match**: a company email address on record or an LF account on the company roster) and speakers, and its people's training: people with training activity, certified people and courses taken. Selecting one of the three **Education** cards opens **Training & Certification**. Its **Foundations and Projects** section totals the foundations it is a member of, its projects, governance roles and this week's meetings, then lists each foundation with the company's role, voting status and meeting participation. Selecting a foundation row, other than **Outside LF**, opens **Memberships**, and selecting an LF project opens that project's page. Return on investment (ROI) figures are on a separate **ROI Metrics** page — see the [ROI documentation](../../roi/). See [What is the Company Overview?](../company-overview/#what-is-the-company-overview).
+
+## What does the Company Overview show for a company family?
+
+When you pick a company family in the company selector, listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**), the Company Overview's Involvement cards count every company in that family that you have access to, and a person at more than one company counts once. **Maintainer roles** counts each role once, and **across N LF foundations** counts each foundation once. A **Company** filter narrows the cards to one company. Foundations and Projects is not combined: each company has its own section with its own table. See [What does the Company Overview show for a company family?](../company-overview/#what-does-the-company-overview-show-for-a-company-family).
 
 ## Where do I see my company's involvement in one foundation?
 
@@ -55,6 +59,10 @@ You see a company's involvement in one foundation on the Foundation overview, in
 ## What does the Memberships page show?
 
 The Memberships page lists the selected company's foundation memberships. **Active** lists current memberships, **Expired** lists memberships that have ended, and **Discover** lists foundations where the company's people contribute but it has no active membership. Select a foundation name on **Active** to open that membership's key contacts, board and committee seats, and membership agreements. A CLA Manager or initial CLA Manager designee with no other role on the company sees **EasyCLA** instead of **Memberships**. See [What is the Memberships page?](../memberships/#what-is-the-memberships-page).
+
+## What does the Memberships page show for a company family?
+
+When you pick a company family in the company selector, listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**), the Memberships page lists the foundation memberships of every company in that family that you have access to, with one row per company and foundation. A **Company** column names each row's company as plain text, and selecting the foundation name opens that company's own membership detail page. The cards count the rows the table shows, so two companies in one foundation count as two. A **Company** menu narrows each tab to one company, and there is no **Discover** tab. See [What does the Memberships page show for a company family?](../memberships/#what-does-the-memberships-page-show-for-a-company-family).
 
 ## What does the Projects page show?
 
@@ -79,6 +87,10 @@ The People page lists the selected company's employees and how each one takes pa
 ## Does the time range carry between People and Code Contributions?
 
 Yes. The time range you pick on People or Code Contributions carries to the other page when you open it from the sidebar, and so do **Company scope** and **Team members**. Project type, the code count, the foundation, and the employee and employment choices do not carry. On People, the time range applies to **All Employees**, **Contributors**, **Event Attendees** and **Trainees**, and switching tabs keeps it. **Clear filters** on Code Contributions, **All Employees** or **Contributors** puts the time range back to **Past 2 years**, the default. See [Does the time range carry from People to Code Contributions?](../people/#does-the-time-range-carry-from-people-to-code-contributions).
+
+## What does the People page show for a company family?
+
+When you pick a company family in the company selector, listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**), the People page shows only the **All Employees** list, combining the employees of every company in that family that you have access to. The table has one row per person and company, with a **Company** column, and the cards count a person at more than one company once, unless they are new since the data was last refreshed. A **Company** filter narrows the table and the cards to one company. See [What does the People page show for a company family?](../people/#what-does-the-people-page-show-for-a-company-family).
 
 ## What does the Code Contributions page show for a company family?
 
@@ -118,7 +130,7 @@ You see the **Initiatives** tab on the **Crowdfunding** page in the Company lens
 
 ## Why can't I edit this corporate CLA?
 
-You can change a corporate CLA (CCLA) only when you are a CLA Manager named on that agreement, and a role added or removed in the last 30 minutes may not have taken effect yet. A company admin or a viewer can read every corporate CLA of the company and still be unable to edit one they are not named on. A signed corporate CLA that does not name you is marked **View only** on its card and at the top of its page. The name on the list has to match your LF username exactly, including capitalization. See [Who can see EasyCLA, and who can change a corporate CLA?](../easycla/#who-can-see-easycla-and-who-can-change-a-corporate-cla).
+You can change a corporate CLA (CCLA) only when you are a CLA Manager named on that agreement, and a role added or removed in the last 30 minutes may not have taken effect yet. A company admin or a viewer can read every corporate CLA of the company and still be unable to edit one they are not named on. The one exception is a signed corporate CLA with no CLA Managers, where someone who can edit the company can add its first CLA Manager. A signed corporate CLA that does not name you is marked **View only** on its card and at the top of its page. The name on the list has to match your LF username exactly, including capitalization. See [Who can see EasyCLA, and who can change a corporate CLA?](../easycla/#who-can-see-easycla-and-who-can-change-a-corporate-cla).
 
 ## Why can't I see my company in the Company lens?
 
@@ -126,7 +138,7 @@ Your company appears in the Company lens only when you have a role on it, such a
 
 ## What does "View only" mean on a corporate CLA?
 
-**View only** means you can read that signed corporate CLA (CCLA) but cannot change it, because you are not named on its CLA Manager list. It shows on the agreement's card in the EasyCLA list and next to its name at the top of its page, where **See who manages it** opens the **CLA Managers** tab so you can ask one of them. A corporate CLA that names you as a CLA Manager has no label. The label follows the CLA Manager list, but a role added in the last 30 minutes may not have unlocked the controls yet, so reload after waiting. See [Who can see EasyCLA, and who can change a corporate CLA?](../easycla/#who-can-see-easycla-and-who-can-change-a-corporate-cla).
+**View only** means you can read that signed corporate CLA (CCLA) but cannot change it, because you are not named on its CLA Manager list. It shows on the agreement's card in the EasyCLA list and next to its name at the top of its page, where **See who manages it** opens the **CLA Managers** tab so you can ask one of them. A corporate CLA that names you as a CLA Manager has no label, and neither does one with no CLA Managers when you can edit the company, because you can add its first CLA Manager. The label follows the CLA Manager list, but a role added in the last 30 minutes may not have unlocked the controls yet, so reload after waiting. See [Who can see EasyCLA, and who can change a corporate CLA?](../easycla/#who-can-see-easycla-and-who-can-change-a-corporate-cla).
 
 ## Why do I still have access after I was removed as a CLA Manager?
 
@@ -134,7 +146,7 @@ A CLA Manager role that was just added or just removed can take about 30 minutes
 
 ## How do I add a first CLA Manager when a corporate CLA has none?
 
-On an agreement that is not signed yet, identify the initial CLA Manager while signing: **Start the CLA process**, then answer **Are you authorized to be a CLA Manager for your company?** On an agreement that is already signed and lists no CLA Managers, **Add CLA Manager** stays disabled, because only someone already named on it can add another. That record needs EasyCLA support. See [How do I add or remove a CLA Manager?](../easycla/#how-do-i-add-or-remove-a-cla-manager).
+On an agreement that is not signed yet, identify the initial CLA Manager while signing: **Start the CLA process**, then answer **Are you authorized to be a CLA Manager for your company?** On an agreement that is already signed and lists no CLA Managers, anyone who can edit the company, as its Admins can, selects **Add CLA Manager** on the **CLA Managers** tab and adds the first one, who can be themselves or someone else from the company. If nobody at your company can edit it, contact Linux Foundation support, who can add the first CLA Manager for you. See [How do I add or remove a CLA Manager?](../easycla/#how-do-i-add-or-remove-a-cla-manager).
 
 ## Why does EasyCLA say "We couldn't load your CLAs"?
 

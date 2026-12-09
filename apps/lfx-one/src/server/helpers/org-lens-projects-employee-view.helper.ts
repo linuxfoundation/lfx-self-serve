@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 import { DEFAULT_ORG_PROJECTS_WORKSPACE_ID, DEFAULT_ORG_PROJECTS_WORKSPACE_NAME } from '@lfx-one/shared/constants';
-import type { OrgLensProject, OrgLensProjectPerson, OrgLensProjectsResponse, OrgProjectsWorkspacesResponse } from '@lfx-one/shared/interfaces';
+import type { OrgLensProject, OrgLensProjectsResponse, OrgProjectsWorkspacesResponse } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
 import { redactForEmployeeView } from './org-lens-employee-view.helper';
+import { anonymousProjectPeople } from './org-lens-project-row.helper';
 
 const PROJECTS_PAGE = 'projects';
 
@@ -15,16 +16,12 @@ const PROJECTS_PAGE = 'projects';
  * person is replaced by an opaque placeholder: no member id, no name, no avatar. The length of each array (the
  * company-level count the table shows and sorts by) is kept.
  */
-function anonymizePeople(people: OrgLensProjectPerson[], slug: string, role: string): OrgLensProjectPerson[] {
-  return people.map((_, index) => ({ id: `${slug}:${role}:${index}`, name: '', avatarUrl: '' }));
-}
-
 function anonymizeProject(project: OrgLensProject): OrgLensProject {
   return {
     ...project,
-    maintainers: anonymizePeople(project.maintainers, project.slug, 'maintainer'),
-    contributors: anonymizePeople(project.contributors, project.slug, 'contributor'),
-    participants: anonymizePeople(project.participants, project.slug, 'participant'),
+    maintainers: anonymousProjectPeople(project.slug, 'maintainer', project.maintainers.length),
+    contributors: anonymousProjectPeople(project.slug, 'contributor', project.contributors.length),
+    participants: anonymousProjectPeople(project.slug, 'participant', project.participants.length),
   };
 }
 

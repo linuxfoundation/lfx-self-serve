@@ -358,6 +358,11 @@ environment:
   # an environment's values. Production is the environment to verify it in: dev does not hold all the data.
   LFX_ORG_LENS_CDP_OVERVIEW:
     value: "auto"
+  # CDP Projects switch (lfx-self-serve#6610): serves the Company Lens Projects page of a CDP company to LF staff.
+  # On by default: its warehouse tables are built in production. It takes the Overview switch's values:
+  # "auto" renders "true" only for the main dev release and "false" elsewhere; "true" and "false" are explicit.
+  LFX_ORG_LENS_CDP_PROJECTS:
+    value: "true"
   # CDP company switch (lfx-self-serve#2092): on by default since its parity check passed (2026-12-02),
   # it serves the CDP Meetings and Groups sections to LF staff. The CDP audience is LF staff only.
   # See the chart README, "CDP Companies".
@@ -379,12 +384,6 @@ environment:
     value:
 
   PCC_AUTH0_SECRET:
-    value:
-
-  SUPABASE_URL:
-    value:
-
-  POSTGRES_API_KEY:
     value:
 
   M2M_AUTH_CLIENT_ID:
@@ -1277,55 +1276,6 @@ environment:
   LFX_MARKETING_OPS_FGA_ENABLED:
     value:
 
-  # Server-side kill switch for the /api/gatewaze routes. It does NOT gate the Angular routes — the
-  # client-side `gatewaze-embed-enabled` flag controls route matching and chunk loading. The pilot
-  # needs that flag, this one and LFX_GATEWAZE_HOST_SESSION below.
-  #
-  # Leave unset until GW_API_URL below is pointed at a real deployment. Once on, access is gated by
-  # `requireGwEmbedAccess`: ED persona, root writer, or a writer grant on any foundation/project.
-  # An earlier version of this note said the pilot was reachable by every authenticated caller with
-  # Gatewaze as the only boundary; that predates the BFF gate and is no longer true.
-  LFX_GATEWAZE_EMBED_ENABLED:
-    value:
-
-  # Optional per-environment tuning for the /api/gatewaze proxies. Both fall back to their compiled
-  # defaults when unset or invalid (60000ms; 104857600 bytes) rather than failing the request.
-  GW_PROXY_TIMEOUT_MS:
-    value:
-
-  GW_PROXY_MAX_BODY_BYTES:
-    value:
-
-  # Origin of the Gatewaze admin API that /api/gatewaze/api proxies to. https:// is enforced
-  # outside dev/local/test, and it must be a bare origin: no path and no trailing slash.
-  GW_API_URL:
-    value:
-
-  # Supabase project the embed authenticates against. Both reach the browser through
-  # RuntimeConfig, so GW_SUPABASE_ANON_KEY must be the publishable anon key and never the
-  # service-role key. With either unset the embed refuses to mount and shows a configuration
-  # error, so enabling the two flags above without these yields a dead page.
-  GW_SUPABASE_URL:
-    value:
-
-  GW_SUPABASE_ANON_KEY:
-    value:
-
-  # Gatewaze host-session mode (#2738), the embed's only mode: LFX One gets the Gatewaze session
-  # server-side with GoTrue's id_token grant and keeps it in Valkey, so the browser holds no
-  # Gatewaze token. Off by default; with it off the embed shows a "not configured" panel. Also needs LFX_GATEWAZE_EMBED_ENABLED, SESSION_STORE_ENABLED with VALKEY_URL, the
-  # GW_SUPABASE_* pair above and PCC_AUTH0_SECRET. See docs/architecture/backend/gw-host-session.md.
-  LFX_GATEWAZE_HOST_SESSION:
-    value:
-
-  # Where the Gatewaze deployment serves the embeddable admin, e.g.
-  # https://admin.example.org/embed (no trailing slash). @gatewaze/admin-embed is a loader that
-  # reads <url>/manifest.json and imports the current admin bundle from there, so admin changes
-  # reach the embed on the next page load with no LFX release. The server also fetches the
-  # bundle's stylesheet from here to scope it (GW_EMBED_STYLESHEET_ROUTE). Empty = embed refuses
-  # to mount with a configuration error, same as the Supabase pair.
-  GW_EMBED_URL:
-    value:
   # Serves PATCH /api/campaigns/:campaignId/status from campaign-service instead of the
   # per-platform SDK calls in campaign-proxy.service.ts (LFXV2-3226).
   #

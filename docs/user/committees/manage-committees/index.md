@@ -4,7 +4,7 @@ description: How to view a group's tabs, edit a group, manage members and applic
 audience: [contributor, maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, manage, members, governance, csv, import]
-last_updated: 2026-11-25
+last_updated: 2026-12-07
 intercom_collection: Committees
 ---
 
@@ -157,7 +157,7 @@ Deleting permanently removes the group and its associated meetings, votes, surve
 
 ## Switch context
 
-Groups are scoped to a project or foundation. Use the lens switcher in the top navigation to change between your **Foundation**, **Project**, or **Me** views. The list updates to match the selected context.
+Groups are scoped to a project or foundation. Use the lens switcher at the top of the left sidebar to change between your **Home** (Me), **Foundation** or **Projects** views, and the context picker under it to change the project or foundation. The list updates to match the selected context.
 
 ## Related
 

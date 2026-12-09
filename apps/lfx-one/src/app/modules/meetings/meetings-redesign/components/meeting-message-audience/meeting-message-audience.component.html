@@ -1,0 +1,169 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
+
+@if (compact()) {
+  <!-- Message guests: the label with a compact dropdown beside it. -->
+  <div class="flex min-w-0 flex-col gap-[6px]">
+    <div class="flex min-w-0 items-center gap-[12px]">
+      <span class="shrink-0 text-sm font-medium text-gray-900" id="meeting-message-to-label">{{ label() }}</span>
+      @if (state.roster().status === 'error') {
+        <ng-container [ngTemplateOutlet]="loadError" />
+      } @else {
+        <button
+          type="button"
+          class="flex h-[28px] min-w-0 items-center gap-[6px] rounded-ui-sm bg-ui-background-100 px-[10px] text-[13px] font-medium text-ui-neutral-900 edge-control hover:edge-control-hover focus-visible:shadow-[0_0_0_1px_theme(colors.ui.accent.500),0_0_0_4px_theme(colors.ui.accent.100)] focus-visible:outline-none aria-expanded:shadow-[0_0_0_1px_theme(colors.ui.accent.500),0_0_0_4px_theme(colors.ui.accent.100)] disabled:cursor-wait forced-colors:border forced-colors:border-[color:CanvasText]"
+          [lfxUiPopover]="audiencePanel"
+          lfxUiPopoverLabel="Recipients"
+          lfxUiPopoverPadding="none"
+          [lfxUiPopoverWidth]="300"
+          [(lfxUiPopoverOpen)]="panelOpen"
+          [disabled]="!state.ready()"
+          [attr.aria-label]="triggerLabel()"
+          data-testid="meeting-message-audience-trigger">
+          <i class="fa-light fa-users shrink-0 text-ui-neutral-600" aria-hidden="true"></i>
+          <span class="min-w-0 truncate">{{ chipText() }}</span>
+          @if (!state.ready()) {
+            <i class="fa-light fa-spinner-third shrink-0 animate-spin text-ui-neutral-500" aria-hidden="true"></i>
+          }
+          <i class="fa-light fa-chevron-down shrink-0 text-[11px] text-ui-neutral-500" aria-hidden="true"></i>
+        </button>
+      }
+    </div>
+    @if (!panelOpen()) {
+      <ng-container [ngTemplateOutlet]="notes" [ngTemplateOutletContext]="{ $implicit: '' }" />
+    }
+  </div>
+} @else {
+  <!-- A full-width field with its label above, as in the meeting composer. -->
+  <div class="flex min-w-0 flex-col gap-[8px]">
+    <span class="text-sm font-medium text-gray-900" id="meeting-message-to-label">{{ label() }}</span>
+    @if (state.roster().status === 'error') {
+      <ng-container [ngTemplateOutlet]="loadError" />
+    } @else {
+      <button
+        #fieldTrigger
+        type="button"
+        class="flex h-ui-medium w-full min-w-0 items-center gap-[10px] rounded-ui-sm bg-ui-background-100 px-[12px] text-left text-ui-neutral-900 edge-control label-14 hover:edge-control-hover focus-visible:shadow-[0_0_0_1px_theme(colors.ui.accent.500),0_0_0_4px_theme(colors.ui.accent.100)] focus-visible:outline-none aria-expanded:shadow-[0_0_0_1px_theme(colors.ui.accent.500),0_0_0_4px_theme(colors.ui.accent.100)] disabled:cursor-wait forced-colors:border forced-colors:border-[color:CanvasText]"
+        [lfxUiPopover]="audiencePanel"
+        lfxUiPopoverLabel="Recipients"
+        lfxUiPopoverPadding="none"
+        [lfxUiPopoverWidth]="panelWidth()"
+        [(lfxUiPopoverOpen)]="panelOpen"
+        [disabled]="!state.ready()"
+        [attr.aria-label]="triggerLabel()"
+        (pointerdown)="measure(fieldTrigger)"
+        (keydown)="measure(fieldTrigger)"
+        data-testid="meeting-message-audience-trigger">
+        <i class="fa-light fa-users text-ui-neutral-600" aria-hidden="true"></i>
+        <span class="min-w-0 flex-1 truncate">{{ chipText() }}</span>
+        @if (!state.ready()) {
+          <i class="fa-light fa-spinner-third animate-spin text-ui-neutral-500" aria-hidden="true"></i>
+        }
+        <i class="fa-light fa-chevron-down text-ui-neutral-500" aria-hidden="true"></i>
+      </button>
+    }
+    <!-- Held back while the list is open: the centred dialog would grow and slide away from the list. The list shows the empty state. -->
+    @if (!panelOpen()) {
+      <ng-container [ngTemplateOutlet]="notes" [ngTemplateOutletContext]="{ $implicit: '' }" />
+    }
+  </div>
+}
+
+<ng-template #loadError>
+  <div class="flex items-center gap-[8px]">
+    <span class="text-[13px] text-red-600" data-testid="meeting-message-audience-error">Couldn't load the guests.</span>
+    <lfx-ui-button
+      variant="tertiary-accent"
+      size="small"
+      icon="fa-light fa-arrow-rotate-right"
+      (click)="state.retry()"
+      data-testid="meeting-message-audience-retry"
+      >Try Again</lfx-ui-button
+    >
+  </div>
+</ng-template>
+
+<ng-template #notes let-indent>
+  @if (state.ready()) {
+    @if (state.count() === 0) {
+      <p class="text-[13px] text-red-600" [class]="indent" id="meeting-message-audience-empty" data-testid="meeting-message-audience-empty">
+        {{ emptyHint() }}
+      </p>
+    }
+    @if (state.missingEmail() > 0) {
+      <p class="text-[13px] text-gray-500" [class]="indent" data-testid="meeting-message-audience-missing-email">
+        {{ state.missingEmail() }} {{ state.missingEmail() === 1 ? 'guest has' : 'guests have' }} no email address and will be skipped
+      </p>
+    }
+  }
+</ng-template>
+
+<ng-template #audiencePanel>
+  @let audience = state.audience();
+  @let options = state.options();
+  <!-- The popover renders in the overlay, outside the dialog's mask: committee names stay out of Session Replay here too. -->
+  <div
+    class="flex max-h-[420px] flex-col gap-[4px] overflow-y-auto p-[8px]"
+    data-dd-privacy="mask"
+    data-dd-action-name="Message audience option"
+    data-testid="meeting-message-audience-panel">
+    <!-- Everyone is one choice, not a group to combine: picking it drops the groups, and picking a group drops it. -->
+    <button
+      type="button"
+      class="flex items-center gap-[8px] rounded-ui-sm px-[8px] py-[6px] text-left hover:bg-ui-neutral-alpha-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+      [attr.aria-pressed]="audience.all"
+      (click)="toggle('all', true)"
+      data-testid="meeting-message-audience-all">
+      <!-- The check sits where the rows below have their checkbox, so labels and counts line up. -->
+      <span class="flex w-[16px] shrink-0 justify-center"
+        ><i class="fa-light fa-check text-blue-600" [class.invisible]="!audience.all" aria-hidden="true"></i
+      ></span>
+      <span class="flex-1 text-[14px] text-gray-900" [class.font-medium]="audience.all">All guests</span>
+      <span class="text-[13px] text-gray-500">{{ options.total }}</span>
+    </button>
+    @if (state.selectedUids.length) {
+      <div class="flex items-center justify-between gap-[8px] px-[8px] py-[6px]">
+        <lfx-ui-checkbox
+          [label]="'Selected guests (' + state.selectedUids.length + ')'"
+          [checked]="audience.registrant_uids.length > 0"
+          (checkedChange)="toggle('selected', $event)"
+          data-testid="meeting-message-audience-selected" />
+        <span class="text-[13px] text-gray-500">{{ options.selected }}</span>
+      </div>
+    }
+    @if (responseRows().length) {
+      <p class="px-[8px] pt-[8px] text-[12px] font-medium text-gray-500" id="meeting-message-audience-responses">By response</p>
+      <div class="flex flex-col" role="group" aria-labelledby="meeting-message-audience-responses">
+        @for (option of responseRows(); track option.value) {
+          <div class="flex items-center justify-between gap-[8px] px-[8px] py-[6px]">
+            <lfx-ui-checkbox
+              [label]="option.label"
+              [checked]="option.checked"
+              (checkedChange)="toggle('responses', $event, option.value)"
+              [attr.data-testid]="'meeting-message-audience-response-' + option.value" />
+            <span class="text-[13px] text-gray-500">{{ option.count }}</span>
+          </div>
+        }
+      </div>
+    }
+    @if (committeeRows().length) {
+      <p class="px-[8px] pt-[8px] text-[12px] font-medium text-gray-500" id="meeting-message-audience-committees">By committee</p>
+      <div class="flex flex-col" role="group" aria-labelledby="meeting-message-audience-committees">
+        @for (option of committeeRows(); track option.value) {
+          <div class="flex items-center justify-between gap-[8px] px-[8px] py-[6px]">
+            <lfx-ui-checkbox
+              [label]="option.label"
+              [checked]="option.checked"
+              (checkedChange)="toggle('committees', $event, option.value)"
+              [attr.data-testid]="'meeting-message-audience-committee-' + option.value" />
+            <span class="text-[13px] text-gray-500">{{ option.count }}</span>
+          </div>
+        }
+      </div>
+    }
+    @if (state.count() === 0) {
+      <p class="px-[8px] pb-[4px] pt-[8px] text-[13px] text-red-600" role="status" data-testid="meeting-message-audience-panel-empty">{{ emptyHint() }}</p>
+    }
+  </div>
+</ng-template>

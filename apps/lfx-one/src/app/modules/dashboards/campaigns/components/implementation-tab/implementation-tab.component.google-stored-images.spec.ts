@@ -188,7 +188,8 @@ describe('ImplementationTabComponent google stored images', () => {
     const file = new File([new Uint8Array(16)], 'wide-logo.png', { type: 'image/png' });
     c['onGoogleImageUpload'](SLOT, file);
 
-    expect(uploadCreativeAsset).toHaveBeenCalledWith(file, 'tlf', BRIEF_ID, 'google');
+    // A logo field's upload is sent as a logo (#6839); the slot → role rule is `googleUploadRoleForSlot`, tested in shared.
+    expect(uploadCreativeAsset).toHaveBeenCalledWith(file, 'tlf', BRIEF_ID, 'google', 'logo');
     expect(c['googleHeldImages']()[SLOT]).toEqual([{ id: UPLOADED, name: 'wide-logo.png', briefId: BRIEF_ID }]);
     expect(c['creativeLibraryRevision']()).toBe(revision + 1);
     expect(logos(c)).toEqual([{ imageAssetId: UPLOADED }]);
@@ -475,6 +476,17 @@ describe('ImplementationTabComponent google stored images', () => {
       expect(c['googleCreativePayload']()['displayCreative']['squareLogoImages']).toEqual(['https://cdn.example.org/square.png']);
       expect(c['googleCreativePayload']()['displayCreative']['marketingImages']).toEqual([{ imageAssetId: UPLOADED }]);
       expect(c['googleSuggestedApplyResult']()).toBe('Filled 1 empty image slot with suggested images. Left 2 slots you had already filled as they were.');
+    });
+
+    // #6825 (C4): wiring only; the rule is `googleSuggestedLogoInAdSlot`, tested in the shared package.
+    it('says when the image suggested as the logo also went into an ad image slot', STATE_ONLY, async () => {
+      const { c } = await mount(true);
+      c['onApplySuggestedGoogleImages']([assignment('squareLogoImages', [SQUARE_LOGO]), assignment('squareMarketingImages', [SQUARE_LOGO])]);
+
+      expect(c['googleCreativePayload']()['displayCreative']['squareMarketingImages']).toEqual([{ imageAssetId: SQUARE_LOGO }]);
+      expect(c['googleSuggestedApplyResult']()).toBe(
+        'Filled 2 empty image slots with suggested images. An image suggested as your logo also went into an ad image slot. If it is your logo, remove it from the ad image slots.'
+      );
     });
 
     /** The running upload's file is held when it lands, so filling the field now would put it over its max. */

@@ -219,6 +219,8 @@ Current callers: `WeeklyBriefService.shareBrief()`'s mailing-list send (see Limi
 
 **Events — visa letter download:** `GET /api/events/visa-letter` is open during impersonation. `VisaLetterService` passes the target's `req.bearerToken` to both the API gateway `/me` profile lookup and the `/users/{sfid}/visaletterrequests` fetch, so the PDF is the target's letter, never the impersonator's. Each impersonated download logs an INFO `generate_visa_letter` line with `impersonator_sub` / `target_sub` / `event_id`.
 
+**Events — travel fund:** `POST /api/events/travel-fund-applications` is behind `blockDuringImpersonation` (**403 `IMPERSONATION_READ_ONLY`**): upstream would file the application against the operator's Salesforce record with the target's GitHub account. `GET /api/events/travel-fund-online-presence` stays open and shows the target's state: it reads the target's linked identities and profile `LinkedInID` with the target's `req.bearerToken` (since `req.apiGatewayToken` is the operator's). The primary-GitHub username fallback, which reads the session's own claims, is skipped while impersonating. The app disables **Connect GitHub** and **Submit Application** with a tooltip; the social-connect callback is already refused by `blockCallbackDuringImpersonation`.
+
 Profile **writes** cannot act on the target (there is no CTE equivalent for the Auth0 Management API — they use the impersonator's Flow C management token), so they are blocked:
 
 - Every mutating / Flow-C-initiating profile route is guarded by `blockDuringImpersonation` (`middleware/impersonation-readonly.middleware.ts`), returning **403 `IMPERSONATION_READ_ONLY`**.
@@ -249,6 +251,10 @@ These restrictions apply only while actively impersonating another user, not to 
 ### Newsletter writes in Admin Mode
 
 Creating, updating, deleting, sending, scheduling and test-sending a newsletter, cancelling a schedule, and deleting an opt-out all use `blockDuringImpersonation`, and return **403 `IMPERSONATION_READ_ONLY`** (#4358).
+
+### Project Lens EasyCLA writes
+
+Every request other than `GET` or `HEAD` under `/api/projects/:projectUid/easycla` is refused with **403 `IMPERSONATION_READ_ONLY`** before the project lookup, so write routes added to that router inherit the block (#6709).
 
 ### 6. SSR Handler
 

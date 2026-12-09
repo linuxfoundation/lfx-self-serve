@@ -16,10 +16,8 @@ export const MENTORSHIP_ENROLL_NAME_MAX = 100;
 export const MENTORSHIP_ENROLL_DESCRIPTION_MAX = 3000;
 /**
  * Upper bound on the raw rich-text HTML handed to `mentorshipDescriptionLength`, checked before
- * any tag stripping. `stripHtml` is quadratic on adversarial input like `<<<…>>>`, so anything
- * longer is rejected by length alone. 6× the plain-text cap fits heavily formatted or link-dense
- * Tiptap output while bounding the worst-case strip to a fraction of a second. That worst case needs
- * raw `<` characters, which the rich editor escapes to `&lt;`, so only a value set outside the editor hits it.
+ * any tag stripping, so anything longer is rejected by length alone and never stripped. 6× the
+ * plain-text cap fits heavily formatted or link-dense Tiptap output.
  */
 export const MENTORSHIP_RICH_TEXT_RAW_MAX = MENTORSHIP_ENROLL_DESCRIPTION_MAX * 6;
 /**

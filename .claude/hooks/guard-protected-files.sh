@@ -54,8 +54,6 @@ case "$FILE_PATH" in
     warn "NATS messaging service — changes affect inter-service communication." ;;
   apps/lfx-one/src/server/services/snowflake.service.ts)
     warn "Snowflake database service — changes affect data warehouse access." ;;
-  apps/lfx-one/src/server/services/supabase.service.ts)
-    warn "Supabase service — changes affect user profile data management." ;;
   apps/lfx-one/src/server/services/ai.service.ts)
     warn "AI integration service — changes affect AI-powered features." ;;
   apps/lfx-one/src/server/services/etag.service.ts)

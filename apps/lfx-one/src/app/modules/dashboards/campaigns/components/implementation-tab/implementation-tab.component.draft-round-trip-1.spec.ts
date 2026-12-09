@@ -3,6 +3,7 @@
 
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import type { WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
@@ -142,12 +143,15 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
   }
 
   /** Fill the non-platform fields `canSubmit` requires, so `submit()` reaches the service. */
-  function makeSubmittable(f: ComponentFixture<ImplementationTabComponent>): void {
+  /** `withPost`: a post URL when none is typed, so a Reddit create has an ad and is not held by the no-ad refusal (#6877). */
+  function makeSubmittable(f: ComponentFixture<ImplementationTabComponent>, withPost = true): void {
     const c = at(f);
     c.campaignForm.controls['eventName'].setValue('KubeCon EU 2026');
     c.campaignForm.controls['registrationUrl'].setValue('https://example.com/kubecon');
     c.campaignForm.controls['startDate'].setValue('2026-09-01');
     c.campaignForm.controls['endDate'].setValue('2026-09-30');
+    const post = (f.componentInstance as unknown as { redditPostUrl: WritableSignal<string> }).redditPostUrl;
+    if (withPost && !post()) post.set('https://www.reddit.com/r/kubernetes/comments/abc123/default/');
   }
 
   /**
@@ -297,9 +301,11 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
    * something to misread.
    */
   it('omits the reddit post url when it was never typed', STATE_ONLY, async () => {
-    const f = (await mount(null)).fixture;
+    // An image instead, so the create has an ad (#6877); it is sent only with the creative capability.
+    const f = (await mount(null, true)).fixture;
+    (f.componentInstance as unknown as { redditImageUrl: WritableSignal<string> }).redditImageUrl.set('https://cdn.example.org/promo.png');
     at(f).selectedPlatforms.set(['reddit-ads']);
-    makeSubmittable(f);
+    makeSubmittable(f, false);
     f.detectChanges();
     at(f).submit();
 
@@ -334,7 +340,7 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
   it('cannot submit video_views without a video goal', async () => {
     const f = (await mount(null)).fixture;
     at(f).selectedPlatforms.set(['reddit-ads']);
-    makeSubmittable(f);
+    makeSubmittable(f, false);
     pickRedditObjective(f, 'video_views');
     // With no Post URL yet, its reason is on screen too (`redditVideoPostError` reaches the template).
     expect(f.nativeElement.querySelector('[data-testid="implementation-reddit-video-post-error"]')?.textContent).toContain('enter its Post URL');
@@ -422,9 +428,9 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     f.detectChanges();
   }
 
-  function submitReddit(f: ComponentFixture<ImplementationTabComponent>): Record<string, unknown> {
+  function submitReddit(f: ComponentFixture<ImplementationTabComponent>, withPost = true): Record<string, unknown> {
     at(f).selectedPlatforms.set(['reddit-ads']);
-    makeSubmittable(f);
+    makeSubmittable(f, withPost);
     f.detectChanges();
     at(f).submit();
     return sentConfig('redditConfig');
@@ -574,7 +580,9 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     const config = submitReddit(f);
     expect(config['budgetUsd']).toBe(500);
     expect(config['objective']).toBe('conversions');
-    for (const key of ['videoGoal', 'postUrl', 'imageUrl', 'imageAssetId', 'callToAction', 'conversionPixelId']) {
+    // The typed post is gone: only the helper's own post, which the create needs for an ad (#6877), is sent.
+    expect(config['postUrl']).toBe('https://www.reddit.com/r/kubernetes/comments/abc123/default/');
+    for (const key of ['videoGoal', 'imageUrl', 'imageAssetId', 'callToAction', 'conversionPixelId']) {
       expect(key in config).toBe(false);
     }
   });
@@ -888,6 +896,8 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     const mountWithVideo = async (draft: CampaignImplementationDraft | null, enabled: boolean) => {
       const mounted = await mount(draft);
       mounted.fixture.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-1', message: null, approved: true });
+      // The saved brief's capability read answered, so the Reddit create gate (#6877) does not hold.
+      mounted.fixture.componentRef.setInput('redditCreativeEnabled', true);
       mounted.fixture.componentRef.setInput('redditVideoEnabled', enabled);
       at(mounted.fixture).selectedPlatforms.set(['reddit-ads']);
       mounted.fixture.detectChanges();
@@ -909,7 +919,11 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     first.fixture.destroy();
 
     const second = await mountWithVideo(draft, true);
-    expect(submitReddit(second.fixture)).toMatchObject({ videoAssetId: VIDEO, thumbnailAssetId: THUMB, variants: [{ headline: 'Brief reddit headline' }] });
+    expect(submitReddit(second.fixture, false)).toMatchObject({
+      videoAssetId: VIDEO,
+      thumbnailAssetId: THUMB,
+      variants: [{ headline: 'Brief reddit headline' }],
+    });
     second.fixture.destroy();
     createCampaign.mockClear();
 

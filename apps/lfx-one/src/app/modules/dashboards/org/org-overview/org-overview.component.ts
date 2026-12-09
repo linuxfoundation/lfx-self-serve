@@ -10,8 +10,10 @@ import { AccountContextService } from '@services/account-context.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
 import { OrgNavigationService } from '@services/org-navigation.service';
 import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
+import { OrgOverviewRollUpService } from '@services/org-overview-roll-up.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
-import type { OrgLensEmptyStateName } from '@lfx-one/shared/interfaces';
+import { ORG_OVERVIEW_ROLL_UP_SECTIONS_UNAVAILABLE } from '@lfx-one/shared/constants';
+import type { OrgLensEmptyStateName, OrgOverviewCompany } from '@lfx-one/shared/interfaces';
 import { OpenIntercomDirective } from '@shared/directives/open-intercom.directive';
 import { dropOrgScopeFromUrl } from '@shared/utils/org-scope-url.util';
 import { SkeletonModule } from 'primeng/skeleton';
@@ -39,6 +41,7 @@ export class OrgOverviewComponent {
   protected readonly emptyState = inject(OrgLensEmptyStateService);
 
   private readonly overviewCompany = inject(OrgOverviewCompanyService);
+  private readonly rollUp = inject(OrgOverviewRollUpService);
 
   protected readonly selectedAccount = this.accountContextService.selectedAccount;
 
@@ -47,8 +50,16 @@ export class OrgOverviewComponent {
 
   protected readonly companyName: Signal<string> = computed(() => this.overviewCompany.company().name || 'Your Company');
 
+  protected readonly isRollUp: Signal<boolean> = this.rollUp.isRollUp;
+
+  protected readonly pageTitle: Signal<string> = computed(() => (this.isRollUp() ? `Overview — ${this.companyName()}` : `${this.companyName()} Overview`));
+
+  protected readonly rollUpSections: Signal<OrgOverviewCompany[] | null> = this.rollUp.sections;
+
+  protected readonly sectionsUnavailable = ORG_OVERVIEW_ROLL_UP_SECTIONS_UNAVAILABLE;
+
   /** The membership tier badge; a company with no linked account has none, as any non-member page. */
-  protected readonly tierLabel: Signal<string | null> = computed(() => this.overviewCompany.company().membershipTier);
+  protected readonly tierLabel: Signal<string | null> = computed(() => (this.isRollUp() ? null : this.overviewCompany.company().membershipTier));
 
   /**
    * Page is "loaded" once the org list has answered and the empty-state classifier has settled (its

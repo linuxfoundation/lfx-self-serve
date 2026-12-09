@@ -138,7 +138,6 @@ The application is organized into feature modules under `apps/lfx-one/src/app/mo
 | **dashboards**    | Lens-based dashboards (Me, Foundation, Project, Org) and supporting drawers      |
 | **documents**     | Document management — browse and manage project documents                        |
 | **events**        | Events — browse LFX events and manage attendance                                 |
-| **gw**            | Embedded Gatewaze admin modules (newsletters, broadcasts), feature-flagged       |
 | **invite**        | Invite acceptance — token-based invite landing and error pages                   |
 | **mailing-lists** | Mailing list management — subscribe, unsubscribe, and manage lists               |
 | **meetings**      | Meeting scheduling — create, manage, and join meetings with calendar integration |

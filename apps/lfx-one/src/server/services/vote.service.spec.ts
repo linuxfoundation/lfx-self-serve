@@ -2109,6 +2109,96 @@ describe('VoteService', () => {
       expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', `/votes/${MY_VOTE_UID}`, 'GET');
     });
 
+    describe('response_status tri-state (#6940)', () => {
+      const SUBMITTED_AT = '2026-10-02T09:30:00Z';
+      const email = { user_email: 'spec-user@example.org' };
+      const username = { username: 'spec-user' };
+
+      it.each([
+        [
+          'ended with a submission time',
+          [{ ...username, vote_status: IndexedVoteResponseStatus.ENDED, vote_creation_time: SUBMITTED_AT }],
+          VoteResponseStatus.RESPONDED,
+        ],
+        [
+          'ended without a submission time (ITX: submitted before the vote closed)',
+          [{ ...username, vote_status: IndexedVoteResponseStatus.ENDED }],
+          VoteResponseStatus.RESPONDED,
+        ],
+        ['responded without a submission time', [{ ...username, vote_status: IndexedVoteResponseStatus.RESPONDED }], VoteResponseStatus.RESPONDED],
+        [
+          'awaiting with a submission time',
+          [{ ...username, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE, vote_creation_time: SUBMITTED_AT }],
+          VoteResponseStatus.RESPONDED,
+        ],
+        [
+          'awaiting without a submission time',
+          [{ ...username, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE }],
+          VoteResponseStatus.AWAITING_RESPONSE,
+        ],
+        [
+          'awaiting after the poll ended',
+          [{ ...username, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE_BUT_POLL_ENDED }],
+          VoteResponseStatus.AWAITING_RESPONSE,
+        ],
+        [
+          'an email row responded and a username row awaiting',
+          [
+            { ...email, vote_status: IndexedVoteResponseStatus.RESPONDED },
+            { ...username, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE },
+          ],
+          VoteResponseStatus.RESPONDED,
+        ],
+        [
+          'an email row awaiting and a username row responded',
+          [
+            { ...email, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE },
+            { ...username, vote_status: IndexedVoteResponseStatus.RESPONDED },
+          ],
+          VoteResponseStatus.RESPONDED,
+        ],
+        [
+          'an unknown row beside an awaiting row',
+          [
+            { ...email, vote_status: 'withdrawn' },
+            { ...username, vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE },
+          ],
+          VoteResponseStatus.AWAITING_RESPONSE,
+        ],
+      ])('decorates %s as %s', async (_label, rows, expected) => {
+        fetchAllQueryResources.mockResolvedValue(rows.map((row) => ({ vote_uid: MY_VOTE_UID, ...row })));
+        proxyRequest.mockResolvedValue(detailVote);
+        getProjectsByIds.mockResolvedValue(new Map());
+
+        const { votes } = await service.getMyVotes(req);
+
+        expect(votes).toEqual([expect.objectContaining({ uid: MY_VOTE_UID, response_status: expected })]);
+      });
+
+      it.each([
+        ['an unknown status', [{ ...username, vote_status: 'withdrawn' }]],
+        ['no status', [{ ...username }]],
+        [
+          'a removed responded row beside a current row with no status',
+          [
+            { ...username, vote_status: IndexedVoteResponseStatus.RESPONDED, voter_removed: true },
+            { ...email, voter_removed: false },
+          ],
+        ],
+      ])('leaves response_status absent for %s, so neither response tab claims it', async (_label, rows) => {
+        fetchAllQueryResources.mockResolvedValue(rows.map((row) => ({ vote_uid: MY_VOTE_UID, ...row })));
+        proxyRequest.mockResolvedValue(detailVote);
+        getProjectsByIds.mockResolvedValue(new Map());
+
+        const { votes, complete } = await service.getMyVotes(req);
+
+        expect(complete).toBe(true);
+        expect(votes).toHaveLength(1);
+        expect(votes[0].uid).toBe(MY_VOTE_UID);
+        expect(votes[0]).not.toHaveProperty('response_status');
+      });
+    });
+
     it('orders by the canonical recency comparator — active tier first, creation_time desc within it (GH-1558)', async () => {
       // end_time desc (the pre-GH-1558 inline sort) would put UID_B before UID_A; creation_time desc must win.
       const UID_A = 'v0000000-0000-0000-0000-00000000d201';
@@ -2209,9 +2299,47 @@ describe('VoteService', () => {
       await expect(service.getMyVotes(req)).resolves.toEqual({ votes: [], complete: true });
     });
 
+    it.each([true, false])('classifies awaiting responses only after a complete response scan (complete: %s)', async (scanComplete) => {
+      const actual = await vi.importActual<typeof import('../helpers/query-service.helper')>('../helpers/query-service.helper');
+      fetchAllQueryResources.mockImplementationOnce(actual.fetchAllQueryResources);
+      const submittedUid = 'submitted-vote';
+      proxyRequest.mockImplementation((_req: Request, _service: string, path: string, _method: string, params?: Record<string, unknown>) => {
+        if (path !== '/query/resources') {
+          const uid = path.endsWith(submittedUid) ? submittedUid : MY_VOTE_UID;
+          return Promise.resolve({ ...detailVote, uid });
+        }
+        if (params?.['page_token']) {
+          if (!scanComplete) return Promise.reject(Object.assign(new Error('Temporary query failure'), { statusCode: 503 }));
+          return Promise.resolve({ resources: [] });
+        }
+        return Promise.resolve({
+          resources: [
+            { data: { vote_uid: MY_VOTE_UID, username: 'spec-user', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE } },
+            { data: { poll_id: MY_VOTE_UID, username: 'spec-user', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE_BUT_POLL_ENDED } },
+            { data: { vote_uid: submittedUid, username: 'spec-user', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE } },
+            { data: { poll_id: submittedUid, username: 'spec-user', vote_status: IndexedVoteResponseStatus.RESPONDED } },
+          ],
+          page_token: 'cursor-2',
+        });
+      });
+      getProjectsByIds.mockResolvedValue(new Map());
+
+      const result = await service.getMyVotes(req);
+
+      expect(result.complete).toBe(scanComplete);
+      expect(result.votes).toHaveLength(2);
+      expect(result.votes.find((vote) => vote.uid === submittedUid)?.response_status).toBe(VoteResponseStatus.RESPONDED);
+      const awaitingVote = result.votes.find((vote) => vote.uid === MY_VOTE_UID)!;
+      if (scanComplete) {
+        expect(awaitingVote.response_status).toBe(VoteResponseStatus.AWAITING_RESPONSE);
+      } else {
+        expect(awaitingVote).not.toHaveProperty('response_status');
+      }
+    });
+
     it.each([401, 429, 500, 503, null])('keeps successful details but marks skipped detail reads incomplete: %s', async (statusCode) => {
       fetchAllQueryResources.mockResolvedValue([
-        { vote_uid: MY_VOTE_UID, username: 'spec-user' },
+        { vote_uid: MY_VOTE_UID, username: 'spec-user', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE },
         { vote_uid: 'unavailable-vote', username: 'spec-user' },
       ]);
       proxyRequest.mockImplementation((_req: Request, _service: string, path: string) => {
@@ -2224,7 +2352,7 @@ describe('VoteService', () => {
       const result = await service.getMyVotes(req);
 
       expect(result.complete).toBe(false);
-      expect(result.votes).toEqual([expect.objectContaining({ uid: MY_VOTE_UID })]);
+      expect(result.votes).toEqual([expect.objectContaining({ uid: MY_VOTE_UID, response_status: VoteResponseStatus.AWAITING_RESPONSE })]);
     });
 
     it.each([
@@ -2541,6 +2669,9 @@ describe('VoteService', () => {
       ['no row', null],
       ['a removed row', ownRow({ voter_removed: true })],
       ['an awaiting row', ownRow({ vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE })],
+      ['an unknown row', ownRow({ vote_status: undefined })],
+      ['an unsubmitted ended row', ownRow({ vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE_BUT_POLL_ENDED })],
+      ['a removed submitted row', { ...ownRow({ voter_removed: true }), vote_creation_time: detail.vote_creation_time }],
     ])('returns null without reading upstream for %s', async (_label, row) => {
       vi.spyOn(service, 'getMyVoteResponse').mockResolvedValue(row);
 
@@ -2567,6 +2698,167 @@ describe('VoteService', () => {
         comment_responses: [{ prompt_id: 'p-1', comment_text: 'Looks good' }],
         vote_creation_time: '2026-10-20T10:00:00Z',
       });
+    });
+
+    it.each([
+      ['timestamp-bearing awaiting', IndexedVoteResponseStatus.AWAITING_RESPONSE, detail.vote_creation_time],
+      ['ended without a timestamp', IndexedVoteResponseStatus.ENDED, undefined],
+    ])('reads the same owned ballot classified as submitted by My Votes: %s', async (_label, status, submittedAt) => {
+      getUsernameFromAuth.mockResolvedValue('spec-user');
+      getEffectiveEmail.mockReturnValue('spec-user@example.org');
+      fetchAllQueryResources.mockResolvedValue([{ ...ownRow({ vote_status: status }), username: 'spec-user', vote_creation_time: submittedAt }]);
+      getProjectsByIds.mockResolvedValue(new Map());
+      proxyRequest.mockImplementation(async (_req, _service, path) => {
+        if (path === `/votes/${VOTE_UID}`) return { uid: VOTE_UID, status: 'active' };
+        if (path === `/vote_responses/${OWN_ROW_UID}`) return detail;
+        throw new Error('Unexpected upstream path');
+      });
+
+      const { votes } = await service.getMyVotes(req);
+      expect(votes).toEqual([expect.objectContaining({ uid: VOTE_UID, response_status: VoteResponseStatus.RESPONDED })]);
+      await expect(service.getMyVoteBallot(req, VOTE_UID)).resolves.toMatchObject({
+        vote_response_uid: OWN_ROW_UID,
+        vote_uid: VOTE_UID,
+        poll_answers: [{ user_choice: [{ choice_id: 'c-yes', choice_text: 'Yes' }] }],
+      });
+    });
+
+    describe.each(['vote_uid', 'poll_id'] as const)('duplicate owned rows via %s (#6940)', (parentKey) => {
+      describe.each([false, true])('submitted row first: %s', (submittedFirst) => {
+        it.each([
+          ['responded', IndexedVoteResponseStatus.RESPONDED, undefined],
+          ['timestamp-bearing awaiting', IndexedVoteResponseStatus.AWAITING_RESPONSE, detail.vote_creation_time],
+          ['ended without a timestamp', IndexedVoteResponseStatus.ENDED, undefined],
+        ])('reviews and updates the submitted ballot for %s', async (_label, status, submittedAt) => {
+          getUsernameFromAuth.mockResolvedValue('spec-user');
+          getEffectiveEmail.mockReturnValue('spec-user@example.org');
+          const submitted = {
+            uid: OWN_ROW_UID,
+            [parentKey]: VOTE_UID,
+            user_email: 'spec-user@example.org',
+            vote_status: status,
+            vote_creation_time: submittedAt,
+          };
+          const awaiting = { uid: 'owned-awaiting', [parentKey]: VOTE_UID, username: 'spec-user', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE };
+          const rows = submittedFirst ? [submitted, awaiting] : [awaiting, submitted];
+          fetchAllQueryResources.mockResolvedValue([
+            { ...submitted, uid: 'foreign-submitted', user_email: 'another-user@example.org' },
+            { ...submitted, uid: 'other-vote', [parentKey]: 'other-vote', vote_uid: 'other-vote' },
+            { ...submitted, uid: undefined },
+            { ...submitted, uid: 'removed-submitted', voter_removed: true },
+            ...rows,
+          ]);
+          getProjectsByIds.mockResolvedValue(new Map());
+          proxyRequest.mockImplementation(async (_req, _service, path, method) => {
+            if (path === `/votes/${VOTE_UID}`) return { uid: VOTE_UID, status: 'active' };
+            if (path === `/vote_responses/${OWN_ROW_UID}` && method === 'GET') return detail;
+            if (path === `/vote_responses/${OWN_ROW_UID}` && method === 'PUT') return undefined;
+            throw new Error('Unexpected upstream path');
+          });
+
+          const { votes } = await service.getMyVotes(req);
+          expect(votes).toContainEqual(expect.objectContaining({ uid: VOTE_UID, response_status: VoteResponseStatus.RESPONDED }));
+          await expect(service.getMyVoteBallot(req, VOTE_UID)).resolves.toMatchObject({ vote_response_uid: OWN_ROW_UID });
+          const payload = { abstain: true, comment_responses: [] };
+          await expect(service.updateMyVoteResponse(req, VOTE_UID, payload)).resolves.toBeUndefined();
+          expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload);
+        });
+      });
+    });
+
+    describe('submitted response precedence across parent scopes (#6958)', () => {
+      beforeEach(() => {
+        getUsernameFromAuth.mockResolvedValue('spec-user');
+        getEffectiveEmail.mockReturnValue('spec-user@example.org');
+        fetchAllQueryResources.mockImplementation(async (_req: unknown, fetchPage: () => Promise<QueryServiceResponse<IndexedVoteResponse>>) =>
+          (await fetchPage()).resources.map((r) => r.data)
+        );
+      });
+
+      describe.each(['vote_uid', 'poll_id'] as const)('submitted row uses %s', (submittedKey) => {
+        it.each([
+          ['responded', IndexedVoteResponseStatus.RESPONDED, undefined],
+          ['timestamp-bearing awaiting', IndexedVoteResponseStatus.AWAITING_RESPONSE, detail.vote_creation_time],
+          ['ended without a timestamp', IndexedVoteResponseStatus.ENDED, undefined],
+        ])('keeps My Votes, Review and updates aligned for %s', async (_label, status, submittedAt) => {
+          const submitted = { uid: OWN_ROW_UID, [submittedKey]: VOTE_UID, username: 'spec-user', vote_status: status, vote_creation_time: submittedAt };
+          const awaitingKey = submittedKey === 'vote_uid' ? 'poll_id' : 'vote_uid';
+          const awaiting = { uid: 'owned-awaiting', [awaitingKey]: VOTE_UID, username: 'spec-user', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE };
+          getProjectsByIds.mockResolvedValue(new Map());
+          proxyRequest.mockImplementation(async (_req, _service, path, method, params) => {
+            if (path === '/query/resources') {
+              const rows = [awaiting, submitted].filter(
+                (row) => !params?.filters || params.filters.includes(`${row === submitted ? submittedKey : awaitingKey}:${VOTE_UID}`)
+              );
+              return { resources: rows.map((data) => ({ data })) };
+            }
+            if (path === `/votes/${VOTE_UID}`) return { uid: VOTE_UID, status: 'active' };
+            if (path === `/vote_responses/${OWN_ROW_UID}` && method === 'GET') return detail;
+            if (path === `/vote_responses/${OWN_ROW_UID}` && method === 'PUT') return undefined;
+            throw new Error('Unexpected upstream path');
+          });
+
+          const { votes } = await service.getMyVotes(req);
+          expect(votes).toContainEqual(expect.objectContaining({ uid: VOTE_UID, response_status: VoteResponseStatus.RESPONDED }));
+          await expect(service.getMyVoteBallot(req, VOTE_UID)).resolves.toMatchObject({ vote_response_uid: OWN_ROW_UID });
+          const payload = { abstain: true, comment_responses: [] };
+          await expect(service.updateMyVoteResponse(req, VOTE_UID, payload)).resolves.toBeUndefined();
+          expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload);
+        });
+      });
+
+      it.each(['foreign', 'wrong-parent', 'missing-id', 'removed', 'awaiting', 'empty'] as const)(
+        'retains the canonical invitation when the legacy result is %s',
+        async (kind) => {
+          const canonical = { uid: 'owned-awaiting', vote_uid: VOTE_UID, username: 'spec-user', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE };
+          const legacy = {
+            uid: kind === 'missing-id' ? undefined : 'legacy-submitted',
+            poll_id: VOTE_UID,
+            vote_uid: kind === 'wrong-parent' ? 'another-vote' : undefined,
+            username: kind === 'foreign' ? 'someone-else' : 'spec-user',
+            vote_status: kind === 'awaiting' ? IndexedVoteResponseStatus.AWAITING_RESPONSE : IndexedVoteResponseStatus.RESPONDED,
+            voter_removed: kind === 'removed',
+          };
+          const legacyRows = kind === 'empty' ? [] : [{ data: legacy }];
+          proxyRequest.mockImplementation(async (_req, _service, _path, _method, params) => ({
+            resources: params.filters.includes(`vote_uid:${VOTE_UID}`) ? [{ data: canonical }] : legacyRows,
+          }));
+
+          await expect(service.getMyVoteResponse(req, VOTE_UID)).resolves.toMatchObject({ uid: canonical.uid, vote_status: canonical.vote_status });
+          expect(proxyRequest).toHaveBeenCalledTimes(2);
+        }
+      );
+
+      it('fails closed when the legacy query fails after an awaiting canonical match', async () => {
+        const failure = new MicroserviceError('Synthetic legacy query failure', 503, 'UNAVAILABLE');
+        proxyRequest
+          .mockResolvedValueOnce({ resources: [{ data: { uid: 'owned-awaiting', vote_uid: VOTE_UID, username: 'spec-user' } }] })
+          .mockRejectedValueOnce(failure);
+
+        await expect(service.getMyVoteBallot(req, VOTE_UID)).rejects.toBe(failure);
+        expect(proxyRequest).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it.each([false, true])('preserves impersonation privacy for timestamp-bearing submitted rows: named=%s', async (named) => {
+      req.impersonationActive = true;
+      getUsernameFromAuth.mockResolvedValue('spec-user');
+      getEffectiveEmail.mockReturnValue('spec-user@example.org');
+      fetchAllQueryResources.mockResolvedValue([
+        { ...ownRow({ vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE }), username: 'spec-user', vote_creation_time: detail.vote_creation_time },
+      ]);
+      vi.spyOn(service, 'getVoteById').mockResolvedValue({ pseudo_anonymity: !named } as Vote);
+      proxyRequest.mockResolvedValue(detail);
+
+      const response = await service.getMyVoteResponse(req, VOTE_UID);
+      expect(response?.vote_status).toBe(IndexedVoteResponseStatus.RESPONDED);
+      expect(response).not.toHaveProperty('vote_creation_time');
+      if (named) {
+        await expect(service.getMyVoteBallot(req, VOTE_UID)).resolves.toMatchObject({ vote_response_uid: OWN_ROW_UID });
+      } else {
+        await expect(service.getMyVoteBallot(req, VOTE_UID)).rejects.toMatchObject({ code: 'IMPERSONATION_BALLOT_PRIVATE' });
+        expect(proxyRequest).not.toHaveBeenCalled();
+      }
     });
 
     it.each([null, undefined])('rejects an empty upstream ballot body (%s) instead of fabricating a blank ballot', async (body) => {
@@ -2717,6 +3009,23 @@ describe('VoteService', () => {
       vote_status: IndexedVoteResponseStatus.RESPONDED,
       voter_removed: false,
       ...overrides,
+    });
+
+    it.each([false, true])('uses the submitted timestamp without bypassing upstream update enforcement: rejected=%s', async (rejected) => {
+      getUsernameFromAuth.mockResolvedValue('spec-user');
+      getEffectiveEmail.mockReturnValue('spec-user@example.org');
+      fetchAllQueryResources.mockResolvedValue([
+        { ...ownRow({ vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE }), username: 'spec-user', vote_creation_time: '2026-10-20T10:00:00Z' },
+      ]);
+      const failure = Object.assign(new Error('Ballot is final'), { statusCode: 409 });
+      if (rejected) proxyRequest.mockRejectedValue(failure);
+      else proxyRequest.mockResolvedValue(undefined);
+
+      await expect(service.getMyWouldEndVote(req, VOTE_UID)).resolves.toBe(false);
+      expect(proxyRequest).not.toHaveBeenCalled();
+      if (rejected) await expect(service.updateMyVoteResponse(req, VOTE_UID, payload)).rejects.toBe(failure);
+      else await expect(service.updateMyVoteResponse(req, VOTE_UID, payload)).resolves.toBeUndefined();
+      expect(proxyRequest).toHaveBeenCalledExactlyOnceWith(req, 'LFX_V2_SERVICE', `/vote_responses/${OWN_ROW_UID}`, 'PUT', undefined, payload);
     });
 
     it.each([
@@ -2970,6 +3279,20 @@ describe('VoteService', () => {
       }
     });
 
+    it.each([false, true])(
+      'counts ended responses without timestamps as submitted without exposing pseudo-anonymous ballots (abstained=%s)',
+      async (abstained) => {
+        proxyRequest.mockResolvedValue({ ...namedVote, status: 'ended', pseudo_anonymity: true });
+        fetchAllQueryResources.mockResolvedValue([
+          row({ vote_status: IndexedVoteResponseStatus.ENDED, abstained, poll_answers: [genericAnswer], comment_responses: [comment] }),
+        ]);
+
+        expect(await service.getVoteVoters(req, VOTE_UID)).toEqual([
+          { user_name: 'Avery Example', user_org_name: 'Acme Motors', user_role: 'Member', user_voting_status: 'Voting Rep', status: 'responded' },
+        ]);
+      }
+    );
+
     it('propagates a vote lookup failure without reading any ballot', async () => {
       const upstream = new MicroserviceError('vote lookup failed', 502, 'BAD_GATEWAY', {});
       proxyRequest.mockRejectedValue(upstream);
@@ -3086,6 +3409,12 @@ describe('VoteService', () => {
 
     it.each([
       { label: 'responded without a submission time', overrides: { vote_status: IndexedVoteResponseStatus.RESPONDED }, expected: VoteVoterStatus.VOTED },
+      { label: 'ended without a submission time', overrides: { vote_status: IndexedVoteResponseStatus.ENDED }, expected: VoteVoterStatus.VOTED },
+      {
+        label: 'an ended abstention without a submission time',
+        overrides: { vote_status: IndexedVoteResponseStatus.ENDED, abstained: true },
+        expected: VoteVoterStatus.ABSTAINED,
+      },
       {
         label: 'a submission time with an ended status',
         overrides: { vote_status: IndexedVoteResponseStatus.ENDED, vote_creation_time: '2026-10-02T09:30:00Z' },

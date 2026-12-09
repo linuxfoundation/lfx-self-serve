@@ -120,14 +120,14 @@ describe('VoteDetailFactsComponent', () => {
       expect(label('quorum')).toBe('Quorum');
       expect(value('quorum')).toBe('60%');
       expect(label('threshold')).toBe('Winning threshold');
-      expect(value('threshold')).toBe('50%');
+      expect(value('threshold')).toBe('50% or more');
     });
 
-    it('reads unset rules as no quorum and plurality', () => {
+    it('reads unset rules as no quorum and no threshold', () => {
       render(makeVote({ poll_type: PollType.MAJORITY }));
 
       expect(value('quorum')).toBe('No quorum');
-      expect(value('threshold')).toBe('None (plurality)');
+      expect(value('threshold')).toBe('No threshold (most votes wins)');
     });
 
     it.each([PollType.GENERIC, PollType.INSTANT_RUNOFF_VOTE])('shows no rule rows for %s', (pollType) => {
@@ -135,6 +135,26 @@ describe('VoteDetailFactsComponent', () => {
 
       expect(exists('quorum')).toBe(false);
       expect(exists('threshold')).toBe(false);
+    });
+  });
+
+  describe('Meek STV seats (#6669)', () => {
+    it('lists the seat count right after the method', () => {
+      render(makeVote({ poll_type: PollType.MEEK_STV, num_winners: 3 }));
+
+      expect(rowIds().slice(0, 4)).toEqual(['created', 'group', 'method', 'seats']);
+      expect(label('seats')).toBe('Seats to fill');
+      expect(value('seats')).toBe('3 seats');
+    });
+
+    it.each([
+      ['a Meek STV vote with no stored count', PollType.MEEK_STV, undefined],
+      ['a Meek STV vote with a zero count', PollType.MEEK_STV, 0],
+      ['another method', PollType.CONDORCET_IRV, 3],
+    ])('shows no seats row for %s', (_label, pollType, numWinners) => {
+      render(makeVote({ poll_type: pollType, num_winners: numWinners }));
+
+      expect(exists('seats')).toBe(false);
     });
   });
 

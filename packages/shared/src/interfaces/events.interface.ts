@@ -37,6 +37,8 @@ export interface MyEvent {
   registrationUrl: string | null;
   /** Resolved registration mode and URL (#6530). `registrationUrl` is kept for compatibility. */
   registration?: EventRegistration;
+  /** Server-evaluated rollout (#6561): the wallet pass is on for this user and this event. Absent or false hides "Your pass". */
+  walletPassAvailable?: boolean;
   /** Foundation short name (e.g. "CNCF", "OpenSSF") */
   foundation: string;
   /** ISO 8601 event start date string (e.g. "2026-11-10T00:00:00.000Z"); null for the undated travel fund community event */
@@ -626,7 +628,12 @@ export interface TravelFundAboutMe {
   lastName: string;
   email: string;
   citizenshipCountry: string;
-  profileLink: string;
+  /** Immutable id of the linked GitHub account the applicant connected; the server re-reads the handle from the identity provider */
+  githubId: string;
+  /** Bare LinkedIn vanity slug (optional) */
+  linkedinHandle?: string;
+  /** Personal website URL (optional) */
+  websiteUrl?: string;
   company: string;
   organizationID: string;
   canReceiveFunds: string;
@@ -657,6 +664,46 @@ export interface TravelFundAboutMe {
   /** PyTorch events only: 'yes' | 'no' */
   isActivePytorchContributorOrMaintainer?: string;
 }
+
+/** The linked GitHub account a travel fund application is made with. */
+export interface TravelFundGithubAccount {
+  /** Immutable GitHub account number */
+  githubId: string;
+  /** GitHub username (Auth0 nickname) */
+  githubUsername: string;
+}
+
+/** What the About Me step's Online presence cards start from. */
+export interface TravelFundOnlinePresence {
+  /** First linked GitHub identity with a username; null when none is linked */
+  githubAccount: TravelFundGithubAccount | null;
+  /** LinkedIn slug to pre-fill from the profile's LinkedIn; '' when there is none */
+  linkedinHandle: string;
+}
+
+/** An in-progress travel fund application saved to sessionStorage while the applicant leaves to connect GitHub. */
+export interface TravelFundPendingApplication {
+  /** Epoch ms when saved; older than the TTL is discarded */
+  savedAt: number;
+  /** Session subject of the applicant who saved it; anyone else signed in to the tab never gets it back */
+  ownerSub: string;
+  eventId: string;
+  step: TravelFundStep;
+  /** About Me answers, without the email and the underrepresented-group answers (see TRAVEL_FUND_PENDING_OMITTED_FIELDS) */
+  aboutMe: Partial<TravelFundAboutMe>;
+  communityEvent?: TravelFundCommunityEvent;
+  expenses?: TravelFundExpenses;
+}
+
+/** What the My Events page hands the travel fund dialog to reopen a saved application. */
+export interface TravelFundRestoredApplication {
+  application: TravelFundPendingApplication;
+  /** The GitHub connect outcome the return carried */
+  connectOutcome: TravelFundGithubConnectOutcome;
+}
+
+/** How a GitHub connect round trip ended, as the About Me step reports it. */
+export type TravelFundGithubConnectOutcome = 'none' | 'failed' | 'already-linked' | 'linked';
 
 /** How the applicant's company will fund the trip — maps to fundingTypeFromOrganization in the user-service API. 'yes' is CNCF only. */
 export type TravelFundOrgFundingType = 'yes' | 'partial_assistance' | 'no_funding';
@@ -697,7 +744,11 @@ export interface TravelFundApplication {
 
 /** Server-side result of resolving a submitted travel fund event ID against the open travel fund events */
 export interface OpenTravelFundEvent {
-  salesforceEventId: string;
+  /**
+   * The event ID user-service accepts: its `platform.event_view.sfid`, which is the platform event ID when the event has one
+   * and the Salesforce event ID otherwise. Sending the Salesforce ID for a platform event fails with a 404.
+   */
+  userServiceEventId: string;
   isCommunityEvent: boolean;
   /** Salesforce project ID; null for the community event */
   projectId: string | null;

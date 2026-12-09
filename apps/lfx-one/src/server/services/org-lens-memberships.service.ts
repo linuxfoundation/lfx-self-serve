@@ -107,6 +107,7 @@ export class OrgLensMembershipsService {
       summary: OrgLensMembershipsService.familyMembershipsSummary(kept.map((entry) => entry.raw)),
       memberships: kept.map((entry) => entry.row),
       organizations,
+      rollUp: { complete: scope.complete, excludedCount: scope.excludedCount },
     };
   }
 
@@ -135,7 +136,7 @@ export class OrgLensMembershipsService {
       const term = search.toLowerCase();
       memberships = memberships.filter((m) => m.foundationName.toLowerCase().includes(term));
     }
-    return { accountId: scope.rollUpKey, memberships, organizations };
+    return { accountId: scope.rollUpKey, memberships, organizations, rollUp: { complete: scope.complete, excludedCount: scope.excludedCount } };
   }
 
   public async getExpiredMemberships(accountId: string, search?: string): Promise<OrgExpiredMembershipsResponse> {

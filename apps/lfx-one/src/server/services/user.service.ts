@@ -8,6 +8,8 @@ import {
   PAST_MEETING_ARTIFACT_LOOKUP_CONCURRENCY,
   PENDING_ACTION_BUTTON_ICON,
   PENDING_ACTION_SEVERITY,
+  PERSONAL_INFORMATION_FIELD_LIMITS,
+  PERSONAL_INFORMATION_FIELD_PATTERNS,
   PROFILE_BIO_MAX_LENGTH,
   PROFILE_VISIBILITY_DEFAULTS,
   PROFILE_VISIBILITY_KEYS,
@@ -227,6 +229,15 @@ export class UserService {
    * @returns true if valid, throws error if invalid
    */
   public validateUserMetadata(metadata: UserMetadata): boolean {
+    // Requests arrive from a typed cast, so reject arrays and other non-string values before
+    // format coercion or length checks can let them bypass the editors' text-field constraints.
+    for (const field of Object.keys(PERSONAL_INFORMATION_FIELD_LIMITS) as (keyof typeof PERSONAL_INFORMATION_FIELD_LIMITS)[]) {
+      const value = metadata?.[field];
+      if (value !== undefined && value !== null && typeof value !== 'string') {
+        throw new Error('Profile text fields must be strings');
+      }
+    }
+
     // Validate t-shirt size if provided
     if (metadata?.t_shirt_size && !VALID_TSHIRT_SIZES.has(metadata.t_shirt_size)) {
       throw new Error(`Invalid t-shirt size. Must be one of: ${VALID_TSHIRT_SIZES_LABEL}`);
@@ -234,18 +245,14 @@ export class UserService {
 
     // Validate phone number format if provided
     if (metadata?.phone_number) {
-      // Basic phone number validation (can be enhanced based on requirements)
-      const phoneRegex = /^[+]?[\d\s-().]+$/;
-      if (!phoneRegex.test(metadata.phone_number)) {
+      if (!PERSONAL_INFORMATION_FIELD_PATTERNS.phone_number.test(metadata.phone_number)) {
         throw new Error('Invalid phone number format');
       }
     }
 
     // Validate postal code if provided
     if (metadata?.postal_code) {
-      // Basic postal code validation (alphanumeric with spaces and hyphens)
-      const postalRegex = /^[A-Za-z0-9\s-]+$/;
-      if (!postalRegex.test(metadata.postal_code)) {
+      if (!PERSONAL_INFORMATION_FIELD_PATTERNS.postal_code.test(metadata.postal_code)) {
         throw new Error('Invalid postal code format');
       }
     }
@@ -259,33 +266,47 @@ export class UserService {
       }
     }
 
-    // Validate country if provided (basic length check)
-    if (metadata?.country && metadata.country.length > 100) {
+    // Length caps mirror the limits both profile editors enforce (the Edit Profile drawer and Account &
+    // Settings › Personal information), so a client that skips those validators can't save more than they allow.
+    const limits = PERSONAL_INFORMATION_FIELD_LIMITS;
+
+    if (metadata?.given_name && metadata.given_name.length > limits.given_name) {
+      throw new Error('First name is too long');
+    }
+
+    if (metadata?.family_name && metadata.family_name.length > limits.family_name) {
+      throw new Error('Last name is too long');
+    }
+
+    if (metadata?.country && metadata.country.length > limits.country) {
       throw new Error('Country name is too long');
     }
 
-    // Validate state/province if provided (basic length check)
-    if (metadata?.state_province && metadata.state_province.length > 100) {
+    if (metadata?.state_province && metadata.state_province.length > limits.state_province) {
       throw new Error('State/Province name is too long');
     }
 
-    // Validate city if provided (basic length check)
-    if (metadata?.city && metadata.city.length > 100) {
+    if (metadata?.city && metadata.city.length > limits.city) {
       throw new Error('City name is too long');
     }
 
-    // Validate address if provided (basic length check)
-    if (metadata?.address && metadata.address.length > 500) {
+    if (metadata?.address && metadata.address.length > limits.address) {
       throw new Error('Address is too long');
     }
 
-    // Validate organization if provided (basic length check)
-    if (metadata?.organization && metadata.organization.length > 200) {
+    if (metadata?.postal_code && metadata.postal_code.length > limits.postal_code) {
+      throw new Error('Postal code is too long');
+    }
+
+    if (metadata?.phone_number && metadata.phone_number.length > limits.phone_number) {
+      throw new Error('Phone number is too long');
+    }
+
+    if (metadata?.organization && metadata.organization.length > limits.organization) {
       throw new Error('Company name is too long');
     }
 
-    // Validate job title if provided (basic length check)
-    if (metadata?.job_title && metadata.job_title.length > 200) {
+    if (metadata?.job_title && metadata.job_title.length > limits.job_title) {
       throw new Error('Job title is too long');
     }
 

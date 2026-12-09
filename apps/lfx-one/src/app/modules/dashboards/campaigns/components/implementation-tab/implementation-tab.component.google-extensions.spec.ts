@@ -79,6 +79,15 @@ describe('ImplementationTabComponent google extension seeding', () => {
     expect(c['googleGeoTargets']()).toEqual(['ES', 'FR']);
   });
 
+  // #6901: a Demand Gen-only brief carries its countries in the Demand Gen block.
+  it('seeds the Google countries from a Demand Gen-only brief', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+
+    remountBrief({ structuredCopy: { google_display: { headlines: ['Attend'], recommended_geos: ['DE', 'AT'] } } });
+
+    expect(c['googleGeoTargets']()).toEqual(['DE', 'AT']);
+  });
+
   // A re-emit of the SAME brief must not lose typed entries. The live draft is fed back as the parent
   // does (`draftChange` -> `implementationDraft`), and `applyDraft` restores both lists over the reset (#4624).
   it('keeps hand-typed entries across a re-emit of the same brief that carries no lists', STATE_ONLY, () => {

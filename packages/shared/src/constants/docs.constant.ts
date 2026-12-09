@@ -64,3 +64,86 @@ export const DOCS_TAXONOMY_ORDER: readonly string[] = [
   'crowdfunding',
   'social-listening',
 ] as const;
+
+/**
+ * Element allowlist for docs article HTML (`DocsArticle.bodyHtml`).
+ *
+ * Shared by both docs HTML boundaries: the build-time sanitizer
+ * (`apps/lfx-one/scripts/lib/sanitize.mjs`, which keeps an in-file copy for
+ * the same Node-ESM reason as `DOCS_TAXONOMY_ORDER`) and the render-time
+ * check in `DocsArticleComponent`. `sanitize.spec.mjs` asserts the two copies
+ * match. The build can still emit shapes the runtime check rejects (for
+ * example protocol-relative hrefs), so `docs-body-html.util.spec.ts` runs the
+ * runtime check over every generated article and fails CI on any rejection.
+ */
+export const DOCS_HTML_ALLOWED_TAGS: readonly string[] = [
+  'p',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'ul',
+  'ol',
+  'li',
+  'blockquote',
+  'pre',
+  'code',
+  'table',
+  'thead',
+  'tbody',
+  'tr',
+  'th',
+  'td',
+  'hr',
+  'figure',
+  'figcaption',
+  'a',
+  'em',
+  'strong',
+  'img',
+  'br',
+  'span',
+] as const;
+
+/**
+ * Per-element attribute allowlist for docs article HTML. Elements missing from
+ * this map allow no attributes. Heading `id`s must also match
+ * `DOCS_HEADING_ID_PATTERN`. Mirrored in `sanitize.mjs` (see
+ * `DOCS_HTML_ALLOWED_TAGS`).
+ */
+export const DOCS_HTML_ALLOWED_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
+  a: ['href', 'title', 'rel', 'target'],
+  img: ['src', 'alt', 'title', 'width', 'height'],
+  h1: ['id'],
+  h2: ['id'],
+  h3: ['id'],
+  h4: ['id'],
+  h5: ['id'],
+  h6: ['id'],
+  span: ['class'],
+  code: ['class'],
+} as const;
+
+/** URL schemes allowed in docs article `href` values. Scheme-less internal paths (`/docs/...`) are always allowed. */
+export const DOCS_HTML_ALLOWED_SCHEMES: readonly string[] = ['http', 'https', 'mailto', 'tel'] as const;
+
+/** URL schemes allowed in docs article `<img src>` values. Scheme-less internal paths are always allowed. */
+export const DOCS_HTML_ALLOWED_IMG_SCHEMES: readonly string[] = ['http', 'https'] as const;
+
+/**
+ * Shape of a heading `id` in docs article HTML: the output of `slugify()` in
+ * `marked-config.mjs`. Ids of any other shape are dropped at build time and
+ * rejected at render time. This keeps ids to plain slugs but does not stop
+ * DOM clobbering on its own: a slug-shaped id still creates a named property
+ * on `window` (a heading "Foo" becomes `window.foo`), so app code must not
+ * read globals that a docs heading slug could shadow.
+ */
+export const DOCS_HEADING_ID_PATTERN = /^[a-z0-9-]+$/;
+
+/** `rel` value the docs build adds to every external link in article HTML. */
+export const DOCS_EXTERNAL_LINK_REL = 'noopener noreferrer';
+
+/** `target` value the docs build adds to every external link in article HTML. */
+export const DOCS_EXTERNAL_LINK_TARGET = '_blank';

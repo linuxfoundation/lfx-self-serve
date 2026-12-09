@@ -13,12 +13,14 @@ import {
 import type {
   CampaignBriefOutput,
   MetaBriefSeed,
+  MetaBudgetFlight,
   MetaCampaignCreateRequest,
   MetaCreateRefusalInput,
   MetaInstagramDsaInput,
   MetaObjective,
   MetaPlacement,
 } from '../interfaces/campaign.interface';
+import { campaignFlightDays, dailyBudgetFromTotal } from './campaign.utils';
 
 /**
  * The Meta create form's rules on the Implement tab (#5980, approach 4): geo, placements, pixel, and the
@@ -194,6 +196,18 @@ export function metaBriefSeed(brief: Pick<CampaignBriefOutput, 'structuredCopy' 
   }
   if (brief.metaCopy) return { variants: brief.metaCopy.variants, geoTargets: metaAcceptedGeos(brief.metaCopy.recommendedGeos) };
   return null;
+}
+
+/**
+ * What the Meta budget comes to over the flight on screen (#6879), or `null` while the budget or either date cannot be
+ * counted. A daily budget runs every day of the flight, start and end days included; a lifetime budget is the total.
+ */
+export function metaBudgetFlight(budgetUsd: unknown, lifetime: boolean, startDate: string, endDate: string): MetaBudgetFlight | null {
+  const days = campaignFlightDays(startDate, endDate);
+  if (days === null || typeof budgetUsd !== 'number' || !Number.isFinite(budgetUsd) || budgetUsd <= 0) return null;
+  if (!lifetime) return { days, total: Math.round(budgetUsd * days * 100) / 100, perDay: budgetUsd };
+  const perDay = dailyBudgetFromTotal(budgetUsd, days);
+  return perDay === null ? null : { days, total: budgetUsd, perDay };
 }
 
 /**

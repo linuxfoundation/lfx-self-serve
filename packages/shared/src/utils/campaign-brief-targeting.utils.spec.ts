@@ -6,8 +6,12 @@ import { describe, expect, it } from 'vitest';
 import { GOOGLE_ADS_GEO_TARGET_MAP, GOOGLE_BRIEF_TARGETING_LIMITS, GOOGLE_GEO_REGION } from '../constants/campaign.constants';
 import type { GoogleBriefAudience, GoogleBriefTargeting } from '../interfaces/campaign.interface';
 import {
+  briefVenueRegionCodes,
+  briefVenueRegionGeoNames,
+  briefVenueRegionGeoTargets,
   googleBriefTargeting,
   googleBriefVenueRegionGeos,
+  holdSocialBriefGeosToVenueRegion,
   normalizeGoogleBriefAssetsNote,
   normalizeGoogleBriefAudience,
   normalizeGoogleBriefTargetingFields,
@@ -130,6 +134,77 @@ describe('googleBriefVenueRegionGeos (B4)', () => {
 
   it('gives every country Google can target a region, so none is dropped or turns the rule off', () => {
     expect(Object.keys(GOOGLE_ADS_GEO_TARGET_MAP).filter((code) => !Object.hasOwn(GOOGLE_GEO_REGION, code))).toEqual([]);
+  });
+});
+
+describe('briefVenueRegionGeoNames (#6861)', () => {
+  it('holds LinkedIn country names to the venue region, host first, India and China only when hosting', () => {
+    expect(briefVenueRegionGeoNames(['South Korea', 'india', 'United States', 'Taiwan', 'China'], 'JP')).toEqual(['Japan', 'South Korea', 'Taiwan']);
+    expect(briefVenueRegionGeoNames(['India', 'Singapore'], 'IN')).toEqual(['India']);
+  });
+
+  it('drops a name that is not a country when the region is known, and keeps it when it is not', () => {
+    expect(briefVenueRegionGeoNames(['Germany', 'Europe'], 'ES')).toEqual(['Spain', 'Germany']);
+    expect(briefVenueRegionGeoNames(['Europe', 'India', 42, ''], null)).toEqual(['Europe']);
+  });
+});
+
+describe('briefVenueRegionCodes (#6861)', () => {
+  it('places countries outside Google’s curated list, so a Portugal venue is held to Europe', () => {
+    expect(briefVenueRegionCodes(['US', 'JP', 'ES', 'GR'], 'PT')).toEqual(['PT', 'ES', 'GR']);
+    expect(briefVenueRegionCodes(['PT', 'MY', 'IN'], 'ES')).toEqual(['ES', 'PT']);
+  });
+
+  it('applies only the India and China rule when the host is unknown, and drops what is not an ISO code', () => {
+    expect(briefVenueRegionCodes(['US', 'IN', 'CN', 'XX', 7], null)).toEqual(['US']);
+  });
+});
+
+describe('briefVenueRegionGeoNames aliases (#6861)', () => {
+  it('reads LinkedIn spellings and common short forms, keeping the spelling LinkedIn resolves', () => {
+    expect(briefVenueRegionGeoNames(['Hong Kong', 'USA', 'Korea'], 'JP')).toEqual(['Japan', 'Hong Kong', 'Korea']);
+    expect(briefVenueRegionGeoNames(['USA', 'UK', 'Canada'], 'US')).toEqual(['USA', 'Canada']);
+    expect(briefVenueRegionGeoNames(['Japan'], 'HK')).toEqual(['Hong Kong', 'Japan']);
+  });
+});
+
+describe('briefVenueRegionGeoTargets (#6861)', () => {
+  it('keeps the strategy entries in the venue region, with their rationale and order', () => {
+    const targets = [
+      { name: 'United States', rationale: 'largest market' },
+      { name: 'Japan', rationale: 'host' },
+      { name: 'India', rationale: 'cheap clicks' },
+      { name: 'South Korea', rationale: 'neighbour' },
+    ];
+    expect(briefVenueRegionGeoTargets(targets, 'JP')).toEqual([targets[1], targets[3]]);
+  });
+});
+
+describe('holdSocialBriefGeosToVenueRegion (#6861)', () => {
+  it('holds Meta and Reddit codes and LinkedIn names, top-level and nested', () => {
+    const copy: Record<string, unknown> = {
+      meta_ads: { recommended_geos: ['JP', 'IN', 'US', 'KR'] },
+      linkedin_sponsored: { recommended_geos: ['India', 'Japan', 'United Kingdom'] },
+      platforms: { reddit_promoted: { recommended_geos: ['JP', 'SG', 'AU', 'IN'] } },
+    };
+    holdSocialBriefGeosToVenueRegion(copy, 'JP');
+    expect(copy['meta_ads']).toEqual({ recommended_geos: ['JP', 'KR'] });
+    expect(copy['linkedin_sponsored']).toEqual({ recommended_geos: ['Japan'] });
+    expect((copy['platforms'] as Record<string, unknown>)['reddit_promoted']).toEqual({ recommended_geos: ['JP', 'SG', 'AU'] });
+  });
+
+  it('holds the resolved LinkedIn targets a refine echoes back to the same countries', () => {
+    const copy: Record<string, unknown> = {
+      linkedin_sponsored: {
+        recommended_geos: ['Japan', 'India'],
+        resolved_geo_targets: [
+          { label: 'Japan', urn: 'urn:li:geo:101355337' },
+          { label: 'India', urn: 'urn:li:geo:102713980' },
+        ],
+      },
+    };
+    holdSocialBriefGeosToVenueRegion(copy, 'JP');
+    expect((copy['linkedin_sponsored'] as Record<string, unknown>)['resolved_geo_targets']).toEqual([{ label: 'Japan', urn: 'urn:li:geo:101355337' }]);
   });
 });
 

@@ -279,15 +279,27 @@ export const VOTE_SORT_OPTIONS: VoteSortOption[] = [
   { value: VoteSort.CREATED_OLDEST, label: 'Oldest created' },
 ];
 
+/**
+ * Me-lens My Votes personal-response tab ids (#6940), shown after Ended. They filter by the viewer's own response, not the
+ * vote's lifecycle status; each id matches its optional `VoteStatusCounts` field so the tab's count lookup needs no mapping.
+ */
+export const MY_VOTES_RESPONSE_TAB = {
+  VOTED: 'voted',
+  NOT_VOTED: 'not_voted',
+} as const;
+
 /** Default sort per votes-table status tab (#6568); a tab change resets the Sort menu to this value. Keys are the table's tab values. */
 export const VOTE_SORT_DEFAULT_BY_TAB: Readonly<Record<string, VoteSort>> = {
   all: VoteSort.CLOSING_SOONEST,
   active: VoteSort.CLOSING_SOONEST,
   ended: VoteSort.CLOSING_LATEST,
   disabled: VoteSort.CREATED_NEWEST,
+  // Personal-response tabs mix active and ended votes, so they sort like All (#6940).
+  [MY_VOTES_RESPONSE_TAB.VOTED]: VoteSort.CLOSING_SOONEST,
+  [MY_VOTES_RESPONSE_TAB.NOT_VOTED]: VoteSort.CLOSING_SOONEST,
 };
 
-/** Voting methods offered when creating a vote (#2921, #2936, #6303) — read by the Create Vote dropdown and the form's Voting Method select. */
+/** Voting methods offered when creating a vote (#2921, #2936, #6303, #6630) — read by the Create Vote dropdown and the form's Voting Method select. */
 export const VOTE_METHOD_OPTIONS: VoteMethodOption[] = [
   {
     label: 'Plurality',
@@ -299,7 +311,7 @@ export const VOTE_METHOD_OPTIONS: VoteMethodOption[] = [
     label: 'Majority',
     value: PollType.MAJORITY,
     icon: 'fa-light fa-percent',
-    description: 'Voters pick one option. An option wins only if it reaches the winning threshold, and the vote only counts if enough voters take part.',
+    description: 'Voters pick one option. The leading option must reach the winning threshold to win, and you can require a minimum turnout (quorum).',
   },
   {
     label: 'Instant Runoff',
@@ -314,22 +326,35 @@ export const VOTE_METHOD_OPTIONS: VoteMethodOption[] = [
     icon: 'fa-light fa-list-ol',
     description: 'Voters rank the options. The winner beats every other option head-to-head; if none does, instant-runoff elimination decides.',
   },
+  {
+    label: 'Meek STV',
+    value: PollType.MEEK_STV,
+    icon: 'fa-light fa-users-rectangle',
+    description:
+      'Voters rank the options to fill several seats. Each elected option keeps only the votes it needs, and the surplus moves to the voters’ next choices until every seat is filled.',
+  },
 ];
 
-/** Majority Quorum presets (#6303) — mirror PCC's `QUORUM_OPTIONS`; `null` is None and `'custom'` reveals a number input. */
+/** Majority Quorum label for no quorum (#6488) — shared by the Quorum select and every rules line, so they read the same. */
+export const VOTE_MAJORITY_NO_QUORUM_LABEL = 'No quorum';
+
+/** Majority Winning Threshold label for no threshold (#6488) — shared by the Winning Threshold select and every rules line. */
+export const VOTE_MAJORITY_NO_THRESHOLD_LABEL = 'No threshold (most votes wins)';
+
+/** Majority Quorum presets (#6303) — values mirror PCC's `QUORUM_OPTIONS`; labels intentionally differ (#6488). `null` is no quorum and `'custom'` reveals a number input. */
 export const VOTE_QUORUM_OPTIONS: VoteMajorityRuleOption[] = [
-  { label: 'None', value: null },
+  { label: VOTE_MAJORITY_NO_QUORUM_LABEL, value: null },
   { label: '25%', value: 25 },
   { label: '50%', value: 50 },
   { label: '75%', value: 75 },
   { label: 'Custom', value: 'custom' },
 ];
 
-/** Majority Winning Threshold presets (#6303) — mirror PCC's `WINNING_THRESHOLD_OPTIONS`; `null` means the leader wins (plurality). */
+/** Majority Winning Threshold presets (#6303) — values mirror PCC's `WINNING_THRESHOLD_OPTIONS`; labels intentionally differ (#6488). `null` means the leader wins. */
 export const VOTE_WINNING_THRESHOLD_OPTIONS: VoteMajorityRuleOption[] = [
-  { label: 'None (plurality)', value: null },
-  { label: '50%', value: 50 },
-  { label: '75%', value: 75 },
+  { label: VOTE_MAJORITY_NO_THRESHOLD_LABEL, value: null },
+  { label: '50% or more', value: 50 },
+  { label: '75% or more', value: 75 },
   { label: 'Custom', value: 'custom' },
 ];
 
@@ -347,6 +372,15 @@ export const VOTE_MAJORITY_PERCENT_MAX = 100;
 
 /** Fewest eligible voters a Condorcet IRV vote can be opened with — matches PCC's `minMembersValidator`. */
 export const VOTE_CONDORCET_MIN_ELIGIBLE_VOTERS = 3;
+
+/** A new Meek STV vote fills two seats, matching the voting service's create default (#6630). */
+export const VOTE_MEEK_STV_DEFAULT_SEATS = 2;
+
+/** Fewest seats a Meek STV vote can fill — the voting service rejects fewer (#6630). */
+export const VOTE_MEEK_STV_MIN_SEATS = 2;
+
+/** Most seats a Meek STV vote can fill — the voting service's `num_winners` cap (#6630). */
+export const VOTE_MEEK_STV_MAX_SEATS = 10;
 
 /** Admin Mode ballot policy (#4331): only active impersonation is restricted, never an admin acting as themselves. */
 export const VOTE_IMPERSONATION_READ_ONLY_NOTICE = 'Ballots are read-only while impersonating another user. You cannot cast or change their vote.';

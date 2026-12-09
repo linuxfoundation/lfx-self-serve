@@ -29,11 +29,15 @@ function withQuery(target: string, query: Request['query'], extra: Record<string
   for (const [key, value] of Object.entries(extra)) {
     if (value) url.searchParams.set(key, value);
   }
+  let hasSource = false;
   for (const [key, value] of Object.entries(query)) {
     const str = firstString(value);
-    if (key.toLowerCase().startsWith('utm_') && str !== undefined) url.searchParams.set(key, str);
+    if (!key.toLowerCase().startsWith('utm_') || str === undefined) continue;
+    url.searchParams.set(key, str);
+    if (key.toLowerCase() === OPENPROFILE_REDIRECT_MARKER.key) hasSource = true;
   }
-  url.searchParams.set(OPENPROFILE_REDIRECT_MARKER.key, OPENPROFILE_REDIRECT_MARKER.value);
+  // An old link's own utm_source names the campaign that sent the visitor, so it is kept rather than replaced.
+  if (!hasSource) url.searchParams.set(OPENPROFILE_REDIRECT_MARKER.key, OPENPROFILE_REDIRECT_MARKER.value);
   return `${url.pathname}${url.search}${url.hash}`;
 }
 

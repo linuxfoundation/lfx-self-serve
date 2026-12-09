@@ -9,6 +9,7 @@ import { cdpOverviewByAccountIdParam } from '../middleware/require-cdp-overview.
 import { requireDashboardAccess } from '../middleware/require-dashboard-access.middleware';
 import { requireMarketingAuditor, requireMarketingAuditorOrLfStaff, requireNorthStarAccess } from '../middleware/require-marketing-access.middleware';
 import { requireOrgAnalyticsAccess, requireOrgAnalyticsAccessAllowingEmployeeView } from '../middleware/require-org-analytics-access.middleware';
+import { overviewRollUpByAccountIdParam } from '../middleware/require-overview-roll-up.middleware';
 
 const router = Router();
 
@@ -161,28 +162,32 @@ router.get('/org-certified-employees-distribution', requireOrgAnalyticsAccess, (
 // Organization involvement endpoints (cross-foundation, accountId only — org overview page). Aggregate counts only, so these
 // four (and only these) admit the all employee view (epic #5845); the handlers still redact.
 // Each starts with the Overview key resolver: a CDP id in `accountId` (a company with no linked account) is answered
-// from the CDP tables behind the LF-staff check; any other id falls through to the account check and handler, unchanged.
+// from the CDP tables behind the LF-staff check.
 router.get(
   '/org-foundation-coverage',
   cdpOverviewByAccountIdParam((req, res, next) => cdpOverviewController.foundationCoverage(req, res, next)),
+  overviewRollUpByAccountIdParam((req, res, next) => analyticsController.orgFamilyFoundationCoverage(req, res, next)),
   requireOrgAnalyticsAccessAllowingEmployeeView,
   (req, res, next) => analyticsController.orgFoundationCoverage(req, res, next)
 );
 router.get(
   '/org-involvement-contributors-monthly',
   cdpOverviewByAccountIdParam((req, res, next) => cdpOverviewController.contributorsMonthly(req, res, next)),
+  overviewRollUpByAccountIdParam((req, res, next) => analyticsController.orgFamilyContributorsMonthly(req, res, next)),
   requireOrgAnalyticsAccessAllowingEmployeeView,
   (req, res, next) => analyticsController.orgContributorsMonthly(req, res, next)
 );
 router.get(
   '/org-involvement-maintainers-monthly',
   cdpOverviewByAccountIdParam((req, res, next) => cdpOverviewController.maintainersMonthly(req, res, next)),
+  overviewRollUpByAccountIdParam((req, res, next) => analyticsController.orgFamilyMaintainersMonthly(req, res, next)),
   requireOrgAnalyticsAccessAllowingEmployeeView,
   (req, res, next) => analyticsController.orgMaintainersMonthly(req, res, next)
 );
 router.get(
   '/org-involvement-event-attendance-monthly',
   cdpOverviewByAccountIdParam((req, res, next) => cdpOverviewController.eventAttendanceMonthly(req, res, next)),
+  overviewRollUpByAccountIdParam((req, res, next) => analyticsController.orgFamilyEventAttendanceMonthly(req, res, next)),
   requireOrgAnalyticsAccessAllowingEmployeeView,
   (req, res, next) => analyticsController.orgEventAttendanceMonthly(req, res, next)
 );

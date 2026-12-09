@@ -9,6 +9,7 @@ import {
   GOOGLE_ADS_MAX_STRUCTURED_SNIPPETS,
   GOOGLE_ADS_MIN_SNIPPET_VALUES,
   GOOGLE_BRIEF_CALLOUT_COUNT,
+  GOOGLE_BRIEF_FILL_SITELINK_PAGES,
   GOOGLE_BRIEF_OFF_GOAL_SITELINK_PATH,
   GOOGLE_BRIEF_SNIPPET_COUNT,
   GOOGLE_BRIEF_SNIPPET_HEADERS,
@@ -16,7 +17,7 @@ import {
   googleAdsToLower,
   googleAdsTrimSpace,
 } from '../constants/campaign.constants';
-import type { CampaignStructuredSnippet } from '../interfaces/campaign.interface';
+import type { CampaignSitelink, CampaignStructuredSnippet } from '../interfaces/campaign.interface';
 
 /**
  * Whether a sitelink destination is a page a brief never drafts (#6736, Google Ads reviewer B7): a sponsorship,
@@ -33,6 +34,44 @@ export function isOffGoalSitelinkUrl(url: string): boolean {
     return false;
   }
   return [parsed.pathname, parsed.hash].some((part) => GOOGLE_BRIEF_OFF_GOAL_SITELINK_PATH.test(decodedOrRaw(part)));
+}
+
+/**
+ * The sitelinks a brief can fill from the event page's own links when the extracted page keys give fewer than six
+ * (#6835, Google Ads reviewer B7): one per {@link GOOGLE_BRIEF_FILL_SITELINK_PAGES} entry the page links, in that
+ * table's order, labelled from it.
+ *
+ * Only links on the event's own site and below the event page's own path count, so a page on a host that lists many
+ * events cannot fill from another event's pages. A link with a query or a fragment is a view of a page rather than the
+ * page (`program/schedule/?id=…` is one session), so it is not used. Each candidate is a link the page really carries;
+ * the caller still applies its own servable-URL, off-goal, duplicate and registration checks before using one.
+ */
+export function googleBriefFillSitelinkCandidates(pageHrefs: Iterable<string>, eventPageUrl: string): CampaignSitelink[] {
+  let base: URL;
+  try {
+    base = new URL(eventPageUrl);
+  } catch {
+    return [];
+  }
+  const scope = base.pathname.endsWith('/') ? base.pathname : `${base.pathname}/`;
+  const pages: { path: string; href: string }[] = [];
+  for (const href of pageHrefs) {
+    let url: URL;
+    try {
+      url = new URL(href);
+    } catch {
+      continue;
+    }
+    if (url.origin !== base.origin || url.search !== '' || url.hash !== '' || !url.pathname.startsWith(scope)) continue;
+    const path = url.pathname.slice(scope.length).replace(/\/+$/, '');
+    if (path !== '') pages.push({ path, href });
+  }
+  const candidates: CampaignSitelink[] = [];
+  for (const page of GOOGLE_BRIEF_FILL_SITELINK_PAGES) {
+    const found = pages.find((entry) => page.path.test(entry.path));
+    if (found) candidates.push({ text: page.text, finalUrl: found.href });
+  }
+  return candidates;
 }
 
 /** The part decoded, or, when it holds a malformed escape, with every escape read as a word break. */

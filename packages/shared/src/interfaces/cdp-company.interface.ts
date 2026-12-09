@@ -85,17 +85,6 @@ export interface CdpCompanyErrorBody {
   code: CdpCompanyErrorCode;
 }
 
-export interface CdpCompanyProjectRow {
-  projectName: string;
-  contributors: number;
-  activities: number;
-}
-
-/** Projects section: LF projects the caller passes `project#viewer` on. */
-export interface CdpCompanyProjects {
-  rows: CdpCompanyProjectRow[];
-}
-
 export interface CdpCompanyProfile {
   name: string;
   logoUrl?: string;
@@ -163,7 +152,6 @@ export interface CdpCompanyGroups {
 
 /** `GET /api/companies/:cdpId/sections/:section` payload per section. */
 export interface CdpCompanySectionPayloads {
-  projects: CdpCompanyProjects;
   contributions: CdpCompanyContributions;
   profile: CdpCompanyProfile;
   events: CdpCompanyEvents;

@@ -10,6 +10,9 @@ import {
   emailSendCodeTargetRateLimiter,
   emailSendCodeUserRateLimiter,
   impersonationSearchRateLimiter,
+  meetingInviteResendRateLimiter,
+  meetingMessageRateLimiter,
+  meetingMessageTestRateLimiter,
   newsletterTestSendRateLimiter,
   publicApiRateLimiter,
   selfResendInviteRateLimiter,
@@ -17,6 +20,11 @@ import {
   shareKitMemberRateLimiter,
 } from './rate-limit.middleware';
 import { IMPERSONATION_SEARCH_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/impersonation.constants';
+import {
+  MEETING_INVITE_RESEND_RATE_LIMIT_MAX,
+  MEETING_MESSAGE_RATE_LIMIT_MAX,
+  MEETING_MESSAGE_TEST_RATE_LIMIT_MAX,
+} from '../../../../../packages/shared/src/constants/meeting-message.constants';
 import { SELF_RESEND_INVITE_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/meeting-registrant.constants';
 import { NEWSLETTER_TEST_SEND_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/newsletter.constants';
 import { EMAIL_SEND_CODE_TARGET_RATE_LIMIT_MAX, EMAIL_SEND_CODE_USER_RATE_LIMIT_MAX } from '../../../../../packages/shared/src/constants/profile.constants';
@@ -62,14 +70,23 @@ function testIpv6Prefix(): string {
 }
 
 // Minimal Express stand-ins include headers for the default IP-key validations.
-function buildReq(opts: { sub?: string; ip?: string; email?: unknown; path?: string; method?: string }): Request {
+function buildReq(opts: {
+  sub?: string;
+  ip?: string;
+  email?: unknown;
+  path?: string;
+  method?: string;
+  body?: Record<string, unknown>;
+  params?: Record<string, string>;
+}): Request {
   return {
     ip: opts.ip ?? '203.0.113.10',
     path: opts.path ?? '/',
     method: opts.method ?? 'POST',
     headers: {},
     app: { get: () => undefined },
-    body: { email: opts.email },
+    body: opts.body ?? { email: opts.email },
+    params: opts.params ?? {},
     ...(opts.sub ? { oidc: { user: { sub: opts.sub } } } : {}),
   } as unknown as Request;
 }
@@ -104,7 +121,16 @@ function buildRes(): Response & { statusCode?: number; headers: Record<string, s
 
 /** Drives the limiter once and reports whether the request was allowed through. */
 async function request(
-  opts: { sub?: string; ip?: string; email?: unknown; path?: string; method?: string; downstreamStatus?: number } = {},
+  opts: {
+    sub?: string;
+    ip?: string;
+    email?: unknown;
+    path?: string;
+    method?: string;
+    body?: Record<string, unknown>;
+    params?: Record<string, string>;
+    downstreamStatus?: number;
+  } = {},
   limiter: typeof aiRateLimiter = aiRateLimiter
 ): Promise<{
   allowed: boolean;
@@ -445,5 +471,61 @@ describe('shareKitMemberRateLimiter (#6061)', () => {
     for (let attempt = 0; attempt <= LIMIT; attempt++) {
       expect((await request({ ip, path }, shareKitMemberRateLimiter)).allowed, `anonymous read ${attempt}`).toBe(true);
     }
+  });
+});
+
+describe('meeting message and bulk resend limiters (#6840)', () => {
+  const send = (sub: string, uid: string, test: boolean, downstreamStatus = 200) =>
+    Promise.all([
+      request({ sub, params: { uid }, body: { test }, downstreamStatus }, meetingMessageRateLimiter),
+      request({ sub, params: { uid }, body: { test }, downstreamStatus }, meetingMessageTestRateLimiter),
+    ]).then(([real, testSend]) => ({ allowed: real.allowed && testSend.allowed, real, testSend }));
+
+  it('caps real sends per user and meeting, counting failed attempts too, then answers with the 429 envelope', async () => {
+    const sub = testSub();
+    for (let attempt = 0; attempt < MEETING_MESSAGE_RATE_LIMIT_MAX; attempt++) {
+      expect((await send(sub, 'm-1', false, attempt % 2 ? 200 : 502)).allowed, `send ${attempt}`).toBe(true);
+    }
+    const rejected = await send(sub, 'm-1', false);
+    expect(rejected.allowed).toBe(false);
+    expect(rejected.real.statusCode).toBe(429);
+    expect(rejected.real.body).toEqual({
+      error: "You've sent the maximum number of messages for this meeting for now. Try again later.",
+      code: 'RATE_LIMITED',
+    });
+  });
+
+  it('gives each meeting and each user its own real-send budget', async () => {
+    const sub = testSub();
+    for (let attempt = 0; attempt < MEETING_MESSAGE_RATE_LIMIT_MAX; attempt++) await send(sub, 'm-1', false);
+
+    expect((await send(sub, 'm-1', false)).allowed).toBe(false);
+    expect((await send(sub, 'm-2', false)).allowed).toBe(true);
+    expect((await send(`${sub}-another-user`, 'm-1', false)).allowed).toBe(true);
+  });
+
+  it('meters test sends on their own budget, so they never spend or bypass the real-send cap', async () => {
+    const sub = testSub();
+    for (let attempt = 0; attempt < MEETING_MESSAGE_TEST_RATE_LIMIT_MAX; attempt++) {
+      expect((await send(sub, 'm-1', true)).allowed, `test ${attempt}`).toBe(true);
+    }
+    const rejected = await send(sub, 'm-2', true);
+    expect(rejected.allowed).toBe(false);
+    expect(rejected.testSend.statusCode).toBe(429);
+    // Test sends to one meeting never touched its real-send budget, and the test cap holds across meetings.
+    for (let attempt = 0; attempt < MEETING_MESSAGE_RATE_LIMIT_MAX; attempt++) {
+      expect((await send(sub, 'm-1', false)).allowed, `real send ${attempt}`).toBe(true);
+    }
+  });
+
+  it('caps bulk resends per user and meeting, counting failed attempts too', async () => {
+    const sub = testSub();
+    for (let attempt = 0; attempt < MEETING_INVITE_RESEND_RATE_LIMIT_MAX; attempt++) {
+      const allowed = (await request({ sub, params: { uid: 'm-1' }, body: {}, downstreamStatus: 502 }, meetingInviteResendRateLimiter)).allowed;
+      expect(allowed, `resend ${attempt}`).toBe(true);
+    }
+    const rejected = await request({ sub, params: { uid: 'm-1' }, body: {} }, meetingInviteResendRateLimiter);
+    expect([rejected.allowed, rejected.statusCode]).toEqual([false, 429]);
+    expect((await request({ sub, params: { uid: 'm-2' }, body: {} }, meetingInviteResendRateLimiter)).allowed).toBe(true);
   });
 });

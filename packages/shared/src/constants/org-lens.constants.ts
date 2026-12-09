@@ -70,6 +70,16 @@ export const PERSON_DRAWER_COPIED_RESET_MS = 2000;
 /** lf-dbt's view of the Overview Active Contributors trend (lfx-self-serve#4694); a read names it so a missing view degrades the trend only. */
 export const ORG_CONTRIBUTORS_MONTHLY_VIEW = 'ORG_CONTRIBUTORS_MONTHLY';
 
+export const ORG_CONTRIBUTORS_MONTHLY_PEOPLE_VIEW = 'ORG_CONTRIBUTORS_MONTHLY_PEOPLE';
+
+export const ORG_OVERVIEW_COMPANY_QUERY_PARAM = 'company';
+
+export const ORG_OVERVIEW_ROLL_UP_SCOPE_LOCALS_KEY = 'orgOverviewRollUpScope';
+
+export const ORG_OVERVIEW_ROLL_UP_TOTALS_NOTE = 'A person in more than one company is counted once in the totals.';
+
+export const ORG_OVERVIEW_ROLL_UP_SECTIONS_UNAVAILABLE = "Couldn't load the companies in this roll-up.";
+
 /** ORG_CONTRIBUTORS_MONTHLY's monthly count without CDP team members, read under the default Team members = Exclude (lfx-self-serve#4685). */
 export const ORG_CONTRIBUTORS_MONTHLY_EXCLUDING_COLUMN = 'UNIQUE_CONTRIBUTORS_EXCLUDING_TEAM_MEMBERS';
 

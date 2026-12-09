@@ -12,6 +12,7 @@ import {
   inject,
   input,
   InputSignal,
+  linkedSignal,
   output,
   OutputEmitterRef,
   Signal,
@@ -26,6 +27,7 @@ import { ButtonComponent } from '@components/button/button.component';
 import { MenuComponent } from '@components/menu/menu.component';
 import { RadioButtonComponent } from '@components/radio-button/radio-button.component';
 import { SelectComponent } from '@components/select/select.component';
+import { UiCheckboxComponent } from '@shared/uikit/checkbox/checkbox.component';
 import {
   CommitteeMember,
   EnrichedPastMeetingParticipant,
@@ -47,6 +49,7 @@ import {
 import {
   avatarInitials,
   buildMeetingOrganizerKeys,
+  canMessageMeetingGuests,
   compareMeetingPeopleByHostThenName,
   filterPastMeetingParticipants,
   filterUnindexedMeetingRegistrants,
@@ -76,6 +79,8 @@ import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { TooltipModule } from 'primeng/tooltip';
 import { BehaviorSubject, catchError, combineLatest, debounceTime, defer, filter, finalize, map, of, pairwise, startWith, switchMap, take, tap } from 'rxjs';
 
+import { MeetingMessageDrawerComponent } from '../meeting-message-drawer/meeting-message-drawer.component';
+import { MeetingResendInvitesDialogComponent } from '../meeting-resend-invites-dialog/meeting-resend-invites-dialog.component';
 import { RegistrantFormComponent } from '../registrant-form/registrant-form.component';
 
 type RegistrantWithAttendance = MeetingRegistrant & {
@@ -104,6 +109,9 @@ type RegistrantWithAttendance = MeetingRegistrant & {
     SelectComponent,
     NgTemplateOutlet,
     MeetingTimePipe,
+    MeetingMessageDrawerComponent,
+    MeetingResendInvitesDialogComponent,
+    UiCheckboxComponent,
   ],
   providers: [ConfirmationService],
   templateUrl: './meeting-registrants-display.component.html',
@@ -319,6 +327,45 @@ export class MeetingRegistrantsDisplayComponent {
   // Filtered past meeting participants based on search
   public readonly filteredPastParticipants = this.initFilteredPastParticipants();
 
+  // Guest messages and bulk invite resend (#6840): organizers of an upcoming, non-cancelled date only. `showAddRegistrant`
+  // is this list's guest-management permission, the same gate the per-row Resend uses (`canResendInvite`).
+  protected readonly canMessageGuests: Signal<boolean> = computed(
+    () => this.showAddRegistrant() && canMessageMeetingGuests(this.meeting() as Meeting, this.occurrence(), !this.pastMeeting())
+  );
+  /**
+   * Guests picked with the row checkboxes. A selection belongs to the rows on screen: new filters, another date or a closed drawer
+   * start over. Meeting, past flag and date come as one string, so a refreshed but identical meeting object keeps the selection.
+   */
+  protected readonly selectedGuestUids: WritableSignal<ReadonlySet<string>> = linkedSignal<string, ReadonlySet<string>>({
+    source: () =>
+      JSON.stringify([this.searchQuery(), this.rsvpFilter(), this.groupFilter(), this.organizerFilter(), this.selfFocusContextKey(), this.visible()]),
+    computation: () => new Set(),
+  });
+  /** Saved rows the current filters show — what "Select all" selects, whether or not a section is collapsed. */
+  private readonly selectableGuestUids: Signal<string[]> = computed(() =>
+    this.filteredRegistrants()
+      .filter((registrant) => !!registrant.uid && !this.unconfirmedGuestUids().has(registrant.uid))
+      .map((registrant) => registrant.uid)
+  );
+  protected readonly allGuestsSelected: Signal<boolean> = computed(() => {
+    const selectable = this.selectableGuestUids();
+    return selectable.length > 0 && selectable.every((uid) => this.selectedGuestUids().has(uid));
+  });
+  protected readonly someGuestsSelected: Signal<boolean> = computed(() => this.selectedGuestUids().size > 0 && !this.allGuestsSelected());
+  /** The meeting as the message drawers take it; they only open for upcoming meetings. */
+  protected readonly upcomingMeeting: Signal<Meeting> = computed(() => this.meeting() as Meeting);
+  public readonly messageDrawerVisible = signal(false);
+  public readonly resendDialogVisible = signal(false);
+  /** The ⋯ menu right of the filters: message or resend to everyone. */
+  protected readonly guestActionMenuItems: MenuItem[] = [
+    { label: 'Message guests', icon: 'fa-light fa-envelope', command: () => this.openMessageGuests(false) },
+    { label: 'Resend invites', icon: 'fa-light fa-paper-plane', command: () => this.openResendInvites(false) },
+  ];
+  /** The guests the message drawer or resend dialog was opened for; empty when opened for everyone. */
+  protected readonly drawerGuestUids = signal<string[]>([]);
+  /** Where the bulk bar sits: over this list, pinned to the bottom of the viewport. Null until measured in the browser. */
+  protected readonly bulkBarFrame = signal<{ left: number; width: number } | null>(null);
+
   // Host-flagged people (the organizer set) derived from whichever list is active.
   private readonly resolvedHosts: Signal<MeetingHostCandidate[]> = computed(() =>
     (this.pastMeeting() ? this.pastMeetingParticipants() : this.registrants()).filter((person) => person.host)
@@ -326,6 +373,7 @@ export class MeetingRegistrantsDisplayComponent {
 
   public constructor() {
     this.addRegistrantForm = this.meetingService.createRegistrantFormGroup(false);
+    this.watchBulkBarFrame();
 
     // Surface the host-flagged people to the parent so the "Organized by" chip and this modal
     // resolve organizers from the same source.
@@ -590,6 +638,38 @@ export class MeetingRegistrantsDisplayComponent {
   }
 
   // === Protected Methods (template helpers) ===
+  protected toggleGuestSelection(uid: string, selected: boolean): void {
+    this.selectedGuestUids.update((uids) => {
+      const next = new Set(uids);
+      if (selected) {
+        next.add(uid);
+      } else {
+        next.delete(uid);
+      }
+      return next;
+    });
+  }
+
+  protected toggleAllGuests(selected: boolean): void {
+    this.selectedGuestUids.set(selected ? new Set(this.selectableGuestUids()) : new Set());
+  }
+
+  protected clearGuestSelection(): void {
+    if (this.selectedGuestUids().size) this.selectedGuestUids.set(new Set());
+  }
+
+  /** Opens the composer for the picked guests, or for everyone when `selectedOnly` is false. */
+  protected openMessageGuests(selectedOnly: boolean): void {
+    this.drawerGuestUids.set(selectedOnly ? [...this.selectedGuestUids()] : []);
+    this.messageDrawerVisible.set(true);
+  }
+
+  /** Opens the bulk resend for the picked guests, or for all guests when `selectedOnly` is false. */
+  protected openResendInvites(selectedOnly: boolean): void {
+    this.drawerGuestUids.set(selectedOnly ? [...this.selectedGuestUids()] : []);
+    this.resendDialogVisible.set(true);
+  }
+
   protected statusLabelClass(status: RegistrantAttendanceStatus): string {
     return this.statusLabelClasses[status];
   }
@@ -1157,5 +1237,42 @@ export class MeetingRegistrantsDisplayComponent {
   private unacknowledgedConfirmedRegistrants(rows = this.confirmedRegistrants()): MeetingRegistrant[] {
     const known = this.acknowledgedConfirmedRegistrants();
     return rows.filter((row) => !known.includes(row) && (!row.uid || row.uid.startsWith('optimistic-') || !known.some((saved) => saved.uid === row.uid)));
+  }
+
+  /**
+   * Keeps the bulk bar lined up with this list while guests are selected. The bar is fixed to the bottom of the
+   * viewport, so it stays in reach and overlays the rows however far the list scrolls.
+   */
+  private watchBulkBarFrame(): void {
+    afterRenderEffect((onCleanup) => {
+      if (!this.selectedGuestUids().size || typeof ResizeObserver === 'undefined') return;
+      const host = this.host.nativeElement;
+      const measure = (): void => {
+        const rect = host.getBoundingClientRect();
+        this.bulkBarFrame.set({ left: rect.left - this.fixedOriginLeft(host), width: rect.width });
+      };
+      const observer = new ResizeObserver(measure);
+      observer.observe(host);
+      window.addEventListener('resize', measure);
+      measure();
+      onCleanup(() => {
+        observer.disconnect();
+        window.removeEventListener('resize', measure);
+      });
+    });
+  }
+
+  /**
+   * The left edge `position: fixed` is measured from. A transformed ancestor (PrimeNG's drawer) becomes the containing
+   * block instead of the viewport, so the bar's offset is taken from it.
+   */
+  private fixedOriginLeft(host: HTMLElement): number {
+    for (let el = host.parentElement; el; el = el.parentElement) {
+      const style = getComputedStyle(el);
+      if (style.transform !== 'none' || style.filter !== 'none' || style.perspective !== 'none' || style.contain.includes('paint')) {
+        return el.getBoundingClientRect().left;
+      }
+    }
+    return 0;
   }
 }

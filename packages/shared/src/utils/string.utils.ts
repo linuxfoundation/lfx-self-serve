@@ -206,6 +206,16 @@ export function codePointLength(value: string): number {
 }
 
 /**
+ * Count the UTF-8 bytes in a string (like Go's `len(s)`), so an accented letter counts two and an
+ * emoji four. Works in the browser and in Node.
+ * @param value - The string to measure
+ * @returns The number of UTF-8 bytes
+ */
+export function utf8ByteLength(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
+
+/**
  * Mirror of the CLA backend's `utils.SanitizePlainText` for free-text a user sends upstream:
  * CR and CRLF become LF, other control characters are dropped, and the result is trimmed.
  * Validate the sanitized value, because the producer validates what it stores, not what was

@@ -52,6 +52,7 @@ import type {
   CreativeAssetQueueItemStatus,
   CreativeAssetQueueStatusView,
   GoogleBriefAudienceApproach,
+  GoogleBriefFillSitelinkPage,
   GoogleCreativeEitherOrRule,
   GoogleCreativeFieldOption,
   GoogleCreativeFieldSpec,
@@ -435,6 +436,19 @@ export const CAMPAIGN_BUDGET_DEFAULTS = {
   searchBudgetPct: 70,
   displayBudgetPct: 30,
 } as const;
+
+/**
+ * Each platform's short name, as a sentence or a table row names it ("Not reported by LinkedIn", the budget across
+ * channels in #6869). Separate from the picker's labels ("LinkedIn Ads").
+ */
+export const CAMPAIGN_PLATFORM_SHORT_NAMES: Readonly<Record<CampaignPlatform, string>> = {
+  'google-ads': 'Google Ads',
+  'microsoft-ads': 'Microsoft Advertising',
+  'linkedin-ads': 'LinkedIn',
+  'meta-ads': 'Meta',
+  'reddit-ads': 'Reddit',
+  'twitter-ads': 'X',
+};
 
 export const VALID_CAMPAIGN_STATUSES: ReadonlySet<CampaignStatus> = new Set<CampaignStatus>(['enabled', 'paused', 'removed', 'limited', 'draft']);
 
@@ -1079,6 +1093,14 @@ export const LINKEDIN_CONVERSIONS_ACCESS_UNAVAILABLE_MESSAGE = 'Your access to L
 /** What the objective picker says while the ad account's conversion rules load (#5764 row 4). */
 export const LINKEDIN_CONVERSIONS_LOADING_MESSAGE = 'Loading LinkedIn conversion rules…';
 
+/** What Create says while an events brief's LinkedIn objective waits on the ad account's conversion rules (#6881). */
+export const LINKEDIN_EVENT_OBJECTIVE_PENDING_MESSAGE =
+  "LinkedIn Ads: the ad account's conversion rules are still loading, to set this event campaign's objective. Wait, or choose an objective.";
+
+/** What Create says while an events brief's LinkedIn objective waits on the conversions capability read (#6881). */
+export const LINKEDIN_EVENT_OBJECTIVE_CAPABILITY_PENDING_MESSAGE =
+  'LinkedIn Ads: still checking whether this event campaign can optimize for website conversions. Wait a moment.';
+
 /** What it says when the conversion rule read failed another way than the coded 403 or 503. */
 export const LINKEDIN_CONVERSIONS_FAILED_MESSAGE = "LinkedIn conversion rules didn't load. Try again.";
 
@@ -1585,6 +1607,12 @@ export const META_CALL_TO_ACTIONS = [
   'CONTACT_US',
 ] as const;
 export const META_CONVERSION_EVENTS = ['PURCHASE', 'COMPLETE_REGISTRATION', 'LEAD', 'SUBMIT_APPLICATION', 'SUBSCRIBE'] as const;
+
+/**
+ * The conversion event a switch to `conversions` starts on (#6879). Event registration is usually free, so an event
+ * campaign optimizes toward the registration, not campaign-service's absent-value default of PURCHASE.
+ */
+export const META_EVENT_CONVERSION_EVENT: (typeof META_CONVERSION_EVENTS)[number] = 'COMPLETE_REGISTRATION';
 /** LANDING_PAGE_VIEWS is refused with manual bidding, which campaign-service creates as a link-click bid cap. */
 export const META_OPTIMIZATION_GOALS = ['LINK_CLICKS', 'LANDING_PAGE_VIEWS'] as const;
 export const META_AD_OPTION_FIELDS: readonly MetaAdOptionField[] = [
@@ -2523,6 +2551,83 @@ export const GOOGLE_GEO_REGION: Readonly<Record<string, string>> = {
 export const GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST: readonly string[] = ['IN', 'CN'];
 
 /**
+ * The region of each country a LinkedIn, Meta or Reddit brief may suggest, for the venue-region rule on those platforms
+ * (#6861, Google Ads reviewer B4). {@link GOOGLE_GEO_REGION} plus the countries those platforms target that Google's
+ * curated list leaves out, so a Portugal or Malaysia venue is held to its region too. A country missing here is kept
+ * only for an event held there.
+ */
+export const BRIEF_GEO_REGION: Readonly<Record<string, string>> = {
+  ...GOOGLE_GEO_REGION,
+  PT: 'europe',
+  GR: 'europe',
+  HU: 'europe',
+  RO: 'europe',
+  BG: 'europe',
+  HR: 'europe',
+  SI: 'europe',
+  SK: 'europe',
+  LT: 'europe',
+  LV: 'europe',
+  EE: 'europe',
+  LU: 'europe',
+  IS: 'europe',
+  MT: 'europe',
+  CY: 'europe',
+  RS: 'europe',
+  UA: 'europe',
+  MY: 'east-asia-pacific',
+  TH: 'east-asia-pacific',
+  ID: 'east-asia-pacific',
+  PH: 'east-asia-pacific',
+  VN: 'east-asia-pacific',
+  AR: 'south-america',
+  CL: 'south-america',
+  CO: 'south-america',
+  PE: 'south-america',
+  UY: 'south-america',
+  CR: 'north-america',
+  PA: 'north-america',
+  AE: 'middle-east',
+  SA: 'middle-east',
+  QA: 'middle-east',
+  TR: 'middle-east',
+  JO: 'middle-east',
+  ZA: 'africa',
+  NG: 'africa',
+  KE: 'africa',
+  EG: 'africa',
+  MA: 'africa',
+  GH: 'africa',
+  PK: 'south-asia',
+  BD: 'south-asia',
+  LK: 'south-asia',
+};
+
+/**
+ * Country names a model writes that are not {@link COUNTRIES} labels, mapped to their ISO code (#6861): LinkedIn's own
+ * spellings ("Hong Kong", "USA", `LINKEDIN_GEO_RESOLVE_MAP`) and other common short forms. Keys are lower case.
+ */
+export const BRIEF_GEO_NAME_ALIASES: Readonly<Record<string, string>> = {
+  usa: 'US',
+  'united states of america': 'US',
+  us: 'US',
+  uk: 'GB',
+  'great britain': 'GB',
+  britain: 'GB',
+  england: 'GB',
+  'hong kong': 'HK',
+  korea: 'KR',
+  'republic of korea': 'KR',
+  czechia: 'CZ',
+  'czech republic': 'CZ',
+  holland: 'NL',
+  'the netherlands': 'NL',
+  vietnam: 'VN',
+  turkiye: 'TR',
+  uae: 'AE',
+};
+
+/**
  * Segment types a brief never recommends (#6734, Google Ads reviewer B8): Google retired similar audiences
  * (lookalikes) in 2023, so a segment naming one cannot be built. The words may be joined by spaces, an ASCII
  * hyphen or a Unicode hyphen or dash ("Look alike", "Look‑alike", "Similar-audiences"), or not at all.
@@ -3146,6 +3251,46 @@ export const GOOGLE_ADS_SEARCH_AD_PATH_REFUSED_CHARACTERS = '/?#&=';
 export const GOOGLE_SEARCH_AD_GROUP_NAME = 'Main';
 
 /**
+ * The theme labels of a Search campaign whose keywords are split by theme (#6872): keywords that name
+ * the event, and the topic keywords. Appended to the composed ad group name, as `Main` is, and distinct
+ * from each other, as campaign-service requires.
+ */
+export const GOOGLE_SEARCH_EVENT_AD_GROUP_NAME = 'Event';
+export const GOOGLE_SEARCH_TOPICS_AD_GROUP_NAME = 'Topics';
+
+/**
+ * Words that place or date an event edition rather than name the event (#6872), dropped from the end of
+ * each part of the event's name before its keywords are matched: "KubeCon + CloudNativeCon Europe" is
+ * named by "kubecon" and "cloudnativecon", "Open Source Summit North America" by "open source summit".
+ */
+export const GOOGLE_SEARCH_EVENT_NAME_PLACE_WORDS: ReadonlySet<string> = new Set([
+  'africa',
+  'america',
+  'apac',
+  'asia',
+  'australia',
+  'china',
+  'east',
+  'emea',
+  'eu',
+  'europe',
+  'hong',
+  'india',
+  'japan',
+  'kong',
+  'korea',
+  'latam',
+  'latin',
+  'middle',
+  'na',
+  'north',
+  'pacific',
+  'singapore',
+  'south',
+  'virtual',
+]);
+
+/**
  * The age ranges accepted on a campaign-level exclusion, mapped to Google's `AgeRangeType` enum
  * (`campaign_criteria.go`'s `ageRangeTypes`).
  *
@@ -3667,6 +3812,29 @@ export const GOOGLE_BRIEF_OFF_GOAL_SITELINK_PATH =
   /(?:^|[/_.#-])(?:sponsor(?:s|ing|ships?)?(?![-_]hosted)|cfp|call[-_]?for[-_]?(?:papers|proposals|speakers|talks)|submit[-_]?a[-_]?talk|(?:speaker|talk)[-_]?submissions?|volunteer(?:s|ing)?)(?:$|[/_.-])/i;
 
 /**
+ * Attendee pages a brief fills sitelinks from when the extracted page keys give fewer than six (#6835, Google Ads
+ * reviewer B7), in the order they are tried, each with the fixed label it is given. A path is matched below the event
+ * page's own path, so `program/schedule` is `/kubecon-cloudnativecon-europe/program/schedule/` on a site that hosts
+ * many events. The paths are the ones LF event sites use: on 8 Dec 2026 KubeCon EU linked `program/schedule-at-a-glance`,
+ * `attend/scholarships-travel-funding`, `attend/convince-your-boss` and `attend/visa-request`, and KubeCon NA linked
+ * `program/keynote-speakers`, `program/explore-the-tracks` and `attend/see-whos-attending`. Only a link the page
+ * really carries is ever used, so an entry a site does not have simply fills nothing. Labels are well inside
+ * {@link GOOGLE_ADS_MAX_SITELINK_TEXT_RUNES}.
+ */
+export const GOOGLE_BRIEF_FILL_SITELINK_PAGES: readonly GoogleBriefFillSitelinkPage[] = [
+  { path: /^program\/schedule(?:-at-a-glance)?$/i, text: 'View the Schedule' },
+  { path: /^program\/keynote-speakers$/i, text: 'Keynote Speakers' },
+  { path: /^program\/(?:explore-the-)?tracks$/i, text: 'Explore the Tracks' },
+  { path: /^attend\/venue-travel$/i, text: 'Venue & Travel' },
+  { path: /^attend\/faq$/i, text: 'Event FAQ' },
+  { path: /^co-located-events(?:\/about-co-located-events)?$/i, text: 'Co-located Events' },
+  { path: /^attend\/scholarships(?:-travel-funding)?$/i, text: 'Scholarships & Funding' },
+  { path: /^attend\/convince-your-boss$/i, text: 'Convince Your Boss' },
+  { path: /^attend\/see-whos-attending$/i, text: 'Who Attends' },
+  { path: /^attend\/visa-request$/i, text: 'Visa Letters' },
+];
+
+/**
  * Upstream's per-sitelink link-text bound (`assets.go`'s `maxSitelinkTextRunes`), in RUNES.
  *
  * Count it with the spread (`[...text].length`), never `.length` — see
@@ -3685,7 +3853,7 @@ export const GOOGLE_ADS_MAX_SITELINK_DESCRIPTION_RUNES = 35;
  * Upstream's byte bound on a final URL (`adgroup_ad.go`'s `maxFinalURLBytes`).
  *
  * BYTES, not runes and not UTF-16 units: upstream measures `len(finalURL)` on a Go string, which is
- * its UTF-8 byte length. Mirror it with `new TextEncoder().encode(url).length`.
+ * its UTF-8 byte length. Mirror it with `utf8ByteLength(url)` from `string.utils`.
  *
  * It is also measured on the TAGGED url — upstream appends `utm_source`, `utm_medium` and,
  * when absent, `utm_campaign` and `utm_content` before checking. A guard here therefore cannot be
@@ -3897,6 +4065,13 @@ export const LINKEDIN_MIN_DAILY_BUDGET_USD = 10;
 export const LINKEDIN_MIN_LIFETIME_BUDGET_USD = 100;
 
 /**
+ * How far campaign-service moves a LinkedIn start that has already begun into the future (`startTimeBuffer` in
+ * lfx-v2-campaign-service `internal/platform/linkedin/config.go`), which decides the first day of the flight its
+ * budget floor counts (#6880).
+ */
+export const LINKEDIN_START_TIME_BUFFER_MS = 10 * 60 * 1000;
+
+/**
  * The officially assigned ISO 3166-1 alpha-2 codes, derived from `COUNTRIES`.
  *
  * A Set rather than a repeated `.some()` scan: `normalizeGeoTargets` runs per code per keystroke
@@ -4011,6 +4186,36 @@ export const VALID_CAMPAIGN_TOGGLE_STATUSES: ReadonlySet<CampaignToggleStatus> =
 
 /** Valid `budgetType` values for the campaign budget change endpoint (campaign-service's `budget_type` enum). */
 export const VALID_CAMPAIGN_BUDGET_TYPES: ReadonlySet<CampaignBudgetType> = new Set<CampaignBudgetType>(['daily', 'lifetime']);
+
+/**
+ * The run states campaign-service's status toggle writes on a campaign (`CampaignRunActive`/`CampaignRunPaused`), as the
+ * Implement tab's reused-campaign note words them (#6833). The provisioning states (`created` and the rest) are not
+ * here, because they say nothing about whether the campaign delivers.
+ */
+export const CAMPAIGN_REUSED_RUN_STATE_WORDS: Readonly<Record<string, string>> = { active: 'running', paused: 'paused' };
+
+/**
+ * The statuses an ad platform reports for a campaign it found by name and kept (LinkedIn's, lower-cased,
+ * lfx-v2-campaign-service#722), as the reused-campaign note words them. Wider than
+ * {@link CAMPAIGN_REUSED_RUN_STATE_WORDS}: a draft or ended campaign is the likeliest leftover to be found, and the ads
+ * just added to it will not run, so the note says so. Archived and deleted campaigns are never found.
+ */
+export const CAMPAIGN_REUSED_PLATFORM_STATUS_WORDS: Readonly<Record<string, string>> = {
+  active: 'running',
+  paused: 'paused',
+  draft: 'a draft and not running',
+  completed: 'completed and no longer running',
+  canceled: 'cancelled and not running',
+};
+
+/** The budget pacings campaign-service records, as the Implement tab's reused-campaign note words them (#6833). */
+export const CAMPAIGN_REUSED_BUDGET_PACING_WORDS: Readonly<Record<CampaignBudgetType, string>> = { daily: 'a day', lifetime: 'in total' };
+
+/**
+ * Platforms whose recorded `budget_amount` is in USD rather than the ad account's own currency
+ * (campaign-service `design/brief.go`, `budget_amount`): LinkedIn and Reddit budget in USD.
+ */
+export const CAMPAIGN_REUSED_USD_BUDGET_PLATFORMS: ReadonlySet<string> = new Set(['linkedin-ads', 'reddit-ads']);
 
 /**
  * An etag the BFF can send as `If-Match`: visible ASCII only, which keeps `"3"` and `W/"3"` valid.
@@ -4639,6 +4844,15 @@ export const DEFAULT_REDDIT_CALL_TO_ACTION = 'Learn More';
  */
 export const MAX_REDDIT_HEADLINE_LENGTH = 300;
 
+/** The longest body the brief generator writes for a Reddit promoted post: the prompt asks for 500 characters or fewer, and the BFF cuts at it. */
+export const REDDIT_GENERATED_BODY_MAX_CHARS = 500;
+
+/**
+ * The fewest LinkedIn, Meta or Reddit variants a generated brief keeps (#6860). Each platform's ad runs with one, so a
+ * variant whose copy reads badly (cut mid-sentence, a date taken out) is dropped while a better one remains.
+ */
+export const SOCIAL_AD_MIN_VARIANTS = 1;
+
 /**
  * The image types a creative-asset upload accepts — campaign-service's `upload-creative-asset`
  * `content_type` enum (`design/brief.go`), which re-sniffs the bytes and refuses anything else.
@@ -4682,6 +4896,12 @@ export const CREATIVE_ASSET_DOCUMENT_MIME_TYPE = 'application/pdf';
 
 /** Every type the creative-asset upload route parses: the images, the MP4 video and the PDF document. */
 export const CREATIVE_ASSET_UPLOAD_MIME_TYPES = [...CREATIVE_ASSET_MIME_TYPES, CREATIVE_ASSET_VIDEO_MIME_TYPE, CREATIVE_ASSET_DOCUMENT_MIME_TYPE] as const;
+
+/**
+ * What a creative asset is for (linuxfoundation/lfx-v2-campaign-service#717): campaign-service's asset plan keeps a
+ * `logo` in logo slots and an `image` out of them. Absent means unset: the asset is placed by shape alone, as before.
+ */
+export const CREATIVE_ASSET_ROLES = ['logo', 'image'] as const;
 
 /**
  * The largest video this app uploads as a creative asset, in bytes (30 MiB): campaign-service's own decoded ceiling for
@@ -5797,8 +6017,8 @@ export const CAMPAIGN_SURVEY_GENERIC_PAGE_SEGMENTS: ReadonlySet<string> = new Se
  * A brief is stored under the slug the generator writes (`eventDetails.slug`), which often adds the
  * event's year to the URL's last segment: the KubeCon Europe page `/kubecon-cloudnativecon-europe/`
  * is stored as `kubecon-cloudnativecon-europe-2027`. Before generating, the page knows only the
- * URL, so the lookup tries the bare segment, then the segment with each of the next
- * `CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD` years and this one, latest first (`briefSlugYearCandidates`).
+ * URL, so the lookup tries the bare segment, then the segment with this year and each of the next
+ * `CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD` years, nearest first (`briefSlugYearCandidates`).
  * Events are planned up to about two years out.
  */
 export const CAMPAIGN_BRIEF_SLUG_YEAR_LOOKAHEAD = 2;
@@ -6524,6 +6744,8 @@ export const GOOGLE_CUTOVER_ONLY_CREATE_FIELDS = [
   { field: 'path2', label: 'display path 2' },
   { field: 'additionalSearchAds', label: 'additional search ads' },
   { field: 'negativeKeywords', label: 'negative keywords' },
+  // The account's shared negative keyword lists (#6837), attached on the Search cascade alone.
+  { field: 'sharedNegativeKeywordLists', label: 'shared negative keyword lists' },
   // `false` asks for nothing (Google Search only), like an empty list: see `unservedGoogleCriteriaField`.
   { field: 'searchPartners', label: 'Search partners' },
   // Display placement exclusions (#462), judged in `validateDisplayTargeting`.
@@ -6702,6 +6924,13 @@ export const GOOGLE_ASSET_PLAN_SLOT_CONTROLS: Readonly<Record<(typeof GOOGLE_CHA
 };
 
 /**
+ * The Google image controls that hold a logo (#6839): the fields campaign-service's logo slots fill — Performance Max
+ * `LOGO` and `LANDSCAPE_LOGO`, Demand Gen and Display `logoImages`, Display `squareLogoImages`, Search
+ * `businessLogoImages` (`internal/platform/googleads/slot_catalog.go`). An upload into one is sent with role `logo`.
+ */
+export const GOOGLE_LOGO_SLOT_CONTROLS: readonly string[] = ['logoImages', 'landscapeLogoImages', 'squareLogoImages', 'businessLogoImages'];
+
+/**
  * The member `slot_key`s of each Google channel's cross-slot "any of" rule, keyed `platform/CHANNEL`
  * (#4833). campaign-service reports a shortfall on such a rule with no `slot_key` (it spans several
  * slots), so the slot grid needs the members to tell whether the form already satisfies it. Mirrors
@@ -6794,6 +7023,30 @@ export const GOOGLE_ADS_MAX_PLACEMENT_DOMAIN_BYTES = 253;
  * lists now go (linuxfoundation/lfx-v2-campaign-service#525).
  */
 export const GOOGLE_CHANNELS_WITH_AUDIENCE_SEGMENTS = ['search'] as const;
+
+/**
+ * The channels that attach shared negative keyword lists (#6837): Search alone. Upstream refuses a non-empty
+ * `sharedNegativeKeywordLists` on every other channel rather than dropping it
+ * (`internal/platform/googleads/shared_negative_lists.go` `validateSharedNegativeKeywordLists`).
+ */
+export const GOOGLE_CHANNELS_WITH_SHARED_NEGATIVE_KEYWORD_LISTS = ['search'] as const;
+
+/** Upstream's cap on the DISTINCT shared negative keyword lists one Search campaign attaches (`maxSharedNegativeKeywordLists`). */
+export const GOOGLE_ADS_MAX_SHARED_NEGATIVE_KEYWORD_LISTS = 20;
+
+/**
+ * The error `code` (HTTP 403) of a shared negative keyword list read refused because the caller does not hold
+ * `global_marketing_ops` on the project (#6837). The account is shared, so the read lists every foundation's lists.
+ */
+export const GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_CODE = 'GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED';
+/** The user-facing message of that refusal. */
+export const GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_MESSAGE =
+  "This Google Ads account's shared negative keyword lists can only be listed by the LF marketing team, because every foundation shares one Google Ads account.";
+/** The error `code` (HTTP 503) of that read when the caller's access could not be verified. Nothing was read. */
+export const GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_CODE = 'GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE';
+/** The user-facing message of that refusal. */
+export const GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_MESSAGE =
+  'Your access to the Google Ads shared negative keyword lists could not be verified. Try again in a few minutes.';
 
 /**
  * Upstream's own bound on a Google Ads audience segment list (`targeting.go`'s
@@ -7550,8 +7803,9 @@ export const GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_WIDTH = 60;
  * read from the catalogues the Implement tab validates against so the generator cannot ask for copy
  * the seed then drops. Demand Gen headlines are the IMAGE ad's 30 (#5384, campaign-service
  * `maxHeadlineWeight`): it is the only Demand Gen ad the brief seeds, and the video ad's 40 would hand
- * it headlines it cannot use. `shortDescription` is the one description every brief writes for
- * Performance Max's short slot (#5494).
+ * it headlines it cannot use. `shortDescription` is the width of the one description the prompt asks every brief to
+ * write for Performance Max's short slot (#5494); the BFF cuts a line back to whole sentences that fit when the model
+ * writes none, so a brief can still lack it (#6850).
  */
 export const GENERATED_GOOGLE_COPY_WIDTHS = {
   searchHeadline: CAMPAIGN_CHAR_LIMITS.searchHeadline,

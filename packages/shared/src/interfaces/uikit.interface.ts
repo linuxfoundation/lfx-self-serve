@@ -350,6 +350,8 @@ export interface UiToastConfig {
   actions?: UiToastAction[];
   /** Milliseconds before the toast dismisses itself. Defaults to 5000, 3000 for `dark`, 8000 with actions, and never for `error`. */
   duration?: number;
+  /** Keeps the toast out of Datadog Session Replay (`data-dd-privacy="mask"`). Set it when the text names people. */
+  mask?: boolean;
 }
 
 /** A toast in the stack, as `UiToastService` holds it. */
