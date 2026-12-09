@@ -155,6 +155,24 @@ describe('DocumentService.getCommitteeDocumentCount', () => {
     await expect(new DocumentService().getCommitteeDocumentCount(req, COMMITTEE_UID)).resolves.toBe(3);
   });
 
+  it('lists past meeting artifacts at the largest page size', async () => {
+    respond(() => ({ count: 0, has_more: false }));
+
+    await new DocumentService().getCommitteeDocumentCount(req, COMMITTEE_UID);
+
+    const listed = proxyRequestMock.mock.calls.filter((call) => call[2] === '/query/resources').map((call) => call[4] as Params);
+    expect(listed.every((params) => params['page_size'] === 1000)).toBe(true);
+  });
+
+  it('falls back to the plain count when listing an artifact type hits the pagination cap', async () => {
+    respond(() => ({ count: 2, has_more: false }));
+    fetchAllQueryResourcesMock.mockRejectedValue(new MicroserviceError('Query service pagination stopped: max_pages', 502, 'QUERY_SERVICE_PAGINATION_LIMIT'));
+
+    await expect(new DocumentService().getCommitteeDocumentCount(req, COMMITTEE_UID)).resolves.toBe(16);
+    const counted = proxyRequestMock.mock.calls.filter((call) => call[2] === '/query/resources/count').map((call) => (call[4] as Params)['type']);
+    expect(counted).toEqual(expect.arrayContaining(ARTIFACT_TYPES));
+  });
+
   it('throws when a source fails, so a partial total is never presented as exact', async () => {
     respond(
       () => ({ count: 1, has_more: false }),

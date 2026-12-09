@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { QUERY_SERVICE_FILTERS_OR_BATCH_SIZE } from '@lfx-one/shared/constants';
+import { QUERY_SERVICE_FILTERS_OR_BATCH_SIZE, QUERY_SERVICE_MAX_PAGE_SIZE } from '@lfx-one/shared/constants';
 import {
   CommitteeLinkQueryResult,
   GroupsIOArtifactQueryResult,
@@ -21,6 +21,7 @@ import {
 import { isPastMeetingArtifactDeleted } from '@lfx-one/shared/utils/past-meeting-artifact.utils';
 import { Request } from 'express';
 
+import { MicroserviceError } from '../errors';
 import { fetchAllQueryResources, isUnsatisfiableFilterError } from '../helpers/query-service.helper';
 import { getEffectiveEmail } from '../utils/auth-helper';
 import { CommitteeService } from './committee.service';
@@ -223,19 +224,30 @@ export class DocumentService {
     return count;
   }
 
-  /** Counts a past meeting artifact type under `parent`, leaving out the ones an organizer deleted. */
+  /**
+   * Counts a past meeting artifact type under `parent`, leaving out the ones an organizer deleted. Pages are fetched
+   * at the query service's largest size, so a committee's artifacts usually take one request. If even that hits the
+   * pagination cap, the plain count is used instead (it includes deleted ones), so the badge stays rather than vanishing.
+   */
   private async countLivePastMeetingArtifacts(req: Request, type: string, parent: string): Promise<number> {
-    const resources = await fetchAllQueryResources<PastMeetingArtifactTombstone>(
-      req,
-      (pageToken) =>
-        this.microserviceProxy.proxyRequest<QueryServiceResponse<PastMeetingArtifactTombstone>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-          type,
-          parent,
-          ...(pageToken && { page_token: pageToken }),
-        }),
-      { failOnPartial: true }
-    );
-    return resources.filter((resource) => !isPastMeetingArtifactDeleted(resource)).length;
+    try {
+      const resources = await fetchAllQueryResources<PastMeetingArtifactTombstone>(
+        req,
+        (pageToken) =>
+          this.microserviceProxy.proxyRequest<QueryServiceResponse<PastMeetingArtifactTombstone>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+            type,
+            parent,
+            page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
+            ...(pageToken && { page_token: pageToken }),
+          }),
+        { failOnPartial: true }
+      );
+      return resources.filter((resource) => !isPastMeetingArtifactDeleted(resource)).length;
+    } catch (err) {
+      if (!(err instanceof MicroserviceError && err.code === 'QUERY_SERVICE_PAGINATION_LIMIT')) throw err;
+      logger.debug(req, 'get_committee_document_count', 'Too many artifacts to list, counting them with deleted ones included', { type, parent });
+      return this.countQueryResources(req, { type, parent });
+    }
   }
 
   // ─── Committee / Group Documents ────────────────────────────────────────────
