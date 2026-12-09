@@ -907,7 +907,7 @@ export class OrgSelectorComponent {
   }
 
   private initSearchRollUpRows(): OrgRollUpSelectorRow[] {
-    if (!this.searchActive() || !this.accountContextService.rollUpEnabled()) {
+    if (!this.searchActive()) {
       return [];
     }
     const selectedRootUid = this.accountContextService.selectedRollUpRootUid();

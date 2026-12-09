@@ -12,6 +12,7 @@ import {
   ORG_CODE_CONTRIBUTIONS_DEFINITION,
   ORG_COMMITS_DEFINITION,
   ORG_MAIN_BRANCH_COMMITS_DEFINITION,
+  ORG_ALL_EMPLOYEE_UNCLASSIFIED_ROW_NOTE,
   ORG_ALL_EMPLOYEES_EMPTY,
   ORG_ALL_EMPLOYEES_ROLL_UP_EMPTY,
   ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE,
@@ -1013,6 +1014,62 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
 
       component.toggleRow({ personKey: 'lfid-1', organization: ACME, sources: ['snowflake'] });
       expect(component.expansion()).toEqual({ [`${ACME_LABS.accountId}:lfid-1`]: true });
+    });
+
+    it('cuts long names, titles and companies to a fixed width, with the full text in a tooltip', async () => {
+      const title = 'Principal Open Source Program Office Strategy and Community Engineering Lead';
+      getFormerEmployees.mockImplementation(() => of(response([], 0, ROLL_UP)));
+      await mount('browser');
+      snowflake$.next(response([row('lfid-1', 'Ada Augusta King, Countess of Lovelace', { organization: ACME_LABS, title })], 1, ROLL_UP));
+      snowflake$.complete();
+      await settle();
+
+      const rowKey = `${ACME_LABS.accountId}:lfid-1`;
+      const nameButton = fixture.debugElement.query(By.css(`[data-testid="org-people-all-employees-row-${rowKey}-name"]`));
+      const [nameText, titleText] = nameButton.queryAll(By.css('span.truncate'));
+      const company = fixture.debugElement.query(By.css(`[data-testid="org-people-all-employees-row-${rowKey}-company"] span`));
+
+      expect(nameButton.nativeElement.classList).toContain('max-w-64');
+      expect(nameText.injector.get(Tooltip).content).toBe('Ada Augusta King, Countess of Lovelace');
+      expect(titleText.injector.get(Tooltip).content).toBe(title);
+      expect(company.nativeElement.classList).toContain('truncate');
+      expect(company.nativeElement.classList).toContain('max-w-48');
+      expect(company.injector.get(Tooltip).content).toBe(ACME_LABS.name);
+      expect(company.injector.get(Tooltip).tooltipEvent).toBe('both');
+      expect(company.nativeElement.getAttribute('tabindex')).toBe('0');
+    });
+
+    it('opens the full name and title on keyboard focus of the name, adding no tab stop, and the no-employment-record note on an unclassified row', async () => {
+      const title = 'Principal Open Source Program Office Strategy and Community Engineering Lead';
+      getFormerEmployees.mockImplementation(() =>
+        of(response([row('lfid-2', 'Grace Hopper', { organization: ACME, isUnclassified: true, commitsCount: 1 })], 0, ROLL_UP))
+      );
+      await mount('browser', '/?employment=all');
+      snowflake$.next(response([row('lfid-1', 'Ada Augusta King, Countess of Lovelace', { organization: ACME_LABS, title })], 1, ROLL_UP));
+      snowflake$.complete();
+      await settle();
+
+      const nameButton = (key: string) => fixture.debugElement.query(By.css(`[data-testid="org-people-all-employees-row-${key}-name"]`));
+      const classified = nameButton(`${ACME_LABS.accountId}:lfid-1`);
+      const unclassified = nameButton(`${ACME.accountId}:lfid-2`);
+
+      expect(classified.injector.get(Tooltip).content).toBe(`Ada Augusta King, Countess of Lovelace — ${title}`);
+      expect(classified.injector.get(Tooltip).tooltipEvent).toBe('focus');
+      expect(classified.injector.get(Tooltip).disabled).toBeFalsy();
+      expect(classified.nativeElement.hasAttribute('tabindex')).toBe(false);
+      expect(unclassified.injector.get(Tooltip).content).toBe(`Grace Hopper — ${ORG_ALL_EMPLOYEE_UNCLASSIFIED_ROW_NOTE}`);
+    });
+
+    it('adds no tab stop to a company cell with no company', async () => {
+      getFormerEmployees.mockImplementation(() => of(response([], 0, ROLL_UP)));
+      await mount('browser');
+      snowflake$.next(response([row('lfid-1', 'Ada Lovelace', { organization: undefined })], 1, ROLL_UP));
+      snowflake$.complete();
+      await settle();
+
+      const company = el().querySelector<HTMLElement>('[data-testid^="org-people-all-employees-row-"][data-testid$="-company"] span');
+      expect(company).not.toBeNull();
+      expect(company?.hasAttribute('tabindex')).toBe(false);
     });
 
     it("opens the person drawer under the row's own organization", async () => {
