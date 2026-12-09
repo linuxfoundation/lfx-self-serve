@@ -3131,7 +3131,7 @@ export class PlanningTabComponent implements OnInit {
         found$.pipe(
           switchMap((found) =>
             campaignBriefLookupKeepsLooking(found, currentYear)
-              ? lookup(candidate).pipe(map((next) => campaignBriefLookupPick(found, next, currentYear)))
+              ? lookup(candidate).pipe(map((next) => campaignBriefLookupPick(this.judgedAgain(found, now), next, currentYear)))
               : of(found)
           )
         ),
@@ -3326,6 +3326,14 @@ export class PlanningTabComponent implements OnInit {
       }
     }
     return this.skipOtherEdition(result, now);
+  }
+
+  /**
+   * A held answer judged again when the next key answers (#6885): an event picked while the later keys were asked
+   * names the edition now, so a held answer for another edition is a miss rather than an offer the pick has cleared.
+   */
+  private judgedAgain(found: CampaignBriefLookupHit, now: Date): CampaignBriefLookupHit {
+    return found.result === null ? found : { ...found, result: this.skipOtherEditionUnder(found.matchedSlug, found.result, now) };
   }
 
   /** The picked event's edition while its page is still the URL on the form, or `null` (#6851). */

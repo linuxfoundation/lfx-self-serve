@@ -480,6 +480,30 @@ describe('PlanningTabComponent brief read-back', () => {
       expect(savedBrief()?.eventDetails.slug).toBe(later);
     });
 
+    it('does not bring back a held answer for another edition once an event is picked mid-lookup (#6885)', async () => {
+      const thisYear = `kubecon-cloudnativecon-europe-${year}`;
+      const monthOnly = {
+        ...loaded(thisYear),
+        brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: thisYear, dates: `March ${year}` } },
+      } as CampaignBriefLoadResult;
+      const nextYear = new Subject<CampaignBriefLoadResult>();
+      const answers = new Map<string, Observable<CampaignBriefLoadResult>>([
+        [thisYear, of(monthOnly)],
+        [`kubecon-cloudnativecon-europe-${year + 1}`, nextYear.asObservable()],
+      ]);
+      campaignService.loadBrief.mockImplementation((slug: string) => answers.get(slug) ?? of(none));
+      const url = 'https://events.example.com/kubecon-cloudnativecon-europe/';
+      await typeEventUrl(url);
+
+      const picker = fixture.componentInstance as unknown as { onEventPicked(event: CampaignUpcomingEvent): void };
+      picker.onEventPicked({ id: '1', name: 'KubeCon Europe', url, startDate: `${year + 1}-03-15`, virtual: false });
+      nextYear.next(none);
+      nextYear.complete();
+      await fixture.whenStable();
+
+      expect(savedBrief()).toBeNull();
+    });
+
     it('reports a failed lookup as it is, without guessing further', async () => {
       campaignService.loadBrief.mockImplementation(() => throwError(() => new Error('upstream down')));
 
