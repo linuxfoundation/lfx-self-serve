@@ -42,6 +42,8 @@ Use the two menus at the top of the page:
 - **Monitor**: for **Paid Marketing**, each campaign's status, budget, spend, pacing, impressions, clicks, click-through rate and conversions, and keyword performance. For **Email**, **Survey & Report** and **Newsletter Campaigns**, **Sent**, **Delivered**, **Opens**, **Clicks**, **Bounces** and **Unsubscribes** for each email staged in HubSpot. A staged draft reports nothing until it is sent in HubSpot.
 - **Optimize**: action items, keywords that spend without converting, keywords with a low quality score, and Display and Demand Gen campaign performance.
 
+On **Implement**, if a saved draft holds a Meta Instagram account ID or EU DSA disclosures, **Create Campaign** waits while the page checks that it can send them, so they are not dropped. Where they cannot be sent, select **Clear** in the notice to create the campaign without them.
+
 If the page shows **You don't have access to campaigns for this foundation.**, your access to campaigns does not cover the foundation selected in the context picker.
 
 ## Related
