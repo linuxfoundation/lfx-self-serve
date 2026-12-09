@@ -5,11 +5,12 @@ import { HttpClient } from '@angular/common/http';
 import { signal, WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ORG_AFFILIATION_LOOKUP_TIMEOUT_MS } from '@lfx-one/shared/constants';
-import { OrgLensEmployerAffiliation } from '@lfx-one/shared/interfaces';
+import { OrgLensEmployerAffiliation, OrgLensLookupOutcome, OrgLensStaffCheck } from '@lfx-one/shared/interfaces';
 import { Observable, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, Mock, vi } from 'vitest';
 
 import { AccountContextService } from './account-context.service';
+import { OrgClaOnlyAccessService } from './org-cla-only-access.service';
 import { OrgLensEmployerAffiliationService } from './org-lens-employer-affiliation.service';
 import { OrgRoleGrantsService } from './org-role-grants.service';
 import { UserService } from './user.service';
@@ -19,6 +20,12 @@ interface Harness {
   loaded: WritableSignal<boolean>;
   isStaff: WritableSignal<boolean>;
   isContractor: WritableSignal<boolean>;
+  /** Spec 053 — `failed`/`partial` mean the grant sets are not an answer; the probe must stay idle. */
+  lookupOutcome: WritableSignal<OrgLensLookupOutcome>;
+  /** Spec 053 — `failed` settles the page on `staff-check-failed` before any employer answer is read. */
+  staffCheck: WritableSignal<OrgLensStaffCheck>;
+  /** M3 / #5845 — a failed CLA-manager or employee-view read leaves a grant-less caller on `could-not-load`. */
+  claLookupFailed: WritableSignal<boolean>;
   hasOrgSelectorAccess: WritableSignal<boolean>;
   get: Mock<(url: string) => Observable<OrgLensEmployerAffiliation>>;
   /** The in-flight request's subject, one per call. */
@@ -44,6 +51,12 @@ interface SetupOptions {
   grantsLoaded?: boolean;
   /** An LF contractor, whose page rule 5 settles before any employer answer is read. */
   contractor?: boolean;
+  /** Spec 053 — the grants lookup's own outcome; anything but `ok` is an outage for a grant-less caller. */
+  grantsOutcome?: OrgLensLookupOutcome;
+  /** Spec 053 — the staff check could not answer. */
+  staffCheckFailed?: boolean;
+  /** M3 / #5845 — the CLA-manager or employee-view read could not answer. */
+  claLookupFailed?: boolean;
 }
 
 function setup({
@@ -53,10 +66,16 @@ function setup({
   grantsLoaded = true,
   memberEmployer = false,
   contractor = false,
+  grantsOutcome = 'ok',
+  staffCheckFailed = false,
+  claLookupFailed = false,
 }: SetupOptions = {}): Harness {
   const loaded = signal(grantsLoaded);
   const isStaff = signal(staff);
   const isContractor = signal(contractor);
+  const lookupOutcome = signal<OrgLensLookupOutcome>(grantsOutcome);
+  const staffCheck = signal<OrgLensStaffCheck>(staffCheckFailed ? 'failed' : 'ok');
+  const claLookupFailedSignal = signal(claLookupFailed);
   const affiliatedToMember = signal(memberEmployer);
   const grantRefreshes: Subject<void>[] = [];
   const refreshGrants: Mock<(bypassCache?: boolean) => Observable<void>> = vi.fn(() => {
@@ -79,7 +98,11 @@ function setup({
   TestBed.configureTestingModule({
     providers: [
       { provide: HttpClient, useValue: { get } },
-      { provide: OrgRoleGrantsService, useValue: { loaded, isStaff, isContractor, affiliatedToMember, refresh: refreshGrants } },
+      {
+        provide: OrgRoleGrantsService,
+        useValue: { loaded, isStaff, isContractor, lookupOutcome, staffCheck, affiliatedToMember, refresh: refreshGrants },
+      },
+      { provide: OrgClaOnlyAccessService, useValue: { lookupFailed: claLookupFailedSignal } },
       { provide: AccountContextService, useValue: { hasOrgSelectorAccess } },
       { provide: UserService, useValue: { workExperienceRevision } },
     ],
@@ -90,6 +113,9 @@ function setup({
     loaded,
     isStaff,
     isContractor,
+    lookupOutcome,
+    staffCheck,
+    claLookupFailed: claLookupFailedSignal,
     hasOrgSelectorAccess,
     get,
     answers,
@@ -373,6 +399,32 @@ describe('OrgLensEmployerAffiliationService', () => {
     expect(h.get).not.toHaveBeenCalled();
 
     h.isContractor.set(false);
+    TestBed.tick();
+
+    expect(h.get).toHaveBeenCalledTimes(1);
+  });
+
+  // Copilot (PR #4319): `loaded()` is set on a transport failure too, so it is not on its own evidence
+  // that the caller holds nothing — rules 2-4 settle those pages on `could-not-load` or
+  // `staff-check-failed` whatever the employer answer is. Asking anyway spends a CDP round trip and a
+  // warehouse scan on wording nothing renders, and leaves the shared Retry busy on the probe.
+  it.each([
+    ['the grants lookup failed outright', { grantsOutcome: 'failed' as OrgLensLookupOutcome }],
+    ['the grant sets are only a lower bound', { grantsOutcome: 'partial' as OrgLensLookupOutcome }],
+    ['the staff check could not answer', { staffCheckFailed: true }],
+    ['the CLA-manager / employee-view read could not answer', { claLookupFailed: true }],
+  ])('never asks when %s', (_name, options) => {
+    const h = setup(options);
+
+    expect(h.get).not.toHaveBeenCalled();
+    expect(h.service.pending()).toBe(false);
+  });
+
+  it('asks once a failed grants lookup is retried and answers', () => {
+    const h = setup({ grantsOutcome: 'failed' });
+    expect(h.get).not.toHaveBeenCalled();
+
+    h.lookupOutcome.set('ok');
     TestBed.tick();
 
     expect(h.get).toHaveBeenCalledTimes(1);

@@ -9,6 +9,7 @@ import { AffiliationAnswer, AffiliationProbe, OrgLensEmployerAffiliation } from 
 import { catchError, distinctUntilChanged, filter, map, Observable, of, scan, startWith, switchMap, take, timeout } from 'rxjs';
 
 import { AccountContextService } from './account-context.service';
+import { OrgClaOnlyAccessService } from './org-cla-only-access.service';
 import { OrgRoleGrantsService } from './org-role-grants.service';
 import { UserService } from './user.service';
 
@@ -30,10 +31,27 @@ export class OrgLensEmployerAffiliationService {
   private readonly http = inject(HttpClient);
   private readonly accountContext = inject(AccountContextService);
   private readonly roleGrants = inject(OrgRoleGrantsService);
+  private readonly claOnlyAccess = inject(OrgClaOnlyAccessService);
   private readonly userService = inject(UserService);
 
   /** Bumped by {@link refresh} to re-ask the same question (the shared Retry). */
   private readonly refreshCount: WritableSignal<number> = signal(0);
+
+  /**
+   * The grants lookup actually answered, and the staff check with it. `loaded()` alone is not that: it
+   * is also set on a transport failure, where the grant sets are empty because nothing was read, not
+   * because the caller holds nothing.
+   *
+   * Mirrors `OrgLensEmptyStateService.classifyLookup(false)` for this population (which by construction
+   * holds nothing): rules 2-4 settle such a caller on `could-not-load` or `staff-check-failed` whatever
+   * the employer answer turns out to be, so asking spends a CDP round trip and a warehouse scan on
+   * wording nothing renders — and the shared Retry, which binds to `refreshing()`, would stay busy on
+   * that probe long after the roster half came back. The two must stay in step: an outcome that stops
+   * being an outage there belongs here too.
+   */
+  private readonly lookupAnswered: Signal<boolean> = computed(
+    () => this.roleGrants.lookupOutcome() === 'ok' && !this.claOnlyAccess.lookupFailed() && this.roleGrants.staffCheck() !== 'failed'
+  );
 
   /**
    * The caller is in the population this question is about: the grants lookup has answered, they are
@@ -46,7 +64,12 @@ export class OrgLensEmployerAffiliationService {
    * spend them again.
    */
   private readonly inPopulation: Signal<boolean> = computed(
-    () => this.roleGrants.loaded() && !this.roleGrants.isStaff() && !this.roleGrants.isContractor() && !this.accountContext.hasOrgSelectorAccess()
+    () =>
+      this.roleGrants.loaded() &&
+      this.lookupAnswered() &&
+      !this.roleGrants.isStaff() &&
+      !this.roleGrants.isContractor() &&
+      !this.accountContext.hasOrgSelectorAccess()
   );
 
   /**
