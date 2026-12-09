@@ -54,7 +54,7 @@ With **Lifetime budget** on, you can also set an optional **Daily cap (USD)**: t
 
 If the cap is under $10 or over the lifetime budget, a message appears under it and **Create** stays disabled with "LinkedIn Ads: fix the daily cap." Turning **Lifetime budget** off removes the cap.
 
-A campaign with a daily cap runs without its own end date in LinkedIn Campaign Manager. The event's campaign group stops it on the campaign's end date instead. If the event already has a campaign group that ends later than this campaign, or never ends, the create is refused.
+A campaign with a daily cap runs without its own end date in LinkedIn Campaign Manager. The brief's campaign group stops it on the campaign's end date instead. If the brief already has a campaign group that ends later than this campaign, or never ends, the create is refused.
 
 After the campaign is created, you can change its lifetime budget on the **Optimize** tab and the daily cap stays as it is. Keep **Budget pacing** on **Lifetime** there: switching a capped campaign to **Daily** is refused. A new lifetime budget below the daily cap is also refused; lower the cap first. To change the daily cap itself, use LinkedIn Campaign Manager.
 
@@ -90,7 +90,9 @@ The LinkedIn section starts with the locations the brief recommends. For an even
 
 A campaign needs at least one location. While the list is empty, **Create** stays disabled with "LinkedIn Ads: add at least one location."
 
-The campaign name includes a region taken from the first location. Only the United States, India, Japan, Singapore, South Korea, Australia, Taiwan, Hong Kong, Germany and the United Kingdom have their own region in the name. Any other first location is named "Global".
+The campaign name includes a region taken from the first location: NA, EMEA, APAC, India or LATAM. A city or state counts as the country it is in, so a Madrid event whose first location is Spain or Madrid is named EMEA. A first location that names no country, such as a metropolitan area or a whole region like "Europe", is named "Global".
+
+The campaign name also carries the event's year when the event name doesn't include one, for example "KubeCon Europe 2027", and each brief gets its own campaign group in LinkedIn Campaign Manager. So next year's campaign never reuses this year's.
 
 ## Edit a variant
 
