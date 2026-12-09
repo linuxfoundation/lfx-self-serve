@@ -63,4 +63,17 @@
       <span aria-hidden="true">Loading transcript…</span>
     </div>
   }
+
+  @if (canDelete) {
+    <ng-container modalActions>
+      <lfx-ui-button
+        class="mr-auto"
+        variant="danger-tertiary"
+        icon="fa-light fa-trash"
+        (click)="deleteArtifact()"
+        data-testid="meeting-transcript-dialog-delete"
+        >Delete transcript</lfx-ui-button
+      >
+    </ng-container>
+  }
 </lfx-ui-modal>

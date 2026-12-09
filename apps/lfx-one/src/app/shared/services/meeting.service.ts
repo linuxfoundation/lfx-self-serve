@@ -51,6 +51,7 @@ import {
   MeetingRsvp,
   PaginatedResponse,
   PastMeeting,
+  PastMeetingArtifactDeleteRequest,
   PastMeetingAttachment,
   PastMeetingParticipant,
   PastMeetingRecording,
@@ -867,6 +868,41 @@ export class MeetingService {
 
   public approvePastMeetingSummary(pastMeetingUid: string, summaryUid: string): Observable<PastMeetingSummary> {
     return this.updatePastMeetingSummary(pastMeetingUid, summaryUid, { approved: true });
+  }
+
+  /** Deletes a past meeting's recording; organizer only. Drops the cached recording so the next read shows the deletion. */
+  public deletePastMeetingRecording(pastMeetingUid: string): Observable<void> {
+    return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/recording`).pipe(
+      take(1),
+      tap(() => this.pastMeetingRecordingCache.delete(pastMeetingUid))
+    );
+  }
+
+  /** Deletes a past meeting's transcript; organizer only. */
+  public deletePastMeetingTranscript(pastMeetingUid: string): Observable<void> {
+    return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/transcript`).pipe(take(1));
+  }
+
+  /** Deletes a past meeting's AI summary; organizer only. */
+  public deletePastMeetingSummary(pastMeetingUid: string, summaryUid: string): Observable<void> {
+    return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/summary/${encodeURIComponent(summaryUid)}`).pipe(take(1));
+  }
+
+  /**
+   * Deletes a past meeting's recording, transcript or AI summary; organizer only.
+   * @description Fails without a request when an AI summary has no uid, rather than calling `…/summary/` with an empty segment.
+   */
+  public deletePastMeetingArtifact(request: PastMeetingArtifactDeleteRequest): Observable<void> {
+    switch (request.kind) {
+      case 'recording':
+        return this.deletePastMeetingRecording(request.pastMeetingUid);
+      case 'transcript':
+        return this.deletePastMeetingTranscript(request.pastMeetingUid);
+      case 'summary':
+        return request.summaryUid
+          ? this.deletePastMeetingSummary(request.pastMeetingUid, request.summaryUid)
+          : throwError(() => new Error('Missing summary uid'));
+    }
   }
 
   public addMeetingRegistrants(

@@ -197,6 +197,10 @@ vi.mock('@lfx-one/shared/utils', async () => {
   const projectStageUtils = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/project-stage.utils')>(
     '../../../../../packages/shared/src/utils/project-stage.utils'
   );
+  // The real isPastMeetingArtifactDeleted, so the documents listing test exercises the tombstone check itself.
+  const pastMeetingArtifactUtils = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/past-meeting-artifact.utils')>(
+    '../../../../../packages/shared/src/utils/past-meeting-artifact.utils'
+  );
   // The real keyword history bind helpers (#6559); the utils file imports only a constants file and types.
   const keywordHistoryUtils = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/campaign-keyword-history.utils')>(
     '../../../../../packages/shared/src/utils/campaign-keyword-history.utils'
@@ -205,6 +209,7 @@ vi.mock('@lfx-one/shared/utils', async () => {
     computeIsFoundation: actual.computeIsFoundation,
     keywordHistoryCampaignNamePattern: keywordHistoryUtils.keywordHistoryCampaignNamePattern,
     keywordHistoryStartDate: keywordHistoryUtils.keywordHistoryStartDate,
+    isPastMeetingArtifactDeleted: pastMeetingArtifactUtils.isPastMeetingArtifactDeleted,
     isPubliclyDiscoverableProject: projectStageUtils.isPubliclyDiscoverableProject,
     maskEmailForLogs: emailUtils.maskEmailForLogs,
     maskIdentifierForLogs: emailUtils.maskIdentifierForLogs,
@@ -3738,5 +3743,48 @@ describe('ProjectService.updateProjectDocument', () => {
     await expect(service.updateProjectDocument(req, 'project-1', 'doc-1', 'meeting' as never, { name: 'New' })).rejects.toMatchObject({ statusCode: 400 });
     expect(fetchWithETag).not.toHaveBeenCalled();
     expect(updateWithETag).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProjectService.getProjectDocuments — deleted meeting artifacts', () => {
+  const req = { bearerToken: 'user-token' } as unknown as Request;
+  const base = {
+    meeting_id: 'meeting-1',
+    meeting_and_occurrence_id: 'meeting-1-occ-1',
+    title: 'Weekly sync',
+    start_time: '2026-11-01T10:00:00Z',
+    created_at: '2026-11-01T10:00:00Z',
+  };
+  const tombstone = { deleted_at: '2026-12-09T12:00:00Z', deleted_by: { username: 'organizer' } };
+  const byType: Record<string, Record<string, unknown>[]> = {
+    v1_past_meeting_recording: [
+      { ...base, id: 'rec-live', sessions: [{ share_url: 'https://zoom.example/rec' }] },
+      { ...base, id: 'rec-deleted', recording_files: [], ...tombstone },
+    ],
+    v1_past_meeting_transcript: [
+      { ...base, id: 'tr-live', recording_files: [{ download_url: 'https://zoom.example/tr' }] },
+      { ...base, id: 'tr-deleted', ...tombstone },
+    ],
+    v1_past_meeting_summary: [
+      { ...base, id: 'sum-live', content: '# Notes', edited_content: '' },
+      { ...base, id: 'sum-deleted', content: '', edited_content: '', ...tombstone },
+    ],
+  };
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    proxyRequest.mockImplementation((_req: unknown, _svc: string, _path: string, _method: string, params?: Record<string, unknown>) =>
+      Promise.resolve({ resources: (byType[params?.['type'] as string] ?? []).map((data) => ({ type: params?.['type'], id: data['id'], data })) })
+    );
+  });
+
+  it('lists only the recordings, transcripts and summaries the organizer has not deleted', async () => {
+    const documents = await new ProjectService().getProjectDocuments(req, 'project-1');
+
+    expect(documents.map((document) => document.uid).filter((uid) => uid.startsWith('past_meeting_'))).toEqual([
+      'past_meeting_recording:rec-live',
+      'past_meeting_transcript:tr-live',
+      'past_meeting_summary:sum-live',
+    ]);
   });
 });

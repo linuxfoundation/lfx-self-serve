@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { QUERY_SERVICE_FILTERS_OR_BATCH_SIZE } from '@lfx-one/shared/constants';
+import { QUERY_SERVICE_FILTERS_OR_BATCH_SIZE, QUERY_SERVICE_MAX_PAGE_SIZE } from '@lfx-one/shared/constants';
 import {
   CommitteeLinkQueryResult,
   GroupsIOArtifactQueryResult,
@@ -10,6 +10,7 @@ import {
   MyCommittee,
   MyDocumentItem,
   MyDocumentSource,
+  PastMeetingArtifactTombstone,
   PastMeetingAttachment,
   PastMeetingRecordingQueryResult,
   PastMeetingSummaryQueryResult,
@@ -17,8 +18,10 @@ import {
   QueryServiceCountResponse,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
+import { isPastMeetingArtifactDeleted } from '@lfx-one/shared/utils/past-meeting-artifact.utils';
 import { Request } from 'express';
 
+import { MicroserviceError } from '../errors';
 import { fetchAllQueryResources, isUnsatisfiableFilterError } from '../helpers/query-service.helper';
 import { getEffectiveEmail } from '../utils/auth-helper';
 import { CommitteeService } from './committee.service';
@@ -170,48 +173,81 @@ export class DocumentService {
     logger.debug(req, 'get_committee_document_count', 'Counting committee documents', { committee_uid: committeeUid });
 
     const byTag = ['committee_link', 'committee_document', 'groupsio_artifact'].map((type) => ({ type, tags: `committee_uid:${committeeUid}` }));
-    const byParent = [
-      'v1_meeting_attachment',
-      'v1_past_meeting_attachment',
-      'v1_past_meeting_recording',
-      'v1_past_meeting_transcript',
-      'v1_past_meeting_summary',
-    ].map((type) => ({ type, parent: `committee:${committeeUid}` }));
+    const byParent = ['v1_meeting_attachment', 'v1_past_meeting_attachment'].map((type) => ({ type, parent: `committee:${committeeUid}` }));
+    // An organizer's delete leaves these in the index as tombstones, which the count endpoint can't leave out,
+    // so they are listed and counted without the deleted ones, matching what the Documents tab shows.
+    const artifactTypes = ['v1_past_meeting_recording', 'v1_past_meeting_transcript', 'v1_past_meeting_summary'];
 
-    const counts = await Promise.all(
-      [...byTag, ...byParent].map(async (params) => {
-        try {
-          const { count, has_more } = await this.microserviceProxy.proxyRequest<QueryServiceCountResponse>(
-            req,
-            'LFX_V2_SERVICE',
-            '/query/resources/count',
-            'GET',
-            params
-          );
-          if (has_more) {
-            throw new Error('Count is incomplete (has_more)');
-          }
-          return count;
-        } catch (err) {
-          if (isUnsatisfiableFilterError(err)) {
-            logger.debug(req, 'get_committee_document_count', 'Source filter is unsatisfiable, counting it as zero', {
-              committee_uid: committeeUid,
-              type: params.type,
-              error: err instanceof Error ? err.message : 'Unknown error',
-            });
-            return 0;
-          }
-          logger.warning(req, 'get_committee_document_count', 'Failed to count a document source, the total is unavailable', {
-            committee_uid: committeeUid,
-            type: params.type,
-            error: err instanceof Error ? err.message : 'Unknown error',
-          });
-          throw err;
-        }
-      })
-    );
+    const counts = await Promise.all([
+      ...[...byTag, ...byParent].map((params) => this.countDocumentSource(req, committeeUid, params.type, () => this.countQueryResources(req, params))),
+      ...artifactTypes.map((type) =>
+        this.countDocumentSource(req, committeeUid, type, () => this.countLivePastMeetingArtifacts(req, type, `committee:${committeeUid}`))
+      ),
+    ]);
 
     return counts.reduce((total, count) => total + count, 0);
+  }
+
+  /** Runs one source's count; an unsatisfiable filter counts as zero, any other failure fails the total. */
+  private async countDocumentSource(req: Request, committeeUid: string, type: string, count: () => Promise<number>): Promise<number> {
+    try {
+      return await count();
+    } catch (err) {
+      if (isUnsatisfiableFilterError(err)) {
+        logger.debug(req, 'get_committee_document_count', 'Source filter is unsatisfiable, counting it as zero', {
+          committee_uid: committeeUid,
+          type,
+          error: err instanceof Error ? err.message : 'Unknown error',
+        });
+        return 0;
+      }
+      logger.warning(req, 'get_committee_document_count', 'Failed to count a document source, the total is unavailable', {
+        committee_uid: committeeUid,
+        type,
+        error: err instanceof Error ? err.message : 'Unknown error',
+      });
+      throw err;
+    }
+  }
+
+  private async countQueryResources(req: Request, params: Record<string, string>): Promise<number> {
+    const { count, has_more } = await this.microserviceProxy.proxyRequest<QueryServiceCountResponse>(
+      req,
+      'LFX_V2_SERVICE',
+      '/query/resources/count',
+      'GET',
+      params
+    );
+    if (has_more) {
+      throw new Error('Count is incomplete (has_more)');
+    }
+    return count;
+  }
+
+  /**
+   * Counts a past meeting artifact type under `parent`, leaving out the ones an organizer deleted. Pages are fetched
+   * at the query service's largest size, so a committee's artifacts usually take one request. If even that hits the
+   * pagination cap, the plain count is used instead (it includes deleted ones), so the badge stays rather than vanishing.
+   */
+  private async countLivePastMeetingArtifacts(req: Request, type: string, parent: string): Promise<number> {
+    try {
+      const resources = await fetchAllQueryResources<PastMeetingArtifactTombstone>(
+        req,
+        (pageToken) =>
+          this.microserviceProxy.proxyRequest<QueryServiceResponse<PastMeetingArtifactTombstone>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+            type,
+            parent,
+            page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
+            ...(pageToken && { page_token: pageToken }),
+          }),
+        { failOnPartial: true }
+      );
+      return resources.filter((resource) => !isPastMeetingArtifactDeleted(resource)).length;
+    } catch (err) {
+      if (!(err instanceof MicroserviceError && err.code === 'QUERY_SERVICE_PAGINATION_LIMIT')) throw err;
+      logger.debug(req, 'get_committee_document_count', 'Too many artifacts to list, counting them with deleted ones included', { type, parent });
+      return this.countQueryResources(req, { type, parent });
+    }
   }
 
   // ─── Committee / Group Documents ────────────────────────────────────────────
@@ -619,23 +655,26 @@ export class DocumentService {
   }
 
   private mapPastMeetingRecordings(recordings: PastMeetingRecordingQueryResult[], meetingDetails: MeetingDetails): MyDocumentItem[] {
-    return recordings.map((r): MyDocumentItem => {
-      const meeting = meetingDetails.get(r.meeting_id);
-      const url = r.sessions?.[0]?.share_url ?? r.recording_files?.[0]?.play_url;
-      return {
-        id: `past_meeting_recording:${r.id}`,
-        name: r.title || 'Recording',
-        source: 'recording' as MyDocumentSource,
-        foundationName: '',
-        foundationUid: meeting?.project_uid || undefined,
-        groupOrMeetingName: meeting?.title || '',
-        groupOrMeetingUid: r.meeting_and_occurrence_id,
-        date: r.start_time || r.created_at,
-        url,
-        pastMeetingId: r.meeting_and_occurrence_id,
-        fileType: r.recording_files?.[0]?.file_type,
-      };
-    });
+    // An organizer's delete leaves a tombstone in the index; it is gone from Documents too.
+    return recordings
+      .filter((r) => !isPastMeetingArtifactDeleted(r))
+      .map((r): MyDocumentItem => {
+        const meeting = meetingDetails.get(r.meeting_id);
+        const url = r.sessions?.[0]?.share_url ?? r.recording_files?.[0]?.play_url;
+        return {
+          id: `past_meeting_recording:${r.id}`,
+          name: r.title || 'Recording',
+          source: 'recording' as MyDocumentSource,
+          foundationName: '',
+          foundationUid: meeting?.project_uid || undefined,
+          groupOrMeetingName: meeting?.title || '',
+          groupOrMeetingUid: r.meeting_and_occurrence_id,
+          date: r.start_time || r.created_at,
+          url,
+          pastMeetingId: r.meeting_and_occurrence_id,
+          fileType: r.recording_files?.[0]?.file_type,
+        };
+      });
   }
 
   // ─── Past Meeting Transcripts ────────────────────────────────────────────────
@@ -671,22 +710,25 @@ export class DocumentService {
   }
 
   private mapPastMeetingTranscripts(transcripts: PastMeetingTranscriptQueryResult[], meetingDetails: MeetingDetails): MyDocumentItem[] {
-    return transcripts.map((t): MyDocumentItem => {
-      const meeting = meetingDetails.get(t.meeting_id);
-      const url = t.sessions?.[0]?.share_url ?? t.recording_files?.[0]?.download_url;
-      return {
-        id: `past_meeting_transcript:${t.id}`,
-        name: t.title || 'Transcript',
-        source: 'transcript' as MyDocumentSource,
-        foundationName: '',
-        foundationUid: meeting?.project_uid || undefined,
-        groupOrMeetingName: meeting?.title || '',
-        groupOrMeetingUid: t.meeting_and_occurrence_id,
-        date: t.start_time || t.created_at,
-        url,
-        pastMeetingId: t.meeting_and_occurrence_id,
-      };
-    });
+    // An organizer's delete leaves a tombstone in the index; it is gone from Documents too.
+    return transcripts
+      .filter((t) => !isPastMeetingArtifactDeleted(t))
+      .map((t): MyDocumentItem => {
+        const meeting = meetingDetails.get(t.meeting_id);
+        const url = t.sessions?.[0]?.share_url ?? t.recording_files?.[0]?.download_url;
+        return {
+          id: `past_meeting_transcript:${t.id}`,
+          name: t.title || 'Transcript',
+          source: 'transcript' as MyDocumentSource,
+          foundationName: '',
+          foundationUid: meeting?.project_uid || undefined,
+          groupOrMeetingName: meeting?.title || '',
+          groupOrMeetingUid: t.meeting_and_occurrence_id,
+          date: t.start_time || t.created_at,
+          url,
+          pastMeetingId: t.meeting_and_occurrence_id,
+        };
+      });
   }
 
   // ─── Past Meeting Summaries ──────────────────────────────────────────────────
@@ -722,23 +764,26 @@ export class DocumentService {
   }
 
   private mapPastMeetingSummaries(summaries: PastMeetingSummaryQueryResult[], meetingDetails: MeetingDetails): MyDocumentItem[] {
-    return summaries.map((s): MyDocumentItem => {
-      const meeting = meetingDetails.get(s.meeting_id);
-      // edited_content is an empty string (not absent) for a summary nobody edited, so `??` would never fall back to content.
-      const summaryContent = s.edited_content || s.content;
-      return {
-        id: `past_meeting_summary:${s.id}`,
-        name: s.summary_title || s.zoom_meeting_topic || 'Meeting Summary',
-        source: 'summary' as MyDocumentSource,
-        foundationName: '',
-        foundationUid: meeting?.project_uid || undefined,
-        groupOrMeetingName: meeting?.title || '',
-        groupOrMeetingUid: s.meeting_and_occurrence_id,
-        date: s.summary_start_time || s.created_at,
-        pastMeetingId: s.meeting_and_occurrence_id,
-        summaryUid: s.id,
-        summaryContent,
-      };
-    });
+    // An organizer's delete leaves a tombstone in the index; it is gone from Documents too.
+    return summaries
+      .filter((s) => !isPastMeetingArtifactDeleted(s))
+      .map((s): MyDocumentItem => {
+        const meeting = meetingDetails.get(s.meeting_id);
+        // edited_content is an empty string (not absent) for a summary nobody edited, so `??` would never fall back to content.
+        const summaryContent = s.edited_content || s.content;
+        return {
+          id: `past_meeting_summary:${s.id}`,
+          name: s.summary_title || s.zoom_meeting_topic || 'Meeting Summary',
+          source: 'summary' as MyDocumentSource,
+          foundationName: '',
+          foundationUid: meeting?.project_uid || undefined,
+          groupOrMeetingName: meeting?.title || '',
+          groupOrMeetingUid: s.meeting_and_occurrence_id,
+          date: s.summary_start_time || s.created_at,
+          pastMeetingId: s.meeting_and_occurrence_id,
+          summaryUid: s.id,
+          summaryContent,
+        };
+      });
   }
 }

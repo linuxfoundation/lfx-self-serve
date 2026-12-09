@@ -132,6 +132,7 @@ describe('MeetingHomeRowComponent', () => {
           useValue: {
             lastMeeting: signal(null),
             approvedSummaries: signal(new Map()),
+            isArtifactDeleted: () => false,
             now: signal(new Date()),
             selfInviteOf: () => undefined,
             markSelfInvited,

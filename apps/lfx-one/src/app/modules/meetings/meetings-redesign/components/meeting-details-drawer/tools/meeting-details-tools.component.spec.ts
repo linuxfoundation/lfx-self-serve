@@ -466,11 +466,13 @@ describe('MeetingDetailsToolsComponent', () => {
       expect(openSummary).toHaveBeenCalledWith(expect.objectContaining({ key: 'synthetic-meeting-1762362000000' }), SUMMARY, expect.any(Function), {
         origin: 'drawer',
         showPending: true,
+        onDeleted: expect.any(Function),
       });
 
       await click('meeting-details-transcript');
       expect(openTranscript).toHaveBeenCalledWith('synthetic-meeting-1762362000000', expect.objectContaining({ meeting: expect.anything() }), {
         origin: 'drawer',
+        onDeleted: expect.any(Function),
       });
     });
 
@@ -478,7 +480,10 @@ describe('MeetingDetailsToolsComponent', () => {
       await render({}, 'ended');
 
       (find('meeting-details-recording')?.querySelector('[data-testid="ui-split-button-main"] button') as HTMLButtonElement).click();
-      (find('meeting-details-recording')?.querySelector(':scope > button') as HTMLButtonElement).click();
+      // The ellipsis half opens a menu holding Copy recording link.
+      (find('meeting-details-recording')?.querySelector('[data-testid="ui-split-button-chevron"]') as HTMLButtonElement).click();
+      await settle();
+      (document.querySelector('[data-testid="meeting-details-recording-copy"]') as HTMLElement).click();
       expect(openRecording).toHaveBeenCalledWith('https://zoom.example/rec');
       expect(copyRecordingLink).toHaveBeenCalledWith('https://zoom.example/rec');
     });

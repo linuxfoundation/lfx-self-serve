@@ -709,6 +709,10 @@ import {
   metaAdOptionsBlock,
   metaAdOptionsForCreate,
   metaAdOptionsAfterObjectiveChange,
+  metaEventClicksNote,
+  metaEventObjectiveSeed,
+  metaEventObjectiveSeedPendingFromDraft,
+  metaEventPixelOffered,
   metaAdOptionsRefusal,
   metaAdOptionsWithChoice,
   metaAdOptionsWithoutUnsupported,
@@ -776,6 +780,7 @@ import {
   metaImageUploadHoldsCreate,
   metaImageUploadStatusMessage,
   metaImageUrlWithheld,
+  metaInstagramDsaBlock,
   metaInstagramDsaFields,
   metaInstagramUserIdError,
   metaLeadFormDraftRefusal,
@@ -4552,6 +4557,32 @@ export class ImplementationTabComponent implements OnInit {
 
   /** Whether the pixel field applies at all — only `conversions` carries a promoted pixel object. */
   protected readonly metaRequiresPixel = computed(() => metaRequiresPixel(this.metaObjective()));
+  /**
+   * Whether an events brief may still seed its Meta objective (#6976): the operator has not chosen one. Set by
+   * `populateFromBrief`, restored from the draft (`metaEventObjectiveSeedPendingFromDraft`), saved with it, and cleared
+   * by an operator change of the objective or the conversion event.
+   */
+  private readonly metaEventObjectiveSeedPending = signal(false);
+  /** What decides an events brief's Meta objective (#6976): the brief, the conversion event capability and the pixel. */
+  private readonly metaEventObjectiveInput = computed(() => ({
+    programType: this.briefData()?.programType,
+    conversionEventEnabled: this.metaAdOptionsEnabled().conversionEvent,
+    pixelId: this.metaPixelId(),
+  }));
+  /**
+   * The pixel box shows under `conversions`, and on an events brief while the seed decides and this deployment sends
+   * the conversion event (#6976, `metaEventPixelOffered`), so a pixel can be entered under `traffic` and the campaign
+   * switch to conversions.
+   */
+  protected readonly metaPixelShown = computed(
+    () =>
+      this.metaRequiresPixel() ||
+      metaEventPixelOffered({ ...this.metaEventObjectiveInput(), seedPending: this.metaEventObjectiveSeedPending(), objective: this.metaObjective() })
+  );
+  /** The line saying an event campaign will optimize for clicks, and why (#6976), or `null`. */
+  protected readonly metaEventClicksNote = computed<string | null>(() =>
+    metaEventClicksNote({ ...this.metaEventObjectiveInput(), seedPending: this.metaEventObjectiveSeedPending(), objective: this.metaObjective() })
+  );
 
   /**
    * Whether at least one SELECTABLE placement is on.
@@ -4702,6 +4733,20 @@ export class ImplementationTabComponent implements OnInit {
     const draft = this.metaInstagramDsaDraft();
     return metaDsaFieldError(this.metaInstagramDsaAvailable(), draft.dsaPayor, draft.dsaBeneficiary, this.metaDsaCountries());
   });
+
+  /**
+   * Why Create is held for a restored Instagram id or EU DSA disclosure this deployment has not confirmed it
+   * sends, or `null` (#6986): {@link metaAdOptionsBlock}'s states, on the same capability read.
+   */
+  protected readonly metaInstagramDsaBlock = computed<CampaignBiddingCapabilityBlock | null>(() =>
+    metaInstagramDsaBlock({
+      draft: this.metaInstagramDsaDraft(),
+      usesInstagram: this.metaUsesInstagram(),
+      enabled: this.metaInstagramDsaEnabled(),
+      createCapabilityRead: this.createCapabilityRead(),
+      briefId: this.briefPersistence().briefId,
+    })
+  );
 
   /**
    * The three keys `submit` adds to `metaConfig`, or none. Off: nothing, so the create is exactly
@@ -5265,6 +5310,7 @@ export class ImplementationTabComponent implements OnInit {
           hasPlacement: this.metaHasPlacement(),
           pixelValid: this.metaPixelValid(),
           instagramDsaInvalid: !!(this.metaInstagramUserIdError() || this.metaDsaBeneficiaryError() || this.metaDsaPayorError()),
+          instagramDsaBlock: this.metaInstagramDsaBlock()?.message ?? null,
           audienceTargetingBlock: this.metaAudienceTargetingBlock()?.message ?? null,
           audienceTargetingError: this.metaAudienceTargetingError(),
           detailedTargetingBlock: this.metaDetailedTargetingBlock()?.message ?? null,
@@ -6235,6 +6281,16 @@ export class ImplementationTabComponent implements OnInit {
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((rules) => this.seedLinkedInEventObjective(rules));
+
+    // The Meta events objective seed (#6976) holds an untouched objective on conversions while a valid pixel is set and
+    // the conversion event is sent, and on traffic otherwise. Observed, like the seeds around it, since it writes signals;
+    // it emits again when the capability returns (a foundation switch clears the ad options), so the event is restored.
+    toObservable(computed(() => metaEventObjectiveSeed(this.metaObjective(), this.metaEventObjectiveInput(), this.metaEventObjectiveSeedPending())))
+      .pipe(
+        filter((objective): objective is MetaObjective => objective !== null),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((objective) => this.seedMetaEventObjective(objective));
 
     // The Events - Purchase seed (#6522) waits for the conversion-action list, which loads only once the section shows.
     // Observed through `toObservable` rather than an `effect()`, which this repo reserves for logging: the seed writes
@@ -7487,6 +7543,8 @@ export class ImplementationTabComponent implements OnInit {
   protected onMetaObjectiveChange(event: Event): void {
     // A choice made while the foundation is unknown wins over the draft still waiting for it (#6107).
     this.pendingMetaDraft = null;
+    // An objective the operator chooses is their answer, so the events seed (#6976) stands down.
+    this.metaEventObjectiveSeedPending.set(false);
     this.metaObjective.set((event.target as HTMLSelectElement).value as MetaObjective);
     // A conversion event or optimization goal the new objective does not take is cleared, not kept hidden (#5934),
     // and a switch to conversions starts on Complete registration rather than the unsent PURCHASE default (#6879).
@@ -7523,6 +7581,9 @@ export class ImplementationTabComponent implements OnInit {
   /** One Meta ad choice (#5934); the empty "Not set" option removes the key, so nothing is sent. */
   protected onMetaAdOptionChange(key: MetaAdOptionKey, value: string | null): void {
     this.pendingMetaDraft = null;
+    // A conversion event or optimization goal the operator chooses is their answer too (#6976): moving the objective
+    // would clear it, so the seed no longer does.
+    if (key === 'conversionEvent' || key === 'optimizationGoal') this.metaEventObjectiveSeedPending.set(false);
     this.metaAdOptions.update((options) => metaAdOptionsWithChoice(options, key, value));
     this.emitDraft();
   }
@@ -7576,6 +7637,15 @@ export class ImplementationTabComponent implements OnInit {
   protected clearUnsupportedMetaAdOptions(): void {
     this.metaAdOptions.update((options) => metaAdOptionsWithoutUnsupported(options, this.metaAdOptionsEnabled()));
     this.emitDraft();
+  }
+
+  /**
+   * Empties what an `unsupported` {@link metaInstagramDsaBlock} names, whose fields are hidden: the disclosures, and the
+   * Instagram id only while an Instagram placement is on (the block does not count it otherwise).
+   */
+  protected clearMetaInstagramDsa(): void {
+    // An emitting patch, so `metaInstagramDsaDraft` follows and the draft is saved.
+    this.metaInstagramDsaForm.patchValue({ dsaBeneficiary: '', dsaPayor: '', ...(this.metaUsesInstagram() ? { instagramUserId: '' } : {}) });
   }
 
   /** Back to Meta's defaults: the way past an `unsupported` {@link metaAudienceTargetingBlock}, whose section is hidden. */
@@ -11242,6 +11312,9 @@ export class ImplementationTabComponent implements OnInit {
     this.metaObjective.set(metaRestore.objective);
     if (metaRestore.placements !== undefined) this.metaPlacements.set(metaRestore.placements);
     if (metaRestore.pixelId !== undefined) this.metaPixelId.set(metaRestore.pixelId);
+    // Whether the Meta events objective seed (#6976) still decides, as the draft saved it; an older draft's objective is the operator's.
+    const metaSeedPending = metaEventObjectiveSeedPendingFromDraft(draft);
+    if (metaSeedPending !== null) this.metaEventObjectiveSeedPending.set(metaSeedPending);
     // ONE emitting patch: `metaInstagramDsaDraft` (what validation, `submit` and `emitDraft` read) follows this
     // group's `valueChanges`, so a silent write would leave the inputs showing the restored text while every check
     // still saw blanks (PR #4483 review). The emit cannot loop: `applyDraft` runs only while `seeding`.
@@ -11808,6 +11881,7 @@ export class ImplementationTabComponent implements OnInit {
       googleConversionActions: form.googleConversionActions,
       googleEventConversionSeedPending: this.googleEventConversionSeedPending(),
       linkedInEventObjectiveSeedPending: this.linkedInEventObjectiveSeedPending(),
+      metaEventObjectiveSeedPending: this.metaEventObjectiveSeedPending(),
       googleExcludedPlacements: form.googleExcludedPlacements,
       // Raw text, as the conversion actions are; held whatever the channel.
       googlePerformanceMaxSearchThemes: form.googlePerformanceMaxSearchThemes,
@@ -12181,6 +12255,9 @@ export class ImplementationTabComponent implements OnInit {
     // runs after this, so a saved draft still wins.
     this.linkedInEventObjectiveSeedPending.set(brief.programType === 'events');
     this.linkedInEventObjectiveSeededFor.set(null);
+    // An events brief's Meta objective follows the pixel and the conversion event capability (#6976). `applyDraft` runs
+    // after this, so a saved draft still wins.
+    this.metaEventObjectiveSeedPending.set(brief.programType === 'events');
 
     const metaSeed = metaBriefSeed(brief);
     if (metaSeed) {
@@ -16797,6 +16874,19 @@ export class ImplementationTabComponent implements OnInit {
     // The owner too: the same rule ids can come back for another owner key (the default account named explicitly).
     if (!linkedInObjectiveEditIsAnswer(current, seed.draft) && current.conversionsOwner === seed.draft.conversionsOwner) return;
     this.linkedInObjectiveDraft.set(seed.draft);
+    this.emitDraft();
+  }
+
+  /**
+   * Hold an events brief's untouched Meta objective where the seed puts it (#6976, `metaEventObjectiveSeed`), with the
+   * ad choices as an objective change leaves them: a switch to conversions starts on Complete registration (#6879).
+   * Re-applied on the same objective too, so a conversion event cleared by a foundation switch comes back.
+   */
+  private seedMetaEventObjective(objective: MetaObjective): void {
+    const options = metaAdOptionsAfterObjectiveChange(this.metaAdOptions(), objective, this.metaAdOptionsEnabled());
+    if (objective === this.metaObjective() && options.conversionEvent === this.metaAdOptions().conversionEvent) return;
+    this.metaObjective.set(objective);
+    this.metaAdOptions.set(options);
     this.emitDraft();
   }
 

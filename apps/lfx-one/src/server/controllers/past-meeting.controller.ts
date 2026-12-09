@@ -975,6 +975,76 @@ export class PastMeetingController {
   }
 
   /**
+   * DELETE /past-meetings/:uid/recording
+   * Authorization (organizer-only) is enforced by lfx-v2-meeting-service on the ITX endpoint.
+   */
+  public async deletePastMeetingRecording(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'delete_past_meeting_recording', { past_meeting_id: uid });
+
+    try {
+      if (!validateUidParameter(uid, req, next, { operation: 'delete_past_meeting_recording', service: 'past_meeting_controller' })) {
+        return;
+      }
+
+      await this.meetingService.deletePastMeetingRecording(req, uid);
+
+      logger.success(req, 'delete_past_meeting_recording', startTime, { past_meeting_id: uid });
+
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * DELETE /past-meetings/:uid/transcript
+   * Authorization (organizer-only) is enforced by lfx-v2-meeting-service on the ITX endpoint.
+   */
+  public async deletePastMeetingTranscript(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'delete_past_meeting_transcript', { past_meeting_id: uid });
+
+    try {
+      if (!validateUidParameter(uid, req, next, { operation: 'delete_past_meeting_transcript', service: 'past_meeting_controller' })) {
+        return;
+      }
+
+      await this.meetingService.deletePastMeetingTranscript(req, uid);
+
+      logger.success(req, 'delete_past_meeting_transcript', startTime, { past_meeting_id: uid });
+
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * DELETE /past-meetings/:uid/summary/:summaryUid
+   * Authorization (organizer-only) is enforced by lfx-v2-meeting-service on the ITX endpoint.
+   */
+  public async deletePastMeetingSummary(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid, summaryUid } = req.params;
+    const startTime = logger.startOperation(req, 'delete_past_meeting_summary', { past_meeting_id: uid, summary_uid: summaryUid });
+
+    try {
+      const validation = { operation: 'delete_past_meeting_summary', service: 'past_meeting_controller' };
+      if (!validateUidParameter(uid, req, next, validation) || !validateUidParameter(summaryUid, req, next, validation)) {
+        return;
+      }
+
+      await this.meetingService.deletePastMeetingSummary(req, uid, summaryUid);
+
+      logger.success(req, 'delete_past_meeting_summary', startTime, { past_meeting_id: uid, summary_uid: summaryUid });
+
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * DELETE /past-meetings/:uid/attachments/:attachmentId
    * Authorization (organizer-only) is enforced by lfx-v2-meeting-service on the ITX endpoint.
    */

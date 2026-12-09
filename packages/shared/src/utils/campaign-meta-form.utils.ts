@@ -11,11 +11,13 @@ import {
   normalizeGeoTargets,
 } from '../constants/campaign.constants';
 import type {
+  CampaignBiddingCapabilityBlock,
   CampaignBriefOutput,
   MetaBriefSeed,
   MetaBudgetFlight,
   MetaCampaignCreateRequest,
   MetaCreateRefusalInput,
+  MetaInstagramDsaBlockInput,
   MetaInstagramDsaInput,
   MetaObjective,
   MetaPlacement,
@@ -171,6 +173,34 @@ export function metaInstagramDsaFields(
 }
 
 /**
+ * Why Create is held for an Instagram account id or EU DSA disclosure the draft holds but this deployment has
+ * not confirmed it sends, or `null` (#6986): {@link metaInstagramDsaFields} sends none of them until an
+ * explicit yes, so a restored value would otherwise be dropped and Meta would create an ad it will not publish
+ * for Instagram placements or EU geos. The Instagram id counts only with an Instagram placement on, as it is
+ * sent only then. An explicit no (`unsupported`) offers Clear, since the fields are hidden; while the answer
+ * is out or failed, Create waits or offers Retry.
+ */
+export function metaInstagramDsaBlock(input: MetaInstagramDsaBlockInput): CampaignBiddingCapabilityBlock | null {
+  if (input.enabled === true) return null;
+  const { instagramUserId, dsaBeneficiary, dsaPayor } = input.draft;
+  const instagram = input.usesInstagram && instagramUserId.trim() !== '';
+  const dsa = dsaBeneficiary.trim() !== '' || dsaPayor.trim() !== '';
+  if (!instagram && !dsa) return null;
+  const labels = [instagram ? 'Instagram account' : null, dsa ? 'EU DSA disclosures' : null].filter((label) => label !== null).join(' and ');
+  const [object, subject] = dsa ? ['them', 'they are'] : ['it', 'it is'];
+  if (input.enabled === false) {
+    return { kind: 'unsupported', message: `This deployment cannot send the Meta ${labels} on this brief. Clear ${object} to create the campaign.` };
+  }
+  if (input.createCapabilityRead === 'pending') {
+    return { kind: 'pending', message: `Checking whether the Meta ${labels} can be sent. Create waits so ${subject} not dropped.` };
+  }
+  if (!input.briefId) {
+    return { kind: 'unsaved', message: `The Meta ${labels} can't be checked until this brief is saved. Save the brief.` };
+  }
+  return { kind: 'failed', message: `Could not confirm that the Meta ${labels} can be sent, so Create waits rather than dropping ${object}. Retry the check.` };
+}
+
+/**
  * Whether the restored `objective` is one the picker no longer offers (today only `leads` without lead
  * forms). The tab renders it as a disabled option so the screen and the payload agree.
  */
@@ -239,6 +269,7 @@ export function metaCreateRefusal(input: MetaCreateRefusalInput): string | null 
   if (!input.pixelValid) return 'Meta Ads: fix the pixel.';
   if (input.instagramDsaInvalid) return 'Meta Ads: fix the Instagram account or the EU disclosure fields.';
   const message =
+    input.instagramDsaBlock ??
     input.audienceTargetingBlock ??
     input.audienceTargetingError ??
     input.detailedTargetingBlock ??

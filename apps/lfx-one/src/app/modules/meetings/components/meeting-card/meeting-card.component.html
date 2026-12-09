@@ -386,30 +386,34 @@
           </div>
         }
         @if (pastMeeting() && meeting().organizer) {
-          <div class="flex flex-col md:flex-row gap-2 mt-3.5">
-            @if (hasRecording()) {
-              <lfx-button
-                class="w-full"
+          <div class="flex flex-col md:flex-row gap-2 mt-3.5" data-testid="meeting-card-organizer-artifacts">
+            @if (hasRecording() || recordingDeleted()) {
+              <lfx-meeting-artifact-actions
+                kind="recording"
                 icon="fa-light fa-play"
                 label="See Recording"
-                size="small"
-                severity="secondary"
-                styleClass="w-full"
-                data-testid="see-recording-button"
-                (click)="openRecordingModal()">
-              </lfx-button>
+                [fluid]="true"
+                [canDelete]="true"
+                [deleted]="recordingDeleted()"
+                [deleting]="recordingDeleting()"
+                testId="see-recording-button"
+                (primaryClick)="openRecordingModal()"
+                (deleteRequested)="confirmDeleteArtifact($event)">
+              </lfx-meeting-artifact-actions>
             }
-            @if (hasSummary() && summaryVisible()) {
-              <lfx-button
-                class="w-full"
+            @if ((hasSummary() && summaryVisible()) || summaryDeleted()) {
+              <lfx-meeting-artifact-actions
+                kind="summary"
                 icon="fa-light fa-sparkles"
                 label="See AI Summary"
-                size="small"
-                severity="secondary"
-                styleClass="w-full"
-                data-testid="see-ai-summary-button"
-                (click)="openSummaryModal()">
-              </lfx-button>
+                [fluid]="true"
+                [canDelete]="true"
+                [deleted]="summaryDeleted()"
+                [deleting]="summaryDeleting()"
+                testId="see-ai-summary-button"
+                (primaryClick)="openSummaryModal()"
+                (deleteRequested)="confirmDeleteArtifact($event)">
+              </lfx-meeting-artifact-actions>
             }
           </div>
         }
@@ -494,29 +498,31 @@
         } @else if (pastMeeting() && !meeting().organizer) {
           <!-- Show Recording and AI Summary buttons for past meetings (non-organizers) -->
           <div class="flex flex-col gap-2">
-            @if (hasRecording()) {
-              <lfx-button
-                class="w-full"
+            @if (hasRecording() || recordingDeleted()) {
+              <lfx-meeting-artifact-actions
+                kind="recording"
                 icon="fa-light fa-play"
                 label="See Recording"
-                size="small"
-                severity="secondary"
-                styleClass="w-full"
-                data-testid="see-recording-button"
-                (click)="openRecordingModal()">
-              </lfx-button>
+                [fluid]="true"
+                [deleted]="recordingDeleted()"
+                [deleting]="recordingDeleting()"
+                testId="see-recording-button"
+                (primaryClick)="openRecordingModal()"
+                (deleteRequested)="confirmDeleteArtifact($event)">
+              </lfx-meeting-artifact-actions>
             }
-            @if (hasSummary() && summaryVisible()) {
-              <lfx-button
-                class="w-full"
+            @if ((hasSummary() && summaryVisible()) || summaryDeleted()) {
+              <lfx-meeting-artifact-actions
+                kind="summary"
                 icon="fa-light fa-sparkles"
                 label="See AI Summary"
-                size="small"
-                severity="secondary"
-                styleClass="w-full"
-                data-testid="see-ai-summary-button"
-                (click)="openSummaryModal()">
-              </lfx-button>
+                [fluid]="true"
+                [deleted]="summaryDeleted()"
+                [deleting]="summaryDeleting()"
+                testId="see-ai-summary-button"
+                (primaryClick)="openSummaryModal()"
+                (deleteRequested)="confirmDeleteArtifact($event)">
+              </lfx-meeting-artifact-actions>
             }
           </div>
         }

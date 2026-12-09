@@ -194,6 +194,7 @@ import type {
 import {
   computeIsFoundation,
   getDefaultMarketingImpactMonth,
+  isPastMeetingArtifactDeleted,
   isPubliclyDiscoverableProject,
   keywordHistoryCampaignNamePattern,
   keywordHistoryStartDate,
@@ -7939,40 +7940,49 @@ export class ProjectService {
       document_kind: a.type === 'link' ? ('link' as const) : ('file' as const),
     }));
 
-    const pastRecordingDocs: ProjectDocument[] = (pastRecordings || []).map((r) => ({
-      uid: `past_meeting_recording:${r.id}`,
-      type: 'link' as const,
-      name: r.title || 'Recording',
-      url: r.sessions?.[0]?.share_url ?? r.recording_files?.[0]?.play_url,
-      created_at: r.start_time || r.created_at,
-      document_source: 'recording' as const,
-      document_source_name: r.title || '',
-      past_meeting_id: r.meeting_and_occurrence_id,
-    }));
+    const pastRecordingDocs: ProjectDocument[] = (pastRecordings || [])
+      // An organizer's delete leaves a tombstone in the index; it is gone from Documents too.
+      .filter((r) => !isPastMeetingArtifactDeleted(r))
+      .map((r) => ({
+        uid: `past_meeting_recording:${r.id}`,
+        type: 'link' as const,
+        name: r.title || 'Recording',
+        url: r.sessions?.[0]?.share_url ?? r.recording_files?.[0]?.play_url,
+        created_at: r.start_time || r.created_at,
+        document_source: 'recording' as const,
+        document_source_name: r.title || '',
+        past_meeting_id: r.meeting_and_occurrence_id,
+      }));
 
-    const pastTranscriptDocs: ProjectDocument[] = (pastTranscripts || []).map((t) => ({
-      uid: `past_meeting_transcript:${t.id}`,
-      type: 'link' as const,
-      name: t.title || 'Transcript',
-      url: t.sessions?.[0]?.share_url ?? t.recording_files?.[0]?.download_url,
-      created_at: t.start_time || t.created_at,
-      document_source: 'transcript' as const,
-      document_source_name: t.title || '',
-      past_meeting_id: t.meeting_and_occurrence_id,
-    }));
+    const pastTranscriptDocs: ProjectDocument[] = (pastTranscripts || [])
+      // An organizer's delete leaves a tombstone in the index; it is gone from Documents too.
+      .filter((t) => !isPastMeetingArtifactDeleted(t))
+      .map((t) => ({
+        uid: `past_meeting_transcript:${t.id}`,
+        type: 'link' as const,
+        name: t.title || 'Transcript',
+        url: t.sessions?.[0]?.share_url ?? t.recording_files?.[0]?.download_url,
+        created_at: t.start_time || t.created_at,
+        document_source: 'transcript' as const,
+        document_source_name: t.title || '',
+        past_meeting_id: t.meeting_and_occurrence_id,
+      }));
 
-    const pastSummaryDocs: ProjectDocument[] = (pastSummaries || []).map((s) => ({
-      uid: `past_meeting_summary:${s.id}`,
-      type: 'link' as const,
-      name: s.summary_title || s.zoom_meeting_topic || 'Meeting Summary',
-      created_at: s.summary_start_time || s.created_at,
-      document_source: 'summary' as const,
-      document_source_name: s.zoom_meeting_topic || '',
-      past_meeting_id: s.meeting_and_occurrence_id,
-      summary_uid: s.id,
-      // edited_content is an empty string (not absent) for a summary nobody edited, so `??` would never fall back to content.
-      summary_content: s.edited_content || s.content,
-    }));
+    const pastSummaryDocs: ProjectDocument[] = (pastSummaries || [])
+      // An organizer's delete leaves a tombstone in the index; it is gone from Documents too.
+      .filter((s) => !isPastMeetingArtifactDeleted(s))
+      .map((s) => ({
+        uid: `past_meeting_summary:${s.id}`,
+        type: 'link' as const,
+        name: s.summary_title || s.zoom_meeting_topic || 'Meeting Summary',
+        created_at: s.summary_start_time || s.created_at,
+        document_source: 'summary' as const,
+        document_source_name: s.zoom_meeting_topic || '',
+        past_meeting_id: s.meeting_and_occurrence_id,
+        summary_uid: s.id,
+        // edited_content is an empty string (not absent) for a summary nobody edited, so `??` would never fall back to content.
+        summary_content: s.edited_content || s.content,
+      }));
 
     logger.debug(req, 'get_project_documents', 'Fetched all project document types', {
       project_uid: projectId,

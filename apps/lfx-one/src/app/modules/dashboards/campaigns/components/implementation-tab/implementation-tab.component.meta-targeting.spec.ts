@@ -747,14 +747,22 @@ describe('ImplementationTabComponent meta instagram and dsa', () => {
       expect(Object.keys(request['metaConfig'])).not.toContain('dsaBeneficiary');
       expect(Object.keys(request['metaConfig'])).not.toContain('dsaPayor');
     });
+  });
 
-    it('ignores a value restored from a draft rather than sending it', async () => {
-      fixture = await mount(enabled, { metaInstagramUserId: '123', metaDsaBeneficiary: 'CNCF', metaDsaPayor: 'LF' });
+  /** Held rather than dropped (#6986); the rule and each state's message are `metaInstagramDsaBlock`'s, tested in the shared utils. */
+  it('holds Create for a value restored from a draft, offering Clear when the deployment answers no', async () => {
+    fixture = await mount(false, { metaInstagramUserId: '123', metaDsaBeneficiary: 'CNCF', metaDsaPayor: 'LF' });
+    expect(component()['canSubmit']()).toBe(false);
+    expect(component()['createBlockedReason']()).toContain('Meta Instagram account and EU DSA disclosures');
+    expect(query('implementation-meta-instagram-dsa-block-unsupported')).not.toBeNull();
 
-      const request = await submitted();
-      expect(Object.keys(request['metaConfig'])).not.toContain('instagramUserId');
-      expect(Object.keys(request['metaConfig'])).not.toContain('dsaBeneficiary');
-    });
+    (query('implementation-meta-instagram-dsa-clear')?.querySelector('button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(query('implementation-meta-instagram-dsa-block-unsupported')).toBeNull();
+    const config = (await submitted())['metaConfig'];
+    for (const key of ['instagramUserId', 'dsaBeneficiary', 'dsaPayor']) expect(key in config).toBe(false);
   });
 
   describe('while the capability is an explicit yes', () => {
