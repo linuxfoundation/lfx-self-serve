@@ -1015,6 +1015,26 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
       expect(component.expansion()).toEqual({ [`${ACME_LABS.accountId}:lfid-1`]: true });
     });
 
+    it('cuts long names, titles and companies to a fixed width, with the full text in a tooltip', async () => {
+      const title = 'Principal Open Source Program Office Strategy and Community Engineering Lead';
+      await mount('browser');
+      snowflake$.next(response([row('lfid-1', 'Ada Augusta King, Countess of Lovelace', { organization: ACME_LABS, title })], 1, ROLL_UP));
+      snowflake$.complete();
+      await settle();
+
+      const rowKey = `${ACME_LABS.accountId}:lfid-1`;
+      const nameButton = fixture.debugElement.query(By.css(`[data-testid="org-people-all-employees-row-${rowKey}-name"]`));
+      const [nameText, titleText] = nameButton.queryAll(By.css('span.truncate'));
+      const company = fixture.debugElement.query(By.css(`[data-testid="org-people-all-employees-row-${rowKey}-company"] span`));
+
+      expect(nameButton.nativeElement.classList).toContain('max-w-64');
+      expect(nameText.injector.get(Tooltip).content).toBe('Ada Augusta King, Countess of Lovelace');
+      expect(titleText.injector.get(Tooltip).content).toBe(title);
+      expect(company.nativeElement.classList).toContain('truncate');
+      expect(company.nativeElement.classList).toContain('max-w-48');
+      expect(company.injector.get(Tooltip).content).toBe(ACME_LABS.name);
+    });
+
     it("opens the person drawer under the row's own organization", async () => {
       await mount('browser');
       const open = (TestBed.inject(PersonDetailDrawerService) as unknown as { open: Mock }).open;
