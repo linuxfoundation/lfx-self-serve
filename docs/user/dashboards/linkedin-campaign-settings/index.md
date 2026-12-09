@@ -90,9 +90,9 @@ The LinkedIn section starts with the locations the brief recommends. For an even
 
 A campaign needs at least one location. While the list is empty, **Create** stays disabled with "LinkedIn Ads: add at least one location."
 
-The campaign name includes a region taken from the first location: NA, EMEA, APAC, India or LATAM. A city or state counts as the country it is in, so a Madrid event whose first location is Spain or Madrid is named EMEA. A first location that names no country, such as a metropolitan area or a whole region like "Europe", is named "Global".
+The campaign name includes a region taken from the first location: NA, EMEA, APAC, India or LATAM. A city or state counts as the country it is in, so a Madrid event whose first location is Spain or Madrid is named EMEA. The first location is named "Global" when it names no country, such as a metropolitan area or a whole region like "Europe", or when it is in a country the campaign service has no region for.
 
-The campaign name also carries the event's year when the event name doesn't include one, for example "KubeCon Europe 2027", and each brief gets its own campaign group in LinkedIn Campaign Manager. So next year's campaign never reuses this year's.
+When the event name has no year, the campaign name adds the event's year from the brief, so "KubeCon Europe" becomes "KubeCon Europe 2027". If the brief gives no year, none is added. Each brief also gets its own campaign group in LinkedIn Campaign Manager, whose name ends with a short code from the brief, so next year's campaign never reuses this year's.
 
 ## Edit a variant
 
