@@ -5957,7 +5957,7 @@
           </div>
 
           <!-- Create waits for the create-capability read (#6877), as Google's does (#6655): until it answers,
-               the variants and the subreddit and interest lists below show the brief's values, and the request
+               the variants and the subreddits below show the brief's values, and the request
                leaves out the controls the read unlocks. Announced by the top-level live region. -->
           @if (redditCreateCapabilityBlock(); as block) {
             <div
@@ -6476,7 +6476,8 @@
             </div>
           }
 
-          <!-- Subreddits and interests (#6108 row 4): editable while campaign-service resolves them, else the brief's, read-only. -->
+          <!-- Subreddits and interests (#6108 row 4): editable while campaign-service resolves them, else the brief's subreddits,
+               read-only. A brief seeds no interests (#6977, `redditBriefInterestSeed`): the operator adds them here. -->
           @if (redditTargetingListsAvailable()) {
             <div class="mb-4">
               <lfx-reddit-targeting-lists [lists]="redditTargetingLists()" (listsChange)="onRedditTargetingListsChange($event)" />
@@ -6491,17 +6492,6 @@
                 <div class="flex flex-wrap gap-2">
                   @for (sub of redditEffectiveSubreddits(); track sub) {
                     <span class="inline-flex items-center rounded-full bg-orange-50 px-3 py-1 text-xs font-medium text-orange-700">r/{{ sub }}</span>
-                  }
-                </div>
-              </div>
-            }
-
-            @if (redditTargetingLists().interests.length > 0) {
-              <div class="mb-4">
-                <label class="mb-2 block text-xs font-medium text-gray-700">Interests ({{ redditTargetingLists().interests.length }})</label>
-                <div class="flex flex-wrap gap-2">
-                  @for (interest of redditTargetingLists().interests; track interest) {
-                    <span class="inline-flex items-center rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700">{{ interest }}</span>
                   }
                 </div>
               </div>

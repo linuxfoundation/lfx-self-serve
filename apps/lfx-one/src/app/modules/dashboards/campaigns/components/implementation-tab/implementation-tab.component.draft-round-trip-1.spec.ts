@@ -1045,7 +1045,10 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     expect(at(f).linkedInVariants()).toEqual([]);
   });
 
-  /** The variants and the four targeting lists are seeded only from Reddit copy, so a brief without any opens on none (#4648). */
+  /**
+   * The variants and the subreddit, keyword and country lists are seeded only from Reddit copy, so a brief without any
+   * opens on none (#4648). Interests are never seeded (#6977).
+   */
   it('clears the reddit copy lists when the next brief carries no reddit copy', async () => {
     const mounted = await mount(null, true);
     const f = mounted.fixture;
@@ -1053,7 +1056,9 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     f.detectChanges();
     const section = (fixture: ComponentFixture<ImplementationTabComponent>): string =>
       (fixture.nativeElement.querySelector('[data-testid="implementation-reddit-section"]')?.textContent as string) ?? '';
-    for (const seeded of ['briefsub', 'brief-interest', 'brief-keyword', 'Brief reddit headline']) expect(section(f)).toContain(seeded);
+    for (const seeded of ['briefsub', 'brief-keyword', 'Brief reddit headline']) expect(section(f)).toContain(seeded);
+    // A brief's interests never seed (#6977): campaign-service refuses the whole create on one Reddit does not know.
+    expect(at(f).redditInterests()).toEqual([]);
     expect(at(f).redditGeoTargets()).toEqual(['US']);
 
     const next = otherBrief(['redditCopy']);
@@ -1065,7 +1070,7 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     }
     at(f).selectedPlatforms.set(['reddit-ads']);
     f.detectChanges();
-    for (const stale of ['briefsub', 'brief-interest', 'brief-keyword', 'Brief reddit headline']) expect(section(f)).not.toContain(stale);
+    for (const stale of ['briefsub', 'brief-keyword', 'Brief reddit headline']) expect(section(f)).not.toContain(stale);
 
     const fresh = await freshMount(next);
     expect(withoutLinkedInVariantKeys(mounted.latest())).toEqual(withoutLinkedInVariantKeys(fresh.latest()));

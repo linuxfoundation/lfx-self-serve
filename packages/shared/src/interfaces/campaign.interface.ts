@@ -3565,6 +3565,7 @@ export interface RedditVideoPostView {
 export interface RedditBriefCopy {
   variants: RedditAdVariant[];
   recommendedSubreddits: string[];
+  /** Read from stored briefs only; never seeds the interest list (#6977, `redditBriefInterestSeed`), and new briefs carry none. */
   recommendedInterests: string[];
   recommendedKeywords: string[];
   recommendedGeos: string[];
