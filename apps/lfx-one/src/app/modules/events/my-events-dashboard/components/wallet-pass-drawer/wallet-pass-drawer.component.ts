@@ -83,6 +83,10 @@ export class WalletPassDrawerComponent {
       });
   }
 
+  protected navigate(url: string): void {
+    this.document.location.assign(url);
+  }
+
   /**
    * Resolves the save link through an error-handled API call and navigates only on success. On any failure (the pass read, the Google call, or an
    * unexpected link) the drawer stays open with the QR and a short message, instead of the browser landing on a raw error response.
@@ -110,9 +114,5 @@ export class WalletPassDrawerComponent {
           this.googleFailed.set(true);
         },
       });
-  }
-
-  protected navigate(url: string): void {
-    this.document.location.assign(url);
   }
 }
