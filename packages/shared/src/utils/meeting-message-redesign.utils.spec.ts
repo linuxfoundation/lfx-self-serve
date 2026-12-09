@@ -290,6 +290,14 @@ describe('meeting-message-redesign utils', () => {
       expect(getMeetingMessageErrorDescription(502, 'No messages were sent. Please try again.', 'message', 'MEETING_MESSAGE_SEND_FAILED')).toBe(
         'No messages were sent. Please try again.'
       );
+      expect(
+        getMeetingMessageErrorDescription(
+          503,
+          'No messages were sent because the pre-send checks failed. Please try again.',
+          'resend',
+          'MEETING_MESSAGE_PRECHECK_FAILED'
+        )
+      ).toBe('No messages were sent because the pre-send checks failed. Please try again.');
       expect(getMeetingMessageErrorDescription(0, '', 'message')).toBe(
         "We couldn't confirm whether your message was sent. Check with a guest before sending it again."
       );

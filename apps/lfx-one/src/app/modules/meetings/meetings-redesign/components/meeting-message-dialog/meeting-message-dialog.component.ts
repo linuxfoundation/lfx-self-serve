@@ -58,6 +58,8 @@ export class MeetingMessageDialogComponent {
   /** Set once a send was attempted, so required fields show their errors from then on. */
   protected readonly attempted = signal(false);
   private readonly subjectEdited = signal(false);
+  /** The open discard prompt's answer, so a second close request waits on the same prompt instead of stacking another. */
+  private discardAnswer: Promise<boolean> | null = null;
 
   protected readonly dialogWidth = MEETING_MESSAGE_DIALOG_WIDTH;
   protected readonly subjectMax = MEETING_MESSAGE_SUBJECT_MAX_LENGTH;
@@ -75,14 +77,22 @@ export class MeetingMessageDialogComponent {
 
   /** Escape, the backdrop and Close: refused while sending, and a draft is only dismissed after the organizer agrees to discard it. */
   public async requestClose(): Promise<void> {
-    if (await this.canClose()) this.dialogRef.close();
+    // The dialog may have gone while the discard prompt was up; a late answer then has nothing to close.
+    if ((await this.canClose()) && !this.destroyRef.destroyed) this.dialogRef.close();
   }
 
   public canClose(): boolean | Promise<boolean> {
     if (this.sending()) return false;
     if (!this.subjectEdited() && !this.hasMessage()) return true;
+    if (this.discardAnswer) return this.discardAnswer;
     const ref = this.modal.open<boolean>(this.discardDialog(), { role: 'alertdialog', describedBy: true });
-    return firstValueFrom(ref.closed.pipe(map((discard) => discard === true)));
+    // The prompt belongs to this dialog: it goes when the dialog does, and the draft is then kept, not discarded.
+    const closePrompt = this.destroyRef.onDestroy(() => ref.close(false));
+    this.discardAnswer = firstValueFrom(ref.closed.pipe(map((discard) => discard === true))).finally(() => {
+      closePrompt();
+      this.discardAnswer = null;
+    });
+    return this.discardAnswer;
   }
 
   protected editSubject(value: string): void {

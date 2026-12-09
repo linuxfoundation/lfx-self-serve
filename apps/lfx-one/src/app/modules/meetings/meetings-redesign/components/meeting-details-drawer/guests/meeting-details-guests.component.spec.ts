@@ -1229,6 +1229,8 @@ describe('MeetingDetailsGuestsComponent', () => {
       expect(query('meeting-details-guests-selected-count')?.textContent?.trim()).toBe('3 selected');
 
       query('meeting-details-guests-bulk-message')?.querySelector('button')?.click();
+      // The bar's Message button goes once a send clears the selection, so the dialog hands focus back to ⋯ instead.
+      expect(document.activeElement).toBe(query('meeting-details-guests-toolbar-actions')?.querySelector('button'));
       const data = openMessage.mock.calls[0][0];
       expect(data.selectedRegistrantUids).toEqual(['r-2', 'r-1', 'r-3']);
       expect(data.meeting.id).toBe('synthetic-meeting');
@@ -1354,6 +1356,41 @@ describe('MeetingDetailsGuestsComponent', () => {
       reply.complete();
       await fixture.whenStable();
       expect(query('meeting-details-guests-bulk-bar')).not.toBeNull();
+    });
+
+    it('leaves a selection changed while a bar resend runs alone when the reply comes in', async () => {
+      const reply = new Subject<{ total: number; sent: number; failed: number; uncertain: number; failed_recipients: [] }>();
+      meetingService['resendMeetingInvites'] = vi.fn(() => reply);
+      await render();
+      check(all('meeting-details-guests-select')[1]);
+      await fixture.whenStable();
+      query('meeting-details-guests-bulk-resend')?.querySelector('button')?.click();
+
+      check(all('meeting-details-guests-select')[2]);
+      await fixture.whenStable();
+      reply.next({ total: 1, sent: 1, failed: 0, uncertain: 0, failed_recipients: [] });
+      reply.complete();
+      await fixture.whenStable();
+      expect(query('meeting-details-guests-selected-count')?.textContent?.trim()).toBe('2 selected');
+    });
+
+    it('turns the bar resend off, and says why, while no picked guest has an email address', async () => {
+      meetingService['resendMeetingInvites'] = vi.fn(() => of({ total: 0, sent: 0, failed: 0, uncertain: 0, failed_recipients: [] }));
+      meetingService['getMyMeetingRegistrants'].mockReturnValue(of(registrants.map((guest) => (guest.uid === 'r-3' ? { ...guest, email: '' } : guest))));
+      await render();
+      check(all('meeting-details-guests-select')[2]);
+      await fixture.whenStable();
+
+      const resend = (): HTMLButtonElement | null | undefined => query('meeting-details-guests-bulk-resend')?.querySelector('button');
+      expect(resend()?.disabled).toBe(true);
+      expect(query('meeting-details-guests-bulk-resend-unreachable')?.getAttribute('tabindex')).toBe('0');
+      resend()?.click();
+      expect(meetingService['resendMeetingInvites']).not.toHaveBeenCalled();
+
+      check(all('meeting-details-guests-select')[1]);
+      await fixture.whenStable();
+      expect(resend()?.disabled).toBe(false);
+      expect(query('meeting-details-guests-bulk-resend-unreachable')).toBeNull();
     });
 
     it.each([

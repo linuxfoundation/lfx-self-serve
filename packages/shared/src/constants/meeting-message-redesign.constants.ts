@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { MeetingMessageResponseFilter } from '../interfaces/meeting-message.interface';
+import { MEETING_INVITE_RESEND_FAILED, MEETING_MESSAGE_PRECHECK_FAILED, MEETING_MESSAGE_SEND_FAILED } from './meeting-message.constants';
 
 /** To popover label of each response, in the order it lists them (#6840). */
 export const MEETING_MESSAGE_RESPONSE_LABELS: Readonly<Record<MeetingMessageResponseFilter, string>> = {
@@ -19,3 +20,6 @@ export const MEETING_MESSAGE_FAILED_NAMES_SHOWN = 3;
 
 /** Toast description when a send or resend hit its rate limit (429). */
 export const MEETING_MESSAGE_RATE_LIMITED_DESCRIPTION = "You've sent several messages recently. Try again later.";
+
+/** Error codes the server sends only when no email went out (every send failed, or the checks before the first one did), so a retry is safe. */
+export const MEETING_MESSAGE_NONE_SENT_CODES: readonly string[] = [MEETING_MESSAGE_SEND_FAILED, MEETING_INVITE_RESEND_FAILED, MEETING_MESSAGE_PRECHECK_FAILED];

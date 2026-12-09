@@ -56,6 +56,7 @@ import {
   isBatchRegistrantOperationResponse,
   isMeetingInviteResponsesEnabled,
   isMeetingSelfGuestListed,
+  getMeetingMessageEmailKey,
   isSameOccurrenceId,
   isMeetingMessageGuestOfOccurrence,
   occurrenceIdToSeconds,
@@ -235,6 +236,10 @@ export class MeetingDetailsGuestsComponent {
   protected readonly selectableUids: Signal<ReadonlySet<string>> = computed(() => new Set(this.selectable().map((row) => row.uid)));
   /** Picked rows still listed. */
   protected readonly selectedUids: Signal<string[]> = computed(() => this.selectable().flatMap((row) => (this.selected().has(row.uid) ? [row.uid] : [])));
+  /** Whether a picked guest has an email address: a resend skips guests without one, so with none it would reach nobody. */
+  protected readonly selectionReachable: Signal<boolean> = computed(() =>
+    this.selectable().some((row) => this.selected().has(row.uid) && !!row.registrant && !!getMeetingMessageEmailKey(row.registrant))
+  );
   protected readonly allSelected: Signal<boolean> = computed(() => this.selectable().length > 0 && this.selectedUids().length === this.selectable().length);
   protected readonly someSelected: Signal<boolean> = computed(() => this.selectedUids().length > 0 && !this.allSelected());
   protected readonly canConfirmSelfScope: Signal<boolean> = computed(
@@ -302,15 +307,16 @@ export class MeetingDetailsGuestsComponent {
 
   /** Opens Message Guests over the drawer, for the picked rows when `fromSelection`, else for everyone. */
   protected messageGuests(fromSelection = false): void {
-    this.focusActions(fromSelection);
+    this.focusActions();
     this.messageDialogs.openMessage(this.messageDialogData(fromSelection));
   }
 
   /** Resends the original invitation to the picked rows straight away: picking them was the choice, so no dialog asks again. */
   protected resendSelected(): void {
     const uids = this.selectedUids();
-    if (!uids.length || this.bulkResending()) return;
+    if (!uids.length || this.bulkResending() || !this.selectionReachable()) return;
     const meetingId = this.context.meeting().id;
+    const picked = this.selected();
     this.bulkResending.set(true);
     // take(1), not takeUntilDestroyed: the server keeps sending after the drawer closes, so the organizer still gets the outcome.
     this.meetingService
@@ -322,8 +328,7 @@ export class MeetingDetailsGuestsComponent {
       .subscribe({
         next: (response) => {
           this.toast.show(getMeetingInviteResendToast(response));
-          // A late reply must not clear the selection of a destroyed view or of another meeting.
-          if (response.sent > 0 && !this.destroyRef.destroyed && this.context.meeting().id === meetingId) this.clearSelection();
+          if (response.sent > 0) this.clearSelectionIfUnchanged(meetingId, picked);
         },
         error: (error: unknown) => {
           const http = error instanceof HttpErrorResponse ? error : null;
@@ -334,7 +339,7 @@ export class MeetingDetailsGuestsComponent {
 
   /** Opens Resend Invites over the drawer for everyone; picked rows resend straight from the selection bar. */
   protected resendInvites(): void {
-    this.focusActions(false);
+    this.focusActions();
     this.messageDialogs.openResend(this.messageDialogData(false));
   }
 
@@ -752,12 +757,25 @@ export class MeetingDetailsGuestsComponent {
     return resortMeetingGuestRows([...rows, ...buildRegistrantGuestRows(confirmed, meeting, viewer, isMeetingInviteResponsesEnabled(meeting))]);
   }
 
-  /** A menu item goes away with its menu, so focus moves to ⋯ first and the dialog hands it back there when it closes. */
-  private focusActions(fromSelection: boolean): void {
-    if (!fromSelection) this.actionsButton()?.focus();
+  /**
+   * Focus moves to ⋯ first and the dialog hands it back there when it closes: a menu item goes away with its menu, and the selection
+   * bar's Message button goes away with the selection a send clears.
+   */
+  private focusActions(): void {
+    this.actionsButton()?.focus();
+  }
+
+  /**
+   * Clears the selection a send was made from, only if it is still the current one: a late reply must not clear guests picked since,
+   * nor a selection a search, a filter or another date replaced, nor one of another meeting or of a destroyed view.
+   */
+  private clearSelectionIfUnchanged(meetingId: string, picked: ReadonlySet<string>): void {
+    if (!this.destroyRef.destroyed && this.context.meeting().id === meetingId && this.selected() === picked) this.clearSelection();
   }
 
   private messageDialogData(fromSelection: boolean): MeetingMessageDialogData {
+    const meetingId = this.context.meeting().id;
+    const picked = this.selected();
     return {
       meeting: this.context.meeting(),
       occurrence: this.context.shownRow().occurrence,
@@ -766,7 +784,7 @@ export class MeetingDetailsGuestsComponent {
       origin: 'drawer',
       selectedRegistrantUids: fromSelection ? this.selectedUids() : [],
       // A send that reached someone ends the selection it was made from.
-      onSent: fromSelection ? () => this.clearSelection() : undefined,
+      onSent: fromSelection ? () => this.clearSelectionIfUnchanged(meetingId, picked) : undefined,
     };
   }
 

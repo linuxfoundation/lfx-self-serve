@@ -3,10 +3,10 @@
 
 import {
   MEETING_MESSAGE_FAILED_NAMES_SHOWN,
+  MEETING_MESSAGE_NONE_SENT_CODES,
   MEETING_MESSAGE_RATE_LIMITED_DESCRIPTION,
   MEETING_MESSAGE_RESPONSE_LABELS,
 } from '../constants/meeting-message-redesign.constants';
-import { MEETING_INVITE_RESEND_FAILED, MEETING_MESSAGE_SEND_FAILED } from '../constants/meeting-message.constants';
 import type { Meeting, MeetingOccurrence, MeetingRegistrant } from '../interfaces/meeting.interface';
 import type { MeetingHomeRow } from '../interfaces/meeting-list.interface';
 import type {
@@ -323,6 +323,6 @@ export function getMeetingMessageErrorDescription(status: number, serverMessage:
 
 /** Whether a failed request may still have sent some emails: a dropped connection or a server error other than the "none went out" codes. */
 function isMeetingMessageOutcomeUnknown(status: number, code?: string | null): boolean {
-  if (code === MEETING_MESSAGE_SEND_FAILED || code === MEETING_INVITE_RESEND_FAILED) return false;
+  if (code && MEETING_MESSAGE_NONE_SENT_CODES.includes(code)) return false;
   return status === 0 || status >= 500;
 }

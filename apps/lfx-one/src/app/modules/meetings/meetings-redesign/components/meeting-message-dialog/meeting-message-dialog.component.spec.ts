@@ -226,6 +226,29 @@ describe('MeetingMessageDialogComponent', () => {
     expect(fixture.componentInstance.canClose()).toBe(false);
   });
 
+  it('closes the discard prompt with the dialog, so a late answer never closes a gone dialog', async () => {
+    await render();
+    await writeBody('<p>Draft</p>');
+    const answer = new Subject<boolean | undefined>();
+    const closePrompt = vi.fn((value?: boolean) => {
+      answer.next(value);
+      answer.complete();
+    });
+    const open = TestBed.inject(UiModalService).open as unknown as ReturnType<typeof vi.fn>;
+    open.mockReturnValue({ closed: answer, close: closePrompt });
+
+    const request = fixture.componentInstance.requestClose();
+    // A second close request waits on the same prompt rather than stacking another.
+    void fixture.componentInstance.requestClose();
+    expect(open).toHaveBeenCalledTimes(1);
+
+    fixture.destroy();
+    await request;
+
+    expect(closePrompt).toHaveBeenCalledWith(false);
+    expect(close).not.toHaveBeenCalled();
+  });
+
   it('closes on request once the organizer agrees to discard the draft', async () => {
     await render();
     await writeBody('<p>Draft</p>');

@@ -288,16 +288,35 @@
           data-testid="meeting-details-guests-bulk-message"
           >Message</lfx-ui-button
         >
-        <lfx-ui-button
-          class="max-[400px]:[&_i]:hidden"
-          variant="secondary"
-          size="small"
-          icon="fa-light fa-share-all"
-          [loading]="bulkResending()"
-          (click)="resendSelected()"
-          data-testid="meeting-details-guests-bulk-resend"
-          >Resend Invites</lfx-ui-button
-        >
+        @if (selectionReachable()) {
+          <lfx-ui-button
+            class="max-[400px]:[&_i]:hidden"
+            variant="secondary"
+            size="small"
+            icon="fa-light fa-share-all"
+            [loading]="bulkResending()"
+            (click)="resendSelected()"
+            data-testid="meeting-details-guests-bulk-resend"
+            >Resend Invites</lfx-ui-button
+          >
+        } @else {
+          <!-- A resend skips guests without an email address, so with none picked it is off; the wrapper carries the reason. -->
+          <span
+            class="flex"
+            tabindex="0"
+            lfxUiTooltip="None of the selected guests has an email address"
+            data-testid="meeting-details-guests-bulk-resend-unreachable">
+            <lfx-ui-button
+              class="max-[400px]:[&_i]:hidden"
+              variant="secondary"
+              size="small"
+              icon="fa-light fa-share-all"
+              disabled
+              data-testid="meeting-details-guests-bulk-resend"
+              >Resend Invites</lfx-ui-button
+            >
+          </span>
+        }
         <lfx-ui-button
           variant="tertiary"
           size="small"
