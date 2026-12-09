@@ -5,7 +5,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ORG_ROLE_GRANTS_LOOKUP_TIMEOUT_MS } from '@lfx-one/shared/constants';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OrgRoleGrantsService } from './org-role-grants.service';
 
@@ -339,5 +340,57 @@ describe('OrgRoleGrantsService addressed full access', () => {
     expect(service.employeeViewOrgUids().has(UID)).toBe(false);
     expect(service.fullAccessOrgUids().has(UID)).toBe(false);
     expect(service.fullAccessOrgUids().has(OTHER)).toBe(true);
+  });
+});
+
+// Copilot (PR #4319): this response gates the Org Lens bootstrap, and the cache-bypassed re-ask after
+// a work-history edit also holds the page through `memberVerdictRefreshing`. A request that stalls
+// rather than fails would leave the caller on a skeleton with no Retry in reach, since every control
+// that could recover it sits inside a state the skeleton is covering.
+describe('OrgRoleGrantsService.refresh deadline', () => {
+  let service: OrgRoleGrantsService;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    service = TestBed.inject(OrgRoleGrantsService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    // The expired request is unsubscribed, so Angular cancels it rather than leaving it outstanding.
+    http.verify({ ignoreCancelled: true });
+    vi.useRealTimers();
+  });
+
+  it('reports a stalled request as a failed lookup rather than hanging', async () => {
+    const done = firstValueFrom(service.refresh(true));
+    // `refresh(true)` carries `?refresh=1`, so match on the path rather than the full URL.
+    http.expectOne((request) => request.url === '/api/orgs/me/role-grants');
+
+    await vi.advanceTimersByTimeAsync(ORG_ROLE_GRANTS_LOOKUP_TIMEOUT_MS + 1);
+    await done;
+
+    expect(service.lookupOutcome()).toBe('failed');
+    // `loaded` with a failed outcome is what rule 2 renders as `could-not-load` and its Retry; the
+    // page must leave its skeleton, and must not read the empty sets as "holds nothing".
+    expect(service.loaded()).toBe(true);
+    expect(service.loading()).toBe(false);
+    expect(service.affiliatedToMember()).toBe(false);
+  });
+
+  it('does not expire a response that lands inside the budget', async () => {
+    const done = firstValueFrom(service.refresh(true));
+    await vi.advanceTimersByTimeAsync(ORG_ROLE_GRANTS_LOOKUP_TIMEOUT_MS - 1);
+
+    // Advancing the clock also lets the service's own hydration load fire, so answer every open
+    // request rather than assuming this test's is the only one.
+    for (const request of http.match((candidate) => candidate.url === '/api/orgs/me/role-grants')) {
+      request.flush({ writers: [], auditors: [], isStaff: false });
+    }
+    await done;
+
+    expect(service.lookupOutcome()).toBe('ok');
   });
 });

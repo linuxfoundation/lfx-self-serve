@@ -3,9 +3,9 @@
 
 import { HttpClient } from '@angular/common/http';
 import { afterNextRender, computed, inject, Injectable, Signal, signal, WritableSignal } from '@angular/core';
-import { ORG_ROLE_GRANTS_REFRESH_PARAM } from '@lfx-one/shared/constants';
+import { ORG_ROLE_GRANTS_LOOKUP_TIMEOUT_MS, ORG_ROLE_GRANTS_REFRESH_PARAM } from '@lfx-one/shared/constants';
 import { CascadingRoleGrant, OrgLensEditCheckResponse, OrgLensLookupOutcome, OrgLensStaffCheck, RoleGrantsResponse } from '@lfx-one/shared/interfaces';
-import { catchError, map, Observable, of, tap } from 'rxjs';
+import { catchError, map, Observable, of, tap, timeout } from 'rxjs';
 
 import { classifySectionError } from '../utils/org-lens-empty-state.utils';
 
@@ -197,6 +197,12 @@ export class OrgRoleGrantsService {
     const sequence = ++this.refreshSequence;
     const params = bypassCache ? { [ORG_ROLE_GRANTS_REFRESH_PARAM]: '1' } : undefined;
     return this.http.get<RoleGrantsResponse>('/api/orgs/me/role-grants', { params }).pipe(
+      // Before `catchError`, so expiry is reported as the outage it is (Copilot, PR #4319). This
+      // response gates the Org Lens bootstrap, and the cache-bypassed re-ask after a work-history
+      // edit also holds the page through `OrgLensEmployerAffiliationService.memberVerdictRefreshing`;
+      // a request that stalls rather than fails would strand the caller on a skeleton with no Retry
+      // in reach, because every control that could recover it is inside a state the skeleton covers.
+      timeout(ORG_ROLE_GRANTS_LOOKUP_TIMEOUT_MS),
       tap((response) => {
         // Latest wins. A superseded answer is dropped whole — including `loading`, which the newer
         // request still owns — rather than applied in part.
@@ -248,6 +254,8 @@ export class OrgRoleGrantsService {
         }
         const message = error instanceof Error ? error.message : 'Unknown error';
         this.errorInternal.set(message);
+        // Expiry lands here with the rest: `lookupOutcome: 'failed'` below, so the page renders
+        // `could-not-load` with its Retry rather than releasing a stale verdict as if it were fresh.
         // BFF downgrades upstream failures to empty 200 per contract, so reaching this branch typically means a transport-level failure.
         // Treat as empty grants → sidebar visibility gate falls back to persona seeds.
         this.writerSetInternal.set(new Set());
