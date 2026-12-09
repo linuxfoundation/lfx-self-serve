@@ -1264,12 +1264,12 @@ export class VoteService {
     // query so a vote that surfaces in My Votes via the `getParentVoteId` fallback also resolves
     // here — otherwise the list/drawer divergence GH #2985 closed just moves one level down.
     // The query service supports a single `filters_or` group (spent on identity), so the two
-    // scoped queries run sequentially. Fall through when no current match exists: an owned
-    // foreign-vote row or a historical removed invitation must not hide a current legacy row.
-    if (!match || match.voter_removed) {
-      const legacyMatch = findMatch(await fetchCurrentUserVoteResponses(req, this.microserviceProxy, { filters: [`poll_id:${voteUid}`], failOnPartial: true }));
-      if (!legacyMatch?.voter_removed) match = legacyMatch ?? match;
-      else match ??= legacyMatch;
+    // scoped queries run sequentially. An unsubmitted canonical invitation must not hide a
+    // submitted legacy ballot. Apply the same current/submitted precedence across both scopes,
+    // retaining the canonical match on ties and never preferring a removed submission.
+    if (!match || match.voter_removed || this.toMyVoteResponseStatus(match) !== VoteResponseStatus.RESPONDED) {
+      const legacyRows = await fetchCurrentUserVoteResponses(req, this.microserviceProxy, { filters: [`poll_id:${voteUid}`], failOnPartial: true });
+      match = findMatch(match ? [match, ...legacyRows] : legacyRows);
     }
 
     if (!match) return null;
