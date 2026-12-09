@@ -98,6 +98,13 @@ describe('getMeetingMessageResponse', () => {
     expect(getMeetingMessageResponse(row, OCCURRENCE)).toBe('pending');
     expect(getMeetingMessageResponse(row, OTHER_OCCURRENCE)).toBe('declined');
   });
+
+  it('falls back to the calendar invite state like the guest list, unless the meeting does not collect responses', () => {
+    const accepted = registrant('x', { rsvp: null, invite_accepted: true });
+    expect(getMeetingMessageResponse(accepted, null, { inviteResponsesEnabled: true })).toBe('accepted');
+    expect(getMeetingMessageResponse(registrant('y', { rsvp: null, invite_accepted: false }), null, { inviteResponsesEnabled: true })).toBe('declined');
+    expect(getMeetingMessageResponse(accepted, null, { inviteResponsesEnabled: false })).toBe('pending');
+  });
 });
 
 describe('selectMeetingMessageRecipients', () => {
@@ -131,6 +138,11 @@ describe('selectMeetingMessageRecipients', () => {
     expect(uids(selectMeetingMessageRecipients(roster, audience({ all: true }), OCCURRENCE))).toEqual(['series', 'this']);
     expect(uids(selectMeetingMessageRecipients(roster, audience({ registrant_uids: ['other'] }), OCCURRENCE))).toEqual([]);
     expect(uids(selectMeetingMessageRecipients(roster, audience({ all: true })))).toEqual(['series', 'this', 'other']);
+  });
+
+  it("reads the query index's occurrence scope as well as occurrence_id", () => {
+    const roster = [registrant('series'), registrant('other', { occurrence: OTHER_OCCURRENCE } as Partial<MeetingRegistrant>)];
+    expect(uids(selectMeetingMessageRecipients(roster, audience({ all: true }), OCCURRENCE))).toEqual(['series']);
   });
 });
 

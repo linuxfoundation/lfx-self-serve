@@ -7,6 +7,11 @@
  */
 export type MeetingMessageResponseFilter = 'accepted' | 'maybe' | 'declined' | 'pending';
 
+/** How a guest's response is read for an audience: the meeting's `is_invite_responses_enabled`, as the guest lists apply it. */
+export interface MeetingMessageResponseOptions {
+  inviteResponsesEnabled?: boolean;
+}
+
 /**
  * Who a meeting message or a bulk invite resend goes to (#6840).
  * @description The union of the selected groups (responses OR committees OR explicitly selected
@@ -92,9 +97,11 @@ export interface ResendMeetingInvitesResponse {
   total: number;
   /** Invitations the meeting service accepted */
   sent: number;
-  /** Invitations the meeting service refused or that failed */
+  /** Invitations the meeting service refused */
   failed: number;
-  /** Guests whose invitation failed */
+  /** Invitations whose outcome is unknown (timeout or lost response): they may have gone out */
+  uncertain: number;
+  /** Guests whose invitation was refused */
   failed_recipients: MeetingMessageFailedRecipient[];
 }
 

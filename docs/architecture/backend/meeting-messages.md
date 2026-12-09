@@ -24,9 +24,9 @@ The BFF has to enforce this itself. The message goes out over NATS (`lfx.email-s
 
 The request names an audience instead of a list of addresses, so a client can never send to an address that is not a guest:
 
-- `all` selects every guest; otherwise the audience is the union of `responses` (`accepted`, `maybe`, `declined`, `pending` = no applicable RSVP), `committee_uids` (v2 committee UIDs) and `registrant_uids` (rows the organizer selected).
-- For a recurring meeting, `occurrence_id` keeps series-wide guests and guests of that occurrence, and RSVPs are resolved for that date with `selectApplicableRsvp`.
-- `selectMeetingMessageRecipients` and `countMeetingMessageRecipients` in `packages/shared/src/utils/meeting-message.utils.ts` resolve it, so the client's live count and the server agree. The server reads the complete roster with RSVPs (`getMeetingRegistrants(..., includeRsvp: true, occurrenceId, failOnPartial: true)`). Roster rows carry the v1 committee SFID, so the service maps them to v2 UIDs before matching `committee_uids`.
+- `all` selects every guest; otherwise the audience is the union of `responses` (`accepted`, `maybe`, `declined`, `pending`), read like the guest lists: the applicable RSVP, else the calendar invite state when the meeting collects responses (`getRegistrantAttendanceStatus`), `committee_uids` (v2 committee UIDs) and `registrant_uids` (rows the organizer selected).
+- For a recurring meeting, `occurrence_id` keeps series-wide guests and guests of that occurrence, and RSVPs are resolved for that date with `selectApplicableRsvp`. A row's own scope is read from `occurrence_id` or, on query-index rows, `occurrence`.
+- `selectMeetingMessageRecipients` and `countMeetingMessageRecipients` in `packages/shared/src/utils/meeting-message.utils.ts` resolve it, so the client's live count and the server agree. The server reads the complete roster with RSVPs (`getMeetingRegistrants(..., includeRsvp: true, occurrenceId, failOnPartial: true)`). Roster rows carry the v1 committee SFID, so the service maps them to v2 UIDs (`resolveCommitteeV2UidMappings`) before matching `committee_uids`. A lookup that did not answer fails the request with 503 before anything is sent, so a selected group is never silently dropped.
 - Guests are deduped by registrant, then by email address (`groupMeetingMessageRecipientsByEmail`), so a person with a direct row and a committee row gets one email. An empty audience, or one that matches nobody, is a 400.
 
 ## Sending a message
@@ -44,7 +44,7 @@ Logs carry counts and registrant UIDs only, never names or addresses. `failed_re
 
 ## Bulk invite resend
 
-`resendMeetingInvites` resolves the audience the same way, keeps one row per address (the row scoped to the occurrence when there is one) and drops guests without an address. It calls the existing per-registrant ITX resend (`POST /itx/meetings/:id/registrants/:rid/resend`, the caller's own token) in batches of `MEETING_INVITE_RESEND_CONCURRENCY`, counting sent and failed. When every resend fails it answers 502 `MEETING_INVITE_RESEND_FAILED` with the counts. The ITX resend takes no custom note. The single-registrant route `POST /api/meetings/:uid/registrants/:registrantId/resend` is unchanged.
+`resendMeetingInvites` refuses a cancelled occurrence with 409 like a message, resolves the audience the same way, keeps one row per address (the row scoped to the occurrence when there is one) and drops guests without an address. It calls the existing per-registrant ITX resend (`POST /itx/meetings/:id/registrants/:rid/resend`, the caller's own token) in batches of `MEETING_INVITE_RESEND_CONCURRENCY`, counting **sent**, **failed** (a 4xx the meeting service answered) and **uncertain** (timeout, lost response or server error: the invitation may have gone out). Only when every resend was confirmed failed does it answer 502 `MEETING_INVITE_RESEND_FAILED` with the counts. The ITX resend takes no custom note. The single-registrant route `POST /api/meetings/:uid/registrants/:registrantId/resend` is unchanged.
 
 ## Rate limits
 
