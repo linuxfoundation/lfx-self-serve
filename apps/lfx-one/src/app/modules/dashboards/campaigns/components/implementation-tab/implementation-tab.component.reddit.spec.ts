@@ -13,7 +13,7 @@ import { MessageService } from 'primeng/api';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
-import { configureGoogleTab, stubCreativeLibraryUpload, tabComponentUnderTest, trackStateOnlyTests } from './implementation-tab.spec-helper';
+import { configureGoogleTab, STATE_ONLY, stubCreativeLibraryUpload, tabComponentUnderTest, trackStateOnlyTests } from './implementation-tab.spec-helper';
 
 stubCreativeLibraryUpload();
 trackStateOnlyTests();
@@ -44,10 +44,13 @@ describe('ImplementationTabComponent reddit budget gate', () => {
     const c = fixture.componentInstance as unknown as {
       selectedPlatforms: { set(v: string[]): void };
       redditBudgetUsd: { set(v: number): void };
+      redditPostUrl: { set(v: string): void };
       campaignForm: { controls: Record<string, { setValue(v: unknown): void }> };
     };
     c.selectedPlatforms.set(['reddit-ads']);
     c.redditBudgetUsd.set(budget);
+    // A post, so the positive control has an ad and is not held by the no-ad refusal (#6877).
+    c.redditPostUrl.set('https://www.reddit.com/r/kubernetes/comments/abc123/kubecon/');
     c.campaignForm.controls['eventName'].setValue('KubeCon EU 2026');
     c.campaignForm.controls['registrationUrl'].setValue('https://events.example.com/kubecon');
     c.campaignForm.controls['startDate'].setValue('2026-09-01');
@@ -78,6 +81,36 @@ describe('ImplementationTabComponent reddit budget gate', () => {
     expect(canSubmit()).toBe(true);
     setup(0);
     expect(canSubmit()).toBe(false);
+  });
+
+  // The rule is table-tested in campaign-reddit-create-gate.utils.spec.ts; this pins the wiring: read state in, notice and reason out (#6877).
+  it('holds Create with a notice until the Reddit capability read answers', () => {
+    const reason = (): string | null => (fixture.componentInstance as unknown as { createBlockedReason(): string | null }).createBlockedReason();
+    const notice = (): Element | null => fixture.nativeElement.querySelector('[data-testid="implementation-reddit-create-capability-pending"]');
+    fixture.componentRef.setInput('briefPersistence', { status: 'saved', briefId: '6f9619ff-8b86-d011-b42d-00c04fc964ff', message: null, approved: true });
+    fixture.componentRef.setInput('createCapabilityRead', 'pending');
+    setup(500);
+    expect(notice()).not.toBeNull();
+    expect(reason()).toBe('Reddit Ads: resolve the Reddit settings notice.');
+
+    fixture.componentRef.setInput('redditCreativeEnabled', true);
+    fixture.componentRef.setInput('createCapabilityRead', 'ready');
+    fixture.detectChanges();
+    expect(notice()).toBeNull();
+    expect(canSubmit()).toBe(true);
+  });
+
+  // The rule is table-tested in campaign-reddit-form.utils.spec.ts (`redditBriefBudgetSeed`); this pins the wiring (#6877).
+  it('opens a Reddit-only brief with its total budget', STATE_ONLY, async () => {
+    const seeded = TestBed.createComponent(tabComponentUnderTest());
+    seeded.componentRef.setInput('briefData', {
+      eventDetails: { name: 'KubeCon EU 2026', slug: 'kubecon-eu-2026', countryCode: 'US', registrationUrl: 'https://events.example.com/k' },
+      selectedPlatforms: ['reddit-ads'],
+      totalBudget: 3000,
+    } as unknown as CampaignBriefOutput);
+    seeded.detectChanges();
+    await seeded.whenStable();
+    expect((seeded.componentInstance as unknown as { redditBudgetUsd(): number }).redditBudgetUsd()).toBe(3000);
   });
 
   it('warns under the budget when it is below Reddit’s $5 daily minimum for the flight', () => {

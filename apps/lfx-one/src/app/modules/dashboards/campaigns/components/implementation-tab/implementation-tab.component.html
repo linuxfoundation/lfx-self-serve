@@ -84,13 +84,21 @@
   inside `@if (redditNoAdWarning())`, so it is created by the very change that gives it its text,
   and an aria-live element inserted with its text already present is not reliably announced.
 
-  Polite, and for the same reason the Google warning is: the campaign it describes IS created,
-  submit stays enabled, and the legacy creator's no-post path is a workflow an operator may be
-  choosing on purpose. Nothing here is a refusal, so nothing here interrupts. The visible `<p>`
-  carries no role of its own, or the sentence would be announced twice.
+  Polite: since #6877 it holds Create, and the Create button's own reason says so where the operator
+  acts, so this region need not interrupt. The visible `<p>` carries no role of its own, or the
+  sentence would be announced twice.
 -->
 <div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-reddit-no-ad-live">
   {{ redditNoAdWarning() }}
+</div>
+
+<!--
+  Reddit create-capability notice, announced (#6877). Top-level for the no-ad region's reason: the Reddit
+  section is created under `@if (showRedditSection())`, and a live region inserted with its text already
+  present is not reliably announced.
+-->
+<div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-reddit-create-capability-live">
+  {{ redditCreateCapabilityMessage() }}
 </div>
 
 <!--
@@ -5824,6 +5832,35 @@
             <h3 class="text-sm font-semibold text-gray-900">Reddit Ads</h3>
           </div>
 
+          <!-- Create waits for the create-capability read (#6877), as Google's does (#6655): until it answers,
+               the variants and the subreddit and interest lists below show the brief's values, and the request
+               leaves out the controls the read unlocks. Announced by the top-level live region. -->
+          @if (redditCreateCapabilityBlock(); as block) {
+            <div
+              class="mb-4 flex flex-col items-start gap-2 rounded-md px-3 py-2 text-xs"
+              [class.bg-gray-50]="block.kind === 'pending'"
+              [class.text-gray-700]="block.kind === 'pending'"
+              [class.bg-amber-50]="block.kind !== 'pending'"
+              [class.text-amber-800]="block.kind !== 'pending'"
+              [attr.data-testid]="'implementation-reddit-create-capability-' + block.kind">
+              <p class="flex items-center gap-2">
+                @if (block.kind === 'pending') {
+                  <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+                }
+                {{ block.message }}
+              </p>
+              @if (block.kind === 'failed') {
+                <lfx-button
+                  label="Retry"
+                  size="small"
+                  severity="secondary"
+                  [outlined]="true"
+                  (onClick)="retryCreateCapabilities.emit()"
+                  data-testid="implementation-reddit-create-capability-retry" />
+              }
+            </div>
+          }
+
           <!-- Reddit Budget. A LIFETIME cap: internal/dispatch/reddit.go passes lifetime=true with
                the comment "LIFETIME spend cap, not a daily one". Its siblings above default to
                DAILY and expose a checkbox to switch, so an operator carrying that model across
@@ -5849,9 +5886,9 @@
                 class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 data-testid="implementation-reddit-budget" />
               <p class="text-xs text-gray-500" data-testid="implementation-reddit-budget-hint">{{ redditBudgetCopy().hint }}</p>
-              <!-- Reddit's $5 daily minimum for the flight (cs#703): a warning, since campaign-service refuses the create itself. -->
+              <!-- Reddit's $5 daily minimum for the flight (cs#703): it holds Create (#6877), since campaign-service refuses it after the job is queued. -->
               @if (redditBudgetFloorWarning(); as floorWarning) {
-                <p class="text-xs text-amber-700" role="status" data-testid="implementation-reddit-budget-floor-warning">{{ floorWarning }}</p>
+                <p class="text-xs text-red-600" role="status" data-testid="implementation-reddit-budget-floor-warning">{{ floorWarning }}</p>
               }
               <!-- Budget type, placements, devices and expansion (#6108 row 5), each only on its explicit yes;
                    every control starts on campaign-service's default, which the request leaves out. -->
@@ -6188,10 +6225,9 @@
                  nothing above can still be typed.
 
                  No role on this element — the sr-only region at the top of the template announces
-                 it, and a role here would announce it twice. amber-700 rather than amber-600 for
-                 the contrast reason the Google warning records. -->
+                 it, and a role here would announce it twice. It holds Create (#6877), so it reads as an error. -->
             @if (redditNoAdWarning()) {
-              <p class="text-xs text-amber-700" data-testid="implementation-reddit-no-ad-warning">{{ redditNoAdWarning() }}</p>
+              <p class="text-xs text-red-600" data-testid="implementation-reddit-no-ad-warning">{{ redditNoAdWarning() }}</p>
             }
 
             <!-- A retained uploaded image the request cannot carry yet (the upload control above is
@@ -6956,9 +6992,9 @@
                   "the definite-failure arms omitted the campaign/ad-group context, so an operator following
                   them literally builds a SECOND campaign while the first sits PAUSED and orphaned".
 
-                  `initRedditNoAdWarning` (`implementation-tab.component.ts:3271`) keeps the "build and launch"
-                  wording ON PURPOSE — it is the PRE-SUBMIT half, fired while a post URL can still be typed and
-                  before anything exists upstream. Do not align the two.
+                  `initRedditNoAdWarning` (in `implementation-tab.component.ts`) says "build the campaign in Reddit
+                  Ads Manager" ON PURPOSE — it is the PRE-SUBMIT half, which holds Create (#6877) while a post can
+                  still be supplied and before anything exists upstream. Do not align the two.
                 -->
                 <div class="mt-3 rounded border border-amber-200 bg-amber-50 px-3 py-2">
                   <p class="text-xs font-medium text-amber-800" data-testid="implementation-reddit-no-ad-notice">
