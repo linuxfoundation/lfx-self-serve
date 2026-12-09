@@ -8,7 +8,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { PollStatus, PollType, VoteResponseStatus, VoteSort } from '@lfx-one/shared';
-import { RECENTLY_OPENED_VOTE_TTL_MS } from '@lfx-one/shared/constants';
+import { RECENTLY_OPENED_VOTE_TTL_MS, VOTE_SORT_DEFAULT_BY_TAB } from '@lfx-one/shared/constants';
 import { Lens, MyVotesResponse, ProjectContext, Vote, VoteStatusCounts } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
@@ -233,6 +233,72 @@ describe('VotesDashboardComponent personal summary', () => {
       expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, filters, undefined, sort);
       expect(rows()).toEqual(['first-page']);
       expect(announce).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { change: 'project', expectedUid: 'project-b' },
+      { change: 'lens', expectedUid: 'project-a' },
+    ])(`ignores a pending ${lens} Recently closed rejection after a $change switch`, async ({ change, expectedUid }) => {
+      await management(lens);
+      table['onStatusTabChange'](PollStatus.ENDED);
+      await settle();
+      const list = vi.mocked(TestBed.inject(VoteService).getVotesByProjectPaginated);
+      const pending = new Subject<{ data: Vote[] }>();
+      list.mockClear();
+      list.mockReturnValueOnce(pending.asObservable());
+      dashboard['onPageChange']({ first: 10, rows: 10 });
+      await settle();
+      expect(list).toHaveBeenCalledOnce();
+      const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce').mockResolvedValue();
+
+      if (change === 'project') activeContext.set({ uid: 'project-b', name: 'Synthetic Project B', slug: 'synthetic-project-b' });
+      else activeLens.set(lens === 'project' ? 'foundation' : 'project');
+      // Do not settle: the context signal changes before toObservable cancels the old request.
+      pending.error(
+        new HttpErrorResponse({
+          status: 400,
+          error: { code: 'VALIDATION_ERROR', errors: [{ field: 'sort', code: 'FIELD_VALIDATION_ERROR' }] },
+        })
+      );
+
+      expect(dashboard['filters']().sort).toBe(VoteSort.RECENTLY_CLOSED);
+      await settle();
+      await settle();
+      expect(table['sort']()).toBe(VoteSort.RECENTLY_CLOSED);
+      expect(list).toHaveBeenLastCalledWith(expectedUid, 10, undefined, undefined, ['status:ended'], undefined, VoteSort.RECENTLY_CLOSED);
+      expect(announce).not.toHaveBeenCalled();
+    });
+
+    it(`keeps the ${lens} Closing latest fallback when a pending search update arrives before the next render`, async () => {
+      await management(lens);
+      table['onStatusTabChange'](PollStatus.ENDED);
+      await settle();
+      const list = vi.mocked(TestBed.inject(VoteService).getVotesByProjectPaginated);
+      const pending = new Subject<{ data: Vote[] }>();
+      list.mockClear();
+      list.mockReturnValueOnce(pending.asObservable());
+      dashboard['onPageChange']({ first: 10, rows: 10 });
+      await settle();
+      const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce').mockResolvedValue();
+
+      table.searchForm.controls.search.setValue('budget');
+      vi.advanceTimersByTime(290);
+      pending.error(
+        new HttpErrorResponse({
+          status: 400,
+          error: { code: 'VALIDATION_ERROR', errors: [{ field: 'sort', code: 'FIELD_VALIDATION_ERROR' }] },
+        })
+      );
+      // jsdom renders on a ~16.7 ms faked interval started by the rejection; the debounce lands first, while the table still holds Recently closed.
+      vi.advanceTimersByTime(10);
+
+      expect(dashboard['filters']()).toMatchObject({ search: 'budget', sort: VoteSort.CLOSING_LATEST });
+      await settle();
+      await settle();
+      expect(table['sort']()).toBe(VoteSort.CLOSING_LATEST);
+      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, 'budget', ['status:ended'], undefined, VoteSort.CLOSING_LATEST);
+      expect(list.mock.calls.some((call) => call[3] === 'budget' && call[6] === VoteSort.RECENTLY_CLOSED)).toBe(false);
+      expect(announce).toHaveBeenCalledExactlyOnceWith('Recently closed is unavailable. Votes sorted by Closing latest.', 'polite');
     });
   }
 
@@ -735,6 +801,40 @@ describe('VotesDashboardComponent personal summary', () => {
       expect(count).not.toHaveBeenCalled();
       expect(dashboard['totalCountReady']()).toBe(true);
       expect(rows()).toEqual(['first-page']);
+    });
+
+    it('restores the All default sort on Reset filters when the All tab is already selected', async () => {
+      const service = TestBed.inject(VoteService);
+      await management();
+      table['onStatusTabChange']('all');
+      await settle();
+      table['onSortSelect'](VoteSort.CREATED_OLDEST);
+      await settle();
+      const list = vi.mocked(service.getVotesByProjectPaginated);
+      list.mockClear();
+
+      table['resetFilters']();
+      await settle();
+      await settle();
+
+      const allDefault = VOTE_SORT_DEFAULT_BY_TAB['all'];
+      expect(allDefault).not.toBe(VoteSort.CREATED_OLDEST);
+      expect(dashboard['filters']().sort).toBe(allDefault);
+      expect(table['sort']()).toBe(allDefault);
+      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, undefined, undefined, allDefault);
+    });
+
+    it('keeps a newer sort selection when a pending search update arrives before the next render', async () => {
+      await management();
+      table.searchForm.controls.search.setValue('budget');
+      vi.advanceTimersByTime(290);
+      table['onSortSelect'](VoteSort.CREATED_OLDEST);
+      // jsdom renders on a ~16.7 ms faked interval; the debounce lands first, while the table's filter stream holds the previous sort.
+      vi.advanceTimersByTime(10);
+
+      expect(dashboard['filters']()).toMatchObject({ search: 'budget', sort: VoteSort.CREATED_OLDEST });
+      await settle();
+      expect(table['sort']()).toBe(VoteSort.CREATED_OLDEST);
     });
 
     it("switches the sort to the Ended tab's default with the tab, in the same request", async () => {

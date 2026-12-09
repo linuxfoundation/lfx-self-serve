@@ -269,6 +269,10 @@ export class VotesDashboardComponent {
     this.managementClosingOnly.set(false);
     this.pageTokens = [];
     this.currentFirst.set(0);
+    // The table resets its sort without a sortSelected event; table filter updates no longer carry sort on their own.
+    if (!this.isMeLens()) {
+      this.filters.update((state) => ({ ...this.withStatusTab(state, 'all'), sort: VOTE_SORT_DEFAULT_BY_TAB['all'] ?? VoteSort.CLOSING_SOONEST }));
+    }
   }
 
   /**
@@ -368,6 +372,16 @@ export class VotesDashboardComponent {
   protected onSortSelected(sort: VoteSort): void {
     if (this.isMeLens()) return;
     this.onFiltersChange({ ...this.withStatusTab(this.filters(), this.myVotesStatusTab()), sort });
+  }
+
+  /**
+   * The table's filter stream carries its own copy of the sort, which lags the host's selection until the next render.
+   * A pending search or Group update could otherwise undo a newer selection or the legacy-server fallback, so outside
+   * the Me lens only a tab change takes the table's sort.
+   */
+  protected onTableFiltersChange(state: VoteFilterState): void {
+    const current = this.filters();
+    this.onFiltersChange(this.isMeLens() || state.status !== current.status ? state : { ...state, sort: current.sort });
   }
 
   protected onFiltersChange(state: VoteFilterState): void {
@@ -756,6 +770,8 @@ export class VotesDashboardComponent {
             catchError((error: unknown) => {
               // Tab and sort selections are synchronous while switchMap may still hold the old request.
               if (this.myVotesStatusTab() !== (filterState.status ?? 'all') || this.filters().sort !== filterState.sort) return EMPTY;
+              // Project and lens switches likewise land before toObservable cancels this request.
+              if (this.project()?.uid !== project.uid || this.lensService.activeLens() !== lens) return EMPTY;
               // Mixed-version rollouts can route a new browser to a server without this sort.
               // Change the visible selection too; never label a deadline-sorted page Recently closed.
               if (
