@@ -24,6 +24,19 @@ import { UserService } from './user.service';
  * they work for" and "is that company a member", and says plainly when it could not find out
  * (`lookupFailed`), because an unknown must never render as "your employer is not a member".
  */
+/**
+ * The question half of a probe key (`<workExperienceRevision>:<refreshCount>`) — the work history the
+ * answer is about. Equal across a Retry, which re-asks the same question; different across a
+ * work-history edit, which asks a new one about a different employer.
+ */
+function probeQuestion(key: string | null): string | null {
+  if (key === null) {
+    return null;
+  }
+  const separator = key.indexOf(':');
+  return separator === -1 ? key : key.slice(0, separator);
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -155,10 +168,20 @@ export class OrgLensEmployerAffiliationService {
                 startWith<AffiliationProbe>({ key, answer: null, inFlight: true })
               )
       ),
-      // Carry the previous answer through a re-ask. Without this, Retry on the employer outage
-      // replaces that state — and the Retry control inside it — with a skeleton until the new answer
-      // lands, and `could-not-load` momentarily reads as `no-organization` on the way.
-      scan((previous, next) => (next.inFlight && previous.answer !== null ? { ...next, answer: previous.answer } : next))
+      // Carry the previous answer through a re-ask of the *same* question. Without this, Retry on the
+      // employer outage replaces that state — and the Retry control inside it — with a skeleton until
+      // the new answer lands, and `could-not-load` momentarily reads as `no-organization` on the way.
+      //
+      // Only across a Retry, never across a work-history edit (Cursor, PR #4319). An edit changes the
+      // question: the carried answer names the employer the caller has just replaced, and carrying it
+      // would render rule 7's copy — with that old employer's name — or, when the carried verdict was
+      // `member`, `no-organization`, as soon as the grants refresh lands and releases the page. The
+      // two requests are independent and either may land first, so this cannot lean on
+      // `memberVerdictRefreshing` holding the page: an edit drops the answer and `pending` holds the
+      // skeleton until the probe itself has re-answered.
+      scan((previous, next) =>
+        next.inFlight && previous.answer !== null && probeQuestion(previous.key) === probeQuestion(next.key) ? { ...next, answer: previous.answer } : next
+      )
     ),
     { initialValue: { key: null, answer: null, inFlight: false } as AffiliationProbe }
   );

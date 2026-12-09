@@ -360,17 +360,35 @@ describe('OrgLensEmployerAffiliationService', () => {
     flush();
 
     expect(h.get).toHaveBeenCalledTimes(2);
-    // The previous answer stays up while the new one is out — `refreshing`, not `pending`, so the
-    // page keeps the state it is showing instead of dropping back to a skeleton.
+    // Cursor (PR #4319): an edit changes the question, so the previous answer is dropped rather than
+    // carried. Carrying it would render rule 7 against the employer the caller has just replaced —
+    // its name and its verdict — the moment the separate grants refresh landed and released the page.
+    // `pending`, not `refreshing`: the page holds its skeleton until this probe has re-answered.
+    expect(h.service.pending()).toBe(true);
+    expect(h.service.refreshing()).toBe(false);
+    expect(h.service.affiliatedToNonMember()).toBe(false);
+    expect(h.service.employerName()).toBeNull();
+
+    h.answers[1].next(affiliation({ employerName: 'Vendor Corp', membership: 'member' }));
+    expect(h.service.pending()).toBe(false);
+    expect(h.service.refreshing()).toBe(false);
+    expect(h.service.affiliatedToNonMember()).toBe(false);
+    expect(h.service.employerName()).toBe('Vendor Corp');
+  });
+
+  // The carry is what keeps Retry's state and its control on screen, so it must survive a Retry even
+  // though an edit drops it — same question, re-asked, versus a new question about a new employer.
+  it('keeps the previous answer across a Retry of the same question', () => {
+    h = setup();
+    h.answers[0].next(affiliation({ employerName: 'Delta Harbour', membership: 'non-member' }));
+
+    h.service.refresh();
+    flush();
+
     expect(h.service.refreshing()).toBe(true);
     expect(h.service.pending()).toBe(false);
     expect(h.service.affiliatedToNonMember()).toBe(true);
     expect(h.service.employerName()).toBe('Delta Harbour');
-
-    h.answers[1].next(affiliation({ employerName: 'Vendor Corp', membership: 'member' }));
-    expect(h.service.refreshing()).toBe(false);
-    expect(h.service.affiliatedToNonMember()).toBe(false);
-    expect(h.service.employerName()).toBe('Vendor Corp');
   });
 
   // Retry on the employer outage must not take the outage state — and the Retry control inside it —
