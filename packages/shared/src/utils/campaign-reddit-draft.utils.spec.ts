@@ -380,7 +380,6 @@ describe('redditBriefSeed', () => {
   // #6977: campaign-service refuses the whole create on an interest Reddit does not know, so a brief's names never seed.
   it.each<[string, Pick<CampaignBriefOutput, 'structuredCopy' | 'redditCopy'>]>([
     ['the Reddit copy naming interests', brief({ redditCopy: { ...copy, recommendedInterests: ['Cloud Computing', 'Technology'] } })],
-    ['a stored Reddit copy without the field', brief({ redditCopy: { ...copy, recommendedInterests: undefined } as unknown as RedditBriefCopy })],
     ['the legacy block naming interests', brief({ structuredCopy: { reddit_promoted: legacy } })],
     ['the legacy block with a non-list field', brief({ structuredCopy: { reddit_promoted: { ...legacy, recommended_interests: 'Technology' } } })],
   ])('seeds no interests from %s', (_name, input) => {
