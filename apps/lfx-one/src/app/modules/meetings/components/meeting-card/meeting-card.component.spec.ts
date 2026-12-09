@@ -17,6 +17,7 @@ import {
   MeetingRsvp,
   MeetingSelfInviteResult,
   PastMeeting,
+  PastMeetingRecording,
   PastMeetingSummary,
   User,
 } from '@lfx-one/shared/interfaces';
@@ -2013,6 +2014,133 @@ describe('MeetingCardComponent — summary modal read-only', () => {
 
     expect(dialogOpen).toHaveBeenCalledTimes(1);
     expect(dialogOpen.mock.calls[0][1].data).toMatchObject({ summaryUid: '', readOnly: true });
+  });
+});
+
+/**
+ * Covers the organizer deleting a past meeting's recording or AI summary from the card (#6750). A deleted artifact keeps a
+ * disabled button, whether it was deleted on this card, arrives as a tombstone (upstream keeps the record with its links and
+ * content stripped) or is flagged by the past meetings feed.
+ */
+describe('MeetingCardComponent — deleting past meeting artifacts', () => {
+  const PAST_MEETING = { id: 'past-1', meeting_and_occurrence_id: 'meeting-1-0', project_uid: 'project-1', title: 'TAC Sync' } as PastMeeting;
+  const RECORDING = {
+    uid: 'rec-1',
+    sessions: [{ share_url: 'https://zoom.example/rec', total_size: 10 }],
+    recording_files: [],
+  } as unknown as PastMeetingRecording;
+  const SUMMARY = { uid: 'sum-1', approved: true, requires_approval: false, summary_data: { content: 'Notes', edited_content: '' } } as PastMeetingSummary;
+
+  let dialogOpen: ReturnType<typeof vi.fn>;
+  let confirm: ReturnType<typeof vi.fn>;
+  let deleteRecording: ReturnType<typeof vi.fn>;
+
+  async function mount(meeting: PastMeeting, recording: PastMeetingRecording | null, summary: PastMeetingSummary | null): Promise<MeetingCardComponent> {
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: UserService,
+          useValue: {
+            user: signal(null),
+            get meetingJoinIdentity() {
+              return this.user;
+            },
+            authenticated: signal(true),
+            viewerUsername: signal(null),
+            meetingFeedIdentity: signal(''),
+            refreshUserMeetings: vi.fn(),
+            clearConfirmedMeetingRsvps: vi.fn(),
+            isMeetingRsvpCurrent: vi.fn(() => true),
+          },
+        },
+        { provide: ProjectService, useValue: { project: signal(null) } },
+        { provide: MeetingComposerService, useValue: { open: vi.fn() } },
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: Router, useValue: { navigate: vi.fn() } },
+        { provide: ConfirmationService, useValue: { confirm } },
+        { provide: DialogService, useValue: { open: dialogOpen } },
+        {
+          provide: MeetingService,
+          useValue: {
+            removedRegistrationMeetingIds: signal<ReadonlySet<string>>(new Set()),
+            attachmentScopeOverrides: signal<ReadonlyMap<string, string>>(new Map()),
+            attachmentChanges: signal(new Map()),
+            markRegistrationRemoved: vi.fn(),
+            rememberRemovedRegistrants: vi.fn(),
+            clearRemovedRegistration: vi.fn(),
+            getPastMeetingRecording: vi.fn().mockReturnValue(of(recording)),
+            getPastMeetingSummary: vi.fn().mockReturnValue(of(summary)),
+            getPastMeetingTranscript: vi.fn().mockReturnValue(of(null)),
+            getMeetingAttachments: vi.fn().mockReturnValue(of([])),
+            getPastMeetingAttachments: vi.fn().mockReturnValue(of([])),
+            getPublicMeetingJoinUrl: vi.fn().mockReturnValue(of({ link: '' })),
+            deletePastMeetingArtifact: deleteRecording,
+          },
+        },
+      ],
+    });
+    TestBed.overrideComponent(MeetingCardComponent, { set: { template: '', imports: [], providers: [] } });
+    await TestBed.compileComponents();
+
+    const fixture = TestBed.createComponent(MeetingCardComponent);
+    fixture.componentRef.setInput('meetingInput', meeting);
+    fixture.componentRef.setInput('pastMeeting', true);
+    fixture.detectChanges();
+
+    return fixture.componentInstance;
+  }
+
+  beforeEach(() => {
+    dialogOpen = vi.fn();
+    confirm = vi.fn();
+    deleteRecording = vi.fn().mockReturnValue(of(undefined));
+  });
+
+  it('shows a tombstoned recording as deleted rather than missing', async () => {
+    const component = await mount(PAST_MEETING, { ...RECORDING, sessions: [], deleted_at: '2026-12-01T00:00:00Z' }, null);
+
+    expect(component.hasRecording()).toBe(false);
+    expect(component.recordingDeleted()).toBe(true);
+  });
+
+  it('shows the AI summary as deleted when the past meetings feed flags it', async () => {
+    const component = await mount({ ...PAST_MEETING, ai_summary_deleted: true }, null, null);
+
+    expect(component.summaryDeleted()).toBe(true);
+    expect(component.hasSummary()).toBe(false);
+  });
+
+  it('deletes the recording for the organizer after confirmation and keeps it as deleted', async () => {
+    const component = await mount({ ...PAST_MEETING, organizer: true }, RECORDING, null);
+    expect(component.hasRecording()).toBe(true);
+
+    component.confirmDeleteArtifact('recording');
+    expect(deleteRecording).not.toHaveBeenCalled();
+    confirm.mock.calls[0][0].accept();
+
+    expect(deleteRecording).toHaveBeenCalledWith({ kind: 'recording', pastMeetingUid: 'meeting-1-0' });
+    expect(component.recordingDeleted()).toBe(true);
+    expect(component.hasRecording()).toBe(false);
+  });
+
+  it('never offers the delete to a viewer who is not the organizer', async () => {
+    const component = await mount({ ...PAST_MEETING, organizer: false }, RECORDING, null);
+
+    component.confirmDeleteArtifact('recording');
+
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('lets the organizer delete from the summary dialog and marks the summary deleted when it closes', async () => {
+    const closed = new Subject<unknown>();
+    dialogOpen.mockReturnValue({ onClose: closed });
+    const component = await mount({ ...PAST_MEETING, organizer: true }, null, SUMMARY);
+
+    component.openSummaryModal();
+    expect(dialogOpen.mock.calls[0][1].data).toMatchObject({ canDelete: true, summaryUid: 'sum-1', pastMeetingUid: 'meeting-1-0' });
+    closed.next({ deleted: 'summary' });
+
+    expect(component.summaryDeleted()).toBe(true);
   });
 });
 

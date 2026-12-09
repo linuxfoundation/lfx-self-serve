@@ -1,0 +1,83 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (deleted()) {
+  <!-- A disabled button gets no pointer events, so the tooltip sits on a focusable wrapper. -->
+  <span
+    class="flex"
+    [class.w-full]="fluid()"
+    tabindex="0"
+    role="group"
+    [attr.aria-label]="deletedTooltip()"
+    [pTooltip]="deletedTooltip()"
+    tooltipPosition="top"
+    tooltipEvent="both"
+    tooltipStyleClass="!max-w-none [&_.p-tooltip-text]:whitespace-nowrap"
+    [attr.data-testid]="'meeting-artifact-actions-deleted-' + kind()">
+    <lfx-button
+      [class.w-full]="fluid()"
+      [label]="label()"
+      [icon]="icon()"
+      [severity]="severity()"
+      [size]="size()"
+      [outlined]="outlined()"
+      [disabled]="true"
+      [styleClass]="fluid() ? 'w-full' : ''"
+      [attr.data-testid]="testId()">
+    </lfx-button>
+  </span>
+} @else if (canDelete()) {
+  <div #group class="flex" [class.w-full]="fluid()" role="group" [attr.aria-label]="label()" [attr.data-testid]="'meeting-artifact-actions-split-' + kind()">
+    <!-- Square off the inner corners so the two buttons read as one; the raised z-index keeps the focus ring unclipped. -->
+    <lfx-button
+      class="min-w-0"
+      [class.flex-1]="fluid()"
+      [label]="label()"
+      [icon]="icon()"
+      [severity]="severity()"
+      [size]="size()"
+      [outlined]="outlined()"
+      [badge]="badge()"
+      [badgeSeverity]="badgeSeverity()"
+      [href]="href()"
+      [target]="href() ? '_blank' : '_self'"
+      [rel]="href() ? 'noopener noreferrer' : undefined"
+      [styleClass]="(fluid() ? 'w-full ' : '') + '!rounded-r-none relative focus-visible:z-10'"
+      [attr.data-testid]="testId()"
+      (onClick)="onPrimaryClick()">
+    </lfx-button>
+    <lfx-button
+      class="-ml-px"
+      icon="fa-light fa-ellipsis"
+      [severity]="severity()"
+      [size]="size()"
+      [outlined]="outlined()"
+      [loading]="deleting()"
+      [ariaLabel]="moreLabel()"
+      ariaHaspopup="menu"
+      [ariaExpanded]="menuOpen()"
+      styleClass="!rounded-l-none !border-l-gray-300 h-full relative focus-visible:z-10"
+      [attr.data-testid]="'meeting-artifact-actions-more-' + kind()"
+      (onClick)="toggleMenu($event, menu)">
+    </lfx-button>
+  </div>
+  <lfx-menu #menu [model]="menuItems()" [popup]="true" appendTo="body" [ariaLabel]="moreLabel()" (onShow)="onMenuShow()" (onHide)="menuOpen.set(false)">
+  </lfx-menu>
+} @else {
+  <lfx-button
+    [class.w-full]="fluid()"
+    [label]="label()"
+    [icon]="icon()"
+    [severity]="severity()"
+    [size]="size()"
+    [outlined]="outlined()"
+    [badge]="badge()"
+    [badgeSeverity]="badgeSeverity()"
+    [href]="href()"
+    [target]="href() ? '_blank' : '_self'"
+    [rel]="href() ? 'noopener noreferrer' : undefined"
+    [styleClass]="fluid() ? 'w-full' : ''"
+    [attr.data-testid]="testId()"
+    (onClick)="onPrimaryClick()">
+  </lfx-button>
+}

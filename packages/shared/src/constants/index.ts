@@ -26,6 +26,7 @@ export * from './meeting-registrant.constants';
 export * from './meeting-message.constants';
 export * from './meeting-message-drawer.constants';
 export * from './public-live-meeting.constants';
+export * from './past-meeting-artifact.constants';
 export * from './public-past-meeting.constants';
 export * from './persona.constants';
 export * from './server.constants';

@@ -38,6 +38,7 @@ export * from './meeting-attendee-lock.utils';
 export * from './meeting-composer-preview.utils';
 export * from './meeting-self-guest.utils';
 export * from './meeting-privacy.utils';
+export * from './past-meeting-artifact.utils';
 export * from './past-meeting-summary.utils';
 export * from './past-meeting.utils';
 export * from './rsvp-calculator.util';

@@ -2252,6 +2252,61 @@ describe('MeetingJoinComponent', () => {
     });
   });
 
+  describe('deleting past meeting artifacts (#6750)', () => {
+    const PAST_COMPOSITE_ID = '1-1700000000000';
+    const SUMMARY = { uid: 'sum-1', approved: true, requires_approval: false, summary_data: { content: 'Notes', edited_content: '' } };
+
+    const mountPast = async (overrides: Partial<Meeting>): Promise<ComponentFixture<MeetingJoinComponent>> => {
+      paramMap$.next(convertToParamMap({ id: PAST_COMPOSITE_ID }));
+      getPublicPastMeeting.mockReturnValue(of({ meeting: buildMeeting(overrides), project: buildProject(), full_access: true }));
+      getPastMeetingSummary.mockReturnValue(of(SUMMARY));
+      await TestBed.compileComponents();
+      const fixture = TestBed.createComponent(MeetingJoinComponent);
+      await TestBed.inject(ApplicationRef).whenStable();
+      fixture.detectChanges();
+      return fixture;
+    };
+
+    it('gives the organizer a split AI summary button with a delete menu', async () => {
+      const fixture = await mountPast({ organizer: true });
+      const host = fixture.nativeElement as HTMLElement;
+
+      expect(host.querySelector('[data-testid="meeting-artifact-actions-more-summary"]')).not.toBeNull();
+    });
+
+    it('keeps the plain AI summary button for a viewer who is not the organizer', async () => {
+      const fixture = await mountPast({ organizer: false, can_review_summary: false });
+      const host = fixture.nativeElement as HTMLElement;
+
+      expect(host.querySelector('[data-testid="past-meeting-summary"]')).not.toBeNull();
+      expect(host.querySelector('[data-testid="meeting-artifact-actions-more-summary"]')).toBeNull();
+    });
+
+    it('shows a tombstoned transcript as a disabled button with the deleted tooltip', async () => {
+      getPastMeetingTranscript.mockReturnValue(of({ id: PAST_COMPOSITE_ID, deleted_at: '2026-12-01T00:00:00Z' }));
+      const fixture = await mountPast({ organizer: false });
+      const host = fixture.nativeElement as HTMLElement;
+
+      const wrapper = host.querySelector<HTMLElement>('[data-testid="transcript-deleted"]');
+      expect(wrapper?.getAttribute('tabindex')).toBe('0');
+      expect(wrapper?.querySelector('button')?.disabled).toBe(true);
+      expect(host.querySelector('[data-testid="transcript-unavailable"]')).toBeNull();
+    });
+
+    it('lets the organizer delete from the summary dialog and disables the button once it closes deleted', async () => {
+      const fixture = await mountPast({ organizer: true });
+      const closed = new Subject<unknown>();
+      const open = vi.spyOn(fixture.debugElement.injector.get(DialogService), 'open').mockReturnValue({ onClose: closed } as unknown as DynamicDialogRef);
+
+      fixture.componentInstance.openSummaryModal();
+      expect(open.mock.calls[0][1]?.data).toMatchObject({ canDelete: true, summaryUid: 'sum-1' });
+      closed.next({ deleted: 'summary' });
+      fixture.detectChanges();
+
+      expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="summary-deleted"]')).not.toBeNull();
+    });
+  });
+
   describe('mobile polish (#4860, #4861, #4863)', () => {
     const PAST_START_TIME = '2020-01-01T00:00:00.000Z';
 
