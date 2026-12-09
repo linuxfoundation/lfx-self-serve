@@ -17,6 +17,7 @@ import {
   runInInjectionContext,
   signal,
   Signal,
+  viewChild,
   WritableSignal,
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -35,11 +36,13 @@ import { MeetingRegistrantsDisplayComponent } from '@app/modules/meetings/compon
 import { RsvpButtonGroupComponent } from '@app/modules/meetings/components/rsvp-button-group/rsvp-button-group.component';
 import { ButtonComponent } from '@components/button/button.component';
 import { ExpandableTextComponent } from '@components/expandable-text/expandable-text.component';
+import { MenuComponent } from '@components/menu/menu.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { environment } from '@environments/environment';
 import {
   buildJoinUrlWithParams,
   canJoinMeeting,
+  canMessageMeetingGuests,
   COMMITTEE_LABEL,
   resolveMeetingBaseCount,
   DEFAULT_MEETING_TYPE_CONFIG,
@@ -101,7 +104,7 @@ import { MeetingService } from '@services/meeting.service';
 import { ProjectService } from '@services/project.service';
 import { UserService } from '@services/user.service';
 import { AnimateOnScrollModule } from 'primeng/animateonscroll';
-import { ConfirmationService, MessageService } from 'primeng/api';
+import { ConfirmationService, MenuItem, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DrawerModule } from 'primeng/drawer';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -127,6 +130,8 @@ import {
 import { CancelOccurrenceConfirmationComponent } from '../../components/cancel-occurrence-confirmation/cancel-occurrence-confirmation.component';
 import { AttachmentScopeBadgeComponent } from '../attachment-scope-badge/attachment-scope-badge.component';
 import { MeetingMaterialsDrawerComponent } from '../meeting-materials-drawer/meeting-materials-drawer.component';
+import { MeetingMessageDrawerComponent } from '../meeting-message-drawer/meeting-message-drawer.component';
+import { MeetingResendInvitesDialogComponent } from '../meeting-resend-invites-dialog/meeting-resend-invites-dialog.component';
 import { MeetingRsvpDetailsComponent } from '../../components/meeting-rsvp-details/meeting-rsvp-details.component';
 import { PublicRegistrationModalComponent } from '../../components/public-registration-modal/public-registration-modal.component';
 import { RecurringMeetingEditOptionsComponent } from '../../components/recurring-meeting-edit-options/recurring-meeting-edit-options.component';
@@ -153,6 +158,9 @@ import { RecurringMeetingEditOptionsComponent } from '../../components/recurring
     MeetingRegistrantsDisplayComponent,
     MeetingInviteeAttendeesComponent,
     MeetingMaterialsDrawerComponent,
+    MeetingMessageDrawerComponent,
+    MeetingResendInvitesDialogComponent,
+    MenuComponent,
     AttachmentScopeBadgeComponent,
     MeetingOrganizerComponent,
     HostKeyPopoverComponent,
@@ -262,6 +270,20 @@ export class MeetingCardComponent implements OnInit {
   public readonly canScopeToOccurrence: Signal<boolean> = computed(
     () => this.showAttachmentScopes() && canScopeAttachmentToOccurrence(this.meeting() as Meeting, this.occurrence())
   );
+  /** Organizers can message the guests of an upcoming meeting whose shown date is not cancelled (#6840). */
+  public readonly canMessageGuests: Signal<boolean> = computed(() =>
+    canMessageMeetingGuests(this.meeting() as Meeting, this.occurrence(), !this.pastMeeting())
+  );
+  public readonly messageDrawerVisible: WritableSignal<boolean> = signal(false);
+  public readonly resendDialogVisible: WritableSignal<boolean> = signal(false);
+  private readonly resendMenu = viewChild<MenuComponent>('resendMenu');
+  private resendMenuAnchor: HTMLElement | null = null;
+  /** Shown when the viewer can both resend to guests and resend their own invitation. */
+  protected readonly resendMenuItems: Signal<MenuItem[]> = computed(() => [
+    { label: 'Resend invites', icon: 'fa-light fa-users', command: () => this.resendDialogVisible.set(true) },
+    { label: 'Resend your invitation', icon: 'fa-light fa-paper-plane', command: () => this.confirmResendInvite() },
+  ]);
+  protected readonly upcomingMeeting: Signal<Meeting> = computed(() => this.meeting() as Meeting);
   public readonly enabledFeaturesCount: Signal<number> = this.initEnabledFeaturesCount();
   public readonly meetingTypeBadge: Signal<{
     severity: TagSeverity;
@@ -709,6 +731,41 @@ export class MeetingCardComponent implements OnInit {
           this.messageService.add({ severity: 'error', summary: 'Error', detail: this.selfInvite.describeFailure(error) });
         },
       });
+  }
+
+  /**
+   * Resend Invite: an organizer who is also a guest picks guests or their own invitation; otherwise the one option opens
+   * straight away (the Resend invites dialog, or the confirmation for the viewer's own invitation).
+   */
+  public onResendInviteClick(event: Event): void {
+    const own = this.canResendInvite();
+    const guests = this.canMessageGuests();
+    if (own && guests) {
+      this.resendMenuAnchor = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+      this.resendMenu()?.toggle(event);
+    } else if (guests) {
+      this.resendDialogVisible.set(true);
+    } else {
+      this.confirmResendInvite();
+    }
+  }
+
+  /** Lines the Resend options menu up with the Resend Invite button: same width, just below it with a small gap. */
+  public alignResendMenu(): void {
+    // PrimeNG places the panel as it shows, so this runs on the next frame, after that.
+    requestAnimationFrame(() => {
+      const panel = this.resendMenu()?.overlayElement();
+      const anchor = this.resendMenuAnchor;
+      if (!panel || !anchor) return;
+      const button = anchor.getBoundingClientRect();
+      const panelBox = panel.getBoundingClientRect();
+      panel.style.minWidth = '0';
+      panel.style.width = `${button.width}px`;
+      panel.style.left = `${button.left + window.scrollX}px`;
+      // Below the button, or above it when PrimeNG flipped the panel for lack of room.
+      const below = panelBox.top >= button.top;
+      panel.style.top = below ? `${button.bottom + 4 + window.scrollY}px` : `${button.top - 4 - panel.offsetHeight + window.scrollY}px`;
+    });
   }
 
   /** Asks before resending, the same way Remove Myself asks before removing; nothing is sent unless the user confirms. */

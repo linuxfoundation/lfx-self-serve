@@ -1,0 +1,100 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- The date is the one the organizer came from; only who receives it is chosen here. Masked in both hosts: the trigger's label names
+     the chosen committees, so Session Replay must not record it, and clicks get a fixed action name instead of that text. -->
+<div class="flex flex-col gap-1" data-dd-privacy="mask" data-testid="meeting-message-audience">
+  <span class="text-sm font-medium text-gray-900" [id]="idPrefix() + '-to-label'">Send to</span>
+  <!-- Opens like a select: the panel takes several groups at once, so it stays open while they are ticked. -->
+  <button
+    #toggleButton
+    type="button"
+    data-dd-action-name="Message audience"
+    class="flex h-9 w-full min-w-0 items-center gap-2 rounded-md border border-gray-300 bg-white px-3 text-left text-sm text-gray-900 transition-colors hover:border-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 disabled:cursor-not-allowed disabled:opacity-60"
+    aria-haspopup="dialog"
+    [attr.aria-expanded]="panel.overlayVisible"
+    [attr.aria-controls]="panelId()"
+    [attr.aria-labelledby]="idPrefix() + '-to-label ' + idPrefix() + '-to-value'"
+    [disabled]="disabled() || loading() || loadFailed()"
+    (click)="panel.toggle($event)"
+    data-testid="meeting-message-audience-toggle">
+    <span class="min-w-0 flex-1 truncate" [id]="idPrefix() + '-to-value'">
+      {{ audienceLabel() }}
+      @if (!loading()) {
+        · {{ recipientCount() }}
+      }
+    </span>
+    @if (loading()) {
+      <i class="fa-light fa-spinner-third fa-spin flex-none text-gray-400" aria-hidden="true"></i>
+      <span class="sr-only" role="status">Loading guests</span>
+    }
+    <i class="fa-light fa-chevron-down flex-none text-xs text-gray-500" aria-hidden="true"></i>
+  </button>
+
+  <p-popover #panel appendTo="body" styleClass="meeting-message-audience-popover" (onHide)="onPanelHide()">
+    <ng-template #content>
+      <!-- Appended to body, outside the drawer's mask: group and committee names stay out of Session Replay here too. -->
+      <div
+        [id]="panelId()"
+        class="flex max-h-[min(420px,60vh)] w-[min(320px,calc(100vw-2rem))] flex-col gap-4 overflow-y-auto"
+        data-dd-privacy="mask"
+        data-dd-action-name="Message audience option"
+        role="group"
+        aria-label="Choose guests"
+        data-testid="meeting-message-audience-panel">
+        <lfx-ui-checkbox
+          [label]="'All guests (' + allCount() + ')'"
+          [checked]="audience().all"
+          (checkedChange)="setAll($event)"
+          data-testid="meeting-message-audience-all" />
+
+        @if (selectedUids().length) {
+          <lfx-ui-checkbox
+            [label]="'Selected guests (' + selectedCount() + ')'"
+            [checked]="audience().registrant_uids.length > 0"
+            (checkedChange)="setSelected($event)"
+            data-testid="meeting-message-audience-selected" />
+        }
+
+        @if (responsesEnabled()) {
+          <fieldset class="flex flex-col gap-2">
+            <legend class="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">By response</legend>
+            @for (group of responseGroups(); track group.value) {
+              <lfx-ui-checkbox
+                [label]="group.label + ' (' + group.count + ')'"
+                [checked]="audience().responses.includes(group.value)"
+                (checkedChange)="setResponse(group.value, $event)"
+                [attr.data-testid]="'meeting-message-audience-response-' + group.value" />
+            }
+          </fieldset>
+        }
+
+        @if (committeeGroups().length) {
+          <fieldset class="flex flex-col gap-2">
+            <legend class="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">By committee</legend>
+            @for (group of committeeGroups(); track group.value) {
+              <lfx-ui-checkbox
+                [label]="group.label + ' (' + group.count + ')'"
+                [checked]="audience().committee_uids.includes(group.value)"
+                (checkedChange)="setCommittee(group.value, $event)"
+                [attr.data-testid]="'meeting-message-audience-committee-' + group.value" />
+            }
+          </fieldset>
+        }
+      </div>
+    </ng-template>
+  </p-popover>
+
+  @if (loadFailed()) {
+    <div class="flex items-center gap-2 text-sm text-red-600" role="alert" data-testid="meeting-message-audience-error">
+      <span>We couldn't load the guest list for this date.</span>
+      <lfx-button label="Retry" size="small" [text]="true" severity="secondary" (onClick)="retry()" data-testid="meeting-message-audience-retry" />
+    </div>
+  }
+
+  @if (missingEmailCount() > 0) {
+    <p class="text-xs text-gray-500" data-testid="meeting-message-audience-missing-email">
+      {{ missingEmailCount() }} {{ missingEmailCount() === 1 ? 'guest has' : 'guests have' }} no email address and will be skipped
+    </p>
+  }
+</div>
