@@ -246,6 +246,7 @@ import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
 import { UiInputComponent } from '@shared/uikit/input/input.component';
 import { UiMultiSelectComponent } from '@shared/uikit/multi-select/multi-select.component';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
+import { UiNoteComponent } from '@shared/uikit/note/note.component';
 import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { UiTextareaComponent } from '@shared/uikit/textarea/textarea.component';
 import { DialogService } from 'primeng/dynamicdialog';
@@ -421,6 +422,7 @@ import type {
   LinkedInAdFormatChoice,
   LinkedInTargeting,
   LinkedInTargetingDraft,
+  LinkedInConversionsState,
   LinkedInObjectiveDraft,
   LinkedInDeliveryOptionsDraft,
   LinkedInTargetCostOfferInput,
@@ -597,6 +599,9 @@ import {
   linkedInObjectiveCreateRefusal,
   linkedInObjectiveFieldsForCreate,
   linkedInObjectiveShown,
+  linkedInEventClicksNote,
+  linkedInEventObjectiveSeed,
+  linkedInEventObjectiveSeedPendingFromDraft,
   linkedInBiddingWithTargetCost,
   linkedInTargetCostCreateRefusal,
   linkedInTargetCostOffered,
@@ -947,6 +952,7 @@ let linkedInVariantKeySequence = 0;
     UiComboboxComponent,
     UiInputComponent,
     UiMultiSelectComponent,
+    UiNoteComponent,
     UiOptionComponent,
     UiSelectComponent,
     UiTextareaComponent,
@@ -2509,6 +2515,26 @@ export class ImplementationTabComponent implements OnInit {
     () =>
       linkedInObjectiveShown(this.linkedInObjectiveDraft(), this.linkedInConversionsAvailable() || this.linkedInLeadGenAvailable()) ||
       this.linkedInTargetCostFieldShown()
+  );
+  /** An events brief (#6881): its LinkedIn objective defaults to Website conversions when it can (`linkedInEventDefaultObjective`). */
+  protected readonly linkedInEventBrief = computed<boolean>(() => this.briefData()?.programType === 'events');
+  /**
+   * Whether an events brief still waits to seed its LinkedIn objective (#6881). Set by `populateFromBrief`, restored from
+   * the draft (`linkedInEventObjectiveSeedPendingFromDraft`), saved with it, and cleared by an operator edit of the
+   * objective and once the rule read settles the seed.
+   */
+  private readonly linkedInEventObjectiveSeedPending = signal(false);
+  /** The ad account's conversion rule read as the objective picker last reported it, or `null` before it reports. */
+  private readonly linkedInConversionRules = signal<LinkedInConversionsState | null>(null);
+  /** The line saying an event campaign will optimize for clicks, and why (#6881), or `null`. */
+  protected readonly linkedInEventClicksNote = computed<string | null>(() =>
+    linkedInEventClicksNote({
+      programType: this.briefData()?.programType,
+      conversionsEnabled: this.linkedInConversionsEnabled(),
+      rules: this.linkedInConversionRules(),
+      objective: this.linkedInObjectiveDraft().objective,
+      manualBid: this.biddingField('linkedin-ads').bidding?.strategy === 'manual',
+    })
   );
   /**
    * Lead generation is the chosen objective (campaign-service#664), offered or not. While it is, what a lead gen create
@@ -6755,7 +6781,25 @@ export class ImplementationTabComponent implements OnInit {
 
   /** The objective picker's draft as edited (#5764 rows 2 and 4). */
   protected onLinkedInObjectiveDraftChange(draft: LinkedInObjectiveDraft): void {
+    // Every change the picker reports is the operator's, so the events seed (#6881) stands down.
+    this.linkedInEventObjectiveSeedPending.set(false);
     this.linkedInObjectiveDraft.set(draft);
+    this.emitDraft();
+  }
+
+  /**
+   * The conversion rule read as it settles (#6881): kept for the clicks note, and, while an events brief still waits,
+   * seeds the objective once (`linkedInEventObjectiveSeed`), only into an untouched objective and never on a document ad,
+   * which LinkedIn offers no website objective.
+   */
+  protected onLinkedInConversionRules(rules: LinkedInConversionsState): void {
+    this.linkedInConversionRules.set(rules);
+    if (!this.linkedInEventObjectiveSeedPending() || this.linkedInDocumentSelected()) return;
+    const input = { programType: this.briefData()?.programType, conversionsEnabled: this.linkedInConversionsEnabled(), rules };
+    const seed = linkedInEventObjectiveSeed(this.linkedInObjectiveDraft(), input, this.linkedInSegmentsOwner());
+    if (!seed.settled) return;
+    this.linkedInEventObjectiveSeedPending.set(false);
+    this.linkedInObjectiveDraft.set(seed.draft);
     this.emitDraft();
   }
 
@@ -11115,6 +11159,9 @@ export class ImplementationTabComponent implements OnInit {
     if (linkedInRestore.targetingDraft) this.linkedInTargetingDraft.set(linkedInRestore.targetingDraft);
     // The objective and conversion rules (#5764 rows 2 and 4), present-only.
     if (linkedInRestore.objectiveDraft) this.linkedInObjectiveDraft.set(linkedInRestore.objectiveDraft);
+    // Whether the events objective seed (#6881) still waits, as the draft saved it; an older draft's objective is the operator's.
+    const linkedInSeedPending = linkedInEventObjectiveSeedPendingFromDraft(draft);
+    if (linkedInSeedPending !== null) this.linkedInEventObjectiveSeedPending.set(linkedInSeedPending);
     if (linkedInRestore.deliveryOptions) this.linkedInDeliveryOptions.set(linkedInRestore.deliveryOptions);
     // The LinkedIn upload, on the Meta upload's terms above, for the variant it was chosen for.
     this.linkedInImageUploadVariantKey.set(linkedInRestore.uploadVariantKey);
@@ -11582,6 +11629,7 @@ export class ImplementationTabComponent implements OnInit {
       googleCpcBid: form.googleCpcBid,
       googleConversionActions: form.googleConversionActions,
       googleEventConversionSeedPending: this.googleEventConversionSeedPending(),
+      linkedInEventObjectiveSeedPending: this.linkedInEventObjectiveSeedPending(),
       googleExcludedPlacements: form.googleExcludedPlacements,
       // Raw text, as the conversion actions are; held whatever the channel.
       googlePerformanceMaxSearchThemes: form.googlePerformanceMaxSearchThemes,
@@ -11950,6 +11998,9 @@ export class ImplementationTabComponent implements OnInit {
     // Search only. `applyDraft` runs after this, so a saved draft's own boxes still win.
     this.campaignForm.patchValue(googleBriefChannelSeed(brief.structuredCopy));
     this.googleEventConversionSeedPending.set(brief.programType === 'events');
+    // An events brief's LinkedIn objective defaults to Website conversions once the rules are read (#6881). `applyDraft`
+    // runs after this, so a saved draft still wins.
+    this.linkedInEventObjectiveSeedPending.set(brief.programType === 'events');
 
     const metaSeed = metaBriefSeed(brief);
     if (metaSeed) {

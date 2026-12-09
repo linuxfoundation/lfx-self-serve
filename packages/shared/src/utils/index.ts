@@ -198,6 +198,7 @@ export * from './campaign-creative-asset-queue.utils';
 export * from './campaign-creative-asset-role.utils';
 export * from './campaign-linkedin-lead-gen-form.utils';
 export * from './campaign-linkedin-objective-form.utils';
+export * from './campaign-linkedin-event-objective.utils';
 export * from './campaign-linkedin-text-ads-form.utils';
 export * from './campaign-linkedin-variant-fields.utils';
 export * from './campaign-linkedin-video.utils';

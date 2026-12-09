@@ -63,6 +63,17 @@ describe('LinkedInObjectivePickerComponent', () => {
     expect(draft.objective).toBeNull();
   });
 
+  it('reads the rules without conversions chosen while told to, and reports the read (#6881)', async () => {
+    const reported: string[] = [];
+    fixture.componentInstance.conversionsStateChange.subscribe((state) => reported.push(state.status));
+    fixture.componentRef.setInput('readRules', true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(draft.objective).toBeNull();
+    expect(getLinkedInConversions).toHaveBeenCalledWith('tlf', '100000002');
+    expect(reported.at(-1)).toBe('loaded');
+  });
+
   it('offers the target cost only while told to, and a typed value reaches the draft with the shared rule saying why', () => {
     expect(query('linkedin-objective-picker-target-cost')).toBeNull();
     fixture.componentRef.setInput('targetCostOffered', true);

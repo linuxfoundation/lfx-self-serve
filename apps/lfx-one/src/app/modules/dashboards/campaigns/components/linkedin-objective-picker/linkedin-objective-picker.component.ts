@@ -3,7 +3,7 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, model, Signal, signal } from '@angular/core';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { outputFromObservable, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
 import { LINKEDIN_MAX_CONVERSIONS } from '@lfx-one/shared/constants';
@@ -70,6 +70,11 @@ export class LinkedInObjectivePickerComponent {
   /** `linkedInTargetCostOffered`: the capability is on and LinkedIn bidding is automatic. Off, the field is hidden and not sent. */
   public readonly targetCostOffered = input<boolean>(false);
   public readonly draft = model.required<LinkedInObjectiveDraft>();
+  /**
+   * Read the conversion rules while offered even when conversions is not chosen (#6881): an events brief's default
+   * objective and its clicks note turn on whether the ad account has a rule.
+   */
+  public readonly readRules = input<boolean>(false);
 
   protected readonly maxConversions = LINKEDIN_MAX_CONVERSIONS;
   protected readonly addControl = new FormControl<string | null>(null);
@@ -77,6 +82,8 @@ export class LinkedInObjectivePickerComponent {
   /** Bumped by "Try again", so a failed read runs again. */
   private readonly attempt = signal(0);
   protected readonly conversionsState: Signal<LinkedInConversionsState> = this.initConversions();
+  /** The rule read as it settles, for the events default and its clicks note (#6881). */
+  public readonly conversionsStateChange = outputFromObservable(toObservable(this.conversionsState));
 
   protected readonly picks = computed(() => linkedInConversionPicks(this.conversionsState(), this.draft().conversions));
   protected readonly choices = computed(() => linkedInConversionChoices(this.conversionsState(), this.draft().conversions));
@@ -117,7 +124,7 @@ export class LinkedInObjectivePickerComponent {
   }
 
   /**
-   * The conversion rule read while conversions is chosen and offered. Not cached: it runs again whenever the project or
+   * The conversion rule read while conversions is chosen and offered, or while `readRules` asks for it. Not cached: it runs again whenever the project or
    * account changes, whenever conversions is chosen anew (after another objective, or the capability returning), and on
    * "Try again"; picks alone never re-read. Everything is read INSIDE the trigger, so a switch drops a read that no
    * longer applies. A 403 is the caller's role, not a fault, so only other failures are logged, by status.
@@ -130,7 +137,7 @@ export class LinkedInObjectivePickerComponent {
       () => ({
         projectSlug: this.projectSlug(),
         accountId: this.accountId(),
-        wanted: this.available() && this.draft().objective === 'conversions',
+        wanted: this.available() && (this.readRules() || this.draft().objective === 'conversions'),
         attempt: this.attempt(),
       }),
       { equal: (a, b) => a.projectSlug === b.projectSlug && a.accountId === b.accountId && a.wanted === b.wanted && a.attempt === b.attempt }

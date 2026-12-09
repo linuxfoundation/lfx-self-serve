@@ -1960,6 +1960,12 @@ export interface CampaignImplementationDraft {
    */
   linkedInObjectiveDraft?: LinkedInObjectiveDraft;
   /**
+   * Whether an events brief still waits to seed its LinkedIn objective (#6881) when the ad account's conversion rules
+   * are read: true until the seed is tried or the operator edits the objective. Saved so that leaving Implement while
+   * the rules load does not read the untouched objective as the operator's answer. Absent on drafts saved before #6881.
+   */
+  linkedInEventObjectiveSeedPending?: boolean;
+  /**
    * The LinkedIn Audience Expansion and Audience Network toggles as set (campaign-service#667). Restored only when
    * present; sent only while `linkedInDeliveryOptionsEnabled` is on, and otherwise kept but neither sent nor held.
    */

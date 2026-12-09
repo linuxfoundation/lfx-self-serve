@@ -7,7 +7,7 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { LINKEDIN_CONVERSIONS_OWNER_MESSAGE } from '@lfx-one/shared/constants';
-import type { CampaignBriefOutput, CampaignImplementationDraft, LinkedInObjectiveDraft } from '@lfx-one/shared/interfaces';
+import type { CampaignBriefOutput, CampaignImplementationDraft, LinkedInConversionsState, LinkedInObjectiveDraft } from '@lfx-one/shared/interfaces';
 import { emptyLinkedInObjectiveDraft, linkedInTargetCostCreateRefusal } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -34,8 +34,9 @@ describe('ImplementationTabComponent linkedin objective', () => {
   const DRAFT: LinkedInObjectiveDraft = { objective: 'conversions', conversions: ['104012'], conversionsOwner: `tlf|${ACCOUNT.accountId}` };
   let createCampaign: ReturnType<typeof vi.fn>;
 
-  const brief = (slug = 'kubecon-eu-2026'): CampaignBriefOutput =>
+  const brief = (slug = 'kubecon-eu-2026', programType?: string): CampaignBriefOutput =>
     ({
+      programType,
       eventDetails: { name: 'KubeCon EU 2026', slug, countryCode: 'US', registrationUrl: 'https://example.com/kubecon' },
       totalBudget: 500,
       selectedPlatforms: ['linkedin-ads'],
@@ -49,7 +50,10 @@ describe('ImplementationTabComponent linkedin objective', () => {
     }) as unknown as CampaignBriefOutput;
   const c = (f: ComponentFixture<ImplementationTabComponent>): Record<string, any> => f.componentInstance as unknown as Record<string, any>;
 
-  async function mount(draft: CampaignImplementationDraft | null = null): Promise<{
+  async function mount(
+    draft: CampaignImplementationDraft | null = null,
+    programType?: string
+  ): Promise<{
     f: ComponentFixture<ImplementationTabComponent>;
     latest: () => CampaignImplementationDraft | null;
   }> {
@@ -59,7 +63,7 @@ describe('ImplementationTabComponent linkedin objective', () => {
     f.componentRef.setInput('briefPersistence', { status: 'saved', briefId: 'b-1', message: null, approved: true });
     f.componentRef.setInput('linkedInConversionsEnabled', true);
     if (draft !== null) f.componentRef.setInput('draft', draft);
-    f.componentRef.setInput('briefData', brief());
+    f.componentRef.setInput('briefData', brief('kubecon-eu-2026', programType));
     c(f)['selectedPlatforms'].set(['linkedin-ads']);
     f.detectChanges();
     await f.whenStable();
@@ -169,5 +173,49 @@ describe('ImplementationTabComponent linkedin objective', () => {
     c(f)['campaignForm'].controls['linkedInAccountId'].setValue(ACCOUNT.accountId);
     f.componentRef.setInput('linkedInConversionsEnabled', false);
     expect(c(f)['createBlockedReason']()).toBe('LinkedIn Ads: the campaign objective is not available right now. Choose "Set by bidding" as the objective.');
+  });
+
+  /** The events default (#6881): its rules are `campaign-linkedin-event-objective.utils.ts`'s; here, the read reaches the draft and the note. */
+  const rules = (count: number): LinkedInConversionsState => ({
+    status: 'loaded',
+    conversions: Array.from({ length: count }, (_, i) => ({ id: `10401${i}`, name: `Rule ${i}`, type: 'REGISTRATION' })),
+    failure: null,
+  });
+
+  it('seeds an events brief with Website conversions and its rule once read, and leaves a course brief alone', STATE_ONLY, async () => {
+    const event = await mount(null, 'events');
+    c(event.f)['onLinkedInConversionRules'](rules(1));
+    expect(c(event.f)['linkedInObjectiveDraft']()).toEqual({ objective: 'conversions', conversions: ['104010'], conversionsOwner: `tlf|${ACCOUNT.accountId}` });
+    expect(event.latest()).toMatchObject({ linkedInEventObjectiveSeedPending: false, linkedInObjectiveDraft: { objective: 'conversions' } });
+    expect(c(event.f)['linkedInEventClicksNote']()).toBeNull();
+    event.f.destroy();
+
+    const course = await mount(null, 'education');
+    c(course.f)['onLinkedInConversionRules'](rules(1));
+    expect(c(course.f)['linkedInObjectiveDraft']()).toEqual(emptyLinkedInObjectiveDraft());
+  });
+
+  it('shows the clicks note without a rule, and never seeds over a restored draft or an operator choice', STATE_ONLY, async () => {
+    const { f } = await mount(null, 'events');
+    c(f)['onLinkedInConversionRules'](rules(0));
+    expect(c(f)['linkedInObjectiveDraft']().objective).toBeNull();
+    expect(c(f)['linkedInEventClicksNote']()).toContain('no enabled conversion rule');
+    f.destroy();
+
+    // A draft saved before the seed flag existed: its objective is the operator's answer.
+    const first = await mount(null, 'events');
+    const { linkedInEventObjectiveSeedPending, ...older } = first.latest() as CampaignImplementationDraft;
+    expect(linkedInEventObjectiveSeedPending).toBe(true);
+    first.f.destroy();
+    const restored = await mount(older, 'events');
+    c(restored.f)['onLinkedInConversionRules'](rules(1));
+    expect(c(restored.f)['linkedInObjectiveDraft']().objective).toBeNull();
+    restored.f.destroy();
+
+    const chosen = await mount(null, 'events');
+    c(chosen.f)['onLinkedInObjectiveDraftChange']({ ...emptyLinkedInObjectiveDraft(), objective: 'traffic' });
+    c(chosen.f)['onLinkedInObjectiveDraftChange'](emptyLinkedInObjectiveDraft());
+    c(chosen.f)['onLinkedInConversionRules'](rules(1));
+    expect(c(chosen.f)['linkedInObjectiveDraft']().objective).toBeNull();
   });
 });
