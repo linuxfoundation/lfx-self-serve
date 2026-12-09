@@ -1762,6 +1762,7 @@ export class PlanningTabComponent implements OnInit {
 
   /** An event was picked from the list: its page becomes the URL, exactly as if it had been pasted. */
   protected onEventPicked(event: CampaignUpcomingEvent): void {
+    const yearBefore = this.editionYear();
     const facts = campaignPickedEditionFacts(event);
     this.pickedEdition = facts === null ? null : { url: event.url.trim(), facts };
     // The offer on screen may have been judged without this edition: clear it now (the lookup below replaces it), the same
@@ -1773,6 +1774,8 @@ export class PlanningTabComponent implements OnInit {
     url.markAsDirty();
     url.markAsTouched();
     this.onUrlInput();
+    // The same page picked again does not look HubSpot up again, so the picked edition's year is matched here (#6935).
+    this.rematchEditionMatch(yearBefore);
   }
 
   protected onEventListUnavailable(): void {
@@ -3236,6 +3239,26 @@ export class PlanningTabComponent implements OnInit {
       });
   }
 
+  /** The year of the edition in the draft, else of the event picked for the URL on the form, or `null` (#6935). */
+  private editionYear(): number | null {
+    const edition = this.draftEdition() ?? this.pickedEditionOnForm();
+    return edition === null ? null : campaignEventEditionYear(edition);
+  }
+
+  /**
+   * Match the edition again once its year may have changed (#6935): a corrected date or another edition picked.
+   * A campaign matched for `yearBefore` is another edition's now, so it is cleared; then the year now known is matched,
+   * whether or not the old one had a match. `preselectEditionMatch`'s guards keep the operator's own choice.
+   */
+  private rematchEditionMatch(yearBefore: number | null): void {
+    if (this.hsUtmAutoMatched && this.editionYear() !== yearBefore) {
+      this.hsUtm.set(null);
+      this.hsUtmAutoMatched = false;
+      this.hsStatus.set('The edition changed. Pick its HubSpot campaign below.');
+    }
+    this.preselectEditionMatch();
+  }
+
   /**
    * Pick the offered HubSpot campaign named for this edition's year (#6935). The lookup searches the event
    * name without a year, so every edition's campaign comes back and none is chosen. When exactly one names
@@ -3246,8 +3269,7 @@ export class PlanningTabComponent implements OnInit {
    */
   private preselectEditionMatch(): void {
     if (this.hsUtmChosenByOperator || this.hsUtm() !== null || !this.hsNotFound() || this.hsUnconfirmed()) return;
-    const edition = this.draftEdition() ?? this.pickedEditionOnForm();
-    const match = hubspotEditionMatch(this.hsMatches(), edition === null ? null : campaignEventEditionYear(edition));
+    const match = hubspotEditionMatch(this.hsMatches(), this.editionYear());
     if (match === null) return;
     this.hsUtm.set(match.hs_utm);
     this.hsUtmAutoMatched = true;
@@ -3320,14 +3342,7 @@ export class PlanningTabComponent implements OnInit {
       this.eventDetails.set({ ...current, slug });
       this.lookUpGeneratedSlug();
     }
-    // A campaign matched for the old year is another edition's now (#6935): match again for the new one,
-    // after the key above moves, since `draftEdition` reads the edition under the key on screen.
-    if (this.hsUtmAutoMatched && campaignEventEditionYear(edition.details) !== campaignEventEditionYear(details)) {
-      this.hsUtm.set(null);
-      this.hsUtmAutoMatched = false;
-      this.hsStatus.set('The edition changed. Pick its HubSpot campaign below.');
-      this.preselectEditionMatch();
-    }
+    this.rematchEditionMatch(campaignEventEditionYear(edition.details));
   }
 
   /**
@@ -3967,8 +3982,12 @@ export class PlanningTabComponent implements OnInit {
         // generation's own HubSpot answer, which is the same lookup that missed or offered choices.
         if (this.hsUtmChosenByOperator) break;
         const utmData = event.data as { hsUtm?: string } | string;
-        this.hsUtm.set(typeof utmData === 'string' ? utmData : (utmData?.hsUtm ?? null));
-        this.hsUtmAutoMatched = false;
+        const generated = typeof utmData === 'string' ? utmData : (utmData?.hsUtm ?? null);
+        // An empty answer leaves the edition's match in place; the same token keeps it an edition match, so a year
+        // correction can still match again (#6935).
+        if (generated === null && this.hsUtmAutoMatched) break;
+        if (generated !== this.hsUtm()) this.hsUtmAutoMatched = false;
+        this.hsUtm.set(generated);
         // The generation's lookup has no edition year either, so an empty answer does not undo the edition's match.
         this.preselectEditionMatch();
         break;

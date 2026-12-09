@@ -3922,10 +3922,42 @@ describe('PlanningTabComponent — HubSpot UTM states', () => {
     component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
     expect(component.hsUtm()).toBe('eu-2027');
 
-    component.enterEmailEditMode();
-    component.emailEditForm.controls['dates'].setValue('March 23-26, 2026');
-    component.saveEmailEdit();
+    // The generation's own answer naming the same campaign keeps it the edition's match.
+    component.handleSSEEvent({ type: 'hubspot_utm', data: { hsUtm: 'eu-2027' } });
 
+    const correctDates = (dates: string): void => {
+      component.enterEmailEditMode();
+      component.emailEditForm.controls['dates'].setValue(dates);
+      component.saveEmailEdit();
+    };
+    correctDates('March 23-26, 2029');
+    expect(component.hsUtm(), 'no campaign names 2029').toBeNull();
+    correctDates('March 23-26, 2026');
+    expect(component.hsUtm()).toBe('eu-2026');
+  });
+
+  it('matches the edition picked from the event list for a page already looked up', () => {
+    runLookup(
+      {
+        found: false,
+        hs_utm: null,
+        campaign_name: '',
+        all_matches: [
+          { name: 'KubeCon-EU-2026', hs_utm: 'eu-2026' },
+          { name: 'KubeCon-EU-2027', hs_utm: 'eu-2027' },
+        ],
+        capped: false,
+        inconclusive: true,
+      },
+      'KubeCon Europe'
+    );
+    const component = fixture.componentInstance as unknown as { hsUtm(): string | null; onEventPicked(event: CampaignUpcomingEvent): void };
+    const pick = (startDate: string): void =>
+      component.onEventPicked({ id: '1', name: 'KubeCon Europe', url: 'https://events.example.com/kubecon-europe', startDate, virtual: false });
+
+    pick('2027-03-15');
+    expect(component.hsUtm()).toBe('eu-2027');
+    pick('2026-03-15');
     expect(component.hsUtm()).toBe('eu-2026');
   });
 
