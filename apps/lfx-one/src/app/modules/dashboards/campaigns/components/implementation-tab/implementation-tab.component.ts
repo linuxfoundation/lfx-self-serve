@@ -697,7 +697,6 @@ import {
   metaAdOptionsBlock,
   metaAdOptionsForCreate,
   metaAdOptionsAfterObjectiveChange,
-  metaAdOptionsForObjective,
   metaAdOptionsRefusal,
   metaAdOptionsWithChoice,
   metaAdOptionsWithoutUnsupported,
@@ -16510,11 +16509,6 @@ export class ImplementationTabComponent implements OnInit {
   /** Clears the schedule off a daily budget and the cap off any objective but awareness (#5904 row 5). */
   private dropInapplicableMetaDelivery(): void {
     this.metaDelivery.update((delivery) => metaDeliveryApplicable(delivery, this.metaLifetimeBudget(), this.metaObjective()));
-  }
-
-  /** Clears each Meta ad choice the current objective does not take (#5934). */
-  private dropInapplicableMetaAdOptions(): void {
-    this.metaAdOptions.update((options) => metaAdOptionsForObjective(options, this.metaObjective()));
   }
 
   /**

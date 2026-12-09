@@ -1513,6 +1513,13 @@ export interface GoogleBudgetInputs {
  * The Google daily budget's flight on the Implementation tab: how many days it runs and what the
  * daily figure spends over them, shown beside the field so the operator sees both numbers (#4847).
  */
+export interface GoogleBudgetFlight {
+  /** Flight length in days, start and end days both counted (`campaignFlightDays`). */
+  days: number;
+  /** The daily budget times {@link GoogleBudgetFlight.days}. */
+  total: number;
+}
+
 /** What a Meta budget comes to over the flight (#6879): a daily budget's total, or a lifetime budget's amount a day. */
 export interface MetaBudgetFlight {
   /** Flight length in days, start and end days both counted (`campaignFlightDays`), as Meta runs to the end day's 23:59:59. */
@@ -1521,13 +1528,6 @@ export interface MetaBudgetFlight {
   total: number;
   /** About what a day spends: the daily budget, or the lifetime budget spread over the flight, rounded down to the cent. */
   perDay: number;
-}
-
-export interface GoogleBudgetFlight {
-  /** Flight length in days, start and end days both counted (`campaignFlightDays`). */
-  days: number;
-  /** The daily budget times {@link GoogleBudgetFlight.days}. */
-  total: number;
 }
 
 /**

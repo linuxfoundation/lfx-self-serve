@@ -131,8 +131,11 @@ describe('metaAdOptionsAfterObjectiveChange', () => {
     ['conversions', { conversionEvent: null }],
     ['conversions', {}],
   ])('adds no event under %j with %j', (objective, enabled) => {
-    expect(metaAdOptionsAfterObjectiveChange({ conversionEvent: 'LEAD' }, 'traffic', enabled)).toEqual({});
     expect(metaAdOptionsAfterObjectiveChange({}, objective, enabled)).toEqual({});
+  });
+
+  it('clears an event the new objective does not take', () => {
+    expect(metaAdOptionsAfterObjectiveChange({ conversionEvent: 'LEAD' }, 'traffic', on)).toEqual({});
   });
 });
 
