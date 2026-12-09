@@ -115,6 +115,9 @@ export const ROLLUP_ACCOUNT_NAME = 'All Companies Roll-Up';
 /** Fewest organizations in one family a roll-up is worth offering over: with one, it is the organization. */
 export const ROLLUP_MIN_ORGANIZATIONS = 2;
 
+/** Most per-company read checks the roll-up read gate runs at once, whatever the family's size. */
+export const ORG_ROLLUP_ACCESS_CHECK_CONCURRENCY = 4;
+
 /**
  * Query parameters an organization switch nulls (a `queryParamsHandling: 'merge'` navigation) on every Org Lens
  * page: an Employees selection came from the previous organization's roster, so it would match nothing, or the
