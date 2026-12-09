@@ -3335,6 +3335,30 @@ export interface LinkedInConversionsState {
   failure: string | null;
 }
 
+/** What decides an events brief's LinkedIn objective (#6881, `linkedInEventDefaultObjective`). */
+export interface LinkedInEventObjectiveInput {
+  /** The brief's `programType`: only an explicit `'events'` counts, so courses and unknown briefs keep today's default. */
+  programType: unknown;
+  /** `linkedInConversionsEnabled`: `null` while the capability is unread. */
+  conversionsEnabled: boolean | null;
+  /** The ad account's conversion rule read (the objective picker's), or `null` before it reports. */
+  rules: LinkedInConversionsState | null;
+}
+
+/** What seeding the objective draft from the events default gives: `settled` false while it still waits on a read. */
+export interface LinkedInEventObjectiveSeed {
+  settled: boolean;
+  draft: LinkedInObjectiveDraft;
+}
+
+/** What the clicks note reads beside the events default: the objective as chosen and whether LinkedIn bids manually. */
+export interface LinkedInEventClicksNoteInput extends LinkedInEventObjectiveInput {
+  objective: LinkedInObjectiveDraft['objective'];
+  manualBid: boolean;
+  /** A document ad is chosen: an engagement ad by default, so the note does not apply. */
+  documentChosen: boolean;
+}
+
 /** What `linkedInObjectiveCreateRefusal` reads (#5764 rows 2 and 4): the draft, the capability, the create's owner and bidding. */
 export interface LinkedInObjectiveCreateInput {
   draft: LinkedInObjectiveDraft;

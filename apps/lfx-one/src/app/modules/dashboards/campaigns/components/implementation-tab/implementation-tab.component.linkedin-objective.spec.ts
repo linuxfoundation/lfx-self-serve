@@ -181,23 +181,35 @@ describe('ImplementationTabComponent linkedin objective', () => {
     conversions: Array.from({ length: count }, (_, i) => ({ id: `10401${i}`, name: `Rule ${i}`, type: 'REGISTRATION' })),
     failure: null,
   });
+  /** The rule read as the picker reports it, then the observed seed's turn. */
+  async function report(f: ComponentFixture<ImplementationTabComponent>, state: LinkedInConversionsState): Promise<void> {
+    c(f)['onLinkedInConversionRules'](state);
+    f.detectChanges();
+    await f.whenStable();
+  }
 
-  it('seeds an events brief with Website conversions and its rule once read, and leaves a course brief alone', STATE_ONLY, async () => {
+  it('seeds an events brief with Website conversions and its rule once read, after a document ad, and leaves a course brief alone', STATE_ONLY, async () => {
     const event = await mount(null, 'events');
-    c(event.f)['onLinkedInConversionRules'](rules(1));
+    event.f.componentRef.setInput('linkedInDocumentEnabled', true);
+    c(event.f)['linkedInFormat'].set('document');
+    await report(event.f, rules(1));
+    expect(c(event.f)['linkedInObjectiveDraft']().objective).toBeNull();
+    c(event.f)['linkedInFormat'].set('single_image');
+    event.f.detectChanges();
+    await event.f.whenStable();
     expect(c(event.f)['linkedInObjectiveDraft']()).toEqual({ objective: 'conversions', conversions: ['104010'], conversionsOwner: `tlf|${ACCOUNT.accountId}` });
     expect(event.latest()).toMatchObject({ linkedInEventObjectiveSeedPending: false, linkedInObjectiveDraft: { objective: 'conversions' } });
     expect(c(event.f)['linkedInEventClicksNote']()).toBeNull();
     event.f.destroy();
 
     const course = await mount(null, 'education');
-    c(course.f)['onLinkedInConversionRules'](rules(1));
+    await report(course.f, rules(1));
     expect(c(course.f)['linkedInObjectiveDraft']()).toEqual(emptyLinkedInObjectiveDraft());
   });
 
   it('shows the clicks note without a rule, and never seeds over a restored draft or an operator choice', STATE_ONLY, async () => {
     const { f } = await mount(null, 'events');
-    c(f)['onLinkedInConversionRules'](rules(0));
+    await report(f, rules(0));
     expect(c(f)['linkedInObjectiveDraft']().objective).toBeNull();
     expect(c(f)['linkedInEventClicksNote']()).toContain('no enabled conversion rule');
     f.destroy();
@@ -208,14 +220,14 @@ describe('ImplementationTabComponent linkedin objective', () => {
     expect(linkedInEventObjectiveSeedPending).toBe(true);
     first.f.destroy();
     const restored = await mount(older, 'events');
-    c(restored.f)['onLinkedInConversionRules'](rules(1));
+    await report(restored.f, rules(1));
     expect(c(restored.f)['linkedInObjectiveDraft']().objective).toBeNull();
     restored.f.destroy();
 
     const chosen = await mount(null, 'events');
     c(chosen.f)['onLinkedInObjectiveDraftChange']({ ...emptyLinkedInObjectiveDraft(), objective: 'traffic' });
     c(chosen.f)['onLinkedInObjectiveDraftChange'](emptyLinkedInObjectiveDraft());
-    c(chosen.f)['onLinkedInConversionRules'](rules(1));
+    await report(chosen.f, rules(1));
     expect(c(chosen.f)['linkedInObjectiveDraft']().objective).toBeNull();
   });
 });

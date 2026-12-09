@@ -72,7 +72,7 @@ The box is only there with automatic bidding, and only where your deployment sup
 
 For a brief about an event, the **Campaign objective** starts on **Website conversions** once the ad account's conversion rules load, so the campaign optimizes for registrations rather than clicks. If the account has only one enabled conversion rule, or only one registration rule, it is picked for you. With several, pick the rules to track; **Create** waits until you do. You can change the objective at any time, and a choice you made, or one saved with your draft, is never replaced.
 
-This needs your deployment to support LinkedIn conversion tracking and the ad account to have at least one enabled conversion rule. Without them, the campaign is created as before, optimizing for website visits, and a note under the LinkedIn bidding choice says so and why: for example, "This event campaign will optimize for clicks (website visits), not registrations: the ad account has no enabled conversion rule. Add one in LinkedIn Campaign Manager." The note goes away when you choose an objective yourself or a manual bid.
+This needs your deployment to support LinkedIn conversion tracking and the ad account to have at least one enabled conversion rule. Without them, the campaign is created as before, optimizing for website visits, and a note under the **Campaign objective** says so and why: for example, "This event campaign will optimize for clicks (website visits), not registrations: the ad account has no enabled conversion rule. Add one in LinkedIn Campaign Manager." The note goes away when you choose an objective yourself, a manual bid or a document ad.
 
 Briefs for courses keep the **Set by bidding (default)** objective.
 

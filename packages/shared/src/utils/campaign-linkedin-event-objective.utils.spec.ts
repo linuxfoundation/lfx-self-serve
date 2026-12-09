@@ -20,6 +20,7 @@ const loaded = (count: number): LinkedInConversionsState => ({
 });
 const LOADING: LinkedInConversionsState = { status: 'loading', conversions: [], failure: null };
 const RESTRICTED: LinkedInConversionsState = { status: 'restricted', conversions: [], failure: 'no access' };
+const FAILED: LinkedInConversionsState = { status: 'unavailable', conversions: [], failure: 'try again' };
 const OWNER = 'cncf|default';
 const WITH_REGISTRATION: LinkedInConversionsState = { ...loaded(2), conversions: [...loaded(2).conversions, rule('104099', 'REGISTRATION')] };
 
@@ -58,6 +59,8 @@ describe('linkedInEventObjectiveSeed', () => {
     ['course with capability off keeps the default', 'education', false, loaded(0), chosen(null), true, null, []],
     ['an operator choice stands', 'events', true, loaded(1), chosen('traffic'), true, 'traffic', []],
     ['waits while the rules load', 'events', true, LOADING, chosen(null), false, null, []],
+    ['waits after a failed read, so a later one can seed', 'events', true, FAILED, chosen(null), false, null, []],
+    ['settles on a 403 (the role, not a fault)', 'events', true, RESTRICTED, chosen(null), true, null, []],
     ['waits while the capability is unread', 'events', null, null, chosen(null), false, null, []],
   ] as const)('%s', (_label, programType, conversionsEnabled, rules, draft, settled, objective, conversions) => {
     const seed = linkedInEventObjectiveSeed(draft, { programType, conversionsEnabled, rules }, OWNER);
@@ -78,6 +81,7 @@ describe('linkedInEventClicksNote', () => {
     ['events', false, null, null, false, 'conversion tracking is not turned on'],
     ['events', true, loaded(0), null, false, 'no enabled conversion rule'],
     ['events', true, RESTRICTED, null, false, 'could not be read'],
+    ['events', true, FAILED, null, false, 'could not be read'],
     ['events', true, loaded(1), null, false, null],
     ['events', true, LOADING, null, false, null],
     ['events', null, null, null, false, null],
@@ -86,14 +90,27 @@ describe('linkedInEventClicksNote', () => {
     ['education', false, null, null, false, null],
     ['education', true, loaded(0), null, false, null],
   ] as const)('%s, capability %s, rules %o, objective %s, manual %s → %s', (programType, conversionsEnabled, rules, objective, manualBid, expected) => {
-    const note = linkedInEventClicksNote({ programType, conversionsEnabled, rules, objective, manualBid });
+    const note = linkedInEventClicksNote({ programType, conversionsEnabled, rules, objective, manualBid, documentChosen: false });
     if (expected === null) expect(note).toBeNull();
     else expect(note).toContain(expected);
   });
 
+  it('says nothing on a document ad, an engagement ad by default', () => {
+    expect(
+      linkedInEventClicksNote({ programType: 'events', conversionsEnabled: false, rules: null, objective: null, manualBid: false, documentChosen: true })
+    ).toBeNull();
+  });
+
   it('never says organization', () => {
     for (const rules of [null, loaded(0), RESTRICTED]) {
-      const note = linkedInEventClicksNote({ programType: 'events', conversionsEnabled: rules !== null, rules, objective: null, manualBid: false });
+      const note = linkedInEventClicksNote({
+        programType: 'events',
+        conversionsEnabled: rules !== null,
+        rules,
+        objective: null,
+        manualBid: false,
+        documentChosen: false,
+      });
       expect(note?.toLowerCase()).not.toContain('organization');
     }
   });

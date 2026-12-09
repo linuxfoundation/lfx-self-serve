@@ -2534,6 +2534,7 @@ export class ImplementationTabComponent implements OnInit {
       rules: this.linkedInConversionRules(),
       objective: this.linkedInObjectiveDraft().objective,
       manualBid: this.biddingField('linkedin-ads').bidding?.strategy === 'manual',
+      documentChosen: this.linkedInDocumentSelected(),
     })
   );
   /**
@@ -6117,6 +6118,15 @@ export class ImplementationTabComponent implements OnInit {
       untracked(() => this.emitDraft());
     });
 
+    // The LinkedIn events objective seed (#6881) waits for the rule read, and never runs on a document ad (LinkedIn offers
+    // it no website objective); observed, like the Google seed below, so switching back from a document still seeds.
+    toObservable(computed(() => (this.linkedInEventObjectiveSeedPending() && !this.linkedInDocumentSelected() ? this.linkedInConversionRules() : null)))
+      .pipe(
+        filter((rules): rules is LinkedInConversionsState => rules !== null),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((rules) => this.seedLinkedInEventObjective(rules));
+
     // The Events - Purchase seed (#6522) waits for the conversion-action list, which loads only once the section shows.
     // Observed through `toObservable` rather than an `effect()`, which this repo reserves for logging: the seed writes
     // the form and a signal.
@@ -6787,14 +6797,16 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
-  /**
-   * The conversion rule read as it settles (#6881): kept for the clicks note, and, while an events brief still waits,
-   * seeds the objective once (`linkedInEventObjectiveSeed`), only into an untouched objective and never on a document ad,
-   * which LinkedIn offers no website objective.
-   */
+  /** The conversion rule read as it settles (#6881), for the events seed and the clicks note. */
   protected onLinkedInConversionRules(rules: LinkedInConversionsState): void {
     this.linkedInConversionRules.set(rules);
-    if (!this.linkedInEventObjectiveSeedPending() || this.linkedInDocumentSelected()) return;
+  }
+
+  /**
+   * Seed an events brief's objective from the rule read (#6881, `linkedInEventObjectiveSeed`): once, only into an
+   * untouched objective. The pending flag stays set while the read has not settled it, so a later read can.
+   */
+  private seedLinkedInEventObjective(rules: LinkedInConversionsState): void {
     const input = { programType: this.briefData()?.programType, conversionsEnabled: this.linkedInConversionsEnabled(), rules };
     const seed = linkedInEventObjectiveSeed(this.linkedInObjectiveDraft(), input, this.linkedInSegmentsOwner());
     if (!seed.settled) return;
