@@ -832,8 +832,8 @@
           -->
           @if (googleGeoTargetsOverCap()) {
             <p role="alert" class="mt-2 text-xs text-red-600" data-testid="implementation-google-geo-over-cap">
-              {{ googleGeoTargetCount() }} countries and postal codes are on this campaign — Google accepts at most {{ googleMaxGeoTargets }}. Remove some to
-              create it.
+              {{ googleLargestGeoListCount() }} countries and postal codes are on this campaign — Google accepts at most {{ googleMaxGeoTargets }}. Remove some
+              to create it.
             </p>
           }
           @if (googleGeoUsesEventCountry()) {
@@ -851,6 +851,70 @@
             <span class="mt-2 block text-xs text-gray-500" data-testid="implementation-google-geo-finer-only">
               No countries added — this campaign targets only the postal codes and radius targets below, not the event country.
             </span>
+          }
+
+          <!--
+            Demand Gen's own countries (#6899, the reviewer's A4), offered while Search and Demand Gen are both ticked.
+            Off, every campaign takes the list above; on, Demand Gen takes this one instead, starting from a copy.
+            Either list left empty falls back to the event country unless postal codes are sent.
+          -->
+          @if (googleDemandGenOwnCountriesOffered()) {
+            <div class="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-4" data-testid="implementation-google-demand-gen-geo">
+              <lfx-ui-checkbox
+                label="Use different countries for Demand Gen"
+                [checked]="googleDemandGenGeoTargets() !== null"
+                (checkedChange)="onGoogleDemandGenOwnCountriesToggle($event)"
+                data-testid="implementation-google-demand-gen-geo-toggle" />
+              @if (googleDemandGenGeoTargets(); as own) {
+                <span class="text-xs text-gray-500" data-testid="implementation-google-demand-gen-geo-note">
+                  The countries above now apply to every campaign except Demand Gen, which targets these.
+                </span>
+                <div class="flex flex-wrap items-center gap-2">
+                  @for (geo of own; track geo; let i = $index) {
+                    <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
+                      {{ geo }}
+                      <button
+                        type="button"
+                        (click)="removeGoogleDemandGenGeoTarget(i)"
+                        class="ml-0.5 text-blue-600 hover:text-blue-800"
+                        [attr.aria-label]="'Remove ' + geo + ' from Demand Gen'"
+                        [attr.data-testid]="'implementation-google-demand-gen-geo-remove-' + geo">
+                        <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
+                      </button>
+                    </span>
+                  }
+                  @if (own.length + googleDispatchedPostalGeoTargets().length < googleMaxGeoTargets) {
+                    <lfx-select
+                      [form]="googleDemandGenGeoForm"
+                      control="code"
+                      [options]="googleGeoSelectOptions"
+                      optionLabel="label"
+                      optionValue="value"
+                      placeholder="+ Add country"
+                      ariaLabel="Add a Demand Gen country"
+                      styleClass="!text-xs"
+                      (onChange)="onGoogleDemandGenGeoTargetAdd($event.value)"
+                      dataTest="implementation-google-demand-gen-geo-add-select"
+                      data-testid="implementation-google-demand-gen-geo-add" />
+                  }
+                </div>
+                @if (own.length === 0 && googleDispatchedPostalGeoTargets().length > 0) {
+                  <span class="text-xs text-gray-500" data-testid="implementation-google-demand-gen-geo-finer-only">
+                    No countries added — Demand Gen targets only the postal codes below, not the event country.
+                  </span>
+                } @else if (own.length === 0) {
+                  @if (googleGeoFallbackCode() !== '') {
+                    <span class="text-xs text-gray-500" data-testid="implementation-google-demand-gen-geo-default">
+                      No countries added — Demand Gen targets {{ googleGeoFallbackCode() }}, the event country.
+                    </span>
+                  } @else {
+                    <p role="alert" class="text-xs text-red-600" data-testid="implementation-google-demand-gen-geo-none">
+                      Add at least one country for Demand Gen — the event country is blank.
+                    </p>
+                  }
+                }
+              }
+            </div>
           }
 
           <!--
@@ -882,7 +946,7 @@
                     </button>
                   </span>
                 }
-                @if (!googleGeoTargetsFull() && googleGeoSearchAvailable()) {
+                @if (!googlePostalGeoTargetsFull() && googleGeoSearchAvailable()) {
                   <!--
                     The location picker, when campaign-service can search Google's geo target table
                     (#411, `googleGeoSearchAvailable`). `lfx-autocomplete` per frontend-checklist 14.1,
@@ -923,7 +987,7 @@
                       <span class="text-xs text-gray-500" data-testid="implementation-google-geo-search-empty">{{ googleGeoSearchEmptyMessage() }}</span>
                     </ng-template>
                   </lfx-autocomplete>
-                } @else if (!googleGeoTargetsFull()) {
+                } @else if (!googlePostalGeoTargetsFull()) {
                   <!--
                     `lfx-input-text` over `googlePostalGeoForm`, as frontend-checklist 14.1 requires.
                     `change` and `keydown.enter` are listened for on the HOST: both bubble from the
