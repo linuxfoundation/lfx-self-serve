@@ -63,8 +63,8 @@ import {
   googleBriefTargeting,
   hubSpotUtmTokenFromInput,
   normaliseForMatch,
+  hubspotEditionMatch,
 } from '@lfx-one/shared/utils';
-import { hubspotEditionMatch } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 import {
@@ -639,6 +639,8 @@ export class PlanningTabComponent implements OnInit {
    * the token generation's own HubSpot answer does not replace it; a new lookup or a reset clears it.
    */
   private hsUtmChosenByOperator = false;
+  /** Whether `hsUtm` is the edition match `preselectEditionMatch` chose (#6935), so a corrected year can choose again. */
+  private hsUtmAutoMatched = false;
   protected readonly hsSearching = signal(false);
   protected readonly hsCreating = signal(false);
   /**
@@ -1557,9 +1559,11 @@ export class PlanningTabComponent implements OnInit {
         // token (#6552) travels with it, or the next generation's `hubspot_utm` would replace it.
         const hsUtm = this.hsUtm();
         const hsUtmChosenByOperator = this.hsUtmChosenByOperator;
+        const hsUtmAutoMatched = this.hsUtmAutoMatched;
         this.reset();
         this.hsUtm.set(hsUtm);
         this.hsUtmChosenByOperator = hsUtmChosenByOperator;
+        this.hsUtmAutoMatched = hsUtmAutoMatched;
 
         // The offer, however, IS stage-specific: it names one stored row, and under the widened
         // key that row belongs to the stage that was selected when it was looked up. So it is
@@ -1603,6 +1607,7 @@ export class PlanningTabComponent implements OnInit {
     this.hsUtm.set(null);
     this.hsManualForm.controls.token.setValue('');
     this.hsUtmChosenByOperator = false;
+    this.hsUtmAutoMatched = false;
     this.hsManualError.set(null);
     this.keywords.set([]);
     this.googleCallouts.set([]);
@@ -1863,23 +1868,9 @@ export class PlanningTabComponent implements OnInit {
     }
   }
 
-  /**
-   * Pick the offered HubSpot campaign named for this edition's year (#6935). The lookup searches the event
-   * name without a year, so every edition's campaign comes back and none is chosen. When exactly one names
-   * the year of the edition on the form or in the draft (`hubspotEditionMatch`), it is selected, and the
-   * others stay offered to change it. Never over a token the operator chose, or one already in place.
-   */
-  private preselectEditionMatch(): void {
-    if (this.hsUtmChosenByOperator || this.hsUtm() !== null || !this.hsNotFound()) return;
-    const edition = this.draftEdition() ?? this.pickedEditionOnForm();
-    const match = hubspotEditionMatch(this.hsMatches(), edition === null ? null : campaignEventEditionYear(edition));
-    if (match === null) return;
-    this.hsUtm.set(match.hs_utm);
-    this.hsStatus.set(`Matched this edition: ${match.name}`);
-  }
-
   protected selectHsMatch(hsUtm: string, name: string): void {
     this.hsUtmChosenByOperator = true;
+    this.hsUtmAutoMatched = false;
     this.hsUtm.set(hsUtm);
     this.hsStatus.set(`Selected: ${name}`);
   }
@@ -1897,6 +1888,7 @@ export class PlanningTabComponent implements OnInit {
     this.hsManualError.set(null);
     this.hsManualForm.controls.token.setValue('');
     this.hsUtmChosenByOperator = true;
+    this.hsUtmAutoMatched = false;
     this.hsUtm.set(token);
     this.hsStatus.set(`Using the token you entered: ${token}`);
   }
@@ -3245,6 +3237,24 @@ export class PlanningTabComponent implements OnInit {
   }
 
   /**
+   * Pick the offered HubSpot campaign named for this edition's year (#6935). The lookup searches the event
+   * name without a year, so every edition's campaign comes back and none is chosen. When exactly one names
+   * the year of the edition on the form or in the draft (`hubspotEditionMatch`), it is selected, and the
+   * others stay offered to change it. Never over a token the operator chose, or one already in place, and
+   * never while the panel warns that a create for this event was made or attempted earlier (`hsUnconfirmed`):
+   * that warning is the operator's to read.
+   */
+  private preselectEditionMatch(): void {
+    if (this.hsUtmChosenByOperator || this.hsUtm() !== null || !this.hsNotFound() || this.hsUnconfirmed()) return;
+    const edition = this.draftEdition() ?? this.pickedEditionOnForm();
+    const match = hubspotEditionMatch(this.hsMatches(), edition === null ? null : campaignEventEditionYear(edition));
+    if (match === null) return;
+    this.hsUtm.set(match.hs_utm);
+    this.hsUtmAutoMatched = true;
+    this.hsStatus.set(`Matched this edition: ${match.name}`);
+  }
+
+  /**
    * The generated event details with the slug the brief will be saved under: the edition slug, or
    * the key of the offered brief when that is a pre-edition brief for this same edition (#6654,
    * see `campaignGeneratedBriefSlug`). A survey and a newsletter keep their own slug, which already
@@ -3309,6 +3319,14 @@ export class PlanningTabComponent implements OnInit {
       }
       this.eventDetails.set({ ...current, slug });
       this.lookUpGeneratedSlug();
+    }
+    // A campaign matched for the old year is another edition's now (#6935): match again for the new one,
+    // after the key above moves, since `draftEdition` reads the edition under the key on screen.
+    if (this.hsUtmAutoMatched && campaignEventEditionYear(edition.details) !== campaignEventEditionYear(details)) {
+      this.hsUtm.set(null);
+      this.hsUtmAutoMatched = false;
+      this.hsStatus.set('The edition changed. Pick its HubSpot campaign below.');
+      this.preselectEditionMatch();
     }
   }
 
@@ -3705,6 +3723,7 @@ export class PlanningTabComponent implements OnInit {
     this.hsUtm.set(null);
     this.hsManualForm.controls.token.setValue('');
     this.hsUtmChosenByOperator = false;
+    this.hsUtmAutoMatched = false;
     this.hsManualError.set(null);
 
     const capturedEvent = eventName;
@@ -3949,6 +3968,7 @@ export class PlanningTabComponent implements OnInit {
         if (this.hsUtmChosenByOperator) break;
         const utmData = event.data as { hsUtm?: string } | string;
         this.hsUtm.set(typeof utmData === 'string' ? utmData : (utmData?.hsUtm ?? null));
+        this.hsUtmAutoMatched = false;
         // The generation's lookup has no edition year either, so an empty answer does not undo the edition's match.
         this.preselectEditionMatch();
         break;

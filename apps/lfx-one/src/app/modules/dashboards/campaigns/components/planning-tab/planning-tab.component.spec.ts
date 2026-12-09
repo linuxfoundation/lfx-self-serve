@@ -3897,6 +3897,38 @@ describe('PlanningTabComponent — HubSpot UTM states', () => {
     );
   });
 
+  it("matches again when the edition's dates are corrected to another year", () => {
+    runLookup(
+      {
+        found: false,
+        hs_utm: null,
+        campaign_name: '',
+        all_matches: [
+          { name: 'KubeCon-EU-2026', hs_utm: 'eu-2026' },
+          { name: 'KubeCon-EU-2027', hs_utm: 'eu-2027' },
+        ],
+        capped: false,
+        inconclusive: true,
+      },
+      'KubeCon Europe'
+    );
+    const component = fixture.componentInstance as unknown as {
+      hsUtm(): string | null;
+      handleSSEEvent(event: { type: string; data: unknown }): void;
+      emailEditForm: { controls: Record<string, { setValue(v: string): void }> };
+      enterEmailEditMode(): void;
+      saveEmailEdit(): void;
+    };
+    component.handleSSEEvent({ type: 'event', data: { name: 'KubeCon Europe', dates: 'March 23-26, 2027', slug: 'kubecon-europe' } });
+    expect(component.hsUtm()).toBe('eu-2027');
+
+    component.enterEmailEditMode();
+    component.emailEditForm.controls['dates'].setValue('March 23-26, 2026');
+    component.saveEmailEdit();
+
+    expect(component.hsUtm()).toBe('eu-2026');
+  });
+
   /**
    * An unconfirmed create withdraws the create offer, deliberately — the campaign may already
    * exist. That leaves a fresh lookup as the only way to establish what happened, and
