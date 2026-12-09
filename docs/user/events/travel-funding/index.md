@@ -1,9 +1,9 @@
 ---
 title: Apply for Travel Funding
-description: Request travel funding to attend a Linux Foundation event that is accepting travel fund applications in LFX Self Serve
+description: Request travel funding to attend a Linux Foundation event that is accepting travel fund applications in LFX Self Serve, and get reimbursed after the event
 audience: [all]
 product_area: Events
-tags: [events, travel-funding, travel-fund, attendance]
+tags: [events, travel-funding, travel-fund, attendance, reimbursement]
 last_updated: 2026-12-08
 intercom_collection: Events
 ---
@@ -130,6 +130,36 @@ Applications are reviewed by the Linux Foundation events team. A few things to k
 ## Application status
 
 After you submit, your request appears on the **Travel Funding** tab with its current **Status**: **Submitted**, **Approved**, **Denied**, or **Expired**. Each entry also shows the event name, location, application date, and deadline. Use **Search travel funding...** or the **Status** filter to find a request. Until you submit one, the tab shows _No travel funding requests yet_.
+
+## Reimbursement
+
+If your application is approved, you pay for your travel yourself and the Linux Foundation reimburses you after the event, through Expensify.
+
+### How do I submit my expense report?
+
+1. Wait until the event is over and your receipts are final.
+2. Look for an email from Expensify adding you to the **Travel Fund Policy**. If you didn't get one, create an account at [expensify.com](https://www.expensify.com) with the email address your travel fund acceptance was sent to.
+3. In Expensify, select **Travel Fund Policy** in the upper-left corner.
+4. Create an expense report, add each expense with its receipt, and submit it.
+
+### What is the deadline?
+
+Submit your expense report and receipts within 45 days after your travel ends. If we do not receive your receipts within 45 days of the completion of the event, we will not be able to reimburse you. Reimbursement is paid within 45 business days after your final report is approved.
+
+### What receipts do I need?
+
+- An actual receipt for every expense, showing the date and the amount paid. A screenshot of a credit card statement is not accepted, and an expense without a receipt is not reimbursed.
+- For airfare: your round-trip itinerary and the ticket cost, with the form of payment.
+- For travel outside the United States: the conversion rate you used and the date you used it. You can write these on the receipt. Conversion fees and bank fees are not reimbursed.
+
+### How will I be paid?
+
+- **In the United States:** add your U.S. bank account in Expensify.
+- **Outside the United States:** you are paid by wire transfer. Download the [Wire Transfer Bank Details form](/files/travel-funding/wire-transfer-bank-details.pdf), fill it in and sign it, then add it to your expense report as a $0 expense or as a comment. Expensify may prompt you for a U.S. bank account or a global reimbursement policy; you can ignore that prompt.
+
+### Do I need to attend the whole event?
+
+Yes - Full Event Attendance is required in order to be reimbursed. If our onsite registration system does not show you as ‘checked in’, you will be asked to provide proof of attendance in order to be reimbursed. Community Event travel fund recipients must show proof of attendance (i.e.: picture of your badge or picture of you at the event with event signage).
 
 ## Start from a link
 
