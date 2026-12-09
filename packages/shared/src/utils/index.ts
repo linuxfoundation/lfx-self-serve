@@ -33,6 +33,7 @@ export * from './meeting-attendee-grid.utils';
 export * from './meeting-guests.utils';
 export * from './meeting-message-email.utils';
 export * from './meeting-message.utils';
+export * from './meeting-message-drawer.utils';
 export * from './meeting-attendee-lock.utils';
 export * from './meeting-composer-preview.utils';
 export * from './meeting-self-guest.utils';
