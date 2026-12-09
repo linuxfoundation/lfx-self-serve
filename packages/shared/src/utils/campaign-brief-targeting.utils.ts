@@ -215,32 +215,34 @@ export function briefVenueRegionGeoTargets(targets: readonly unknown[], hostCoun
 }
 
 /**
- * Hold a generated Google Search block's targeting fields to their bounds, in place (#6560), on the generate and refine
+ * Hold a generated Google block's targeting fields to their bounds, in place (#6560): the Search block, or the Demand
+ * Gen block of a Demand Gen-only brief, which carries them then (#6901). Runs on the generate and refine
  * paths, so a saved brief stores what the review step shows. `recommended_audience` and `assets_note` are replaced by
  * their normalized form, or removed when nothing usable is left. `recommended_geos` is held to the venue's region
  * ({@link googleBriefVenueRegionGeos}, #6734) and left to the Implement tab's seed for the rest.
  */
-export function normalizeGoogleBriefTargetingFields(search: Record<string, unknown>, hostCountry?: string | null): void {
-  if (Array.isArray(search['recommended_geos'])) search['recommended_geos'] = googleBriefVenueRegionGeos(search['recommended_geos'], hostCountry);
+export function normalizeGoogleBriefTargetingFields(block: Record<string, unknown>, hostCountry?: string | null): void {
+  if (Array.isArray(block['recommended_geos'])) block['recommended_geos'] = googleBriefVenueRegionGeos(block['recommended_geos'], hostCountry);
 
-  const audience = normalizeGoogleBriefAudience(search['recommended_audience']);
-  if (audience) search['recommended_audience'] = audience;
-  else delete search['recommended_audience'];
+  const audience = normalizeGoogleBriefAudience(block['recommended_audience']);
+  if (audience) block['recommended_audience'] = audience;
+  else delete block['recommended_audience'];
 
-  const assetsNote = normalizeGoogleBriefAssetsNote(search['assets_note']);
-  if (assetsNote) search['assets_note'] = assetsNote;
-  else delete search['assets_note'];
+  const assetsNote = normalizeGoogleBriefAssetsNote(block['assets_note']);
+  if (assetsNote) block['assets_note'] = assetsNote;
+  else delete block['assets_note'];
 }
 
 /**
- * What the Plan tab's Targeting block shows for a brief's Google Search copy (#6560): the countries the Implement tab
+ * What the Plan tab's Targeting block shows for a brief's Google targeting (#6560), read from the block that carries it:
+ * the Search copy, or the Demand Gen copy of a Demand Gen-only brief (#6901). The countries the Implement tab
  * will seed (the same {@link googleBriefGeoSeed} filter, named by `getCountryByCode`), the recommended audience and the
- * assets note. Takes the block itself, so the caller resolves top-level and nested copy as it does for the ad copy.
+ * assets note. Takes the block itself; the caller finds it with `googleBriefTargetingBlock`.
  * `null` when the brief says nothing about any of the three, so the block is hidden rather than empty.
  */
-export function googleBriefTargeting(search: unknown): GoogleBriefTargeting | null {
-  if (search === null || typeof search !== 'object' || Array.isArray(search)) return null;
-  const record = search as Record<string, unknown>;
+export function googleBriefTargeting(block: unknown): GoogleBriefTargeting | null {
+  if (block === null || typeof block !== 'object' || Array.isArray(block)) return null;
+  const record = block as Record<string, unknown>;
   const locations = googleBriefGeoSeed(record['recommended_geos']).map((code) => ({ code, name: getCountryByCode(code) }));
   const audience = normalizeGoogleBriefAudience(record['recommended_audience']);
   const assetsNote = normalizeGoogleBriefAssetsNote(record['assets_note']);

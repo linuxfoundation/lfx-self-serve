@@ -1230,6 +1230,32 @@ describe('CampaignProxyService Google extensions', () => {
     expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'] } });
   });
 
+  // Demand Gen alone (#6901): no Search spec or block, and the targeting is asked for in the Demand Gen block.
+  it('asks for and keeps only the Demand Gen block, with the targeting in it, when Demand Gen is planned alone', async () => {
+    stubStream({
+      copy: JSON.stringify({ google_search: { headlines: ['KubeCon EU 2026'] }, google_display: { headlines: ['KubeCon EU 2026'], recommended_geos: ['ES'] } }),
+    });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'], googleCampaignTypes: ['demand-gen'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{ type: string; data: unknown }>
+    );
+
+    const copyCall = vi
+      .mocked(fetch)
+      .mock.calls.map(([, init]) => String((init as { body?: string } | undefined)?.body ?? ''))
+      .find((body) => body.includes('PLATFORM SPECIFICATIONS'));
+    expect(copyCall).toContain('Keys: \\"google_display\\".');
+    expect(copyCall).not.toContain('GOOGLE SEARCH (RSA)');
+    expect(copyCall).toContain('recommended_geos (in \\"google_display\\")');
+    const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, Record<string, unknown>>;
+    expect(Object.keys(copy)).toEqual(['google_display']);
+    expect(copy['google_display']['recommended_geos']).toEqual(['ES']);
+  });
+
   // A refinement through streamBrief keeps the types of the copy it revises, as the dedicated refine endpoint does.
   it('keeps a Search-only brief Search-only when refining it through streamBrief', async () => {
     stubStream({
