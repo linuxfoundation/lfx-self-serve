@@ -259,12 +259,21 @@ export class WalletPassService {
       }
     } else if (!existing.ok) {
       throw new GoogleWalletError(existing.status);
-    } else if (!isSubset(owned, await readJsonBody(existing))) {
-      const patched = await this.googleRequest(token, 'PATCH', `eventTicketClass/${encodeURIComponent(classId)}`, owned);
-      if (!patched.ok) {
-        throw new GoogleWalletError(patched.status);
+    } else {
+      const stored = await readJsonBody(existing);
+      // An owned field that is absent from the new data but still on the stored class (a venue or dates that became empty) is cleared with an
+      // explicit null: a PATCH that merely omits it leaves the old value in place.
+      const cleared = Object.fromEntries(
+        GOOGLE_CLEARABLE_CLASS_FIELDS.filter((field) => !(field in owned) && hasValue(stored, field)).map((field) => [field, null])
+      );
+      if (!isSubset(owned, stored) || Object.keys(cleared).length > 0) {
+        const patched = await this.googleRequest(token, 'PATCH', `eventTicketClass/${encodeURIComponent(classId)}`, { ...owned, ...cleared });
+        if (!patched.ok) {
+          throw new GoogleWalletError(patched.status);
+        }
       }
     }
+    // Recorded as synced only here, after the create or PATCH succeeded: a failure throws above, so the next pass retries it.
     this.syncedGoogleClasses.set(classId, fingerprint);
   }
 
@@ -325,6 +334,14 @@ export class WalletPassService {
       signal: AbortSignal.timeout(WALLET_GOOGLE_REQUEST_TIMEOUT_MS),
     });
   }
+}
+
+/** Class fields that are optional in the data this service owns, so a source that stops providing them must clear them at Google. */
+const GOOGLE_CLEARABLE_CLASS_FIELDS = ['venue', 'dateTime'] as const;
+
+/** True when `body` is an object holding a non-null value under `field`. */
+function hasValue(body: unknown, field: string): boolean {
+  return !!body && typeof body === 'object' && (body as Record<string, unknown>)[field] != null;
 }
 
 /** True when every field in `wanted` is present with the same value in `actual` (extra fields Google adds are ignored). */

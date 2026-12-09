@@ -196,7 +196,10 @@ describe('WalletPassService', () => {
           return stored === undefined ? new Response('{}', { status: 404 }) : Response.json(stored);
         }
         if (method === 'PATCH' && url.includes('/eventTicketClass/')) {
-          classes.set(idOf(url, '/eventTicketClass/'), { ...(classes.get(idOf(url, '/eventTicketClass/')) as object), ...JSON.parse(raw as string) });
+          // Merge-patch semantics: a null clears the field, an omitted one leaves it alone.
+          const merged = { ...(classes.get(idOf(url, '/eventTicketClass/')) as Record<string, unknown>), ...JSON.parse(raw as string) };
+          for (const key of Object.keys(merged)) if (merged[key] === null) delete merged[key];
+          classes.set(idOf(url, '/eventTicketClass/'), merged);
           return new Response('{}', { status: 200 });
         }
         if (method === 'POST' && url.endsWith('/eventTicketClass')) {
@@ -388,6 +391,38 @@ describe('WalletPassService', () => {
       await service.buildGoogleSaveUrl(undefined, { ...detailed, venue: 'A New Venue' }, 'test-summit', NOW + 2000);
       const patch = classCall(google, 'PATCH');
       expect(patch?.body).toMatchObject({ venue: { name: { defaultValue: { value: 'A New Venue' } } } });
+    });
+
+    it('clears a venue and dates that became empty on an existing class with an explicit null, and does not keep patching afterwards', async () => {
+      const google = fakeGoogle();
+      const service = new WalletPassService(() => config, google.fetchImpl);
+      await service.buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW);
+      const classId = (classCall(google, 'POST')?.body as { id: string }).id;
+
+      const emptied = { ...detailed, venue: '', venueCity: undefined, venueAddress: undefined, startDate: '', endDate: '' };
+      await service.buildGoogleSaveUrl(undefined, emptied, 'test-summit', NOW + 1000);
+      const patch = classCall(google, 'PATCH');
+      expect(patch?.url.endsWith(`/eventTicketClass/${classId}`)).toBe(true);
+      expect(patch?.body).toMatchObject({ venue: null, dateTime: null });
+
+      // The stored class no longer has them, so the same data again is a no-op.
+      const patches = google.calls.filter((c) => c.method === 'PATCH' && c.url.includes('/eventTicketClass/')).length;
+      await new WalletPassService(() => config, google.fetchImpl).buildGoogleSaveUrl(undefined, emptied, 'test-summit', NOW + 2000);
+      expect(google.calls.filter((c) => c.method === 'PATCH' && c.url.includes('/eventTicketClass/'))).toHaveLength(patches);
+    });
+
+    it('does not record a class as synced when its PATCH fails, so the next pass retries it', async () => {
+      const probe = fakeGoogle();
+      await new WalletPassService(() => config, probe.fetchImpl).buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW);
+      const stored = classCall(probe, 'POST')?.body as { id: string };
+
+      const failing = fakeGoogle({ storedClasses: { [stored.id]: { ...stored, issuerName: 'Old' } }, failOn: '/eventTicketClass/' });
+      const service = new WalletPassService(() => config, failing.fetchImpl);
+      await expect(service.buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW)).rejects.toMatchObject({ statusCode: 503 });
+      await expect(service.buildGoogleSaveUrl(undefined, detailed, 'test-summit', NOW + 1000)).rejects.toMatchObject({ statusCode: 503 });
+
+      // Each attempt read the class again instead of trusting a cache entry from the failed one.
+      expect(failing.calls.filter((c) => c.method === 'GET' && c.url.includes('/eventTicketClass/'))).toHaveLength(2);
     });
 
     it('PATCHes an existing object whose ticket or attendee name drifted, and leaves a matching one alone', async () => {
