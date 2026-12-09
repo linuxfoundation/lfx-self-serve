@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 const workflow = readFileSync(new URL('../../../.github/workflows/quality-check.yml', import.meta.url), 'utf8');
 const gate = workflow.slice(workflow.indexOf('\n  quality-checks:'));
 const script = /node <<'NODE'\n([\s\S]*?)\n\s*NODE/.exec(gate)?.[1];
-const dependencies = ['static-checks', 'build', 'unit-tests', 'frontend-tests'];
+const dependencies = ['guards', 'format', 'lint', 'types', 'build', 'unit-tests', 'frontend-tests'];
 
 function run(results) {
   return spawnSync(process.execPath, ['-e', script], {
@@ -23,10 +23,20 @@ function successfulJobs() {
 }
 
 describe('aggregate Code Quality Checks gate', () => {
-  it('always waits for all four prerequisite jobs', () => {
+  it('always waits for every prerequisite job', () => {
     expect(gate).toContain('if: always()');
     expect(gate).toContain(`needs: [${dependencies.join(', ')}]`);
     expect(script).toBeTruthy();
+  });
+
+  // A job that runs after the gate (`needs: quality-checks`, like the commented-out e2e-tests) is not a prerequisite.
+  it('gates every upstream job in the workflow', () => {
+    const jobs = workflow.slice(workflow.indexOf('\njobs:\n')).split(/^(?=  [a-z][\w-]*:$)/m).slice(1);
+    const upstream = jobs
+      .filter((body) => !/^    needs:.*\bquality-checks\b/m.test(body))
+      .map((body) => /^  ([\w-]+):/.exec(body)[1])
+      .filter((id) => id !== 'quality-checks');
+    expect(upstream.sort()).toEqual([...dependencies].sort());
   });
 
   it('succeeds when every prerequisite succeeds', () => {
@@ -41,7 +51,7 @@ describe('aggregate Code Quality Checks gate', () => {
   });
 });
 
-describe('Angular CI cache safety contract', () => {
+describe('CI cache safety contract', () => {
   function job(name) {
     const match = new RegExp(`\\n  ${name}:\\n([\\s\\S]*?)(?=\\n  [a-z][\\w-]*:|$)`).exec(workflow);
     expect(match, `Missing ${name} job`).toBeTruthy();
@@ -86,10 +96,81 @@ describe('Angular CI cache safety contract', () => {
     expect(body).not.toMatch(/path:.*(?:dist|\.turbo|test-results)/);
   });
 
-  it('pins restore and save to the same immutable release with version comments', () => {
-    const body = job('build');
-    const restore = /uses: actions\/cache\/restore@([a-f0-9]{40}) # (v\d+\.\d+\.\d+)/.exec(step(body, 'Restore Angular compiler cache'));
-    const save = /uses: actions\/cache\/save@([a-f0-9]{40}) # (v\d+\.\d+\.\d+)/.exec(step(body, 'Save Angular compiler cache'));
+  // Prettier's and tsc's caches hold per-file results, so a cache hit must never skip the check itself:
+  // each tool re-checks every file whose content, options or tool version differ from the stored entry (#6787).
+  it.each([
+    {
+      name: 'format',
+      label: 'prettier',
+      check: 'Check formatting',
+      run: 'yarn format:check --cache --cache-strategy content --cache-location node_modules/.cache/prettier/format-check.json',
+      path: 'node_modules/.cache/prettier',
+      hashed: ["'.prettierrc.js'", "'.prettierignore'", "'apps/lfx-one/.prettierrc.js'", "'apps/lfx-one/.prettierignore'"],
+    },
+    {
+      name: 'types',
+      label: 'tsc',
+      check: 'Type checking',
+      run: 'yarn check-types',
+      path: 'node_modules/.cache/tsc',
+      hashed: ["'apps/*/package.json'", "'packages/*/package.json'", "'apps/lfx-one/tsconfig*.json'", "'apps/lfx-one/.storybook/tsconfig*.json'", "'packages/shared/tsconfig*.json'"],
+    },
+  ])('restores the $label cache without ever skipping the $name check', ({ name, label, check, run, path, hashed }) => {
+    const body = job(name);
+    expect(step(body, 'Setup Node.js')).toContain('id: node');
+
+    const namespace = step(body, `Compute ${label} cache namespace`);
+    expect(namespace).toContain(`${label}-ci-v1-\${RUNNER_OS}-\${RUNNER_ARCH}-node\${NODE_VERSION}-\${CONFIG_HASH}-`);
+    expect(namespace).toContain('NODE_VERSION: ${{ steps.node.outputs.node-version }}');
+    for (const file of ["'yarn.lock'", "'package.json'", ...hashed]) expect(namespace).toContain(file);
+
+    const restore = step(body, `Restore ${label} cache`);
+    expect(restore).toContain(`path: ${path}`);
+    expect(restore).toContain(`key: \${{ steps.${label}-cache-key.outputs.prefix }}\${{ github.sha }}`);
+    expect(restore).toContain(`restore-keys: \${{ steps.${label}-cache-key.outputs.prefix }}`);
+
+    const validationStep = step(body, check);
+    expect(validationStep).toContain(`run: ${run}\n`);
+    expect(validationStep).not.toMatch(/^\s+if:/m);
+    // A failing check must fail the job, or the save below would store its results.
+    expect(validationStep).not.toContain('continue-on-error');
+
+    const save = step(body, `Save ${label} cache`);
+    expect(save).toContain(`success() && steps.${label}-cache.outputs.cache-hit != 'true'`);
+    expect(save).toContain('github.event.pull_request.head.repo.full_name == github.repository');
+    expect(save).not.toContain("github.event_name == 'merge_group'");
+    expect(save).toContain(`path: ${path}`);
+    expect(save).toContain(`key: \${{ steps.${label}-cache.outputs.cache-primary-key }}`);
+
+    // The order matters: restore after install, so Yarn never prunes the restored cache, and save after the check.
+    const order = ['Install dependencies', `Restore ${label} cache`, check, `Save ${label} cache`].map((stepName) => body.indexOf(`- name: ${stepName}\n`));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  // The caches only pay off when the commands the jobs run point at the cached paths.
+  it('writes each cache where the job restores and saves it', () => {
+    // Prettier's cache stays CI-only. After a run that hits a parse error, prettier 3.7 keeps the file's old
+    // passing entry and records its new checksum, so the next local run would pass it. CI never saves a failed run.
+    const root = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'));
+    expect(root.scripts['format:check']).not.toContain('--cache');
+
+    const app = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    const shared = JSON.parse(readFileSync(new URL('../../../packages/shared/package.json', import.meta.url), 'utf8'));
+    const tscCalls = [...app.scripts['check-types'].split('&&'), shared.scripts['check-types']].map((part) => part.trim()).filter((part) => part.startsWith('tsc '));
+    expect(tscCalls).toHaveLength(5);
+    for (const call of tscCalls) expect(call).toMatch(/ --incremental --tsBuildInfoFile \.\.\/\.\.\/node_modules\/\.cache\/tsc\/[\w-]+\.tsbuildinfo$/);
+    expect(new Set(tscCalls.map((call) => call.split('--tsBuildInfoFile ')[1])).size).toBe(5);
+  });
+
+  it.each([
+    ['build', 'Restore Angular compiler cache', 'Save Angular compiler cache'],
+    ['format', 'Restore prettier cache', 'Save prettier cache'],
+    ['types', 'Restore tsc cache', 'Save tsc cache'],
+  ])('pins %s restore and save to the same immutable release with version comments', (name, restoreStep, saveStep) => {
+    const body = job(name);
+    const restore = /uses: actions\/cache\/restore@([a-f0-9]{40}) # (v\d+\.\d+\.\d+)/.exec(step(body, restoreStep));
+    const save = /uses: actions\/cache\/save@([a-f0-9]{40}) # (v\d+\.\d+\.\d+)/.exec(step(body, saveStep));
     expect(restore).toBeTruthy();
     expect(save).toBeTruthy();
     expect(restore[1]).toBe(save[1]);
@@ -102,5 +183,13 @@ describe('Angular CI cache safety contract', () => {
     const validation = step(body, 'Run frontend shard');
     expect(validation).toContain('run: node scripts/run-app-test-shard.mjs');
     expect(validation).not.toMatch(/^\s+if:/m);
+  });
+
+  // Static Checks (types) is what fails a spec type error once the shard build stops checking (#6789).
+  it('skips the shard build type check only while the types job still checks every app spec', () => {
+    expect(step(job('frontend-tests'), 'Run frontend shard')).toMatch(/^\s+NG_BUILD_TYPE_CHECK: "0"$/m);
+    expect(step(job('types'), 'Type checking')).toContain('run: yarn check-types');
+    const app = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    expect(app.scripts['check-types']).toContain('tsc --noEmit -p tsconfig.spec.json');
   });
 });

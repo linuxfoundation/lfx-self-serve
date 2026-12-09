@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { createHash } from 'node:crypto';
+
 import {
   OrgInvolvementContributorsMonthlyResponse,
   OrgInvolvementEventAttendanceMonthlyResponse,
@@ -11,9 +13,11 @@ import {
 } from '@lfx-one/shared';
 import {
   DEFAULT_ORG_COMMIT_FILTERS,
+  DEFAULT_ORG_EVENTS_PARTICIPATION,
   DEFAULT_ORG_SCOPE,
   DEFAULT_ORG_TEAM_MEMBERS,
   ORG_CONTRIBUTORS_MONTHLY_EXCLUDING_COLUMN,
+  ORG_CONTRIBUTORS_MONTHLY_PEOPLE_VIEW,
   ORG_CONTRIBUTORS_MONTHLY_VIEW,
   ORG_EVENT_ATTENDANCE_METRIC_COLUMNS,
   ORG_LENS_DEFAULT_TIME_RANGE,
@@ -21,12 +25,22 @@ import {
   ORG_OVERVIEW_MAINTAINER_ROLES_RANGE,
   VALKEY_CACHE,
 } from '@lfx-one/shared/constants';
-import type { OrgEventAttendanceMonthlyRow, OrgScopeFilter, OrgTeamMembersFilter } from '@lfx-one/shared/interfaces';
+import type {
+  OrgEventAttendanceMonthlyRow,
+  OrgFamilyEventAttendanceMonthlyRow,
+  OrgLensRowOrganization,
+  OrgOverviewFamilyScope,
+  OrgOverviewRollUpFields,
+  OrgScopeFilter,
+  OrgTeamMembersFilter,
+} from '@lfx-one/shared/interfaces';
+import { orgRollUpRootUid } from '@lfx-one/shared/utils/org-lens-url.utils';
 
 import { orgContributorsActivityPredicate } from '../helpers/org-contributors-sql.helper';
+import { orgEventsAttendeePredicate, orgEventsRangeWindow, orgEventsSpeakerPredicate } from '../helpers/org-events-filters.helper';
 import { orgMaintainerRoleOverlap, readMaintainerRoles } from '../helpers/org-maintainer-roles-sql.helper';
 import { orgProjectScopePredicate } from '../helpers/org-project-scope-sql.helper';
-import { orgScopeColumn, orgScopeRowPredicate, resolveOrgScope } from '../helpers/org-scope.helper';
+import { groupAccountsByOrgScope, orgScopeColumn, orgScopeRowPredicate, readOrgLensFamilyOrgScopes, resolveOrgScope } from '../helpers/org-scope.helper';
 import { orgTeamMembersPredicate, orgTeamMembersQueryOptions, readWithOrgTeamMembersFallback } from '../helpers/org-team-members.helper';
 import { isMissingObjectError } from '../helpers/snowflake-error.helper';
 import { SnowflakeService } from './snowflake.service';
@@ -100,6 +114,31 @@ export class OrgInvolvementService {
     );
   }
 
+  public async getFamilyContributorsMonthly(scope: OrgOverviewFamilyScope): Promise<OrgInvolvementContributorsMonthlyResponse> {
+    const companies = OrgInvolvementService.memberAccountIds(scope);
+    const familyAccountId = orgRollUpRootUid(scope.rollUpKey);
+    if (companies.length === 0 || familyAccountId === null) {
+      return { accountId: scope.rollUpKey, totalActiveContributors: 0, monthlyData: [], monthlyLabels: [], ...OrgInvolvementService.rollUpFields(scope) };
+    }
+    const groups = groupAccountsByOrgScope(DEFAULT_ORG_SCOPE, await readOrgLensFamilyOrgScopes(this.snowflakeService, scope.rollUpKey, companies));
+    const insightsCompanies = groups.find((group) => group.scope === 'insights')?.accounts ?? [];
+    const allCompanies = groups.find((group) => group.scope === 'all')?.accounts ?? [];
+    let degraded = false;
+    const response = await withOrgCache(
+      scope.rollUpKey,
+      `contributors-family:v1:${OrgInvolvementService.digest([insightsCompanies, allCompanies])}`,
+      VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
+      async () => {
+        const fetched = await this.fetchFamilyContributorsMonthly(scope.rollUpKey, familyAccountId, companies, insightsCompanies, allCompanies);
+        degraded = fetched.trendMissing || fetched.teamMembersUnavailable;
+        return fetched.response;
+      },
+      OrgInvolvementService.hasAccountId,
+      () => !degraded
+    );
+    return { ...response, ...OrgInvolvementService.rollUpFields(scope) };
+  }
+
   public async getMaintainersMonthly(accountId: string): Promise<OrgInvolvementMaintainersMonthlyResponse> {
     // `maintainer-roles:v4`: the trend reads lf-dbt's ORG_MAINTAINER_ROLES_MONTHLY, now every project with team members'
     // roles left out (lf-dbt#3149). (`v3`: the headline counts all projects over the last 2 years, the Org Lens default
@@ -121,6 +160,28 @@ export class OrgInvolvementService {
     );
   }
 
+  public async getFamilyMaintainersMonthly(scope: OrgOverviewFamilyScope): Promise<OrgInvolvementMaintainersMonthlyResponse> {
+    const companies = OrgInvolvementService.memberAccountIds(scope);
+    const familyAccountId = orgRollUpRootUid(scope.rollUpKey);
+    if (companies.length === 0 || familyAccountId === null) {
+      return { accountId: scope.rollUpKey, maintainerRoles: 0, monthlyData: [], monthlyLabels: [], ...OrgInvolvementService.rollUpFields(scope) };
+    }
+    let degraded = false;
+    const response = await withOrgCache(
+      scope.rollUpKey,
+      `maintainer-roles-family:v1:${OrgInvolvementService.digest(companies)}`,
+      VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
+      async () => {
+        const fetched = await this.fetchFamilyMaintainersMonthly(scope.rollUpKey, familyAccountId, companies);
+        degraded = fetched.rolesMissing;
+        return fetched.response;
+      },
+      OrgInvolvementService.hasAccountId,
+      () => !degraded
+    );
+    return { ...response, ...OrgInvolvementService.rollUpFields(scope) };
+  }
+
   public async getEventAttendanceMonthly(accountId: string): Promise<OrgInvolvementEventAttendanceMonthlyResponse> {
     return withOrgCache(
       accountId,
@@ -133,9 +194,49 @@ export class OrgInvolvementService {
     );
   }
 
+  public async getFamilyEventAttendanceMonthly(scope: OrgOverviewFamilyScope): Promise<OrgInvolvementEventAttendanceMonthlyResponse> {
+    const companies = OrgInvolvementService.memberAccountIds(scope);
+    const familyAccountId = orgRollUpRootUid(scope.rollUpKey);
+    if (companies.length === 0 || familyAccountId === null) {
+      return {
+        accountId: scope.rollUpKey,
+        accountName: '',
+        totalAttended: 0,
+        totalSpeakers: 0,
+        attendeesMonthlyData: [],
+        speakersMonthlyData: [],
+        monthlyLabels: [],
+        ...OrgInvolvementService.rollUpFields(scope),
+      };
+    }
+    const response = await withOrgCache(
+      scope.rollUpKey,
+      `events-family:v1:${OrgInvolvementService.digest(companies)}`,
+      VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
+      () => this.fetchFamilyEventAttendanceMonthly(scope.rollUpKey, familyAccountId, companies),
+      OrgInvolvementService.hasAccountId
+    );
+    return { ...response, ...OrgInvolvementService.rollUpFields(scope) };
+  }
+
   // Rejects a corrupt/legacy entry (degrade to a miss); every response in this service carries `accountId`.
   private static hasAccountId(value: unknown): boolean {
     return value !== null && typeof value === 'object' && !Array.isArray(value) && typeof (value as { accountId?: unknown }).accountId === 'string';
+  }
+
+  private static memberAccountIds(scope: OrgOverviewFamilyScope): string[] {
+    return [...new Set(scope.members.map((member) => member.accountId))].sort();
+  }
+
+  private static digest(value: unknown): string {
+    return createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
+  }
+
+  private static rollUpFields(scope: OrgOverviewFamilyScope): Required<OrgOverviewRollUpFields> {
+    return {
+      organizations: scope.organizations.map((organization): OrgLensRowOrganization => ({ accountId: organization.accountId, name: organization.name })),
+      rollUp: scope.coverage,
+    };
   }
 
   private async fetchFoundationCoverage(accountId: string): Promise<OrgFoundationCoverageResponse> {
@@ -236,6 +337,96 @@ export class OrgInvolvementService {
     };
   }
 
+  private async fetchFamilyContributorsMonthly(
+    rollUpKey: string,
+    familyAccountId: string,
+    companies: readonly string[],
+    insightsCompanies: readonly string[],
+    allCompanies: readonly string[]
+  ): Promise<{ response: OrgInvolvementContributorsMonthlyResponse; trendMissing: boolean; teamMembersUnavailable: boolean }> {
+    const placeholders = (values: readonly string[]): string => values.map(() => '?').join(', ');
+    const scopePredicate = (insightsRow: string): string => {
+      if (insightsCompanies.length === 0) return '';
+      const terms = [
+        `(account_id IN (${placeholders(insightsCompanies)}) AND ${insightsRow})`,
+        ...(allCompanies.length > 0 ? [`account_id IN (${placeholders(allCompanies)})`] : []),
+      ];
+      return `AND (${terms.join(' OR ')})`;
+    };
+    const scopeBinds = insightsCompanies.length > 0 ? [...insightsCompanies, ...allCompanies] : [];
+
+    const headlineQuery = (teamMembers: OrgTeamMembersFilter): string => `
+      SELECT COUNT(DISTINCT person_key) AS ACTIVE_CONTRIBUTORS
+      FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_PEOPLE_CONTRIBUTORS_DAILY
+      WHERE account_id IN (${placeholders(companies)})
+        AND family_account_id = ?
+        ${orgContributorsActivityPredicate(ORG_LENS_DEFAULT_TIME_RANGE)}
+        ${orgProjectScopePredicate(DEFAULT_ORG_COMMIT_FILTERS.projectScope)}
+        ${orgTeamMembersPredicate(teamMembers)}
+        ${scopePredicate('insights_daily_code_activities > 0')}
+    `;
+    const trendViews = [ORG_CONTRIBUTORS_MONTHLY_PEOPLE_VIEW, ORG_CONTRIBUTORS_MONTHLY_VIEW];
+    const trendQuery = (teamMembers: OrgTeamMembersFilter): string => `
+      WITH family_companies AS (
+        SELECT DISTINCT account_id
+        FROM ANALYTICS.PLATINUM_LFX_ONE.${ORG_CONTRIBUTORS_MONTHLY_PEOPLE_VIEW}
+        WHERE account_id IN (${placeholders(companies)})
+          AND family_account_id = ?
+      ),
+      months AS (
+        SELECT DISTINCT MONTH_START_DATE
+        FROM ANALYTICS.PLATINUM_LFX_ONE.${ORG_CONTRIBUTORS_MONTHLY_VIEW}
+        WHERE ACCOUNT_ID IN (SELECT account_id FROM family_companies)
+      ),
+      people AS (
+        SELECT month_start_date, person_key
+        FROM ANALYTICS.PLATINUM_LFX_ONE.${ORG_CONTRIBUTORS_MONTHLY_PEOPLE_VIEW}
+        WHERE account_id IN (SELECT account_id FROM family_companies)
+          AND family_account_id = ?
+          ${orgTeamMembersPredicate(teamMembers)}
+          ${scopePredicate('is_insights_scope')}
+      )
+      SELECT m.MONTH_START_DATE, COUNT(DISTINCT p.person_key) AS UNIQUE_CONTRIBUTORS
+      FROM months AS m
+      LEFT JOIN people AS p ON p.month_start_date = m.MONTH_START_DATE
+      GROUP BY m.MONTH_START_DATE
+      ORDER BY m.MONTH_START_DATE ASC
+    `;
+
+    const [headline, trend] = await Promise.all([
+      readWithOrgTeamMembersFallback(DEFAULT_ORG_TEAM_MEMBERS, 'get_org_involvement_family_contributors', (teamMembers) =>
+        this.snowflakeService.execute<{ ACTIVE_CONTRIBUTORS: number | null }>(
+          headlineQuery(teamMembers),
+          [...companies, familyAccountId, ...scopeBinds],
+          orgTeamMembersQueryOptions(teamMembers)
+        )
+      ),
+      readWithOrgTeamMembersFallback(DEFAULT_ORG_TEAM_MEMBERS, 'get_org_involvement_family_contributors_trend', (teamMembers) =>
+        this.snowflakeService
+          .execute<ContributorsMonthlyRow>(trendQuery(teamMembers), [...companies, familyAccountId, familyAccountId, ...scopeBinds], {
+            expectMissingObject: trendViews,
+            ...orgTeamMembersQueryOptions(teamMembers),
+          })
+          .then((result) => result.rows)
+          .catch((error: unknown) => {
+            if (trendViews.some((view) => isMissingObjectError(error, view))) return null;
+            throw error;
+          })
+      ),
+    ]);
+
+    return {
+      response: {
+        accountId: rollUpKey,
+        totalActiveContributors: headline.value.rows[0]?.ACTIVE_CONTRIBUTORS ?? 0,
+        monthlyData: (trend.value ?? []).map((row) => row.UNIQUE_CONTRIBUTORS || 0),
+        monthlyLabels: (trend.value ?? []).map((row) => formatMonthLabel(row.MONTH_START_DATE)),
+      },
+      trendMissing: trend.value === null,
+      teamMembersUnavailable: headline.teamMembersUnavailable || trend.teamMembersUnavailable,
+    };
+  }
+
   /**
    * Overview Maintainers card. The headline counts roles overlapping the Org Lens default view (all projects, the last
    * 2 years to today) with the same rule as People -> Contributors, so the two default views agree; CDP team members'
@@ -298,6 +489,78 @@ export class OrgInvolvementService {
     };
   }
 
+  private async fetchFamilyMaintainersMonthly(
+    rollUpKey: string,
+    familyAccountId: string,
+    companies: readonly string[]
+  ): Promise<{ response: OrgInvolvementMaintainersMonthlyResponse; rolesMissing: boolean }> {
+    const accountList = companies.map(() => '?').join(', ');
+    const overlap = orgMaintainerRoleOverlap(ORG_OVERVIEW_MAINTAINER_ROLES_RANGE);
+    const headlineQuery = (teamMembers: OrgTeamMembersFilter): string => `
+      SELECT COUNT(DISTINCT MEMBER_ID, SEGMENT_ID) AS MAINTAINER_ROLES
+      FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_MAINTAINER_ROLES
+      WHERE ACCOUNT_ID IN (${accountList})
+        AND FAMILY_ACCOUNT_ID = ?
+        AND ${overlap.sql}
+        ${orgProjectScopePredicate(DEFAULT_ORG_COMMIT_FILTERS.projectScope, 'IS_LF_PROJECT')}
+        ${orgTeamMembersPredicate(teamMembers, 'IS_CDP_TEAM_MEMBER')}
+    `;
+    const trendQuery = (teamMembers: OrgTeamMembersFilter): string => `
+      WITH family_companies AS (
+        SELECT DISTINCT ACCOUNT_ID
+        FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_MAINTAINER_ROLE_MONTHS
+        WHERE ACCOUNT_ID IN (${accountList})
+          AND FAMILY_ACCOUNT_ID = ?
+      ),
+      months AS (
+        SELECT DISTINCT METRIC_MONTH
+        FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_MAINTAINER_ROLES_MONTHLY
+        WHERE ACCOUNT_ID IN (SELECT ACCOUNT_ID FROM family_companies)
+      )
+      SELECT m.METRIC_MONTH, COUNT(DISTINCT r.MEMBER_ID, r.SEGMENT_ID) AS ACTIVE_ROLES
+      FROM months AS m
+      LEFT JOIN ANALYTICS.PLATINUM_LFX_ONE.ORG_MAINTAINER_ROLE_MONTHS AS r
+        ON r.METRIC_MONTH = m.METRIC_MONTH
+        AND r.ACCOUNT_ID IN (SELECT ACCOUNT_ID FROM family_companies)
+        AND r.FAMILY_ACCOUNT_ID = ?
+        ${orgProjectScopePredicate(DEFAULT_ORG_COMMIT_FILTERS.projectScope, 'r.IS_LF_PROJECT')}
+        ${orgTeamMembersPredicate(teamMembers, 'r.IS_CDP_TEAM_MEMBER')}
+      GROUP BY m.METRIC_MONTH
+      ORDER BY m.METRIC_MONTH ASC
+    `;
+
+    const [headline, trend] = await Promise.all([
+      readWithOrgTeamMembersFallback(DEFAULT_ORG_TEAM_MEMBERS, 'get_org_involvement_family_maintainer_roles', (teamMembers) =>
+        readMaintainerRoles<OrgMaintainerRolesCountRow>(
+          this.snowflakeService,
+          'ORG_MAINTAINER_ROLES',
+          headlineQuery(teamMembers),
+          [...companies, familyAccountId, ...overlap.binds],
+          orgTeamMembersQueryOptions(teamMembers)
+        )
+      ),
+      readWithOrgTeamMembersFallback(DEFAULT_ORG_TEAM_MEMBERS, 'get_org_involvement_family_maintainer_roles_trend', (teamMembers) =>
+        readMaintainerRoles<OrgMaintainerRolesMonthlyRow>(
+          this.snowflakeService,
+          ['ORG_MAINTAINER_ROLE_MONTHS', 'ORG_MAINTAINER_ROLES_MONTHLY'],
+          trendQuery(teamMembers),
+          [...companies, familyAccountId, familyAccountId],
+          orgTeamMembersQueryOptions(teamMembers)
+        )
+      ),
+    ]);
+
+    return {
+      response: {
+        accountId: rollUpKey,
+        maintainerRoles: headline.value === null ? null : (headline.value[0]?.MAINTAINER_ROLES ?? 0),
+        monthlyData: (trend.value ?? []).map((row) => row.ACTIVE_ROLES ?? 0),
+        monthlyLabels: (trend.value ?? []).map((row) => formatMonthLabel(row.METRIC_MONTH)),
+      },
+      rolesMissing: headline.value === null || trend.value === null || headline.teamMembersUnavailable || trend.teamMembersUnavailable,
+    };
+  }
+
   /**
    * Overview Event Attendees / Event Speakers: pinned to the defaults (Employee match, registered or attended, 2 years). dbt
    * computes every number; this reads the default attribution's columns (`ATTENDEES_ALL_VERIFIED` for attendees: people who
@@ -339,6 +602,48 @@ export class OrgInvolvementService {
       attendeesMonthlyData: result.rows.map((row) => row.ATTENDEES_ALL_VERIFIED || 0),
       speakersMonthlyData: result.rows.map((row) => row.SPEAKERS_VERIFIED || 0),
       monthlyLabels: result.rows.map((row) => formatMonthLabel(row.MONTH_START_DATE)),
+    };
+  }
+
+  private async fetchFamilyEventAttendanceMonthly(
+    rollUpKey: string,
+    familyAccountId: string,
+    companies: readonly string[]
+  ): Promise<OrgInvolvementEventAttendanceMonthlyResponse> {
+    const query = `
+      WITH participants AS (
+        SELECT
+          DATE_TRUNC('MONTH', EVENT_DATE)::DATE AS MONTH_START_DATE,
+          CROSS_ACCOUNT_PARTICIPANT_REF AS PARTICIPANT,
+          ${orgEventsAttendeePredicate(DEFAULT_ORG_EVENTS_PARTICIPATION)} AS IS_ATTENDEE,
+          ${orgEventsSpeakerPredicate()} AS IS_SPEAKER
+        FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_EVENT_PARTICIPATION
+        WHERE ACCOUNT_ID IN (${companies.map(() => '?').join(', ')})
+          AND FAMILY_ACCOUNT_ID = ?
+          AND EVENT_DATE < CURRENT_DATE()
+          ${orgEventsRangeWindow('EVENT_DATE', ORG_LENS_DEFAULT_TIME_RANGE)}
+      )
+      SELECT
+        p.MONTH_START_DATE,
+        COUNT(DISTINCT IFF(p.IS_ATTENDEE, p.PARTICIPANT, NULL)) AS ATTENDEES,
+        COUNT(DISTINCT IFF(p.IS_SPEAKER, p.PARTICIPANT, NULL)) AS SPEAKERS,
+        (SELECT COUNT(DISTINCT IFF(IS_ATTENDEE, PARTICIPANT, NULL)) FROM participants) AS TOTAL_ATTENDEES,
+        (SELECT COUNT(DISTINCT IFF(IS_SPEAKER, PARTICIPANT, NULL)) FROM participants) AS TOTAL_SPEAKERS
+      FROM participants AS p
+      GROUP BY p.MONTH_START_DATE
+      ORDER BY p.MONTH_START_DATE ASC
+    `;
+
+    const { rows } = await this.snowflakeService.execute<OrgFamilyEventAttendanceMonthlyRow>(query, [...companies, familyAccountId]);
+
+    return {
+      accountId: rollUpKey,
+      accountName: '',
+      totalAttended: rows[0]?.TOTAL_ATTENDEES ?? 0,
+      totalSpeakers: rows[0]?.TOTAL_SPEAKERS ?? 0,
+      attendeesMonthlyData: rows.map((row) => row.ATTENDEES ?? 0),
+      speakersMonthlyData: rows.map((row) => row.SPEAKERS ?? 0),
+      monthlyLabels: rows.map((row) => formatMonthLabel(row.MONTH_START_DATE)),
     };
   }
 }

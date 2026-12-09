@@ -14,6 +14,7 @@ import { AccountContextService } from '@services/account-context.service';
 import { IntercomService } from '@services/intercom.service';
 import { OrgLensClaService } from '@services/org-lens-cla.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
+import { OrgEditAccessService } from '@services/org-edit-access.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { PersonaService } from '@services/persona.service';
 import { OrgClaSelfRemovalsService } from '@shared/services/org-cla-self-removals.service';
@@ -97,6 +98,7 @@ describe('OrgEasyclaComponent', () => {
           provide: OrgRoleGrantsService,
           useValue: { loaded: grantsLoaded, correlationId, noteEmployeeViewAddressed: vi.fn(), noteFullAccessAddressed: vi.fn() },
         },
+        { provide: OrgEditAccessService, useValue: { canEditSelected: signal(false) } },
         { provide: PersonaService, useValue: { personaLoaded } },
         { provide: OrgNavigationService, useValue: { loaded: navLoaded, resetAndReload: vi.fn() } },
         { provide: OrgLensEmptyStateService, useValue: emptyStateService },
@@ -325,6 +327,7 @@ describe('OrgEasyclaComponent', () => {
             provide: OrgRoleGrantsService,
             useValue: { loaded: grantsLoaded, correlationId, noteEmployeeViewAddressed: vi.fn(), noteFullAccessAddressed: vi.fn() },
           },
+          { provide: OrgEditAccessService, useValue: { canEditSelected: signal(false) } },
           { provide: PersonaService, useValue: { personaLoaded } },
           { provide: OrgNavigationService, useValue: { loaded: navLoaded, resetAndReload: vi.fn() } },
           { provide: OrgLensEmptyStateService, useValue: emptyStateService },
@@ -527,6 +530,7 @@ describe('OrgEasyclaComponent', () => {
               provide: OrgRoleGrantsService,
               useValue: { loaded: grantsLoaded, correlationId, noteEmployeeViewAddressed: vi.fn(), noteFullAccessAddressed: vi.fn() },
             },
+            { provide: OrgEditAccessService, useValue: { canEditSelected: signal(false) } },
             { provide: PersonaService, useValue: { personaLoaded } },
             { provide: OrgNavigationService, useValue: { loaded: navLoaded, resetAndReload: vi.fn() } },
             { provide: OrgLensEmptyStateService, useValue: emptyStateService },
@@ -1319,6 +1323,7 @@ describe('OrgEasyclaComponent', () => {
             provide: OrgRoleGrantsService,
             useValue: { loaded: grantsLoaded, correlationId, noteEmployeeViewAddressed: vi.fn(), noteFullAccessAddressed: vi.fn() },
           },
+          { provide: OrgEditAccessService, useValue: { canEditSelected: signal(false) } },
           { provide: PersonaService, useValue: { personaLoaded } },
           {
             provide: OrgNavigationService,

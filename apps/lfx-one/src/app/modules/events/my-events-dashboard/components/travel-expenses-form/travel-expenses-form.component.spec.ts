@@ -1,8 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import type { TravelFundExpenses } from '@lfx-one/shared/interfaces';
 import { describe, expect, it } from 'vitest';
 
 import { TravelExpensesFormComponent } from './travel-expenses-form.component';
@@ -14,6 +16,18 @@ async function textFor(isCncfEvent: boolean, testId: string): Promise<string> {
   fixture.detectChanges();
   const element = (fixture.nativeElement as HTMLElement).querySelector(`[data-testid="${testId}"]`);
   return element?.textContent?.trim() ?? '';
+}
+
+/** State-only tests: the real component's logic with no template to compile or render (`.claude/rules/unit-test-cost.md`). */
+@Component({ selector: 'lfx-travel-expenses-form-state', template: '' })
+class TravelExpensesFormStateComponent extends TravelExpensesFormComponent {}
+
+async function createState(initialValue: TravelFundExpenses | null): Promise<TravelExpensesFormStateComponent> {
+  await TestBed.configureTestingModule({ imports: [TravelExpensesFormStateComponent] }).compileComponents();
+  const fixture = TestBed.createComponent(TravelExpensesFormStateComponent);
+  fixture.componentRef.setInput('initialValue', initialValue);
+  fixture.detectChanges();
+  return fixture.componentInstance;
 }
 
 const descriptionFor = (isCncfEvent: boolean) => textFor(isCncfEvent, 'travel-expenses-description');
@@ -36,5 +50,42 @@ describe('TravelExpensesFormComponent', () => {
 
   it('keeps the generic description for any other event', async () => {
     expect(await descriptionFor(false)).toBe('Provide your best estimates for each category. All amounts in USD.');
+  });
+
+  describe('restoring after connecting GitHub', () => {
+    it('puts back the saved costs and notes, and the total they add up to', async () => {
+      const form = await createState({
+        airfareCost: 120,
+        airfareNotes: 'Return flight',
+        hotelCost: 300,
+        hotelNotes: 'Two nights',
+        groundTransportCost: 15.5,
+        groundTransportNotes: '',
+        estimatedTotal: 435.5,
+      });
+
+      expect(form.form.getRawValue()).toEqual({
+        airfareCost: '120',
+        airfareNotes: 'Return flight',
+        hotelCost: '300',
+        hotelNotes: 'Two nights',
+        groundTransportCost: '15.5',
+        groundTransportNotes: '',
+      });
+      expect(form.estimatedTotal()).toBe(435.5);
+    });
+
+    it('treats a missing cost (a NaN saved as null) as zero', async () => {
+      const form = await createState({ airfareCost: null, hotelCost: 80 } as unknown as TravelFundExpenses);
+
+      expect(form.form.getRawValue()).toMatchObject({ airfareCost: '0', hotelCost: '80', groundTransportCost: '0', airfareNotes: '' });
+      expect(form.estimatedTotal()).toBe(80);
+    });
+
+    it('keeps the defaults for a fresh application', async () => {
+      const form = await createState(null);
+
+      expect(form.form.getRawValue()).toMatchObject({ airfareCost: '0', hotelCost: '0', groundTransportCost: '0' });
+    });
   });
 });

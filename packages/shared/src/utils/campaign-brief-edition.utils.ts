@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CampaignBriefEditionFacts } from '../interfaces/campaign.interface';
+import { CampaignBriefEditionFacts, CampaignBriefLookupHit, CampaignUpcomingEvent } from '../interfaces/campaign.interface';
 import { campaignEventStartDate } from './campaign.utils';
 
 const YEAR_IN_TEXT = /\b(20\d{2})\b/;
@@ -17,6 +17,20 @@ const POST_EVENT_EDITION_WINDOW_DAYS = 183;
  * edition is never on offer while this year's still is (#6666).
  */
 const POST_EVENT_ADVANCE_DRAFT_DAYS = 60;
+
+/**
+ * The edition an event picked from the upcoming-events list is, as the facts `campaignBriefIsOtherEdition` compares (#6851).
+ *
+ * The saved-brief lookup runs before generation and knows only the URL, which every edition of a yearly event shares, so
+ * it tries the year keys latest first and would offer a later edition's brief (KubeCon Europe 2028 for the 2027 pick).
+ * A picked event names its edition by its start date, which this carries as `dates`; `null` when the event has no start
+ * date the date reader can place, so the lookup keeps its URL-only behaviour.
+ */
+export function campaignPickedEditionFacts(event: Pick<CampaignUpcomingEvent, 'name' | 'startDate'>): CampaignBriefEditionFacts | null {
+  const dates = typeof event.startDate === 'string' ? event.startDate.trim() : '';
+  if (campaignEventStartDate(dates) === null) return null;
+  return { name: event.name, dates, slug: '' };
+}
 
 /**
  * The year of the event edition a brief is about, or `null` when nothing names one.
@@ -71,6 +85,43 @@ export function campaignEditedEditionSlug(slug: string, fromYear: number | null,
     .split('-')
     .map((segment) => (segment === String(fromYear) ? String(toYear) : segment))
     .join('-');
+}
+
+/**
+ * Whether a stored brief names no edition at all: no dates with a year, no year in its event name, no year segment in
+ * its key ({@link campaignEventEditionYear} is `null`).
+ *
+ * Such a brief cannot be judged another edition ({@link campaignBriefIsEarlierEdition} keeps it), but it cannot be
+ * shown to be this one either. The Plan tab's URL lookup therefore keeps looking past it through the edition keys,
+ * offers a dated brief found there, and falls back to this one only when none is (#6803). An undated legacy brief
+ * under the year-less key otherwise hid the approved brief for the edition being planned (KubeCon EU 2027).
+ */
+export function campaignBriefNamesNoEdition(details: CampaignBriefEditionFacts): boolean {
+  return campaignEventEditionYear(details) === null;
+}
+
+/**
+ * Whether the Plan tab's URL lookup asks the next key after `found` (#5492, #6803): after a miss, and after a brief that
+ * names no edition ({@link campaignBriefNamesNoEdition}), which is held while the edition keys are asked. A failed
+ * request (`null`) and any other answer stop the lookup.
+ */
+export function campaignBriefLookupKeepsLooking(found: CampaignBriefLookupHit): boolean {
+  const result = found.result;
+  return result !== null && (result.status === 'none' || isUndatedHit(found));
+}
+
+/**
+ * Which answer the URL lookup keeps after asking the next key (#6803). A held brief that names no edition is kept when
+ * the next key misses or its request fails; any other answer there (a dated brief, or an unreadable one, which is that
+ * edition's row and the save would meet it) takes its place. Otherwise the next answer is the answer.
+ */
+export function campaignBriefLookupPick(held: CampaignBriefLookupHit, next: CampaignBriefLookupHit): CampaignBriefLookupHit {
+  return isUndatedHit(held) && (next.result === null || next.result.status === 'none') ? held : next;
+}
+
+/** A loaded brief that names no edition. */
+function isUndatedHit(found: CampaignBriefLookupHit): boolean {
+  return found.result?.status === 'loaded' && found.result.brief !== null && campaignBriefNamesNoEdition(found.result.brief.eventDetails);
 }
 
 /**

@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { computed, signal } from '@angular/core';
+import { Component, computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, Router } from '@angular/router';
@@ -29,6 +29,7 @@ import type {
   OrgTeamMembersFilter,
 } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
+import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgEditAccessService } from '@services/org-edit-access.service';
@@ -38,7 +39,7 @@ import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { OrgNavigationService } from '@services/org-navigation.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { MessageService } from 'primeng/api';
-import { NEVER, of, throwError } from 'rxjs';
+import { NEVER, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OrgProjectsComponent } from './org-projects.component';
@@ -393,7 +394,8 @@ describe('OrgProjectsComponent — Employees filter', () => {
     ],
     [ORG_B.uid]: [makeProject('Delta', { contributors: [{ id: 'p-org-b', name: 'Org B Person', avatarUrl: '' }] }), makeProject('Echo')],
   };
-  const selectedAccount = signal<{ uid: string; accountName: string } | null>(ORG_A);
+  // Before the organization resolves the context holds a placeholder account with no uid, never null.
+  const selectedAccount = signal<{ uid?: string; accountId?: string; accountName: string }>(ORG_A);
 
   let fixture: ComponentFixture<OrgProjectsComponent>;
   let component: OrgProjectsComponent;
@@ -633,7 +635,7 @@ describe('OrgProjectsComponent — Employees filter', () => {
   });
 
   it('keeps a deep-linked selection when the organization resolves after the page starts', async () => {
-    selectedAccount.set(null);
+    selectedAccount.set({ accountId: '', accountName: '' });
     await open('/?employees=p-known');
 
     selectedAccount.set(ORG_A);
@@ -1179,5 +1181,265 @@ describe('OrgProjectsComponent — family roll-up', () => {
     expect(has('org-projects-company-header')).toBe(false);
     expect(el().querySelector('[data-testid="org-projects-participants-alpha"]')).not.toBeNull();
     expect(queryParams()).toEqual({ sort: 'company' });
+  });
+});
+
+/** Test-only subclass with no template: the CDP state assertions need the component's logic, not its DOM. */
+@Component({ selector: 'lfx-org-projects-state-only', template: '' })
+class StateOnlyOrgProjectsComponent extends OrgProjectsComponent {}
+
+// A CDP company (lfx-self-serve#6610): the read-only default list, keyed by the CDP id, with no account control.
+describe('OrgProjectsComponent — CDP company', () => {
+  const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+  const placeholders = (slug: string, role: string, count: number) =>
+    Array.from({ length: count }, (_, index) => ({ id: `${slug}:${role}:${index}`, name: '', avatarUrl: '' }));
+  const CDP_PROJECTS: OrgLensProject[] = [
+    makeProject('Alpha', { contributors: placeholders('alpha', 'contributor', 3), participants: placeholders('alpha', 'participant', 5) }),
+    makeProject('Bravo', { contributors: placeholders('bravo', 'contributor', 1), participants: placeholders('bravo', 'participant', 2) }),
+  ];
+  const projects = signal<OrgLensProject[]>(CDP_PROJECTS);
+  const getWorkspaces = vi.fn(() => of({ workspaces: [] }));
+  const getProjects = vi.fn((cdpId: string, name: string) =>
+    of<OrgLensProjectsResponse>({ orgSlug: cdpId, orgName: name, dataUpdatedAt: '2026-12-01T00:00:00Z', projects: projects() })
+  );
+
+  let fixture: ComponentFixture<OrgProjectsComponent>;
+  let router: Router;
+
+  /** Opens the page at `url` for the CDP company: the full render, or the empty-template subclass for state only. */
+  const open = async (url: string, component: typeof OrgProjectsComponent = OrgProjectsComponent): Promise<void> => {
+    router = TestBed.inject(Router);
+    await router.navigateByUrl(url);
+    const cdpContext = TestBed.inject(CdpCompanyContextService);
+    cdpContext.enter(CDP_ID);
+    cdpContext.settle(CDP_ID, { state: 'ok', company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11' }, sections: [] });
+    fixture = TestBed.createComponent(component);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  };
+  const openStateOnly = (url: string): Promise<void> => open(url, StateOnlyOrgProjectsComponent);
+  const el = (): HTMLElement => fixture.nativeElement as HTMLElement;
+  const has = (testid: string): boolean => !!el().querySelector(`[data-testid="${testid}"]`);
+
+  beforeEach(async () => {
+    projects.set(CDP_PROJECTS);
+    getWorkspaces.mockClear();
+    getProjects.mockClear();
+    await TestBed.configureTestingModule({
+      imports: [OrgProjectsComponent],
+      providers: [
+        provideNoopAnimations(),
+        provideRouter([]),
+        MessageService,
+        // A selected company account the caller may edit, a roll-up and the all employee view: none of it applies to a CDP company.
+        { provide: AccountContextService, useValue: { selectedAccount: signal({ uid: '001Dn00000ExAmPleA', accountName: 'Acme' }), isRollUp: signal(true) } },
+        { provide: OrgRoleGrantsService, useValue: { correlationId: signal(null) } },
+        { provide: OrgEditAccessService, useValue: { canEditSelected: signal(true) } },
+        { provide: OrgLensViewModeService, useValue: { isEmployeeView: signal(true) } },
+        { provide: OrgNavigationService, useValue: { loaded: signal(false) } },
+        { provide: OrgLensNavigationService, useValue: { orgLensLink: vi.fn(() => ['/company', 'acme', 'projects']) } },
+        { provide: OrgLensOrgScopeService, useValue: { current: signal(null), retryFailedRead: () => undefined, getOrgScope: () => NEVER } },
+        { provide: OrgLensProjectsService, useValue: { getWorkspaces, getProjects } },
+        {
+          // The account page-level state never replaces a CDP page: the CDP shell has already decided it renders.
+          provide: OrgLensEmptyStateService,
+          useValue: {
+            pageState: signal<OrgLensEmptyStateName | null>('no-organization'),
+            hasPageState: computed(() => true),
+            pageReady: signal(false),
+            settled: signal(false),
+            retrying: signal(false),
+            retry: vi.fn(),
+          },
+        },
+      ],
+    }).compileComponents();
+  });
+
+  it('reads the default list by the CDP id, with the default scope and team members, and never reads workspaces', async () => {
+    await openStateOnly('/?orgScope=all&teamMembers=include');
+
+    expect(getWorkspaces).not.toHaveBeenCalled();
+    expect(getProjects).toHaveBeenCalled();
+    for (const call of getProjects.mock.calls) {
+      expect(call).toEqual([CDP_ID, 'Solo Co', [], 'insights', 'exclude']);
+    }
+    expect(fixture.componentInstance['sortedProjects']().map((project) => project.name)).toEqual(['Alpha', 'Bravo']);
+  });
+
+  it('names the CDP company in the title and renders its rows', async () => {
+    await open('/');
+
+    expect(el().querySelector('[data-testid="org-projects-title"]')?.textContent).toContain('Projects — Solo Co');
+    expect(has('org-projects-table')).toBe(true);
+    expect(has('org-projects-row-alpha')).toBe(true);
+    expect(has('org-projects-row-bravo')).toBe(true);
+  });
+
+  it('has no workspace control, Add Project, row menu or More filters', async () => {
+    await open('/');
+
+    for (const testid of [
+      'org-projects-workspace-trigger',
+      'org-projects-add-project',
+      'org-projects-row-menu-alpha',
+      'org-projects-more-filters-toggle',
+      'org-projects-more-filters',
+    ]) {
+      expect(has(testid), testid).toBe(false);
+    }
+    expect(has('org-projects-foundation-filter')).toBe(true);
+    // `lfx-select` renders its `dataTest` input as `data-test`.
+    for (const dataTest of ['org-projects-company-filter', 'org-projects-org-scope-filter', 'org-projects-team-members-filter']) {
+      expect(el().querySelector(`[data-test="${dataTest}"]`), dataTest).toBeNull();
+    }
+  });
+
+  it('shows the Employees filter disabled, with its reason, and never filters by it', async () => {
+    await open('/');
+
+    expect(has('org-projects-employee-filter')).toBe(true);
+    expect(
+      el().querySelector('[data-testid="org-projects-employee-filter"] .p-disabled, [data-testid="org-projects-employee-filter"] [aria-disabled="true"]')
+    ).not.toBeNull();
+    expect(has('org-projects-row-alpha')).toBe(true);
+    expect(has('org-projects-row-bravo')).toBe(true);
+  });
+
+  it('shows the default workspace selector disabled and offers no way to add a workspace', async () => {
+    await open('/');
+
+    const trigger = el().querySelector<HTMLButtonElement>('[data-testid="org-projects-workspace-disabled"]');
+    expect(trigger?.getAttribute('aria-disabled')).toBe('true');
+    expect(trigger?.getAttribute('aria-label')).toBe('All Projects with Activities — Not available for CDP companies');
+    expect(has('org-projects-workspace-trigger')).toBe(false);
+    expect(has('org-projects-add-workspace')).toBe(false);
+  });
+
+  it('renders project names, contributors and participants as plain text, with the counts', async () => {
+    await open('/');
+
+    expect(el().querySelector('[data-testid="org-projects-row-alpha"] a')).toBeNull();
+    expect(el().querySelector('[data-testid="org-projects-contributors-alpha"]')?.textContent?.trim()).toBe('3');
+    expect(el().querySelector('[data-testid="org-projects-participants-alpha"]')?.textContent?.trim()).toBe('5');
+  });
+
+  it('ignores and clears an Employees selection that arrived by link', async () => {
+    await openStateOnly('/?employees=alpha:contributor:0');
+
+    expect(fixture.componentInstance['sortedProjects']().map((project) => project.name)).toEqual(['Alpha', 'Bravo']);
+    await fixture.whenStable();
+    expect(fixture.componentInstance['filterForm'].controls.employees.value).toEqual([]);
+    expect(router.parseUrl(router.url).queryParams['employees']).toBeUndefined();
+  });
+
+  it('says when the company has no project with activity, with nothing to add', async () => {
+    projects.set([]);
+    await open('/');
+
+    const empty = el().querySelector('[data-testid="org-projects-empty-state"]');
+    expect(empty?.textContent).toContain('No projects with activity yet');
+    expect(empty?.textContent).toContain('Linux Foundation projects will appear here once this company has activity in them.');
+    expect(empty?.textContent).not.toMatch(/Add Project|workspace/i);
+  });
+});
+
+describe('OrgProjectsComponent — editing the synthetic default workspace (lfx-self-serve#6681)', () => {
+  const ACCOUNT = { uid: '001Dn00000ExAmPleA', accountName: 'Acme' };
+  const OTHER_ACCOUNT = { uid: '001Dn00000OtHeRb', accountName: 'Other' };
+  const REAL_ID = 'ws-real-uuid';
+  const selectedAccount = signal(ACCOUNT);
+  const removeProjectFromWorkspace = vi.fn();
+  let fixture: ComponentFixture<OrgProjectsComponent>;
+
+  beforeEach(async () => {
+    selectedAccount.set(ACCOUNT);
+    removeProjectFromWorkspace.mockReset();
+    removeProjectFromWorkspace.mockReturnValue(of({ workspace: { id: REAL_ID, name: '', projectSlugs: ['k8s'] } }));
+    await TestBed.configureTestingModule({
+      imports: [OrgProjectsComponent],
+      providers: [
+        provideNoopAnimations(),
+        provideRouter([]),
+        MessageService,
+        { provide: AccountContextService, useValue: { selectedAccount, isRollUp: signal(false) } },
+        { provide: OrgRoleGrantsService, useValue: { correlationId: signal(null) } },
+        { provide: OrgEditAccessService, useValue: { canEditSelected: signal(true) } },
+        { provide: OrgLensViewModeService, useValue: { isEmployeeView: employeeView } },
+        { provide: OrgNavigationService, useValue: { loaded: signal(true) } },
+        { provide: OrgLensNavigationService, useValue: { orgLensLink: vi.fn(() => []) } },
+        { provide: OrgLensOrgScopeService, useValue: { current: signal(null), getOrgScope: vi.fn(() => of(null)), retryFailedRead: () => undefined } },
+        {
+          provide: OrgLensProjectsService,
+          useValue: {
+            getWorkspaces: () =>
+              of({ workspaces: [{ id: DEFAULT_ORG_PROJECTS_WORKSPACE_ID, name: DEFAULT_ORG_PROJECTS_WORKSPACE_NAME, projectSlugs: ['k8s', 'envoy'] }] }),
+            getProjects: () => NEVER,
+            removeProjectFromWorkspace,
+          },
+        },
+        {
+          provide: OrgLensEmptyStateService,
+          useValue: {
+            pageState: signal(null),
+            hasPageState: computed(() => false),
+            pageReady: signal(true),
+            settled: signal(true),
+            retrying: signal(false),
+            retry: vi.fn(),
+          },
+        },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(OrgProjectsComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  it('sends the real workspace id on the next edit once the server answered with it', async () => {
+    const component = fixture.componentInstance as unknown as { hideFromWorkspace(slug: string): Promise<void> };
+
+    await component.hideFromWorkspace('envoy');
+    await component.hideFromWorkspace('k8s');
+
+    expect(removeProjectFromWorkspace.mock.calls.map((call) => call[1])).toEqual([DEFAULT_ORG_PROJECTS_WORKSPACE_ID, REAL_ID]);
+  });
+
+  it('applies a second hide that started before the first swapped the synthetic default for its real id', async () => {
+    removeProjectFromWorkspace
+      .mockReturnValueOnce(of({ workspace: { id: REAL_ID, name: '', projectSlugs: ['k8s'] } }))
+      .mockReturnValueOnce(of({ workspace: { id: REAL_ID, name: '', projectSlugs: [] } }));
+    const component = fixture.componentInstance as unknown as {
+      hideFromWorkspace(slug: string): Promise<void>;
+      workspaces: () => { id: string; name: string; projectSlugs: string[] }[];
+    };
+
+    const first = component.hideFromWorkspace('envoy');
+    const second = component.hideFromWorkspace('k8s');
+    await Promise.all([first, second]);
+
+    const canonical = component.workspaces().filter((item) => item.name === DEFAULT_ORG_PROJECTS_WORKSPACE_NAME);
+    expect(canonical).toHaveLength(1);
+    expect(canonical[0].id).toBe(REAL_ID);
+    expect(canonical[0].projectSlugs).toEqual([]);
+  });
+
+  it('does not merge a hide answer into the company the writer switched to', async () => {
+    const answer = new Subject<{ workspace: { id: string; name: string; projectSlugs: string[] } }>();
+    removeProjectFromWorkspace.mockReturnValueOnce(answer.asObservable());
+    const component = fixture.componentInstance as unknown as {
+      hideFromWorkspace(slug: string): Promise<void>;
+      workspaces: () => { id: string; name: string; projectSlugs: string[] }[];
+    };
+
+    const pending = component.hideFromWorkspace('envoy');
+    selectedAccount.set(OTHER_ACCOUNT);
+    answer.next({ workspace: { id: REAL_ID, name: '', projectSlugs: ['k8s'] } });
+    answer.complete();
+    await pending;
+
+    const canonical = component.workspaces().filter((item) => item.name === DEFAULT_ORG_PROJECTS_WORKSPACE_NAME);
+    expect(canonical[0].id).toBe(DEFAULT_ORG_PROJECTS_WORKSPACE_ID);
   });
 });

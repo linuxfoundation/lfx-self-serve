@@ -282,7 +282,7 @@ describe('CdpOverviewService answers the response types of the account Overview'
     expect(result).toEqual({ ok: false, status: 503, code: 'SECTION_COULD_NOT_VERIFY', outcome: 'could_not_verify' });
   });
 
-  describe('never serves a zero it did not read (DR-017, the display rule)', () => {
+  describe('never serves a zero it did not read', () => {
     const missing = (table: string) => new Error(`SQL compilation error: Object 'ANALYTICS.PLATINUM_LFX_ONE.${table}' does not exist or not authorized.`);
     const COUNT_TABLES = [
       'CDP_OVERVIEW_FOUNDATION_COVERAGE',

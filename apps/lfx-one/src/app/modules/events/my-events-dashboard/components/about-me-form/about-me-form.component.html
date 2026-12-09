@@ -2,6 +2,156 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <form [formGroup]="form" class="flex flex-col gap-4" data-testid="about-me-form">
+  <!-- Online presence first, so applicants meet the GitHub requirement before filling anything in -->
+  <section class="flex flex-col gap-3" aria-labelledby="about-me-online-presence-title" data-testid="about-me-online-presence">
+    <div class="flex flex-col gap-1">
+      <h3 id="about-me-online-presence-title" class="text-sm font-semibold text-gray-900">Online presence</h3>
+      <p class="text-xs text-gray-500">A verified GitHub account is required. LinkedIn and personal website are optional.</p>
+    </div>
+
+    <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <!-- GitHub (required): only an account linked to the applicant's LFX account, never a typed username -->
+      <div
+        class="flex flex-col gap-2 rounded-lg border p-3"
+        [class.border-gray-200]="!githubAccount() && !githubError()"
+        [class.border-emerald-300]="!!githubAccount()"
+        [class.border-red-300]="!!githubError()"
+        data-testid="about-me-github-card">
+        <div class="flex items-center gap-2">
+          <i class="fa-brands fa-github text-base text-gray-700" aria-hidden="true"></i>
+          <span class="text-sm font-medium text-gray-700">GitHub <span class="text-red-500">*</span></span>
+          @if (githubAccount()) {
+            <lfx-tag value="Connected" severity="success" icon="fa-solid fa-circle-check" styleClass="ml-auto" />
+          }
+        </div>
+
+        @if (onlinePresenceLoading()) {
+          <div class="flex items-center gap-2 text-xs text-gray-500" role="status" data-testid="about-me-github-loading">
+            <span class="inline-block h-3 w-3 animate-spin rounded-full border-2 border-gray-300 border-t-gray-500" aria-hidden="true"></span>
+            Checking your linked accounts...
+          </div>
+        } @else if (githubAccount(); as account) {
+          <!-- Long usernames wrap rather than truncate, so the whole handle is always readable -->
+          <div class="flex min-w-0 items-start gap-1.5 text-xs text-gray-700" data-testid="about-me-github-connected">
+            <i class="fa-solid fa-circle-check mt-0.5 text-emerald-600" aria-hidden="true"></i>
+            <span class="min-w-0 break-all"
+              >Connected as <strong>&#64;{{ account.githubUsername }}</strong></span
+            >
+          </div>
+        } @else if (onlinePresenceFailed()) {
+          <lfx-button
+            label="Try again"
+            icon="fa-solid fa-rotate-right"
+            severity="secondary"
+            [outlined]="true"
+            size="small"
+            (onClick)="onRetryOnlinePresence()"
+            data-testid="about-me-github-retry" />
+        } @else {
+          <!-- A disabled button gets no hover events, so the impersonation tooltip sits on a wrapper -->
+          <!-- While impersonating, the wrapper is focusable and announces why, since the disabled button itself can't -->
+          <span
+            class="inline-flex"
+            [pTooltip]="impersonating() ? impersonationConnectMessage : ''"
+            tooltipPosition="top"
+            [attr.tabindex]="impersonating() ? 0 : null"
+            [attr.role]="impersonating() ? 'note' : null"
+            [attr.aria-label]="impersonating() ? impersonationConnectMessage : null">
+            <lfx-button
+              [label]="githubConnecting() ? 'Connecting...' : 'Connect GitHub'"
+              [icon]="githubConnecting() ? 'fa-solid fa-spinner fa-spin' : 'fa-brands fa-github'"
+              severity="secondary"
+              [outlined]="true"
+              size="small"
+              [disabled]="githubConnecting() || impersonating()"
+              (onClick)="onConnectGithub()"
+              data-testid="about-me-github-connect" />
+          </span>
+        }
+
+        @if (githubError(); as error) {
+          <span class="flex items-start gap-1.5 text-xs text-red-500" role="alert" data-testid="about-me-github-error">
+            <i class="fa-solid fa-circle-exclamation mt-0.5" aria-hidden="true"></i>
+            <span>{{ error }}</span>
+          </span>
+        } @else if (!githubAccount()) {
+          <span class="text-xs text-gray-500">Required. Sign in to link your GitHub profile.</span>
+        }
+      </div>
+
+      <!-- LinkedIn (optional) -->
+      <div
+        class="flex flex-col gap-2 rounded-lg border p-3"
+        [class.border-gray-200]="!linkedinValid() && !linkedinShowsError()"
+        [class.border-emerald-300]="linkedinValid()"
+        [class.border-red-300]="linkedinShowsError()"
+        data-testid="about-me-linkedin-card">
+        <div class="flex items-center gap-2">
+          <i class="fa-brands fa-linkedin-in text-base text-gray-700" aria-hidden="true"></i>
+          <label for="about-me-linkedin-input" class="text-sm font-medium text-gray-700">LinkedIn</label>
+          @if (linkedinValid()) {
+            <lfx-tag value="Valid" severity="success" icon="fa-solid fa-circle-check" styleClass="ml-auto" />
+          }
+        </div>
+        <div class="flex items-center gap-1">
+          <span class="shrink-0 text-xs text-gray-500" aria-hidden="true">linkedin.com/in/</span>
+          <lfx-input-text
+            [form]="form"
+            control="linkedinHandle"
+            inputId="about-me-linkedin-input"
+            size="small"
+            placeholder="your-slug"
+            autocomplete="off"
+            styleClass="w-full"
+            [invalid]="linkedinShowsError()"
+            [describedBy]="linkedinShowsError() ? 'about-me-linkedin-error' : 'about-me-linkedin-hint'"
+            dataTest="about-me-linkedin"
+            data-testid="about-me-linkedin" />
+        </div>
+        @if (linkedinShowsError()) {
+          <span id="about-me-linkedin-error" class="text-xs text-red-500" data-testid="about-me-linkedin-error">{{ linkedinInvalidMessage }}</span>
+        } @else {
+          <span id="about-me-linkedin-hint" class="text-xs text-gray-500">Optional. Paste your LinkedIn URL or type your handle.</span>
+        }
+      </div>
+
+      <!-- Website (optional) -->
+      <div
+        class="flex flex-col gap-2 rounded-lg border p-3"
+        [class.border-gray-200]="!websiteShowsError()"
+        [class.border-red-300]="websiteShowsError()"
+        data-testid="about-me-website-card">
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-globe text-base text-gray-700" aria-hidden="true"></i>
+          <label for="about-me-website-input" class="text-sm font-medium text-gray-700">Website</label>
+        </div>
+        <lfx-input-text
+          [form]="form"
+          control="websiteUrl"
+          inputId="about-me-website-input"
+          type="url"
+          size="small"
+          placeholder="https://yoursite.dev"
+          styleClass="w-full"
+          [invalid]="websiteShowsError()"
+          [describedBy]="websiteShowsError() ? 'about-me-website-error' : 'about-me-website-hint'"
+          dataTest="about-me-website"
+          data-testid="about-me-website" />
+        @if (websiteShowsError()) {
+          <span id="about-me-website-error" class="text-xs text-red-500" data-testid="about-me-website-error">
+            @if (form.controls.websiteUrl.hasError('maxlength')) {
+              {{ websiteTooLongMessage }}
+            } @else {
+              {{ websiteInvalidMessage }}
+            }
+          </span>
+        } @else {
+          <span id="about-me-website-hint" class="text-xs text-gray-500">Optional.</span>
+        }
+      </div>
+    </div>
+  </section>
+
   <!-- Row 1: First Name | Last Name -->
   <div class="grid grid-cols-2 gap-4">
     <div class="flex flex-col gap-1">
@@ -58,24 +208,8 @@
     </div>
   </div>
 
-  <!-- Row 3: Profile Link | Company -->
+  <!-- Row 3: Company -->
   <div class="grid grid-cols-2 gap-4">
-    <div class="flex flex-col gap-1">
-      <label for="about-me-profile-link" class="text-sm font-medium text-gray-700">
-        Link to your LinkedIn, personal website or GitHub page <span class="text-red-500">*</span>
-      </label>
-      <lfx-input-text
-        [form]="form"
-        control="profileLink"
-        id="about-me-profile-link"
-        size="small"
-        placeholder="https://"
-        styleClass="w-full"
-        dataTest="about-me-profile-link" />
-      @if (form.get('profileLink')?.invalid && form.get('profileLink')?.touched) {
-        <span class="text-xs text-red-500" data-testid="about-me-profile-link-error">Profile link is required</span>
-      }
-    </div>
     <!-- One field for every event, so switching events keeps the displayed company in step with the form -->
     <lfx-org-search-field [form]="form" [label]="companyLabel()" />
   </div>

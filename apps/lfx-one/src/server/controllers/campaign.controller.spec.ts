@@ -18,6 +18,7 @@ import {
   GOOGLE_ADS_MAX_STRUCTURED_SNIPPETS,
   GOOGLE_AUDIENCE_SEGMENTS_ACCESS_UNAVAILABLE_CODE,
   GOOGLE_AUDIENCE_SEGMENTS_RESTRICTED_CODE,
+  GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_CODE,
   GOOGLE_CUTOVER_ONLY_CREATE_FIELDS,
   GOOGLE_DEMAND_GEN_AUDIENCE_ACCESS_UNAVAILABLE_CODE,
   GOOGLE_DEMAND_GEN_AUDIENCE_RESTRICTED_CODE,
@@ -4623,6 +4624,7 @@ describe('CampaignController.createCampaign cutover', () => {
       path2: 'na',
       additionalSearchAds: [{ headlines: ['Register today'], descriptions: ['Join the community in Salt Lake City.'] }],
       negativeKeywords: [{ text: 'free tickets', matchType: 'Exact' }],
+      sharedNegativeKeywordLists: ['customers/1234567890/sharedSets/11223344'],
       searchPartners: true,
       excludedPlacements: ['spam.example'],
       displayAdGroups: [{ name: 'Retargeting', creative: { headlines: ['Join us this spring'] } }],
@@ -6278,6 +6280,47 @@ describe('CampaignController.createCampaign cutover', () => {
       ]);
       // Keywords stay at campaign level, where the one group inherits them.
       expect(config['keywords']).toEqual([{ text: 'kubernetes', matchType: 'EXACT' }]);
+    });
+
+    it('splits keywords that name the event from topic keywords into two ad groups (#6872)', async () => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000006872', error: null });
+      const keywords = [
+        { term: 'kubecon japan', matchType: 'Phrase' },
+        { term: 'kubernetes ai conference japan', matchType: 'Phrase' },
+      ];
+
+      await controller.createCampaign(
+        buildReq(googleBody({ eventName: 'KubeCon + CloudNativeCon Japan 2026', keywords }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+      expect(next).not.toHaveBeenCalled();
+      expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['adGroups']).toEqual([
+        { name: 'Event', keywords: [{ text: 'kubecon japan', matchType: 'PHRASE' }] },
+        { name: 'Topics', keywords: [{ text: 'kubernetes ai conference japan', matchType: 'PHRASE' }] },
+      ]);
+
+      // With a second ad, both groups carry every ad.
+      createCampaigns.mockClear();
+      await controller.createCampaign(
+        buildReq(
+          googleBody({
+            eventName: 'KubeCon + CloudNativeCon Japan 2026',
+            keywords,
+            additionalSearchAds: [{ headlines: ['Register today'], descriptions: ['Join us in Yokohama.'] }],
+          }),
+          { project: 'tlf', brief_id: 'b-1' }
+        ),
+        res,
+        next
+      );
+      const groups = (envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['adGroups'] as Record<string, unknown>[];
+      expect(groups.map((group) => group['name'])).toEqual(['Event', 'Topics']);
+      const ads = [
+        { headlines: ['H1'], descriptions: ['D1'] },
+        { headlines: ['Register today'], descriptions: ['Join us in Yokohama.'] },
+      ];
+      expect(groups.map((group) => group['ads'])).toEqual([ads, ads]);
     });
 
     it('sends the negatives with the match type upper-cased and the text normalized', async () => {
@@ -8969,6 +9012,47 @@ describe('CampaignController.createCampaign cutover', () => {
         { text: 'Register', finalUrl: 'https://events.example.org/register' },
         { text: 'Agenda', description1: 'Talks', description2: 'Workshops', finalUrl: 'https://events.example.org/agenda' },
       ],
+    });
+  });
+
+  // The rules are table rows in campaign-google-shared-negative-lists.utils.spec.ts; these check the wiring (#6837).
+  describe('sharedNegativeKeywordLists (#6837)', () => {
+    const LIST_A = 'customers/1234567890/sharedSets/111';
+    const create = (overrides: Record<string, unknown>) =>
+      controller.createCampaign(buildReq(googleBody(overrides as never), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    beforeEach(() => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-0000000000d1', error: null });
+    });
+
+    it('dispatches the lists on the Search googleAdsConfig, each once', async () => {
+      await create({ sharedNegativeKeywordLists: [LIST_A, ` ${LIST_A}`] });
+
+      expect(next).not.toHaveBeenCalled();
+      expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['sharedNegativeKeywordLists']).toEqual([LIST_A]);
+    });
+
+    it.each([
+      ['a list', [LIST_A]],
+      ['a malformed value, which must not reach the shape refusal first', LIST_A],
+    ])('refuses %s from a campaign manager without global_marketing_ops with a 403, creating nothing', async (_label, value) => {
+      asWithoutMarketingOps();
+
+      await create({ sharedNegativeKeywordLists: value });
+
+      const error = vi.mocked(next).mock.calls[0][0] as unknown as AuthorizationError;
+      expect(error).toBeInstanceOf(AuthorizationError);
+      expect(error.code).toBe(GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_CODE);
+      expect(createCampaigns).not.toHaveBeenCalled();
+    });
+
+    it('refuses the lists off Search by name, creating nothing', async () => {
+      await create({ campaignTypes: ['display'], sharedNegativeKeywordLists: [LIST_A] });
+
+      const error = refusalFrom();
+      expect(error.field).toBe('sharedNegativeKeywordLists');
+      expect(error.message).toContain('Display');
+      expect(createCampaigns).not.toHaveBeenCalled();
     });
   });
 

@@ -9,6 +9,7 @@ const { execute } = vi.hoisted(() => ({ execute: vi.fn() }));
 vi.mock('@lfx-one/shared/utils', async () => ({
   ...(await import('../../../../../packages/shared/src/utils/org-lens-time-range.utils')),
   ...(await import('../../../../../packages/shared/src/utils/org-events-filters.utils')),
+  ...(await import('../../../../../packages/shared/src/utils/org-scope.utils')),
 }));
 const { withOrgCache } = vi.hoisted(() => ({
   withOrgCache: vi.fn<
@@ -18,8 +19,13 @@ const { withOrgCache } = vi.hoisted(() => ({
 vi.mock('./valkey.service', () => ({ withOrgCache }));
 vi.mock('./snowflake.service', () => ({ SnowflakeService: { getInstance: () => ({ execute }) } }));
 // The scope read is its own spec's concern; here it answers the pick, or `all` for an account without an Insights org.
-const { resolveOrgScope } = vi.hoisted(() => ({ resolveOrgScope: vi.fn(async (_snowflake: unknown, _accountId: string, scope: string) => scope) }));
-vi.mock('../helpers/org-scope.helper', async (importOriginal) => ({ ...(await importOriginal<object>()), resolveOrgScope }));
+const { resolveOrgScope, readOrgLensFamilyOrgScopes } = vi.hoisted(() => ({
+  resolveOrgScope: vi.fn(async (_snowflake: unknown, _accountId: string, scope: string) => scope),
+  readOrgLensFamilyOrgScopes: vi.fn(async (_snowflake: unknown, _rollUpKey: string, accounts: readonly string[]) =>
+    accounts.map((accountId) => ({ accountId, hasInsightsOrg: false, insightsOrgId: null, insightsOrgName: null, relatedOrgCount: 0 }))
+  ),
+}));
+vi.mock('../helpers/org-scope.helper', async (importOriginal) => ({ ...(await importOriginal<object>()), resolveOrgScope, readOrgLensFamilyOrgScopes }));
 vi.mock('./logger.service', () => ({ logger: { warning: vi.fn(), info: vi.fn(), debug: vi.fn(), error: vi.fn() } }));
 
 /** Snowflake's answer to a column lf-dbt has not built yet. */
@@ -424,5 +430,405 @@ describe('OrgInvolvementService.getEventAttendanceMonthly (lfx-self-serve#4598)'
     await new OrgInvolvementService().getEventAttendanceMonthly('acc-1');
 
     expect(withOrgCache.mock.calls.at(-1)?.[1]).toBe('events:v5');
+  });
+});
+
+const ROLL_UP_KEY = 'family-001000000000001AAA';
+const FAMILY_ACCOUNT_ID = '001000000000001AAA';
+const ALPHA = { uid: '001000000000002AAA', accountId: '001000000000002AAA', name: 'Alpha Inc', logoUrl: null };
+const ZETA = { uid: '001000000000003AAA', accountId: '001000000000003AAA', name: 'Zeta Corp', logoUrl: null };
+
+function familyScope(members = [ALPHA, ZETA], organizations = [ALPHA, ZETA]) {
+  return { rollUpKey: ROLL_UP_KEY, members, organizations, coverage: { complete: true, excludedCount: 0 } };
+}
+
+describe('OrgInvolvementService.getFamilyContributorsMonthly — a person counts once across the family', () => {
+  const isTrend = (sql: string): boolean => sql.includes('family_companies');
+
+  beforeEach(() => {
+    execute.mockReset();
+    withOrgCache.mockClear();
+    resolveOrgScope.mockClear();
+    readOrgLensFamilyOrgScopes.mockClear();
+    execute.mockImplementation(async (sql: string) =>
+      isTrend(sql)
+        ? {
+            rows: [
+              { MONTH_START_DATE: new Date(2030, 0, 15), UNIQUE_CONTRIBUTORS: 7 },
+              { MONTH_START_DATE: new Date(2030, 1, 15), UNIQUE_CONTRIBUTORS: 0 },
+            ],
+          }
+        : { rows: [{ ACTIVE_CONTRIBUTORS: 42 }] }
+    );
+  });
+
+  it('answers the distinct headline and per-month counts for the family, with the companies it served', async () => {
+    const response = await new OrgInvolvementService().getFamilyContributorsMonthly(familyScope());
+
+    expect(response).toEqual({
+      accountId: ROLL_UP_KEY,
+      totalActiveContributors: 42,
+      monthlyData: [7, 0],
+      monthlyLabels: ['Jan 2030', 'Feb 2030'],
+      organizations: [
+        { accountId: ALPHA.accountId, name: ALPHA.name },
+        { accountId: ZETA.accountId, name: ZETA.name },
+      ],
+      rollUp: { complete: true, excludedCount: 0 },
+    });
+  });
+
+  it('counts distinct person keys over every served company of the warehouse family at once, never adding company counts', async () => {
+    await new OrgInvolvementService().getFamilyContributorsMonthly(familyScope());
+
+    const [sql, binds] = execute.mock.calls.find(([query]) => !isTrend(String(query)))!;
+    expect(sql).toContain('SELECT COUNT(DISTINCT person_key) AS ACTIVE_CONTRIBUTORS');
+    expect(sql).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_PEOPLE_CONTRIBUTORS_DAILY');
+    expect(sql).toContain('WHERE account_id IN (?, ?)');
+    expect(sql).toContain('AND family_account_id = ?');
+    expect(sql).toContain('AND activity_date >= DATEADD(day, -730, CURRENT_DATE())');
+    expect(sql).toContain('AND NOT COALESCE(is_cdp_team_member, FALSE)');
+    expect(sql).not.toContain('SUM(');
+    expect(binds).toEqual([ALPHA.accountId, ZETA.accountId, FAMILY_ACCOUNT_ID]);
+  });
+
+  it("reads the trend from the per-person monthly view, counting each person once per month over the companies' months", async () => {
+    await new OrgInvolvementService().getFamilyContributorsMonthly(familyScope());
+
+    const [sql, binds, options] = execute.mock.calls.find(([query]) => isTrend(String(query)))!;
+    expect(sql).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_CONTRIBUTORS_MONTHLY_PEOPLE');
+    expect(sql).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_CONTRIBUTORS_MONTHLY');
+    expect(sql).toContain('COUNT(DISTINCT p.person_key) AS UNIQUE_CONTRIBUTORS');
+    expect(sql).toContain('LEFT JOIN people AS p ON p.month_start_date = m.MONTH_START_DATE');
+    expect(sql).toContain('AND NOT COALESCE(is_cdp_team_member, FALSE)');
+    expect(binds).toEqual([ALPHA.accountId, ZETA.accountId, FAMILY_ACCOUNT_ID, FAMILY_ACCOUNT_ID]);
+    expect(options).toEqual({
+      expectMissingObject: ['ORG_CONTRIBUTORS_MONTHLY_PEOPLE', 'ORG_CONTRIBUTORS_MONTHLY'],
+      expectInvalidIdentifier: 'IS_CDP_TEAM_MEMBER',
+    });
+  });
+
+  it("limits the trend's person rows to the roll-up's warehouse family, as the headline does", async () => {
+    await new OrgInvolvementService().getFamilyContributorsMonthly(familyScope());
+
+    const [sql] = execute.mock.calls.find(([query]) => isTrend(String(query)))!;
+    const people = String(sql).slice(String(sql).indexOf('people AS ('));
+    expect(people).toContain('AND family_account_id = ?');
+  });
+
+  it("reads every served company's organization scope in one family read, never one read per company", async () => {
+    await new OrgInvolvementService().getFamilyContributorsMonthly(familyScope());
+
+    expect(readOrgLensFamilyOrgScopes).toHaveBeenCalledTimes(1);
+    expect(readOrgLensFamilyOrgScopes).toHaveBeenCalledWith(expect.anything(), ROLL_UP_KEY, [ALPHA.accountId, ZETA.accountId]);
+    expect(resolveOrgScope).not.toHaveBeenCalled();
+  });
+
+  it("keeps an Insights-scoped company to its Insights organization's code while the other companies keep every row", async () => {
+    readOrgLensFamilyOrgScopes.mockImplementationOnce(async (_snowflake: unknown, _rollUpKey: string, accounts: readonly string[]) =>
+      accounts.map((accountId) => ({ accountId, hasInsightsOrg: accountId === ZETA.accountId, insightsOrgId: null, insightsOrgName: null, relatedOrgCount: 0 }))
+    );
+
+    await new OrgInvolvementService().getFamilyContributorsMonthly(familyScope());
+
+    const [sql, binds] = execute.mock.calls.find(([query]) => !isTrend(String(query)))!;
+    expect(sql).toContain('AND ((account_id IN (?) AND insights_daily_code_activities > 0) OR account_id IN (?))');
+    expect(binds).toEqual([ALPHA.accountId, ZETA.accountId, FAMILY_ACCOUNT_ID, ZETA.accountId, ALPHA.accountId]);
+    const [trendSql, trendBinds] = execute.mock.calls.find(([query]) => isTrend(String(query)))!;
+    expect(trendSql).toContain('AND ((account_id IN (?) AND is_insights_scope) OR account_id IN (?))');
+    expect(trendBinds).toEqual([ALPHA.accountId, ZETA.accountId, FAMILY_ACCOUNT_ID, FAMILY_ACCOUNT_ID, ZETA.accountId, ALPHA.accountId]);
+  });
+
+  it('reads one company, keeping every served organization, when the Company filter names it', async () => {
+    const response = await new OrgInvolvementService().getFamilyContributorsMonthly(familyScope([ZETA]));
+
+    const [sql, binds] = execute.mock.calls.find(([query]) => !isTrend(String(query)))!;
+    expect(sql).toContain('WHERE account_id IN (?)');
+    expect(binds).toEqual([ZETA.accountId, FAMILY_ACCOUNT_ID]);
+    expect(response.organizations).toHaveLength(2);
+  });
+
+  it('caches per roll-up key and company set, so a different set of companies never shares an answer', async () => {
+    const service = new OrgInvolvementService();
+    await service.getFamilyContributorsMonthly(familyScope());
+    await service.getFamilyContributorsMonthly(familyScope([ZETA]));
+
+    const [first, second] = withOrgCache.mock.calls;
+    expect(first[0]).toBe(ROLL_UP_KEY);
+    expect(first[1]).toMatch(/^contributors-family:v1:[0-9a-f]{16}$/);
+    expect(second[1]).toMatch(/^contributors-family:v1:[0-9a-f]{16}$/);
+    expect(second[1]).not.toBe(first[1]);
+  });
+
+  it('keeps the headline and answers an empty trend when the per-person view is missing, and does not store the card', async () => {
+    execute.mockImplementation(async (sql: string) => {
+      if (isTrend(sql)) throw missing('ORG_CONTRIBUTORS_MONTHLY_PEOPLE');
+      return { rows: [{ ACTIVE_CONTRIBUTORS: 42 }] };
+    });
+
+    const response = await new OrgInvolvementService().getFamilyContributorsMonthly(familyScope());
+
+    expect(response.totalActiveContributors).toBe(42);
+    expect(response.monthlyData).toEqual([]);
+    expect(withOrgCache.mock.calls.at(-1)?.[5]?.(response)).toBe(false);
+  });
+
+  it('keeps the headline and answers an empty trend when the monthly view is missing, and does not store the card', async () => {
+    execute.mockImplementation(async (sql: string) => {
+      if (isTrend(sql)) throw missing('ORG_CONTRIBUTORS_MONTHLY');
+      return { rows: [{ ACTIVE_CONTRIBUTORS: 42 }] };
+    });
+
+    const response = await new OrgInvolvementService().getFamilyContributorsMonthly(familyScope());
+
+    expect(response.totalActiveContributors).toBe(42);
+    expect(response.monthlyData).toEqual([]);
+    expect(withOrgCache.mock.calls.at(-1)?.[5]?.(response)).toBe(false);
+  });
+
+  it('reads the trend with team members included when the team-member column is missing, and does not store the card', async () => {
+    execute.mockImplementation(async (sql: string) => {
+      if (isTrend(sql) && sql.includes('is_cdp_team_member')) throw invalidIdentifier('IS_CDP_TEAM_MEMBER');
+      return isTrend(sql) ? { rows: [{ MONTH_START_DATE: new Date(2030, 0, 15), UNIQUE_CONTRIBUTORS: 9 }] } : { rows: [{ ACTIVE_CONTRIBUTORS: 42 }] };
+    });
+
+    const response = await new OrgInvolvementService().getFamilyContributorsMonthly(familyScope());
+
+    expect(response.totalActiveContributors).toBe(42);
+    expect(response.monthlyData).toEqual([9]);
+    expect(withOrgCache.mock.calls.at(-1)?.[5]?.(response)).toBe(false);
+  });
+
+  it('stores the card when every read answers', async () => {
+    const response = await new OrgInvolvementService().getFamilyContributorsMonthly(familyScope());
+
+    expect(withOrgCache.mock.calls.at(-1)?.[5]?.(response)).toBe(true);
+  });
+
+  it('answers zero without reading the warehouse when the scope serves no company', async () => {
+    const response = await new OrgInvolvementService().getFamilyContributorsMonthly(familyScope([], [ALPHA]));
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(response.totalActiveContributors).toBe(0);
+    expect(response.organizations).toEqual([{ accountId: ALPHA.accountId, name: ALPHA.name }]);
+  });
+});
+
+describe('OrgInvolvementService.getFamilyMaintainersMonthly — a role counts once across the family', () => {
+  beforeEach(() => {
+    execute.mockReset();
+    withOrgCache.mockClear();
+    execute.mockImplementation(async (sql: string) =>
+      isRolesTrend(sql)
+        ? {
+            rows: [
+              { METRIC_MONTH: new Date(2030, 0, 15), ACTIVE_ROLES: 9 },
+              { METRIC_MONTH: new Date(2030, 1, 15), ACTIVE_ROLES: 0 },
+            ],
+          }
+        : { rows: [{ MAINTAINER_ROLES: 31 }] }
+    );
+  });
+
+  it('answers the family roles headline and trend, with the companies it served', async () => {
+    const response = await new OrgInvolvementService().getFamilyMaintainersMonthly(familyScope());
+
+    expect(response).toEqual({
+      accountId: ROLL_UP_KEY,
+      maintainerRoles: 31,
+      monthlyData: [9, 0],
+      monthlyLabels: ['Jan 2030', 'Feb 2030'],
+      organizations: [
+        { accountId: ALPHA.accountId, name: ALPHA.name },
+        { accountId: ZETA.accountId, name: ZETA.name },
+      ],
+      rollUp: { complete: true, excludedCount: 0 },
+    });
+    expect(withOrgCache.mock.calls.at(-1)?.[5]?.(response)).toBe(true);
+  });
+
+  it('counts each member record on each project once over the served companies of the warehouse family, with the single-company overlap rule', async () => {
+    await new OrgInvolvementService().getFamilyMaintainersMonthly(familyScope());
+
+    const [sql, binds, options] = execute.mock.calls.find(([query]) => !isRolesTrend(String(query)))!;
+    expect(sql).toContain('SELECT COUNT(DISTINCT MEMBER_ID, SEGMENT_ID) AS MAINTAINER_ROLES');
+    expect(sql).toContain('WHERE ACCOUNT_ID IN (?, ?)');
+    expect(sql).toContain('AND FAMILY_ACCOUNT_ID = ?');
+    expect(sql).toContain('ROLE_START_DATE <= CURRENT_DATE() AND (ROLE_END_DATE IS NULL OR ROLE_END_DATE >= DATEADD(day, 0 - ?, CURRENT_DATE()))');
+    expect(sql).toContain('AND NOT COALESCE(IS_CDP_TEAM_MEMBER, FALSE)');
+    expect(sql).not.toContain('SUM(');
+    expect(binds).toEqual([ALPHA.accountId, ZETA.accountId, FAMILY_ACCOUNT_ID, 730]);
+    expect(options).toEqual({ expectInvalidIdentifier: 'IS_CDP_TEAM_MEMBER', expectMissingObject: 'ORG_MAINTAINER_ROLES' });
+  });
+
+  it("counts the role months once per month over the companies' months, team members' roles left out", async () => {
+    await new OrgInvolvementService().getFamilyMaintainersMonthly(familyScope());
+
+    const [sql, binds, options] = execute.mock.calls.find(([query]) => isRolesTrend(String(query)))!;
+    expect(sql).toContain('LEFT JOIN ANALYTICS.PLATINUM_LFX_ONE.ORG_MAINTAINER_ROLE_MONTHS AS r');
+    expect(sql).toContain('COUNT(DISTINCT r.MEMBER_ID, r.SEGMENT_ID) AS ACTIVE_ROLES');
+    expect(sql).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_MAINTAINER_ROLES_MONTHLY');
+    expect(sql).toContain('AND NOT COALESCE(r.IS_CDP_TEAM_MEMBER, FALSE)');
+    expect(binds).toEqual([ALPHA.accountId, ZETA.accountId, FAMILY_ACCOUNT_ID, FAMILY_ACCOUNT_ID]);
+    expect(options).toEqual({
+      expectInvalidIdentifier: 'IS_CDP_TEAM_MEMBER',
+      expectMissingObject: ['ORG_MAINTAINER_ROLE_MONTHS', 'ORG_MAINTAINER_ROLES_MONTHLY'],
+    });
+  });
+
+  it("limits the trend's role rows to the roll-up's warehouse family, as the headline does", async () => {
+    await new OrgInvolvementService().getFamilyMaintainersMonthly(familyScope());
+
+    const [sql] = execute.mock.calls.find(([query]) => isRolesTrend(String(query)))!;
+    const joined = String(sql).slice(String(sql).indexOf('LEFT JOIN'));
+    expect(joined).toContain('AND r.FAMILY_ACCOUNT_ID = ?');
+  });
+
+  it('keeps the headline and answers an empty trend when the monthly roles view is missing, and does not store the card', async () => {
+    execute.mockImplementation(async (sql: string) => {
+      if (isRolesTrend(sql)) throw missing('ORG_MAINTAINER_ROLES_MONTHLY');
+      return { rows: [{ MAINTAINER_ROLES: 31 }] };
+    });
+
+    const response = await new OrgInvolvementService().getFamilyMaintainersMonthly(familyScope());
+
+    expect(response.maintainerRoles).toBe(31);
+    expect(response.monthlyData).toEqual([]);
+    expect(withOrgCache.mock.calls.at(-1)?.[5]?.(response)).toBe(false);
+  });
+
+  it("reads with team members' roles included when the team-member column is missing, and does not store the card", async () => {
+    execute.mockImplementation(async (sql: string) => {
+      if (sql.includes('IS_CDP_TEAM_MEMBER')) throw invalidIdentifier('IS_CDP_TEAM_MEMBER');
+      return isRolesTrend(sql) ? { rows: [{ METRIC_MONTH: new Date(2030, 0, 15), ACTIVE_ROLES: 4 }] } : { rows: [{ MAINTAINER_ROLES: 33 }] };
+    });
+
+    const response = await new OrgInvolvementService().getFamilyMaintainersMonthly(familyScope());
+
+    expect(response.maintainerRoles).toBe(33);
+    expect(response.monthlyData).toEqual([4]);
+    expect(withOrgCache.mock.calls.at(-1)?.[5]?.(response)).toBe(false);
+  });
+
+  it('caches per roll-up key and company set', async () => {
+    const service = new OrgInvolvementService();
+    await service.getFamilyMaintainersMonthly(familyScope());
+    await service.getFamilyMaintainersMonthly(familyScope([ALPHA]));
+
+    const [first, second] = withOrgCache.mock.calls;
+    expect(first[0]).toBe(ROLL_UP_KEY);
+    expect(first[1]).toMatch(/^maintainer-roles-family:v1:[0-9a-f]{16}$/);
+    expect(second[1]).not.toBe(first[1]);
+  });
+
+  it('answers an unavailable (null) headline, not zero, when the roles table is missing, and does not store the card', async () => {
+    execute.mockImplementation(async (sql: string) => {
+      if (!isRolesTrend(sql)) throw missing('ORG_MAINTAINER_ROLES');
+      return { rows: [] };
+    });
+
+    const response = await new OrgInvolvementService().getFamilyMaintainersMonthly(familyScope());
+
+    expect(response.maintainerRoles).toBeNull();
+    expect(withOrgCache.mock.calls.at(-1)?.[5]?.(response)).toBe(false);
+  });
+
+  it('keeps the headline and answers an empty trend when the role-months view is missing, and does not store the card', async () => {
+    execute.mockImplementation(async (sql: string) => {
+      if (isRolesTrend(sql)) throw missing('ORG_MAINTAINER_ROLE_MONTHS');
+      return { rows: [{ MAINTAINER_ROLES: 31 }] };
+    });
+
+    const response = await new OrgInvolvementService().getFamilyMaintainersMonthly(familyScope());
+
+    expect(response.maintainerRoles).toBe(31);
+    expect(response.monthlyData).toEqual([]);
+    expect(withOrgCache.mock.calls.at(-1)?.[5]?.(response)).toBe(false);
+  });
+
+  it('answers zero without reading the warehouse when the scope serves no company', async () => {
+    const response = await new OrgInvolvementService().getFamilyMaintainersMonthly(familyScope([], [ALPHA]));
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(response.maintainerRoles).toBe(0);
+  });
+});
+
+describe('OrgInvolvementService.getFamilyEventAttendanceMonthly — a person counts once across the family', () => {
+  beforeEach(() => {
+    execute.mockReset();
+    withOrgCache.mockClear();
+    execute.mockResolvedValue({
+      rows: [
+        { MONTH_START_DATE: new Date(2030, 0, 15), ATTENDEES: 12, SPEAKERS: 2, TOTAL_ATTENDEES: 20, TOTAL_SPEAKERS: 3 },
+        { MONTH_START_DATE: new Date(2030, 1, 15), ATTENDEES: 9, SPEAKERS: null, TOTAL_ATTENDEES: 20, TOTAL_SPEAKERS: 3 },
+      ],
+    });
+  });
+
+  it('answers the distinct totals as headlines and the distinct people per month as the charts, with the companies it served', async () => {
+    const response = await new OrgInvolvementService().getFamilyEventAttendanceMonthly(familyScope());
+
+    expect(response).toEqual({
+      accountId: ROLL_UP_KEY,
+      accountName: '',
+      totalAttended: 20,
+      totalSpeakers: 3,
+      attendeesMonthlyData: [12, 9],
+      speakersMonthlyData: [2, 0],
+      monthlyLabels: ['Jan 2030', 'Feb 2030'],
+      organizations: [
+        { accountId: ALPHA.accountId, name: ALPHA.name },
+        { accountId: ZETA.accountId, name: ZETA.name },
+      ],
+      rollUp: { complete: true, excludedCount: 0 },
+    });
+  });
+
+  it('counts the family participant key over the served companies of the warehouse family, with the single-company Employee match rule', async () => {
+    await new OrgInvolvementService().getFamilyEventAttendanceMonthly(familyScope());
+
+    const [sql, binds] = execute.mock.calls[0];
+    expect(sql).toContain('FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_EVENT_PARTICIPATION');
+    expect(sql).not.toContain('ORG_EVENT_PARTICIPATION_MONTHLY');
+    expect(sql).toContain('CROSS_ACCOUNT_PARTICIPANT_REF AS PARTICIPANT');
+    expect(sql).toContain('IS_COUNTED_ALL_VERIFIED = TRUE AS IS_ATTENDEE');
+    expect(sql).toContain('IS_COUNTED_SPEAKER_VERIFIED = TRUE AS IS_SPEAKER');
+    expect(sql).toContain('WHERE ACCOUNT_ID IN (?, ?)');
+    expect(sql).toContain('AND FAMILY_ACCOUNT_ID = ?');
+    expect(sql).toContain('AND EVENT_DATE < CURRENT_DATE()');
+    expect(sql).toContain('AND EVENT_DATE >= DATEADD(day, -730, CURRENT_DATE())');
+    expect(sql).toContain('COUNT(DISTINCT IFF(p.IS_ATTENDEE, p.PARTICIPANT, NULL)) AS ATTENDEES');
+    expect(sql).toContain('(SELECT COUNT(DISTINCT IFF(IS_SPEAKER, PARTICIPANT, NULL)) FROM participants) AS TOTAL_SPEAKERS');
+    expect(sql).not.toContain('SUM(');
+    expect(binds).toEqual([ALPHA.accountId, ZETA.accountId, FAMILY_ACCOUNT_ID]);
+  });
+
+  it('caches per roll-up key and company set', async () => {
+    const service = new OrgInvolvementService();
+    await service.getFamilyEventAttendanceMonthly(familyScope());
+    await service.getFamilyEventAttendanceMonthly(familyScope([ZETA]));
+
+    const [first, second] = withOrgCache.mock.calls;
+    expect(first[0]).toBe(ROLL_UP_KEY);
+    expect(first[1]).toMatch(/^events-family:v1:[0-9a-f]{16}$/);
+    expect(second[1]).not.toBe(first[1]);
+  });
+
+  it('answers zero headlines and empty charts for a family without participants', async () => {
+    execute.mockResolvedValue({ rows: [] });
+
+    const response = await new OrgInvolvementService().getFamilyEventAttendanceMonthly(familyScope());
+
+    expect(response.totalAttended).toBe(0);
+    expect(response.totalSpeakers).toBe(0);
+    expect(response.monthlyLabels).toEqual([]);
+  });
+
+  it('answers zero without reading the warehouse when the scope serves no company', async () => {
+    const response = await new OrgInvolvementService().getFamilyEventAttendanceMonthly(familyScope([], [ALPHA]));
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(response.totalAttended).toBe(0);
   });
 });

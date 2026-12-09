@@ -4,7 +4,7 @@ description: Start here to learn how the Company lens ROI Metrics page estimates
 audience: [all]
 product_area: Dashboards
 tags: [company, company lens, roi, return on investment, investment, return, value drivers, estimation method, markup]
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 intercom_collection: Dashboards
 ---
 
@@ -45,6 +45,20 @@ These are short definitions. [Interpreting results](./interpreting-results/) exp
 - **Value drivers** — which kinds of value make your portfolio's return higher or lower than a typical company-project pair. See [Where the value shows up](./value-drivers/).
 
 Return is shown for one of two markup methods, **Logistic markup** (the default) or **Direct markup**, chosen in **Model assumptions** on the page. See [Stage 1: markups](./stage-1-markups/) for how they differ.
+
+## One project's figures
+
+Select a project's name in the **Projects** section of the ROI Metrics page to open its **Project ROI Detail** page (`/company/<company>/roi/projects/<project>`). Names that are not links have no ROI detail page. The page uses the markup method you chose on the ROI Metrics page and shows:
+
+- Five cards: **Investment**, **Return**, **Net Return**, **ROI** and **Benefit-Cost Ratio** for that project. Open **How these figures are calculated** for what each one means. A note appears when the project's return is less than its investment; that is a real outcome, not missing data.
+- **Investment by year**: a chart of the project's investment in each year. The yearly figures are split from the project's lifetime totals by each year's share of investment, so ROI and benefit-cost ratio are the same in every year and are not charted by year.
+- **View this project in Company Lens**, when the project has a page in the Company lens. ROI covers every project your company contributed to, which is more than the Company lens tracks, so some projects have no such link.
+
+If the project is not one your company has ROI figures for, the page shows **No ROI figures for this project**. Select **Back to ROI Metrics** to return.
+
+## Why is ROI Metrics missing for a company family?
+
+ROI Metrics covers one company at a time. When you pick a company family in the company selector, listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**), the sidebar has no **ROI Metrics**, and opening a family's ROI Metrics or **Project ROI Detail** address, such as from a bookmark, takes you to the family's **Memberships** page. To see a company's ROI figures, pick that one company in the company selector.
 
 ## How the pieces fit
 

@@ -10,9 +10,11 @@ import {
   buildMajorityOverviewOutcome,
   buildMajorityQuestionOutcomes,
   computeMajorityQuorumStatus,
+  describeMajorityMethod,
+  describeMajorityNoWinner,
   describeMajorityOutcome,
+  describeMajorityVerdictDetail,
   formatMajorityVotersNeeded,
-  majorityNoWinnerLabel,
   toMajorityRules,
 } from './majority-results.utils';
 import { buildVoteResultsQuestions, buildVoteResultsSummary } from './vote-results.utils';
@@ -187,6 +189,7 @@ describe('buildMajorityQuestionOutcomes (#6392)', () => {
       result: 'winner',
       reason: null,
       winnerTexts: ['A'],
+      leaderTexts: ['A'],
       leaderVotes: 4,
       leaderShare: 67,
       threshold: 50,
@@ -201,6 +204,10 @@ describe('buildMajorityQuestionOutcomes (#6392)', () => {
 
   it('reports a missed threshold', () => {
     expect(judge({ A: 3, B: 3 }, 6, 6, null, 66)).toMatchObject({ result: 'none', reason: 'threshold_not_met', winnerTexts: [] });
+  });
+
+  it('keeps the leading options of a no-winner outcome (#6487)', () => {
+    expect(judge({ A: 3, B: 3 }, 6, 6, null, 66)).toMatchObject({ result: 'none', winnerTexts: [], leaderTexts: ['A', 'B'] });
   });
 
   it('lets the leader win with a null threshold whenever quorum is met (PCC parity)', () => {
@@ -229,32 +236,76 @@ describe('buildMajorityQuestionOutcomes (#6392)', () => {
   });
 });
 
-describe('describeMajorityOutcome (#6392)', () => {
-  const describeFor = (counts: Record<string, number>, cast: number, recipients: number, quorum: number | null, threshold: number | null) =>
-    describeMajorityOutcome(buildMajorityQuestionOutcomes(results(counts, cast, recipients), rules(quorum, threshold), true)[0]);
+/** Judges one closed question; `counts` maps option text to votes. */
+const outcomeFor = (counts: Record<string, number>, cast: number, recipients: number, quorum: number | null, threshold: number | null) =>
+  buildMajorityQuestionOutcomes(results(counts, cast, recipients), rules(quorum, threshold), true)[0];
 
+describe('describeMajorityOutcome (#6392, #6487)', () => {
   it.each([
-    [{ A: 4, B: 2 }, 7, 10, 50, 50, 'A won with 4 votes (67% of votes cast for an option), meeting the 50% threshold.'],
-    [{ A: 1, B: 0 }, 1, 1, null, null, 'A won with 1 vote (100% of votes cast for an option), the most votes of any option.'],
-    [{ A: 3, B: 3 }, 6, 6, null, 50, 'A and B are tied with 3 votes each (50% of votes cast for an option).'],
-    [{ A: 6, B: 0 }, 6, 10, 75, 50, 'No winner — the required quorum was not met.'],
-    [{ A: 3, B: 3 }, 6, 6, null, 66, 'No winner — no option reached the 66% threshold.'],
-    [{ A: 3, B: 3 }, 6, 10, 75, 66, 'No winner — the required quorum was not met and no option reached the 66% threshold.'],
-    [{ A: 0, B: 0 }, 2, 2, null, 50, 'No winner — no votes were cast for an option.'],
+    [{ A: 4, B: 2 }, 7, 10, 50, 50, 'A won with 4 votes · 67% of votes cast for an option (needs 50% or more)'],
+    [{ A: 1, B: 0 }, 1, 1, null, null, 'A won with 1 vote · 100% of votes cast for an option (most votes wins)'],
+    [{ A: 3, B: 3 }, 6, 6, null, 50, 'A and B tied with 3 votes each · 50% of votes cast for an option (needs 50% or more)'],
+    [{ A: 6, B: 0 }, 6, 10, 75, 50, 'No winner — Quorum not met'],
+    [{ A: 3, B: 3 }, 6, 6, null, 66, 'No winner — A and B led with 50% each, below the 66% threshold'],
+    [{ A: 3, B: 3 }, 6, 10, 75, 66, 'No winner — Quorum not met · A and B led with 50% each, below the 66% threshold'],
+    [{ A: 0, B: 0 }, 2, 2, null, 50, 'No winner — No votes were cast for an option'],
+    [{ A: 12, B: 7, C: 6 }, 25, 25, null, 50, 'No winner — A led with 48%, below the 50% threshold'],
+    [{ A: 199, B: 150, C: 52 }, 401, 401, null, 50, 'No winner — A led with just under 50%, below the 50% threshold'],
   ] as const)('%j cast %s of %s, quorum %s, threshold %s → %s', (counts, cast, recipients, quorum, threshold, expected) => {
-    expect(describeFor(counts, cast, recipients, quorum, threshold)).toBe(expected);
+    expect(describeMajorityOutcome(outcomeFor(counts, cast, recipients, quorum, threshold))).toBe(expected);
+  });
+
+  it('says only "No winner" while the vote is open', () => {
+    expect(describeMajorityOutcome(buildMajorityQuestionOutcomes(results({ A: 4, B: 2 }, 7, 10), rules(50, 50), false)[0])).toBe('No winner');
   });
 });
 
-describe('majorityNoWinnerLabel (#6392)', () => {
+describe('describeMajorityVerdictDetail (#6487)', () => {
   it.each([
-    ['quorum_not_met', 'Quorum not met'],
-    ['threshold_not_met', 'Threshold not met'],
-    ['quorum_and_threshold_not_met', 'Quorum and threshold not met'],
-    ['no_votes', 'No votes were cast for an option'],
-    [null, ''],
-  ] as const)('%s → %j', (reason, expected) => {
-    expect(majorityNoWinnerLabel(reason)).toBe(expected);
+    ['winner', { A: 4, B: 2 }, 7, 10, 50, 50, '4 votes · 67% of votes cast for an option (needs 50% or more)'],
+    ['tie', { A: 3, B: 3 }, 6, 6, null, 50, '3 votes each · 50% of votes cast for an option (needs 50% or more)'],
+    ['no threshold', { A: 1, B: 0 }, 1, 1, null, null, '1 vote · 100% of votes cast for an option (most votes wins)'],
+    ['no winner', { A: 6, B: 0 }, 6, 10, 75, 50, null],
+  ] as const)('%s', (_label, counts, cast, recipients, quorum, threshold, expected) => {
+    expect(describeMajorityVerdictDetail(outcomeFor(counts, cast, recipients, quorum, threshold))).toBe(expected);
+  });
+});
+
+describe('describeMajorityNoWinner (#6487)', () => {
+  it.each([
+    ['quorum not met', { A: 6, B: 0 }, 6, 10, 75, 50, 'Quorum not met'],
+    ['threshold not met', { A: 12, B: 7, C: 6 }, 25, 25, null, 50, 'A led with 48%, below the 50% threshold'],
+    ['tied leaders below the threshold', { A: 2, B: 2, C: 1 }, 5, 5, null, 50, 'A and B led with 40% each, below the 50% threshold'],
+    ['share rounding up to the threshold', { A: 199, B: 150, C: 52 }, 401, 401, null, 50, 'A led with just under 50%, below the 50% threshold'],
+    ['both', { A: 12, B: 7, C: 6 }, 25, 50, 75, 50, 'Quorum not met · A led with 48%, below the 50% threshold'],
+    ['no votes for an option', { A: 0, B: 0 }, 2, 2, null, 50, 'No votes were cast for an option'],
+    ['a winner', { A: 4, B: 2 }, 7, 10, 50, 50, ''],
+  ] as const)('%s', (_label, counts, cast, recipients, quorum, threshold, expected) => {
+    expect(describeMajorityNoWinner(outcomeFor(counts, cast, recipients, quorum, threshold))).toBe(expected);
+  });
+});
+
+describe('describeMajorityMethod (#6487)', () => {
+  it.each([
+    [
+      50,
+      50,
+      'A Majority vote counts if at least 50% of eligible voters take part, and the leading option wins if it has 50% or more of the votes cast for an option; equal leaders meeting the threshold tie.',
+    ],
+    [
+      null,
+      50,
+      'There is no minimum turnout, and the leading option wins if it has 50% or more of the votes cast for an option; equal leaders meeting the threshold tie.',
+    ],
+    [
+      null,
+      25,
+      'There is no minimum turnout, and the leading option wins if it has 25% or more of the votes cast for an option; equal leaders meeting the threshold tie.',
+    ],
+    [75, null, 'A Majority vote counts if at least 75% of eligible voters take part, and the option with the most votes wins.'],
+    [null, null, 'There is no minimum turnout, and the option with the most votes wins.'],
+  ] as const)('quorum %s, threshold %s → %s', (quorum, threshold, expected) => {
+    expect(describeMajorityMethod(rules(quorum, threshold))).toBe(expected);
   });
 });
 
@@ -354,25 +405,27 @@ describe('buildMajorityOverviewOutcome (#6392)', () => {
     return buildMajorityOverviewOutcome(question, buildMajorityQuestionOutcomes(payload, rules(quorum, threshold), true)[0]);
   };
 
-  it('labels a compact winner without unused explanation or standings', () => {
+  it('labels a winner with its short detail line and no standings', () => {
     expect(overview({ A: 4, B: 2, C: 1 }, 7, 7, null, 50)).toEqual({
       questionId: 'q1',
       prompt: 'Approve the charter?',
       result: 'winner',
       label: 'Winner',
       winnerTexts: ['A'],
-      explanation: null,
+      explanation: '4 votes · 57% of votes cast for an option (needs 50% or more)',
+      noWinnerText: null,
       standings: [],
       hiddenCount: 0,
     });
   });
 
-  it('labels a tie and a no-winner without unused detail', () => {
+  it('labels a tie with its detail line and a no-winner with its short reason', () => {
     expect(overview({ A: 3, B: 3 }, 6, 6, null, 50)).toMatchObject({
       result: 'tie',
       label: 'Tied',
       winnerTexts: ['A', 'B'],
-      explanation: null,
+      explanation: '3 votes each · 50% of votes cast for an option (needs 50% or more)',
+      noWinnerText: null,
       standings: [],
       hiddenCount: 0,
     });
@@ -381,6 +434,7 @@ describe('buildMajorityOverviewOutcome (#6392)', () => {
       label: 'No winner',
       winnerTexts: [],
       explanation: null,
+      noWinnerText: 'Quorum not met',
       standings: [],
       hiddenCount: 0,
     });

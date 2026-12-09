@@ -52,9 +52,11 @@ import { encodePathSegment } from '../helpers/url-validation';
 import { parseNegativeKeywordInput } from '@lfx-one/shared/utils/campaign.utils';
 import { coerceCampaignEventDetails } from '@lfx-one/shared/utils/campaign-event-details.utils';
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
+import { campaignReusedCampaignFacts } from '@lfx-one/shared/utils/campaign-reused-campaign.utils';
 import { hubspotEventSearchTerm, relatedEventCampaigns } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import { metaTargetingSearchAllowed } from '@lfx-one/shared/utils/campaign-meta-detailed-targeting.utils';
 import { restoreGoogleStructuredSnippets } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
+import { isCreativeAssetRole } from '@lfx-one/shared/utils/campaign-creative-asset-role.utils';
 import {
   emailLinkDestinations,
   escapeHtml,
@@ -100,6 +102,7 @@ import type {
   CampaignServiceGoogleAdsConversionActions,
   CampaignServiceGoogleAdsGeoTargetSuggestions,
   CampaignServiceGoogleAdsAudiences,
+  CampaignServiceGoogleAdsSharedNegativeKeywordLists,
   CampaignServiceGoogleAdsUserLists,
   CampaignServiceMetaCustomAudiences,
   CampaignServiceRedditCustomAudiences,
@@ -134,6 +137,7 @@ import type {
   CampaignToggleStatus,
   CreativeAssetLibrary,
   CreativeAssetMimeType,
+  CreativeAssetRole,
   CreativeAssetUploadMimeType,
   CreativeAssetPlan,
   CreativeAssetUploadResult,
@@ -208,6 +212,8 @@ interface CampaignServiceJobPollResponse {
     error?: string;
     /** lfx-v2-campaign-service#453: an existing campaign came back instead of a new one. */
     reused?: boolean;
+    /** lfx-v2-campaign-service#722: with `reused`, what the platform reported about a campaign it found by name and kept. */
+    reused_campaign?: { status?: string; budget_amount?: number; budget_type?: string; created_at?: string };
     slot_version?: number;
     variant?: string;
     funnel_stage?: CampaignFunnelStage;
@@ -1257,12 +1263,29 @@ export function canUseMicrosoftCreativeAssets(): boolean {
 const UPLOAD_BASE64_CHUNK_BYTES = 3 * 256 * 1024;
 
 /**
- * The `upload-creative-asset` JSON body, `{"content_type":…,"bytes":"<base64>"}`, written straight into one buffer of its
- * final size. A 30 MiB video (#5764 row 18) would otherwise sit in memory four times over (the bytes, the base64 string,
- * the JSON string and its UTF-8 buffer); this holds the bytes and the body, and one chunk's string at a time.
+ * The upload body's `"role":…,` member, written from fixed text: only `logo` and `image` exist, and anything else writes
+ * nothing, so the body's size never depends on a caller's string.
  */
-export function creativeAssetUploadBody(contentType: CreativeAssetUploadMimeType, bytes: Buffer): Buffer {
-  const head = Buffer.from(`{"content_type":${JSON.stringify(contentType)},"bytes":"`, 'utf8');
+function creativeAssetUploadRoleField(role: CreativeAssetRole | undefined): string {
+  switch (role) {
+    case 'logo':
+      return '"role":"logo",';
+    case 'image':
+      return '"role":"image",';
+    default:
+      return '';
+  }
+}
+
+/**
+ * The `upload-creative-asset` JSON body, `{"content_type":…,"role":…,"bytes":"<base64>"}`, written straight into one buffer
+ * of its final size. A 30 MiB video (#5764 row 18) would otherwise sit in memory four times over (the bytes, the base64
+ * string, the JSON string and its UTF-8 buffer); this holds the bytes and the body, and one chunk's string at a time.
+ * `role` (lfx-v2-campaign-service#717) is written only when given.
+ */
+export function creativeAssetUploadBody(contentType: CreativeAssetUploadMimeType, bytes: Buffer, role?: CreativeAssetRole): Buffer {
+  const roleField = creativeAssetUploadRoleField(role);
+  const head = Buffer.from(`{"content_type":${JSON.stringify(contentType)},${roleField}"bytes":"`, 'utf8');
   const tail = Buffer.from('"}', 'utf8');
   const encodedLength = Math.ceil(bytes.byteLength / 3) * 4;
   const body = Buffer.allocUnsafe(head.byteLength + encodedLength + tail.byteLength);
@@ -1322,6 +1345,10 @@ function toStoredCreativeAsset(asset: CampaignServiceCreativeAsset | undefined, 
   }
   if (typeof asset.height === 'number' && Number.isFinite(asset.height) && asset.height >= 1) {
     stored.height = asset.height;
+  }
+  // OPTIONAL upstream (#717): absent is unset, and a value this app does not know is treated the same.
+  if (isCreativeAssetRole(asset.role)) {
+    stored.role = asset.role;
   }
   return stored;
 }
@@ -3065,15 +3092,17 @@ export class CampaignServiceClient {
     projectSlug: string,
     briefId: string,
     contentType: CreativeAssetUploadMimeType,
-    image: Buffer
+    image: Buffer,
+    role?: CreativeAssetRole
   ): Promise<CreativeAssetUploadResult> {
     const path = `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/creative-assets`;
-    const body = creativeAssetUploadBody(contentType, image);
+    const body = creativeAssetUploadBody(contentType, image, role);
 
     logger.debug(req, 'upload_creative_asset', 'Uploading creative asset to campaign-service', {
       brief_id: briefId,
       content_type: contentType,
       byte_size: image.byteLength,
+      role,
     });
 
     const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceCreativeAsset>(
@@ -3120,6 +3149,8 @@ export class CampaignServiceClient {
       checksum: asset.checksum,
       // The STATUS is authoritative upstream (201 stored, 200 already existed); `created` mirrors it.
       created: response.status === 201,
+      // The role stored, which a re-upload of the same bytes does not change once set (#717).
+      ...(isCreativeAssetRole(asset.role) ? { role: asset.role } : {}),
     };
   }
 
@@ -4204,6 +4235,28 @@ export class CampaignServiceClient {
       req,
       'LFX_V2_CAMPAIGN_SERVICE',
       `/projects/${encodePathSegment(projectSlug)}/google-ads/user-lists`,
+      'GET'
+    );
+  }
+
+  /**
+   * The ENABLED shared negative keyword lists on the Google Ads account a create for this project uses
+   * (`list-google-ads-shared-negative-keyword-lists`, linuxfoundation/lfx-v2-campaign-service#715), for the Implement
+   * tab's Search picker (#6837). Upstream answers it on `global_marketing_ops` of the path project, the relation the BFF
+   * checks first; at most 500 sorted by name, `truncated` when the account holds more. Failures are left to the caller,
+   * which then shows no picker.
+   */
+  public async listGoogleAdsSharedNegativeKeywordLists(req: Request, projectSlug: string): Promise<CampaignServiceGoogleAdsSharedNegativeKeywordLists> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A shared negative keyword list read requires the project it belongs to.', {
+        operation: 'list_google_ads_shared_negative_keyword_lists',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceGoogleAdsSharedNegativeKeywordLists>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/google-ads/shared-negative-keyword-lists`,
       'GET'
     );
   }
@@ -6151,6 +6204,8 @@ export function adaptJobPollResponse(response: CampaignServiceJobPollResponse): 
   // coalesces to `[]` at the point of rendering, where the distinction no longer matters.
   const platformResults: CampaignPlatformResult[] | undefined = response.result?.map((r) => {
     const warnings = cleanWarnings(r.warnings);
+    // lfx-v2-campaign-service#722: read only beside `reused`, so a stray field on a created campaign is never shown.
+    const reusedCampaign = r.reused === true ? campaignReusedCampaignFacts(r.reused_campaign) : undefined;
     return {
       platform: r.platform,
       ok: r.ok,
@@ -6160,6 +6215,7 @@ export function adaptJobPollResponse(response: CampaignServiceJobPollResponse): 
       error: r.error,
       // lfx-v2-campaign-service#453. Copied only when sent, so an older service's result is unchanged.
       ...(r.reused === true ? { reused: true } : {}),
+      ...(reusedCampaign ? { reusedCampaign } : {}),
       ...(typeof r.slot_version === 'number' ? { slotVersion: r.slot_version } : {}),
       ...(typeof r.variant === 'string' && r.variant !== '' ? { variant: r.variant } : {}),
       ...(r.funnel_stage ? { funnelStage: r.funnel_stage } : {}),

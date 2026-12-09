@@ -3,6 +3,7 @@
 
 import { expect, Page } from '@playwright/test';
 import { TRAVEL_FUND_PROJECT_IDS } from '@lfx-one/shared/constants';
+import type { TravelFundOnlinePresence } from '@lfx-one/shared/interfaces';
 import { mockEventRoutes, TRAVEL_FUND_DEEP_LINK_PARAMS } from './events-mock.helper';
 
 const BASE_EVENT = {
@@ -38,9 +39,15 @@ export const CNCF_ONLY_TEST_IDS = [
 export const NON_CNCF_TEST_IDS = ['about-me-open-source-involvement', 'about-me-attending-for-company'] as const;
 export const PYTORCH_TEST_ID = 'about-me-is-active-pytorch-contributor-or-maintainer';
 
+/** A synthetic linked GitHub account for the Online presence cards. */
+export const LINKED_GITHUB_PRESENCE: TravelFundOnlinePresence = {
+  githubAccount: { githubId: '5550001', githubUsername: 'example-octocat' },
+  linkedinHandle: '',
+};
+
 /** Deep-links the travel fund dialog to `event`, accepts the terms and waits for the About Me step. */
-export async function openAboutMeFor(page: Page, event: { id: string }): Promise<void> {
-  await mockEventRoutes(page, { matchedEvent: event, matchParams: TRAVEL_FUND_DEEP_LINK_PARAMS });
+export async function openAboutMeFor(page: Page, event: { id: string }, onlinePresence: TravelFundOnlinePresence = LINKED_GITHUB_PRESENCE): Promise<void> {
+  await mockEventRoutes(page, { matchedEvent: event, matchParams: TRAVEL_FUND_DEEP_LINK_PARAMS, onlinePresence });
   await page.goto(`/events?tab=travel-funding&event=${event.id}`, { waitUntil: 'domcontentloaded' });
   await expect(page).not.toHaveURL(/auth0\.com/);
 

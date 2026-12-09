@@ -154,6 +154,19 @@ describe('orgClaIsViewOnly', () => {
     expect(orgClaIsViewOnly({ signed: true, viewerIsClaManager: true })).toBe(false);
   });
 
+  it('is false for a signed agreement with no CLA Manager when the viewer can edit the company', () => {
+    expect(orgClaIsViewOnly({ signed: true, viewerIsClaManager: false, claManagersCount: 0 }, true)).toBe(false);
+  });
+
+  it('stays true for a signed agreement with no CLA Manager when the viewer cannot edit the company', () => {
+    expect(orgClaIsViewOnly({ signed: true, viewerIsClaManager: false, claManagersCount: 0 }, false)).toBe(true);
+  });
+
+  it('stays true for a company editor when the agreement has a CLA Manager, or reports no count', () => {
+    expect(orgClaIsViewOnly({ signed: true, viewerIsClaManager: false, claManagersCount: 1 }, true)).toBe(true);
+    expect(orgClaIsViewOnly({ signed: true, viewerIsClaManager: false }, true)).toBe(true);
+  });
+
   it('is false for the unsigned preview, which also carries viewerIsClaManager false', () => {
     const preview = orgClaPreviewGroup({
       claGroupId: 'cla-group-uuid-1',

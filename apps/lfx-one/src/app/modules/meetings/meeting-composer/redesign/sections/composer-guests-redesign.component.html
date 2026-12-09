@@ -243,6 +243,7 @@
         data-testid="composer-guests-groups">
         <lfx-composer-group-picker
           [selectedCommittees]="selectedCommittees()"
+          [savedCommitteeUids]="formService.savedCommitteeUids()"
           [allowRestrictedAttendees]="true"
           [form]="form()"
           [savedAttendeeVisibility]="savedAttendeeVisibility()"

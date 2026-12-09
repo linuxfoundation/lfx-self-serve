@@ -197,8 +197,8 @@ describe('the upload control labels', () => {
 describe('redditNoAdWarning', () => {
   const base: RedditNoAdWarningInput = { showRedditSection: true, postUrl: '', image: {}, creativeAvailable: true };
   const tail =
-    ', so this campaign is created with no ad: the campaign and its ad group are made and the create reports success, ' +
-    'but nothing serves. Activating it from LFX will not change that, so either supply a post above or build and launch the campaign in Reddit Ads Manager.';
+    ', so this campaign would be created with no ad: the campaign and its ad group would be made, ' +
+    'but nothing would serve. Supply a post above, or build the campaign in Reddit Ads Manager.';
 
   it.each([
     [{}, `No post URL and no image URL${tail}`],

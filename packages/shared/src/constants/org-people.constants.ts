@@ -55,6 +55,12 @@ export const ORG_PEOPLE_COMPANY_QUERY_PARAM = 'company';
 
 export const ORG_PEOPLE_FAMILY_READ_CONCURRENCY = 4;
 
+export const ORG_PEOPLE_ROLL_UP_COUNT_NOTE = 'A person at more than one company is counted once.';
+
+export const ORG_ALL_EMPLOYEES_EMPTY = 'No employees found for this company.';
+
+export const ORG_ALL_EMPLOYEES_ROLL_UP_EMPTY = 'No employees found for these companies.';
+
 /** Display name of a roster row whose stored name is blank or a bracketed placeholder and that carries no address. */
 export const ORG_PEOPLE_UNKNOWN_MEMBER_NAME = 'Unknown member';
 

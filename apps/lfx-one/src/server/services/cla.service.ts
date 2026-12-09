@@ -20,7 +20,6 @@ import {
   ClaManagerList,
   ClaManagerRequest,
   ClaManagerRequestResult,
-  GithubAccountOption,
   GithubAccountOptions,
   MyClaAgreement,
   MyClasResponse,
@@ -50,6 +49,7 @@ import {
 import { MicroserviceError } from '../errors';
 import { claServiceBaseUrl } from '../helpers/cla-service-url.helper';
 import { gatewayFetch } from '../helpers/gateway-fetch.helper';
+import { mapGithubIdentities, normalizeGithubId } from '../helpers/github-identities.helper';
 import { urlSchemeForLog } from '../helpers/validation.helper';
 import { getEffectiveEmail, getEffectiveSub, getEffectiveUsername, isImpersonating } from '../utils/auth-helper';
 import { Auth0Service } from './auth0.service';
@@ -256,16 +256,6 @@ export function recordedGithubIdentity(identity: readonly string[] | undefined):
  */
 export function githubIdWasSkipped(skippedIdentities: readonly string[] | undefined, githubId: string): boolean {
   return (skippedIdentities ?? []).includes(`${GITHUB_ID_KEY_PREFIX}${githubId}`);
-}
-
-/**
- * Normalizes a linked-identity GitHub ID to the bare numeric form EasyCLA keys on.
- * Auth0 may return either a bare id ("13434323") or a "github|13434323" form —
- * accept both. Returns null for non-numeric values.
- */
-export function normalizeGithubId(rawUserId: string): string | null {
-  const stripped = rawUserId.includes('|') ? rawUserId.substring(rawUserId.indexOf('|') + 1) : rawUserId;
-  return /^\d+$/.test(stripped) ? stripped : null;
 }
 
 /**
@@ -742,15 +732,7 @@ export class ClaService {
     // Deliberately not wrapped: a rejection here must reach the caller as a failure.
     const identities = await this.auth0Service.getUserIdentities(req, auth0Sub);
 
-    const accounts = identities
-      .filter((identity) => identity.provider === 'github')
-      .map((identity) => ({
-        githubId: normalizeGithubId(identity.user_id),
-        githubUsername: identity.profileData?.nickname?.trim() ?? '',
-      }))
-      // An identity whose number cannot be read is dropped rather than refused: it can
-      // never be selected, since the backend would not attest an unreadable account either.
-      .filter((account): account is GithubAccountOption => account.githubId !== null);
+    const accounts = mapGithubIdentities(identities);
 
     logger.success(req, 'cla_list_github_accounts', startTime, { account_count: accounts.length });
     return { accounts };

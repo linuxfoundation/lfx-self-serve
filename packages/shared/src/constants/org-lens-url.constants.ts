@@ -86,10 +86,7 @@ export const ORG_LENS_ROLL_UP_READ_METHODS: readonly string[] = ['GET', 'HEAD'];
 export const ORG_LENS_ROLL_UP_HOME_PAGE = 'memberships';
 
 /**
- * Org Lens routes that render a family roll-up, as `app.routes.ts` declares their paths. Every other
- * page shows the roll-up-unavailable empty state on a roll-up instead of loading, so a page joins this
- * map in the PR that teaches it the roll-up (#4125). Profile, EasyCLA and the donations pages are not
- * listed either: they redirect a roll-up home, because they cover one organization by definition.
+ * Org Lens routes that render a family roll-up, as `app.routes.ts` declares their paths.
  * Membership test as `ORG_LENS_PAGE_SEGMENTS`: `=== true`.
  */
 export const ORG_LENS_ROLL_UP_PAGES: Readonly<Record<string, true>> = {
@@ -98,6 +95,7 @@ export const ORG_LENS_ROLL_UP_PAGES: Readonly<Record<string, true>> = {
   training: true,
   contributions: true,
   projects: true,
+  people: true,
 };
 
 /**

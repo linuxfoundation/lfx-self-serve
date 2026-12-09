@@ -1,9 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { spawnSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -81,6 +82,40 @@ describe('shard CLI', () => {
     expect(run('1/4', '--unknown').status).toBe(1);
   });
 
+  it.each(['SIGINT', 'SIGTERM'])('removes the temp tsconfig and still exits by %s when the runner is interrupted', async (signal) => {
+    const work = mkdtempSync(join(tmpdir(), 'lfx-one-shard-spec-'));
+    const bin = join(work, 'bin');
+    const temp = join(work, 'tmp');
+    const pidFile = join(work, 'yarn.pid');
+    mkdirSync(bin);
+    mkdirSync(temp);
+    // A stand-in for yarn that records its pid and waits, so the runner is mid-shard when interrupted.
+    writeFileSync(join(bin, 'yarn'), `#!/bin/sh\necho $$ > '${pidFile}'\nexec sleep 30\n`, { mode: 0o755 });
+    const runner = spawn(process.execPath, [join(APP_ROOT, 'scripts/run-app-test-shard.mjs'), '1/30'], {
+      cwd: APP_ROOT,
+      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, TMPDIR: temp },
+      stdio: 'ignore',
+    });
+    const exited = new Promise((resolvePromise) => runner.on('exit', (code, received) => resolvePromise({ code, received })));
+    try {
+      await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), { timeout: 15_000, interval: 50 });
+      expect(readdirSync(temp)).toEqual([expect.stringMatching(/^lfx-one-shard-/)]);
+      runner.kill(signal);
+      expect(await exited).toEqual({ code: null, received: signal });
+      expect(readdirSync(temp)).toEqual([]);
+    } finally {
+      runner.kill('SIGKILL');
+      if (existsSync(pidFile)) {
+        try {
+          process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
+        } catch {
+          // Already gone.
+        }
+      }
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
   it.each([{ include: ['src/**/*.spec.ts'] }, { exclude: ['src/app/shared/**'] }, { builder: 'another:builder' }, { defaultConfiguration: 'ci' }])(
     'fails closed when the Angular discovery contract changes (%j)',
     async (change) => {
@@ -120,12 +155,16 @@ describe('shard CLI', () => {
   it('passes only selected files to Angular, propagates failures and signals, and enforces the runtime budget', async () => {
     const { EventEmitter } = await import('node:events');
     const { vitestNameForSpec } = await import('./lib/spec-timings.mjs');
+    // Each run's temp tsconfig, read while the fake child is alive (the runner deletes it afterwards).
+    const tsConfigs = [];
     // A fake child: prints one Vitest file line per selected spec (none when ms is null), then exits.
     const fakeChild =
       ({ status = 0, signal = null, error, ms = 100 } = {}) =>
       (_command, args) => {
         const child = new EventEmitter();
         child.stdout = new EventEmitter();
+        const path = join(APP_ROOT, args.find((arg) => arg.startsWith('--ts-config=')).slice('--ts-config='.length));
+        tsConfigs.push({ path, config: JSON.parse(readFileSync(path, 'utf8')) });
         setImmediate(() => {
           if (error) return child.emit('error', error);
           if (ms !== null) {
@@ -156,7 +195,16 @@ describe('shard CLI', () => {
       const [command, args, options] = spawn.mock.calls[0];
       expect(command).toBe('yarn');
       expect(args.slice(0, 2)).toEqual(['test:app', '--watch=false']);
-      expect(args.slice(2).every((arg) => arg.startsWith('--include=src/app/') && arg.endsWith('.spec.ts'))).toBe(true);
+      expect(args[2]).toMatch(/^--ts-config=(?!\/)/);
+      const included = args.slice(3).map((arg) => arg.replace(/^--include=/, ''));
+      expect(included.length).toBeGreaterThan(0);
+      expect(included.every((file) => file.startsWith('src/app/') && file.endsWith('.spec.ts'))).toBe(true);
+      // The shard program holds exactly the selected specs; the spec glob's siblings carry over.
+      const [{ path, config }] = tsConfigs;
+      expect(path.startsWith(APP_ROOT)).toBe(false);
+      expect(config.extends).toBe(join(APP_ROOT, 'tsconfig.spec.json'));
+      expect(config.files).toEqual(included.map((file) => join(APP_ROOT, file)));
+      expect(config.include).toEqual(['src/app/**/*.d.ts', 'src/types/**/*.d.ts', 'src/test-providers.ts'].map((pattern) => join(APP_ROOT, pattern)));
       expect(options).toMatchObject({ cwd: APP_ROOT, shell: false, stdio: ['inherit', 'pipe', 'inherit'] });
       expect(process.exitCode).toBe(7);
       expect(write).toHaveBeenCalled();
@@ -188,6 +236,10 @@ describe('shard CLI', () => {
       await run({ error: new Error('Failed to start yarn') });
       expect(process.exitCode).toBe(1);
       expect(errorLog).toHaveBeenCalledWith(expect.stringContaining('Failed to start yarn'));
+
+      // Every run, including the failed, killed and unspawnable ones, removed its temp tsconfig.
+      expect(tsConfigs).toHaveLength(7);
+      expect(tsConfigs.filter(({ path }) => existsSync(dirname(path)))).toEqual([]);
     } finally {
       process.argv = argv;
       process.exitCode = exitCode;

@@ -1,6 +1,6 @@
 ---
 title: Company FAQ
-description: Short answers about the Company lens — what the lens is and what you can do in it, how to switch companies, what the Company Overview dashboard shows, what the Memberships page shows, what the Projects page shows and how to add a project to it, what the People and Code Contributions pages show and how their time range carries between them, what the Events, Training & Certification, Meetings and Groups pages show, what the Projects, Code Contributions, Events and Training & Certification pages show for a company family, what the Company Profile page shows and who can edit it, where to see the company's involvement in one foundation, what a leaderboard score breakdown shows, who sees Crowdfunding Initiatives, adding and removing Company Lens access, and, for EasyCLA, who can edit a corporate CLA, what View only means, who can see a company, access after a CLA Manager change, and how a first CLA Manager is added.
+description: Short answers about the Company lens — what the lens is and what you can do in it, how to switch companies, what the Company Overview dashboard shows, what the Memberships page shows, what the Projects page shows and how to add a project to it, what the People and Code Contributions pages show and how their time range carries between them, what the Events, Training & Certification, Meetings and Groups pages show, what the Projects, People, Code Contributions, Events and Training & Certification pages show for a company family, what the Company Profile page shows and who can edit it, where to see the company's involvement in one foundation, what a leaderboard score breakdown shows, who sees Crowdfunding Initiatives, adding and removing Company Lens access, and, for EasyCLA, who can edit a corporate CLA, what View only means, who can see a company, access after a CLA Manager change, and how a first CLA Manager is added.
 audience: [all]
 product_area: Company
 tags:
@@ -32,7 +32,7 @@ tags:
     leaderboard,
     crowdfunding,
   ]
-last_updated: 2026-12-04
+last_updated: 2026-12-08
 intercom_collection: Company
 ---
 
@@ -80,6 +80,10 @@ The People page lists the selected company's employees and how each one takes pa
 
 Yes. The time range you pick on People or Code Contributions carries to the other page when you open it from the sidebar, and so do **Company scope** and **Team members**. Project type, the code count, the foundation, and the employee and employment choices do not carry. On People, the time range applies to **All Employees**, **Contributors**, **Event Attendees** and **Trainees**, and switching tabs keeps it. **Clear filters** on Code Contributions, **All Employees** or **Contributors** puts the time range back to **Past 2 years**, the default. See [Does the time range carry from People to Code Contributions?](../people/#does-the-time-range-carry-from-people-to-code-contributions).
 
+## What does the People page show for a company family?
+
+When you pick a company family in the company selector, listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**), the People page shows only the **All Employees** list, combining the employees of every company in that family that you have access to. The table has one row per person and company, with a **Company** column, and the cards count a person at more than one company once, unless they are new since the data was last refreshed. A **Company** filter narrows the table and the cards to one company. See [What does the People page show for a company family?](../people/#what-does-the-people-page-show-for-a-company-family).
+
 ## What does the Code Contributions page show for a company family?
 
 When you pick a company family in the company selector, listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**), the Code Contributions page combines the code contributions of every company in that family that you have access to. The **Repositories** tab has one row per repository and company, and the **Commits** tab one row per commit and company, each with a **Company** column. When you count commits, a commit credited to more than one company is counted once in the totals, while repositories and projects count for each company. Under the **Insights company** setting of **Company scope**, each company counts only its own LFX Insights page, and a company with no LFX Insights page counts all its related companies. A **Company** filter narrows the page to one company. See [What does the Code Contributions page show for a company family?](../code-contributions/#what-does-the-code-contributions-page-show-for-a-company-family).
@@ -118,7 +122,7 @@ You see the **Initiatives** tab on the **Crowdfunding** page in the Company lens
 
 ## Why can't I edit this corporate CLA?
 
-You can change a corporate CLA (CCLA) only when you are a CLA Manager named on that agreement, and a role added or removed in the last 30 minutes may not have taken effect yet. A company admin or a viewer can read every corporate CLA of the company and still be unable to edit one they are not named on. A signed corporate CLA that does not name you is marked **View only** on its card and at the top of its page. The name on the list has to match your LF username exactly, including capitalization. See [Who can see EasyCLA, and who can change a corporate CLA?](../easycla/#who-can-see-easycla-and-who-can-change-a-corporate-cla).
+You can change a corporate CLA (CCLA) only when you are a CLA Manager named on that agreement, and a role added or removed in the last 30 minutes may not have taken effect yet. A company admin or a viewer can read every corporate CLA of the company and still be unable to edit one they are not named on. The one exception is a signed corporate CLA with no CLA Managers, where someone who can edit the company can add its first CLA Manager. A signed corporate CLA that does not name you is marked **View only** on its card and at the top of its page. The name on the list has to match your LF username exactly, including capitalization. See [Who can see EasyCLA, and who can change a corporate CLA?](../easycla/#who-can-see-easycla-and-who-can-change-a-corporate-cla).
 
 ## Why can't I see my company in the Company lens?
 
@@ -126,7 +130,7 @@ Your company appears in the Company lens only when you have a role on it, such a
 
 ## What does "View only" mean on a corporate CLA?
 
-**View only** means you can read that signed corporate CLA (CCLA) but cannot change it, because you are not named on its CLA Manager list. It shows on the agreement's card in the EasyCLA list and next to its name at the top of its page, where **See who manages it** opens the **CLA Managers** tab so you can ask one of them. A corporate CLA that names you as a CLA Manager has no label. The label follows the CLA Manager list, but a role added in the last 30 minutes may not have unlocked the controls yet, so reload after waiting. See [Who can see EasyCLA, and who can change a corporate CLA?](../easycla/#who-can-see-easycla-and-who-can-change-a-corporate-cla).
+**View only** means you can read that signed corporate CLA (CCLA) but cannot change it, because you are not named on its CLA Manager list. It shows on the agreement's card in the EasyCLA list and next to its name at the top of its page, where **See who manages it** opens the **CLA Managers** tab so you can ask one of them. A corporate CLA that names you as a CLA Manager has no label, and neither does one with no CLA Managers when you can edit the company, because you can add its first CLA Manager. The label follows the CLA Manager list, but a role added in the last 30 minutes may not have unlocked the controls yet, so reload after waiting. See [Who can see EasyCLA, and who can change a corporate CLA?](../easycla/#who-can-see-easycla-and-who-can-change-a-corporate-cla).
 
 ## Why do I still have access after I was removed as a CLA Manager?
 
@@ -134,7 +138,7 @@ A CLA Manager role that was just added or just removed can take about 30 minutes
 
 ## How do I add a first CLA Manager when a corporate CLA has none?
 
-On an agreement that is not signed yet, identify the initial CLA Manager while signing: **Start the CLA process**, then answer **Are you authorized to be a CLA Manager for your company?** On an agreement that is already signed and lists no CLA Managers, **Add CLA Manager** stays disabled, because only someone already named on it can add another. That record needs EasyCLA support. See [How do I add or remove a CLA Manager?](../easycla/#how-do-i-add-or-remove-a-cla-manager).
+On an agreement that is not signed yet, identify the initial CLA Manager while signing: **Start the CLA process**, then answer **Are you authorized to be a CLA Manager for your company?** On an agreement that is already signed and lists no CLA Managers, anyone who can edit the company, as its Admins can, selects **Add CLA Manager** on the **CLA Managers** tab and adds the first one, who can be themselves or someone else from the company. If nobody at your company can edit it, contact Linux Foundation support, who can add the first CLA Manager for you. See [How do I add or remove a CLA Manager?](../easycla/#how-do-i-add-or-remove-a-cla-manager).
 
 ## Why does EasyCLA say "We couldn't load your CLAs"?
 

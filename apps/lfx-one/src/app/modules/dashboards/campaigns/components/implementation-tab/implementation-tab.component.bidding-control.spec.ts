@@ -82,6 +82,8 @@ describe('ImplementationTabComponent bidding control', () => {
     c['campaignForm'].controls['startDate'].setValue('2026-09-01');
     c['campaignForm'].controls['endDate'].setValue('2026-09-30');
     c['addMicrosoftKeyword']('service mesh');
+    // A post, so the Reddit create has an ad and is not held by the no-ad refusal (#6877).
+    c['redditPostUrl'].set('https://www.reddit.com/r/kubernetes/comments/abc123/default/');
     f.detectChanges();
     await f.whenStable();
     return f;
@@ -198,6 +200,8 @@ describe('ImplementationTabComponent bidding control', () => {
       f.componentRef.setInput('briefPersistence', { status: briefId ? 'saved' : 'off', briefId, message: null, approved: !!briefId });
       f.componentRef.setInput('biddingEnabled', bidding);
       f.componentRef.setInput('createCapabilityRead', read);
+      // Reddit's own create capability answered, so its gate (#6877) is not what these bidding cases hold on.
+      f.componentRef.setInput('redditCreativeEnabled', true);
       f.componentRef.setInput('briefData', brief());
       f.detectChanges();
       await f.whenStable();
@@ -208,6 +212,7 @@ describe('ImplementationTabComponent bidding control', () => {
       c['campaignForm'].controls['startDate'].setValue('2026-09-01');
       c['campaignForm'].controls['endDate'].setValue('2026-09-30');
       c['addMicrosoftKeyword']('service mesh');
+      c['redditPostUrl'].set('https://www.reddit.com/r/kubernetes/comments/abc123/default/');
       f.detectChanges();
       await f.whenStable();
       return f;
@@ -488,6 +493,7 @@ describe('ImplementationTabComponent bidding control', () => {
       const c = component();
       c['selectedPlatforms'].set(platforms);
       c['addMicrosoftKeyword']('service mesh');
+      c['redditPostUrl'].set('https://www.reddit.com/r/kubernetes/comments/abc123/default/');
       fixture.detectChanges();
       for (const platform of platforms) {
         expect(c['biddingViews']()[platform].value).toEqual({ strategy: 'automatic', bidAmount: null });

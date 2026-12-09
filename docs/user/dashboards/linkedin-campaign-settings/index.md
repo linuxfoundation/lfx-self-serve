@@ -15,6 +15,8 @@ tags:
     automatic bidding,
     manual bidding,
     website visits,
+    website conversions,
+    event campaigns,
     lifetime budget,
     targeting,
     locations,
@@ -28,7 +30,7 @@ tags:
     images,
     implement,
   ]
-last_updated: 2026-12-02
+last_updated: 2026-12-09
 intercom_collection: Dashboards
 ---
 
@@ -50,6 +52,12 @@ The **Ad Account** line in the LinkedIn section tells you where the campaign is 
 
 The **LinkedIn Budget (USD)** box sets how much the campaign may spend. Leave **Lifetime budget** off and it is a daily budget (at least $10). Turn it on and it is the total for the whole campaign (at least $100).
 
+Under the box, a line shows what the budget means over the campaign's start and end dates, counting both days. For a lifetime budget it is the spend per day, for example "About $10 a day over 45 days." For a daily budget it is the total, for example "$500 a day over 45 days, about $22,500 in total." With a daily cap set, the line is not shown, because the cap sets what LinkedIn spends each day. If you leave the page open past the end of the UTC day, the line and the minimum below update on their own as the campaign loses a day.
+
+LinkedIn spreads a lifetime budget evenly over the campaign's dates and needs at least $10 of it a day, so a lifetime budget with no daily cap must be at least $10 for every day of the campaign, and never under $100. For example, a 45-day campaign needs at least $450. Below that, a message appears under the box and **Create** stays disabled with "LinkedIn Ads: LinkedIn needs at least $450 for a 45-day flight. Raise the budget or shorten the flight." Days are counted in UTC, and a start date that has already begun counts from today.
+
+When the brief's LinkedIn strategy recommends a lifetime budget, the box starts with it and **Lifetime budget** on. Otherwise it starts at a $500 daily budget. The brief does not plan a separate LinkedIn share of its total budget, so the box is not filled from that total.
+
 With **Lifetime budget** on, you can also set an optional **Daily cap (USD)**: the most LinkedIn spends on any one day. For example, a $1,000 lifetime budget with a $20 daily cap. The cap must be at least $10 and no more than the lifetime budget. Leave it empty for no cap.
 
 If the cap is under $10 or over the lifetime budget, a message appears under it and **Create** stays disabled with "LinkedIn Ads: fix the daily cap." Turning **Lifetime budget** off removes the cap.
@@ -66,6 +74,14 @@ The target must be more than 0, no more than 1,000,000 and use at most two decim
 
 The box is only there with automatic bidding, and only where your deployment supports a target cost. Switch to manual bidding and the target is not sent. If you typed a target and the campaign settings are still loading, **Create** waits until they load, so the campaign is never created without the target you entered. If they can't be loaded, clear the target cost to continue.
 
+## Event campaigns default to website conversions
+
+For a brief about an event, the **Campaign objective** starts on **Website conversions** once the ad account's conversion rules load, so the campaign optimizes for registrations rather than clicks. While the rules load, **Create** waits, unless you choose an objective yourself. Switching to another ad account checks that account's rules the same way. If the account has only one enabled conversion rule, or only one registration rule, it is picked for you. With several, pick the rules to track; **Create** waits until you do. You can change the objective at any time, and a choice you made, or one saved with your draft, is never replaced.
+
+This needs your deployment to support LinkedIn conversion tracking and the ad account to have at least one enabled conversion rule. Without them, the campaign is created as before, optimizing for website visits, and a note under the **Campaign objective** says so and why: for example, "This event campaign will optimize for clicks (website visits), not registrations: the ad account has no enabled conversion rule. Add one in LinkedIn Campaign Manager." The note goes away when you choose an objective yourself, a manual bid or a document ad.
+
+Briefs for courses keep the **Set by bidding (default)** objective.
+
 ## Website visits with a manual bid
 
 Where your deployment supports it, you can choose **Website visits** as the **Campaign objective** and **Manual max CPC bid** together. The campaign is created as a website visits campaign with your bid as its maximum cost per click, for example $45; LinkedIn may charge less per click. While website visits is chosen, the manual bidding option says "Creates a website-visits campaign with a manual cost-per-click bid."
@@ -79,11 +95,11 @@ Where your deployment supports them, **Delivery options** has two checkboxes und
 - **Audience Expansion** lets LinkedIn also reach members similar to your targeting.
 - **LinkedIn Audience Network** also shows the ads on partner apps and sites outside LinkedIn. You can't use it with text ads or with the lead generation objective, so the checkbox is greyed out and not sent while either is chosen.
 
-A campaign that reuses an existing LinkedIn campaign keeps that campaign's own settings. If you turned an option on and the campaign settings are still loading, **Create** waits until they load. If they can't be loaded, turn the options off to continue.
+A campaign that reuses an existing LinkedIn campaign keeps that campaign's own settings. When LinkedIn already has a campaign of the same name for this event, the results say "Existing campaign returned; nothing new was created." with when LinkedIn first created it, whether it is running, paused, a draft or ended, and its budget, rather than reporting a new campaign. Its bid, budget and other settings stay as they were. If you turned an option on and the campaign settings are still loading, **Create** waits until they load. If they can't be loaded, turn the options off to continue.
 
 ## Locations
 
-The LinkedIn section starts with the locations the brief recommends. To change them:
+The LinkedIn section starts with the locations the brief recommends. For an event, those are the host country and countries in its own region; India and China are suggested only for an event held there, because their much cheaper clicks would take most of the budget. To change them:
 
 - To add a location, type at least 2 characters of a country, region or city in the search box under the location list, then pick a result. A location you already added is listed but can't be picked again.
 - To remove a location, select the **x** on its chip.
@@ -94,7 +110,7 @@ The campaign name includes a region taken from the first location. Only the Unit
 
 ## Edit a variant
 
-Each variant has an **Intro text** box (the body of the post) and a **Headline** box (shown below the link card). They start with the brief's copy. A count under each box shows how many characters the text uses:
+Each variant has an **Intro text** box (the body of the post) and a **Headline** box (shown below the link card). They start with the brief's copy. When the brief is generated or refined, its variants are checked before you see them: text too long for its limit is cut back to its last complete sentence, a date the event doesn't run on is taken out, a variant whose text could only be cut mid-sentence, or that needed a date taken out, is dropped as long as another one is left, and a variant that never names the event gets its name at the start of the headline. A count under each box shows how many characters the text uses:
 
 | Field      | Most characters |
 | ---------- | --------------- |

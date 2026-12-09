@@ -22,6 +22,8 @@ vi.mock('../controllers/events.controller', () => ({
   EventsController: class {
     public getVisaLetter = eventsHandler;
     public getCertificate = eventsHandler;
+    public getTravelFundOnlinePresence = eventsHandler;
+    public submitTravelFundApplication = eventsHandler;
   },
 }));
 let impersonatingStub = false;
@@ -81,6 +83,32 @@ describe('events router — visa letter while impersonating', () => {
 
   it('keeps the certificate open while impersonating', async () => {
     const res = await fetch(`${baseUrl}/api/events/certificate?eventId=evt-1`);
+
+    expect(res.status).toBe(200);
+    expect(eventsHandler).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('events router — travel fund application while impersonating', () => {
+  // Filed against the operator's Salesforce record with the impersonated user's GitHub account, so refused (#6807).
+  it('refuses to submit a travel fund application while impersonating', async () => {
+    const res = await fetch(`${baseUrl}/api/events/travel-fund-applications`, { method: 'POST' });
+
+    expect(res.status).not.toBe(200);
+    expect(eventsHandler).not.toHaveBeenCalled();
+  });
+
+  it('submits a travel fund application when not impersonating', async () => {
+    impersonatingStub = false;
+
+    const res = await fetch(`${baseUrl}/api/events/travel-fund-applications`, { method: 'POST' });
+
+    expect(res.status).toBe(200);
+    expect(eventsHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it('still reads the online presence while impersonating', async () => {
+    const res = await fetch(`${baseUrl}/api/events/travel-fund-online-presence`);
 
     expect(res.status).toBe(200);
     expect(eventsHandler).toHaveBeenCalledTimes(1);

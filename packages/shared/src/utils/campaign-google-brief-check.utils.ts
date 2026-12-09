@@ -1,8 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { GoogleBriefEventFacts, GoogleEventDayRange } from '../interfaces/campaign.interface';
-import { fitAdCopyToWidth } from './campaign-ad-copy.utils';
+import { googleAdsToLower, googleAdsTrimSpace } from '../constants/campaign.constants';
+import { GoogleBriefEventFacts, GoogleDescriptionFitOptions, GoogleEventDayRange, GoogleShortDescriptionCut } from '../interfaces/campaign.interface';
+import { fitAdCopyToWidth, trimDanglingTail } from './campaign-ad-copy.utils';
 
 /**
  * The checks the brief generator runs on its own Google copy before anyone sees it (#6679, Google Ads
@@ -70,16 +71,127 @@ function closesAbbreviationInLine(text: string, index: number): boolean {
  * word cut, since there is no whole sentence to fall back to. A line that already fits is unchanged.
  */
 export function fitGoogleDescription(text: string, maxWidth: number, charWidth?: CharWidth): string {
+  return fitDescription(text, maxWidth, charWidth).text;
+}
+
+/**
+ * The short description a brief offers a Performance Max creative (#5494), found without cutting a line mid-phrase (#6850).
+ *
+ * Performance Max needs one description of `maxWidth` or less, and the model does not always write one. The lines are tried
+ * Search first, then Demand Gen, each list shortest first, and the first one whose last whole sentence within `maxWidth`
+ * is not empty is cut back to that sentence. `null` when either list already holds a short line, or when no line has a
+ * whole sentence that fits: a cut at a word ("…community in Barcelona, March") would also ship in the Search or Demand
+ * Gen ad, so the copy stays as written and the Implement tab's Performance Max check asks for a short line instead.
+ * Lines are measured and cut trimmed (Go `TrimSpace`); a blank line or one that is not a string is skipped.
+ */
+export function googleShortDescriptionCut(
+  search: readonly unknown[],
+  demandGen: readonly unknown[],
+  maxWidth: number,
+  charWidth?: CharWidth
+): GoogleShortDescriptionCut | null {
+  const widthOf = (text: string): number => (charWidth ? Array.from(text).reduce((sum, char) => sum + charWidth(char), 0) : text.length);
+  const lists = [
+    { list: 'search' as const, lines: search },
+    { list: 'demandGen' as const, lines: demandGen },
+  ].map(({ list, lines }) => ({
+    list,
+    lines: lines.map((line, index) => ({ index, text: typeof line === 'string' ? googleAdsTrimSpace(line) : '' })).filter((line) => line.text !== ''),
+  }));
+  if (lists.some(({ lines }) => lines.some((line) => widthOf(line.text) <= maxWidth))) return null;
+
+  for (const { list, lines } of lists) {
+    for (const line of [...lines].sort((a, b) => widthOf(a.text) - widthOf(b.text))) {
+      const cut = fitDescription(line.text, maxWidth, charWidth);
+      if (!cut.wordCut && googleAdsTrimSpace(cut.text) !== '') return { list, index: line.index, text: cut.text };
+    }
+  }
+  return null;
+}
+
+/**
+ * The Google descriptions an ad keeps: each fitted within `maxWidth` as {@link fitGoogleDescription} fits it, then chosen
+ * so the ad keeps `minLines` while dropping what reads badly (B2 and B10, #6794).
+ *
+ * Every line is fitted FIRST and judged as it would reach Google, so a date past the cut cannot condemn a line and a
+ * cut that turns "Aug 25 and 30 sessions" into "Aug 25 and 30" is checked as written. Then, in order of preference:
+ *
+ * 1. a whole line whose dates are the event's: always kept;
+ * 2. a whole line naming a day the event does not run on, with that date taken out ({@link withoutDates});
+ * 3. a line the fit could only cut mid-sentence ("…with hands-on sessions and expert");
+ * 4. such a cut line with its wrong date taken out.
+ *
+ * A wrong date is found in the fitted line, but taken out of the whole one, which is then fitted again: the date no
+ * longer uses up width, so the words that fit once it is gone are kept rather than a line ending on "for" or "with".
+ * When the refit makes a wrong date again (a cut that ends "Aug 25 and 30 sessions" at 30), that date is taken out too.
+ *
+ * Lines from 2 to 4 are added, earliest first, only while the ad has fewer than `minLines`. Only a distinct, non-blank
+ * line counts toward that, distinct under campaign-service's key (Go `TrimSpace`, then lower case), as the Implement tab
+ * drops a repeat before the request. Each line is first folded and trimmed as the Implement tab folds it (a whitespace
+ * run holding a line break becomes one space, then JS `trim()`), so "Register\nnow." repeats "Register now." here as
+ * it does there. Anything that is not a string, and a blank line, is dropped. Order is kept.
+ */
+export function fitGoogleDescriptions(lines: readonly unknown[], options: GoogleDescriptionFitOptions): string[] {
+  const { maxWidth, minLines, charWidth, eventDays = null } = options;
+  const candidates = lines
+    .filter((line): line is string => typeof line === 'string')
+    .map(foldLineBreaks)
+    .map((line) => {
+      const fitted = fitDescription(line, maxWidth, charWidth);
+      if (eventDays === null || !hasDateOutsideEvent(fitted.text, eventDays)) return { ...fitted, offDate: false };
+      const refitted = fitDescription(withoutDates(line, eventDays), maxWidth, charWidth);
+      // The refit can make the same wrong date again: "Aug 25 and 30 sessions" reads as a count until a cut ends it at 30.
+      // Taking it out of a cut line can leave the cut's lead-in ("for", "with") at the end, so the fit's tail trim runs again.
+      const text = hasDateOutsideEvent(refitted.text, eventDays) ? trimDanglingTail(withoutDates(refitted.text, eventDays)) : refitted.text;
+      return { text, wordCut: refitted.wordCut, offDate: true };
+    })
+    .filter((line) => googleAdsTrimSpace(line.text) !== '')
+    .map((line, index) => ({ index, text: line.text, rank: (line.wordCut ? 2 : 0) + (line.offDate ? 1 : 0) }));
+  const keyOf = (text: string): string => googleAdsToLower(googleAdsTrimSpace(text));
+  const kept = candidates.filter((line) => line.rank === 0);
+  const keys = new Set(kept.map((line) => keyOf(line.text)));
+  for (const rank of [1, 2, 3]) {
+    for (const line of candidates) {
+      if (keys.size >= minLines) break;
+      const key = keyOf(line.text);
+      if (line.rank !== rank || key === '' || keys.has(key)) continue;
+      keys.add(key);
+      kept.push(line);
+    }
+  }
+  return kept.sort((a, b) => a.index - b.index).map((line) => line.text);
+}
+
+/**
+ * The Implement tab's fold (`implementation-tab.component.ts`, the Google creative seed): each whitespace run holding a
+ * line break becomes one space, then JS `trim()`. A callback on each run rather than one pattern spanning the break, whose
+ * optional space prefix would overlap the break class and backtrack quadratically on a long run of spaces.
+ */
+function foldLineBreaks(line: string): string {
+  return line.replace(/\s+/gu, (run) => (/[\r\n]/u.test(run) ? ' ' : run)).trim();
+}
+
+/**
+ * {@link fitGoogleDescription}'s cut, and whether it could only cut at a word (no whole sentence to fall back to), for
+ * copy other than Google's: the LinkedIn, Meta and Reddit variant check (#6860) cuts their copy the same way.
+ */
+export function fitCopyToSentence(text: string, maxWidth: number, charWidth?: CharWidth): { text: string; wordCut: boolean } {
+  return fitDescription(text, maxWidth, charWidth);
+}
+
+/** {@link fitGoogleDescription}'s cut, and whether it could only cut at a word (no whole sentence to fall back to). */
+function fitDescription(text: string, maxWidth: number, charWidth?: CharWidth): { text: string; wordCut: boolean } {
   const fitted = fitAdCopyToWidth(text, maxWidth, charWidth);
-  if (fitted === text) return text;
+  if (fitted === text) return { text, wordCut: false };
   let end = -1;
   for (const match of fitted.matchAll(SENTENCE_END)) {
     const index = match.index ?? -1;
     if (match[0] === '.' && closesAbbreviation(fitted, index)) continue;
     end = index;
   }
-  if (end < 0 || end === fitted.length - 1) return fitted;
-  return fitted.slice(0, end + 1).trim();
+  if (end < 0) return { text: fitted, wordCut: true };
+  if (end === fitted.length - 1) return { text: fitted, wordCut: false };
+  return { text: fitted.slice(0, end + 1).trim(), wordCut: false };
 }
 
 const MONTHS: readonly (readonly [RegExp, number])[] = [
@@ -290,6 +402,14 @@ function withoutDates(line: string, range: GoogleEventDayRange): string {
     .join(' ');
 }
 
+/**
+ * `line` with the dates the event does not run on taken out, as the Google check takes them out ({@link withoutDates}),
+ * for the LinkedIn, Meta and Reddit variant check (#6860). `''` when nothing is left.
+ */
+export function withoutDatesOutsideEvent(line: string, range: GoogleEventDayRange): string {
+  return withoutDates(line, range);
+}
+
 /** One sentence of {@link withoutDates}: `''` when the date is what it is about or nothing is left. */
 function sentenceWithoutDates(sentence: string): string {
   let out = sentence;
@@ -340,7 +460,10 @@ function words(text: string): string {
 
 /** The patterns below run on a name whose spacing {@link collapseSpace} has made single. */
 const YEAR_SUFFIX = / (?:19|20)\d{2}$/u;
-const NAME_SEPARATOR = / [+|:–—-] | ?\| ?/u;
+/** "+", "|", a dash or a colon set off by spaces, a pipe however spaced, or a colon ending a word ("Featuring: AGNTSummit", #6821). */
+const NAME_SEPARATOR = / [+|:–—-] | ?\| ?|: /u;
+/** A joining word left at the end of a part of a name once the rest is split off ("Open Nexus India Featuring", #6821). */
+const DANGLING_JOIN = / (?:featuring|feat\.?|ft\.?|with|and|&)$/iu;
 /** Where an event runs, at the end of its name ("Open Source Summit North America"). */
 const REGION_SUFFIX =
   / (?:North America|Latin America|South America|Europe|Asia(?: Pacific)?|APAC|EMEA|Japan|China|India|Korea|Africa|Middle East|Australia|Virtual)$/iu;
@@ -357,13 +480,38 @@ interface NameParts {
   year: string;
 }
 
+/** Punctuation a removed joining word leaves at the end of a part ("Open Nexus India, featuring"). */
+const TRAILING_PUNCTUATION = new Set([' ', '\t', '\n', ',', ';', ':', '.', '–', '—', '-']);
+
+/**
+ * `text` without {@link TRAILING_PUNCTUATION} at its end. A loop from the end rather than an end-anchored regex, which
+ * retries from every start position and goes polynomial on a long run of those characters (CodeQL).
+ */
+function withoutTrailingPunctuation(text: string): string {
+  let end = text.length;
+  while (end > 0 && TRAILING_PUNCTUATION.has(text[end - 1])) end -= 1;
+  return text.slice(0, end);
+}
+
+/**
+ * `part` without the joining words at its end, which only lead into the part split off after them, and
+ * without the punctuation that stood before them. A part with no joining word keeps its punctuation.
+ */
+function withoutDanglingJoin(part: string): string {
+  let text = part;
+  while (DANGLING_JOIN.test(text)) {
+    text = withoutTrailingPunctuation(text.replace(DANGLING_JOIN, ''));
+  }
+  return text;
+}
+
 function nameParts(name: string): NameParts {
   const full = collapseSpace(name);
   const noYear = full.replace(YEAR_SUFFIX, '');
   const year = full.slice(noYear.length).trim();
   const segments = noYear
     .split(NAME_SEPARATOR)
-    .map((part) => part.trim())
+    .map((part) => withoutDanglingJoin(part.trim()))
     .filter((part) => part !== '');
   const head = segments[0] && words(segments[0]).length >= 3 ? segments[0] : noYear;
   const region = REGION_SUFFIX.exec(noYear)?.[0].trim() ?? '';
@@ -399,7 +547,9 @@ export function googleHeadlineNamesEvent(line: string, name: string | null | und
  */
 export function googleEventNameHeadline(name: string | null | undefined, maxWidth: number, charWidth: CharWidth = (char) => char.length): string {
   if (typeof name !== 'string' || name.trim() === '') return '';
-  const { full, noYear, base, region, year } = nameParts(name);
+  const { full, noYear, base, region: nameRegion, year } = nameParts(name);
+  // A leading part that already ends in the region ("Open Nexus India Featuring: … India") gets it once (#6821).
+  const region = nameRegion !== '' && !` ${base.toLowerCase()}`.endsWith(` ${nameRegion.toLowerCase()}`) ? nameRegion : '';
   const join = (...parts: string[]): string => parts.filter((part) => part !== '').join(' ');
   const leading = base.split(' ');
   const shorter = leading.slice(3).map((_word, dropped) => leading.slice(0, leading.length - 1 - dropped).join(' '));

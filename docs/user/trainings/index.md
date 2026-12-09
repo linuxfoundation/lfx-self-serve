@@ -4,7 +4,7 @@ description: View your Linux Foundation training enrollments and certifications 
 audience: [all]
 product_area: Trainings
 tags: [trainings, courses, enrollments, certifications, learning]
-last_updated: 2026-12-05
+last_updated: 2026-12-07
 intercom_collection: Trainings
 ---
 
@@ -95,7 +95,7 @@ Learners linked to your company who are not on its people list appear in a separ
 
 ### Navigation
 
-Switch to the **Company** lens from the lens selector at the top of LFX Self Serve, then select **Training & Certification** from the left navigation sidebar (route: `/company/training`).
+Switch to the **Company** lens from the lens switcher at the top of the left sidebar, then select **Training & Certification** from the left navigation sidebar (route: `/company/training`).
 
 ### Who can access this
 

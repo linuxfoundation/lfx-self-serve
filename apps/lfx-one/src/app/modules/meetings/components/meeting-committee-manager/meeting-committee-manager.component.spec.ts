@@ -1317,3 +1317,68 @@ describe('MeetingCommitteeManagerComponent — layout switches by width and surf
     expect(await flags(false, true, true)).toEqual({ chips: false, radios: false });
   });
 });
+
+/**
+ * Covers which groups the pickers offer.
+ * @description The meeting service refuses to attach a group the caller has no `writer` on (inherited
+ * `writer` included), so a group the caller cannot manage must not be offered. `committeeOptions()`
+ * stays the full list because a saved selection still needs its name, voting and attendee metadata.
+ */
+describe('MeetingCommitteeManagerComponent — groups the caller can manage', () => {
+  const MANAGEABLE = { ...BOARD, writer: true } as Committee;
+  const READ_ONLY = { ...LEGAL, writer: false } as Committee;
+  const hint = (fixture: { nativeElement: HTMLElement }): Element | null =>
+    fixture.nativeElement.querySelector('[data-testid="meeting-committee-unmanageable-hint"]');
+
+  // The filter rules are table-tested on `getSelectableMeetingCommittees`; these cover how the component feeds it.
+  it('offers only manageable groups, keeps the full list for lookups, and says groups are left out', async () => {
+    const { component, fixture } = await mount([], {}, [MANAGEABLE, READ_ONLY]);
+    fixture.detectChanges();
+
+    expect(component.selectableCommittees().map((committee) => committee.uid)).toEqual([MANAGEABLE.uid]);
+    expect(component.committeeOptions().map((committee) => committee.uid)).toEqual([MANAGEABLE.uid, READ_ONLY.uid]);
+    expect(hint(fixture)?.textContent).toContain('Only groups you can manage are listed');
+  });
+
+  it('shows no hint when the caller can manage every group', async () => {
+    const { fixture } = await mount([], {}, [MANAGEABLE]);
+    fixture.detectChanges();
+
+    expect(hint(fixture)).toBeNull();
+  });
+
+  /**
+   * Unticks the group the way the composer does. `updateParentForm` writes the new selection to the parent
+   * form, and the host hands that value straight back as `selectedCommittees`, so the live selection is
+   * empty afterwards. Leaving `selectedCommittees` as a fixed input would hide exactly this.
+   */
+  const untick = async (
+    fixture: { componentRef: { setInput(name: string, value: unknown): void }; whenStable(): Promise<unknown> },
+    component: MeetingCommitteeManagerComponent
+  ) => {
+    component['committeeForm'].get('committees')?.setValue([]);
+    fixture.componentRef.setInput('selectedCommittees', component['form']().get('committees')?.value ?? []);
+    await fixture.whenStable();
+  };
+
+  it('keeps a saved group the caller cannot manage offered after it is unticked', async () => {
+    const { component, fixture } = await mount([{ uid: READ_ONLY.uid } as MeetingCommittee], {}, [MANAGEABLE, READ_ONLY], 'project-1', true);
+    fixture.componentRef.setInput('savedCommitteeUids', [READ_ONLY.uid]);
+    expect(component.selectableCommittees().map((committee) => committee.uid)).toEqual([MANAGEABLE.uid, READ_ONLY.uid]);
+
+    await untick(fixture, component);
+    fixture.detectChanges();
+
+    expect(component.selectedCommitteeIds()).toEqual([]);
+    expect(component.selectableCommittees().map((committee) => committee.uid)).toEqual([MANAGEABLE.uid, READ_ONLY.uid]);
+    expect(hint(fixture)).toBeNull();
+  });
+
+  it('loses the group on untick when the saved groups are not passed, which is why the input exists', async () => {
+    const { component, fixture } = await mount([{ uid: READ_ONLY.uid } as MeetingCommittee], {}, [MANAGEABLE, READ_ONLY], 'project-1', true);
+
+    await untick(fixture, component);
+
+    expect(component.selectableCommittees().map((committee) => committee.uid)).toEqual([MANAGEABLE.uid]);
+  });
+});

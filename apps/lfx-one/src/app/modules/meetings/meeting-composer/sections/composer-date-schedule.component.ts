@@ -192,6 +192,16 @@ export class ComposerDateScheduleComponent implements OnInit {
   // Only an occurrence edit carries this validator — see `MeetingComposerFormService.occurrenceWallTimeValidator`.
   private readonly nonexistentWallTimeGroupError = formErrorSignal(this.form, 'nonexistentWallTime');
   protected readonly nonexistentWallTimeError = computed(() => this.nonexistentWallTimeGroupError() && (this.startDateTouched() || this.startTimeTouched()));
+  /**
+   * Not touch-gated, unlike the two above: a whole-series edit can carry this error from the moment
+   * the meeting loads (an already-inconsistent legacy series, or a hydrated next-occurrence stand-in
+   * that is itself a moved override — see `recurrenceMatchesStartDateValidator`'s doc), and the
+   * organizer needs to see why before touching anything. The drawer surfaces this at the host level
+   * instead (with a "Fix it" link into this section); the redesigned modal has no equivalent host
+   * banner reachable from every section, so its own date-schedule section renders this directly
+   * (linuxfoundation/lfx-self-serve#6641 review — Greptile, Copilot).
+   */
+  protected readonly recurrenceStartDateMismatchError = formErrorSignal(this.form, 'recurrenceStartDateMismatch');
 
   /**
    * Ids of the custom-duration errors on screen, for the input's `aria-describedby`.

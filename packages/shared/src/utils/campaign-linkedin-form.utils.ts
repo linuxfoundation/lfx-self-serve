@@ -138,6 +138,8 @@ function linkedInVariantOptionalFields(
 /** Why the LinkedIn section holds Create, or `null`. The first failing check wins; each message names its fix. */
 export function linkedInCreateRefusal(input: LinkedInCreateRefusalInput): string | null {
   if (input.budgetUsd < 1) return 'LinkedIn Ads: set a budget of at least $1.';
+  // LinkedIn's minimum for the budget type and flight (#6880, `linkedInBudgetPlan`), which campaign-service refuses.
+  if (input.budgetFloorRefusal) return `LinkedIn Ads: ${input.budgetFloorRefusal}`;
   // A daily cap campaign-service would refuse (#5774); the message is under the field.
   if (input.dailyCapError !== null) return 'LinkedIn Ads: fix the daily cap.';
   if (input.geoTargetCount === 0) return 'LinkedIn Ads: add at least one location.';

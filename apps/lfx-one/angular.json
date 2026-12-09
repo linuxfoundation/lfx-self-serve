@@ -71,7 +71,8 @@
               "pdfkit",
               "google-ads-api",
               "@aws-sdk/client-s3",
-              "@resvg/resvg-js"
+              "@resvg/resvg-js",
+              "passkit-generator"
             ]
           },
           "configurations": {

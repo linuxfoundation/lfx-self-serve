@@ -33,7 +33,11 @@ describe('orgRollUpSingleOrgPageGuard', () => {
    * parent on the addressed mount only. `pathFromRoot` is what the guard walks to tell the two
    * mounts apart, so the fixture has to carry it.
    */
-  const snapshot = (opts: { page: 'profile' | 'easycla' | 'donations'; addressed?: boolean; queryParams?: Record<string, string> }) => {
+  const snapshot = (opts: {
+    page: 'profile' | 'easycla' | 'donations' | 'meetings' | 'groups' | 'roi';
+    addressed?: boolean;
+    queryParams?: Record<string, string>;
+  }) => {
     const page = { routeConfig: { path: opts.page }, queryParamMap: convertToParamMap(opts.queryParams ?? {}) };
     const pathFromRoot = opts.addressed ? [{ routeConfig: { path: `:${ORG_SEGMENT_PARAM}` } }, page] : [page];
     return { ...page, pathFromRoot } as never;
@@ -50,6 +54,9 @@ describe('orgRollUpSingleOrgPageGuard', () => {
   it('lets a concrete organization through', () => {
     expect(run({ page: 'profile' })).toBe(true);
     expect(run({ page: 'easycla', addressed: true })).toBe(true);
+    expect(run({ page: 'meetings', addressed: true })).toBe(true);
+    expect(run({ page: 'groups' })).toBe(true);
+    expect(run({ page: 'roi', addressed: true })).toBe(true);
   });
 
   it.each([
@@ -59,6 +66,12 @@ describe('orgRollUpSingleOrgPageGuard', () => {
     ['legacy EasyCLA with no return', { page: 'easycla' as const }],
     ['addressed Donations', { page: 'donations' as const, addressed: true }],
     ['legacy Donations, parameter or not', { page: 'donations' as const, queryParams: { company: '0014100000AaaAAAAA' } }],
+    ['addressed Meetings', { page: 'meetings' as const, addressed: true }],
+    ['legacy Meetings', { page: 'meetings' as const }],
+    ['addressed Groups', { page: 'groups' as const, addressed: true }],
+    ['legacy Groups', { page: 'groups' as const }],
+    ['addressed ROI Metrics', { page: 'roi' as const, addressed: true }],
+    ['legacy ROI Metrics, parameter or not', { page: 'roi' as const, queryParams: { company: '0014100000AaaAAAAA' } }],
   ])("redirects %s to the roll-up's Memberships page", (_label, opts) => {
     isRollUp.set(true);
     redirectsToRollUpHome(run(opts));
