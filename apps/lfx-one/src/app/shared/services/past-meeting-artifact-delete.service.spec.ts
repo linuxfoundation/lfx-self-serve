@@ -57,6 +57,9 @@ describe('PastMeetingArtifactDeleteService', () => {
     expect(meetingService['deletePastMeetingArtifact']).toHaveBeenCalledWith({ kind: 'recording', pastMeetingUid: 'pm-1' });
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', detail: 'Recording deleted' }));
     expect(onDeleted).toHaveBeenCalledWith('recording');
+    // Remembered here too, so a dialog dismissed before the delete settled still reports it to its opener.
+    expect(service.isDeleted('recording', 'pm-1')).toBe(true);
+    expect(service.isDeleted('recording', 'pm-2')).toBe(false);
   });
 
   it('passes the summary uid through with the request', () => {
@@ -75,6 +78,7 @@ describe('PastMeetingArtifactDeleteService', () => {
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: "Couldn't delete the AI summary. Please try again." }));
     expect(onDeleted).not.toHaveBeenCalled();
     expect(service.isDeleting('summary', 'pm-1')).toBe(false);
+    expect(service.isDeleted('summary', 'pm-1')).toBe(false);
   });
 
   it('marks the delete in flight and ignores a second request for it', () => {

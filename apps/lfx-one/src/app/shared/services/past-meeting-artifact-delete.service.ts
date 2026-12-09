@@ -21,10 +21,17 @@ export class PastMeetingArtifactDeleteService {
 
   // Deletes in flight, keyed by artifact kind and past meeting
   private readonly pending = signal<ReadonlySet<string>>(new Set());
+  // Deletes that succeeded this session, same keys; kept here so a dialog closed mid-delete still reports it
+  private readonly deleted = signal<ReadonlySet<string>>(new Set());
 
   /** Whether the artifact's delete is in flight; reads a signal, so templates and computeds track it. */
   public isDeleting(kind: PastMeetingArtifactKind, pastMeetingUid: string): boolean {
     return this.pending().has(this.key(kind, pastMeetingUid));
+  }
+
+  /** Whether the artifact was deleted this session, wherever the delete was confirmed; reads a signal. */
+  public isDeleted(kind: PastMeetingArtifactKind, pastMeetingUid: string): boolean {
+    return this.deleted().has(this.key(kind, pastMeetingUid));
   }
 
   /**
@@ -69,6 +76,7 @@ export class PastMeetingArtifactDeleteService {
       )
       .subscribe({
         next: () => {
+          this.deleted.update((keys) => new Set(keys).add(key));
           this.messageService.add({ severity: 'success', summary: 'Deleted', detail: `${copy.title} deleted` });
           onDeleted(request.kind);
         },

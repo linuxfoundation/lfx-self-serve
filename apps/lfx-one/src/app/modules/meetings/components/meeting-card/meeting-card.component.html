@@ -382,7 +382,7 @@
                 [fluid]="true"
                 [canDelete]="true"
                 [deleted]="recordingDeleted()"
-                [deleting]="isDeletingArtifact('recording')"
+                [deleting]="recordingDeleting()"
                 testId="see-recording-button"
                 (primaryClick)="openRecordingModal()"
                 (deleteRequested)="confirmDeleteArtifact($event)">
@@ -396,7 +396,7 @@
                 [fluid]="true"
                 [canDelete]="true"
                 [deleted]="summaryDeleted()"
-                [deleting]="isDeletingArtifact('summary')"
+                [deleting]="summaryDeleting()"
                 testId="see-ai-summary-button"
                 (primaryClick)="openSummaryModal()"
                 (deleteRequested)="confirmDeleteArtifact($event)">
@@ -492,7 +492,7 @@
                 label="See Recording"
                 [fluid]="true"
                 [deleted]="recordingDeleted()"
-                [deleting]="isDeletingArtifact('recording')"
+                [deleting]="recordingDeleting()"
                 testId="see-recording-button"
                 (primaryClick)="openRecordingModal()"
                 (deleteRequested)="confirmDeleteArtifact($event)">
@@ -505,7 +505,7 @@
                 label="See AI Summary"
                 [fluid]="true"
                 [deleted]="summaryDeleted()"
-                [deleting]="isDeletingArtifact('summary')"
+                [deleting]="summaryDeleting()"
                 testId="see-ai-summary-button"
                 (primaryClick)="openSummaryModal()"
                 (deleteRequested)="confirmDeleteArtifact($event)">

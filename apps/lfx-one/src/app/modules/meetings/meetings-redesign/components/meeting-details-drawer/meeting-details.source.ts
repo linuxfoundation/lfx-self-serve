@@ -51,6 +51,8 @@ export abstract class MeetingDetailsSource {
   public readonly retrySelfInvites?: () => void;
   /** Mirrors an artifact deletion into the host's list; the standalone page has none. */
   public readonly applyArtifactDeleted?: (key: string, kind: PastMeetingArtifactKind) => void;
+  /** Artifacts of past meeting `key` deleted this session in the host's list, before the index has the tombstones. */
+  public readonly deletedArtifactsOf?: (key: string) => ReadonlySet<PastMeetingArtifactKind> | undefined;
   /** Shows another row, such as an upcoming date picked from a past one. */
   public abstract open(row: MeetingHomeRow): void;
   /** Mirrors a summary edit into the host's list. */
@@ -73,6 +75,7 @@ export function provideMeetingDetailsDrawerSource(): Provider {
         open: data.open,
         applySummaryChange: (key, summary) => store.applySummaryChange(key, summary),
         applyArtifactDeleted: (key, kind) => store.applyArtifactDeleted(key, kind),
+        deletedArtifactsOf: (key) => store.deletedArtifacts().get(key),
         markSelfInvited: (meetingId, registrantUids) => store.markSelfInvited(meetingId, registrantUids),
         selfInviteOf: (meetingId) => store.selfInviteOf(meetingId),
         retrySelfInvites: () => store.retrySelfInvites(),

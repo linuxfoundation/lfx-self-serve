@@ -255,12 +255,24 @@ export class MeetingCardComponent implements OnInit {
   public readonly summaryAwaitingApproval: Signal<boolean> = this.initSummaryAwaitingApproval();
   /** The organizer deleted the AI summary: this session, as a fetched tombstone, or per the past meetings feed. */
   public readonly summaryDeleted: Signal<boolean> = computed(
-    () => this.deletedArtifacts().has('summary') || isPastMeetingArtifactDeleted(this.summary()) || !!(this.meeting() as PastMeeting).ai_summary_deleted
+    () =>
+      this.deletedArtifacts().has('summary') ||
+      this.artifactDelete.isDeleted('summary', this.pastMeetingResourceId()) ||
+      isPastMeetingArtifactDeleted(this.summary()) ||
+      !!(this.meeting() as PastMeeting).ai_summary_deleted
   );
   /** The organizer deleted the recording: this session, as a fetched tombstone, or per the past meetings feed. */
   public readonly recordingDeleted: Signal<boolean> = computed(
-    () => this.deletedArtifacts().has('recording') || isPastMeetingArtifactDeleted(this.recording()) || !!(this.meeting() as PastMeeting).recording_deleted
+    () =>
+      this.deletedArtifacts().has('recording') ||
+      this.artifactDelete.isDeleted('recording', this.pastMeetingResourceId()) ||
+      isPastMeetingArtifactDeleted(this.recording()) ||
+      !!(this.meeting() as PastMeeting).recording_deleted
   );
+  /** An organizer's delete of the recording is in flight. */
+  public readonly recordingDeleting: Signal<boolean> = computed(() => this.artifactDelete.isDeleting('recording', this.pastMeetingResourceId()));
+  /** An organizer's delete of the AI summary is in flight. */
+  public readonly summaryDeleting: Signal<boolean> = computed(() => this.artifactDelete.isDeleting('summary', this.pastMeetingResourceId()));
   public readonly hasSummary: Signal<boolean> = this.initHasSummary();
   public readonly recordingShareUrl: Signal<string | null> = this.initRecordingShareUrl();
   public readonly hasRecording: Signal<boolean> = this.initHasRecording();
@@ -827,11 +839,6 @@ export class MeetingCardComponent implements OnInit {
       })
       ?.onClose.pipe(take(1))
       .subscribe((result?: Partial<PastMeetingArtifactDeletedResult>) => this.markArtifactDeleted(result?.deleted));
-  }
-
-  /** Whether the artifact's delete is in flight. */
-  public isDeletingArtifact(kind: PastMeetingArtifactKind): boolean {
-    return this.artifactDelete.isDeleting(kind, this.pastMeetingResourceId());
   }
 
   /** Confirms with the organizer, then deletes the recording or AI summary; the card keeps a disabled button for it. */

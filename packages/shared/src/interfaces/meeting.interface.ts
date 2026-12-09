@@ -1813,8 +1813,15 @@ export interface PastMeetingArtifactDeleteConfirmation {
 export interface PastMeetingArtifactTombstone {
   /** When the organizer deleted the artifact; absent while it exists. */
   deleted_at?: string;
-  /** Username of the organizer who deleted it. */
-  deleted_by?: string;
+  /** The organizer who deleted it; the index keeps only these fields, never the email or profile picture. */
+  deleted_by?: PastMeetingArtifactDeletedBy;
+}
+
+/** User reference of the organizer who deleted a past meeting artifact, as lfx-v2-meeting-service indexes it. */
+export interface PastMeetingArtifactDeletedBy {
+  user_id?: string;
+  username?: string;
+  name?: string;
 }
 
 /** One past meeting artifact an organizer asked to delete. */

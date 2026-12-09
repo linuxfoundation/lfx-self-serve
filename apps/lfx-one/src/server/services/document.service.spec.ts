@@ -217,6 +217,17 @@ describe('DocumentService.getMyDocuments — meeting summaries', () => {
     expect(summary.summaryContent).toBe('# Notes');
   });
 
+  it('leaves out a summary the organizer deleted, which the index keeps as a tombstone', async () => {
+    summariesFetch([
+      { ...baseSummary, id: 'live', content: '# Notes', edited_content: '' },
+      { ...baseSummary, id: 'deleted', content: '', edited_content: '', deleted_at: '2026-12-09T12:00:00Z', deleted_by: { username: 'organizer' } },
+    ]);
+
+    const documents = await new DocumentService().getMyDocuments(req, { committee_uid: COMMITTEE_UID });
+
+    expect(documents.map((document) => document.id)).toEqual(['past_meeting_summary:live']);
+  });
+
   it('prefers edited_content when the summary was edited', async () => {
     summariesFetch([{ ...baseSummary, id: 'edited', content: '# Notes', edited_content: '# Edited notes' }]);
 

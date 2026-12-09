@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { AuditUserProfile, DocumentKind, ProjectDocumentSource, ProjectDocumentType } from './project.interface';
+import type { PastMeetingArtifactTombstone } from './meeting.interface';
 
 /** Source type for My Documents page */
 export type MyDocumentSource = 'link' | 'meeting' | 'file' | 'recording' | 'transcript' | 'summary' | 'mailing_list' | 'committee' | 'project';
@@ -63,7 +64,7 @@ export interface PastMeetingParticipantQueryResult {
 }
 
 /** Raw shape returned by query service for `v1_past_meeting_transcript` resource type */
-export interface PastMeetingTranscriptQueryResult {
+export interface PastMeetingTranscriptQueryResult extends PastMeetingArtifactTombstone {
   id: string;
   meeting_and_occurrence_id: string;
   meeting_id: string;
@@ -75,7 +76,7 @@ export interface PastMeetingTranscriptQueryResult {
 }
 
 /** Raw shape returned by query service for `v1_past_meeting_summary` resource type */
-export interface PastMeetingSummaryQueryResult {
+export interface PastMeetingSummaryQueryResult extends PastMeetingArtifactTombstone {
   id: string;
   meeting_and_occurrence_id: string;
   meeting_id: string;
@@ -90,7 +91,7 @@ export interface PastMeetingSummaryQueryResult {
 }
 
 /** Raw shape returned by query service for `v1_past_meeting_recording` resource type */
-export interface PastMeetingRecordingQueryResult {
+export interface PastMeetingRecordingQueryResult extends PastMeetingArtifactTombstone {
   id: string;
   meeting_and_occurrence_id: string;
   meeting_id: string;

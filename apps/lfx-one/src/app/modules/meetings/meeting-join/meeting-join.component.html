@@ -624,7 +624,7 @@
                             [fluid]="true"
                             [canDelete]="true"
                             [href]="primaryRecordingUrl() ?? undefined"
-                            [deleting]="isDeletingArtifact('recording')"
+                            [deleting]="recordingDeleting()"
                             testId="view-recording-link"
                             (deleteRequested)="confirmDeleteArtifact($event)">
                           </lfx-meeting-artifact-actions>
@@ -683,7 +683,7 @@
                             [badge]="summaryBadge()?.label"
                             [badgeSeverity]="summaryBadge()?.severity ?? 'secondary'"
                             (primaryClick)="openSummaryModal()"
-                            [deleting]="isDeletingArtifact('summary')"
+                            [deleting]="summaryDeleting()"
                             testId="past-meeting-summary"
                             (deleteRequested)="confirmDeleteArtifact($event)">
                           </lfx-meeting-artifact-actions>
@@ -744,7 +744,7 @@
                             [fluid]="true"
                             [canDelete]="true"
                             (primaryClick)="openTranscriptModal()"
-                            [deleting]="isDeletingArtifact('transcript')"
+                            [deleting]="transcriptDeleting()"
                             testId="view-transcript-button"
                             (deleteRequested)="confirmDeleteArtifact($event)">
                           </lfx-meeting-artifact-actions>

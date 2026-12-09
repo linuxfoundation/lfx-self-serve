@@ -515,7 +515,7 @@ export class PastMeetingDetailsComponent {
   }
 
   private isArtifactDeletedHere(kind: PastMeetingArtifactKind): boolean {
-    return this.deletedArtifactKeys().has(`${kind}:${this.pastMeetingResourceId()}`);
+    return this.deletedArtifactKeys().has(`${kind}:${this.pastMeetingResourceId()}`) || this.artifactDelete.isDeleted(kind, this.pastMeetingResourceId());
   }
 
   private markArtifactDeleted(kind: PastMeetingArtifactKind | undefined, pastMeetingUid: string): void {

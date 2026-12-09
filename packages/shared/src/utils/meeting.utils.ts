@@ -1067,14 +1067,23 @@ export function selectPrimaryPastMeetingSummary(resources: QueryServiceItem<Past
   }
 
   const transformed = resources.map((resource) => transformV1SummaryToV2(resource.data));
-  const withContent = transformed.filter(summaryHasContent);
+  // An organizer-deleted summary has no content but stays a candidate, so deleting the primary summary
+  // shows it as deleted instead of promoting an older summary of the same occurrence.
+  const candidates = transformed.filter((summary) => summaryHasContent(summary) || !!summary.deleted_at);
 
-  // No content-bearing record: preserve input (query-service UID) order — legacy resources[0] behavior.
-  if (withContent.length === 0) {
+  // No content-bearing or deleted record: preserve input (query-service UID) order — legacy resources[0] behavior.
+  if (candidates.length === 0) {
     return transformed[0];
   }
 
-  return withContent.reduce((best, current) => (summaryRecency(current) > summaryRecency(best) ? current : best));
+  return candidates.reduce((best, current) => (candidateRecency(current) > candidateRecency(best) ? current : best));
+}
+
+/** A delete bumps `updated_at`, so a deleted summary ranks by when it was created; a genuinely newer summary still wins. */
+function candidateRecency(summary: PastMeetingSummary): number {
+  if (!summary.deleted_at) return summaryRecency(summary);
+  const created = summary.created_at ? Date.parse(summary.created_at) : NaN;
+  return Number.isNaN(created) ? 0 : created;
 }
 
 /**

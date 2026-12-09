@@ -4,7 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, linkedSignal, Signal, WritableSignal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { MeetingDetailsArtifactData, MeetingDetailsArtifacts, PastMeetingSummary } from '@lfx-one/shared/interfaces';
+import { MeetingDetailsArtifactData, MeetingDetailsArtifacts, PastMeetingArtifactKind, PastMeetingSummary } from '@lfx-one/shared/interfaces';
 import {
   getLargestSessionShareUrl,
   getPastMeetingSummaryContent,
@@ -16,6 +16,7 @@ import { MeetingService } from '@services/meeting.service';
 import { catchError, distinctUntilChanged, forkJoin, map, Observable, of, OperatorFunction, startWith, switchMap } from 'rxjs';
 
 import { MeetingDetailsContext } from '../meeting-details.context';
+import { MeetingDetailsSource } from '../meeting-details.source';
 
 /**
  * Recording, transcript and AI summary of the date the meeting details drawer shows, once it has ended.
@@ -25,17 +26,22 @@ import { MeetingDetailsContext } from '../meeting-details.context';
 export class MeetingDetailsArtifactsService {
   private readonly context = inject(MeetingDetailsContext);
   private readonly meetingService = inject(MeetingService);
+  private readonly source = inject(MeetingDetailsSource);
 
   /** Undefined while loading, null before the date ends or without access. */
   public readonly artifacts: Signal<MeetingDetailsArtifactData | null | undefined> = this.initArtifacts();
   /** The summary, replaced by the reviewer's (organizer or Meeting Host) edits and approval in the summary dialog. */
   public readonly summary: WritableSignal<PastMeetingSummary | null> = linkedSignal(() => this.artifacts()?.summary ?? null);
-  /** The organizer deleted the recording, as loaded or this session. */
-  public readonly recordingDeleted: WritableSignal<boolean> = linkedSignal(() => this.artifacts()?.recordingDeleted ?? false);
-  /** The organizer deleted the transcript, as loaded or this session. */
-  public readonly transcriptDeleted: WritableSignal<boolean> = linkedSignal(() => this.artifacts()?.transcriptDeleted ?? false);
+  /** The organizer deleted the recording, as loaded, from the list behind the drawer or here, this session. */
+  public readonly recordingDeleted: WritableSignal<boolean> = linkedSignal(
+    () => (this.artifacts()?.recordingDeleted ?? false) || this.deletedInHost('recording')
+  );
+  /** The organizer deleted the transcript, as loaded, from the list behind the drawer or here, this session. */
+  public readonly transcriptDeleted: WritableSignal<boolean> = linkedSignal(
+    () => (this.artifacts()?.transcriptDeleted ?? false) || this.deletedInHost('transcript')
+  );
   /** The organizer deleted the AI summary; its tombstone keeps the uid. */
-  public readonly summaryDeleted: Signal<boolean> = computed(() => isPastMeetingArtifactDeleted(this.summary()));
+  public readonly summaryDeleted: Signal<boolean> = computed(() => isPastMeetingArtifactDeleted(this.summary()) || this.deletedInHost('summary'));
   /** Edited text, else generated, pending included as on the meeting page; blank counts as none. */
   public readonly summaryContent: Signal<string | null> = computed(() =>
     this.summaryDeleted() ? null : getPastMeetingSummaryContent({ can_review_summary: true }, this.summary())
@@ -56,6 +62,12 @@ export class MeetingDetailsArtifactsService {
       summary: !!this.summaryContent() && !this.summaryDeleted(),
     };
   });
+
+  /** Deleted this session from the host's list, which the fetched artifacts miss until the index has the tombstone. */
+  private deletedInHost(kind: PastMeetingArtifactKind): boolean {
+    const pastMeetingId = this.context.pastMeetingId();
+    return !!pastMeetingId && !!this.source.deletedArtifactsOf?.(pastMeetingId)?.has(kind);
+  }
 
   private initArtifacts(): Signal<MeetingDetailsArtifactData | null | undefined> {
     const id = computed(() => (this.context.signedInAccess() ? this.context.pastMeetingId() : null));

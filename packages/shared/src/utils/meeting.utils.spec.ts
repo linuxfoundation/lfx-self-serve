@@ -1229,6 +1229,38 @@ describe('selectPrimaryPastMeetingSummary', () => {
     expect(selectPrimaryPastMeetingSummary(resources)?.uid).toBe('newer');
   });
 
+  it('keeps a deleted primary summary instead of promoting an older one', () => {
+    const resources = [
+      summaryResource('older', { uid: 'older', content: 'Older summary', created_at: '2026-01-01T10:00:00Z', updated_at: '2026-01-01T10:00:00Z' }),
+      summaryResource('deleted', {
+        uid: 'deleted',
+        content: '',
+        created_at: '2026-02-01T10:00:00Z',
+        updated_at: '2026-04-01T10:00:00Z',
+        deleted_at: '2026-04-01T10:00:00Z',
+      }),
+    ];
+
+    const primary = selectPrimaryPastMeetingSummary(resources);
+    expect(primary?.uid).toBe('deleted');
+    expect(primary?.deleted_at).toBe('2026-04-01T10:00:00Z');
+  });
+
+  it('ranks a deleted summary by creation, so a genuinely newer summary still wins', () => {
+    const resources = [
+      summaryResource('deleted', {
+        uid: 'deleted',
+        content: '',
+        created_at: '2026-01-01T10:00:00Z',
+        updated_at: '2026-04-01T10:00:00Z',
+        deleted_at: '2026-04-01T10:00:00Z',
+      }),
+      summaryResource('newer', { uid: 'newer', content: 'Newer summary', created_at: '2026-02-01T10:00:00Z', updated_at: '2026-02-01T10:00:00Z' }),
+    ];
+
+    expect(selectPrimaryPastMeetingSummary(resources)?.uid).toBe('newer');
+  });
+
   it('falls back to the first record when all summaries are empty, even with differing timestamps', () => {
     const resources = [
       summaryResource('first', { uid: 'first', content: '', updated_at: '2026-01-01T10:00:00Z' }),

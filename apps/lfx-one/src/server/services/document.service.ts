@@ -17,6 +17,7 @@ import {
   QueryServiceCountResponse,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
+import { isPastMeetingArtifactDeleted } from '@lfx-one/shared/utils/past-meeting-artifact.utils';
 import { Request } from 'express';
 
 import { fetchAllQueryResources, isUnsatisfiableFilterError } from '../helpers/query-service.helper';
@@ -619,23 +620,26 @@ export class DocumentService {
   }
 
   private mapPastMeetingRecordings(recordings: PastMeetingRecordingQueryResult[], meetingDetails: MeetingDetails): MyDocumentItem[] {
-    return recordings.map((r): MyDocumentItem => {
-      const meeting = meetingDetails.get(r.meeting_id);
-      const url = r.sessions?.[0]?.share_url ?? r.recording_files?.[0]?.play_url;
-      return {
-        id: `past_meeting_recording:${r.id}`,
-        name: r.title || 'Recording',
-        source: 'recording' as MyDocumentSource,
-        foundationName: '',
-        foundationUid: meeting?.project_uid || undefined,
-        groupOrMeetingName: meeting?.title || '',
-        groupOrMeetingUid: r.meeting_and_occurrence_id,
-        date: r.start_time || r.created_at,
-        url,
-        pastMeetingId: r.meeting_and_occurrence_id,
-        fileType: r.recording_files?.[0]?.file_type,
-      };
-    });
+    // An organizer's delete leaves a tombstone in the index; it is gone from Documents too.
+    return recordings
+      .filter((r) => !isPastMeetingArtifactDeleted(r))
+      .map((r): MyDocumentItem => {
+        const meeting = meetingDetails.get(r.meeting_id);
+        const url = r.sessions?.[0]?.share_url ?? r.recording_files?.[0]?.play_url;
+        return {
+          id: `past_meeting_recording:${r.id}`,
+          name: r.title || 'Recording',
+          source: 'recording' as MyDocumentSource,
+          foundationName: '',
+          foundationUid: meeting?.project_uid || undefined,
+          groupOrMeetingName: meeting?.title || '',
+          groupOrMeetingUid: r.meeting_and_occurrence_id,
+          date: r.start_time || r.created_at,
+          url,
+          pastMeetingId: r.meeting_and_occurrence_id,
+          fileType: r.recording_files?.[0]?.file_type,
+        };
+      });
   }
 
   // ─── Past Meeting Transcripts ────────────────────────────────────────────────
@@ -671,22 +675,25 @@ export class DocumentService {
   }
 
   private mapPastMeetingTranscripts(transcripts: PastMeetingTranscriptQueryResult[], meetingDetails: MeetingDetails): MyDocumentItem[] {
-    return transcripts.map((t): MyDocumentItem => {
-      const meeting = meetingDetails.get(t.meeting_id);
-      const url = t.sessions?.[0]?.share_url ?? t.recording_files?.[0]?.download_url;
-      return {
-        id: `past_meeting_transcript:${t.id}`,
-        name: t.title || 'Transcript',
-        source: 'transcript' as MyDocumentSource,
-        foundationName: '',
-        foundationUid: meeting?.project_uid || undefined,
-        groupOrMeetingName: meeting?.title || '',
-        groupOrMeetingUid: t.meeting_and_occurrence_id,
-        date: t.start_time || t.created_at,
-        url,
-        pastMeetingId: t.meeting_and_occurrence_id,
-      };
-    });
+    // An organizer's delete leaves a tombstone in the index; it is gone from Documents too.
+    return transcripts
+      .filter((t) => !isPastMeetingArtifactDeleted(t))
+      .map((t): MyDocumentItem => {
+        const meeting = meetingDetails.get(t.meeting_id);
+        const url = t.sessions?.[0]?.share_url ?? t.recording_files?.[0]?.download_url;
+        return {
+          id: `past_meeting_transcript:${t.id}`,
+          name: t.title || 'Transcript',
+          source: 'transcript' as MyDocumentSource,
+          foundationName: '',
+          foundationUid: meeting?.project_uid || undefined,
+          groupOrMeetingName: meeting?.title || '',
+          groupOrMeetingUid: t.meeting_and_occurrence_id,
+          date: t.start_time || t.created_at,
+          url,
+          pastMeetingId: t.meeting_and_occurrence_id,
+        };
+      });
   }
 
   // ─── Past Meeting Summaries ──────────────────────────────────────────────────
@@ -722,23 +729,26 @@ export class DocumentService {
   }
 
   private mapPastMeetingSummaries(summaries: PastMeetingSummaryQueryResult[], meetingDetails: MeetingDetails): MyDocumentItem[] {
-    return summaries.map((s): MyDocumentItem => {
-      const meeting = meetingDetails.get(s.meeting_id);
-      // edited_content is an empty string (not absent) for a summary nobody edited, so `??` would never fall back to content.
-      const summaryContent = s.edited_content || s.content;
-      return {
-        id: `past_meeting_summary:${s.id}`,
-        name: s.summary_title || s.zoom_meeting_topic || 'Meeting Summary',
-        source: 'summary' as MyDocumentSource,
-        foundationName: '',
-        foundationUid: meeting?.project_uid || undefined,
-        groupOrMeetingName: meeting?.title || '',
-        groupOrMeetingUid: s.meeting_and_occurrence_id,
-        date: s.summary_start_time || s.created_at,
-        pastMeetingId: s.meeting_and_occurrence_id,
-        summaryUid: s.id,
-        summaryContent,
-      };
-    });
+    // An organizer's delete leaves a tombstone in the index; it is gone from Documents too.
+    return summaries
+      .filter((s) => !isPastMeetingArtifactDeleted(s))
+      .map((s): MyDocumentItem => {
+        const meeting = meetingDetails.get(s.meeting_id);
+        // edited_content is an empty string (not absent) for a summary nobody edited, so `??` would never fall back to content.
+        const summaryContent = s.edited_content || s.content;
+        return {
+          id: `past_meeting_summary:${s.id}`,
+          name: s.summary_title || s.zoom_meeting_topic || 'Meeting Summary',
+          source: 'summary' as MyDocumentSource,
+          foundationName: '',
+          foundationUid: meeting?.project_uid || undefined,
+          groupOrMeetingName: meeting?.title || '',
+          groupOrMeetingUid: s.meeting_and_occurrence_id,
+          date: s.summary_start_time || s.created_at,
+          pastMeetingId: s.meeting_and_occurrence_id,
+          summaryUid: s.id,
+          summaryContent,
+        };
+      });
   }
 }

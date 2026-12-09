@@ -365,6 +365,10 @@ export class MeetingJoinComponent implements OnInit {
       !!(this.meeting() as Partial<PastMeeting> | undefined)?.ai_summary_deleted
   );
   protected transcriptDeleted = computed(() => this.isArtifactDeletedHere('transcript') || isPastMeetingArtifactDeleted(this.pastMeetingTranscript()));
+  // An organizer's delete of the artifact is in flight.
+  protected recordingDeleting = computed(() => this.artifactDelete.isDeleting('recording', this.artifactResourceId()));
+  protected summaryDeleting = computed(() => this.artifactDelete.isDeleting('summary', this.artifactResourceId()));
+  protected transcriptDeleting = computed(() => this.artifactDelete.isDeleting('transcript', this.artifactResourceId()));
   // The id the artifacts were fetched by, so a delete or a local "deleted" mark addresses the same resource.
   private artifactResourceId = computed(() => {
     const meeting = this.meeting();
@@ -1047,11 +1051,6 @@ export class MeetingJoinComponent implements OnInit {
     this.artifactDelete.confirmDelete(this.confirmationService, { kind, pastMeetingUid, summaryUid }, (deleted) =>
       this.markArtifactDeleted(deleted, pastMeetingUid)
     );
-  }
-
-  /** Whether the artifact's delete is in flight. */
-  protected isDeletingArtifact(kind: PastMeetingArtifactKind): boolean {
-    return this.artifactDelete.isDeleting(kind, this.artifactResourceId());
   }
 
   private initializeAutoJoin(): void {
@@ -1829,7 +1828,7 @@ export class MeetingJoinComponent implements OnInit {
   }
 
   private isArtifactDeletedHere(kind: PastMeetingArtifactKind): boolean {
-    return this.deletedArtifactKeys().has(`${kind}:${this.artifactResourceId()}`);
+    return this.deletedArtifactKeys().has(`${kind}:${this.artifactResourceId()}`) || this.artifactDelete.isDeleted(kind, this.artifactResourceId());
   }
 
   private markArtifactDeleted(kind: PastMeetingArtifactKind | undefined, pastMeetingUid: string): void {
