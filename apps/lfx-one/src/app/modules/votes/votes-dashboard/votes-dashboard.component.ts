@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { isPlatformBrowser, LowerCasePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, PLATFORM_ID, signal, Signal } from '@angular/core';
@@ -92,6 +93,7 @@ export class VotesDashboardComponent {
   private readonly projectContextService = inject(ProjectContextService);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly router = inject(Router);
+  private readonly liveAnnouncer = inject(LiveAnnouncer);
 
   // === Constants ===
   protected readonly voteLabel = VOTE_LABEL.singular;
@@ -362,7 +364,22 @@ export class VotesDashboardComponent {
     this.projectFilter.set(value);
   }
 
+  protected onSortSelected(sort: VoteSort): void {
+    if (this.isMeLens()) return;
+    this.onFiltersChange({ ...this.withStatusTab(this.filters(), this.myVotesStatusTab()), sort });
+  }
+
   protected onFiltersChange(state: VoteFilterState): void {
+    const current = this.filters();
+    // The table's later filter emission echoes an already-applied synchronous sort selection.
+    if (
+      current.search === state.search &&
+      current.status === state.status &&
+      current.group === state.group &&
+      current.pollType === state.pollType &&
+      current.sort === state.sort
+    )
+      return;
     this.pageTokens = [];
     this.currentFirst.set(0);
     this.filters.set(state);
@@ -736,6 +753,8 @@ export class VotesDashboardComponent {
               return sortVotesBySort(votes, sort, cutoff ?? Date.now());
             }),
             catchError((error: unknown) => {
+              // A newer user selection may be synchronous while switchMap still holds the old request.
+              if (this.filters().sort !== filterState.sort) return EMPTY;
               // Mixed-version rollouts can route a new browser to a server without this sort.
               // Change the visible selection too; never label a deadline-sorted page Recently closed.
               if (
@@ -746,7 +765,8 @@ export class VotesDashboardComponent {
                 Array.isArray(error.error.errors) &&
                 error.error.errors.some((validation: ValidationError) => validation.field === 'sort' && validation.code === 'FIELD_VALIDATION_ERROR')
               ) {
-                this.onFiltersChange({ ...filterState, sort: VoteSort.CLOSING_LATEST });
+                this.onFiltersChange({ ...this.filters(), sort: VoteSort.CLOSING_LATEST });
+                void this.liveAnnouncer.announce('Recently closed is unavailable. Votes sorted by Closing latest.', 'polite');
                 return EMPTY;
               }
               this.loading.set(false);

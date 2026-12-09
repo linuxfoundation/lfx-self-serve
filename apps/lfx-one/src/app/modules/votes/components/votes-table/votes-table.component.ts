@@ -183,6 +183,8 @@ export class VotesTableComponent {
   public readonly foundationFilterChange = output<string | null>();
   public readonly projectFilterChange = output<string | null>();
   public readonly statusTabSelected = output<string>();
+  /** Delivers user intent before the signal-to-observable filter subscription runs. */
+  public readonly sortSelected = output<VoteSort>();
   public readonly filtersReset = output<void>();
   /**
    * Fires immediately with the confirmed vote once extendVote() succeeds (GH-3823 review, @greptile-apps) —
@@ -361,6 +363,7 @@ export class VotesTableComponent {
 
   protected onSortSelect(value: VoteSort): void {
     this.sort.set(value);
+    this.sortSelected.emit(value);
     // The menu closes on select, so the trigger's updated label alone may never be read out.
     void this.liveAnnouncer.announce(`Votes sorted by ${this.sortOptionLabel(value)}`, 'polite');
   }

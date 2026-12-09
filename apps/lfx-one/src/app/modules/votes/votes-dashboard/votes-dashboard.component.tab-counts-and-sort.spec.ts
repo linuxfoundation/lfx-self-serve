@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { NO_ERRORS_SCHEMA, PLATFORM_ID, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -143,6 +144,7 @@ describe('VotesDashboardComponent personal summary', () => {
           })
       )
     );
+    const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce').mockResolvedValue();
     dashboard['onPageChange']({ first: 10, rows: 10 });
     await settle();
     await settle();
@@ -154,7 +156,46 @@ describe('VotesDashboardComponent personal summary', () => {
     expect(table.first()).toBe(0);
     expect(element('votes-sort-button')?.textContent).toContain('Closing latest');
     expect(rows()).toEqual(['ended-first-page']);
+    expect(announce).toHaveBeenCalledExactlyOnceWith('Recently closed is unavailable. Votes sorted by Closing latest.', 'polite');
   });
+
+  for (const lens of ['project', 'foundation'] as const) {
+    it.each([VoteSort.CREATED_NEWEST, VoteSort.CLOSING_LATEST])(
+      `preserves a newer %s selection when a pending ${lens} Recently closed request rejects immediately`,
+      async (sort) => {
+        await management(lens);
+        table['onStatusTabChange'](PollStatus.ENDED);
+        await settle();
+        const list = vi.mocked(TestBed.inject(VoteService).getVotesByProjectPaginated);
+        const pending = new Subject<{ data: Vote[] }>();
+        list.mockClear();
+        list.mockReturnValueOnce(pending.asObservable());
+        dashboard['onPageChange']({ first: 10, rows: 10 });
+        await settle();
+        expect(list).toHaveBeenCalledOnce();
+        const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce').mockResolvedValue();
+
+        table['onSortSelect'](sort);
+        announce.mockClear();
+        // Deliberately do not run change detection: the old error wins the toObservable race.
+        pending.error(
+          new HttpErrorResponse({
+            status: 400,
+            error: { code: 'VALIDATION_ERROR', errors: [{ field: 'sort', code: 'FIELD_VALIDATION_ERROR' }] },
+          })
+        );
+
+        expect(dashboard['filters']().sort).toBe(sort);
+        expect(announce).not.toHaveBeenCalled();
+        await settle();
+        await settle();
+        expect(table['sort']()).toBe(sort);
+        expect(list).toHaveBeenCalledTimes(2);
+        expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, ['status:ended'], undefined, sort);
+        expect(rows()).toEqual(['ended-first-page']);
+      }
+    );
+  }
 
   it.each([
     { status: 503, error: { code: 'VALIDATION_ERROR', errors: [{ field: 'sort', code: 'FIELD_VALIDATION_ERROR' }] } },
