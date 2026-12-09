@@ -59,6 +59,7 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   app.use('/api/projects/:projectUid/easycla', router);
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   app.use((error: { statusCode?: number; code?: string }, _req: Request, res: Response, _next: NextFunction) => {
     res.status(error.statusCode ?? 500).json({ code: error.code });
   });
