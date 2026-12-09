@@ -3260,7 +3260,8 @@ export class PlanningTabComponent implements OnInit {
     if (this.hsUtmAutoMatched && this.editionYear() !== yearBefore) {
       this.hsUtm.set(null);
       this.hsUtmAutoMatched = false;
-      this.hsStatus.set('The edition changed. Pick its HubSpot campaign below.');
+      // The earlier-create warning stays: it is the operator's to read (see `preselectEditionMatch`).
+      if (!this.hsUnconfirmed()) this.hsStatus.set('The edition changed. Pick its HubSpot campaign below.');
     }
     this.preselectEditionMatch();
   }
