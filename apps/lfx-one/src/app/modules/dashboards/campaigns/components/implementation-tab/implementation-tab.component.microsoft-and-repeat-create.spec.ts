@@ -992,6 +992,33 @@ describe('ImplementationTabComponent create another campaign', () => {
     expect(existing.find((row) => row.slot === '2')?.labels).toEqual({ channel: 'Search', stage: 'Mid funnel', tactic: 'Keyword', created: '—' });
   });
 
+  it('describes a LinkedIn campaign found by name from what LinkedIn reported, not from the new record', STATE_ONLY, () => {
+    fixture.componentRef.setInput('briefCampaigns', [
+      {
+        ...doc('l1', 1),
+        platform: 'linkedin-ads',
+        platform_campaign_id: '777',
+        created_at: '2026-12-09T10:00:00Z',
+        budget_amount: 500,
+        budget_type: 'lifetime',
+      },
+    ]);
+    c().step.set('results');
+    c().platformResults.set([
+      {
+        platform: 'linkedin-ads',
+        ok: true,
+        campaignId: '777',
+        reused: true,
+        reusedCampaign: { status: 'paused', budgetAmount: 2500, budgetType: 'lifetime', createdAt: '2026-03-02T09:15:00Z' },
+      },
+    ]);
+
+    const rows = (fixture.componentInstance as unknown as { platformOutcomes(): { reusedNote: string }[] }).platformOutcomes();
+    expect(rows[0].reusedNote).toContain('First created 2 Mar 2026. It is paused. Its budget is 2,500 in total, in USD.');
+    expect(rows[0].reusedNote).toContain("this page's ads were added to it");
+  });
+
   it('heads a reused row beside a proven pre-create failure as both, not as unconfirmed', STATE_ONLY, () => {
     c().step.set('results');
     c().platformResults.set([

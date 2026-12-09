@@ -7338,6 +7338,13 @@ export interface CampaignPlatformResult {
    * a second tab), or a claim lost to a completed row. Absent from an older campaign-service.
    */
   reused?: boolean;
+  /**
+   * With `reused`, when the ad platform found the campaign by name and kept it instead of campaign-service returning its
+   * own record (LinkedIn's same-name campaign in the campaign group, lfx-v2-campaign-service#722): what the platform
+   * reported about that campaign. The brief's campaign list describes campaign-service's new record, not that older
+   * campaign, so the reuse note reads these instead. Absent otherwise, and from an older campaign-service.
+   */
+  reusedCampaign?: CampaignReusedCampaignFacts;
   /** Which campaign on its slot this is (1 for the first). Absent from an older campaign-service. */
   slotVersion?: number;
   /** The slot's variant (Google channel, or `default`). Absent from an older campaign-service. */
@@ -9231,6 +9238,20 @@ export interface CampaignIndexDoc {
    * then, never guessed.
    */
   created_at?: string;
+}
+
+/**
+ * What an ad platform reported about a campaign it found by name and kept (`reused_campaign` on a campaign-service job
+ * result, lfx-v2-campaign-service#722). Each field is absent when the platform did not report it.
+ */
+export interface CampaignReusedCampaignFacts {
+  /** The platform's status, lower-cased (`active`, `paused`, `draft`, ...). */
+  status?: string;
+  /** Whole units of USD (LinkedIn budgets in USD), present exactly with `budgetType`. */
+  budgetAmount?: number;
+  budgetType?: CampaignBudgetType;
+  /** When the platform created the campaign, RFC 3339. */
+  createdAt?: string;
 }
 
 /** The brief-campaign index fields `campaignReusedCampaignNote` reads to describe a campaign a create handed back (#6833). */

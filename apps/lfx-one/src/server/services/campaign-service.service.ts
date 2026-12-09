@@ -52,6 +52,7 @@ import { encodePathSegment } from '../helpers/url-validation';
 import { parseNegativeKeywordInput } from '@lfx-one/shared/utils/campaign.utils';
 import { coerceCampaignEventDetails } from '@lfx-one/shared/utils/campaign-event-details.utils';
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
+import { campaignReusedCampaignFacts } from '@lfx-one/shared/utils/campaign-reused-campaign.utils';
 import { hubspotEventSearchTerm, relatedEventCampaigns } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import { metaTargetingSearchAllowed } from '@lfx-one/shared/utils/campaign-meta-detailed-targeting.utils';
 import { restoreGoogleStructuredSnippets } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
@@ -211,6 +212,8 @@ interface CampaignServiceJobPollResponse {
     error?: string;
     /** lfx-v2-campaign-service#453: an existing campaign came back instead of a new one. */
     reused?: boolean;
+    /** lfx-v2-campaign-service#722: with `reused`, what the platform reported about a campaign it found by name and kept. */
+    reused_campaign?: { status?: string; budget_amount?: number; budget_type?: string; created_at?: string };
     slot_version?: number;
     variant?: string;
     funnel_stage?: CampaignFunnelStage;
@@ -6210,6 +6213,8 @@ export function adaptJobPollResponse(response: CampaignServiceJobPollResponse): 
       error: r.error,
       // lfx-v2-campaign-service#453. Copied only when sent, so an older service's result is unchanged.
       ...(r.reused === true ? { reused: true } : {}),
+      // lfx-v2-campaign-service#722. Only beside `reused`, and only when a field survives `campaignReusedCampaignFacts`.
+      ...(r.reused === true && campaignReusedCampaignFacts(r.reused_campaign) ? { reusedCampaign: campaignReusedCampaignFacts(r.reused_campaign) } : {}),
       ...(typeof r.slot_version === 'number' ? { slotVersion: r.slot_version } : {}),
       ...(typeof r.variant === 'string' && r.variant !== '' ? { variant: r.variant } : {}),
       ...(r.funnel_stage ? { funnelStage: r.funnel_stage } : {}),

@@ -7998,6 +7998,22 @@ describe('CampaignServiceClient — create another campaign', () => {
       expect.objectContaining({ reused: true, slotVersion: 2, variant: 'demand-gen', funnelStage: 'mid', tactic: 'retargeting' })
     );
   });
+
+  it('carries what LinkedIn reported about a campaign it found by name, only beside reused (lfx-v2-campaign-service#722)', () => {
+    const reportedCampaign = { status: 'paused', budget_amount: 2500, budget_type: 'lifetime', created_at: '2026-03-02T09:15:00Z' };
+    const adapted = adaptJobPollResponse({
+      job_id: 'j',
+      status: 'succeeded',
+      result: [
+        { platform: 'linkedin-ads', ok: true, campaign_id: '777', reused: true, reused_campaign: reportedCampaign },
+        { platform: 'reddit-ads', ok: true, campaign_id: '8', reused_campaign: reportedCampaign },
+      ],
+    });
+
+    const results = adapted.status === 'done' ? adapted.platformResults : undefined;
+    expect(results?.[0].reusedCampaign).toEqual({ status: 'paused', budgetAmount: 2500, budgetType: 'lifetime', createdAt: '2026-03-02T09:15:00Z' });
+    expect(results?.[1]).not.toHaveProperty('reusedCampaign');
+  });
 });
 
 // The upload body is written chunk by chunk into one buffer (#5764 row 18); it must be exactly the JSON it replaced.

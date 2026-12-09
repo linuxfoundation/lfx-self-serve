@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { CAMPAIGN_REUSED_BUDGET_PACING_WORDS, CAMPAIGN_REUSED_RUN_STATE_WORDS, CAMPAIGN_REUSED_USD_BUDGET_PLATFORMS } from '../constants/campaign.constants';
-import { CampaignBudgetType, CampaignReusedNoteSource } from '../interfaces/campaign.interface';
+import { CampaignBudgetType, CampaignReusedCampaignFacts, CampaignReusedNoteSource } from '../interfaces/campaign.interface';
 
 /**
  * What the Implement tab says under a campaign that campaign-service returned instead of creating
@@ -21,10 +21,28 @@ import { CampaignBudgetType, CampaignReusedNoteSource } from '../interfaces/camp
  * campaign-service indexed a positive amount with a known pacing (from v1.0.49). The amount carries
  * no currency symbol and no decimals when whole. It is named as USD on LinkedIn and Reddit, which
  * budget in USD, and as the ad account's currency on every other platform.
+ *
+ * `reported` is what the ad platform said about a campaign it found by name and kept (LinkedIn,
+ * lfx-v2-campaign-service#722). That campaign is older than campaign-service's record of it, so
+ * the list's date, status and budget describe the record, not the campaign: when `reported` is
+ * given, the facts come from it alone, each left out when the platform did not report it. The
+ * closing sentence differs too: campaign-service still adds this page's ads (and associates its
+ * conversions) to a campaign it found by name, so only the campaign's own settings were kept.
  */
-export function campaignReusedCampaignNote(platform: string, campaignId: string | undefined, campaigns: readonly CampaignReusedNoteSource[] | null): string {
-  const campaign = campaignId ? campaigns?.find((entry) => entry.platform === platform && entry.platform_campaign_id === campaignId) : undefined;
-  const settings = 'It keeps the budget, copy and settings it was created with; nothing set on this page was applied to it.';
+export function campaignReusedCampaignNote(
+  platform: string,
+  campaignId: string | undefined,
+  campaigns: readonly CampaignReusedNoteSource[] | null,
+  reported?: CampaignReusedCampaignFacts
+): string {
+  const settings = reported
+    ? "It keeps the bid, budget and settings it was created with; this page's ads were added to it, but its other settings were not applied."
+    : 'It keeps the budget, copy and settings it was created with; nothing set on this page was applied to it.';
+  const campaign = reported
+    ? { created_at: reported.createdAt, status: reported.status, budget_amount: reported.budgetAmount, budget_type: reported.budgetType }
+    : campaignId
+      ? campaigns?.find((entry) => entry.platform === platform && entry.platform_campaign_id === campaignId)
+      : undefined;
   const facts = [
     reusedCreatedFact(campaign?.created_at),
     reusedRunStateFact(campaign?.status),
@@ -55,4 +73,32 @@ function reusedBudgetFact(platform: string, amount: number | undefined, type: st
   const shown = amount.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
   const currency = CAMPAIGN_REUSED_USD_BUDGET_PLATFORMS.has(platform) ? 'in USD' : "in the ad account's currency";
   return `Its budget is ${shown} ${pacing}, ${currency}.`;
+}
+
+/**
+ * What a platform reported about a campaign it found by name and kept (`reused_campaign` on a campaign-service job
+ * result, lfx-v2-campaign-service#722), reduced to the fields the reuse note can state plainly, or `undefined` when none
+ * survives.
+ *
+ * The note renders these as text, so only the shape is policed: a status is kept when it is a short lower-case word, a
+ * budget only as a positive finite number with a known pacing (the two travel together), and a creation time only when
+ * it parses. Anything else is dropped rather than shown.
+ */
+export function campaignReusedCampaignFacts(value: unknown): CampaignReusedCampaignFacts | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const raw = value as Record<string, unknown>;
+  const facts: CampaignReusedCampaignFacts = {};
+  if (typeof raw['status'] === 'string' && /^[a-z_]{1,40}$/.test(raw['status'])) {
+    facts.status = raw['status'];
+  }
+  const amount = raw['budget_amount'];
+  const pacing = raw['budget_type'];
+  if (typeof amount === 'number' && Number.isFinite(amount) && amount > 0 && (pacing === 'daily' || pacing === 'lifetime')) {
+    facts.budgetAmount = amount;
+    facts.budgetType = pacing;
+  }
+  if (typeof raw['created_at'] === 'string' && !Number.isNaN(Date.parse(raw['created_at']))) {
+    facts.createdAt = raw['created_at'];
+  }
+  return Object.keys(facts).length > 0 ? facts : undefined;
 }
