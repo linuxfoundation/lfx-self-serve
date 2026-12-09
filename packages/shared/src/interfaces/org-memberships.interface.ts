@@ -38,7 +38,6 @@ export interface OrgActiveMembershipsResponse {
   summary: OrgMembershipsSummary;
   memberships: OrgActiveMembership[];
   organizations?: OrgLensRowOrganization[];
-  /** Roll-up only: whether the family set is complete, and how many of the caller's organizations were left out. */
   rollUp?: OrgLensRollUpCoverage;
 }
 
@@ -78,7 +77,6 @@ export interface OrgExpiredMembershipsResponse {
   accountId: string;
   memberships: OrgExpiredMembership[];
   organizations?: OrgLensRowOrganization[];
-  /** Roll-up only: whether the family set is complete, and how many of the caller's organizations were left out. */
   rollUp?: OrgLensRollUpCoverage;
 }
 

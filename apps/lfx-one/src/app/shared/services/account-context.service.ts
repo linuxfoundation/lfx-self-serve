@@ -133,7 +133,6 @@ export class AccountContextService {
   public readonly rollUpFamiliesUnsettled: Signal<boolean> = computed(
     () => this.rollUpFamiliesService.unsettled() || this.staffRollUpAnchor() !== this.rollUpFamiliesService.staffAnchor()
   );
-  /** True while the families are refetched — the switcher's Retry stays busy through it. */
   public readonly rollUpFamiliesLoading: Signal<boolean> = computed(() => this.rollUpFamiliesService.loading());
 
   /**
@@ -211,11 +210,6 @@ export class AccountContextService {
     () => !this.orgRoleGrantsService.loaded() || this.orgRoleGrantsService.lookupOutcome() !== 'ok' || this.rollUpFamiliesUnsettled()
   );
 
-  /**
-   * The window in which a roll-up already selected — restored from the cookie or adopted from an
-   * address — is neither confirmed nor demoted: the grants are unsettled, or the staff check could
-   * not be made.
-   */
   private readonly rollUpEligibilityUnsettled: Signal<boolean> = computed(() => this.grantsUnsettled() || this.orgRoleGrantsService.staffCheck() === 'failed');
 
   /** True while the selection is pinned — by an address or as a default (see `addressedUid`). Gates the persona re-seed. */

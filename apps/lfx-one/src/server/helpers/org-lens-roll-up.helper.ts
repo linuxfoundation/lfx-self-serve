@@ -20,8 +20,7 @@ const scopeByRequest = new WeakMap<Request, Map<string, Promise<OrgLensRollUpSco
 /**
  * Read gate and scope for an Org Lens family roll-up key (`family-<top account id>`).
  *
- * Each candidate organization must pass `assertOrgLensRead`, at most
- * `ORG_ROLLUP_ACCESS_CHECK_CONCURRENCY` at a time. `members` is the only set of
+ * Each candidate organization must pass `assertOrgLensRead`. `members` is the only set of
  * organizations a roll-up read may serve; one the caller is refused on is left out.
  * `complete: false` means the family may be missing organizations the page should say it cannot
  * show.
