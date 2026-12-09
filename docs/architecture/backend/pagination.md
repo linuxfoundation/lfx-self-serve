@@ -78,12 +78,14 @@ public async getVotesUpstreamPage(
 
 The `page_token` from the query service passes through unchanged.
 
-> **Exception (GH-1558, #6568):** the route-mounted `VoteService.getVotes` (`GET /api/votes`) is _not_ a
+> **Exception (GH-1558, #6568, #6939):** the route-mounted `VoteService.getVotes` (`GET /api/votes`) is _not_ a
 > passthrough. It drains the full filtered set with `fetchAllQueryResources`, normalizes and filters
 > it, sorts **before** slicing the requested page, and emits its own opaque `offset:<n>` page_token.
 > The optional BFF-only `sort` accepts exactly one of `closing_soonest`, `closing_latest`,
-> `created_newest`, or `created_oldest`; invalid values are rejected before upstream work and the
-> key is never forwarded to the query service. A supplied key uses shared `compareVotesBySort`;
+> `recently_closed`, `created_newest`, or `created_oldest`; invalid values are rejected before
+> upstream work and the key is never forwarded to the query service. A supplied key uses shared
+> `compareVotesBySort`; `recently_closed` prefers `early_end_time` and trusts a past `end_time`
+> against the request's single `now`, so every page of one request sees the same cutoff;
 > omitting it preserves `compareVotesByRecency` (active first, then `creation_time` descending).
 > Project/Foundation dashboards supply the selected sort and reapply it after optimistic carrier
 > overlays, and the table reapplies it after its confirmed deadline-extension and close overlays,

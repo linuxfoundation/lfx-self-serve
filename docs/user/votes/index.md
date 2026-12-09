@@ -4,7 +4,7 @@ description: Create votes, cast your ballot, and view results for project govern
 audience: [maintainer, board-member, executive-director]
 product_area: Votes
 tags: [votes, governance, decisions, elections, filter, voting-type, sort]
-last_updated: 2026-12-05
+last_updated: 2026-12-09
 intercom_collection: Votes
 ---
 
@@ -43,11 +43,12 @@ Every Votes list has a **Sort** control after **All Voting Types** that shows th
 
 - **Closing soonest**: active votes with the nearest deadline first, then ended votes, latest scheduled deadline first.
 - **Closing latest**: votes with the latest deadline first.
+- **Recently closed**: ended votes with the most recent actual closing time first. A vote that was closed early is placed by the time it was closed; any other ended vote is placed by its scheduled deadline. Ended votes without a known closing time come next, newest created first. Active votes follow, nearest deadline first, and drafts and votes without a deadline appear last.
 - **Newest created** and **Oldest created**: by the date the vote was created.
 
-Under **Closing soonest** and **Closing latest**, drafts and votes without a valid deadline appear last, newest created first; they are never given a deadline they don't have. Under the creation-date orders, a vote without a creation date appears last. The **Due** column header isn't a sort control.
+Under **Closing soonest** and **Closing latest**, drafts and votes without a valid deadline appear last, newest created first; they are never given a deadline they don't have. **Recently closed** never gives a vote a closing time it doesn't have, and an active vote is never listed as closed. Under the creation-date orders, a vote without a creation date appears last. The **Due** column header isn't a sort control.
 
-Each status tab opens with its own order: **Active** and **All** use **Closing soonest**, **Ended** uses **Closing latest**, and **Draft** uses **Newest created**. Selecting a different tab resets the order to that tab's default, and **Reset filters** restores **Closing soonest**. The order stays selected while you search, filter or change pages, and choosing a new one returns the list to its first page.
+Each status tab opens with its own order: **Active** and **All** use **Closing soonest**, **Ended** uses **Recently closed**, and **Draft** uses **Newest created**. Selecting a different tab resets the order to that tab's default, and **Reset filters** restores **Closing soonest**. The order stays selected while you search, filter or change pages, and choosing a new one returns the list to its first page.
 
 On the Project and Foundation dashboards, the order applies to every matching vote, not just the visible page. In **Me**, it orders your returned personal feed. A group's **Votes** tab orders only its loaded feed of up to 100 votes, so choosing an order doesn't bring in votes outside that feed. Sorting doesn't change which votes you can see or what you can do with them.
 
