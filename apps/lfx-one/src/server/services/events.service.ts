@@ -1478,7 +1478,9 @@ export class EventsService {
         const slug = extractEventSlugFromUrl(event.url);
         return { ...event, walletPassAvailable: event.isRegistered && slug !== null && available.has(slug) };
       });
-    } catch {
+    } catch (error) {
+      // Hiding the action is the safe fallback, but a systematic failure must be visible. The error carries no identity or pass data.
+      logger.warning(req, 'get_my_events', 'Wallet pass availability failed; hiding the action', { err: error });
       return events;
     }
   }

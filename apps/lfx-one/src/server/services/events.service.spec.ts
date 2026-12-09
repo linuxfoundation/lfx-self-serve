@@ -240,6 +240,10 @@ describe('EventsService.getMyEvents registration', () => {
 
     expect(result.data).toHaveLength(1);
     expect(result.data[0].walletPassAvailable).toBeUndefined();
+    // The failure is logged (operation and error only, no event or user data), not swallowed silently.
+    expect(logger.warning).toHaveBeenCalledWith(expect.anything(), 'get_my_events', 'Wallet pass availability failed; hiding the action', {
+      err: expect.objectContaining({ message: 'launchdarkly down' }),
+    });
   });
 
   it('returns the events without registration when resolution fails', async () => {
