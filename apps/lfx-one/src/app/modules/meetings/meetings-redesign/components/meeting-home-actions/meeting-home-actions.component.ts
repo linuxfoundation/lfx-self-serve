@@ -13,6 +13,8 @@ import {
   getMeetingSelfRemovalQuestion,
   getPastMeetingResourceId,
 } from '@lfx-one/shared/utils';
+import { MeetingMessageDialogData } from '@lfx-one/shared/interfaces/meeting-message-redesign.interface';
+import { canMessageMeetingGuests } from '@lfx-one/shared/utils/meeting-message-redesign.utils';
 import { environment } from '@environments/environment';
 import { MeetingOwnInviteResendService } from '@services/meeting-own-invite-resend.service';
 import { MeetingSelfInviteService } from '@services/meeting-self-invite.service';
@@ -31,6 +33,7 @@ import { finalize, take } from 'rxjs';
 import { MeetingsHomeDeleteService } from '../../services/meetings-home-delete.service';
 import { MeetingsHomeEditService } from '../../services/meetings-home-edit.service';
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
+import { MeetingMessageDialogsService } from '../../services/meeting-message-dialogs.service';
 import { MeetingDialogContextComponent } from '../meeting-dialog-context/meeting-dialog-context.component';
 
 /**
@@ -56,6 +59,7 @@ export class MeetingHomeActionsComponent {
   private readonly editService = inject(MeetingsHomeEditService);
   private readonly deleteService = inject(MeetingsHomeDeleteService);
   private readonly store = inject(MeetingsHomeStore, { optional: true });
+  private readonly messageDialogs = inject(MeetingMessageDialogsService);
   private readonly removeDialog = viewChild.required<TemplateRef<unknown>>('removeDialog');
   private readonly resendDialog = viewChild.required<TemplateRef<unknown>>('resendDialog');
   private dialogRef: DialogRef | null = null;
@@ -76,6 +80,10 @@ export class MeetingHomeActionsComponent {
   /** The row's date of a recurring meeting, else its next one; null hides Cancel Occurrence. */
   protected readonly cancellableOccurrence: Signal<MeetingOccurrence | null> = computed(() =>
     this.canDelete() && this.row().meeting.recurrence ? (this.row().occurrence ?? getCurrentOrNextOccurrence(this.row().meeting)) : null
+  );
+  /** Message Guests and Resend Invites: an organizer on an upcoming, not cancelled date (#6840). */
+  protected readonly canMessage: Signal<boolean> = computed(() =>
+    canMessageMeetingGuests(this.row().meeting, this.row().occurrence, this.view() === 'upcoming')
   );
   /** Registered to this upcoming meeting; an organizer only with a registration of their own (legacy `isRegisteredAttendee`). */
   protected readonly canRemove: Signal<boolean> = this.initCanRemove();
@@ -137,6 +145,14 @@ export class MeetingHomeActionsComponent {
   protected cancelOccurrence(): void {
     const occurrence = this.cancellableOccurrence();
     if (occurrence) this.deleteService.cancelOccurrence(this.row(), occurrence);
+  }
+
+  protected messageGuests(): void {
+    this.messageDialogs.openMessage(this.messageDialogData());
+  }
+
+  protected resendInvites(): void {
+    this.messageDialogs.openResend(this.messageDialogData());
   }
 
   protected refreshInvitation(): void {
@@ -279,5 +295,10 @@ export class MeetingHomeActionsComponent {
 
   private showError(message: string, description: string): void {
     this.toast.show({ variant: 'error', position: 'bottom-center', message, description });
+  }
+
+  private messageDialogData(): MeetingMessageDialogData {
+    const row = this.row();
+    return { meeting: row.meeting, occurrence: row.occurrence, row, origin: 'page', selectedRegistrantUids: [] };
   }
 }

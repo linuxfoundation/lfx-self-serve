@@ -139,6 +139,36 @@ Select the **×** next to the guest to remove them from the list. On a phone, op
 - When you're creating a meeting, the guest is simply taken off the list. To invite them again, add them again.
 - When you're editing a saved meeting, the removal takes effect when you save. Until then, an **Undo** notice appears above the list, so you can bring them back.
 
+## Message guests and resend invites in the redesigned Meetings view (preview)
+
+The redesigned Meetings view is in preview and isn't available to everyone yet. If you see it, organizers of an upcoming meeting can email its guests and resend invitations to many guests at once. Neither option appears for past meetings or for a cancelled date.
+
+Open them from:
+
+- the **⋯** menu on a meeting in the list (**Message guests** and **Resend Invites**);
+- the **⋯** menu at the top of the meeting's details;
+- the **Guests** tab of the meeting's details, in the **⋯** menu next to **Filters**, which also holds **Add Guests** and **Add myself**.
+
+Each opens in a dialog about the date you opened it from: for a recurring meeting, open it from that date's row or details.
+
+### Choose who gets it
+
+The **To** field (**Send to** in **Resend Invites**) shows who gets the email and how many people that is. Select it to choose **All guests**, or tick any mix of guests **By response** (**Accepted**, **Maybe**, **Awaiting**, **Declined**) and **By committee**. Everyone in any of the groups you tick gets one email, even if they belong to several groups. Guests without an email address are skipped, and the dialog tells you how many.
+
+To pick people yourself, tick the box next to each guest in the **Guests** tab, or the box left of the search to pick every guest that matches your search and filters. A bar at the bottom of the list shows how many you picked. **Message** opens **Message guests** with **Selected guests** already chosen. **Resend Invites** resends their original invitation straight away, with no dialog. The **×** clears your picks, as does changing the search, the filters or the date.
+
+### Send a message
+
+**Message guests** shows who it's from (your name via LFX, with a link guests can use to contact you at your email address; replying to the email itself does not reach you yet), a **Subject** filled in with the meeting title and date, and the **Message**. Every message also carries the meeting title, date and time, and a **Join meeting** button under your text. The email shows the time in the meeting's time zone and in UTC.
+
+**Send to N People** is available once you've written a message. It sends straight away, each guest getting their own email, and can't be undone. **Cancel** closes the dialog.
+
+A message tells you how many guests it reached. If some emails couldn't be sent, it names up to three of those guests. If you close the dialog with a draft, you're asked whether to discard it.
+
+### Resend invitations in bulk
+
+**Resend Invites** starts with all guests. Change who gets it with the **Send to** field, then select **Resend to N People** to send them the original invitation again. You can't add a note to it.
+
 ## Recurring meetings
 
 For a recurring meeting, guests are invited to **All occurrences** by default.
