@@ -88,11 +88,12 @@ vi.mock('@lfx-one/shared/utils', async () => {
   // a stub. Deep importActual avoids the barrel's @angular/common/http graph (compiler shim above).
   const { compareVotesByRecency, compareVotesBySort, isVoteClosingSoon, isVoteSort, computeResultPercentage, partitionVoteSummaryRecipients } =
     await vi.importActual<typeof import('@lfx-one/shared/utils/vote.utils')>('@lfx-one/shared/utils/vote.utils');
-  const { countVotesByStatus, matchesVotePollTypeFilter, normalizePollStatus, normalizeVotePollType, sortCommentResponsesByText } =
+  const { buildVoteGroupFilterClauses, countVotesByStatus, matchesVotePollTypeFilter, normalizePollStatus, normalizeVotePollType, sortCommentResponsesByText } =
     await vi.importActual<typeof import('@lfx-one/shared/utils/poll.utils')>('@lfx-one/shared/utils/poll.utils');
   const { maskIdentifierForLogs } = await vi.importActual<typeof import('@lfx-one/shared/utils/email.utils')>('@lfx-one/shared/utils/email.utils');
   const { escapeHtml } = await vi.importActual<typeof import('@lfx-one/shared/utils/html-utils')>('@lfx-one/shared/utils/html-utils');
   return {
+    buildVoteGroupFilterClauses,
     computeIsFoundation,
     compareVotesByRecency,
     compareVotesBySort,
@@ -1393,7 +1394,7 @@ describe('VoteService', () => {
         .mockResolvedValueOnce({
           resources: [{ data: { ...indexRow, vote_uid: 'legacy-ended', status: 'ENDED' } }, { data: { ...indexRow, vote_uid: 'ended', status: 'ended' } }],
         });
-      expect(await service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, 'Steering', 'Synthetic Board')).toEqual({
+      expect(await service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, 'Steering', ['Synthetic Board'])).toEqual({
         all: 5,
         active: 1,
         disabled: 1,
@@ -1417,6 +1418,136 @@ describe('VoteService', () => {
       });
       proxyRequest.mockResolvedValueOnce({ resources: [{ data: indexRow }], page_token: 'next' }).mockRejectedValueOnce(new Error('later page failed'));
       await expect(service.getVoteStatusCounts(req, 'project:synthetic')).rejects.toThrow('later page failed');
+    });
+
+    it('sends several groups as filters_or and one group as the unchanged filters clause (#6971)', async () => {
+      drainPages();
+      proxyRequest.mockResolvedValue({ resources: [{ data: { ...indexRow, committee_name: 'Synthetic Board' } }] });
+      try {
+        expect(await service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, undefined, ['Synthetic Board', ' Synthetic: TSC', 'Synthetic Board'])).toEqual({
+          all: 1,
+          active: 1,
+          disabled: 0,
+          ended: 0,
+        });
+        expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          parent: `project:${PROJECT_UID}`,
+          filters_or: ['committee_name:Synthetic Board', 'committee_name:Synthetic: TSC'],
+          type: 'vote',
+          page_size: 1000,
+        });
+        await service.getVoteStatusCounts(req, `project:${PROJECT_UID}`, undefined, ['Synthetic Board', 'Synthetic Board ']);
+        expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          parent: `project:${PROJECT_UID}`,
+          filters: ['committee_name:Synthetic Board'],
+          type: 'vote',
+          page_size: 1000,
+        });
+      } finally {
+        proxyRequest.mockReset();
+        fetchAllQueryResources.mockReset();
+      }
+    });
+
+    it('forwards multi-group filters_or on the list and both count paths, stripping only local status clauses (#6971)', async () => {
+      drainPages();
+      const filtersOr = ['committee_name:Synthetic Board', 'committee_name:Synthetic TSC'];
+      proxyRequest.mockResolvedValue({ resources: [{ data: { ...indexRow, committee_name: 'Synthetic TSC' } }], count: 9 });
+      try {
+        const parent = `project:${PROJECT_UID}`;
+        const list = await service.getVotes(req, { parent, filters_or: filtersOr, filters: 'status:active', page_size: '10' }, { includeProject: false });
+        expect(list.data).toHaveLength(1);
+        expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          parent,
+          filters_or: filtersOr,
+          type: 'vote',
+          page_size: 1000,
+        });
+        expect(await service.getVotesCount(req, { parent, filters_or: filtersOr, filters: ['status:active'] })).toBe(1);
+        expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          parent,
+          filters_or: filtersOr,
+          type: 'vote',
+          page_size: 1000,
+        });
+        expect(await service.getVotesCount(req, { parent, filters_or: filtersOr })).toBe(9);
+        expect(proxyRequest).toHaveBeenLastCalledWith(req, 'LFX_V2_SERVICE', '/query/resources/count', 'GET', { parent, filters_or: filtersOr, type: 'vote' });
+      } finally {
+        proxyRequest.mockReset();
+        fetchAllQueryResources.mockReset();
+      }
+    });
+
+    it('keeps each multi-group tab count equal to its list total with search and Voting Type combined (#6971)', async () => {
+      drainPages();
+      const row = (uid: string, committee: string, status: string, extra: Record<string, unknown> = {}) => ({
+        ...indexRow,
+        vote_uid: uid,
+        name: 'Steering Election',
+        committee_name: committee,
+        status,
+        ...extra,
+      });
+      const indexed = [
+        row('board-active', 'Synthetic Board', 'active'),
+        row('tsc-active-legacy', 'Synthetic TSC', 'AcTiVe'),
+        row('tsc-ended', 'Synthetic TSC', 'ended'),
+        row('board-draft', 'Synthetic Board', 'disabled'),
+        row('board-irv', 'Synthetic Board', 'active', { poll_type: PollType.INSTANT_RUNOFF_VOTE }),
+        row('wg-active', 'Synthetic WG', 'active'),
+        row('board-budget', 'Synthetic Board', 'active', { name: 'Budget' }),
+      ];
+      // Upstream semantics: `filters` AND, `filters_or` OR-group ANDed with the rest (query-service template.go).
+      const matchesClause = (data: Record<string, unknown>, clause: string) => {
+        const separator = clause.indexOf(':');
+        return data[clause.slice(0, separator)] === clause.slice(separator + 1);
+      };
+      proxyRequest.mockImplementation(async (_req: Request, _service: string, path: string, _method: string, params: Record<string, unknown>) => {
+        const all = [params['filters']].flat().filter((clause): clause is string => typeof clause === 'string');
+        const any = [params['filters_or']].flat().filter((clause): clause is string => typeof clause === 'string');
+        const matches = indexed.filter(
+          (data) =>
+            params['parent'] === `project:${data.project_uid}` &&
+            (typeof params['name'] !== 'string' || data.name.includes(params['name'])) &&
+            all.every((clause) => matchesClause(data, clause)) &&
+            (any.length === 0 || any.some((clause) => matchesClause(data, clause)))
+        );
+        return path === '/query/resources/count' ? { count: matches.length } : { resources: matches.map((data) => ({ data })) };
+      });
+      try {
+        const parent = `project:${PROJECT_UID}`;
+        const groups = ['Synthetic Board', 'Synthetic TSC'];
+        const scope = { parent, name: 'Steering', filters_or: groups.map((group) => `committee_name:${group}`) };
+        const counts = await service.getVoteStatusCounts(req, parent, 'Steering', groups, PollType.GENERIC);
+        expect(counts).toEqual({ all: 4, active: 2, disabled: 1, ended: 1 });
+        for (const status of ['active', 'disabled', 'ended'] as const) {
+          const query = { ...scope, filters: [`status:${status}`, `poll_type:${PollType.GENERIC}`] };
+          expect(await service.getVotesCount(req, query)).toBe(counts[status]);
+          const page = await service.getVotes(req, { ...query, page_size: '10' }, { includeProject: false });
+          expect(page.data).toHaveLength(counts[status]);
+        }
+      } finally {
+        proxyRequest.mockReset();
+        fetchAllQueryResources.mockReset();
+      }
+    });
+
+    it.each([
+      Object.fromEntries(Array.from({ length: 21 }, (_, i) => [String(i), `committee_name:Synthetic Group ${i}`])),
+      [],
+      ['committee_name:Synthetic Board', ' '],
+      ['committee_name:'],
+      ['committee_name: '],
+      [':Synthetic Board'],
+      ['Synthetic Board'],
+      ['committee_name:Synthetic Board', 5],
+      5,
+    ])('rejects a malformed filters_or before any upstream call (#6971): %j', async (filtersOr) => {
+      const query = { parent: `project:${PROJECT_UID}`, filters_or: filtersOr };
+      await expect(service.getVotes(req, query, { includeProject: false })).rejects.toThrow(ServiceValidationError);
+      await expect(service.getVotesCount(req, query)).rejects.toThrow(ServiceValidationError);
+      expect(proxyRequest).not.toHaveBeenCalled();
+      expect(fetchAllQueryResources).not.toHaveBeenCalled();
     });
 
     it('filters before sorting/slicing and returns a full closing count from the same snapshot', async () => {
@@ -1518,7 +1649,7 @@ describe('VoteService', () => {
         expect(closingTail.page_token).toBeUndefined();
         // Every status tab's count matches that tab's normalized list total (#3687), including the
         // mixed-case `ENDED` row an exact upstream `status:ended` match would drop.
-        const statusCounts = await service.getVoteStatusCounts(req, query.parent, query.name, 'Synthetic Board');
+        const statusCounts = await service.getVoteStatusCounts(req, query.parent, query.name, ['Synthetic Board']);
         expect(statusCounts).toEqual({ all: 6, active: 3, disabled: 1, ended: 2 });
         for (const [status, expectedUids] of [
           ['ended', ['ended', 'legacy-ended']],

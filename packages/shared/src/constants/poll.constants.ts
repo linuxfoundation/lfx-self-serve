@@ -34,6 +34,14 @@ export const VOTE_LABEL = {
 export const VOTES_PAGE_WALK_LIMIT = 10;
 
 /**
+ * Most distinct groups one votes list, count or status-counts request may filter by (#6971)
+ * @description Express parses query strings with `qs`, whose default `arrayLimit` is 20: up to 20
+ * repeated `group` (or `filters_or`) keys parse to an array, but a 21st turns the value into an
+ * index-keyed object. Capping at 20 makes that silent shape change a clear 400 instead of a wrong scope.
+ */
+export const VOTE_GROUP_FILTER_MAX = 20;
+
+/**
  * Poll status display labels
  * @description Human-readable labels for poll statuses
  */

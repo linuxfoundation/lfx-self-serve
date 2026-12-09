@@ -111,15 +111,29 @@ False/omitted flags preserve the ordinary response shape. Summary and list both 
 
 `GET /api/votes/status-counts` returns `{ all, active, disabled, ended }` for the votes table's
 status tabs (#3687). It accepts exactly one nonempty `parent=project:<uid>`, plus an optional
-nonempty `name` search, an optional nonempty `group` committee name, and an optional
-`poll_type` that must be exactly one known `PollType` value (#6361). Other keys, repeated values
-and unknown or differently cased voting types are rejected, and accepted name/group values are
-trimmed. Unlike the summary, search and Voting Type apply here, because each tab count must equal
-its tab's list total. One caller-authorized scan (`failOnPartial: true`) forwards `name` and
-`committee_name:<group>` upstream, applies the shared `matchesVotePollTypeFilter` locally, then
+nonempty `name` search, one or more `group` committee names, and an optional `poll_type` that
+must be exactly one known `PollType` value (#6361). `group` may repeat up to
+`VOTE_GROUP_FILTER_MAX` (20) times (#6971): Express's `qs` parser turns a 21st repeated key into an
+index-keyed object, so the BFF caps there and returns a 400 rather than scoping wrongly. Other keys,
+repeated values of any other key, a blank or non-string `group`, more than 20 distinct groups and
+unknown or differently cased voting types are rejected; accepted name/group values are trimmed and
+duplicate groups collapse. Unlike the summary, search and Voting Type apply here, because each tab
+count must equal its tab's list total. One caller-authorized scan (`failOnPartial: true`) forwards
+`name` and the shared `buildVoteGroupFilterClauses` output upstream (one group:
+`filters=committee_name:<group>`, byte-identical to the single-group request; two or more:
+`filters_or=committee_name:<group>` per group, which the query service ORs together and ANDs with
+the rest), applies the shared `matchesVotePollTypeFilter` locally, then
 buckets rows with the shared `countVotesByStatus`. `all` counts every row, including statuses that are
 unrecognized after normalization; those rows fall into no per-status bucket. Status, quick
 filters, and pagination never affect these counts.
+
+`GET /api/votes` and `GET /api/votes/count` narrow to several groups with the same clauses: one
+repeated `filters_or=committee_name:<group>` per group, which the BFF already forwards upstream
+verbatim, so a multi-group list total and its tab count come from the same query-service OR group.
+Recognized `status:`/`poll_type:` clauses are still stripped from `filters` and matched locally.
+Before any upstream call both endpoints require `filters_or` to be one clause or a list of nonblank
+`field:value` clauses; an object (21+ repeated keys), a non-string entry or a blank field or value
+is a 400, never an `[object Object]` upstream term.
 
 Any `filters=status:<x>` clause whose value normalizes to a known `PollStatus` (`active`,
 `disabled`, `ended`) is evaluated locally with normalized status for both `GET /api/votes` and

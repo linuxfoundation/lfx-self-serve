@@ -64,7 +64,10 @@ vi.mock('../services/vote.service', () => ({
 }));
 vi.mock('../helpers/vote-write-access.helper', () => ({ assertVoteWrite, hasVoteWrite }));
 vi.mock('../services/logger.service', () => ({ logger: { startOperation: vi.fn(), success, sanitize: vi.fn((value: unknown) => value) } }));
-vi.mock('@lfx-one/shared/utils', () => ({ codePointLength: (value: string) => [...value].length }));
+vi.mock('@lfx-one/shared/utils', async () => {
+  const { normalizeVoteGroupNames } = await vi.importActual<typeof import('@lfx-one/shared/utils/poll.utils')>('@lfx-one/shared/utils/poll.utils');
+  return { codePointLength: (value: string) => [...value].length, normalizeVoteGroupNames };
+});
 
 import { VOTE_VOTERS_DRAFT } from '@lfx-one/shared/constants';
 import { VoteVoterStatus } from '@lfx-one/shared/enums';
@@ -172,8 +175,14 @@ describe('VoteController management reads', () => {
     { parent: 'project:a', name: ' ' },
     { parent: 'project:a', name: ['A'] },
     { parent: 'project:a', group: '' },
-    { parent: 'project:a', group: ['A'] },
+    { parent: 'project:a', group: [] },
+    { parent: 'project:a', group: ['A', ' '] },
+    { parent: 'project:a', group: ['A', ''] },
+    { parent: 'project:a', group: ['A', { name: 'B' }] },
     { parent: 'project:a', group: { name: 'A' } },
+    // Express (qs arrayLimit 20) parses 21 repeated `group` keys as an index-keyed object (#6971).
+    { parent: 'project:a', group: Object.fromEntries(Array.from({ length: 21 }, (_, i) => [String(i), `Synthetic Group ${i}`])) },
+    { parent: 'project:a', group: Array.from({ length: 21 }, (_, i) => `Synthetic Group ${i}`) },
     { parent: 'project:a', poll_type: '' },
     { parent: 'project:a', poll_type: 'approval' },
     { parent: 'project:a', poll_type: 'GENERIC' },
@@ -198,8 +207,23 @@ describe('VoteController management reads', () => {
     getVoteStatusCounts.mockResolvedValue(counts);
     const req = request({ parent: 'project:synthetic', ...(name && { name }), ...(group && { group }), ...(pollType && { poll_type: pollType }) });
     await controller.getVoteStatusCounts(req, res, next);
-    expect(getVoteStatusCounts).toHaveBeenCalledWith(req, 'project:synthetic', name?.trim(), group?.trim(), pollType);
+    expect(getVoteStatusCounts).toHaveBeenCalledWith(req, 'project:synthetic', name?.trim(), group ? [group.trim()] : [], pollType);
     expect(json).toHaveBeenCalledWith(counts);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  const twentyGroups = Array.from({ length: 20 }, (_, i) => `Synthetic Group ${i}`);
+  it.each([
+    { group: ['Synthetic Board'], groups: ['Synthetic Board'] },
+    { group: ['Synthetic Board', 'Synthetic TSC'], groups: ['Synthetic Board', 'Synthetic TSC'] },
+    { group: [' Synthetic Board', 'Synthetic Board ', 'Synthetic TSC'], groups: ['Synthetic Board', 'Synthetic TSC'] },
+    { group: ['Synthetic: Board', 'Synthetic TSC'], groups: ['Synthetic: Board', 'Synthetic TSC'] },
+    { group: twentyGroups, groups: twentyGroups },
+  ])('forwards one or several trimmed, de-duplicated groups (#6971): %j', async ({ group, groups }) => {
+    getVoteStatusCounts.mockResolvedValue({ all: 0, active: 0, disabled: 0, ended: 0 });
+    const req = request({ parent: 'project:synthetic', group });
+    await controller.getVoteStatusCounts(req, res, next);
+    expect(getVoteStatusCounts).toHaveBeenCalledWith(req, 'project:synthetic', undefined, groups, undefined);
     expect(next).not.toHaveBeenCalled();
   });
 
