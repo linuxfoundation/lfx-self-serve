@@ -59,9 +59,9 @@ export interface MeetingMessageFailedRecipient {
 
 /**
  * Response of `POST /api/meetings/:uid/messages`.
- * @description Counts distinct email addresses: `total` = `sent` + `failed` + `uncertain` + `skipped`.
+ * @description Counts distinct email addresses: `total` = `sent` + `failed` + `uncertain` + `filtered` + `skipped`.
  * `failed` is confirmed not sent; `uncertain` may or may not have been sent (do not blindly retry);
- * `skipped` is guests without an email address.
+ * `filtered` was accepted by the email service but not sent; `skipped` is guests without an email address.
  */
 export interface SendMeetingMessageResponse {
   /** Distinct recipients the message was addressed to, including skipped guests */
