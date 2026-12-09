@@ -1,7 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CAMPAIGN_DAY_MS, CAMPAIGN_ISO_DATE_REGEX, LINKEDIN_MIN_DAILY_BUDGET_USD, LINKEDIN_MIN_LIFETIME_BUDGET_USD } from '../constants/campaign.constants';
+import {
+  CAMPAIGN_DAY_MS,
+  CAMPAIGN_ISO_DATE_REGEX,
+  LINKEDIN_MIN_DAILY_BUDGET_USD,
+  LINKEDIN_MIN_LIFETIME_BUDGET_USD,
+  LINKEDIN_START_TIME_BUFFER_MS,
+} from '../constants/campaign.constants';
 import type { LinkedInBudgetPlan, LinkedInBudgetPlanInput } from '../interfaces/campaign.interface';
 import { roundUsdToCentsLikeGo } from './campaign-linkedin.utils';
 
@@ -9,9 +15,6 @@ import { roundUsdToCentsLikeGo } from './campaign-linkedin.utils';
  * The LinkedIn budget over its flight (#6880): the per-day figure under the budget box, and LinkedIn's minimum, which
  * holds Create rather than leaving it to campaign-service's refusal. One place for the rules, tested as table rows.
  */
-
-/** How long campaign-service puts a start that has already begun into the future (`startTimeBuffer`, 10 minutes). */
-const LINKEDIN_START_BUFFER_MS = 10 * 60 * 1000;
 
 /**
  * The days of a LinkedIn flight, counted as campaign-service's `linkedin.ValidateFixedScheduleLifetimeDates` counts them
@@ -24,7 +27,7 @@ export function linkedInFlightDays(startDate: string, endDate: string, nowMs: nu
   const parsedStart = Date.parse(`${startDate}T00:00:00Z`);
   const parsedEnd = Date.parse(`${endDate}T00:00:00Z`);
   if (Number.isNaN(parsedStart) || Number.isNaN(parsedEnd)) return null;
-  const startMs = parsedStart <= nowMs ? nowMs + LINKEDIN_START_BUFFER_MS : parsedStart;
+  const startMs = parsedStart <= nowMs ? nowMs + LINKEDIN_START_TIME_BUFFER_MS : parsedStart;
   const endMs = parsedEnd + CAMPAIGN_DAY_MS - 1;
   if (endMs <= startMs) return null;
   const utcDay = (ms: number): number => Math.floor(ms / CAMPAIGN_DAY_MS);

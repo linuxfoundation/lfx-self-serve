@@ -4051,6 +4051,13 @@ export const LINKEDIN_MIN_DAILY_BUDGET_USD = 10;
 export const LINKEDIN_MIN_LIFETIME_BUDGET_USD = 100;
 
 /**
+ * How far campaign-service moves a LinkedIn start that has already begun into the future (`startTimeBuffer` in
+ * lfx-v2-campaign-service `internal/platform/linkedin/config.go`), which decides the first day of the flight its
+ * budget floor counts (#6880).
+ */
+export const LINKEDIN_START_TIME_BUFFER_MS = 10 * 60 * 1000;
+
+/**
  * The officially assigned ISO 3166-1 alpha-2 codes, derived from `COUNTRIES`.
  *
  * A Set rather than a repeated `.some()` scan: `normalizeGeoTargets` runs per code per keystroke
