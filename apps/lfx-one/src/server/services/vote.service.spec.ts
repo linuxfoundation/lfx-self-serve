@@ -2299,9 +2299,47 @@ describe('VoteService', () => {
       await expect(service.getMyVotes(req)).resolves.toEqual({ votes: [], complete: true });
     });
 
+    it.each([true, false])('classifies awaiting responses only after a complete response scan (complete: %s)', async (scanComplete) => {
+      const actual = await vi.importActual<typeof import('../helpers/query-service.helper')>('../helpers/query-service.helper');
+      fetchAllQueryResources.mockImplementationOnce(actual.fetchAllQueryResources);
+      const submittedUid = 'submitted-vote';
+      proxyRequest.mockImplementation((_req: Request, _service: string, path: string, _method: string, params?: Record<string, unknown>) => {
+        if (path !== '/query/resources') {
+          const uid = path.endsWith(submittedUid) ? submittedUid : MY_VOTE_UID;
+          return Promise.resolve({ ...detailVote, uid });
+        }
+        if (params?.['page_token']) {
+          if (!scanComplete) return Promise.reject(Object.assign(new Error('Temporary query failure'), { statusCode: 503 }));
+          return Promise.resolve({ resources: [] });
+        }
+        return Promise.resolve({
+          resources: [
+            { data: { vote_uid: MY_VOTE_UID, username: 'spec-user', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE } },
+            { data: { poll_id: MY_VOTE_UID, username: 'spec-user', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE_BUT_POLL_ENDED } },
+            { data: { vote_uid: submittedUid, username: 'spec-user', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE } },
+            { data: { poll_id: submittedUid, username: 'spec-user', vote_status: IndexedVoteResponseStatus.RESPONDED } },
+          ],
+          page_token: 'cursor-2',
+        });
+      });
+      getProjectsByIds.mockResolvedValue(new Map());
+
+      const result = await service.getMyVotes(req);
+
+      expect(result.complete).toBe(scanComplete);
+      expect(result.votes).toHaveLength(2);
+      expect(result.votes.find((vote) => vote.uid === submittedUid)?.response_status).toBe(VoteResponseStatus.RESPONDED);
+      const awaitingVote = result.votes.find((vote) => vote.uid === MY_VOTE_UID)!;
+      if (scanComplete) {
+        expect(awaitingVote.response_status).toBe(VoteResponseStatus.AWAITING_RESPONSE);
+      } else {
+        expect(awaitingVote).not.toHaveProperty('response_status');
+      }
+    });
+
     it.each([401, 429, 500, 503, null])('keeps successful details but marks skipped detail reads incomplete: %s', async (statusCode) => {
       fetchAllQueryResources.mockResolvedValue([
-        { vote_uid: MY_VOTE_UID, username: 'spec-user' },
+        { vote_uid: MY_VOTE_UID, username: 'spec-user', vote_status: IndexedVoteResponseStatus.AWAITING_RESPONSE },
         { vote_uid: 'unavailable-vote', username: 'spec-user' },
       ]);
       proxyRequest.mockImplementation((_req: Request, _service: string, path: string) => {
@@ -2314,7 +2352,7 @@ describe('VoteService', () => {
       const result = await service.getMyVotes(req);
 
       expect(result.complete).toBe(false);
-      expect(result.votes).toEqual([expect.objectContaining({ uid: MY_VOTE_UID })]);
+      expect(result.votes).toEqual([expect.objectContaining({ uid: MY_VOTE_UID, response_status: VoteResponseStatus.AWAITING_RESPONSE })]);
     });
 
     it.each([

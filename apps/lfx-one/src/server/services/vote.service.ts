@@ -1174,13 +1174,14 @@ export class VoteService {
    * Queries vote_response records by user_email and username using filters_or.
    */
   public async getMyVotes(req: Request): Promise<MyVotesResponse> {
-    let complete = true;
+    let responsesComplete = true;
     // Keep usable rows after a later-page failure, but never present them as exact counts.
     const responses = await fetchCurrentUserVoteResponses(req, this.microserviceProxy, {
       onPartial: () => {
-        complete = false;
+        responsesComplete = false;
       },
     });
+    let complete = responsesComplete;
     const eligibleResponses = responses.filter((response) => !response.voter_removed);
 
     // Parent-vote keying mirrors fetchPendingVotes via the shared getParentVoteId rule (GH #2985):
@@ -1193,6 +1194,8 @@ export class VoteService {
       const id = getParentVoteId(r);
       if (!id || responseStatusByVote.get(id) === VoteResponseStatus.RESPONDED) continue;
       const status = this.toMyVoteResponseStatus(r);
+      // An unread page may contain a submitted duplicate; only positive submission evidence survives a partial scan.
+      if (!responsesComplete && status === VoteResponseStatus.AWAITING_RESPONSE) continue;
       if (status) responseStatusByVote.set(id, status);
     }
 
