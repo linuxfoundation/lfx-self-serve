@@ -1075,3 +1075,31 @@ export const ORG_CLA_ONLY_ORGS_MAX = 25;
  * is safe: the BFF refuses every non-CLA page's data to a CLA-only caller regardless.
  */
 export const ORG_CLA_ONLY_GRANTS_WAIT_MS = 10_000;
+
+/**
+ * Error codes the Project Lens EasyCLA routes (`/api/projects/:projectUid/easycla`, #6709) answer with,
+ * so the M4 screens can branch on a code rather than on a status or upstream text.
+ */
+export const PROJECT_CLA_ERROR_CODES = {
+  /** The project has no usable Salesforce ID, so EasyCLA cannot be asked about it. */
+  projectUnavailable: 'EASYCLA_PROJECT_UNAVAILABLE',
+  /** The CLA Group in the path does not belong to the project in the path. */
+  claGroupNotInProject: 'EASYCLA_CLA_GROUP_NOT_IN_PROJECT',
+  /** EasyCLA or the gateway refused the signed-in user. */
+  forbidden: 'EASYCLA_FORBIDDEN',
+  notFound: 'EASYCLA_NOT_FOUND',
+  /** EasyCLA rejected the request itself; its own message is relayed. */
+  rejected: 'EASYCLA_REJECTED',
+  /** EasyCLA or the gateway failed, timed out, or answered with something unusable. */
+  unavailable: 'EASYCLA_UNAVAILABLE',
+} as const;
+
+export type ProjectClaErrorCode = (typeof PROJECT_CLA_ERROR_CODES)[keyof typeof PROJECT_CLA_ERROR_CODES];
+
+export const PROJECT_CLA_ERROR_MESSAGES = {
+  projectUnavailable: 'EasyCLA is not available for this project.',
+  claGroupNotInProject: 'This CLA Group is not part of this project.',
+  forbidden: "You don't have permission to do this in EasyCLA for this project.",
+  notFound: 'EasyCLA could not find what was requested.',
+  unavailable: 'EasyCLA is not responding right now. Please try again.',
+} as const;

@@ -736,3 +736,37 @@ export interface EasyClaEventList {
   ResultCount?: number;
   Events?: EasyClaEvent[];
 }
+
+/** One project of a CLA Group in `#/definitions/cla-group-project`. */
+export interface EasyClaGroupProject {
+  project_sfid?: string;
+  project_name?: string;
+  repositories_count?: number;
+}
+
+/**
+ * One row of `GET /v4/foundation/{foundationSFID}/cla-groups` (`cla-group-summary.yaml`). Every field is optional
+ * here because the producer marks several `x-omitempty`, and the mapper decides the defaults.
+ */
+export interface EasyClaGroupSummary {
+  foundationLevelCLA?: boolean;
+  cla_group_id?: string;
+  cla_group_name?: string;
+  cla_group_description?: string;
+  ccla_enabled?: boolean;
+  ccla_requires_icla?: boolean;
+  icla_enabled?: boolean;
+  template_id?: string;
+  foundation_sfid?: string;
+  foundation_name?: string;
+  repositories_count?: number;
+  total_signatures?: number;
+  setup_completion_pct?: number;
+  project_list?: EasyClaGroupProject[];
+  icla_pdf_url?: string;
+  ccla_pdf_url?: string;
+}
+
+export interface EasyClaGroupSummaryList {
+  list?: EasyClaGroupSummary[];
+}

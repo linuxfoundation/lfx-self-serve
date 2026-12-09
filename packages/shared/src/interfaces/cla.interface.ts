@@ -1493,3 +1493,39 @@ export interface AccountSignDialogStep<C = unknown, R = unknown> {
   config: C;
   ref: R;
 }
+
+/** A project enrolled in a CLA Group, as the Project Lens EasyCLA routes return it (#6709). */
+export interface ProjectClaGroupProject {
+  projectSfid: string;
+  projectName: string;
+  repositoriesCount: number;
+}
+
+/**
+ * A CLA Group of a project, as the Project Lens EasyCLA routes return it (#6709).
+ *
+ * Carries no template PDF addresses: downloads are limited to LF staff in the lens, and the task that adds them
+ * owns that check.
+ */
+export interface ProjectClaGroup {
+  claGroupId: string;
+  claGroupName: string;
+  claGroupDescription: string;
+  foundationLevelCla: boolean;
+  foundationSfid: string;
+  foundationName: string;
+  iclaEnabled: boolean;
+  cclaEnabled: boolean;
+  cclaRequiresIcla: boolean;
+  templateId: string;
+  repositoriesCount: number;
+  totalSignatures: number;
+  setupCompletionPct: number;
+  projects: ProjectClaGroupProject[];
+}
+
+/** Response of `GET /api/projects/:projectUid/easycla/cla-groups`. `projectUid` echoes the path parameter. */
+export interface ProjectClaGroupList {
+  projectUid: string;
+  claGroups: ProjectClaGroup[];
+}
