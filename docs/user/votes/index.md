@@ -54,6 +54,8 @@ Each status tab opens with its own order: **Active** and **All** use **Closing s
 
 On the Project and Foundation dashboards, the order applies to every matching vote, not just the visible page. In **Me**, it orders your returned personal feed. A group's **Votes** tab orders only its loaded feed of up to 100 votes, so choosing an order doesn't bring in votes outside that feed. Sorting doesn't change which votes you can see or what you can do with them.
 
+During an update, if a Project or Foundation dashboard reaches an older server that does not support **Recently closed** yet, the list switches to **Closing latest** and returns to the first page. The Sort control shows that fallback order; you can choose **Recently closed** again after the update.
+
 ### Project and Foundation summaries
 
 Two summary cells appear above the status tabs:
