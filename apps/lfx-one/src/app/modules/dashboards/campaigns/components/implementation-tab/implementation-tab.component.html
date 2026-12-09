@@ -4370,8 +4370,15 @@
               [documentChosen]="linkedInDocumentSelected()"
               [targetCostOffered]="linkedInTargetCostFieldShown()"
               [draft]="linkedInObjectiveDraft()"
+              [readRules]="linkedInEventBrief()"
               (draftChange)="onLinkedInObjectiveDraftChange($event)"
+              (conversionsStateChange)="onLinkedInConversionRules($event)"
               data-testid="implementation-linkedin-objective" />
+          }
+
+          <!-- An event campaign about to go out optimizing for clicks, and why (#6881): no conversion rule, or conversions off. -->
+          @if (linkedInEventClicksNote(); as note) {
+            <lfx-ui-note class="mb-4" variant="warning" size="small" data-testid="implementation-linkedin-event-clicks-note">{{ note }}</lfx-ui-note>
           }
 
           <!-- Delivery options (campaign-service#667), offered on an explicit yes, and kept on screen while one that is on
