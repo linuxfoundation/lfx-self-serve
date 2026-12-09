@@ -195,6 +195,45 @@ describe('VotesDashboardComponent personal summary', () => {
         expect(rows()).toEqual(['ended-first-page']);
       }
     );
+
+    it.each([
+      { tab: 'all', sort: VoteSort.CLOSING_SOONEST, filters: undefined },
+      { tab: PollStatus.ACTIVE, sort: VoteSort.CLOSING_SOONEST, filters: ['status:active'] },
+      { tab: PollStatus.DISABLED, sort: VoteSort.CREATED_NEWEST, filters: ['status:disabled'] },
+    ])(`ignores a pending ${lens} Ended rejection after switching to $tab`, async ({ tab, sort, filters }) => {
+      await management(lens);
+      table['onStatusTabChange'](PollStatus.ENDED);
+      await settle();
+      const list = vi.mocked(TestBed.inject(VoteService).getVotesByProjectPaginated);
+      const pending = new Subject<{ data: Vote[] }>();
+      list.mockClear();
+      list.mockReturnValueOnce(pending.asObservable());
+      dashboard['onPageChange']({ first: 10, rows: 10 });
+      await settle();
+      expect(list).toHaveBeenCalledOnce();
+      const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce').mockResolvedValue();
+
+      table['onStatusTabChange'](tab);
+      // Do not settle: the tab binding updates before the table emits its new filters.
+      pending.error(
+        new HttpErrorResponse({
+          status: 400,
+          error: { code: 'VALIDATION_ERROR', errors: [{ field: 'sort', code: 'FIELD_VALIDATION_ERROR' }] },
+        })
+      );
+
+      expect(dashboard['myVotesStatusTab']()).toBe(tab);
+      expect(dashboard['filters']().sort).toBe(VoteSort.RECENTLY_CLOSED);
+      expect(announce).not.toHaveBeenCalled();
+      await settle();
+      await settle();
+      expect(table['sort']()).toBe(sort);
+      expect(element('votes-sort-button')?.textContent).not.toContain('Closing latest');
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, filters, undefined, sort);
+      expect(rows()).toEqual(['first-page']);
+      expect(announce).not.toHaveBeenCalled();
+    });
   }
 
   it.each([

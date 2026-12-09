@@ -753,8 +753,8 @@ export class VotesDashboardComponent {
               return sortVotesBySort(votes, sort, cutoff ?? Date.now());
             }),
             catchError((error: unknown) => {
-              // A newer user selection may be synchronous while switchMap still holds the old request.
-              if (this.filters().sort !== filterState.sort) return EMPTY;
+              // Tab and sort selections are synchronous while switchMap may still hold the old request.
+              if (this.myVotesStatusTab() !== (filterState.status ?? 'all') || this.filters().sort !== filterState.sort) return EMPTY;
               // Mixed-version rollouts can route a new browser to a server without this sort.
               // Change the visible selection too; never label a deadline-sorted page Recently closed.
               if (
