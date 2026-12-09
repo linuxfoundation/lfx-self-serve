@@ -5094,6 +5094,32 @@
             </div>
           }
 
+          @if (metaInstagramDsaBlock(); as block) {
+            <div
+              role="alert"
+              class="mb-4 flex flex-col items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
+              [attr.data-testid]="'implementation-meta-instagram-dsa-block-' + block.kind">
+              <p>{{ block.message }}</p>
+              @if (block.kind === 'failed') {
+                <lfx-button
+                  label="Retry"
+                  size="small"
+                  severity="secondary"
+                  [outlined]="true"
+                  (onClick)="retryCreateCapabilities.emit()"
+                  data-testid="implementation-meta-instagram-dsa-block-retry" />
+              } @else if (block.kind === 'unsupported') {
+                <lfx-button
+                  label="Clear"
+                  size="small"
+                  severity="secondary"
+                  [text]="true"
+                  (onClick)="clearMetaInstagramDsa()"
+                  data-testid="implementation-meta-instagram-dsa-clear" />
+              }
+            </div>
+          }
+
           <!-- Ad set audience targeting (#5905), offered only on an explicit yes (`metaAudienceTargetingAvailable`,
                LFX_CUTOVER_CAMPAIGN_SERVICE_META_AUDIENCE_TARGETING); custom audiences only for global_marketing_ops. -->
           @if (metaAudienceTargetingAvailable()) {

@@ -780,6 +780,7 @@ import {
   metaImageUploadHoldsCreate,
   metaImageUploadStatusMessage,
   metaImageUrlWithheld,
+  metaInstagramDsaBlock,
   metaInstagramDsaFields,
   metaInstagramUserIdError,
   metaLeadFormDraftRefusal,
@@ -4734,6 +4735,20 @@ export class ImplementationTabComponent implements OnInit {
   });
 
   /**
+   * Why Create is held for a restored Instagram id or EU DSA disclosure this deployment has not confirmed it
+   * sends, or `null` (#6986): {@link metaAdOptionsBlock}'s states, on the same capability read.
+   */
+  protected readonly metaInstagramDsaBlock = computed<CampaignBiddingCapabilityBlock | null>(() =>
+    metaInstagramDsaBlock({
+      draft: this.metaInstagramDsaDraft(),
+      usesInstagram: this.metaUsesInstagram(),
+      enabled: this.metaInstagramDsaEnabled(),
+      createCapabilityRead: this.createCapabilityRead(),
+      briefId: this.briefPersistence().briefId,
+    })
+  );
+
+  /**
    * The three keys `submit` adds to `metaConfig`, or none. Off: nothing, so the create is exactly
    * the one before this shipped (and the create route refuses the keys). On: the Instagram id only
    * for an Instagram placement, and the disclosures only as a pair — `canSubmit` has already blocked
@@ -5295,6 +5310,7 @@ export class ImplementationTabComponent implements OnInit {
           hasPlacement: this.metaHasPlacement(),
           pixelValid: this.metaPixelValid(),
           instagramDsaInvalid: !!(this.metaInstagramUserIdError() || this.metaDsaBeneficiaryError() || this.metaDsaPayorError()),
+          instagramDsaBlock: this.metaInstagramDsaBlock()?.message ?? null,
           audienceTargetingBlock: this.metaAudienceTargetingBlock()?.message ?? null,
           audienceTargetingError: this.metaAudienceTargetingError(),
           detailedTargetingBlock: this.metaDetailedTargetingBlock()?.message ?? null,
@@ -7621,6 +7637,15 @@ export class ImplementationTabComponent implements OnInit {
   protected clearUnsupportedMetaAdOptions(): void {
     this.metaAdOptions.update((options) => metaAdOptionsWithoutUnsupported(options, this.metaAdOptionsEnabled()));
     this.emitDraft();
+  }
+
+  /**
+   * Empties what an `unsupported` {@link metaInstagramDsaBlock} names, whose fields are hidden: the disclosures, and the
+   * Instagram id only while an Instagram placement is on (the block does not count it otherwise).
+   */
+  protected clearMetaInstagramDsa(): void {
+    // An emitting patch, so `metaInstagramDsaDraft` follows and the draft is saved.
+    this.metaInstagramDsaForm.patchValue({ dsaBeneficiary: '', dsaPayor: '', ...(this.metaUsesInstagram() ? { instagramUserId: '' } : {}) });
   }
 
   /** Back to Meta's defaults: the way past an `unsupported` {@link metaAudienceTargetingBlock}, whose section is hidden. */

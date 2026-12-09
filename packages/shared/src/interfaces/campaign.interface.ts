@@ -3872,6 +3872,18 @@ export interface MetaInstagramDsaInput {
   dsaPayor: string;
 }
 
+/** The Instagram and EU DSA state `metaInstagramDsaBlock` (`campaign-meta-form.utils.ts`) reads, as plain values. */
+export interface MetaInstagramDsaBlockInput {
+  draft: MetaInstagramDsaInput;
+  /** Whether an Instagram placement is on: the Instagram id is sent only then, so only then can it be dropped. */
+  usesInstagram: boolean;
+  /** `CampaignListResult.metaInstagramDsaEnabled`: `null` while unanswered. */
+  enabled: boolean | null;
+  createCapabilityRead: CampaignCapabilityReadState;
+  /** The open brief's id, or `null` while the brief is unsaved. */
+  briefId: string | null;
+}
+
 /** The Meta copy a brief seeds the form with: its variants and its eligible recommended geos. */
 export interface MetaBriefSeed {
   variants: MetaAdVariant[];
@@ -3885,6 +3897,8 @@ export interface MetaCreateRefusalInput {
   pixelValid: boolean;
   /** Whether the Instagram id or either EU DSA disclosure has an error. */
   instagramDsaInvalid: boolean;
+  /** Why Create is held for an Instagram id or EU DSA disclosure the capability has not confirmed (`metaInstagramDsaBlock`). */
+  instagramDsaBlock: string | null;
   audienceTargetingBlock: string | null;
   audienceTargetingError: string | null;
   detailedTargetingBlock: string | null;
