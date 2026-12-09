@@ -49,6 +49,7 @@ import { createEventsRegisterHandler } from './routes/events-register.route';
 import formationPipelineRouter from './routes/formation-pipeline.route';
 import formationsRouter from './routes/formations.route';
 import projectApplicationsRouter from './routes/project-applications.route';
+import projectClasRouter from './routes/project-clas.route';
 import impersonationRouter from './routes/impersonation.route';
 import mailingListsRouter from './routes/mailing-lists.route';
 import meetingsRouter from './routes/meetings.route';
@@ -438,6 +439,7 @@ app.use('/api/changelog', changelogRouter);
 app.use('/api/newsletters', userNewslettersRouter);
 app.use('/api/projects/:projectUid/newsletters', newslettersRouter);
 app.use('/api/projects/:projectUid/newsletter-publications', newsletterPublicationsRouter);
+app.use('/api/projects/:projectUid/easycla', projectClasRouter);
 app.use('/api/invite', inviteRouter);
 // Akrites (formerly OSSPREY): LD-flag-controlled rollout for all authenticated LFX users (akritesEnabledGuard).
 // Not role-restricted — if per-role access is needed in future, add requireExecutiveDirector here.
