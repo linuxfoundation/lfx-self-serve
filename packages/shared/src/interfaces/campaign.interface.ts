@@ -149,12 +149,6 @@ export interface GoogleChannelCreateOutcome {
   started: boolean;
 }
 
-/** A Search campaign's keywords split by theme (#6872): those that name the event, and the rest. */
-export interface GoogleSearchKeywordGroups<T> {
-  event: T[];
-  topics: T[];
-}
-
 /** The split of the Google daily budget across the ticked channels, and why it can't be used, if it can't. */
 export interface GoogleChannelBudgetSplit {
   shares: GoogleChannelBudgetShare[];
@@ -6623,6 +6617,12 @@ export interface GoogleAdScheduleRowView {
  * the device (a `0` bid modifier, which stops the campaign serving there).
  */
 export type GoogleDeviceBidMode = 'default' | 'adjust' | 'exclude';
+
+/** A Search campaign's keywords split by theme (#6872): those that name the event, and the rest. */
+export interface GoogleSearchKeywordGroups<T> {
+  event: T[];
+  topics: T[];
+}
 
 /**
  * One responsive search ad on a Google Search campaign (#4991): its copy and its optional display

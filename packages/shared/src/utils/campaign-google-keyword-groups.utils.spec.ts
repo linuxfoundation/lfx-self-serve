@@ -21,14 +21,17 @@ describe('googleSearchEventNamePhrases', () => {
         ['ml', 'summit'],
       ],
     ],
+    ['Open Source Summit - Japan 2027', [['open', 'source', 'summit']]],
+    ['OSS NA 2027', []],
   ])('names %s by its parts, without year or place', (name, phrases) => {
     expect(googleSearchEventNamePhrases(name)).toEqual(phrases);
   });
 
-  it('gives nothing for a missing, non-string or place-only name', () => {
+  it('gives nothing for a missing, non-string, place-only or oversized name', () => {
     expect(googleSearchEventNamePhrases(undefined)).toEqual([]);
     expect(googleSearchEventNamePhrases(42)).toEqual([]);
     expect(googleSearchEventNamePhrases('Europe 2027')).toEqual([]);
+    expect(googleSearchEventNamePhrases('KubeCon '.repeat(40))).toEqual([]);
   });
 });
 
@@ -67,10 +70,11 @@ describe('googleSearchKeywordGroups', () => {
     expect(groups?.topics.map((keyword) => keyword.matchType)).toEqual(['Phrase']);
   });
 
-  it('keeps one group when either side would be empty or the name gives no phrase', () => {
+  it('keeps one group when either side would be empty, the name gives no phrase, or there are too many keywords', () => {
     expect(googleSearchKeywordGroups(['kubecon japan', 'kubecon tickets'], text, 'KubeCon Japan')).toBeNull();
     expect(googleSearchKeywordGroups(['kubernetes conference'], text, 'KubeCon Japan')).toBeNull();
     expect(googleSearchKeywordGroups([], text, 'KubeCon Japan')).toBeNull();
     expect(googleSearchKeywordGroups(['kubecon japan', 'kubernetes'], text, '')).toBeNull();
+    expect(googleSearchKeywordGroups(['kubecon', ...Array.from({ length: 1000 }, () => 'kubernetes')], text, 'KubeCon Japan')).toBeNull();
   });
 });
