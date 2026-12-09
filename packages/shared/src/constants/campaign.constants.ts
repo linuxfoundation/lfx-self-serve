@@ -437,6 +437,19 @@ export const CAMPAIGN_BUDGET_DEFAULTS = {
   displayBudgetPct: 30,
 } as const;
 
+/**
+ * Each platform's short name, as a sentence or a table row names it ("Not reported by LinkedIn", the budget across
+ * channels in #6869). Separate from the picker's labels ("LinkedIn Ads").
+ */
+export const CAMPAIGN_PLATFORM_SHORT_NAMES: Readonly<Record<CampaignPlatform, string>> = {
+  'google-ads': 'Google Ads',
+  'microsoft-ads': 'Microsoft Advertising',
+  'linkedin-ads': 'LinkedIn',
+  'meta-ads': 'Meta',
+  'reddit-ads': 'Reddit',
+  'twitter-ads': 'X',
+};
+
 export const VALID_CAMPAIGN_STATUSES: ReadonlySet<CampaignStatus> = new Set<CampaignStatus>(['enabled', 'paused', 'removed', 'limited', 'draft']);
 
 /**
