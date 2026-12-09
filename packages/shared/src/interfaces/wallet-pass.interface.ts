@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { CventAdmissionItem, CventAttendee, CventContact, CventEvent, CventReadResult, CventRegistrationType } from './event-registration.interface';
+
 /** An Accepted event registration, as the pass needs it. The confirmation number is the QR payload and nothing else goes in the QR. */
 export interface WalletPassRegistration {
   confirmationNumber: string;
@@ -86,4 +88,37 @@ export interface WalletPassSigningConfig {
 export interface WalletPassDrawerData {
   slug: string;
   eventName: string;
+}
+
+/**
+ * What the interim registration lookup reads from Cvent, declared structurally so a spec can replace it. `req` is the Express request, opaque here, for
+ * logging and credentials selection.
+ */
+export interface InterimCventReads {
+  events: {
+    getEvent(req: unknown, eventId: string): Promise<CventReadResult<CventEvent>>;
+    getAdmissionItems(req: unknown, eventId: string): Promise<CventReadResult<CventAdmissionItem[]>>;
+    getRegistrationTypes(req: unknown, eventId: string): Promise<CventReadResult<CventRegistrationType[]>>;
+  };
+  /** Contacts and attendees need the write pair (the read app has no scope for them); only GETs are issued. */
+  people: {
+    listContactsByEmail(req: unknown, email: string): Promise<CventReadResult<CventContact[]>>;
+    listContactsBySourceId(req: unknown, sourceId: string): Promise<CventReadResult<CventContact[]>>;
+    listAttendeesForContact(req: unknown, eventId: string, contactId: string): Promise<CventReadResult<CventAttendee[]>>;
+  };
+}
+
+/** The feature flags the interim lookup reads (server-side LaunchDarkly). */
+export interface InterimCventLookupFlags {
+  isFlagEnabled(req: unknown, flagKey: string, defaultValue?: boolean): Promise<boolean>;
+  getJsonFlag<T>(req: unknown, flagKey: string, defaultValue: T): Promise<T>;
+}
+
+export interface InterimCventLookupDeps extends Partial<InterimCventReads> {
+  flags?: InterimCventLookupFlags;
+}
+
+/** The one flag read the wallet pass availability rule needs; the server LaunchDarkly service satisfies it. */
+export interface WalletPassFlags {
+  isFlagEnabled(req: unknown, flagKey: string, defaultValue?: boolean): Promise<boolean>;
 }

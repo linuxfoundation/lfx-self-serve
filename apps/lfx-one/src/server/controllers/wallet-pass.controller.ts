@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 import { SHARE_KIT_SLUG_PATTERN } from '@lfx-one/shared/constants';
-import { MyPassResponse, RegistrationLookup, WalletPassRegistration } from '@lfx-one/shared/interfaces';
+import { MyPassResponse, RegistrationLookup, WalletPassFlags, WalletPassRegistration } from '@lfx-one/shared/interfaces';
 import { NextFunction, Request, Response } from 'express';
 
 import { AuthenticationError, ResourceNotFoundError } from '../errors';
 import { logger } from '../services/logger.service';
 import { getRegistrationLookup } from '../services/registration-lookup.service';
-import { WalletPassAvailability, WalletPassFlags } from '../services/wallet-pass-availability.service';
+import { WalletPassAvailability } from '../services/wallet-pass-availability.service';
 import { WalletPassService } from '../services/wallet-pass.service';
 import { getRealEmail, getRealUsername, isImpersonating } from '../utils/auth-helper';
 import { signWalletPassToken, verifyWalletPassToken } from '../utils/wallet-pass-token.util';

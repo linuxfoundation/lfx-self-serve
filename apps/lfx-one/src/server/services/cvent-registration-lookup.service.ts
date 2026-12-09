@@ -5,13 +5,17 @@ import {
   CVENT_ID_PATTERN,
   EVENT_REGISTRATION_CONFIG_FLAG,
   SHARE_KIT_SLUG_PATTERN,
+  WALLET_PASS_CVENT_LOOKUP_OPERATION,
   WALLET_PASS_FLAG,
   WALLET_PASS_INTERIM_CVENT_EVENT_ID,
+  WALLET_PASS_MAX_CONTACTS_CHECKED,
 } from '@lfx-one/shared/constants';
 import {
   CventAttendee,
   CventContact,
   CventReadResult,
+  InterimCventLookupDeps,
+  InterimCventReads,
   RegistrationLookup,
   RegistrationLookupContext,
   WalletPassRegistration,
@@ -23,21 +27,6 @@ import { resolveEventTimeZone } from '../utils/wallet-pass-time.util';
 import { CventService } from './cvent.service';
 import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { logger } from './logger.service';
-
-const OPERATION = 'wallet_pass_cvent_lookup';
-/** Contacts that share an email are rare; this bounds the attendee reads a single pass request triggers. Past it the lookup reports unavailable, never "not registered". */
-const MAX_CONTACTS_CHECKED = 5;
-
-/** What the interim lookup reads from Cvent, declared structurally so a spec can replace it. */
-export interface InterimCventReads {
-  events: Pick<CventService, 'getEvent' | 'getAdmissionItems' | 'getRegistrationTypes'>;
-  /** Contacts and attendees need the write pair (the read app has no scope for them); only GETs are issued. */
-  people: Pick<CventService, 'listContactsByEmail' | 'listContactsBySourceId' | 'listAttendeesForContact'>;
-}
-
-export interface InterimCventLookupDeps extends Partial<InterimCventReads> {
-  flags?: Pick<LaunchDarklyServerService, 'isFlagEnabled' | 'getJsonFlag'>;
-}
 
 /**
  * INTERIM registration lookup (#6561), to be replaced by the lfx-v2-event-service endpoint (owner: Nirav, Lewis). It reads Cvent through the existing
@@ -74,33 +63,33 @@ export class CventRegistrationLookup implements RegistrationLookup {
     }
 
     const { contacts, rule, incomplete } = await this.candidateContacts(req, verifiedEmail, context?.username ?? null);
-    for (const contact of contacts.slice(0, MAX_CONTACTS_CHECKED)) {
+    for (const contact of contacts.slice(0, WALLET_PASS_MAX_CONTACTS_CHECKED)) {
       const attendees = unwrap(await this.people.listAttendeesForContact(req, WALLET_PASS_INTERIM_CVENT_EVENT_ID, contact.id));
       const accepted = attendees.find((attendee) => attendee.status?.toLowerCase() === 'accepted' && attendee.confirmationNumber);
       if (accepted) {
-        logger.info(req, OPERATION, 'Accepted registration matched', { rule: rule.get(contact.id), contacts_found: contacts.length });
+        logger.info(req, WALLET_PASS_CVENT_LOOKUP_OPERATION, 'Accepted registration matched', { rule: rule.get(contact.id), contacts_found: contacts.length });
         return this.buildRegistration(req, contact, accepted);
       }
     }
 
     // A lookup branch failed (Source ID or email) and nothing was found in the other: the failed branch may hold the registration.
     if (incomplete) {
-      logger.warning(req, OPERATION, 'A contact lookup failed and no accepted registration was found; reporting unavailable', {
+      logger.warning(req, WALLET_PASS_CVENT_LOOKUP_OPERATION, 'A contact lookup failed and no accepted registration was found; reporting unavailable', {
         contacts_found: contacts.length,
       });
       throw unavailableError();
     }
 
     // The cap stopped the search before every matching contact was checked: an unchecked suffix cannot establish "not registered".
-    if (contacts.length > MAX_CONTACTS_CHECKED) {
-      logger.warning(req, OPERATION, 'Contact cap reached before every contact was checked; reporting unavailable', {
+    if (contacts.length > WALLET_PASS_MAX_CONTACTS_CHECKED) {
+      logger.warning(req, WALLET_PASS_CVENT_LOOKUP_OPERATION, 'Contact cap reached before every contact was checked; reporting unavailable', {
         contacts_found: contacts.length,
-        contacts_checked: MAX_CONTACTS_CHECKED,
+        contacts_checked: WALLET_PASS_MAX_CONTACTS_CHECKED,
       });
       throw unavailableError();
     }
 
-    logger.info(req, OPERATION, 'No accepted registration', { contacts_found: contacts.length });
+    logger.info(req, WALLET_PASS_CVENT_LOOKUP_OPERATION, 'No accepted registration', { contacts_found: contacts.length });
     return null;
   }
 
@@ -176,7 +165,9 @@ export class CventRegistrationLookup implements RegistrationLookup {
     const timezone = resolveEventTimeZone(event.timezone);
     if (!timezone) {
       // The event id and the raw value say nothing about a person. The pass keeps UTC.
-      logger.warning(req, OPERATION, 'Cvent event has no usable time zone; the pass shows UTC', { has_timezone: Boolean(event.timezone) });
+      logger.warning(req, WALLET_PASS_CVENT_LOOKUP_OPERATION, 'Cvent event has no usable time zone; the pass shows UTC', {
+        has_timezone: Boolean(event.timezone),
+      });
     }
 
     return {
@@ -204,7 +195,7 @@ function unwrap<T>(result: CventReadResult<T>): T {
 
 function unavailableError(): MicroserviceError {
   return new MicroserviceError('Registration lookup is unavailable', 503, 'REGISTRATION_LOOKUP_UNAVAILABLE', {
-    operation: OPERATION,
+    operation: WALLET_PASS_CVENT_LOOKUP_OPERATION,
     service: 'registration_lookup',
     clientMessage: 'Wallet passes are temporarily unavailable. Please try again later.',
   });

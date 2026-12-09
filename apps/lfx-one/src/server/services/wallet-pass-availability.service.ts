@@ -2,16 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import { SHARE_KIT_SLUG_PATTERN, WALLET_PASS_FLAG } from '@lfx-one/shared/constants';
-import { RegistrationLookup } from '@lfx-one/shared/interfaces';
+import { RegistrationLookup, WalletPassFlags } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
 import { isImpersonating } from '../utils/auth-helper';
 import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { getRegistrationLookup } from './registration-lookup.service';
-
-export interface WalletPassFlags {
-  isFlagEnabled(req: Request, flagKey: string, defaultValue?: boolean): Promise<boolean>;
-}
 
 /**
  * The one rollout rule for wallet passes (#6561): `event-wallet-pass` is on for the evaluated user (the only flag, fail closed) AND the registration

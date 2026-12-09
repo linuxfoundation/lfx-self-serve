@@ -62,3 +62,9 @@ export const WALLET_PASS_BRANDS: Readonly<Record<string, WalletPassBrand>> = {};
  * endpoint lands; every other event keeps failing as unavailable.
  */
 export const WALLET_PASS_INTERIM_CVENT_EVENT_ID = '6b0e14bf-42c2-4621-a35c-9d0b3eeb8042';
+
+/** Log operation name of the interim Cvent registration lookup. */
+export const WALLET_PASS_CVENT_LOOKUP_OPERATION = 'wallet_pass_cvent_lookup';
+
+/** Contacts that share an email are rare; this bounds the attendee reads a single pass request triggers. Past it the lookup reports unavailable, never "not registered". */
+export const WALLET_PASS_MAX_CONTACTS_CHECKED = 5;
