@@ -213,8 +213,8 @@ export class MeetingCardComponent implements OnInit {
   public recording: WritableSignal<PastMeetingRecording | null> = signal(null);
   public summary: WritableSignal<PastMeetingSummary | null> = signal(null);
   public transcript: WritableSignal<PastMeetingTranscript | null> = signal(null);
-  /** Artifacts the organizer deleted from this card, shown as deleted before any refetch says so. */
-  public readonly deletedArtifacts: WritableSignal<ReadonlySet<PastMeetingArtifactKind>> = signal(new Set());
+  /** Artifacts the organizer deleted from this card, keyed `kind:pastMeetingResourceId` so a reused card never inherits one. */
+  private readonly deletedArtifactKeys: WritableSignal<ReadonlySet<string>> = signal(new Set());
   public additionalRegistrantsCount: WritableSignal<number> = signal(0);
   /** Confirmed card writes are separate from the drawer's own count delta. */
   public readonly confirmedSelfCountDelta = signal(0);
@@ -264,7 +264,7 @@ export class MeetingCardComponent implements OnInit {
   /** The organizer deleted the AI summary: this session, as a fetched tombstone, or per the past meetings feed. */
   public readonly summaryDeleted: Signal<boolean> = computed(
     () =>
-      this.deletedArtifacts().has('summary') ||
+      this.deletedArtifactKeys().has(`summary:${this.pastMeetingResourceId()}`) ||
       this.artifactDelete.isDeleted('summary', this.pastMeetingResourceId()) ||
       isPastMeetingArtifactDeleted(this.summary()) ||
       !!(this.meeting() as PastMeeting).ai_summary_deleted
@@ -272,7 +272,7 @@ export class MeetingCardComponent implements OnInit {
   /** The organizer deleted the recording: this session, as a fetched tombstone, or per the past meetings feed. */
   public readonly recordingDeleted: Signal<boolean> = computed(
     () =>
-      this.deletedArtifacts().has('recording') ||
+      this.deletedArtifactKeys().has(`recording:${this.pastMeetingResourceId()}`) ||
       this.artifactDelete.isDeleted('recording', this.pastMeetingResourceId()) ||
       isPastMeetingArtifactDeleted(this.recording()) ||
       !!(this.meeting() as PastMeeting).recording_deleted
@@ -836,6 +836,8 @@ export class MeetingCardComponent implements OnInit {
       return;
     }
 
+    // The meeting the dialog deletes from, even if this card shows another one by the time it closes.
+    const pastMeetingUid = this.pastMeetingResourceId();
     this.dialogService
       .open(RecordingModalComponent, {
         header: 'Meeting Recording',
@@ -849,12 +851,12 @@ export class MeetingCardComponent implements OnInit {
         data: {
           shareUrl: this.recordingShareUrl(),
           meetingTitle: this.meeting().title,
-          pastMeetingUid: this.pastMeetingResourceId(),
+          pastMeetingUid,
           canDelete: !!this.meeting().organizer,
         },
       })
       ?.onClose.pipe(take(1))
-      .subscribe((result?: PastMeetingArtifactDeletedResult) => this.markArtifactDeleted(result?.deleted));
+      .subscribe((result?: PastMeetingArtifactDeletedResult) => this.markArtifactDeleted(result?.deleted, pastMeetingUid));
   }
 
   public openSummaryModal(): void {
@@ -868,6 +870,7 @@ export class MeetingCardComponent implements OnInit {
     }
 
     const summaryUid = this.summary()?.uid ?? '';
+    const pastMeetingUid = this.pastMeetingResourceId();
 
     this.dialogService
       .open(SummaryModalComponent, {
@@ -879,7 +882,7 @@ export class MeetingCardComponent implements OnInit {
         data: {
           summaryContent: this.summaryContent(),
           summaryUid,
-          pastMeetingUid: getPastMeetingResourceId(this.meeting()),
+          pastMeetingUid,
           meetingTitle: this.meetingTitle(),
           approved: this.summaryApproved(),
           // Read-only unless the viewer can review the summary (summary_approver: organizer
@@ -895,7 +898,7 @@ export class MeetingCardComponent implements OnInit {
         },
       })
       ?.onClose.pipe(take(1))
-      .subscribe((result?: Partial<PastMeetingArtifactDeletedResult>) => this.markArtifactDeleted(result?.deleted));
+      .subscribe((result?: Partial<PastMeetingArtifactDeletedResult>) => this.markArtifactDeleted(result?.deleted, pastMeetingUid));
   }
 
   /** Confirms with the organizer, then deletes the recording or AI summary; the card keeps a disabled button for it. */
@@ -903,8 +906,9 @@ export class MeetingCardComponent implements OnInit {
     if (!this.meeting().organizer) return;
     const summaryUid = this.summary()?.uid;
     if (kind === 'summary' && !summaryUid) return;
-    this.artifactDelete.confirmDelete(this.confirmationService, { kind, pastMeetingUid: this.pastMeetingResourceId(), summaryUid }, (deleted) =>
-      this.markArtifactDeleted(deleted)
+    const pastMeetingUid = this.pastMeetingResourceId();
+    this.artifactDelete.confirmDelete(this.confirmationService, { kind, pastMeetingUid, summaryUid }, (deleted) =>
+      this.markArtifactDeleted(deleted, pastMeetingUid)
     );
   }
 
@@ -947,9 +951,9 @@ export class MeetingCardComponent implements OnInit {
     }
   }
 
-  private markArtifactDeleted(kind: PastMeetingArtifactKind | undefined): void {
+  private markArtifactDeleted(kind: PastMeetingArtifactKind | undefined, pastMeetingUid: string): void {
     if (!kind) return;
-    this.deletedArtifacts.update((kinds) => new Set(kinds).add(kind));
+    this.deletedArtifactKeys.update((keys) => new Set(keys).add(`${kind}:${pastMeetingUid}`));
   }
 
   private applySummaryUpdate(update: { content: string; approved: boolean }): void {

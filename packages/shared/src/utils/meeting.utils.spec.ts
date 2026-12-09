@@ -1246,6 +1246,25 @@ describe('selectPrimaryPastMeetingSummary', () => {
     expect(primary?.deleted_at).toBe('2026-04-01T10:00:00Z');
   });
 
+  it('keeps the same primary before and after it is deleted when an older summary was edited later', () => {
+    // A is older but was edited after B was generated; B is the newer summary and stays primary.
+    const a = { uid: 'a', content: 'Edited older summary', created_at: '2026-01-01T10:00:00Z', updated_at: '2026-03-02T10:00:00Z' };
+    const b = { uid: 'b', content: 'Newer summary', created_at: '2026-02-01T10:00:00Z', updated_at: '2026-03-01T10:00:00Z' };
+    const bDeleted = { ...b, content: '', updated_at: '2026-04-01T10:00:00Z', deleted_at: '2026-04-01T10:00:00Z' };
+
+    expect(selectPrimaryPastMeetingSummary([summaryResource('a', a), summaryResource('b', b)])?.uid).toBe('b');
+    expect(selectPrimaryPastMeetingSummary([summaryResource('a', a), summaryResource('b', bDeleted)])?.uid).toBe('b');
+  });
+
+  it('keeps an edited primary before and after it is deleted', () => {
+    const a = { uid: 'a', content: 'Older summary', created_at: '2026-01-01T10:00:00Z', updated_at: '2026-01-01T10:00:00Z' };
+    const b = { uid: 'b', content: 'Edited newer summary', created_at: '2026-02-01T10:00:00Z', updated_at: '2026-03-15T10:00:00Z' };
+    const bDeleted = { ...b, content: '', updated_at: '2026-04-01T10:00:00Z', deleted_at: '2026-04-01T10:00:00Z' };
+
+    expect(selectPrimaryPastMeetingSummary([summaryResource('a', a), summaryResource('b', b)])?.uid).toBe('b');
+    expect(selectPrimaryPastMeetingSummary([summaryResource('a', a), summaryResource('b', bDeleted)])?.uid).toBe('b');
+  });
+
   it('ranks a deleted summary by creation, so a genuinely newer summary still wins', () => {
     const resources = [
       summaryResource('deleted', {

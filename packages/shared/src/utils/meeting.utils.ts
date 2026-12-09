@@ -1076,14 +1076,18 @@ export function selectPrimaryPastMeetingSummary(resources: QueryServiceItem<Past
     return transformed[0];
   }
 
-  return candidates.reduce((best, current) => (candidateRecency(current) > candidateRecency(best) ? current : best));
+  return candidates.reduce((best, current) => (candidateOrder(current) > candidateOrder(best) ? current : best));
 }
 
-/** A delete bumps `updated_at`, so a deleted summary ranks by when it was created; a genuinely newer summary still wins. */
-function candidateRecency(summary: PastMeetingSummary): number {
-  if (!summary.deleted_at) return summaryRecency(summary);
+/**
+ * Ranks candidates by when each summary was generated, which neither an edit nor a delete changes, so the same
+ * summary stays primary before and after it is deleted. A record without a creation time falls back to its update
+ * time, except a deleted one, whose update time is the delete.
+ */
+function candidateOrder(summary: PastMeetingSummary): number {
   const created = summary.created_at ? Date.parse(summary.created_at) : NaN;
-  return Number.isNaN(created) ? 0 : created;
+  if (!Number.isNaN(created)) return created;
+  return summary.deleted_at ? 0 : summaryRecency(summary);
 }
 
 /**
