@@ -1085,8 +1085,6 @@ export const PROJECT_CLA_ERROR_CODES = {
   unavailable: 'EASYCLA_UNAVAILABLE',
 } as const;
 
-export type ProjectClaErrorCode = (typeof PROJECT_CLA_ERROR_CODES)[keyof typeof PROJECT_CLA_ERROR_CODES];
-
 export const PROJECT_CLA_ERROR_MESSAGES = {
   projectUnavailable: 'EasyCLA is not available for this project.',
   claGroupNotInProject: 'This CLA Group is not part of this project.',

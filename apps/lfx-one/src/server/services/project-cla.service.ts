@@ -65,6 +65,23 @@ export function toProjectClaGroup(group: EasyClaGroupSummary): ProjectClaGroup {
   };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isWellFormedClaGroupList(upstream: unknown): upstream is EasyClaGroupSummaryList | null {
+  if (upstream === null) return true;
+  if (!isRecord(upstream)) return false;
+  if (upstream['list'] === undefined || upstream['list'] === null) return true;
+  if (!Array.isArray(upstream['list'])) return false;
+
+  return upstream['list'].every((group: unknown) => {
+    if (!isRecord(group)) return false;
+    const projects = group['project_list'];
+    return projects === undefined || projects === null || (Array.isArray(projects) && projects.every(isRecord));
+  });
+}
+
 export class ProjectClaService {
   private readonly projectService = new ProjectService();
 
@@ -86,9 +103,9 @@ export class ProjectClaService {
 
   public async listClaGroups(req: Request, projectSfid: string): Promise<ProjectClaGroup[]> {
     const operation = 'list_project_cla_groups';
-    let upstream: EasyClaGroupSummaryList | null;
+    let upstream: unknown;
     try {
-      upstream = await gatewayFetch<EasyClaGroupSummaryList>(req, `${claServiceBaseUrl(SERVICE)}/v4/foundation/${encodeURIComponent(projectSfid)}/cla-groups`, {
+      upstream = await gatewayFetch<unknown>(req, `${claServiceBaseUrl(SERVICE)}/v4/foundation/${encodeURIComponent(projectSfid)}/cla-groups`, {
         operation,
         service: SERVICE,
         errorMessage: 'Failed to fetch project CLA groups',
@@ -100,7 +117,7 @@ export class ProjectClaService {
       throw toProjectClaError(error, operation);
     }
 
-    if (upstream !== null && (typeof upstream !== 'object' || (upstream.list !== undefined && !Array.isArray(upstream.list)))) {
+    if (!isWellFormedClaGroupList(upstream)) {
       throw new MicroserviceError('Failed to fetch project CLA groups: malformed response from upstream', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
         operation,
         service: SERVICE,

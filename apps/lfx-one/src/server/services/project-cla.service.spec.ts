@@ -79,12 +79,18 @@ describe('ProjectClaService', () => {
       gatewayFetch.mockResolvedValue({
         list: [
           {
+            foundationLevelCLA: true,
             cla_group_id: CLA_GROUP_ID,
             cla_group_name: 'Synthetic CLA Group',
+            cla_group_description: 'Synthetic description',
             icla_enabled: true,
             ccla_enabled: true,
             ccla_requires_icla: false,
+            template_id: 'synthetic-template',
             foundation_sfid: PROJECT_SFID,
+            foundation_name: 'Synthetic Foundation',
+            total_signatures: 7,
+            setup_completion_pct: 80,
             icla_pdf_url: 'https://files.example.org/icla.pdf',
             ccla_pdf_url: 'https://files.example.org/ccla.pdf',
             project_list: [{ project_sfid: PROJECT_SFID, project_name: 'Synthetic Project', repositories_count: 2 }],
@@ -98,17 +104,23 @@ describe('ProjectClaService', () => {
       expect(url).toBe(`https://gw.example.org/cla-service/v4/foundation/${PROJECT_SFID}/cla-groups`);
       expect(options.bearerToken).toBeUndefined();
       expect(groups).toEqual([
-        expect.objectContaining({
+        {
           claGroupId: CLA_GROUP_ID,
           claGroupName: 'Synthetic CLA Group',
+          claGroupDescription: 'Synthetic description',
+          foundationLevelCla: true,
+          foundationSfid: PROJECT_SFID,
+          foundationName: 'Synthetic Foundation',
           iclaEnabled: true,
           cclaEnabled: true,
           cclaRequiresIcla: false,
+          templateId: 'synthetic-template',
           repositoriesCount: 0,
+          totalSignatures: 7,
+          setupCompletionPct: 80,
           projects: [{ projectSfid: PROJECT_SFID, projectName: 'Synthetic Project', repositoriesCount: 2 }],
-        }),
+        },
       ]);
-      expect(groups[0]).not.toHaveProperty('iclaPdfUrl');
       expect(JSON.stringify(groups)).not.toContain('files.example.org');
     });
 
@@ -126,8 +138,14 @@ describe('ProjectClaService', () => {
       await expect(service.listClaGroups(req(), PROJECT_SFID)).resolves.toEqual([]);
     });
 
-    it('answers 502 EASYCLA_UNAVAILABLE for a malformed answer', async () => {
-      gatewayFetch.mockResolvedValue({ list: 'not-a-list' });
+    it.each([
+      ['a list that is not an array', { list: 'not-a-list' }],
+      ['an array envelope', []],
+      ['a group that is not an object', { list: [null] }],
+      ['a project list that is not an array', { list: [{ cla_group_id: CLA_GROUP_ID, project_list: {} }] }],
+      ['a project that is not an object', { list: [{ cla_group_id: CLA_GROUP_ID, project_list: [null] }] }],
+    ])('answers 502 EASYCLA_UNAVAILABLE for %s', async (_case, answer) => {
+      gatewayFetch.mockResolvedValue(answer);
       await expect(service.listClaGroups(req(), PROJECT_SFID)).rejects.toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable });
     });
 

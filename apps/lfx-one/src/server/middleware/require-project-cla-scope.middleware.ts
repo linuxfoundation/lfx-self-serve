@@ -1,9 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { PROJECT_CLA_ERROR_CODES } from '@lfx-one/shared/constants';
+import { CLA_GROUP_ID_PATTERN, PROJECT_CLA_ERROR_CODES } from '@lfx-one/shared/constants';
 import type { ProjectClaGroup } from '@lfx-one/shared/interfaces';
-import { isUuid } from '@lfx-one/shared/utils';
+import { isSameClaGroup, isUuid } from '@lfx-one/shared/utils';
 import type { NextFunction, Request, Response } from 'express';
 
 import { PROJECT_CLA_GROUP_LOCALS_KEY, PROJECT_CLA_READ_METHODS, PROJECT_CLA_SFID_LOCALS_KEY } from '../constants';
@@ -37,13 +37,13 @@ export async function requireProjectClaScope(req: Request, res: Response, next: 
 export async function requireProjectClaGroup(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const claGroupId = req.params['claGroupId'];
-    if (typeof claGroupId !== 'string' || !isUuid(claGroupId)) {
+    if (typeof claGroupId !== 'string' || !CLA_GROUP_ID_PATTERN.test(claGroupId)) {
       throw ServiceValidationError.forField('claGroupId', 'Invalid CLA Group id format', { operation: 'require_project_cla_group' });
     }
 
     const projectSfid = res.locals[PROJECT_CLA_SFID_LOCALS_KEY] as string;
     const groups = await projectClaService.listClaGroups(req, projectSfid);
-    const group = groups.find((candidate) => candidate.claGroupId.toLowerCase() === claGroupId.toLowerCase());
+    const group = groups.find((candidate) => isSameClaGroup(candidate.claGroupId, claGroupId));
     if (!group) {
       throw new ResourceNotFoundError('CLA Group in this project', claGroupId, {
         operation: 'require_project_cla_group',

@@ -117,35 +117,53 @@ describe('project lens EasyCLA routes (#6709)', () => {
     expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.forbidden);
   });
 
-  it('rejects a project id that is not a UUID before any lookup', async () => {
-    const { status } = await call('/cla-groups', 'GET', 'not-a-uuid');
+  it.each(['/cla-groups', `/cla-groups/${GROUP_ID}`])('rejects a project id that is not a UUID on %s before any lookup', async (path) => {
+    const { status } = await call(path, 'GET', 'not-a-uuid');
 
     expect(status).toBe(400);
     expect(resolveProjectSfid).not.toHaveBeenCalled();
   });
 
+  it('answers EASYCLA_PROJECT_UNAVAILABLE on /cla-groups/:claGroupId when the project id lookup fails, without asking EasyCLA', async () => {
+    resolveProjectSfid.mockRejectedValue(new ResourceNotFoundError('EasyCLA project', PROJECT_UID, { code: PROJECT_CLA_ERROR_CODES.projectUnavailable }));
+
+    const { status, body } = await call(`/cla-groups/${GROUP_ID}`);
+
+    expect(status).toBe(404);
+    expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.projectUnavailable);
+    expect(listClaGroups).not.toHaveBeenCalled();
+  });
+
   describe('impersonation', () => {
     beforeEach(() => isImpersonating.mockReturnValue(true));
 
-    it.each(['POST', 'PUT', 'PATCH', 'DELETE'])('refuses %s before the project lookup', async (method) => {
-      const { status, body } = await call('/cla-groups', method);
+    it.each(
+      ['POST', 'PUT', 'PATCH', 'DELETE'].flatMap((method) => [
+        [method, '/cla-groups'],
+        [method, `/cla-groups/${GROUP_ID}`],
+      ])
+    )('refuses %s %s before the project lookup', async (method, path) => {
+      const { status, body } = await call(path, method);
 
       expect(status).toBe(403);
       expect(body['code']).toBe('IMPERSONATION_READ_ONLY');
       expect(resolveProjectSfid).not.toHaveBeenCalled();
     });
 
-    it('still serves reads', async () => {
-      const { status } = await call('/cla-groups');
+    it.each(['/cla-groups', `/cla-groups/${GROUP_ID}`])('still serves reads on %s', async (path) => {
+      const { status } = await call(path);
       expect(status).toBe(200);
     });
   });
 
   describe('a CLA Group of the project', () => {
-    it('returns the group when it belongs to the project, wherever it sits in the list', async () => {
+    it.each([
+      ['upper-case', GROUP_ID.toUpperCase()],
+      ['unhyphenated', GROUP_ID.replaceAll('-', '')],
+    ])('returns the group for its %s id when it belongs to the project, wherever it sits in the list', async (_spelling, pathId) => {
       listClaGroups.mockResolvedValue([{ ...GROUP, claGroupId: OTHER_GROUP_ID, claGroupName: 'Another group' }, GROUP]);
 
-      const { status, body } = await call(`/cla-groups/${GROUP_ID.toUpperCase()}`);
+      const { status, body } = await call(`/cla-groups/${pathId}`);
 
       expect(status).toBe(200);
       expect(body).toEqual(GROUP);
