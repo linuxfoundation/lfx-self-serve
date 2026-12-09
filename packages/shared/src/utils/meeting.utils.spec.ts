@@ -1265,6 +1265,16 @@ describe('selectPrimaryPastMeetingSummary', () => {
     expect(selectPrimaryPastMeetingSummary([summaryResource('older', older), summaryResource('newer', newer)])?.uid).toBe('newer');
   });
 
+  it("keeps a deleted primary primary when its creation date is Go's zero date", () => {
+    const zero = '0001-01-01T00:00:00Z';
+    const older = { uid: 'older', content: 'Older summary', created_at: zero, updated_at: '2026-01-01T10:00:00Z' };
+    const newer = { uid: 'newer', content: 'Newer summary', created_at: zero, updated_at: '2026-02-01T10:00:00Z' };
+    const newerDeleted = { ...newer, content: '', updated_at: '2026-03-01T10:00:00Z', deleted_at: '2026-03-01T10:00:00Z' };
+
+    expect(selectPrimaryPastMeetingSummary([summaryResource('older', older), summaryResource('newer', newer)])?.uid).toBe('newer');
+    expect(selectPrimaryPastMeetingSummary([summaryResource('older', older), summaryResource('newer', newerDeleted)])?.uid).toBe('newer');
+  });
+
   it('keeps an edited primary before and after it is deleted', () => {
     const a = { uid: 'a', content: 'Older summary', created_at: '2026-01-01T10:00:00Z', updated_at: '2026-01-01T10:00:00Z' };
     const b = { uid: 'b', content: 'Edited newer summary', created_at: '2026-02-01T10:00:00Z', updated_at: '2026-03-15T10:00:00Z' };

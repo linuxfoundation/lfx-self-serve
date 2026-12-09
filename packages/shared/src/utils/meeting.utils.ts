@@ -1078,13 +1078,12 @@ export function selectPrimaryPastMeetingSummary(resources: QueryServiceItem<Past
 /**
  * Ranks candidates by when each summary was generated, which neither an edit nor a delete changes, so the same
  * summary stays primary before and after it is deleted. A record without a creation time falls back to its update
- * time, except a deleted one, whose update time is the delete.
+ * time. For a deleted one that is the delete, which ranks it newest; organizers only delete the primary summary,
+ * so it stays primary and shows as deleted instead of promoting an older one.
  */
 function candidateOrder(summary: PastMeetingSummary): number {
   // Go's zero date ("0001-01-01T00:00:00Z") marks an unset creation time, so it counts as missing.
-  const created = firstValidTimestampMs(summary.created_at);
-  if (created !== null) return created;
-  return summary.deleted_at ? 0 : summaryRecency(summary);
+  return firstValidTimestampMs(summary.created_at) ?? summaryRecency(summary);
 }
 
 /**
