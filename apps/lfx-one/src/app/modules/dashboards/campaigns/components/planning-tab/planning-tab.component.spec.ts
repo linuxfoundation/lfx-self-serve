@@ -453,6 +453,33 @@ describe('PlanningTabComponent brief read-back', () => {
       expect(savedBrief()?.eventDetails.slug).toBe(`kubecon-cloudnativecon-europe-${year + 2}`);
     });
 
+    it('looks past an unreadable row under a nearer year to the picked edition (#6885)', async () => {
+      const later = `kubecon-cloudnativecon-europe-${year + 2}`;
+      const stored = new Map<string, CampaignBriefLoadResult>([
+        [
+          `kubecon-cloudnativecon-europe-${year + 1}`,
+          { status: 'unreadable', brief: null, briefId: 'brief-x', etag: 'W/"v1"', approved: false } as CampaignBriefLoadResult,
+        ],
+        [
+          later,
+          {
+            ...loaded(later),
+            brief: { ...exampleBrief, eventDetails: { ...exampleBrief.eventDetails, slug: later, dates: `March 15-18, ${year + 2}` } },
+          } as CampaignBriefLoadResult,
+        ],
+      ]);
+      campaignService.loadBrief.mockImplementation((slug: string) => of(stored.get(slug) ?? none));
+      const url = 'https://events.example.com/kubecon-cloudnativecon-europe/';
+      await typeEventUrl(url);
+
+      const picker = fixture.componentInstance as unknown as { onEventPicked(event: CampaignUpcomingEvent): void };
+      picker.onEventPicked({ id: '1', name: 'KubeCon Europe', url, startDate: `${year + 2}-03-15`, virtual: false });
+      await vi.advanceTimersByTimeAsync(BRIEF_LOOKUP_DEBOUNCE_WAIT_MS);
+      await fixture.whenStable();
+
+      expect(savedBrief()?.eventDetails.slug).toBe(later);
+    });
+
     it('reports a failed lookup as it is, without guessing further', async () => {
       campaignService.loadBrief.mockImplementation(() => throwError(() => new Error('upstream down')));
 

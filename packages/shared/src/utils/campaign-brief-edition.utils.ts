@@ -210,6 +210,20 @@ export function campaignBriefIsOtherEdition(
   return offeredYear !== null && generatedYear !== null && offeredYear !== generatedYear;
 }
 
+/**
+ * Whether an unreadable row found under `matchedSlug` belongs to another edition than the one known to be planned
+ * (`known`: the generated brief's, or the picked event's), so the URL lookup counts it as a miss (#6885). The row
+ * cannot be read, so its key's year segment stands in for its dates: an unreadable `-2027` row must not end the
+ * lookup for a pick of the 2028 edition, which the nearest-first keys reach after it. A key with no year, or no
+ * known edition, decides nothing.
+ */
+export function campaignBriefUnreadableRowIsOtherEdition(matchedSlug: string, known: CampaignBriefEditionFacts | null): boolean {
+  if (known === null) return false;
+  const segment = YEAR_IN_SLUG.exec(matchedSlug);
+  const knownYear = campaignEventEditionYear(known);
+  return segment !== null && knownYear !== null && Number(segment[1]) !== knownYear;
+}
+
 /** A local date as `YYYY-MM-DD`, the form `campaignEventStartDate` returns. */
 function isoDay(date: Date): string {
   const pad = (value: number): string => String(value).padStart(2, '0');

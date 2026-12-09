@@ -44,6 +44,7 @@ import {
   briefSlugYearCandidates,
   campaignBriefIsEarlierEdition,
   campaignBriefIsOtherEdition,
+  campaignBriefUnreadableRowIsOtherEdition,
   campaignBriefLookupKeepsLooking,
   campaignBriefLookupPick,
   campaignEditedEditionSlug,
@@ -3116,7 +3117,7 @@ export class PlanningTabComponent implements OnInit {
     const now = new Date();
     const lookup = (candidate: string): Observable<CampaignBriefLookupHit> =>
       this.campaignService.loadBrief(candidate, project, delivery, stage).pipe(
-        map((result): CampaignBriefLookupHit => ({ result: this.skipOtherEdition(result, now), matchedSlug: candidate })),
+        map((result): CampaignBriefLookupHit => ({ result: this.skipOtherEditionUnder(candidate, result, now), matchedSlug: candidate })),
         catchError(() => of({ result: null, matchedSlug: candidate }))
       );
     // Nor a newsletter: its slug already names the issue.
@@ -3311,6 +3312,20 @@ export class PlanningTabComponent implements OnInit {
       return result;
     }
     return { status: 'none', briefId: null, brief: null, etag: null, approved: false };
+  }
+
+  /**
+   * `skipOtherEdition`, plus an unreadable row under another edition's year key counted as a miss once the edition is
+   * known (`campaignBriefUnreadableRowIsOtherEdition`, #6885), so the nearest-first keys reach the picked edition's.
+   */
+  private skipOtherEditionUnder(candidate: string, result: CampaignBriefLoadResult, now: Date): CampaignBriefLoadResult {
+    if (result.status === 'unreadable' && !this.isSurvey() && !this.isNewsletter() && this.emailStage() !== 'Post-Event') {
+      const known = this.draftEdition() ?? this.pickedEditionOnForm();
+      if (campaignBriefUnreadableRowIsOtherEdition(candidate, known)) {
+        return { status: 'none', briefId: null, brief: null, etag: null, approved: false };
+      }
+    }
+    return this.skipOtherEdition(result, now);
   }
 
   /** The picked event's edition while its page is still the URL on the form, or `null` (#6851). */

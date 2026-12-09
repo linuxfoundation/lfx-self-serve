@@ -15,6 +15,7 @@ import {
   campaignBriefIsOtherEdition,
   campaignBriefLookupKeepsLooking,
   campaignBriefLookupPick,
+  campaignBriefUnreadableRowIsOtherEdition,
   campaignBriefNamesNoEdition,
   campaignEditedEditionSlug,
   campaignEditionBriefSlug,
@@ -280,5 +281,18 @@ describe('campaignPickedEditionFacts (#6851)', () => {
   ])('a saved brief dated %j is another edition of a 2027 pick: %s', (dates, expected) => {
     const picked = campaignPickedEditionFacts({ name: 'KubeCon Europe', startDate: '2027-03-15' });
     expect(campaignBriefIsOtherEdition(dated(dates), now, { generated: picked })).toBe(expected);
+  });
+});
+
+describe('campaignBriefUnreadableRowIsOtherEdition (#6885)', () => {
+  const pick2028 = { name: 'KubeCon Europe', dates: '2028-04-24', slug: '' };
+
+  it.each<[string, string, typeof pick2028 | null, boolean]>([
+    ["another edition's year key", 'kubecon-cloudnativecon-europe-2027', pick2028, true],
+    ["the known edition's year key", 'kubecon-cloudnativecon-europe-2028', pick2028, false],
+    ['a key with no year', 'kubecon-cloudnativecon-europe', pick2028, false],
+    ['no known edition', 'kubecon-cloudnativecon-europe-2027', null, false],
+  ])('%s', (_name, slug, known, expected) => {
+    expect(campaignBriefUnreadableRowIsOtherEdition(slug, known)).toBe(expected);
   });
 });
