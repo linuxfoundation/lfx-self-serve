@@ -50,6 +50,12 @@ The **Ad Account** line in the LinkedIn section tells you where the campaign is 
 
 The **LinkedIn Budget (USD)** box sets how much the campaign may spend. Leave **Lifetime budget** off and it is a daily budget (at least $10). Turn it on and it is the total for the whole campaign (at least $100).
 
+Under the box, a line shows what the budget means over the campaign's start and end dates, counting both days. For a lifetime budget it is the spend per day, for example "About $10 a day over 45 days." For a daily budget it is the total, for example "$500 a day over 45 days, about $22,500 in total." With a daily cap set, the line is not shown, because the cap sets what LinkedIn spends each day. If you leave the page open past the end of the UTC day, the line and the minimum below update on their own as the campaign loses a day.
+
+LinkedIn spreads a lifetime budget evenly over the campaign's dates and needs at least $10 of it a day, so a lifetime budget with no daily cap must be at least $10 for every day of the campaign, and never under $100. For example, a 45-day campaign needs at least $450. Below that, a message appears under the box and **Create** stays disabled with "LinkedIn Ads: LinkedIn needs at least $450 for a 45-day flight. Raise the budget or shorten the flight." Days are counted in UTC, and a start date that has already begun counts from today.
+
+When the brief's LinkedIn strategy recommends a lifetime budget, the box starts with it and **Lifetime budget** on. Otherwise it starts at a $500 daily budget. The brief does not plan a separate LinkedIn share of its total budget, so the box is not filled from that total.
+
 With **Lifetime budget** on, you can also set an optional **Daily cap (USD)**: the most LinkedIn spends on any one day. For example, a $1,000 lifetime budget with a $20 daily cap. The cap must be at least $10 and no more than the lifetime budget. Leave it empty for no cap.
 
 If the cap is under $10 or over the lifetime budget, a message appears under it and **Create** stays disabled with "LinkedIn Ads: fix the daily cap." Turning **Lifetime budget** off removes the cap.

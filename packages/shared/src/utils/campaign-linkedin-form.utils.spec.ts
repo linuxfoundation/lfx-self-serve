@@ -21,6 +21,7 @@ import {
   linkedInTargetingRemovalsHeld,
   linkedInVariantsForCreate,
 } from './campaign-linkedin-form.utils';
+import { linkedInBudgetPlan } from './campaign-linkedin-budget.utils';
 
 const cap = (capUsd: number | null, over: Partial<{ lifetimeBudget: boolean; available: boolean; budgetUsd: number }> = {}) => ({
   capUsd,
@@ -167,9 +168,29 @@ describe('linkedInCreateRefusal', () => {
     createAccountStatus: 'idle',
   };
 
+  // #6880's done-when: $300 over 45 days is held before Create, naming LinkedIn's $450 minimum.
+  it('holds a $300 lifetime budget over 45 days, naming the $450 minimum', () => {
+    const { refusal } = linkedInBudgetPlan({
+      budgetUsd: 300,
+      lifetimeBudget: true,
+      dailyCapped: false,
+      startDate: '2027-02-01',
+      endDate: '2027-03-17',
+      nowMs: Date.parse('2027-01-01T08:00:00Z'),
+    });
+    expect(linkedInCreateRefusal({ ...ok, budgetUsd: 300, budgetFloorRefusal: refusal })).toBe(
+      'LinkedIn Ads: LinkedIn needs at least $450 for a 45-day flight. Raise the budget or shorten the flight.'
+    );
+  });
+
   it.each([
     ['nothing wrong', {}, null],
     ['a budget under $1', { budgetUsd: 0.5 }, 'LinkedIn Ads: set a budget of at least $1.'],
+    [
+      "a budget under LinkedIn's minimum for the flight",
+      { budgetFloorRefusal: 'LinkedIn needs at least $450 for a 45-day flight.' },
+      'LinkedIn Ads: LinkedIn needs at least $450 for a 45-day flight.',
+    ],
     ['a daily cap error', { dailyCapError: 'x' }, 'LinkedIn Ads: fix the daily cap.'],
     ['no location', { geoTargetCount: 0 }, 'LinkedIn Ads: add at least one location.'],
     ['no variant', { variantCount: 0 }, 'LinkedIn Ads: add at least one ad variant.'],

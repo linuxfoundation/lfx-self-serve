@@ -3067,6 +3067,34 @@ export interface LinkedInCreateRefusalInput {
   targetCostRefusal?: string | null;
   /** Why the delivery options set cannot be sent yet (campaign-service#667), or `null`; see `linkedInDeliveryOptionsCreateRefusal`. */
   deliveryOptionsRefusal?: string | null;
+  /** Why the budget is under LinkedIn's minimum for its type and flight (#6880), or `null`; see `linkedInBudgetPlan`. */
+  budgetFloorRefusal?: string | null;
+}
+
+/** What `linkedInBudgetPlan` reads (#6880): the LinkedIn budget as the Implement tab holds it, and the flight it is sent with. */
+export interface LinkedInBudgetPlanInput {
+  budgetUsd: number;
+  /** A lifetime (total) budget rather than a daily one. */
+  lifetimeBudget: boolean;
+  /** A daily cap is sent beside the lifetime budget (`linkedInDailyCapField`), so campaign-service runs it on a continuous schedule. */
+  dailyCapped: boolean;
+  /** The flight's start and end, `YYYY-MM-DD`, as the create sends them. */
+  startDate: string;
+  endDate: string;
+  /** Now, passed in so the rule stays a pure function. */
+  nowMs: number;
+}
+
+/** The LinkedIn budget over its flight (#6880): the per-day figure, LinkedIn's minimum, and why Create is held below it. */
+export interface LinkedInBudgetPlan {
+  /** UTC start day through end day, inclusive, as campaign-service counts them; null for unusable dates or an ended flight. */
+  flightDays: number | null;
+  /** LinkedIn's minimum for this budget type and flight, in US dollars. */
+  minimumUsd: number;
+  /** Why the budget is under `minimumUsd`, or `null`. */
+  refusal: string | null;
+  /** The line under the budget, e.g. "About $10 a day over 45 days."; null without a flight, or beside a daily cap, which sets the daily spend instead. */
+  perDayLine: string | null;
 }
 
 export interface LinkedInCampaignCreateRequest {
