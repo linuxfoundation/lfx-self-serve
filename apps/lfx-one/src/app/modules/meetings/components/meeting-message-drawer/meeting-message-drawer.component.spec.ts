@@ -131,6 +131,19 @@ describe('MeetingMessageDrawerComponent', () => {
     expect(component.sending()).toBe(false);
   });
 
+  it('keeps the drawer and the draft when the email service held every email back', async () => {
+    const held: SendMeetingMessageResponse = { total: 3, sent: 0, failed: 0, uncertain: 0, skipped: 0, filtered: 3, failed_recipients: [] };
+    const { component, add, sent } = await mount({ send: vi.fn().mockReturnValue(of(held)) });
+    component.form.controls.body.setValue('<p>Hi</p>');
+
+    component.onSendClick();
+
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn' }));
+    expect(sent).not.toHaveBeenCalled();
+    expect(component.visible()).toBe(true);
+    expect(component.form.controls.body.value).toBe('<p>Hi</p>');
+  });
+
   it('withholds sending when nobody is chosen', async () => {
     const { component, sendMeetingMessage } = await mount();
     component.form.controls.body.setValue('<p>Hi</p>');

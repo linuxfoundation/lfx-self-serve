@@ -13,6 +13,7 @@ import {
   MEETING_MESSAGE_RATE_LIMITED_TEXT,
   MEETING_MESSAGE_RESPONSE_GROUPS,
 } from '../constants/meeting-message-drawer.constants';
+import { IMPERSONATION_READ_ONLY_ERROR_CODE } from '../constants/newsletter-member-benefit.constants';
 import type { Meeting, MeetingOccurrence, MeetingRegistrant } from '../interfaces/meeting.interface';
 import type {
   MeetingMessageAudience,
@@ -62,8 +63,9 @@ export function formatMeetingMessageOccurrenceLabel(startTime: string, timeZone?
  * The dates a guest message or resend can be about: a recurring meeting's upcoming, non-cancelled
  * occurrences in start order, or the meeting itself when it does not recur. A date stays listed
  * until it ends; `opened`, the date the organizer came from, stays listed after that, since the card
- * and join page keep offering these actions through the end buffer. A series whose payload has no
- * occurrence list resolves the shown date from `next_occurrence_start_time`, as the card does.
+ * and join page keep offering these actions through the end buffer. When the list does not hold the
+ * date on screen (no list, only past or unusable dates, or not the opened one), that date is resolved
+ * from `opened` or `next_occurrence_start_time`, as the card does, and offered first.
  */
 export function getMeetingMessageOccurrenceOptions(
   meeting: Meeting,
@@ -79,12 +81,7 @@ export function getMeetingMessageOccurrenceOptions(
   if (!meeting.recurrence) {
     return [{ value: null, label: formatMeetingMessageOccurrenceLabel(meeting.start_time, timeZone), start_time: meeting.start_time }];
   }
-  if (!meeting.occurrences?.length) {
-    const start = opened?.start_time || getUpcomingMeetingStartTime(meeting) || meeting.start_time;
-    return [{ value: resolveShownOccurrenceId(meeting, opened), label: formatMeetingMessageOccurrenceLabel(start, timeZone), start_time: start }];
-  }
-
-  return getActiveOccurrences(meeting.occurrences, meeting.cancelled_occurrences)
+  const listed = getActiveOccurrences(meeting.occurrences ?? [], meeting.cancelled_occurrences)
     .filter(
       (occurrence) =>
         isUpcoming(occurrence.start_time, occurrence.duration ?? meeting.duration) ||
@@ -96,6 +93,12 @@ export function getMeetingMessageOccurrenceOptions(
       label: formatMeetingMessageOccurrenceLabel(occurrence.start_time, timeZone),
       start_time: occurrence.start_time,
     }));
+
+  const shownId = resolveShownOccurrenceId(meeting, opened);
+  const holdsShown = listed.some((option) => !!shownId && isSameOccurrenceId(option.value, shownId));
+  if (holdsShown || (listed.length && !opened)) return listed;
+  const start = opened?.start_time || getUpcomingMeetingStartTime(meeting) || meeting.start_time;
+  return [{ value: shownId, label: formatMeetingMessageOccurrenceLabel(start, timeZone), start_time: start }, ...listed];
 }
 
 /** The option for `preferredId` when it is listed, else the first (next) date, else null. */
@@ -255,6 +258,11 @@ export function isMeetingMessageOutcomeUnknown(status: number, code?: string | n
  */
 export function getMeetingMessageErrorText(kind: 'message' | 'resend', status: number, code?: string | null, serverMessage?: string | null): string {
   if (status === 429) return MEETING_MESSAGE_RATE_LIMITED_TEXT;
+  if (code === IMPERSONATION_READ_ONLY_ERROR_CODE) {
+    return kind === 'message'
+      ? "You can't message guests while impersonating another user. Stop impersonating to send it."
+      : "You can't resend invitations while impersonating another user. Stop impersonating to resend them.";
+  }
   if (status === 403) {
     return kind === 'message' ? 'Only organizers of this meeting can message its guests.' : 'Only organizers of this meeting can resend its invitations.';
   }

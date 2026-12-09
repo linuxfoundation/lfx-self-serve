@@ -1,13 +1,15 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<!-- The date is the one the organizer came from; only who receives it is chosen here. -->
-<div class="flex flex-col gap-1" data-testid="meeting-message-audience">
+<!-- The date is the one the organizer came from; only who receives it is chosen here. Masked in both hosts: the trigger's label names
+     the chosen committees, so Session Replay must not record it, and clicks get a fixed action name instead of that text. -->
+<div class="flex flex-col gap-1" data-dd-privacy="mask" data-testid="meeting-message-audience">
   <span class="text-sm font-medium text-gray-900" [id]="idPrefix() + '-to-label'">Send to</span>
   <!-- Opens like a select: the panel takes several groups at once, so it stays open while they are ticked. -->
   <button
     #toggleButton
     type="button"
+    data-dd-action-name="Message audience"
     class="flex h-9 w-full min-w-0 items-center gap-2 rounded-md border border-gray-300 bg-white px-3 text-left text-sm text-gray-900 transition-colors hover:border-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 disabled:cursor-not-allowed disabled:opacity-60"
     aria-haspopup="dialog"
     [attr.aria-expanded]="panel.overlayVisible"

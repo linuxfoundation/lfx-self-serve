@@ -567,7 +567,8 @@
   </div>
 }
 
-@if (canMessageGuests()) {
+<!-- Mounted while either is open too: the page clock can end the meeting's eligibility mid-draft, and that must not discard it. -->
+@if (canMessageGuests() || messageDrawerVisible() || resendDialogVisible()) {
   <lfx-meeting-message-drawer
     [(visible)]="messageDrawerVisible"
     [meeting]="upcomingMeeting()"

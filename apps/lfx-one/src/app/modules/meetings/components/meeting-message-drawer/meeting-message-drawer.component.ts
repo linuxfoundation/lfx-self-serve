@@ -249,9 +249,11 @@ export class MeetingMessageDrawerComponent {
     });
   }
 
+  /** Closes and clears the draft only when an email went out or may have; when every one was held back, the draft stays for another try. */
   private onSent(response: SendMeetingMessageResponse): void {
     this.messageService.add({ ...getMeetingMessageSendToast(response), life: 8000 });
-    this.sent.emit();
+    if (response.sent === 0 && response.uncertain === 0) return;
+    if (response.sent > 0) this.sent.emit();
     this.form.reset({ subject: '', body: '' });
     this.visible.set(false);
   }

@@ -125,6 +125,16 @@ describe('occurrence options', () => {
     expect(getMeetingMessageOccurrenceOptions(single, now, TZ)).toEqual([{ value: null, label: 'Tue, Jan 1 · 1:00 PM', start_time: '2030-01-01T13:00:00Z' }]);
   });
 
+  it('offers the date on screen when the list only holds past dates', () => {
+    const pastOnly = {
+      ...meeting,
+      occurrences: [occurrence('1893510000', '2030-01-01T13:00:00Z')],
+      next_occurrence_start_time: '2030-01-22T13:00:00Z',
+    } as unknown as Meeting;
+    const options = getMeetingMessageOccurrenceOptions(pastOnly, now, TZ);
+    expect(options.map((option) => [option.value, option.start_time])).toEqual([[String(Date.parse('2030-01-22T13:00:00Z') / 1000), '2030-01-22T13:00:00Z']]);
+  });
+
   it('keeps the date the organizer came from listed after it ends', () => {
     const ended = occurrence('1893510000', '2030-01-01T13:00:00Z');
     const options = getMeetingMessageOccurrenceOptions(meeting, now, TZ, ended);
@@ -223,6 +233,7 @@ describe('result toasts', () => {
   it.each([
     ['message', 429, undefined, MEETING_MESSAGE_RATE_LIMITED_TEXT],
     ['message', 403, undefined, 'Only organizers of this meeting can message its guests.'],
+    ['resend', 403, 'IMPERSONATION_READ_ONLY', "You can't resend invitations while impersonating another user. Stop impersonating to resend them."],
     ['resend', 409, undefined, 'This meeting date was cancelled. Choose another date.'],
     ['message', 502, 'MEETING_MESSAGE_SEND_FAILED', "Your message couldn't be sent to any guest. Your draft is still here, so you can try again."],
     ['resend', 502, 'MEETING_INVITE_RESEND_FAILED', 'None of the invitations could be resent. Try again later.'],
