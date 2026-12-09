@@ -319,6 +319,11 @@ describe('metaInstagramDsaBlock', () => {
       { kind: 'failed', message: `Could not confirm that the ${both} can be sent, so Create waits rather than dropping them. Retry the check.` },
     ],
     [
+      'no read out yet, with a brief to read against',
+      { createCapabilityRead: 'unknown' },
+      { kind: 'failed', message: `Could not confirm that the ${both} can be sent, so Create waits rather than dropping them. Retry the check.` },
+    ],
+    [
       'answered but not yes, with a brief to read against',
       { createCapabilityRead: 'ready' },
       { kind: 'failed', message: `Could not confirm that the ${both} can be sent, so Create waits rather than dropping them. Retry the check.` },

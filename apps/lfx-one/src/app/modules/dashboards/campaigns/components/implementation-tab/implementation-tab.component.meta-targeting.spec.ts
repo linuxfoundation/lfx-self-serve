@@ -733,10 +733,10 @@ describe('ImplementationTabComponent meta instagram and dsa', () => {
   });
 
   describe.each([
-    ['unanswered', undefined, 'unsaved'],
-    ['null', null, 'unsaved'],
-    ['false', false, 'unsupported'],
-  ])('while the capability is %s', (_label, enabled, blockKind) => {
+    ['unanswered', undefined],
+    ['null', null],
+    ['false', false],
+  ])('while the capability is %s', (_label, enabled) => {
     it('shows no inputs and sends none of the keys, even for an EU geo', async () => {
       fixture = await mount(enabled);
       await setGeos(['DE']);
@@ -747,19 +747,13 @@ describe('ImplementationTabComponent meta instagram and dsa', () => {
       expect(Object.keys(request['metaConfig'])).not.toContain('dsaBeneficiary');
       expect(Object.keys(request['metaConfig'])).not.toContain('dsaPayor');
     });
-
-    /** Held rather than dropped (#6986): the rule and its messages are `metaInstagramDsaBlock`'s, tested in the shared utils. */
-    it('holds Create for a value restored from a draft rather than dropping it', STATE_ONLY, async () => {
-      fixture = await mount(enabled, { metaInstagramUserId: '123', metaDsaBeneficiary: 'CNCF', metaDsaPayor: 'LF' });
-
-      expect(component()['metaInstagramDsaBlock']()?.kind).toBe(blockKind);
-      expect(component()['canSubmit']()).toBe(false);
-      expect(component()['createBlockedReason']()).toContain('Meta Instagram account and EU DSA disclosures');
-    });
   });
 
-  it('offers Clear when the deployment answers no, and then creates without the keys', async () => {
+  /** Held rather than dropped (#6986); the rule and each state's message are `metaInstagramDsaBlock`'s, tested in the shared utils. */
+  it('holds Create for a value restored from a draft, offering Clear when the deployment answers no', async () => {
     fixture = await mount(false, { metaInstagramUserId: '123', metaDsaBeneficiary: 'CNCF', metaDsaPayor: 'LF' });
+    expect(component()['canSubmit']()).toBe(false);
+    expect(component()['createBlockedReason']()).toContain('Meta Instagram account and EU DSA disclosures');
     expect(query('implementation-meta-instagram-dsa-block-unsupported')).not.toBeNull();
 
     (query('implementation-meta-instagram-dsa-clear')?.querySelector('button') as HTMLButtonElement).click();

@@ -7639,10 +7639,13 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
-  /** Empties the Instagram id and EU DSA disclosures: the way past an `unsupported` {@link metaInstagramDsaBlock}, whose fields are hidden. */
+  /**
+   * Empties what an `unsupported` {@link metaInstagramDsaBlock} names, whose fields are hidden: the disclosures, and the
+   * Instagram id only while an Instagram placement is on (the block does not count it otherwise).
+   */
   protected clearMetaInstagramDsa(): void {
     // An emitting patch, so `metaInstagramDsaDraft` follows and the draft is saved.
-    this.metaInstagramDsaForm.patchValue({ instagramUserId: '', dsaBeneficiary: '', dsaPayor: '' });
+    this.metaInstagramDsaForm.patchValue({ dsaBeneficiary: '', dsaPayor: '', ...(this.metaUsesInstagram() ? { instagramUserId: '' } : {}) });
   }
 
   /** Back to Meta's defaults: the way past an `unsupported` {@link metaAudienceTargetingBlock}, whose section is hidden. */
