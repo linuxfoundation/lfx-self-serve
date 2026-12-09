@@ -239,3 +239,60 @@ describe('OrgOverviewFoundationsAndProjectsComponent for a company with no linke
     expect(cdpTrack).not.toHaveBeenCalled();
   });
 });
+
+describe('OrgOverviewFoundationsAndProjectsComponent for one company of a family roll-up', () => {
+  const ZETA = { kind: 'account' as const, key: '001000000000003AAA', lensKey: '001000000000003AAA', name: 'Zeta Corp', membershipTier: null };
+
+  it("reads, names and links the section by its own company, not the roll-up's", async () => {
+    const getFoundationsAndProjects = vi.fn(() => of(response([project('k8s')])));
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [OrgOverviewFoundationsAndProjectsComponent],
+      providers: [
+        provideRouter([]),
+        {
+          provide: AccountContextService,
+          useValue: {
+            selectedAccount: signal<Account>({
+              accountId: 'family-001000000000001AAA',
+              accountName: 'All Alpha Companies',
+              membershipTier: '',
+              uid: 'family-001000000000001AAA',
+              slug: null,
+            }),
+          },
+        },
+        { provide: OrgLensFoundationsService, useValue: { getFoundationsAndProjects } },
+        {
+          provide: OrgLensNavigationService,
+          useValue: {
+            orgLensLink: (...segments: string[]) => ['/company', 'family-001000000000001AAA', ...segments],
+            companyLink: (segment: string, ...segments: string[]) => ['/company', segment, ...segments],
+          },
+        },
+        { provide: OrgLensViewModeService, useValue: { isEmployeeView: signal(false) } },
+        { provide: PlausibleService, useValue: { trackEvent: vi.fn() } },
+      ],
+    }).compileComponents();
+    TestBed.overrideComponent(OrgOverviewFoundationsAndProjectsComponent, {
+      remove: { imports: [FoundationRowComponent, FoundationsStatStripComponent] },
+      add: { schemas: [NO_ERRORS_SCHEMA] },
+    });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+    const fixture = TestBed.createComponent(OrgOverviewFoundationsAndProjectsComponent);
+    fixture.componentRef.setInput('company', ZETA);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(getFoundationsAndProjects).toHaveBeenCalledWith(ZETA.lensKey);
+    expect(el.querySelector('[data-testid="org-overview-foundations-and-projects-title"]')?.textContent?.trim()).toBe("Zeta Corp's Foundations and Projects");
+    expect(el.querySelector('[data-testid="org-overview-foundations-and-projects-view-all-link"]')?.getAttribute('href')).toBe(
+      `/company/${ZETA.key}/memberships`
+    );
+
+    (fixture.componentInstance as unknown as { onProjectRowClick: (row: OrgLensFoundationProject) => void }).onProjectRowClick(project('k8s'));
+    expect(navigate).toHaveBeenCalledWith(['/company', ZETA.key, 'projects', 'k8s']);
+  });
+});

@@ -2007,6 +2007,29 @@ export class AnalyticsController {
     }
   }
 
+  public async orgFamilyFoundationCoverage(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const scope = overviewFamilyScopeOf(res);
+    const startTime = logger.startOperation(req, 'get_org_family_foundation_coverage', {
+      roll_up_key: scope.rollUpKey,
+      members: scope.members.length,
+    });
+
+    try {
+      const response = await this.orgInvolvementService.getFamilyFoundationCoverage(scope);
+
+      logger.success(req, 'get_org_family_foundation_coverage', startTime, {
+        roll_up_key: scope.rollUpKey,
+        members: scope.members.length,
+        foundation_count: response.foundationCount,
+        roll_up_complete: scope.coverage.complete,
+      });
+
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   public async orgFamilyContributorsMonthly(req: Request, res: Response, next: NextFunction): Promise<void> {
     const scope = overviewFamilyScopeOf(res);
     const startTime = logger.startOperation(req, 'get_org_involvement_family_contributors_monthly', {

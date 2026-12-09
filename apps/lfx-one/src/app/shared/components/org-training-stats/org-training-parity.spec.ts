@@ -231,7 +231,7 @@ async function renderTraineesPage(
     imports: [TraineesComponent],
     providers: [
       provideRouter([]),
-      { provide: AccountContextService, useValue: { selectedAccount: signal(ACME) } },
+      { provide: AccountContextService, useValue: { selectedAccount: signal(ACME), isRollUp: signal(false) } },
       { provide: TraineesService, useValue: { getTrainees: vi.fn(() => of(response)) } },
       { provide: OrgLensTrainingService, useValue: trainingService(stats) },
       { provide: PersonDetailDrawerService, useValue: { open: vi.fn() } },
@@ -495,7 +495,7 @@ describe('Overview Education tiles vs the Training page in its default state', (
       imports: [OrgOverviewInvolvementComponent],
       providers: [
         provideRouter([]),
-        { provide: AccountContextService, useValue: { selectedAccount: signal(ACME) } },
+        { provide: AccountContextService, useValue: { selectedAccount: signal(ACME), isRollUp: signal(false) } },
         { provide: OrgInvolvementAnalyticsService, useValue: analytics },
         { provide: OrgLensTrainingService, useValue: service },
       ],
@@ -516,7 +516,7 @@ describe('Overview Education tiles vs the Training page in its default state', (
     const cards = await renderOverview(overviewService);
 
     expect(pageService.getTrainingStats).toHaveBeenCalledWith('org-uid-1', DEFAULT_QUERY);
-    expect(overviewService.getTrainingStats).toHaveBeenCalledWith('org-uid-1', DEFAULT_QUERY);
+    expect(overviewService.getTrainingStats).toHaveBeenCalledWith('org-uid-1', DEFAULT_QUERY, '');
     const certified = cards.find((card) => card.testId === 'org-overview-involvement-card-certified-employees')!;
     const enrollments = cards.find((card) => card.testId === 'org-overview-involvement-card-training-enrollments')!;
     const tile = (testId: string) => page.find((entry) => entry.testId === testId)!;

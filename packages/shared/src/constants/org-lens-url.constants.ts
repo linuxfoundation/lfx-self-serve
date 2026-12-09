@@ -90,6 +90,7 @@ export const ORG_LENS_ROLL_UP_HOME_PAGE = 'memberships';
  * Membership test as `ORG_LENS_PAGE_SEGMENTS`: `=== true`.
  */
 export const ORG_LENS_ROLL_UP_PAGES: Readonly<Record<string, true>> = {
+  overview: true,
   memberships: true,
   events: true,
   training: true,
