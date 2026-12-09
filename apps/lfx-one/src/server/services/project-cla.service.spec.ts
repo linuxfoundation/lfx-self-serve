@@ -139,6 +139,7 @@ describe('ProjectClaService', () => {
     });
 
     it.each([
+      ['an envelope with no list', {}],
       ['a list that is not an array', { list: 'not-a-list' }],
       ['an array envelope', []],
       ['a group that is not an object', { list: [null] }],

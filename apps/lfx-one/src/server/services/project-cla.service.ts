@@ -71,9 +71,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isWellFormedClaGroupList(upstream: unknown): upstream is EasyClaGroupSummaryList | null {
   if (upstream === null) return true;
-  if (!isRecord(upstream)) return false;
-  if (upstream['list'] === undefined || upstream['list'] === null) return true;
-  if (!Array.isArray(upstream['list'])) return false;
+  if (!isRecord(upstream) || !Array.isArray(upstream['list'])) return false;
 
   return upstream['list'].every((group: unknown) => {
     if (!isRecord(group)) return false;

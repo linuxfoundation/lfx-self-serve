@@ -1086,8 +1086,6 @@ export const PROJECT_CLA_ERROR_CODES = {
 } as const;
 
 export const PROJECT_CLA_ERROR_MESSAGES = {
-  projectUnavailable: 'EasyCLA is not available for this project.',
-  claGroupNotInProject: 'This CLA Group is not part of this project.',
   forbidden: "You don't have permission to do this in EasyCLA for this project.",
   notFound: 'EasyCLA could not find what was requested.',
   unavailable: 'EasyCLA is not responding right now. Please try again.',
