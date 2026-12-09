@@ -524,6 +524,18 @@ describe('MeetingJoinComponent', () => {
       expect(overlayState.anyOpen()).toBe(false);
     });
 
+    it('also closes the message drawer and resend dialog on an in-place move to another meeting (#6840)', async () => {
+      const fixture = await renderWithRoster();
+      fixture.componentInstance.messageDrawerVisible.set(true);
+      fixture.componentInstance.resendDialogVisible.set(true);
+
+      paramMap$.next(convertToParamMap({ id: 'another-meeting-id' }));
+      await settle();
+
+      expect(fixture.componentInstance.messageDrawerVisible()).toBe(false);
+      expect(fixture.componentInstance.resendDialogVisible()).toBe(false);
+    });
+
     it('gives the guests drawer a full-height class on mobile only, leaving the desktop width chain untouched (#4857)', async () => {
       const fixture = await renderWithRoster();
 

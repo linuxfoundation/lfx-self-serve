@@ -2,23 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import {
-  afterNextRender,
-  Component,
-  computed,
-  effect,
-  ElementRef,
-  inject,
-  Injector,
-  input,
-  model,
-  output,
-  Signal,
-  signal,
-  untracked,
-  viewChild,
-} from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, input, model, output, Signal, signal, viewChild } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
@@ -36,15 +21,17 @@ import {
   getMeetingMessageOccurrenceOptions,
   getMeetingMessageSendToast,
   htmlClipboardToText,
+  isMeetingMessageOutcomeUnknown,
   resolveMeetingMessageOccurrence,
 } from '@lfx-one/shared/utils';
 import { trimmedRequired } from '@lfx-one/shared/validators';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
+import { extractFieldOrEnvelopeMessage } from '@shared/utils/http-error.utils';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DrawerModule } from 'primeng/drawer';
-import { map, startWith } from 'rxjs';
+import { filter, map, startWith } from 'rxjs';
 
 import { MeetingMessageAudienceComponent } from '../meeting-message-audience/meeting-message-audience.component';
 
@@ -67,6 +54,7 @@ export class MeetingMessageDrawerComponent {
   private readonly confirmationService = inject(ConfirmationService);
   private readonly userService = inject(UserService);
   private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
 
   // === Inputs ===
   public readonly meeting = input.required<Meeting>();
@@ -130,21 +118,11 @@ export class MeetingMessageDrawerComponent {
   );
 
   public constructor() {
-    // Each opening starts a fresh draft on the date the organizer came from.
-    effect(() => {
-      if (!this.visible()) return;
-      untracked(() => this.startDraft());
-    });
-
-    // The subject follows the date until the organizer edits it.
-    effect(() => {
-      const option = this.audiencePicker()?.selectedOccurrence();
-      if (!option) return;
-      untracked(() => {
-        const subject = this.form.controls.subject;
-        if (!subject.dirty) subject.setValue(buildMeetingMessageSubject(this.meeting().title, option.start_time));
-      });
-    });
+    // Each opening starts a fresh draft on the date the organizer came from. A subscription, not an effect, so only an
+    // opening resets the form.
+    toObservable(this.visible)
+      .pipe(filter(Boolean), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.startDraft());
   }
 
   // === Public Methods ===
@@ -162,7 +140,7 @@ export class MeetingMessageDrawerComponent {
       rejectLabel: 'Keep Editing',
       acceptButtonStyleClass: 'p-button-danger p-button-sm',
       rejectButtonStyleClass: 'p-button-secondary p-button-sm p-button-outlined',
-      accept: () => this.visible.set(false),
+      accept: () => this.discard(),
       reject: () => this.focusHeading(),
     });
   }
@@ -188,7 +166,8 @@ export class MeetingMessageDrawerComponent {
   protected onVisibleChange(visible: boolean): void {
     if (visible) {
       this.visible.set(true);
-    } else {
+    } else if (this.visible()) {
+      // The drawer also reports a close it was told to make; only a close it started asks about the draft.
       this.requestClose();
     }
   }
@@ -199,8 +178,14 @@ export class MeetingMessageDrawerComponent {
   }
 
   // === Private Methods ===
+  /** Drops the draft before closing, so nothing is left to ask about. */
+  private discard(): void {
+    this.form.reset({ subject: '', body: '' });
+    this.visible.set(false);
+  }
+
   private startDraft(): void {
-    const options = getMeetingMessageOccurrenceOptions(this.meeting());
+    const options = getMeetingMessageOccurrenceOptions(this.meeting(), undefined, undefined, this.occurrence());
     const selected = this.selectedUids();
     this.occurrenceId.set(resolveMeetingMessageOccurrence(options, this.occurrence()?.occurrence_id)?.value ?? null);
     this.audience.set(
@@ -223,20 +208,26 @@ export class MeetingMessageDrawerComponent {
     };
   }
 
+  /** The fields lock while sending: the request already holds their values, so later edits would be lost. */
   private send(): void {
+    const request = this.buildRequest();
     this.sending.set(true);
-    this.meetingService.sendMeetingMessage(this.meeting().id, this.buildRequest()).subscribe({
+    this.form.disable({ emitEvent: false });
+    this.meetingService.sendMeetingMessage(this.meeting().id, request).subscribe({
       next: (response) => {
         this.sending.set(false);
+        this.form.enable({ emitEvent: false });
         this.onSent(response);
       },
       error: (error: unknown) => {
         this.sending.set(false);
+        this.form.enable({ emitEvent: false });
         const http = error instanceof HttpErrorResponse ? error : null;
+        const status = http?.status ?? 0;
         this.messageService.add({
           severity: 'error',
-          summary: "Message wasn't sent",
-          detail: getMeetingMessageErrorText('message', http?.status ?? 0, http?.error?.code, http?.error?.message),
+          summary: isMeetingMessageOutcomeUnknown(status, http?.error?.code) ? 'Message may not have been sent' : "Message wasn't sent",
+          detail: getMeetingMessageErrorText('message', status, http?.error?.code, extractFieldOrEnvelopeMessage(error, '')),
           life: 8000,
         });
       },

@@ -10,7 +10,7 @@
     type="button"
     class="flex h-9 w-full min-w-0 items-center gap-2 rounded-md border border-gray-300 bg-white px-3 text-left text-sm text-gray-900 transition-colors hover:border-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 disabled:cursor-not-allowed disabled:opacity-60"
     aria-haspopup="dialog"
-    [attr.aria-expanded]="expanded()"
+    [attr.aria-expanded]="panel.overlayVisible"
     [attr.aria-controls]="panelId()"
     [attr.aria-labelledby]="idPrefix() + '-to-label ' + idPrefix() + '-to-value'"
     [disabled]="disabled() || loading() || loadFailed()"
@@ -29,7 +29,7 @@
     <i class="fa-light fa-chevron-down flex-none text-xs text-gray-500" aria-hidden="true"></i>
   </button>
 
-  <p-popover #panel appendTo="body" styleClass="meeting-message-audience-popover" (onShow)="onPanelShow()" (onHide)="onPanelHide()">
+  <p-popover #panel appendTo="body" styleClass="meeting-message-audience-popover" (onHide)="onPanelHide()">
     <ng-template #content>
       <div
         [id]="panelId()"

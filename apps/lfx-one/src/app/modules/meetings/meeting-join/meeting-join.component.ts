@@ -497,7 +497,12 @@ export class MeetingJoinComponent implements OnInit {
     // subscribes to it immediately and must send a password-gated recurring meeting's password.
     // An in-place /meetings/:id -> /meetings/:other keeps this component alive but unmounts the
     // drawer, so close it or its overlay registration keeps the support launcher hidden.
-    this.meeting = this.pageData.load(() => this.showRegistrants.set(false));
+    // The message drawer and resend dialog close too, so their flags do not keep the mobile action bar hidden on the next meeting.
+    this.meeting = this.pageData.load(() => {
+      this.showRegistrants.set(false);
+      this.messageDrawerVisible.set(false);
+      this.resendDialogVisible.set(false);
+    });
     this.currentOccurrence = this.initializeCurrentOccurrence();
     this.displayRecurrence = computed(() => resolveOccurrenceRecurrence(this.meeting(), this.currentOccurrence()));
     this.seriesOccurrences = this.initializeSeriesOccurrences();

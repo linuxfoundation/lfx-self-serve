@@ -13,6 +13,7 @@ import {
   MeetingMessageOccurrenceOption,
   MeetingMessageResponseFilter,
   MeetingMessageResponseGroup,
+  MeetingOccurrence,
   MeetingRegistrant,
 } from '@lfx-one/shared/interfaces';
 import {
@@ -46,6 +47,8 @@ export class MeetingMessageAudienceComponent {
 
   // === Inputs ===
   public readonly meeting = input.required<Meeting>();
+  /** The date the organizer came from; it stays offered through the end buffer the entry points allow. */
+  public readonly occurrence = input<MeetingOccurrence | null>(null);
   /** Loads the roster only while true (the hosting drawer is open). */
   public readonly active = input<boolean>(false);
   /** Guests picked on the guest list; offers the "Selected guests" group when not empty. */
@@ -60,12 +63,13 @@ export class MeetingMessageAudienceComponent {
   public readonly audience = model<MeetingMessageAudience>(MEETING_MESSAGE_EMPTY_AUDIENCE);
 
   // === Writable Signals ===
-  protected readonly expanded = signal(false);
   private readonly reload = signal(0);
   private readonly toggleButton = viewChild<ElementRef<HTMLButtonElement>>('toggleButton');
 
   // === Computed Signals ===
-  public readonly occurrenceOptions: Signal<MeetingMessageOccurrenceOption[]> = computed(() => getMeetingMessageOccurrenceOptions(this.meeting()));
+  public readonly occurrenceOptions: Signal<MeetingMessageOccurrenceOption[]> = computed(() =>
+    getMeetingMessageOccurrenceOptions(this.meeting(), undefined, undefined, this.occurrence())
+  );
   public readonly selectedOccurrence: Signal<MeetingMessageOccurrenceOption | null> = computed(
     () => this.occurrenceOptions().find((option) => option.value === this.occurrenceId() || isSameOccurrenceId(option.value, this.occurrenceId())) ?? null
   );
@@ -98,13 +102,8 @@ export class MeetingMessageAudienceComponent {
   }
 
   // === Protected Methods ===
-  protected onPanelShow(): void {
-    this.expanded.set(true);
-  }
-
   /** The dropdown hands focus back to its trigger when it closes. */
   protected onPanelHide(): void {
-    this.expanded.set(false);
     this.toggleButton()?.nativeElement.focus();
   }
 

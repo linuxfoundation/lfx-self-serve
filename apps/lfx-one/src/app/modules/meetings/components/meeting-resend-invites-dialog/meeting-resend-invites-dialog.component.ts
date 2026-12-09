@@ -2,22 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import {
-  afterNextRender,
-  Component,
-  computed,
-  effect,
-  ElementRef,
-  inject,
-  Injector,
-  input,
-  model,
-  output,
-  Signal,
-  signal,
-  untracked,
-  viewChild,
-} from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, input, model, output, Signal, signal, viewChild } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import { MEETING_MESSAGE_EMPTY_AUDIENCE } from '@lfx-one/shared/constants';
 import { Meeting, MeetingMessageAudience, MeetingOccurrence, ResendMeetingInvitesResponse } from '@lfx-one/shared/interfaces';
@@ -25,11 +11,14 @@ import {
   getMeetingInviteResendToast,
   getMeetingMessageErrorText,
   getMeetingMessageOccurrenceOptions,
+  isMeetingMessageOutcomeUnknown,
   resolveMeetingMessageOccurrence,
 } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
+import { extractFieldOrEnvelopeMessage } from '@shared/utils/http-error.utils';
 import { MessageService } from 'primeng/api';
 import { DialogModule } from 'primeng/dialog';
+import { filter } from 'rxjs';
 
 import { MeetingMessageAudienceComponent } from '../meeting-message-audience/meeting-message-audience.component';
 
@@ -47,6 +36,7 @@ export class MeetingResendInvitesDialogComponent {
   private readonly meetingService = inject(MeetingService);
   private readonly messageService = inject(MessageService);
   private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
 
   // === Inputs ===
   public readonly meeting = input.required<Meeting>();
@@ -80,10 +70,9 @@ export class MeetingResendInvitesDialogComponent {
 
   public constructor() {
     // Each opening starts on the date the organizer came from, addressed to the picked guests or to all guests.
-    effect(() => {
-      if (!this.visible()) return;
-      untracked(() => this.reset());
-    });
+    toObservable(this.visible)
+      .pipe(filter(Boolean), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.reset());
   }
 
   // === Public Methods ===
@@ -105,10 +94,11 @@ export class MeetingResendInvitesDialogComponent {
       error: (error: unknown) => {
         this.sending.set(false);
         const http = error instanceof HttpErrorResponse ? error : null;
+        const status = http?.status ?? 0;
         this.messageService.add({
           severity: 'error',
-          summary: "Invites weren't resent",
-          detail: getMeetingMessageErrorText('resend', http?.status ?? 0, http?.error?.code, http?.error?.message),
+          summary: isMeetingMessageOutcomeUnknown(status, http?.error?.code) ? 'Invites may not have been resent' : "Invites weren't resent",
+          detail: getMeetingMessageErrorText('resend', status, http?.error?.code, extractFieldOrEnvelopeMessage(error, '')),
           life: 8000,
         });
       },
@@ -137,7 +127,7 @@ export class MeetingResendInvitesDialogComponent {
 
   // === Private Methods ===
   private reset(): void {
-    const options = getMeetingMessageOccurrenceOptions(this.meeting());
+    const options = getMeetingMessageOccurrenceOptions(this.meeting(), undefined, undefined, this.occurrence());
     const selected = this.selectedUids();
     this.occurrenceId.set(resolveMeetingMessageOccurrence(options, this.occurrence()?.occurrence_id)?.value ?? null);
     if (selected.length) {

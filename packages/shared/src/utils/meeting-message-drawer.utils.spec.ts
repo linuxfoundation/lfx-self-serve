@@ -9,7 +9,6 @@ import { describe, expect, it } from 'vitest';
 import { MEETING_MESSAGE_EMPTY_AUDIENCE, MEETING_MESSAGE_RATE_LIMITED_TEXT } from '../constants/meeting-message-drawer.constants';
 import type { Meeting, MeetingOccurrence, MeetingRegistrant, MeetingRsvp, RsvpResponse } from '../interfaces/meeting.interface';
 import {
-  buildMeetingMessagePreviewDetails,
   buildMeetingMessageSubject,
   canMessageMeetingGuests,
   countMeetingMessageMissingEmail,
@@ -21,6 +20,7 @@ import {
   getMeetingMessageOccurrenceOptions,
   getMeetingMessageResponseGroups,
   getMeetingMessageSendToast,
+  isMeetingMessageOutcomeUnknown,
   resolveMeetingMessageOccurrence,
 } from './meeting-message-drawer.utils';
 
@@ -118,6 +118,20 @@ describe('occurrence options', () => {
     expect(getMeetingMessageOccurrenceOptions(single, now, TZ)).toEqual([{ value: null, label: 'Tue, Jan 1 · 1:00 PM', start_time: '2030-01-01T13:00:00Z' }]);
   });
 
+  it('keeps the date the organizer came from listed after it ends', () => {
+    const ended = occurrence('1893510000', '2030-01-01T13:00:00Z');
+    const options = getMeetingMessageOccurrenceOptions(meeting, now, TZ, ended);
+    expect(options.map((option) => option.value)).toEqual(['1893510000', '1894028400', '1894633200']);
+    expect(resolveMeetingMessageOccurrence(options, ended.occurrence_id)?.value).toBe('1893510000');
+  });
+
+  it('resolves the shown date of a series whose payload has no occurrence list', () => {
+    const series = { ...meeting, occurrences: [], next_occurrence_start_time: '2030-01-15T13:00:00Z' } as unknown as Meeting;
+    expect(getMeetingMessageOccurrenceOptions(series, now, TZ)).toEqual([
+      { value: '1894712400', label: 'Tue, Jan 15 · 1:00 PM', start_time: '2030-01-15T13:00:00Z' },
+    ]);
+  });
+
   it('resolves the preferred date (seconds or ms), else the next', () => {
     const options = getMeetingMessageOccurrenceOptions(meeting, now, TZ);
     expect(resolveMeetingMessageOccurrence(options, '1894633200000')?.value).toBe('1894633200');
@@ -128,6 +142,9 @@ describe('occurrence options', () => {
   it('formats labels and subjects, tolerating invalid dates', () => {
     expect(formatMeetingMessageOccurrenceLabel('nope', TZ)).toBe('');
     expect(buildMeetingMessageSubject('Weekly sync', '2030-01-15T13:00:00Z', TZ)).toBe('Weekly sync · Tue, Jan 15');
+    const long = buildMeetingMessageSubject('A'.repeat(250), '2030-01-15T13:00:00Z', TZ);
+    expect(long).toHaveLength(200);
+    expect(long.endsWith('… · Tue, Jan 15')).toBe(true);
     expect(buildMeetingMessageSubject('Weekly sync', 'nope', TZ)).toBe('Weekly sync');
   });
 });
@@ -191,31 +208,21 @@ describe('result toasts', () => {
     ['resend', 409, undefined, 'This meeting date was cancelled. Choose another date.'],
     ['message', 502, 'MEETING_MESSAGE_SEND_FAILED', "Your message couldn't be sent to any guest. Your draft is still here, so you can try again."],
     ['resend', 502, 'MEETING_INVITE_RESEND_FAILED', 'None of the invitations could be resent. Try again later.'],
-    ['message', 500, undefined, 'Nothing was sent. Try again in a moment.'],
+    ['message', 500, undefined, "We couldn't confirm whether your message was sent. Check with a guest before sending it again."],
+    ['resend', 0, undefined, "We couldn't confirm whether the invitations were resent. Check with a guest before resending."],
+    ['message', 404, undefined, 'Nothing was sent. Try again in a moment.'],
   ] as const)('%s %s %s', (kind, status, code, expected) => {
     expect(getMeetingMessageErrorText(kind, status, code)).toBe(expected);
   });
 
+  it('treats a dropped connection or server error as an unknown outcome, but not the "none went out" codes', () => {
+    expect(isMeetingMessageOutcomeUnknown(0)).toBe(true);
+    expect(isMeetingMessageOutcomeUnknown(504)).toBe(true);
+    expect(isMeetingMessageOutcomeUnknown(502, 'MEETING_MESSAGE_SEND_FAILED')).toBe(false);
+    expect(isMeetingMessageOutcomeUnknown(400)).toBe(false);
+  });
+
   it('shows the server message for a 400', () => {
     expect(getMeetingMessageErrorText('message', 400, 'VALIDATION', 'Subject is too long')).toBe('Subject is too long');
-  });
-});
-
-describe('buildMeetingMessagePreviewDetails', () => {
-  const meeting = { id: 'm-1', title: 'Sync', start_time: '2030-01-01T13:00:00Z', duration: 30, timezone: 'Europe/Lisbon' } as Meeting;
-
-  it('links the occurrence on the meeting page', () => {
-    const details = buildMeetingMessagePreviewDetails(meeting, occurrence('1894633200', '2030-01-15T13:00:00Z', { duration: 45 }), 'https://app.example');
-    expect(details).toEqual({
-      title: 'Sync',
-      start_time: '2030-01-15T13:00:00Z',
-      duration: 45,
-      timezone: 'Europe/Lisbon',
-      join_url: 'https://app.example/meetings/m-1?occurrence=1894712400000',
-    });
-  });
-
-  it('uses the meeting itself without an occurrence', () => {
-    expect(buildMeetingMessagePreviewDetails(meeting, null, 'https://app.example').join_url).toBe('https://app.example/meetings/m-1');
   });
 });

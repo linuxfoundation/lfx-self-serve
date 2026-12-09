@@ -38,6 +38,7 @@
       <div class="flex flex-col gap-5" data-testid="meeting-message-edit">
         <lfx-meeting-message-audience
           [meeting]="meeting()"
+          [occurrence]="occurrence()"
           [active]="visible()"
           [selectedUids]="selectedUids()"
           [disabled]="sending()"
@@ -59,6 +60,10 @@
             dataTest="meeting-message-subject" />
           @if (form.controls.subject.touched && (form.controls.subject.hasError('required') || form.controls.subject.hasError('trimmedRequired'))) {
             <p class="text-xs text-red-600" [id]="'meeting-message-subject-error-' + meeting().id">Add a subject.</p>
+          } @else if (form.controls.subject.hasError('maxlength')) {
+            <p class="text-xs text-red-600" [id]="'meeting-message-subject-error-' + meeting().id" data-testid="meeting-message-subject-too-long">
+              Keep the subject under {{ subjectMaxLength }} characters.
+            </p>
           }
         </div>
 
@@ -69,6 +74,7 @@
             control="body"
             placeholder="Write your message"
             [toolbarButtons]="toolbarButtons"
+            [readonly]="sending()"
             [editorStyle]="{ minHeight: '200px' }"
             [ariaLabelledBy]="'meeting-message-body-label-' + meeting().id"
             dataTest="meeting-message-body" />
@@ -89,8 +95,10 @@
       <div class="flex flex-wrap items-center justify-end gap-3">
         <p class="flex min-w-0 flex-[1_1_240px] items-start gap-1.5 text-xs text-gray-500 [overflow-wrap:anywhere]" data-testid="meeting-message-note">
           <i class="fa-light fa-circle-info mt-0.5 shrink-0" aria-hidden="true"></i>
+          <!-- The email has no Reply-To yet (#6841): it links the organizer's address instead. -->
           <span data-testid="meeting-message-from"
-            >Sent as {{ sender().name }} via LFX{{ sender().email ? ', replies go to ' + sender().email : '' }}. Each guest receives an individual email.</span
+            >Sent as {{ sender().name }} via LFX{{ sender().email ? ', with a link to contact you at ' + sender().email : '' }}. Each guest receives an
+            individual email.</span
           >
         </p>
         <div class="flex shrink-0 items-center gap-2">

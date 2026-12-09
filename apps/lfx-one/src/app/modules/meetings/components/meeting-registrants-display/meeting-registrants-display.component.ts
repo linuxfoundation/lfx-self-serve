@@ -12,11 +12,11 @@ import {
   inject,
   input,
   InputSignal,
+  linkedSignal,
   output,
   OutputEmitterRef,
   Signal,
   signal,
-  untracked,
   WritableSignal,
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -332,7 +332,15 @@ export class MeetingRegistrantsDisplayComponent {
     () => !this.pastMeeting() && this.showAddRegistrant() && canMessageMeetingGuests(this.meeting() as Meeting, this.occurrence(), this.pastMeeting())
   );
   /** Guests picked with the row checkboxes; cleared when the filters, the date or the drawer change. */
-  protected readonly selectedGuestUids = signal<ReadonlySet<string>>(new Set());
+  /**
+   * A selection belongs to the rows on screen: new filters, another date or a closed drawer start over. Meeting, past flag and
+   * date come as one string, so a refreshed but identical meeting object keeps the selection.
+   */
+  protected readonly selectedGuestUids: WritableSignal<ReadonlySet<string>> = linkedSignal<string, ReadonlySet<string>>({
+    source: () =>
+      JSON.stringify([this.searchQuery(), this.rsvpFilter(), this.groupFilter(), this.organizerFilter(), this.selfFocusContextKey(), this.visible()]),
+    computation: () => new Set(),
+  });
   /** Saved rows the current filters show — what "Select all" selects, whether or not a section is collapsed. */
   private readonly selectableGuestUids: Signal<string[]> = computed(() =>
     this.filteredRegistrants()
@@ -480,18 +488,6 @@ export class MeetingRegistrantsDisplayComponent {
         this.stagedGuests.set([]);
         this.hostOverrides.set(new Map());
       });
-
-    // A selection belongs to the rows on screen: new filters, another date or a closed drawer start over.
-    effect(() => {
-      this.searchQuery();
-      this.rsvpFilter();
-      this.groupFilter();
-      this.organizerFilter();
-      // Meeting, past flag and date as one string, so a refreshed but identical meeting object keeps the selection.
-      this.selfFocusContextKey();
-      this.visible();
-      untracked(() => this.clearGuestSelection());
-    });
 
     afterRenderEffect(() => {
       const pending = this.pendingSelfFocusContext();

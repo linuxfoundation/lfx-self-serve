@@ -51,15 +51,3 @@ export interface MeetingMessageAudienceRoster {
   /** Guests of the meeting with their RSVPs and v2 committee UIDs */
   registrants: MeetingRegistrant[];
 }
-
-/**
- * What the "Send to N people?" confirmation repeats back before a guest message goes out.
- */
-export interface MeetingMessageConfirmSummary {
-  /** Chosen groups and count, e.g. "Accepted, Maybe · 42" */
-  audience: string;
-  /** The date the message is about */
-  date: string;
-  /** Trimmed subject */
-  subject: string;
-}

@@ -103,7 +103,7 @@ The message is about the occurrence you came from, or the next one for a recurri
 3. Write your **Message**. You can use bold, italic, links and bulleted lists. Every message also carries the meeting title, date and time, and a **Join meeting** button; guests see the time in the meeting's time zone and in UTC.
 4. Select **Send to N People**. It's available once you've written a message and sends straight away. Sending can't be undone. **Cancel** closes the composer.
 
-The note at the bottom of the composer says the message is sent as you via LFX, with replies going to your email address, and that each guest gets their own email.
+The note at the bottom of the composer says the message is sent as you via LFX, with a link guests can use to contact you at your email address, and that each guest gets their own email.
 
 When the message has gone out, a notice says how many guests it reached. If some emails couldn't be sent, the notice names up to three of those guests and says how many others there were. If nothing could be sent, your draft stays open so you can try again. You can send a limited number of messages per meeting each hour. If you reach it, try again later.
 

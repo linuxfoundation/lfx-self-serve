@@ -9,7 +9,7 @@ import { buildMeetingMessageSubject } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MeetingMessageDrawerComponent } from './meeting-message-drawer.component';
@@ -156,5 +156,48 @@ describe('MeetingMessageDrawerComponent', () => {
     expect(component.visible()).toBe(true);
     lastConfirmation(confirm).accept?.();
     expect(component.visible()).toBe(false);
+  });
+
+  it('asks about the draft once: the close it makes after Discard does not ask again', async () => {
+    const { component, confirm } = await mount();
+    component.form.controls.body.setValue('<p>Draft</p>');
+    component.requestClose();
+    lastConfirmation(confirm).accept?.();
+
+    (component as unknown as { onVisibleChange: (visible: boolean) => void }).onVisibleChange(false);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(component.form.controls.body.value).toBe('');
+  });
+
+  it('locks the fields while sending, so nothing typed after Send is lost', async () => {
+    const reply = new Subject<SendMeetingMessageResponse>();
+    const { component } = await mount({ send: vi.fn().mockReturnValue(reply) });
+    component.form.controls.body.setValue('<p>Hi</p>');
+
+    component.onSendClick();
+    expect(component.form.disabled).toBe(true);
+    reply.error(new HttpErrorResponse({ status: 429 }));
+    expect(component.form.enabled).toBe(true);
+  });
+
+  it('warns that the outcome is unknown when the connection drops, instead of saying nothing was sent', async () => {
+    const { component, add } = await mount({ send: vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 }))) });
+    component.form.controls.body.setValue('<p>Hi</p>');
+
+    component.onSendClick();
+
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({ summary: 'Message may not have been sent', detail: expect.stringContaining("couldn't confirm") })
+    );
+  });
+
+  it("shows the server's reason for a rejected message", async () => {
+    const error = new HttpErrorResponse({ status: 400, error: { error: 'Subject contains unsupported characters' } });
+    const { component, add } = await mount({ send: vi.fn().mockReturnValue(throwError(() => error)) });
+    component.form.controls.body.setValue('<p>Hi</p>');
+
+    component.onSendClick();
+
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ summary: "Message wasn't sent", detail: 'Subject contains unsupported characters' }));
   });
 });

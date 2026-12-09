@@ -1,7 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MEETING_INVITE_RESEND_FAILED, MEETING_MESSAGE_OCCURRENCE_CANCELLED, MEETING_MESSAGE_SEND_FAILED } from '../constants/meeting-message.constants';
+import {
+  MEETING_INVITE_RESEND_FAILED,
+  MEETING_MESSAGE_OCCURRENCE_CANCELLED,
+  MEETING_MESSAGE_SEND_FAILED,
+  MEETING_MESSAGE_SUBJECT_MAX_LENGTH,
+} from '../constants/meeting-message.constants';
 import {
   MEETING_MESSAGE_EMPTY_AUDIENCE,
   MEETING_MESSAGE_FAILED_NAMES_SHOWN,
@@ -11,7 +16,6 @@ import {
 import type { Meeting, MeetingOccurrence, MeetingRegistrant } from '../interfaces/meeting.interface';
 import type {
   MeetingMessageAudience,
-  MeetingMessageEmailMeetingDetails,
   MeetingMessageFailedRecipient,
   ResendMeetingInvitesResponse,
   SendMeetingMessageResponse,
@@ -22,9 +26,8 @@ import type {
   MeetingMessageResponseGroup,
   MeetingMessageResultToast,
 } from '../interfaces/meeting-message-drawer.interface';
-import { getMeetingShareUrl } from './meeting-details.utils';
 import { countMeetingMessageRecipients, groupMeetingMessageRecipientsByEmail, selectMeetingMessageRecipients } from './meeting-message.utils';
-import { getActiveOccurrences, isMeetingOccurrenceCancelled } from './meeting.utils';
+import { getActiveOccurrences, getUpcomingMeetingStartTime, isMeetingOccurrenceCancelled, resolveShownOccurrenceId } from './meeting.utils';
 import { isSameOccurrenceId } from './rsvp-calculator.util';
 
 /** "1 guest", "3 guests". */
@@ -57,20 +60,35 @@ export function formatMeetingMessageOccurrenceLabel(startTime: string, timeZone?
 /**
  * The dates a guest message or resend can be about: a recurring meeting's upcoming, non-cancelled
  * occurrences in start order, or the meeting itself when it does not recur. A date stays listed
- * until it ends.
+ * until it ends; `opened`, the date the organizer came from, stays listed after that, since the card
+ * and join page keep offering these actions through the end buffer. A series whose payload has no
+ * occurrence list resolves the shown date from `next_occurrence_start_time`, as the card does.
  */
-export function getMeetingMessageOccurrenceOptions(meeting: Meeting, now: Date = new Date(), timeZone?: string): MeetingMessageOccurrenceOption[] {
+export function getMeetingMessageOccurrenceOptions(
+  meeting: Meeting,
+  now: Date = new Date(),
+  timeZone?: string,
+  opened?: MeetingOccurrence | null
+): MeetingMessageOccurrenceOption[] {
   const isUpcoming = (start: string, duration: number): boolean => {
     const startMs = new Date(start).getTime();
     return !Number.isNaN(startMs) && startMs + (duration || 0) * 60_000 > now.getTime();
   };
 
-  if (!meeting.recurrence || !meeting.occurrences?.length) {
+  if (!meeting.recurrence) {
     return [{ value: null, label: formatMeetingMessageOccurrenceLabel(meeting.start_time, timeZone), start_time: meeting.start_time }];
+  }
+  if (!meeting.occurrences?.length) {
+    const start = opened?.start_time || getUpcomingMeetingStartTime(meeting) || meeting.start_time;
+    return [{ value: resolveShownOccurrenceId(meeting, opened), label: formatMeetingMessageOccurrenceLabel(start, timeZone), start_time: start }];
   }
 
   return getActiveOccurrences(meeting.occurrences, meeting.cancelled_occurrences)
-    .filter((occurrence) => isUpcoming(occurrence.start_time, occurrence.duration ?? meeting.duration))
+    .filter(
+      (occurrence) =>
+        isUpcoming(occurrence.start_time, occurrence.duration ?? meeting.duration) ||
+        (!!opened?.occurrence_id && isSameOccurrenceId(occurrence.occurrence_id, opened.occurrence_id))
+    )
     .sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime())
     .map((occurrence) => ({
       value: occurrence.occurrence_id,
@@ -91,12 +109,18 @@ export function resolveMeetingMessageOccurrence(
   return options[0] ?? null;
 }
 
-/** "<Meeting title> · Mon, Dec 7", the subject a new message starts with. */
+/**
+ * "<Meeting title> · Mon, Dec 7", the subject a new message starts with. A long title is shortened
+ * with an ellipsis so the subject stays within the server's limit.
+ */
 export function buildMeetingMessageSubject(title: string, startTime: string, timeZone?: string): string {
   const start = new Date(startTime);
-  if (Number.isNaN(start.getTime())) return title;
-  const date = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone }).format(start);
-  return `${title} · ${date}`;
+  const suffix = Number.isNaN(start.getTime())
+    ? ''
+    : ` · ${new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone }).format(start)}`;
+  const room = MEETING_MESSAGE_SUBJECT_MAX_LENGTH - suffix.length;
+  const shortTitle = title.length > room ? `${title.slice(0, room - 1).trimEnd()}…` : title;
+  return `${shortTitle}${suffix}`;
 }
 
 /** Each response group with the number of email addresses it reaches on the date. */
@@ -195,8 +219,18 @@ export function getMeetingInviteResendToast(response: ResendMeetingInvitesRespon
 }
 
 /**
+ * Whether a failed request may still have sent some emails: a dropped connection or a server error
+ * other than the BFF's own "none went out" codes. Retrying then risks a second copy.
+ */
+export function isMeetingMessageOutcomeUnknown(status: number, code?: string | null): boolean {
+  if (code === MEETING_MESSAGE_SEND_FAILED || code === MEETING_INVITE_RESEND_FAILED) return false;
+  return status === 0 || status >= 500;
+}
+
+/**
  * The error text for a refused or failed guest message (`kind: 'message'`) or bulk resend
- * (`kind: 'resend'`), from the response status and error code.
+ * (`kind: 'resend'`), from the response status and error code. An unknown outcome never says
+ * nothing was sent, so the organizer does not send a second copy.
  */
 export function getMeetingMessageErrorText(kind: 'message' | 'resend', status: number, code?: string | null, serverMessage?: string | null): string {
   if (status === 429) return MEETING_MESSAGE_RATE_LIMITED_TEXT;
@@ -207,28 +241,10 @@ export function getMeetingMessageErrorText(kind: 'message' | 'resend', status: n
   if (code === MEETING_MESSAGE_SEND_FAILED) return "Your message couldn't be sent to any guest. Your draft is still here, so you can try again.";
   if (code === MEETING_INVITE_RESEND_FAILED) return 'None of the invitations could be resent. Try again later.';
   if (status === 400 && serverMessage) return serverMessage;
-  return kind === 'message' ? 'Nothing was sent. Try again in a moment.' : 'No invitations were resent. Try again in a moment.';
-}
-
-/**
- * The meeting card a guest message carries, built the way the BFF builds it so the preview matches
- * the email: the occurrence's title, start and duration, the meeting's time zone, and the meeting
- * page as the join link (`?occurrence=` for an occurrence).
- */
-export function buildMeetingMessagePreviewDetails(meeting: Meeting, occurrence: MeetingOccurrence | null, baseUrl: string): MeetingMessageEmailMeetingDetails {
-  const startTime = occurrence?.start_time || meeting.start_time;
-  let joinUrl = getMeetingShareUrl(baseUrl, meeting.id);
-  const startMs = new Date(startTime).getTime();
-  if (joinUrl && occurrence && !Number.isNaN(startMs)) {
-    const url = new URL(joinUrl);
-    url.searchParams.set('occurrence', String(startMs));
-    joinUrl = url.toString();
+  if (isMeetingMessageOutcomeUnknown(status, code)) {
+    return kind === 'message'
+      ? "We couldn't confirm whether your message was sent. Check with a guest before sending it again."
+      : "We couldn't confirm whether the invitations were resent. Check with a guest before resending.";
   }
-  return {
-    title: occurrence?.title || meeting.title,
-    start_time: startTime,
-    duration: occurrence?.duration ?? meeting.duration,
-    timezone: meeting.timezone,
-    join_url: joinUrl,
-  };
+  return kind === 'message' ? 'Nothing was sent. Try again in a moment.' : 'No invitations were resent. Try again in a moment.';
 }
