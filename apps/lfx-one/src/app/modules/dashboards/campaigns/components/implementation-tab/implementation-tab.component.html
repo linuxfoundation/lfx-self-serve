@@ -4879,11 +4879,13 @@
             </div>
 
             <!--
-              Shown only under `conversions`, which is the only objective whose promoted object is
-              a pixel. Under the others campaign-service promotes a page id or nothing, so the
-              field would be collected and then ignored.
+              Shown under `conversions`, which is the only objective whose promoted object is a
+              pixel. Under the others campaign-service promotes a page id or nothing, so the field
+              would be collected and then ignored; the one exception is an events brief while its
+              objective seed decides and the conversion event is sent (#6976), where a pixel entered
+              here switches it to conversions.
             -->
-            @if (metaRequiresPixel()) {
+            @if (metaPixelShown()) {
               <div class="flex flex-col gap-1">
                 <label class="text-xs font-medium text-gray-700" for="meta-pixel-id">Meta Pixel ID</label>
                 <input
@@ -4911,6 +4913,11 @@
               </div>
             }
           </div>
+
+          <!-- An event campaign about to go out optimizing for clicks, and why (#6976): no pixel, or the conversion event off. -->
+          @if (metaEventClicksNote(); as note) {
+            <lfx-ui-note class="mb-4" variant="warning" size="small" data-testid="implementation-meta-event-clicks-note">{{ note }}</lfx-ui-note>
+          }
 
           <!-- Placements -->
           <fieldset

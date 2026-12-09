@@ -1976,6 +1976,12 @@ export interface CampaignImplementationDraft {
    */
   linkedInEventObjectiveSeedPending?: boolean;
   /**
+   * Whether an events brief may still seed its Meta objective (#6976) from the Meta Pixel ID and the conversion event
+   * capability: true until the operator changes the objective or the conversion event. Saved so that a reopened draft
+   * keeps following the seed. Absent on drafts saved before #6976.
+   */
+  metaEventObjectiveSeedPending?: boolean;
+  /**
    * The LinkedIn Audience Expansion and Audience Network toggles as set (campaign-service#667). Restored only when
    * present; sent only while `linkedInDeliveryOptionsEnabled` is on, and otherwise kept but neither sent nor held.
    */
@@ -3417,6 +3423,30 @@ export interface LinkedInEventClicksNoteInput extends LinkedInEventObjectiveInpu
   manualBid: boolean;
   /** A document ad is chosen: an engagement ad by default, so the note does not apply. */
   documentChosen: boolean;
+}
+
+/** What decides an events brief's Meta objective (#6976, `metaEventDefaultObjective`). */
+export interface MetaEventObjectiveInput {
+  /** The brief's `programType`: only an explicit `'events'` counts, so courses and unknown briefs keep today's default. */
+  programType: unknown;
+  /** `metaAdOptionsEnabled.conversionEvent` (`metaConversionEventEnabled`): `null` or absent while unanswered. */
+  conversionEventEnabled: boolean | null | undefined;
+  /** The Meta Pixel ID as typed. */
+  pixelId: string;
+}
+
+/** What decides whether the Meta Pixel ID box is offered under `traffic` (#6976, `metaEventPixelOffered`). */
+export interface MetaEventPixelOfferInput extends Omit<MetaEventObjectiveInput, 'pixelId'> {
+  /** The events seed still decides the objective: the operator has not chosen one. */
+  seedPending: boolean;
+  objective: MetaObjective;
+}
+
+/** What the Meta clicks note reads beside the events default: whether the seed still decides, and the objective now. */
+export interface MetaEventClicksNoteInput extends MetaEventObjectiveInput {
+  /** The events seed still decides the objective: the operator has not chosen one. */
+  seedPending: boolean;
+  objective: MetaObjective;
 }
 
 /** What `linkedInObjectiveCreateRefusal` reads (#5764 rows 2 and 4): the draft, the capability, the create's owner and bidding. */
