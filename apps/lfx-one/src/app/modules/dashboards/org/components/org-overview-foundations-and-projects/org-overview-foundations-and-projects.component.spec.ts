@@ -73,6 +73,7 @@ async function render(projects: OrgLensFoundationProject[]): Promise<ComponentFi
       { provide: OrgLensFoundationsService, useValue: { getFoundationsAndProjects: () => of(response(projects)) } },
       { provide: OrgLensNavigationService, useValue: { orgLensLink: (...segments: string[]) => ['/company', ...segments] } },
       { provide: OrgLensViewModeService, useValue: { isEmployeeView: employeeView } },
+      { provide: OrgOverviewRollUpService, useValue: { reportSection: vi.fn() } },
       { provide: PlausibleService, useValue: { trackEvent: vi.fn() } },
     ],
   }).compileComponents();
@@ -206,6 +207,7 @@ describe('OrgOverviewFoundationsAndProjectsComponent for a company with no linke
         { provide: OrgLensFoundationsService, useValue: { getFoundationsAndProjects } },
         { provide: OrgLensNavigationService, useValue: { orgLensLink: (...segments: string[]) => ['/company', ...segments] } },
         { provide: OrgLensViewModeService, useValue: { isEmployeeView: signal(false) } },
+        { provide: OrgOverviewRollUpService, useValue: { reportSection: vi.fn() } },
         { provide: PlausibleService, useValue: { trackEvent } },
       ],
     }).compileComponents();
