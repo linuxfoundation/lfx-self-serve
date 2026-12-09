@@ -47,8 +47,11 @@ function renderMeetingCardHtml(meeting: MeetingMessageEmailMeetingDetails): stri
     .map((line) => `<p style="font-size:15px;color:#374151;margin:0 0 4px 0;">${escapeHtml(line)}</p>`)
     .join('');
   const duration = meeting.duration > 0 ? `<p style="font-size:15px;color:#374151;margin:0 0 4px 0;">Duration: ${meeting.duration} minutes</p>` : '';
-  const join = meeting.join_url
-    ? `<p style="margin:16px 0 0 0;"><a href="${escapeHtml(meeting.join_url)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background-color:#0094ff;color:#ffffff;font-size:15px;font-weight:600;text-decoration:none;padding:10px 20px;border-radius:6px;">Join meeting</a></p>`
+  // The button and its paste-this-link fallback match the other LFX emails (newsletter invite, vote summary).
+  const joinUrl = meeting.join_url ? escapeHtml(meeting.join_url) : '';
+  const join = joinUrl
+    ? `<p style="margin:16px 0 0 0;"><a href="${joinUrl}" target="_blank" rel="noopener noreferrer" class="btn" style="color:#ffffff!important;">Join meeting</a></p>
+        <p class="btn-note">If the button above doesn't work, paste this into your browser: <a href="${joinUrl}">${joinUrl}</a></p>`
     : '';
 
   return `<div style="border:1px solid #e5e7eb;border-radius:8px;padding:20px;margin:24px 0;">
@@ -105,7 +108,10 @@ export function renderMeetingMessageEmail(
         hr { border: none; border-top: 1px solid #e5e7eb; margin: 0 0 32px 0; }
         p, li { font-size: 16px; color: #374151; line-height: 1.6; }
         p { margin: 0 0 16px 0; }
-        .body a { color: #0094ff; }
+        .body a { color: #009AFF; }
+        .btn { display: inline-block; background-color: #009AFF; color: #ffffff !important; text-decoration: none; font-size: 15px; font-weight: 600; padding: 12px 24px; border-radius: 8px; margin-bottom: 12px; }
+        .btn-note { font-size: 13px; color: #6b7280; margin: 0; }
+        .btn-note a { color: #009AFF; text-decoration: none; word-break: break-all; }
         .sender { font-size: 13px; color: #6b7280; line-height: 1.6; margin: 0 0 32px 0; }
         .footer-hr { border: none; border-top: 1px solid #e5e7eb; margin: 0 0 24px 0; }
         .footer { font-size: 12px; color: #9ca3af; line-height: 1.6; margin: 0; }
