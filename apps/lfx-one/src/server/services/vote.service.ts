@@ -56,7 +56,7 @@ import {
 } from '@lfx-one/shared/interfaces';
 import {
   compareVotesByRecency,
-  compareVotesBySort,
+  sortVotesBySort,
   computeIsFoundation,
   computeResultPercentage,
   countVotesByStatus,
@@ -223,7 +223,8 @@ export class VoteService {
    * The carrier TTL (30 s) bounds the window; reconciling client carrier state pre-sort would bleed
    * optimistic UI state into this endpoint's contract. An optional `sort` (a `VoteSort` value, #6568)
    * replaces recency with `compareVotesBySort` over the same drained set before pagination; it never
-   * goes upstream, and an unrecognized value is a 400. Callers that omit it (group feed, committee
+   * goes upstream, and an unrecognized value is a 400. `recently_closed` (#6939) reads the request's single `nowMs` to
+   * decide whether a past `end_time` is a trusted closure time. Callers that omit it (group feed, committee
    * activity) keep recency order. The client's `mergeRecentlyCreatedVotes` inserts missing live
    * carriers on page 1 only. Management dashboards reapply their selected sort after both carrier
    * overlays, without changing indexed page membership/cursors or globally re-paginating extras.
@@ -259,7 +260,7 @@ export class VoteService {
     const scoped = await this.fetchScopedIndexedVotes(req, upstreamParams);
     const nowMs = Date.now();
     const filtered = closingSoon === 'true' ? scoped.filter((vote) => isVoteClosingSoon(vote, nowMs)) : scoped;
-    const sorted = sort === undefined ? filtered.sort(compareVotesByRecency) : filtered.sort((a, b) => compareVotesBySort(a, b, sort));
+    const sorted = sort === undefined ? filtered.sort(compareVotesByRecency) : sortVotesBySort(filtered, sort, nowMs);
 
     const pageSize = this.parseVoteListPageSize(rawPageSize);
     const offset = this.parseVoteListOffset(rawPageToken);
@@ -281,7 +282,7 @@ export class VoteService {
       has_more_pages: !!pageToken,
     });
 
-    return { data: votes, page_token: pageToken, ...(closingSoon === 'true' && { total_records: sorted.length }) };
+    return { data: votes, page_token: pageToken, sort_as_of: nowMs, ...(closingSoon === 'true' && { total_records: sorted.length }) };
   }
 
   /** Complete management scope; no personal participation lookup or project enrichment. */

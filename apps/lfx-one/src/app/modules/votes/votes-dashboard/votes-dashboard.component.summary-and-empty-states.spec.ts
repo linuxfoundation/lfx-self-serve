@@ -384,7 +384,7 @@ describe('VotesDashboardComponent personal summary', () => {
     const count = vi.mocked(service.getVotesCountByProject);
     // Each tab's default sort goes out with its first request, never the Active sort first (#6568).
     for (const [status, sort] of [
-      [PollStatus.ENDED, VoteSort.CLOSING_LATEST],
+      [PollStatus.ENDED, VoteSort.RECENTLY_CLOSED],
       [PollStatus.DISABLED, VoteSort.CREATED_NEWEST],
       ['all', VoteSort.CLOSING_SOONEST],
     ] as const) {

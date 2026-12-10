@@ -86,7 +86,7 @@ const {
 vi.mock('@lfx-one/shared/utils', async () => {
   // The real GH-1558 comparator — the ordering specs must exercise the service's actual sort, not
   // a stub. Deep importActual avoids the barrel's @angular/common/http graph (compiler shim above).
-  const { compareVotesByRecency, compareVotesBySort, isVoteClosingSoon, isVoteSort, computeResultPercentage, partitionVoteSummaryRecipients } =
+  const { compareVotesByRecency, sortVotesBySort, isVoteClosingSoon, isVoteSort, computeResultPercentage, partitionVoteSummaryRecipients } =
     await vi.importActual<typeof import('@lfx-one/shared/utils/vote.utils')>('@lfx-one/shared/utils/vote.utils');
   const { countVotesByStatus, matchesVotePollTypeFilter, normalizePollStatus, normalizeVotePollType, sortCommentResponsesByText } =
     await vi.importActual<typeof import('@lfx-one/shared/utils/poll.utils')>('@lfx-one/shared/utils/poll.utils');
@@ -95,7 +95,7 @@ vi.mock('@lfx-one/shared/utils', async () => {
   return {
     computeIsFoundation,
     compareVotesByRecency,
-    compareVotesBySort,
+    sortVotesBySort,
     computeResultPercentage,
     countVotesByStatus,
     isVoteClosingSoon,
@@ -1719,15 +1719,31 @@ describe('VoteService', () => {
     );
 
     describe('sort (#6568)', () => {
+      const sortCutoff = Date.parse('2026-06-15T12:00:00Z');
+      beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(sortCutoff);
+      });
+
       // Drained in name order across two upstream pages; each sort must reorder the whole set before slicing.
       const sortRows: IndexedVote[] = [
         { ...indexRow, vote_uid: 'a-active-late', status: 'active', end_time: '2099-03-01T00:00:00Z', creation_time: '2025-01-01T00:00:00Z' },
         { ...indexRow, vote_uid: 'b-draft', status: 'disabled', end_time: '2099-01-01T00:00:00Z', creation_time: '2025-06-01T00:00:00Z' },
         { ...indexRow, vote_uid: 'c-ended', status: 'ended', end_time: '2025-05-01T00:00:00Z', creation_time: '2025-02-01T00:00:00Z' },
         { ...indexRow, vote_uid: 'd-active-soon', status: 'active', end_time: '2099-02-01T00:00:00Z', creation_time: '2025-03-01T00:00:00Z' },
+        // Closed early (#6939): its deadline is later than c-ended's, but it actually closed before c-ended.
+        {
+          ...indexRow,
+          vote_uid: 'e-ended-early',
+          status: 'ended',
+          end_time: '2025-06-01T00:00:00Z',
+          early_end_time: '2025-04-01T00:00:00Z',
+          creation_time: '2025-04-01T00:00:00Z',
+        },
       ] as IndexedVote[];
 
       afterEach(() => {
+        vi.useRealTimers();
         proxyRequest.mockReset();
         fetchAllQueryResources.mockReset();
       });
@@ -1741,20 +1757,28 @@ describe('VoteService', () => {
         );
         const first = await service.getVotes(req, { parent: `project:${PROJECT_UID}`, sort, page_size: '2' }, { includeProject: false });
         expect(first.page_token).toBe('offset:2');
+        expect(first.sort_as_of).toBe(sortCutoff);
         const second = await service.getVotes(
           req,
           { parent: `project:${PROJECT_UID}`, sort, page_size: '2', page_token: first.page_token },
           { includeProject: false }
         );
-        expect(second.page_token).toBeUndefined();
-        return [...first.data, ...second.data].map((vote) => vote.uid);
+        expect(second.page_token).toBe('offset:4');
+        const third = await service.getVotes(
+          req,
+          { parent: `project:${PROJECT_UID}`, sort, page_size: '2', page_token: second.page_token },
+          { includeProject: false }
+        );
+        expect(third.page_token).toBeUndefined();
+        return [...first.data, ...second.data, ...third.data].map((vote) => vote.uid);
       };
 
       it.each([
-        ['closing_soonest', ['d-active-soon', 'a-active-late', 'c-ended', 'b-draft']],
-        ['closing_latest', ['a-active-late', 'd-active-soon', 'c-ended', 'b-draft']],
-        ['created_newest', ['b-draft', 'd-active-soon', 'c-ended', 'a-active-late']],
-        ['created_oldest', ['a-active-late', 'c-ended', 'd-active-soon', 'b-draft']],
+        ['closing_soonest', ['d-active-soon', 'a-active-late', 'e-ended-early', 'c-ended', 'b-draft']],
+        ['closing_latest', ['a-active-late', 'd-active-soon', 'e-ended-early', 'c-ended', 'b-draft']],
+        ['recently_closed', ['c-ended', 'e-ended-early', 'd-active-soon', 'a-active-late', 'b-draft']],
+        ['created_newest', ['b-draft', 'e-ended-early', 'd-active-soon', 'c-ended', 'a-active-late']],
+        ['created_oldest', ['a-active-late', 'c-ended', 'd-active-soon', 'e-ended-early', 'b-draft']],
       ])('%s orders the full drained set before slicing pages', async (sort, expected) => {
         expect(await readAllPages(sort)).toEqual(expected);
       });
@@ -1766,7 +1790,7 @@ describe('VoteService', () => {
         const result = await service.getVotes(req, { parent: `project:${PROJECT_UID}` }, { includeProject: false });
 
         // Active first by creation_time desc, then the rest by creation_time desc.
-        expect(result.data.map((vote) => vote.uid)).toEqual(['d-active-soon', 'a-active-late', 'b-draft', 'c-ended']);
+        expect(result.data.map((vote) => vote.uid)).toEqual(['d-active-soon', 'a-active-late', 'b-draft', 'e-ended-early', 'c-ended']);
       });
 
       it('never forwards sort upstream', async () => {

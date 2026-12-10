@@ -45,7 +45,7 @@ import {
 import {
   buildMailtoHref,
   buildVoteMailingListReminder,
-  compareVotesBySort,
+  sortVotesBySort,
   computeVoteRowParticipation,
   escapeHtml,
   getEntityCommands,
@@ -54,7 +54,7 @@ import {
   getVoteEndedEarlyDetailTooltip,
   isMailtoSafeEmail,
   isMyVotesResponseTab,
-  isVoteEndedEarly,
+  parseVoteClosureTime,
   matchesMyVotesQuickFilter,
   matchesMyVotesResponseTab,
   matchesVotePollTypeFilter,
@@ -148,6 +148,10 @@ export class VotesTableComponent {
   public readonly rowsPerPage = input<number>(10);
   public readonly first = input<number>(0);
   public readonly lazy = input<boolean>(false);
+  /** Server cutoff for page-local Recently closed overlays; absent on locally sorted feeds. */
+  public readonly sortNowMs = input<number | null>(null);
+  /** Host-selected order, including a server compatibility fallback; local-only tables use tab defaults. */
+  public readonly sortSelection = input<VoteSort>();
   public readonly serverFiltersActive = input<boolean>(false);
   public readonly groupOptions = input<{ label: string; value: string | null }[]>([{ label: 'All Groups', value: null }]);
   public readonly foundationOptions = input<{ label: string; value: string | null }[]>([]);
@@ -184,6 +188,8 @@ export class VotesTableComponent {
   public readonly foundationFilterChange = output<string | null>();
   public readonly projectFilterChange = output<string | null>();
   public readonly statusTabSelected = output<string>();
+  /** Delivers user intent before the signal-to-observable filter subscription runs. */
+  public readonly sortSelected = output<VoteSort>();
   public readonly filtersReset = output<void>();
   /**
    * Fires immediately with the confirmed vote once extendVote() succeeds (GH-3823 review, @greptile-apps) —
@@ -208,7 +214,15 @@ export class VotesTableComponent {
 
   // === Writable Signals ===
   /** Selected list order (#6568). Resets to the tab's default whenever `statusTab` changes, including a host write. */
-  protected readonly sort = linkedSignal<VoteSort>(() => VOTE_SORT_DEFAULT_BY_TAB[this.statusTab()] ?? VoteSort.CLOSING_SOONEST);
+  protected readonly sort = linkedSignal({
+    source: () => ({ tab: this.statusTab(), selection: this.sortSelection() }),
+    computation: ({ tab, selection }, previous): VoteSort => {
+      const tabDefault = VOTE_SORT_DEFAULT_BY_TAB[tab] ?? VoteSort.CLOSING_SOONEST;
+      // A tab click must not inherit the previous tab's host selection before filtersChange emits.
+      if (previous && tab !== previous.source.tab) return tabDefault;
+      return selection ?? tabDefault;
+    },
+  });
   protected readonly sortMenuOpen = signal(false);
   protected readonly isDeleting = signal(false);
   /** Items for the shared row "More" (⋮) menu, rebuilt for the clicked row before it opens. */
@@ -360,6 +374,7 @@ export class VotesTableComponent {
 
   protected onSortSelect(value: VoteSort): void {
     this.sort.set(value);
+    this.sortSelected.emit(value);
     // The menu closes on select, so the trigger's updated label alone may never be read out.
     void this.liveAnnouncer.announce(`Votes sorted by ${this.sortOptionLabel(value)}`, 'polite');
   }
@@ -750,20 +765,24 @@ export class VotesTableComponent {
 
   private initDisplayedVotes(): Signal<VoteTableRow[]> {
     return computed(() => {
+      // One clock read per evaluation so Recently closed trusts the same past end_times throughout a sort (#6939).
+      const nowMs = Date.now();
       const overrides = this.extendedDeadlines();
       const closed = this.closedVotes();
-      const allVotes =
-        overrides.size === 0 && closed.size === 0
-          ? this.votes()
-          : this.votes().map((vote) => ({ ...vote, ...overrides.get(vote.uid), ...closed.get(vote.uid) }));
+      const page = this.votes();
+      const hasPageOverlay = page.some((vote) => overrides.has(vote.uid) || closed.has(vote.uid));
+      const allVotes = hasPageOverlay ? page.map((vote) => ({ ...vote, ...overrides.get(vote.uid), ...closed.get(vote.uid) })) : page;
 
       // For lazy (server-side paginated) mode, the server handles all filtering and ordering via filtersChange
       if (this.lazy()) {
         // A confirmed extension or close can move a row's closing-sort position before the index catches up (#6568).
         // Re-sort only this page with the BFF's comparator so Due/Status match the selected order; membership and cursors stay put.
-        if (allVotes === this.votes()) return allVotes.map((vote) => this.toVoteTableRow(vote));
+        if (!hasPageOverlay) return allVotes.map((vote) => this.toVoteTableRow(vote));
         const sort = this.sort();
-        return allVotes.sort((a, b) => compareVotesBySort(a, b, sort)).map((vote) => this.toVoteTableRow(vote));
+        const cutoff = this.sortNowMs();
+        // Older responses without a cutoff cannot safely be re-ranked using the browser's clock.
+        if (sort === VoteSort.RECENTLY_CLOSED && cutoff === null) return allVotes.map((vote) => this.toVoteTableRow(vote));
+        return sortVotesBySort(allVotes, sort, cutoff ?? nowMs).map((vote) => this.toVoteTableRow(vote));
       }
 
       // For client-side mode (Me lens), apply all filters locally
@@ -794,13 +813,13 @@ export class VotesTableComponent {
 
       const quickFilter = this.quickFilter();
       if (quickFilter) {
-        const nowMs = this.quickFilterNowMs();
-        filtered = filtered.filter((vote) => matchesMyVotesQuickFilter(vote, quickFilter, nowMs));
+        const quickFilterNowMs = this.quickFilterNowMs();
+        filtered = filtered.filter((vote) => matchesMyVotesQuickFilter(vote, quickFilter, quickFilterNowMs));
       }
 
       // Same comparator as the BFF's paged list, so local and server-paged lists agree (#6568). Copy first: `filtered` may still be the input array.
       const sort = this.sort();
-      return [...filtered].sort((a, b) => compareVotesBySort(a, b, sort)).map((vote) => this.toVoteTableRow(vote));
+      return sortVotesBySort(filtered, sort, nowMs).map((vote) => this.toVoteTableRow(vote));
     });
   }
 
@@ -965,8 +984,9 @@ export class VotesTableComponent {
   private toVoteTableRow(vote: Vote): VoteTableRow {
     let endedEarlyTooltip: string | null = null;
 
-    if (isVoteEndedEarly(vote)) {
-      const formattedEarlyClose = formatDate(vote.early_end_time!, 'MMM d, y', 'en-US');
+    const earlyCloseMs = parseVoteClosureTime(vote.early_end_time);
+    if (earlyCloseMs !== null) {
+      const formattedEarlyClose = formatDate(earlyCloseMs, 'MMM d, y', 'en-US');
       endedEarlyTooltip = getVoteEndedEarlyDetailTooltip(formattedEarlyClose);
     }
 

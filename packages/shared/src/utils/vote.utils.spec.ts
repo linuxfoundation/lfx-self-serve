@@ -58,6 +58,7 @@ import {
   buildVoteSummarySendNotice,
   compareVotesByRecency,
   compareVotesBySort,
+  sortVotesBySort,
   computeParticipationSegments,
   computeVoteParticipationStats,
   computeVoteRowParticipation,
@@ -2570,7 +2571,8 @@ describe('compareVotesBySort', () => {
     };
   }
 
-  const order = (votes: Vote[], sort: VoteSort): string[] => [...votes].sort((a, b) => compareVotesBySort(a, b, sort)).map((vote) => vote.uid);
+  const order = (votes: Vote[], sort: VoteSort): string[] =>
+    [...votes].sort((a, b) => compareVotesBySort(a, b, sort, Date.parse('2025-06-15T00:00:00Z'))).map((vote) => vote.uid);
 
   // Deliberately shuffled; every closing-sort bucket appears.
   const mixed = [
@@ -2632,6 +2634,142 @@ describe('compareVotesBySort', () => {
     expect(order(votes, VoteSort.CLOSING_SOONEST)).toEqual(['closed-later', 'closed-early']);
   });
 
+  describe('Recently closed (#6939)', () => {
+    const now = Date.parse('2025-06-15T00:00:00Z');
+    const recent = (votes: Vote[], nowMs = now): string[] =>
+      [...votes].sort((a, b) => compareVotesBySort(a, b, VoteSort.RECENTLY_CLOSED, nowMs)).map((vote) => vote.uid);
+
+    // Deliberately shuffled; every recently-closed bucket appears.
+    const closures = [
+      sortVote('draft', { status: PollStatus.DISABLED, end_time: '2025-01-01T00:00:00Z', creation_time: '2025-05-20T00:00:00Z' }),
+      sortVote('active-late', { end_time: '2025-08-01T00:00:00Z' }),
+      sortVote('on-schedule-old', { status: PollStatus.ENDED, end_time: '2025-03-01T00:00:00Z' }),
+      sortVote('admin-closed', { status: PollStatus.ENDED, end_time: '2025-09-01T00:00:00Z', creation_time: '2025-04-01T00:00:00Z' }),
+      sortVote('closed-early', { status: 'ENDED' as PollStatus, end_time: '2025-07-01T00:00:00Z', early_end_time: '2025-06-10T00:00:00Z' }),
+      sortVote('active-stale-stamp', { end_time: '2025-06-20T00:00:00Z', early_end_time: '2025-06-14T00:00:00Z' }),
+      sortVote('on-schedule-recent', { status: PollStatus.ENDED, end_time: '2025-06-01T00:00:00Z' }),
+      sortVote('invalid-stamp', {
+        status: PollStatus.ENDED,
+        end_time: '2025-06-12T00:00:00Z',
+        early_end_time: 'garbage',
+        creation_time: '2025-02-01T00:00:00Z',
+      }),
+      sortVote('active-undated', { end_time: '', creation_time: '2025-05-10T00:00:00Z' }),
+      sortVote('unknown-status', { status: 'archived' as PollStatus, creation_time: '2025-05-15T00:00:00Z' }),
+      sortVote('ended-undated', { status: PollStatus.ENDED, end_time: 'not-a-date', creation_time: '2025-01-01T00:00:00Z' }),
+    ];
+
+    it.each(Object.values(VoteSort))('batch %s matches the comparator without mutating input', (sort) => {
+      const input = [
+        ...closures,
+        sortVote('missing-created', { status: PollStatus.ENDED, creation_time: undefined }),
+        sortVote('same-time-a'),
+        sortVote('same-time-B'),
+      ];
+      const original = [...input];
+      expect(sortVotesBySort(input, sort, now)).toEqual([...input].sort((a, b) => compareVotesBySort(a, b, sort, now)));
+      expect(input).toEqual(original);
+    });
+
+    it('prepares closure timestamps once per row per pass and does not read active/draft closure stamps', () => {
+      const stamp = '2025-06-10T01:02:03Z';
+      const ended = sortVote('ended', { status: PollStatus.ENDED, early_end_time: stamp });
+      const staleStamp = vi.fn(() => stamp);
+      const active = sortVote('active');
+      const draft = sortVote('draft', { status: PollStatus.DISABLED });
+      Object.defineProperty(active, 'early_end_time', { get: staleStamp });
+      Object.defineProperty(draft, 'early_end_time', { get: staleStamp });
+      const parse = vi.spyOn(Date, 'parse');
+      try {
+        sortVotesBySort([active, ended, draft, ...closures], VoteSort.RECENTLY_CLOSED, now);
+        expect(parse.mock.calls.filter(([value]) => value === stamp)).toHaveLength(1);
+        expect(staleStamp).not.toHaveBeenCalled();
+        // A later pass must prepare fresh keys, not retain row identities in a global cache.
+        ended.early_end_time = '2025-01-01T00:00:00Z';
+        expect(sortVotesBySort([ended, closures[4]], VoteSort.RECENTLY_CLOSED, now).map((vote) => vote.uid)).toEqual(['closed-early', 'ended']);
+      } finally {
+        parse.mockRestore();
+      }
+    });
+
+    it('orders trusted closures newest first, then untrusted ended, then active soonest, then drafts/undated newest created', () => {
+      expect(recent(closures)).toEqual([
+        // Trusted: early_end_time beats a later deadline that closed after it; on-schedule closures by end_time.
+        'closed-early',
+        'on-schedule-recent',
+        'on-schedule-old',
+        // Untrusted ended (future end_time, unparseable early_end_time, no dates): newest created first.
+        'admin-closed',
+        'invalid-stamp',
+        'ended-undated',
+        // Active with a deadline, soonest first; a stale early_end_time is ignored.
+        'active-stale-stamp',
+        'active-late',
+        // Drafts, unrecognized statuses and undated active votes: newest created first.
+        'draft',
+        'unknown-status',
+        'active-undated',
+      ]);
+    });
+
+    it.each(['2025-06-14', '2025-06-14T12:00:00'])('does not infer a closure instant from %s', (ambiguous) => {
+      const known = sortVote('known', { status: PollStatus.ENDED, end_time: '2025-06-01T00:00:00Z' });
+      const ambiguousEnd = sortVote('ambiguous-end', { status: PollStatus.ENDED, end_time: ambiguous });
+      const ambiguousEarly = sortVote('ambiguous-early', { status: PollStatus.ENDED, early_end_time: ambiguous, end_time: '2025-06-12T00:00:00Z' });
+      expect(recent([ambiguousEnd, known])).toEqual(['known', 'ambiguous-end']);
+      expect(recent([ambiguousEarly, known])).toEqual(['known', 'ambiguous-early']);
+      // Existing deadline sorts intentionally keep their previous permissive parsing.
+      expect(order([known, ambiguousEnd], VoteSort.CLOSING_LATEST)).toEqual(['ambiguous-end', 'known']);
+    });
+
+    it.each([
+      '2025-02-30T12:00:00Z',
+      '2025-02-29T12:00:00Z',
+      '2025-04-31T12:00:00+01:00',
+      '2025-06-01T24:00:00Z',
+      '2025-06-01T12:60:00Z',
+      '2025-06-01T12:00:60Z',
+      '2025-06-01T12:00:00+24:00',
+    ])('treats impossible closure timestamp %s as unknown in either field', (invalid) => {
+      const known = sortVote('known', { status: PollStatus.ENDED, end_time: '2025-01-01T00:00:00Z' });
+      const invalidEnd = sortVote('invalid-end', { status: PollStatus.ENDED, end_time: invalid });
+      const invalidEarly = sortVote('invalid-early', { status: PollStatus.ENDED, early_end_time: invalid, end_time: '2025-06-12T00:00:00Z' });
+      expect(recent([invalidEnd, known])).toEqual(['known', 'invalid-end']);
+      // A present, invalid early close must not fall back to the valid deadline.
+      expect(recent([invalidEarly, known])).toEqual(['known', 'invalid-early']);
+    });
+
+    it.each(['2024-02-29T12:00:00.123Z', '2024-02-29t12:00:00z', '2024-03-01T00:30:00+01:00', '2024-02-29T23:30:00-01:00'])(
+      'accepts valid leap-day and offset-boundary closure %s in either field',
+      (valid) => {
+        const older = sortVote('older', { status: PollStatus.ENDED, end_time: '2024-02-28T00:00:00Z' });
+        const end = sortVote('end', { status: PollStatus.ENDED, end_time: valid });
+        const early = sortVote('early', { status: PollStatus.ENDED, early_end_time: valid });
+        expect(recent([older, end])).toEqual(['end', 'older']);
+        expect(recent([older, early])).toEqual(['early', 'older']);
+      }
+    );
+
+    it('accepts explicit timezone offsets as closure instants', () => {
+      expect(
+        recent([
+          sortVote('utc', { status: PollStatus.ENDED, end_time: '2025-06-14T11:00:00Z' }),
+          sortVote('offset', { status: PollStatus.ENDED, end_time: '2025-06-14T13:00:00+01:00' }),
+        ])
+      ).toEqual(['offset', 'utc']);
+    });
+
+    it('trusts an end_time exactly at nowMs and not one a millisecond later', () => {
+      const votes = [
+        sortVote('closed-at-now', { status: PollStatus.ENDED, end_time: '2025-06-15T00:00:00Z', creation_time: '2025-01-01T00:00:00Z' }),
+        sortVote('older-trusted', { status: PollStatus.ENDED, end_time: '2025-06-01T00:00:00Z', creation_time: '2025-05-01T00:00:00Z' }),
+      ];
+
+      expect(recent(votes, now)).toEqual(['closed-at-now', 'older-trusted']);
+      expect(recent(votes, now - 1)).toEqual(['older-trusted', 'closed-at-now']);
+    });
+  });
+
   const created = [
     sortVote('middle', { creation_time: '2025-05-15T00:00:00Z' }),
     sortVote('missing', { creation_time: undefined }),
@@ -2656,7 +2794,7 @@ describe('compareVotesBySort', () => {
   it('returns zero for the same vote', () => {
     const vote = sortVote('same');
 
-    expect(compareVotesBySort(vote, { ...vote }, VoteSort.CLOSING_SOONEST)).toBe(0);
+    expect(compareVotesBySort(vote, { ...vote }, VoteSort.CLOSING_SOONEST, Date.parse('2025-06-15T00:00:00Z'))).toBe(0);
   });
 });
 

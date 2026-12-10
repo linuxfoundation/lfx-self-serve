@@ -271,10 +271,11 @@ export const VOTE_POLL_TYPE_FILTER_OPTIONS: VotePollTypeFilterOption[] = [
   })),
 ];
 
-/** The votes table's Sort menu options, in menu order (#6568). */
+/** The votes table's Sort menu options, in menu order (#6568; Recently closed added by #6939). */
 export const VOTE_SORT_OPTIONS: VoteSortOption[] = [
   { value: VoteSort.CLOSING_SOONEST, label: 'Closing soonest' },
   { value: VoteSort.CLOSING_LATEST, label: 'Closing latest' },
+  { value: VoteSort.RECENTLY_CLOSED, label: 'Recently closed' },
   { value: VoteSort.CREATED_NEWEST, label: 'Newest created' },
   { value: VoteSort.CREATED_OLDEST, label: 'Oldest created' },
 ];
@@ -288,11 +289,11 @@ export const MY_VOTES_RESPONSE_TAB = {
   NOT_VOTED: 'not_voted',
 } as const;
 
-/** Default sort per votes-table status tab (#6568); a tab change resets the Sort menu to this value. Keys are the table's tab values. */
+/** Default sort per votes-table status tab (#6568; Ended defaults to Recently closed since #6939); a tab change resets the Sort menu to this value. Keys are the table's tab values. */
 export const VOTE_SORT_DEFAULT_BY_TAB: Readonly<Record<string, VoteSort>> = {
   all: VoteSort.CLOSING_SOONEST,
   active: VoteSort.CLOSING_SOONEST,
-  ended: VoteSort.CLOSING_LATEST,
+  ended: VoteSort.RECENTLY_CLOSED,
   disabled: VoteSort.CREATED_NEWEST,
   // Personal-response tabs mix active and ended votes, so they sort like All (#6940).
   [MY_VOTES_RESPONSE_TAB.VOTED]: VoteSort.CLOSING_SOONEST,
