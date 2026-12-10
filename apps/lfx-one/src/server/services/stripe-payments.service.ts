@@ -29,6 +29,7 @@ import {
   PaidRegistrationRegistrar,
   RegistrationSetupReader,
   StripeClientLike,
+  StripePaymentIntentLike,
   StripeEventLike,
 } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
@@ -177,14 +178,7 @@ export class StripePaymentsService {
 
     // The idempotency key below only reuses an identical request for about a day, so the draft itself is checked too: one that already has a succeeded
     // payment is never offered a second one. (Stripe's search can lag by up to a minute, so this narrows the window rather than closing it.)
-    const alreadyPaid = await this.guardStripe('create_event_checkout', () =>
-      this.client()
-        .paymentIntents.search({
-          query: `metadata['${EVENT_PAYMENT_METADATA_KEYS.registrationDraftId}']:'${body.registrationDraftId}' AND status:'succeeded'`,
-          limit: 1,
-        })
-        .autoPagingToArray({ limit: 1 })
-    );
+    const alreadyPaid = await this.guardStripe('create_event_checkout', () => this.findPaidIntents(body.registrationDraftId));
     if (alreadyPaid.length > 0) {
       throw new ConflictError('This registration is already paid', 'REGISTRATION_ALREADY_PAID', {
         operation: 'create_event_checkout',
@@ -291,12 +285,18 @@ export class StripePaymentsService {
       });
     }
 
-    const refund = await this.guardStripe('refund_event_payment', () =>
-      this.client().refunds.create(
+    const refund = await this.guardStripe('refund_event_payment', async () => {
+      const client = this.client();
+      const created = await client.refunds.create(
         { payment_intent: paymentIntentId, amount: decision.amountMinor },
         { idempotencyKey: this.hash(`refund:${paymentIntentId}:${decision.amountMinor}`) }
-      )
-    );
+      );
+      // Stripe keeps a refunded PaymentIntent `succeeded`, so the ledger state is what frees its draft for a new checkout.
+      await client.paymentIntents.update(paymentIntentId, {
+        metadata: { [EVENT_PAYMENT_METADATA_KEYS.registrationState]: 'refunded' satisfies EventPaymentRegistrationState },
+      });
+      return created;
+    });
     return { refundId: refund.id, amountMinor: decision.amountMinor };
   }
 
@@ -316,6 +316,18 @@ export class StripePaymentsService {
     const inMonth = (created: number): boolean => created >= from && created < to;
 
     return this.guardStripe('get_event_payments_reconciliation', () => this.readReconciliation(eventCode, month, inMonth));
+  }
+
+  /** Succeeded PaymentIntents for a draft that are neither refunded nor already flagged as duplicates. Stripe's search can lag by up to a minute. */
+  private async findPaidIntents(registrationDraftId: string): Promise<StripePaymentIntentLike[]> {
+    if (!EVENT_PAYMENTS_DRAFT_ID_PATTERN.test(registrationDraftId)) {
+      return [];
+    }
+    const keys = EVENT_PAYMENT_METADATA_KEYS;
+    const query =
+      `metadata['${keys.registrationDraftId}']:'${registrationDraftId}' AND status:'succeeded' ` +
+      `AND -metadata['${keys.registrationState}']:'refunded' AND -metadata['${keys.registrationState}']:'duplicate_payment'`;
+    return this.client().paymentIntents.search({ query, limit: 10 }).autoPagingToArray({ limit: 10 });
   }
 
   private incompleteReconciliation(): MicroserviceError {
@@ -437,6 +449,22 @@ export class StripePaymentsService {
     const intent = await client.paymentIntents.retrieve(paymentIntentId);
     if (intent.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState]) {
       return 'duplicate';
+    }
+
+    // A second payment for a draft that a sibling payment already recorded is parked for a refund, never registered twice. Two payments racing each other
+    // are both visible only to this alert; the registrar must be idempotent per draft.
+    const siblings = (await this.findPaidIntents(metadata.registrationDraftId)).filter((candidate) => candidate.id !== paymentIntentId);
+    if (siblings.length > 0) {
+      logger.error(undefined, 'duplicate_paid_registration', Date.now(), new Error('Draft paid more than once'), {
+        event_code: metadata.eventCode,
+        status: 'duplicate_payment',
+      });
+      if (siblings.some((candidate) => candidate.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState])) {
+        await client.paymentIntents.update(paymentIntentId, {
+          metadata: { [EVENT_PAYMENT_METADATA_KEYS.registrationState]: 'duplicate_payment' satisfies EventPaymentRegistrationState },
+        });
+        return 'processed';
+      }
     }
 
     const registrar = this.deps.registrar ?? new UnsupportedPaidRegistrar();

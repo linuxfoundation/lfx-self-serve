@@ -16,7 +16,7 @@ export interface EventCheckoutResponse {
 }
 
 /** Where a paid registration stands. `paid_pending_record` means the payment succeeded but the event service could not record it yet. */
-export type EventPaymentRegistrationState = 'registered' | 'paid_pending_record';
+export type EventPaymentRegistrationState = 'registered' | 'paid_pending_record' | 'refunded' | 'duplicate_payment';
 
 /** The fields the Checkout Session metadata carries (D2). */
 export interface EventPaymentMetadata {

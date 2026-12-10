@@ -238,6 +238,27 @@ describe('webhook', () => {
     expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'registered' } });
   });
 
+  it('parks a second payment for a draft a sibling already recorded, instead of registering it twice', async () => {
+    const { client } = makeClient();
+    (client.paymentIntents.search as ReturnType<typeof vi.fn>).mockReturnValue({
+      autoPagingToArray: async () => [{ id: 'pi_first', metadata: { lfx_registration_state: 'registered' } }],
+    });
+    const registrar = { register: vi.fn() };
+
+    await expect(service({ client, registrar }).handleWebhookEvent(completed)).resolves.toBe('processed');
+    expect(registrar.register).not.toHaveBeenCalled();
+    expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'duplicate_payment' } });
+    expect(vi.mocked(logger.error).mock.calls[0]?.[1]).toBe('duplicate_paid_registration');
+  });
+
+  it('ignores refunded and duplicate payments when looking for a sibling', async () => {
+    const { client } = makeClient();
+    await service({ client }).handleWebhookEvent(completed);
+    const { query } = (client.paymentIntents.search as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as { query: string };
+    expect(query).toContain("-metadata['lfx_registration_state']:'refunded'");
+    expect(query).toContain("-metadata['lfx_registration_state']:'duplicate_payment'");
+  });
+
   it('is a no-op for a duplicate delivery', async () => {
     const { client } = makeClient();
     (client.paymentIntents.retrieve as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'pi_1', metadata: { lfx_registration_state: 'registered' } });
@@ -283,6 +304,8 @@ describe('refundPayment', () => {
     const { client } = makeClient();
     await expect(withClock(client).refundPayment('pi_1', 10000, '2027-06-01T00:00:00Z')).resolves.toEqual({ refundId: 're_1', amountMinor: 9400 });
     expect(client.refunds.create).toHaveBeenCalledWith({ payment_intent: 'pi_1', amount: 9400 }, expect.any(Object));
+    // The draft is freed for a new checkout once its payment is marked refunded.
+    expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'refunded' } });
   });
 });
 
