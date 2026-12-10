@@ -100,6 +100,7 @@ function listResult(campaigns: CampaignIndexDoc[]): CampaignListResult {
     biddingEnabled: false,
     microsoftScheduleEnabled: false,
     microsoftNegativeKeywordsEnabled: false,
+    twitterGeoTargetsEnabled: false,
     twitterCreateEnabled: false,
     metaInstagramDsaEnabled: false,
     googleAudienceSegmentsEnabled: false,

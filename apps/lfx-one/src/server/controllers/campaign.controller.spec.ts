@@ -14459,6 +14459,25 @@ describe('CampaignController.createCampaign X', () => {
     });
   });
 
+  // #7015: the rules are table-tested in campaign-twitter.utils.spec.ts; this pins the wiring.
+  it.each([
+    ['forwards the locations normalised when the X locations flag is on', true, [' nl', 'DE', 'NL'], null],
+    ['refuses the locations when the X locations flag is off', false, ['NL'], 'not enabled on this deployment'],
+    ['refuses a code campaign-service would refuse', true, ['NLD'], 'X location 1 must be a two-letter'],
+  ])('%s', async (_label, geoFlag, geoTargets, refused) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceTwitterGeoTargets || geoFlag);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+
+    await create({ platforms: ['twitter-ads'], twitterConfig: twitterConfig({ geoTargets }) });
+
+    if (refused === null) {
+      expect((createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['twitterConfig']['geoTargets']).toEqual(['NL', 'DE']);
+      return;
+    }
+    expect(createCampaigns).not.toHaveBeenCalled();
+    expect(refusal()).toMatchObject({ field: 'twitterConfig.geoTargets', message: expect.stringContaining(refused) });
+  });
+
   it('projects the declared fields only, so a tweetId or asUserId never reaches campaign-service', async () => {
     flagsWith(true, true);
     createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });

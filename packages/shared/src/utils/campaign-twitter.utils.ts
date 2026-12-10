@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  TWITTER_MAX_GEO_TARGETS,
   TWITTER_MAX_TWEET_RAW_BYTES,
   TWITTER_MAX_TWEET_WEIGHTED_CHARS,
   TWITTER_MIN_START_LEAD_MS,
@@ -174,4 +175,40 @@ function emojiClusterLength(points: readonly number[], start: number): number {
 
 function codePointWeight(codePoint: number): number {
   return TWEET_WEIGHT_ONE_RANGES.some(([lo, hi]) => codePoint >= lo && codePoint <= hi) ? 1 : 2;
+}
+
+/** A country as campaign-service's X client takes it (`countryCodeRe`): two letters, after trimming and uppercasing. */
+const TWITTER_COUNTRY_CODE_PATTERN = /^[A-Z]{2}$/;
+
+/**
+ * The X locations a create sends (#7015): each code trimmed and uppercased, anything that is not two letters dropped,
+ * duplicates dropped with the first kept. The shape `twitter.NormalizeCreateTargeting` applies before it resolves each
+ * country against X, so what the section shows is what reaches X.
+ */
+export function normalizeTwitterGeoTargets(codes: readonly unknown[] | null | undefined): string[] {
+  const kept = new Set<string>();
+  for (const code of codes ?? []) {
+    if (typeof code !== 'string') continue;
+    const upper = code.trim().toUpperCase();
+    if (TWITTER_COUNTRY_CODE_PATTERN.test(upper)) kept.add(upper);
+  }
+  return [...kept];
+}
+
+/**
+ * Why campaign-service would refuse `twitterConfig.geoTargets` (#7015), or `null`: its `NormalizeCreateTargeting`
+ * rules, so a bad list is the request's 400 rather than a failed job. Absent or `null` asks for nothing. Otherwise a
+ * list of strings, none blank, each two letters once trimmed, at most {@link TWITTER_MAX_GEO_TARGETS} distinct. Whether
+ * X offers a location for a code is X's answer at create, before anything is made.
+ */
+export function twitterGeoTargetsRefusal(geoTargets: unknown): string | null {
+  if (geoTargets === undefined || geoTargets === null) return null;
+  if (!Array.isArray(geoTargets)) return 'the X locations must be a list of two-letter country codes';
+  for (const [index, code] of geoTargets.entries()) {
+    if (typeof code !== 'string' || !TWITTER_COUNTRY_CODE_PATTERN.test(code.trim().toUpperCase())) {
+      return `X location ${index + 1} must be a two-letter country code, such as US`;
+    }
+  }
+  const distinct = normalizeTwitterGeoTargets(geoTargets).length;
+  return distinct > TWITTER_MAX_GEO_TARGETS ? `X takes at most ${TWITTER_MAX_GEO_TARGETS} countries per campaign; ${distinct} were sent` : null;
 }

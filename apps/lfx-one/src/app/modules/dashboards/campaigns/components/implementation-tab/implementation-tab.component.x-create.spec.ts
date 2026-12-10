@@ -146,6 +146,34 @@ describe('ImplementationTabComponent x create', () => {
     expect(request['twitterConfig']).toEqual({ budgetAmount: 75, startDate: '2099-09-01', endDate: '2099-09-30', tweetText: 'Join us at KubeCon' });
   });
 
+  // The seed and the refusal are table-tested in campaign-brief-targeting.utils.spec.ts and campaign-twitter.utils.spec.ts;
+  // this pins the wiring (#7015): the brief seeds the chips, an operator edit reaches the draft and a draft's list, even an
+  // empty one, wins over the seed, and the list reaches `twitterConfig.geoTargets` only on an explicit yes.
+  it.each([
+    [true, ['CA']],
+    [null, undefined],
+  ])('seeds, edits and sends the x locations when the capability is %s', async (enabled, sent) => {
+    const { fixture, latest } = await mount(true);
+    fixture.componentRef.setInput('twitterGeoTargetsEnabled', enabled);
+    fixture.detectChanges();
+    expect(c(fixture)['twitterGeoTargets']()).toEqual(['US']);
+    expect(q(fixture, 'implementation-twitter-no-geo') === null).toBe(enabled === true);
+
+    if (enabled) {
+      (q(fixture, 'implementation-twitter-geo-remove-US') as HTMLButtonElement).click();
+      const add = q(fixture, 'implementation-twitter-geo-add') as HTMLInputElement;
+      add.value = ' ca ';
+      add.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+      expect(latest()?.twitterGeoTargets).toEqual(['CA']);
+      const restored = await mount(true, { draft: { ...(latest() as CampaignImplementationDraft), twitterGeoTargets: [] } });
+      expect(c(restored.fixture)['twitterGeoTargets']()).toEqual([]);
+    }
+    fill(fixture);
+
+    expect(submitted(fixture)['twitterConfig']['geoTargets']).toEqual(sent);
+  });
+
   /** A live brief switch (#4624): the budget and tweet typed for one event must not ride into the next. */
   it('drops the typed x budget and tweet text when a different brief is handed over', async () => {
     const { fixture, latest } = await mount(true);

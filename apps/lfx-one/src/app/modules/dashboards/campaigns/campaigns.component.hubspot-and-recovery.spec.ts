@@ -3699,6 +3699,7 @@ describe('CampaignsComponent — bidding capability recovery (#3299)', () => {
       biddingEnabled,
       microsoftScheduleEnabled,
       microsoftNegativeKeywordsEnabled: false,
+      twitterGeoTargetsEnabled: false,
       twitterCreateEnabled,
       metaInstagramDsaEnabled,
       googleAudienceSegmentsEnabled,

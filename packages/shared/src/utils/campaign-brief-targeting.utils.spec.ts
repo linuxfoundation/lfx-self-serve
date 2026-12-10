@@ -9,6 +9,8 @@ import {
   GOOGLE_GEO_REGION,
   MICROSOFT_MAX_GEO_TARGETS,
   MICROSOFT_UNTARGETABLE_COUNTRY_CODES,
+  TWITTER_MAX_GEO_TARGETS,
+  TWITTER_UNTARGETABLE_COUNTRY_CODES,
 } from '../constants/campaign.constants';
 import { COUNTRIES } from '../constants/countries.constants';
 import type { GoogleBriefAudience, GoogleBriefTargeting } from '../interfaces/campaign.interface';
@@ -24,6 +26,7 @@ import {
   normalizeGoogleBriefAssetsNote,
   normalizeGoogleBriefAudience,
   normalizeGoogleBriefTargetingFields,
+  twitterBriefGeoSeed,
 } from './campaign-brief-targeting.utils';
 
 const words = (count: number): string => Array.from({ length: count }, () => 'cloud').join(' ');
@@ -307,5 +310,30 @@ describe('linkedInBriefSuggestedGeos (#7004)', () => {
     ['blank and non-string entries dropped', { linkedin_sponsored: { recommended_geos: ['', 7, 'Italy'] } }, [], ['Italy']],
   ])('%s', (_label, copy, targets, expected) => {
     expect(linkedInBriefSuggestedGeos(copy, targets)).toEqual(expected);
+  });
+});
+
+describe('twitterBriefGeoSeed (#7015)', () => {
+  const sources = { 'google-ads': ['NL', 'DE', 'US', 'IN', 'FR'], 'meta-ads': ['ES', 'PT'], 'linkedin-ads': ['Belgium'] };
+
+  it.each<[string, Record<string, unknown>, string[], string | null, string | null, string[]]>([
+    ['Google first, held to the venue region', sources, ['google-ads', 'meta-ads', 'twitter-ads'], 'NL', 'events', ['NL', 'DE', 'FR']],
+    ['Meta when Google is not selected', sources, ['meta-ads', 'twitter-ads'], 'NL', null, ['NL', 'ES', 'PT']],
+    ['LinkedIn names read as countries', sources, ['linkedin-ads', 'twitter-ads'], 'NL', 'events', ['NL', 'BE']],
+    ['the event country alone on an X-only brief', sources, ['twitter-ads'], 'nl', 'events', ['NL']],
+    ['nothing for an event with no known country', sources, ['twitter-ads'], '', 'events', []],
+    ['a course keeps its countries global, India included', sources, ['google-ads', 'twitter-ads'], null, 'education', ['NL', 'DE', 'US', 'IN', 'FR']],
+    ['nothing for an X-only course, so it stays global', sources, ['twitter-ads'], 'NL', 'education', []],
+    ['no sanctioned country, even the host', { 'meta-ads': ['IR', 'TR'] }, ['meta-ads'], 'IR', 'events', ['TR']],
+    ['no sanctioned host alone', {}, ['twitter-ads'], 'CU', 'events', []],
+  ])('%s', (_label, suggested, selected, host, programType, expected) => {
+    expect(twitterBriefGeoSeed(suggested, selected, host, programType)).toEqual(expected);
+  });
+
+  it('caps at the X limit and pins the sanctioned list to COUNTRIES', () => {
+    const all = COUNTRIES.map((country) => country.value);
+    expect(twitterBriefGeoSeed({ 'google-ads': all }, ['google-ads'], null, 'education')).toHaveLength(TWITTER_MAX_GEO_TARGETS);
+    const codes = new Set<string>(all);
+    expect([...TWITTER_UNTARGETABLE_COUNTRY_CODES].filter((code) => !codes.has(code))).toEqual([]);
   });
 });

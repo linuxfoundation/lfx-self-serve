@@ -17,7 +17,7 @@ import {
   googleSharedNegativeKeywordListsRefusal,
   isGoogleSharedNegativeKeywordListResourceName,
 } from '@lfx-one/shared/utils/campaign-google-shared-negative-lists.utils';
-import { twitterTweetTextError } from '@lfx-one/shared/utils/campaign-twitter.utils';
+import { normalizeTwitterGeoTargets, twitterGeoTargetsRefusal, twitterTweetTextError } from '@lfx-one/shared/utils/campaign-twitter.utils';
 import { resolveLinkedInTargetingProfileId, roundUsdToCentsLikeGo } from '@lfx-one/shared/utils/campaign-linkedin.utils';
 import { correctLinkedInGeoTargets, linkedInConfigKeyRefusal } from '@lfx-one/shared/utils/campaign-linkedin-config.utils';
 import { linkedInGeoSearchLocations, linkedInGeoSearchQueryRefusal } from '@lfx-one/shared/utils/campaign-linkedin-geo.utils';
@@ -484,6 +484,7 @@ import {
   canCreateMetaInstagramDsa,
   canCreateMicrosoftSchedule,
   canSetMicrosoftNegativeKeywords,
+  canSetTwitterGeoTargets,
   canCreateTwitter,
   canCreateWithAudienceSegments,
   canCreateWithBidding,
@@ -8013,6 +8014,9 @@ export class CampaignController {
    * - `tweetText`: non-blank, and within X's weighted cap once the destination link is appended
    *   (copy that carries a link of its own is judged on its own weight, see `twitterTweetTextError`).
    * - `imageAssetId`: when present, a non-blank string; whether it names an asset is upstream's call.
+   * - `geoTargets` (#7015): a non-empty list only while `canSetTwitterGeoTargets` (campaign-service refuses it with
+   *   its `TWITTER_CREATE_TARGETING_ENABLED` off), then `twitterGeoTargetsRefusal`, the `NormalizeCreateTargeting`
+   *   rules. Whether X offers a location for a code is X's answer at create, before anything is made.
    *
    * A missing `twitterConfig` with `twitter-ads` selected is NOT refused here: `hasPlatformConfig`
    * already refuses an unconfigured platform by name inside `createCampaigns`.
@@ -8054,6 +8058,15 @@ export class CampaignController {
         message: 'the X image must be the id of an image uploaded to this brief; omit imageAssetId for a tweet with no image',
       };
     }
+    const geoTargets = raw.geoTargets;
+    if (Array.isArray(geoTargets) && geoTargets.length > 0 && !canSetTwitterGeoTargets()) {
+      return {
+        field: 'twitterConfig.geoTargets',
+        message: 'X location targeting is not enabled on this deployment; remove geoTargets, and the campaign targets every market X serves',
+      };
+    }
+    const geoRefusal = twitterGeoTargetsRefusal(geoTargets);
+    if (geoRefusal !== null) return { field: 'twitterConfig.geoTargets', message: geoRefusal };
     return null;
   }
 
@@ -11219,13 +11232,16 @@ export class CampaignController {
     if (!Array.isArray(body?.platforms) || !body.platforms.includes('twitter-ads')) return null;
     const config: unknown = body?.twitterConfig;
     if (config === null || typeof config !== 'object' || Array.isArray(config)) return null;
-    const { budgetAmount, startDate, endDate, tweetText, imageAssetId } = config as Partial<TwitterCampaignCreateRequest>;
+    const { budgetAmount, startDate, endDate, tweetText, imageAssetId, geoTargets } = config as Partial<TwitterCampaignCreateRequest>;
+    // `twitterConfigRefusal` has refused a list this deployment cannot send or campaign-service would refuse (#7015).
+    const countries = Array.isArray(geoTargets) ? normalizeTwitterGeoTargets(geoTargets) : [];
     return {
       budgetAmount,
       startDate,
       endDate,
       tweetText,
       ...(typeof imageAssetId === 'string' && imageAssetId.trim() !== '' ? { imageAssetId: imageAssetId.trim() } : {}),
+      ...(countries.length > 0 ? { geoTargets: countries } : {}),
       ...('bidding' in config ? { bidding: (config as { bidding?: unknown }).bidding } : {}),
     };
   }

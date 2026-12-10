@@ -66,6 +66,7 @@ import {
   TWITTER_IMAGE_MAX_BYTES,
   TWITTER_IMAGE_TOO_LARGE_MESSAGE,
   TWITTER_MAX_BUDGET,
+  TWITTER_MAX_GEO_TARGETS,
   TWITTER_MAX_TWEET_WEIGHTED_CHARS,
   META_CHAR_LIMITS,
   META_DEFAULT_PLACEMENTS,
@@ -748,6 +749,7 @@ import {
   metaBriefSeed,
   linkedInBriefSuggestedGeos,
   microsoftBriefGeoSeed,
+  twitterBriefGeoSeed,
   googleBriefBiddingSeed,
   googleBriefChannelSeed,
   googleBriefGeoSeed,
@@ -830,6 +832,7 @@ import {
   twitterComposedTweetLength,
   twitterStartDateTooSoon,
   twitterTweetTextError,
+  normalizeTwitterGeoTargets,
   googleChannelBudgetSplit,
   googleCampaignConventionName,
   googleSharedNegativeKeywordListsPayload,
@@ -1616,6 +1619,16 @@ export class ImplementationTabComponent implements OnInit {
 
   /** @see twitterCreateEnabled — an explicit yes, never a `null`. */
   protected readonly twitterCreateAvailable = computed<boolean>(() => this.twitterCreateEnabled() === true);
+
+  /**
+   * Whether an X create carries the section's locations (#7015) — `CampaignListResult.twitterGeoTargetsEnabled`,
+   * behind `LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_GEO_TARGETS`. It answers in the same read as `twitterCreateEnabled`, so
+   * `twitterCreateBlock` already holds Create until it is known. `null` and `false` show no chips and send no list: the
+   * campaign has no location targeting, and the section says so.
+   */
+  public readonly twitterGeoTargetsEnabled = input<boolean | null>(null);
+  /** @see twitterGeoTargetsEnabled — an explicit yes, with X create open. */
+  protected readonly twitterGeoTargetsAvailable = computed<boolean>(() => this.twitterCreateAvailable() && this.twitterGeoTargetsEnabled() === true);
 
   /**
    * Whether this deployment collects the Meta Instagram account id and the EU DSA
@@ -2943,6 +2956,13 @@ export class ImplementationTabComponent implements OnInit {
     ['twitter-image-file-hint', 'twitter-image-file-status', ...(this.twitterImageUploadStatus() === 'error' ? ['twitter-image-file-error'] : [])].join(' ')
   );
   private twitterImageUploadSub: Subscription | null = null;
+  /**
+   * The X locations (#7015), ISO codes, seeded from the brief (`twitterBriefGeoSeed`); a draft's list, even an empty
+   * one, restores over the seed. Sent as `twitterConfig.geoTargets` only on `twitterGeoTargetsAvailable`. Empty sends
+   * none, and the campaign can serve in every market X serves.
+   */
+  protected readonly twitterGeoTargets = signal<string[]>([]);
+  protected readonly twitterMaxGeoTargets = TWITTER_MAX_GEO_TARGETS;
   /** The picker is offered only for a saved brief that is not mid-save, since an upload belongs to one brief. */
   protected readonly twitterImagePickerDisabled = computed(() => !this.briefPersistence().briefId || this.briefPersistence().status === 'saving');
   protected readonly twitterMaxTweetChars = TWITTER_MAX_TWEET_WEIGHTED_CHARS;
@@ -8598,6 +8618,21 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** Add a typed X country (#7015), shaped as campaign-service takes it; whether X targets it is X's answer at create. */
+  protected onTwitterGeoTargetAdd(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    if (this.twitterGeoTargets().length < TWITTER_MAX_GEO_TARGETS) {
+      this.twitterGeoTargets.update((targets) => normalizeTwitterGeoTargets([...targets, input.value]));
+      this.emitDraft();
+    }
+    input.value = '';
+  }
+
+  protected removeTwitterGeoTarget(code: string): void {
+    this.twitterGeoTargets.update((targets) => targets.filter((target) => target !== code));
+    this.emitDraft();
+  }
+
   protected removeMicrosoftGeoTarget(index: number): void {
     this.microsoftGeoTargets.update((targets) => targets.filter((_, i) => i !== index));
     this.emitDraft();
@@ -10175,6 +10210,9 @@ export class ImplementationTabComponent implements OnInit {
       endDate,
       tweetText: this.twitterTweetText().trim(),
       ...(this.twitterImageSent() ? { imageAssetId: this.twitterImageAssetId() } : {}),
+      // The locations (#7015), ONLY on an explicit yes: campaign-service refuses the list while its
+      // `TWITTER_CREATE_TARGETING_ENABLED` is off, and the create route refuses it while the capability is.
+      ...(this.twitterGeoTargetsAvailable() && this.twitterGeoTargets().length > 0 ? { geoTargets: [...this.twitterGeoTargets()] } : {}),
       ...this.biddingField('twitter-ads'),
     };
   }
@@ -11577,6 +11615,8 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.microsoftGeoTargets !== undefined) {
       this.microsoftGeoTargets.set([...draft.microsoftGeoTargets]);
     }
+    // X's locations (#7015) on the same rule: an empty list is a clear the operator made, kept over the seed.
+    if (draft.twitterGeoTargets !== undefined) this.twitterGeoTargets.set([...draft.twitterGeoTargets]);
     if (draft.microsoftKeywords !== undefined) {
       this.microsoftKeywords.set(draft.microsoftKeywords.map((k) => ({ ...k })));
     }
@@ -12058,6 +12098,7 @@ export class ImplementationTabComponent implements OnInit {
       // see the field docs on `CampaignImplementationDraft`.
       microsoftBudgetUsd: this.microsoftBudgetUsd(),
       microsoftGeoTargets: [...this.microsoftGeoTargets()],
+      twitterGeoTargets: [...this.twitterGeoTargets()],
       microsoftKeywords: this.microsoftKeywords().map((k) => ({ ...k })),
       microsoftNegativeKeywordsText: this.microsoftNegativeKeywordsText(),
       microsoftNegativeKeywordMatchType: this.microsoftNegativeKeywordMatchType(),
@@ -12486,19 +12527,16 @@ export class ImplementationTabComponent implements OnInit {
     // the effect continuously — the spec suite hung before running a single test. This method runs inside the
     // constructor effect's `untracked()`. `applyDraft` runs after it, so a draft's list, even an empty one saved before
     // this seed existed, still wins.
-    this.microsoftGeoTargets.set(
-      microsoftBriefGeoSeed(
-        {
-          'google-ads': googleBriefTargetingBlock(brief.structuredCopy)?.['recommended_geos'],
-          'meta-ads': metaSeed?.geoTargets,
-          'reddit-ads': redditSeed?.geoTargets,
-          'linkedin-ads': linkedInBriefSuggestedGeos(brief.structuredCopy, linkedInSeed?.geoTargets),
-        },
-        seededPlatforms,
-        details.countryCode,
-        brief.programType
-      )
-    );
+    const suggestedGeos = {
+      'google-ads': googleBriefTargetingBlock(brief.structuredCopy)?.['recommended_geos'],
+      'meta-ads': metaSeed?.geoTargets,
+      'reddit-ads': redditSeed?.geoTargets,
+      'linkedin-ads': linkedInBriefSuggestedGeos(brief.structuredCopy, linkedInSeed?.geoTargets),
+    };
+    this.microsoftGeoTargets.set(microsoftBriefGeoSeed(suggestedGeos, seededPlatforms, details.countryCode, brief.programType));
+    // X's from the same suggestions, in the same order (#7015), less the countries X sells no advertising in. With none,
+    // an event seeds its own country, since X has no fallback at create; a course stays global.
+    this.twitterGeoTargets.set(twitterBriefGeoSeed(suggestedGeos, seededPlatforms, details.countryCode, brief.programType));
     this.briefHsToken.set(brief.hsUtm);
   }
 
@@ -12662,9 +12700,10 @@ export class ImplementationTabComponent implements OnInit {
     this.googlePrices.set([]);
   }
 
-  /** X: the budget and tweet text. */
+  /** X: the budget, tweet text and locations. */
   private resetTwitterFields(): void {
     this.campaignForm.patchValue({ twitterBudget: '', twitterTweetText: '' });
+    this.twitterGeoTargets.set([]);
   }
 
   private pollJob(jobId: string, projectSlug: string): void {
