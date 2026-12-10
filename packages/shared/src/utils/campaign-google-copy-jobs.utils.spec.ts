@@ -33,7 +33,7 @@ describe('google event copy jobs (#7002)', () => {
   it('names every Search headline job with its count, and the event in one headline only', () => {
     const prompt = googleSearchEventCopyJobsPrompt();
     GOOGLE_SEARCH_HEADLINE_JOBS.forEach(({ job, count }) => expect(prompt).toContain(`${count} ${job}`));
-    expect(prompt).toMatch(/the only headlines that name the event/);
+    expect(prompt).toContain('it and the register headline are the only two that name the event');
     expect(prompt).toContain('Apart from the event name, no two headlines share');
   });
 

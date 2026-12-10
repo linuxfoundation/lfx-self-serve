@@ -8592,7 +8592,7 @@ export const HUBSPOT_UTM_TOKEN_MAX_LENGTH = 256;
  * do the same one. The counts add up to 11 at least and 15 at most, so 15 headlines fit without doubling a one-off job.
  */
 export const GOOGLE_SEARCH_HEADLINE_JOBS: readonly GoogleHeadlineJob[] = [
-  { job: 'event name (with the register call to action, the only headlines that name the event)', count: '1' },
+  { job: 'event name (its own headline; it and the register headline are the only two that name the event)', count: '1' },
   { job: 'register call to action', count: '1' },
   { job: 'date', count: '1' },
   { job: 'venue or city', count: '1' },
