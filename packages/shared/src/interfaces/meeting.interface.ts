@@ -387,25 +387,20 @@ export interface Meeting {
    */
   invited_via_committee?: boolean;
   /**
-   * Total registrant count. `GET /public/api/meetings/:id` sets it for organizers and invitees from the
-   * count-only query, so the join page can show how many are invited without loading the guest list.
-   * Unset when the count query fails.
+   * Total registrant count. Public meeting detail sets it for non-organizer invitees by default, and for
+   * organizers and invitees with `include=join_page`, from the count-only query so the join page can show
+   * how many are invited without loading the guest list. Unset when the count query fails.
    */
   registrant_count?: number;
   /**
-   * The meeting's host-flagged registrants (response only). `GET /public/api/meetings/:id` sets it for
-   * viewers who may see the guest list (organizers, or invitees of a meeting that shares it), so the
-   * join page can show the organizer chip before the guest list loads. Unset when the query fails.
+   * The meeting's host-flagged registrants (response only), with `include=join_page` on public meeting detail.
+   * Only organizers or email/username invitees (including primary-email fallback) of a meeting that shares
+   * its guest list receive it; verified-alias-only invitees do not. Unset when the query fails.
    */
   roster_hosts?: MeetingHostCandidate[];
   /**
-   * The viewer's own RSVPs from their active registrations (response only). `GET /public/api/meetings/:id`
-   * sets it for invitees when invite responses are enabled; [] confirms no answer, undefined means unavailable.
-   */
-  viewer_rsvps?: MeetingRsvp[];
-  /**
-   * Series timeline for a recurring meeting (response only). `GET /public/api/meetings/:id` sets it on the
-   * full-access tiers with the same body `GET /public/api/meetings/:id/occurrences` returns. Unset when it fails.
+   * Series timeline for a recurring meeting (response only). Public meeting detail with `include=join_page`
+   * sets it on full-access tiers with the same body as `/occurrences`. Unset when the query fails.
    */
   series_timeline?: PublicMeetingOccurrencesResponse;
   /** Count fields (response only) — omitted when list endpoints skip per-meeting enrichment; callers must handle undefined. */
@@ -451,7 +446,8 @@ export interface Meeting {
   /** Effective viewer's active registration UIDs, enriched by /api/user/meetings only.
    * An empty array confirms no active registration; undefined means enrichment was unavailable. */
   my_registrant_ids?: string[];
-  /** Viewer's RSVPs from active registrations (/api/user/meetings only); [] confirms none, undefined means unavailable. */
+  /** Viewer's RSVPs from active registrations, enriched by /api/user/meetings and public meeting detail with
+   * `include=join_page` for invitees when invite responses are enabled; [] confirms none, undefined means unavailable. */
   my_rsvps?: MeetingRsvp[];
   /** Project name — populated on query-service list payloads; on the authenticated detail
    * response (`GET /api/meetings/:uid`) it is populated via BFF enrichment and is

@@ -1010,6 +1010,9 @@ export const USER_MEETINGS_INCLUDE_ATTENDANCE = 'attendance';
 /** `include` value that makes GET /api/meetings add the viewer's `my_rsvp` / `my_rsvps` / `my_registrant_ids`, as the user feed always does. */
 export const MEETINGS_INCLUDE_VIEWER_RSVP = 'viewer_rsvp';
 
+/** `include` value that opts public meeting detail into the legacy join page's count, hosts, own RSVPs and timeline. */
+export const PUBLIC_MEETING_INCLUDE_JOIN_PAGE = 'join_page';
+
 /** Meetings per query-service request when loading organizer attendance summaries. */
 export const MEETING_ATTENDANCE_BATCH_SIZE = 25;
 

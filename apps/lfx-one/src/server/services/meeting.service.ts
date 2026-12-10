@@ -1096,7 +1096,8 @@ export class MeetingService {
   /**
    * Fetches only a meeting's host-flagged registrants, projected to the fields the organizer chip reads, so the
    * join page can attribute the meeting without loading the whole guest list (#6978). Runs under the M2M token:
-   * callers must first apply the same guest-list gate as `/my-meeting-registrants`.
+   * callers must first apply the `/my-meeting-registrants` guest-list gate: organizer, or email/username
+   * invitee (including primary-email fallback) when the list is shared; not verified-alias-only admission.
    */
   public async getMeetingHostCandidates(req: Request, meetingUid: string, m2mToken: string): Promise<MeetingHostCandidate[]> {
     const rows = await fetchAllQueryResources<MeetingRegistrant>(
@@ -2010,7 +2011,10 @@ export class MeetingService {
       pollFn: async () => {
         // Only this registrant's RSVPs, not the whole RSVP list and guest list (#6978). A failed read
         // counts as "not yet propagated", as the old swallowing `getMeetingRsvps` call did.
-        const ownRsvps = await this.getMeetingRsvpsForRegistrants(req, meetingUid, [registrantId]).catch(() => [] as MeetingRsvp[]);
+        const ownRsvps = await this.getMeetingRsvpsForRegistrants(req, meetingUid, [registrantId]).catch((error) => {
+          logger.warning(req, 'create_meeting_rsvp_poll', 'Failed to read viewer RSVPs, continuing polling', { meeting_id: meetingUid, err: error });
+          return [] as MeetingRsvp[];
+        });
         return ownRsvps.some((r) => r.id === rsvp.id && r.response_type === rsvp.response_type);
       },
       maxRetries: 5,

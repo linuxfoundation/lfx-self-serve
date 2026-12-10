@@ -8,6 +8,7 @@ import {
   LINKEDIN_PROFILE_PATTERN,
   MEETING_DETAIL_CACHE_TTL_MS,
   MEETING_PASSWORD_HEADER,
+  PUBLIC_MEETING_INCLUDE_JOIN_PAGE,
   MEETING_REGISTRANT_CLIENT_CHUNK_SIZE,
   MEETING_REMOVAL_SOURCE_HEADER,
   MEETINGS_HOME_PROJECT_MAX_UPCOMING_PAGES,
@@ -451,10 +452,11 @@ export class MeetingService {
    * The password gates private/restricted meetings server-side; it travels in a request header so
    * it never appears in the request URL (which Datadog RUM records with trackResources).
    */
-  public getPublicMeeting(id: string, password: string | null): Observable<PublicMeetingResponse> {
+  public getPublicMeeting(id: string, password: string | null, includeJoinPage = false): Observable<PublicMeetingResponse> {
     const headers = password ? new HttpHeaders({ [MEETING_PASSWORD_HEADER]: password }) : undefined;
+    const params = includeJoinPage ? { include: PUBLIC_MEETING_INCLUDE_JOIN_PAGE } : undefined;
 
-    return this.http.get<PublicMeetingResponse>(`/public/api/meetings/${id}`, { headers }).pipe(
+    return this.http.get<PublicMeetingResponse>(`/public/api/meetings/${id}`, { headers, params }).pipe(
       catchError((error) => {
         console.error(`Failed to load public meeting ${id}:`, error);
         return throwError(() => error);

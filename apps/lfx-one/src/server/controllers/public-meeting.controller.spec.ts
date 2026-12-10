@@ -127,6 +127,7 @@ vi.mock('@lfx-one/shared/constants', async () => ({
   HOST_KEY_EARLY_MINUTES: 70,
   HOST_KEY_LATE_MINUTES: 40,
   MEETING_PASSWORD_HEADER: 'x-meeting-password',
+  PUBLIC_MEETING_INCLUDE_JOIN_PAGE: 'join_page',
   PUBLIC_REGISTRATION_FIELD_MAX_LENGTH: 255,
   PUBLIC_REGISTRATION_FIELD_LABELS: {
     meeting_id: 'Meeting ID',
@@ -137,7 +138,10 @@ vi.mock('@lfx-one/shared/constants', async () => ({
   },
   ROOT_PROJECT_SLUG: 'ROOT',
 }));
-vi.mock('../helpers/validation.helper', () => ({ validateUidParameter: validateUidParameterMock }));
+vi.mock('../helpers/validation.helper', () => ({
+  validateUidParameter: validateUidParameterMock,
+  getStringQueryParam: (req: any, name: string) => (typeof req.query[name] === 'string' ? req.query[name] : undefined),
+}));
 
 vi.mock('../services/meeting.service', () => ({
   MeetingService: vi.fn(function () {
@@ -702,16 +706,15 @@ describe('PublicMeetingController.getMeetingById registrant count', () => {
     expect(res.json.mock.calls[0][0].meeting.registrant_count).toBe(12);
   });
 
-  // The join page no longer loads the roster on open (#6978), so organizers need the count too.
-  it('gives an organizer the registrant count, invited or not', async () => {
+  it('preserves the default response for organizers without querying the count', async () => {
     checkSingleAccessMock.mockResolvedValue(true);
     addInvitedStatusToMeetingMock.mockImplementation(async (_req: any, meeting: Meeting) => ({ ...meeting, invited: false }));
     const { req, res, next } = buildReqRes(true);
 
     await controller.getMeetingById(req, res, next);
 
-    expect(meetingSvc.getMeetingRegistrantCount).toHaveBeenCalledWith(req, MEETING_ID, 'm2m-token');
-    expect(res.json.mock.calls[0][0].meeting.registrant_count).toBe(12);
+    expect(meetingSvc.getMeetingRegistrantCount).not.toHaveBeenCalled();
+    expect(res.json.mock.calls[0][0].meeting.registrant_count).toBeUndefined();
   });
 
   it('skips the count for a viewer who is not invited', async () => {
@@ -789,10 +792,14 @@ describe('PublicMeetingController.getMeetingById join-page extras (#6978)', () =
 
   const asInvitee = (invited: boolean) => addInvitedStatusToMeetingMock.mockImplementation(async (_req: any, meeting: Meeting) => ({ ...meeting, invited }));
 
-  async function respond(meetingOverrides: Partial<Meeting>, { authenticated = true, organizer = false, passcode = '' } = {}) {
+  async function respond(
+    meetingOverrides: Partial<Meeting>,
+    { authenticated = true, organizer = false, passcode = '', include = 'join_page' as unknown } = {}
+  ) {
     meetingSvc.getMeetingById.mockResolvedValue(buildMeeting(meetingOverrides));
     checkSingleAccessMock.mockResolvedValue(organizer);
     const { req, res, next } = buildReqRes(authenticated);
+    req.query = { include };
     if (passcode) {
       req.headers['x-meeting-password'] = passcode;
     }
@@ -820,6 +827,68 @@ describe('PublicMeetingController.getMeetingById join-page extras (#6978)', () =
     asInvitee(true);
   });
 
+  it.each([undefined, 'everything', ['join_page'], { join_page: true }])(
+    'skips join-page-only reads without a valid opt-in (%j), preserving the invitee count',
+    async (include) => {
+      // Explicit undefined is passed as no include, not respond's default.
+      const { req, res, next } = buildReqRes(true);
+      req.query = { include };
+      meetingSvc.getMeetingById.mockResolvedValue(
+        buildMeeting({
+          is_invite_responses_enabled: true,
+          show_meeting_attendees: true,
+          meeting_type: 'Technical',
+          recurrence: { type: 2 },
+        } as Partial<Meeting>)
+      );
+      checkSingleAccessMock.mockResolvedValue(false);
+      await controller.getMeetingById(req, res, next);
+      expect(next).not.toHaveBeenCalled();
+      expect(res.json.mock.calls[0][0].meeting.registrant_count).toBe(3);
+      expect(meetingSvc.getMeetingHostCandidates).not.toHaveBeenCalled();
+      expect(meetingSvc.getMeetingRsvpsForRegistrants).not.toHaveBeenCalled();
+      expect(meetingSvc.getPastOccurrencesForMeeting).not.toHaveBeenCalled();
+    }
+  );
+
+  it('opts into the organizer count and timeline with a comma-separated include', async () => {
+    asInvitee(false);
+    const { body } = await respond({ recurrence: { type: 2 } } as Partial<Meeting>, { organizer: true, include: 'unknown,join_page' });
+    expect(body.meeting.registrant_count).toBe(3);
+    expect(body.meeting.series_timeline.past).toEqual(past);
+  });
+
+  it('gives an anonymous public recurring viewer the timeline only with opt-in', async () => {
+    const { body } = await respond({ recurrence: { type: 2 } } as Partial<Meeting>, { authenticated: false });
+    expect(body.meeting.series_timeline.past).toEqual(past);
+    expect(meetingSvc.getMeetingHostCandidates).not.toHaveBeenCalled();
+    expect(meetingSvc.getMeetingRsvpsForRegistrants).not.toHaveBeenCalled();
+    vi.clearAllMocks();
+    await respond({ recurrence: { type: 2 } } as Partial<Meeting>, { authenticated: false, include: '' });
+    expect(meetingSvc.getPastOccurrencesForMeeting).not.toHaveBeenCalled();
+  });
+
+  it('admits an alias-only invitee with own RSVP, count and timeline but no host identities', async () => {
+    asInvitee(false);
+    viewerRegistrantsMock.mockReturnValue([]);
+    meetingSvc.getMeetingRegistrantsByVerifiedEmails.mockResolvedValue({ registrants: [{ uid: 'reg-alias' }], lookupFailed: false });
+    const { req, body } = await respond({
+      visibility: MeetingVisibility.PRIVATE,
+      is_invite_responses_enabled: true,
+      show_meeting_attendees: true,
+      meeting_type: 'Technical',
+      recurrence: { type: 2 },
+    } as Partial<Meeting>);
+    expect(body.full_access).toBe(true);
+    expect(body.meeting.invited).toBe(true);
+    expect(body.meeting.registrant_count).toBe(3);
+    expect(body.meeting.my_rsvps).toEqual(ownRsvps);
+    expect(body.meeting.series_timeline.past).toEqual(past);
+    expect(meetingSvc.getMeetingRsvpsForRegistrants).toHaveBeenCalledWith(req, MEETING_ID, ['reg-alias'], { bearerToken: 'user-token' }, true);
+    expect(meetingSvc.getMeetingHostCandidates).not.toHaveBeenCalled();
+    expect(body.meeting.roster_hosts).toBeUndefined();
+  });
+
   it('gives an organizer the hosts under the M2M token, and no RSVPs when not invited', async () => {
     asInvitee(false);
     viewerRegistrantsMock.mockReturnValue([]);
@@ -827,7 +896,7 @@ describe('PublicMeetingController.getMeetingById join-page extras (#6978)', () =
 
     expect(meetingSvc.getMeetingHostCandidates).toHaveBeenCalledWith(req, MEETING_ID, 'm2m-token');
     expect(body.meeting.roster_hosts).toEqual(hosts);
-    expect(body.meeting.viewer_rsvps).toBeUndefined();
+    expect(body.meeting.my_rsvps).toBeUndefined();
   });
 
   it('gives an invitee the hosts only when the meeting shares its guest list', async () => {
@@ -844,7 +913,7 @@ describe('PublicMeetingController.getMeetingById join-page extras (#6978)', () =
     const { req, body } = await respond({ is_invite_responses_enabled: true });
 
     expect(meetingSvc.getMeetingRsvpsForRegistrants).toHaveBeenCalledWith(req, MEETING_ID, ['reg-self'], { bearerToken: 'user-token' }, true);
-    expect(body.meeting.viewer_rsvps).toEqual(ownRsvps);
+    expect(body.meeting.my_rsvps).toEqual(ownRsvps);
     // One invitation lookup and one meeting read per page load.
     expect(addInvitedStatusToMeetingMock).toHaveBeenCalledTimes(1);
     expect(meetingSvc.getMeetingById).toHaveBeenCalledTimes(1);
@@ -855,17 +924,23 @@ describe('PublicMeetingController.getMeetingById join-page extras (#6978)', () =
     const { body } = await respond({ is_invite_responses_enabled: false });
 
     expect(meetingSvc.getMeetingRsvpsForRegistrants).not.toHaveBeenCalled();
-    expect(body.meeting.viewer_rsvps).toBeUndefined();
+    expect(body.meeting.my_rsvps).toBeUndefined();
   });
 
   it('uses the rows the email fallback found for an invitee the first lookup missed', async () => {
     asInvitee(false);
     viewerRegistrantsMock.mockReturnValue([]);
     meetingSvc.getMeetingRegistrantsByEmail.mockResolvedValue([{ uid: 'reg-fallback' }]);
-    const { req, body } = await respond({ visibility: MeetingVisibility.PRIVATE, is_invite_responses_enabled: true } as Partial<Meeting>);
+    const { req, body } = await respond({
+      visibility: MeetingVisibility.PRIVATE,
+      is_invite_responses_enabled: true,
+      show_meeting_attendees: true,
+      meeting_type: 'Technical',
+    } as Partial<Meeting>);
+    expect(body.meeting.roster_hosts).toEqual(hosts);
 
     expect(meetingSvc.getMeetingRsvpsForRegistrants).toHaveBeenCalledWith(req, MEETING_ID, ['reg-fallback'], { bearerToken: 'user-token' }, true);
-    expect(body.meeting.viewer_rsvps).toEqual(ownRsvps);
+    expect(body.meeting.my_rsvps).toEqual(ownRsvps);
   });
 
   it('carries the series timeline for a recurring meeting, timestamps only', async () => {
@@ -886,7 +961,7 @@ describe('PublicMeetingController.getMeetingById join-page extras (#6978)', () =
 
     expect(body.meeting.registrant_count).toBeUndefined();
     expect(body.meeting.roster_hosts).toBeUndefined();
-    expect(body.meeting.viewer_rsvps).toBeUndefined();
+    expect(body.meeting.my_rsvps).toBeUndefined();
   });
 
   it('gives the password-only tier none of the extras', async () => {
@@ -906,6 +981,26 @@ describe('PublicMeetingController.getMeetingById join-page extras (#6978)', () =
     expect(body.meeting.series_timeline).toBeUndefined();
   });
 
+  it.each([
+    ['getMeetingRegistrantCount', 'registrant_count'],
+    ['getMeetingHostCandidates', 'roster_hosts'],
+    ['getMeetingRsvpsForRegistrants', 'my_rsvps'],
+    ['getPastOccurrencesForMeeting', 'series_timeline'],
+  ] as const)('isolates a failed %s read from the other enrichments', async (method, field) => {
+    meetingSvc[method].mockRejectedValue(new Error('down'));
+    const { body } = await respond({
+      is_invite_responses_enabled: true,
+      show_meeting_attendees: true,
+      meeting_type: 'Technical',
+      recurrence: { type: 2 },
+    } as Partial<Meeting>);
+    expect(body.full_access).toBe(true);
+    expect(body.meeting[field]).toBeUndefined();
+    for (const other of ['registrant_count', 'roster_hosts', 'my_rsvps', 'series_timeline']) {
+      if (other !== field) expect(body.meeting[other]).toBeDefined();
+    }
+  });
+
   it('leaves each field unset when its query fails, and still serves the meeting', async () => {
     meetingSvc.getMeetingRegistrantCount.mockRejectedValue(new Error('down'));
     meetingSvc.getMeetingHostCandidates.mockRejectedValue(new Error('down'));
@@ -922,7 +1017,7 @@ describe('PublicMeetingController.getMeetingById join-page extras (#6978)', () =
     expect(body.full_access).toBe(true);
     expect(body.meeting).not.toHaveProperty('registrant_count');
     expect(body.meeting).not.toHaveProperty('roster_hosts');
-    expect(body.meeting).not.toHaveProperty('viewer_rsvps');
+    expect(body.meeting).not.toHaveProperty('my_rsvps');
     expect(body.meeting).not.toHaveProperty('series_timeline');
   });
 });

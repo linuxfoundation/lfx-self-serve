@@ -243,6 +243,14 @@ describe('MeetingService public meeting passcode transport', () => {
     expect((options.headers as HttpHeaders).get('x-meeting-password')).toBe('SUPER_SECRET');
   });
 
+  it('opts into join-page enrichment only when requested, preserving passcode header transport', () => {
+    service.getPublicMeeting(MEETING_UID, 'SUPER_SECRET', true).subscribe();
+    const [url, options] = get.mock.calls[0];
+    expect(url).toBe(`/public/api/meetings/${MEETING_UID}`);
+    expect(options.params).toEqual({ include: 'join_page' });
+    expect((options.headers as HttpHeaders).get('x-meeting-password')).toBe('SUPER_SECRET');
+  });
+
   it('sends the getPublicMeetingJoinUrl passcode in the header, not the URL', () => {
     service.getPublicMeetingJoinUrl(MEETING_UID, 'SUPER_SECRET', { email: 'dana.reyes@acme-motors.example' }).subscribe();
 

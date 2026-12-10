@@ -2820,7 +2820,7 @@ describe('MeetingJoinComponent', () => {
             recurrence: { type: 2, repeat_interval: 1 },
             registrant_count: 5,
             roster_hosts: [host],
-            viewer_rsvps: [ownAnswer],
+            my_rsvps: [ownAnswer],
             series_timeline: timeline,
             ...overrides,
           } as Partial<Meeting>),
@@ -2887,7 +2887,7 @@ describe('MeetingJoinComponent', () => {
           recurrence: { type: 2, repeat_interval: 1 },
           registrant_count: 5,
           roster_hosts: [host],
-          viewer_rsvps: [ownAnswer],
+          my_rsvps: [ownAnswer],
           series_timeline: timeline,
         } as Partial<Meeting>),
         project: buildProject(),
@@ -2916,7 +2916,7 @@ describe('MeetingJoinComponent', () => {
     });
 
     it('falls back to its own requests when the meeting response lacks the fields', async () => {
-      const fixture = await renderOrganizer({ registrant_count: undefined, roster_hosts: undefined, viewer_rsvps: undefined, series_timeline: undefined });
+      const fixture = await renderOrganizer({ registrant_count: undefined, roster_hosts: undefined, my_rsvps: undefined, series_timeline: undefined });
       const component = fixture.componentInstance as unknown as { totalInvitees: () => number | null; inviteeSummaryLabel: () => string };
 
       expect(getMeetingRsvpForCurrentUser).toHaveBeenCalled();

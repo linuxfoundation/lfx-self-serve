@@ -2,8 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 import { MeetingVisibility } from '@lfx-one/shared/enums';
-import { Meeting, MeetingRegistrant, PastMeeting } from '@lfx-one/shared/interfaces';
-import { isWithinHostKeyWindow, resolveMeetingOrganizer, resolveMeetingOwner } from '@lfx-one/shared/utils';
+import { Meeting, MeetingOccurrenceSummary, MeetingRegistrant, PastMeeting, PublicMeetingOccurrencesResponse } from '@lfx-one/shared/interfaces';
+import {
+  isMeetingAttendeeListShared,
+  isMeetingInviteResponsesEnabled,
+  isWithinHostKeyWindow,
+  resolveMeetingOrganizer,
+  resolveMeetingOwner,
+} from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
 import { AccessCheckService } from '../services/access-check.service';
@@ -329,4 +335,85 @@ export async function checkPastMeetingAccess(req: Request, meeting: PastMeeting,
   const hasAccess = isRegistrant || isParticipant || isCommitteeMember;
 
   return hasAccess;
+}
+
+/**
+ * Best-effort facts for full-access public meeting detail. Without join-page opt-in, preserve the
+ * invitee-only count. With opt-in, each failed enrichment is omitted independently for client fallback.
+ * `rosterInvited` must reflect email/username or primary-email invitation, not verified-alias-only
+ * admission: only those invitees of a shared-list meeting (or organizers) pass the guest-list gate.
+ * The request retains its M2M identity for timeline reads; viewer RSVP reads use only originalToken.
+ */
+export async function resolveFullAccessExtras(
+  req: Request,
+  service: MeetingService,
+  meeting: Meeting,
+  meetingUid: string,
+  m2mToken: string,
+  originalToken: string | undefined,
+  viewerRegistrants: MeetingRegistrant[],
+  includeJoinPage: boolean,
+  rosterInvited: boolean
+): Promise<Partial<Meeting>> {
+  const extras: Partial<Meeting> = {};
+  const tasks: Promise<void>[] = [];
+  const attempt = (unavailableMessage: string, task: () => Promise<void>): void => {
+    tasks.push(
+      task().catch((error) => {
+        logger.warning(req, 'get_public_meeting_by_id', unavailableMessage, { meeting_id: meetingUid, err: error });
+      })
+    );
+  };
+
+  if ((meeting.invited && !meeting.organizer) || (includeJoinPage && meeting.organizer)) {
+    attempt('Registrant count unavailable', async () => {
+      extras.registrant_count = await service.getMeetingRegistrantCount(req, meetingUid, m2mToken);
+    });
+  }
+
+  if (includeJoinPage) {
+    if (meeting.organizer || (rosterInvited && isMeetingAttendeeListShared(meeting))) {
+      attempt('Meeting hosts unavailable', async () => {
+        extras.roster_hosts = await service.getMeetingHostCandidates(req, meetingUid, m2mToken);
+      });
+    }
+
+    if (meeting.invited && originalToken !== undefined && isMeetingInviteResponsesEnabled(meeting)) {
+      attempt('Viewer RSVPs unavailable', async () => {
+        const registrantUids = viewerRegistrants.map((registrant) => registrant.uid);
+        extras.my_rsvps = await service.getMeetingRsvpsForRegistrants(req, meetingUid, registrantUids, { bearerToken: originalToken }, true);
+      });
+    }
+
+    if (meeting.recurrence) {
+      attempt('Series timeline unavailable', async () => {
+        extras.series_timeline = await buildSeriesTimeline(req, service, meeting, meetingUid, true);
+      });
+    }
+  }
+
+  await Promise.all(tasks);
+  return extras;
+}
+
+/**
+ * Builds the timestamps-only `/occurrences` response from a live series and its past occurrences.
+ * Caller must establish access and the request's M2M identity before calling. `throwOnFailure` lets
+ * payload enrichment omit an unavailable timeline rather than seeding a misleading empty history.
+ */
+export async function buildSeriesTimeline(
+  req: Request,
+  service: MeetingService,
+  liveMeeting: Meeting,
+  meetingUid: string,
+  throwOnFailure = false
+): Promise<PublicMeetingOccurrencesResponse> {
+  const past = await service.getPastOccurrencesForMeeting(req, meetingUid, { throwOnFailure });
+  const future: MeetingOccurrenceSummary[] = (liveMeeting.occurrences ?? []).map((o) => ({
+    occurrence_id: o.occurrence_id,
+    start_time: o.start_time,
+    duration: o.duration,
+    status: o.status,
+  }));
+  return { past, future, cancelled_occurrences: liveMeeting.cancelled_occurrences ?? undefined };
 }

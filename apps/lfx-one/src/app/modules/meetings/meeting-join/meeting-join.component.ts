@@ -1239,8 +1239,8 @@ export class MeetingJoinComponent implements OnInit {
   }
 
   /**
-   * Fetches the full series timeline (past + future occurrences) for recurring meetings.
-   * Skipped on the server — the nav is progressive enhancement; the client fetches at hydration.
+   * Uses the full series timeline seeded by join-page server enrichment at hydration.
+   * Navigation remains browser-only; fetches only if the seed is missing or a refresh is requested.
    */
   private initializeSeriesOccurrences(): Signal<PublicMeetingOccurrencesResponse> {
     const empty: PublicMeetingOccurrencesResponse = { past: [], future: [] };
@@ -1707,7 +1707,7 @@ export class MeetingJoinComponent implements OnInit {
   private initializeKnownViewerRsvps(): Signal<MeetingRsvp[] | null> {
     const loadedFor = linkedSignal({ source: this.meeting, computation: () => untracked(() => this.userService.user()?.sub ?? null) });
     return computed(() => {
-      const rsvps = this.meeting()?.viewer_rsvps;
+      const rsvps = this.meeting()?.my_rsvps;
       return rsvps && loadedFor() === (this.userService.user()?.sub ?? null) ? rsvps : null;
     });
   }

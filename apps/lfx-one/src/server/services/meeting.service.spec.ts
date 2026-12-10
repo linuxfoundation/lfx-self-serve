@@ -3028,6 +3028,22 @@ describe('MeetingService.createMeetingRsvp — acknowledged response', () => {
     expect(fullWalk).not.toHaveBeenCalled();
   });
 
+  it('warns on a narrow poll read failure without failing an acknowledged RSVP', async () => {
+    vi.clearAllMocks();
+    const service = new MeetingService();
+    const error = new Error('query unavailable');
+    vi.spyOn(service, 'getMeetingRegistrantsForUser').mockResolvedValue([{ uid: 'synthetic-registrant' } as MeetingRegistrant]);
+    vi.spyOn(service, 'getMeetingRsvpsForRegistrants').mockRejectedValue(error);
+    proxyRequest.mockResolvedValueOnce({ id: 'synthetic-rsvp', meeting_id: 'synthetic-meeting', response: 'accepted', scope: 'all' });
+    await expect(service.createMeetingRsvp(req, 'synthetic-meeting', { response: 'accepted', scope: 'all' })).resolves.toMatchObject({
+      response_type: 'accepted',
+    });
+    expect(logger.warning).toHaveBeenCalledWith(req, 'create_meeting_rsvp_poll', 'Failed to read viewer RSVPs, continuing polling', {
+      meeting_id: 'synthetic-meeting',
+      err: error,
+    });
+  });
+
   it('keeps a nonempty response supplied by ITX authoritative', async () => {
     vi.clearAllMocks();
     const service = new MeetingService();

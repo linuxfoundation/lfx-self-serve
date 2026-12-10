@@ -6,6 +6,7 @@ import {
   ERROR_CODES,
   MEETING_PASSWORD_HEADER,
   PUBLIC_ANONYMOUS_LIVE_MEETING_KEYS,
+  PUBLIC_MEETING_INCLUDE_JOIN_PAGE,
   PUBLIC_ANONYMOUS_PAST_MEETING_KEYS,
   PUBLIC_REGISTRATION_FIELD_LABELS,
   PUBLIC_REGISTRATION_FIELD_MAX_LENGTH,
@@ -15,38 +16,30 @@ import {
 import { MeetingVisibility, QueryServiceMeetingType } from '@lfx-one/shared/enums';
 import {
   CreateMeetingRegistrantRequest,
-  MeetingOccurrenceSummary,
   MeetingRegistrant,
   PastMeeting,
   Project,
   PublicAnonymousLiveMeeting,
   PublicAnonymousPastMeeting,
-  PublicMeetingOccurrencesResponse,
   PublicMeetingProject,
   PublicMeetingRegistrationResponse,
 } from '@lfx-one/shared/interfaces';
-import {
-  canJoinMeeting,
-  getCurrentOrNextOccurrence,
-  getPastMeetingResourceId,
-  isMeetingAttendeeListShared,
-  isMeetingInviteResponsesEnabled,
-  joinAsSentenceList,
-  truncateToUtf16Units,
-} from '@lfx-one/shared/utils';
+import { canJoinMeeting, getCurrentOrNextOccurrence, getPastMeetingResourceId, joinAsSentenceList, truncateToUtf16Units } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
 import { MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
 import { AuthenticationError, AuthorizationError } from '../errors/authentication.error';
 import {
   applyOrganizerAndHostKeyResult,
+  buildSeriesTimeline,
   checkPastMeetingAccess,
   enrichMeetingsWithCreatedBy,
   resolveInvitedStatusForMeeting,
+  resolveFullAccessExtras,
   resolveOrganizerAndHostKey,
   stripHostKey,
 } from '../helpers/meeting.helper';
-import { validateUidParameter } from '../helpers/validation.helper';
+import { getStringQueryParam, validateUidParameter } from '../helpers/validation.helper';
 import { AccessCheckService } from '../services/access-check.service';
 import { logger } from '../services/logger.service';
 import { MeetingService } from '../services/meeting.service';
@@ -142,12 +135,22 @@ export class PublicMeetingController {
       // no organizer, no host key.
       applyOrganizerAndHostKeyResult(meeting, organizerAndHostKey);
 
-      // Viewers who get the full meeting below also get the small facts the join page used to fetch
-      // separately on load (#6978). Each runs only when the tier is already known to be full-access, and
-      // in parallel with the parent and organizer lookups; extras are applied after enrichment copies it.
+      // Only the legacy join page opts into hosts, own RSVPs and timeline. Other callers retain
+      // the pre-existing non-organizer invitee count without waiting for join-page-only reads.
+      const includeJoinPage = (getStringQueryParam(req, 'include') ?? '').split(',').includes(PUBLIC_MEETING_INCLUDE_JOIN_PAGE);
       const fullAccess = (meeting.visibility === MeetingVisibility.PUBLIC && !meeting.restricted) || meeting.invited || !!meeting.organizer;
       const enrichment = fullAccess
-        ? this.resolveFullAccessExtras(req, meeting, id, m2mToken, originalToken, invitedResolution.registrants)
+        ? resolveFullAccessExtras(
+            req,
+            this.meetingService,
+            meeting,
+            id,
+            m2mToken,
+            originalToken,
+            invitedResolution.registrants,
+            includeJoinPage,
+            !!meeting.invited
+          )
         : Promise.resolve({} as Partial<Meeting>);
 
       // Resolves the foundation project server-side (LFXV2-3266) so anonymous visitors get
@@ -230,6 +233,8 @@ export class PublicMeetingController {
             });
           }
         }
+        // Alias-only admission must not grant the guest-list access of a primary-email match.
+        const rosterInvited = fallbackMatch;
         // An alias row (meeting-invite preference) only matches through the user's other verified emails.
         if (!fallbackMatch && !isImpersonating(req)) {
           try {
@@ -244,7 +249,10 @@ export class PublicMeetingController {
         }
         if (fallbackMatch) {
           meeting.invited = true;
-          Object.assign(meeting, await this.resolveFullAccessExtras(req, meeting, id, m2mToken, originalToken, fallbackRegistrants));
+          Object.assign(
+            meeting,
+            await resolveFullAccessExtras(req, this.meetingService, meeting, id, m2mToken, originalToken, fallbackRegistrants, includeJoinPage, rosterInvited)
+          );
           res.json({
             meeting,
             project: this.toPublicMeetingProject(project, parent),
@@ -473,7 +481,7 @@ export class PublicMeetingController {
         return;
       }
 
-      const response = await this.buildSeriesTimeline(req, liveMeeting, id);
+      const response = await buildSeriesTimeline(req, this.meetingService, liveMeeting, id);
 
       logger.success(req, 'get_public_meeting_occurrences', startTime, {
         meeting_id: id,
@@ -710,87 +718,6 @@ export class PublicMeetingController {
       // Error handler will log
       next(error);
     }
-  }
-
-  /**
-   * Resolves the facts the join page used to fetch with separate requests on load (#6978), for a viewer
-   * who gets the full meeting. Each part is independent and best-effort: a failed query leaves its field
-   * unset, so the client falls back to its own request, and never fails the meeting response.
-   *  - `registrant_count` for organizers and invitees, from the count-only query rather than the roster
-   *    (GH-1731), so invitees see how many are invited even when the guest list is hidden from them.
-   *  - `roster_hosts` for viewers who may see the guest list — the gate `/my-meeting-registrants` applies.
-   *  - `viewer_rsvps` for invitees when invite responses are on, read under the viewer's own token as
-   *    `/rsvp/me` does, from the registrant rows the invitation lookup already returned.
-   *  - `series_timeline` for recurring meetings, the `/occurrences` body.
-   */
-  private async resolveFullAccessExtras(
-    req: Request,
-    meeting: Meeting,
-    meetingUid: string,
-    m2mToken: string,
-    originalToken: string | undefined,
-    viewerRegistrants: MeetingRegistrant[]
-  ): Promise<Partial<Meeting>> {
-    const extras: Partial<Meeting> = {};
-    const tasks: Promise<void>[] = [];
-    const attempt = (unavailableMessage: string, task: () => Promise<void>): void => {
-      tasks.push(
-        task().catch((error) => {
-          logger.warning(req, 'get_public_meeting_by_id', unavailableMessage, { meeting_id: meetingUid, err: error });
-        })
-      );
-    };
-
-    if (meeting.invited || meeting.organizer) {
-      attempt('Registrant count unavailable', async () => {
-        extras.registrant_count = await this.meetingService.getMeetingRegistrantCount(req, meetingUid, m2mToken);
-      });
-    }
-
-    if (meeting.organizer || (meeting.invited && isMeetingAttendeeListShared(meeting))) {
-      attempt('Meeting hosts unavailable', async () => {
-        extras.roster_hosts = await this.meetingService.getMeetingHostCandidates(req, meetingUid, m2mToken);
-      });
-    }
-
-    if (meeting.invited && originalToken !== undefined && isMeetingInviteResponsesEnabled(meeting)) {
-      attempt('Viewer RSVPs unavailable', async () => {
-        const registrantUids = viewerRegistrants.map((registrant) => registrant.uid);
-        extras.viewer_rsvps = await this.meetingService.getMeetingRsvpsForRegistrants(req, meetingUid, registrantUids, { bearerToken: originalToken }, true);
-      });
-    }
-
-    if (meeting.recurrence) {
-      attempt('Series timeline unavailable', async () => {
-        extras.series_timeline = await this.buildSeriesTimeline(req, meeting, meetingUid, true);
-      });
-    }
-
-    await Promise.all(tasks);
-    return extras;
-  }
-
-  /**
-   * Builds a series timeline: past occurrences (from v1_past_meeting records) plus a minimal projection
-   * of the live series' current/future occurrences. Timestamps only — the full ITX payload carries
-   * sensitive fields (e.g. password). Shared by `/occurrences` and the meeting response (#6978).
-   * @param throwOnFailure - Throw when the past occurrences cannot be read, instead of treating them as none
-   */
-  private async buildSeriesTimeline(req: Request, liveMeeting: Meeting, meetingUid: string, throwOnFailure = false): Promise<PublicMeetingOccurrencesResponse> {
-    const past = await this.meetingService.getPastOccurrencesForMeeting(req, meetingUid, { throwOnFailure });
-
-    const future: MeetingOccurrenceSummary[] = (liveMeeting.occurrences ?? []).map((o) => ({
-      occurrence_id: o.occurrence_id,
-      start_time: o.start_time,
-      duration: o.duration,
-      status: o.status,
-    }));
-
-    return {
-      past,
-      future,
-      cancelled_occurrences: liveMeeting.cancelled_occurrences ?? undefined,
-    };
   }
 
   /**
