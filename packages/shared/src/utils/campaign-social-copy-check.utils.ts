@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { SOCIAL_AD_MIN_VARIANTS, TWITTER_GENERATED_TWEET_MAX_CHARS } from '../constants/campaign.constants';
 import { GoogleEventDayRange, SocialAdCopyField, SocialAdVariantCheckOptions } from '../interfaces/campaign.interface';
 import { trimDanglingTail } from './campaign-ad-copy.utils';
 import {
@@ -12,6 +13,7 @@ import {
   parseGoogleEventDayRange,
   withoutDatesOutsideEvent,
 } from './campaign-google-brief-check.utils';
+import { twitterTweetTextError } from './campaign-twitter.utils';
 
 /**
  * The Google Ads reviewer's copy checks (round 2: B2, B3 and B10), applied to the LinkedIn, Meta and Reddit
@@ -182,4 +184,32 @@ export function checkSocialAdVariants(variants: readonly unknown[], options: Soc
     record[head.key] = prefixName === '' ? shortName : `${prefixName}: ${current}`;
   }
   return records;
+}
+
+/** A generated tweet's one field: the whole tweet, which gets the event's name when it does not say it. */
+const TWEET_FIELDS: readonly SocialAdCopyField[] = [{ key: 'text', maxWidth: TWITTER_GENERATED_TWEET_MAX_CHARS, required: true }];
+
+/**
+ * A brief's generated X tweets (#7017) held to the checks the LinkedIn, Meta and Reddit variants get ({@link checkSocialAdVariants}:
+ * whole sentences, the event's own dates, the event's name), then to X's own count: a variant `twitterTweetTextError`
+ * refuses once the registration link is appended is dropped, even when that leaves none. X counts an emoji as 2 and any
+ * link as 23, so a tweet within the characters asked for can still be over X's limit.
+ */
+export function checkTwitterTweetVariants(variants: readonly unknown[], event?: SocialAdVariantCheckOptions['event']): Record<string, unknown>[] {
+  return checkSocialAdVariants(variants, { fields: TWEET_FIELDS, minVariants: SOCIAL_AD_MIN_VARIANTS, event }).filter(
+    (variant) => typeof variant['text'] === 'string' && twitterTweetTextError(variant['text']) === null
+  );
+}
+
+/**
+ * The tweet a new brief opens the X section with (#7017): the first generated variant X would take, trimmed, or '' when
+ * the brief has none (a brief from before X copy, or one whose every variant was refused).
+ */
+export function twitterBriefTweetSeed(copy: Record<string, unknown> | undefined): string {
+  const variants: unknown[] = Array.isArray(copy?.['variants']) ? copy['variants'] : [];
+  for (const variant of variants) {
+    const text = variant !== null && typeof variant === 'object' ? (variant as Record<string, unknown>)['text'] : undefined;
+    if (typeof text === 'string' && twitterTweetTextError(text) === null) return text.trim();
+  }
+  return '';
 }

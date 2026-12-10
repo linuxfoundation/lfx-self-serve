@@ -5121,6 +5121,12 @@ export const TWITTER_MAX_TWEET_WEIGHTED_CHARS = 280;
 export const TWITTER_TCO_URL_WEIGHT = 23;
 
 /**
+ * The longest tweet the brief generator writes (#7017): X's cap less the space and t.co link campaign-service appends,
+ * so a generated tweet of plain text always fits once the registration link is added.
+ */
+export const TWITTER_GENERATED_TWEET_MAX_CHARS = TWITTER_MAX_TWEET_WEIGHTED_CHARS - 1 - TWITTER_TCO_URL_WEIGHT;
+
+/**
  * campaign-service's bound on the RAW size of the composed tweet (`maxTweetRawBytes`, 8 KiB), far
  * above any real tweet. Checked before the weighted count, so the BFF never weighs an absurd body.
  */

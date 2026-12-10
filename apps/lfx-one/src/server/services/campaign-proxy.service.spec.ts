@@ -363,11 +363,11 @@ describe('CampaignProxyService email delivery type', () => {
   });
 
   /**
-   * X, selectable in the Plan tab behind `twitterCreateEnabled`, is served like Microsoft with no
-   * copy key, and needs no keywords either: an X-only brief skips both stages rather than paying
-   * for the Google default.
+   * X, selectable in the Plan tab behind `twitterCreateEnabled`, gets its tweets from the copy stage
+   * (#7017) and needs no keywords: an X-only brief skips the keyword stage rather than paying for
+   * the Google default.
    */
-  it('accepts an X-only brief, skipping the ad-copy and keyword stages', async () => {
+  it('accepts an X-only brief, generating its copy and skipping the keyword stage', async () => {
     const events = await drain(
       service.streamBrief(
         req,
@@ -378,9 +378,8 @@ describe('CampaignProxyService email delivery type', () => {
 
     expect(events.some((e) => e.type === 'error')).toBe(false);
     expect(events.some((e) => e.type === 'done')).toBe(true);
-    expect(generatedAdCopy()).toBe(false);
+    expect(generatedAdCopy()).toBe(true);
     expect(generatedKeywords()).toBe(false);
-    expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({});
   });
 
   /** The contrast: a platform this service genuinely cannot serve is still refused by name. */
@@ -3833,6 +3832,31 @@ describe('CampaignProxyService generated copy and keywords', () => {
       const keywordPrompt = userPrompts.find((p) => p.includes('paid search keywords for this training/certification program')) ?? '';
       expect(keywordPrompt).not.toBe('');
       expect(keywordPrompt).not.toContain('Never target another event.');
+    });
+
+    // The checks are table-tested in campaign-social-copy-check.utils.spec.ts; this pins the wiring (#7017): both copy
+    // prompts ask for `x_promoted`, and what comes back loses the tweet X would refuse.
+    it.each(['generate', 'refine'])('asks for X tweets on %s and drops one X would refuse', async (path) => {
+      const tweet = 'ArgoCon Europe 2027 comes to Barcelona on March 22. Meet the GitOps maintainers.';
+      const service = stub(event, { x_promoted: { variants: [{ text: `ArgoCon ${'日'.repeat(200)}。` }, { text: tweet }] } });
+      const stream =
+        path === 'generate'
+          ? service.streamBrief(req, { url: 'https://events.example.com/argocon', platforms: ['twitter-ads'] }, new AbortController().signal)
+          : service.streamRefinedBrief(
+              req,
+              { currentCopy: {}, currentKeywords: [], feedback: 'shorter', platforms: ['twitter-ads'], eventDetails: event as never },
+              new AbortController().signal
+            );
+
+      const events = await drain(stream as AsyncGenerator<{ type: string; data: unknown }>);
+
+      const copyPrompt = systemPrompts.find((p) => p.includes('PLATFORM SPECIFICATIONS')) ?? '';
+      expect(copyPrompt).toContain('X PROMOTED TWEET (key: "x_promoted")');
+      expect(copyPrompt).toContain('text: ≤ 256 characters');
+      expect(copyPrompt).toContain('Keys: "x_promoted".');
+      expect(userPrompts.some((p) => p.includes('"x_promoted"'))).toBe(true);
+      const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, { variants: unknown[] }>;
+      expect(copy['x_promoted'].variants).toEqual([{ text: tweet }]);
     });
   });
 });
