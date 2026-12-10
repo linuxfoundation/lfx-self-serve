@@ -3241,10 +3241,11 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
       const [kept] = holdGoogleLinesToCopyRules([copy['business_name']], facts);
       copy['business_name'] = typeof kept === 'string' ? kept : '';
     }
-    // A registration-oriented button, never a generic "Learn More" (#7079). Search copy has none.
-    if ('call_to_action' in copy) copy['call_to_action'] = googleEventCallToAction(copy['call_to_action']);
   };
   for (const copy of eventRules ? all('google_search', 'google_display', 'demand_gen') : []) holdToCopyRules(copy);
+  // A registration-oriented button on the Demand Gen and Display ads, never a generic "Learn More", and set even when
+  // the model left it out (#7079). Search copy has no button.
+  for (const copy of eventRules ? all('google_display', 'demand_gen') : []) copy['call_to_action'] = googleEventCallToAction(copy['call_to_action']);
 
   const widths = GENERATED_GOOGLE_COPY_WIDTHS;
   for (const gs of all('google_search')) {
@@ -3529,12 +3530,12 @@ function sitelinkDestinationKey(url: string): string {
  *
  * The list stops at {@link GOOGLE_BRIEF_SITELINK_COUNT} (#6736, B7), the six Google wants for a good
  * ad strength, well under the editor's twenty (`GOOGLE_ADS_MAX_SITELINKS`); the operator can add more
- * there. A sponsorship, call-for-papers or volunteer page is left out by its path
+ * there. A sponsorship, call-for-papers, volunteer, scholarship or financial-aid page is left out by its path
  * ({@link isOffGoalSitelinkUrl}), whichever key it was extracted under.
  *
  * When the extracted keys give fewer than six, an events brief fills the rest from the page's own links to the
- * standard attendee pages (`googleBriefFillSitelinkCandidates`, #6835): the schedule, keynotes, tracks, scholarships
- * and the like, each with a fixed label, below the path of `pageUrl`, the page that was fetched. Those are links the page really carries too, put through every check below,
+ * standard attendee pages (`googleBriefFillSitelinkCandidates`, #6835): the schedule, keynotes, tracks,
+ * convince-your-boss, who-attends and visa pages, each with a fixed label, below the path of `pageUrl`, the page that was fetched. Those are links the page really carries too, put through every check below,
  * and skipped when they repeat a drafted destination or label. A save-the-date page links none of them, so it still
  * drafts fewer than six rather than any URL nobody has seen.
  *

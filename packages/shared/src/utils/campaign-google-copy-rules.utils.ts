@@ -22,8 +22,9 @@ import { GoogleBriefEventFacts, GoogleCopyRuleBreak } from '../interfaces/campai
  *
  * The prompt states the same rules, but a model does not follow every rule on every draft, so the brief generator's
  * `truncateAdCopy` runs these on its Google copy. The checks report and never reword: a line that breaks a rule is
- * dropped, so what reaches the reviewer is the model's own copy. The one repair is punctuation, where the reviewer's
- * rule names the replacement (a comma for an em dash, a horizontal bar or a pipe).
+ * dropped, so what reaches the reviewer is the model's own copy. There are two repairs, both where the reviewer's rule
+ * names the replacement: punctuation (a comma for an em dash, a horizontal bar or a pipe), and an event's call to
+ * action, which becomes a registration button ({@link googleEventCallToAction}, #7079).
  *
  * False positives are kept near zero: the event's own name, city and year always pass, a city is only judged when the
  * event's city is known, and the parent-organization check only runs for events whose presenter is known.

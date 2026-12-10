@@ -3,6 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION, GOOGLE_SHARED_CALLS_TO_ACTION } from '../constants/campaign.constants';
+
 import {
   googleCopyEventYears,
   googleCopyRuleBreaks,
@@ -130,5 +132,10 @@ describe('googleEventCallToAction (#7079)', () => {
     [undefined, 'Sign Up'],
   ])('%s → %s', (value, expected) => {
     expect(googleEventCallToAction(value)).toBe(expected);
+  });
+
+  it('offers only buttons both the Display and the Demand Gen image ad accept', () => {
+    const shared = GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => option.value);
+    expect(GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION.every((option) => shared.includes(option))).toBe(true);
   });
 });
