@@ -352,12 +352,12 @@ export class OrgPeopleDirectoryService {
     // Board/committee seats are LF engagement, so `non_lf` reads none, and there the live sources only enrich
     // stored rows: no row exists only because of a live seat, key contact or access.
     const lfEngagement = projectScope !== 'non_lf';
-    // Whether someone left is not a property of the view: the range's former rows need code in that range and scope,
-    // so a former employee whose code is older or outside the scope would read as current. The account's former
-    // employees with credited code, in any range and scope, decide instead, read as usernames only: the full all-time
-    // former roster outgrows its cache on the largest accounts. The warehouse lists only people with code as former,
-    // so someone who left without credited code and still holds Org Lens access stays listed as current (a known gap).
-    // The unranged picker roster is classified the same way, so the assignment pickers do not offer them.
+    // Whether someone left is not a property of the view, nor a question about credited code: the account's former
+    // employees are read once as usernames, without a range or code gate (ORG_PEOPLE_FORMER_EMPLOYEES,
+    // lfx-self-serve#7061), and the merge tags the live rows a former employee still holds — a board/committee seat
+    // or Org Lens access — as former. A key-contact role on a currently active membership still asserts employment.
+    // Usernames only: the full all-time former roster outgrows its cache on the largest accounts. The unranged
+    // picker roster is classified the same way, so the assignment pickers do not offer them.
     const [snowflake, seats, keyContacts, access, former] = await Promise.allSettled([
       orgScope === null ? null : this.peopleService.getAllEmployeesInternal(accountId, range, projectScope, orgScope),
       lfEngagement ? this.boardCommitteeService.fetchAllOrgSeats(req, accountId) : Promise.resolve([]),
@@ -394,8 +394,9 @@ export class OrgPeopleDirectoryService {
 
   /**
    * Seed the snowflake rows by merge key (unkeyable rows pass through), then fold each live source in; `addLiveOnlyRows` false only enriches stored rows.
-   * `formerUsernames` are the account's former employees, whose access-only live rows are tagged former; `null` when
-   * they could not be read, and then no access-only row is tagged but none carries an address or title.
+   * `formerUsernames` are the account's former employees: a live-only row whose username is in the set and that
+   * carries no key-contact role (a seat or Org Lens access) is tagged former. `null` when they could not be read, and
+   * then no live row is tagged, but access-only ones still carry no address or title.
    */
   private merge(
     req: Request,
