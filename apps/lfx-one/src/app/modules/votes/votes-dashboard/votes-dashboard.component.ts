@@ -4,24 +4,34 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { isPlatformBrowser, LowerCasePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, PLATFORM_ID, signal, Signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, PLATFORM_ID, signal, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { StatCardGridComponent } from '@components/stat-card-grid/stat-card-grid.component';
 import { PollStatus, VOTE_LABEL, VOTES_PAGE_WALK_LIMIT } from '@lfx-one/shared';
-import { MY_VOTES_STATS_WINDOW_DAYS, VOTE_INVITATION_COUNT_REFRESH_MS, VOTE_SORT_DEFAULT_BY_TAB, VOTES_STATS_WINDOW_DAYS } from '@lfx-one/shared/constants';
+import {
+  MY_VOTES_STATS_WINDOW_DAYS,
+  VOTE_INVITATION_COUNT_REFRESH_MS,
+  VOTE_SORT_DEFAULT_BY_TAB,
+  VOTES_MANAGEMENT_LIST_TABS,
+  VOTES_ME_LIST_TABS,
+  VOTES_STATS_WINDOW_DAYS,
+} from '@lfx-one/shared/constants';
 import { PollType, VoteResponseStatus, VoteSort } from '@lfx-one/shared/enums';
 import {
   Committee,
   MyVotesQuickFilter,
   ProjectContext,
   StatCardItem,
+  UiTabItem,
   ValidationError,
   Vote,
   VoteFilterState,
   VoteListResponse,
+  VotesListEmptyState,
+  VotesListTab,
   VoteStatusCounts,
   VoteSummary,
 } from '@lfx-one/shared/interfaces';
@@ -67,7 +77,11 @@ import {
 import { VoteCastDrawerComponent } from '../components/vote-cast-drawer/vote-cast-drawer.component';
 import { VoteCreateMenuComponent } from '../components/vote-create-menu/vote-create-menu.component';
 import { VotesTableComponent } from '../components/votes-table/votes-table.component';
+import { VotesPageHeaderComponent } from '../components/votes-page-header/votes-page-header.component';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
+import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
+import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 
 @Component({
   selector: 'lfx-votes-dashboard',
@@ -81,6 +95,10 @@ import { PageHeaderComponent } from '@components/page-header/page-header.compone
     SkeletonModule,
     StatCardGridComponent,
     PageHeaderComponent,
+    VotesPageHeaderComponent,
+    UiButtonComponent,
+    UiEmptyStateComponent,
+    UiSkeletonComponent,
   ],
   templateUrl: './votes-dashboard.component.html',
   styleUrl: './votes-dashboard.component.scss',
@@ -96,9 +114,14 @@ export class VotesDashboardComponent {
   private readonly router = inject(Router);
   private readonly liveAnnouncer = inject(LiveAnnouncer);
 
+  // === Inputs ===
+  /** Renders the redesigned shell (#6219, `VOTES_REDESIGN_FLAG`): header and status tabs over the same list pipelines. */
+  public readonly redesign = input(false);
+
   // === Constants ===
   protected readonly voteLabel = VOTE_LABEL.singular;
   protected readonly voteLabelPlural = VOTE_LABEL.plural;
+  protected readonly skeletonRows = [0, 1, 2, 3, 4];
   private readonly viewerTimezone = isPlatformBrowser(this.platformId) ? getUserTimezone() : 'UTC';
 
   // === Subjects ===
@@ -139,11 +162,15 @@ export class VotesDashboardComponent {
   protected readonly castDrawerVoteId = signal<string | null>(null);
   // Capture the mode per open session; a missing/refreshed list row must never turn review into a first submission.
   protected readonly castDrawerReviewMode = signal<boolean>(false);
+  /** Selected tab of the redesigned list (#6219): Needs your vote in the Me lens, Open elsewhere; back to the default when the lens changes. */
+  protected readonly redesignTab = linkedSignal<VotesListTab>(() => (this.isMeLens() ? 'needs-vote' : 'active'));
   /** Accepted ballots stay submitted for this dashboard's lifetime, even if a later indexed read still lags. */
   private readonly submittedVoteIds = signal<ReadonlySet<string>>(new Set());
 
   // === Lens ===
   protected readonly isMeLens: Signal<boolean> = computed(() => this.lensService.activeLens() === 'me');
+  /** Drafts and Create vote: project and foundation lenses only, for writers (same gate as the existing header). */
+  protected readonly canManageVotes: Signal<boolean> = computed(() => !this.isMeLens() && this.canWrite());
   protected readonly personaLoaded = this.personaService.personaLoaded;
   public showFoundationFilter: Signal<boolean> = computed(() => this.isMeLens() && this.personaService.hasBoardRole() && this.foundationOptions().length > 1);
   public showProjectFilter: Signal<boolean> = computed(() => this.isMeLens() && this.personaService.hasProjectRole() && this.projectOptions().length > 1);
@@ -183,6 +210,8 @@ export class VotesDashboardComponent {
   protected readonly filteredMyVotes: Signal<Vote[]> = this.initFilteredMyVotes();
   protected readonly myVotesSummaryScope: Signal<Vote[]> = this.initMyVotesSummaryScope();
   protected readonly myVoteStatCards: Signal<StatCardItem[]> = this.initMyVoteStatCards();
+  /** Me lens votes after the list's search, Group and Voting Type filters; the status tab and quick filters never narrow it. */
+  private readonly myVotesCountScope: Signal<Vote[]> = this.initMyVotesCountScope();
   protected readonly myVotesStatusCounts: Signal<VoteStatusCounts | null> = this.initMyVotesStatusCounts();
   /** Status-tab counts for the active lens; null while loading or after a failure, so tabs never show a false zero. */
   protected readonly tabStatusCounts: Signal<VoteStatusCounts | null> = this.initTabStatusCounts();
@@ -195,9 +224,30 @@ export class VotesDashboardComponent {
   // Summary shortcut forwarded to the table: the personal shortcut in Me, Closing Soon in management closing-only mode.
   // Lazy tables never filter rows client-side, so in management this only tells the empty state a shortcut is applied.
   protected readonly tableQuickFilter: Signal<MyVotesQuickFilter | null> = computed(() => {
+    if (this.redesign()) return this.isMeLens() && this.redesignTab() === 'needs-vote' ? 'needs-vote' : null;
     if (this.isMeLens()) return this.myVotesQuickFilter();
     return this.managementClosingOnly() ? 'closing-soon' : null;
   });
+
+  // === Redesigned shell (#6219) ===
+  /** The table's status tab for the selected redesign tab: Needs your vote is Active narrowed by the needs-vote quick filter. */
+  protected readonly redesignStatusTab: Signal<string> = computed(() => (this.redesignTab() === 'needs-vote' ? PollStatus.ACTIVE : this.redesignTab()));
+  /** Me lens rows for the selected tab, filtered with the same predicates as its count, so the tab count always equals the list. */
+  protected readonly redesignMeRows: Signal<Vote[]> = computed(() =>
+    this.filterMyVotesForTab(this.myVotesCountScope(), this.redesignTab(), this.myVotesNowMs())
+  );
+  protected readonly redesignTabs: Signal<UiTabItem[]> = this.initRedesignTabs();
+  protected readonly redesignLoading: Signal<boolean> = computed(() => (this.isMeLens() ? this.myVotesLoading() : this.loading()));
+  protected readonly redesignEmptyState: Signal<VotesListEmptyState | null> = this.initRedesignEmptyState();
+  /** Skeleton rows only before the first rows arrive; a reload over shown rows keeps the table and its own loading state. */
+  protected readonly redesignShowSkeleton: Signal<boolean> = computed(
+    () => this.redesignLoading() && (this.isMeLens() ? this.redesignMeRows().length : this.votes().length) === 0
+  );
+  protected readonly noVotesDescription: Signal<string> = computed(() => {
+    if (this.isMeLens()) return 'Votes you are invited to will appear here.';
+    return this.canManageVotes() ? 'Create a vote to gather decisions from your groups.' : 'Votes for this project or foundation will appear here.';
+  });
+  protected readonly tabEmptyCopy: Signal<{ heading: string; description: string }> = this.initTabEmptyCopy();
 
   public constructor() {
     // A management cancellation can finish after the same dashboard has switched to the personal Me lens.
@@ -400,6 +450,16 @@ export class VotesDashboardComponent {
     this.filters.set(state);
   }
 
+  /** A redesign tab moves the list's status in step with the tab, resetting the sort to the tab's default like the table does. */
+  protected onRedesignTabChange(tab: string): void {
+    const next = tab as VotesListTab;
+    this.redesignTab.set(next);
+    this.myVotesNowMs.set(Date.now());
+    this.pageTokens = [];
+    this.currentFirst.set(0);
+    this.filters.update((state) => this.withStatusTab(state, next === 'needs-vote' ? PollStatus.ACTIVE : next));
+  }
+
   private buildFilters(): string[] {
     const queryFilters: string[] = [];
     const { status, group, pollType } = this.filters();
@@ -420,6 +480,8 @@ export class VotesDashboardComponent {
   private initManagementSummaryScope() {
     return computed(
       () => {
+        // The redesigned shell has no summary cards (#6223 adds its banner), so it never asks for the summary.
+        if (this.redesign()) return null;
         const lens = this.lensService.activeLens();
         const uid = this.project()?.uid;
         if ((lens !== 'project' && lens !== 'foundation') || !uid) return null;
@@ -954,13 +1016,70 @@ export class VotesDashboardComponent {
   private initMyVotesStatusCounts(): Signal<VoteStatusCounts | null> {
     return computed(() => {
       if (this.myVotesLoading() || this.myVotesError() || !this.myVotesComplete()) return null;
-      // Mirrors the table's client-side name search and Voting Type (votes-table `initDisplayedVotes`) so each count equals its tab's rows.
+      const votes = this.myVotesCountScope();
+      return { ...countVotesByStatus(votes), ...countVotesByMyResponse(votes) };
+    });
+  }
+
+  /** Mirrors the table's client-side name search and Voting Type (votes-table `initDisplayedVotes`) so each count equals its tab's rows. */
+  private initMyVotesCountScope(): Signal<Vote[]> {
+    return computed(() => {
       const { search, pollType } = this.filters();
       const term = search.toLowerCase();
       const votes = this.myVotesSummaryScope().filter((vote) => matchesVotePollTypeFilter(vote, pollType));
-      const matching = term ? votes.filter((vote) => vote.name.toLowerCase().includes(term)) : votes;
-      return { ...countVotesByStatus(matching), ...countVotesByMyResponse(matching) };
+      return term ? votes.filter((vote) => vote.name.toLowerCase().includes(term)) : votes;
     });
+  }
+
+  /** The redesign's tabs with their counts; a count is left off while it is loading or unavailable, so a tab never shows a false zero. */
+  private initRedesignTabs(): Signal<UiTabItem[]> {
+    return computed(() => {
+      const me = this.isMeLens();
+      const definitions = me ? VOTES_ME_LIST_TABS : VOTES_MANAGEMENT_LIST_TABS.filter((tab) => tab.value !== 'disabled' || this.canManageVotes());
+      const counts = this.tabStatusCounts();
+      return definitions.map(({ value, label }): UiTabItem => {
+        if (!counts) return { value, label };
+        const count = value === 'needs-vote' ? this.filterMyVotesForTab(this.myVotesCountScope(), 'needs-vote', this.myVotesNowMs()).length : counts[value];
+        const countLabel = `${count} ${count === 1 ? 'vote' : 'votes'}`;
+        return { value, label, count, countLabel, highlightCount: value === 'needs-vote' && count > 0 };
+      });
+    });
+  }
+
+  /** Which empty state the redesign shows, or null while it has rows, is loading or shows its load error. */
+  private initRedesignEmptyState(): Signal<VotesListEmptyState | null> {
+    return computed(() => {
+      const me = this.isMeLens();
+      if (this.redesignLoading() || (me && this.myVotesError())) return null;
+      if ((me ? this.redesignMeRows().length : this.votes().length) > 0) return null;
+      if (me && !this.myVotesComplete()) return 'incomplete';
+      const total = me ? this.myVotesSummaryScope().length : this.tabStatusCounts()?.all;
+      if (total === 0) return 'no-votes';
+      return me && this.redesignTab() === 'needs-vote' ? 'caught-up' : 'tab-empty';
+    });
+  }
+
+  /** Copy for a tab with no rows while other tabs have votes. */
+  private initTabEmptyCopy(): Signal<{ heading: string; description: string }> {
+    return computed(() => {
+      switch (this.redesignTab()) {
+        case 'disabled':
+          return { heading: 'No drafts', description: 'Votes saved as drafts appear here before they open.' };
+        case 'ended':
+          return { heading: 'No closed votes', description: 'Votes appear here after voting closes.' };
+        case 'all':
+          return { heading: 'No votes yet', description: 'Votes will appear here.' };
+        default:
+          return { heading: 'No open votes', description: 'Votes open for voting appear here. Select All to see the rest.' };
+      }
+    });
+  }
+
+  /** The Me lens rows of one redesign tab, with the table's own status and needs-vote predicates. */
+  private filterMyVotesForTab(votes: Vote[], tab: VotesListTab, nowMs: number): Vote[] {
+    const status = tab === 'needs-vote' ? PollStatus.ACTIVE : tab;
+    const rows = status === 'all' ? votes : votes.filter((vote) => (vote.status as string).toLowerCase() === status);
+    return tab === 'needs-vote' ? rows.filter((vote) => matchesMyVotesQuickFilter(vote, 'needs-vote', nowMs)) : rows;
   }
 
   private initTabStatusCounts(): Signal<VoteStatusCounts | null> {

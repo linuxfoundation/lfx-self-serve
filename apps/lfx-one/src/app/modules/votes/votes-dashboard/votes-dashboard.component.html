@@ -1,133 +1,263 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<div class="container mx-auto px-4 sm:px-6 lg:px-8">
-  @if (!personaLoaded()) {
-    <div class="flex flex-col gap-4" data-testid="dashboard-persona-loading">
-      <p-skeleton width="12rem" height="2rem" />
-      <p-skeleton width="min(28rem, 100%)" height="1rem" />
+@if (redesign()) {
+  <!-- Redesigned shell (#6219, VOTES_REDESIGN_FLAG). Exact [Npx] design values (14px root); the host margins cancel main-layout's padding. -->
+  <div class="-mx-5 -my-6 block md:-mx-8" data-testid="votes-redesign">
+    <div class="mx-auto flex w-full max-w-[1200px] flex-col gap-[20px] bg-white px-[20px] pb-[56px] pt-[28px] min-[641px]:px-[40px]">
+      <lfx-votes-page-header
+        [meLens]="isMeLens()"
+        [canCreate]="canManageVotes()"
+        [tabs]="redesignTabs()"
+        [tab]="redesignTab()"
+        idPrefix="votes-list"
+        (tabChange)="onRedesignTabChange($event)"
+        (createMethod)="onCreateVoteMethod($event)" />
+
+      <div
+        role="tabpanel"
+        class="flex flex-col gap-[16px]"
+        [id]="'votes-list-panel-' + redesignTab()"
+        [attr.aria-labelledby]="'votes-list-tab-' + redesignTab()"
+        data-testid="votes-redesign-panel">
+        @if (isMeLens() && myVotesError()) {
+          <div class="flex flex-col items-center gap-3 py-8" role="alert" data-testid="votes-redesign-error">
+            <p>Unable to load your votes</p>
+            <lfx-ui-button variant="secondary" icon="fa-light fa-arrow-rotate-left" (click)="refreshVotes()" data-testid="votes-redesign-retry"
+              >Retry</lfx-ui-button
+            >
+          </div>
+        } @else if (redesignShowSkeleton()) {
+          <div class="flex flex-col rounded-[12px] border border-gray-200" role="status" aria-busy="true" data-testid="votes-redesign-skeleton">
+            <span class="sr-only">Loading votes</span>
+            @for (row of skeletonRows; track row) {
+              <div class="flex items-center gap-[24px] border-t border-gray-100 px-[20px] py-[14px] first:border-t-0" aria-hidden="true">
+                <div class="flex min-w-0 flex-1 flex-col gap-[8px]">
+                  <lfx-ui-skeleton width="55%" height="12px" />
+                  <lfx-ui-skeleton width="35%" height="8px" />
+                </div>
+                <lfx-ui-skeleton class="hidden min-[641px]:block" width="160px" height="12px" />
+                <lfx-ui-skeleton shape="pill" width="60px" height="28px" />
+              </div>
+            }
+          </div>
+        } @else if (redesignEmptyState(); as emptyState) {
+          <div class="rounded-[12px] border border-gray-200 px-[16px] py-[48px]" data-testid="votes-redesign-empty">
+            @switch (emptyState) {
+              @case ('caught-up') {
+                <lfx-ui-empty-state
+                  icon="fa-light fa-circle-check"
+                  heading="Nothing needs your vote"
+                  description="You've voted on everything that is open."
+                  data-testid="votes-empty-caught-up" />
+              }
+              @case ('no-votes') {
+                <lfx-ui-empty-state
+                  icon="fa-light fa-check-to-slot"
+                  heading="No votes yet"
+                  [description]="noVotesDescription()"
+                  data-testid="votes-empty-no-votes">
+                  @if (canManageVotes()) {
+                    <lfx-ui-button empty-state-action icon="fa-light fa-plus" [link]="['/votes', 'create']" data-testid="votes-empty-create"
+                      >Create vote</lfx-ui-button
+                    >
+                  }
+                </lfx-ui-empty-state>
+              }
+              @case ('incomplete') {
+                <lfx-ui-empty-state
+                  icon="fa-light fa-triangle-exclamation"
+                  heading="Some votes could not be loaded"
+                  description="Your vote list is incomplete. Retry to check for votes in this view."
+                  data-testid="votes-empty-incomplete">
+                  <lfx-ui-button empty-state-action variant="secondary" icon="fa-light fa-arrow-rotate-left" (click)="refreshVotes()">Retry</lfx-ui-button>
+                </lfx-ui-empty-state>
+              }
+              @default {
+                <lfx-ui-empty-state
+                  icon="fa-light fa-check-to-slot"
+                  [heading]="tabEmptyCopy().heading"
+                  [description]="tabEmptyCopy().description"
+                  data-testid="votes-empty-tab" />
+              }
+            }
+          </div>
+        } @else {
+          <!-- Me lens total is 0: a client-side PrimeNG table keeps the first non-zero total it is given and ignores later ones, so 0 makes it count the rows of each tab. -->
+          <lfx-votes-table
+            chrome="rows"
+            [externalFilters]="filters()"
+            [votes]="isMeLens() ? redesignMeRows() : votes()"
+            [hasPMOAccess]="canManageVotes()"
+            [showParticipationProgress]="!isMeLens()"
+            [loading]="redesignLoading()"
+            [resultsComplete]="!isMeLens() || myVotesComplete()"
+            [totalRecords]="isMeLens() ? 0 : totalRecords()"
+            [paginationLoading]="!isMeLens() && (loading() || !totalCountReady())"
+            [rowsPerPage]="rowsPerPage()"
+            [first]="currentFirst()"
+            [lazy]="!isMeLens()"
+            [sortNowMs]="managementSortNowMs()"
+            [sortSelection]="isMeLens() ? undefined : filters().sort"
+            [isMeLens]="isMeLens()"
+            [canCancelVotes]="isManagementVotesLens()"
+            [showDraftTab]="true"
+            [statusTab]="redesignStatusTab()"
+            [quickFilter]="tableQuickFilter()"
+            [quickFilterNowMs]="myVotesNowMs()"
+            (viewVote)="onViewVote($event)"
+            (viewResults)="onViewResults($event)"
+            (refresh)="refreshVotes()"
+            (voteExtended)="onVoteExtended()"
+            (voteClosed)="onVoteClosed()"
+            (pageChange)="onPageChange($event)"
+            (sortSelected)="onSortSelected($event)"
+            data-testid="votes-redesign-table" />
+        }
+      </div>
     </div>
-  } @else {
-    <!-- Page Header -->
-    <lfx-page-header
-      class="mb-6"
-      [title]="voteLabelPlural"
-      [description]="
-        isMeLens() ? voteLabelPlural + ' you have been invited to across all foundations and projects.' : 'Make decisions with your project groups.'
-      "
-      titleTestId="votes-dashboard-title"
-      descriptionTestId="votes-dashboard-description">
-      @if (!isMeLens() && canWrite()) {
-        <div pageHeaderActions class="flex items-center">
-          <!-- One button, not a split: creating a vote always starts by picking its voting method. -->
-          <lfx-button
-            [label]="'Create ' + voteLabel"
-            size="small"
-            icon="fa-light fa-chevron-down"
-            iconPos="right"
-            severity="primary"
-            ariaHaspopup="menu"
-            [ariaExpanded]="createMenu.isOpen()"
-            (onClick)="createMenu.toggle($event)"
-            data-testid="votes-create-button">
-            <!-- Projected rather than `icon`, which the chevron needs (see the meetings dashboard's Create Meeting). -->
-            <i class="fa-light fa-check-to-slot" aria-hidden="true"></i>
-          </lfx-button>
-          <lfx-vote-create-menu #createMenu (methodSelected)="onCreateVoteMethod($event)" />
-        </div>
-      }
-    </lfx-page-header>
-
-    @if (isMeLens()) {
-      <div class="mb-6" data-testid="votes-me-stats">
-        <lfx-stat-card-grid [cards]="myVoteStatCards()" [columns]="2" [loading]="myVotesLoading()" (actionClick)="onMyVoteStatClick($event)" />
+  </div>
+} @else {
+  <div class="container mx-auto px-4 sm:px-6 lg:px-8">
+    @if (!personaLoaded()) {
+      <div class="flex flex-col gap-4" data-testid="dashboard-persona-loading">
+        <p-skeleton width="12rem" height="2rem" />
+        <p-skeleton width="min(28rem, 100%)" height="1rem" />
       </div>
-      @if (myVotesError()) {
-        <div class="flex flex-col items-center gap-3 py-8" role="alert" data-testid="votes-load-error">
-          <p>Unable to load your votes</p>
-          <lfx-button label="Retry" icon="fa-light fa-arrow-rotate-left" (onClick)="refreshVotes()" data-testid="votes-retry" />
-        </div>
-      }
-    }
-    @if (isManagementVotesLens()) {
-      <div class="mb-6" data-testid="votes-management-stats" [attr.aria-busy]="managementSummaryLoading()">
-        <lfx-stat-card-grid
-          [cards]="managementVoteStatCards()"
-          [columns]="2"
-          [loading]="managementSummaryLoading()"
-          (actionClick)="onManagementVoteStatClick($event)" />
-      </div>
-      @if (managementSummaryError()) {
-        <div class="mb-4 flex flex-wrap items-center gap-3" role="alert" data-testid="votes-management-summary-error">
-          <p>Unable to load vote summary</p>
-          <lfx-button label="Retry" icon="fa-light fa-arrow-rotate-left" (onClick)="retryManagementSummary()" data-testid="votes-management-summary-retry" />
-        </div>
-      }
-    }
-
-    <!-- Dashboard-level empty state: only when there are genuinely no votes (no active filter). -->
-    <!-- Keep the table mounted in every other case so its form subscription doesn't re-fire on remount. -->
-    @if (!isMeLens() && !loading() && votes().length === 0 && !hasActiveFilters()) {
-      <lfx-empty-state
-        icon="fa-light fa-check-to-slot"
-        [title]="'No ' + (voteLabelPlural | lowercase) + ' yet'"
-        [subtitle]="
-          canWrite()
-            ? 'Create a ' + (voteLabel | lowercase) + ' to gather decisions from project groups.'
-            : voteLabelPlural + ' for this project or foundation will appear here.'
-        "
-        [ctaLabel]="canWrite() ? 'Create ' + voteLabel : undefined"
-        [ctaRoute]="canWrite() ? ['/votes', 'create'] : undefined"
-        data-testid="votes-empty-state-card">
-      </lfx-empty-state>
     } @else {
-      <lfx-votes-table
-        [class.hidden]="isMeLens() && myVotesError()"
-        [votes]="isMeLens() ? filteredMyVotes() : votes()"
-        [hasPMOAccess]="!isMeLens() && canWrite()"
-        [showParticipationProgress]="!isMeLens()"
-        [loading]="isMeLens() ? myVotesLoading() || myVotesError() : loading()"
-        [resultsComplete]="!isMeLens() || myVotesComplete()"
-        [totalRecords]="isMeLens() ? filteredMyVotes().length : totalRecords()"
-        [paginationLoading]="!isMeLens() && (loading() || (!managementClosingOnly() && !totalCountReady()))"
-        [rowsPerPage]="rowsPerPage()"
-        [first]="currentFirst()"
-        [lazy]="!isMeLens()"
-        [sortNowMs]="managementSortNowMs()"
-        [sortSelection]="isMeLens() ? undefined : filters().sort"
-        [isMeLens]="isMeLens()"
-        [canCancelVotes]="isManagementVotesLens()"
-        [serverFiltersActive]="!isMeLens() && hasActiveFilters()"
-        [groupOptions]="groupOptions()"
-        [foundationOptions]="foundationOptions()"
-        [projectOptions]="projectOptions()"
-        [showFoundationFilter]="showFoundationFilter()"
-        [showProjectFilter]="showProjectFilter()"
-        [showDraftTab]="!isMeLens()"
-        [showResponseTabs]="isMeLens()"
-        [showStatusCounts]="isMeLens() || isManagementVotesLens()"
-        [statusCounts]="tabStatusCounts()"
-        [(statusTab)]="myVotesStatusTab"
-        [quickFilter]="tableQuickFilter()"
-        [quickFilterNowMs]="myVotesNowMs()"
-        [scopeActive]="isMeLens() && (!!foundationFilter() || !!projectFilter())"
-        (statusTabSelected)="onStatusTabSelected($event)"
-        (sortSelected)="onSortSelected($event)"
-        (filtersReset)="onFiltersReset()"
-        (foundationFilterChange)="onFoundationFilterChange($event)"
-        (projectFilterChange)="onProjectFilterChange($event)"
-        (viewVote)="onViewVote($event)"
-        (viewResults)="onViewResults($event)"
-        (refresh)="refreshVotes()"
-        (voteExtended)="onVoteExtended()"
-        (voteClosed)="onVoteClosed()"
-        (pageChange)="onPageChange($event)"
-        (filtersChange)="onTableFiltersChange($event)"
-        data-testid="votes-table-container">
-      </lfx-votes-table>
+      <!-- Page Header -->
+      <lfx-page-header
+        class="mb-6"
+        [title]="voteLabelPlural"
+        [description]="
+          isMeLens() ? voteLabelPlural + ' you have been invited to across all foundations and projects.' : 'Make decisions with your project groups.'
+        "
+        titleTestId="votes-dashboard-title"
+        descriptionTestId="votes-dashboard-description">
+        @if (!isMeLens() && canWrite()) {
+          <div pageHeaderActions class="flex items-center">
+            <!-- One button, not a split: creating a vote always starts by picking its voting method. -->
+            <lfx-button
+              [label]="'Create ' + voteLabel"
+              size="small"
+              icon="fa-light fa-chevron-down"
+              iconPos="right"
+              severity="primary"
+              ariaHaspopup="menu"
+              [ariaExpanded]="createMenu.isOpen()"
+              (onClick)="createMenu.toggle($event)"
+              data-testid="votes-create-button">
+              <!-- Projected rather than `icon`, which the chevron needs (see the meetings dashboard's Create Meeting). -->
+              <i class="fa-light fa-check-to-slot" aria-hidden="true"></i>
+            </lfx-button>
+            <lfx-vote-create-menu #createMenu (methodSelected)="onCreateVoteMethod($event)" />
+          </div>
+        }
+      </lfx-page-header>
+
+      @if (isMeLens()) {
+        <div class="mb-6" data-testid="votes-me-stats">
+          <lfx-stat-card-grid [cards]="myVoteStatCards()" [columns]="2" [loading]="myVotesLoading()" (actionClick)="onMyVoteStatClick($event)" />
+        </div>
+        @if (myVotesError()) {
+          <div class="flex flex-col items-center gap-3 py-8" role="alert" data-testid="votes-load-error">
+            <p>Unable to load your votes</p>
+            <lfx-button label="Retry" icon="fa-light fa-arrow-rotate-left" (onClick)="refreshVotes()" data-testid="votes-retry" />
+          </div>
+        }
+      }
+      @if (isManagementVotesLens()) {
+        <div class="mb-6" data-testid="votes-management-stats" [attr.aria-busy]="managementSummaryLoading()">
+          <lfx-stat-card-grid
+            [cards]="managementVoteStatCards()"
+            [columns]="2"
+            [loading]="managementSummaryLoading()"
+            (actionClick)="onManagementVoteStatClick($event)" />
+        </div>
+        @if (managementSummaryError()) {
+          <div class="mb-4 flex flex-wrap items-center gap-3" role="alert" data-testid="votes-management-summary-error">
+            <p>Unable to load vote summary</p>
+            <lfx-button label="Retry" icon="fa-light fa-arrow-rotate-left" (onClick)="retryManagementSummary()" data-testid="votes-management-summary-retry" />
+          </div>
+        }
+      }
+
+      <!-- Dashboard-level empty state: only when there are genuinely no votes (no active filter). -->
+      <!-- Keep the table mounted in every other case so its form subscription doesn't re-fire on remount. -->
+      @if (!isMeLens() && !loading() && votes().length === 0 && !hasActiveFilters()) {
+        <lfx-empty-state
+          icon="fa-light fa-check-to-slot"
+          [title]="'No ' + (voteLabelPlural | lowercase) + ' yet'"
+          [subtitle]="
+            canWrite()
+              ? 'Create a ' + (voteLabel | lowercase) + ' to gather decisions from project groups.'
+              : voteLabelPlural + ' for this project or foundation will appear here.'
+          "
+          [ctaLabel]="canWrite() ? 'Create ' + voteLabel : undefined"
+          [ctaRoute]="canWrite() ? ['/votes', 'create'] : undefined"
+          data-testid="votes-empty-state-card">
+        </lfx-empty-state>
+      } @else {
+        <lfx-votes-table
+          [class.hidden]="isMeLens() && myVotesError()"
+          [votes]="isMeLens() ? filteredMyVotes() : votes()"
+          [hasPMOAccess]="!isMeLens() && canWrite()"
+          [showParticipationProgress]="!isMeLens()"
+          [loading]="isMeLens() ? myVotesLoading() || myVotesError() : loading()"
+          [resultsComplete]="!isMeLens() || myVotesComplete()"
+          [totalRecords]="isMeLens() ? filteredMyVotes().length : totalRecords()"
+          [paginationLoading]="!isMeLens() && (loading() || (!managementClosingOnly() && !totalCountReady()))"
+          [rowsPerPage]="rowsPerPage()"
+          [first]="currentFirst()"
+          [lazy]="!isMeLens()"
+          [sortNowMs]="managementSortNowMs()"
+          [sortSelection]="isMeLens() ? undefined : filters().sort"
+          [isMeLens]="isMeLens()"
+          [canCancelVotes]="isManagementVotesLens()"
+          [serverFiltersActive]="!isMeLens() && hasActiveFilters()"
+          [groupOptions]="groupOptions()"
+          [foundationOptions]="foundationOptions()"
+          [projectOptions]="projectOptions()"
+          [showFoundationFilter]="showFoundationFilter()"
+          [showProjectFilter]="showProjectFilter()"
+          [showDraftTab]="!isMeLens()"
+          [showResponseTabs]="isMeLens()"
+          [showStatusCounts]="isMeLens() || isManagementVotesLens()"
+          [statusCounts]="tabStatusCounts()"
+          [(statusTab)]="myVotesStatusTab"
+          [quickFilter]="tableQuickFilter()"
+          [quickFilterNowMs]="myVotesNowMs()"
+          [scopeActive]="isMeLens() && (!!foundationFilter() || !!projectFilter())"
+          (statusTabSelected)="onStatusTabSelected($event)"
+          (sortSelected)="onSortSelected($event)"
+          (filtersReset)="onFiltersReset()"
+          (foundationFilterChange)="onFoundationFilterChange($event)"
+          (projectFilterChange)="onProjectFilterChange($event)"
+          (viewVote)="onViewVote($event)"
+          (viewResults)="onViewResults($event)"
+          (refresh)="refreshVotes()"
+          (voteExtended)="onVoteExtended()"
+          (voteClosed)="onVoteClosed()"
+          (pageChange)="onPageChange($event)"
+          (filtersChange)="onTableFiltersChange($event)"
+          data-testid="votes-table-container">
+        </lfx-votes-table>
+      }
     }
+  </div>
+
+  <!-- Vote Cast Drawer (#4330) — Me lens only: opens in place for an active vote, empty for a first ballot or prefilled to review and, when allowed, update the voter's own ballot (#4723). -->
+  @if (isMeLens()) {
+    <lfx-vote-cast-drawer
+      [(visible)]="castDrawerVisible"
+      [voteId]="castDrawerVoteId()"
+      [listVote]="castDrawerVote()"
+      [changeMode]="castDrawerReviewMode()"
+      (voteSubmitted)="onCastVoteSubmitted($event)"
+      (ballotUnavailable)="onCastBallotUnavailable()"
+      data-testid="votes-dashboard-cast-drawer"></lfx-vote-cast-drawer>
   }
-</div>
+}
 
 <!-- Vote Cast Drawer (#4330) — Me lens only: opens in place for an active vote, empty for a first ballot or prefilled to review and, when allowed, update the voter's own ballot (#4723). -->
 @if (isMeLens()) {

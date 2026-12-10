@@ -340,6 +340,27 @@ export type MyVotesQuickFilter = 'closing-soon' | 'needs-vote';
 export type MyVotesResponseTab = (typeof MY_VOTES_RESPONSE_TAB)[keyof typeof MY_VOTES_RESPONSE_TAB];
 
 /**
+ * A status tab of the redesigned votes list (#6219). `needs-vote` is Active narrowed to votes still awaiting the viewer's
+ * ballot (Me lens only); `disabled` is Drafts (vote managers only).
+ */
+export type VotesListTab = 'needs-vote' | 'active' | 'disabled' | 'ended' | 'all';
+
+/** One tab of the redesigned votes list (#6219). */
+export interface VotesListTabDefinition {
+  value: VotesListTab;
+  label: string;
+}
+
+/** How much of its own chrome the votes table renders (#6219): `full` (tabs, toolbar, empty state) or `rows` (only the rows, for a host that renders the rest and owns the filters). */
+export type VotesTableChrome = 'full' | 'rows';
+
+/**
+ * Which empty state the redesigned votes list shows when it has no rows (#6219): `caught-up` (Me lens, nothing awaits a ballot),
+ * `no-votes` (nothing in this scope at all), `tab-empty` (other tabs have votes) or `incomplete` (the Me lens list could not load every vote).
+ */
+export type VotesListEmptyState = 'caught-up' | 'no-votes' | 'tab-empty' | 'incomplete';
+
+/**
  * Participation summary for one votes-table row
  * @description Derived from the row's indexed `num_response_received` / `total_voting_request_invitations`; counts are
  * null when the state carries none, and `percent` is set only for `PROGRESS` (clamped to 0-100)

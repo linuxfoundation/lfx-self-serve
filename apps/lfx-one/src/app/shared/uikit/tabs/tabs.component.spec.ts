@@ -53,6 +53,21 @@ describe('UiTabsComponent', () => {
     expect(tab('drafts').querySelector('[data-testid="ui-tab-count-drafts"]')).toBeNull();
   });
 
+  it('shows a count that asks for attention in an accent pill, and other counts plainly', async () => {
+    fixture.componentRef.setInput('tabs', [
+      { value: 'needs', label: 'Needs your vote', count: 3, countLabel: '3 votes', highlightCount: true },
+      { value: 'open', label: 'Open', count: 5 },
+    ]);
+    await fixture.whenStable();
+
+    const highlighted = tab('needs').querySelector('[data-testid="ui-tab-count-needs"]') as HTMLElement;
+    expect(highlighted.textContent?.trim()).toBe('3');
+    expect(highlighted.hasAttribute('data-highlighted')).toBe(true);
+    expect(highlighted.className).toContain('bg-ui-accent-500');
+    expect(tab('needs').getAttribute('aria-label')).toBe('Needs your vote, 3 votes');
+    expect(tab('open').querySelector('[data-testid="ui-tab-count-open"]')?.hasAttribute('data-highlighted')).toBe(false);
+  });
+
   it('marks the selected tab and keeps only it in the tab order', () => {
     expect(tab('upcoming').getAttribute('aria-selected')).toBe('true');
     expect(tab('upcoming').getAttribute('tabindex')).toBe('0');
