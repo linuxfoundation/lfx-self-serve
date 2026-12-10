@@ -20,6 +20,7 @@ import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
+import { ProjectApplicationService } from '@services/project-application.service';
 import { LensService } from '@services/lens.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
@@ -63,6 +64,7 @@ describe('SidebarNavService', () => {
   const selectedProject = signal<{ slug: string } | null>(null);
   const activeProject = signal<{ uid: string; parent_uid?: string } | null>(null);
   const selectedFoundation = signal<{ slug: string } | null>(null);
+  let pipelineAccess = { isFormationTeam: true, isLfStaff: false };
   const hasBoardRole = signal(false);
   const getSocialListeningAccess = vi.fn(() => of({ canView: false, reason: 'none' }));
   const personaLoaded = signal(true);
@@ -97,6 +99,7 @@ describe('SidebarNavService', () => {
     selectedProject.set(null);
     activeProject.set(null);
     selectedFoundation.set(null);
+    pipelineAccess = { isFormationTeam: true, isLfStaff: false };
     mktgOsEnabled.set(false);
     cfOrgDonationsEnabled.set(false);
     mentorshipEnabled.set(false);
@@ -132,6 +135,7 @@ describe('SidebarNavService', () => {
     TestBed.configureTestingModule({
       providers: [
         SidebarNavService,
+        { provide: ProjectApplicationService, useValue: { getAccessState: vi.fn(() => of(pipelineAccess)) } },
         {
           provide: FeatureFlagService,
           useValue: {
@@ -983,10 +987,20 @@ describe('SidebarNavService', () => {
     });
   });
 
+  /** The access read feeds the nav through an effect-driven stream, so flush it before reading the items. */
+  const formationItems = (): SidebarMenuItem[] => {
+    authenticated.set(true);
+    const service = TestBed.inject(SidebarNavService);
+    service.sidebarItems();
+    TestBed.tick();
+    return service.sidebarItems();
+  };
+
   it('inserts Formations between Events and Mailing Lists on foundation lens for a full-access user when the flag is on', () => {
     formationEnabled.set(true);
+    selectedFoundation.set({ slug: 'tlf' });
 
-    const items = TestBed.inject(SidebarNavService).sidebarItems();
+    const items = formationItems();
     const itemLabels = labels(items);
 
     expect(findByLink(items, '/foundation/formations')).toEqual(
@@ -1002,11 +1016,12 @@ describe('SidebarNavService', () => {
 
   it('still shows Formations for an auditor without full foundation sidebar access when the flag is on', () => {
     formationEnabled.set(true);
+    selectedFoundation.set({ slug: 'tlf' });
     hasFullFoundationAccess.set(false);
     currentPersona.set('contributor');
     isAuditor.set(true);
 
-    const items = TestBed.inject(SidebarNavService).sidebarItems();
+    const items = formationItems();
 
     expect(findByLink(items, '/foundation/formations')).toEqual(
       expect.objectContaining({
@@ -1015,6 +1030,30 @@ describe('SidebarNavService', () => {
       })
     );
     expect(labels(items)).not.toContain('Dashboard');
+  });
+
+  it('shows Formations to LF staff, who read the Pipeline', () => {
+    formationEnabled.set(true);
+    selectedFoundation.set({ slug: 'tlf' });
+    pipelineAccess = { isFormationTeam: false, isLfStaff: true };
+
+    expect(findByLink(formationItems(), '/foundation/formations')).toBeDefined();
+  });
+
+  it('hides Formations from an auditor outside the formation team and LF staff, who cannot see the Pipeline (#7028)', () => {
+    formationEnabled.set(true);
+    selectedFoundation.set({ slug: 'tlf' });
+    isAuditor.set(true);
+    pipelineAccess = { isFormationTeam: false, isLfStaff: false };
+
+    expect(findByLink(formationItems(), '/foundation/formations')).toBeUndefined();
+  });
+
+  it('hides Formations on a foundation other than The Linux Foundation, even for the formation team (#7028)', () => {
+    formationEnabled.set(true);
+    selectedFoundation.set({ slug: 'cncf' });
+
+    expect(findByLink(formationItems(), '/foundation/formations')).toBeUndefined();
   });
 
   it('hides Formations on foundation lens when the flag is off, even for an auditor', () => {

@@ -28,6 +28,7 @@ import { campaignAccessGuard } from './shared/guards/campaign-access.guard';
 import { orgLensFullViewOnlyGuard } from './shared/guards/org-lens-full-view-only.guard';
 import { formationEnabledGuard } from './shared/guards/formation-enabled.guard';
 import { formationMeEnabledGuard } from './shared/guards/formation-me-enabled.guard';
+import { formationsPipelineAccessGuard } from './shared/guards/formations-pipeline-access.guard';
 import { formationsQueueAuditorGuard } from './shared/guards/formations-queue-auditor.guard';
 import { flatDocumentsRedirect } from './shared/guards/flat-documents-redirect.guard';
 import { lensRedirectGuard } from './shared/guards/lens-redirect.guard';
@@ -637,7 +638,8 @@ export const routes: Routes = [
         title: 'Formations',
         data: { lens: 'foundation' },
         canMatch: [formationEnabledGuard],
-        canActivate: [formationsQueueAuditorGuard, projectQueryParamGuard],
+        // #7028: viewers who cannot see the Pipeline (not formation team or LF staff, or a non-LF foundation) go to the overview.
+        canActivate: [formationsQueueAuditorGuard, formationsPipelineAccessGuard, projectQueryParamGuard],
         loadComponent: () => import('./modules/formations/formations-queue/formations-queue.component').then((m) => m.FormationsQueueComponent),
       },
       // Per-formation drill-down (LFXV2-3386) — a queue row's formation page, viewed WITHOUT leaving the

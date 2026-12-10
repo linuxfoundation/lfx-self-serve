@@ -13,6 +13,7 @@ import {
   COMMITTEE_LABEL,
   DOCUMENT_LABEL,
   FORMATION_ENABLED_FLAG,
+  LF_FOUNDATION_ROOT_SLUG,
   MAILING_LIST_LABEL,
   MARKETING_OPS_FGA_ENABLED_FLAG,
   MENTORSHIP_ENABLED_FLAG,
@@ -43,6 +44,7 @@ import { withoutEmployeeViewHiddenPages } from '../utils/org-lens-employee-nav.u
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { PersonaService } from '@services/persona.service';
+import { ProjectApplicationService } from '@services/project-application.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { SocialListeningService } from '@services/social-listening.service';
 import { UserService } from '@services/user.service';
@@ -64,6 +66,7 @@ export class SidebarNavService {
   private readonly analyticsService = inject(AnalyticsService);
   private readonly featureFlagService = inject(FeatureFlagService);
   private readonly userService = inject(UserService);
+  private readonly projectApplicationService = inject(ProjectApplicationService);
   private readonly writerGrantsService = inject(WriterGrantsService);
   private readonly orgLensNavigation = inject(OrgLensNavigationService);
   private readonly accountContext = inject(AccountContextService);
@@ -594,7 +597,24 @@ export class SidebarNavService {
    */
   private readonly canSeeFormationsQueue = computed(() => {
     this.foundationAuditorBootstrap();
-    return this.personaService.isRootWriter() || this.personaService.isAuditor();
+    return (this.personaService.isRootWriter() || this.personaService.isAuditor()) && this.canSeeFormationsPipeline();
+  });
+
+  /**
+   * The queue is the Pipeline (formation team, LF staff) on The Linux Foundation only (#7028), so the entry is hidden for
+   * everyone else. The access read fires only on the foundation lens with the flag on, and fails closed to hidden.
+   */
+  private readonly formationsPipelineAccess: Signal<{ isFormationTeam: boolean; isLfStaff: boolean } | null> = toSignal(
+    toObservable(computed(() => this.userService.authenticated() && this.menuLens() === 'foundation' && this.isFormationEnabled())).pipe(
+      switchMap((enabled) => (enabled ? this.projectApplicationService.getAccessState() : of(null)))
+    ),
+    { initialValue: null }
+  );
+  private readonly canSeeFormationsPipeline = computed(() => {
+    const access = this.formationsPipelineAccess();
+    return (
+      this.projectContextService.selectedFoundation()?.slug === LF_FOUNDATION_ROOT_SLUG && (access?.isFormationTeam === true || access?.isLfStaff === true)
+    );
   });
 
   // --- Foundation Lens Items ---
