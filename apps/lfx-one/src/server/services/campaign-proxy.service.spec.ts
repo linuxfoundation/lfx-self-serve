@@ -215,15 +215,6 @@ describe('CampaignProxyService email delivery type', () => {
     expect(generatedAdCopy()).toBe(false);
   });
 
-  /**
-   * LFXV2-3312. Microsoft became SELECTABLE in the Plan tab when `disabled: true` was dropped from
-   * the shared constant, and the Plan tab sends `selectedPlatforms` straight to this stream — so a
-   * `SUPPORTED_PLATFORMS` that omits it makes the very first step of a Microsoft campaign fail
-   * with "Unsupported platforms". The channel would be offered and unusable.
-   *
-   * Asserted as a REACHED-done rather than only an absent error: an early refusal also emits no
-   * ad copy, so "no error" alone would pass against the bug this pins.
-   */
   // #7041: the token the Plan tab holds is used as sent, never looked up again by the scraped name.
   it('uses the HubSpot token the request carries instead of looking the event up', async () => {
     const events = await drain(
@@ -258,6 +249,15 @@ describe('CampaignProxyService email delivery type', () => {
     expect(events.some((e) => e.type === 'status' && String(e.data).startsWith('No registration link was found on the event page'))).toBe(true);
   });
 
+  /**
+   * LFXV2-3312. Microsoft became SELECTABLE in the Plan tab when `disabled: true` was dropped from
+   * the shared constant, and the Plan tab sends `selectedPlatforms` straight to this stream — so a
+   * `SUPPORTED_PLATFORMS` that omits it makes the very first step of a Microsoft campaign fail
+   * with "Unsupported platforms". The channel would be offered and unusable.
+   *
+   * Asserted as a REACHED-done rather than only an absent error: an early refusal also emits no
+   * ad copy, so "no error" alone would pass against the bug this pins.
+   */
   it('accepts microsoft-ads for brief generation, which the Plan tab can now select', async () => {
     const events = await drain(
       service.streamBrief(

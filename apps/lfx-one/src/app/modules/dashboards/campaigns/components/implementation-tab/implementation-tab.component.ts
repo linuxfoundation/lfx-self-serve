@@ -11861,7 +11861,7 @@ export class ImplementationTabComponent implements OnInit {
    * Demand Gen headline the headlines above did not already take (on a brief generated before #5384, usually one of
    * the 31-40 wide ones too long for them), leaving out any that only give a place and a date as the headlines do
    * (B3), then the first Search description the descriptions did not take, and last a line built from the event's
-   * name, city and dates (`googleDisplayLongHeadlineFallbacks`), so a display ad can be created from any brief. A
+   * name, city and dates (`googleDisplayLongHeadlineFallbacks`), so a display ad can be created from any brief that has generated copy. A
    * headline reads as a headline, so it is preferred over a description; skipping values already seeded keeps the ad
    * from repeating one line in two of its fields. When every candidate is taken the field is left for the operator.
    */

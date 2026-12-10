@@ -624,8 +624,9 @@ export class PlanningTabComponent implements OnInit {
    * The paid brief editor's Registration URL (#5490), as a FormGroup for the `lfx-input-text`
    * wrapper, the same reason `emailEditForm` is one.
    *
-   * The scrape leaves `registrationUrl` empty when the event page has no registration link yet, and
-   * every ad platform refuses a create whose saved brief has no destination. This field is the one
+   * Since #7041 a newly generated brief whose page has no registration link gets the event page
+   * itself; a brief generated before that, or one whose page URL is not absolute http(s), can still
+   * have none, and every ad platform refuses a create whose saved brief has no destination. This field is the one
    * place an operator can set or correct it: Save & Proceed saves it with the brief, and the create
    * reads it from there.
    */
@@ -2209,7 +2210,10 @@ export class PlanningTabComponent implements OnInit {
 
     const budgetRaw = this.briefForm.controls.totalBudget.value;
     const budgetStr = typeof budgetRaw === 'string' ? budgetRaw.trim() : String(budgetRaw ?? '');
-    const hsUtm = this.hsUtm();
+    // Sent only when it belongs to the URL being generated: a token is cleared when the lookup for a
+    // new URL starts, 500 ms after typing stops, so a Generate inside that window would otherwise
+    // carry the previous event's token. Without one, the server looks the event up itself.
+    const hsUtm = this.lastLookedUpEvent === this.extractEventName(this.briefForm.controls.url.value.trim()) ? this.hsUtm() : null;
     const request = {
       url: this.briefForm.controls.url.value.trim(),
       // Sent explicitly. Omitting `platforms` is NOT enough on its own to mean "no ad channels":
