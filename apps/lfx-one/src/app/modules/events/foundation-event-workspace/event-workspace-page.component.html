@@ -64,6 +64,18 @@
                 <p class="m-0 text-xs text-gray-500" data-testid="event-workspace-unsponsored-floor">{{ companyFloorNote }}</p>
               </div>
             }
+            <div panelAction class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <!-- Disabled until the sponsorship team's lead destination and a company-level source exist (QUESTIONS.md 14). Company name and registrant count only, never people. -->
+              <lfx-button
+                label="Send to sponsorship team"
+                severity="primary"
+                [outlined]="true"
+                size="small"
+                [disabled]="true"
+                styleClass="whitespace-nowrap"
+                data-testid="event-workspace-send-to-sponsorship" />
+              <span class="text-xs text-gray-500" data-testid="event-workspace-send-to-sponsorship-soon">Coming soon</span>
+            </div>
           </lfx-event-workspace-panel>
 
           <lfx-event-workspace-panel title="Share kit" [reason]="ws.shareKit.reason" testId="event-workspace-share-kit">

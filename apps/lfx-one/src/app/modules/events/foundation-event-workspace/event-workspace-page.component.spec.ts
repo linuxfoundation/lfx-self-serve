@@ -173,6 +173,22 @@ describe('EventWorkspacePageComponent', () => {
     expect(has('event-workspace-unavailable')).toBe(false);
   });
 
+  it('shows "Send to sponsorship team" disabled with "Coming soon", since no sponsorship-lead destination exists yet', async () => {
+    await render(upcoming());
+
+    const button = el.querySelector('[data-testid="event-workspace-send-to-sponsorship"]') as HTMLElement;
+    expect(button).not.toBeNull();
+    expect(button.textContent).toContain('Send to sponsorship team');
+    expect((button.querySelector('button') ?? button).hasAttribute('disabled')).toBe(true);
+    expect(el.querySelector('[data-testid="event-workspace-send-to-sponsorship-soon"]')?.textContent?.trim()).toBe('Coming soon');
+  });
+
+  it('never offers a way to register someone (#7006 waits on the events team role and the event service endpoint)', async () => {
+    await render(upcoming());
+
+    expect(el.textContent?.toLowerCase()).not.toContain('register someone');
+  });
+
   it('says the workspace is unavailable when the endpoint refuses (flag off, no access, unknown event)', async () => {
     await render(new Error('403'));
 

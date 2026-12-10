@@ -5,6 +5,7 @@ import { DatePipe, DecimalPipe, isPlatformBrowser } from '@angular/common';
 import { Component, computed, inject, PLATFORM_ID, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ButtonComponent } from '@components/button/button.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { EVENT_WORKSPACE_COMPANY_FLOOR_NOTE } from '@lfx-one/shared/constants';
 import { formatCalendarDateRange } from '@lfx-one/shared/utils';
@@ -27,6 +28,7 @@ import type { EventWorkspace, EventWorkspaceStatus } from '@lfx-one/shared/inter
 @Component({
   selector: 'lfx-event-workspace-page',
   imports: [
+    ButtonComponent,
     DatePipe,
     DecimalPipe,
     EmptyStateComponent,

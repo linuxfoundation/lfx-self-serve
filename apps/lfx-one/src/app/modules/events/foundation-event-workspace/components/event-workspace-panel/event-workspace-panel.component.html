@@ -8,4 +8,6 @@
   } @else {
     <ng-content />
   }
+  <!-- An action stays visible when the panel has no data, so a disabled one can say why it is not available yet. -->
+  <ng-content select="[panelAction]" />
 </section>
