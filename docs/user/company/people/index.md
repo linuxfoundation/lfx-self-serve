@@ -21,7 +21,7 @@ tags:
     team-members,
     company-family,
   ]
-last_updated: 2026-12-07
+last_updated: 2026-12-10
 intercom_collection: Company
 ---
 
@@ -195,6 +195,8 @@ You filter a People tab with the search box and menus above its table. Which men
 On **All Employees**, **Contributors** and **Event Attendees**, a search made only of spaces or invisible formatting characters acts like an empty search. It does not narrow the list or, by itself, show **Clear filters** where that button is available. Other filters still apply.
 
 **Employment** offers **Current employees**, **Former employees** and **All employees** (the default). On **All Employees** under **Current employees**, the **Code Contributors** card leaves out people who have since left. With **All employees** it shows the same number as the **Contributors** tab's **Contributors** card for the same time range, project type, company scope and team members choice.
+
+Whether someone is current or former follows the company's employment records for them, not their seats: a former employee who still holds a board or committee seat, or Company Lens access, stays under **Former employees** and is not listed under **Current employees**. A key contact role on one of the company's active memberships is the exception and still counts as current.
 
 **Company email**, on **All Employees**, offers **All email statuses** (the default), **Has company email**, **No verified company email** and **Unlinked profile**. **No verified company email** means the person has an LF account with no verified address on the company's domains. **Has company email** includes a key contact with no LF account whose key contact record carries an address on the company's domains. **Unlinked profile** means their emails could not be checked: mostly contributor profiles and key contacts with no LF account behind them, plus people whose LF username could not be matched to one LF account. These match the answer a person's details give (see [Which emails do a person's details show?](#which-emails-do-a-persons-details-show)). The filter is kept in the page address (`?companyEmail=`). The statuses are refreshed with the company data, so a just-added address can take up to a day to count. When they cannot be read, everyone is listed under **All email statuses** only.
 
