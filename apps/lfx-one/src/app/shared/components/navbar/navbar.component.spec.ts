@@ -7,7 +7,6 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { DefaultUrlSerializer, NavigationEnd, Router } from '@angular/router';
 import {
   ALL_LENSES,
-  CREATABLE_ARTIFACTS,
   NAVBAR_PEEK_CLOSE_DELAY_MS,
   NAVBAR_PEEK_RECHECK_DELAY_MS,
   NAVBAR_ROLE_STYLES,
@@ -15,7 +14,6 @@ import {
   PROFILE_REDESIGN_FLAG,
 } from '@lfx-one/shared/constants';
 import type {
-  CreatableArtifactConfig,
   Lens,
   LensOption,
   NavbarMenuBlock,
@@ -80,7 +78,7 @@ interface NavbarView {
   headTooltipPlacement: Signal<string>;
   onToggleClick(event: MouseEvent): void;
   brandMenuOpen: WritableSignal<boolean>;
-  openCreateDialog(artifact: CreatableArtifactConfig): void;
+  openCreateDialog(): void;
   profileRedesignEnabled: Signal<boolean>;
   navigateToProfileSettings(): void;
 }
@@ -204,7 +202,7 @@ const createNavbarFixture = async (
         useValue: { sidebarItemsPending: signal(itemsPending), menuLookupFailed: signal(lookupFailed), menuRetryPending: signal(retrying), retryMenuLookups },
       },
       { provide: WriterGrantsService, useValue: { lookupFailed: signal(writerSummaryFailed), retrySummary: vi.fn(() => of(undefined)) } },
-      { provide: CreatePermissionService, useValue: { canShowCreateButton: signal(false), creatableTypes: signal([]) } },
+      { provide: CreatePermissionService, useValue: { canShowCreateButton: signal(false) } },
       { provide: CreateArtifactDialogService, useValue: { open: openCreateArtifactDialog } },
     ],
   });
@@ -427,13 +425,13 @@ describe('NavbarComponent', () => {
     expect((await createNavbar([], [], {}, { url: '/meetings' })).isDocsActive()).toBe(false);
   });
 
-  it('opens the create dialog for the picked artifact type through the shared dialog service', async () => {
+  it('opens the create dialog on its type step through the shared dialog service', async () => {
     const navbar = await createNavbar([]);
     openCreateArtifactDialog.mockClear();
 
-    navbar.openCreateDialog(CREATABLE_ARTIFACTS.find((artifact) => artifact.type === 'vote') as CreatableArtifactConfig);
+    navbar.openCreateDialog();
 
-    expect(openCreateArtifactDialog).toHaveBeenCalledWith('vote');
+    expect(openCreateArtifactDialog).toHaveBeenCalledWith();
   });
 
   it('closes its body-level overlays as soon as the mobile drawer starts closing', async () => {
