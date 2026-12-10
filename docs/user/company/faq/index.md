@@ -1,6 +1,6 @@
 ---
 title: Company FAQ
-description: Short answers about the Company lens — what the lens is and what you can do in it, how to switch companies, what the Company Overview dashboard shows, what the Memberships page shows, what the Projects page shows and how to add a project to it, what the People and Code Contributions pages show and how their time range carries between them, what the Events, Training & Certification, Meetings and Groups pages show, what the Company Overview, Memberships, Projects, People, Code Contributions, Events and Training & Certification pages show for a company family, what the Company Profile page shows and who can edit it, where to see the company's involvement in one foundation, what a leaderboard score breakdown shows, who sees Crowdfunding Initiatives, adding and removing Company Lens access, and, for EasyCLA, who can edit a corporate CLA, what View only means, who can see a company, access after a CLA Manager change, and how a first CLA Manager is added.
+description: Short answers about the Company lens — what the lens is and what you can do in it, how to switch companies, how to see the companies in one company family together, what the Company Overview dashboard shows, what the Memberships page shows, what the Projects page shows and how to add a project to it, what the People and Code Contributions pages show and how their time range carries between them, what the Events, Training & Certification, Meetings and Groups pages show, what the Company Overview, Memberships, Projects, People, Code Contributions, Events and Training & Certification pages show for a company family, what the Company Profile page shows and who can edit it, where to see the company's involvement in one foundation, what a leaderboard score breakdown shows, who sees Crowdfunding Initiatives, adding and removing Company Lens access, and, for EasyCLA, who can edit a corporate CLA, what View only means, who can see a company, access after a CLA Manager change, and how a first CLA Manager is added.
 audience: [all]
 product_area: Company
 tags:
@@ -32,17 +32,21 @@ tags:
     leaderboard,
     crowdfunding,
   ]
-last_updated: 2026-12-09
+last_updated: 2026-12-10
 intercom_collection: Company
 ---
 
 ## What is the Company lens, and what can I do in it?
 
-The Company lens in LFX Self Serve shows one company at a time: how it takes part in Linux Foundation foundations and projects, its foundation memberships, its projects, its people and their activity, its profile, and its corporate CLAs (Contributor License Agreements). You can open a company there when you hold a role on it, such as an admin or viewer role, or a CLA Manager or initial CLA Manager designee role. An admin or viewer sees **Dashboard**, **Memberships**, **Projects**, the **Company Engagement** pages (**People**, **Code Contributions**, **Events**, **Training & Certification**, **Meetings**, **Groups** and **Crowdfunding**, which has an **Initiatives** tab, only for an Admin granted directly on that company, and a **Donations** tab), **ROI Metrics**, **EasyCLA** and **Company Profile**. A CLA Manager, or an initial CLA Manager designee, with no other role on that company sees only **EasyCLA**. See [What can I do in the Company lens?](../#what-can-i-do-in-the-company-lens).
+The Company lens in LFX Self Serve shows one company at a time: how it takes part in Linux Foundation foundations and projects, its foundation memberships, its projects, its people and their activity, its profile, and its corporate CLAs (Contributor License Agreements). You can open a company there when you hold a role on it, such as an admin or viewer role, or a CLA Manager or initial CLA Manager designee role. An admin or viewer sees **Dashboard**, **Memberships**, **Projects**, the **Company Engagement** pages (**People**, **Code Contributions**, **Events**, **Training & Certification**, **Meetings**, **Groups** and **Crowdfunding**, which has an **Initiatives** tab, only for an Admin granted directly on that company, and a **Donations** tab), **ROI Metrics**, **EasyCLA** and **Company Profile**. A CLA Manager, or an initial CLA Manager designee, with no other role on that company sees only **EasyCLA**. See [What can I do in the Company lens?](../#what-can-i-do-in-the-company-lens). To see several of your companies in one company family together, see [Can I see all my companies in one company family at once?](#can-i-see-all-my-companies-in-one-company-family-at-once).
 
 ## How do I switch to a different company?
 
 You switch companies from the company switcher at the top of the sidebar in the Company lens. Select it, then select another company from the list. You stay on the same page, now showing the company you picked, unless your only role on that company is CLA (Contributor License Agreement) Manager or initial CLA Manager designee (the person nominated to sign the company's corporate CLA and become its first CLA Manager), in which case you land on its **EasyCLA** page. The browser's Back button usually returns you to the previous one. If you can open only one company, the switcher has no list to open. See [How do I switch to a different company?](../choose-a-company/#how-do-i-switch-to-a-different-company).
+
+## Can I see all my companies in one company family at once?
+
+You can see the companies in one company family together when you have an admin or viewer role, including an inherited one, on two or more of them. A company family is a parent company and the companies under it, such as its subsidiaries. The company switcher then lists a roll-up for that family first, as **All**, the family's name and **Companies** (for example, **All Acme Companies**). Select it to see those companies together; it opens on the **Memberships** page. Companies where your only role is CLA Manager or initial CLA Manager designee are not part of a roll-up, and **Meetings**, **Groups**, **ROI Metrics**, **EasyCLA**, **Company Profile** and **Crowdfunding** still cover one company at a time. See [What is a company family roll-up?](../choose-a-company/#what-is-a-company-family-roll-up).
 
 ## What does the Company Overview dashboard show?
 
