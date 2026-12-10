@@ -213,6 +213,8 @@ export const CHANGELOG_CONFIG = {
   RELEASE_LIMIT: 10,
   /** How long the server reuses the parsed public feed: it is the same for every viewer. */
   RELEASES_CACHE_MS: 5 * 60 * 1000,
+  /** After a failed refresh, how long the last good copy is served before the feed is asked again. */
+  RELEASES_RETRY_MS: 60 * 1000,
   ENDPOINTS: {
     UNSEEN: '/api/changelogs/views/unseen',
     MARK_VIEWED: '/api/changelogs/views/mark-viewed',

@@ -95,6 +95,35 @@ describe('ChangelogService.getReleases', () => {
     expect(logger.warning).toHaveBeenCalled();
   });
 
+  it('waits RELEASES_RETRY_MS after a failed refresh before asking the feed again', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ success: true, data: [entry] }));
+    const service = new ChangelogService();
+    await service.getReleases(req);
+
+    vi.setSystemTime(Date.now() + CHANGELOG_CONFIG.RELEASES_CACHE_MS + 1);
+    fetchMock.mockRejectedValue(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+    await service.getReleases(req);
+    await service.getReleases(req);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    vi.setSystemTime(Date.now() + CHANGELOG_CONFIG.RELEASES_RETRY_MS + 1);
+    fetchMock.mockResolvedValue(jsonResponse({ success: true, data: [] }));
+    expect((await service.getReleases(req)).data).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('shares one upstream fetch between concurrent cache misses', async () => {
+    let resolve: (value: Response) => void = () => undefined;
+    fetchMock.mockReturnValue(new Promise<Response>((r) => (resolve = r)));
+
+    const pending = [new ChangelogService().getReleases(req), new ChangelogService().getReleases(req)];
+    resolve(jsonResponse({ success: true, data: [entry] }));
+    const results = await Promise.all(pending);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(results.map((r) => r.data.length)).toEqual([1, 1]);
+  });
+
   it('reports a timeout with no cached copy as a 504 MicroserviceError', async () => {
     fetchMock.mockRejectedValue(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
 

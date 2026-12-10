@@ -26,6 +26,8 @@ export class ChangelogService {
   private static readonly errorBodyPreviewLimit = 200;
   // The public feed is the same for every viewer, so the parsed releases are shared across requests.
   private static releasesCache: ChangelogReleasesCacheEntry | null = null;
+  // One upstream fetch at a time: concurrent cache misses share it.
+  private static releasesRefresh: Promise<ChangelogRelease[]> | null = null;
 
   private get apiUrl(): string {
     return (this._apiUrl ??= (process.env['CHANGELOG_API_URL'] || CHANGELOG_CONFIG.DEFAULT_API_URL).replace(/\/+$/, ''));
@@ -124,17 +126,29 @@ export class ChangelogService {
     }
 
     try {
-      const releases = await this.fetchReleases(req);
-      ChangelogService.releasesCache = { fetchedAt: Date.now(), releases };
-      return { data: releases };
+      return { data: await this.refreshReleases(req) };
     } catch (error) {
       if (!cached) throw error;
+      // Keep serving the last good copy, and wait RELEASES_RETRY_MS before asking the feed again, so an outage costs one timeout, not one per request.
+      ChangelogService.releasesCache = { ...cached, fetchedAt: Date.now() - CHANGELOG_CONFIG.RELEASES_CACHE_MS + CHANGELOG_CONFIG.RELEASES_RETRY_MS };
       logger.warning(req, 'get_changelog_releases', 'Changelog refresh failed; serving the last good releases', {
         err: error,
         cached_age_ms: Date.now() - cached.fetchedAt,
       });
       return { data: cached.releases };
     }
+  }
+
+  private refreshReleases(req: Request): Promise<ChangelogRelease[]> {
+    ChangelogService.releasesRefresh ??= this.fetchReleases(req)
+      .then((releases) => {
+        ChangelogService.releasesCache = { fetchedAt: Date.now(), releases };
+        return releases;
+      })
+      .finally(() => {
+        ChangelogService.releasesRefresh = null;
+      });
+    return ChangelogService.releasesRefresh;
   }
 
   private async fetchReleases(req: Request): Promise<ChangelogRelease[]> {

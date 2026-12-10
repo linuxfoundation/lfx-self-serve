@@ -25,12 +25,12 @@ export function parseChangelogInline(line: string): ChangelogTextRun[] {
   return runs.filter((run) => run.text.length > 0);
 }
 
-/** Classifies a `##` heading by the first kind it names: features, then fixes or bugs, improvements, performance, documentation, security. */
+/** Classifies a `##` heading by the first kind it names: features, then fixes or bugs, performance, improvements, documentation, security. */
 export function getChangelogSectionKind(heading: string): ChangelogSectionKind {
   if (/feature/i.test(heading)) return 'features';
   if (/\bfix|\bbug/i.test(heading)) return 'fixes';
-  if (/improve|enhance/i.test(heading)) return 'improvements';
   if (/perf/i.test(heading)) return 'performance';
+  if (/improve|enhance/i.test(heading)) return 'improvements';
   if (/\bdoc/i.test(heading)) return 'documentation';
   if (/secur/i.test(heading)) return 'security';
   return 'other';
@@ -53,8 +53,8 @@ function capitalize(runs: ChangelogTextRun[]): ChangelogTextRun[] {
 
 /**
  * Turns a changelog entry's markdown into the What's New drawer's sections: each `##`/`###` heading starts a section, and each `-` or `*`
- * bullet under it is an item (indented lines continue the bullet). Text before the first heading becomes the intro. Empty sections are
- * dropped.
+ * bullet under it is an item (indented lines continue the bullet), as is a plain paragraph line under a heading. Text before the first
+ * heading becomes the intro. Empty sections are dropped.
  */
 export function parseChangelogDescription(markdown: string): { intro: string; sections: ChangelogSection[] } {
   const sections: ChangelogSection[] = [];
@@ -95,6 +95,9 @@ export function parseChangelogDescription(markdown: string): { intro: string; se
       bullet = `${bullet} ${line.trim()}`;
     } else if (!current) {
       introLines.push(line.trim());
+    } else {
+      // A paragraph under a heading (a note, a caveat) is kept as its own item rather than dropped.
+      bullet = line.trim();
     }
   }
   flushBullet();
@@ -113,7 +116,7 @@ export function toChangelogRelease(entry: ChangelogFeedEntry): ChangelogRelease 
     id: entry.id,
     version: entry.version ? entry.version.replace(/^v/i, '') : null,
     date: entry.publishedAt ?? entry.createdAt,
-    summary: entry.title.trim(),
+    summary: (entry.title ?? '').trim(),
     intro,
     sections,
   };

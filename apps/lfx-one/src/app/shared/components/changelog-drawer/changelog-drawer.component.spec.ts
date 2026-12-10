@@ -109,6 +109,7 @@ describe('ChangelogDrawerComponent', () => {
     const more = q(el, 'changelog-drawer-view-more')?.querySelector('a');
     expect(more?.getAttribute('href')).toBe(CHANGELOG_CONFIG.SITE_URL);
     expect(more?.textContent?.trim()).toBe('View more in Changelog');
+    expect(more?.getAttribute('aria-label')).toBe('View more in Changelog (opens in a new tab)');
   });
 
   it('shows the empty state when there are no releases', async () => {

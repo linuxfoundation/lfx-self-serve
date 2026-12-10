@@ -28,7 +28,8 @@ export interface ChangelogViewMarkViewedResponse {
 export interface ChangelogFeedEntry {
   id: string;
   slug: string | null;
-  title: string;
+  /** Null only on a malformed entry; read as an empty summary. */
+  title: string | null;
   /** Markdown, in `## New Features` / `## Bug Fixes` sections of bullet lists. */
   description: string;
   version: string | null;

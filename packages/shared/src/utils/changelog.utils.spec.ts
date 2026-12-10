@@ -32,6 +32,7 @@ describe('getChangelogSectionKind', () => {
     ['Bug Fixes', 'fixes'],
     ['Fixes', 'fixes'],
     ['Bug Fixes & Performance', 'fixes'],
+    ['Performance Improvements', 'performance'],
     ['Improvements', 'improvements'],
     ['Enhancements', 'improvements'],
     ['Performance', 'performance'],
@@ -73,6 +74,17 @@ describe('parseChangelogDescription', () => {
     expect(sections[0].items[1]).toEqual([{ text: 'Organizers can cancel an occurrence.' }]);
   });
 
+  it('keeps a paragraph under a heading as its own item', () => {
+    const { sections } = parseChangelogDescription('## Breaking Changes\n**Note:** the v1 API is gone.\n- removed x');
+    expect(sections).toEqual([
+      {
+        kind: 'other',
+        label: 'Breaking Changes',
+        items: [[{ text: 'Note:', bold: true }, { text: ' the v1 API is gone.' }], [{ text: 'Removed x' }]],
+      },
+    ]);
+  });
+
   it('puts bullets before any heading in an unlabelled section', () => {
     const { sections } = parseChangelogDescription('- one\n- two');
     expect(sections).toEqual([{ kind: 'other', label: '', items: [[{ text: 'One' }], [{ text: 'Two' }]] }]);
@@ -84,6 +96,19 @@ describe('parseChangelogDescription', () => {
 });
 
 describe('toChangelogRelease', () => {
+  it('reads a missing title as an empty summary', () => {
+    const release = toChangelogRelease({
+      id: 'b',
+      slug: null,
+      title: null,
+      description: '',
+      version: null,
+      publishedAt: null,
+      createdAt: '2026-12-09T00:00:00Z',
+    });
+    expect(release.summary).toBe('');
+  });
+
   it('maps a feed entry', () => {
     const release = toChangelogRelease({
       id: 'a',
