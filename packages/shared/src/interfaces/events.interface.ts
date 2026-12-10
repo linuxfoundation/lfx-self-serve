@@ -675,6 +675,12 @@ export interface TravelFundGithubAccount {
   githubUsername: string;
 }
 
+/** The emails a travel fund applicant can choose from: exactly the ones the server accepts on submit. */
+export interface TravelFundEmails {
+  /** Lowercased, primary first, then verified alternates; only the session email when the lookup fails */
+  emails: string[];
+}
+
 /** What the About Me step's Online presence cards start from. */
 export interface TravelFundOnlinePresence {
   /** First linked GitHub identity with a username; null when none is linked */

@@ -34,6 +34,7 @@ import {
   OrgSearchResponse,
   TravelFundApplication,
   TravelFundCommunityEvent,
+  TravelFundEmails,
   TravelFundRequestsResponse,
   VisaRequestApplication,
   VisaRequestsResponse,
@@ -466,6 +467,26 @@ export class EventsController {
   }
 
   /**
+   * GET /api/events/travel-fund-emails
+   * The emails a travel fund applicant can choose from: the same list submitTravelFundApplication accepts.
+   */
+  public async getTravelFundEmails(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'get_travel_fund_emails', {});
+
+    try {
+      if (!getEffectiveEmail(req)) {
+        throw new AuthenticationError('User authentication required', { operation: 'get_travel_fund_emails' });
+      }
+
+      const response: TravelFundEmails = { emails: await resolveVerifiedUserEmails(req, this.emailVerificationService) };
+      logger.success(req, 'get_travel_fund_emails', startTime, { email_count: response.emails.length });
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * POST /api/events/visa-applications
    * Submit a visa letter application
    */
@@ -573,7 +594,7 @@ export class EventsController {
 
   /**
    * The applicant's chosen email, if it is one of their verified emails (primary first, then verified
-   * alternates; only the session email when the lookup fails). Anything else is a 422 with its own code,
+   * alternates; only the session email when the lookup fails), as getTravelFundEmails lists them. Anything else is a 422 with its own code,
    * so the application dialog can send the applicant back to About Me to choose again.
    */
   private async resolveTravelFundEmail(req: Request, chosenEmail: unknown): Promise<string> {

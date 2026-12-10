@@ -40,6 +40,7 @@ function providers(data: Record<string, unknown> = {}, events: MyEvent[] = [], i
         getTravelFundEvents: vi.fn(() => travelFundEvents),
         getUpcomingCountries: vi.fn(() => of({ data: [] })),
         getTravelFundOnlinePresence: vi.fn(() => of({ githubAccount: null, linkedinHandle: '' })),
+        getTravelFundEmails: vi.fn(() => of({ emails: ['applicant@acme-motors.example'] })),
       },
     },
     {
@@ -48,7 +49,6 @@ function providers(data: Record<string, unknown> = {}, events: MyEvent[] = [], i
         user: signal({ sub: 'auth0|applicant' }),
         apiGatewayUserId: signal('sfid-1'),
         impersonating: signal(impersonating),
-        getUserEmails: vi.fn(() => of({ primary_email: 'applicant@acme-motors.example', alternate_emails: [] })),
       },
     },
     { provide: MessageService, useValue: { add: vi.fn() } },

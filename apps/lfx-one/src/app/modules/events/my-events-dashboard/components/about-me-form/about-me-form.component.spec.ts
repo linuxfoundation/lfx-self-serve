@@ -7,7 +7,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { EventsService } from '@app/shared/services/events.service';
 import { SelectComponent } from '@components/select/select.component';
 import { UserService } from '@app/shared/services/user.service';
-import { EmailManagementData, TravelFundAboutMe, TravelFundGithubConnectOutcome, TravelFundOnlinePresence } from '@lfx-one/shared/interfaces';
+import { TravelFundAboutMe, TravelFundEmails, TravelFundGithubConnectOutcome, TravelFundOnlinePresence } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { Observable, of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -31,7 +31,7 @@ interface MountOptions {
   presence?: Observable<TravelFundOnlinePresence>;
   impersonating?: boolean;
   /** What the emails endpoint answers; defaults to EMAILS */
-  emails?: Observable<EmailManagementData>;
+  emails?: Observable<TravelFundEmails>;
   /** The session email */
   sessionEmail?: string;
 }
@@ -40,14 +40,7 @@ const LINKED: TravelFundOnlinePresence = { githubAccount: { githubId: '11', gith
 const NOT_LINKED: TravelFundOnlinePresence = { githubAccount: null, linkedinHandle: '' };
 const PRIMARY_EMAIL = 'ada@acme-motors.example';
 const ALTERNATE_EMAIL = 'ada.alt@acme-motors.example';
-const EMAILS: EmailManagementData = {
-  primary_email: PRIMARY_EMAIL,
-  alternate_emails: [
-    { email: ALTERNATE_EMAIL, verified: true },
-    { email: 'unverified@acme-motors.example', verified: false },
-    { email: 'ADA@acme-motors.example', verified: true },
-  ],
-};
+const EMAILS: TravelFundEmails = { emails: [PRIMARY_EMAIL, ALTERNATE_EMAIL] };
 
 async function mount<T extends AboutMeFormComponent>(component: Type<T>, inputs: EventInputs = {}, options: MountOptions = {}): Promise<ComponentFixture<T>> {
   await TestBed.configureTestingModule({
@@ -59,12 +52,15 @@ async function mount<T extends AboutMeFormComponent>(component: Type<T>, inputs:
         useValue: {
           user: signal(options.sessionEmail ? { email: options.sessionEmail } : null),
           impersonating: signal(options.impersonating ?? false),
-          getUserEmails: vi.fn(() => options.emails ?? of(EMAILS)),
         },
       },
       {
         provide: EventsService,
-        useValue: { searchOrganizations: vi.fn(() => of({ data: [] })), getTravelFundOnlinePresence: vi.fn(() => options.presence ?? of(LINKED)) },
+        useValue: {
+          searchOrganizations: vi.fn(() => of({ data: [] })),
+          getTravelFundOnlinePresence: vi.fn(() => options.presence ?? of(LINKED)),
+          getTravelFundEmails: vi.fn(() => options.emails ?? of(EMAILS)),
+        },
       },
       { provide: MessageService, useValue: { add: vi.fn() } },
     ],
@@ -481,7 +477,7 @@ describe('AboutMeFormComponent Online presence (state)', () => {
 });
 
 describe('AboutMeFormComponent email (state)', () => {
-  it('lists the primary, then each verified alternate once, and selects the primary', async () => {
+  it('offers the emails the server accepts, in its order, and selects the primary', async () => {
     const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, {}, { sessionEmail: 'session@acme-motors.example' });
 
     expect(
@@ -528,7 +524,7 @@ describe('AboutMeFormComponent email (state)', () => {
   });
 
   it('selects nothing while the emails load, so the session email is never saved as a choice', async () => {
-    const emails = new Subject<EmailManagementData>();
+    const emails = new Subject<TravelFundEmails>();
     const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, {}, { sessionEmail: ALTERNATE_EMAIL, emails });
     const changes: TravelFundAboutMe[] = [];
     form.formChange.subscribe((value) => changes.push(value));
@@ -537,6 +533,8 @@ describe('AboutMeFormComponent email (state)', () => {
     expect(state(form).emailOptions()).toEqual([]);
     expect(form.form.controls.email.value).toBe('');
     expect(form.form.controls.email.valid).toBe(false);
+    form.form.controls.firstName.setValue('Ada');
+    expect(changes.at(-1)?.email).toBe('');
 
     emails.next(EMAILS);
     emails.complete();
@@ -549,14 +547,14 @@ describe('AboutMeFormComponent email (state)', () => {
 
   it('reads the emails again when asked, keeping the choice while it is still listed', async () => {
     const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent);
-    const userService = TestBed.inject(UserService) as unknown as { getUserEmails: ReturnType<typeof vi.fn> };
+    const eventsService = TestBed.inject(EventsService) as unknown as { getTravelFundEmails: ReturnType<typeof vi.fn> };
     form.form.controls.email.setValue(ALTERNATE_EMAIL);
 
     form.reloadEmails();
-    expect(userService.getUserEmails).toHaveBeenCalledTimes(2);
+    expect(eventsService.getTravelFundEmails).toHaveBeenCalledTimes(2);
     expect(form.form.controls.email.value).toBe(ALTERNATE_EMAIL);
 
-    userService.getUserEmails.mockReturnValueOnce(of({ primary_email: PRIMARY_EMAIL, alternate_emails: [] }));
+    eventsService.getTravelFundEmails.mockReturnValueOnce(of({ emails: [PRIMARY_EMAIL] }));
     form.reloadEmails();
     expect(
       state(form)
@@ -566,6 +564,40 @@ describe('AboutMeFormComponent email (state)', () => {
     expect(form.form.controls.email.value).toBe(PRIMARY_EMAIL);
   });
 
+  it('keeps reporting the chosen email while the list reloads, so an application saved meanwhile keeps it', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent);
+    const eventsService = TestBed.inject(EventsService) as unknown as { getTravelFundEmails: ReturnType<typeof vi.fn> };
+    const changes: TravelFundAboutMe[] = [];
+    form.formChange.subscribe((value) => changes.push(value));
+    form.form.controls.email.setValue(ALTERNATE_EMAIL);
+    const reloaded = new Subject<TravelFundEmails>();
+    eventsService.getTravelFundEmails.mockReturnValueOnce(reloaded);
+
+    form.reloadEmails();
+
+    // The field is empty, so the step can't be left, but what the dialog would save is still the choice.
+    expect(form.form.controls.email.value).toBe('');
+    expect(form.form.valid).toBe(false);
+    expect(changes.at(-1)?.email).toBe(ALTERNATE_EMAIL);
+
+    reloaded.next(EMAILS);
+    expect(form.form.controls.email.value).toBe(ALTERNATE_EMAIL);
+    expect(changes.at(-1)?.email).toBe(ALTERNATE_EMAIL);
+  });
+
+  it("reports a restored application's email while the list first loads", async () => {
+    const emails = new Subject<TravelFundEmails>();
+    const restored = { firstName: 'Ada', email: ALTERNATE_EMAIL } as TravelFundAboutMe;
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, { initialValue: restored }, { emails });
+    const changes: TravelFundAboutMe[] = [];
+    form.formChange.subscribe((value) => changes.push(value));
+
+    form.form.controls.firstName.setValue('Ada B');
+
+    expect(form.form.controls.email.value).toBe('');
+    expect(changes.at(-1)?.email).toBe(ALTERNATE_EMAIL);
+  });
+
   it("puts back a restored application's email that is still listed, whether the emails load before or after", async () => {
     const restored = { firstName: 'Ada', email: ALTERNATE_EMAIL } as TravelFundAboutMe;
 
@@ -573,7 +605,7 @@ describe('AboutMeFormComponent email (state)', () => {
     expect(loadedFirst.componentInstance.form.controls.email.value).toBe(ALTERNATE_EMAIL);
 
     TestBed.resetTestingModule();
-    const emails = new Subject<EmailManagementData>();
+    const emails = new Subject<TravelFundEmails>();
     const loadedLater = await mount(StateOnlyAboutMeFormComponent, { initialValue: restored }, { emails });
     emails.next(EMAILS);
     expect(loadedLater.componentInstance.form.controls.email.value).toBe(ALTERNATE_EMAIL);

@@ -35,13 +35,7 @@ import {
   WHOLE_NUMBER_PATTERN,
   YES_NO_OPTIONS,
 } from '@lfx-one/shared/constants';
-import {
-  EmailManagementData,
-  TravelFundAboutMe,
-  TravelFundGithubAccount,
-  TravelFundGithubConnectOutcome,
-  TravelFundOnlinePresence,
-} from '@lfx-one/shared/interfaces';
+import { TravelFundAboutMe, TravelFundGithubAccount, TravelFundGithubConnectOutcome, TravelFundOnlinePresence } from '@lfx-one/shared/interfaces';
 import { isValidLinkedinHandle, isValidWebsiteUrl, normalizeLinkedinHandle } from '@lfx-one/shared/utils';
 import { TooltipModule } from 'primeng/tooltip';
 import { catchError, finalize, map, of, startWith } from 'rxjs';
@@ -140,10 +134,12 @@ export class AboutMeFormComponent {
   /** Social connect is blocked while impersonating */
   protected readonly impersonating = this.userService.impersonating;
 
-  /** The applicant's primary email, then their verified alternates; only the session email if they can't be read */
+  /** The emails the server accepts on submit: the primary, then verified alternates; only the session email if they can't be read */
   protected readonly emailOptions = signal<{ label: string; value: string }[]>([]);
   /** True while the emails load; nothing is selected meanwhile */
   protected readonly emailsLoading = signal(true);
+  /** While the emails load, the email kept or restored for the applicant, emitted in place of the empty field */
+  private pendingEmail: (() => string | undefined) | null = null;
 
   /** The partial funding description is asked only for Partial Assistance */
   protected readonly isPartialFunding: Signal<boolean> = this.initIsPartialFunding();
@@ -231,7 +227,7 @@ export class AboutMeFormComponent {
 
   /** Reads the emails again, e.g. after the server refused the chosen one; the choice is kept if it is still listed. */
   public reloadEmails(): void {
-    const chosen = this.form.controls.email.value;
+    const chosen = this.form.controls.email.value || this.pendingEmail?.();
     this.loadEmails(() => chosen);
   }
 
@@ -339,28 +335,31 @@ export class AboutMeFormComponent {
   }
 
   /**
-   * Lists the applicant's verified emails, as the profile page does, and selects `preferred()` when it's listed,
-   * otherwise the primary. Nothing is selected while they load, so no placeholder can be saved or submitted as
-   * the applicant's choice. A failed read offers only the session email, which the server then also accepts.
+   * Lists the emails the server accepts on submit and selects `preferred()` when it's listed, otherwise the
+   * primary. Nothing is selected while they load, so no placeholder can be submitted as the applicant's choice,
+   * but the form keeps reporting `preferred()`, so an application saved meanwhile (Connect GitHub) keeps it.
+   * A failed read offers only the session email, which the server then also accepts.
    */
   private loadEmails(preferred: () => string | undefined): void {
+    this.pendingEmail = preferred;
     this.emailsLoading.set(true);
     this.emailOptions.set([]);
     this.form.controls.email.setValue('');
-    this.userService
-      .getUserEmails()
+    this.eventsService
+      .getTravelFundEmails()
       .pipe(
-        map(toVerifiedEmails),
+        map(({ emails }) => emails),
         catchError((error: unknown) => {
           console.error('Failed to load the email addresses for the travel fund application:', error);
           return of<string[]>([]);
         }),
-        finalize(() => this.emailsLoading.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((emails) => {
         const listed = emails.length > 0 ? emails : [this.sessionEmail].filter(Boolean);
         this.emailOptions.set(toEmailOptions(listed));
+        this.emailsLoading.set(false);
+        this.pendingEmail = null;
         this.form.controls.email.setValue(this.pickEmail(preferred()));
       });
   }
@@ -437,21 +436,10 @@ export class AboutMeFormComponent {
     const rawNights = String(raw.accommodationNumberOfNights).trim();
     return {
       ...raw,
+      email: this.emailsLoading() ? (this.pendingEmail?.()?.trim() ?? '') : raw.email,
       accommodationNumberOfNights: WHOLE_NUMBER_PATTERN.test(rawNights) ? Number(rawNights) : Number.NaN,
     };
   }
-}
-
-/** The primary email, then each verified alternate, without duplicates. */
-function toVerifiedEmails(data: EmailManagementData): string[] {
-  const emails = [data.primary_email, ...data.alternate_emails.filter((alternate) => alternate.verified).map((alternate) => alternate.email)];
-  const seen = new Set<string>();
-  return emails.filter((email) => {
-    const key = email?.trim().toLowerCase();
-    if (!key || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
 }
 
 function toEmailOptions(emails: string[]): { label: string; value: string }[] {

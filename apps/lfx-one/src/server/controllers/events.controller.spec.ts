@@ -209,6 +209,35 @@ describe('EventsController.getTravelFundOnlinePresence', () => {
   });
 });
 
+describe('EventsController.getTravelFundEmails', () => {
+  const controller = new EventsController();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('lists exactly the emails the submit check accepts, from the same non-strict resolver', async () => {
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.getTravelFundEmails(buildReq({}), res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledExactlyOnceWith({ emails: ['user@example.com', 'alt@example.org'] });
+    expect(resolveVerifiedUserEmails).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything());
+  });
+
+  it('requires a signed-in user', async () => {
+    getEffectiveEmail.mockReturnValueOnce(null as never);
+    const next = vi.fn();
+
+    await controller.getTravelFundEmails(buildReq({}), buildRes(), next);
+
+    expect(next).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ statusCode: 401 }));
+    expect(resolveVerifiedUserEmails).not.toHaveBeenCalled();
+  });
+});
+
 describe('EventsController.submitTravelFundApplication', () => {
   const controller = new EventsController();
   const communityEvent = {
