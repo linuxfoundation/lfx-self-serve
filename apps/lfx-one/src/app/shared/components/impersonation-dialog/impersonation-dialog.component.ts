@@ -21,7 +21,7 @@ import { UiErrorComponent } from '@shared/uikit/error/error.component';
 import { UiModalComponent } from '@shared/uikit/modal/modal.component';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiOptionComponent } from '@shared/uikit/select/option.component';
-import { catchError, debounceTime, distinctUntilChanged, map, Observable, of, Subject, switchMap, take, tap } from 'rxjs';
+import { catchError, distinctUntilChanged, map, Observable, of, Subject, switchMap, take, tap, timer } from 'rxjs';
 
 /**
  * Picks a person and starts impersonating them, or, opened from the impersonation banner, switches to another person.
@@ -69,7 +69,10 @@ export class ImpersonationDialogComponent {
     ),
     { initialValue: this.recentImpersonations as ImpersonationSuggestion[] }
   );
+  // No rows while a search runs: the previous query's people would otherwise stay pickable, with Enter or a click, under text they no
+  // longer match.
   protected readonly rows: Signal<ImpersonationPickerRow[]> = computed(() => {
+    if (this.searching()) return [];
     const query = this.query().toLowerCase();
     return this.suggestions().map((person) => {
       const label = this.labelOf(person);
@@ -176,7 +179,7 @@ export class ImpersonationDialogComponent {
     this.value.set(value);
     // The list holds people only while typed text is not offered, so a value naming a listed person is a pick. Rows are keyed by
     // `targetUser`, what the start request sends: a recent reached by an exact email can have no username.
-    this.picked.set(this.suggestions().find((person) => person.targetUser === value) ?? null);
+    this.picked.set(this.rows().find((row) => row.person.targetUser === value)?.person ?? null);
     this.error.set('');
   }
 
@@ -213,9 +216,9 @@ export class ImpersonationDialogComponent {
     }
 
     this.searching.set(true);
-    return of(query).pipe(
-      debounceTime(250),
-      switchMap((text) => this.impersonationService.searchUsers(text)),
+    // Waits 250ms first; the next query's switchMap cancels the wait, so only the last of rapid edits reaches the search.
+    return timer(250).pipe(
+      switchMap(() => this.impersonationService.searchUsers(query)),
       map((found) => {
         const listed = new Set(recents.map((entry) => entry.username.toLowerCase()));
         return [...recents, ...found.filter((person) => !listed.has(person.username.toLowerCase()))];

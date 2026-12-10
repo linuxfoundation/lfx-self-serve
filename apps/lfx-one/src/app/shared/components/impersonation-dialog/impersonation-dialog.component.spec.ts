@@ -344,6 +344,40 @@ describe('ImpersonationDialogComponent', () => {
       expect(rows.map((row) => row.label)).toEqual(['jdoe', 'xuser']);
     });
 
+    it('sends one search for rapid edits, only after they stop for 250ms', () => {
+      vi.useFakeTimers();
+      try {
+        searchUsers.mockReturnValue(of([]));
+        dialog().onQueryChange('ale');
+        vi.advanceTimersByTime(100);
+        dialog().onQueryChange('alex');
+        vi.advanceTimersByTime(100);
+        dialog().onQueryChange('alex s');
+        vi.advanceTimersByTime(249);
+        expect(searchUsers).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1);
+        expect(searchUsers).toHaveBeenCalledTimes(1);
+        expect(searchUsers).toHaveBeenCalledWith('alex s');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('lists nobody while a search is pending, so an earlier result cannot be picked', async () => {
+      await search('al');
+      expect(
+        dialog()
+          .rows()
+          .map((row) => row.person.username)
+      ).toEqual(['asmith']);
+      searchUsers.mockReturnValue(NEVER);
+      dialog().onQueryChange('bob');
+      expect(dialog().rows()).toEqual([]);
+      expect(dialog().offerTyped()).toBe(false);
+      dialog().onValueChange('asmith');
+      expect(dialog().picked()).toBeNull();
+    });
+
     it('falls back to the recents when the search fails', async () => {
       searchUsers.mockReturnValue(throwError(() => new Error('down')));
       expect((await search('alex')).map((row) => row.person.username)).toEqual(['asmith']);
