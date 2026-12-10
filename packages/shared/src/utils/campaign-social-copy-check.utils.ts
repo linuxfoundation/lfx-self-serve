@@ -203,10 +203,14 @@ export function checkTwitterTweetVariants(variants: readonly unknown[], event?: 
   const candidates = variants.filter((variant) => variant !== null && typeof variant === 'object' && fitsX((variant as Record<string, unknown>)['text']));
   const name = typeof event?.name === 'string' ? event.name.trim() : '';
   const bareName = name === '' ? '' : googleEventNameHeadline(name, TWITTER_GENERATED_TWEET_MAX_CHARS);
-  return checkSocialAdVariants(candidates, { fields: TWEET_FIELDS, minVariants: SOCIAL_AD_MIN_VARIANTS, event }).filter((variant) => {
+  const accepted = (variant: Record<string, unknown>): boolean => {
     const text = variant['text'];
     return typeof text === 'string' && twitterTweetTextError(text) === null && text !== bareName;
-  });
+  };
+  // Each tweet is checked on its own first, so one the final check would drop (its name repair left only the bare name)
+  // cannot win the pick and push out a lower-ranked tweet that survives, e.g. one that only needed a date taken out.
+  const survivors = candidates.filter((variant) => checkSocialAdVariants([variant], { fields: TWEET_FIELDS, minVariants: 1, event }).some(accepted));
+  return checkSocialAdVariants(survivors, { fields: TWEET_FIELDS, minVariants: SOCIAL_AD_MIN_VARIANTS, event }).filter(accepted);
 }
 
 /**

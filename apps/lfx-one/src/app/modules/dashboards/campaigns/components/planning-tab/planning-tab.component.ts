@@ -310,11 +310,10 @@ export class PlanningTabComponent implements OnInit {
   protected readonly manualUtmFieldId = computed(() => `planning-hubspot-manual-utm-${this.deliveryType()}`);
 
   /**
-   * Whether Refine can change anything. An X-only brief has nothing generated: the generator writes
-   * no X copy and no keywords for it, so a refine would skip every stage and still report the brief
-   * refined. Any other selected platform gets copy or keywords regenerated.
+   * Whether Refine can change anything: any selected platform. X gets generated tweets since #7017, so
+   * an X-only brief has copy to refine like the others; Microsoft gets its keywords regenerated.
    */
-  protected readonly refineApplies = computed(() => [...this.selectedPlatforms()].some((p) => p !== 'twitter-ads'));
+  protected readonly refineApplies = computed(() => this.selectedPlatforms().size > 0);
 
   /**
    * Whether this planner is planning a SEND rather than paid ads.

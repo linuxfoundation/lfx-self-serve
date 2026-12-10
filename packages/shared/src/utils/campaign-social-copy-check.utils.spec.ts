@@ -187,6 +187,14 @@ describe('checkTwitterTweetVariants (#7017)', () => {
       [{ text: CJK }, { text: 'KubeCon Japan opens on August 27. Meet the maintainers.' }],
       ['KubeCon Japan opens. Meet the maintainers.'],
     ],
+    [
+      'keeps a date-repaired tweet when the clean one only reduces to the bare name',
+      [
+        { text: `${'Two days of cloud native talks. '.repeat(7)}Meet the maintainers there.` },
+        { text: 'KubeCon Japan opens on August 27. Meet the maintainers.' },
+      ],
+      ['KubeCon Japan opens. Meet the maintainers.'],
+    ],
   ])('%s', (_case, variants, texts) => {
     expect(checkTwitterTweetVariants(variants, JAPAN).map((variant) => variant['text'])).toEqual(texts);
   });
