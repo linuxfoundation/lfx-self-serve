@@ -297,6 +297,11 @@ function addRangeRow(
   if (code.commits > 0 || code.code > 0) addCodeDay(account, key, range, code, undefined, counts.projectScope === 'non_lf' ? 0 : 1);
 }
 
+/** One ORG_PEOPLE_FORMER_EMPLOYEES row: a former employee of `account`, mapped to `username` (lfx-self-serve#7061). */
+function addFormerEmployee(account: string, key: string, username: string): void {
+  database.prepare('INSERT INTO ORG_PEOPLE_FORMER_EMPLOYEES (ACCOUNT_ID, PERSON_KEY, LF_USERNAME) VALUES (?, ?, ?)').run(account, key, username);
+}
+
 /** One ORG_PEOPLE_UNCLASSIFIED_CONTRIBUTORS row (lfx-self-serve#4730) and its day of code in `range`: code credited to `account`, no employment row there. */
 function addUnclassifiedRow(account: string, key: string, range: string, username: string, name: string, commits: number, teamMember = false): void {
   database
@@ -349,6 +354,8 @@ beforeEach(() => {
       IS_CDP_TEAM_MEMBER INTEGER DEFAULT 0
     )
   `);
+  // Every former employee of the account with an LF identity, without a code gate (lfx-self-serve#7061).
+  database.exec('CREATE TABLE ORG_PEOPLE_FORMER_EMPLOYEES (ACCOUNT_ID TEXT, PERSON_KEY TEXT, LF_USERNAME TEXT)');
   // People with code but no employment row (lfx-self-serve#4730); empty unless a test adds someone.
   database.exec(`
     CREATE TABLE ORG_PEOPLE_UNCLASSIFIED_CONTRIBUTORS (
@@ -1563,21 +1570,23 @@ describe('OrgLensPeopleService person-key company emails', () => {
       database.exec('ALTER TABLE SAVED_RANGES RENAME TO ORG_PEOPLE_ALL_RANGES');
     });
 
-    it('lists the lowercased usernames of the all-time former population, cached per account', async () => {
-      addRangeRow(ACCOUNT, 'person-blank', 'all', true, '  ', 'Blank', null, 1);
-      addRangeRow(ACCOUNT, 'person-mixed', 'all', true, ' MixedLeaver ', 'Mixed', null, 1);
-      addRangeRow(ACCOUNT, 'person-current', 'all', false, 'stayer', 'Stayer', null, 1);
-      addRangeRow(ACCOUNT, 'person-ranged', '365d', true, 'rangedonly', 'Ranged', null, 1);
+    // lfx-self-serve#7061: the set drives the live merge, so it comes from the code-free former model — a person
+    // who left with no credited code is in it, and one still on the roster here (or in another account) is not.
+    it('lists the lowercased usernames of the code-free former population, cached per account', async () => {
+      addFormerEmployee(ACCOUNT, 'person-blank', '  ');
+      addFormerEmployee(ACCOUNT, 'person-mixed', ' MixedLeaver ');
+      addFormerEmployee(ACCOUNT, 'person-plain', 'leftuser');
+      addFormerEmployee('other-account', 'person-other', 'otherleaver');
 
       expect((await service.getFormerUsernames(ACCOUNT)).sort()).toEqual(['leftuser', 'mixedleaver']);
-      expect(cacheValues.has(buildOrgCacheKey(ACCOUNT, 'people-former-usernames:v1')!)).toBe(true);
+      expect(cacheValues.has(buildOrgCacheKey(ACCOUNT, 'people-former-usernames:v2')!)).toBe(true);
     });
 
     it('rejects the former usernames on a warehouse error', async () => {
-      database.exec('ALTER TABLE ORG_PEOPLE_ALL_RANGES RENAME TO SAVED_RANGES');
+      database.exec('ALTER TABLE ORG_PEOPLE_FORMER_EMPLOYEES RENAME TO SAVED_FORMER');
 
       await expect(service.getFormerUsernames(ACCOUNT)).rejects.toThrow();
-      database.exec('ALTER TABLE SAVED_RANGES RENAME TO ORG_PEOPLE_ALL_RANGES');
+      database.exec('ALTER TABLE SAVED_FORMER RENAME TO ORG_PEOPLE_FORMER_EMPLOYEES');
     });
 
     describe('with people who have code but no employment row (lfx-self-serve#4730)', () => {

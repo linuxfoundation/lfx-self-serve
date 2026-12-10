@@ -500,7 +500,7 @@ export class OrgPeopleDirectoryService {
     this.absorbIdentitylessRows(byKey);
     this.enrichStoredOwnersFromKeyContacts(byKey, unmatchedKeyContacts);
     if (formerUsernames) {
-      this.tagFormerAccessPrincipals(byKey, formerUsernames);
+      this.tagFormerLivePrincipals(byKey, formerUsernames);
     } else {
       this.redactAccessOnlyPrincipals(byKey);
     }
@@ -623,18 +623,23 @@ export class OrgPeopleDirectoryService {
   }
 
   /**
-   * Org Lens access alone does not make a former employee current again — only a live seat or key-contact
-   * role does — so a live row held up by access alone, whose username is one of the account's former
-   * employees, is tagged `isFormer` and the current view does not list it. It stays in the directory so the
-   * former row shown under "All" and "Former employees" can take its access badge. A stored current row is
-   * never tagged, and a pending invite has no username to match.
+   * A live row that only ties someone to the org — Org Lens access, or a board/committee seat — does not make a
+   * former employee current again (lfx-self-serve#7061): employment is CDP's to state, not the governance record's,
+   * so a seat held past the end of someone's employment must not put them back under "Current employees". Only a
+   * key-contact role on a currently active membership still asserts it. Such a row, whose username is one of the
+   * account's former employees, is tagged `isFormer` and the current view does not list it. It stays in the
+   * directory so the row shown under "All" and "Former employees" can keep its seats, roles and access badge. A
+   * stored current row is never tagged (the warehouse roster already applied the employment rule), and a pending
+   * invite has no username to match.
    *
    * A tagged row is shaped like the former roster's own rows ({@link redactPrincipal}).
    */
-  private tagFormerAccessPrincipals(byKey: Map<string, OrgAllEmployeeRowInternal>, formerUsernames: ReadonlySet<string>): void {
+  private tagFormerLivePrincipals(byKey: Map<string, OrgAllEmployeeRowInternal>, formerUsernames: ReadonlySet<string>): void {
     if (formerUsernames.size === 0) return;
     for (const row of byKey.values()) {
-      if (row.lfUsername && row.sources.every((source) => source === 'access') && formerUsernames.has(row.lfUsername)) {
+      const liveOnly = !row.sources.includes('snowflake');
+      const assertsEmployment = row.sources.includes('keyContact');
+      if (row.lfUsername && liveOnly && !assertsEmployment && formerUsernames.has(row.lfUsername)) {
         row.isFormer = true;
         this.redactPrincipal(row, row.lfUsername);
       }

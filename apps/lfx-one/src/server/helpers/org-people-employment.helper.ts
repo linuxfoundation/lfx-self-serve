@@ -6,6 +6,7 @@ import type { OrgEmploymentFilter, OrgLensTimeRange, OrgPersonEmploymentKeys, Or
 
 import type { SnowflakeService } from '../services/snowflake.service';
 import { withOrgCache } from '../services/valkey.service';
+import { isMissingObjectError } from './snowflake-error.helper';
 
 /**
  * Person keys a People tab's Employment pick keeps (lfx-self-serve#4627), or `null` for `all`, which reads nothing.
@@ -46,23 +47,47 @@ export async function readOrgEmploymentPersonKeys(
   return new Set(keys[employment]);
 }
 
+/** Every former employee of the account with an LF identity, whether or not any code is credited to the account (lf-dbt). */
+const FORMER_EMPLOYEES_TABLE = 'ORG_PEOPLE_FORMER_EMPLOYEES';
+
 /**
- * Lowercased LF usernames of the account's former employees (the widest former population: `TIME_RANGE = 'all'`,
- * `PROJECT_SCOPE = 'all'`), cached per account. A warehouse error rejects, so callers decide how to degrade.
+ * Lowercased LF usernames of the account's former employees — everyone whose crowd.dev employment records at the
+ * account's organizations have all ended, none open — cached per account. A warehouse error rejects, so callers
+ * decide how to degrade.
+ *
+ * Read WITHOUT a code gate, so someone who left without credited code is a former employee here too
+ * (lfx-self-serve#7061): the live roster merge tags the seats they still hold with it. `ORG_PEOPLE_ALL_RANGES`, the
+ * fallback while lf-dbt has not built the table yet, lists only people with code in the range, so it misses them.
+ *
+ * The table is named as an expected missing object, so the rollout window where lf-dbt has not built it yet is a
+ * quiet compatibility event rather than a warehouse failure: an unnamed miss would log error telemetry and count
+ * toward the shared circuit breaker, which the fallback is meant to avoid.
  */
 export async function readOrgFormerUsernames(snowflakeService: SnowflakeService, accountId: string): Promise<string[]> {
   return withOrgCache(
     accountId,
-    'people-former-usernames:v1',
+    'people-former-usernames:v2',
     VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
     async () => {
-      const query = `
-        SELECT DISTINCT LOWER(TRIM(LF_USERNAME)) AS LF_USERNAME
-        FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_PEOPLE_ALL_RANGES
-        WHERE ACCOUNT_ID = ? AND TIME_RANGE = 'all' AND PROJECT_SCOPE = 'all' AND IS_FORMER = TRUE
-          AND NULLIF(TRIM(LF_USERNAME), '') IS NOT NULL
-      `;
-      return (await snowflakeService.execute<{ LF_USERNAME: string }>(query, [accountId])).rows.map((row) => row.LF_USERNAME);
+      try {
+        const query = `
+          SELECT DISTINCT LOWER(TRIM(LF_USERNAME)) AS LF_USERNAME
+          FROM ANALYTICS.PLATINUM_LFX_ONE.${FORMER_EMPLOYEES_TABLE}
+          WHERE ACCOUNT_ID = ? AND NULLIF(TRIM(LF_USERNAME), '') IS NOT NULL
+        `;
+        return (
+          await snowflakeService.execute<{ LF_USERNAME: string }>(query, [accountId], { expectMissingObject: FORMER_EMPLOYEES_TABLE })
+        ).rows.map((row) => row.LF_USERNAME);
+      } catch (error) {
+        if (!isMissingObjectError(error, FORMER_EMPLOYEES_TABLE)) throw error;
+        const query = `
+          SELECT DISTINCT LOWER(TRIM(LF_USERNAME)) AS LF_USERNAME
+          FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_PEOPLE_ALL_RANGES
+          WHERE ACCOUNT_ID = ? AND TIME_RANGE = 'all' AND PROJECT_SCOPE = 'all' AND IS_FORMER = TRUE
+            AND NULLIF(TRIM(LF_USERNAME), '') IS NOT NULL
+        `;
+        return (await snowflakeService.execute<{ LF_USERNAME: string }>(query, [accountId])).rows.map((row) => row.LF_USERNAME);
+      }
     },
     isStringList
   );
