@@ -3184,6 +3184,44 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect(display[0]).not.toMatch(/Aug 27/);
     });
 
+    it("holds the Google copy to the reviewer's hard-fail rules before fitting it (#6995)", () => {
+      const copy: Record<string, unknown> = {
+        google_search: { headlines: ['KubeCon — Register Now', 'Early Bird Ends Soon', 'Two Days in Amsterdam', 'Learn From Maintainers'] },
+        google_display: { business_name: 'The Linux Foundation' },
+      };
+
+      truncateAdCopy(copy, { name: 'KubeCon + CloudNativeCon Europe 2027', dates: 'March 15–18, 2027', city: 'Barcelona', countryCode: 'ES' });
+
+      expect((copy['google_search'] as { headlines: string[] }).headlines).toEqual(['KubeCon, Register Now', 'Learn From Maintainers']);
+      expect((copy['google_display'] as { business_name: string }).business_name).toBe('');
+    });
+
+    it('holds a Search headline the date repair leaves behind to the rules again (#6995)', () => {
+      const copy: Record<string, unknown> = { google_search: { headlines: ['Register Aug 27 Early', 'Cloud Native in Japan', 'Learn From Maintainers'] } };
+
+      truncateAdCopy(copy, { name: 'KubeCon + CloudNativeCon Japan 2026', dates: 'August 25–26, 2026', city: 'Yokohama', countryCode: 'JP' });
+
+      expect((copy['google_search'] as { headlines: string[] }).headlines).toEqual(['Cloud Native in Japan', 'Learn From Maintainers']);
+    });
+
+    it('repairs the punctuation of an event name the Demand Gen check adds (#6995)', () => {
+      const copy: Record<string, unknown> = { demand_gen: { headlines: ['Cloud Native in Japan', 'Learn From Maintainers'] } };
+
+      truncateAdCopy(copy, { name: 'OSS Japan — Tokyo', dates: 'December 8–9, 2026', city: 'Tokyo', countryCode: 'JP' });
+
+      const headlines = (copy['demand_gen'] as { headlines: string[] }).headlines;
+      expect(headlines).toContain('OSS Japan, Tokyo');
+      expect(headlines.join(' ')).not.toMatch(/—/);
+    });
+
+    it('leaves a course brief to its own copy rules, so a bundle discount stays (#6995)', () => {
+      const copy: Record<string, unknown> = { google_search: { headlines: ['Save 20% on Bundles', 'Learn Kubernetes Online', 'Get Certified'] } };
+
+      truncateAdCopy(copy, undefined, 'education');
+
+      expect((copy['google_search'] as { headlines: string[] }).headlines).toEqual(['Save 20% on Bundles', 'Learn Kubernetes Online', 'Get Certified']);
+    });
+
     it("checks the Google copy against the event's name and dates when it has them (#6679 B3, B10)", () => {
       const copy: Record<string, unknown> = {
         google_search: { headlines: ['Register for KubeCon Japan', 'Meet Kubernetes Experts Aug 27', 'Cloud native in Japan', 'Learn from maintainers'] },

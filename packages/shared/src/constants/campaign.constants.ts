@@ -7853,6 +7853,128 @@ function demandGenFieldCount(control: string, bound: 'min' | 'max'): number {
 }
 
 /**
+ * Early bird, discount, urgency and scarcity framing, which LF event copy never uses (#6995, the paid-media reviewer's
+ * ad copy rules, review item A6). Taken as they stand from LF Ads' own checker; case-insensitive.
+ */
+export const GOOGLE_COPY_URGENCY_PATTERNS: readonly RegExp[] = [
+  /\bearly[\s-]?bird\b/i,
+  /\bearly[\s-]?rate\b/i,
+  /\bregister\s+early\b/i,
+  /\bsave\s+(?:\$|\d|up\s+to)/i,
+  /\b\d{1,2}%\s*off\b/i,
+  /\bdiscount(?:ed|s)?\b/i,
+  /\bprices?\s+(?:go|goes|going)\s+up\b/i,
+  /\brates?\s+increase[sd]?\b/i,
+  /\blast\s+chance\b/i,
+  /\bfinal\s+(?:days?|hours?|call)\b/i,
+  /\bbefore\s+(?:it|they|seats?|spots?)\s+(?:fills?|sells?|runs?)\b/i,
+  /\b(?:seats?|spots?)\s+(?:are\s+)?(?:filling|limited|running\s+out)\b/i,
+  /\bwhile\s+(?:seats?|spots?|supplies)\s+last\b/i,
+  /\bdeadline\s+(?:approaching|nears?|is\s+near)\b/i,
+];
+
+/**
+ * Quantifiers before a 20xx that make it a count, not a year (#6995): "Over 2025 attendees", "Nearly 2030 sessions".
+ * Matched against the text before the number, so it ends at the number. "Join", "meet" and "with" are not cues: "Join
+ * 2026 KubeCon" names an edition.
+ */
+export const GOOGLE_COPY_COUNT_CUE_BEFORE = /(?<![\p{L}\p{N}])(?:over|more\s+than|nearly|almost|about|around|up\s+to)\s+$/iu;
+
+/**
+ * People or things counted after a 20xx, with up to two words between (#6995): "2000 engineers", "2000 Cloud Native
+ * Engineers". Only read as a count when the number is also below {@link GOOGLE_COPY_COUNT_NOUN_BELOW_YEAR}, so "Meet 2026
+ * Speakers" and "KubeCon 2016 Speakers" stay edition years. Matched against the text after the number.
+ */
+export const GOOGLE_COPY_COUNT_NOUN_AFTER =
+  /^(?:\s+[\p{L}-]+){0,2}?\s+(?:engineers|developers|attendees|people|participants|members|speakers|sessions|talks|contributors|maintainers|companies|organizations|practitioners|leaders|technologists|experts|peers)(?![\p{L}\p{N}])/iu;
+
+/**
+ * A 20xx below this, followed by a counted noun, is a count (#6995). Copy for an LF event never names an edition before
+ * it (LinuxCon began in 2009, KubeCon in 2015), so "2000 engineers" is a headcount and "2016 Speakers" an old edition.
+ */
+export const GOOGLE_COPY_COUNT_NOUN_BELOW_YEAR = 2010;
+
+/**
+ * A CJK or Korean counter after a 20xx that makes it a count, not a year (#6995): "2000人", "2000以上", "2000명". The
+ * year suffix 年 is not one, so "2026年" stays a year. Matched against the text after the number.
+ */
+export const GOOGLE_COPY_COUNT_COUNTER_AFTER = /^\s*(?:人|名|社|件|以上|超|余|万|명|개)/u;
+
+/** Scholarship and financial-aid framing (#6995). A bare "grant" is left out on purpose, as in LF Ads' checker. */
+export const GOOGLE_COPY_SCHOLARSHIP_PATTERNS: readonly RegExp[] = [
+  /\bscholarships?\b/i,
+  /\bfinancial\s+aid\b/i,
+  /\btuition\s+(?:assistance|support|waiver)\b/i,
+  /\bneed[\s-]based\b/i,
+  /\bfee\s+waiver\b/i,
+  /\bfree\s+tuition\b/i,
+  /\bdiversity\s+(?:scholarship|stipend)s?\b/i,
+];
+
+/**
+ * Event names a line may not mention unless they are this event's own (#6995): campaigns are cloned from earlier
+ * editions and their copy carries the old event along. LF Ads' list. A name is this event's own when the event's name
+ * holds it, so "CloudNativeCon" passes in KubeCon + CloudNativeCon copy.
+ */
+export const GOOGLE_COPY_KNOWN_EVENT_NAMES: readonly string[] = [
+  'KubeCon',
+  'CloudNativeCon',
+  'OpenSearchCon',
+  'PyTorch Conference',
+  'AGNTCon',
+  'MCPCon',
+  'MCP Dev Summit',
+  'Open Source Summit',
+  'LF Member Summit',
+  'RISC-V Summit',
+  'Valkey Summit',
+];
+
+/**
+ * Cities of LF events a line may not mention unless the event is held there (#6995): a stale city from an earlier
+ * edition is the miss LF Ads sees most. LF Ads' list, plus the cities of editions the brief generator has been run on
+ * (Barcelona, Berlin, San Jose, Yokohama). Judged only when the event's own city is known.
+ */
+export const GOOGLE_COPY_KNOWN_EVENT_CITIES: readonly string[] = [
+  'Amsterdam',
+  'Atlanta',
+  'Barcelona',
+  'Bengaluru',
+  'Berlin',
+  'Chicago',
+  'Copenhagen',
+  'Hyderabad',
+  'London',
+  'Mumbai',
+  'Paris',
+  'Salt Lake City',
+  'San Jose',
+  'Seattle',
+  'Seoul',
+  'Singapore',
+  'Tokyo',
+  'Toronto',
+  'Vancouver',
+  'Yokohama',
+];
+
+/**
+ * The events a project presents, by a word their name holds (#6995). Their copy names the project, never the Linux
+ * Foundation ("Linux Foundation" may sit in keyword lists, not in copy). An event not listed here is not checked, so
+ * the check never flags an event whose presenter it does not know.
+ */
+export const GOOGLE_COPY_PROJECT_EVENT_NAMES: readonly string[] = [
+  'KubeCon',
+  'CloudNativeCon',
+  'OpenSearchCon',
+  'PyTorch',
+  'AGNTCon',
+  'MCPCon',
+  'MCP Dev Summit',
+  'RISC-V',
+];
+
+/**
  * The comparison shapes that mark a generated EVENT keyword as competitor intent (#5383): "KubeCon
  * alternative", "alternatives to KubeCon", "ArgoCon vs KubeCon", "competitor", "instead of". Someone
  * searching them is shopping away from an event, and for a Linux Foundation event the event named is

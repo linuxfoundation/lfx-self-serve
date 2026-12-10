@@ -57,6 +57,7 @@ import {
   googleShortDescriptionCut,
   parseGoogleEventDayRange,
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
+import { holdGoogleLinesToCopyRules } from '@lfx-one/shared/utils/campaign-google-copy-rules.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
 import { checkSocialAdVariants } from '@lfx-one/shared/utils/campaign-social-copy-check.utils';
 import {
@@ -685,6 +686,18 @@ GOOGLE COPY RULES:
 - Any date in the copy must be one of the event's own dates; a line naming another day is removed.
 - Google counts Chinese, Japanese, Korean and full-width characters as 2 toward every limit.`;
 
+/**
+ * LF's ad copy rules for event campaigns (#6995, the paid-media reviewer's doc, A6), sent with the Google copy rules for
+ * an event brief only: a course's copy may offer a bundle discount, which these forbid.
+ */
+const COPY_GOOGLE_EVENT_RULES_SECTION = `
+- Never mention early bird, discounts, savings, price increases, deadlines, limited seats, last chance or registering early.
+- Never mention scholarships, financial aid or fee waivers.
+- Never mention any other event, city or year: only this event's own name, city and year.
+- Never use em dashes or pipe characters.
+- Name only the organization presenting the event, spelled out where it fits. Never mention the Linux Foundation unless it presents the event.
+- A line with early bird or urgency wording, scholarships, another event, city or year, or the Linux Foundation where it does not present the event is removed. Em dashes and pipes are replaced with commas.`;
+
 const COPY_LINKEDIN_SECTION = `
 LINKEDIN SPONSORED CONTENT (key: "linkedin_sponsored"):
 - variants: array of 2-4 ad variations, each containing:
@@ -768,6 +781,7 @@ function buildCopySystemPrompt(platforms: string[], programType: CampaignProgram
   if (includeDemandGen) prompt += COPY_GOOGLE_DEMAND_GEN_SECTION;
   if (includeGoogle) prompt += copyGoogleTargetingSection(googleBriefTargetingKey(googleTypes));
   if (includeGoogle) prompt += COPY_GOOGLE_RULES_SECTION;
+  if (includeGoogle && programType !== 'education') prompt += COPY_GOOGLE_EVENT_RULES_SECTION;
   if (includeLinkedIn) prompt += COPY_LINKEDIN_SECTION;
   if (includeReddit) prompt += COPY_REDDIT_SECTION;
   if (includeMeta) prompt += COPY_META_SECTION;
@@ -2157,7 +2171,7 @@ export class CampaignProxyService {
           const structured = JSON.parse(text) as Record<string, unknown>;
 
           withoutUnplannedGoogleCopy(structured, googleTypes);
-          truncateAdCopy(structured, eventDetails ? googleBriefEventFacts(eventDetails) : undefined);
+          truncateAdCopy(structured, eventDetails ? googleBriefEventFacts(eventDetails) : undefined, body.programType);
           // An event's countries stay in its region (#6861, B4); a course's stay global, as its LinkedIn strategy's do.
           // Without the event's details (this route's own refine mode skips extraction) the host is unknown, and the
           // filter would drop India from an India-hosted brief, so the model's countries are left as they are.
@@ -2432,7 +2446,7 @@ export class CampaignProxyService {
           const text = stripJsonFences(fullCopy);
           const structured = JSON.parse(text) as Record<string, unknown>;
           withoutUnplannedGoogleCopy(structured, googleTypes);
-          truncateAdCopy(structured, body.eventDetails ? googleBriefEventFacts(body.eventDetails) : undefined);
+          truncateAdCopy(structured, body.eventDetails ? googleBriefEventFacts(body.eventDetails) : undefined, body.programType);
           if (body.programType !== 'education' && body.eventDetails) {
             holdSocialBriefGeosToVenueRegion(structured, googleBriefEventFacts(body.eventDetails).countryCode);
           }
@@ -3124,8 +3138,12 @@ function normalizeBudgetSplit(searchBudgetPct: number, campaignTypes: string[]):
  * is taken out where dropping would leave fewer lines than Google needs (B10). Demand Gen headlines
  * lose any that are only a place and a date, gain the event's name when none carries it, and are
  * filled from the Search headlines that pass (B3, {@link checkDemandGenHeadlines}).
+ *
+ * Before any of that, an event brief's Google copy is held to the reviewer's hard-fail rules (#6995, A6,
+ * {@link holdGoogleLinesToCopyRules}): a line that breaks one is dropped, whatever that leaves. A course brief is not
+ * (`programType` 'education'): its copy may offer a bundle discount.
  */
-export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBriefEventFacts): void {
+export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBriefEventFacts, programType?: CampaignProgramType): void {
   const googleWidth = (char: string): number => googleAdsTextWeight(char);
   const days = parseGoogleEventDayRange(event?.dates);
   // Fitted, then checked against the event's dates and chosen so each ad keeps its minimum, in one pass (B2, B10, #6794).
@@ -3160,6 +3178,23 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
       keys.map((key) => source?.[key]).filter((found): found is Record<string, unknown> => found !== null && typeof found === 'object' && !Array.isArray(found))
     );
 
+  // The paid-media reviewer's hard-fail rules run first (#6995, A6), so a line that breaks one is never fitted or
+  // counted toward an ad's minimum: urgency or scholarship framing, another event's name, city or year, the Linux
+  // Foundation in a project's event copy. Em dashes, bars and pipes become commas.
+  // Event briefs only: a course's copy may offer a bundle discount.
+  const eventRules = programType !== 'education';
+  const facts = event ?? {};
+  const holdToCopyRules = (copy: Record<string, unknown>): void => {
+    for (const key of ['headlines', 'descriptions']) {
+      if (Array.isArray(copy[key])) copy[key] = holdGoogleLinesToCopyRules(copy[key] as unknown[], facts);
+    }
+    if (typeof copy['business_name'] === 'string') {
+      const [kept] = holdGoogleLinesToCopyRules([copy['business_name']], facts);
+      copy['business_name'] = typeof kept === 'string' ? kept : '';
+    }
+  };
+  for (const copy of eventRules ? all('google_search', 'google_display', 'demand_gen') : []) holdToCopyRules(copy);
+
   const widths = GENERATED_GOOGLE_COPY_WIDTHS;
   for (const gs of all('google_search')) {
     normalizeGoogleBriefTargetingFields(gs, event?.countryCode);
@@ -3187,6 +3222,22 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
     }
   }
   ensureShortGoogleDescription(pick('google_search'), pick('google_display', 'demand_gen'));
+
+  // The date repair and the Demand Gen check change lines after the first pass: the date repair can leave
+  // "Register Early" behind, and the check can add an event name with an em dash. So every Google line is held to the
+  // rules once more, and the headlines fitted again, since a comma can be wider than the em dash it replaces. No later step
+  // adds text to a description, so their sentence-aware fit stands (#6995).
+  if (eventRules) {
+    for (const gs of all('google_search')) {
+      holdToCopyRules(gs);
+      if (Array.isArray(gs['headlines'])) gs['headlines'] = fitLines(gs['headlines'], widths.searchHeadline, googleWidth);
+    }
+    for (const gd of all('google_display', 'demand_gen')) {
+      holdToCopyRules(gd);
+      if (Array.isArray(gd['headlines'])) gd['headlines'] = fitLines(gd['headlines'], widths.demandGenHeadline, googleWidth);
+      fitField(gd, 'business_name', widths.businessName, googleWidth);
+    }
+  }
 
   // The same sentence, date and event-name checks for the other platforms' variants (#6860).
   const checkVariants = (copy: Record<string, unknown>, fields: SocialAdCopyField[]): void => {
