@@ -1,0 +1,122 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, computed, DestroyRef, inject, input, Signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { CardComponent } from '@components/card/card.component';
+import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
+import { InputTextComponent } from '@components/input-text/input-text.component';
+import { SelectComponent } from '@components/select/select.component';
+import { TableComponent } from '@components/table/table.component';
+import { FORMATION_COMPANY_SOURCE_LABELS, FORMATION_COMPANY_SOURCES } from '@lfx-one/shared/constants';
+import type { FormationCompaniesResponse, FormationCompanyRow } from '@lfx-one/shared/interfaces';
+import { buildFormationCompaniesCsvRows, countFormationCompanies, downloadCsv, normalizeCompanyName } from '@lfx-one/shared/utils';
+import { FormationService } from '@services/formation.service';
+import { SkeletonModule } from 'primeng/skeleton';
+import { catchError, debounceTime, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
+
+type CompaniesState = { status: 'loading' } | { status: 'hidden' } | { status: 'error' } | { status: 'ready'; data: FormationCompaniesResponse };
+
+const FILTER_ALL = 'all';
+
+/**
+ * "Companies involved in this project" (#5477): one row per company found in the project's committees, last past meetings
+ * and mailing lists. Read-only: every value comes from data, nothing here is ticked or edited by hand. The BFF answers 403 to
+ * anyone outside the formation team; this section then renders nothing at all.
+ */
+@Component({
+  selector: 'lfx-formation-companies-section',
+  imports: [ReactiveFormsModule, CardComponent, EmptyStateComponent, InputTextComponent, SelectComponent, TableComponent, SkeletonModule],
+  templateUrl: './formation-companies-section.component.html',
+})
+export class FormationCompaniesSectionComponent {
+  private readonly formationService = inject(FormationService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  public readonly projectUid = input.required<string>();
+
+  protected readonly sourceLabels = FORMATION_COMPANY_SOURCE_LABELS;
+  protected readonly filterForm = new FormGroup({
+    search: new FormControl<string>('', { nonNullable: true }),
+    foundIn: new FormControl<string>(FILTER_ALL, { nonNullable: true }),
+    membership: new FormControl<string>(FILTER_ALL, { nonNullable: true }),
+  });
+  protected readonly foundInOptions = [
+    { label: 'All sources', value: FILTER_ALL },
+    ...FORMATION_COMPANY_SOURCES.map((source) => ({ label: FORMATION_COMPANY_SOURCE_LABELS[source], value: source })),
+  ];
+  protected readonly membershipOptions = [
+    { label: 'All companies', value: FILTER_ALL },
+    { label: 'LF members', value: 'member' },
+  ];
+
+  private readonly state: Signal<CompaniesState> = toSignal(
+    toObservable(this.projectUid).pipe(
+      distinctUntilChanged(),
+      switchMap((uid) =>
+        this.formationService.getFormationCompanies(uid).pipe(
+          map((data): CompaniesState => ({ status: 'ready', data })),
+          startWith<CompaniesState>({ status: 'loading' }),
+          catchError((error: unknown) =>
+            of<CompaniesState>(error instanceof HttpErrorResponse && error.status === 403 ? { status: 'hidden' } : { status: 'error' })
+          )
+        )
+      )
+    ),
+    { initialValue: { status: 'loading' } satisfies CompaniesState }
+  ) as Signal<CompaniesState>;
+
+  private readonly filters = toSignal(
+    this.filterForm.valueChanges.pipe(debounceTime(150), takeUntilDestroyed(this.destroyRef), startWith(this.filterForm.getRawValue())),
+    { initialValue: this.filterForm.getRawValue() }
+  );
+
+  protected readonly hidden = computed(() => this.state().status === 'hidden');
+  protected readonly loading = computed(() => this.state().status === 'loading');
+  protected readonly failed = computed(() => this.state().status === 'error');
+  private readonly data = computed(() => {
+    const state = this.state();
+    return state.status === 'ready' ? state.data : null;
+  });
+
+  protected readonly allRows = computed<FormationCompanyRow[]>(() => this.data()?.rows ?? []);
+  protected readonly meetingsWindow = computed(() => this.data()?.meetings_window ?? 0);
+  /** The cards count every company on the project; the table below them narrows by search and filters. */
+  protected readonly counts = computed(() => this.data()?.counts ?? countFormationCompanies([]));
+  protected readonly isFiltered = computed(() => {
+    const { search, foundIn, membership } = this.filters();
+    return !!search?.trim() || foundIn !== FILTER_ALL || membership !== FILTER_ALL;
+  });
+  protected readonly rows = computed<FormationCompanyRow[]>(() => {
+    const { search, foundIn, membership } = this.filters();
+    const needle = normalizeCompanyName(search);
+    return this.allRows().filter(
+      (row) =>
+        (!needle || normalizeCompanyName(row.name).includes(needle)) &&
+        (foundIn === FILTER_ALL || row.found_in.some((source) => source === foundIn)) &&
+        (membership === FILTER_ALL || row.lf_membership === membership)
+    );
+  });
+
+  protected readonly cards = computed(() => [
+    { key: 'companies', label: 'Companies involved', value: this.counts().companies },
+    { key: 'mailing-list', label: 'On the mailing list', value: this.counts().on_mailing_list },
+    { key: 'meetings', label: 'Attending meetings', value: this.counts().attending_meetings },
+    { key: 'members', label: 'LF members', value: this.counts().lf_members },
+  ]);
+
+  protected foundInLabel(row: FormationCompanyRow): string {
+    return row.found_in.map((source) => FORMATION_COMPANY_SOURCE_LABELS[source]).join(' · ');
+  }
+
+  protected resetFilters(): void {
+    this.filterForm.reset({ search: '', foundIn: FILTER_ALL, membership: FILTER_ALL });
+  }
+
+  /** Downloads the rows currently shown (every page). `downloadCsv` is browser-only and a no-op on the server. */
+  protected exportCsv(): void {
+    downloadCsv('formation-companies.csv', buildFormationCompaniesCsvRows(this.rows(), FORMATION_COMPANY_SOURCE_LABELS, this.meetingsWindow()));
+  }
+}

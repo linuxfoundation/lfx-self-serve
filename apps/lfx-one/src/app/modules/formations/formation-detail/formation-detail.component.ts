@@ -13,6 +13,7 @@ import { isPostFormationStage } from '@lfx-one/shared/utils';
 import { SkeletonModule } from 'primeng/skeleton';
 import { BehaviorSubject, catchError, combineLatest, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
 
+import { FormationCompaniesSectionComponent } from '../components/formation-companies-section/formation-companies-section.component';
 import { FormationCardComponent } from '../../dashboards/components/formation-card/formation-card.component';
 import { FormationChecklistSectionComponent } from '../../dashboards/components/formation-checklist-section/formation-checklist-section.component';
 import { FormationPeopleCardComponent } from '../../dashboards/components/formation-people-card/formation-people-card.component';
@@ -27,7 +28,15 @@ import { FormationPeopleCardComponent } from '../../dashboards/components/format
  */
 @Component({
   selector: 'lfx-formation-detail',
-  imports: [RouterLink, SkeletonModule, EmptyStateComponent, FormationCardComponent, FormationChecklistSectionComponent, FormationPeopleCardComponent],
+  imports: [
+    RouterLink,
+    SkeletonModule,
+    EmptyStateComponent,
+    FormationCompaniesSectionComponent,
+    FormationCardComponent,
+    FormationChecklistSectionComponent,
+    FormationPeopleCardComponent,
+  ],
   templateUrl: './formation-detail.component.html',
   styleUrl: './formation-detail.component.scss',
 })

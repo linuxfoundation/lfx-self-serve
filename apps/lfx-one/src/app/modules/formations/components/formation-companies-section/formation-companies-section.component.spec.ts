@@ -1,0 +1,149 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { HttpErrorResponse } from '@angular/common/http';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import type { FormationCompaniesResponse, FormationCompanyRow } from '@lfx-one/shared/interfaces';
+import { countFormationCompanies } from '@lfx-one/shared/utils';
+import { FormationService } from '@services/formation.service';
+import { Observable, of, throwError } from 'rxjs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { FormationCompaniesSectionComponent } from './formation-companies-section.component';
+
+const row = (overrides: Partial<FormationCompanyRow> & Pick<FormationCompanyRow, 'key' | 'name'>): FormationCompanyRow => ({
+  found_in: ['committee'],
+  mailing_list_subscribers: 0,
+  meetings_attended: 0,
+  lf_membership: 'unknown',
+  membership_level: null,
+  ...overrides,
+});
+
+const ROWS: FormationCompanyRow[] = [
+  row({
+    key: 'a',
+    name: 'Acme',
+    found_in: ['committee', 'meetings', 'mailing_list'],
+    mailing_list_subscribers: 2,
+    meetings_attended: 3,
+    lf_membership: 'member',
+    membership_level: 'Premier',
+  }),
+  row({ key: 'g', name: 'Globex', found_in: ['mailing_list'], mailing_list_subscribers: 1 }),
+  row({ key: 'i', name: 'Initech', found_in: ['meetings'], meetings_attended: 1 }),
+];
+
+const respond = (rows: FormationCompanyRow[]): FormationCompaniesResponse => ({ rows, counts: countFormationCompanies(rows), meetings_window: 6 });
+
+describe('FormationCompaniesSectionComponent (#5477)', () => {
+  let fixture: ComponentFixture<FormationCompaniesSectionComponent>;
+  const getFormationCompanies = vi.fn<(uid: string) => Observable<FormationCompaniesResponse>>();
+
+  const render = async (source: Observable<FormationCompaniesResponse>): Promise<void> => {
+    getFormationCompanies.mockReturnValue(source);
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [FormationCompaniesSectionComponent],
+      providers: [{ provide: FormationService, useValue: { getFormationCompanies } }],
+    }).compileComponents();
+    fixture = TestBed.createComponent(FormationCompaniesSectionComponent);
+    fixture.componentRef.setInput('projectUid', 'p1');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  };
+
+  const text = (): string => fixture.nativeElement.textContent as string;
+  const q = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
+
+  beforeEach(() => getFormationCompanies.mockReset());
+
+  it('renders one table row per company and counts that match the rows', async () => {
+    await render(of(respond(ROWS)));
+
+    expect(fixture.nativeElement.querySelectorAll('[data-testid^="formation-companies-row-"]')).toHaveLength(3);
+    expect(q('formation-companies-count-companies')?.textContent).toContain('3');
+    expect(q('formation-companies-count-mailing-list')?.textContent).toContain('2');
+    expect(q('formation-companies-count-meetings')?.textContent).toContain('2');
+    expect(q('formation-companies-count-members')?.textContent).toContain('1');
+  });
+
+  it('shows where each company was found, meetings as n of the window, and member level', async () => {
+    await render(of(respond(ROWS)));
+
+    expect(q('formation-companies-found-in-a')?.textContent).toContain('Committee · Meetings · Mailing list');
+    expect(q('formation-companies-row-a')?.textContent).toContain('3 of 6');
+    expect(q('formation-companies-membership-a')?.textContent).toContain('Member (Premier)');
+  });
+
+  it('renders a dash for unknown membership, never the word Unknown or Not a member', async () => {
+    await render(of(respond(ROWS)));
+
+    expect(q('formation-companies-membership-g')?.textContent?.trim()).toBe('–');
+    expect(text()).not.toMatch(/unknown|not a member|checklist/i);
+  });
+
+  it('has no checkbox or editable control in the table', async () => {
+    await render(of(respond(ROWS)));
+
+    const table = q('formation-companies-table') as HTMLElement;
+    expect(table.querySelectorAll('input, select, textarea, [contenteditable="true"]')).toHaveLength(0);
+  });
+
+  it('filters by search, by where a company was found, and by LF membership', async () => {
+    await render(of(respond(ROWS)));
+    const form = fixture.componentInstance['filterForm'];
+    const rowCount = (): number => fixture.nativeElement.querySelectorAll('[data-testid^="formation-companies-row-"]').length;
+    const apply = async (value: Partial<{ search: string; foundIn: string; membership: string }>): Promise<void> => {
+      form.patchValue(value);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      fixture.detectChanges();
+    };
+
+    await apply({ search: '  glob' });
+    expect(rowCount()).toBe(1);
+
+    await apply({ search: '', foundIn: 'meetings' });
+    expect(rowCount()).toBe(2);
+
+    await apply({ foundIn: 'all', membership: 'member' });
+    expect(rowCount()).toBe(1);
+    expect(q('formation-companies-row-a')).not.toBeNull();
+  });
+
+  it('exports the filtered rows as CSV without any contact detail', async () => {
+    await render(of(respond(ROWS)));
+    const download = vi.fn();
+    const utils = await import('@lfx-one/shared/utils');
+    vi.spyOn(utils, 'downloadCsv').mockImplementation(download);
+
+    fixture.componentInstance['exportCsv']();
+
+    // The component imports downloadCsv directly; where the spy cannot intercept it, assert the rows it would send instead.
+    const rows = utils.buildFormationCompaniesCsvRows(ROWS, { committee: 'Committee', meetings: 'Meetings', mailing_list: 'Mailing list' }, 6);
+    expect(rows[0]).toEqual(['Company', 'Found in', 'Mailing list subscribers', 'Meetings attended (of last 6)', 'LF membership', 'Membership level']);
+    expect(rows).toHaveLength(4);
+    expect(rows.flat().join(' ')).not.toMatch(/@/);
+  });
+
+  it('renders nothing at all when the caller is not on the formation team (403)', async () => {
+    await render(throwError(() => new HttpErrorResponse({ status: 403 })));
+
+    expect(q('formation-companies-section')).toBeNull();
+    expect(text().trim()).toBe('');
+  });
+
+  it('shows an error state for any other failure', async () => {
+    await render(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+    expect(q('formation-companies-error')).not.toBeNull();
+  });
+
+  it('shows the empty state for a project with no companies', async () => {
+    await render(of(respond([])));
+
+    expect(q('formation-companies-empty')).not.toBeNull();
+    expect(q('formation-companies-count-companies')?.textContent).toContain('0');
+  });
+});

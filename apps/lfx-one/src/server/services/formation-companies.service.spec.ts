@@ -1,0 +1,229 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import '@angular/compiler';
+
+import { FORMATION_TEAM_REQUIRED_CODE } from '@lfx-one/shared/constants';
+import type { Request } from 'express';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const checkSingleAccess = vi.fn();
+const getCommittees = vi.fn();
+const getCommitteeMembers = vi.fn();
+const fetchAllQueryResources = vi.fn();
+const getListMembers = vi.fn();
+const getMeetings = vi.fn();
+const getPastMeetingParticipants = vi.fn();
+const getOrgLensAccountContext = vi.fn();
+
+vi.mock('./access-check.service', () => ({
+  AccessCheckService: class {
+    public checkSingleAccess = (...args: unknown[]) => checkSingleAccess(...args);
+  },
+}));
+vi.mock('./committee.service', () => ({
+  CommitteeService: class {
+    public getCommittees = (...args: unknown[]) => getCommittees(...args);
+    public getCommitteeMembers = (...args: unknown[]) => getCommitteeMembers(...args);
+  },
+}));
+vi.mock('./mailing-list.service', () => ({
+  MailingListService: class {
+    public getMembers = (...args: unknown[]) => getListMembers(...args);
+  },
+}));
+vi.mock('./meeting.service', () => ({
+  MeetingService: class {
+    public getMeetings = (...args: unknown[]) => getMeetings(...args);
+    public getPastMeetingParticipants = (...args: unknown[]) => getPastMeetingParticipants(...args);
+  },
+}));
+vi.mock('./organization.service', () => ({
+  OrganizationService: class {
+    public getOrgLensAccountContext = (...args: unknown[]) => getOrgLensAccountContext(...args);
+  },
+}));
+vi.mock('./microservice-proxy.service', () => ({ MicroserviceProxyService: class {} }));
+vi.mock('../helpers/query-service.helper', () => ({ fetchAllQueryResources: (...args: unknown[]) => fetchAllQueryResources(...args) }));
+vi.mock('./logger.service', () => ({
+  logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
+}));
+
+const { FormationCompaniesService } = await import('./formation-companies.service');
+const { logger } = await import('./logger.service');
+
+const req = { path: '/api/formations/p1/companies' } as Request;
+
+function meeting(id: string, start: string) {
+  return { id, meeting_and_occurrence_id: id, scheduled_start_time: start };
+}
+
+function setUpstream(opts: {
+  committeeMembers?: { organization?: { name: string; id?: string } }[];
+  listMembers?: { organization?: string }[];
+  meetings?: ReturnType<typeof meeting>[];
+  participants?: Record<string, { org_name?: string; is_attended: boolean; org_is_member?: boolean }[]>;
+  accounts?: { accountId: string; isMember: boolean; membershipTierDisplayName: string | null }[];
+}): void {
+  getCommittees.mockResolvedValue(opts.committeeMembers ? [{ uid: 'c1' }] : []);
+  getCommitteeMembers.mockResolvedValue(opts.committeeMembers ?? []);
+  fetchAllQueryResources.mockResolvedValue(opts.listMembers ? [{ uid: 'l1' }] : []);
+  getListMembers.mockResolvedValue(opts.listMembers ?? []);
+  getMeetings.mockResolvedValue({ data: opts.meetings ?? [], page_token: undefined });
+  getPastMeetingParticipants.mockImplementation(async (_req: unknown, id: string) => opts.participants?.[id] ?? []);
+  getOrgLensAccountContext.mockResolvedValue(opts.accounts ?? []);
+}
+
+describe('FormationCompaniesService', () => {
+  const service = new FormationCompaniesService();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    checkSingleAccess.mockResolvedValue(true);
+    setUpstream({});
+  });
+
+  it('rejects a caller outside the formation team with 403 and makes no upstream read', async () => {
+    checkSingleAccess.mockResolvedValue(false);
+
+    await expect(service.getCompanies(req, 'p1')).rejects.toMatchObject({ code: FORMATION_TEAM_REQUIRED_CODE });
+
+    expect(getCommittees).not.toHaveBeenCalled();
+    expect(fetchAllQueryResources).not.toHaveBeenCalled();
+    expect(getMeetings).not.toHaveBeenCalled();
+    expect(getOrgLensAccountContext).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the access check itself reports no membership', async () => {
+    checkSingleAccess.mockResolvedValue(false);
+    await expect(service.getCompanies(req, 'p1')).rejects.toBeDefined();
+  });
+
+  it('returns one row per company across the three sources with every source listed', async () => {
+    setUpstream({
+      committeeMembers: [{ organization: { name: 'Acme Corp', id: 'acct-1' } }],
+      listMembers: [{ organization: 'acme corp ' }, { organization: 'ACME, Inc.' }],
+      meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
+      participants: { m1: [{ org_name: 'Acme Corp', is_attended: true }] },
+    });
+
+    const result = await service.getCompanies(req, 'p1');
+
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({
+      name: 'Acme Corp',
+      found_in: ['committee', 'meetings', 'mailing_list'],
+      mailing_list_subscribers: 2,
+      meetings_attended: 1,
+    });
+  });
+
+  it('keeps a name that differs beyond punctuation and legal suffixes as its own row', async () => {
+    setUpstream({
+      committeeMembers: [{ organization: { name: 'Acme Corp', id: 'acct-1' } }],
+      listMembers: [{ organization: 'Acme Technologies' }],
+    });
+
+    const result = await service.getCompanies(req, 'p1');
+
+    expect(result.rows.map((row) => row.name).sort()).toEqual(['Acme Corp', 'Acme Technologies']);
+  });
+
+  it('keeps counts consistent with the rows', async () => {
+    setUpstream({
+      committeeMembers: [{ organization: { name: 'Acme', id: 'acct-1' } }, { organization: { name: 'Globex' } }],
+      listMembers: [{ organization: 'Initech' }],
+      meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
+      participants: {
+        m1: [
+          { org_name: 'Globex', is_attended: true },
+          { org_name: 'Hooli', is_attended: false },
+        ],
+      },
+      accounts: [{ accountId: 'acct-1', isMember: true, membershipTierDisplayName: 'Premier' }],
+    });
+
+    const { rows, counts } = await service.getCompanies(req, 'p1');
+
+    expect(counts).toEqual({
+      companies: rows.length,
+      on_mailing_list: rows.filter((row) => row.mailing_list_subscribers > 0).length,
+      attending_meetings: rows.filter((row) => row.meetings_attended > 0).length,
+      lf_members: rows.filter((row) => row.lf_membership === 'member').length,
+    });
+    expect(counts).toEqual({ companies: 3, on_mailing_list: 1, attending_meetings: 1, lf_members: 1 });
+    expect(rows.find((row) => row.name === 'Hooli')).toBeUndefined();
+  });
+
+  it('maps membership to member with a level, and everything else to unknown', async () => {
+    setUpstream({
+      committeeMembers: [{ organization: { name: 'Acme', id: 'acct-1' } }, { organization: { name: 'Globex', id: 'acct-2' } }],
+      accounts: [
+        { accountId: 'acct-1', isMember: true, membershipTierDisplayName: 'Premier' },
+        { accountId: 'acct-2', isMember: false, membershipTierDisplayName: null },
+      ],
+    });
+
+    const { rows } = await service.getCompanies(req, 'p1');
+
+    expect(rows.find((row) => row.name === 'Acme')).toMatchObject({ lf_membership: 'member', membership_level: 'Premier' });
+    expect(rows.find((row) => row.name === 'Globex')).toMatchObject({ lf_membership: 'unknown', membership_level: null });
+  });
+
+  it('leaves membership unknown when the warehouse read fails, without failing the list', async () => {
+    setUpstream({ committeeMembers: [{ organization: { name: 'Acme', id: 'acct-1' } }] });
+    getOrgLensAccountContext.mockRejectedValue(new Error('warehouse down'));
+
+    const { rows } = await service.getCompanies(req, 'p1');
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].lf_membership).toBe('unknown');
+    expect(logger.warning).toHaveBeenCalled();
+  });
+
+  it('counts a company once per meeting it attended, over only the last six meetings', async () => {
+    const meetings = Array.from({ length: 8 }, (_, index) => meeting(`m${index}`, `2026-0${index + 1}-01T00:00:00Z`));
+    const participants = Object.fromEntries(
+      meetings.map((m) => [
+        m.id,
+        [
+          { org_name: 'Acme', is_attended: true },
+          { org_name: 'Acme', is_attended: true },
+        ],
+      ])
+    );
+    setUpstream({ meetings, participants });
+
+    const { rows, meetings_window } = await service.getCompanies(req, 'p1');
+
+    expect(meetings_window).toBe(6);
+    expect(rows[0].meetings_attended).toBe(6);
+    expect(getPastMeetingParticipants).toHaveBeenCalledTimes(6);
+    expect(getPastMeetingParticipants).not.toHaveBeenCalledWith(req, 'm0', true);
+  });
+
+  it('reads participants once per meeting, never per company', async () => {
+    setUpstream({
+      meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
+      participants: { m1: ['A', 'B', 'C', 'D'].map((orgName) => ({ org_name: orgName, is_attended: true })) },
+    });
+
+    await service.getCompanies(req, 'p1');
+
+    expect(getPastMeetingParticipants).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns names and counts only', async () => {
+    setUpstream({ committeeMembers: [{ organization: { name: 'Acme' } }] });
+    const { rows } = await service.getCompanies(req, 'p1');
+    expect(Object.keys(rows[0]).sort()).toEqual([
+      'found_in',
+      'key',
+      'lf_membership',
+      'mailing_list_subscribers',
+      'meetings_attended',
+      'membership_level',
+      'name',
+    ]);
+  });
+});

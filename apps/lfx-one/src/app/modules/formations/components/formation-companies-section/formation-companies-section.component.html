@@ -1,0 +1,139 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (!hidden()) {
+  <section class="flex flex-col gap-4" aria-labelledby="formation-companies-heading" data-testid="formation-companies-section">
+    <h2 id="formation-companies-heading" class="font-display font-light text-xl m-0">Companies involved in this project</h2>
+
+    @if (loading()) {
+      <div class="flex flex-col gap-3" data-testid="formation-companies-loading">
+        <p-skeleton width="100%" height="4rem" />
+        <p-skeleton width="100%" height="10rem" />
+      </div>
+    } @else if (failed()) {
+      <div class="py-6 text-center border border-red-200 bg-red-50 rounded-xl text-sm text-red-700" role="alert" data-testid="formation-companies-error">
+        Companies could not be loaded. Try again later.
+      </div>
+    } @else {
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3" data-testid="formation-companies-counts">
+        @for (card of cards(); track card.key) {
+          <div class="flex flex-col gap-1 rounded-xl border border-gray-200 bg-white px-4 py-3" [attr.data-testid]="'formation-companies-count-' + card.key">
+            <span class="text-2xl font-light tabular-nums">{{ card.value }}</span>
+            <span class="text-xs text-gray-500">{{ card.label }}</span>
+          </div>
+        }
+      </div>
+
+      <lfx-card styleClass="[&_.p-card-body]:p-0 [&_.p-card-content]:p-0">
+        <div class="flex flex-col sm:flex-row sm:items-center gap-3 px-5 pt-4">
+          <div class="w-full sm:w-64">
+            <lfx-input-text
+              [form]="filterForm"
+              control="search"
+              placeholder="Search by company"
+              icon="fa-light fa-search"
+              styleClass="w-full"
+              size="small"
+              data-testid="formation-companies-search" />
+          </div>
+          <div class="w-full sm:w-44" aria-label="Filter by where the company was found">
+            <lfx-select
+              [form]="filterForm"
+              control="foundIn"
+              [options]="foundInOptions"
+              styleClass="w-full"
+              size="small"
+              data-testid="formation-companies-found-in-filter" />
+          </div>
+          <div class="w-full sm:w-44" aria-label="Filter by LF membership">
+            <lfx-select
+              [form]="filterForm"
+              control="membership"
+              [options]="membershipOptions"
+              styleClass="w-full"
+              size="small"
+              data-testid="formation-companies-membership-filter" />
+          </div>
+          <button
+            type="button"
+            class="sm:ml-auto flex items-center gap-2 self-start sm:self-auto text-sm font-medium text-blue-600 hover:underline cursor-pointer"
+            [disabled]="rows().length === 0"
+            (click)="exportCsv()"
+            data-testid="formation-companies-export">
+            <i class="fa-light fa-arrow-down-to-line" aria-hidden="true"></i>
+            <span>Export CSV</span>
+          </button>
+        </div>
+
+        <div class="px-5 pt-4 pb-5">
+          @if (rows().length === 0) {
+            @if (isFiltered()) {
+              <lfx-empty-state
+                [withCard]="false"
+                icon="fa-light fa-eyes"
+                title="No results found"
+                subtitle="Try a different search or filter."
+                ctaLabel="Reset filters"
+                ctaIcon="fa-light fa-arrow-rotate-left"
+                (ctaClick)="resetFilters()"
+                data-testid="formation-companies-empty-filtered" />
+            } @else {
+              <lfx-empty-state
+                [withCard]="false"
+                icon="fa-light fa-building"
+                title="No companies found yet"
+                subtitle="Companies appear here when they are found on the project's committees, past meetings or mailing lists."
+                data-testid="formation-companies-empty" />
+            }
+          } @else {
+            <lfx-table
+              [value]="rows()"
+              [paginator]="rows().length > 10"
+              [rows]="10"
+              dataKey="key"
+              tableStyleClass="table-fixed min-w-[44rem]"
+              [ariaLabel]="'Companies involved in this project'"
+              data-testid="formation-companies-table">
+              <ng-template #header>
+                <tr>
+                  <th scope="col" class="w-[30%]">Company</th>
+                  <th scope="col" class="w-[24%]">Found in</th>
+                  <th scope="col" class="w-[16%]">Mailing list</th>
+                  <th scope="col" class="w-[16%]">Meetings</th>
+                  <th scope="col" class="w-[14%]">LF membership</th>
+                </tr>
+              </ng-template>
+              <ng-template #body let-row>
+                <tr [attr.data-testid]="'formation-companies-row-' + row.key">
+                  <td class="text-sm text-gray-900">{{ row.name }}</td>
+                  <td class="text-sm text-gray-700" [attr.data-testid]="'formation-companies-found-in-' + row.key">{{ foundInLabel(row) }}</td>
+                  <td class="text-sm text-gray-700 tabular-nums">
+                    @if (row.mailing_list_subscribers > 0) {
+                      {{ row.mailing_list_subscribers }} {{ row.mailing_list_subscribers === 1 ? 'subscriber' : 'subscribers' }}
+                    } @else {
+                      <span aria-label="None">&ndash;</span>
+                    }
+                  </td>
+                  <td class="text-sm text-gray-700 tabular-nums">
+                    @if (meetingsWindow() > 0) {
+                      {{ row.meetings_attended }} of {{ meetingsWindow() }}
+                    } @else {
+                      <span aria-label="None">&ndash;</span>
+                    }
+                  </td>
+                  <td class="text-sm text-gray-700" [attr.data-testid]="'formation-companies-membership-' + row.key">
+                    @if (row.lf_membership === 'member') {
+                      Member{{ row.membership_level ? ' (' + row.membership_level + ')' : '' }}
+                    } @else {
+                      <span aria-label="Not known">&ndash;</span>
+                    }
+                  </td>
+                </tr>
+              </ng-template>
+            </lfx-table>
+          }
+        </div>
+      </lfx-card>
+    }
+  </section>
+}
