@@ -39,6 +39,8 @@ interface Grants {
 
 /** Mounts the picker for one type over a stubbed tree and writer summary; only the Acme foundation has a child. */
 async function mount(artifactType: string, tree: CreatePickerResultSet, grants: Grants = {}): Promise<ComponentFixture<CreateTargetPickerComponent>> {
+  let zetaFailedOnce = false;
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
   TestBed.configureTestingModule({
     providers: [
       {
@@ -49,7 +51,15 @@ async function mount(artifactType: string, tree: CreatePickerResultSet, grants: 
             return of(type === 'meeting' && grants.meetingTree ? grants.meetingTree : tree);
           },
           search: () => of(EMPTY),
-          getChildren: (_type: string, uid: string) => of(uid === 'f-acme' ? CHILDREN : EMPTY),
+          getChildren: (_type: string, uid: string): Observable<CreatePickerResultSet> => {
+            if (uid === 'f-acme') return of(CHILDREN);
+            // Zeta's first load fails, so its chevron shows until a retry finds no children.
+            if (uid === 'p-zeta' && !zetaFailedOnce) {
+              zetaFailedOnce = true;
+              return throwError(() => new Error('children failed'));
+            }
+            return of(EMPTY);
+          },
         },
       },
       {
@@ -91,6 +101,16 @@ describe('CreateTargetPickerComponent', () => {
     ]);
   });
 
+  it('shows a chevron only on rows whose children loaded and are there, or failed to load', async () => {
+    const root = await render('meeting', TREE);
+    const toggleOf = (uid: string): HTMLElement | null | undefined =>
+      testId(root, `create-target-node-${uid}`)?.parentElement?.querySelector('[data-testid="create-target-toggle"]');
+
+    expect(toggleOf('f-acme')).not.toBeNull();
+    expect(toggleOf('p-zeta')).not.toBeNull();
+    expect(toggleOf('c-tsc')).toBeNull();
+  });
+
   it('labels the field with groups for a type that can target one', async () => {
     expect(testId(await render('vote', TREE), 'create-target-picker')?.textContent).toContain('Select Foundation/Project/Group');
   });
@@ -129,7 +149,6 @@ describe('CreateTargetPickerComponent', () => {
     ['a failed writer summary', { failed: true }],
     ['a tree that failed to load', { treeFails: true }],
   ])('keeps the field, for searching, with an empty tree and %s', async (_case, grants) => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const root = await render('meeting', EMPTY, grants);
 
     expect(testId(root, 'create-target-no-access')).toBeNull();
@@ -196,7 +215,7 @@ describe('CreateTargetPickerComponent', () => {
       root.remove();
     });
 
-    it('moves focus from the chevron to the row when expanding shows the row has no children', async () => {
+    it('moves focus from the chevron to the row when a retried load shows the row has no children', async () => {
       const fixture = await mount('meeting', TREE);
       const root = fixture.nativeElement as HTMLElement;
       document.body.appendChild(root);

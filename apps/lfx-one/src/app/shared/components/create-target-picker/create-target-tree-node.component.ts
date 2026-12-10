@@ -28,6 +28,9 @@ import { Subscription } from 'rxjs';
  * once expanded. Both `project` and `committee` nodes can have children (subprojects +
  * committees under a project; child committees under a committee), so this is a single
  * self-referencing component rather than separate project/committee renderers.
+ *
+ * A row loads its children ahead of any expand, once it scrolls into view, so its chevron shows only when it has some and opening it is
+ * instant. Only rows in view load, which bounds the requests under a foundation with many projects.
  */
 @Component({
   selector: 'lfx-create-target-tree-node',
@@ -41,6 +44,8 @@ export class CreateTargetTreeNodeComponent {
   private readonly pickerService = inject(CreateTargetPickerService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
+  /** Watches for the row scrolling into view, until its children load. */
+  private visibility?: IntersectionObserver;
 
   public readonly node = input.required<CreatePickerNode>();
   public readonly artifactType = input.required<CreatableArtifactType>();
@@ -69,10 +74,20 @@ export class CreateTargetTreeNodeComponent {
   protected readonly isSelected: Signal<boolean> = computed(() => this.selectedKey() === this.key());
   protected readonly label: Signal<string> = computed(() => this.node().name);
   protected readonly icon: Signal<string> = computed(() => createPickerNodeIcon(this.node()));
-  /** The chevron shows until a load proves the row a leaf: children load only on expand, so whether there are any is unknown before. */
-  protected readonly hasToggle: Signal<boolean> = computed(() => !this.childrenLoaded() || this.loadFailed() || this.children().length > 0);
+  /**
+   * The chevron shows once the row's children have loaded and there are some. A failed load shows it too, as opening the row retries the
+   * load, and it stays through that retry; while the first load runs, the space stays empty.
+   */
+  protected readonly hasToggle: Signal<boolean> = computed(
+    () => this.loadFailed() || (this.expanded() && this.loadingChildren()) || (this.childrenLoaded() && this.children().length > 0)
+  );
   // Exact px: 8px plus 20px a level.
   protected readonly indent: Signal<number> = computed(() => 8 + this.depth() * 20);
+
+  public constructor() {
+    afterNextRender(() => this.loadChildrenWhenVisible());
+    this.destroyRef.onDestroy(() => this.visibility?.disconnect());
+  }
 
   protected toggleExpand(event: Event): void {
     event.stopPropagation();
@@ -96,6 +111,26 @@ export class CreateTargetTreeNodeComponent {
     this.nodeSelected.emit(node);
   }
 
+  /** Loads the row's children once it comes within the tree's scroll area, or straight away where the browser can't tell. */
+  private loadChildrenWhenVisible(): void {
+    const row = this.rowButton().nativeElement;
+    if (typeof IntersectionObserver === 'undefined') {
+      this.loadChildren();
+      return;
+    }
+    this.visibility = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        this.visibility?.disconnect();
+        this.visibility = undefined;
+        this.loadChildren();
+      },
+      // A little past the visible edge, so rows scrolled to next already know.
+      { root: row.closest('[role="tree"]'), rootMargin: '120px 0px' }
+    );
+    this.visibility.observe(row);
+  }
+
   private loadChildren(): void {
     this.loadingChildren.set(true);
     this.loadFailed.set(false);
@@ -114,6 +149,7 @@ export class CreateTargetTreeNodeComponent {
           this.children.set(children);
           this.loadingChildren.set(false);
           this.childrenLoaded.set(true);
+          if (children.length === 0) this.expanded.set(false);
           if (toggleFocused) {
             afterNextRender(() => this.rowButton().nativeElement.focus(), { injector: this.injector });
           }
