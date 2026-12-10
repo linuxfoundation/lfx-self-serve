@@ -89,9 +89,19 @@ describe('FormationMeetingsCardComponent', () => {
 
     expect(q('formation-meeting-join-live')?.getAttribute('href')).toBe('/meetings/live');
     expect(q('formation-meeting-join-later')).toBeNull();
-    expect(q('formation-meeting-details-later')?.getAttribute('href')).toBe('/meetings/later');
+    expect(q('formation-meeting-details-later')?.getAttribute('href')).toBe('/meetings/later?zoom_redirect=false');
     const html = fixture.nativeElement.innerHTML as string;
     expect(html).not.toMatch(/\.ics|calendar\.google|google\.com\/calendar|webcal:/i);
+  });
+
+  it('keeps Details from opening Zoom on arrival, and leaves Join to the meeting page flow', async () => {
+    getUpcomingMeetingsForProject.mockReturnValue(of([upcomingMeeting('live', 0.05)]));
+    getProjectPastMeetingsForHome.mockReturnValue(pastPage([]));
+
+    await render();
+
+    expect(q('formation-meeting-details-live')?.getAttribute('href')).toContain('zoom_redirect=false');
+    expect(q('formation-meeting-join-live')?.getAttribute('href')).not.toContain('zoom_redirect');
   });
 
   it('never puts a meeting password in a link address', async () => {
@@ -101,7 +111,7 @@ describe('FormationMeetingsCardComponent', () => {
     await render();
 
     expect(q('formation-meeting-join-locked')?.getAttribute('href')).toBe('/meetings/locked');
-    expect(q('formation-meeting-details-locked')?.getAttribute('href')).toBe('/meetings/locked');
+    expect(q('formation-meeting-details-locked')?.getAttribute('href')).toBe('/meetings/locked?zoom_redirect=false');
     expect(fixture.nativeElement.innerHTML).not.toContain('shared-secret');
   });
 
