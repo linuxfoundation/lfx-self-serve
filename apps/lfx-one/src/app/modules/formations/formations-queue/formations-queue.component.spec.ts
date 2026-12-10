@@ -87,10 +87,8 @@ describe('FormationsQueueComponent — foundation scoping (GH-2367)', () => {
   });
 });
 
-describe('FormationsQueueComponent — "In formation" tile subLine (GH-2366, GH-2584)', () => {
-  let fixture: ComponentFixture<FormationsQueueComponent>;
-
-  const render = async (response: FormationsQueueResponse): Promise<void> => {
+describe('FormationsQueueComponent — no checklist health tiles (#7028)', () => {
+  const render = async (response: FormationsQueueResponse): Promise<ComponentFixture<FormationsQueueComponent>> => {
     TestBed.resetTestingModule();
 
     await TestBed.configureTestingModule({
@@ -103,89 +101,23 @@ describe('FormationsQueueComponent — "In formation" tile subLine (GH-2366, GH-
       ],
     }).compileComponents();
 
-    fixture = TestBed.createComponent(FormationsQueueComponent);
+    const fixture = TestBed.createComponent(FormationsQueueComponent);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
+    return fixture;
   };
 
-  // GH-2584 removed the clause this pair used to assert. The queue now lists only formations still
-  // in progress, so "outside formation stages" described none of its rows — an unmapped row is
-  // inside formation at a sub-stage the tiles have no name for. The count is still computed and
-  // still logged server-side as the detector for a new upstream sub-stage; it just has no honest
-  // one-line phrasing, so the tile stays silent about it.
-  it('never claims rows are outside formation stages, even when tiles.unmapped is non-zero', async () => {
-    await render({
-      rows: [],
-      tiles: { total: 8, foundations: 1, projects: 7, exploratory: 5, engaged: 1, on_hold: 0, unmapped: 2, ready: 0, blocked: 0, blocked_items: 0 },
-    });
-
-    const subLine = fixture.nativeElement.querySelector('[data-testid="stat-card-In formation"] .text-xs')?.textContent;
-    expect(subLine).not.toContain('outside formation stages');
-    // Asserted positively too: `not.toContain` alone would also pass on an empty or missing
-    // subLine, which is a different bug that would otherwise ship unnoticed.
-    expect(subLine).toContain('1 foundation · 7 projects');
-  });
-
-  it('renders the foundations and projects breakdown when there is nothing in the queue', async () => {
-    await render(createEmptyFormationsQueueResponse());
-
-    const subLine = fixture.nativeElement.querySelector('[data-testid="stat-card-In formation"] .text-xs')?.textContent;
-    expect(subLine).toContain('0 foundations · 0 projects');
-  });
-});
-
-describe('FormationsQueueComponent — health tiles (#2782)', () => {
-  let fixture: ComponentFixture<FormationsQueueComponent>;
-
-  const render = async (response: FormationsQueueResponse): Promise<void> => {
-    TestBed.resetTestingModule();
-
-    await TestBed.configureTestingModule({
-      imports: [FormationsQueueComponent],
-      providers: [
-        provideRouter([]),
-        { provide: FormationService, useValue: { getFormationsQueue: vi.fn(() => of(response)) } },
-        { provide: ProjectContextService, useValue: { selectedFoundation: signal<ProjectContext | null>(null) } },
-        { provide: ProjectApplicationService, useValue: { getAccessState: () => of({ isFormationTeam: false, isLfStaff: false }) } },
-      ],
-    }).compileComponents();
-
-    fixture = TestBed.createComponent(FormationsQueueComponent);
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
-  };
-
-  const tile = (label: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="stat-card-${label}"]`);
-
-  // "Ready to activate" used to be `rows().filter(gates_cleared).length` — a count over the
-  // served, already-filtered rows — while its neighbours came from the server's unfiltered
-  // tiles. With rows empty here, that old formula would read 0 against a server count of 2.
-  it('reads every tile from the server counts, never from the served rows', async () => {
-    await render({
+  it('renders no stat tiles, and no checklist, progress or blocking wording, on the formations list', async () => {
+    const fixture = await render({
       rows: [],
       tiles: { total: 5, foundations: 2, projects: 3, exploratory: 1, engaged: 3, on_hold: 1, unmapped: 0, ready: 2, blocked: 1, blocked_items: 3 },
     });
 
-    expect(tile('In formation')?.querySelector('p')?.textContent?.trim()).toBe('5');
-    expect(tile('Ready to activate')?.querySelector('p')?.textContent?.trim()).toBe('2');
-    expect(tile('Blocked')?.querySelector('p')?.textContent?.trim()).toBe('1');
-    expect(tile('Blocked')?.textContent).toContain('3 blocked items');
-    expect(tile('On hold')?.querySelector('p')?.textContent?.trim()).toBe('1');
-    // The per-stage counts moved onto the filter pills, where the stage filter already is.
-    expect(tile('Exploratory')).toBeNull();
-    expect(tile('Engaged')).toBeNull();
-  });
-
-  it('singularises the breakdown copy', async () => {
-    await render({
-      rows: [],
-      tiles: { total: 2, foundations: 1, projects: 1, exploratory: 0, engaged: 2, on_hold: 0, unmapped: 0, ready: 0, blocked: 1, blocked_items: 1 },
-    });
-
-    expect(tile('In formation')?.textContent).toContain('1 foundation · 1 project');
-    expect(tile('Blocked')?.textContent).toContain('1 blocked item');
+    expect(fixture.nativeElement.querySelector('[data-testid^="stat-card-"]')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toMatch(/checklist|\d+ of \d+|blocking|blocked|ready to activate/i);
+    // The stage pills still carry the server counts.
+    expect(fixture.nativeElement.querySelector('[data-testid="filter-pill-all"]')?.textContent?.trim()).toBe('All (5)');
   });
 });
 
@@ -377,13 +309,19 @@ describe('FormationsQueueComponent — Project proposals tab (#3037)', () => {
   });
 
   describe('Pipeline tab (#5475)', () => {
-    it('is the default tab for a formation-team member on The Linux Foundation, first in the bar', async () => {
+    it('is the default tab for a formation-team member on The Linux Foundation, first in the bar, beside Project proposals only', async () => {
       const fixture = await render({ slug: 'tlf', isFormationTeam: true });
       expect(query(fixture, 'formations-queue-pipeline')).not.toBeNull();
       expect(query(fixture, 'formations-queue-page-tabs-pipeline')?.getAttribute('aria-selected')).toBe('true');
       expect(
-        query(fixture, 'formations-queue-page-tabs-pipeline')?.compareDocumentPosition(query(fixture, 'formations-queue-page-tabs-formations') as Node)
+        query(fixture, 'formations-queue-page-tabs-pipeline')?.compareDocumentPosition(query(fixture, 'formations-queue-page-tabs-proposals') as Node)
       ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      // The older Formations tab is retired (#7028): Pipeline and Project proposals are the whole bar.
+      expect(query(fixture, 'formations-queue-page-tabs-formations')).toBeNull();
+      const tabIds = Array.from(fixture.nativeElement.querySelectorAll('[data-testid^="formations-queue-page-tabs-"][role="tab"]')).map((tab) =>
+        (tab as HTMLElement).getAttribute('data-testid')
+      );
+      expect(tabIds).toEqual(['formations-queue-page-tabs-pipeline', 'formations-queue-page-tabs-proposals']);
       expect(getFormationPipeline).toHaveBeenCalled();
     });
 
@@ -433,11 +371,11 @@ describe('FormationsQueueComponent — Project proposals tab (#3037)', () => {
       const fixture = await render({ slug: 'tlf', isFormationTeam: true, tab: 'pipeline' });
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
 
-      fixture.componentInstance['onPageTabChange']('formations');
+      fixture.componentInstance['onPageTabChange']('proposals');
       expect(navigate).toHaveBeenLastCalledWith(
         [],
         expect.objectContaining({
-          queryParams: { tab: 'formations', stage: null, foundation: null, type: null, q: null, sort: null, dir: null, tat: null, tech: null, ind: null },
+          queryParams: { tab: 'proposals', stage: null, foundation: null, type: null, q: null, sort: null, dir: null, tat: null, tech: null, ind: null },
         })
       );
 
@@ -450,11 +388,11 @@ describe('FormationsQueueComponent — Project proposals tab (#3037)', () => {
       expect(query(fixture, 'formations-queue-pipeline')).not.toBeNull();
     });
 
-    it("shows today's page for ?tab=formations", async () => {
+    it('lands on Pipeline for the retired ?tab=formations link', async () => {
       const fixture = await render({ slug: 'tlf', isFormationTeam: true, tab: 'formations' });
-      expect(query(fixture, 'formations-queue-pipeline')).toBeNull();
-      expect(getFormationsQueue).toHaveBeenCalled();
-      expect(getFormationPipeline).not.toHaveBeenCalled();
+      expect(query(fixture, 'formations-queue-pipeline')).not.toBeNull();
+      expect(getFormationsQueue).not.toHaveBeenCalled();
+      expect(getFormationPipeline).toHaveBeenCalled();
     });
 
     it('leaves the page unchanged for a non-team member, even with ?tab=pipeline', async () => {
@@ -466,11 +404,11 @@ describe('FormationsQueueComponent — Project proposals tab (#3037)', () => {
     });
 
     describe('LF staff outside the formation team (#5544)', () => {
-      it('shows the Pipeline tab by default, with the Formations tab and no Project proposals tab', async () => {
+      it('shows the Pipeline tab by default, with no Formations tab and no Project proposals tab', async () => {
         const fixture = await render({ slug: 'tlf', isFormationTeam: false, isLfStaff: true });
         expect(query(fixture, 'formations-queue-pipeline')).not.toBeNull();
         expect(query(fixture, 'formations-queue-page-tabs-pipeline')?.getAttribute('aria-selected')).toBe('true');
-        expect(query(fixture, 'formations-queue-page-tabs-formations')).not.toBeNull();
+        expect(query(fixture, 'formations-queue-page-tabs-formations')).toBeNull();
         expect(query(fixture, 'formations-queue-page-tabs-proposals')).toBeNull();
         expect(getFormationPipeline).toHaveBeenCalled();
       });
@@ -503,10 +441,10 @@ describe('FormationsQueueComponent — Project proposals tab (#3037)', () => {
         }
       });
 
-      it('still opens ?tab=formations', async () => {
+      it('lands on Pipeline for the retired ?tab=formations link', async () => {
         const fixture = await render({ slug: 'tlf', isFormationTeam: false, isLfStaff: true, tab: 'formations' });
-        expect(query(fixture, 'formations-queue-pipeline')).toBeNull();
-        expect(getFormationsQueue).toHaveBeenCalled();
+        expect(query(fixture, 'formations-queue-pipeline')).not.toBeNull();
+        expect(getFormationsQueue).not.toHaveBeenCalled();
       });
 
       it('leaves any other foundation unchanged', async () => {
@@ -515,7 +453,7 @@ describe('FormationsQueueComponent — Project proposals tab (#3037)', () => {
         expect(query(fixture, 'formations-queue-page-tabs-pipeline')).toBeNull();
       });
 
-      it('keeps all three tabs for a formation-team member who is also staff', async () => {
+      it('keeps both tabs for a formation-team member who is also staff', async () => {
         const fixture = await render({ slug: 'tlf', isFormationTeam: true, isLfStaff: true });
         expect(query(fixture, 'formations-queue-page-tabs-proposals')).not.toBeNull();
       });

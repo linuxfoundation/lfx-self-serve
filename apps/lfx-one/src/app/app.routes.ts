@@ -631,9 +631,7 @@ export const routes: Routes = [
       // formations — parentless rows plus its direct children (GH-2699); with no foundation
       // selected the queue shows every formation.
       // projectQueryParamGuard seeds an explicit selection from a `?project=<slug>` deep link, same
-      // as every other `foundation/*` route. Queue rows drill into the per-formation checklist
-      // page below (LFXV2-3386).
-      // Linked from the dashboard's FormationEntryCardComponent (GH-1955), not from any nav item.
+      // as every other `foundation/*` route. Queue rows drill into the per-formation page below (LFXV2-3386).
       {
         path: 'foundation/formations',
         title: 'Formations',
@@ -642,14 +640,12 @@ export const routes: Routes = [
         canActivate: [formationsQueueAuditorGuard, projectQueryParamGuard],
         loadComponent: () => import('./modules/formations/formations-queue/formations-queue.component').then((m) => m.FormationsQueueComponent),
       },
-      // Per-formation drill-down (LFXV2-3386) — a queue row's checklist, viewed WITHOUT leaving the
+      // Per-formation drill-down (LFXV2-3386) — a queue row's formation page, viewed WITHOUT leaving the
       // foundation context: the child project rides the `:projectSlug` path param while `?project=`
       // keeps naming the foundation, so projectQueryParamGuard re-seeds the parent's selection and
       // the sidebar stays on the foundation. Same dark-launch + auditor gates as the queue.
-      // Deliberately NOT `formationProjectEnabledGuard` — that guard validates the `?project=` slug
-      // (here the foundation, which is never itself formation-stage); the child's stage and the
-      // checklist's existence are handled in-page (not-in-formation / not-found states).
-      // `?item=<template_item_key>` opens that item's panel on arrival here too (#2732).
+      // Deliberately NOT a `?project=` slug guard — that slug is the foundation, which is never itself
+      // formation-stage; the child's stage is handled in-page (not-in-formation / not-found states).
       {
         path: 'foundation/formations/:projectSlug',
         title: 'Formation',
@@ -964,8 +960,8 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/mentorship/mentorship.routes').then((m) => m.MENTORSHIP_ROUTES),
       },
       {
-        // My Formations (#2753) — the Me-lens list of formations with checklist items assigned to
-        // the caller, off the dashboard. A Me-only page like crowdfunding/mentorship: `data.lens: 'me'`
+        // My Formations (#2753, rebuilt in #7028) — the Me-lens list of projects in formation the caller
+        // belongs to, off the dashboard. A Me-only page like crowdfunding/mentorship: `data.lens: 'me'`
         // makes a deep link switch to the Me lens (MainLayoutComponent.syncLensFromRoute) instead of
         // lensRedirectGuard rewriting it to /foundation/formations (the auditor-only queue) or the
         // non-existent /project/formations. No projectQueryParamGuard either: the page carries no

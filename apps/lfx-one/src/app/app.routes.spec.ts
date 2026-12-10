@@ -552,3 +552,25 @@ describe('Event register permalink route isolation', () => {
     expect(eventsMount.canActivate).toContain(lensRedirectGuard);
   });
 });
+
+describe('retired formation checklist page (#7028)', () => {
+  @Component({ selector: 'lfx-overview-stub', template: '' })
+  class OverviewStubComponent {}
+
+  it('redirects /project/formation to the project overview, keeping the project context in the query string', async () => {
+    const retired = findRoute(routes, 'project/formation');
+    expect(retired).toMatchObject({ redirectTo: 'project/overview', pathMatch: 'full' });
+
+    TestBed.configureTestingModule({ providers: [provideRouter([retired as Route, { path: 'project/overview', component: OverviewStubComponent }])] });
+    const router = TestBed.inject(Router);
+
+    await router.navigateByUrl('/project/formation?project=acme-project&item=legal-review');
+
+    expect(router.url).toBe('/project/overview?project=acme-project&item=legal-review');
+  });
+
+  it('keeps the overview itself free of any formation-checklist redirect or release guard', () => {
+    const overview = findRoute(routes, 'project/overview');
+    expect(overview?.canActivate).toEqual([projectQueryParamGuard]);
+  });
+});

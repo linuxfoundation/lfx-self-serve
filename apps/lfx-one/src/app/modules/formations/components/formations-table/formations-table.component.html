@@ -46,8 +46,8 @@
         </lfx-empty-state>
       }
     } @else {
-      <!-- min-w-[44rem] is exact by design: below it the five fixed columns crush each other (headers
-           overlapped at 390px), so the table keeps its shape and the card scrolls sideways instead. -->
+      <!-- min-w-[30rem] is exact by design: below it the three fixed columns crush each other, so the
+           table keeps its shape and the card scrolls sideways instead of wrapping at 390px. -->
       <lfx-table
         [value]="displayRows()"
         [loading]="loading()"
@@ -59,24 +59,16 @@
         [showCurrentPageReport]="true"
         currentPageReportTemplate="Showing {first} to {last} of {totalRecords}"
         dataKey="formation_uid"
-        tableStyleClass="table-fixed min-w-[44rem]"
+        tableStyleClass="table-fixed min-w-[30rem]"
         selectionMode="single"
         (onRowSelect)="onRowSelect($event)"
         [ariaLabel]="'Formations queue'"
         data-testid="formations-table">
         <ng-template #header>
           <tr>
-            <th scope="col" class="w-[30%]">Formation</th>
-            <th scope="col" class="w-[14%]">Stage</th>
-            <th scope="col" class="w-[20%]" [attr.aria-sort]="ariaSortMap().readiness" data-testid="formations-sort-readiness">
-              <button
-                type="button"
-                class="flex cursor-pointer select-none items-center gap-1 text-xs text-gray-500 font-medium"
-                (click)="onHeaderClick('readiness')">
-                Progress <i [class]="sortIcons().readiness"></i>
-              </button>
-            </th>
-            <th scope="col" class="w-[18%]" [attr.aria-sort]="ariaSortMap().announcement_date" data-testid="formations-sort-announcement">
+            <th scope="col" class="w-[44%]">Formation</th>
+            <th scope="col" class="w-[24%]">Stage</th>
+            <th scope="col" class="w-[32%]" [attr.aria-sort]="ariaSortMap().announcement_date" data-testid="formations-sort-announcement">
               <button
                 type="button"
                 class="flex cursor-pointer select-none items-center gap-1 text-xs text-gray-500 font-medium"
@@ -84,7 +76,6 @@
                 Announcement <i [class]="sortIcons().announcement_date"></i>
               </button>
             </th>
-            <th scope="col" class="w-[18%]">Blocking</th>
           </tr>
         </ng-template>
 
@@ -93,7 +84,7 @@
           <tr [attr.data-row-index]="rowIndex" [attr.data-testid]="'formations-table-row-' + row.formation_uid">
             <td>
               <div class="flex flex-col gap-0.5 min-w-0">
-                <!-- Opens the checklist drill-down in the FOUNDATION context (LFXV2-3386): the child
+                <!-- Opens the formation page in the FOUNDATION context (LFXV2-3386): the child
                      rides the path param, and queryParamsHandling="preserve" keeps `?project=` naming
                      the foundation — never `{ project: row.project_slug }`, which would hand the
                      whole context to the child. -->
@@ -115,39 +106,6 @@
                 [rounded]="true"
                 [attr.data-testid]="'formations-table-stage-' + row.formation_uid" />
             </td>
-            <td [attr.data-testid]="'formations-table-progress-' + row.formation_uid">
-              <div class="flex flex-col gap-1.5">
-                <div class="flex items-center gap-2">
-                  <span class="text-sm text-gray-700 tabular-nums">{{ row.doneCount }} of {{ row.totalCount }}</span>
-                  @if (row.gates_cleared) {
-                    <!-- "Gates cleared" is the formation-level queue badge agreed on #1958 — every item required for Active is done. -->
-                    <lfx-tag
-                      value="Gates cleared"
-                      severity="success"
-                      [rounded]="true"
-                      [attr.data-testid]="'formations-table-gates-cleared-' + row.formation_uid" />
-                  }
-                </div>
-                <!-- One width-weighted segment per status bucket, resolved → open, on the readiness
-                     strip's fills. gap-[2px] is exact by design (the 14px root makes gap-0.5 1.75px):
-                     the 2px surface gap is what keeps two adjacent fills readable as two. Focusable so
-                     the tooltip is reachable from the keyboard; the aria-label carries the same text. -->
-                <div
-                  class="flex h-1.5 w-full gap-[2px] overflow-hidden rounded-full"
-                  role="img"
-                  tabindex="0"
-                  [attr.aria-label]="row.progressSummary"
-                  [pTooltip]="row.progressSummary"
-                  tooltipPosition="top"
-                  tooltipEvent="both">
-                  @for (segment of row.progressSegments; track segment.status) {
-                    <div class="h-full" [class]="segment.colorClass" [style.width.%]="segment.widthPercent"></div>
-                  } @empty {
-                    <div class="h-full w-full bg-gray-200"></div>
-                  }
-                </div>
-              </div>
-            </td>
             <td [attr.data-testid]="'formations-table-announcement-' + row.formation_uid" [attr.data-timing]="row.announcementTiming">
               <div class="flex flex-col gap-0.5">
                 <span class="text-sm" [class]="row.announcementLabelClass">{{ row.announcementLabel }}</span>
@@ -155,22 +113,6 @@
                   <span class="text-xs" [class]="row.announcementDetailClass">{{ row.announcementDetail }}</span>
                 }
               </div>
-            </td>
-            <td [attr.data-testid]="'formations-table-blocking-' + row.formation_uid">
-              <!-- One item only (#3066): the next open gate in checklist order, red when it is itself blocked. -->
-              @if (row.blockingTitle) {
-                <span class="text-sm" [class]="row.blockingClass" [attr.data-blocked]="row.blockingIsBlocked">
-                  @if (row.blockingIsBlocked) {
-                    <i class="fa-light fa-circle-exclamation" aria-hidden="true"></i>
-                    <span class="sr-only">Blocked:</span>
-                  }
-                  {{ row.blockingTitle }}
-                </span>
-              } @else if (row.gates_cleared) {
-                <span class="text-sm text-amber-600">Formation to set Active</span>
-              } @else {
-                <span class="text-sm text-gray-400">—</span>
-              }
             </td>
           </tr>
         </ng-template>
