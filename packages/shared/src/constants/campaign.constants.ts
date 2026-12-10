@@ -8684,6 +8684,15 @@ export const GOOGLE_SEARCH_HEADLINE_JOBS: readonly GoogleHeadlineJob[] = [
   { job: 'host or organizer', count: '1' },
 ];
 
+/**
+ * How far under its limit the copy prompt asks a Google description to stop (#7031): 80 of Search's and Demand Gen's 90.
+ * The margin is what keeps a line the model miscounts by a few characters from being cut mid-sentence.
+ */
+export const GOOGLE_DESCRIPTION_PROMPT_MARGIN = 10;
+
+/** Characters per word, space included, that turn the description ceiling into a word count for the prompt (#7031). */
+export const GOOGLE_DESCRIPTION_PROMPT_CHARS_PER_WORD = 6.5;
+
 /** The Search ad's four descriptions: four different reasons, in this order (#7002). */
 export const GOOGLE_SEARCH_DESCRIPTION_REASONS: readonly string[] = [
   'who it is for and the outcome',
