@@ -118,19 +118,40 @@ export class FormationCompaniesService {
   private upsert(rows: Map<string, CompanyAccumulator>, nameIndex: Map<string, string>, rawName: string, accountId: string | null): CompanyAccumulator {
     const name = rawName.trim();
     const normalized = normalizeCompanyName(name);
-    const existingKey = accountId ? `account:${accountId}` : nameIndex.get(normalized);
-    const key = existingKey ?? `name:${normalized}`;
+    const accountKey = accountId ? `account:${accountId}` : null;
 
-    let row = rows.get(key);
-    if (!row) {
-      row = { name, accountId, sources: new Set(), subscribers: 0, meetingIds: new Set(), memberFromSource: false };
-      rows.set(key, row);
+    // The same account id always lands on the same row, whatever order the sources arrive in.
+    if (accountKey && rows.has(accountKey)) {
+      this.indexName(nameIndex, normalized, accountKey);
+      return rows.get(accountKey) as CompanyAccumulator;
     }
-    // An account-keyed row also answers to its exact name, so name-only items from other sources attach to it.
-    if (!nameIndex.has(normalized)) {
-      nameIndex.set(normalized, key);
+
+    const nameKey = nameIndex.get(normalized);
+    const named = nameKey ? rows.get(nameKey) : undefined;
+
+    if (named && (!accountId || !named.accountId)) {
+      // An account-keyed item meeting a name-only row of the same normalized name adopts that row and re-keys it to the account,
+      // so a company never splits in two because its name-only record was read first. Two different account ids never merge by name.
+      if (accountKey && nameKey && !named.accountId) {
+        named.accountId = accountId;
+        rows.delete(nameKey);
+        rows.set(accountKey, named);
+        for (const [indexedName, indexedKey] of nameIndex) {
+          if (indexedKey === nameKey) nameIndex.set(indexedName, accountKey);
+        }
+      }
+      return named;
     }
+
+    const key = accountKey ?? `name:${normalized}`;
+    const row: CompanyAccumulator = { name, accountId, sources: new Set(), subscribers: 0, meetingIds: new Set(), memberFromSource: false };
+    rows.set(key, row);
+    this.indexName(nameIndex, normalized, key);
     return row;
+  }
+
+  private indexName(nameIndex: Map<string, string>, normalized: string, key: string): void {
+    if (!nameIndex.has(normalized)) nameIndex.set(normalized, key);
   }
 
   /** Organizations of every committee member on the project, one entry per member with an organization. */

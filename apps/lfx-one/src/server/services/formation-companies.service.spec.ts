@@ -129,6 +129,34 @@ describe('FormationCompaniesService', () => {
     expect(result.rows.map((row) => row.name).sort()).toEqual(['Acme Corp', 'Acme Technologies']);
   });
 
+  it('merges a name-only record and an account-id record of the same company, whichever is read first', async () => {
+    setUpstream({
+      committeeMembers: [{ organization: { name: 'Acme' } }, { organization: { name: 'Acme', id: 'acct-1' } }],
+      listMembers: [{ organization: 'Acme' }],
+      meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
+      participants: { m1: [{ org_name: 'Acme', is_attended: true }] },
+      accounts: [{ accountId: 'acct-1', isMember: true, membershipTierDisplayName: 'Premier' }],
+    });
+
+    const { rows } = await service.getCompanies(req, 'p1');
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      found_in: ['committee', 'meetings', 'mailing_list'],
+      mailing_list_subscribers: 1,
+      meetings_attended: 1,
+      lf_membership: 'member',
+    });
+  });
+
+  it('never merges two different account ids that share a name', async () => {
+    setUpstream({ committeeMembers: [{ organization: { name: 'Acme', id: 'acct-1' } }, { organization: { name: 'Acme', id: 'acct-2' } }] });
+
+    const { rows } = await service.getCompanies(req, 'p1');
+
+    expect(rows).toHaveLength(2);
+  });
+
   it('keeps counts consistent with the rows', async () => {
     setUpstream({
       committeeMembers: [{ organization: { name: 'Acme', id: 'acct-1' } }, { organization: { name: 'Globex' } }],
