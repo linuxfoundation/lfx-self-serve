@@ -589,6 +589,7 @@
                     [projectSlug]="activeFoundationSlug()"
                     [briefId]="emailBriefId()"
                     [available]="newsletterHeaderUploadAvailable()"
+                    [restore]="newsletterHeaderRestore()"
                     (choiceChange)="onNewsletterHeaderChoice($event)" />
                 </div>
                 <!--
@@ -603,6 +604,7 @@
                     [projectSlug]="activeFoundationSlug()"
                     [briefId]="emailBriefId()"
                     [available]="newsletterHeaderUploadAvailable()"
+                    [restore]="newsletterBodyImagesRestore()"
                     (choicesChange)="onNewsletterBodyImageChoices($event)" />
                 </div>
               } @else if (isSurvey()) {

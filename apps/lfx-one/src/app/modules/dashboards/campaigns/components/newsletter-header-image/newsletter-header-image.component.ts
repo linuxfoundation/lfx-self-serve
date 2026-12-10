@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, DestroyRef, ElementRef, inject, input, Signal, signal } from '@angular/core';
+import { Component, computed, DestroyRef, ElementRef, inject, input, OnInit, Signal, signal } from '@angular/core';
 import { outputFromObservable, takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
@@ -49,7 +49,7 @@ import { filter, map, Subscription } from 'rxjs';
   imports: [ButtonComponent, InputTextComponent, RadioButtonComponent],
   templateUrl: './newsletter-header-image.component.html',
 })
-export class NewsletterHeaderImageComponent {
+export class NewsletterHeaderImageComponent implements OnInit {
   // === Injections ===
   private readonly campaignService = inject(CampaignService);
   private readonly destroyRef = inject(DestroyRef);
@@ -66,6 +66,14 @@ export class NewsletterHeaderImageComponent {
    * unanswered, which is NOT a no. The link and keep modes work either way.
    */
   public readonly available = input<boolean | null>(null);
+  /**
+   * The choice this control reported before it was last destroyed, for the same brief: the page
+   * hands it back when the Implement step mounts again, so a trip to Plan or Monitor does not reset
+   * the header to "keep" and lose an upload or a link. Read once, on init. An upload comes back as
+   * its stored asset and name; its local picture was released with the old control, so it is named
+   * rather than shown.
+   */
+  public readonly restore = input<NewsletterHeaderImageChoice | null>(null);
 
   // === Form ===
   public readonly form = new FormGroup({
@@ -132,6 +140,19 @@ export class NewsletterHeaderImageComponent {
       if (this.uploadStatus() === 'uploading') this.campaignService.cancelCreativeAssetUpload('hubspot');
       this.dropObjectUrl();
     });
+  }
+
+  public ngOnInit(): void {
+    const restore = this.restore();
+    if (restore === null || restore.mode === 'keep') return;
+    if (restore.mode === 'upload') {
+      this.assetId.set(restore.assetId);
+      this.assetName.set(restore.assetId === '' ? '' : restore.previewName);
+    }
+    this.form.setValue({ mode: restore.mode, url: restore.mode === 'link' ? restore.imageUrl : '', alt: restore.alt, link: restore.link });
+    // Dirty, so the previous header's alt text and link do not overwrite what is restored.
+    this.form.markAsDirty();
+    for (const control of Object.values(this.form.controls)) control.markAsDirty();
   }
 
   /**

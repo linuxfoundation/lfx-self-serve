@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, DestroyRef, inject, input, Signal, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, input, OnInit, Signal, signal } from '@angular/core';
 import { outputFromObservable, takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
@@ -44,7 +44,7 @@ import { filter, map, Subscription } from 'rxjs';
   imports: [ButtonComponent, InputTextComponent, RadioButtonComponent],
   templateUrl: './newsletter-body-image-slot.component.html',
 })
-export class NewsletterBodyImageSlotComponent {
+export class NewsletterBodyImageSlotComponent implements OnInit {
   // === Injections ===
   private readonly campaignService = inject(CampaignService);
   private readonly destroyRef = inject(DestroyRef);
@@ -61,6 +61,11 @@ export class NewsletterBodyImageSlotComponent {
   public readonly briefId = input('');
   /** Whether this deployment admits creative-asset uploads: `null` while unanswered, which is NOT a no. */
   public readonly available = input<boolean | null>(null);
+  /**
+   * This slot's choice from before the control was last destroyed, for the same brief (see
+   * `NewsletterHeaderImageComponent.restore`). Read once, on init; null starts at the default.
+   */
+  public readonly restore = input<NewsletterBodyImageChoice | null>(null);
 
   // === Form ===
   public readonly form = new FormGroup({
@@ -124,6 +129,25 @@ export class NewsletterBodyImageSlotComponent {
       if (this.uploadStatus() === 'uploading') this.campaignService.cancelCreativeAssetUpload(this.owner());
       this.dropObjectUrl();
     });
+  }
+
+  public ngOnInit(): void {
+    const restore = this.restore();
+    if (restore === null) return;
+    if (restore.mode === 'keep') {
+      // A notes link the operator turned down stays turned down while the notes still name it; a
+      // keep that declined nothing restores nothing, so a link added to the notes since is offered.
+      if (restore.declinedNoteLink && restore.declinedNoteLink === this.noteLink()) this.form.controls.mode.markAsDirty();
+      return;
+    }
+    if (restore.mode === 'upload') {
+      this.assetId.set(restore.assetId);
+      this.assetName.set(restore.assetId === '' ? '' : restore.previewName);
+    }
+    this.form.setValue({ mode: restore.mode, url: restore.mode === 'link' ? restore.imageUrl : '', alt: restore.alt, link: restore.link });
+    // Dirty, so neither the previous image's defaults nor the notes link overwrite what is restored.
+    this.form.markAsDirty();
+    for (const control of Object.values(this.form.controls)) control.markAsDirty();
   }
 
   protected onFilePicked(event: Event): void {
@@ -240,7 +264,10 @@ export class NewsletterBodyImageSlotComponent {
             previewName: imageHostOf(imageUrl),
           };
         }
-        default:
+        default: {
+          // The notes link this keep turns down, when the operator chose keep over it (a dirty
+          // mode: the notes link is otherwise chosen for them), so a re-mount does not choose it again.
+          const declinedNoteLink = this.form.controls.mode.dirty ? this.noteLink() : '';
           return {
             ...base,
             mode: 'keep',
@@ -251,7 +278,9 @@ export class NewsletterBodyImageSlotComponent {
             ready: true,
             previewUrl: this.previousThumbnail(),
             previewName: this.previousLabel(),
+            ...(declinedNoteLink !== '' ? { declinedNoteLink } : {}),
           };
+        }
       }
     });
   }

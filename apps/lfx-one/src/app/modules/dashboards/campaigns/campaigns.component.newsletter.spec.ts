@@ -79,6 +79,7 @@ describe('CampaignsComponent — newsletter issue', () => {
     newsletterHeaderChoice: Signal<NewsletterHeaderImageChoice>;
     newsletterHeaderUploadAvailable: Signal<boolean | null>;
     emailChannelEnabled: WritableSignal<boolean | null>;
+    emailBriefId: WritableSignal<string>;
     newsletterHeaderPreviewCaption: Signal<string>;
     abTestIsStageable: Signal<boolean>;
     abTestForm: {
@@ -413,6 +414,77 @@ describe('CampaignsComponent — newsletter issue', () => {
       expect(cfg['heroImageAlt']).toBeUndefined();
     });
 
+    /**
+     * A newsletter's header is the previous issue's unless the operator's choice replaces it, so
+     * the brief's scraped hero and its registration link never stand in for it, in any mode.
+     */
+    describe('never stages the brief’s scraped hero on a newsletter', () => {
+      const withHero = (): void => {
+        stageable();
+        internals().emailBriefOutput.set({
+          ...newsletterBrief,
+          eventDetails: {
+            ...newsletterBrief.eventDetails,
+            heroImageUrl: 'https://events.linuxfoundation.org/hero.png',
+            registrationUrl: 'https://acme.example/register',
+          },
+        } as CampaignBriefOutput);
+        fixture.detectChanges();
+      };
+
+      it('keep sends no header at all', STATE_ONLY, async () => {
+        withHero();
+        const cfg = await stage();
+        expect(cfg['heroImageUrl']).toBeUndefined();
+        expect(cfg['heroLinkUrl']).toBeUndefined();
+        expect(cfg['heroAssetId']).toBeUndefined();
+      });
+
+      it('an upload sends only the stored asset, with the choice’s own link', STATE_ONLY, async () => {
+        withHero();
+        internals().onNewsletterHeaderChoice(uploaded);
+        const cfg = await stage();
+        expect(cfg['heroAssetId']).toBe('asset-1');
+        expect(cfg['heroImageUrl']).toBeUndefined();
+        expect(cfg['heroLinkUrl']).toBe('https://acme.example/');
+      });
+
+      it('a link sends the linked image, not the brief’s', STATE_ONLY, async () => {
+        withHero();
+        internals().onNewsletterHeaderChoice({ ...uploaded, mode: 'link', assetId: '', imageUrl: 'https://cdn.example.com/december.png', link: '' });
+        const cfg = await stage();
+        expect(cfg['heroImageUrl']).toBe('https://cdn.example.com/december.png');
+        expect(cfg['heroAssetId']).toBeUndefined();
+        expect(cfg['heroLinkUrl']).toBeUndefined();
+      });
+    });
+
+    /** `canStageEmail` holds the button, but Stage is re-checked on its own, before and after its await. */
+    describe('refuses an unfinished image choice when Stage runs', () => {
+      it('when called with an upload still running', STATE_ONLY, async () => {
+        stageable();
+        internals().onNewsletterHeaderChoice({ ...uploaded, ready: false, assetId: '' });
+        const create = vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(of({ jobId: 'j1' }) as never);
+        await internals().onStageEmailSend();
+        expect(create).not.toHaveBeenCalled();
+      });
+
+      it('when a slot becomes unfinished while the brief id resolves', STATE_ONLY, async () => {
+        stageable();
+        const service = TestBed.inject(CampaignService);
+        vi.spyOn(service, 'persistBrief').mockImplementation(() => {
+          internals().onNewsletterBodyImageChoices([
+            { slot: 1, mode: 'upload', assetId: '', imageUrl: '', alt: '', link: '', ready: false, previewUrl: '', previewName: 'x.png' },
+          ]);
+          return of({ status: 'saved', approved: true, briefId: 'brief-nl', etag: null }) as never;
+        });
+        const create = vi.spyOn(service, 'createCampaign').mockReturnValue(of({ jobId: 'j1' }) as never);
+        await internals().onStageEmailSend();
+        expect(create).not.toHaveBeenCalled();
+        expect(internals().emailStaging()).toBe('error');
+      });
+    });
+
     // Full render, driven through the mounted control: the page's binding to it is the claim.
     // Setting the page's choice by hand would be overwritten by the control's own first emit.
     it('holds Stage while the choice is unfinished, and says why', async () => {
@@ -703,6 +775,105 @@ describe('CampaignsComponent — newsletter issue', () => {
         },
         { slot: 5, src: '', alt: 'Image 5', caption: 'Upload an image for this place' },
       ]);
+    });
+
+    /**
+     * The header and image controls live inside the Implement step, which Plan and Monitor
+     * replace: a trip there and back must not reset them to "keep" and lose what was chosen.
+     */
+    describe('keeps the image choices across a trip to another tab', () => {
+      const header: AudienceHeaderImage = { src: 'https://f.hubspotusercontent10.net/hubfs/1/acme-header.png', alt: 'Acme', link: 'https://acme.example/' };
+      const mountImplement = async (): Promise<void> => {
+        internals().selectedEmailTab.set('implementation');
+        await fixture.whenStable();
+        fixture.detectChanges();
+        fixture.detectChanges();
+      };
+      const headerControl = (): NewsletterHeaderImageComponent | undefined =>
+        fixture.debugElement.query(By.directive(NewsletterHeaderImageComponent))?.componentInstance as NewsletterHeaderImageComponent | undefined;
+      const slotControl = (): NewsletterBodyImageSlotComponent | undefined =>
+        fixture.debugElement.query(By.directive(NewsletterBodyImageSlotComponent))?.componentInstance as NewsletterBodyImageSlotComponent | undefined;
+
+      const chooseAndLeave = async (): Promise<void> => {
+        stageable();
+        internals().emailBriefId.set('brief-nl');
+        internals().newsletterPreviousHeader.set(header);
+        internals().newsletterPreviousBodyImages.set([photo]);
+        await mountImplement();
+
+        // The header: a pasted link. The slot: a finished upload.
+        headerControl()!.form.controls.mode.setValue('link');
+        headerControl()!.form.controls.url.setValue('https://cdn.example.com/december.png');
+        const slot = slotControl()! as unknown as {
+          assetId: WritableSignal<string>;
+          assetName: WritableSignal<string>;
+          form: NewsletterBodyImageSlotComponent['form'];
+        };
+        slot.form.controls.mode.setValue('upload');
+        slot.assetId.set('asset-7');
+        slot.assetName.set('team.png');
+        await fixture.whenStable();
+        fixture.detectChanges();
+        expect(internals().newsletterHeaderChoice()).toMatchObject({ mode: 'link', imageUrl: 'https://cdn.example.com/december.png', ready: true });
+        expect(internals().newsletterBodyImageChoices()).toEqual([expect.objectContaining({ slot: 1, mode: 'upload', assetId: 'asset-7', ready: true })]);
+
+        internals().selectedEmailTab.set('insights');
+        await fixture.whenStable();
+        fixture.detectChanges();
+        expect(headerControl(), 'Monitor replaces the Implement step').toBeUndefined();
+      };
+
+      it('restores an uploaded image and a pasted link, and stages them', async () => {
+        await chooseAndLeave();
+        await mountImplement();
+
+        expect(headerControl()!.form.getRawValue()).toMatchObject({ mode: 'link', url: 'https://cdn.example.com/december.png' });
+        expect(slotControl()!.form.controls.mode.value).toBe('upload');
+        expect(internals().newsletterHeaderChoice()).toMatchObject({ mode: 'link', imageUrl: 'https://cdn.example.com/december.png', ready: true });
+        // The upload comes back as its stored asset; its local picture went with the old control.
+        expect(internals().newsletterBodyImageChoices()).toEqual([
+          expect.objectContaining({ slot: 1, mode: 'upload', assetId: 'asset-7', ready: true, previewUrl: '', previewName: 'team.png' }),
+        ]);
+
+        const cfg = await stage();
+        expect(cfg['heroImageUrl']).toBe('https://cdn.example.com/december.png');
+        expect((cfg['bodyImages'] as Record<string, unknown>[])[0]).toMatchObject({ assetId: 'asset-7' });
+      });
+
+      it('starts over for another brief', async () => {
+        await chooseAndLeave();
+        internals().emailBriefId.set('brief-other');
+        await mountImplement();
+
+        expect(headerControl()!.form.controls.mode.value).toBe('keep');
+        expect(slotControl()!.form.controls.mode.value).toBe('keep');
+        expect(internals().newsletterHeaderChoice().mode).toBe('keep');
+      });
+
+      it('keeps a notes link the operator turned down turned down', async () => {
+        stageable();
+        internals().emailBriefId.set('brief-nl');
+        internals().emailBriefOutput.set({
+          ...newsletterBrief,
+          eventDetails: { ...newsletterBrief.eventDetails, sourceText: `${NOTES}\nKeynote photo: https://cdn.example.com/keynote.png` },
+        } as CampaignBriefOutput);
+        internals().newsletterPreviousBodyImages.set([photo]);
+        await mountImplement();
+        expect(slotControl()!.form.controls.mode.value, 'an image link in the notes is chosen for the slot').toBe('notes');
+
+        // The operator keeps the previous image instead, as a click would: dirty, then set.
+        slotControl()!.form.controls.mode.markAsDirty();
+        slotControl()!.form.controls.mode.setValue('keep');
+        await fixture.whenStable();
+        fixture.detectChanges();
+
+        internals().selectedEmailTab.set('insights');
+        await fixture.whenStable();
+        fixture.detectChanges();
+        await mountImplement();
+        expect(slotControl()!.form.controls.mode.value).toBe('keep');
+        expect(internals().newsletterBodyImageChoices()).toEqual([expect.objectContaining({ slot: 1, mode: 'keep' })]);
+      });
     });
 
     // Full render, driven through the mounted slot control: its report is what the strip shows.

@@ -2928,9 +2928,8 @@ export class CampaignsComponent {
       // A newsletter's header choice must be complete: an upload still running, or a link that
       // is not a usable URL, would stage the issue under the previous header while the operator
       // believes they replaced it.
-      (!this.isNewsletter() || this.newsletterHeaderChoice().ready) &&
       // So must each image slot's, for the same reason.
-      (!this.isNewsletter() || this.newsletterBodyImageChoices().every((choice) => choice.ready))
+      this.newsletterImagesReady()
   );
 
   /**
@@ -3121,6 +3120,21 @@ export class CampaignsComponent {
     previewUrl: '',
     previewName: '',
   });
+  /**
+   * The brief the image choices above were made for. The header and image controls live inside
+   * the Implement step and are destroyed on a trip to Plan or Monitor; when they mount again they
+   * are handed these choices back (`newsletterHeaderRestore` / `newsletterBodyImagesRestore`)
+   * rather than starting over at "keep" and overwriting them, but only for the same brief.
+   */
+  private readonly newsletterImageChoicesBriefId = signal('');
+  /** The header choice to restore into a re-mounted header control; null for a new brief or none yet. */
+  protected readonly newsletterHeaderRestore = computed<NewsletterHeaderImageChoice | null>(() =>
+    this.newsletterImageChoicesBriefId() === this.emailBriefId() ? this.newsletterHeaderChoice() : null
+  );
+  /** The slot choices to restore into a re-mounted images control; empty for a new brief. */
+  protected readonly newsletterBodyImagesRestore = computed<NewsletterBodyImageChoice[]>(() =>
+    this.newsletterImageChoicesBriefId() === this.emailBriefId() ? this.newsletterBodyImageChoices() : []
+  );
   /** The mounted header control, for the preview's `Change image` to bring into view and focus. */
   private readonly newsletterHeaderControl = viewChild(NewsletterHeaderImageComponent);
   /** The mounted images control, for the preview's `Change images` to bring into view and focus. */
@@ -5583,7 +5597,10 @@ export class CampaignsComponent {
       // content instead of promoting the survey.
       (this.isSurvey() && copy === null) ||
       // Likewise a newsletter: staged without copy, the clone would carry LAST issue's content.
-      (this.isNewsletter() && copy === null)
+      (this.isNewsletter() && copy === null) ||
+      // And with an unfinished image choice: an upload still running or an unusable link would be
+      // sent as "keep", staging the previous issue's picture the operator believes they replaced.
+      !this.newsletterImagesReady()
     ) {
       return;
     }
@@ -5622,6 +5639,13 @@ export class CampaignsComponent {
       if (this.emailAudienceWriteInFlight() || this.emailAudience()?.status !== 'built') {
         this.emailStaging.set('error');
         this.emailStagingMessage.set('The send audience changed while staging. Stage again once it has finished updating.');
+        return;
+      }
+      // The image choices are read below, after that await, so they are re-checked here too: an
+      // upload removed or re-picked while the brief id resolved would otherwise be sent as "keep".
+      if (!this.newsletterImagesReady()) {
+        this.emailStaging.set('error');
+        this.emailStagingMessage.set('An image changed while staging. Stage again once the header and images are finished.');
         return;
       }
 
@@ -5701,7 +5725,9 @@ export class CampaignsComponent {
           // heroLinkUrl is conditional for the same reason, but the hero IMAGE is not: the
           // controller pairs heroLinkUrl inside the heroImageUrl gate, so an image with no
           // registration URL still renders -- just unlinked, which is the correct degrade.
-          ...(heroImageUrl
+          // Not on a newsletter: its header is the previous issue's unless the operator's header
+          // choice (spread below) replaces it, so the brief's scraped hero must not stand in for it.
+          ...(heroImageUrl && !this.isNewsletter()
             ? {
                 heroImageUrl,
                 // The same predicate the CTA uses, for the same reason: the controller validates
@@ -6415,11 +6441,13 @@ export class CampaignsComponent {
   /** The header control's latest choice: see `NewsletterHeaderImageComponent`. */
   protected onNewsletterHeaderChoice(choice: NewsletterHeaderImageChoice): void {
     this.newsletterHeaderChoice.set(choice);
+    this.newsletterImageChoicesBriefId.set(this.emailBriefId());
   }
 
   /** The images control's latest choices, one per image slot: see `NewsletterBodyImagesComponent`. */
   protected onNewsletterBodyImageChoices(choices: NewsletterBodyImageChoice[]): void {
     this.newsletterBodyImageChoices.set(choices);
+    this.newsletterImageChoicesBriefId.set(this.emailBriefId());
   }
 
   /**
@@ -6442,6 +6470,16 @@ export class CampaignsComponent {
       return;
     }
     this.loadCreateCapabilities();
+  }
+
+  /**
+   * Whether every newsletter image choice can be staged as chosen: true off the newsletter
+   * surface. An upload still running or a link that is not a usable URL is not ready, and is never
+   * sent as "keep" in its place. Read by `canStageEmail` and re-read by `onStageEmailSend`.
+   */
+  private newsletterImagesReady(): boolean {
+    if (!this.isNewsletter()) return true;
+    return this.newsletterHeaderChoice().ready && this.newsletterBodyImageChoices().every((choice) => choice.ready);
   }
 
   /**

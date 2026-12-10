@@ -12057,6 +12057,8 @@ export interface NewsletterBodyImageSlotInput {
   slot: number;
   previous: AudienceContentImage | null;
   noteLink: string;
+  /** The slot's choice to restore when the control mounts again for the same brief; null for none. */
+  restore: NewsletterBodyImageChoice | null;
 }
 
 /** How a newsletter issue's header image is chosen on Implement: `keep` the previous issue's, `upload` a file, or `link` to a hosted image. */
@@ -12110,6 +12112,11 @@ export interface NewsletterBodyImageChoice {
   previewUrl: string;
   previewName: string;
   previous?: AudienceContentImage;
+  /**
+   * On a `keep`, the notes image link the operator turned down for this slot, if any: a re-mounted
+   * control keeps it turned down rather than choosing it again while the notes still name it.
+   */
+  declinedNoteLink?: string;
 }
 
 /**

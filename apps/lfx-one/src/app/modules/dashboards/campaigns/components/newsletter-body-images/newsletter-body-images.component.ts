@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, ElementRef, inject, input, output, Signal, signal } from '@angular/core';
+import { Component, computed, ElementRef, inject, input, OnInit, output, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { NEWSLETTER_BODY_IMAGE_LIMIT } from '@lfx-one/shared/constants';
 import type { AudienceContentImage, NewsletterBodyImageChoice, NewsletterBodyImageSlotInput } from '@lfx-one/shared/interfaces';
@@ -22,7 +22,7 @@ import { NewsletterBodyImageSlotComponent } from './newsletter-body-image-slot.c
   imports: [NewsletterBodyImageSlotComponent],
   templateUrl: './newsletter-body-images.component.html',
 })
-export class NewsletterBodyImagesComponent {
+export class NewsletterBodyImagesComponent implements OnInit {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   // === Inputs ===
@@ -33,9 +33,16 @@ export class NewsletterBodyImagesComponent {
   public readonly projectSlug = input('');
   public readonly briefId = input('');
   public readonly available = input<boolean | null>(null);
+  /**
+   * The slots' choices from before this control was last destroyed, for the same brief: the page
+   * hands them back when the Implement step mounts again. Taken once, on init, and passed to each
+   * slot, so the page's own list emptying while the slots report again cannot reset them.
+   */
+  public readonly restore = input<readonly NewsletterBodyImageChoice[]>([]);
 
   // === Simple state ===
   private readonly choices = signal<ReadonlyMap<number, NewsletterBodyImageChoice>>(new Map());
+  private readonly restored = signal<readonly NewsletterBodyImageChoice[]>([]);
 
   // === Derived state ===
   protected readonly slots: Signal<number[]> = computed(() => {
@@ -44,7 +51,12 @@ export class NewsletterBodyImagesComponent {
   });
   /** Each slot with the previous issue's image and the notes link it is offered, for the template. */
   protected readonly slotInputs: Signal<NewsletterBodyImageSlotInput[]> = computed(() =>
-    this.slots().map((slot) => ({ slot, previous: this.previous()[slot - 1] ?? null, noteLink: this.noteLinks()[slot - 1] ?? '' }))
+    this.slots().map((slot) => ({
+      slot,
+      previous: this.previous()[slot - 1] ?? null,
+      noteLink: this.noteLinks()[slot - 1] ?? '',
+      restore: this.restored().find((choice) => choice.slot === slot) ?? null,
+    }))
   );
   /** Every mounted slot's latest choice, in slot order; a slot that is gone takes its choice with it. */
   public readonly choiceList: Signal<NewsletterBodyImageChoice[]> = computed(() => {
@@ -63,6 +75,10 @@ export class NewsletterBodyImagesComponent {
     toObservable(this.slots)
       .pipe(takeUntilDestroyed())
       .subscribe(() => this.choicesChange.emit(this.choiceList()));
+  }
+
+  public ngOnInit(): void {
+    this.restored.set(this.restore());
   }
 
   /**

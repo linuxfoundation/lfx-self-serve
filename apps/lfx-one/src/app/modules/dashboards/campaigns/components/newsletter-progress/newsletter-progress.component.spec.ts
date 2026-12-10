@@ -73,6 +73,17 @@ describe('NewsletterProgressComponent', () => {
     expect(text('campaigns-newsletter-progress-slow')).toBe('Large portals take up to a minute.');
   });
 
+  it('keeps the ticking counter out of the live region, but still announces the slow-wait note', async () => {
+    await build(STEPS, Date.now() - 50_000);
+
+    // Not atomic, so a tick does not re-read the heading and every step.
+    expect(q('campaigns-newsletter-progress')?.getAttribute('aria-atomic')).toBe('false');
+    // The counter changes every second: hidden from assistive technology.
+    expect(q('campaigns-newsletter-progress-counter')?.getAttribute('aria-hidden')).toBe('true');
+    // The slow-wait note is not hidden, and is not inside anything hidden.
+    expect(q('campaigns-newsletter-progress-slow')?.closest('[aria-hidden="true"]')).toBeNull();
+  });
+
   it('shows no elapsed time without a start, or once nothing is running', async () => {
     await build(STEPS, null);
     expect(q('campaigns-newsletter-progress-elapsed')).toBeNull();
