@@ -99,7 +99,6 @@ Every Company lens page address names the company it shows, in the form `/compan
 - `/company/<company>` on its own opens that company's **Dashboard**, or its **EasyCLA** page when your only role on it is CLA Manager or initial CLA Manager designee.
 - A link you share names the company, so the person who opens it sees the same company, as long as they have access to it.
 - An older address without a company, such as `/company/projects`, still opens. It shows the company you have selected, which may not be the one the sender was viewing. The address usually fills in that company's name when the page loads, but not always, so before you share a link, check that it reads `/company/<company>/<page>`.
-
 - `/company/family-<account ID>/<page>` is a company family roll-up, where `<account ID>` is the 18-character account ID of the family's top company. Opening it switches you to that roll-up. A link you share opens the roll-up for someone who has an admin or viewer role on two or more companies in that family; anyone else who has a company is switched to one of their own companies.
 
 Opening an address for a company you have access to switches your selection to that company, as if you had picked it in the switcher. Your browser remembers a roll-up you select for 30 days, the same as a company.

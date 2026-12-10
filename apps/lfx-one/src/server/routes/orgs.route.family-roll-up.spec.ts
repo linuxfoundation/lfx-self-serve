@@ -44,7 +44,9 @@ vi.mock('../services/nats.service', () => ({
 }));
 vi.mock('../services/org-role-grants.service', () => ({
   OrgRoleGrantsService: class {
-    public getAccessAwareOrgs = vi.fn().mockResolvedValue({ resolved: new Map(), upstreamFailed: false, degraded: false });
+    public getAccessAwareOrgs = vi
+      .fn()
+      .mockResolvedValue({ resolved: new Map([[MEMBER_ID, { roleSource: 'direct-writer' }]]), upstreamFailed: false, degraded: false });
     public getRollUpSet = vi.fn();
   },
 }));
@@ -160,7 +162,7 @@ afterAll(async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   resolveOrgLensRollUp.mockResolvedValue({ rollUpKey: ROLL_UP_KEY, rootUid: MEMBER_ID, members: [MEMBER], complete: true, excludedCount: 0 });
-  execute.mockResolvedValue({ rows: [] });
+  execute.mockImplementation(async (sql: string) => ({ rows: sql.includes('AS GROUP_KEY') ? [{ GROUP_KEY: 'value' }] : [] }));
   proxyRequest.mockRejectedValue(new Error('upstream is not available in route tests'));
   proxyRequestWithResponse.mockRejectedValue(new Error('upstream is not available in route tests'));
 });
@@ -172,8 +174,10 @@ describe('orgs router — every Company Lens read accepts a family roll-up key o
   });
 
   it.each([...FAMILY_READ_ROUTES])('%s resolves the roll-up in its handler and never reads the family key as a company', async (path) => {
-    await (await fetch(urlFor(path))).arrayBuffer();
+    const res = await fetch(urlFor(path));
+    await res.arrayBuffer();
 
+    expect(res.status).toBe(200);
     expect(resolveOrgLensRollUp).toHaveBeenCalledWith(expect.anything(), ROLL_UP_KEY, GATE_OPERATION);
     expect(handlerRollUpCalls().length).toBeGreaterThan(0);
     expect(handlerRollUpCalls().every(([, key]) => key === ROLL_UP_KEY)).toBe(true);
@@ -190,9 +194,10 @@ describe('orgs router — every Company Lens read accepts a family roll-up key o
 
   it.each(refusingPaths)('%s refuses a family key with a 400 before any read', async (path) => {
     const res = await fetch(urlFor(path));
-    await res.arrayBuffer();
+    const body = (await res.json()) as { errors?: { field: string }[] };
 
     expect(res.status).toBe(400);
+    expect(body.errors?.map((error) => error.field)).toEqual(['orgUid']);
     expect(handlerRollUpCalls()).toEqual([]);
     expect(execute).not.toHaveBeenCalled();
     expect(proxyRequest).not.toHaveBeenCalled();
