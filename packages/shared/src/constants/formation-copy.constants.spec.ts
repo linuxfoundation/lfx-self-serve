@@ -69,11 +69,9 @@ describe('My Formations copy (#5922)', () => {
     expect(MY_FORMATIONS_PIPELINE_LINK_QUERY_PARAMS).toEqual({ project: 'tlf' });
   });
 
-  it('uses the neutral header and empty-state wording from the issue', () => {
-    expect(MY_FORMATIONS_COPY.description).toBe(
-      "Formations you're invited to, and any with formation items assigned to you, across all foundations and projects."
-    );
-    expect(MY_FORMATIONS_COPY.emptySubtitle).toBe("Formations you're invited to, or with formation items assigned to you, will appear here.");
+  it('describes the page as the projects in formation the caller belongs to', () => {
+    expect(MY_FORMATIONS_COPY.description).toBe("Projects in formation you're part of, across all foundations and projects.");
+    expect(MY_FORMATIONS_COPY.emptySubtitle).toBe('Projects in formation that you lead, manage, or sit on a group for will appear here.');
   });
 
   it('has no "checklist" wording in any My Formations string', () => {
@@ -82,11 +80,13 @@ describe('My Formations copy (#5922)', () => {
       MY_FORMATIONS_COPY.emptySubtitle,
       MY_FORMATIONS_COPY.pipelineCallout,
       MY_FORMATIONS_COPY.pipelineLink,
+      MY_FORMATIONS_COPY.noMeeting,
+      MY_FORMATIONS_COPY.searchPlaceholder,
+      MY_FORMATIONS_COPY.errorMessage,
       MY_FORMATIONS_COPY.openFormationAriaLabel('Acme'),
-      MY_FORMATIONS_COPY.progressAriaLabel('Acme', 1, 2),
     ];
     for (const text of strings) {
-      expect(text).not.toMatch(/checklist/i);
+      expect(text).not.toMatch(/checklist|formation items|\d+ of \d+|blocking/i);
     }
   });
 });

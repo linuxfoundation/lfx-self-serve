@@ -4,13 +4,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Hoisted mocks — defined before any module is imported so vi.mock factories can reference them.
-const { getFormationPeople, getFormationsQueue, updateFormationItem, updateFormationItemAssignment, updateFormationItemStatus } = vi.hoisted(() => ({
-  getFormationPeople: vi.fn(),
-  getFormationsQueue: vi.fn(),
-  updateFormationItem: vi.fn(),
-  updateFormationItemAssignment: vi.fn(),
-  updateFormationItemStatus: vi.fn(),
-}));
+const { getFormationPeople, getFormationsQueue, getMyFormations, updateFormationItem, updateFormationItemAssignment, updateFormationItemStatus } = vi.hoisted(
+  () => ({
+    getMyFormations: vi.fn(),
+    getFormationPeople: vi.fn(),
+    getFormationsQueue: vi.fn(),
+    updateFormationItem: vi.fn(),
+    updateFormationItemAssignment: vi.fn(),
+    updateFormationItemStatus: vi.fn(),
+  })
+);
 
 // The `@lfx-one/shared/*` path alias isn't wired into the server-side vitest config.
 vi.mock('@lfx-one/shared/constants', () => ({ FORMATION_QUEUE_SUB_STAGES: ['exploratory', 'engaged', 'on_hold'] }));
@@ -56,11 +59,13 @@ vi.mock('../services/logger.service', () => ({
     debug: vi.fn(),
   },
 }));
+vi.mock('../services/my-formations.service', () => ({ myFormationsService: { getMyFormations } }));
 vi.mock('../utils/auth-helper', () => ({ getUsernameFromAuth: vi.fn() }));
 
 import {
   getFormationPeople as getFormationPeopleController,
   getFormationsQueue as getFormationsQueueController,
+  getMyFormations as getMyFormationsController,
   updateFormationItem as updateFormationItemController,
   updateFormationItemAssignment as updateFormationItemAssignmentController,
   updateFormationItemStatus as updateFormationItemStatusController,
@@ -229,5 +234,37 @@ describe('formation.controller — If-Match on the three write routes (GH-2576 P
     await updateFormationItemController(buildWriteReq('5', { note: 'x' }), buildRes(), next);
 
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ name: 'PreconditionFailedError' }));
+  });
+});
+
+describe('formation.controller — getMyFormations (#7028)', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    const { getUsernameFromAuth } = await import('../utils/auth-helper');
+    vi.mocked(getUsernameFromAuth).mockResolvedValue('someone');
+    getMyFormations.mockResolvedValue({ formations: [], state: 'complete' });
+  });
+
+  it("serves the caller's own formations, uncached, scoped by the resolved username", async () => {
+    const res = buildRes();
+    const next = vi.fn();
+
+    await getMyFormationsController(buildReq(), res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(getMyFormations).toHaveBeenCalledWith(expect.anything(), 'someone');
+    expect(res.set).toHaveBeenCalledWith('Cache-Control', 'private, no-cache');
+    expect(res.json).toHaveBeenCalledWith({ formations: [], state: 'complete' });
+  });
+
+  it('rejects an unauthenticated caller without reading anything', async () => {
+    const { getUsernameFromAuth } = await import('../utils/auth-helper');
+    vi.mocked(getUsernameFromAuth).mockResolvedValue(null as never);
+    const next = vi.fn();
+
+    await getMyFormationsController(buildReq(), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ name: 'AuthenticationError' }));
+    expect(getMyFormations).not.toHaveBeenCalled();
   });
 });

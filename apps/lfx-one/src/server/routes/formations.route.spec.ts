@@ -56,6 +56,7 @@ vi.mock('../helpers/validation.helper', () => ({
   validateItemKeyParameter: vi.fn(() => true),
   validateFoundationUidParameter: vi.fn(() => true),
 }));
+vi.mock('../services/my-formations.service', () => ({ myFormationsService: { getMyFormations: vi.fn() } }));
 vi.mock('../utils/auth-helper', () => ({ getUsernameFromAuth: vi.fn() }));
 vi.mock('../utils/persona-helper', () => ({
   personaDetectionService: { checkRootAuditor: vi.fn(async () => true), checkRootWriter: vi.fn(async () => false) },

@@ -310,6 +310,7 @@ export * from './org-lens-roi-annual.utils';
 export * from './org-lens-roi-value-drivers.utils';
 export * from './brand-kit-rules.utils';
 export * from './formation-pipeline.utils';
+export * from './my-formations.utils';
 export * from './formation-stage-strip.utils';
 export * from './share-kit.utils';
 export * from './event-registration-link.utils';

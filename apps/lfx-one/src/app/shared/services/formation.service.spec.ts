@@ -113,50 +113,50 @@ describe('FormationService', () => {
     scoped.flush({});
   });
 
-  it('getMyFormationWork shares one GET across concurrent subscribers', () => {
-    service.getMyFormationWork().subscribe();
-    service.getMyFormationWork().subscribe();
+  it('getMyFormations shares one GET across concurrent subscribers', () => {
+    service.getMyFormations().subscribe();
+    service.getMyFormations().subscribe();
 
-    const req = http.expectOne('/api/user/formation-work');
+    const req = http.expectOne('/api/user/formations');
     expect(req.request.method).toBe('GET');
-    req.flush({ formations: [], items: [], state: 'complete' });
+    req.flush({ formations: [], state: 'complete' });
   });
 
-  it('getMyFormationWork replays the cached response to a later subscriber without a second GET', () => {
-    service.getMyFormationWork().subscribe();
-    http.expectOne('/api/user/formation-work').flush({ formations: [], items: [], state: 'complete' });
+  it('getMyFormations replays the cached response to a later subscriber without a second GET', () => {
+    service.getMyFormations().subscribe();
+    http.expectOne('/api/user/formations').flush({ formations: [], state: 'complete' });
 
     let replayed: unknown;
-    service.getMyFormationWork().subscribe((response) => (replayed = response));
-    http.expectNone('/api/user/formation-work');
-    expect(replayed).toEqual({ formations: [], items: [], state: 'complete' });
+    service.getMyFormations().subscribe((response) => (replayed = response));
+    http.expectNone('/api/user/formations');
+    expect(replayed).toEqual({ formations: [], state: 'complete' });
   });
 
-  it('invalidateMyFormationWork() pushes a fresh response to an already-live subscriber', () => {
+  it('invalidateMyFormations() pushes a fresh response to an already-live subscriber', () => {
     const received: unknown[] = [];
-    service.getMyFormationWork().subscribe((response) => received.push(response));
-    http.expectOne('/api/user/formation-work').flush({ formations: [], items: [], state: 'complete' });
+    service.getMyFormations().subscribe((response) => received.push(response));
+    http.expectOne('/api/user/formations').flush({ formations: [], state: 'complete' });
 
-    service.invalidateMyFormationWork();
-    http.expectOne('/api/user/formation-work').flush({ formations: [{ formation_uid: 'f-1' }], items: [], state: 'complete' });
+    service.invalidateMyFormations();
+    http.expectOne('/api/user/formations').flush({ formations: [{ uid: 'f-1' }], state: 'complete' });
 
     expect(received).toEqual([
-      { formations: [], items: [], state: 'complete' },
-      { formations: [{ formation_uid: 'f-1' }], items: [], state: 'complete' },
+      { formations: [], state: 'complete' },
+      { formations: [{ uid: 'f-1' }], state: 'complete' },
     ]);
   });
 
-  it('getMyFormationWork() falls back to an empty response with state unavailable and stays subscribable after a failed fetch', () => {
+  it('getMyFormations() falls back to an empty response with state unavailable and stays subscribable after a failed fetch', () => {
     const received: unknown[] = [];
-    service.getMyFormationWork().subscribe((response) => received.push(response));
-    http.expectOne('/api/user/formation-work').error(new ProgressEvent('error'));
+    service.getMyFormations().subscribe((response) => received.push(response));
+    http.expectOne('/api/user/formations').error(new ProgressEvent('error'));
 
-    service.invalidateMyFormationWork();
-    http.expectOne('/api/user/formation-work').flush({ formations: [{ formation_uid: 'f-1' }], items: [], state: 'complete' });
+    service.invalidateMyFormations();
+    http.expectOne('/api/user/formations').flush({ formations: [{ uid: 'f-1' }], state: 'complete' });
 
     expect(received).toEqual([
-      { formations: [], items: [], state: 'unavailable' },
-      { formations: [{ formation_uid: 'f-1' }], items: [], state: 'complete' },
+      { formations: [], state: 'unavailable' },
+      { formations: [{ uid: 'f-1' }], state: 'complete' },
     ]);
   });
 });

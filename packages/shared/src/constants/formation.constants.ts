@@ -25,6 +25,7 @@ import type {
   FormationsQueueResponse,
   FormationSubStage,
 } from '../interfaces/formation.interface';
+import { FORMATION_PIPELINE_LIVE_STAGES, FORMATION_PIPELINE_STAGE_LABELS } from './formation-pipeline.constants';
 import { LF_FOUNDATION_ROOT_SLUG } from './persona.constants';
 
 /**
@@ -476,17 +477,25 @@ export const FORMATION_PIPELINE_PATH = '/foundation/formations';
 export const MY_FORMATIONS_PIPELINE_LINK_QUERY_PARAMS = { project: LF_FOUNDATION_ROOT_SLUG } as const;
 
 /**
- * My Formations (`/formations`) copy (#5922). The page is shared with the formation team, so it says "formation items" rather
- * than "checklist" (Key decision 16); `/project/formation` keeps its "Checklist" heading.
+ * My Formations (`/formations`) copy (#5922, #7028). The page lists the projects in formation the caller belongs to; it says
+ * nothing about items or a checklist.
  */
 export const MY_FORMATIONS_COPY = {
-  description: "Formations you're invited to, and any with formation items assigned to you, across all foundations and projects.",
-  emptySubtitle: "Formations you're invited to, or with formation items assigned to you, will appear here.",
+  description: "Projects in formation you're part of, across all foundations and projects.",
+  emptySubtitle: 'Projects in formation that you lead, manage, or sit on a group for will appear here.',
   pipelineCallout: 'Track every project in formation on the Pipeline.',
   pipelineLink: 'Open the Pipeline',
+  noMeeting: 'No meeting scheduled',
+  searchPlaceholder: 'Search formations…',
+  errorMessage: 'Something went wrong loading your formations.',
   openFormationAriaLabel: (projectName: string): string => `Open the ${projectName} formation page`,
-  progressAriaLabel: (projectName: string, done: number, total: number): string => `${projectName} formation items progress: ${done} of ${total} done`,
 } as const;
+
+/** Stage pills of the My Formations list: every live pipeline stage, in pipeline order, after "All". */
+export const MY_FORMATIONS_STAGE_TAB_OPTIONS: FilterPillOption[] = [
+  { id: 'all', label: 'All' },
+  ...FORMATION_PIPELINE_LIVE_STAGES.map((stage) => ({ id: stage, label: FORMATION_PIPELINE_STAGE_LABELS[stage] })),
+];
 
 /**
  * Empty state of the checklist section when the checklist read is not-found. Neutral on purpose: the BFF masks 403 and 404 alike, so the copy

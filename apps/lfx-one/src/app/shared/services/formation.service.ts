@@ -9,7 +9,7 @@ import type {
   FormationPipelineResponse,
   FormationPipelineSummary,
   FormationsQueueResponse,
-  MyFormationWorkResponse,
+  MyFormationsResponse,
 } from '@lfx-one/shared/interfaces';
 import { createUnavailableFormationPeopleResponse, FORMATION_PIPELINE_API_PATH } from '@lfx-one/shared/constants';
 import { BehaviorSubject, catchError, Observable, of, shareReplay, switchMap, tap } from 'rxjs';
@@ -19,21 +19,21 @@ export class FormationService {
   private readonly http = inject(HttpClient);
 
   // Bumping this re-runs the `switchMap` below and pushes the fresh response to every live
-  // `getMyFormationWork()` subscriber — not just new ones. A `BehaviorSubject` (vs. nulling the
+  // `getMyFormations()` subscriber — not just new ones. A `BehaviorSubject` (vs. nulling the
   // cached observable) is required for that: it never completes, so `shareReplay`'s `refCount`
   // reset is gated on `!hasCompleted` per RxJS's `share` operator and a live subscription simply
   // keeps receiving the next emission instead of being stuck on an already-completed HTTP source.
-  private readonly refreshMyFormationWork$ = new BehaviorSubject<void>(undefined);
-  private readonly myFormationWork$: Observable<MyFormationWorkResponse> = this.refreshMyFormationWork$.pipe(
+  private readonly refreshMyFormations$ = new BehaviorSubject<void>(undefined);
+  private readonly myFormations$: Observable<MyFormationsResponse> = this.refreshMyFormations$.pipe(
     switchMap(() =>
-      this.http.get<MyFormationWorkResponse>('/api/user/formation-work').pipe(
+      this.http.get<MyFormationsResponse>('/api/user/formations').pipe(
         // Fallback lives here, inside the switchMap, not in a consumer-level `catchError` — a
         // fallback out there would convert to a completing observable and permanently detach that
-        // subscriber from later `invalidateMyFormationWork()` emissions. Emitting the fallback from
+        // subscriber from later `invalidateMyFormations()` emissions. Emitting the fallback from
         // the shared stream itself keeps it alive indefinitely.
         catchError((error: unknown) => {
-          console.error('[FormationService] Failed to load my-formation-work', error);
-          return of<MyFormationWorkResponse>({ formations: [], items: [], state: 'unavailable' });
+          console.error('[FormationService] Failed to load my-formations', error);
+          return of<MyFormationsResponse>({ formations: [], state: 'unavailable' });
         })
       )
     ),
@@ -120,22 +120,22 @@ export class FormationService {
   }
 
   /**
-   * GH-1956 Me lens — formations with at least one checklist item assigned to the caller. Consumed
+   * #7028 Me lens — the projects in formation the caller belongs to. Consumed
    * by the My Formations page (`my-formations.component.ts`, #2753) and by the multi-persona
    * dashboard's "In formation" tile; `shareReplay({ refCount: true })` collapses concurrent
    * subscribers into one HTTP request per navigation, and tears the subscription down (re-fetching
    * on the next subscribe) once the last consumer unsubscribes. The source is
-   * `refreshMyFormationWork$`, not the bare `HttpClient` call, so `invalidateMyFormationWork()`
+   * `refreshMyFormations$`, not the bare `HttpClient` call, so `invalidateMyFormations()`
    * (wired into every write method above, the item drawer's completion/skip paths, and the page's
    * Retry) re-runs the fetch and pushes the new response straight to whichever page/tile is already
    * on screen — no re-navigation needed.
    */
-  public getMyFormationWork(): Observable<MyFormationWorkResponse> {
-    return this.myFormationWork$;
+  public getMyFormations(): Observable<MyFormationsResponse> {
+    return this.myFormations$;
   }
 
-  /** Re-fetches `getMyFormationWork()` and republishes it to every live subscriber. Called automatically by the write methods above. */
-  public invalidateMyFormationWork(): void {
-    this.refreshMyFormationWork$.next();
+  /** Re-fetches `getMyFormations()` and republishes it to every live subscriber. Called automatically by the write methods above. */
+  public invalidateMyFormations(): void {
+    this.refreshMyFormations$.next();
   }
 }
