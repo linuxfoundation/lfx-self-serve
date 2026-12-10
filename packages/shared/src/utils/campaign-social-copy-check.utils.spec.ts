@@ -244,6 +244,7 @@ describe('refineKeywordsRequired (#7017)', () => {
     ['Microsoft needs its keywords', ['microsoft-ads'], true],
     ['a social-only selection refines without keywords', ['linkedin-ads', 'meta-ads'], false],
     ['no platforms named keeps the old rule', undefined, true],
+    ['an empty list is read as Google and keeps the old rule', [], true],
   ])('%s', (_label, platforms, expected) => {
     expect(refineKeywordsRequired(platforms)).toBe(expected);
   });

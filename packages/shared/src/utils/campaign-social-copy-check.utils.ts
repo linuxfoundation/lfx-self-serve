@@ -244,10 +244,11 @@ export function twitterTypedTweet(tweet: string | undefined, structuredCopy: Rec
 
 /**
  * Whether a brief refine must carry generated keywords (#7017): only Google Ads and Microsoft Ads generate them, so a
- * selection with neither (an X-only brief) refines its copy with an empty list. A request that names no platforms, or
- * not as a list, keeps the old rule and must carry keywords.
+ * selection with neither (an X-only brief) refines its copy with an empty list. A request that names no platforms (missing,
+ * empty, or not a list) keeps the old rule and must carry keywords.
  */
 export function refineKeywordsRequired(platforms: unknown): boolean {
-  if (!Array.isArray(platforms)) return true;
+  // An empty list reaches the generator as Google Ads (`streamRefinedBrief`), so it needs keywords like a missing one.
+  if (!Array.isArray(platforms) || platforms.length === 0) return true;
   return platforms.some((platform) => platform === 'google-ads' || platform === 'microsoft-ads');
 }
