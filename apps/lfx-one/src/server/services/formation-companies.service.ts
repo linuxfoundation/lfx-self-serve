@@ -1,7 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { FORMATION_COMPANIES_FETCH_CONCURRENCY, FORMATION_COMPANIES_MEETING_WINDOW, FORMATION_TEAM_REQUIRED_CODE } from '@lfx-one/shared/constants';
+import {
+  FORMATION_COMPANIES_FETCH_CONCURRENCY,
+  FORMATION_COMPANIES_MAX_MEETING_PAGES,
+  FORMATION_COMPANIES_MEETING_WINDOW,
+  FORMATION_COMPANIES_UNCONFIRMED_LIST_STATUSES,
+  FORMATION_TEAM_REQUIRED_CODE,
+} from '@lfx-one/shared/constants';
 import type {
   FormationCompaniesResponse,
   FormationCompanyAccumulator,
@@ -15,7 +21,6 @@ import { Request } from 'express';
 
 import { AuthorizationError } from '../errors';
 import { checkFormationTeamMembership } from '../helpers/formation-team.helper';
-import { fetchAllMeetingPages } from '../helpers/ics.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
 import { AccessCheckService } from './access-check.service';
 import { CommitteeService } from './committee.service';
@@ -201,7 +206,7 @@ export class FormationCompaniesService {
     const subscribers: { name: string }[] = [];
     for (const member of perList.flat()) {
       const orgName = member.organization?.trim();
-      if (!orgName) continue;
+      if (!orgName || FORMATION_COMPANIES_UNCONFIRMED_LIST_STATUSES.includes((member.status ?? '').trim().toLowerCase())) continue;
       const email = member.email?.trim().toLowerCase();
       const personKey = email ? `${normalizeCompanyName(orgName)}|${email}` : null;
       if (personKey) {
@@ -211,6 +216,29 @@ export class FormationCompaniesService {
       subscribers.push({ name: orgName });
     }
     return subscribers;
+  }
+
+  /**
+   * Every past meeting of the project. The window is "the latest six", chosen by sorting what was read, so a partial read could pick
+   * the wrong six: a page-cap stop or a repeated token fails the request instead of returning a prefix.
+   */
+  private async fetchAllPastMeetings(req: Request, query: Record<string, string>): Promise<PastMeeting[]> {
+    const meetings: PastMeeting[] = [];
+    const seenTokens = new Set<string>();
+    let pageToken: string | undefined;
+    for (let page = 0; page < FORMATION_COMPANIES_MAX_MEETING_PAGES; page++) {
+      const result = await this.meetingService.getMeetings(req, pageToken ? { ...query, page_token: pageToken } : query, 'v1_past_meeting', false);
+      meetings.push(...(result.data as unknown as PastMeeting[]));
+      pageToken = result.page_token;
+      if (!pageToken) {
+        return meetings;
+      }
+      if (seenTokens.has(pageToken)) {
+        throw new Error('Past meetings pagination repeated a page token');
+      }
+      seenTokens.add(pageToken);
+    }
+    throw new Error('Past meetings exceeded the page limit');
   }
 
   /** Indexed past meetings carry `start_time`, not `scheduled_start_time`; a record with neither sorts last. */
@@ -225,9 +253,7 @@ export class FormationCompaniesService {
     projectUid: string
   ): Promise<{ windowSize: number; attendees: { name: string; meetingId: string; isMember: boolean }[] }> {
     const query = { tags: `project_uid:${projectUid}` };
-    const meetings = (await fetchAllMeetingPages((token) =>
-      this.meetingService.getMeetings(req, token ? { ...query, page_token: token } : query, 'v1_past_meeting', false)
-    )) as PastMeeting[];
+    const meetings = await this.fetchAllPastMeetings(req, query);
 
     const recent = [...meetings].sort((a, b) => this.startMillis(b) - this.startMillis(a)).slice(0, FORMATION_COMPANIES_MEETING_WINDOW);
 

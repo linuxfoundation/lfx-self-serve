@@ -65,7 +65,7 @@ function meeting(id: string, start: string) {
 
 function setUpstream(opts: {
   committeeMembers?: { organization?: { name: string; id?: string } }[];
-  listMembers?: { organization?: string; email?: string }[];
+  listMembers?: { organization?: string; email?: string; status?: string }[];
   meetings?: ReturnType<typeof meeting>[];
   participants?: Record<string, { org_name?: string; is_attended: boolean; org_is_member?: boolean }[]>;
   accounts?: { accountId: string; isMember: boolean; membershipTierDisplayName: string | null }[];
@@ -204,6 +204,39 @@ describe('FormationCompaniesService', () => {
 
     expect(rows[0].mailing_list_subscribers).toBe(2);
     expect(JSON.stringify(rows)).not.toContain('@');
+  });
+
+  it('does not count a pending subscription as a subscriber', async () => {
+    setUpstream({
+      listMembers: [
+        { organization: 'Acme', email: 'one@example.test', status: 'normal' },
+        { organization: 'Globex', email: 'two@example.test', status: 'pending' },
+        { organization: 'Initech', email: 'three@example.test', status: '' },
+      ],
+    });
+
+    const { rows } = await service.getCompanies(req, 'p1');
+
+    expect(rows.map((row) => row.name).sort()).toEqual(['Acme', 'Initech']);
+  });
+
+  it('reads every page of past meetings before choosing the latest six', async () => {
+    getMeetings
+      .mockResolvedValueOnce({ data: [meeting('old', '2026-01-01T00:00:00Z')], page_token: 'next' })
+      .mockResolvedValueOnce({ data: [meeting('new', '2026-12-01T00:00:00Z')], page_token: undefined });
+    getPastMeetingParticipants.mockImplementation(async (_req: unknown, id: string) => (id === 'new' ? [{ org_name: 'Acme', is_attended: true }] : []));
+
+    const { rows, meetings_window } = await service.getCompanies(req, 'p1');
+
+    expect(getMeetings).toHaveBeenCalledTimes(2);
+    expect(meetings_window).toBe(2);
+    expect(rows[0].meetings_attended).toBe(1);
+  });
+
+  it('fails instead of ranking a partial list when pagination repeats a token', async () => {
+    getMeetings.mockResolvedValue({ data: [meeting('m1', '2026-11-01T00:00:00Z')], page_token: 'same' });
+
+    await expect(service.getCompanies(req, 'p1')).rejects.toThrow(/repeated/);
   });
 
   it('picks the latest six meetings from start_time when scheduled_start_time is absent', async () => {
