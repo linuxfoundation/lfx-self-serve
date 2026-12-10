@@ -3196,6 +3196,14 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect((copy['google_display'] as { business_name: string }).business_name).toBe('');
     });
 
+    it('leaves a course brief to its own copy rules, so a bundle discount stays (#6995)', () => {
+      const copy: Record<string, unknown> = { google_search: { headlines: ['Save 20% on Bundles', 'Learn Kubernetes Online', 'Get Certified'] } };
+
+      truncateAdCopy(copy, undefined, 'education');
+
+      expect((copy['google_search'] as { headlines: string[] }).headlines).toEqual(['Save 20% on Bundles', 'Learn Kubernetes Online', 'Get Certified']);
+    });
+
     it("checks the Google copy against the event's name and dates when it has them (#6679 B3, B10)", () => {
       const copy: Record<string, unknown> = {
         google_search: { headlines: ['Register for KubeCon Japan', 'Meet Kubernetes Experts Aug 27', 'Cloud native in Japan', 'Learn from maintainers'] },

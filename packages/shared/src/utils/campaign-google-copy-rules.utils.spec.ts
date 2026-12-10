@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { googleCopyEventYear, googleCopyRuleBreaks, holdGoogleLinesToCopyRules, repairGoogleCopyPunctuation } from './campaign-google-copy-rules.utils';
+import { googleCopyEventYears, googleCopyRuleBreaks, holdGoogleLinesToCopyRules, repairGoogleCopyPunctuation } from './campaign-google-copy-rules.utils';
 
 const KUBECON_EU = { name: 'KubeCon + CloudNativeCon Europe 2027', dates: 'March 15-18, 2027', city: 'Barcelona', countryCode: 'ES' };
 const OSS_JAPAN = { name: 'Open Source Summit Japan', dates: 'December 8-9, 2026', city: 'Tokyo', countryCode: 'JP' };
@@ -26,6 +26,8 @@ describe('googleCopyRuleBreaks (#6995)', () => {
     ['Meet the Community in Berlin', 'other-event'],
     ['KubeCon Europe 2026', 'other-year'],
     ['Back Again After 2025', 'other-year'],
+    ['March 15–18,2026 in Barcelona', 'other-year'],
+    ['2026年のKubeCon', 'other-year'],
     ['KubeCon — Register Now', 'punctuation'],
     ['KubeCon | Register Now', 'punctuation'],
     ['Presented by the Linux Foundation', 'parent-org'],
@@ -62,11 +64,17 @@ describe('googleCopyRuleBreaks (#6995)', () => {
   });
 });
 
-describe('googleCopyEventYear', () => {
-  it('reads the year from the name, then the dates', () => {
-    expect(googleCopyEventYear(KUBECON_EU)).toBe('2027');
-    expect(googleCopyEventYear(OSS_JAPAN)).toBe('2026');
-    expect(googleCopyEventYear({ name: 'KubeCon Japan', dates: '' })).toBe('');
+describe('googleCopyEventYears', () => {
+  it('reads every year from the name and the dates, once each', () => {
+    expect(googleCopyEventYears(KUBECON_EU)).toEqual(['2027']);
+    expect(googleCopyEventYears({ name: 'KubeCon Japan', dates: '2026年8月25日' })).toEqual(['2026']);
+    expect(googleCopyEventYears({ name: 'KubeCon Japan', dates: '' })).toEqual([]);
+  });
+
+  it('owns both years of an edition that runs over New Year', () => {
+    const overNewYear = { name: 'Open Source Summit India', dates: 'December 30, 2026 – January 2, 2027', city: 'Mumbai' };
+    expect(googleCopyEventYears(overNewYear)).toEqual(['2026', '2027']);
+    expect(googleCopyRuleBreaks('Starts December 30, 2026', overNewYear)).toEqual([]);
   });
 });
 

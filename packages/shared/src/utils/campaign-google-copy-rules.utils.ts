@@ -27,10 +27,11 @@ import { GoogleBriefEventFacts, GoogleCopyRuleBreak } from '../interfaces/campai
 const FORBIDDEN_CHARACTER = /[—―|]/u;
 const FORBIDDEN_PUNCTUATION = new RegExp(String.raw`\s*${FORBIDDEN_CHARACTER.source}\s*`, 'gu');
 /**
- * A year: 20 and two more digits, standing alone. A count such as "2000+ engineers", a share ("2025%"), a price
- * ("$2025") or part of a longer number ("12,2025") is not a year.
+ * A year: 20 and two more digits, not inside a longer Latin word or number. A count such as "2000+ engineers", a share
+ * ("2025%"), a price ("$2025") or a decimal is not a year. A comma before it is fine: a thousands group has three
+ * digits, so "March 15–18,2026" is a year and no grouped number is. A CJK suffix or particle after it ("2026年") is too.
  */
-const YEAR = /(?<![\p{L}\p{N}$,.])20\d{2}(?![\p{L}\p{N}+%])/gu;
+const YEAR = /(?<![\p{Script=Latin}\p{N}$.])20\d{2}(?![\p{Script=Latin}\p{N}+%])/gu;
 const LINUX_FOUNDATION = /(?<![\p{L}\p{N}])linux\s+foundation(?![\p{L}\p{N}])/iu;
 
 /** `term` as a whole word or phrase, ignoring case. */
@@ -39,13 +40,10 @@ function holdsTerm(text: string, term: string): boolean {
   return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'iu').test(text);
 }
 
-/** The event's year: the last year in its name, else in its dates; '' when neither holds one. */
-export function googleCopyEventYear(event: Partial<GoogleBriefEventFacts>): string {
-  for (const source of [event.name, event.dates]) {
-    const years = typeof source === 'string' ? source.match(YEAR) : null;
-    if (years && years.length > 0) return years[years.length - 1];
-  }
-  return '';
+/** Every year the event's name and dates hold, so an edition that runs over New Year owns both years; empty when none. */
+export function googleCopyEventYears(event: Partial<GoogleBriefEventFacts>): string[] {
+  const years = [event.name, event.dates].flatMap((source) => (typeof source === 'string' ? (source.match(YEAR) ?? []) : []));
+  return [...new Set(years)];
 }
 
 /**
@@ -79,8 +77,8 @@ export function googleCopyRuleBreaks(line: string, event: Partial<GoogleBriefEve
   const otherEvent = otherName ?? otherCity;
   if (otherEvent) breaks.push({ rule: 'other-event', match: otherEvent });
 
-  const eventYear = googleCopyEventYear(event);
-  const otherYear = eventYear === '' ? undefined : line.match(YEAR)?.find((year) => year !== eventYear);
+  const eventYears = googleCopyEventYears(event);
+  const otherYear = eventYears.length === 0 ? undefined : line.match(YEAR)?.find((year) => !eventYears.includes(year));
   if (otherYear) breaks.push({ rule: 'other-year', match: otherYear });
 
   const punctuation = FORBIDDEN_CHARACTER.exec(line)?.[0];
