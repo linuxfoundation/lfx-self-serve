@@ -59,7 +59,22 @@ describe('twitterEventGoalSeed and twitterEventClicksNote', () => {
   ])('%s with %s, pending %s -> %s', (programType, conversions, seedPending, goal, note) => {
     const input = { programType, conversions, seedPending };
     expect(twitterEventGoalSeed(input)).toBe(goal);
-    const said = twitterEventClicksNote(input);
+    const said = twitterEventClicksNote({ ...input, goal: goal ?? 'clicks' });
+    if (note === null) expect(said).toBeNull();
+    else expect(said).toContain(note);
+  });
+});
+
+describe('twitterEventClicksNote for a chosen goal', () => {
+  // A conversions choice the capability can no longer send is named, never dropped silently, on any brief.
+  it.each<[unknown, TwitterWebsiteConversionsState | null, 'clicks' | 'conversions', string | null]>([
+    ['courses', 'restricted', 'conversions', 'set by the LF marketing team'],
+    ['events', 'off', 'conversions', 'not turned on here yet'],
+    ['events', 'off', 'clicks', null],
+    ['courses', 'on', 'conversions', null],
+    ['courses', null, 'conversions', null],
+  ])('%s with %s, goal %s -> %j', (programType, conversions, goal, note) => {
+    const said = twitterEventClicksNote({ programType, conversions, seedPending: false, goal });
     if (note === null) expect(said).toBeNull();
     else expect(said).toContain(note);
   });

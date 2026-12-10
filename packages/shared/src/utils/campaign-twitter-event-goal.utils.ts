@@ -4,6 +4,7 @@
 import { TWITTER_GOAL_WEBSITE_CONVERSIONS, TWITTER_WEB_EVENT_TAG_PATTERN } from '../constants/campaign.constants';
 import type {
   CampaignImplementationDraft,
+  TwitterEventClicksNoteInput,
   TwitterEventGoalInput,
   TwitterGoal,
   TwitterWebsiteConversionsDeployment,
@@ -74,12 +75,16 @@ export function twitterConfigGoal(goal: TwitterGoal, conversions: TwitterWebsite
 }
 
 /**
- * The line the X section shows when an event campaign is about to go out optimizing for clicks, and why, or `null`.
- * Only on an events brief while the seed is pending (a chosen goal is the operator's) and once the capability answered.
+ * The line the X section shows when a campaign is about to go out optimizing for clicks, and why, or `null`, once the
+ * capability answered and it is not `on`. On an events brief while the seed is pending (a chosen goal is the
+ * operator's), and on any brief whose goal is conversions, so a choice the capability can no longer send is never
+ * dropped silently.
  */
-export function twitterEventClicksNote(input: TwitterEventGoalInput): string | null {
-  if (!input.seedPending || input.programType !== 'events' || input.conversions === null || input.conversions === 'on') return null;
-  const lead = 'This event campaign will optimize for clicks (website clicks), not registrations:';
+export function twitterEventClicksNote(input: TwitterEventClicksNoteInput): string | null {
+  if (input.conversions === null || input.conversions === 'on') return null;
+  const seedDecides = input.seedPending && input.programType === 'events';
+  if (!seedDecides && input.goal !== 'conversions') return null;
+  const lead = 'This X campaign will optimize for clicks (website clicks), not registrations:';
   switch (input.conversions) {
     case 'off':
       return `${lead} X website conversions are not turned on here yet.`;

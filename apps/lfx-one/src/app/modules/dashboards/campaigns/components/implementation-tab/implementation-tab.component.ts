@@ -2990,6 +2990,8 @@ export class ImplementationTabComponent implements OnInit {
    * draft.
    */
   protected readonly twitterGoalForm = this.fb.nonNullable.group({ goal: 'clicks' as TwitterGoal });
+  /** The X goal as a signal (#7021), so the seed fires again when a brief switch resets the form under a pending seed. */
+  private readonly twitterGoal = toSignal(this.twitterGoalForm.controls.goal.valueChanges, { initialValue: this.twitterGoalForm.controls.goal.value });
   /**
    * Whether an events brief may still seed its X goal (#7021): the operator has not picked one. Set by
    * `populateFromBrief`, restored from the draft (`twitterEventGoalSeedPendingFromDraft`), saved with it, and cleared by
@@ -3003,7 +3005,9 @@ export class ImplementationTabComponent implements OnInit {
     seedPending: this.twitterEventGoalSeedPending(),
   }));
   /** The line saying an X event campaign will optimize for clicks, and why (#7021), or `null`. */
-  protected readonly twitterEventClicksNote = computed<string | null>(() => twitterEventClicksNote(this.twitterEventGoalInput()));
+  protected readonly twitterEventClicksNote = computed<string | null>(() =>
+    twitterEventClicksNote({ ...this.twitterEventGoalInput(), goal: this.twitterGoal() })
+  );
   /** The picker is offered only for a saved brief that is not mid-save, since an upload belongs to one brief. */
   protected readonly twitterImagePickerDisabled = computed(() => !this.briefPersistence().briefId || this.briefPersistence().status === 'saving');
   protected readonly twitterMaxTweetChars = TWITTER_MAX_TWEET_WEIGHTED_CHARS;
@@ -6484,7 +6488,14 @@ export class ImplementationTabComponent implements OnInit {
     // The X events goal seed (#7021) holds an untouched goal on conversions while this caller can send them, and on
     // clicks otherwise. Observed, like the seeds around it, since it writes the form; it emits again when the capability
     // is re-read, so a capability that goes away takes the goal back to clicks.
-    toObservable(computed(() => twitterEventGoalSeed(this.twitterEventGoalInput())))
+    // It reads the goal too: a brief switch resets the form to clicks while the inputs stay the same, and the seed must
+    // still move it back.
+    toObservable(
+      computed(() => {
+        const seed = twitterEventGoalSeed(this.twitterEventGoalInput());
+        return seed === this.twitterGoal() ? null : seed;
+      })
+    )
       .pipe(
         filter((goal): goal is TwitterGoal => goal !== null),
         takeUntilDestroyed(this.destroyRef)
@@ -10310,7 +10321,8 @@ export class ImplementationTabComponent implements OnInit {
   /** Hold an events brief's untouched X goal where the seed puts it (#7021, `twitterEventGoalSeed`). */
   private seedTwitterEventGoal(goal: TwitterGoal): void {
     const control = this.twitterGoalForm.controls.goal;
-    if (control.value === goal) return;
+    // An operator pick in the same tick stands the seed down before this runs.
+    if (!this.twitterEventGoalSeedPending() || control.value === goal) return;
     control.setValue(goal);
     this.emitDraft();
   }

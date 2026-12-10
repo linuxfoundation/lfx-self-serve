@@ -3517,7 +3517,6 @@ export interface MetaEventPixelOfferInput extends Omit<MetaEventObjectiveInput, 
   objective: MetaObjective;
 }
 
-/** What the Meta clicks note reads beside the events default: whether the seed still decides, and the objective now. */
 /** The X section's optimization goal (#7021): website clicks (no `goal` sent) or website conversions. */
 export type TwitterGoal = 'clicks' | 'conversions';
 
@@ -3543,6 +3542,12 @@ export interface TwitterEventGoalInput {
   seedPending: boolean;
 }
 
+/** What the X clicks note reads (#7021, `twitterEventClicksNote`): the seed's input and the goal now. */
+export interface TwitterEventClicksNoteInput extends TwitterEventGoalInput {
+  goal: TwitterGoal;
+}
+
+/** What the Meta clicks note reads beside the events default: whether the seed still decides, and the objective now. */
 export interface MetaEventClicksNoteInput extends MetaEventObjectiveInput {
   /** The events seed still decides the objective: the operator has not chosen one. */
   seedPending: boolean;
