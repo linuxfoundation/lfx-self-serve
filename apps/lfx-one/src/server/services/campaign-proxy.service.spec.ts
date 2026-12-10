@@ -1227,6 +1227,7 @@ describe('CampaignProxyService Google extensions', () => {
       .find((body) => body.includes('PLATFORM SPECIFICATIONS'));
     expect(copyCall).toContain('Keys: \\"google_search\\".');
     expect(copyCall).not.toContain('GOOGLE DEMAND GEN');
+    expect(copyCall).toContain('ONE complete sentence of at most 80 characters (about 12 words)');
     expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'] } });
   });
 
@@ -1250,6 +1251,7 @@ describe('CampaignProxyService Google extensions', () => {
       .find((body) => body.includes('PLATFORM SPECIFICATIONS'));
     expect(copyCall).toContain('Keys: \\"google_display\\".');
     expect(copyCall).not.toContain('GOOGLE SEARCH (RSA)');
+    expect(copyCall).toContain('ONE complete sentence of at most 80 characters (about 12 words)');
     expect(copyCall).toContain('recommended_geos (in \\"google_display\\")');
     const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, Record<string, unknown>>;
     expect(Object.keys(copy)).toEqual(['google_display']);
