@@ -28,6 +28,7 @@ import {
   ORG_LENS_TIME_RANGE_QUERY_PARAM,
   ORG_SCOPE_QUERY_PARAM,
   ORG_TEAM_MEMBERS_QUERY_PARAM,
+  PROJECT_EASYCLA_PATH,
   SURVEY_LABEL,
   VOTE_LABEL,
 } from '@lfx-one/shared/constants';
@@ -46,6 +47,7 @@ import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { PersonaService } from '@services/persona.service';
 import { ProjectApplicationService } from '@services/project-application.service';
 import { ProjectContextService } from '@services/project-context.service';
+import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { SocialListeningService } from '@services/social-listening.service';
 import { UserService } from '@services/user.service';
 import { WriterGrantsService } from '@services/writer-grants.service';
@@ -75,6 +77,7 @@ export class SidebarNavService {
   private readonly orgLensViewMode = inject(OrgLensViewModeService);
   private readonly socialListeningService = inject(SocialListeningService);
   private readonly cdpCompanyContext = inject(CdpCompanyContextService);
+  private readonly projectEasycla = inject(ProjectEasyclaService);
 
   /** The Me lens section Formations (#2753) is appended to; matched by label because the tree is built inline. */
   private readonly meEngagementSectionLabel = 'Engagement';
@@ -250,7 +253,8 @@ export class SidebarNavService {
         // Participating companies (#2091) is shown only to callers the BFF will serve: LF staff, or an executive
         // director whose scoped foundations cover the active project (see `canSeeParticipatingOrgs`).
         const participatingOrgsItems = this.canSeeParticipatingOrgs() ? [this.projectParticipatingOrgsNavItem] : [];
-        const items = [...coreItems, ...participatingOrgsItems, ...writerItems, ...mktgOsItems, this.projectGovernanceSection];
+        const easyclaItems = this.projectEasycla.menuEntryVisible() ? [this.projectEasyclaNavItem] : [];
+        const items = [...coreItems, ...participatingOrgsItems, ...easyclaItems, ...writerItems, ...mktgOsItems, this.projectGovernanceSection];
         // Marketing-only FGA users who are also hybrid personas (e.g. a project role plus a
         // marketing_auditor/campaign_manager grant) land here via getAllowedLensIds()/isHybridPersona
         // rather than the foundation lens — they must still reach Campaign Impact/Campaigns
@@ -919,6 +923,14 @@ export class SidebarNavService {
     icon: 'fa-light fa-building',
     routerLink: '/project/participating-orgs',
     testId: 'sidebar-project-participating-orgs',
+  };
+
+  private readonly projectEasyclaNavItem: SidebarMenuItem = {
+    label: 'EasyCLA',
+    icon: 'fa-light fa-file-signature',
+    routerLink: PROJECT_EASYCLA_PATH,
+    activeOnSubpaths: true,
+    testId: 'sidebar-project-easycla',
   };
 
   private readonly foundationInitiativesNavItem: SidebarMenuItem = {

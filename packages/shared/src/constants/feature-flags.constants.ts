@@ -215,6 +215,9 @@ export const INSIGHTS_PUBLIC_API_TOKEN_ACCESS_FLAG = 'insights-public-api-token-
  */
 export const EVENT_SHARE_KIT_FLAG = 'event-share-kit';
 
+export const PROJECT_LENS_CLA_M4_ENABLED_FLAG = 'project-lens-cla-m4-enabled';
+export const PROJECT_LENS_CLA_M4_ENABLED_DEFAULT = false;
+
 /**
  * How long the server's LaunchDarkly SDK may take to connect on first use, in seconds. The request
  * that triggers initialization waits at most this long, then falls back to the flag's default

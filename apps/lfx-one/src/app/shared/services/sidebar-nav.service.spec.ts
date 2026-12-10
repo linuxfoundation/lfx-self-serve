@@ -27,6 +27,7 @@ import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@services/project-context.service';
+import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { SocialListeningService } from '@services/social-listening.service';
 import { UserService } from '@services/user.service';
 import { WriterGrantsService } from '@services/writer-grants.service';
@@ -48,6 +49,7 @@ describe('SidebarNavService', () => {
   // Null off CDP routes, which is every test but the CDP navigation one.
   const cdpContext = signal<CdpCompanyNavContext | null>(null);
   const akritesEnabled = signal(false);
+  const easyclaMenuEntryVisible = signal(false);
   const formationEnabled = signal(false);
   const activeProjectStage = signal<string | null>(null);
   const activeProjectStageResolved = signal(true);
@@ -108,6 +110,7 @@ describe('SidebarNavService', () => {
     orgSegment.set(null);
     cdpContext.set(null);
     akritesEnabled.set(false);
+    easyclaMenuEntryVisible.set(false);
     formationEnabled.set(false);
     activeProjectStage.set(null);
     activeProjectStageResolved.set(true);
@@ -232,6 +235,7 @@ describe('SidebarNavService', () => {
           },
         },
         { provide: SocialListeningService, useValue: { getAccess: getSocialListeningAccess } },
+        { provide: ProjectEasyclaService, useValue: { menuEntryVisible: easyclaMenuEntryVisible } },
       ],
     });
   });
@@ -386,6 +390,49 @@ describe('SidebarNavService', () => {
 
     activeLens.set('foundation');
     expect(findByLink(service.sidebarItems(), '/project/participating-orgs')).toBeUndefined();
+  });
+
+  describe('project-lens EasyCLA entry (#6710)', () => {
+    it('shows EasyCLA after Participating companies and before Crowdfunding Initiatives when the project allows it', () => {
+      const service = TestBed.inject(SidebarNavService);
+      activeLens.set('project');
+      canWrite.set(true);
+      grantParticipatingOrgs();
+      easyclaMenuEntryVisible.set(true);
+
+      const items = service.sidebarItems();
+      const itemLabels = labels(items);
+      expect(findByLink(items, '/project/easycla')).toEqual(
+        expect.objectContaining({ label: 'EasyCLA', icon: 'fa-light fa-file-signature', activeOnSubpaths: true, testId: 'sidebar-project-easycla' })
+      );
+      expect(itemLabels.indexOf('EasyCLA')).toBe(itemLabels.indexOf('Participating companies') + 1);
+      expect(itemLabels.indexOf('Crowdfunding Initiatives')).toBe(itemLabels.indexOf('EasyCLA') + 1);
+    });
+
+    it('hides EasyCLA when the project does not allow it', () => {
+      activeLens.set('project');
+
+      expect(findByLink(TestBed.inject(SidebarNavService).sidebarItems(), '/project/easycla')).toBeUndefined();
+    });
+
+    it('never shows EasyCLA outside the project lens', () => {
+      const service = TestBed.inject(SidebarNavService);
+      easyclaMenuEntryVisible.set(true);
+
+      for (const lens of ['foundation', 'me'] as Lens[]) {
+        activeLens.set(lens);
+        expect(findByLink(service.sidebarItems(), '/project/easycla')).toBeUndefined();
+      }
+    });
+
+    it('leaves EasyCLA out of a Formation-stage project’s reduced menu', () => {
+      activeLens.set('project');
+      formationEnabled.set(true);
+      activeProjectStage.set('Formation - Engaged');
+      easyclaMenuEntryVisible.set(true);
+
+      expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).toEqual(formationStageLabels);
+    });
   });
 
   it('shows Participating companies to LF staff on any project', () => {
