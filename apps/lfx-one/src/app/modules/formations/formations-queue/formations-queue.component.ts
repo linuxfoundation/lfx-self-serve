@@ -156,7 +156,25 @@ export class FormationsQueueComponent {
     return foundation ? FORMATION_QUEUE_COPY.foundationSubtitle(foundation.name) : FORMATION_QUEUE_COPY.allSubtitle;
   });
 
+  /**
+   * Someone who cannot see the Pipeline is sent to the foundation overview (#7028): not the formation team or LF staff, or a foundation
+   * other than The Linux Foundation. Reactive, because the route guard runs only on entry and a foundation switch rewrites `?project=`
+   * without re-running it. Waits for both answers, so a slow read never redirects a permitted viewer.
+   */
+  private readonly pipelineUnavailable = computed(() => {
+    const foundation = this.projectContextService.selectedFoundation();
+    const access = this.access();
+    if (!foundation || !access) {
+      return false;
+    }
+    return !this.isLfRoot() || !(access.isFormationTeam || access.isLfStaff);
+  });
+
   public constructor() {
+    toObservable(this.pipelineUnavailable)
+      .pipe(filter(Boolean), takeUntilDestroyed())
+      .subscribe(() => this.router.navigate(['/foundation/overview'], { queryParams: { tab: null }, queryParamsHandling: 'merge', replaceUrl: true }));
+
     // The count needs the staff queue even while the Formations tab is showing. The read is shared with the
     // proposals panel (joined while in flight), and is made only for callers who can see the tab at all.
     toObservable(this.showProposalsTab)

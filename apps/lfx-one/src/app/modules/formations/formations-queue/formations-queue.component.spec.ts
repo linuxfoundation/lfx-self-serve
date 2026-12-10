@@ -33,7 +33,7 @@ describe('FormationsQueueComponent — foundation scoping (GH-2367)', () => {
     await TestBed.configureTestingModule({
       imports: [FormationsQueueComponent],
       providers: [
-        provideRouter([]),
+        provideRouter([{ path: 'foundation/overview', children: [] }]),
         { provide: FormationService, useValue: { getFormationsQueue } },
         { provide: ProjectContextService, useValue: { selectedFoundation } },
         { provide: ProjectApplicationService, useValue: { getAccessState: () => of({ isFormationTeam: false, isLfStaff: false }) } },
@@ -94,7 +94,7 @@ describe('FormationsQueueComponent — no checklist health tiles (#7028)', () =>
     await TestBed.configureTestingModule({
       imports: [FormationsQueueComponent],
       providers: [
-        provideRouter([]),
+        provideRouter([{ path: 'foundation/overview', children: [] }]),
         { provide: FormationService, useValue: { getFormationsQueue: vi.fn(() => of(response)) } },
         { provide: ProjectContextService, useValue: { selectedFoundation: signal<ProjectContext | null>(null) } },
         { provide: ProjectApplicationService, useValue: { getAccessState: () => of({ isFormationTeam: false, isLfStaff: false }) } },
@@ -156,7 +156,7 @@ describe('FormationsQueueComponent — Project proposals tab (#3037)', () => {
     await TestBed.configureTestingModule({
       imports: [FormationsQueueComponent],
       providers: [
-        provideRouter([]),
+        provideRouter([{ path: 'foundation/overview', children: [] }]),
         { provide: FormationService, useValue: { getFormationsQueue, getFormationPipeline } },
         {
           provide: ProjectContextService,
@@ -403,6 +403,43 @@ describe('FormationsQueueComponent — Project proposals tab (#3037)', () => {
       expect(getFormationsQueue).toHaveBeenCalled();
     });
 
+    describe('viewers without Pipeline access are sent to the foundation overview (#7028)', () => {
+      const redirectsTo = (navigate: { mock: { calls: unknown[][] } }): boolean =>
+        navigate.mock.calls.some((call) => Array.isArray(call[0]) && call[0][0] === '/foundation/overview');
+
+      it('redirects an auditor who is neither formation team nor LF staff', async () => {
+        const navigate = vi.spyOn(Router.prototype, 'navigate').mockResolvedValue(true);
+        try {
+          await render({ slug: 'tlf', isFormationTeam: false, isLfStaff: false });
+          expect(redirectsTo(navigate)).toBe(true);
+        } finally {
+          navigate.mockRestore();
+        }
+      });
+
+      it('redirects when the selected foundation is not The Linux Foundation, even for the formation team', async () => {
+        const navigate = vi.spyOn(Router.prototype, 'navigate').mockResolvedValue(true);
+        try {
+          await render({ slug: 'cncf', isFormationTeam: true });
+          expect(redirectsTo(navigate)).toBe(true);
+        } finally {
+          navigate.mockRestore();
+        }
+      });
+
+      it('does not redirect the formation team or LF staff on The Linux Foundation, nor before the foundation is known', async () => {
+        const navigate = vi.spyOn(Router.prototype, 'navigate').mockResolvedValue(true);
+        try {
+          await render({ slug: 'tlf', isFormationTeam: true });
+          await render({ slug: 'tlf', isFormationTeam: false, isLfStaff: true });
+          await render({ slug: null, isFormationTeam: false });
+          expect(redirectsTo(navigate)).toBe(false);
+        } finally {
+          navigate.mockRestore();
+        }
+      });
+    });
+
     describe('LF staff outside the formation team (#5544)', () => {
       it('shows the Pipeline tab by default, with no Formations tab and no Project proposals tab', async () => {
         const fixture = await render({ slug: 'tlf', isFormationTeam: false, isLfStaff: true });
@@ -493,7 +530,7 @@ describe('FormationsQueueComponent — "Propose a project" button (#5187)', () =
     await TestBed.configureTestingModule({
       imports: [FormationsQueueComponent],
       providers: [
-        provideRouter([]),
+        provideRouter([{ path: 'foundation/overview', children: [] }]),
         { provide: FormationService, useValue: { getFormationsQueue: vi.fn(() => of(createEmptyFormationsQueueResponse())) } },
         { provide: ProjectContextService, useValue: { selectedFoundation } },
         { provide: ProjectApplicationService, useValue: { getAccessState: () => of({ isFormationTeam: false, isLfStaff: false }) } },
