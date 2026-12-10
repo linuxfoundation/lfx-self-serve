@@ -175,6 +175,8 @@ export interface OrgRollUpSelectorRow {
   isSelected: boolean;
 }
 
+export type OrgRollUpPickSource = 'family-row' | 'staff-search';
+
 export interface OrgRelatedCompanyRow {
   org: OrgRollUpSetOrg;
   isSelected: boolean;
