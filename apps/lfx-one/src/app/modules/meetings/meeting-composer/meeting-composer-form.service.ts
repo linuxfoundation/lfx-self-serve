@@ -1926,21 +1926,45 @@ export class MeetingComposerFormService {
     const loadedEmails = new Set(effectiveLoaded.map((registrant) => registrant.email?.toLowerCase() ?? ''));
     const pending = this.guests().filter((guest) => guest.state === 'new' && !loadedEmails.has(guest.email?.toLowerCase() ?? ''));
 
-    const restored = effectiveLoaded.map((registrant) => {
-      const email = registrant.email?.toLowerCase() ?? '';
-      const local = (registrant.uid ? localByUid.get(registrant.uid) : undefined) ?? localByEmail.get(email);
-      const originalData = { ...registrant };
+    const restored = effectiveLoaded
+      .map((registrant): MeetingRegistrantWithState | null => {
+        const email = registrant.email?.toLowerCase() ?? '';
+        const local = (registrant.uid ? localByUid.get(registrant.uid) : undefined) ?? localByEmail.get(email);
+        const originalData = { ...registrant };
 
-      if (local?.state === 'deleted' || suppressed.has(email)) {
-        return { ...registrant, state: 'deleted' as const, originalData };
-      }
+        if (local?.state === 'deleted' || suppressed.has(email)) {
+          // Duplicate mode has no live registrant on the new meeting yet, so there is nothing on the
+          // backend `registrant.uid` could identify — queuing it as `deleted` would send `setGuests`'
+          // `toDelete` a source-meeting uid and the save's `deleteMeetingRegistrants` call would fail
+          // against the new meeting. Dropping the row is enough to leave them off the invite (#6991
+          // review). Edit mode keeps the row deleted: that uid is real and must still be removed.
+          if (this.mode() === 'duplicate') {
+            return null;
+          }
 
-      if (local?.state === 'modified') {
-        return { ...local, originalData };
-      }
+          return { ...registrant, state: 'deleted' as const, originalData };
+        }
 
-      return { ...registrant, state: restoredState, originalData };
-    });
+        if (local?.state === 'modified') {
+          return { ...local, originalData };
+        }
+
+        // Duplicate mode only: a `new` row can be either an untouched group/committee default or one the
+        // organizer has since edited (host/attendance) via `patchGuest`, which leaves `state: 'new'`
+        // either way. Only an edited row's local values win here — an untouched default is better
+        // replaced by the freshly loaded source fields (name, org, job title, ...) than kept as-is
+        // (#6991 review). The row stays `new` (not `modified`): the new meeting doesn't exist yet, so
+        // there is still nothing for `setGuests`' `toUpdate` to update against.
+        if (this.mode() === 'duplicate' && local?.state === 'new') {
+          const edited = !!local.host !== !!registrant.host || (local.attendance === 'optional') !== (registrant.attendance === 'optional');
+          if (edited) {
+            return { ...local, originalData };
+          }
+        }
+
+        return { ...registrant, state: restoredState, originalData };
+      })
+      .filter((guest): guest is MeetingRegistrantWithState => guest !== null);
 
     return [...pending, ...restored];
   }
