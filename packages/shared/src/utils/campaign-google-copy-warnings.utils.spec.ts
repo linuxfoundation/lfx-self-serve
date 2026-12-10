@@ -48,7 +48,7 @@ function rules(input: GoogleCopyWarningInput): string[] {
 }
 
 describe('googleCopyWarnings', () => {
-  it("warns on the reviewer's approved ad only that two headlines are short, as they accept", () => {
+  it("warns on the reviewer's approved ad only that a few lines are short (two headlines and both paths), as they accept", () => {
     const warnings = googleCopyWarnings(STRONG);
     expect(warnings.map((warning) => warning.rule)).toEqual(['under-cap']);
     // "April 28–29, 2027" (17) and "Hands-On MCP Workshops" (22), and the paths "AGNTCon" (7) and "Register" (8).
@@ -129,6 +129,17 @@ describe('googleCopyWarnings', () => {
           '1 line is well under the limit (headlines under 24 of 30, descriptions under 80 of 90). Write closer to it where the line allows; a date can stay short.',
       },
     ]);
+  });
+
+  it("leaves a course's copy alone", () => {
+    expect(googleCopyWarnings(strongWith({ programType: 'education', headlines: ['Register for AGNTCon 2027', 'Register for MCPCon 2027'] }))).toEqual([]);
+  });
+
+  it('judges path 2 only beside a path 1, as Google shows it', () => {
+    const shortPaths = (paths: string[]): string | undefined =>
+      googleCopyWarnings({ eventName: '', headlines: [], descriptions: [], paths, widths: SEARCH_WIDTHS }).find((found) => found.rule === 'under-cap')?.message;
+    expect(shortPaths(['', 'Register'])).toBeUndefined();
+    expect(shortPaths(['AGNTCon2027Reg', 'Register'])).toMatch(/^1 line is well under/u);
   });
 
   it('reads nothing from empty or non-text lines', () => {

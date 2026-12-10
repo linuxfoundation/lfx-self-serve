@@ -478,10 +478,9 @@ describe('ImplementationTabComponent google creative minimums', () => {
 
     it('judges the search headlines and the demand gen creative, without holding Create', STATE_ONLY, () => {
       const search = seedChannel(fixture, { includeSearch: true });
-      const before = search['canSubmit']();
       typeSearchHeadlines(search, swapped);
       expect(search['googleSearchCopyWarnings']().map((warning: GoogleCopyWarning) => warning.rule)).toContain('near-duplicate');
-      expect(search['canSubmit']()).toBe(before);
+      expect(search['canSubmit']()).toBe(true);
 
       const demandGen = seedChannel(fixture, { includeSearch: false, includeDemandGen: true });
       demandGen['campaignForm'].controls.demandGenCreative.patchValue({ headlines: swapped.join('\n'), descriptions: 'A description' });

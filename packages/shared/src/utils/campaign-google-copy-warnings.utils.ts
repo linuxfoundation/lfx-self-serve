@@ -16,7 +16,7 @@ import { googleAdsTextWeight } from './campaign-google-search-ads.utils';
  * Implement tab lists what to look at before Create, for generated and typed copy alike.
  *
  * The rules are calibrated on the reviewer's own worked example: their approved AGNTCon + MCPCon Search ad warns only
- * that two headlines are short, which they accept, because a date cannot be padded.
+ * that a few lines are short (two headlines and both paths), which they accept, because a date cannot be padded.
  */
 
 /** A word, as the reviewer's checker reads one: letters, digits, `$` and `%`, with inner hyphens or en dashes. */
@@ -114,7 +114,9 @@ function firstMatch(line: string, patterns: readonly RegExp[]): string | null {
 export function googleCopyWarnings(input: GoogleCopyWarningInput): GoogleCopyWarning[] {
   const headlines = lines(input.headlines);
   const descriptions = lines(input.descriptions);
-  const paths = lines(input.paths);
+  if (input.programType === 'education') return [];
+  const [path1 = '', path2 = ''] = (input.paths ?? []).map((value) => (typeof value === 'string' ? value.trim() : ''));
+  const paths = path1 === '' ? [] : lines([path1, path2]);
   const forms = eventNameForms(input.eventName);
   const eventWords = contentWords(forms.join(' '));
   const warnings: GoogleCopyWarning[] = [];

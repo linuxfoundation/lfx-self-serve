@@ -292,11 +292,13 @@ export interface GoogleCopyWarning {
 
 /** One Google ad's copy as the Implement tab holds it, and the widths its lines are held to (#7013). */
 export interface GoogleCopyWarningInput {
+  /** The brief's program type: a course's copy is exempt, as from the hard-fail rules (#6995). Unknown is judged as an event. */
+  programType?: CampaignProgramType;
   /** The event's name as the tab holds it; years in it are ignored. Empty when unknown. */
   eventName: string;
   headlines: readonly unknown[];
   descriptions: readonly unknown[];
-  /** The Search ad's display paths; empty for other ads. */
+  /** The Search ad's display paths, path 1 first; empty for other ads. Path 2 is judged only beside a path 1, as Google shows it. */
   paths?: readonly unknown[];
   widths: { headline: number; description: number; path?: number };
 }

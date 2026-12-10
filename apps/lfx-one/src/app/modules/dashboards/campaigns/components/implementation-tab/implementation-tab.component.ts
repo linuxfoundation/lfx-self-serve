@@ -13286,23 +13286,14 @@ export class ImplementationTabComponent implements OnInit {
     });
   }
 
-  /**
-   * Whether the shared ad-copy arrays are being asked for at all: shown, and required.
-   *
-   * The two arrays are ONE ad's copy, and only the Search ad reads them, on both create roads
-   * (#6543). The rule, and why the other types do not read them, is in the shared
-   * `googleSharedAdCopyApplies`. The other types' copy is a creative object with its own counts and
-   * widths ({@link GOOGLE_CREATIVE_FIELD_SPECS}), collected in its own section.
-   *
-   * Gated on the Google platform too: with Google unselected these arrays are not on screen, and
-   * a LinkedIn-only or Meta-only create must not be blocked by an empty Google headline.
-   */
+  /** Read off the form's own Search copy, so typed and generated lines are judged alike; see {@link googleSearchCopyWarnings}. */
   private initGoogleSearchCopyWarnings(): Signal<GoogleCopyWarning[]> {
     return computed(() => {
       void this.campaignFormRevision();
-      if (!this.searchCopyApplies() || this.briefData()?.programType === 'education') return [];
+      if (!this.searchCopyApplies()) return [];
       const form = this.campaignForm.getRawValue();
       return googleCopyWarnings({
+        programType: this.briefData()?.programType,
         eventName: form.eventName ?? '',
         headlines: form.headlines as string[],
         descriptions: form.descriptions as string[],
@@ -13326,7 +13317,6 @@ export class ImplementationTabComponent implements OnInit {
     return computed(() => {
       void this.campaignFormRevision();
       const warningsByChannel: Partial<Record<GoogleCreativeChannel, GoogleCopyWarning[]>> = {};
-      if (this.briefData()?.programType === 'education') return warningsByChannel;
       const payload = this.googleCreativePayload();
       const eventName = this.campaignForm.getRawValue().eventName ?? '';
       for (const section of this.googleCreativeSections()) {
@@ -13334,6 +13324,7 @@ export class ImplementationTabComponent implements OnInit {
         if (section.channel !== 'demand-gen' || section.format !== 'image' || creative === undefined) continue;
         const width = (control: string, fallback: number): number => section.fields.find((field) => field.control === control)?.width ?? fallback;
         const warnings = googleCopyWarnings({
+          programType: this.briefData()?.programType,
           eventName,
           headlines: this.asArray(creative['headlines']),
           descriptions: this.asArray(creative['descriptions']),
@@ -13348,6 +13339,17 @@ export class ImplementationTabComponent implements OnInit {
     });
   }
 
+  /**
+   * Whether the shared ad-copy arrays are being asked for at all: shown, and required.
+   *
+   * The two arrays are ONE ad's copy, and only the Search ad reads them, on both create roads
+   * (#6543). The rule, and why the other types do not read them, is in the shared
+   * `googleSharedAdCopyApplies`. The other types' copy is a creative object with its own counts and
+   * widths ({@link GOOGLE_CREATIVE_FIELD_SPECS}), collected in its own section.
+   *
+   * Gated on the Google platform too: with Google unselected these arrays are not on screen, and
+   * a LinkedIn-only or Meta-only create must not be blocked by an empty Google headline.
+   */
   private initSearchCopyApplies(): Signal<boolean> {
     return computed(() => {
       void this.campaignFormRevision();
