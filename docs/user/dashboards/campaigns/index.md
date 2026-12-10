@@ -48,6 +48,8 @@ With **Microsoft Advertising** selected, **Create Campaign** waits while the pag
 
 On **Optimize** and in **Monitor**, a paused X campaign created from LFX Self Serve can be resumed there, like a campaign on any other platform. A campaign brought in from X Ads Manager can be paused here; to resume it, use X Ads Manager.
 
+With **X** selected, the brief also writes two or three tweets that name the event and its dates. They are checked the way the LinkedIn, Meta and Reddit variants are, and a tweet too long for X once the registration link is added is left out, since X counts an emoji as two characters and any link as 23. On **Implement**, the X tweet opens on the first tweet left. A tweet you type, or one saved in a draft, is kept, and is checked only for length.
+
 Where Microsoft negative keywords are turned on, the Microsoft section also has a **Negative keywords** box: searches the campaign never pays for, added when it is created. It opens with the brief's suggested negatives, one per line. For an event, it leaves out any that name a year, "conference" or a word of the event's name, since people search for an event by those; a course's brief keeps its suggestions as they are. Edit the list, or empty it to add none, and choose **Exact** or **Phrase** as the match type for all of them. A list you edited, or one saved in a draft, is kept. **Create Campaign** stays unavailable while a line is one Microsoft would refuse, and the box says which.
 
 If the page shows **You don't have access to campaigns for this foundation.**, your access to campaigns does not cover the foundation selected in the context picker.
