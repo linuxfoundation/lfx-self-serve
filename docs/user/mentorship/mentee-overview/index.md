@@ -3,9 +3,9 @@ title: Track Your Applications
 description: How to review your LFX Mentorship applications, their status and your progress on the mentee Overview tab.
 audience: [all]
 product_area: Mentorship
-tags: [mentorship, mentee, overview, applications, status, history]
+tags: [mentorship, mentee, overview, applications, status, history, graduation, completion letter]
 last_generated: 2026-10-26
-last_updated: 2026-12-02
+last_updated: 2026-12-10
 intercom_collection: Mentorship
 ---
 
@@ -28,7 +28,8 @@ Sign in at [app.lfx.dev](https://app.lfx.dev) and go to **Mentorship → Mentee 
    | Awaiting review, or prerequisites in progress | **Prerequisite Tasks** |
    | Accepted and running, or graduated            | **Tasks**              |
 
-4. Scroll to **Past Applications** for applications that did not lead to a place, or whose mentorship ended without graduating, and their outcomes.
+4. On a **Graduated** card, choose **Email me my completion letter** to get your completion letter again (see [Get your completion letter again](#get-your-completion-letter-again)).
+5. Scroll to **Past Applications** for applications that did not lead to a place, or whose mentorship ended without graduating, and their outcomes.
 
 ## Status badges
 
@@ -55,6 +56,15 @@ Applications that did not lead to a place, and mentorships that ended without gr
 **Application History** on [Mentee Profile](../mentee-profile/) is a separate, fuller list, and labels the same applications differently: **In Review**, **Accepted**, **Not Selected**, **Withdrawn**, **Graduated**, **Dropped out**, **Removed**, **Withdrawn by admin** and **On Hold**.
 
 If you have not applied to anything yet, the tab says so and points you at **Find a Program**.
+
+## Get your completion letter again
+
+When you graduate, LFX Mentorship emails you a completion letter that certifies you completed the program. If you can no longer find that email, choose **Email me my completion letter** on the **Graduated** card.
+
+- The letter goes to the email address on your account, and a message confirms it was sent.
+- It is a new letter dated today, with the program, the term by month and year, and the program's current mentors. It is not a copy of the original email.
+- When the program is published, the letter also links to your public mentee page, where anyone can see the program, the term and your **Graduated** status.
+- The button is disabled once the letter is sent. Reload the page to send it again.
 
 ## After completing
 
