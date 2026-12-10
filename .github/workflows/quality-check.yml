@@ -266,6 +266,8 @@ jobs:
           restore-keys: ${{ steps.angular-cache-key.outputs.prefix }}
 
       - name: Build project
+        env:
+          NG_BUILD_DEBUG_PERF: "1"
         run: yarn build
 
       # Forks can restore public base caches, but only trusted, successful runs populate caches.
