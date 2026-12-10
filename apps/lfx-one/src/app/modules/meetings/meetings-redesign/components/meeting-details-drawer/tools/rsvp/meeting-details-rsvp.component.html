@@ -6,7 +6,21 @@
 @if (context.organizer() || roster() === undefined || rsvpAttendance()) {
   <div class="-mx-[20px] h-px bg-gray-200" aria-hidden="true"></div>
 }
-@if (roster() === undefined) {
+@if (!context.guestsRequested()) {
+  <lfx-ui-button
+    variant="tertiary-accent"
+    size="large"
+    icon="fa-light fa-users"
+    fullWidth
+    (click)="context.tab.set('guests')"
+    data-testid="meeting-details-guests-summary">
+    @if (context.meeting().registrant_count !== undefined) {
+      {{ context.meeting().registrant_count }} invited
+    } @else {
+      View guests
+    }
+  </lfx-ui-button>
+} @else if (roster() === undefined) {
   <div class="flex flex-col gap-[6px]" aria-busy="true" data-testid="meeting-details-rsvp-loading">
     <lfx-ui-skeleton width="60%" height="16px" />
     <lfx-ui-skeleton height="5px" />

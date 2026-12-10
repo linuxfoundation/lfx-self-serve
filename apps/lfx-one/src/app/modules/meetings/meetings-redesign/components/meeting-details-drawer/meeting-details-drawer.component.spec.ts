@@ -287,6 +287,7 @@ describe('MeetingDetailsDrawerComponent', () => {
     it('adds the guests section hosts to Organized by for a viewer who may see the guests', async () => {
       const host = { first_name: 'Host', last_name: 'Person', username: 'host', email: 'host@acme.example', host: true };
       await render(row({ ...MEETING, show_meeting_attendees: true }));
+      await click('ui-tab-guests');
       context().hosts.set([host]);
       await settle();
 
@@ -371,16 +372,15 @@ describe('MeetingDetailsDrawerComponent', () => {
       expect(find('meeting-details-guests')?.classList.contains('hidden')).toBe(true);
     });
 
-    it('keeps the guests section mounted but hidden and inert, so its count shows before the tab opens', async () => {
-      await render(row({ ...MEETING, organizer: true }));
+    it('defers the guests section but shows the supplied count before the tab opens', async () => {
+      await render(row({ ...MEETING, organizer: true, registrant_count: 12 }));
       const guests = find('meeting-details-guests');
       expect(guests?.classList.contains('hidden')).toBe(true);
       expect(guests?.hasAttribute('inert')).toBe(true);
-      expect(find('ui-tab-count-guests')).toBeNull();
-
-      context().guestCount.set(12);
-      await settle();
+      expect(guests?.querySelector('lfx-meeting-details-guests')).toBeNull();
       expect(find('ui-tab-count-guests')?.textContent?.trim()).toBe('12');
+      await click('ui-tab-guests');
+      expect(guests?.querySelector('lfx-meeting-details-guests')).not.toBeNull();
     });
 
     it('drops the header and tabs fades over a non-empty guests list', async () => {

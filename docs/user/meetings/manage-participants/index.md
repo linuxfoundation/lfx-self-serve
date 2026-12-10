@@ -145,6 +145,8 @@ Select the **×** next to the guest to remove them from the list. On a phone, op
 
 The redesigned Meetings view is in preview and isn't available to everyone yet. If you see it, organizers of an upcoming meeting can email its guests and resend invitations to many guests at once. Neither option appears for past meetings or for a cancelled date.
 
+In this preview, the guest list loads when you first open **Guests** in the meeting's details, not when you open the meeting. Before then, the page shows the invited total when available; select that total or **View guests** in the side card to open the list. The RSVP breakdown and guest avatars load after you open it. Switching back to **Agenda & Materials** and then **Guests** keeps the list and its filters for the same date.
+
 Open them from:
 
 - the **⋯** menu on a meeting in the list (**Message guests** and **Resend Invites**);

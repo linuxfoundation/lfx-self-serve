@@ -125,6 +125,41 @@ describe('MeetingDetailsBodyComponent', () => {
     expect(navigate).toHaveBeenCalled();
   });
 
+  it('mounts guests only on first visit, keeps them across tabs, and resets for another date', async () => {
+    configure({
+      ...ROW,
+      meeting: { ...MEETING, registrant_count: 7, roster_hosts: [{ host: true, first_name: 'Synthetic', last_name: 'Host', username: 'synthetic-host' }] },
+    });
+    const fixture = TestBed.createComponent(MeetingDetailsBodyComponent);
+    await fixture.whenStable();
+    const context = TestBed.inject(MeetingDetailsContext);
+    const guests = (): Element | null => fixture.nativeElement.querySelector('lfx-meeting-details-guests');
+    expect(guests()).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="ui-tab-count-guests"]')?.textContent.trim()).toBe('7');
+    expect(fixture.nativeElement.textContent).toContain('Synthetic Host');
+    context.tab.set('guests');
+    await fixture.whenStable();
+    const mounted = guests();
+    expect(mounted).not.toBeNull();
+    context.tab.set('agenda');
+    await fixture.whenStable();
+    expect(guests()).toBe(mounted);
+    context.occurrence.set({ occurrence_id: 'next-date', start_time: '2050-01-08T09:00:00.000Z', duration: 30 } as MeetingOccurrence);
+    await fixture.whenStable();
+    expect(guests()).toBeNull();
+    context.tab.set('guests');
+    await fixture.whenStable();
+    expect(guests()).not.toBeNull();
+  });
+
+  it('does not invent a count or hosts when enrichment is unavailable', async () => {
+    configure(ROW);
+    const fixture = TestBed.createComponent(MeetingDetailsBodyComponent);
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('[data-testid="ui-tab-count-guests"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('lfx-meeting-details-guests')).toBeNull();
+  });
+
   it('marks a private, restricted meeting with a light shield for Restricted and a light lock for Private', async () => {
     configure({ ...ROW, meeting: { ...MEETING, visibility: 'private', restricted: true } as Meeting });
 

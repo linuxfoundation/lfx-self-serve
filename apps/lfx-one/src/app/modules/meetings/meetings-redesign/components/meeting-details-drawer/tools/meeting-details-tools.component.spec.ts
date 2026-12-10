@@ -151,6 +151,7 @@ describe('MeetingDetailsToolsComponent', () => {
       signedInAccess: computed(() => signedIn() && hasMeetingFullAccess(meeting(), { organizer: meeting().organizer === true, member: !!meeting().invited })),
       pastMeetingId,
       tab,
+      guestsRequested: signal(true),
       canViewGuests,
       participantsVersion,
       refreshParticipants,
@@ -191,6 +192,21 @@ describe('MeetingDetailsToolsComponent', () => {
   describe('host key', () => {
     const KEY = { organizer: true, can_view_host_key: true, host_key: '482193' };
     const minutesFromNow = (minutes: number): string => new Date(Date.now() + minutes * 60_000).toISOString();
+
+    it('defers roster reads and shows a known count until the guest list is opened', async () => {
+      const context = TestBed.inject(MeetingDetailsContext);
+      (context.guestsRequested as WritableSignal<boolean>).set(false);
+      await render({ organizer: true, registrant_count: 7 });
+      expect(meetingService['getMeetingRegistrants']).not.toHaveBeenCalled();
+      expect(meetingService['getMyMeetingRegistrants']).not.toHaveBeenCalled();
+      expect(text('meeting-details-guests-summary')).toContain('7 invited');
+      expect(find('meeting-details-rsvp-loading')).toBeNull();
+      await click('meeting-details-guests-summary');
+      expect(tab()).toBe('guests');
+      (context.guestsRequested as WritableSignal<boolean>).set(true);
+      await settle();
+      expect(meetingService['getMeetingRegistrants']).toHaveBeenCalled();
+    });
 
     beforeEach(() => startTime.set(minutesFromNow(-10)));
 

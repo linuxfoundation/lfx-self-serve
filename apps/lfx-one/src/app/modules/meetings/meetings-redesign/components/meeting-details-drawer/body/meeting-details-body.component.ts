@@ -101,17 +101,20 @@ export class MeetingDetailsBodyComponent {
   );
   /** Agenda whenever the guests are hidden from the viewer. */
   protected readonly activeTab: Signal<MeetingDetailsTab> = computed(() => (this.context.canViewGuests() ? this.context.tab() : 'agenda'));
+  /** Keep the list mounted after its first visit, but never carry that visit to another meeting or date. */
+  protected readonly guestsMounted = this.context.guestsRequested;
+  protected readonly guestCount: Signal<number | null> = computed(() => (this.guestsMounted() ? this.context.guestCount() : this.initialGuestCount()));
   protected readonly tabs: Signal<UiTabItem[]> = computed(() => [
     { value: 'agenda', label: 'Agenda & Materials', icon: 'fa-light fa-paperclip' },
     {
       value: 'guests',
       label: this.context.state() === 'ended' ? 'Participants' : 'Guests',
       icon: 'fa-light fa-people-group',
-      count: this.context.guestCount() ?? undefined,
+      count: this.guestCount() ?? undefined,
     },
   ]);
   /** The header and tabs fades, except over a guests list, which brings its own sticky toolbar. */
-  protected readonly showFades: Signal<boolean> = computed(() => this.activeTab() !== 'guests' || !this.context.guestCount());
+  protected readonly showFades: Signal<boolean> = computed(() => this.activeTab() !== 'guests' || !this.guestCount());
   protected readonly visibilityIcons = MEETING_DETAILS_VISIBILITY_ICONS;
   protected readonly visibilityTones = MEETING_DETAILS_VISIBILITY_TONES;
 
@@ -134,13 +137,19 @@ export class MeetingDetailsBodyComponent {
       const row = this.context.shownRow();
       const pastId = this.context.pastMeetingId();
       // Hosts come from the guest list, so their emails show only to viewers who may see it.
-      const hosts = this.context.canViewGuests() ? this.context.hosts() : [];
-      return getMeetingDetailsOrganizers(meeting, hosts, this.userService.viewerUsername(), {
+      const initialHosts = this.context.state() === 'ended' ? [] : (meeting.roster_hosts ?? []);
+      const hosts = this.guestsMounted() ? this.context.hosts() : initialHosts;
+      return getMeetingDetailsOrganizers(meeting, this.context.canViewGuests() ? hosts : [], this.userService.viewerUsername(), {
         meetingTitle: row.title,
         meetingDate: new Date(row.startTime).toLocaleDateString('en-US', { dateStyle: 'medium' }),
         detailUrl: getMeetingShareUrl(environment.urls.home, pastId ?? (isPastMeetingCalendarRow(meeting) ? meeting.meeting_id : meeting.id)),
       });
     });
+  }
+
+  private initialGuestCount(): number | null {
+    const meeting = this.context.meeting();
+    return this.context.state() === 'ended' ? (meeting.participant_count ?? null) : (meeting.registrant_count ?? null);
   }
 
   /** Shows the compact title once the big one has scrolled above the sticky header. */

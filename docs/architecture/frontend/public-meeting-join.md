@@ -185,6 +185,18 @@ Key signals and their gating:
 
 ---
 
+## Redesigned meeting details
+
+> The `meetings-redesign` flag selects `MeetingPageComponent` for supported `/meetings/:id` visits; action links and unsupported states retain the legacy join page.
+
+The redesigned page and meetings-list drawer share `MeetingDetailsBodyComponent`. `MeetingDetailsContext.guestsRequested` mounts the guest list and enables the RSVP overview's roster read only when the viewer first opens **Guests** (or **Participants** for an ended date). Returning to Agenda keeps the mounted list and filters; a different meeting, date, ended state, or guest-list permission resets the request state. Opening directly on Guests loads immediately.
+
+Before that visit, the Guests tab uses `registrant_count` and Organized by uses `roster_hosts` where supplied and permitted. Missing counts stay unknown rather than displaying zero. The RSVP overview shows the known invited total, or **View guests**, instead of fetching the roster for its breakdown and avatar grid. **Invite people** keeps its existing editor flow.
+
+`MeetingPageDataService` requests `include=join_page` for the redesigned page too. Its saved-answer source consumes `my_rsvps`, including an empty list, and falls back to `/rsvp/me` when absent or after the effective viewer changes. Session-confirmed answers still overlay the seed. Occurrence navigation consumes `series_timeline` when present and otherwise fetches `/occurrences`; the list drawer can use the same fields when its opening row supplies them.
+
+---
+
 ## 🛡 Server Contract
 
 ### GET `/public/api/meetings/:id`

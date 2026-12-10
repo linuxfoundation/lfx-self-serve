@@ -98,6 +98,14 @@ export class MeetingDetailsContext {
   /** Resource id of the shown date's past meeting record; null until the date has ended. */
   public readonly pastMeetingId: Signal<string | null> = this.initPastMeetingId();
   public readonly tab: WritableSignal<MeetingDetailsTab> = signal(this.source.tab);
+  /** Loads guest-dependent sections only after the first Guests visit for this meeting and date. */
+  public readonly guestsRequested: Signal<boolean> = linkedSignal({
+    source: () => ({
+      key: `${this.meeting().id}|${this.shownRow().occurrenceId ?? ''}|${this.state() === 'ended'}|${this.canViewGuests()}`,
+      tab: this.tab(),
+    }),
+    computation: ({ key, tab }, previous) => this.canViewGuests() && (tab === 'guests' || (previous?.source.key === key && previous.value)),
+  });
   /** Guests or participants flagged as host, set by the guests section once it loads them; they join "Organized by". */
   public readonly hosts: WritableSignal<readonly MeetingHostCandidate[]> = signal([]);
   /** Guests or participants count for the tab, set by the guests section once it loads them. */

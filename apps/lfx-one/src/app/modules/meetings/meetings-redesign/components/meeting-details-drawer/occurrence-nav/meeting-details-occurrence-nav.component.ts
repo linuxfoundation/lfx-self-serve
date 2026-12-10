@@ -26,7 +26,7 @@ import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiDrawerContext } from '@shared/uikit/drawer/drawer.context';
 import { UiSwitchOptionComponent } from '@shared/uikit/switch/switch-option.component';
 import { UiSwitchComponent } from '@shared/uikit/switch/switch.component';
-import { distinctUntilChanged, filter, map, switchMap } from 'rxjs';
+import { distinctUntilChanged, filter, map, of, switchMap } from 'rxjs';
 
 import { MeetingDetailsContext } from '../meeting-details.context';
 
@@ -90,9 +90,9 @@ export class MeetingDetailsOccurrenceNavComponent {
     const series = toSignal(
       toObservable(this.context.meeting).pipe(
         filter((meeting) => !!meeting.recurrence || getMeetingSeriesUid(meeting) !== meeting.id),
-        map((meeting) => ({ id: getMeetingSeriesUid(meeting), password: meeting.password ?? null })),
+        map((meeting) => ({ id: getMeetingSeriesUid(meeting), password: meeting.password ?? null, timeline: meeting.series_timeline })),
         distinctUntilChanged((a, b) => a.id === b.id && a.password === b.password),
-        switchMap(({ id, password }) => this.meetingService.getPublicMeetingOccurrences(id, password))
+        switchMap(({ id, password, timeline }) => (timeline ? of(timeline) : this.meetingService.getPublicMeetingOccurrences(id, password)))
       ),
       { initialValue: empty }
     );
