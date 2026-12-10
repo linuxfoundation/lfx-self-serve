@@ -76,6 +76,7 @@ import {
 import { googleAdsTextWeight } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 import { keywordsForCampaignGoal, negativeKeywordsWithoutYears } from '@lfx-one/shared/utils/campaign-search-keywords.utils';
 import { campaignNameRegion } from '@lfx-one/shared/utils/campaign-google-name.utils';
+import { googleDemandGenEventCopyJobsPrompt, googleSearchEventCopyJobsPrompt } from '@lfx-one/shared/utils/campaign-google-copy-jobs.utils';
 import {
   keywordHistoryLowPerformers,
   keywordHistoryPromptBlock,
@@ -777,8 +778,10 @@ function buildCopySystemPrompt(platforms: string[], programType: CampaignProgram
 
   let prompt = getCopySystemPromptBase(programType) + '\n\nPLATFORM SPECIFICATIONS (hard limits — never exceed):\n';
 
-  if (includeSearch) prompt += COPY_GOOGLE_SEARCH_SECTION;
-  if (includeDemandGen) prompt += COPY_GOOGLE_DEMAND_GEN_SECTION;
+  // An event brief's Google copy is built by job (#7002, the paid-media reviewer's doc, A6); a course keeps its own prompt.
+  const eventCopy = programType !== 'education';
+  if (includeSearch) prompt += COPY_GOOGLE_SEARCH_SECTION + (eventCopy ? googleSearchEventCopyJobsPrompt() + '\n' : '');
+  if (includeDemandGen) prompt += COPY_GOOGLE_DEMAND_GEN_SECTION + (eventCopy ? googleDemandGenEventCopyJobsPrompt() + '\n' : '');
   if (includeGoogle) prompt += copyGoogleTargetingSection(googleBriefTargetingKey(googleTypes));
   if (includeGoogle) prompt += COPY_GOOGLE_RULES_SECTION;
   if (includeGoogle && programType !== 'education') prompt += COPY_GOOGLE_EVENT_RULES_SECTION;

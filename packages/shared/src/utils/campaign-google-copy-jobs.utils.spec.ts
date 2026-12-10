@@ -1,0 +1,50 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  GOOGLE_DEMAND_GEN_HEADLINE_JOBS,
+  GOOGLE_SEARCH_DESCRIPTION_REASONS,
+  GOOGLE_SEARCH_HEADLINE_JOBS,
+  googleDemandGenEventCopyJobsPrompt,
+  googleSearchEventCopyJobsPrompt,
+} from './campaign-google-copy-jobs.utils';
+
+/** The fewest and most headlines a job list asks for, from counts such as "1" and "1-2". */
+function headlineRange(): [number, number] {
+  return GOOGLE_SEARCH_HEADLINE_JOBS.reduce<[number, number]>(
+    ([min, max], { count }) => {
+      const [low, high = low] = count.split('-').map(Number);
+      return [min + low, max + high];
+    },
+    [0, 0]
+  );
+}
+
+describe('google event copy jobs (#7002)', () => {
+  it("fits the Search ad's 15 headlines without doubling a one-off job", () => {
+    const [min, max] = headlineRange();
+    expect(min).toBeLessThanOrEqual(15);
+    expect(max).toBeGreaterThanOrEqual(15);
+  });
+
+  it('asks for four different description reasons in order', () => {
+    expect(GOOGLE_SEARCH_DESCRIPTION_REASONS).toHaveLength(4);
+    const prompt = googleSearchEventCopyJobsPrompt();
+    GOOGLE_SEARCH_DESCRIPTION_REASONS.forEach((reason, index) => expect(prompt).toContain(`${index + 1}. ${reason}`));
+  });
+
+  it('names every Search headline job with its count, and the event in one headline only', () => {
+    const prompt = googleSearchEventCopyJobsPrompt();
+    GOOGLE_SEARCH_HEADLINE_JOBS.forEach(({ job, count }) => expect(prompt).toContain(`${count} ${job}`));
+    expect(prompt).toMatch(/the only headline that names the event/);
+  });
+
+  it('gives Demand Gen one job per headline from the shared list, with the event named once', () => {
+    const prompt = googleDemandGenEventCopyJobsPrompt();
+    GOOGLE_DEMAND_GEN_HEADLINE_JOBS.forEach((job) => expect(prompt).toContain(job));
+    expect(prompt).toContain('Exactly one headline names the event');
+    expect(prompt).toContain('five different reasons');
+  });
+});
