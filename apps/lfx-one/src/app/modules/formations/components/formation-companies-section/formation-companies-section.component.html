@@ -36,20 +36,22 @@
               size="small"
               data-testid="formation-companies-search" />
           </div>
-          <div class="w-full sm:w-44" aria-label="Filter by where the company was found">
+          <div class="w-full sm:w-44">
             <lfx-select
               [form]="filterForm"
               control="foundIn"
               [options]="foundInOptions"
+              ariaLabel="Filter by where the company was found"
               styleClass="w-full"
               size="small"
               data-testid="formation-companies-found-in-filter" />
           </div>
-          <div class="w-full sm:w-44" aria-label="Filter by LF membership">
+          <div class="w-full sm:w-44">
             <lfx-select
               [form]="filterForm"
               control="membership"
               [options]="membershipOptions"
+              ariaLabel="Filter by LF membership"
               styleClass="w-full"
               size="small"
               data-testid="formation-companies-membership-filter" />
@@ -87,7 +89,7 @@
             }
           } @else {
             <lfx-table
-              [value]="rows()"
+              [value]="viewRows()"
               [paginator]="rows().length > 10"
               [rows]="10"
               dataKey="key"
@@ -106,7 +108,7 @@
               <ng-template #body let-row>
                 <tr [attr.data-testid]="'formation-companies-row-' + row.key">
                   <td class="text-sm text-gray-900">{{ row.name }}</td>
-                  <td class="text-sm text-gray-700" [attr.data-testid]="'formation-companies-found-in-' + row.key">{{ foundInLabel(row) }}</td>
+                  <td class="text-sm text-gray-700" [attr.data-testid]="'formation-companies-found-in-' + row.key">{{ row.found_in_label }}</td>
                   <td class="text-sm text-gray-700 tabular-nums">
                     @if (row.mailing_list_subscribers > 0) {
                       {{ row.mailing_list_subscribers }} {{ row.mailing_list_subscribers === 1 ? 'subscriber' : 'subscribers' }}

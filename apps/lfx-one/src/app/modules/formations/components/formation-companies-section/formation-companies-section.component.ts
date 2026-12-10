@@ -10,16 +10,12 @@ import { EmptyStateComponent } from '@components/empty-state/empty-state.compone
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { SelectComponent } from '@components/select/select.component';
 import { TableComponent } from '@components/table/table.component';
-import { FORMATION_COMPANY_SOURCE_LABELS, FORMATION_COMPANY_SOURCES } from '@lfx-one/shared/constants';
-import type { FormationCompaniesResponse, FormationCompanyRow } from '@lfx-one/shared/interfaces';
+import { FORMATION_COMPANIES_FILTER_ALL, FORMATION_COMPANY_SOURCE_LABELS, FORMATION_COMPANY_SOURCES } from '@lfx-one/shared/constants';
+import type { FormationCompaniesState, FormationCompanyRow, FormationCompanyView } from '@lfx-one/shared/interfaces';
 import { buildFormationCompaniesCsvRows, countFormationCompanies, downloadCsv, normalizeCompanyName } from '@lfx-one/shared/utils';
 import { FormationService } from '@services/formation.service';
 import { SkeletonModule } from 'primeng/skeleton';
 import { catchError, debounceTime, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
-
-type CompaniesState = { status: 'loading' } | { status: 'hidden' } | { status: 'error' } | { status: 'ready'; data: FormationCompaniesResponse };
-
-const FILTER_ALL = 'all';
 
 /**
  * "Companies involved in this project" (#5477): one row per company found in the project's committees, last past meetings
@@ -40,33 +36,33 @@ export class FormationCompaniesSectionComponent {
   protected readonly sourceLabels = FORMATION_COMPANY_SOURCE_LABELS;
   protected readonly filterForm = new FormGroup({
     search: new FormControl<string>('', { nonNullable: true }),
-    foundIn: new FormControl<string>(FILTER_ALL, { nonNullable: true }),
-    membership: new FormControl<string>(FILTER_ALL, { nonNullable: true }),
+    foundIn: new FormControl<string>(FORMATION_COMPANIES_FILTER_ALL, { nonNullable: true }),
+    membership: new FormControl<string>(FORMATION_COMPANIES_FILTER_ALL, { nonNullable: true }),
   });
   protected readonly foundInOptions = [
-    { label: 'All sources', value: FILTER_ALL },
+    { label: 'All sources', value: FORMATION_COMPANIES_FILTER_ALL },
     ...FORMATION_COMPANY_SOURCES.map((source) => ({ label: FORMATION_COMPANY_SOURCE_LABELS[source], value: source })),
   ];
   protected readonly membershipOptions = [
-    { label: 'All companies', value: FILTER_ALL },
+    { label: 'All companies', value: FORMATION_COMPANIES_FILTER_ALL },
     { label: 'LF members', value: 'member' },
   ];
 
-  private readonly state: Signal<CompaniesState> = toSignal(
+  private readonly state: Signal<FormationCompaniesState> = toSignal(
     toObservable(this.projectUid).pipe(
       distinctUntilChanged(),
       switchMap((uid) =>
         this.formationService.getFormationCompanies(uid).pipe(
-          map((data): CompaniesState => ({ status: 'ready', data })),
-          startWith<CompaniesState>({ status: 'loading' }),
+          map((data): FormationCompaniesState => ({ status: 'ready', data })),
+          startWith<FormationCompaniesState>({ status: 'loading' }),
           catchError((error: unknown) =>
-            of<CompaniesState>(error instanceof HttpErrorResponse && error.status === 403 ? { status: 'hidden' } : { status: 'error' })
+            of<FormationCompaniesState>(error instanceof HttpErrorResponse && error.status === 403 ? { status: 'hidden' } : { status: 'error' })
           )
         )
       )
     ),
-    { initialValue: { status: 'loading' } satisfies CompaniesState }
-  ) as Signal<CompaniesState>;
+    { initialValue: { status: 'loading' } satisfies FormationCompaniesState }
+  ) as Signal<FormationCompaniesState>;
 
   private readonly filters = toSignal(
     this.filterForm.valueChanges.pipe(debounceTime(150), takeUntilDestroyed(this.destroyRef), startWith(this.filterForm.getRawValue())),
@@ -87,7 +83,7 @@ export class FormationCompaniesSectionComponent {
   protected readonly counts = computed(() => this.data()?.counts ?? countFormationCompanies([]));
   protected readonly isFiltered = computed(() => {
     const { search, foundIn, membership } = this.filters();
-    return !!search?.trim() || foundIn !== FILTER_ALL || membership !== FILTER_ALL;
+    return !!search?.trim() || foundIn !== FORMATION_COMPANIES_FILTER_ALL || membership !== FORMATION_COMPANIES_FILTER_ALL;
   });
   protected readonly rows = computed<FormationCompanyRow[]>(() => {
     const { search, foundIn, membership } = this.filters();
@@ -95,10 +91,15 @@ export class FormationCompaniesSectionComponent {
     return this.allRows().filter(
       (row) =>
         (!needle || normalizeCompanyName(row.name).includes(needle)) &&
-        (foundIn === FILTER_ALL || row.found_in.some((source) => source === foundIn)) &&
-        (membership === FILTER_ALL || row.lf_membership === membership)
+        (foundIn === FORMATION_COMPANIES_FILTER_ALL || row.found_in.some((source) => source === foundIn)) &&
+        (membership === FORMATION_COMPANIES_FILTER_ALL || row.lf_membership === membership)
     );
   });
+
+  /** The rows as rendered, each with its "Found in" label computed once rather than on every change-detection pass. */
+  protected readonly viewRows = computed<FormationCompanyView[]>(() =>
+    this.rows().map((row) => ({ ...row, found_in_label: row.found_in.map((source) => FORMATION_COMPANY_SOURCE_LABELS[source]).join(' · ') }))
+  );
 
   protected readonly cards = computed(() => [
     { key: 'companies', label: 'Companies involved', value: this.counts().companies },
@@ -107,12 +108,8 @@ export class FormationCompaniesSectionComponent {
     { key: 'members', label: 'LF members', value: this.counts().lf_members },
   ]);
 
-  protected foundInLabel(row: FormationCompanyRow): string {
-    return row.found_in.map((source) => FORMATION_COMPANY_SOURCE_LABELS[source]).join(' · ');
-  }
-
   protected resetFilters(): void {
-    this.filterForm.reset({ search: '', foundIn: FILTER_ALL, membership: FILTER_ALL });
+    this.filterForm.reset({ search: '', foundIn: FORMATION_COMPANIES_FILTER_ALL, membership: FORMATION_COMPANIES_FILTER_ALL });
   }
 
   /** Downloads the rows currently shown (every page). `downloadCsv` is browser-only and a no-op on the server. */

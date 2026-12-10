@@ -4,7 +4,7 @@ description: See every project the formation team is bringing into The Linux Fou
 audience: [all]
 product_area: Dashboards
 tags: [formation, pipeline, formations, stages, draft, exploratory, engaged, on hold, archived, formation lead, foundation, csv, export]
-last_updated: 2026-11-12
+last_updated: 2026-12-10
 intercom_collection: Dashboards
 ---
 
@@ -68,6 +68,16 @@ Your stage, foundation, foundation type, classification filters, search and sort
 ## Export the list as a CSV
 
 Select **Export CSV** to download the projects you are looking at, across all pages, with the same columns in the same order. The file is named `formation-pipeline-` followed by today's date. **Formation lead** is one column, and **ED** and **PM** are separate columns in the file. Three columns at the end, **Technical activity type**, **Technology** and **Industry**, list each project's values separated by a semicolon. It opens in Excel with names in any language.
+
+## Companies involved in a project
+
+Open a project from the pipeline and, below its items, formation team members see **Companies involved in this project**. It lists every company found in the project's committees, its last six past meetings and its mailing lists, one row per company, with four counts above the table: companies involved, on the mailing list, attending meetings and LF members.
+
+Each row shows the company, where it was found (**Committee**, **Meetings**, **Mailing list**), how many of its people are subscribed to the project's lists, how many of the last six meetings someone from the company attended, and its LF membership. Companies are matched by their account when one is known and otherwise by name, ignoring case, punctuation and endings such as Inc or LLC, so two differently spelled names show as two rows.
+
+LF membership shows **Member** when it is known and a dash otherwise. A dash means unknown, not "not a member". The section reads every committee and mailing list of the project, and it is read-only.
+
+Search by company, filter by where a company was found or by LF membership, and use **Export CSV** to download the rows you are looking at (company names and counts only). Only formation team members see this section; everyone else sees the page without it.
 
 ## On a phone
 

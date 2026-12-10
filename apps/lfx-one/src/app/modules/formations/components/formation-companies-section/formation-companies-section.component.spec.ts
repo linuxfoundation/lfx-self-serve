@@ -112,19 +112,22 @@ describe('FormationCompaniesSectionComponent (#5477)', () => {
     expect(q('formation-companies-row-a')).not.toBeNull();
   });
 
-  it('exports the filtered rows as CSV without any contact detail', async () => {
+  it('exports only the rows it shows, as names and counts', async () => {
     await render(of(respond(ROWS)));
-    const download = vi.fn();
-    const utils = await import('@lfx-one/shared/utils');
-    vi.spyOn(utils, 'downloadCsv').mockImplementation(download);
+    fixture.componentInstance['filterForm'].patchValue({ membership: 'member' });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    fixture.detectChanges();
 
+    let captured: Blob | null = null;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => ((captured = blob as Blob), 'blob:x'));
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
     fixture.componentInstance['exportCsv']();
 
-    // The component imports downloadCsv directly; where the spy cannot intercept it, assert the rows it would send instead.
-    const rows = utils.buildFormationCompaniesCsvRows(ROWS, { committee: 'Committee', meetings: 'Meetings', mailing_list: 'Mailing list' }, 6);
-    expect(rows[0]).toEqual(['Company', 'Found in', 'Mailing list subscribers', 'Meetings attended (of last 6)', 'LF membership', 'Membership level']);
-    expect(rows).toHaveLength(4);
-    expect(rows.flat().join(' ')).not.toMatch(/@/);
+    const text = await (captured as unknown as Blob).text();
+    expect(text).toContain('Acme');
+    expect(text).not.toContain('Globex');
+    expect(text).not.toContain('Initech');
+    expect(text).not.toContain('@');
   });
 
   it('renders nothing at all when the caller is not on the formation team (403)', async () => {
