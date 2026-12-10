@@ -2509,7 +2509,7 @@ export interface MeetingAttachmentOperationResults {
   links: { successes: MeetingAttachment[]; failures: { linkName: string; error: unknown }[] };
 }
 
-/** Whether the meeting composer is creating a new meeting or editing an existing one. */
+/** Whether the meeting composer is creating a new meeting, editing an existing one, or duplicating a past/existing one into a new draft. */
 export type MeetingComposerMode = 'create' | 'edit' | 'duplicate';
 
 /**

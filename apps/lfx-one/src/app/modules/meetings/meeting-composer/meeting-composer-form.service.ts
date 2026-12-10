@@ -755,9 +755,15 @@ export class MeetingComposerFormService {
    * hostage behind a control the organizer cannot see. It also stays closed until something has changed —
    * an occurrence field, or a pending occurrence-scoped guest change — because upstream stores every occurrence
    * update as an override of the series, even an identical one.
+   * Closed for the duration of {@link guestsLoading} too: a save that lands mid-fetch would submit
+   * whatever partial or stale guest state is on the form right now, silently dropping the rest.
    * Callers must read `revision` themselves — this is a plain method.
    */
   public isSavable(): boolean {
+    if (this.guestsLoading()) {
+      return false;
+    }
+
     if (this.isOccurrenceEdit()) {
       return (
         !!this.occurrence() &&
@@ -1003,7 +1009,11 @@ export class MeetingComposerFormService {
           return EMPTY;
         }
 
-        const meetingId = meeting?.id ?? existingMeetingId;
+        // `existingMeetingId` is only the same meeting as `meeting` in edit mode (an update) — in
+        // duplicate mode it's the *source* meeting's id, left over from hydrating the guest list, and
+        // falling back to it here would attach this save's pending guests/attachments to that other
+        // meeting instead of treating a missing id as the no-id case below.
+        const meetingId = meeting?.id ?? (wasEditMode ? existingMeetingId : undefined);
         if (!meetingId) {
           // Create succeeded but returned no id, so pending attachments and registrants have nothing to
           // attach to. Still emit: leaving the composer open with no id to save against invites a
@@ -1180,6 +1190,16 @@ export class MeetingComposerFormService {
     // replacing the snapshot would replay whichever selection happened to be in flight when the load
     // failed — inviting members of a group they have since dropped, and omitting the one they added.
     if (this.guestsLoadFailed()) {
+      // Duplicate mode with no source left to retry against (`meetingId()` unset — see
+      // `composer-guests-redesign.component.html`'s unavailable-vs-retry split) can never clear this
+      // failure: buffering here would hold the selection forever and block Save with no way out. The
+      // composer already promises an empty-list fallback for that case, so reconcile against the
+      // (legitimately, permanently) empty guest list now instead of waiting on a retry that can't happen.
+      if (this.mode() === 'duplicate' && !this.meetingId()) {
+        this.reconcileCommitteeMembers(members);
+        return;
+      }
+
       this.deferredCommitteeMembers.set(members);
       return;
     }
@@ -1691,6 +1711,13 @@ export class MeetingComposerFormService {
       )
       .subscribe({
         next: (sourceMeeting) => {
+          // Same non-throwing FGA check as `loadMeeting()` above: a revoked organizer still gets a 200
+          // with `organizer: false`, and duplicating is itself an organizer-only action.
+          if (sourceMeeting.organizer !== true) {
+            this.meetingLoadFailure.set('denied');
+            return;
+          }
+
           this.populateFormWithMeetingData(sourceMeeting);
           this.clearStartDateTimeForDuplicate();
           this.meeting.set(sourceMeeting);
@@ -2251,6 +2278,11 @@ export class MeetingComposerFormService {
    * creator, and on update the stored owner is preserved (there is no unset path). An edit whose picker
    * still matches `hydratedOwner` omits it too, so upstream keeps the stored owner object intact —
    * including the `profile_picture` this form never carries and would otherwise blank out.
+   *
+   * Duplicate mode skips that "unchanged" short-circuit: it hydrates the picker from the source
+   * meeting's owner (#6847) but always calls `createMeeting()`, where an omitted key defaults to the
+   * *creator* rather than preserving anything — so leaving it out here would silently reassign the
+   * duplicate to whoever clicked Duplicate instead of keeping the original organizer.
    */
   private prepareOwnerData(formValue: Record<string, any>): { owner?: MeetingOwnerInput } {
     const username = ((formValue['ownerUsername'] as string | null) || '').trim();
@@ -2262,7 +2294,7 @@ export class MeetingComposerFormService {
     }
 
     const hydrated = this.hydratedOwner();
-    if (hydrated && hydrated.username === username && hydrated.name === name && hydrated.email === email) {
+    if (this.mode() !== 'duplicate' && hydrated && hydrated.username === username && hydrated.name === name && hydrated.email === email) {
       return {};
     }
 

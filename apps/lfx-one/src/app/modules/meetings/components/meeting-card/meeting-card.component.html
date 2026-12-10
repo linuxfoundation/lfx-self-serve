@@ -86,6 +86,7 @@
             severity="secondary"
             data-testid="duplicate-meeting-button"
             tooltip="Duplicate meeting"
+            ariaLabel="Duplicate meeting"
             (onClick)="onDuplicateMeeting()"></lfx-button>
         }
         @if (meeting().visibility === 'public') {
