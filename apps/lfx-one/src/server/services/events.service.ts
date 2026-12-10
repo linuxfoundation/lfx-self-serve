@@ -5,6 +5,7 @@
 
 import {
   COMING_SOON_SENTINEL,
+  GATEWAZE_EVENT_ID_LIKE,
   DEFAULT_EVENT_SORT_FIELD,
   DEFAULT_VISA_REQUEST_SORT_FIELD,
   EVENT_REQUEST_SOURCE_TABLES,
@@ -512,6 +513,23 @@ export class EventsService {
     const projectNamesFilter = projectNames && projectNames.length > 0 ? `AND PROJECT_NAME IN (${projectNames.map(() => '?').join(', ')})` : '';
     const searchQueryFilter = searchQuery ? 'AND EVENT_NAME ILIKE ?' : '';
     const categoryFilter = category ? 'AND EVENT_CATEGORY = ?' : '';
+    // One row per event: a Gatewaze row that repeats a warehouse row (same project, dates and city) is dropped here, in the
+    // query, so page size and total stay right. The warehouse row is the one that can have a workspace. Names are not
+    // compared, since the two sources title the same event differently. A Gatewaze row with no twin stays.
+    const duplicateFilter = eventId
+      ? ''
+      : `AND NOT (
+          E.EVENT_ID LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'
+          AND EXISTS (
+            SELECT 1 FROM ANALYTICS.SILVER_DIM.EVENTS D
+            WHERE D.EVENT_ID NOT LIKE '${GATEWAZE_EVENT_ID_LIKE}' ESCAPE '!'
+              AND D.PROJECT_NAME = E.PROJECT_NAME
+              AND D.EVENT_START_DATE = E.EVENT_START_DATE
+              AND D.EVENT_END_DATE = E.EVENT_END_DATE
+              AND LOWER(D.EVENT_CITY) = LOWER(E.EVENT_CITY)
+              AND D.EVENT_STATUS IN ('Planned', 'Pending', 'Completed', 'Active')
+          )
+        )`;
     let statusFilter = '';
     if (status === COMING_SOON_SENTINEL) {
       statusFilter = "AND EVENT_STATUS IN ('Pending', 'Planned')";
@@ -546,6 +564,7 @@ export class EventsService {
         ${searchQueryFilter}
         ${statusFilter}
         ${categoryFilter}
+        ${duplicateFilter}
       GROUP BY
         E.EVENT_ID,
         EVENT_NAME,

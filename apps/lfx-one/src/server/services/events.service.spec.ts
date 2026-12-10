@@ -25,6 +25,7 @@ vi.mock('@lfx-one/shared/constants', async () => {
 
   return {
     COMING_SOON_SENTINEL: 'coming-soon',
+    GATEWAZE_EVENT_ID_LIKE: 'gatewaze!_%',
     DEFAULT_EVENT_SORT_FIELD: 'EVENT_START_DATE',
     DEFAULT_VISA_REQUEST_SORT_FIELD: 'APPLICATION_DATE',
     EVENT_REQUEST_SOURCE_TABLES,
@@ -1457,5 +1458,45 @@ describe('EventsService.getEvents Type filter', () => {
     const [sql, binds] = snowflakeMocks.execute.mock.calls[0];
     expect(sql).not.toContain('EVENT_CATEGORY = ?');
     expect(binds).toEqual([]);
+  });
+});
+
+describe('EventsService.getEvents duplicate rows', () => {
+  let service: InstanceType<typeof EventsService>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    snowflakeMocks.execute.mockResolvedValue({ rows: [], metadata: [] });
+    service = new EventsService();
+  });
+
+  it('drops a gatewaze row that has a warehouse twin (same project, dates and city) in the query, so page size and total stay right', async () => {
+    await service.getEvents({} as never, { isPast: false, pageSize: 10, offset: 0, sortOrder: 'ASC' });
+
+    const [sql, binds] = snowflakeMocks.execute.mock.calls[0];
+    expect(sql).toContain("E.EVENT_ID LIKE 'gatewaze!_%' ESCAPE '!'");
+    expect(sql).toContain("D.EVENT_ID NOT LIKE 'gatewaze!_%' ESCAPE '!'");
+    expect(sql).toContain('D.PROJECT_NAME = E.PROJECT_NAME');
+    expect(sql).toContain('D.EVENT_START_DATE = E.EVENT_START_DATE');
+    expect(sql).toContain('D.EVENT_END_DATE = E.EVENT_END_DATE');
+    expect(sql).toContain('LOWER(D.EVENT_CITY) = LOWER(E.EVENT_CITY)');
+    // The name is never compared: the two sources title the same event differently.
+    expect(sql).not.toContain('D.EVENT_NAME');
+    expect(binds).toEqual([]);
+  });
+
+  it('keeps a gatewaze row with no warehouse twin, because the twin is required inside the same predicate', async () => {
+    await service.getEvents({} as never, { isPast: false, pageSize: 10, offset: 0, sortOrder: 'ASC' });
+
+    const [sql] = snowflakeMocks.execute.mock.calls[0];
+    expect(sql).toMatch(/NOT \(\s*E\.EVENT_ID LIKE 'gatewaze!_%' ESCAPE '!'\s+AND EXISTS \(/);
+  });
+
+  it('does not dedupe a lookup of one event by id', async () => {
+    await service.getEvents({} as never, { eventId: 'gatewaze_abc', pageSize: 1, offset: 0, sortOrder: 'ASC' });
+
+    const [sql, binds] = snowflakeMocks.execute.mock.calls[0];
+    expect(sql).not.toContain("ESCAPE '!'");
+    expect(binds).toEqual(['gatewaze_abc']);
   });
 });

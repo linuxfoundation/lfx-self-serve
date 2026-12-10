@@ -105,10 +105,11 @@ describe('EventsTableComponent row links', () => {
       expect(nameLink(el, id).querySelector('.fa-arrow-up-right-from-square')).not.toBeNull();
     });
 
-    it('has Event page in the action column and no workspace link anywhere', () => {
+    it('has View event in the action column and no workspace link anywhere', () => {
       const el = render({ ids: [id] });
 
-      expect(actionButton(el, id)?.textContent).toContain('Event page');
+      expect(actionButton(el, id)?.textContent).toContain('View event');
+      expect(actionButton(el, id)?.textContent).not.toContain('Event page');
       expect(actionButton(el, id)?.textContent).not.toContain('Workspace');
       expect(q(el, `event-workspace-button-${id}`)).toBeNull();
       expect(el.querySelector('[href*="/foundation/events/"]')).toBeNull();
@@ -131,7 +132,7 @@ describe('EventsTableComponent row links', () => {
 
     expect(nameLink(el, CVENT).getAttribute('href')).toBe('https://example.org');
     expect(el.querySelector('[href*="/foundation/events/"]')).toBeNull();
-    expect(actionButton(el, CVENT)?.textContent).toContain('Event page');
+    expect(actionButton(el, CVENT)?.textContent).toContain('View event');
   });
 
   it('follows the server, not the id: an odd-looking id the server marked links in, a Cvent-shaped one it did not mark does not', () => {

@@ -115,6 +115,9 @@ export const VALID_EVENT_TYPE_VALUES: ReadonlySet<string> = new Set(['Conference
 /** Sentinel status value that maps server-side to `EVENT_STATUS IN ('Pending', 'Planned')`. */
 export const COMING_SOON_SENTINEL = 'coming-soon';
 
+/** SQL `LIKE` pattern (escape `!`) for the Gatewaze events-site ids, which repeat events the warehouse already holds. */
+export const GATEWAZE_EVENT_ID_LIKE = 'gatewaze!_%';
+
 export const VALID_EVENT_STATUS_VALUES: ReadonlySet<string> = new Set(['Active', 'Planned', 'Pending', 'Completed', COMING_SOON_SENTINEL]);
 export const VALID_MY_EVENT_STATUS_VALUES: ReadonlySet<string> = new Set(['registered', 'attended', 'not-registered']);
 
