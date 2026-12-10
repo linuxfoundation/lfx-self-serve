@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, output, PLATFORM_ID, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
@@ -36,6 +37,8 @@ export class EventPaymentStepComponent {
 
   /** Emitted when the checkout could not be started, so the parent can keep the attendee on the Ticket step. */
   public readonly checkoutFailed = output<void>();
+  /** Emitted when the server says this registration already has a payment, so the parent can show it as paid instead of retrying. */
+  public readonly alreadyPaid = output<void>();
 
   protected readonly submitting = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
@@ -52,8 +55,13 @@ export class EventPaymentStepComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ url }) => window.location.assign(url),
-        error: () => {
+        error: (error: unknown) => {
           this.submitting.set(false);
+          if (error instanceof HttpErrorResponse && error.status === 409) {
+            this.errorMessage.set('This registration has already been paid.');
+            this.alreadyPaid.emit();
+            return;
+          }
           this.errorMessage.set('Payments are not available right now. Please try again later.');
           this.checkoutFailed.emit();
         },
