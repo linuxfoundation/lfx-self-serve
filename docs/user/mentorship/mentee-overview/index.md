@@ -63,7 +63,7 @@ When you graduate, LFX Mentorship emails you a completion letter that certifies 
 
 - The letter goes to the email address on your account, and a message confirms it was sent.
 - It is a new letter dated today, with the program, the term by month and year, and the program's current mentors. It is not a copy of the original email.
-- When the program is published, the letter also links to your public mentee page, where anyone can see the program, the term and your **Graduated** status.
+- When the program is published and the term has not been deleted, the letter also links to your public mentee page, where anyone can see the program, the term and your **Graduated** status.
 - The button is disabled once the letter is sent. Reload the page to send it again.
 
 ## After completing
