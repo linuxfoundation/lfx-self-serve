@@ -930,6 +930,7 @@ describe('CommitteeMembersComponent add-people actions', () => {
       const acknowledged = vi.fn();
       component.needsAttentionFilterApplied.subscribe(acknowledged);
       component.filterForm.patchValue({ role: 'Chair' });
+      component.onTablePage({ first: 10 });
 
       fixture.componentRef.setInput('applyNeedsAttentionFilter', true);
       fixture.detectChanges();
@@ -937,6 +938,7 @@ describe('CommitteeMembersComponent add-people actions', () => {
 
       expect(component.filterForm.value).toMatchObject({ role: null, dataIssue: 'needs_attention' });
       expect(component.tableRows().map((row) => row.data.uid)).toEqual(['member-2', 'member-3']);
+      expect(component.tableFirst()).toBe(0);
       expect(acknowledged).toHaveBeenCalledTimes(1);
     });
   });

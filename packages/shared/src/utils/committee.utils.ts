@@ -626,12 +626,17 @@ export function getMemberSettingsIssues(
   return issues;
 }
 
-/** Number of members that would have a settings-dependent issue under the given committee settings. */
-export function countMembersNonCompliantWithSettings(
-  members: readonly Pick<CommitteeMember, 'organization' | 'voting'>[],
-  flags: CommitteeMemberRequirementFlags
-): number {
-  return members.filter((member) => getMemberSettingsIssues(member, flags).length > 0).length;
+/**
+ * The settings-dependent issues a settings change would add to a member: issues it would have under
+ * `next` that it doesn't already have under `current`. A gap the member already had is not counted.
+ */
+export function getMemberIssuesAddedBySettings(
+  member: Pick<CommitteeMember, 'organization' | 'voting'>,
+  current: CommitteeMemberRequirementFlags,
+  next: CommitteeMemberRequirementFlags
+): CommitteeMemberDataIssue[] {
+  const existing = getMemberSettingsIssues(member, current);
+  return getMemberSettingsIssues(member, next).filter((issue) => !existing.includes(issue));
 }
 
 /**

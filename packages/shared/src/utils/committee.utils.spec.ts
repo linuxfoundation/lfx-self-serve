@@ -27,13 +27,13 @@ import {
   canManageCommitteeMembers,
   canViewCommitteeRoster,
   committeeRouteIdMatches,
-  countMembersNonCompliantWithSettings,
   countVotingReps,
   getCommitteeMailingListLink,
   getCommitteeMemberDataIssues,
   getCommitteeMemberPermissionLabel,
   getEditableCommitteeCategories,
   getGroupChannels,
+  getMemberIssuesAddedBySettings,
   getMemberSettingsIssues,
   getGroupCommands,
   getGroupCreatedToast,
@@ -701,27 +701,42 @@ describe('getMemberSettingsIssues', () => {
   });
 });
 
-describe('countMembersNonCompliantWithSettings', () => {
-  const members = [
-    member({
-      uid: 'complete',
-      organization: { id: '0014100000AcmeAAAA', name: 'Example Company' },
-      voting: { status: CommitteeMemberVotingStatus.VOTING_REP },
-    }),
-    member({ uid: 'no-company', organization: undefined, voting: { status: CommitteeMemberVotingStatus.VOTING_REP } }),
-    member({ uid: 'no-status', organization: { id: '0014100000AcmeAAAA', name: 'Example Company' }, voting: null }),
-  ];
+describe('getMemberIssuesAddedBySettings', () => {
+  const memberCompany = { id: '0014100000AcmeAAAA', name: 'Example Company' };
+  const votingRep = { status: CommitteeMemberVotingStatus.VOTING_REP };
 
-  it('counts members missing a company when business email turns on', () => {
-    expect(countMembersNonCompliantWithSettings(members, { business_email_required: true })).toBe(1);
-  });
-
-  it('counts members missing a company or voting status when voting turns on', () => {
-    expect(countMembersNonCompliantWithSettings(members, { enable_voting: true })).toBe(2);
-  });
-
-  it('counts nothing when neither requirement is on', () => {
-    expect(countMembersNonCompliantWithSettings(members, {})).toBe(0);
+  it.each([
+    [
+      'a missing company when business email turns on',
+      { organization: undefined, voting: votingRep },
+      {},
+      { business_email_required: true },
+      ['organization_missing'],
+    ],
+    [
+      'a missing company and voting status when voting turns on',
+      { organization: undefined, voting: null },
+      {},
+      { enable_voting: true },
+      ['organization_missing', 'voting_status_missing'],
+    ],
+    [
+      'only the voting status when business email was already on',
+      { organization: undefined, voting: null },
+      { business_email_required: true },
+      { business_email_required: true, enable_voting: true },
+      ['voting_status_missing'],
+    ],
+    [
+      'nothing when voting was already on and business email turns on',
+      { organization: undefined, voting: null },
+      { enable_voting: true },
+      { enable_voting: true, business_email_required: true },
+      [],
+    ],
+    ['nothing for a complete member', { organization: memberCompany, voting: votingRep }, {}, { enable_voting: true }, []],
+  ] as const)('adds %s', (_description, member, current, next, expected) => {
+    expect(getMemberIssuesAddedBySettings(member, current, next)).toEqual(expected);
   });
 });
 

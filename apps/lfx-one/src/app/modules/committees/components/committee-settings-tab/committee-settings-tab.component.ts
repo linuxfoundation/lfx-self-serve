@@ -11,6 +11,7 @@ import {
   Committee,
   CommitteeAssociatedMailingListRow,
   CommitteeMember,
+  CommitteeMemberDataIssue,
   CommitteeMemberRequirementFlags,
   CommitteeUpdateData,
   CreateMailingListRequest,
@@ -31,8 +32,8 @@ import {
 import {
   buildMailingListUpdatePayload,
   canGroupGrantSocialListening,
-  countMembersNonCompliantWithSettings,
   getMailingListCommitteeSync,
+  getMemberIssuesAddedBySettings,
   settingsChangeAddsMemberRequirement,
 } from '@lfx-one/shared/utils';
 import { groupLinkUrl } from '@lfx-one/shared/validators';
@@ -739,7 +740,8 @@ export class CommitteeSettingsTabComponent {
     const currentCategory = this.committee().category;
     const nextCategory = this.form.getRawValue().category;
     const typeChanged = !!nextCategory && nextCategory !== currentCategory;
-    const nonCompliantCount = this.countMembersMadeNonCompliant();
+    const addedIssues = this.memberIssuesAddedBySettings();
+    const nonCompliantCount = addedIssues.length;
     const complianceUnchecked = this.addsMemberRequirement() && !this.membersReady();
     if (!typeChanged && nonCompliantCount === 0 && !complianceUnchecked) {
       this.persistSettings();
@@ -754,9 +756,11 @@ export class CommitteeSettingsTabComponent {
     }
     if (nonCompliantCount > 0) {
       const members = nonCompliantCount === 1 ? '1 current member is' : `${nonCompliantCount} current members are`;
-      messages.push(
-        `${members} missing a member company or voting status these settings require. They stay in the group; update their details from the Members tab.`
-      );
+      const added = new Set(addedIssues.flat());
+      const missing = [added.has('organization_missing') ? 'a member company' : '', added.has('voting_status_missing') ? 'a voting status' : '']
+        .filter(Boolean)
+        .join(' or ');
+      messages.push(`${members} missing ${missing} these settings require. They stay in the group; update their details from the Members tab.`);
     }
     if (complianceUnchecked) {
       messages.push(
@@ -776,10 +780,17 @@ export class CommitteeSettingsTabComponent {
     });
   }
 
-  /** Members the pending save would leave non-compliant — only when it turns a requirement on. */
-  private countMembersMadeNonCompliant(): number {
-    if (!this.addsMemberRequirement() || !this.membersReady()) return 0;
-    return countMembersNonCompliantWithSettings(this.members(), this.pendingMemberRequirements());
+  /**
+   * For each loaded member the pending save would newly leave non-compliant, the issues it adds — only
+   * when it turns a requirement on. Gaps a member already has under the current settings don't count.
+   */
+  private memberIssuesAddedBySettings(): CommitteeMemberDataIssue[][] {
+    if (!this.addsMemberRequirement() || !this.membersReady()) return [];
+    const current = this.committee();
+    const next = this.pendingMemberRequirements();
+    return this.members()
+      .map((member) => getMemberIssuesAddedBySettings(member, current, next))
+      .filter((issues) => issues.length > 0);
   }
 
   /** Whether the pending save turns Business Email Required or Enable Voting on. */

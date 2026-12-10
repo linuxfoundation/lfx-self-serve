@@ -514,7 +514,7 @@ describe('CommitteeSettingsTabComponent — general settings (name, type, parent
       expect(confirm).toHaveBeenCalledOnce();
       const { header, message, acceptLabel, accept } = confirm.mock.calls[0][0];
       expect(header).toBe('Members Need Updating');
-      expect(message).toContain('2 current members are missing a member company or voting status');
+      expect(message).toContain('2 current members are missing a member company or a voting status these settings require');
       expect(acceptLabel).toBe('Save Anyway');
       expect(updateCommittee).not.toHaveBeenCalled();
 
@@ -528,7 +528,31 @@ describe('CommitteeSettingsTabComponent — general settings (name, type, parent
 
       component.saveSettings();
 
-      expect(confirm.mock.calls[0][0].message).toContain('1 current member is missing');
+      expect(confirm.mock.calls[0][0].message).toContain('1 current member is missing a member company these settings require');
+    });
+
+    it('counts only gaps the change adds, not ones members already had', async () => {
+      fixture.componentRef.setInput('committee', { ...COMMITTEE, business_email_required: true } as Committee);
+      await fixture.whenStable();
+      const confirm = vi.spyOn(confirmationService, 'confirm');
+      component.form.patchValue({ enable_voting: true });
+
+      component.saveSettings();
+
+      expect(confirm.mock.calls[0][0].message).toContain('1 current member is missing a voting status these settings require');
+    });
+
+    it('does not warn about gaps that already existed when turning business email on under voting', async () => {
+      fixture.componentRef.setInput('members', [MEMBERS[2]]);
+      fixture.componentRef.setInput('committee', { ...COMMITTEE, enable_voting: true } as Committee);
+      await fixture.whenStable();
+      const confirm = vi.spyOn(confirmationService, 'confirm');
+      component.form.patchValue({ business_email_required: true });
+
+      component.saveSettings();
+
+      expect(confirm).not.toHaveBeenCalled();
+      expect(updateCommittee).toHaveBeenCalledOnce();
     });
 
     it('combines the warning with a type-change confirmation in one dialog', () => {

@@ -1180,7 +1180,7 @@ export class CommitteeMembersComponent implements OnInit {
     return computed(() => (this.dataIssuesEnabled() && this.canManageMembers() ? selected() : null));
   }
 
-  /** The committee-page banner asks for the "Needs attention" filter; apply it on the All tab and acknowledge. */
+  /** The committee-page banner asks for the "Needs attention" filter; apply it on the All tab from the first page and acknowledge. */
   private initNeedsAttentionFilterRequest(): void {
     toObservable(this.applyNeedsAttentionFilter)
       .pipe(filter(Boolean), takeUntilDestroyed(this.destroyRef))
@@ -1192,6 +1192,7 @@ export class CommitteeMembersComponent implements OnInit {
         this.memberFilterChip.set('all');
         this.activeTab.set('all');
         this.filterForm.patchValue({ search: '', role: null, votingStatus: null, organization: null, dataIssue: NEEDS_ATTENTION_FILTER_VALUE });
+        this.tableFirst.set(0);
         this.needsAttentionFilterApplied.emit();
       });
   }
