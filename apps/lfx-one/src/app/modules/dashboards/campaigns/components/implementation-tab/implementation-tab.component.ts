@@ -557,6 +557,7 @@ import {
   googleSharedAdCopyApplies,
   googleSharedAdCopyLabel,
   googleStrategyTakesScheduleAdjustments,
+  googleSuggestedApplyBlockedMessage,
   googleSuggestedAssetsForSlot,
   googleSuggestedLogoInAdSlot,
   googleSuggestedNegativeKeywordsText,
@@ -7615,7 +7616,14 @@ export class ImplementationTabComponent implements OnInit {
     let kept = 0;
     // The images this click puts in ad image (non-logo) slots, checked against the plan's logo picks below (#6825).
     const placedInAdSlots: string[] = [];
-    const library = this.googleCreativeLibrary().assets;
+    // Logo slots are filled by the library's roles (#7040), so nothing is applied before the library has been read.
+    const libraryState = this.googleCreativeLibrary();
+    const blocked = googleSuggestedApplyBlockedMessage(libraryState.status);
+    if (blocked !== null) {
+      this.googleSuggestedApply.update((previous) => ({ briefId, message: blocked, seq: (previous?.seq ?? 0) + 1 }));
+      return;
+    }
+    const library = libraryState.assets;
     for (const assignment of assignments) {
       // A logo slot takes only an image stored as a logo (#7040): the plan picks an unroled square card for it on size.
       const assetIds = assignment.platform === 'google-ads' ? googleSuggestedAssetsForSlot(assignment.slot, assignment.assetIds, library) : [];

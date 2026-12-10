@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { CreativeSlotAssignment, StoredCreativeAsset } from '../interfaces/campaign.interface';
+import type { CreativeAssetLibraryState, CreativeSlotAssignment, StoredCreativeAsset } from '../interfaces/campaign.interface';
 
 /**
  * Whether an asset-plan slot is a Google logo slot (`LOGO`, `LANDSCAPE_LOGO`, `logoImages`, `squareLogoImages`,
@@ -49,4 +49,15 @@ export function googleSuggestedAssetsForSlot(
   if (!isGoogleLogoSlot(slot)) return [...assetIds];
   const logos = new Set(library.filter((asset) => asset.role === 'logo').map((asset) => asset.id));
   return assetIds.filter((id) => logos.has(id));
+}
+
+/**
+ * Why "Use suggested images" cannot apply yet, or `null` when it can (#7040). A logo slot is filled only from images the
+ * library lists as logos, so until the library has been read a missing role would leave a real logo out. The plan and
+ * the library are read separately, so the button can be pressed before the library read lands, or after it failed.
+ */
+export function googleSuggestedApplyBlockedMessage(status: CreativeAssetLibraryState['status']): string | null {
+  if (status === 'ready') return null;
+  if (status === 'error') return "Suggested images were not applied: the brief's image library could not be read. Reload the page and try again.";
+  return "Suggested images were not applied yet: the brief's image library is still loading. Try again in a moment.";
 }

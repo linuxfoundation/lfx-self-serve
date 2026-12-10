@@ -492,6 +492,16 @@ describe('ImplementationTabComponent google stored images', () => {
       );
     });
 
+    // #7040: wiring only; the rule is `googleSuggestedApplyBlockedMessage`, tested in the shared package.
+    it('applies nothing while the image library is still being read', STATE_ONLY, async () => {
+      listCreativeAssets.mockReturnValue(new Subject());
+      const { c } = await mount(true);
+      c['onApplySuggestedGoogleImages']([assignment('logoImages', [WIDE_LOGO])]);
+
+      expect(logos(c)).toBeUndefined();
+      expect(c['googleSuggestedApplyResult']()).toContain('still loading');
+    });
+
     // #7040: wiring only; the rule is `googleSuggestedAssetsForSlot`, tested in the shared package.
     it('leaves a logo slot empty when the plan suggests an image not stored as a logo', STATE_ONLY, async () => {
       const { c } = await mount(true);
