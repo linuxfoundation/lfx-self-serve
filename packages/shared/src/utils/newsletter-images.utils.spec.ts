@@ -72,6 +72,38 @@ describe('withImageSlotLines', () => {
   });
 });
 
+/**
+ * The body and the notes are model and operator text, so the parsing here must stay linear on
+ * hostile input: each shape below made the regular expressions it replaced backtrack
+ * polynomially (CodeQL, #7068). Each run has to finish well inside the bound; the old
+ * expressions took seconds on the same strings.
+ */
+describe('hostile input', () => {
+  const N = 50_000;
+  const within = (ms: number, run: () => unknown): void => {
+    const start = performance.now();
+    run();
+    expect(performance.now() - start).toBeLessThan(ms);
+  };
+
+  it('stays linear on a run of unclosed tags, paragraphs and headings', () => {
+    within(250, () => imageSlotLine(1, '<'.repeat(N)));
+    within(250, () => imageSlotLinesIn('<p\t'.repeat(N)));
+    within(250, () => imageSlotLinesIn('<p>' + '<p>a'.repeat(N)));
+    within(250, () => imageSlotLinesIn('<p><' + '<'.repeat(N) + '</p>'));
+    within(250, () => withImageSlotLines('<h2\t'.repeat(N), [image(0.5)]));
+  });
+
+  it('reads the same shapes the expressions did: case, attributes, nested tags and unclosed tags', () => {
+    expect(imageSlotLinesIn('<P class="x">[Image 1]</P><p\n>[Image 2]</p><pre>[Image 9]</pre><p>[Image <b>3</b>]</p>')).toEqual([1, 2, 3]);
+    expect(imageSlotLinesIn('<p>[Image 4]')).toEqual([]);
+    expect(imageSlotLine(1, 'a < b')).toBe('<p>[Image 1: a b]</p>');
+    expect(withImageSlotLines('<H2 id="a">One</H2><p>a</p><h20>x</h20><h2>Two</h2>', [image(0.5)])).toBe(
+      '<H2 id="a">One</H2><p>a</p><h20>x</h20><p>[Image 1]</p><h2>Two</h2>'
+    );
+  });
+});
+
 describe('noteImageLinks', () => {
   it('keeps the image addresses and Drive file links in the notes, in order and in download form', () => {
     const notes = [

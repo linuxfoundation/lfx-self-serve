@@ -3223,8 +3223,8 @@ export class CampaignsComponent {
     return null;
   });
   /**
-   * Why Stage is disabled, in one sentence, or '' when it is not. Shown beside the button and as
-   * its tooltip: a disabled button does not fire hover, so the tooltip sits on a wrapper. The
+   * Why Stage is disabled, in one sentence, or '' when it is not. Shown as text beside the
+   * button, not as a hover tooltip, which keyboard and screen-reader users could not reach. The
    * ladder is the same order `canStageEmail` checks in, so the first unmet condition is named.
    * A newsletter's common case is the recipients attach still running on arrival, which used to
    * read as "an audience write on the Audience tab", a tab the surface does not have.

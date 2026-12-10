@@ -23,8 +23,7 @@ const IMAGE_LINK_PATH_PATTERN = /\.(?:png|jpe?g|gif|webp)$/i;
 export function imageSlotLine(slot: number, caption: string = ''): string {
   // A `]` would end the marker early and a tag could not be a caption, so each is dropped rather
   // than escaped; the rest is escaped like any text written into the body.
-  const text = caption
-    .replace(/<[^>]*>/g, ' ')
+  const text = stripTags(caption, ' ')
     .replace(/[\][<>]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -40,9 +39,11 @@ export function imageSlotLine(slot: number, caption: string = ''): string {
  */
 export function imageSlotLinesIn(body: string): number[] {
   const slots: number[] = [];
-  for (const match of body.matchAll(/<p(?:\s[^>]*)?>([\s\S]*?)<\/p>/gi)) {
-    const text = match[1]
-      .replace(/<[^>]*>/g, '')
+  for (const inner of paragraphContents(body)) {
+    // Tags out, then any stray angle bracket: the text is only matched against the slot line,
+    // never written anywhere, and a slot line has none.
+    const text = stripTags(inner, '')
+      .replace(/[<>]/g, '')
       .replace(/&nbsp;/g, ' ')
       .trim();
     const line = IMAGE_SLOT_LINE_PATTERN.exec(text);
@@ -66,7 +67,7 @@ export function imageSlotLinesIn(body: string): number[] {
 export function withImageSlotLines(body: string, images: readonly AudienceContentImage[]): string {
   if (images.length === 0) return body;
   const present = new Set(imageSlotLinesIn(body));
-  const sections = [...body.matchAll(/<h2(?:\s[^>]*)?>/gi)].map((match) => match.index);
+  const sections = openingTagOffsets(body, 'h2');
   const insertions: { offset: number; slot: number; html: string }[] = [];
   images.slice(0, NEWSLETTER_BODY_IMAGE_LIMIT).forEach((image, index) => {
     const slot = index + 1;
@@ -136,4 +137,66 @@ export function newsletterBodyImagesStagingConfig(choices: readonly NewsletterBo
   }
   const kept = entries.slice(0, NEWSLETTER_BODY_IMAGE_LIMIT);
   return kept.some((entry) => Object.keys(entry).length > 0) ? { bodyImages: kept } : {};
+}
+
+/*
+ * The scanners below replace regular expressions that CodeQL rightly flags as polynomial on
+ * hostile input (`<[^>]*>` over a run of `<`, `<p(?:\s[^>]*)?>[\s\S]*?</p>` over a run of `<p\t`).
+ * The body and the notes are model and operator text, so each one walks its input once, using
+ * `indexOf` from a cursor that only moves forward.
+ */
+
+/** `text` with every complete `<...>` tag replaced by `replacement`; an unclosed `<` is left as it is. */
+function stripTags(text: string, replacement: string): string {
+  let out = '';
+  let cursor = 0;
+  while (cursor < text.length) {
+    const open = text.indexOf('<', cursor);
+    if (open === -1) break;
+    const close = text.indexOf('>', open + 1);
+    if (close === -1) break;
+    out += text.slice(cursor, open) + replacement;
+    cursor = close + 1;
+  }
+  return out + text.slice(cursor);
+}
+
+/** Whether `name` opens a tag at `at` in `lower` (already lower-cased): `<name>` or `<name` then whitespace. */
+function opensTag(lower: string, at: number, name: string): boolean {
+  if (!lower.startsWith(`<${name}`, at)) return false;
+  const next = lower.charAt(at + name.length + 1);
+  return next === '>' || /\s/.test(next);
+}
+
+/** The offsets of each `<name>` / `<name ...>` opening tag in `html`, in order; an opening with no `>` after it is not one. */
+function openingTagOffsets(html: string, name: string): number[] {
+  const lower = html.toLowerCase();
+  const lastClose = lower.lastIndexOf('>');
+  const offsets: number[] = [];
+  for (let at = lower.indexOf(`<${name}`); at !== -1 && at < lastClose; at = lower.indexOf(`<${name}`, at + 1)) {
+    if (opensTag(lower, at, name)) offsets.push(at);
+  }
+  return offsets;
+}
+
+/** The contents of each `<p ...>...</p>` in `html`, in order: from the end of the opening tag to the next `</p>`. */
+function paragraphContents(html: string): string[] {
+  const lower = html.toLowerCase();
+  const contents: string[] = [];
+  let cursor = 0;
+  while (cursor < lower.length) {
+    const open = lower.indexOf('<p', cursor);
+    if (open === -1) break;
+    if (!opensTag(lower, open, 'p')) {
+      cursor = open + 2;
+      continue;
+    }
+    const tagEnd = lower.indexOf('>', open + 2);
+    if (tagEnd === -1) break;
+    const close = lower.indexOf('</p>', tagEnd + 1);
+    if (close === -1) break;
+    contents.push(html.slice(tagEnd + 1, close));
+    cursor = close + 4;
+  }
+  return contents;
 }
