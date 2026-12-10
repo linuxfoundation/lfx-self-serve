@@ -291,6 +291,7 @@ describe('ProjectService — create picker methods', () => {
     proxyRequest.mockReset();
     addProjectWriterToResources.mockReset();
     checkAccess.mockReset();
+    checkAccessStrict.mockReset();
     service = new ProjectService();
   });
 
@@ -351,6 +352,10 @@ describe('ProjectService — create picker methods', () => {
   });
 
   describe('getDirectGrantProjects', () => {
+    /** A strict access check answering each request from the given `id#access` grants. */
+    const grants = (granted: string[]) => (_req: Request, resources: { id: string; access: string }[]) =>
+      Promise.resolve(new Map(resources.map((r) => [`${r.id}#${r.access}`, granted.includes(`${r.id}#${r.access}`)])));
+
     it('queries filter_grants=direct and returns only writer-permitted projects', async () => {
       proxyRequest.mockResolvedValueOnce(
         pageOf([
@@ -358,27 +363,23 @@ describe('ProjectService — create picker methods', () => {
           { uid: 'b', slug: 'b' },
         ])
       );
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: p.uid === 'a' })))
-      );
+      checkAccessStrict.mockImplementationOnce(grants(['a#writer_guard']));
 
       const result = await service.getDirectGrantProjects(req);
 
       expect(result.map((p) => p.uid)).toEqual(['a']);
       expect(proxyRequest).toHaveBeenCalledTimes(1);
       expect(proxyRequest.mock.calls[0][4]).toMatchObject({ type: 'project', filter_grants: 'direct' });
+      expect(addProjectWriterToResources).not.toHaveBeenCalled();
     });
 
     it('excludes the ROOT pseudo-project', async () => {
       proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'root', slug: 'root' }]));
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: true })))
-      );
 
       const result = await service.getDirectGrantProjects(req);
 
       expect(result).toEqual([]);
-      expect(addProjectWriterToResources).not.toHaveBeenCalled();
+      expect(checkAccessStrict).not.toHaveBeenCalled();
     });
 
     it('OR-includes meeting_coordinator when requested, without re-checking existing writers', async () => {
@@ -388,17 +389,27 @@ describe('ProjectService — create picker methods', () => {
           { uid: 'b', slug: 'b' },
         ])
       );
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: p.uid === 'a' })))
-      );
-      checkAccess.mockResolvedValueOnce(new Map([['b#meeting_coordinator', true]]));
+      checkAccessStrict.mockImplementationOnce(grants(['a#writer_guard'])).mockImplementationOnce(grants(['b#meeting_coordinator']));
 
       const result = await service.getDirectGrantProjects(req, true);
 
       expect(result.map((p) => p.uid).sort()).toEqual(['a', 'b']);
       // Only the non-writer ('b') needed the extra round trip.
-      expect(checkAccess).toHaveBeenCalledTimes(1);
-      expect(checkAccess.mock.calls[0][1]).toEqual([{ resource: 'project', id: 'b', access: 'meeting_coordinator' }]);
+      expect(checkAccessStrict).toHaveBeenCalledTimes(2);
+      expect(checkAccessStrict.mock.calls[1][1]).toEqual([{ resource: 'project', id: 'b', access: 'meeting_coordinator' }]);
+      expect(checkAccess).not.toHaveBeenCalled();
+    });
+
+    // The picker reads an empty tree as "maybe nowhere to create", so an unverified answer must fail rather than come back empty.
+    it.each([
+      ['writer', false],
+      ['meeting coordinator', true],
+    ])('rejects when the %s check fails, instead of returning no projects', async (_check, includeMeetingCoordinator) => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'b', slug: 'b' }]));
+      if (includeMeetingCoordinator) checkAccessStrict.mockImplementationOnce(grants([]));
+      checkAccessStrict.mockRejectedValueOnce(new Error('access check unavailable'));
+
+      await expect(service.getDirectGrantProjects(req, includeMeetingCoordinator)).rejects.toThrow('access check unavailable');
     });
   });
 

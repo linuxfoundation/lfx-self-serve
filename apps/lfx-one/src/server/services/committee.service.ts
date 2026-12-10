@@ -255,7 +255,9 @@ export class CommitteeService {
    * query-service result set to the caller's own direct tuples before any access-check runs.
    * Filtered to `writer === true` — this method exists for the create picker only, so the
    * broader "public || writer || member" semantics `getCommittees` applies for its other
-   * (unscoped-listing) callers don't apply here.
+   * (unscoped-listing) callers don't apply here. The writer check is strict: a failed access check
+   * rejects instead of reading as "not a writer", since the picker takes an empty tree to mean the
+   * user may have nowhere to create, and an unverified answer must not look like one.
    */
   public async getDirectGrantCommittees(req: Request): Promise<Committee[]> {
     const resources = await fetchAllQueryResources<Committee>(req, (pageToken) =>
@@ -265,8 +267,13 @@ export class CommitteeService {
         ...(pageToken && { page_token: pageToken }),
       })
     );
-    const committees = await this.accessCheckService.addAccessToResources(req, resources, 'committee');
-    return committees.filter((c) => c.writer === true).map((c) => this.stripChatWebhookUrl(c));
+    const access = await this.accessCheckService.checkAccessStrict(
+      req,
+      resources.map((committee) => ({ resource: 'committee', id: committee.uid, access: 'writer' }))
+    );
+    return resources
+      .filter((committee) => access.get(`${committee.uid}#writer`) === true)
+      .map((committee) => this.stripChatWebhookUrl({ ...committee, writer: true }));
   }
 
   /**

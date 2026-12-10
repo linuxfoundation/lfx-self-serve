@@ -622,11 +622,13 @@ export class ProjectService {
   /**
    * Direct-FGA-grant projects for the create picker's default tree — `getDirectGrantProjectRows`
    * narrowed to the projects the caller can create under (writer, or meeting coordinator when
-   * requested), via the same access-check pass the picker's search path uses.
+   * requested), via the same access-check pass the picker's search path uses, run strictly: an
+   * access check that fails rejects instead of reading as "no access". The picker takes an empty
+   * tree to mean the user may have nowhere to create, so an unverified answer must not look like one.
    */
   public async getDirectGrantProjects(req: Request, includeMeetingCoordinator: boolean = false): Promise<Project[]> {
     const rows = await this.getDirectGrantProjectRows(req);
-    return this.filterToCreatableProjects(req, rows, includeMeetingCoordinator);
+    return this.filterToCreatableProjects(req, rows, includeMeetingCoordinator, true);
   }
 
   /**
@@ -9432,14 +9434,15 @@ export class ProjectService {
    * Shared writer/`meeting_coordinator` filtering for `getDirectGrantProjects`,
    * `getChildProjects`, and `searchCreatableProjects`. Mirrors `getProjectById`'s "skip
    * meeting_coordinator check for writers" shortcut, batched: only non-writers get the extra
-   * `meeting_coordinator` check when it's requested at all.
+   * `meeting_coordinator` check when it's requested at all. `strict` lets a failed access check
+   * reject (`checkAccessStrict`) instead of degrading to "no access".
    */
-  private async filterToCreatableProjects(req: Request, projects: Project[], includeMeetingCoordinator: boolean): Promise<Project[]> {
+  private async filterToCreatableProjects(req: Request, projects: Project[], includeMeetingCoordinator: boolean, strict: boolean = false): Promise<Project[]> {
     if (projects.length === 0) {
       return projects;
     }
 
-    const writerChecked = await this.accessCheckService.addProjectWriterToResources(req, projects);
+    const writerChecked = strict ? await this.addProjectWriterStrict(req, projects) : await this.accessCheckService.addProjectWriterToResources(req, projects);
     if (!includeMeetingCoordinator) {
       return writerChecked.filter((p) => p.writer === true);
     }
@@ -9450,8 +9453,19 @@ export class ProjectService {
     }
 
     const coordinatorChecks: AccessCheckRequest[] = nonWriters.map((p) => ({ resource: 'project', id: p.uid, access: 'meeting_coordinator' }));
-    const coordinatorResults = await this.accessCheckService.checkAccess(req, coordinatorChecks);
+    const coordinatorResults = strict
+      ? await this.accessCheckService.checkAccessStrict(req, coordinatorChecks)
+      : await this.accessCheckService.checkAccess(req, coordinatorChecks);
     return writerChecked.filter((p) => p.writer === true || coordinatorResults.get(`${p.uid}#meeting_coordinator`) === true);
+  }
+
+  /** `AccessCheckService.addProjectWriterToResources`, with a failed check rejecting rather than reading as "not a writer". */
+  private async addProjectWriterStrict(req: Request, projects: Project[]): Promise<(Project & { writer: boolean })[]> {
+    const results = await this.accessCheckService.checkAccessStrict(
+      req,
+      projects.map((project) => ({ resource: 'project', id: project.uid, access: 'writer_guard' }))
+    );
+    return projects.map((project) => ({ ...project, writer: results.get(`${project.uid}#writer_guard`) === true }));
   }
 
   /**
