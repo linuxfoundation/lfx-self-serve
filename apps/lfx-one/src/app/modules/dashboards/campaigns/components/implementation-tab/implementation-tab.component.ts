@@ -11576,7 +11576,9 @@ export class ImplementationTabComponent implements OnInit {
       this.microsoftKeywords.set(draft.microsoftKeywords.map((k) => ({ ...k })));
     }
     if (draft.microsoftNegativeKeywordsText !== undefined) this.microsoftNegativeKeywordsText.set(draft.microsoftNegativeKeywordsText);
-    if (draft.microsoftNegativeKeywordMatchType !== undefined) this.microsoftNegativeKeywordMatchType.set(draft.microsoftNegativeKeywordMatchType);
+    // Only a match type Microsoft takes: a stored Broad would leave the select empty and hold Create.
+    const draftNegativeMatch = this.microsoftNegativeRules.matchTypes.find((option) => option.value === draft.microsoftNegativeKeywordMatchType);
+    if (draftNegativeMatch) this.microsoftNegativeKeywordMatchType.set(draftNegativeMatch.value);
     if (draft.microsoftCpcBid !== undefined) {
       this.microsoftCpcBid.set(draft.microsoftCpcBid);
     }
