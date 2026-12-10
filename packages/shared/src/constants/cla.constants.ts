@@ -284,6 +284,9 @@ export const ORG_CLA_ACCESS_REFUSED_COPY = {
  */
 export const ORG_EASYCLA_PATH = `/${ORG_LENS_URL_ROOT}/easycla`;
 
+/** EasyCLA in the Project Lens (M4); the selected project rides on `?project=` like the other project pages. */
+export const PROJECT_EASYCLA_PATH = '/project/easycla';
+
 /**
  * Query parameter naming which corporate agreement an `/org/{org}/easycla/{claGroupId}` address is about,
  * when the group id alone does not say (#2364).

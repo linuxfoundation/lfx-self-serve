@@ -50,6 +50,7 @@ import { mktgOsAgentsEnabledGuard } from './shared/guards/mktg-os-agents-enabled
 import { myEventsRequestLensGuard } from './shared/guards/my-events-request-lens.guard';
 import { openprofileMeLensGuard } from './shared/guards/openprofile-me-lens.guard';
 import { profileRedesignEnabledGuard, profileRedesignOnlyGuard } from './shared/guards/profile-redesign.guard';
+import { projectLensClaEnabledGuard } from './shared/guards/project-lens-cla-enabled.guard';
 import { projectQueryParamGuard } from './shared/guards/project-query-param.guard';
 import { settingsLensRedirectGuard } from './shared/guards/settings-lens-redirect.guard';
 import { votePermalinkMatchGuard } from './shared/guards/vote-permalink-match.guard';
@@ -509,6 +510,17 @@ export const routes: Routes = [
         runGuardsAndResolvers: 'paramsOrQueryParamsChange',
         canActivate: [dashboardAccessGuard, projectQueryParamGuard],
         loadComponent: () => import('./modules/dashboards/participating-orgs/participating-orgs.component').then((m) => m.ParticipatingOrgsComponent),
+      },
+      // EasyCLA in the Project Lens (M4, #6710), dark-launched behind `project-lens-cla-m4-enabled`; its server routes check
+      // the same flag. The page decides the Active, not-available and no-access states itself.
+      {
+        path: 'project/easycla',
+        title: 'EasyCLA',
+        data: { lens: 'project' },
+        runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+        canMatch: [projectLensClaEnabledGuard],
+        canActivate: [projectQueryParamGuard],
+        loadComponent: () => import('./modules/project-easycla/project-easycla.component').then((m) => m.ProjectEasyclaComponent),
       },
       // Pre-rename addresses (#5064): every `/org/…` form — `/org`, `/org/not-found`, `/org/{slug|SFID}/{page}`,
       // the legacy `/org/{page}` — redirects to the same address under `/company`, query and fragment kept.

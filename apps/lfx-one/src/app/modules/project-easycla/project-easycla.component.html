@@ -1,0 +1,47 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<div class="flex flex-col gap-6" data-testid="project-easycla-page">
+  <lfx-page-header [eyebrow]="project()?.name" [title]="copy.title" [description]="copy.description" titleTestId="project-easycla-title">
+    <span pageHeaderDescription>
+      <a class="text-blue-600 hover:underline" [href]="copy.learnMoreUrl" target="_blank" rel="noopener noreferrer" data-testid="project-easycla-learn-more"
+        >{{ copy.learnMoreLabel }} <i class="fa-light fa-arrow-up-right-from-square text-xs" aria-hidden="true"></i
+      ></a>
+    </span>
+  </lfx-page-header>
+
+  @switch (state().kind) {
+    @case ('loading') {
+      <div class="flex justify-center py-16 text-gray-500" role="status" aria-live="polite" data-testid="project-easycla-loading">
+        <i class="fa-light fa-spinner-third fa-spin text-2xl" aria-hidden="true"></i>
+        <span class="sr-only">Loading EasyCLA</span>
+      </div>
+    }
+    @case ('not-active') {
+      <lfx-empty-state icon="fa-light fa-lock" [title]="copy.notActiveTitle" [subtitle]="detail()" data-testid="project-easycla-not-active" />
+    }
+    @case ('not-available') {
+      <lfx-empty-state
+        icon="fa-light fa-circle-info"
+        [title]="copy.notAvailableTitle"
+        [subtitle]="copy.notAvailableSubtitle"
+        data-testid="project-easycla-not-available" />
+    }
+    @case ('no-access') {
+      <lfx-empty-state icon="fa-light fa-lock" [title]="copy.noAccessTitle" [subtitle]="copy.noAccessSubtitle" data-testid="project-easycla-no-access" />
+    }
+    @case ('unavailable') {
+      <lfx-empty-state
+        icon="fa-light fa-triangle-exclamation"
+        [title]="copy.unavailableTitle"
+        [subtitle]="unavailableSubtitle"
+        [ctaLabel]="copy.retryLabel"
+        ctaIcon="fa-light fa-arrow-rotate-right"
+        (ctaClick)="retry()"
+        data-testid="project-easycla-unavailable" />
+    }
+    @case ('empty') {
+      <lfx-empty-state icon="fa-light fa-file-signature" [title]="copy.emptyTitle" [subtitle]="detail()" data-testid="project-easycla-empty" />
+    }
+  }
+</div>
