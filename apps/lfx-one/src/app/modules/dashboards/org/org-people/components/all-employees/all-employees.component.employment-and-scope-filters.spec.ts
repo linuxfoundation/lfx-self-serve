@@ -510,7 +510,17 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
     it('lists a former employee who still holds a live seat under "Former employees", with their seat and stored activity', async () => {
       await mount('browser', '/?employment=former&metric=commits');
       await answerCurrent();
-      live$.next(response([row('live-grace', 'Grace Hopper', { lfUsername: 'grace', sources: ['committee'], seatsCount: 1, committeeSeatsCount: 1 })], 1));
+      // The directory response is the merged roster: without a stored row the component treats it as the degraded
+      // live-only answer and drops it, so the seat must arrive alongside the stored rows it replaces.
+      live$.next(
+        response(
+          [
+            row('p-1', 'Ada Lovelace', { commitsCount: 1 }),
+            row('live-grace', 'Grace Hopper', { lfUsername: 'grace', sources: ['committee'], seatsCount: 1, committeeSeatsCount: 1 }),
+          ],
+          2
+        )
+      );
       live$.complete();
       former$.next(response([row('p-9', 'Grace Hopper', { lfUsername: 'grace', isFormer: true, commitsCount: 4 })], 1));
       former$.complete();
