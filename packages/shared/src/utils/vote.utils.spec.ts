@@ -1871,6 +1871,9 @@ describe('buildRankedQuestionViews', () => {
         ['d', 3, 'not_elected', null],
       ]);
       expect(view.irvRounds).toBeNull();
+      expect(view.meekStvRounds?.rows.map((row) => row.choiceId)).toEqual(['c', 'a', 'b', 'd']);
+      expect(view.meekStvRounds?.rounds.map((column) => column.roundNumber)).toEqual([1, 2, 3]);
+      expect(view.meekStvRounds?.steps.map((step) => step.elected.map((choice) => choice.choiceText))).toEqual([['Candidate C'], [], ['Candidate A']]);
     });
 
     it('lists a Meek STV seat missing from the rounds last among the elected, without a round', () => {
@@ -1882,12 +1885,16 @@ describe('buildRankedQuestionViews', () => {
             meek_stv_round_summary: [
               {
                 round_number: 1,
-                votes: [],
+                votes: [
+                  { choice_id: 'a', vote_count: 2 },
+                  { choice_id: 'b', vote_count: 3 },
+                  { choice_id: 'c', vote_count: 4 },
+                ],
                 total_votes: 9,
                 exhausted_votes: 0,
                 threshold: 3,
                 message: '',
-                elected_choices: [{ choice_id: 'c', vote_count: 4, surplus_votes: 1 }],
+                elected_choices: [{ choice_id: 'c', vote_count: 4, surplus_votes: 0 }],
               },
             ],
           }),
@@ -1900,11 +1907,33 @@ describe('buildRankedQuestionViews', () => {
         ['b', 2, 'elected', null],
         ['a', 3, 'not_elected', null],
       ]);
+      expect(view.meekStvRounds?.rows.map((row) => [row.choiceId, row.cells[0].status])).toEqual([
+        ['c', 'elected'],
+        ['b', 'elected'],
+        ['a', 'continuing'],
+      ]);
+      expect(view.meekStvRounds?.steps[0]).toMatchObject({
+        elected: [{ choiceText: 'Candidate C', votes: 4, surplus: 1 }],
+        electedWithoutQuota: ['Candidate B'],
+      });
     });
 
     it('reports no Meek STV seats as no winner', () => {
       const [view] = buildRankedQuestionViews(resultsWith([question(['a', 'b'], { ranked_choice_winner_info: { poll_choices: [] } })]), PollType.MEEK_STV);
       expect(view.outcome).toMatchObject({ kind: 'meek_stv', result: 'none', winnerTexts: [] });
+      expect(view.meekStvRounds).toBeNull();
+    });
+
+    it('gives no Meek STV round count to other methods or to a Meek STV question without ranked votes', () => {
+      const rounds = [{ round_number: 1, votes: [], total_votes: 4, exhausted_votes: 0, threshold: 2, message: '' }];
+      const withRounds = question(['a', 'b'], { ranked_choice_winner_info: { poll_choices: winners(['a']) }, meek_stv_round_summary: rounds });
+
+      expect(buildRankedQuestionViews(resultsWith([withRounds]), PollType.INSTANT_RUNOFF_VOTE)[0].meekStvRounds).toBeNull();
+      expect(buildRankedQuestionViews(resultsWith([withRounds]), PollType.CONDORCET_IRV)[0].meekStvRounds).toBeNull();
+      expect(buildRankedQuestionViews(resultsWith([{ ...withRounds, ranked_choice_votes: [] }]), PollType.MEEK_STV)[0]).toMatchObject({
+        outcome: null,
+        meekStvRounds: null,
+      });
     });
 
     it.each([
@@ -1957,7 +1986,17 @@ describe('buildRankedOverviewOutcome (#6124)', () => {
   });
 
   function view(outcome: RankedOutcome | null, standings: RankedStanding[] = []): RankedQuestionView {
-    return { questionId: 'q1', prompt: 'Pick a chair', ranks: [], choiceDistributions: [], outcome, standings, irvRounds: null, seatCount: null };
+    return {
+      questionId: 'q1',
+      prompt: 'Pick a chair',
+      ranks: [],
+      choiceDistributions: [],
+      outcome,
+      standings,
+      irvRounds: null,
+      meekStvRounds: null,
+      seatCount: null,
+    };
   }
 
   const irv = (overrides: Partial<RankedOutcome> = {}): RankedOutcome => ({
@@ -2091,6 +2130,7 @@ describe('buildVoteResultsSummary (#4450)', () => {
     outcome,
     standings: [],
     irvRounds: null,
+    meekStvRounds: null,
     seatCount: null,
     ranks: [1],
     choiceDistributions: Object.entries(counts).map(([choiceId, count]) => ({
