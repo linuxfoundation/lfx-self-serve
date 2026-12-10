@@ -351,6 +351,78 @@ describe('FormationDetailComponent', () => {
     });
   });
 
+  describe('transient read failures and post-save stage', () => {
+    it('offers a retry in the rail when the checklist read fails with a 5xx, and recovers', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
+      getQueueFormationChecklist.mockReturnValueOnce(throwError(() => ({ status: 503 }))).mockReturnValueOnce(of(checklistResponse()));
+
+      await render();
+      expect(q('formation-detail-sidebar-error')).not.toBeNull();
+
+      (q('formation-detail-sidebar-retry') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(q('formation-detail-sidebar-error')).toBeNull();
+      expect(q('formation-detail-sidebar')).not.toBeNull();
+    });
+
+    it('does not show a retry for the 404 of a project with no checklist', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
+      getQueueFormationChecklist.mockReturnValue(throwError(() => ({ status: 404 })));
+
+      await render();
+
+      expect(q('formation-detail-sidebar-error')).toBeNull();
+    });
+
+    it('offers a retry in the header when the summary read fails with a 5xx, but not when it is refused', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
+      getFormationPipelineSummary.mockReturnValueOnce(throwError(() => ({ status: 502 }))).mockReturnValueOnce(of(summary()));
+
+      await render();
+      expect(q('formation-detail-summary-error')).not.toBeNull();
+
+      (q('formation-detail-summary-retry') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(q('formation-detail-summary-error')).toBeNull();
+      expect(q('formation-detail-lead')?.textContent).toContain('Pat Lead');
+    });
+
+    it('shows no summary retry when the read is refused (403)', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
+      getFormationPipelineSummary.mockReturnValue(throwError(() => ({ status: 403 })));
+
+      await render();
+
+      expect(q('formation-detail-summary-error')).toBeNull();
+    });
+
+    it.each([
+      ['Active', 'It has completed formation.'],
+      ['Archived', 'It has been archived.'],
+    ])('swaps to the not-in-formation body when a save moves the stage to %s', async (stage, subtitle) => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
+      const saved = checklistResponse(true);
+      saved.formation = { ...saved.formation, sub_stage_raw: stage } as Formation;
+      getQueueFormationChecklist.mockReturnValueOnce(of(checklistResponse(true))).mockReturnValueOnce(of(saved));
+
+      await render();
+      const card = fixture.debugElement.query((node) => node.componentInstance instanceof StubFormationCardComponent)
+        .componentInstance as StubFormationCardComponent;
+      card.recordSaved.emit();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(q('formation-detail-not-in-formation')?.textContent).toContain(subtitle);
+      expect(q('formation-detail-label')).toBeNull();
+    });
+  });
+
   it('keeps the back link pointed at the formations queue', async () => {
     getProjectStrict.mockReturnValue(of(buildProject()));
 

@@ -67,12 +67,11 @@ export class FormationDetailComponent {
    */
   /** "It has completed formation." for Active, "It has been archived." for Archived: an archived project may never have launched (#5635). */
   protected readonly postFormationSubtitle = computed(
-    () => FORMATION_POST_FORMATION_SUBTITLES[this.project()?.stage ?? ''] ?? FORMATION_POST_FORMATION_SUBTITLES['Active']
+    () => FORMATION_POST_FORMATION_SUBTITLES[this.currentStage()] ?? FORMATION_POST_FORMATION_SUBTITLES['Active']
   );
 
   protected readonly postFormation = computed(() => {
-    const project = this.project();
-    return !!project && isPostFormationStage(project.stage);
+    return !!this.project() && isPostFormationStage(this.currentStage());
   });
 
   /**
@@ -80,11 +79,15 @@ export class FormationDetailComponent {
    * fetched for so a late response never decorates a different project. `null` when the caller is not on the formation team or
    * LF staff (the read is refused), the project is hidden from them, or the read fails: name and stage still render.
    */
-  private readonly summaryState: Signal<{ uid: string; summary: FormationPipelineSummary | null } | null> = this.initSummary();
-  private readonly summary = computed(() => {
+  private readonly summaryReload$ = new BehaviorSubject<void>(undefined);
+  private readonly summaryState: Signal<{ uid: string; summary: FormationPipelineSummary | null; failed: boolean } | null> = this.initSummary();
+  private readonly activeSummary = computed(() => {
     const loaded = this.summaryState();
-    return loaded && loaded.uid === this.project()?.uid ? loaded.summary : null;
+    return loaded && loaded.uid === this.project()?.uid ? loaded : null;
   });
+  private readonly summary = computed(() => this.activeSummary()?.summary ?? null);
+  /** True only for a transient failure (not a refusal or a hidden project), where the header offers a retry. */
+  protected readonly summaryFailed = computed(() => this.activeSummary()?.failed === true);
 
   /**
    * The stage the header and strip show: the reloaded checklist's raw stage when it is present, so a stage saved from the
@@ -108,17 +111,28 @@ export class FormationDetailComponent {
    * slug it was fetched for; `activeChecklist` resolves only on a match, so a switch never pairs the previous child's card with the
    * new project. `null` while loading and when the read fails or 404s (Draft, #5541): the rail is then omitted, as before.
    */
-  private readonly checklistState: Signal<{ slug: string; response: FormationChecklistResponse | null } | null> = this.initChecklist();
-  protected readonly activeChecklist = computed(() => {
+  private readonly checklistState: Signal<{ slug: string; response: FormationChecklistResponse | null; failed: boolean } | null> = this.initChecklist();
+  private readonly loadedChecklist = computed(() => {
     const loaded = this.checklistState();
-    return loaded && loaded.slug === this.project()?.slug ? loaded.response : null;
+    return loaded && loaded.slug === this.project()?.slug ? loaded : null;
   });
+  protected readonly activeChecklist = computed(() => this.loadedChecklist()?.response ?? null);
+  /** True only for a transient failure (not the 404 of a project with no checklist), where the rail offers a retry. */
+  protected readonly checklistFailed = computed(() => this.loadedChecklist()?.failed === true);
 
   public constructor() {
     bindLfxDocumentTitle(computed(() => this.project()?.name));
   }
 
   protected onRecordSaved(): void {
+    this.checklistReload$.next(undefined);
+  }
+
+  protected onRetrySummary(): void {
+    this.summaryReload$.next(undefined);
+  }
+
+  protected onRetryChecklist(): void {
     this.checklistReload$.next(undefined);
   }
 
@@ -165,18 +179,23 @@ export class FormationDetailComponent {
     return stage !== ProjectStage.Prospect && !isPostFormationStage(stage);
   }
 
-  private initSummary(): Signal<{ uid: string; summary: FormationPipelineSummary | null } | null> {
+  private initSummary(): Signal<{ uid: string; summary: FormationPipelineSummary | null; failed: boolean } | null> {
     return toSignal(
-      toObservable(this.project).pipe(
-        map((project) => (project && !isPostFormationStage(project.stage) ? project.uid : null)),
-        distinctUntilChanged(),
+      combineLatest([
+        toObservable(this.project).pipe(
+          map((project) => (project && !isPostFormationStage(project.stage) ? project.uid : null)),
+          distinctUntilChanged()
+        ),
+        this.summaryReload$,
+      ]).pipe(
+        map(([uid]) => uid),
         switchMap((uid) => {
           if (!uid) {
             return of(null);
           }
           return this.formationService.getFormationPipelineSummary(uid).pipe(
-            map((summary) => ({ uid, summary })),
-            catchError(() => of({ uid, summary: null }))
+            map((summary) => ({ uid, summary, failed: false })),
+            catchError((err: unknown) => of({ uid, summary: null, failed: isTransientFailure(err) }))
           );
         })
       ),
@@ -184,7 +203,7 @@ export class FormationDetailComponent {
     );
   }
 
-  private initChecklist(): Signal<{ slug: string; response: FormationChecklistResponse | null } | null> {
+  private initChecklist(): Signal<{ slug: string; response: FormationChecklistResponse | null; failed: boolean } | null> {
     return toSignal(
       combineLatest([
         toObservable(this.project).pipe(map((project) => (project && this.hasChecklist(project.stage) ? project.slug : null))),
@@ -196,12 +215,18 @@ export class FormationDetailComponent {
             return of(null);
           }
           return this.formationService.getQueueFormationChecklist(slug).pipe(
-            map((response) => ({ slug, response })),
-            catchError(() => of({ slug, response: null }))
+            map((response) => ({ slug, response, failed: false })),
+            catchError((err: unknown) => of({ slug, response: null, failed: isTransientFailure(err) }))
           );
         })
       ),
       { initialValue: null }
     );
   }
+}
+
+/** A gateway/network failure worth retrying; a 4xx (refused, hidden, no checklist) is an expected empty state, not an error. */
+function isTransientFailure(err: unknown): boolean {
+  const status = (err as { status?: unknown })?.status;
+  return typeof status !== 'number' || status >= 500 || status === 0;
 }

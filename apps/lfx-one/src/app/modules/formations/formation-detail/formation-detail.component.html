@@ -38,6 +38,14 @@
           <lfx-tag [value]="stageLabel()" [severity]="stageSeverity()" data-testid="formation-detail-stage-badge" />
         </div>
       </div>
+      @if (summaryFailed()) {
+        <div class="flex items-center gap-3 text-sm text-gray-500" data-testid="formation-detail-summary-error">
+          <span>Couldn't load the expected launch and Formation Lead.</span>
+          <button type="button" class="font-medium text-blue-600 hover:underline" (click)="onRetrySummary()" data-testid="formation-detail-summary-retry">
+            Retry
+          </button>
+        </div>
+      }
       @if (summaryLoaded()) {
         <dl class="m-0 flex flex-col sm:flex-row gap-4 sm:gap-10 text-sm" data-testid="formation-detail-summary">
           <div class="flex flex-col gap-1" data-testid="formation-detail-launch">
@@ -65,6 +73,18 @@
         <!-- Slot for the follow-up cards (collaboration folder, mailing list, meetings, companies). -->
         <div class="flex flex-col gap-6" data-testid="formation-detail-slots"></div>
       </div>
+      @if (checklistFailed()) {
+        <aside class="flex flex-col gap-2 w-full shrink-0 xl:w-64 text-sm text-gray-500" data-testid="formation-detail-sidebar-error">
+          <span>Couldn't load the project details.</span>
+          <button
+            type="button"
+            class="self-start font-medium text-blue-600 hover:underline"
+            (click)="onRetryChecklist()"
+            data-testid="formation-detail-sidebar-retry">
+            Retry
+          </button>
+        </aside>
+      }
       @if (activeChecklist(); as checklist) {
         <aside class="flex flex-col gap-8 w-full shrink-0 xl:w-64" data-testid="formation-detail-sidebar">
           <lfx-formation-card [formation]="checklist.formation" [canEditRecord]="checklist.can_edit_record === true" (recordSaved)="onRecordSaved()" />
