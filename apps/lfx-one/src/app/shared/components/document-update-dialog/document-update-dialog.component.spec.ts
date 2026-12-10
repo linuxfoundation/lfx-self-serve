@@ -8,6 +8,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { DOCUMENT_ROOT_FOLDER_VALUE } from '@lfx-one/shared/constants';
 import { DocumentUpdateDialogData } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
+import { MailingListService } from '@services/mailing-list.service';
 import { ProjectService } from '@services/project.service';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { of, Subject, throwError } from 'rxjs';
@@ -49,6 +50,7 @@ describe('DocumentUpdateDialogComponent', () => {
         { provide: DynamicDialogRef, useValue: { close } },
         { provide: CommitteeService, useValue: { updateCommitteeDocument } },
         { provide: ProjectService, useValue: { updateProjectDocument } },
+        { provide: MailingListService, useValue: { updateArtifact: vi.fn() } },
       ],
     });
     const fixture = TestBed.createComponent(DocumentUpdateDialogStateComponent);

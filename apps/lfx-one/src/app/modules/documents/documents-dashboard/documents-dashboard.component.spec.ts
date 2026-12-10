@@ -12,6 +12,7 @@ import { MyDocumentItem, Project, ProjectContext, ProjectDocument } from '@lfx-o
 import { compareDocumentsByRecency } from '@lfx-one/shared/utils';
 import { DocumentService } from '@services/document.service';
 import { LensService } from '@services/lens.service';
+import { MailingListService } from '@services/mailing-list.service';
 import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectService } from '@services/project.service';
@@ -67,6 +68,7 @@ describe('DocumentsDashboardComponent', () => {
         provideRouter([]),
         { provide: DocumentService, useValue: { getMyDocuments: vi.fn(() => of(legacyDocuments)) } },
         { provide: ProjectService, useValue: { getProjectDocuments, deleteProjectDocument } },
+        { provide: MailingListService, useValue: { deleteArtifact: vi.fn() } },
         { provide: MessageService, useValue: messageService },
         {
           provide: ProjectContextService,
