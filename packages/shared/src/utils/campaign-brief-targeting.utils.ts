@@ -13,6 +13,8 @@ import {
   LINKEDIN_GEO_RESOLVE_MAP,
   MICROSOFT_MAX_GEO_TARGETS,
   MICROSOFT_UNTARGETABLE_COUNTRY_CODES,
+  TWITTER_MAX_GEO_TARGETS,
+  TWITTER_UNTARGETABLE_COUNTRY_CODES,
 } from '../constants/campaign.constants';
 import { COUNTRIES, getCountryByCode } from '../constants/countries.constants';
 import type { CampaignPlatform, GoogleBriefAudience, GoogleBriefAudienceApproach, GoogleBriefTargeting } from '../interfaces/campaign.interface';
@@ -167,8 +169,11 @@ export function briefVenueRegionGeoNames(names: readonly unknown[], hostCountry?
   return [...briefVenueRegionCodes([...spelling.keys()], host).map((code) => spelling.get(code) ?? linkedInCountryName(code)), ...unplaced];
 }
 
-/** Whose suggested countries Microsoft borrows, in order (#7004): Google's first, then the other platforms a brief can plan. */
-const MICROSOFT_GEO_SEED_SOURCES: readonly CampaignPlatform[] = ['google-ads', 'meta-ads', 'reddit-ads', 'linkedin-ads'];
+/**
+ * Whose suggested countries Microsoft (#7004) and X (#7015) borrow, in order: Google's first, then the other platforms
+ * a brief can plan. Neither gets generated copy, so neither has `recommended_geos` of its own.
+ */
+const BRIEF_GEO_SEED_SOURCES: readonly CampaignPlatform[] = ['google-ads', 'meta-ads', 'reddit-ads', 'linkedin-ads'];
 
 /**
  * The countries a brief's LinkedIn block suggests, for borrowing into Microsoft's seed (#7004): the generated
@@ -206,21 +211,52 @@ export function microsoftBriefGeoSeed(
   hostCountry?: string | null,
   programType?: string | null
 ): string[] {
+  return borrowedBriefGeoSeed(suggested, selectedPlatforms, hostCountry, programType, MICROSOFT_UNTARGETABLE_COUNTRY_CODES, MICROSOFT_MAX_GEO_TARGETS);
+}
+
+/**
+ * The countries a brief seeds X's locations with (#7015, Google Ads reviewer B4), on {@link microsoftBriefGeoSeed}'s
+ * terms: the first selected platform's suggestion, held to the venue region for an event and left global for a course,
+ * less the codes X sells no advertising in ({@link TWITTER_UNTARGETABLE_COUNTRY_CODES}) and capped at
+ * {@link TWITTER_MAX_GEO_TARGETS}. Unlike Microsoft, X has no event-country fallback at create (no geo means every
+ * market X serves), so an event whose platforms suggest nothing usable seeds its own country. A course with nothing
+ * borrowed seeds nothing and stays global.
+ */
+export function twitterBriefGeoSeed(
+  suggested: Readonly<Partial<Record<CampaignPlatform, unknown>>>,
+  selectedPlatforms: readonly string[],
+  hostCountry?: string | null,
+  programType?: string | null
+): string[] {
+  const seed = borrowedBriefGeoSeed(suggested, selectedPlatforms, hostCountry, programType, TWITTER_UNTARGETABLE_COUNTRY_CODES, TWITTER_MAX_GEO_TARGETS);
+  if (seed.length > 0 || programType === 'education') return seed;
+  return briefVenueRegionCodes([], hostCountry).filter((code) => !TWITTER_UNTARGETABLE_COUNTRY_CODES.has(code));
+}
+
+/** The shared body of {@link microsoftBriefGeoSeed} and {@link twitterBriefGeoSeed}, with the platform's own limits. */
+function borrowedBriefGeoSeed(
+  suggested: Readonly<Partial<Record<CampaignPlatform, unknown>>>,
+  selectedPlatforms: readonly string[],
+  hostCountry: string | null | undefined,
+  programType: string | null | undefined,
+  untargetable: ReadonlySet<string>,
+  max: number
+): string[] {
   // A course's countries stay global, as the generate and refine paths leave them (no venue region, no India/China
-  // rule); only Microsoft's own eligibility and count limit apply. An event's are held to the venue region.
+  // rule); only the platform's own eligibility and count limit apply. An event's are held to the venue region.
   const course = programType === 'education';
   const host = course ? '' : typeof hostCountry === 'string' ? hostCountry.trim().toUpperCase() : '';
   // A platform whose suggestions all fall away leaves only the host, which briefVenueRegionCodes adds itself; keep it
   // as a last resort and try the next platform, so a later platform's usable neighbours are not skipped.
   let hostOnly: string[] = [];
-  for (const platform of MICROSOFT_GEO_SEED_SOURCES) {
+  for (const platform of BRIEF_GEO_SEED_SOURCES) {
     if (!selectedPlatforms.includes(platform)) continue;
     const list = suggested[platform];
     const codes = (Array.isArray(list) ? list : []).map((entry) => (typeof entry === 'string' ? countryCodeForName(entry) : '')).filter((code) => code !== '');
     if (codes.length === 0) continue;
     const seed = (course ? [...new Set(codes.map((code) => code.trim().toUpperCase()))] : briefVenueRegionCodes(codes, hostCountry))
-      .filter((code) => !MICROSOFT_UNTARGETABLE_COUNTRY_CODES.has(code))
-      .slice(0, MICROSOFT_MAX_GEO_TARGETS);
+      .filter((code) => !untargetable.has(code))
+      .slice(0, max);
     if (seed.some((code) => code !== host)) return seed;
     if (hostOnly.length === 0) hostOnly = seed;
   }
