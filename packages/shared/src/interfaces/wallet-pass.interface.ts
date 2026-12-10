@@ -14,7 +14,8 @@ export interface WalletPassRegistration {
   startDate: string;
   /** ISO 8601 */
   endDate: string;
-  venue: string;
+  /** Absent or blank for virtual events; the pass then leaves the venue out. */
+  venue?: string;
   /** Optional detail the pass design uses when the source returns it; the pass leaves the field out when absent. */
   venueCity?: string;
   venueAddress?: string;
