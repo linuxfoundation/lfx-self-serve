@@ -18,6 +18,8 @@ import { BehaviorSubject, catchError, combineLatest, distinctUntilChanged, map, 
 
 import { FormationCardComponent } from '../../dashboards/components/formation-card/formation-card.component';
 import { FormationPeopleCardComponent } from '../../dashboards/components/formation-people-card/formation-people-card.component';
+import { FormationMailingListCardComponent } from '../components/formation-mailing-list-card/formation-mailing-list-card.component';
+import { FormationMeetingsCardComponent } from '../components/formation-meetings-card/formation-meetings-card.component';
 import { FormationStageStripComponent } from '../components/formation-stage-strip/formation-stage-strip.component';
 
 /**
@@ -30,7 +32,17 @@ import { FormationStageStripComponent } from '../components/formation-stage-stri
  */
 @Component({
   selector: 'lfx-formation-detail',
-  imports: [RouterLink, SkeletonModule, EmptyStateComponent, TagComponent, FormationStageStripComponent, FormationCardComponent, FormationPeopleCardComponent],
+  imports: [
+    RouterLink,
+    SkeletonModule,
+    EmptyStateComponent,
+    TagComponent,
+    FormationStageStripComponent,
+    FormationMeetingsCardComponent,
+    FormationMailingListCardComponent,
+    FormationCardComponent,
+    FormationPeopleCardComponent,
+  ],
   templateUrl: './formation-detail.component.html',
   styleUrl: './formation-detail.component.scss',
 })

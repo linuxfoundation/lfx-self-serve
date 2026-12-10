@@ -275,6 +275,24 @@ export class MeetingService {
     );
   }
 
+  /**
+   * One page of a project's upcoming meetings (query-service `date_from` on `start_time`, as the upcoming count uses), for the
+   * formation page's Meetings card. Errors propagate so the card shows its own error and retry.
+   */
+  public getUpcomingMeetingsForProject(uid: string, pageSize: number): Observable<Meeting[]> {
+    let params = this.projectScopeParams(uid, { pageSize });
+    for (const [key, value] of Object.entries(this.upcomingDateFilterParams())) {
+      params = params.set(key, value);
+    }
+    return this.http.get<PaginatedResponse<Meeting>>('/api/meetings', { params }).pipe(
+      map((response) => response.data),
+      catchError((error) => {
+        console.error('Failed to load upcoming project meetings:', error);
+        return throwError(() => error);
+      })
+    );
+  }
+
   public getPastMeetingsByProject(uid: string): Observable<PastMeeting[]> {
     const params = new HttpParams().set('tags', `project_uid:${uid}`).set('sort', PAST_MEETING_SORT.NAME_DESC);
 

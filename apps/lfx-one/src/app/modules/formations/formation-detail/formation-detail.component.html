@@ -70,8 +70,11 @@
     <div class="flex flex-col xl:flex-row xl:items-start gap-10" data-testid="formation-detail-columns">
       <div class="flex-1 min-w-0 flex flex-col gap-6">
         <lfx-formation-stage-strip [stage]="currentStage()" />
-        <!-- Slot for the follow-up cards (collaboration folder, mailing list, meetings, companies). -->
-        <div class="flex flex-col gap-6" data-testid="formation-detail-slots"></div>
+        <!-- Cards in page order: stage strip, meetings, mailing list, then the follow-ups (companies). -->
+        <div class="flex flex-col gap-6" data-testid="formation-detail-slots">
+          <lfx-formation-meetings-card [projectUid]="project.uid" [projectSlug]="project.slug" />
+          <lfx-formation-mailing-list-card [projectUid]="project.uid" />
+        </div>
       </div>
       @if (checklistFailed()) {
         <aside class="flex flex-col gap-2 w-full shrink-0 xl:w-64 text-sm text-gray-500" data-testid="formation-detail-sidebar-error">

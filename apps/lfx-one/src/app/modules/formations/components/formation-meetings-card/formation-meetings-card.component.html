@@ -1,0 +1,108 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section
+  class="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-5"
+  data-testid="formation-meetings-card"
+  aria-labelledby="formation-meetings-title">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h2 id="formation-meetings-title" class="m-0 text-base font-medium">{{ copy.title }}</h2>
+    @if (showViewAll()) {
+      <a
+        [routerLink]="[projectMeetingsPath]"
+        [queryParams]="projectMeetingsQueryParams()"
+        class="text-sm font-medium text-blue-600 no-underline hover:underline"
+        data-testid="formation-meetings-view-all">
+        {{ copy.viewAll }}
+      </a>
+    }
+  </div>
+
+  @if (loading()) {
+    <div class="flex flex-col gap-3" data-testid="formation-meetings-loading">
+      <p-skeleton width="100%" height="2.5rem" />
+      <p-skeleton width="100%" height="2.5rem" />
+    </div>
+  } @else {
+    <div class="flex flex-col gap-2" data-testid="formation-meetings-upcoming">
+      <h3 class="m-0 text-xs font-medium uppercase tracking-wide text-gray-500">{{ copy.upcomingHeading }}</h3>
+      @if (upcomingFailed()) {
+        <div class="flex items-center gap-3 text-sm text-gray-500" data-testid="formation-meetings-upcoming-error">
+          <span>{{ copy.upcomingError }}</span>
+          <button type="button" class="font-medium text-blue-600 hover:underline" (click)="onRetry()" data-testid="formation-meetings-retry">
+            {{ copy.retry }}
+          </button>
+        </div>
+      } @else if (upcoming().length === 0) {
+        <p class="m-0 text-sm text-gray-500" data-testid="formation-meetings-upcoming-empty">{{ copy.upcomingEmpty }}</p>
+      } @else {
+        <ul class="m-0 flex list-none flex-col gap-3 p-0">
+          @for (meeting of upcoming(); track meeting.id) {
+            <li class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4" [attr.data-testid]="'formation-meeting-' + meeting.id">
+              <div class="flex min-w-0 flex-col">
+                <span class="truncate text-sm font-medium text-gray-900">{{ meeting.title }}</span>
+                <span class="text-xs text-gray-500">{{ dateLabel(meeting.startTime) }} · {{ timeLabel(meeting.startTime) }}</span>
+              </div>
+              <div class="flex shrink-0 items-center gap-4 text-sm">
+                @if (meeting.joinable) {
+                  <a
+                    [routerLink]="['/meetings', meeting.id]"
+                    [queryParams]="meeting.password ? { password: meeting.password } : {}"
+                    class="font-medium text-blue-600 no-underline hover:underline"
+                    [attr.aria-label]="copy.join + ' ' + meeting.title"
+                    [attr.data-testid]="'formation-meeting-join-' + meeting.id">
+                    {{ copy.join }}
+                  </a>
+                }
+                <a
+                  [routerLink]="['/meetings', meeting.id]"
+                  [queryParams]="meeting.password ? { password: meeting.password } : {}"
+                  class="text-blue-600 no-underline hover:underline"
+                  [attr.aria-label]="copy.details + ' for ' + meeting.title"
+                  [attr.data-testid]="'formation-meeting-details-' + meeting.id">
+                  {{ copy.details }}
+                </a>
+              </div>
+            </li>
+          }
+        </ul>
+      }
+    </div>
+
+    <div class="flex flex-col gap-2" data-testid="formation-meetings-past">
+      <h3 class="m-0 text-xs font-medium uppercase tracking-wide text-gray-500">{{ copy.pastHeading }}</h3>
+      @if (pastFailed()) {
+        <div class="flex items-center gap-3 text-sm text-gray-500" data-testid="formation-meetings-past-error">
+          <span>{{ copy.pastError }}</span>
+          <button type="button" class="font-medium text-blue-600 hover:underline" (click)="onRetry()" data-testid="formation-meetings-past-retry">
+            {{ copy.retry }}
+          </button>
+        </div>
+      } @else if (past().length === 0) {
+        <p class="m-0 text-sm text-gray-500" data-testid="formation-meetings-past-empty">{{ copy.pastEmpty }}</p>
+      } @else {
+        <ul class="m-0 flex list-none flex-col gap-3 p-0">
+          @for (meeting of past(); track meeting.id) {
+            <li class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4" [attr.data-testid]="'formation-past-meeting-' + meeting.id">
+              <div class="flex min-w-0 flex-col">
+                <span class="truncate text-sm font-medium text-gray-900">{{ meeting.title }}</span>
+                <span class="text-xs text-gray-500">{{ dateLabel(meeting.startTime) }}</span>
+              </div>
+              @if (meeting.recordingUrl) {
+                <a
+                  [href]="meeting.recordingUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="shrink-0 text-sm text-blue-600 no-underline hover:underline"
+                  [attr.aria-label]="copy.recording + ' of ' + meeting.title"
+                  [attr.data-testid]="'formation-past-meeting-recording-' + meeting.id">
+                  {{ copy.recording }}
+                </a>
+              }
+            </li>
+          }
+        </ul>
+      }
+    </div>
+  }
+</section>

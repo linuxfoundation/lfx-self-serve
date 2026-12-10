@@ -1,0 +1,42 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section
+  class="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-5"
+  data-testid="formation-mailing-list-card"
+  aria-labelledby="formation-mailing-lists-title">
+  <h2 id="formation-mailing-lists-title" class="m-0 text-base font-medium">{{ copy.title }}</h2>
+
+  @if (loading()) {
+    <p-skeleton width="100%" height="2.5rem" data-testid="formation-mailing-list-loading" />
+  } @else if (failed()) {
+    <div class="flex items-center gap-3 text-sm text-gray-500" data-testid="formation-mailing-list-error">
+      <span>{{ copy.error }}</span>
+      <button type="button" class="font-medium text-blue-600 hover:underline" (click)="onRetry()" data-testid="formation-mailing-list-retry">
+        {{ copy.retry }}
+      </button>
+    </div>
+  } @else if (lists().length === 0) {
+    <p class="m-0 text-sm text-gray-500" data-testid="formation-mailing-list-empty">{{ copy.empty }}</p>
+  } @else {
+    <ul class="m-0 flex list-none flex-col gap-3 p-0">
+      @for (list of lists(); track list.uid) {
+        <li class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4" [attr.data-testid]="'formation-mailing-list-' + list.uid">
+          <div class="flex min-w-0 flex-col">
+            <span class="truncate text-sm font-medium text-gray-900" [attr.data-testid]="'formation-mailing-list-address-' + list.uid">{{ list.address }}</span>
+            <span class="text-xs text-gray-500" [attr.data-testid]="'formation-mailing-list-subscribers-' + list.uid">{{
+              copy.subscribers(list.subscriberCount)
+            }}</span>
+          </div>
+          <a
+            [routerLink]="['/mailing-lists', list.uid]"
+            class="shrink-0 text-sm font-medium text-blue-600 no-underline hover:underline"
+            [attr.aria-label]="copy.open + ' ' + list.address"
+            [attr.data-testid]="'formation-mailing-list-open-' + list.uid">
+            {{ copy.open }}
+          </a>
+        </li>
+      }
+    </ul>
+  }
+</section>

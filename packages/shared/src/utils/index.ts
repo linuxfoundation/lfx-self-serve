@@ -147,6 +147,7 @@ export * from './social-listening-filter.utils';
 export * from './formation.utils';
 export * from './project-stage.utils';
 export * from './formation-checklist.utils';
+export * from './formation-detail.utils';
 export * from './formation-me.utils';
 export * from './formation-people.utils';
 export * from './project-application.utils';

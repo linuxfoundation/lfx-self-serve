@@ -513,3 +513,32 @@ export const FORMATION_POST_FORMATION_SUBTITLES: Record<string, string> = {
   [ProjectStage.Active]: 'It has completed formation.',
   [ProjectStage.Archived]: 'It has been archived.',
 };
+
+/** How many upcoming and recent past meetings the formation page's Meetings card lists before "View all meetings" (#6999 A2). */
+export const FORMATION_MEETINGS_CARD_LIMIT = 5;
+
+/** Copy for the formation page's Meetings and Mailing lists cards (#6999 A2). No call to action in the empty states. */
+export const FORMATION_DETAIL_COPY = {
+  meetings: {
+    title: 'Meetings',
+    upcomingHeading: 'Upcoming',
+    pastHeading: 'Recent',
+    upcomingEmpty: 'No upcoming meetings',
+    pastEmpty: 'No meetings yet',
+    upcomingError: "Couldn't load upcoming meetings.",
+    pastError: "Couldn't load recent meetings.",
+    join: 'Join',
+    details: 'Details',
+    recording: 'Recording',
+    viewAll: 'View all meetings',
+    retry: 'Retry',
+  },
+  mailingLists: {
+    title: 'Mailing lists',
+    empty: 'No mailing list yet',
+    error: "Couldn't load the mailing lists.",
+    open: 'Open list',
+    retry: 'Retry',
+    subscribers: (count: number): string => `${count} ${count === 1 ? 'subscriber' : 'subscribers'}`,
+  },
+} as const;

@@ -12,6 +12,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FormationCardComponent } from '../../dashboards/components/formation-card/formation-card.component';
 import { FormationPeopleCardComponent } from '../../dashboards/components/formation-people-card/formation-people-card.component';
+import { FormationMailingListCardComponent } from '../components/formation-mailing-list-card/formation-mailing-list-card.component';
+import { FormationMeetingsCardComponent } from '../components/formation-meetings-card/formation-meetings-card.component';
 import { FormationDetailComponent } from './formation-detail.component';
 
 function buildProject(overrides: Partial<Project> = {}): Project {
@@ -52,6 +54,21 @@ class StubFormationPeopleCardComponent {
   public readonly checklist = input<FormationChecklistResponse | null>(null);
 }
 
+@Component({
+  selector: 'lfx-formation-meetings-card',
+  standalone: true,
+  template: '<div data-testid="stub-meetings-card">{{ projectUid() }}|{{ projectSlug() }}</div>',
+})
+class StubFormationMeetingsCardComponent {
+  public readonly projectUid = input<string>('');
+  public readonly projectSlug = input<string>('');
+}
+
+@Component({ selector: 'lfx-formation-mailing-list-card', standalone: true, template: '<div data-testid="stub-mailing-list-card">{{ projectUid() }}</div>' })
+class StubFormationMailingListCardComponent {
+  public readonly projectUid = input<string>('');
+}
+
 describe('FormationDetailComponent', () => {
   let fixture: ComponentFixture<FormationDetailComponent>;
   const getProjectStrict = vi.fn();
@@ -70,8 +87,10 @@ describe('FormationDetailComponent', () => {
       ],
     })
       .overrideComponent(FormationDetailComponent, {
-        remove: { imports: [FormationCardComponent, FormationPeopleCardComponent] },
-        add: { imports: [StubFormationCardComponent, StubFormationPeopleCardComponent] },
+        remove: { imports: [FormationCardComponent, FormationPeopleCardComponent, FormationMeetingsCardComponent, FormationMailingListCardComponent] },
+        add: {
+          imports: [StubFormationCardComponent, StubFormationPeopleCardComponent, StubFormationMeetingsCardComponent, StubFormationMailingListCardComponent],
+        },
       })
       .compileComponents();
 
@@ -420,6 +439,32 @@ describe('FormationDetailComponent', () => {
 
       expect(q('formation-detail-not-in-formation')?.textContent).toContain(subtitle);
       expect(q('formation-detail-label')).toBeNull();
+    });
+  });
+
+  describe('meetings and mailing list cards (#6999 A2)', () => {
+    it('mounts the meetings card then the mailing list card under the stage strip, fed by the project', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
+
+      await render();
+
+      const column = q('formation-detail-slots') as HTMLElement;
+      const order = Array.from(column.children).map((el) => el.tagName.toLowerCase());
+      expect(order).toEqual(['lfx-formation-meetings-card', 'lfx-formation-mailing-list-card']);
+      expect(q('stub-meetings-card')?.textContent).toBe('child-uid|child-project');
+      expect(q('stub-mailing-list-card')?.textContent).toBe('child-uid');
+      const strip = q('formation-stage-strip') as HTMLElement;
+      expect(strip.compareDocumentPosition(column) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it.each(['Active', 'Archived'])('hides both cards for a %s project, where the page swaps its body', async (stage) => {
+      getProjectStrict.mockReturnValue(of(buildProject({ stage })));
+
+      await render();
+
+      expect(q('formation-detail-not-in-formation')).not.toBeNull();
+      expect(q('stub-meetings-card')).toBeNull();
+      expect(q('stub-mailing-list-card')).toBeNull();
     });
   });
 

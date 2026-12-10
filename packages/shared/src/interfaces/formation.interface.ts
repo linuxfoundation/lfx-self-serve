@@ -959,3 +959,36 @@ export interface FormationRecordEditDrawerData {
    */
   save: (changes: UpdateFormationRecordRequest) => Observable<void>;
 }
+
+/** One upcoming meeting on the formation page's Meetings card (#6999 A2). */
+export interface FormationUpcomingMeetingRow {
+  /** Meeting uid; the details and join links both open the meeting page. */
+  id: string;
+  title: string;
+  /** ISO start of the date shown (the next occurrence of a series). */
+  startTime: string;
+  /** Inside the join window and not a restricted meeting the viewer is not invited to. */
+  joinable: boolean;
+  /** Passed to the meeting page for a password-protected meeting; null otherwise. */
+  password: string | null;
+}
+
+/** One recent past meeting on the formation page's Meetings card (#6999 A2). */
+export interface FormationPastMeetingRow {
+  /** `meeting_and_occurrence_id`, falling back to the row's own id. */
+  id: string;
+  title: string;
+  /** ISO start: `scheduled_start_time`, or `start_time` for a record that has only that. */
+  startTime: string;
+  /** Share URL of the recording; null unless a viewable recording exists. */
+  recordingUrl: string | null;
+}
+
+/** One mailing list on the formation page's Mailing lists card (#6999 A2). */
+export interface FormationMailingListRow {
+  uid: string;
+  title: string;
+  /** `group_name@domain`; just the group name when the domain is unknown, never a guessed one. */
+  address: string;
+  subscriberCount: number;
+}
