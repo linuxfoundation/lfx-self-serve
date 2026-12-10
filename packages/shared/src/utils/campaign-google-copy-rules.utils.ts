@@ -1,0 +1,100 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import {
+  GOOGLE_COPY_KNOWN_EVENT_CITIES,
+  GOOGLE_COPY_KNOWN_EVENT_NAMES,
+  GOOGLE_COPY_PROJECT_EVENT_NAMES,
+  GOOGLE_COPY_SCHOLARSHIP_PATTERNS,
+  GOOGLE_COPY_URGENCY_PATTERNS,
+} from '../constants/campaign.constants';
+import { GoogleBriefEventFacts, GoogleCopyRuleBreak } from '../interfaces/campaign.interface';
+
+/**
+ * The paid-media reviewer's hard-fail rules for Google event ad copy (#6995, review item A6, "Event Ad Copy Rules for
+ * Google Ads"): copy Google would reject, or that a standing LF rule forbids, never reaches Google Ads.
+ *
+ * The prompt states the same rules, but a model does not follow every rule on every draft, so the brief generator's
+ * `truncateAdCopy` runs these on its Google copy. The checks report and never reword: a line that breaks a rule is
+ * dropped, so what reaches the reviewer is the model's own copy. The one repair is punctuation, where the reviewer's
+ * rule names the replacement (a comma for an em dash, a horizontal bar or a pipe).
+ *
+ * False positives are kept near zero: the event's own name, city and year always pass, a city is only judged when the
+ * event's city is known, and the parent-organization check only runs for events whose presenter is known.
+ */
+
+/** An em dash, a horizontal bar or a pipe, with the spacing around it. An en dash, as in a date range, is allowed. */
+const FORBIDDEN_PUNCTUATION = /\s*[—―|]\s*/gu;
+const YEAR = /(?<![\p{L}\p{N}])(?:19|20)\d{2}(?![\p{L}\p{N}])/gu;
+const LINUX_FOUNDATION = /(?<![\p{L}\p{N}])linux\s+foundation(?![\p{L}\p{N}])/iu;
+
+/** `term` as a whole word or phrase, ignoring case. */
+function holdsTerm(text: string, term: string): boolean {
+  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'iu').test(text);
+}
+
+/** The event's year: the last year in its name, else in its dates; '' when neither holds one. */
+export function googleCopyEventYear(event: Partial<GoogleBriefEventFacts>): string {
+  for (const source of [event.name, event.dates]) {
+    const years = typeof source === 'string' ? source.match(YEAR) : null;
+    if (years && years.length > 0) return years[years.length - 1];
+  }
+  return '';
+}
+
+/**
+ * `line` NFC-normalized, so an accented character pasted in decomposed form counts once toward a limit, with each em
+ * dash, horizontal bar or pipe replaced by a comma, and no comma left at either end.
+ */
+export function repairGoogleCopyPunctuation(line: string): string {
+  return line
+    .normalize('NFC')
+    .replace(FORBIDDEN_PUNCTUATION, ', ')
+    .replace(/^[\s,]+|[\s,]+$/gu, '');
+}
+
+/** Every hard-fail rule `line` breaks for this event, in the order the reviewer lists them; empty when it breaks none. */
+export function googleCopyRuleBreaks(line: string, event: Partial<GoogleBriefEventFacts>): GoogleCopyRuleBreak[] {
+  const breaks: GoogleCopyRuleBreak[] = [];
+  const name = typeof event.name === 'string' ? event.name : '';
+  const city = typeof event.city === 'string' ? event.city : '';
+
+  const urgency = GOOGLE_COPY_URGENCY_PATTERNS.map((pattern) => pattern.exec(line)?.[0]).find((match) => match !== undefined);
+  if (urgency) breaks.push({ rule: 'urgency', match: urgency });
+
+  const scholarship = GOOGLE_COPY_SCHOLARSHIP_PATTERNS.map((pattern) => pattern.exec(line)?.[0]).find((match) => match !== undefined);
+  if (scholarship) breaks.push({ rule: 'scholarship', match: scholarship });
+
+  // Another event: a name the event's own name does not hold, or a city other than its own. A city is judged only
+  // when the event's city is known, so its own city is never taken for another event's.
+  const otherName = name.trim() === '' ? undefined : GOOGLE_COPY_KNOWN_EVENT_NAMES.find((term) => !holdsTerm(name, term) && holdsTerm(line, term));
+  const otherCity =
+    city.trim() === '' ? undefined : GOOGLE_COPY_KNOWN_EVENT_CITIES.find((term) => !holdsTerm(city, term) && !holdsTerm(name, term) && holdsTerm(line, term));
+  const otherEvent = otherName ?? otherCity;
+  if (otherEvent) breaks.push({ rule: 'other-event', match: otherEvent });
+
+  const eventYear = googleCopyEventYear(event);
+  const otherYear = eventYear === '' ? undefined : line.match(YEAR)?.find((year) => year !== eventYear);
+  if (otherYear) breaks.push({ rule: 'other-year', match: otherYear });
+
+  if (/[—―|]/u.test(line)) breaks.push({ rule: 'punctuation', match: /[—―|]/u.exec(line)?.[0] ?? '' });
+
+  const projectEvent = GOOGLE_COPY_PROJECT_EVENT_NAMES.some((term) => holdsTerm(name, term));
+  const parent = projectEvent ? LINUX_FOUNDATION.exec(line)?.[0] : undefined;
+  if (parent) breaks.push({ rule: 'parent-org', match: parent });
+
+  return breaks;
+}
+
+/**
+ * `lines` held to the hard-fail rules: each string is repaired ({@link repairGoogleCopyPunctuation}), and one that
+ * still breaks a rule is dropped, however few lines that leaves. Copy that breaks one of these rules must never be
+ * written to Google Ads, and the Implement tab already asks for more lines before Create when an ad has too few.
+ * Anything that is not a string is passed through for the fitting that follows to drop.
+ */
+export function holdGoogleLinesToCopyRules(lines: readonly unknown[], event: Partial<GoogleBriefEventFacts>): unknown[] {
+  return lines
+    .map((line) => (typeof line === 'string' ? repairGoogleCopyPunctuation(line) : line))
+    .filter((line) => typeof line !== 'string' || (line !== '' && googleCopyRuleBreaks(line, event).length === 0));
+}

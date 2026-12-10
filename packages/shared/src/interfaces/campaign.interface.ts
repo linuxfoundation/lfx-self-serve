@@ -258,6 +258,15 @@ export interface GoogleBriefEventFacts {
   countryCode: string;
 }
 
+/** A hard-fail rule of the paid-media reviewer's Google ad copy rules (#6995). */
+export type GoogleCopyRule = 'urgency' | 'scholarship' | 'other-event' | 'other-year' | 'punctuation' | 'parent-org';
+
+/** One rule a line of Google ad copy breaks, with the words that break it (#6995). */
+export interface GoogleCopyRuleBreak {
+  rule: GoogleCopyRule;
+  match: string;
+}
+
 /**
  * The event's first and last day as comparable keys (month × 100 + day), read by
  * `parseGoogleEventDayRange`. `wraps` marks a range over New Year, whose January keys are shifted by

@@ -57,6 +57,7 @@ import {
   googleShortDescriptionCut,
   parseGoogleEventDayRange,
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
+import { holdGoogleLinesToCopyRules } from '@lfx-one/shared/utils/campaign-google-copy-rules.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
 import { checkSocialAdVariants } from '@lfx-one/shared/utils/campaign-social-copy-check.utils';
 import {
@@ -683,7 +684,13 @@ const COPY_GOOGLE_RULES_SECTION = `
 GOOGLE COPY RULES:
 - Write every headline and description as a complete phrase or sentence that ends inside its limit. A description over the limit is cut back to its last complete sentence and a headline to its last whole word, so never write past it.
 - Any date in the copy must be one of the event's own dates; a line naming another day is removed.
-- Google counts Chinese, Japanese, Korean and full-width characters as 2 toward every limit.`;
+- Google counts Chinese, Japanese, Korean and full-width characters as 2 toward every limit.
+- Never mention early bird, discounts, savings, price increases, deadlines, limited seats, last chance or registering early.
+- Never mention scholarships, financial aid or fee waivers.
+- Never mention any other event, city or year: only this event's own name, city and year.
+- Never use em dashes or pipe characters.
+- Name only the organization presenting the event, spelled out where it fits. Never mention the Linux Foundation unless it presents the event.
+- A line that breaks any of these rules is removed.`;
 
 const COPY_LINKEDIN_SECTION = `
 LINKEDIN SPONSORED CONTENT (key: "linkedin_sponsored"):
@@ -3124,6 +3131,9 @@ function normalizeBudgetSplit(searchBudgetPct: number, campaignTypes: string[]):
  * is taken out where dropping would leave fewer lines than Google needs (B10). Demand Gen headlines
  * lose any that are only a place and a date, gain the event's name when none carries it, and are
  * filled from the Search headlines that pass (B3, {@link checkDemandGenHeadlines}).
+ *
+ * Before any of that, the Google copy is held to the reviewer's hard-fail rules (#6995, A6,
+ * {@link holdGoogleLinesToCopyRules}): a line that breaks one is dropped, whatever that leaves.
  */
 export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBriefEventFacts): void {
   const googleWidth = (char: string): number => googleAdsTextWeight(char);
@@ -3159,6 +3169,20 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
     [obj, nested].flatMap((source) =>
       keys.map((key) => source?.[key]).filter((found): found is Record<string, unknown> => found !== null && typeof found === 'object' && !Array.isArray(found))
     );
+
+  // The paid-media reviewer's hard-fail rules run first (#6995, A6), so a line that breaks one is never fitted or
+  // counted toward an ad's minimum: urgency or scholarship framing, another event's name, city or year, the Linux
+  // Foundation in a project's event copy. Em dashes, bars and pipes become commas.
+  const facts = event ?? {};
+  for (const copy of all('google_search', 'google_display', 'demand_gen')) {
+    for (const key of ['headlines', 'descriptions']) {
+      if (Array.isArray(copy[key])) copy[key] = holdGoogleLinesToCopyRules(copy[key] as unknown[], facts);
+    }
+    if (typeof copy['business_name'] === 'string') {
+      const [kept] = holdGoogleLinesToCopyRules([copy['business_name']], facts);
+      copy['business_name'] = typeof kept === 'string' ? kept : '';
+    }
+  }
 
   const widths = GENERATED_GOOGLE_COPY_WIDTHS;
   for (const gs of all('google_search')) {

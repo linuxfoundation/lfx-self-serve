@@ -1,0 +1,88 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { describe, expect, it } from 'vitest';
+
+import { googleCopyEventYear, googleCopyRuleBreaks, holdGoogleLinesToCopyRules, repairGoogleCopyPunctuation } from './campaign-google-copy-rules.utils';
+
+const KUBECON_EU = { name: 'KubeCon + CloudNativeCon Europe 2027', dates: 'March 15-18, 2027', city: 'Barcelona', countryCode: 'ES' };
+const OSS_JAPAN = { name: 'Open Source Summit Japan', dates: 'December 8-9, 2026', city: 'Tokyo', countryCode: 'JP' };
+const OSS_NA = { name: 'Open Source Summit North America 2027', dates: 'June 22-24, 2027', city: 'Denver', countryCode: 'US' };
+
+describe('googleCopyRuleBreaks (#6995)', () => {
+  it.each([
+    ['Register Early and Save', 'urgency'],
+    ['Early Bird Ends July 28', 'urgency'],
+    ['Save $200 on Your Pass', 'urgency'],
+    ['20% Off All Passes', 'urgency'],
+    ['Prices Go Up Soon', 'urgency'],
+    ['Last Chance to Register', 'urgency'],
+    ['Seats Limited, Register Now', 'urgency'],
+    ['Book before it fills up.', 'urgency'],
+    ['Diversity scholarships are available.', 'scholarship'],
+    ['Apply for financial aid today.', 'scholarship'],
+    ['Join Us at Open Source Summit', 'other-event'],
+    ['Two Days in Amsterdam', 'other-event'],
+    ['Meet the Community in Berlin', 'other-event'],
+    ['KubeCon Europe 2026', 'other-year'],
+    ['Back Again After 2025', 'other-year'],
+    ['KubeCon — Register Now', 'punctuation'],
+    ['KubeCon | Register Now', 'punctuation'],
+    ['Presented by the Linux Foundation', 'parent-org'],
+  ])('flags "%s" as %s for KubeCon Europe 2027', (line, rule) => {
+    expect(googleCopyRuleBreaks(line, KUBECON_EU).map((found) => found.rule)).toContain(rule);
+  });
+
+  it.each([
+    'KubeCon + CloudNativeCon Europe',
+    'Register for KubeCon 2027',
+    'March 15–18, 2027 in Barcelona',
+    'Presented by the Cloud Native Computing Foundation.',
+    'Keynotes, Labs and Deep Dives',
+    'Learn from the maintainers of the projects you run in production every day.',
+    'Grants for contributors',
+  ])('passes clean KubeCon Europe 2027 copy: "%s"', (line) => {
+    expect(googleCopyRuleBreaks(line, KUBECON_EU)).toEqual([]);
+  });
+
+  it('passes the event city, and the Linux Foundation where it presents the event', () => {
+    expect(googleCopyRuleBreaks('Two Days in Tokyo', OSS_JAPAN)).toEqual([]);
+    expect(googleCopyRuleBreaks('Presented by the Linux Foundation', OSS_NA)).toEqual([]);
+  });
+
+  it('judges no city when the event city is unknown, and no year when the event has none', () => {
+    const noCity = { ...KUBECON_EU, city: '' };
+    expect(googleCopyRuleBreaks('Meet Us in Barcelona', noCity)).toEqual([]);
+    expect(googleCopyRuleBreaks('Since 2015', { name: 'KubeCon Europe', dates: 'March 15-18' })).toEqual([]);
+  });
+
+  it('runs the wording checks without any event facts', () => {
+    expect(googleCopyRuleBreaks('Last Chance: Register Now', {})).toEqual([{ rule: 'urgency', match: 'Last Chance' }]);
+  });
+});
+
+describe('googleCopyEventYear', () => {
+  it('reads the year from the name, then the dates', () => {
+    expect(googleCopyEventYear(KUBECON_EU)).toBe('2027');
+    expect(googleCopyEventYear(OSS_JAPAN)).toBe('2026');
+    expect(googleCopyEventYear({ name: 'KubeCon Japan', dates: '' })).toBe('');
+  });
+});
+
+describe('repairGoogleCopyPunctuation', () => {
+  it('turns em dashes, bars and pipes into commas, keeps an en dash and normalizes to NFC', () => {
+    expect(repairGoogleCopyPunctuation('KubeCon — Register Now')).toBe('KubeCon, Register Now');
+    expect(repairGoogleCopyPunctuation('| KubeCon | Barcelona |')).toBe('KubeCon, Barcelona');
+    expect(repairGoogleCopyPunctuation('March 15–18')).toBe('March 15–18');
+    expect(repairGoogleCopyPunctuation('München')).toBe('München');
+  });
+});
+
+describe('holdGoogleLinesToCopyRules', () => {
+  it('repairs punctuation, drops lines that break a rule however few remain, and passes non-strings on', () => {
+    expect(holdGoogleLinesToCopyRules(['KubeCon — Barcelona', 'Early Bird Ends Soon', 'KubeCon Europe 2026', 7], KUBECON_EU)).toEqual([
+      'KubeCon, Barcelona',
+      7,
+    ]);
+  });
+});

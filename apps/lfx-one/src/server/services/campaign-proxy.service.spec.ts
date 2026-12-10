@@ -3184,6 +3184,18 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect(display[0]).not.toMatch(/Aug 27/);
     });
 
+    it("holds the Google copy to the reviewer's hard-fail rules before fitting it (#6995)", () => {
+      const copy: Record<string, unknown> = {
+        google_search: { headlines: ['KubeCon — Register Now', 'Early Bird Ends Soon', 'Two Days in Amsterdam', 'Learn From Maintainers'] },
+        google_display: { business_name: 'The Linux Foundation' },
+      };
+
+      truncateAdCopy(copy, { name: 'KubeCon + CloudNativeCon Europe 2027', dates: 'March 15–18, 2027', city: 'Barcelona', countryCode: 'ES' });
+
+      expect((copy['google_search'] as { headlines: string[] }).headlines).toEqual(['KubeCon, Register Now', 'Learn From Maintainers']);
+      expect((copy['google_display'] as { business_name: string }).business_name).toBe('');
+    });
+
     it("checks the Google copy against the event's name and dates when it has them (#6679 B3, B10)", () => {
       const copy: Record<string, unknown> = {
         google_search: { headlines: ['Register for KubeCon Japan', 'Meet Kubernetes Experts Aug 27', 'Cloud native in Japan', 'Learn from maintainers'] },
