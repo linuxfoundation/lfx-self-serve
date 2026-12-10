@@ -441,9 +441,8 @@ export const CAMPAIGN_LIVE_METRICS_READ_FALLBACK = 'The live counters could not 
 
 /**
  * The Monitor tables whose rows offer actions: LinkedIn, Reddit, Meta, Microsoft Ads and X (Google Ads
- * is another owner's lane). X shares Microsoft's report-backed panel. Its rows are adopted ones, since X
- * create is off, so the act dialog withholds Resume (`PAUSE_ONLY_CAMPAIGN_PLATFORMS`) and offers a
- * daily budget only (`DAILY_ONLY_BUDGET_CAMPAIGN_PLATFORMS`).
+ * is another owner's lane). X shares Microsoft's report-backed panel, and its act dialog offers a daily
+ * budget only (`DAILY_ONLY_BUDGET_CAMPAIGN_PLATFORMS`).
  */
 export const CAMPAIGN_MONITOR_ACT_PLATFORMS: ReadonlySet<CampaignMonitorActPlatform> = new Set<CampaignMonitorActPlatform>([
   'linkedin-ads',

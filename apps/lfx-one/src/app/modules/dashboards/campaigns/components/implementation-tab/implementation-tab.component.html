@@ -5709,6 +5709,9 @@
                 USD here would be a claim this app cannot keep.
               -->
               <span class="text-xs text-gray-400">Whole units of the ad account's currency, charged daily.</span>
+              @if (microsoftBudgetFlightLine(); as flightLine) {
+                <p class="text-xs text-gray-500" data-testid="implementation-microsoft-budget-flight">{{ flightLine }}</p>
+              }
             </div>
             <!-- The legacy max CPC field; the Bidding control below replaces it when offered (#3299). -->
             @if (!biddingAvailable()) {
@@ -6753,6 +6756,9 @@
                   data-testid="implementation-twitter-budget" />
                 <!-- "account currency", not "USD": X's budget is sent in the ad account's own currency, with no FX conversion. -->
                 <span id="twitter-budget-hint" class="text-xs text-gray-400">Whole units of the ad account's currency, charged daily.</span>
+                @if (twitterBudgetFlightLine(); as flightLine) {
+                  <p class="text-xs text-gray-500" data-testid="implementation-twitter-budget-flight">{{ flightLine }}</p>
+                }
                 @if (twitterBudgetError(); as error) {
                   <p id="twitter-budget-error" role="alert" class="text-xs text-red-600" data-testid="implementation-twitter-budget-error">{{ error }}</p>
                 }

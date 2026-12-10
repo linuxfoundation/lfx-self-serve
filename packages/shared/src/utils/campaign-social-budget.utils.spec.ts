@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { campaignBriefBudgetSeedNote, campaignBriefBudgetSplit, campaignBriefBudgetWeights } from './campaign-social-budget.utils';
+import { campaignBriefBudgetSeedNote, campaignBriefBudgetSplit, campaignBriefBudgetWeights, dailyBudgetFlightLine } from './campaign-social-budget.utils';
 
 describe('campaignBriefBudgetSplit', () => {
   // #6993: an even split across the selected Google, LinkedIn, Meta and Reddit; shares add up to the total to the cent.
@@ -58,4 +58,22 @@ describe('campaignBriefBudgetSeedNote', () => {
     expect(campaignBriefBudgetSeedNote(split, seeded, current)).toBe(want);
   });
   it('is null with no split', () => expect(campaignBriefBudgetSeedNote(null, 1000, 1000)).toBeNull());
+});
+
+describe('dailyBudgetFlightLine', () => {
+  // MS6/TW6: Microsoft counts the start and end days both; X stops at the start of the end date, so one day fewer.
+  it.each<[string, number | null, string, string, boolean, boolean, string | null]>([
+    ['microsoft over a 30-day flight', 500, '2027-03-01', '2027-03-30', false, false, 'About 500 a day, 15,000 over 30 days.'],
+    ['microsoft on a one-day flight', 75.5, '2027-03-01', '2027-03-01', false, false, 'About 75.50 a day, 75.50 over 1 day.'],
+    ['microsoft with no schedule', 500, '2027-03-01', '2027-03-30', true, false, 'About 500 a day, with no end date: it spends until the campaign is paused.'],
+    ['x, end day excluded', 50, '2027-03-01', '2027-03-30', false, true, 'About 50 a day, 1,450 over 29 days, stopping at the start of the end date.'],
+    ['x over two calendar days', 50, '2027-03-01', '2027-03-02', false, true, 'About 50 a day, 50 over 1 day, stopping at the start of the end date.'],
+    ['x on a same-day flight leaves no day', 50, '2027-03-01', '2027-03-01', false, true, null],
+    ['no budget', null, '2027-03-01', '2027-03-30', false, false, null],
+    ['a cleared budget', 0, '2027-03-01', '2027-03-30', true, false, null],
+    ['a reversed flight', 500, '2027-03-30', '2027-03-01', false, false, null],
+    ['a blank end date', 500, '2027-03-01', '', false, false, null],
+  ])('%s', (_, daily, startDate, endDate, openEnded, endDayExcluded, want) => {
+    expect(dailyBudgetFlightLine({ daily, startDate, endDate, openEnded, endDayExcluded })).toBe(want);
+  });
 });
