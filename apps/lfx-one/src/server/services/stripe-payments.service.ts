@@ -7,6 +7,7 @@ import {
   EVENT_PAYMENT_METADATA_KEYS,
   EVENT_PAYMENTS_DRAFT_ID_PATTERN,
   EVENT_PAYMENTS_EVENT_CODE_PATTERN,
+  EVENT_PAYMENTS_LIST_PAGE_LIMIT,
   EVENT_PAYMENTS_MONTH_PATTERN,
   EVENT_PAYMENTS_RECONCILIATION_MAX_RECORDS,
   EVENT_PAYMENTS_REGISTRATION_TYPE_ID_PATTERN,
@@ -240,8 +241,13 @@ export class StripePaymentsService {
   }
 
   /** The refund an event's rule allows for a payment, or the reason it is refused. Pure: does not touch Stripe. */
-  public evaluateRefund(amountPaidMinor: number, eventStart: Date | string, override?: Partial<EventRefundRule> | null): EventRefundDecision {
-    return decideRefund(amountPaidMinor, eventStart, resolveRefundRule(override), (this.deps.now ?? (() => new Date()))());
+  public evaluateRefund(
+    amountPaidMinor: number,
+    eventStart: Date | string,
+    override?: Partial<EventRefundRule> | null,
+    currency?: string
+  ): EventRefundDecision {
+    return decideRefund(amountPaidMinor, eventStart, resolveRefundRule(override), (this.deps.now ?? (() => new Date()))(), currency);
   }
 
   /** Refunds a payment under the event's rule. Inside the window it throws a 409 and nothing reaches Stripe. */
@@ -249,10 +255,11 @@ export class StripePaymentsService {
     paymentIntentId: string,
     amountPaidMinor: number,
     eventStart: Date | string,
-    override?: Partial<EventRefundRule> | null
+    override?: Partial<EventRefundRule> | null,
+    currency?: string
   ): Promise<{ refundId: string; amountMinor: number }> {
     this.getTestSecretKey();
-    const decision = this.evaluateRefund(amountPaidMinor, eventStart, override);
+    const decision = this.evaluateRefund(amountPaidMinor, eventStart, override, currency);
     if (!decision.allowed) {
       throw new MicroserviceError('Refund refused by the event refund rule', 409, 'REFUND_NOT_ALLOWED', {
         operation: 'refund_event_payment',
@@ -289,6 +296,14 @@ export class StripePaymentsService {
     return this.guardStripe('get_event_payments_reconciliation', () => this.readReconciliation(eventCode, month, inMonth));
   }
 
+  private incompleteReconciliation(): MicroserviceError {
+    return new MicroserviceError('Stripe data for this export is incomplete', 502, 'RECONCILIATION_INCOMPLETE', {
+      operation: 'get_event_payments_reconciliation',
+      service: STRIPE_PAYMENTS_SERVICE,
+      clientMessage: 'The export could not be completed. Please try again later.',
+    });
+  }
+
   private async readReconciliation(eventCode: string, month: string, inMonth: (created: number) => boolean): Promise<EventPaymentsReconciliationResponse> {
     const client = this.client();
     const intents = await client.paymentIntents
@@ -312,30 +327,46 @@ export class StripePaymentsService {
         continue;
       }
 
-      const chargeLedger = typeof charge.balance_transaction === 'object' ? charge.balance_transaction : null;
-      if (!chargeLedger) {
-        throw new MicroserviceError('Stripe returned a charge without its balance transaction', 502, 'RECONCILIATION_INCOMPLETE', {
-          operation: 'get_event_payments_reconciliation',
-          service: STRIPE_PAYMENTS_SERVICE,
-        });
-      }
-      if (inMonth(chargeLedger.created)) {
-        entries.push({ type: 'charge', currency: chargeLedger.currency, amountMinor: chargeLedger.amount, feeMinor: chargeLedger.fee, chargeId: charge.id });
+      const chargeLedger = typeof charge.balance_transaction === 'object' && charge.balance_transaction ? charge.balance_transaction : null;
+      if (chargeLedger) {
+        if (inMonth(chargeLedger.created)) {
+          entries.push({ type: 'charge', currency: chargeLedger.currency, amountMinor: chargeLedger.amount, feeMinor: chargeLedger.fee, chargeId: charge.id });
+        }
+      } else if (inMonth(charge.created)) {
+        // Only a charge booked in the requested month makes the export incomplete (it may still be settling); other months are unaffected.
+        throw this.incompleteReconciliation();
       }
 
       // A charge with nothing refunded needs no refund lookup; this keeps the export to a few Stripe calls per refunded or disputed payment.
       const refunds = charge.amount_refunded
-        ? await client.refunds.list({ charge: charge.id, limit: 100, expand: ['data.balance_transaction'] }).autoPagingToArray({ limit: 100 })
+        ? await client.refunds
+            .list({ charge: charge.id, limit: 100, expand: ['data.balance_transaction'] })
+            .autoPagingToArray({ limit: EVENT_PAYMENTS_LIST_PAGE_LIMIT + 1 })
         : [];
+      if (refunds.length > EVENT_PAYMENTS_LIST_PAGE_LIMIT) {
+        throw this.incompleteReconciliation();
+      }
       for (const refund of refunds) {
-        const ledger = refund.status === 'succeeded' && typeof refund.balance_transaction === 'object' ? refund.balance_transaction : null;
-        if (ledger && inMonth(ledger.created)) {
+        if (refund.status !== 'succeeded') {
+          continue;
+        }
+        const ledger = typeof refund.balance_transaction === 'object' && refund.balance_transaction ? refund.balance_transaction : null;
+        if (!ledger) {
+          // A succeeded refund always has a ledger entry; skipping it would overstate the net.
+          throw this.incompleteReconciliation();
+        }
+        if (inMonth(ledger.created)) {
           entries.push({ type: 'refund', currency: ledger.currency, amountMinor: Math.abs(ledger.amount), feeMinor: ledger.fee, chargeId: charge.id });
         }
       }
 
       if (charge.disputed) {
-        const disputes = await client.disputes.list({ charge: charge.id, limit: 100, expand: ['data.balance_transactions'] }).autoPagingToArray({ limit: 100 });
+        const disputes = await client.disputes
+          .list({ charge: charge.id, limit: 100, expand: ['data.balance_transactions'] })
+          .autoPagingToArray({ limit: EVENT_PAYMENTS_LIST_PAGE_LIMIT + 1 });
+        if (disputes.length > EVENT_PAYMENTS_LIST_PAGE_LIMIT) {
+          throw this.incompleteReconciliation();
+        }
         for (const dispute of disputes) {
           for (const ledger of dispute.balance_transactions ?? []) {
             if (!inMonth(ledger.created)) {

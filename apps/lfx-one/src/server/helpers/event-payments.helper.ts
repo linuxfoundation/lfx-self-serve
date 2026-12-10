@@ -7,6 +7,7 @@ import {
   EVENT_REFUND_WINDOW_DAYS_DEFAULT,
   MS_PER_DAY,
   STRIPE_THREE_DECIMAL_CURRENCIES,
+  STRIPE_WHOLE_UNIT_REFUND_CURRENCIES,
   STRIPE_ZERO_DECIMAL_CURRENCIES,
 } from '@lfx-one/shared/constants';
 import {
@@ -41,7 +42,13 @@ export function resolveRefundRule(override?: Partial<EventRefundRule> | null): E
  * Decides a refund request. Inside the window (fewer than `windowDays` days before the event starts, and during or after the event) it is refused;
  * outside it, `percentage` of the amount paid is refunded, rounded down to a whole minor unit so LFX never refunds more than the rule says.
  */
-export function decideRefund(amountPaidMinor: number, eventStart: Date | string, rule: EventRefundRule, now: Date = new Date()): EventRefundDecision {
+export function decideRefund(
+  amountPaidMinor: number,
+  eventStart: Date | string,
+  rule: EventRefundRule,
+  now: Date = new Date(),
+  currency?: string
+): EventRefundDecision {
   if (!Number.isInteger(amountPaidMinor) || amountPaidMinor <= 0) {
     return { allowed: false, reason: 'invalid_amount' };
   }
@@ -56,7 +63,13 @@ export function decideRefund(amountPaidMinor: number, eventStart: Date | string,
     return { allowed: false, reason: 'inside_window' };
   }
 
-  return { allowed: true, amountMinor: Math.floor((amountPaidMinor * rule.percentage) / 100), percentage: rule.percentage };
+  // Stripe rejects an ISK or UGX refund that is not a whole number of currency units (a multiple of 100 API units), so round down to that step.
+  const step = currency && STRIPE_WHOLE_UNIT_REFUND_CURRENCIES.includes(currency.toUpperCase()) ? 100 : 1;
+  const amountMinor = Math.floor((amountPaidMinor * rule.percentage) / 100 / step) * step;
+  if (amountMinor <= 0) {
+    return { allowed: false, reason: 'invalid_amount' };
+  }
+  return { allowed: true, amountMinor, percentage: rule.percentage };
 }
 
 /**
@@ -88,6 +101,8 @@ export function buildReconciliationRows(eventCode: string, month: string, entrie
         break;
       case 'dispute_reversal':
         row.disputesMinor -= entry.amountMinor;
+        // Signed, so the export still shows which charge a reinstatement belongs to.
+        row.disputes.push({ chargeId: entry.chargeId, amountMinor: -entry.amountMinor, status: entry.status ?? 'unknown' });
         break;
     }
   }

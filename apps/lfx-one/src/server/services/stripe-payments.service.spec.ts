@@ -354,6 +354,28 @@ describe('getReconciliation', () => {
     await expect(service({ client }).getReconciliation('EVT1', '2027-13')).rejects.toMatchObject({ statusCode: 400 });
   });
 
+  it('ignores a charge without a ledger entry in another month but refuses one booked in the requested month', async () => {
+    const { client } = makeClient();
+    (client.paymentIntents.search as ReturnType<typeof vi.fn>).mockReturnValue(intentWith({ created: APRIL, balance_transaction: null }));
+    await expect(service({ client }).getReconciliation('EVT1', '2027-03')).resolves.toMatchObject({ rows: [] });
+    await expect(service({ client }).getReconciliation('EVT1', '2027-04')).rejects.toMatchObject({ statusCode: 502, code: 'RECONCILIATION_INCOMPLETE' });
+  });
+
+  it('refuses an export when a succeeded refund has no ledger entry or the refund list overflows', async () => {
+    const { client } = makeClient();
+    const charge = { created: MARCH, amount_refunded: 100, balance_transaction: { amount: 50000, fee: 1500, currency: 'usd', created: MARCH } };
+    (client.paymentIntents.search as ReturnType<typeof vi.fn>).mockReturnValue(intentWith(charge));
+    (client.refunds.list as ReturnType<typeof vi.fn>).mockReturnValue(
+      page([{ id: 're_1', created: MARCH, amount: 100, currency: 'usd', status: 'succeeded', balance_transaction: null }])
+    );
+    await expect(service({ client }).getReconciliation('EVT1', '2027-03')).rejects.toMatchObject({ code: 'RECONCILIATION_INCOMPLETE' });
+
+    (client.refunds.list as ReturnType<typeof vi.fn>).mockReturnValue(
+      page(Array.from({ length: 101 }, (_, i) => ({ id: `re_${i}`, created: MARCH, amount: 1, currency: 'usd', status: 'pending' })))
+    );
+    await expect(service({ client }).getReconciliation('EVT1', '2027-03')).rejects.toMatchObject({ code: 'RECONCILIATION_INCOMPLETE' });
+  });
+
   it('only refuses an export larger than the cap, not one exactly at it', async () => {
     const { client } = makeClient();
     const many = (count: number) => page(Array.from({ length: count }, (_, i) => ({ id: `pi_${i}`, metadata: {}, currency: 'usd', latest_charge: null })));

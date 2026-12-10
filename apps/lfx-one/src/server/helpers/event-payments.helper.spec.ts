@@ -26,6 +26,13 @@ describe('refund rule', () => {
     expect(decideRefund(999, '2027-04-01T00:00:00Z', rule, NOW)).toEqual({ allowed: true, amountMinor: 939, percentage: 94 });
   });
 
+  it('rounds an ISK refund down to a whole currency unit', () => {
+    // 101 ISK is 10100 API units; 94% is 9494, which Stripe would reject.
+    expect(decideRefund(10100, '2027-04-01T00:00:00Z', rule, NOW, 'ISK')).toEqual({ allowed: true, amountMinor: 9400, percentage: 94 });
+    expect(decideRefund(10100, '2027-04-01T00:00:00Z', rule, NOW, 'USD')).toEqual({ allowed: true, amountMinor: 9494, percentage: 94 });
+    expect(decideRefund(100, '2027-04-01T00:00:00Z', rule, NOW, 'ISK')).toEqual({ allowed: false, reason: 'invalid_amount' });
+  });
+
   it('allows exactly at the window edge and refuses bad input', () => {
     expect(decideRefund(10000, '2027-03-15T00:00:00Z', rule, NOW).allowed).toBe(true);
     expect(decideRefund(0, '2027-04-01T00:00:00Z', rule, NOW)).toEqual({ allowed: false, reason: 'invalid_amount' });
@@ -65,6 +72,13 @@ describe('reconciliation math', () => {
       { type: 'dispute_reversal', currency: 'usd', amountMinor: 10000, feeMinor: 0, chargeId: 'ch_1' },
     ]);
     expect(row).toMatchObject({ disputesMinor: 0, feesMinor: 1800, netMinor: 8200 });
+  });
+
+  it('keeps a reinstatement visible, signed, in the dispute list', () => {
+    const [row] = buildReconciliationRows('EVT1', '2027-04', [
+      { type: 'dispute_reversal', currency: 'usd', amountMinor: 50000, feeMinor: 0, chargeId: 'ch_1', status: 'won' },
+    ]);
+    expect(row).toMatchObject({ disputesMinor: -50000, disputes: [{ chargeId: 'ch_1', amountMinor: -50000, status: 'won' }] });
   });
 
   it('returns no rows for no activity', () => {

@@ -43,6 +43,9 @@ export const STRIPE_PAYMENTS_SERVICE = 'stripe_payments';
 /** Largest number of PaymentIntents one reconciliation reads; above it the export is refused rather than returned incomplete. */
 export const EVENT_PAYMENTS_RECONCILIATION_MAX_RECORDS = 5000;
 
+/** Records read per Stripe list call during reconciliation; one more than this is read so an overflow is refused instead of silently truncated. */
+export const EVENT_PAYMENTS_LIST_PAGE_LIMIT = 100;
+
 export const EVENT_PAYMENTS_EVENT_CODE_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const EVENT_PAYMENTS_DRAFT_ID_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
 export const EVENT_PAYMENTS_REGISTRATION_TYPE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
@@ -70,5 +73,7 @@ export const STRIPE_ZERO_DECIMAL_CURRENCIES: readonly string[] = [
   'XOF',
   'XPF',
 ];
+/** Currencies whose API amounts are x100 for backward compatibility and whose refunds must be a multiple of 100 API units (whole currency units). */
+export const STRIPE_WHOLE_UNIT_REFUND_CURRENCIES: readonly string[] = ['ISK', 'UGX'];
 /** Three-decimal currencies are not supported: refusing them is safer than charging a tenth of the price. */
 export const STRIPE_THREE_DECIMAL_CURRENCIES: readonly string[] = ['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'];
