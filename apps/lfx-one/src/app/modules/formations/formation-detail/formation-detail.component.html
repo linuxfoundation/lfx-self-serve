@@ -38,28 +38,30 @@
           <lfx-tag [value]="stageLabel()" [severity]="stageSeverity()" data-testid="formation-detail-stage-badge" />
         </div>
       </div>
-      <dl class="m-0 flex flex-col sm:flex-row gap-4 sm:gap-10 text-sm">
-        <div class="flex flex-col gap-1" data-testid="formation-detail-launch">
-          <dt class="text-gray-500">Expected launch</dt>
-          <dd class="m-0 flex items-center gap-2">
-            <span>{{ launch().dateLabel }}</span>
-            @if (launch().relativeLabel) {
-              <span class="text-gray-500">{{ launch().relativeLabel }}</span>
-            }
-          </dd>
-        </div>
-        <div class="flex flex-col gap-1" data-testid="formation-detail-lead">
-          <dt class="text-gray-500">Formation Lead</dt>
-          <dd class="m-0">{{ formationLead().name }}</dd>
-        </div>
-      </dl>
+      @if (summaryLoaded()) {
+        <dl class="m-0 flex flex-col sm:flex-row gap-4 sm:gap-10 text-sm" data-testid="formation-detail-summary">
+          <div class="flex flex-col gap-1" data-testid="formation-detail-launch">
+            <dt class="text-gray-500">Expected launch</dt>
+            <dd class="m-0 flex items-center gap-2">
+              <span>{{ launch().dateLabel }}</span>
+              @if (launch().relativeLabel) {
+                <span class="text-gray-500">{{ launch().relativeLabel }}</span>
+              }
+            </dd>
+          </div>
+          <div class="flex flex-col gap-1" data-testid="formation-detail-lead">
+            <dt class="text-gray-500">Formation Lead</dt>
+            <dd class="m-0">{{ formationLead().name }}</dd>
+          </div>
+        </dl>
+      }
     </header>
-    <!-- Same two-column shell as `/project/formation`; the main column hosts the header, strip and the slot for the
+    <!-- Same two-column shell as `/project/formation`; the header spans the page, and the main column hosts the strip and the slot for the
          follow-up cards. The rail is fed from the checklist response (its items are never rendered here) and is omitted when
          that read is empty (Draft) or fails. -->
     <div class="flex flex-col xl:flex-row xl:items-start gap-10" data-testid="formation-detail-columns">
       <div class="flex-1 min-w-0 flex flex-col gap-6">
-        <lfx-formation-stage-strip [stage]="project.stage" />
+        <lfx-formation-stage-strip [stage]="currentStage()" />
         <!-- Slot for the follow-up cards (collaboration folder, mailing list, meetings, companies). -->
         <div class="flex flex-col gap-6" data-testid="formation-detail-slots"></div>
       </div>

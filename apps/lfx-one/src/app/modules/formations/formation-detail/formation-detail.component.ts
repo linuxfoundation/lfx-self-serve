@@ -86,11 +86,18 @@ export class FormationDetailComponent {
     return loaded && loaded.uid === this.project()?.uid ? loaded.summary : null;
   });
 
-  protected readonly stageLabel = computed(() => getFormationStageShortLabel(this.project()?.stage));
+  /**
+   * The stage the header and strip show: the reloaded checklist's raw stage when it is present, so a stage saved from the
+   * formation card updates them too (`project()` is read once per slug), else the project's own stage.
+   */
+  protected readonly currentStage = computed(() => this.activeChecklist()?.formation.sub_stage_raw || this.project()?.stage || '');
+  protected readonly stageLabel = computed(() => getFormationStageShortLabel(this.currentStage()));
   protected readonly stageSeverity = computed(() => {
-    const key = getPipelineStageKey(this.project()?.stage);
+    const key = getPipelineStageKey(this.currentStage());
     return key ? FORMATION_PIPELINE_STAGE_SEVERITY[key] : 'secondary';
   });
+  /** False while the summary is loading and when the read was refused or failed, so the header never claims "Not set" for a value it could not read. */
+  protected readonly summaryLoaded = computed(() => !!this.summary());
   protected readonly launch = computed(() => getPipelineLaunch(this.summary()?.announcement_date));
   protected readonly formationLead = computed(() => getPipelineFormationLead(this.summary() ?? { formation_lead: null }));
 

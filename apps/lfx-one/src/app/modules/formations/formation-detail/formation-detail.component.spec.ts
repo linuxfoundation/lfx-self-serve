@@ -31,7 +31,7 @@ function summary(overrides: Partial<FormationPipelineSummary> = {}): FormationPi
 
 function checklistResponse(canEdit = false): FormationChecklistResponse {
   return {
-    formation: { parent_project_uid: 'child-uid', parent_project_slug: 'child-project', sub_stage_raw: 'Formation - Engaged' } as Formation,
+    formation: { parent_project_uid: 'child-uid', parent_project_slug: 'child-project', sub_stage_raw: '' } as Formation,
     template: null,
     items: [],
     can_write: false,
@@ -115,15 +115,26 @@ describe('FormationDetailComponent', () => {
       expect(q('formation-detail-stage-badge')?.textContent).toContain('Draft');
     });
 
-    it('still renders name and stage, with "Not set" lead and launch, when the pipeline read fails', async () => {
+    it('still renders name and stage, and hides launch and lead rather than claiming "Not set", when the summary read is refused', async () => {
       getProjectStrict.mockReturnValue(of(buildProject()));
       getFormationPipelineSummary.mockReturnValue(throwError(() => ({ status: 403 })));
 
       await render();
 
       expect(fixture.nativeElement.querySelector('h1')?.textContent).toContain('Durable Agents');
-      expect(q('formation-detail-lead')?.textContent).toContain('Not set');
+      expect(q('formation-detail-stage-badge')).not.toBeNull();
+      expect(q('formation-detail-summary')).toBeNull();
+      expect(text()).not.toContain('Not set');
+    });
+
+    it('shows "Not set" only for a loaded summary whose fields are empty', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
+      getFormationPipelineSummary.mockReturnValue(of(summary({ announcement_date: null, formation_lead: null })));
+
+      await render();
+
       expect(q('formation-detail-launch')?.textContent).toContain('Not set');
+      expect(q('formation-detail-lead')?.textContent).toContain('Not set');
     });
 
     it('looks the summary up by project uid, never by name', async () => {
@@ -305,6 +316,28 @@ describe('FormationDetailComponent', () => {
       await fixture.whenStable();
 
       expect(getQueueFormationChecklist).toHaveBeenCalledTimes(2);
+    });
+
+    it('updates the header badge and strip when a stage save reloads the checklist', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
+      const saved = checklistResponse(true);
+      saved.formation = { ...saved.formation, sub_stage_raw: 'Formation - Exploratory' } as Formation;
+      const before = checklistResponse(true);
+      before.formation = { ...before.formation, sub_stage_raw: 'Formation - Engaged' } as Formation;
+      getQueueFormationChecklist.mockReturnValueOnce(of(before)).mockReturnValueOnce(of(saved));
+
+      await render();
+      expect(q('formation-detail-stage-badge')?.textContent?.trim()).toBe('Engaged');
+
+      const card = fixture.debugElement.query((node) => node.componentInstance instanceof StubFormationCardComponent)
+        .componentInstance as StubFormationCardComponent;
+      card.recordSaved.emit();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(q('formation-detail-stage-badge')?.textContent?.trim()).toBe('Exploratory');
+      expect(q('formation-stage-exploratory')?.getAttribute('aria-current')).toBe('step');
     });
 
     it('omits the rail when the checklist read fails', async () => {

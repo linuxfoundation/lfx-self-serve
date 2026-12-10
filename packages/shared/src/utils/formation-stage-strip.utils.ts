@@ -1,16 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ProjectStage } from '../enums/project-stage.enum';
+import { FORMATION_PIPELINE_STAGE_LABELS, FORMATION_STAGE_PREFIX, FORMATION_STRIP_STAGES } from '../constants/formation-pipeline.constants';
 import type { FormationStripStageKey, FormationStripStep, FormationStripStepState } from '../interfaces/formation-pipeline.interface';
-
-/** Stages of the strip, in order. Draft is the v2 `Prospect` stage. */
-export const FORMATION_STRIP_STAGES: readonly { key: FormationStripStageKey; label: string; upstream: string }[] = [
-  { key: 'prospect', label: 'Draft', upstream: ProjectStage.Prospect },
-  { key: 'exploratory', label: 'Exploratory', upstream: ProjectStage.FormationExploratory },
-  { key: 'engaged', label: 'Engaged', upstream: ProjectStage.FormationEngaged },
-  { key: 'active', label: 'Active', upstream: ProjectStage.Active },
-];
+import { getPipelineStageKey } from './formation-pipeline.utils';
 
 function stepState(index: number, currentIndex: number): FormationStripStepState {
   if (index < currentIndex) return 'done';
@@ -35,12 +28,10 @@ export function buildFormationStageStrip(
   }));
 }
 
-const FORMATION_STAGE_PREFIX = 'Formation - ';
-
-/** Plain stage label for the formation page: no "Formation - " prefix, Prospect as "Draft", "On Hold" as "On hold". Unknown stages lose only the prefix. */
+/** Plain stage label for the formation page: the pipeline's label for a pipeline stage (Prospect is "Draft"), else the stored value without its "Formation - " prefix. */
 export function getFormationStageShortLabel(stage: string | null | undefined): string {
   const value = stage ?? '';
-  if (value === ProjectStage.Prospect) return 'Draft';
-  if (value === ProjectStage.FormationOnHold) return 'On hold';
+  const key = getPipelineStageKey(value);
+  if (key) return FORMATION_PIPELINE_STAGE_LABELS[key];
   return value.startsWith(FORMATION_STAGE_PREFIX) ? value.slice(FORMATION_STAGE_PREFIX.length) : value;
 }

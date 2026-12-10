@@ -5,7 +5,7 @@
   @for (step of steps(); track step.key) {
     <li
       class="flex flex-col gap-1 rounded-lg px-3 py-2"
-      [class]="stepClasses(step)"
+      [class]="step.classes"
       [attr.aria-current]="step.state === 'current' ? 'step' : null"
       [attr.data-testid]="'formation-stage-' + step.key"
       [attr.data-state]="step.state">
