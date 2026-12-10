@@ -21,8 +21,8 @@ describe('googleChannelBudgetSplit', () => {
   it('takes the even split when nothing was edited', () => {
     expect(googleChannelBudgetSplit(['search', 'display'], {}, 100)).toEqual({
       shares: [
-        { channel: 'search', pct: 50, budgetUsd: 50 },
-        { channel: 'display', pct: 50, budgetUsd: 50 },
+        { channel: 'search', pct: 50, budgetUsd: 50, flightTotalUsd: null },
+        { channel: 'display', pct: 50, budgetUsd: 50, flightTotalUsd: null },
       ],
       error: null,
     });
@@ -35,7 +35,12 @@ describe('googleChannelBudgetSplit', () => {
   });
 
   it('fills a channel with no edit with its even share', () => {
-    expect(googleChannelBudgetSplit(['search', 'display'], { search: 50 }, 10).shares[1]).toEqual({ channel: 'display', pct: 50, budgetUsd: 5 });
+    expect(googleChannelBudgetSplit(['search', 'display'], { search: 50 }, 10).shares[1]).toEqual({
+      channel: 'display',
+      pct: 50,
+      budgetUsd: 5,
+      flightTotalUsd: null,
+    });
   });
 
   it.each([
@@ -59,7 +64,22 @@ describe('googleChannelBudgetSplit', () => {
     expect(googleChannelBudgetSplit(['search', 'display'], {}, 0).error).toBeNull();
   });
 
+  // #6823: each share's spend over the flight, so the split answers "how much goes to each".
+  it.each([
+    ['the even split over 66 days', {}, 300, 66, [9900, 9900]],
+    ['an edited split, from each rounded daily amount', { search: 70, display: 30 }, 33.33, 10, [233.3, 100]],
+    ['an unknown flight length', {}, 300, null, [null, null]],
+    ['a flight of no days', {}, 300, 0, [null, null]],
+    ['a fractional day count', {}, 300, 1.5, [null, null]],
+    ['a daily budget that is not a number', {}, Number.NaN, 66, [null, null]],
+  ] as const)('totals each share over the flight for %s', (_label, pcts, daily, days, totals) => {
+    expect(googleChannelBudgetSplit(['search', 'display'], pcts, daily, days).shares.map((s) => s.flightTotalUsd)).toEqual(totals);
+  });
+
   it('never refuses a single channel, which takes the whole budget', () => {
-    expect(googleChannelBudgetSplit(['display'], { display: 5 }, 10)).toEqual({ shares: [{ channel: 'display', pct: 5, budgetUsd: 0.5 }], error: null });
+    expect(googleChannelBudgetSplit(['display'], { display: 5 }, 10)).toEqual({
+      shares: [{ channel: 'display', pct: 5, budgetUsd: 0.5, flightTotalUsd: null }],
+      error: null,
+    });
   });
 });

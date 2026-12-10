@@ -52,7 +52,7 @@ describe('VoteMajorityQuorumComponent (#6392)', () => {
     render(met, rules, 'final');
 
     expect(text('vote-majority-quorum-status')).toBe('Quorum met (70% turnout, 50% required)');
-    expect(text('vote-majority-quorum-rules')).toBe('Quorum: 50% · Winning threshold: 50%');
+    expect(text('vote-majority-quorum-rules')).toBe('Quorum: 50% · Winning threshold: 50% or more');
     expect(text('vote-majority-quorum-note')).toBeNull();
     expect(card().classList.contains('bg-emerald-50')).toBe(true);
   });
@@ -61,7 +61,7 @@ describe('VoteMajorityQuorumComponent (#6392)', () => {
     render(missed, { quorumPercentage: 75, winningThresholdPercentage: null }, 'final');
 
     expect(text('vote-majority-quorum-status')).toBe('Quorum not met (60% turnout, 75% required)');
-    expect(text('vote-majority-quorum-rules')).toBe('Quorum: 75% · Winning threshold: None (plurality)');
+    expect(text('vote-majority-quorum-rules')).toBe('Quorum: 75% · Winning threshold: No threshold (most votes wins)');
     expect(text('vote-majority-quorum-note')).toBe("The vote didn't reach quorum, so no option wins.");
     expect(card().classList.contains('bg-red-50')).toBe(true);
   });
@@ -85,7 +85,7 @@ describe('VoteMajorityQuorumComponent (#6392)', () => {
     );
 
     expect(text('vote-majority-quorum-status')).toBe('No quorum required (40% turnout)');
-    expect(text('vote-majority-quorum-rules')).toBe('Quorum: No quorum · Winning threshold: 50%');
+    expect(text('vote-majority-quorum-rules')).toBe('Quorum: No quorum · Winning threshold: 50% or more');
     expect(card().classList.contains('bg-gray-50')).toBe(true);
   });
 
@@ -100,7 +100,7 @@ describe('VoteMajorityQuorumComponent (#6392)', () => {
     expect(text('vote-majority-quorum-status')).toBe('Quorum not reached yet (60% turnout, 75% required)');
     expect(text('vote-majority-quorum-voters-needed')).toBe('2 more voters needed to reach quorum · Closes today');
     expect(card().classList.contains('bg-amber-50')).toBe(true);
-    expect(text('vote-majority-quorum-rules')).toBe('Quorum: 50% · Winning threshold: 50%');
+    expect(text('vote-majority-quorum-rules')).toBe('Quorum: 50% · Winning threshold: 50% or more');
     expect(reminderButton()).not.toBeNull();
     expect(text('vote-majority-quorum-leaders')).toBeNull();
     expect(text('vote-majority-quorum-note')).toBeNull();

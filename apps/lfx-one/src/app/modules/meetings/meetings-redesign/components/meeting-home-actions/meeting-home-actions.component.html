@@ -12,14 +12,23 @@
   data-testid="meetings-home-row-actions-trigger" />
 
 <ng-template #actionsMenu>
-  <lfx-ui-menu ariaLabel="Meeting actions" data-testid="meetings-home-row-actions-menu">
+  <!-- Wide enough for "Resend your Invitation" in full. -->
+  <lfx-ui-menu ariaLabel="Meeting actions" class="!w-[224px]" data-testid="meetings-home-row-actions-menu">
     @if (canEdit()) {
       <lfx-ui-menu-item icon="fa-light fa-pen" (triggered)="editMeeting()" data-testid="meetings-home-row-actions-edit">Edit Meeting</lfx-ui-menu-item>
     }
     <lfx-ui-menu-item icon="fa-light fa-link" (triggered)="copyLink()" data-testid="meetings-home-row-actions-copy-link">Copy Link</lfx-ui-menu-item>
+    @if (canMessage()) {
+      <lfx-ui-menu-item icon="fa-light fa-envelope" (triggered)="messageGuests()" data-testid="meetings-home-row-actions-message-guests"
+        >Message guests</lfx-ui-menu-item
+      >
+      <lfx-ui-menu-item icon="fa-light fa-share-all" (triggered)="resendInvites()" data-testid="meetings-home-row-actions-resend-invites"
+        >Resend Invites</lfx-ui-menu-item
+      >
+    }
     @if (canResend()) {
-      <lfx-ui-menu-item icon="fa-light fa-paper-plane" (triggered)="confirmResend()" data-testid="meetings-home-row-actions-resend"
-        >Resend Invite</lfx-ui-menu-item
+      <lfx-ui-menu-item icon="fa-light fa-share" (triggered)="confirmResend()" data-testid="meetings-home-row-actions-resend"
+        >Resend your Invitation</lfx-ui-menu-item
       >
     }
     @if (canRefreshInvitation()) {
@@ -83,7 +92,7 @@
 </ng-template>
 
 <ng-template #resendDialog let-ref="dialogRef">
-  <lfx-ui-modal heading="Resend Your Invitation" data-testid="meetings-home-row-actions-resend-dialog">
+  <lfx-ui-modal heading="Resend your Invitation" data-testid="meetings-home-row-actions-resend-dialog">
     <lfx-meeting-dialog-context [row]="row()" data-testid="meetings-home-row-actions-resend-info" />
     <!-- Below the meeting, like the Remove Yourself dialog; the subtitle id makes the question the alertdialog's description. -->
     <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->

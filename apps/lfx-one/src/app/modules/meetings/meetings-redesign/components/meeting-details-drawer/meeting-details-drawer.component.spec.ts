@@ -11,7 +11,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By, Title } from '@angular/platform-browser';
 import { environment } from '@environments/environment';
 import { RecurrenceType } from '@lfx-one/shared/enums';
-import { Meeting, MeetingDetailsDrawerData, MeetingDetailsTab, MeetingHomeRow, PastMeeting } from '@lfx-one/shared/interfaces';
+import { Meeting, MeetingDetailsDrawerData, MeetingDetailsTab, MeetingHomeRow, MeetingOccurrence, PastMeeting } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
@@ -20,6 +20,7 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import { NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MeetingMessageDialogsService } from '../../services/meeting-message-dialogs.service';
 import { MeetingsHomeDeleteService } from '../../services/meetings-home-delete.service';
 import { MeetingsHomeEditService } from '../../services/meetings-home-edit.service';
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
@@ -79,6 +80,7 @@ describe('MeetingDetailsDrawerComponent', () => {
   let copy: ReturnType<typeof vi.fn>;
   let edit: ReturnType<typeof vi.fn>;
   let cancelOccurrence: ReturnType<typeof vi.fn>;
+  let deleteMeeting: ReturnType<typeof vi.fn>;
   let requestClose: ReturnType<typeof vi.fn<() => void>>;
   let refreshUserMeetings: ReturnType<typeof vi.fn>;
   let refreshUserPastMeetings: ReturnType<typeof vi.fn>;
@@ -86,6 +88,8 @@ describe('MeetingDetailsDrawerComponent', () => {
   let closeDialog: ReturnType<typeof vi.fn>;
   let dialogClosed: Subject<void>;
   let phone: boolean;
+  let openMessage: ReturnType<typeof vi.fn>;
+  let openResend: ReturnType<typeof vi.fn>;
 
   const settle = async (): Promise<void> => {
     await fixture.whenStable();
@@ -95,9 +99,9 @@ describe('MeetingDetailsDrawerComponent', () => {
     getMeetingDetail.mockReturnValue(detail$);
     const page = Injector.create({
       providers: [
-        { provide: MeetingsHomeStore, useValue: { now, selfInviteOf: () => undefined } },
+        { provide: MeetingsHomeStore, useValue: { now, selfInviteOf: () => undefined, deletedArtifacts: signal(new Map()) } },
         { provide: MeetingsHomeEditService, useValue: { edit } },
-        { provide: MeetingsHomeDeleteService, useValue: { cancelOccurrence } },
+        { provide: MeetingsHomeDeleteService, useValue: { cancelOccurrence, delete: deleteMeeting } },
       ],
     });
     const data: MeetingDetailsDrawerData = { row: value, tab, injector: page, open: vi.fn() };
@@ -120,6 +124,7 @@ describe('MeetingDetailsDrawerComponent', () => {
     copy = vi.fn().mockReturnValue(true);
     edit = vi.fn();
     cancelOccurrence = vi.fn(() => of(true));
+    deleteMeeting = vi.fn(() => of(true));
     requestClose = vi.fn<() => void>();
     refreshUserMeetings = vi.fn();
     refreshUserPastMeetings = vi.fn();
@@ -127,6 +132,8 @@ describe('MeetingDetailsDrawerComponent', () => {
     closeDialog = vi.fn();
     dialogClosed = new Subject<void>();
     phone = false;
+    openMessage = vi.fn();
+    openResend = vi.fn();
     const drawerContext = new UiDrawerContext('right', 1080);
     drawerContext.requestClose = requestClose;
 
@@ -136,6 +143,7 @@ describe('MeetingDetailsDrawerComponent', () => {
         { provide: UiDrawerContext, useValue: drawerContext },
         { provide: DialogRef, useValue: { close: closeDialog, closed: dialogClosed } },
         { provide: Clipboard, useValue: { copy } },
+        { provide: MeetingMessageDialogsService, useValue: { openMessage, openResend } },
         { provide: BreakpointObserver, useValue: { observe: () => of({ matches: phone, breakpoints: {} }) } },
         { provide: UiToastService, useValue: { show: toastShow } },
         {
@@ -526,6 +534,8 @@ describe('MeetingDetailsDrawerComponent', () => {
 
         expect(menuItem('meeting-details-edit')).not.toBeNull();
         expect(menuItem('meeting-details-cancel-occurrence')?.textContent?.trim()).toBe('Cancel Occurrence');
+        // Neutral, as in the row menu; only Delete Meeting is destructive.
+        expect(menuItem('meeting-details-cancel-occurrence')?.getAttribute('variant')).not.toBe('danger');
         menuItem('meeting-details-cancel-occurrence')?.click();
         await settle();
 
@@ -564,6 +574,58 @@ describe('MeetingDetailsDrawerComponent', () => {
       it('is not offered once the date has ended', async () => {
         now.set(new Date('2026-11-06T12:00:00Z'));
         await render(series());
+
+        expect(find('meeting-details-more')).toBeNull();
+      });
+    });
+
+    describe('Delete Meeting', () => {
+      const menuItem = (testId: string): HTMLElement | null =>
+        TestBed.inject(OverlayContainer).getContainerElement().querySelector(`[data-testid="${testId}"]`);
+
+      it.each([
+        [true, 1],
+        [false, 0],
+      ])('deletes the meeting through the page flow and closes only once it is deleted (%s)', async (deleted, closes) => {
+        deleteMeeting.mockReturnValue(of(deleted));
+        const oneOff = row({ ...MEETING, organizer: true });
+        await render(oneOff);
+        await click('meeting-details-more');
+
+        expect(menuItem('meeting-details-delete')?.textContent?.trim()).toBe('Delete Meeting');
+        menuItem('meeting-details-delete')?.click();
+        await settle();
+
+        expect(deleteMeeting).toHaveBeenCalledWith(oneOff, 'drawer');
+        expect(requestClose).toHaveBeenCalledTimes(closes);
+      });
+
+      it('follows Cancel Occurrence on a series', async () => {
+        const occurrence = { occurrence_id: 'occ-1', title: '', start_time: '2026-11-05T18:00:00Z', duration: 60 };
+        await render(
+          row({ ...MEETING, organizer: true, recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 } } as Meeting, {
+            occurrence,
+            occurrenceId: 'occ-1',
+          })
+        );
+        await click('meeting-details-more');
+
+        const ids = [...TestBed.inject(OverlayContainer).getContainerElement().querySelectorAll('[data-testid^="meeting-details-"]')].map((el) =>
+          el.getAttribute('data-testid')
+        );
+        expect(ids.indexOf('meeting-details-cancel-occurrence')).toBeLessThan(ids.indexOf('meeting-details-delete'));
+        expect(ids.indexOf('meeting-details-cancel-occurrence')).toBeGreaterThan(-1);
+      });
+
+      it('is not offered to an invitee', async () => {
+        await render(row({ ...MEETING, organizer: false }));
+
+        expect(find('meeting-details-more')).toBeNull();
+      });
+
+      it('is not offered once the meeting has ended', async () => {
+        now.set(new Date('2026-11-06T12:00:00Z'));
+        await render(row({ ...MEETING, organizer: true }));
 
         expect(find('meeting-details-more')).toBeNull();
       });
@@ -630,6 +692,35 @@ describe('MeetingDetailsDrawerComponent', () => {
       expect(clearRemovedRegistration).toHaveBeenCalledWith(MEETING.id);
       expect(context().invited()).toBe(true);
       expect(refreshUserMeetings).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Message Guests and Resend Invites (#6840)', () => {
+    const OCCURRENCE = { occurrence_id: 'occ-1', title: '', start_time: '2026-11-05T18:00:00Z', duration: 60 };
+    const menuItem = (testId: string): HTMLElement | null => TestBed.inject(OverlayContainer).getContainerElement().querySelector(`[data-testid="${testId}"]`);
+    const series = (occurrence: MeetingOccurrence): MeetingHomeRow =>
+      row({ ...MEETING, organizer: true, recurrence: { type: RecurrenceType.WEEKLY, repeat_interval: 1 } } as Meeting, { occurrence, occurrenceId: 'occ-1' });
+
+    it('opens the drawers on the shown date from the header menu', async () => {
+      const value = series(OCCURRENCE as MeetingOccurrence);
+      await render(value);
+      await click('meeting-details-more');
+      menuItem('meeting-details-message-guests')?.click();
+      await settle();
+      await click('meeting-details-more');
+      menuItem('meeting-details-resend-invites')?.click();
+      await settle();
+
+      expect(openMessage).toHaveBeenCalledWith(expect.objectContaining({ occurrence: OCCURRENCE, selectedRegistrantUids: [] }));
+      expect(openResend).toHaveBeenCalledWith(expect.objectContaining({ occurrence: OCCURRENCE, selectedRegistrantUids: [] }));
+    });
+
+    it('is not offered on a cancelled date', async () => {
+      await render(series({ ...OCCURRENCE, status: 'cancel' } as MeetingOccurrence));
+      await click('meeting-details-more');
+
+      expect(menuItem('meeting-details-message-guests')).toBeNull();
+      expect(menuItem('meeting-details-resend-invites')).toBeNull();
     });
   });
 });

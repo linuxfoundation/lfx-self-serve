@@ -1,0 +1,198 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import '@angular/compiler';
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { Request } from 'express';
+
+const { gatewayFetch, isImpersonating, getProjectSfidByUid } = vi.hoisted(() => ({
+  gatewayFetch: vi.fn(),
+  isImpersonating: vi.fn(),
+  getProjectSfidByUid: vi.fn(),
+}));
+
+vi.mock('../helpers/gateway-fetch.helper', () => ({ gatewayFetch }));
+vi.mock('../helpers/cla-service-url.helper', () => ({ claServiceBaseUrl: () => 'https://gw.example.org/cla-service' }));
+vi.mock('../utils/auth-helper', () => ({ isImpersonating }));
+vi.mock('./project.service', () => ({
+  ProjectService: class {
+    public getProjectSfidByUid = getProjectSfidByUid;
+  },
+}));
+vi.mock('./logger.service', () => ({
+  logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+
+import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES } from '@lfx-one/shared/constants';
+
+import { MicroserviceError } from '../errors';
+import { ProjectClaService, toProjectClaError } from './project-cla.service';
+
+const PROJECT_UID = '00000000-0000-4000-8000-000000000001';
+const PROJECT_SFID = 'a0900000000TestAAA';
+const CLA_GROUP_ID = '00000000-0000-4000-8000-0000000000c1';
+
+function req(overrides: Partial<Request> = {}): Request {
+  return { apiGatewayToken: 'gateway-token', bearerToken: 'v2-token', ...overrides } as unknown as Request;
+}
+
+function upstreamError(status: number, body?: string): MicroserviceError {
+  return new MicroserviceError(`Failed to fetch project CLA groups: ${status}`, status, PROJECT_CLA_ERROR_CODES.unavailable, {
+    operation: 'list_project_cla_groups',
+    errorBody: body,
+  });
+}
+
+describe('ProjectClaService', () => {
+  let service: ProjectClaService;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    isImpersonating.mockReturnValue(false);
+    getProjectSfidByUid.mockResolvedValue(PROJECT_SFID);
+    service = new ProjectClaService();
+  });
+
+  describe('resolveProjectSfid', () => {
+    it('returns the Salesforce id the lookup answers', async () => {
+      await expect(service.resolveProjectSfid(req(), PROJECT_UID)).resolves.toBe(PROJECT_SFID);
+      expect(getProjectSfidByUid).toHaveBeenCalledWith(expect.anything(), PROJECT_UID);
+    });
+
+    it.each([
+      ['no mapping or a failed lookup', null],
+      ['an answer that is not a Salesforce id', 'error:not-found'],
+    ])('answers 404 EASYCLA_PROJECT_UNAVAILABLE for %s', async (_case, answer) => {
+      getProjectSfidByUid.mockResolvedValue(answer);
+
+      await expect(service.resolveProjectSfid(req(), PROJECT_UID)).rejects.toMatchObject({
+        statusCode: 404,
+        code: PROJECT_CLA_ERROR_CODES.projectUnavailable,
+      });
+    });
+  });
+
+  describe('listClaGroups', () => {
+    it('asks EasyCLA for the Salesforce project with the user token and maps the groups', async () => {
+      gatewayFetch.mockResolvedValue({
+        list: [
+          {
+            foundationLevelCLA: true,
+            cla_group_id: CLA_GROUP_ID,
+            cla_group_name: 'Synthetic CLA Group',
+            cla_group_description: 'Synthetic description',
+            icla_enabled: true,
+            ccla_enabled: true,
+            ccla_requires_icla: false,
+            template_id: 'synthetic-template',
+            foundation_sfid: PROJECT_SFID,
+            foundation_name: 'Synthetic Foundation',
+            total_signatures: 7,
+            setup_completion_pct: 80,
+            icla_pdf_url: 'https://files.example.org/icla.pdf',
+            ccla_pdf_url: 'https://files.example.org/ccla.pdf',
+            project_list: [{ project_sfid: PROJECT_SFID, project_name: 'Synthetic Project', repositories_count: 2 }],
+          },
+        ],
+      });
+
+      const groups = await service.listClaGroups(req(), PROJECT_SFID);
+
+      const [, url, options] = gatewayFetch.mock.calls[0];
+      expect(url).toBe(`https://gw.example.org/cla-service/v4/foundation/${PROJECT_SFID}/cla-groups`);
+      expect(options.bearerToken).toBeUndefined();
+      expect(groups).toEqual([
+        {
+          claGroupId: CLA_GROUP_ID,
+          claGroupName: 'Synthetic CLA Group',
+          claGroupDescription: 'Synthetic description',
+          foundationLevelCla: true,
+          foundationSfid: PROJECT_SFID,
+          foundationName: 'Synthetic Foundation',
+          iclaEnabled: true,
+          cclaEnabled: true,
+          cclaRequiresIcla: false,
+          templateId: 'synthetic-template',
+          repositoriesCount: 0,
+          totalSignatures: 7,
+          setupCompletionPct: 80,
+          projects: [{ projectSfid: PROJECT_SFID, projectName: 'Synthetic Project', repositoriesCount: 2 }],
+        },
+      ]);
+      expect(JSON.stringify(groups)).not.toContain('files.example.org');
+    });
+
+    it('reads as the impersonated user while impersonating', async () => {
+      isImpersonating.mockReturnValue(true);
+      gatewayFetch.mockResolvedValue({ list: [] });
+
+      await service.listClaGroups(req(), PROJECT_SFID);
+
+      expect(gatewayFetch.mock.calls[0][2].bearerToken).toBe('v2-token');
+    });
+
+    it('treats an empty answer as no CLA Groups', async () => {
+      gatewayFetch.mockResolvedValue(null);
+      await expect(service.listClaGroups(req(), PROJECT_SFID)).resolves.toEqual([]);
+    });
+
+    it.each([
+      ['an envelope with no list', {}],
+      ['a list that is not an array', { list: 'not-a-list' }],
+      ['an array envelope', []],
+      ['a group that is not an object', { list: [null] }],
+      ['a group with no id', { list: [{ cla_group_name: 'No id', project_list: [] }] }],
+      ['a group with an empty id', { list: [{ cla_group_id: '', project_list: [] }] }],
+      ['a project list that is not an array', { list: [{ cla_group_id: CLA_GROUP_ID, project_list: {} }] }],
+      ['a project that is not an object', { list: [{ cla_group_id: CLA_GROUP_ID, project_list: [null] }] }],
+    ])('answers 502 EASYCLA_UNAVAILABLE for %s', async (_case, answer) => {
+      gatewayFetch.mockResolvedValue(answer);
+      await expect(service.listClaGroups(req(), PROJECT_SFID)).rejects.toMatchObject({ statusCode: 502, code: PROJECT_CLA_ERROR_CODES.unavailable });
+    });
+
+    it('maps an EasyCLA 403 to EASYCLA_FORBIDDEN without the upstream body', async () => {
+      gatewayFetch.mockRejectedValue(upstreamError(403, '{"Code":403,"Message":"User someone does not have access"}'));
+
+      const error = (await service.listClaGroups(req(), PROJECT_SFID).catch((e: unknown) => e)) as MicroserviceError;
+
+      expect(error).toBeInstanceOf(MicroserviceError);
+      expect(error.statusCode).toBe(403);
+      expect(error.code).toBe(PROJECT_CLA_ERROR_CODES.forbidden);
+      expect(error.clientMessage).toBe(PROJECT_CLA_ERROR_MESSAGES.forbidden);
+      expect(error.errorBody).toBeUndefined();
+      expect(JSON.stringify(error.toResponse())).not.toContain('someone');
+    });
+  });
+
+  describe('toProjectClaError', () => {
+    it.each([
+      [401, 403, PROJECT_CLA_ERROR_CODES.forbidden],
+      [403, 403, PROJECT_CLA_ERROR_CODES.forbidden],
+      [404, 404, PROJECT_CLA_ERROR_CODES.notFound],
+      [500, 502, PROJECT_CLA_ERROR_CODES.unavailable],
+      [503, 502, PROJECT_CLA_ERROR_CODES.unavailable],
+      [504, 504, PROJECT_CLA_ERROR_CODES.unavailable],
+    ])('maps upstream %i to %i %s', (upstream, status, code) => {
+      expect(toProjectClaError(upstreamError(upstream, '{"message":"upstream detail"}'), 'op')).toMatchObject({
+        statusCode: status,
+        code,
+        errorBody: undefined,
+      });
+    });
+
+    it('relays EasyCLA’s own message for a rejected request', () => {
+      const error = toProjectClaError(upstreamError(422, '{"code":601,"message":"gerritHost in query must be of type hostname"}'), 'op') as MicroserviceError;
+
+      expect(error.statusCode).toBe(422);
+      expect(error.code).toBe(PROJECT_CLA_ERROR_CODES.rejected);
+      expect(error.clientMessage).toBe('gerritHost in query must be of type hostname');
+    });
+
+    it('passes a non-upstream error through unchanged', () => {
+      const error = new Error('bug');
+      expect(toProjectClaError(error, 'op')).toBe(error);
+    });
+  });
+});

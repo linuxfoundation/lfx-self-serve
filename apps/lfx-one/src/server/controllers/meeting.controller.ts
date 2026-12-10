@@ -51,6 +51,7 @@ import { resolveCommitteeV2UidMappings, resolveCommitteeV2UidsToV1Ids } from '..
 import { MicroserviceError, ServiceValidationError } from '../errors';
 import { addInvitedStatusToMeeting, applyOrganizerAndHostKeyResult, enrichMeetingsWithCreatedBy, stripHostKey } from '../helpers/meeting.helper';
 import { attachMeetingRsvpSummaries } from '../helpers/meeting-attendance.helper';
+import { parseResendMeetingInvitesRequest, parseSendMeetingMessageRequest } from '../helpers/meeting-message.helper';
 import { parseRollupProjectsPreference, readRollupProjectsPreferenceRequest, setRollupProjectsPreference } from '../helpers/meeting-rollup-preference.helper';
 import { readRollupRootUid } from '../helpers/meeting-rollup.helper';
 import { settleInBatches } from '../helpers/settle-in-batches.helper';
@@ -58,6 +59,7 @@ import { getStringQueryParam, validateUidParameter } from '../helpers/validation
 import { AiService } from '../services/ai.service';
 import { CommitteeService } from '../services/committee.service';
 import { logger } from '../services/logger.service';
+import { MeetingMessageService } from '../services/meeting-message.service';
 import { MeetingService } from '../services/meeting.service';
 import { NatsService } from '../services/nats.service';
 import { UserPreferenceService } from '../services/user-preference.service';
@@ -73,6 +75,7 @@ export class MeetingController {
   private aiService: AiService = new AiService();
   private committeeService: CommitteeService = new CommitteeService();
   private natsService: NatsService = new NatsService();
+  private meetingMessageService: MeetingMessageService = new MeetingMessageService(this.meetingService, this.natsService);
   private userService: UserService = new UserService();
   private userPreferenceService: UserPreferenceService = new UserPreferenceService();
 
@@ -1478,6 +1481,72 @@ export class MeetingController {
       });
     } catch (error) {
       // Send the error to the next middleware
+      next(error);
+    }
+  }
+
+  /**
+   * POST /meetings/:uid/messages
+   *
+   * An organizer emails the meeting's guests (#6840): the audience the body selects, or with
+   * `test` one copy to the organizer. Organizer-only; see `MeetingMessageService.sendMeetingMessage`.
+   */
+  public async sendMeetingMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'send_meeting_message', { meeting_id: uid });
+
+    if (!validateUidParameter(uid, req, next, { operation: 'send_meeting_message', service: 'meeting_controller' })) {
+      return;
+    }
+
+    try {
+      const request = parseSendMeetingMessageRequest(req.body, { operation: 'send_meeting_message', path: req.path });
+      const result = await this.meetingMessageService.sendMeetingMessage(req, uid, request);
+
+      logger.success(req, 'send_meeting_message', startTime, {
+        meeting_id: uid,
+        test: !!request.test,
+        total: result.total,
+        sent: result.sent,
+        failed: result.failed,
+        uncertain: result.uncertain,
+        skipped: result.skipped,
+      });
+
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /meetings/:uid/registrants/resend
+   *
+   * An organizer resends the meeting invitation to the guests the body's audience selects (#6840).
+   * Organizer-only; see `MeetingMessageService.resendMeetingInvites`. The single-registrant
+   * `/:uid/registrants/:registrantId/resend` route is unchanged.
+   */
+  public async resendMeetingInvites(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'resend_meeting_invites', { meeting_id: uid });
+
+    if (!validateUidParameter(uid, req, next, { operation: 'resend_meeting_invites', service: 'meeting_controller' })) {
+      return;
+    }
+
+    try {
+      const request = parseResendMeetingInvitesRequest(req.body, { operation: 'resend_meeting_invites', path: req.path });
+      const result = await this.meetingMessageService.resendMeetingInvites(req, uid, request);
+
+      logger.success(req, 'resend_meeting_invites', startTime, {
+        meeting_id: uid,
+        total: result.total,
+        sent: result.sent,
+        failed: result.failed,
+      });
+
+      res.json(result);
+    } catch (error) {
       next(error);
     }
   }

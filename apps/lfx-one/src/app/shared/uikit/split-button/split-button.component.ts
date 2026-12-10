@@ -32,7 +32,7 @@ import { UiTooltipDirective } from '../tooltip/tooltip.directive';
  * Repeat the main action as the first menu item. The main half is an `lfx-ui-button`; the chevron half is a native button that carries the CDK menu trigger,
  * so it gets `aria-haspopup="menu"` and `aria-expanded` from the CDK. Arrow keys, Home, End, type-ahead and Escape work inside the menu, and Escape returns focus to the chevron.
  *
- * The menu opens below the split button and lines up with its start edge, then falls back to its end edge, then above, when it does not fit.
+ * The menu opens below the split button and lines up with its end edge, then falls back to its start edge, then above, when it does not fit.
  * A `click` listener on `<lfx-ui-split-button>` hears both halves; listen to `triggered` for the main action only.
  *
  * Without a `menu`, the right half is a second action instead: an icon button named and tooltipped by `secondaryTooltip`
@@ -76,6 +76,8 @@ export class UiSplitButtonComponent {
   public readonly size = input<UiButtonSize>('default');
   /** Font Awesome class string for a leading icon on the main action, e.g. `fa-light fa-rocket`. */
   public readonly icon = input<string>('');
+  /** Font Awesome class string of the menu half's glyph. Use `fa-light fa-ellipsis` when the menu holds actions on the item rather than variants of the main action. */
+  public readonly menuIcon = input<string>('fa-light fa-chevron-down');
   /** Accessible name of the chevron half. Defaults to "More options for" and the `label`. */
   public readonly menuLabel = input<string>('');
   /** Disables both halves. They keep the variant's colours at 45% opacity. */
@@ -168,14 +170,14 @@ export class UiSplitButtonComponent {
   }
 
   private initMenuPositions(): Signal<ConnectedPosition[]> {
-    // The trigger is the chevron, so a start-aligned menu shifts left by the main half's width to line up with the whole control.
+    // The trigger is the chevron, which ends where the control ends; a start-aligned fallback shifts left by the main half's width to line up with the whole control.
     return computed(() => {
       const offsetX = -this.chevronOffset();
       return [
-        { originX: 'start', originY: 'bottom', overlayX: 'start', overlayY: 'top', offsetX },
         { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top' },
-        { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom', offsetX },
+        { originX: 'start', originY: 'bottom', overlayX: 'start', overlayY: 'top', offsetX },
         { originX: 'end', originY: 'top', overlayX: 'end', overlayY: 'bottom' },
+        { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom', offsetX },
       ];
     });
   }

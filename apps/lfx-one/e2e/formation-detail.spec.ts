@@ -17,7 +17,6 @@ import {
   FORMATION_PROJECT_SLUG,
   FOUNDATION_SLUG,
   gotoFormationDetail,
-  gotoFormationDetailItem,
   mockFormationChecklistApis,
   setPersonaCookie,
   stubFoundationProject,
@@ -40,29 +39,22 @@ test.describe('Formation checklist drill-down (LFXV2-3386)', () => {
     await stubFoundationProject(page);
   });
 
-  test('renders the child project heading and checklist while ?project= keeps naming the foundation', async ({ page }) => {
+  test('renders the child project header and stage strip while ?project= keeps naming the foundation', async ({ page }) => {
     await mockFormationChecklistApis(page, { project: buildBaseProject(FORMATION_PROJECT_SLUG) });
 
     await gotoFormationDetail(page, FORMATION_PROJECT_SLUG);
 
     await expect(page.getByTestId('formation-detail-container')).toBeVisible({ timeout: SIDEBAR_LOAD_TIMEOUT });
     await expect(page.locator('h1')).toContainText('Cascade Data Alliance', { timeout: DATA_LOAD_TIMEOUT });
-    await expect(page.getByTestId('formation-readiness-strip')).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
-    await expect(page.getByTestId('formation-checklist-section')).toBeVisible();
+    await expect(page.getByTestId('formation-detail-label')).toContainText('Project in formation');
+    await expect(page.getByTestId('formation-stage-strip')).toBeVisible();
+    await expect(page.getByTestId('formation-stage-engaged')).toHaveAttribute('aria-current', 'step');
+    // The formation items section is gone from this page for good.
+    await expect(page.getByTestId('formation-checklist-section')).toHaveCount(0);
+    await expect(page.getByTestId('formation-readiness-strip')).toHaveCount(0);
 
     // The context contract: the URL still names the foundation, not the child.
     await expect(page).toHaveURL(new RegExp(`/foundation/formations/${FORMATION_PROJECT_SLUG}\\?project=${FOUNDATION_SLUG}`));
-  });
-
-  // #2732: one section implementation serves both hosts, so the `?item=` deep link opens the item
-  // here too — and the strip keeps `?project=` naming the foundation.
-  test("?item= opens that item's drawer on the drill-down and strips only the item param", async ({ page }) => {
-    await mockFormationChecklistApis(page, { project: buildBaseProject(FORMATION_PROJECT_SLUG) });
-
-    await gotoFormationDetailItem(page, FORMATION_PROJECT_SLUG, 'contribution_agreement_executed');
-
-    await expect(page.getByTestId('formation-item-drawer')).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
-    await expect(page).toHaveURL(new RegExp(`/foundation/formations/${FORMATION_PROJECT_SLUG}\\?project=${FOUNDATION_SLUG}$`));
   });
 
   // #2719: the drill-down shipped without the rail `/project/formation` has, so staff read a
@@ -83,18 +75,6 @@ test.describe('Formation checklist drill-down (LFXV2-3386)', () => {
     await expect(card).toContainText(FORMATION_ANNOUNCEMENT_DATE_LABEL);
     await expect(card).toContainText(FORMATION_PROJECT_SLUG);
     await expect(card).not.toContainText(FOUNDATION_SLUG);
-  });
-
-  test('a row action opens the item drawer from the drill-down page', async ({ page }) => {
-    await mockFormationChecklistApis(page, { project: buildBaseProject(FORMATION_PROJECT_SLUG) });
-
-    await gotoFormationDetail(page, FORMATION_PROJECT_SLUG);
-
-    const rowTitle = page.getByTestId('formation-checklist-row-title-formation-item:cascade-data-alliance:contribution_agreement_executed');
-    await expect(rowTitle).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
-    await rowTitle.click();
-
-    await expect(page.getByTestId('formation-item-drawer')).toBeVisible();
   });
 
   test('the back link returns to the formations queue with the foundation ?project= intact', async ({ page }) => {
@@ -136,12 +116,12 @@ test.describe('Formation checklist drill-down (LFXV2-3386)', () => {
   // serves a hard-coded `lifecycle: 'live'` checklist, so the frozen read-only rendering is not
   // exercised here — and read-only is driven by `can_write` and a server-side CHECKLIST_READ_ONLY
   // conflict rather than by anything this page derives from the stage.
-  test('a Disengaged project still opens its checklist by direct link rather than the not-in-formation state', async ({ page }) => {
+  test('a Disengaged project still opens by direct link rather than the not-in-formation state', async ({ page }) => {
     await mockFormationChecklistApis(page, { project: buildBaseProject(FORMATION_PROJECT_SLUG, { stage: 'Formation - Disengaged' }) });
 
     await gotoFormationDetail(page, FORMATION_PROJECT_SLUG);
 
-    await expect(page.getByTestId('formation-checklist-section')).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
+    await expect(page.getByTestId('formation-detail-header')).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
     await expect(page.getByTestId('formation-detail-not-in-formation')).toHaveCount(0);
   });
 

@@ -2,12 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { CampaignBiddingCapabilityBlock, GoogleBriefChannelSeed, GoogleCreateCapabilityFacts } from '../interfaces/campaign.interface';
-
-function hasBlock(copy: Record<string, unknown> | null | undefined, keys: readonly string[]): boolean {
-  if (!copy) return false;
-  const nested = copy['platforms'] as Record<string, unknown> | undefined;
-  return [copy, nested].some((source) => keys.some((key) => source?.[key] !== null && typeof source?.[key] === 'object'));
-}
+import { googleCopyHasBlock } from './campaign-google-brief-types.utils';
 
 /**
  * The Google channels the Implement tab opens with for a brief (#6655): the channels whose copy the
@@ -17,8 +12,8 @@ function hasBlock(copy: Record<string, unknown> | null | undefined, keys: readon
  * A brief with neither block opens on Search, as before.
  */
 export function googleBriefChannelSeed(structuredCopy: Record<string, unknown> | null | undefined): GoogleBriefChannelSeed {
-  const search = hasBlock(structuredCopy, ['google_search']);
-  const demandGen = hasBlock(structuredCopy, ['google_display', 'demand_gen']);
+  const search = googleCopyHasBlock(structuredCopy, ['google_search']);
+  const demandGen = googleCopyHasBlock(structuredCopy, ['google_display', 'demand_gen']);
   return { includeSearch: search || !demandGen, includeDemandGen: demandGen };
 }
 

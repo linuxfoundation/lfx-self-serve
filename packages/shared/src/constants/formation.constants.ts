@@ -25,6 +25,7 @@ import type {
   FormationsQueueResponse,
   FormationSubStage,
 } from '../interfaces/formation.interface';
+import { LF_FOUNDATION_ROOT_SLUG } from './persona.constants';
 
 /**
  * Display labels for the canonical {@link FormationSubStage} union (GH-2163) — the stage chip and
@@ -467,6 +468,25 @@ export const FORMATION_CHECKLIST_HEADING = 'Formation Checklist';
 
 /** The neutral heading `/foundation/formations/:slug` passes (#5635). */
 export const FORMATION_ITEMS_HEADING = 'Formation items';
+
+/** The foundation-lens Formations queue; with `?project=tlf` it opens the Pipeline tab at the LF root (#5922). */
+export const FORMATION_PIPELINE_PATH = '/foundation/formations';
+
+/** Query params that set the LF root context for {@link FORMATION_PIPELINE_PATH} (#5922). */
+export const MY_FORMATIONS_PIPELINE_LINK_QUERY_PARAMS = { project: LF_FOUNDATION_ROOT_SLUG } as const;
+
+/**
+ * My Formations (`/formations`) copy (#5922). The page is shared with the formation team, so it says "formation items" rather
+ * than "checklist" (Key decision 16); `/project/formation` keeps its "Checklist" heading.
+ */
+export const MY_FORMATIONS_COPY = {
+  description: "Formations you're invited to, and any with formation items assigned to you, across all foundations and projects.",
+  emptySubtitle: "Formations you're invited to, or with formation items assigned to you, will appear here.",
+  pipelineCallout: 'Track every project in formation on the Pipeline.',
+  pipelineLink: 'Open the Pipeline',
+  openFormationAriaLabel: (projectName: string): string => `Open the ${projectName} formation page`,
+  progressAriaLabel: (projectName: string, done: number, total: number): string => `${projectName} formation items progress: ${done} of ${total} done`,
+} as const;
 
 /**
  * Empty state of the checklist section when the checklist read is not-found. Neutral on purpose: the BFF masks 403 and 404 alike, so the copy

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DecimalPipe } from '@angular/common';
-import { Component, computed, inject, signal, Signal } from '@angular/core';
+import { Component, computed, inject, input, signal, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { SkeletonModule } from 'primeng/skeleton';
@@ -11,6 +11,7 @@ import { TagComponent } from '@components/tag/tag.component';
 import { OrgLensFoundationsService } from '@services/org-lens-foundations.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgOverviewCompanyService } from '@services/org-overview-company.service';
+import { OrgOverviewRollUpService } from '@services/org-overview-roll-up.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { PlausibleService } from '@services/plausible.service';
 import { catchError, combineLatest, distinctUntilChanged, map, of, skip, startWith, switchMap, tap } from 'rxjs';
@@ -24,7 +25,12 @@ import {
   ORG_LF_MAINTAINER_ROLES_LABEL,
   ORG_LF_PROJECT_MAINTAINER_ROLES_DEFINITION,
 } from '@lfx-one/shared/constants';
-import type { OrgLensFoundationRow, OrgLensFoundationsAndProjectsResponse, OrgLensFoundationsSectionState } from '@lfx-one/shared/interfaces';
+import type {
+  OrgLensFoundationRow,
+  OrgLensFoundationsAndProjectsResponse,
+  OrgLensFoundationsSectionState,
+  OrgOverviewCompany,
+} from '@lfx-one/shared/interfaces';
 
 import { FoundationRowComponent } from './components/foundation-row.component';
 import { FoundationsStatStripComponent } from './components/foundations-stat-strip.component';
@@ -38,21 +44,26 @@ import { FoundationsStatStripComponent } from './components/foundations-stat-str
 })
 export class OrgOverviewFoundationsAndProjectsComponent {
   private readonly overviewCompany = inject(OrgOverviewCompanyService);
+  private readonly rollUp = inject(OrgOverviewRollUpService);
   private readonly foundationsService = inject(OrgLensFoundationsService);
   private readonly orgLens = inject(OrgLensNavigationService);
   private readonly viewMode = inject(OrgLensViewModeService);
   private readonly plausibleService = inject(PlausibleService);
   private readonly router = inject(Router);
 
+  public readonly company = input<OrgOverviewCompany | null>(null);
+
+  private readonly sectionCompany: Signal<OrgOverviewCompany> = computed(() => this.company() ?? this.overviewCompany.company());
+
   private readonly retryTrigger = signal(0);
   private readonly expansionState = signal<Record<string, boolean>>({});
   private readonly viewedOrgs = new Set<string>();
 
   // Hoisted from the template: a method call there allocates a new command array on every change-detection pass (frontend-checklist §4).
-  protected readonly membershipsLink: Signal<string[]> = computed(() => this.orgLens.orgLensLink('memberships'));
+  protected readonly membershipsLink: Signal<string[]> = computed(() => this.companyLink('memberships'));
 
   /** A CDP company (no linked company account): no Memberships or project page to open, and membership figures that are not known. */
-  protected readonly isCdp: Signal<boolean> = this.overviewCompany.isCdp;
+  protected readonly isCdp: Signal<boolean> = computed(() => this.sectionCompany().kind === 'cdp');
 
   /**
    * The Memberships page is hidden in the all employee view (epic #5845) and a CDP company has none yet
@@ -73,10 +84,10 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   protected readonly membershipUnavailableTag = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TAG;
   protected readonly membershipUnavailableTooltip = ORG_LENS_MEMBERSHIP_UNAVAILABLE_TOOLTIP;
 
-  protected readonly companyName = computed<string>(() => this.overviewCompany.company().name || 'Your Company');
+  protected readonly companyName = computed<string>(() => this.sectionCompany().name || 'Your Company');
 
   /** The key the rows are read by: the org uid, or a CDP company's CDP id. */
-  private readonly orgUid$ = toObservable(this.overviewCompany.company).pipe(
+  private readonly orgUid$ = toObservable(this.sectionCompany).pipe(
     map((company) => company.lensKey),
     distinctUntilChanged()
   );
@@ -100,6 +111,7 @@ export class OrgOverviewFoundationsAndProjectsComponent {
             if (s.status === 'ready' || s.status === 'empty') {
               this.emitOverviewViewOnce(orgUid);
             }
+            this.reportToRollUp(s);
           })
         );
       })
@@ -184,7 +196,7 @@ export class OrgOverviewFoundationsAndProjectsComponent {
   protected onProjectRowClick(project: OrgLensFoundationRow['projects'][number]): void {
     if (!this.projectOpens(project)) return;
     this.onProjectClick({ projectId: project.projectId, projectName: project.projectName });
-    void this.router.navigate(this.orgLens.orgLensLink('projects', project.projectSlug || project.projectId));
+    void this.router.navigate(this.companyLink('projects', project.projectSlug || project.projectId));
   }
 
   protected onProjectRowKeydown(event: KeyboardEvent, project: OrgLensFoundationRow['projects'][number]): void {
@@ -196,8 +208,21 @@ export class OrgOverviewFoundationsAndProjectsComponent {
 
   /** The company id product analytics may carry: an account company's only. A CDP company's id never leaves the page as telemetry. */
   private telemetryOrgId(): string | null {
-    const company = this.overviewCompany.company();
+    const company = this.sectionCompany();
     return company.kind === 'account' ? company.key : null;
+  }
+
+  private companyLink(page: string, ...rest: string[]): string[] {
+    const company = this.company();
+    return company ? this.orgLens.companyLink(company.key, page, ...rest) : this.orgLens.orgLensLink(page, ...rest);
+  }
+
+  /** In a roll-up, tells the page what this company's section showed, so the sections can be ordered by foundations and projects. */
+  private reportToRollUp(state: OrgLensFoundationsSectionState): void {
+    const company = this.company();
+    if (!company || state.status === 'loading') return;
+    const strip = state.data?.statStrip;
+    this.rollUp.reportSection(company.key, strip ? { foundations: strip.foundations.total ?? 0, projects: strip.projects.total } : null);
   }
 
   private emitOverviewViewOnce(orgUid: string): void {

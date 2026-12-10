@@ -5,7 +5,14 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSign
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { EventsService } from '@app/shared/services/events.service';
 import { DEFAULT_EVENTS_PAGE_SIZE, EMPTY_MY_EVENTS_RESPONSE, MY_EVENTS_UPCOMING_VIEWS } from '@lfx-one/shared/constants';
-import { EventTabId, MyEventsResponse, MyEventsUpcomingView, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
+import {
+  EventTabId,
+  MyEventsResponse,
+  MyEventsUpcomingView,
+  PageChangeEvent,
+  SortChangeEvent,
+  TravelFundRestoredApplication,
+} from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { catchError, combineLatest, debounceTime, filter, finalize, of, skip, switchMap, tap } from 'rxjs';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
@@ -109,12 +116,15 @@ export class EventsListComponent {
       });
   }
 
-  /** Delegates to the currently rendered EventRequestListComponent (visa-letters / travel-funding tabs). False if it isn't rendered yet. */
-  public openCurrentRequestDialog(): boolean {
+  /**
+   * Delegates to the currently rendered EventRequestListComponent (visa-letters / travel-funding tabs). False if it isn't rendered yet.
+   * `restoredApplication` reopens a travel fund application saved before the applicant left to connect GitHub.
+   */
+  public openCurrentRequestDialog(restoredApplication?: TravelFundRestoredApplication): boolean {
     const ref = this.requestListRef();
     if (!ref) return false;
 
-    ref.openApplicationDialog();
+    ref.openApplicationDialog(restoredApplication);
     return true;
   }
 

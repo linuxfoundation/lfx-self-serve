@@ -155,17 +155,16 @@
     "src/app/modules/dashboards/org/org-easycla/org-easycla-detail/org-easycla-approval-entries-dialog.component.spec.ts": {
       "msPerTest": 166
     },
-    "src/app/modules/dashboards/org/org-easycla/org-easycla-detail/org-easycla-detail.component.spec.ts": {
-      "seconds": 26.7
-    },
     "src/app/modules/dashboards/org/org-groups/org-groups.component.spec.ts": {
       "msPerTest": 205
     },
     "src/app/modules/dashboards/org/org-memberships/org-memberships.component.spec.ts": {
       "msPerTest": 575
     },
-    "src/app/modules/dashboards/org/org-people/components/all-employees/all-employees.component.spec.ts": {
-      "seconds": 26.3,
+    "src/app/modules/dashboards/org/org-people/components/all-employees/all-employees.component.employment-and-scope-filters.spec.ts": {
+      "msPerTest": 235
+    },
+    "src/app/modules/dashboards/org/org-people/components/all-employees/all-employees.component.merge-roll-up-and-contacts.spec.ts": {
       "msPerTest": 235
     },
     "src/app/modules/dashboards/org/org-people/components/contributors/contributors.component.spec.ts": {
@@ -265,8 +264,10 @@
     "src/app/modules/mentorship/admin/admin.component.spec.ts": {
       "msPerTest": 440
     },
-    "src/app/modules/mentorship/admin/program-detail/components/current-mentees-tab/current-mentees-tab.component.spec.ts": {
-      "seconds": 31,
+    "src/app/modules/mentorship/admin/program-detail/components/current-mentees-tab/current-mentees-tab.component.mentees-and-decisions.spec.ts": {
+      "msPerTest": 330
+    },
+    "src/app/modules/mentorship/admin/program-detail/components/current-mentees-tab/current-mentees-tab.component.tasks-and-reviewer-note.spec.ts": {
       "msPerTest": 330
     },
     "src/app/modules/mentorship/admin/program-detail/components/mentors-tab/mentors-tab.component.spec.ts": {
@@ -305,17 +306,20 @@
     "src/app/modules/mktg-os-agents/components/mktg-family-export-actions/mktg-family-export-actions.component.spec.ts": {
       "msPerTest": 224
     },
-    "src/app/modules/mktg-os-agents/mktg-agent-run/mktg-agent-run.component.spec.ts": {
-      "seconds": 30.6
-    },
     "src/app/modules/mktg-os-agents/mktg-document-flow.spec.ts": {
       "msPerTest": 155
     },
     "src/app/modules/mktg-os-agents/mktg-document-view/mktg-document-view-aeo-print.component.spec.ts": {
       "msPerTest": 457
     },
-    "src/app/modules/mktg-os-agents/mktg-document-view/mktg-document-view.component.spec.ts": {
-      "seconds": 38.6
+    "src/app/modules/mktg-os-agents/mktg-document-view/mktg-document-view.component.linkedin-and-aeo.spec.ts": {
+      "seconds": 32.8
+    },
+    "src/app/modules/mktg-os-agents/mktg-document-view/mktg-document-view.component.revisions-and-approval.spec.ts": {
+      "seconds": 34.4
+    },
+    "src/app/modules/mktg-os-agents/mktg-document-view/mktg-document-view.component.runs-and-views.spec.ts": {
+      "seconds": 34.5
     },
     "src/app/modules/mktg-os-agents/mktg-family/mktg-family.component.spec.ts": {
       "msPerTest": 155
@@ -332,8 +336,10 @@
     "src/app/modules/newsletters/my-newsletters/my-newsletters.component.spec.ts": {
       "msPerTest": 308
     },
-    "src/app/modules/profile/clas/cla-group-select.component.spec.ts": {
-      "seconds": 26.6,
+    "src/app/modules/profile/clas/cla-group-select.component.results-and-keyboard.spec.ts": {
+      "msPerTest": 806
+    },
+    "src/app/modules/profile/clas/cla-group-select.component.search-and-already-signed.spec.ts": {
       "msPerTest": 806
     },
     "src/app/modules/surveys/components/survey-responses-list/survey-responses-list.component.spec.ts": {
@@ -354,17 +360,35 @@
     "src/app/modules/votes/components/vote-voters/vote-voters.component.spec.ts": {
       "msPerTest": 233
     },
-    "src/app/modules/votes/components/votes-table/votes-table.component.spec.ts": {
-      "seconds": 91.9,
+    "src/app/modules/votes/components/votes-table/votes-table.component.cancel-and-tab-counts.spec.ts": {
       "msPerTest": 601
     },
-    "src/app/modules/votes/vote-detail/vote-detail.component.spec.ts": {
-      "seconds": 31.7
+    "src/app/modules/votes/components/votes-table/votes-table.component.cancel-empty-state-and-reminder.spec.ts": {
+      "seconds": 21.4,
+      "msPerTest": 601
+    },
+    "src/app/modules/votes/components/votes-table/votes-table.component.close-and-row-menu.spec.ts": {
+      "seconds": 20.5,
+      "msPerTest": 601
+    },
+    "src/app/modules/votes/components/votes-table/votes-table.component.extend-and-progress.spec.ts": {
+      "msPerTest": 601
+    },
+    "src/app/modules/votes/components/votes-table/votes-table.component.send-summary-and-cards.spec.ts": {
+      "msPerTest": 601
+    },
+    "src/app/modules/votes/components/votes-table/votes-table.component.send-summary-and-filters.spec.ts": {
+      "seconds": 20.9,
+      "msPerTest": 601
     },
     "src/app/modules/votes/vote-manage/vote-manage.component.spec.ts": {
       "msPerTest": 240
     },
-    "src/app/modules/votes/votes-dashboard/votes-dashboard.component.spec.ts": {
+    "src/app/modules/votes/votes-dashboard/votes-dashboard.component.summary-and-empty-states.spec.ts": {
+      "seconds": 25.2,
+      "msPerTest": 315
+    },
+    "src/app/modules/votes/votes-dashboard/votes-dashboard.component.tab-counts-and-sort.spec.ts": {
       "seconds": 27.8,
       "msPerTest": 315
     },

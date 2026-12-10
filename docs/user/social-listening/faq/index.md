@@ -5,7 +5,7 @@ display_order: 4
 audience: [contributor, maintainer, board-member, executive-director]
 product_area: Social Listening
 tags: [social listening, faq, octolens, access, limits]
-last_updated: 2026-11-23
+last_updated: 2026-12-07
 intercom_collection: Social Listening
 ---
 
@@ -53,7 +53,7 @@ Yes. Self Serve reads the same saved data as PCC Social Listening, so your saved
 
 ## Can I see program-level social listening data in Campaign Impact?
 
-Not yet. When a specific program is selected, the Campaign Impact social listening tab shows a notice — "Showing all programs — social listening data is not yet available at the program level" — and continues to display foundation-wide data.
+Not yet. The **Social Listening** tab on Campaign Impact appears only when **All** is selected as the campaign type, and it always shows foundation-wide data. With **Events** selected the tab is hidden, and the other campaign types show a coming-soon message instead.
 
 ## Related
 

@@ -4,6 +4,7 @@
 import express from 'express';
 
 import { PastMeetingController } from '../controllers/past-meeting.controller';
+import { uploadBodyParser } from '../middleware/upload-body.middleware';
 
 const router = express.Router();
 const pastMeetingController = new PastMeetingController();
@@ -32,8 +33,14 @@ router.post('/:uid/reconcile', (req, res, next) => pastMeetingController.reconci
 // Get past meeting recording by UID
 router.get('/:uid/recording', (req, res, next) => pastMeetingController.getPastMeetingRecording(req, res, next));
 
+// DELETE /past-meetings/:uid/recording - delete a past meeting's recording (organizer only)
+router.delete('/:uid/recording', (req, res, next) => pastMeetingController.deletePastMeetingRecording(req, res, next));
+
 // Get past meeting transcript metadata by UID
 router.get('/:uid/transcript', (req, res, next) => pastMeetingController.getPastMeetingTranscript(req, res, next));
+
+// DELETE /past-meetings/:uid/transcript - delete a past meeting's transcript (organizer only)
+router.delete('/:uid/transcript', (req, res, next) => pastMeetingController.deletePastMeetingTranscript(req, res, next));
 
 // Get past meeting transcript content (WebVTT) by UID
 router.get('/:uid/transcript/content', (req, res, next) => pastMeetingController.getPastMeetingTranscriptContent(req, res, next));
@@ -44,14 +51,15 @@ router.get('/:uid/summary', (req, res, next) => pastMeetingController.getPastMee
 // Update past meeting summary
 router.put('/:uid/summary/:summaryUid', (req, res, next) => pastMeetingController.updatePastMeetingSummary(req, res, next));
 
+// DELETE /past-meetings/:uid/summary/:summaryUid - delete a past meeting's AI summary (organizer only)
+router.delete('/:uid/summary/:summaryUid', (req, res, next) => pastMeetingController.deletePastMeetingSummary(req, res, next));
+
 // Past meeting attachment routes
 router.get('/:uid/attachments', (req, res, next) => pastMeetingController.getPastMeetingAttachments(req, res, next));
 
 router.post('/:uid/attachments', (req, res, next) => pastMeetingController.createPastMeetingAttachment(req, res, next));
 
-router.post('/:uid/attachments/upload', express.raw({ type: '*/*', limit: '100mb' }), (req, res, next) =>
-  pastMeetingController.uploadPastMeetingAttachment(req, res, next)
-);
+router.post('/:uid/attachments/upload', uploadBodyParser, (req, res, next) => pastMeetingController.uploadPastMeetingAttachment(req, res, next));
 
 router.post('/:uid/attachments/presign', (req, res, next) => pastMeetingController.presignPastMeetingAttachment(req, res, next));
 

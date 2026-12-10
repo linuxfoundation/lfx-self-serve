@@ -4,7 +4,7 @@ description: See who has access to a project or foundation in LFX Self Serve, wh
 audience: [all]
 product_area: Permissions
 tags: [permissions, access, manage, view, meeting-coordinator, maintainer, contributor, roles]
-last_updated: 2026-12-02
+last_updated: 2026-12-09
 intercom_collection: Permissions
 ---
 
@@ -12,7 +12,7 @@ The **Permissions** page lists the people who have been granted access to a proj
 
 ## Role labels are not permissions
 
-You may see a **Maintainer** or **Contributor** label next to a project in LFX Self Serve, for example on the **Project Involvement** cards on the [Work history & Affiliations](../account/work-history/) tab, or in the context picker in the top navigation. These labels describe your involvement with the project. They do not grant any access:
+You may see a **Maintainer** or **Contributor** label next to a project in LFX Self Serve, for example on the **Project Involvement** cards on the [Work history & Affiliations](../account/work-history/) tab, or in the context picker at the top of the left sidebar. These labels describe your involvement with the project. They do not grant any access:
 
 - A **Contributor** label does not stop you from viewing a project.
 - A **Maintainer** label does not let you manage a project.
@@ -31,13 +31,15 @@ If you don't have **Manage** access, the page is read-only and shows: _You have 
 
 ## Permission roles
 
-Each role applies across the whole project. View and Manage cover all project content, including committees, meetings, and mailing lists; Meeting Coordinator covers the project's meetings.
+Each role applies across the whole project. View and Manage cover all project content, including committees, meetings, and mailing lists; Meeting Coordinator covers the project's meetings and groups.
 
-| Role                    | What it allows                                                                                             |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------- |
-| **View**                | Read-only access to view and browse all project content.                                                   |
-| **Manage**              | Full access to create, edit, delete, and manage all project content, including this Permissions page.      |
-| **Meeting Coordinator** | Create, update, and delete meetings and past meetings, including registrants, attachments, and recordings. |
+| Role                    | What it allows                                                                                                                                                                                            |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **View**                | Read-only access to view and browse all project content.                                                                                                                                                  |
+| **Manage**              | Full access to create, edit, delete, and manage all project content, including this Permissions page.                                                                                                     |
+| **Meeting Coordinator** | Create, update, and delete meetings and past meetings, including registrants, attachments, and recordings. Also manage all of the project's groups, so a coordinator can attach any of them to a meeting. |
+
+These roles apply to every group in the project. To give someone access to a single group and its meetings only, make them a **Manager** of that group instead. A group Manager can edit the group, manage its members, and manage the meetings connected to it. See [Manage groups](../committees/manage-committees/).
 
 ## How to get access to a project
 

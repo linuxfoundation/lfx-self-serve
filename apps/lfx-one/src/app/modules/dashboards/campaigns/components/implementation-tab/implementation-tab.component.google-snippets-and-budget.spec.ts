@@ -400,7 +400,7 @@ describe('ImplementationTabComponent google daily budget', () => {
     // The tab opens on today to today + 30: 31 days with both ends counted, and 900 / 31 = 29.03 rounded down.
     expect(c['campaignForm'].controls.budgetUsd.value).toBe(29.03);
     expect(text('implementation-budget-hint')).toBe(
-      "An average daily amount, in the ad account's currency. About 899.93 over 31 days, start and end days included. The brief plans 900 in total."
+      "An average daily amount, in the ad account's currency. About 899.93 over 31 days, start and end days included. The brief plans 900 for Google."
     );
   });
 
@@ -473,7 +473,7 @@ describe('ImplementationTabComponent google daily budget', () => {
 
   it("drops the previous brief's planned total when a brief without one is handed over", () => {
     mountBrief({ totalBudget: 900 });
-    expect(text('implementation-budget-hint')).toContain('The brief plans 900 in total.');
+    expect(text('implementation-budget-hint')).toContain('The brief plans 900 for Google.');
 
     fixture.componentRef.setInput('briefData', {
       eventDetails: { name: 'OSS NA 2027', slug: 'oss-na-2027', registrationUrl: 'https://example.org', countryCode: 'US' },
@@ -507,6 +507,17 @@ describe('ImplementationTabComponent google daily budget', () => {
 
     expect(createCampaign).toHaveBeenCalledTimes(1);
     expect(createCampaign.mock.calls[0][0]).toMatchObject({ budgetUsd: 29.03 });
+  });
+
+  /** Wiring only (#6869): the platforms' budgets and the brief total reach the budget across channels; rules in its helper spec. */
+  it("shows the budget across channels against the brief's total, and follows the budget and dates", () => {
+    mountBrief({ totalBudget: 900 });
+    c['campaignForm'].patchValue({ budgetUsd: 10, startDate: '2026-12-01', endDate: '2026-12-10' });
+    fixture.detectChanges();
+
+    expect(text('implementation-budget-overview-row-google-ads')).toBe('Google Ads 10 a day 100 11%');
+    expect(text('implementation-budget-overview-summary')).toBe('Budget across channels · 800 of 900 left for other channels');
+    expect(text('implementation-budget-overview-totals')).toContain('Over 10 days');
   });
 
   /** The error is announced with the field, not only shown under it (#4848, review of #4852). */

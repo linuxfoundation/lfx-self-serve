@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, inject, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, OnInit, output } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AbstractControl, NonNullableFormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { CalendarComponent } from '@components/calendar/calendar.component';
@@ -9,7 +9,7 @@ import { InputTextComponent } from '@components/input-text/input-text.component'
 import { SelectComponent } from '@components/select/select.component';
 import { COUNTRIES } from '@lfx-one/shared/constants';
 import { TravelFundCommunityEvent } from '@lfx-one/shared/interfaces';
-import { toLocalDateOnlyString } from '@lfx-one/shared/utils';
+import { toLocalDateOnlyString, tryParseLocalDateString } from '@lfx-one/shared/utils';
 import { startWith } from 'rxjs';
 
 /** The event must start after today, as openprofile's gtToday rule; `minDate` alone misses typed dates. */
@@ -43,8 +43,11 @@ function endNotBeforeStart(group: AbstractControl): ValidationErrors | null {
   templateUrl: './community-event-form.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class CommunityEventFormComponent {
+export class CommunityEventFormComponent implements OnInit {
   private readonly fb = inject(NonNullableFormBuilder);
+
+  /** Details to put back when the application reopens after the applicant left to connect GitHub */
+  public readonly initialValue = input<TravelFundCommunityEvent | null>(null);
 
   public readonly formValidityChange = output<boolean>();
   public readonly formChange = output<TravelFundCommunityEvent>();
@@ -74,6 +77,14 @@ export class CommunityEventFormComponent {
     this.form.valueChanges.pipe(startWith(this.form.getRawValue()), takeUntilDestroyed()).subscribe(() => {
       this.formChange.emit(this.buildFormValue());
     });
+  }
+
+  public ngOnInit(): void {
+    const initial = this.initialValue();
+    if (!initial) return;
+
+    const { startDate, endDate, ...text } = initial;
+    this.form.patchValue({ ...text, startDate: tryParseLocalDateString(startDate), endDate: tryParseLocalDateString(endDate) });
   }
 
   private buildFormValue(): TravelFundCommunityEvent {

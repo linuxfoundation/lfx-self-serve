@@ -1,10 +1,10 @@
 ---
 title: Manage Participants
-description: How to invite guests, add a group, resend invitations, remove people, and choose who runs a meeting in LFX Self Serve.
+description: How to invite guests, add a group, message guests, resend invitations, remove people, and choose who runs a meeting in LFX Self Serve.
 audience: [all]
 product_area: Meetings
-tags: [meetings, participants, guests, invite, registrants, groups, resend invite, add myself]
-last_updated: 2026-11-19
+tags: [meetings, participants, guests, invite, registrants, groups, resend invite, add myself, message guests, email guests]
+last_updated: 2026-12-09
 intercom_collection: Meetings
 ---
 
@@ -53,6 +53,8 @@ You can link a group to the meeting to invite its members. Each member is still 
 2. If a selected group uses voting, a **Voting Status Selection** field lets you choose which voting statuses are allowed. Only members with the statuses you select are invited.
 3. The panel shows how many groups are selected and how many unique members will be added.
 
+The panel lists only the groups you can manage, including access you have through the project. If it shows a note that only groups you can manage are listed, other groups in the project are hidden from you and cannot be linked to the meeting. A group already linked to a saved meeting stays visible when you edit it.
+
 Guests added through a group show a **via {group name}** label in the list, so you can tell them apart from people you added directly.
 
 Wait for every selected group's members to load before saving invitation changes. If a group's members fail to load, the groups panel explains that they have not been added as guests and offers **Try again**. Saving stays disabled until loading succeeds; changing the group selection or voting-status filter waits for successful reconciliation too. An unchanged saved selection does not require opening **Invite guests** just to save an unrelated meeting edit.
@@ -79,11 +81,48 @@ The **Invited** card shows how many people are invited. When the meeting collect
 
 On a phone, each guest's row shows their status as text: **Accepted**, **Declined**, **Invite declined** (they declined the calendar invitation without replying to the RSVP), **Maybe**, or **Pending**. A guest with no name on file appears as **Guest**.
 
-Use **Search people...** to filter a long list by name or email. In the guest list on the meeting card, the role filter shows only **Organizers**, or only **Hosts**, meaning guests marked as a Meeting Host who aren't organizers. Organizers are hosts already, so they appear under **Organizers** and not under **Hosts**.
+Use **Search people...** to filter a long list by name or email. Organizers of an upcoming meeting also see a checkbox on each guest's row and **Select all**, which selects every guest the current search and filters show. Changing the search or a filter clears the selection. In the guest list on the meeting card, the role filter shows only **Organizers**, or only **Hosts**, meaning guests marked as a Meeting Host who aren't organizers. Organizers are hosts already, so they appear under **Organizers** and not under **Hosts**.
+
+## Message your guests
+
+As an organizer of an upcoming meeting, you can email the guests of one meeting date, for example to share an agenda change or a reminder. Each guest receives an individual email, sent by LFX on your behalf.
+
+Open the composer in any of these ways:
+
+- On a meeting card, select the envelope icon (**Message guests**).
+- In the guest list of a meeting card or the join page, open the **⋯** menu next to the filters and choose **Message guests**.
+- On the join page, select the envelope icon next to **Copy meeting link**.
+- In the guest list, select guests with the checkboxes, then select **Message** in the bar that stays at the bottom of the screen while guests are selected. Select **×** in the bar to clear the selection.
+
+**Message guests** isn't offered for past meetings or for a cancelled occurrence.
+
+The message is about the occurrence you came from, or the next one for a recurring meeting. In the composer:
+
+1. **Send to** shows who receives the message and how many people that is. Open the dropdown to choose **All guests**, guests **By response** (**Accepted**, **Maybe**, **Awaiting** or **Declined**, when the meeting collects responses), guests **By committee** (when guests were added from a committee), or, when you opened the composer from a selection, **Selected guests**. Groups combine, and a person on the list more than once gets one email. Guests without an email address are skipped, and the composer tells you how many.
+2. Edit the **Subject**. It starts as the meeting title and date.
+3. Write your **Message**. You can use bold, italic, links and bulleted lists. Every message also carries the meeting title, date and time, and a **Join meeting** button; guests see the time in the meeting's time zone and in UTC.
+4. Select **Send to N People**. It's available once you've written a message and sends straight away. Sending can't be undone. **Cancel** closes the composer.
+
+The note at the bottom of the composer says the message is sent as you via LFX, with a link guests can use to contact you at your email address, and that each guest gets their own email.
+
+When the message has gone out, a notice says how many guests it reached. If some emails couldn't be sent, the notice names up to three of those guests and says how many others there were. If nothing could be sent, your draft stays open so you can try again. You can send a limited number of messages per meeting each hour. If you reach it, try again later.
+
+Closing the composer with an unsent message asks you to confirm that you want to discard it.
 
 ## Resend an invitation
 
-To send someone their invitation again:
+As an organizer of an upcoming meeting, you can resend the original invitation to many guests at once:
+
+1. Do one of these:
+   - On the meeting card, select **Resend Invite**. If you're also a guest of the meeting, choose **Resend invites** from the menu; **Resend your invitation** resends only yours.
+   - In the guest list of a meeting card or the join page, open the **⋯** menu next to the filters and choose **Resend invites**, or select guests with the checkboxes and then **Resend Invites** in the bar at the bottom of the screen.
+   - On the join page, select the paper plane icon next to **Copy meeting link**.
+2. In the **Resend invites** dialog, check **Send to**. It's for the occurrence you came from, and starts with **All guests**, or with the guests you selected. Open the dropdown to change it.
+3. Select **Resend to N People**, or **Cancel** to close the dialog.
+
+Guests get the original invitation again. You can't add a note to it.
+
+To send one person their invitation again:
 
 1. Edit the meeting and open **Invite guests**.
 2. Select the paper plane icon (**Resend invite**) next to the guest. On a phone, open the **⋮** menu on the guest's row and choose **Resend invite**.
@@ -99,6 +138,36 @@ Select the **×** next to the guest to remove them from the list. On a phone, op
 
 - When you're creating a meeting, the guest is simply taken off the list. To invite them again, add them again.
 - When you're editing a saved meeting, the removal takes effect when you save. Until then, an **Undo** notice appears above the list, so you can bring them back.
+
+## Message guests and resend invites in the redesigned Meetings view (preview)
+
+The redesigned Meetings view is in preview and isn't available to everyone yet. If you see it, organizers of an upcoming meeting can email its guests and resend invitations to many guests at once. Neither option appears for past meetings or for a cancelled date.
+
+Open them from:
+
+- the **⋯** menu on a meeting in the list (**Message guests** and **Resend Invites**);
+- the **⋯** menu at the top of the meeting's details;
+- the **Guests** tab of the meeting's details, in the **⋯** menu next to **Filters**, which also holds **Add Guests** and **Add myself**.
+
+Each opens in a dialog about the date you opened it from: for a recurring meeting, open it from that date's row or details.
+
+### Choose who gets it
+
+The **To** field (**Send to** in **Resend Invites**) shows who gets the email and how many people that is. Select it to choose **All guests**, or tick any mix of guests **By response** (**Accepted**, **Maybe**, **Awaiting**, **Declined**) and **By committee**. Everyone in any of the groups you tick gets one email, even if they belong to several groups. Guests without an email address are skipped, and the dialog tells you how many.
+
+To pick people yourself, tick the box next to each guest in the **Guests** tab, or the box left of the search to pick every guest that matches your search and filters. A bar at the bottom of the list shows how many you picked. **Message** opens **Message guests** with **Selected guests** already chosen. **Resend Invites** resends their original invitation straight away, with no dialog. The **×** clears your picks, as does changing the search, the filters or the date.
+
+### Send a message
+
+**Message guests** shows who it's from (your name via LFX, with a link guests can use to contact you at your email address; replying to the email itself does not reach you yet), a **Subject** filled in with the meeting title and date, and the **Message**. Every message also carries the meeting title, date and time, and a **Join meeting** button under your text. The email shows the time in the meeting's time zone and in UTC.
+
+**Send to N People** is available once you've written a message. It sends straight away, each guest getting their own email, and can't be undone. **Cancel** closes the dialog.
+
+A message tells you how many guests it reached. If some emails couldn't be sent, it names up to three of those guests. If you close the dialog with a draft, you're asked whether to discard it.
+
+### Resend invitations in bulk
+
+**Resend Invites** starts with all guests. Change who gets it with the **Send to** field, then select **Resend to N People** to send them the original invitation again. You can't add a note to it.
 
 ## Recurring meetings
 

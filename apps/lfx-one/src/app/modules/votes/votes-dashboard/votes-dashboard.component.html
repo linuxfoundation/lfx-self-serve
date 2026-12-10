@@ -93,6 +93,8 @@
         [rowsPerPage]="rowsPerPage()"
         [first]="currentFirst()"
         [lazy]="!isMeLens()"
+        [sortNowMs]="managementSortNowMs()"
+        [sortSelection]="isMeLens() ? undefined : filters().sort"
         [isMeLens]="isMeLens()"
         [canCancelVotes]="isManagementVotesLens()"
         [serverFiltersActive]="!isMeLens() && hasActiveFilters()"
@@ -102,6 +104,7 @@
         [showFoundationFilter]="showFoundationFilter()"
         [showProjectFilter]="showProjectFilter()"
         [showDraftTab]="!isMeLens()"
+        [showResponseTabs]="isMeLens()"
         [showStatusCounts]="isMeLens() || isManagementVotesLens()"
         [statusCounts]="tabStatusCounts()"
         [(statusTab)]="myVotesStatusTab"
@@ -109,6 +112,7 @@
         [quickFilterNowMs]="myVotesNowMs()"
         [scopeActive]="isMeLens() && (!!foundationFilter() || !!projectFilter())"
         (statusTabSelected)="onStatusTabSelected($event)"
+        (sortSelected)="onSortSelected($event)"
         (filtersReset)="onFiltersReset()"
         (foundationFilterChange)="onFoundationFilterChange($event)"
         (projectFilterChange)="onProjectFilterChange($event)"
@@ -118,7 +122,7 @@
         (voteExtended)="onVoteExtended()"
         (voteClosed)="onVoteClosed()"
         (pageChange)="onPageChange($event)"
-        (filtersChange)="onFiltersChange($event)"
+        (filtersChange)="onTableFiltersChange($event)"
         data-testid="votes-table-container">
       </lfx-votes-table>
     }

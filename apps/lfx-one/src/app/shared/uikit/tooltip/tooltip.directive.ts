@@ -64,6 +64,8 @@ export class UiTooltipDirective {
   public readonly delay = input<number>(300, { alias: 'lfxUiTooltipDelay' });
   /** Turns the tooltip off without removing the directive. */
   public readonly disabled = input<boolean, unknown>(false, { alias: 'lfxUiTooltipDisabled', transform: booleanAttribute });
+  /** Keeps a short plain-text tooltip on one line instead of wrapping it at 240px, such as "AI summary deleted by meeting organizer". */
+  public readonly noWrap = input<boolean, unknown>(false, { alias: 'lfxUiTooltipNoWrap', transform: booleanAttribute });
   /* eslint-enable @angular-eslint/no-input-rename */
   /** For a component that carries this directive as a host directive and knows when its own tooltip applies, such as a locked menu item. Template users keep `lfxUiTooltipDisabled`. */
   public readonly hostDisabled = signal(false);
@@ -89,6 +91,7 @@ export class UiTooltipDirective {
     icon: this.icon(),
     shortcut: this.shortcut(),
     items: this.items(),
+    noWrap: this.noWrap(),
     disabled: this.disabled() || this.hostDisabled(),
   }));
 
@@ -175,7 +178,7 @@ export class UiTooltipDirective {
     });
   };
 
-  private apply(config: { text: string; title: string; icon: string; shortcut: string[]; items: UiTooltipItem[]; disabled: boolean }): void {
+  private apply(config: { text: string; title: string; icon: string; shortcut: string[]; items: UiTooltipItem[]; noWrap: boolean; disabled: boolean }): void {
     this.hasContent = !!(config.text || config.title);
     this.syncFocusMonitor();
     const empty = config.disabled || !(config.text || config.title);
@@ -190,6 +193,7 @@ export class UiTooltipDirective {
     this.panel.setInput('icon', config.icon);
     this.panel.setInput('shortcut', config.shortcut);
     this.panel.setInput('items', config.items);
+    this.panel.setInput('noWrap', config.noWrap);
     // The new content may be taller or wider, so place it again once it has rendered.
     afterNextRender(() => this.overlayRef?.updatePosition(), { injector: this.injector });
   }
@@ -297,6 +301,7 @@ export class UiTooltipDirective {
     panel.setInput('icon', this.icon());
     panel.setInput('shortcut', this.shortcut());
     panel.setInput('items', this.items());
+    panel.setInput('noWrap', this.noWrap());
     // The CDK can dispose the overlay itself, such as on navigation; drop the stale reference when it does.
     overlayRef
       .detachments()

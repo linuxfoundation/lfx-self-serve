@@ -41,14 +41,15 @@ export type AccountSettingsSection = (typeof ACCOUNT_SETTINGS_SECTIONS)[keyof ty
  */
 /**
  * A profile change kept in session storage while a Flow C redirect authorizes it. The shell that the redirect returns to replays
- * `userMetadata`; `avatarPending` asks the user to pick the photo again, since a file can't be kept, and `avatarRemovalPending`
- * asks them to select Remove photo again.
+ * `userMetadata`; `avatarPending` asks the user to pick the photo again, since a file can't be kept, `avatarRemovalPending`
+ * asks them to select Remove photo again, and `primaryEmailPending` asks them to use Make Primary on the new email.
  */
 export interface PendingProfileSave {
   savedAt: number;
   userMetadata?: Partial<UserMetadata>;
   avatarPending?: boolean;
   avatarRemovalPending?: boolean;
+  primaryEmailPending?: boolean;
 }
 
 /** A Linux.com forwarding address chosen on Account & Settings, kept while its save leaves for Flow C. */

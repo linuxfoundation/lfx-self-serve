@@ -34,7 +34,6 @@ vi.mock('@lfx-one/shared/constants', async () => {
     // (`is_parent: false`, no `parent_uid`), so the walk never runs and the values don't matter.
     ORG_CASCADING_CHILDREN_PER_PARENT_HARD_CAP: 4,
     ORG_CONNECTED_COMPONENT_CANDIDATE_HARD_CAP: 6,
-    ORG_LENS_ROLLUP_ENABLED_FLAG: 'org-lens-rollup-enabled',
     ORG_ROLE_GRANTS_HARD_CAP: 500,
     ORG_STAFF_FAMILY_CLIMB_HARD_CAP: 3,
     QUERY_SERVICE_FILTERS_OR_BATCH_SIZE: 100,
@@ -46,13 +45,12 @@ vi.mock('@lfx-one/shared/utils', () => ({
   isFilterSafeIdentifier: (value: string) => /^[a-z0-9_-]+$/i.test(value),
 }));
 
-const { proxyRequest, checkAccess, checkAccessStrict, getJson, setJson, isFlagEnabled } = vi.hoisted(() => ({
+const { proxyRequest, checkAccess, checkAccessStrict, getJson, setJson } = vi.hoisted(() => ({
   proxyRequest: vi.fn(),
   checkAccess: vi.fn(),
   checkAccessStrict: vi.fn(),
   getJson: vi.fn(),
   setJson: vi.fn(),
-  isFlagEnabled: vi.fn(),
 }));
 
 vi.mock('./logger.service', () => ({ logger: { debug: vi.fn(), warning: vi.fn(), error: vi.fn(), startOperation: vi.fn(), success: vi.fn() } }));
@@ -68,7 +66,6 @@ vi.mock('./access-check.service', () => ({
   },
 }));
 vi.mock('./valkey.service', () => ({ valkeyService: { getJson, setJson }, cacheKeyNamespace: () => 'test' }));
-vi.mock('./launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled }) } }));
 
 const { OrgRoleGrantsService } = await import('./org-role-grants.service');
 
@@ -129,7 +126,6 @@ beforeEach(() => {
   classifyAnswer = async () => new Map();
   checkAccessStrict.mockImplementation(async (_req: unknown, requests: AccessBatch) => (isTeamBatch(requests) ? teamAnswer() : classifyAnswer(requests)));
   checkAccess.mockResolvedValue(new Map());
-  isFlagEnabled.mockResolvedValue(true);
 });
 
 describe('OrgRoleGrantsService — LF team determination', () => {
@@ -1196,29 +1192,6 @@ describe('OrgRoleGrantsService — connected-component walk, classification & de
       expect(anchored).toEqual(plain);
       expect(walkCallsWithAnchor).toBe(orgWalkCalls().length);
       expect(familyShape(anchored)).toEqual([{ rootUid: 'solo', orgs: ['solo'] }]);
-    });
-
-    it('ignores the selected company for a staff caller while the roll-up flag is off for them', async () => {
-      isFlagEnabled.mockResolvedValue(false);
-      seedFamilies([{ uid: 'solo', role: 'writer' }]);
-
-      const anchored = await new OrgRoleGrantsService().getRollUpSet(req, USERNAME, false, 'leaf');
-      const walkCallsWithAnchor = orgWalkCalls().length;
-      proxyRequest.mockClear();
-      const plain = await new OrgRoleGrantsService().getRollUpSet(req, USERNAME);
-
-      expect(isFlagEnabled).toHaveBeenCalledWith(req, 'org-lens-rollup-enabled', false);
-      expect(anchored).toEqual(plain);
-      expect(walkCallsWithAnchor).toBe(orgWalkCalls().length);
-      expect(familyShape(anchored)).toEqual([{ rootUid: 'solo', orgs: ['solo'] }]);
-    });
-
-    it('does not evaluate the roll-up flag without an anchor', async () => {
-      seedFamilies([{ uid: 'solo', role: 'writer' }]);
-
-      await new OrgRoleGrantsService().getRollUpSet(req, USERNAME);
-
-      expect(isFlagEnabled).not.toHaveBeenCalled();
     });
 
     it('answers an anchored request as partial, keeping the grant families, when the staff check could not be made', async () => {

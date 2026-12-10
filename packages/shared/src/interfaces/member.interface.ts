@@ -329,3 +329,18 @@ export interface SucceededMemberOperations {
  * The `rowType` discriminant drives conditional template rendering without nested ternaries.
  */
 export type CommitteeTableRow = { rowType: 'member'; data: CommitteeMember } | { rowType: 'invite'; data: CommitteeInvite };
+
+/** Column the committee Members table can be sorted by. */
+export type CommitteeMemberSortField = 'name' | 'email' | 'organization' | 'role' | 'votingStatus' | 'permission';
+
+/** Direction the committee Members table is sorted in. */
+export type CommitteeMemberSortDirection = 'asc' | 'desc';
+
+/** `aria-sort` value for a committee Members table header. */
+export type CommitteeMemberAriaSort = 'ascending' | 'descending' | 'none';
+
+/** Column and direction the committee Members table is sorted by. */
+export interface CommitteeMemberSort {
+  field: CommitteeMemberSortField;
+  direction: CommitteeMemberSortDirection;
+}

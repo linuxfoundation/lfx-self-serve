@@ -4,7 +4,7 @@ description: How to view a group's tabs, edit a group, manage members and applic
 audience: [contributor, maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, manage, members, governance, csv, import]
-last_updated: 2026-11-25
+last_updated: 2026-12-09
 intercom_collection: Committees
 ---
 
@@ -58,6 +58,8 @@ To change only the name, type, parent, join mode, features, or chat channel, you
 3. Each row has an actions menu with **Send Message** (opens an email to the member), **Edit** (change role, voting status, or permission), and **Remove** (asks you to confirm).
 
 The roster shows **Name**, **Email** (hidden from visitors), **Company**, and, when the group has voting, **Role** and **Voting Status**. When engagement metrics are turned on for your account, **Meetings** and **Engagement** columns appear for people with access to them. The last column is **Permission**.
+
+To sort the roster, select a column header: **Name**, **Email**, **Company**, **Role**, **Voting Status**, or **Permission**. Select the same header again to reverse the order. Sorting is case-insensitive, members with no value for that column always appear last, and the sort applies to the whole filtered list, not just the current page. Pending invitations stay grouped after members and are sorted among themselves.
 
 The Members tab loads the complete roster before enabling **Add Member** and **Import Members**. If loading fails, a persistent error offers **Retry**, and those actions stay unavailable instead of treating a partial or failed load as an empty group. A successful empty roster still offers **Add the first member**. If Retry repeatedly reaches the safe loading limit for a very large group, contact support. The separate **Invite Someone** flow for members whose roster is hidden is unchanged.
 
@@ -157,7 +159,7 @@ Deleting permanently removes the group and its associated meetings, votes, surve
 
 ## Switch context
 
-Groups are scoped to a project or foundation. Use the lens switcher in the top navigation to change between your **Foundation**, **Project**, or **Me** views. The list updates to match the selected context.
+Groups are scoped to a project or foundation. Use the lens switcher at the top of the left sidebar to change between your **Home** (Me), **Foundation** or **Projects** views, and the context picker under it to change the project or foundation. The list updates to match the selected context.
 
 ## Related
 

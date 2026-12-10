@@ -7,6 +7,8 @@ import { NextFunction, Request, Response } from 'express';
 
 import {
   ALLOWED_LOGO_MIME_TYPES,
+  CROWDFUNDING_ANNOUNCEMENT_DESCRIPTION_MAX_CHARS,
+  CROWDFUNDING_ANNOUNCEMENT_TITLE_MAX_BYTES,
   CROWDFUNDING_ATTRIBUTION_TYPES,
   CROWDFUNDING_INITIATIVE_STATUSES,
   ORG_ACCOUNT_ID_PATTERN,
@@ -743,6 +745,7 @@ export class CrowdfundingController {
       const description = typeof body['description'] === 'string' ? body['description'].trim() : '';
 
       if (!title) throw ServiceValidationError.forField('title', 'title is required', { operation: 'create_announcement' });
+      this.validateAnnouncementSize(title, description, 'create_announcement');
       if (!description || !stripHtml(description)) {
         throw ServiceValidationError.forField('description', 'description is required', { operation: 'create_announcement' });
       }
@@ -775,6 +778,7 @@ export class CrowdfundingController {
       const description = typeof body['description'] === 'string' ? body['description'].trim() : '';
 
       if (!title) throw ServiceValidationError.forField('title', 'title is required', { operation: 'update_announcement' });
+      this.validateAnnouncementSize(title, description, 'update_announcement');
       if (!description || !stripHtml(description)) {
         throw ServiceValidationError.forField('description', 'description is required', { operation: 'update_announcement' });
       }
@@ -807,6 +811,18 @@ export class CrowdfundingController {
       res.status(204).send();
     } catch (error) {
       next(error);
+    }
+  }
+
+  /** Rejects an announcement title or description over its size limit, before any HTML processing. */
+  private validateAnnouncementSize(title: string, description: string, operation: string): void {
+    if (Buffer.byteLength(title, 'utf8') > CROWDFUNDING_ANNOUNCEMENT_TITLE_MAX_BYTES) {
+      throw ServiceValidationError.forField('title', `title must be ${CROWDFUNDING_ANNOUNCEMENT_TITLE_MAX_BYTES} bytes or fewer`, { operation });
+    }
+    if (description.length > CROWDFUNDING_ANNOUNCEMENT_DESCRIPTION_MAX_CHARS) {
+      throw ServiceValidationError.forField('description', `description must be ${CROWDFUNDING_ANNOUNCEMENT_DESCRIPTION_MAX_CHARS} characters or fewer`, {
+        operation,
+      });
     }
   }
 }

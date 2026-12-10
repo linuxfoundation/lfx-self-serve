@@ -239,6 +239,13 @@ describe('compareMyFormationsByNeed', () => {
 });
 
 describe('decorateMyFormation', () => {
+  it('precomputes the row aria-labels without "checklist" wording (#5922)', () => {
+    const decorated = decorateMyFormation(formationSummary({ project_name: 'Acme', items_done: 1, items_total: 4 }));
+
+    expect(decorated.openAriaLabel).toBe('Open the Acme formation page');
+    expect(decorated.progressAriaLabel).toBe('Acme formation items progress: 1 of 4 done');
+  });
+
   it('derives the subtitle, progress, announcement label and the mapped stage chip', () => {
     const decorated = decorateMyFormation(
       formationSummary({ assigned_to_do: 2, assigned_done: 1, items_done: 1, items_total: 4, announcement_date: '2026-10-25' })

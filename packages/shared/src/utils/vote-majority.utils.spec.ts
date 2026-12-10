@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { parseMajorityPercent, resolveMajorityRuleValue } from './vote-majority.utils';
+import { formatMajorityQuorumVotersHint, majorityQuorumVotersRequired, parseMajorityPercent, resolveMajorityRuleValue } from './vote-majority.utils';
 
 describe('parseMajorityPercent (#6303)', () => {
   it.each([
@@ -36,5 +36,30 @@ describe('resolveMajorityRuleValue (#6303)', () => {
     ['custom', null, null],
   ] as const)('%j with custom %j -> %j', (choice, custom, expected) => {
     expect(resolveMajorityRuleValue(choice, custom)).toBe(expected);
+  });
+});
+
+describe('majorityQuorumVotersRequired (#6488)', () => {
+  it.each([
+    [50, 20, 10],
+    [50, 21, 11],
+    [33, 20, 7],
+    [100, 3, 3],
+    [1, 1, 1],
+    [50, 0, 0],
+  ])('%j%% of %j -> %j', (quorum, voters, expected) => {
+    expect(majorityQuorumVotersRequired(quorum, voters)).toBe(expected);
+  });
+});
+
+describe('formatMajorityQuorumVotersHint (#6488)', () => {
+  it.each([
+    [50, 20, '50% = 10 of 20 eligible voters must take part'],
+    [100, 1, '100% = 1 of 1 eligible voter must take part'],
+    [null, 20, null],
+    [50, null, null],
+    [50, 0, null],
+  ] as const)('%j%% of %j -> %j', (quorum, voters, expected) => {
+    expect(formatMajorityQuorumVotersHint(quorum, voters)).toBe(expected);
   });
 });

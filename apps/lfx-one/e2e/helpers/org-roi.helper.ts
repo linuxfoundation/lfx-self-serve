@@ -382,7 +382,8 @@ export async function stubOrgLensContext(page: Page, options: StubOptions = {}):
       personaProjects: {},
       projects: [],
       organizations: hasAccess ? [{ accountId: MOCK_ACCOUNT_ID, accountName: SYNTHETIC_ORG_LEGAL_NAME, membershipTier: '', uid: MOCK_ACCOUNT_ID }] : [],
-      isLFStaff: true,
+      // #6682: ROI Metrics is open to any caller with company read access, so the stub is deliberately not staff.
+      isLFStaff: false,
       isRootWriter: false,
     })
   );
@@ -423,29 +424,11 @@ export async function stubOrgLensContext(page: Page, options: StubOptions = {}):
   );
 }
 
-/**
- * Skips the case unless the real e2e session is LF staff. ROI Metrics is open to LF staff only, and the server-side guard and the
- * API read the real persona, which a browser stub cannot change, so any other user is redirected away. Asking before navigating
- * keeps a staff session that is redirected from skipping: that still fails the case.
- *
- * The personas lookup fails closed, so an outage of the access check answers `isLFStaff: false` too and skips the case; only a
- * response that is not OK fails here.
- */
-export async function skipUnlessLfStaff(page: Page): Promise<void> {
-  const response = await page.request.get('/api/user/personas?enriched=true');
-  expect(response.ok(), 'the personas lookup behind the ROI staff gate must answer').toBe(true);
-  const persona = (await response.json()) as { isLFStaff?: boolean };
-  test.skip(persona.isLFStaff !== true, 'ROI Metrics is LF-staff only and the personas lookup reports this e2e user as not LF staff');
-}
-
 export async function gotoOrgRoiPage(page: Page): Promise<void> {
   await gotoRoiRoute(page, ORG_ROI_URL, 'org-roi-page');
 }
 
-/**
- * The project detail route. It is a child of `/company/roi`, so it is matched by the same LF-staff-only
- * guard; any other e2e user is redirected away and the case is skipped.
- */
+/** The project detail route, a child of `/company/roi` and reached under the same company read access. */
 export async function gotoOrgRoiProjectDetail(page: Page, slug: string): Promise<void> {
   await gotoRoiRoute(page, orgRoiProjectDetailUrl(slug), 'org-roi-project-detail-page');
 }
@@ -454,14 +437,12 @@ async function gotoRoiRoute(page: Page, url: string, testId: string): Promise<vo
   await seedSelectedOrgCookie(page);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   skipWhenAuthMissing(page);
-  await skipUnlessLfStaff(page);
-  await page.reload({ waitUntil: 'domcontentloaded' });
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   skipWhenAuthMissing(page);
   await expect(page).not.toHaveURL(/auth0\.com/);
 
-  // The guard redirects asynchronously, so arriving at the URL is not the same as staying on it —
-  // asserting immediately would pass against a page that is about to leave.
+  // A lens redirect (no company selected, no read access) lands asynchronously, so arriving at the URL
+  // is not the same as staying on it — asserting immediately would pass against a page about to leave.
   await expect(page).toHaveURL(/\/company\/roi/, { timeout: 15_000 });
   await expect(page.getByTestId(testId)).toBeVisible({ timeout: 15_000 });
 }

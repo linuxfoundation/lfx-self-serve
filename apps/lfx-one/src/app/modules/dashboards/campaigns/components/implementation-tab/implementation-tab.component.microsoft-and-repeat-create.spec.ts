@@ -112,6 +112,8 @@ describe('ImplementationTabComponent microsoft flight dates', () => {
 
       expect(query('implementation-microsoft-no-flight')?.textContent).toContain('Microsoft campaigns are created paused and ignore the flight dates above');
       expect(query('implementation-microsoft-flight')).toBeNull();
+      // MS6: with no schedule the daily budget has no end date, so no flight total.
+      expect(query('implementation-microsoft-budget-flight')?.textContent).toContain('with no end date');
     });
 
     it('sends no flight dates on microsoftConfig, so the create is unchanged', async () => {
@@ -133,6 +135,8 @@ describe('ImplementationTabComponent microsoft flight dates', () => {
 
       expect(query('implementation-microsoft-no-flight')).toBeNull();
       expect(query('implementation-microsoft-flight')?.textContent).toContain('The flight dates above are applied to the Microsoft ad group.');
+      // MS6: the daily budget over the 30-day flight, start and end days both counted.
+      expect(query('implementation-microsoft-budget-flight')?.textContent?.trim()).toBe('About 500 a day, 15,000 over 30 days.');
     });
 
     it('sends the form flight dates on microsoftConfig exactly as metaConfig carries them', STATE_ONLY, async () => {
@@ -146,6 +150,38 @@ describe('ImplementationTabComponent microsoft flight dates', () => {
       expect(request['microsoftConfig']['endDate']).toBe(request['metaConfig']['endDate']);
     });
 
+    // The rule is table-tested in campaign-microsoft-create-gate.utils.spec.ts; this pins the wiring: read state in,
+    // notice, Retry and reason out, then the dates on the request once it answers yes (#7003).
+    it('holds Create with a notice until the capability read answers, then sends the dates', async () => {
+      fixture = await mount(null);
+      const reason = (): string | null => component()['createBlockedReason']();
+      const settle = (inputs: Record<string, unknown>): void => {
+        for (const [name, value] of Object.entries(inputs)) fixture.componentRef.setInput(name, value);
+        fixture.detectChanges();
+      };
+      settle({
+        briefPersistence: { status: 'saved', briefId: '6f9619ff-8b86-d011-b42d-00c04fc964ff', message: null, approved: true },
+        createCapabilityRead: 'pending',
+      });
+      expect(query('implementation-microsoft-create-capability-pending')).not.toBeNull();
+      expect(query('implementation-microsoft-no-flight')).toBeNull();
+      expect(query('implementation-microsoft-budget-flight')).toBeNull();
+      expect(reason()).toBe('Microsoft Ads: resolve the flight dates notice.');
+
+      settle({ createCapabilityRead: 'failed' });
+      const retried = vi.fn();
+      component()['retryCreateCapabilities'].subscribe(retried);
+      query('implementation-microsoft-create-capability-retry')?.querySelector('button')?.click();
+      expect(retried).toHaveBeenCalledTimes(1);
+
+      settle({ microsoftScheduleEnabled: true, createCapabilityRead: 'ready' });
+      expect(query('implementation-microsoft-create-capability-failed')).toBeNull();
+      expect(query('implementation-microsoft-flight')).not.toBeNull();
+      const request = await submitted();
+      expect(request['microsoftConfig']['startDate']).toBe('2026-09-01');
+      expect(request['microsoftConfig']['endDate']).toBe('2026-09-30');
+    });
+
     it('stops sending them, and restores the warning, when the capability is withdrawn', async () => {
       fixture = await mount(true);
       fixture.componentRef.setInput('microsoftScheduleEnabled', null);
@@ -157,6 +193,66 @@ describe('ImplementationTabComponent microsoft flight dates', () => {
       expect(Object.keys(request['microsoftConfig'])).not.toContain('startDate');
       expect(Object.keys(request['microsoftConfig'])).not.toContain('endDate');
     });
+  });
+
+  // The seed and the refusal are table-tested in campaign-create-negative-keywords.utils.spec.ts; this pins the wiring
+  // (#7011): the brief's suggestions seed the editor held to the I16 rule, an operator edit wins, and the reviewed list
+  // reaches `microsoftConfig.negativeKeywords` only on an explicit yes.
+  it.each([
+    [true, [{ text: 'free tickets', matchType: 'Phrase' }]],
+    [null, undefined],
+  ])('sends the reviewed negatives on microsoftConfig when the capability is %s', STATE_ONLY, async (enabled, sent) => {
+    const f = TestBed.createComponent(tabComponentUnderTest());
+    f.componentRef.setInput('microsoftScheduleEnabled', false);
+    f.componentRef.setInput('microsoftNegativeKeywordsEnabled', enabled);
+    f.componentRef.setInput('briefData', { ...brief(), negativeKeywords: ['kubecon 2025', 'tech conferences', 'free tickets', 'cheap hotels'] });
+    f.detectChanges();
+    await f.whenStable();
+    const c = component(f);
+    expect(c['microsoftNegativeKeywordsText']()).toBe('free tickets\ncheap hotels');
+    c['selectedPlatforms'].set(['meta-ads', 'microsoft-ads']);
+    c['campaignForm'].controls['eventName'].setValue('KubeCon EU 2026');
+    c['campaignForm'].controls['registrationUrl'].setValue('https://example.com/kubecon');
+    c['campaignForm'].controls['startDate'].setValue('2026-09-01');
+    c['campaignForm'].controls['endDate'].setValue('2026-09-30');
+    c['addMicrosoftKeyword']('service mesh');
+    c['onMicrosoftNegativeKeywordsTextChange']('free tickets');
+    c['onMicrosoftNegativeKeywordMatchTypeChange']('Phrase');
+
+    const request = await submitted(f);
+
+    expect(request['microsoftConfig']['negativeKeywords']).toEqual(sent);
+  });
+
+  it('restores only a Microsoft match type from a draft, and holds Create on a refused line', STATE_ONLY, async () => {
+    const open = async (draft: CampaignImplementationDraft | null): Promise<ComponentFixture<ImplementationTabComponent>> => {
+      const f = TestBed.createComponent(tabComponentUnderTest());
+      if (draft) f.componentRef.setInput('draft', draft);
+      f.componentRef.setInput('microsoftScheduleEnabled', false);
+      f.componentRef.setInput('microsoftNegativeKeywordsEnabled', true);
+      f.componentRef.setInput('briefData', brief());
+      f.detectChanges();
+      await f.whenStable();
+      return f;
+    };
+    // A real draft from an edit, then saved with a match type Microsoft does not take.
+    const first = await open(null);
+    let saved: CampaignImplementationDraft | null = null;
+    first.componentInstance.draftChange.subscribe((d: CampaignImplementationDraft) => (saved = d));
+    component(first)['onMicrosoftNegativeKeywordsTextChange']('free tickets');
+    expect(saved).not.toBeNull();
+    const f = await open({ ...(saved as unknown as CampaignImplementationDraft), microsoftNegativeKeywordMatchType: 'Broad' });
+    const c = component(f);
+    expect(c['microsoftNegativeKeywordsText']()).toBe('free tickets');
+    expect(c['microsoftNegativeKeywordMatchType']()).toBe('Exact');
+
+    c['selectedPlatforms'].set(['microsoft-ads']);
+    c['campaignForm'].controls['eventName'].setValue('KubeCon EU 2026');
+    c['campaignForm'].controls['registrationUrl'].setValue('https://example.com/kubecon');
+    c['addMicrosoftKeyword']('service mesh');
+    c['onMicrosoftNegativeKeywordsTextChange']('free tickets!');
+
+    expect(c['createBlockedReason']()).toBe('Microsoft Ads: fix the negative keywords.');
   });
 });
 
@@ -209,6 +305,8 @@ describe('ImplementationTabComponent microsoft image extension', () => {
     f.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (captured = d));
     if (draft) f.componentRef.setInput('draft', draft);
     f.componentRef.setInput('microsoftAssetUploadEnabled', upload);
+    // Answered, so the flight-dates notice (#7003) does not hold Create ahead of the image rules under test.
+    f.componentRef.setInput('microsoftScheduleEnabled', false);
     f.componentRef.setInput('briefPersistence', { status: 'saved', briefId: BRIEF_ID, message: null, approved: true });
     f.componentRef.setInput('briefData', brief());
     at(f).selectedPlatforms.set(['microsoft-ads']);
@@ -738,7 +836,7 @@ describe('ImplementationTabComponent already created for this event', () => {
     setList([doc('g1', 'google-ads', 'active', 1), doc('gone', 'reddit-ads', 'deleted', 1), doc('claim', 'meta-ads', 'pending', 1)]);
 
     const notice = q('implementation-create-another-notice')?.textContent ?? '';
-    expect(notice).toContain('Creating the same campaign again on Google Ads returns the one already created there');
+    expect(notice).toContain('Create Another on Google Ads would return the campaign listed for it instead of making a second one');
     expect(notice, 'a deleted campaign was counted as one campaign-service returns').not.toContain('Reddit');
     expect(notice, 'a pending claim was counted as one campaign-service returns').not.toContain('Meta');
 
@@ -990,6 +1088,34 @@ describe('ImplementationTabComponent create another campaign', () => {
     c().submit();
     const existing = (dialogOpen.mock.calls[0] as unknown as [unknown, { data: { existing: { slot: string; labels: unknown }[] } }])[1].data.existing;
     expect(existing.find((row) => row.slot === '2')?.labels).toEqual({ channel: 'Search', stage: 'Mid funnel', tactic: 'Keyword', created: '—' });
+  });
+
+  it('describes a LinkedIn campaign found by name from what LinkedIn reported, not from the new record', STATE_ONLY, () => {
+    fixture.componentRef.setInput('briefCampaigns', [
+      {
+        ...doc('l1', 1),
+        platform: 'linkedin-ads',
+        platform_campaign_id: '777',
+        created_at: '2026-12-09T10:00:00Z',
+        budget_amount: 500,
+        budget_type: 'lifetime',
+      },
+    ]);
+    c().step.set('results');
+    c().platformResults.set([
+      {
+        platform: 'linkedin-ads',
+        ok: true,
+        campaignId: '777',
+        reused: true,
+        reusedCampaign: { status: 'paused', budgetAmount: 2500, budgetType: 'lifetime', createdAt: '2026-03-02T09:15:00Z' },
+      },
+    ]);
+
+    const rows = (fixture.componentInstance as unknown as { platformOutcomes(): { reusedNote: string }[] }).platformOutcomes();
+    // Wiring only (the wording is `campaignReusedCampaignNote`'s): LinkedIn's budget and date reach the note, the record's do not.
+    expect(rows[0].reusedNote).toContain('2,500');
+    expect(rows[0].reusedNote).not.toContain('9 Dec 2026');
   });
 
   it('heads a reused row beside a proven pre-create failure as both, not as unconfirmed', STATE_ONLY, () => {

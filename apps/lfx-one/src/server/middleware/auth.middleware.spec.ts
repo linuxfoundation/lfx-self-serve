@@ -6,6 +6,7 @@
 // so load it before importing the module under test.
 import '@angular/compiler';
 
+import { LOGGED_URL_MAX_LENGTH } from '@lfx-one/shared/constants';
 import type { NextFunction, Request, Response } from 'express';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -469,5 +470,49 @@ describe('authMiddleware route classification', () => {
     await middleware(req, res, next);
 
     expect(res.oidc.login).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('authMiddleware logout after a failed token refresh', () => {
+  // No default route is both SSR and token-required, so the logout path needs a route table that has one.
+  const middleware = createAuthMiddleware({
+    routes: [{ pattern: '/', type: 'ssr', auth: 'required', tokenRequired: true }],
+    defaultAuth: 'required',
+    defaultType: 'ssr',
+  });
+
+  function buildExpiredSessionReq(originalUrl: string): Request {
+    const req = buildReq({ path: '/foundation/overview', originalUrl, authenticated: true });
+    (req.oidc as unknown as Record<string, unknown>)['accessToken'] = {
+      isExpired: () => true,
+      refresh: () => Promise.reject(new Error('refresh failed')),
+    };
+    return req;
+  }
+
+  function loggedOriginalUrl(req: Request): string {
+    const call = vi.mocked(req.log.debug).mock.calls.find(([, message]) => String(message).endsWith('Executing logout due to token refresh failure'));
+    return (call?.[0] as { data: { originalUrl: string } }).data.originalUrl;
+  }
+
+  it('logs the redacted original url and logs the user out', async () => {
+    const req = buildExpiredSessionReq('/meetings/abc?password=secret-value');
+    const res = buildRes();
+
+    await middleware(req, res, vi.fn() as unknown as NextFunction);
+
+    expect(res.oidc.logout).toHaveBeenCalledWith({ returnTo: '/' });
+    expect(loggedOriginalUrl(req)).not.toContain('secret-value');
+  });
+
+  it('cuts a long original url at the logged url limit after redaction', async () => {
+    const req = buildExpiredSessionReq(`/meetings/abc?password=secret-value&pad=${'a'.repeat(LOGGED_URL_MAX_LENGTH * 2)}`);
+    const res = buildRes();
+
+    await middleware(req, res, vi.fn() as unknown as NextFunction);
+
+    const logged = loggedOriginalUrl(req);
+    expect(logged).toHaveLength(LOGGED_URL_MAX_LENGTH);
+    expect(logged).not.toContain('secret-value');
   });
 });

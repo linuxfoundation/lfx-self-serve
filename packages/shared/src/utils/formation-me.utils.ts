@@ -6,6 +6,7 @@ import {
   FORMATION_ITEM_QUERY_PARAM,
   FORMATION_ITEM_STATUS_LABELS,
   FORMATION_ITEM_STATUS_SEVERITY,
+  MY_FORMATIONS_COPY,
 } from '../constants/formation.constants';
 import { PENDING_ACTION_BUTTON_ICON, PENDING_ACTION_SEVERITY } from '../constants/pending-action.constants';
 import type { FormationPendingActionView, PendingActionItem } from '../interfaces/components.interface';
@@ -181,5 +182,7 @@ export function decorateMyFormation(formation: MyFormationSummary): DecoratedMyF
     announcementLabel: formatFormationAnnouncementLabel(formation.announcement_date),
     stageLabel: stageDisplay.label,
     stageSeverity: stageDisplay.severity,
+    openAriaLabel: MY_FORMATIONS_COPY.openFormationAriaLabel(formation.project_name),
+    progressAriaLabel: MY_FORMATIONS_COPY.progressAriaLabel(formation.project_name, formation.items_done, formation.items_total),
   };
 }

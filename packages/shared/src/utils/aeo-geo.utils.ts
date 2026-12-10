@@ -32,6 +32,7 @@ import { extractMktgEnvelopeCandidates } from './mktg-envelope.utils';
 import { mktgAnswerProblem } from './mktg-run-answers.utils';
 import { MKTG_NONE_ALLOWED_QUESTION_IDS } from '../constants/mktg-run.constants';
 import type { MktgRunQuestion } from '../interfaces/mktg-run.interface';
+import { utf8ByteLength } from './string.utils';
 
 /** Intake rejects literal addresses and private namespaces; RFC 2606 test names remain supported. */
 export function isPublicAeoGeoHost(host: string): boolean {
@@ -240,7 +241,7 @@ export function isAeoGeoEnvelope(value: unknown): value is AeoGeoEnvelope {
     !sha(value['content_sha256']) ||
     typeof markdown !== 'string' ||
     markdown.length < 500 ||
-    new TextEncoder().encode(markdown).length > AEO_GEO_MAX_DOCUMENT_BYTES ||
+    utf8ByteLength(markdown) > AEO_GEO_MAX_DOCUMENT_BYTES ||
     typeof value['verdict'] !== 'string' ||
     !value['verdict'].length
   ) {

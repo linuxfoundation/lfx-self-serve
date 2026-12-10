@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 import { ChangeDetectionStrategy, Component, computed, inject, input, Signal, signal } from '@angular/core';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { EventsService } from '@app/shared/services/events.service';
 import { AutocompleteComponent } from '@components/autocomplete/autocomplete.component';
 import { OrgSearchResult } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/autocomplete';
-import { catchError, debounceTime, map, of, switchMap } from 'rxjs';
+import { catchError, debounceTime, map, of, startWith, switchMap } from 'rxjs';
 
 @Component({
   selector: 'lfx-org-search-field',
@@ -42,6 +42,17 @@ export class OrgSearchFieldComponent {
     );
   });
 
+  public constructor() {
+    // The parent can hold a company this field never picked (a travel fund application reopened after
+    // connecting GitHub). Show it, or the field reads empty and leaving it would clear the parent's answer.
+    toObservable(this.form)
+      .pipe(
+        switchMap((form) => form.valueChanges.pipe(startWith(null))),
+        takeUntilDestroyed()
+      )
+      .subscribe(() => this.showParentCompany());
+  }
+
   public onOrgSearch(event: AutoCompleteCompleteEvent): void {
     this.orgSearchQuery.set(event.query.trim());
   }
@@ -61,6 +72,20 @@ export class OrgSearchFieldComponent {
     if (!orgValue) {
       this.form().patchValue({ company: '', organizationID: '' });
       this.form().get('company')?.markAsTouched();
+    }
+  }
+
+  /**
+   * Mirrors the parent's company into the picker until the applicant first edits the picker: after that the
+   * picker is theirs, so neither a search they're typing nor a company they've just cleared is overwritten.
+   */
+  private showParentCompany(): void {
+    const parent = this.form();
+    const id = parent.get('organizationID')?.value as string | undefined;
+    const name = parent.get('company')?.value as string | undefined;
+    const picker = this.orgForm.controls.company;
+    if (id && name && !picker.value && picker.pristine) {
+      picker.setValue({ id, name }, { emitEvent: false });
     }
   }
 

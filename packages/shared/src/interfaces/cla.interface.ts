@@ -1493,3 +1493,31 @@ export interface AccountSignDialogStep<C = unknown, R = unknown> {
   config: C;
   ref: R;
 }
+
+export interface ProjectClaGroupProject {
+  projectSfid: string;
+  projectName: string;
+  repositoriesCount: number;
+}
+
+export interface ProjectClaGroup {
+  claGroupId: string;
+  claGroupName: string;
+  claGroupDescription: string;
+  foundationLevelCla: boolean;
+  foundationSfid: string;
+  foundationName: string;
+  iclaEnabled: boolean;
+  cclaEnabled: boolean;
+  cclaRequiresIcla: boolean;
+  templateId: string;
+  repositoriesCount: number;
+  totalSignatures: number;
+  setupCompletionPct: number;
+  projects: ProjectClaGroupProject[];
+}
+
+export interface ProjectClaGroupList {
+  projectUid: string;
+  claGroups: ProjectClaGroup[];
+}

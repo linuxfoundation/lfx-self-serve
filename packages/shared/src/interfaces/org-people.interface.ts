@@ -6,7 +6,7 @@ import type { OrgAccessBadgeState } from './org-lens-access.interface';
 import type { OrgLensTimeRange } from './org-lens-time-range.interface';
 import type { OrgLensRowOrganization } from './org-memberships.interface';
 import type { OrgKeyContactRole, OrgKeyContactRolePillVm } from './org-people-key-contacts.interface';
-import type { OrgLensRollUpCoverage } from './org-selector.interface';
+import type { OrgLensRollUpCoverage, OrgRollUpSetOrg } from './org-selector.interface';
 
 /** Tab identifier for the Org People page tab strip. */
 export type PeopleTabId = 'all' | 'board' | 'committee' | 'contacts' | 'contributors' | 'events' | 'training' | 'access';
@@ -89,7 +89,7 @@ export type OrgAllEmployeeVotingStatus = 'Voting' | 'Non-voting' | 'Observer';
 export type OrgAllEmployeeTrainingStatus = 'Certified' | 'Enrolled';
 
 /** Sortable column on the All Employees table. */
-export type OrgAllEmployeeSortColumn = 'name' | 'seats' | 'keyContact' | 'commits' | 'events' | 'courses' | 'access';
+export type OrgAllEmployeeSortColumn = 'name' | 'company' | 'seats' | 'keyContact' | 'commits' | 'events' | 'courses' | 'access';
 
 /** Sort direction — `1` ascending, `-1` descending. */
 export type OrgAllEmployeeSortDirection = 1 | -1;
@@ -185,6 +185,7 @@ export interface OrgAllEmployeeRow {
    * listed only under the filter's `all`.
    */
   companyEmailStatus?: OrgAllEmployeeCompanyEmailStatus;
+  organization?: OrgLensRowOrganization;
 }
 
 /** A row's company-email status (see {@link OrgAllEmployeeRow.companyEmailStatus}). */
@@ -208,11 +209,19 @@ export interface OrgAllEmployeeKeyContactOption {
   value: OrgAllEmployeeKeyContactFilter;
 }
 
+export interface OrgAllEmployeeRosterView {
+  showCurrent: boolean;
+  showFormer: boolean;
+  showUnclassified: boolean;
+}
+
 /** Pre-decorated All Employees row — wire shape plus per-row derivatives baked once so the template stays method-free. */
 export interface OrgAllEmployeeRowVm extends OrgAllEmployeeRow {
+  rowKey: string;
+  detailKey: string;
   initials: string;
   avatarColorClass: string;
-  /** Composite `personKey::avatarUrl` token used to track a broken avatar by URL, so a later refetch with a new URL can render again. Empty string when the row has no `avatarUrl`. */
+  /** Composite `rowKey::avatarUrl` token used to track a broken avatar by URL, so a later refetch with a new URL can render again. Empty string when the row has no `avatarUrl`. */
   avatarKey: string;
   /** Org Lens access for the current org, or `null` when the employee has no access record. Drives the access cell badge. */
   access: OrgAccessBadgeState | null;
@@ -222,6 +231,7 @@ export interface OrgAllEmployeeRowVm extends OrgAllEmployeeRow {
   keyContactRolePills: OrgKeyContactRolePillVm[];
   /** Tooltip text listing every key-contact role, shown on the multi-role count chip. Empty when fewer than two roles. */
   keyContactRolesTooltip: string;
+  nameTooltip: string;
   /** Precomputed `<tr>` class list — keeps the template free of conditional class bindings on every cell. */
   rowClass: string;
   /**
@@ -263,6 +273,38 @@ export interface OrgAllEmployeesResponse {
    * Absent when there are none.
    */
   unclassifiedUsernames?: string[];
+  unclassifiedUsernamesByAccount?: Record<string, string[]>;
+  organizations?: OrgLensRowOrganization[];
+  rollUp?: OrgLensRollUpCoverage;
+}
+
+export interface OrgPeopleFamilyScope {
+  readonly rollUpKey: string;
+  readonly members: readonly OrgRollUpSetOrg[];
+  readonly organizations: readonly OrgRollUpSetOrg[];
+  readonly coverage: OrgLensRollUpCoverage;
+}
+
+export interface OrgPeopleFamilyRosterQuery {
+  readonly range: OrgLensTimeRange | null;
+  readonly filters: OrgCommitFilters;
+  readonly teamMembers: OrgTeamMembersFilter;
+  readonly orgScope: OrgScopeFilter;
+}
+
+export interface OrgPeopleFamilyFormerQuery extends OrgPeopleFamilyRosterQuery {
+  readonly range: OrgLensTimeRange;
+}
+
+export interface OrgPeopleLiveDirectoryRead {
+  response: OrgAllEmployeesResponse;
+  complete: boolean;
+}
+
+export interface OrgPeopleCompanyEmailResolution {
+  response: OrgAllEmployeesResponse;
+  uncoveredUsernames: number;
+  uncoveredKeyContacts: number;
 }
 
 // Detail (chevron expand) ----------------------------------------------------

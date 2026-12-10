@@ -464,14 +464,68 @@ describe('OrgMembershipsComponent', () => {
       expect(getActiveMemberships).toHaveBeenLastCalledWith('family-001000000000009AAA', expect.objectContaining({ company: undefined }));
     });
 
-    it('links each row to its own organization’s membership page, leaving the roll-up', async () => {
+    it('links each row’s foundation to its own company’s membership page, leaving the roll-up', async () => {
       const { fixture } = await render([], DEFAULT_PROJECTS, { rollUp: { response: rollUpResponse() } });
       await settleActiveFetch(fixture);
 
-      const hrefs = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="memberships-active-row-link-cncf"]') as NodeListOf<HTMLAnchorElement>).map(
-        (a) => (a as HTMLAnchorElement).getAttribute('href')
-      );
-      expect(hrefs).toEqual([`/company/${PARENT_ORG.accountId}/memberships/cncf`, `/company/${SUBSIDIARY_ORG.accountId}/memberships/cncf`]);
+      const links = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="memberships-active-row-link-cncf"]') as NodeListOf<HTMLAnchorElement>);
+      expect(links.map((a) => a.getAttribute('href'))).toEqual([
+        `/company/${PARENT_ORG.accountId}/memberships/cncf`,
+        `/company/${SUBSIDIARY_ORG.accountId}/memberships/cncf`,
+      ]);
+      expect(links.map((a) => a.closest('td')?.getAttribute('data-testid'))).toEqual([
+        `memberships-active-foundation-cncf-${PARENT_ORG.accountId}`,
+        `memberships-active-foundation-cncf-${SUBSIDIARY_ORG.accountId}`,
+      ]);
+      expect(links[1].getAttribute('aria-label')).toBe('Cloud Native Computing Foundation (CNCF) membership of Subsidiary Co');
+    });
+
+    it('says when the family is incomplete or leaves out companies the caller cannot read', async () => {
+      const response: OrgActiveMembershipsResponse = { ...rollUpResponse(), rollUp: { complete: false, excludedCount: 1 } };
+      const { fixture } = await render([], DEFAULT_PROJECTS, { rollUp: { response } });
+      await settleActiveFetch(fixture);
+
+      const notice = fixture.nativeElement.querySelector('[data-testid="memberships-roll-up-notice"]') as HTMLElement | null;
+      expect(notice?.getAttribute('role')).toBe('status');
+      expect(Array.from(notice?.querySelectorAll('p') ?? []).map((p) => p.textContent?.trim())).toEqual([
+        'Some companies in this family are not included because you do not have access to them.',
+        "This family's companies could not all be loaded, so these figures may be incomplete.",
+      ]);
+    });
+
+    it('shows no coverage notice for a complete family', async () => {
+      const response: OrgActiveMembershipsResponse = { ...rollUpResponse(), rollUp: { complete: true, excludedCount: 0 } };
+      const { fixture } = await render([], DEFAULT_PROJECTS, { rollUp: { response } });
+      await settleActiveFetch(fixture);
+
+      expect(has(fixture, 'memberships-roll-up-notice')).toBe(false);
+    });
+
+    it('reads the coverage notice from the expired answer on the Expired tab', async () => {
+      const expired: OrgExpiredMembershipsResponse = {
+        accountId: ROLL_UP,
+        memberships: [],
+        organizations: [PARENT_ORG, SUBSIDIARY_ORG],
+        rollUp: { complete: false, excludedCount: 0 },
+      };
+      const { fixture } = await render([], DEFAULT_PROJECTS, { rollUp: { response: rollUpResponse(), expired } });
+      await settleActiveFetch(fixture);
+      expect(has(fixture, 'memberships-roll-up-notice')).toBe(false);
+
+      (fixture.nativeElement.querySelector('[data-testid="memberships-tab-expired"]') as HTMLButtonElement).click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('[data-testid="memberships-roll-up-notice"]')?.textContent).toContain('could not all be loaded');
+    });
+
+    it('shows each row’s company as plain text, not a link', async () => {
+      const { fixture } = await render([], DEFAULT_PROJECTS, { rollUp: { response: rollUpResponse() } });
+      await settleActiveFetch(fixture);
+
+      const cells = Array.from(fixture.nativeElement.querySelectorAll('td[data-testid^="memberships-active-company-"]') as NodeListOf<HTMLElement>);
+      expect(cells.map((cell) => cell.textContent?.trim())).toEqual(['Parent Co', 'Subsidiary Co']);
+      expect(cells.every((cell) => cell.querySelector('a') === null)).toBe(true);
     });
 
     it('opens the Org Projects panel for the row’s own organization', async () => {
@@ -585,6 +639,7 @@ describe('OrgMembershipsComponent', () => {
       await settleActiveFetch(fixture);
 
       expect(has(fixture, 'memberships-active-company-header')).toBe(false);
+      expect(has(fixture, 'memberships-roll-up-notice')).toBe(false);
       expect(has(fixture, 'memberships-company-filter')).toBe(false);
       expect(fixture.nativeElement.querySelector('[data-testid^="memberships-active-foundation-"]')).toBeNull();
       expect(has(fixture, 'memberships-tab-discover')).toBe(true);

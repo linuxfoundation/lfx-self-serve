@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 
 import { CommitteeMemberVisibility } from '../enums/committee.enum';
 import { CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
-import type { Committee, CommitteeMember, CreateCommitteeMemberRequest, GroupsEngagementStats } from '../interfaces';
+import type { Committee, CommitteeInvite, CommitteeMember, CommitteeTableRow, CreateCommitteeMemberRequest, GroupsEngagementStats } from '../interfaces';
 import { FOUNDATION_LEVEL_GROUP_FALLBACK_LABEL, SSO_GROUP_NAME_PENDING_LABEL } from '../constants/committees.constants';
 import { CommitteeMemberRole } from '../enums/committee-member.enum';
 import {
@@ -29,6 +29,7 @@ import {
   committeeRouteIdMatches,
   countVotingReps,
   getCommitteeMailingListLink,
+  getCommitteeMemberPermissionLabel,
   getEditableCommitteeCategories,
   getGroupChannels,
   getGroupCommands,
@@ -36,6 +37,7 @@ import {
   getGroupEditLink,
   getGroupRoleLabel,
   getMissingCommitteeMemberRequirements,
+  getSelectableMeetingCommittees,
   getMissingStagedMemberDetails,
   getSelectableCommitteeCategories,
   groupCommitteesByFoundation,
@@ -45,6 +47,7 @@ import {
   resolveSsoGroupNameDisplay,
   resolveTypeDisplay,
   selfMemberNeedsDetails,
+  sortCommitteeTableRows,
 } from './committee.utils';
 
 /** Minimal committee builder — only the fields the resolver reads. */
@@ -959,5 +962,134 @@ describe('getGroupCreatedToast', () => {
     [2, false, 2, 'warning', '“TSC” · the mailing list couldn’t be linked · 2 members couldn’t be added'],
   ])('describes %i staged, linked %s, %i failed', (total, linked, failed, variant, description) => {
     expect(getGroupCreatedToast('TSC', total, linked, failed)).toMatchObject({ variant, description });
+  });
+});
+
+describe('getSelectableMeetingCommittees', () => {
+  const MANAGEABLE = { uid: 'committee-manageable', writer: true };
+  const READ_ONLY = { uid: 'committee-read-only', writer: false };
+  const NO_FLAG = { uid: 'committee-no-flag' };
+
+  it.each([
+    ['keeps manageable groups only', [MANAGEABLE, READ_ONLY], [], [MANAGEABLE.uid]],
+    ['treats a missing writer flag as not manageable', [MANAGEABLE, NO_FLAG], [], [MANAGEABLE.uid]],
+    ['keeps a group the caller cannot manage when it is kept', [MANAGEABLE, READ_ONLY], [READ_ONLY.uid], [MANAGEABLE.uid, READ_ONLY.uid]],
+    ['keeps a kept group that has no writer flag', [NO_FLAG], [NO_FLAG.uid], [NO_FLAG.uid]],
+    ['ignores kept uids that are not in the options', [MANAGEABLE], ['committee-elsewhere'], [MANAGEABLE.uid]],
+    ['offers everything when every group is manageable', [MANAGEABLE], [], [MANAGEABLE.uid]],
+    ['offers nothing for an empty project', [], [READ_ONLY.uid], []],
+  ])('%s', (_name, options, kept, expected) => {
+    expect(getSelectableMeetingCommittees(options, kept).map((committee) => committee.uid)).toEqual(expected);
+  });
+
+  it('keeps the options order', () => {
+    const second = { uid: 'committee-second', writer: true };
+    expect(getSelectableMeetingCommittees([second, READ_ONLY, MANAGEABLE], [READ_ONLY.uid]).map((committee) => committee.uid)).toEqual([
+      second.uid,
+      READ_ONLY.uid,
+      MANAGEABLE.uid,
+    ]);
+  });
+});
+
+describe('getCommitteeMemberPermissionLabel', () => {
+  it.each([
+    ['manage', false, 'Manager'],
+    ['manage', true, 'Manager (inherited)'],
+    ['review', false, 'Reviewer'],
+    ['review', true, 'Reviewer (inherited)'],
+    ['member', false, 'Member'],
+    ['member', true, 'Member'],
+  ] as const)('labels %s (inherited: %s) as %s', (level, inherited, expected) => {
+    expect(getCommitteeMemberPermissionLabel(level, inherited)).toBe(expected);
+  });
+});
+
+describe('sortCommitteeTableRows', () => {
+  const memberRow = (overrides: Partial<CommitteeMember>): CommitteeTableRow => ({ rowType: 'member', data: member(overrides) });
+  const inviteRow = (overrides: Partial<CommitteeInvite>): CommitteeTableRow => ({
+    rowType: 'invite',
+    data: {
+      uid: 'invite-1',
+      committee_uid: 'cmte-1',
+      invitee_email: 'invitee@example.com',
+      status: 'pending',
+      created_at: '2024-01-01T00:00:00Z',
+      ...overrides,
+    },
+  });
+  const uids = (rows: CommitteeTableRow[]): string[] => rows.map((row) => row.data.uid);
+
+  const ada = memberRow({
+    uid: 'ada',
+    first_name: 'ada',
+    last_name: 'Example',
+    email: 'zed@example.com',
+    username: 'auth0|ada',
+    organization: { name: 'Example Org B' },
+    role: { name: CommitteeMemberRole.LEAD },
+    voting: { status: CommitteeMemberVotingStatus.VOTING_REP },
+  } as Partial<CommitteeMember>);
+  const ben = memberRow({
+    uid: 'ben',
+    first_name: 'Ben',
+    last_name: 'Sample',
+    email: 'amy@example.com',
+    username: 'auth0|ben',
+    organization: { name: 'example org a' },
+    role: { name: CommitteeMemberRole.CHAIR },
+    voting: { status: CommitteeMemberVotingStatus.OBSERVER },
+  } as Partial<CommitteeMember>);
+  const blank = memberRow({
+    uid: 'blank',
+    first_name: '',
+    last_name: '',
+    email: '',
+    username: 'auth0|blank',
+    organization: undefined,
+    role: { name: CommitteeMemberRole.NONE },
+    voting: { status: CommitteeMemberVotingStatus.NONE },
+  } as Partial<CommitteeMember>);
+  const rows = [blank, ada, ben];
+
+  it('returns the rows unchanged when no sort is picked', () => {
+    expect(sortCommitteeTableRows(rows, null, committee())).toBe(rows);
+  });
+
+  it.each([
+    ['name', ['ada', 'ben', 'blank'], ['ben', 'ada', 'blank']],
+    ['email', ['ben', 'ada', 'blank'], ['ada', 'ben', 'blank']],
+    ['organization', ['ben', 'ada', 'blank'], ['ada', 'ben', 'blank']],
+    ['role', ['ben', 'ada', 'blank'], ['ada', 'ben', 'blank']],
+    ['votingStatus', ['ben', 'ada', 'blank'], ['ada', 'ben', 'blank']],
+  ] as const)('sorts by %s case-insensitively, keeping empty values last in both directions', (field, asc, desc) => {
+    expect(uids(sortCommitteeTableRows(rows, { field, direction: 'asc' }, committee()))).toEqual(asc);
+    expect(uids(sortCommitteeTableRows(rows, { field, direction: 'desc' }, committee()))).toEqual(desc);
+  });
+
+  it('sorts by the permission label shown in the table', () => {
+    const group = committee({
+      writers: [{ username: 'auth0|ben', email: 'amy@example.com', name: 'Ben Sample' }],
+      inherited_auditors: [{ username: 'auth0|ada', email: 'zed@example.com', name: 'Ada Example' }],
+    } as Partial<Committee>);
+    expect(uids(sortCommitteeTableRows(rows, { field: 'permission', direction: 'asc' }, group))).toEqual(['ben', 'blank', 'ada']);
+    expect(uids(sortCommitteeTableRows(rows, { field: 'permission', direction: 'desc' }, group))).toEqual(['ada', 'blank', 'ben']);
+  });
+
+  it('keeps the incoming order for ties', () => {
+    const first = memberRow({ uid: 'first', organization: { name: 'Same Org' } } as Partial<CommitteeMember>);
+    const second = memberRow({ uid: 'second', organization: { name: 'same org' } } as Partial<CommitteeMember>);
+    expect(uids(sortCommitteeTableRows([first, second], { field: 'organization', direction: 'desc' }, committee()))).toEqual(['first', 'second']);
+  });
+
+  it('keeps pending invitations after members and sorts them within their group', () => {
+    const inviteB = inviteRow({ uid: 'invite-b', invitee_email: 'b@example.com', role: CommitteeMemberRole.CHAIR });
+    const inviteA = inviteRow({ uid: 'invite-a', invitee_email: 'A@example.com', role: CommitteeMemberRole.NONE });
+    const mixed = [inviteB, ada, inviteA, ben];
+
+    expect(uids(sortCommitteeTableRows(mixed, { field: 'email', direction: 'asc' }, committee()))).toEqual(['ben', 'ada', 'invite-a', 'invite-b']);
+    expect(uids(sortCommitteeTableRows(mixed, { field: 'email', direction: 'desc' }, committee()))).toEqual(['ada', 'ben', 'invite-b', 'invite-a']);
+    expect(uids(sortCommitteeTableRows(mixed, { field: 'role', direction: 'desc' }, committee()))).toEqual(['ada', 'ben', 'invite-b', 'invite-a']);
+    expect(uids(sortCommitteeTableRows(mixed, { field: 'name', direction: 'asc' }, committee()))).toEqual(['ada', 'ben', 'invite-b', 'invite-a']);
   });
 });

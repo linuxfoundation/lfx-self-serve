@@ -7,8 +7,13 @@ import { LINKEDIN_FILE_TYPES_LABEL } from '@lfx-one/shared/constants';
 const fetch = vi.hoisted(() => vi.fn());
 const warning = vi.hoisted(() => vi.fn());
 const debug = vi.hoisted(() => vi.fn());
+const username = vi.hoisted(() => vi.fn<() => string | null>(() => null));
 vi.mock('./logger.service', () => ({ logger: { warning, debug } }));
 vi.mock('../helpers/url-validation', () => ({ fetchSafeUrl: fetch }));
+vi.mock('../utils/auth-helper', () => ({ getEffectiveUsername: username }));
+import type { Request } from 'express';
+
+import { MktgDocumentReadGate } from '../helpers/mktg-document-read-gate.helper';
 import { LinkedinSourceService } from './linkedin-source.service';
 
 describe('LinkedIn source ingestion', () => {
@@ -101,6 +106,37 @@ describe('LinkedIn source ingestion', () => {
       content_file_base64: Buffer.from(html).toString('base64'),
     });
     expect(result.content_text).toBe(expected);
+  });
+  it("reads HTML sources in the caller's slot of the shared document read gate, and pasted text outside it", async () => {
+    const gate = MktgDocumentReadGate.marketing;
+    const withSlot = vi.spyOn(gate, 'withSlot');
+    const parse = vi.spyOn(gate, 'parse');
+    username.mockReturnValueOnce('writer-a');
+    const req = { ip: '203.0.113.9' } as Request;
+    const source = new LinkedinSourceService();
+
+    await source.ingest({ content_source: 'file', content_file_name: 'page.html', content_file_base64: Buffer.from('<p>File</p>').toString('base64') }, req);
+    fetch.mockResolvedValueOnce({ ok: true, contentType: 'text/html', html: '<p>Page</p>' });
+    await source.ingest({ content_source: 'url', content_url: 'https://public.example/page' }, req);
+    await source.ingest({ content_source: 'text', content_text: 'Pasted' }, req);
+    await source.ingest({ content_source: 'file', content_file_name: 'notes.txt', content_file_base64: Buffer.from('Plain').toString('base64') }, req);
+
+    expect(withSlot.mock.calls.map(([user]) => user)).toEqual(['writer-a', 'ip:203.0.113.9']);
+    expect(parse).toHaveBeenCalledTimes(2);
+    withSlot.mockRestore();
+    parse.mockRestore();
+  });
+  it('refuses an HTML source while the caller already has too many reads waiting', async () => {
+    const withSlot = vi.spyOn(MktgDocumentReadGate.marketing, 'withSlot').mockResolvedValueOnce(null);
+    await expect(
+      new LinkedinSourceService().ingest({
+        content_source: 'file',
+        content_file_name: 'page.html',
+        content_file_base64: Buffer.from('<p>File</p>').toString('base64'),
+      })
+    ).rejects.toMatchObject({ validationErrors: [{ message: 'LFX One is still reading your other sources. Try again in a moment.' }] });
+    expect(withSlot).toHaveBeenCalledWith('ip:unknown', expect.any(Function));
+    withSlot.mockRestore();
   });
   it('refuses binary, unsupported and oversize uploads', async () => {
     for (const answers of [

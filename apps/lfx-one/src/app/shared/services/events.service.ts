@@ -18,6 +18,7 @@ import {
   GetUpcomingCountriesResponse,
   MyEventOrganizationsResponse,
   MyEventsResponse,
+  MyPassResponse,
   OrgEventAttendeesDrawerResponse,
   OrgEventFoundationsResponse,
   OrgEventSpeakersResponse,
@@ -27,6 +28,7 @@ import {
   RequestType,
   TravelFundApplication,
   TravelFundApplicationResponse,
+  TravelFundOnlinePresence,
   TravelFundRequestsResponse,
   VisaRequestApplication,
   VisaRequestApplicationResponse,
@@ -43,6 +45,19 @@ export class EventsService {
   /** Foundation lens event workspace (#6720): one event's pacing, sponsorship and after-event numbers, read-only. */
   public getEventWorkspace(foundationSlug: string, eventId: string): Observable<EventWorkspace> {
     return this.http.get<EventWorkspace>(`/api/foundations/${encodeURIComponent(foundationSlug)}/events/${encodeURIComponent(eventId)}/workspace`);
+  }
+
+  /** The signed-in user's wallet pass for one event; 404 when the pass is not offered or they are not registered (#6561). */
+  public getMyPass(slug: string): Observable<MyPassResponse> {
+    return this.http.get<MyPassResponse>(`/api/events/${encodeURIComponent(slug)}/my-pass`);
+  }
+
+  /**
+   * Resolves a Google Wallet pass URL from `getMyPass` to the Save to Google Wallet link. The server creates the pass at Google on this call, so a Google
+   * outage is an HTTP error here, which the caller handles, rather than a navigation to an error page.
+   */
+  public getGoogleSaveUrl(passUrl: string): Observable<{ url: string }> {
+    return this.http.get<{ url: string }>(passUrl);
   }
 
   public getMyEvents(params: GetMyEventsParams = {}): Observable<MyEventsResponse> {
@@ -147,6 +162,11 @@ export class EventsService {
 
   public submitVisaRequestApplication(payload: VisaRequestApplication): Observable<VisaRequestApplicationResponse> {
     return this.http.post<VisaRequestApplicationResponse>('/api/events/visa-applications', payload);
+  }
+
+  /** The signed-in user's linked GitHub account and LinkedIn pre-fill for the travel fund About Me step. */
+  public getTravelFundOnlinePresence(): Observable<TravelFundOnlinePresence> {
+    return this.http.get<TravelFundOnlinePresence>('/api/events/travel-fund-online-presence');
   }
 
   public submitTravelFundApplication(payload: TravelFundApplication): Observable<TravelFundApplicationResponse> {

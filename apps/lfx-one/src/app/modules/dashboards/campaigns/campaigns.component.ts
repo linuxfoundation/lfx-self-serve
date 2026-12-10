@@ -48,6 +48,7 @@ import {
   HUBSPOT_APP_HOST_PATTERN,
 } from '@lfx-one/shared/constants';
 import type {
+  TwitterWebsiteConversionsState,
   AudienceBriefState,
   AudienceComposedList,
   AudienceComposeUnattachedEvent,
@@ -111,10 +112,13 @@ import {
   hasVisibleHtmlText,
   isSentEmailTemplate,
   namesEditionPlace,
+  carriesBriefExtensionEdits,
   normalizeSponsors,
+  sameGoogleStructuredSnippets,
   sanitizeDisplayText,
   stripDiacritics,
   stripResourceLoadingHtml,
+  twitterTypedTweet,
 } from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { CheckboxComponent } from '@components/checkbox/checkbox.component';
@@ -437,8 +441,10 @@ export class CampaignsComponent {
   private twitterCarryDiscarded = false;
 
   /**
-   * The extension lists of the brief last handed to Implementation, exactly as the GENERATOR
-   * produced them — before {@link briefWithCarriedExtensions} substituted anything into them.
+   * The extension lists the operator's current edits were typed over: at a Proceed, the incoming
+   * brief's lists exactly as Planning handed them over — before {@link briefWithCarriedExtensions}
+   * substituted anything into them; after Edit brief, the lists of the Implement brief it reopened,
+   * which may already hold a carried edit (`reopenImplementBrief`, #6745).
    *
    * This is the key the carry is decided on, and it exists because the event slug cannot answer
    * the question the carry actually asks. The invariant is: *the operator's extension edits may be
@@ -456,16 +462,19 @@ export class CampaignsComponent {
    * handed-over ones is what lets a SECOND refine carry: after the first carry the brief on screen
    * holds the operator's edits while Planning still holds the generator's originals, so a baseline
    * taken post-carry would never match again and the edits would be dropped on the next Proceed.
+   * Edit brief is the one exception, and for the same reason: Planning then opens on the carried
+   * lists and hands those back, so they become the baseline. A different saved brief (Open to edit,
+   * a re-read row) never does, since the edits were not typed over it.
    *
    * A re-generation that happens to produce byte-identical lists compares equal and carries. That
    * is the right outcome, not a hole: the edits were typed over exactly that text, so replaying
    * them loses nothing. Where the comparison is in any doubt it fails closed — no carry, and the
    * freshly generated lists are what the operator sees.
    *
-   * Not a signal: nothing reactive reads it. It is written at handover and cleared by
-   * {@link resetToPlanning}, alongside the draft whose validity it qualifies.
+   * Not a signal: nothing reactive reads it. It is written at handover and on Edit brief, and
+   * cleared by {@link resetToPlanning}, alongside the draft whose validity it qualifies.
    */
-  private generatorExtensions: Pick<CampaignBriefOutput, 'googleCallouts' | 'googleSitelinks'> | null = null;
+  private generatorExtensions: Pick<CampaignBriefOutput, 'googleCallouts' | 'googleSitelinks' | 'googleStructuredSnippets'> | null = null;
 
   /**
    * What each conflict means to the user. A map rather than nested ternaries, which the lint
@@ -1205,8 +1214,14 @@ export class CampaignsComponent {
   protected readonly briefCampaignsBiddingEnabled = signal<boolean | null>(null);
   /** Whether a Microsoft create carries the flight dates — `CampaignListResult.microsoftScheduleEnabled`, read and cleared like the capabilities above. */
   protected readonly briefCampaignsMicrosoftScheduleEnabled = signal<boolean | null>(null);
+  /** Whether a Microsoft create carries the reviewed negatives (#7011) — `CampaignListResult.microsoftNegativeKeywordsEnabled`, read and cleared like the schedule. */
+  protected readonly briefCampaignsMicrosoftNegativeKeywordsEnabled = signal<boolean | null>(null);
   /** Whether the create flow may offer X at all — `CampaignListResult.twitterCreateEnabled`, read and cleared like the capabilities above. */
   protected readonly briefCampaignsTwitterCreateEnabled = signal<boolean | null>(null);
+  /** Whether an X create carries its locations (#7015) — `CampaignListResult.twitterGeoTargetsEnabled`, read and cleared with `twitterCreateEnabled`. */
+  protected readonly briefCampaignsTwitterGeoTargetsEnabled = signal<boolean | null>(null);
+  /** Whether THIS caller can send X website conversions (#7021) — `CampaignListResult.twitterWebsiteConversions`, read and cleared with `twitterCreateEnabled`. */
+  protected readonly briefCampaignsTwitterWebsiteConversions = signal<TwitterWebsiteConversionsState | null>(null);
   /** Whether a Meta create carries the Instagram id and EU DSA disclosures — `CampaignListResult.metaInstagramDsaEnabled`, read and cleared like the capabilities above. */
   protected readonly briefCampaignsMetaInstagramDsaEnabled = signal<boolean | null>(null);
   /** Meta audience targeting (#5905) — `CampaignListResult.metaAudienceTargetingEnabled`, and whether THIS caller may pick custom audiences (`metaCustomAudiencesEnabled`), read and cleared like the capabilities above. */
@@ -3455,7 +3470,10 @@ export class CampaignsComponent {
         this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
         this.briefCampaignsBiddingEnabled.set(null);
         this.briefCampaignsMicrosoftScheduleEnabled.set(null);
+        this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(null);
         this.briefCampaignsTwitterCreateEnabled.set(null);
+        this.briefCampaignsTwitterGeoTargetsEnabled.set(null);
+        this.briefCampaignsTwitterWebsiteConversions.set(null);
         this.briefCampaignsMetaInstagramDsaEnabled.set(null);
         this.briefCampaignsMetaAudienceTargetingEnabled.set(null);
         this.briefCampaignsMetaCallToActionEnabled.set(null);
@@ -3893,7 +3911,7 @@ export class CampaignsComponent {
         brief,
         (status) => {
           if (status === 'none') {
-            this.openInPlanningEditor(brief);
+            this.reopenImplementBrief(brief);
             return;
           }
           this.editBriefError.set('The saved brief could not be opened here, so nothing was opened. Reload the page and open it from the Plan tab.');
@@ -3902,7 +3920,7 @@ export class CampaignsComponent {
       );
       return;
     }
-    this.openInPlanningEditor(brief);
+    this.reopenImplementBrief(brief);
   }
 
   /**
@@ -3992,10 +4010,7 @@ export class CampaignsComponent {
     // restore path included — a restored brief's lists are equally the ones the editor opens on,
     // and leaving a previous generation's baseline standing behind it would let edits typed over
     // the restored brief carry onto a later, unrelated generation.
-    this.generatorExtensions = {
-      googleCallouts: brief.googleCallouts ? [...brief.googleCallouts] : undefined,
-      googleSitelinks: brief.googleSitelinks?.map((sitelink) => ({ ...sitelink })),
-    };
+    this.generatorExtensions = this.extensionBaselineOf(brief);
     // The X fields survive a same-event proceed (see `carriedTwitterDraft`); read BEFORE the clear.
     this.carriedTwitterDraft.set(this.twitterCarryDiscarded ? null : this.twitterDraftToCarry(brief));
     this.twitterCarryDiscarded = false;
@@ -6572,7 +6587,10 @@ export class CampaignsComponent {
           this.briefCampaignsMicrosoftAssetUploadEnabled.set(result.microsoftAssetUploadEnabled);
           this.briefCampaignsBiddingEnabled.set(result.biddingEnabled);
           this.briefCampaignsMicrosoftScheduleEnabled.set(result.microsoftScheduleEnabled);
+          this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(result.microsoftNegativeKeywordsEnabled);
           this.briefCampaignsTwitterCreateEnabled.set(result.twitterCreateEnabled);
+          this.briefCampaignsTwitterGeoTargetsEnabled.set(result.twitterGeoTargetsEnabled);
+          this.briefCampaignsTwitterWebsiteConversions.set(result.twitterWebsiteConversions ?? null);
           this.briefCampaignsMetaInstagramDsaEnabled.set(result.metaInstagramDsaEnabled);
           this.briefCampaignsMetaAudienceTargetingEnabled.set(result.metaAudienceTargetingEnabled ?? null);
           this.briefCampaignsMetaCallToActionEnabled.set(result.metaCallToActionEnabled ?? null);
@@ -6651,7 +6669,10 @@ export class CampaignsComponent {
           this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
           this.briefCampaignsBiddingEnabled.set(null);
           this.briefCampaignsMicrosoftScheduleEnabled.set(null);
+          this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(null);
           this.briefCampaignsTwitterCreateEnabled.set(null);
+          this.briefCampaignsTwitterGeoTargetsEnabled.set(null);
+          this.briefCampaignsTwitterWebsiteConversions.set(null);
           this.briefCampaignsMetaInstagramDsaEnabled.set(null);
           this.briefCampaignsMetaAudienceTargetingEnabled.set(null);
           this.briefCampaignsMetaCallToActionEnabled.set(null);
@@ -6775,7 +6796,10 @@ export class CampaignsComponent {
       this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
       this.briefCampaignsBiddingEnabled.set(null);
       this.briefCampaignsMicrosoftScheduleEnabled.set(null);
+      this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(null);
       this.briefCampaignsTwitterCreateEnabled.set(null);
+      this.briefCampaignsTwitterGeoTargetsEnabled.set(null);
+      this.briefCampaignsTwitterWebsiteConversions.set(null);
       this.briefCampaignsMetaInstagramDsaEnabled.set(null);
       this.briefCampaignsMetaAudienceTargetingEnabled.set(null);
       this.briefCampaignsMetaCallToActionEnabled.set(null);
@@ -6869,7 +6893,10 @@ export class CampaignsComponent {
             this.briefCampaignsMicrosoftAssetUploadEnabled.set(result.microsoftAssetUploadEnabled);
             this.briefCampaignsBiddingEnabled.set(result.biddingEnabled);
             this.briefCampaignsMicrosoftScheduleEnabled.set(result.microsoftScheduleEnabled);
+            this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(result.microsoftNegativeKeywordsEnabled);
             this.briefCampaignsTwitterCreateEnabled.set(result.twitterCreateEnabled);
+            this.briefCampaignsTwitterGeoTargetsEnabled.set(result.twitterGeoTargetsEnabled);
+            this.briefCampaignsTwitterWebsiteConversions.set(result.twitterWebsiteConversions ?? null);
             this.briefCampaignsMetaInstagramDsaEnabled.set(result.metaInstagramDsaEnabled);
             this.briefCampaignsMetaAudienceTargetingEnabled.set(result.metaAudienceTargetingEnabled ?? null);
             this.briefCampaignsMetaCallToActionEnabled.set(result.metaCallToActionEnabled ?? null);
@@ -6946,7 +6973,10 @@ export class CampaignsComponent {
             this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
             this.briefCampaignsBiddingEnabled.set(null);
             this.briefCampaignsMicrosoftScheduleEnabled.set(null);
+            this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(null);
             this.briefCampaignsTwitterCreateEnabled.set(null);
+            this.briefCampaignsTwitterGeoTargetsEnabled.set(null);
+            this.briefCampaignsTwitterWebsiteConversions.set(null);
             this.briefCampaignsMetaInstagramDsaEnabled.set(null);
             this.briefCampaignsMetaAudienceTargetingEnabled.set(null);
             this.briefCampaignsMetaCallToActionEnabled.set(null);
@@ -7941,10 +7971,10 @@ export class CampaignsComponent {
   }
 
   /**
-   * The incoming brief with the operator's current callouts and sitelinks in place of the ones it
-   * was generated with — the narrow exception to the draft clear in {@link onProceedToImplementation}.
+   * The incoming brief with the operator's current callouts, sitelinks and structured snippets
+   * (#6737) in place of the ones it was generated with — the narrow exception to the draft clear in {@link onProceedToImplementation}.
    *
-   * Only these two fields are carried, and only when the incoming brief still holds the lists the
+   * Only these three fields are carried, and only when the incoming brief still holds the lists the
    * edits were typed over: every other field the draft holds IS reproduced by the brief that
    * replaces it, so carrying those would be the stale-edit bug the clear exists to prevent. Refine
    * for the same event hands back the same extension lists the operator has since edited, so
@@ -7957,8 +7987,9 @@ export class CampaignsComponent {
    * the slug cannot: New Brief re-arms Generate without leaving the event, and the Planning tab's
    * own template reaches `reset()` from both its Cancel and its New Brief controls. Without the
    * second guard a re-generated brief opened on the previous generation's extensions and
-   * `persistBrief` stored them. Each field is gated independently, so a brief that regenerates one
-   * list and preserves the other keeps the carry wherever it is still valid.
+   * `persistBrief` stored them. Each field is gated independently (the shared
+   * `carriesBriefExtensionEdits`), so a brief that regenerates one list and preserves another keeps
+   * the carry wherever it is still valid.
    *
    * It rides on the brief rather than on a surviving partial draft because
    * {@link CampaignImplementationDraft} declares most of its members REQUIRED, so an
@@ -7973,7 +8004,7 @@ export class CampaignsComponent {
    * An empty list is carried as `[]`, not dropped. On {@link CampaignBriefOutput} `[]` CLEARS the
    * editor while absent leaves it untouched, so `[]` is the only value that preserves "the operator
    * removed every entry" — and the polarity is safe to rely on here because this draft was built by
-   * `buildDraft` in this same session, which always emits both fields as arrays. (The opposite rule
+   * `buildDraft` in this same session, which always emits all three fields as arrays. (The opposite rule
    * on the draft itself — absent and empty agree — is about drafts persisted before the fields
    * existed, which this in-memory signal can never hold.)
    *
@@ -7997,20 +8028,25 @@ export class CampaignsComponent {
 
     const callouts = draft.googleCallouts;
     const sitelinks = draft.googleSitelinks;
-    const carryCallouts =
-      callouts !== undefined &&
-      this.sameCallouts(brief.googleCallouts, generated.googleCallouts) &&
-      !(brief.googleCallouts === undefined && callouts.length === 0);
-    const carrySitelinks =
-      sitelinks !== undefined &&
-      this.sameSitelinks(brief.googleSitelinks, generated.googleSitelinks) &&
-      !(brief.googleSitelinks === undefined && sitelinks.length === 0);
-    if (!carryCallouts && !carrySitelinks) return brief;
+    const snippets = draft.googleStructuredSnippets;
+    const carryCallouts = carriesBriefExtensionEdits(brief.googleCallouts, generated.googleCallouts, callouts, (a, b) => this.sameCallouts(a, b));
+    const carrySitelinks = carriesBriefExtensionEdits(brief.googleSitelinks, generated.googleSitelinks, sitelinks, (a, b) => this.sameSitelinks(a, b));
+    // Snippets (#6737) on the same rule. A brief often drafts none, and then absent matches absent: snippets the
+    // operator typed by hand carry onto a later brief that drafted none either, where before #6737 the clear dropped
+    // them — the rule callouts and sitelinks already followed for a brief without either list.
+    const carrySnippets = carriesBriefExtensionEdits(
+      brief.googleStructuredSnippets,
+      generated.googleStructuredSnippets,
+      snippets,
+      sameGoogleStructuredSnippets
+    );
+    if (!carryCallouts && !carrySitelinks && !carrySnippets) return brief;
 
     return {
       ...brief,
-      ...(carryCallouts ? { googleCallouts: [...callouts] } : {}),
-      ...(carrySitelinks ? { googleSitelinks: sitelinks.map((s) => ({ ...s })) } : {}),
+      ...(carryCallouts && callouts ? { googleCallouts: [...callouts] } : {}),
+      ...(carrySitelinks && sitelinks ? { googleSitelinks: sitelinks.map((s) => ({ ...s })) } : {}),
+      ...(carrySnippets && snippets ? { googleStructuredSnippets: snippets.map((s) => ({ ...s, values: [...s.values] })) } : {}),
     };
   }
 
@@ -8892,6 +8928,28 @@ export class CampaignsComponent {
       });
   }
 
+  /**
+   * Reopen the brief on the Implement tab in Planning's editor, with the extension baseline moved to its lists (#6745).
+   *
+   * Planning hands back the lists it opened on, and those are this brief's, which may already hold an earlier carried
+   * edit. Against the generator's baseline that earlier edit reads as a regeneration, so the next Proceed dropped the
+   * edits typed since. Only for Implement's own copy: a different saved brief (Open to edit, a re-read row) was never
+   * what the draft was typed over, so its lists must not become the baseline.
+   */
+  private reopenImplementBrief(brief: CampaignBriefOutput): void {
+    this.generatorExtensions = this.extensionBaselineOf(brief);
+    this.openInPlanningEditor(brief);
+  }
+
+  /** A copy of a brief's extension lists, the baseline {@link briefWithCarriedExtensions} compares against. */
+  private extensionBaselineOf(brief: CampaignBriefOutput): Pick<CampaignBriefOutput, 'googleCallouts' | 'googleSitelinks' | 'googleStructuredSnippets'> {
+    return {
+      googleCallouts: brief.googleCallouts ? [...brief.googleCallouts] : undefined,
+      googleSitelinks: brief.googleSitelinks?.map((sitelink) => ({ ...sitelink })),
+      googleStructuredSnippets: brief.googleStructuredSnippets?.map((snippet) => ({ ...snippet, values: [...snippet.values] })),
+    };
+  }
+
   /** Hand a brief to the paid planner's editor and show the Plan tab (#4983). */
   private openInPlanningEditor(brief: CampaignBriefOutput): void {
     this.planningOpenGeneration++;
@@ -9760,7 +9818,8 @@ export class CampaignsComponent {
     return {
       eventSlug: previous.eventSlug,
       twitterBudget: previous.twitterBudget,
-      twitterTweetText: previous.twitterTweetText,
+      // A typed tweet only (#7017): the replaced brief's generated seed must not cover the new brief's.
+      twitterTweetText: twitterTypedTweet(previous.twitterTweetText, this.briefOutput()?.structuredCopy),
       twitterImageAssetId: previous.twitterImageAssetId,
       twitterImageAssetName: previous.twitterImageAssetName,
       twitterImageAssetBriefId: previous.twitterImageAssetBriefId,
@@ -9768,6 +9827,11 @@ export class CampaignsComponent {
       twitterImageUploadPendingBriefId: previous.twitterImageUploadPendingBriefId,
       twitterImageUploadFailedMessage: previous.twitterImageUploadFailedMessage,
       twitterImageUploadFailedBriefId: previous.twitterImageUploadFailedBriefId,
+      // The X locations as edited (#7015), an empty list included: the brief would otherwise re-seed over them.
+      ...(previous.twitterGeoTargets === undefined ? {} : { twitterGeoTargets: [...previous.twitterGeoTargets] }),
+      // The X goal and whether its events seed still decides (#7021), so a refine neither drops a choice nor re-seeds over it.
+      ...(previous.twitterGoal === undefined ? {} : { twitterGoal: previous.twitterGoal }),
+      ...(previous.twitterEventGoalSeedPending === undefined ? {} : { twitterEventGoalSeedPending: previous.twitterEventGoalSeedPending }),
     };
   }
 }

@@ -345,6 +345,16 @@ export interface OrgLensProjectRow {
   DESCRIPTION: string | null;
 }
 
+/** The project columns of a Projects row, whatever company key the table carries (`ACCOUNT_ID` or `CDP_ID`). */
+export type OrgLensProjectRowColumns = Omit<OrgLensProjectRow, 'ACCOUNT_ID'>;
+
+/** The people of one project row, already resolved by the caller: real people for an account, placeholders otherwise. */
+export interface OrgLensProjectRowPeople {
+  maintainers: OrgLensProjectPerson[];
+  contributors: OrgLensProjectPerson[];
+  participants: OrgLensProjectPerson[];
+}
+
 export interface OrgLensProjectPersonRow {
   PROJECT_SLUG: string;
   PARTICIPANT_ID: string;

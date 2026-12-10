@@ -40,14 +40,14 @@ export class VoteController {
     });
 
     try {
-      const { data: votes, page_token, total_records } = await this.voteService.getVotes(req, req.query);
+      const { data: votes, page_token, total_records, sort_as_of } = await this.voteService.getVotes(req, req.query);
 
       logger.success(req, 'get_votes', startTime, {
         vote_count: votes.length,
         has_more_pages: !!page_token,
       });
 
-      res.json({ data: votes, page_token, ...(total_records !== undefined && { total_records }) });
+      res.json({ data: votes, page_token, ...(total_records !== undefined && { total_records }), ...(sort_as_of !== undefined && { sort_as_of }) });
     } catch (error) {
       next(error);
     }

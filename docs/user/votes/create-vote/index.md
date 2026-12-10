@@ -3,8 +3,8 @@ title: Create a Vote
 description: How to create a vote in LFX Self Serve with the three-step form, including the voting method, questions, comment questions, abstain, drafts, and cloning.
 audience: [maintainer, board-member, executive-director]
 product_area: Votes
-tags: [votes, create, questions, abstain, draft, governance, elections, condorcet, instant-runoff, ranked, majority, quorum]
-last_updated: 2026-11-30
+tags: [votes, create, questions, abstain, draft, governance, elections, condorcet, instant-runoff, meek-stv, seats, ranked, majority, quorum]
+last_updated: 2026-12-07
 intercom_collection: Votes
 ---
 
@@ -23,7 +23,7 @@ You can start from two places:
 - **Votes dashboard:** switch to your **Project** or **Foundation** lens, select **Votes** in the left navigation, then select **Create Vote** at the top of the page.
 - **A group's Votes tab:** open the group, select its **Votes** tab, and select **Create Vote**. The group is filled in and locked, and a note at the top says the vote will be created for that group.
 
-In both places, **Create Vote** opens a **Vote type** list. Select **Plurality vote**, **Majority vote**, **Instant Runoff** or **Condorcet IRV** to open the form with that method preselected. When a project or foundation has no votes yet, the **Create Vote** button in the empty Votes dashboard starts a plurality vote; you can change it in the form's **Voting Method** list.
+In both places, **Create Vote** opens a **Vote type** list. Select **Plurality vote**, **Majority vote**, **Instant Runoff**, **Condorcet IRV** or **Meek STV** to open the form with that method preselected. When a project or foundation has no votes yet, the **Create Vote** button in the empty Votes dashboard starts a plurality vote; you can change it in the form's **Voting Method** list.
 
 The form's **Previous**, **Cancel**, **Save as Draft**, and **Next** buttons stay at the top of the page. On the last step, **Next** becomes **Open Vote**.
 
@@ -37,6 +37,7 @@ The form's **Previous**, **Cancel**, **Save as Draft**, and **Next** buttons sta
 | **Eligible Participants**             | Required. Starts as **All Members of the Group**. Choose **Voting Reps Only**, **Voting Reps and Alternates**, or **All Members of the Group**.                                                                                                                                                                                                         |
 | **Voting Method**                     | Required. Preselected from your **Vote type** choice. See [Voting methods](#voting-methods).                                                                                                                                                                                                                                                            |
 | **Quorum**, **Winning Threshold**     | Majority votes only. They appear under **Voting Method** when you choose **Majority**. See [Majority rules](#majority-rules).                                                                                                                                                                                                                           |
+| **Seats to fill**                     | Meek STV votes only. It appears under **Voting Method** when you choose **Meek STV**. See [Seats to fill](#seats-to-fill).                                                                                                                                                                                                                              |
 | **Close Date**                        | Required. The day the vote closes, in the timezone you pick below. Starts seven days from today; if that falls on a Saturday or Sunday, it starts on the following Monday instead.                                                                                                                                                                      |
 | **Close Time**                        | Required. For example, `11:59 PM`.                                                                                                                                                                                                                                                                                                                      |
 | **Timezone**                          | Required. The close date and time must be in the future. A time that doesn't exist in that timezone because of a daylight saving change is rejected, so pick another time.                                                                                                                                                                              |
@@ -48,36 +49,48 @@ Select **Next** when the required fields are filled in.
 ### Voting methods
 
 - **Plurality** (the default): voters pick from the options, and the option with the most votes wins.
-- **Majority**: voters pick one option. An option wins only if it reaches the winning threshold, and the vote only counts if enough voters take part. See [Majority rules](#majority-rules).
+- **Majority**: voters pick one option. The leading option must reach the winning threshold to win, and you can require a minimum turnout (quorum). See [Majority rules](#majority-rules).
 - **Instant Runoff**: voters rank the options. The option with the fewest first choices is eliminated and its ballots move to each voter's next choice, round by round, until one option has a majority.
 - **Condorcet IRV**: voters rank the options; the winner beats every other option head-to-head, with instant-runoff elimination when no such winner exists.
+- **Meek STV**: voters rank the options to fill several seats. Each elected option keeps only the votes it needs, and the surplus moves to the voters' next choices until every seat is filled. See [Seats to fill](#seats-to-fill).
 
-You can select either ranked method in the **Vote type** list or the form's **Voting Method** list.
+You can select any ranked method in the **Vote type** list or the form's **Voting Method** list.
 
-A Condorcet IRV vote needs at least three eligible voters before it can open. If the group has fewer, a warning shows how many it has, and **Next** and **Open Vote** stay unavailable until you pick another group or widen **Eligible Participants**. You can still save a draft. If LFX can't check how many people are eligible, a note says so and you can continue. Instant Runoff has no minimum number of eligible voters. Existing Instant Runoff and Condorcet IRV votes, including drafts created in PCC, keep their method and can still be managed.
+A Condorcet IRV vote needs at least three eligible voters before it can open. If the group has fewer, a warning shows how many it has, and **Next** and **Open Vote** stay unavailable until you pick another group or widen **Eligible Participants**. You can still save a draft. If LFX can't check how many people are eligible, a note says so and you can continue. A Meek STV vote needs more eligible voters than seats; see [Seats to fill](#seats-to-fill). Instant Runoff has no minimum number of eligible voters. Existing Instant Runoff, Condorcet IRV and Meek STV votes, including drafts created in PCC, keep their method and can still be managed.
 
-New votes default to Plurality unless you choose another method. A direct creation link requesting Majority, Instant Runoff or Condorcet IRV also preselects it. After a vote is created, including when you edit a draft, its method can't be changed.
+New votes default to Plurality unless you choose another method. A direct creation link requesting Majority, Instant Runoff, Condorcet IRV or Meek STV also preselects it. After a vote is created, including when you edit a draft, its method can't be changed.
 
 ### Majority rules
 
 When you choose **Majority**, two settings appear under **Voting Method**:
 
-- **Quorum**: the share of eligible voters who must take part for the vote to count. Votes and abstentions both count as taking part. Choose **None**, **25%**, **50%** or **75%**. A new Majority vote starts at **None**.
-- **Winning Threshold**: the share of the votes cast for an option that the leading option needs to win. Abstentions don't count toward this share. Choose **None (plurality)**, where the option with the most votes wins, **50%** or **75%**. A new Majority vote starts at **50%**.
+- **Quorum**: the share of eligible voters who must take part for the vote to count. Votes and abstentions both count as taking part. Choose **No quorum**, **25%**, **50%** or **75%**. A new Majority vote starts at **No quorum**. Once LFX knows how many people in the group can vote, a line such as **50% = 10 of 20 eligible voters must take part** shows how many must take part; it never holds up **Next**.
+- **Winning Threshold**: the share of the votes cast for an option that the leading option needs to win. Abstentions don't count toward this share. Choose **No threshold (most votes wins)**, where the option with the most votes wins, **50% or more** or **75% or more**. Reaching the percentage exactly is enough. A new Majority vote starts at **50% or more**.
 
-For either setting, choose **Custom** to enter your own percentage: a whole number from 1 to 100. **Next** stays unavailable until a custom value is valid. **Save as Draft** and **Open Vote** refuse invalid custom values with a warning. If you jump to Review while editing a draft, an invalid custom rule is labeled **Invalid custom value**; selecting **Open Vote** returns you to Basics to correct it.
+For either setting, choose **Custom** to enter your own percentage: a whole number from 1 to 100. A custom threshold shows as, for example, **60% or more** on the review step and in the vote's details. **Next** stays unavailable until a custom value is valid. **Save as Draft** and **Open Vote** refuse invalid custom values with a warning. If you jump to Review while editing a draft, an invalid custom rule is labeled **Invalid custom value**; selecting **Open Vote** returns you to Basics to correct it.
 
 Quorum and winning threshold are saved with the vote and shown in its details. When a Majority vote closes and its final results load, a leading option is marked **Winner** only if it meets the winning threshold and quorum was met. If either rule is not met, the results show **No winner** with the reason. Options tied for the lead are marked **Tied** when the rules are met.
 
 Editing a Majority draft keeps its method, quorum and winning threshold.
+
+### Seats to fill
+
+When you choose **Meek STV**, a **Seats to fill** setting appears under **Voting Method**. It is how many options will be elected. A new Meek STV vote starts at **2**. Enter a whole number from 2 to 10.
+
+- Every question needs more options than seats. If a question has too few, a warning on **Question & Options** names it and says what to change, for example **Seats to fill is 3, so every question needs at least 4 options. Add options to question 2 or lower Seats to fill.**
+- The group needs more eligible voters than seats. If it has too few, a warning shows how many it has. If **Seats to fill** is above 2, you can lower it. Otherwise, pick another group or widen **Eligible Participants**. If LFX can't check how many people are eligible, a note says so and you can continue.
+
+**Next** stays unavailable until each rule is met, and **Open Vote** refuses a vote that breaks one with a message that says what to change. **Save as Draft** doesn't check these rules.
+
+If you switch to another method and back, **Seats to fill** keeps the number you entered; other methods don't use it. The seat count is saved with the vote and shown on the review step. Editing a Meek STV draft keeps its seat count.
 
 ## Step 2: Question & Options
 
 Each question has:
 
 - **Question:** required, at least 10 characters.
-- **Response Type:** **Single selection (radio buttons)** lets each voter pick one option. **Multiple selection (checkboxes)** lets voters pick several. Instant Runoff and Condorcet IRV questions have no response type: a note says voters rank the options in order of preference. Majority questions have no response type either: a note says voters pick one option for each question. A Majority draft created in PCC with a multiple-selection question is saved as single selection when you edit it.
-- **Options:** every question needs at least two. Select **Add Option** for more, and the **✕** next to an option removes it once a question has more than two. Every option must have text.
+- **Response Type:** **Single selection (radio buttons)** lets each voter pick one option. **Multiple selection (checkboxes)** lets voters pick several. Instant Runoff, Condorcet IRV and Meek STV questions have no response type: a note says voters rank the options in order of preference. Majority questions have no response type either: a note says voters pick one option for each question. A Majority draft created in PCC with a multiple-selection question is saved as single selection when you edit it.
+- **Options:** every question needs at least two. Select **Add Option** for more, and the **✕** next to an option removes it once a question has more than two. Every option must have text. On a Meek STV vote, every question needs more options than seats; see [Seats to fill](#seats-to-fill).
 
 To ask more than one question in the same vote, select **Add Another Question**. Questions are numbered, and once there is more than one you can remove any of them with the trash icon.
 
@@ -91,7 +104,7 @@ Below the questions, **Comment Questions** let you ask voters an open-ended ques
 
 ## Step 3: Review and Open Vote
 
-The review step summarizes the vote's details, including its **Voting Method** (with **Quorum** and **Winning Threshold** for a Majority vote), questions, and comment questions. The description appears below its label with plain-text line breaks and spacing preserved. If it contains only spaces, tabs, or line breaks, the description section is hidden and the vote is saved without a description. Supported HTML descriptions display their formatting. Select **Edit** on a card to jump back to that step and change it.
+The review step summarizes the vote's details, including its **Voting Method** (with **Quorum** and **Winning Threshold** for a Majority vote, and **Seats to fill** for a Meek STV vote), questions, and comment questions. The description appears below its label with plain-text line breaks and spacing preserved. If it contains only spaces, tabs, or line breaks, the description section is hidden and the vote is saved without a description. Supported HTML descriptions display their formatting. Select **Edit** on a card to jump back to that step and change it.
 
 When everything looks right, select **Open Vote**. A confirmation asks whether to open it now, and warns that once opened, notifications are sent and voting begins immediately. Select **Yes, open vote** to continue, or **Cancel** to go back.
 
@@ -105,7 +118,7 @@ If a description mixes bare unsupported placeholders such as `<username>`, `<fir
 
 ## Save a draft instead
 
-Select **Save as Draft** on any step to save your work without opening the vote. A draft needs only a **Vote Title** and a **Group**. Any comment questions you added must not be blank, and a **Custom** quorum or winning threshold on a Majority vote must be a whole number from 1 to 100. Drafts are not visible to voters, and no notifications are sent.
+Select **Save as Draft** on any step to save your work without opening the vote. A draft needs only a **Vote Title** and a **Group**. Any comment questions you added must not be blank, and a **Custom** quorum or winning threshold on a Majority vote must be a whole number from 1 to 100. On a Meek STV vote, the seat rules don't apply to a draft. A seat count outside 2 to 10 isn't saved: a new draft gets the default of 2, and an edited draft keeps the count it had. When a question has fewer options than the seat count being saved, the draft adds placeholder options, starting with the lowest unused **Option** number (such as **Option 1**), so it can be saved. Drafts are not visible to voters, and no notifications are sent.
 
 Drafts appear under the **Draft** tab on the Votes dashboard. See [Manage Votes](../manage-votes/) to edit, open, or delete a draft.
 

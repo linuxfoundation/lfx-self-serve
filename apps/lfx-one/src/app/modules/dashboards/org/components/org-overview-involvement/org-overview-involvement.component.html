@@ -5,7 +5,7 @@
   <!-- Title row -->
   <div class="flex items-center gap-3 mb-3">
     <div class="flex items-center gap-2 shrink-0">
-      <h2 class="text-base font-medium text-gray-900">{{ accountName() }}'s Involvement</h2>
+      <h2 class="text-base font-medium text-gray-900">{{ heading() }}</h2>
       <span class="text-sm text-gray-500">{{ subtitleText() }}</span>
     </div>
     <div class="flex-1 border-t border-gray-200 self-center"></div>
@@ -32,6 +32,18 @@
   <!-- Filter Pills row -->
   <div class="flex flex-wrap items-center gap-2 mb-4">
     <lfx-filter-pills [options]="filterOptions" [selectedFilter]="selectedFilter()" (filterChange)="handleFilterChange($event)"></lfx-filter-pills>
+    @if (isRollUp()) {
+      <div class="w-full md:w-52 md:ml-auto">
+        <lfx-select
+          [form]="companyForm"
+          control="company"
+          size="small"
+          [options]="companyOptions()"
+          styleClass="w-full"
+          ariaLabel="Filter by company"
+          dataTest="org-overview-company-filter" />
+      </div>
+    }
   </div>
 
   <div class="relative overflow-hidden">
@@ -69,4 +81,20 @@
       data-testid="dashboard-involvement-shadow-left"
       aria-hidden="true"></div>
   </div>
+  @if (isRollUp()) {
+    <p class="mt-2 text-xs text-gray-500" data-testid="org-overview-roll-up-totals-note">{{ totalsNote }}</p>
+    @if (rollUpNotices().length > 0) {
+      <div
+        class="mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+        role="status"
+        data-testid="org-overview-roll-up-notice">
+        <i class="fa-light fa-circle-info mt-0.5" aria-hidden="true"></i>
+        <div class="flex flex-col gap-1">
+          @for (notice of rollUpNotices(); track notice) {
+            <p>{{ notice }}</p>
+          }
+        </div>
+      </div>
+    }
+  }
 </section>

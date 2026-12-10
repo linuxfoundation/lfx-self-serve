@@ -4,7 +4,7 @@ description: See every project the formation team is bringing into The Linux Fou
 audience: [all]
 product_area: Dashboards
 tags: [formation, pipeline, formations, stages, draft, exploratory, engaged, on hold, archived, formation lead, foundation, csv, export]
-last_updated: 2026-11-12
+last_updated: 2026-12-10
 intercom_collection: Dashboards
 ---
 
@@ -40,7 +40,7 @@ The test projects used for development, and anything under them, are left out of
 
 Select a column heading to sort by it. Select it again to reverse the order. The list opens sorted by **Expected launch**: upcoming dates first, then past dates, then **Not set**.
 
-Select a project name to open it. A project opens its formation page. If the project has nothing to track yet, the page says so, and formation items start when the project moves into a formation stage. An Archived project opens its project dashboard.
+Select a project name to open it. A project opens its formation page. The page is labelled **Project in formation** and shows the project's name, its stage, the expected launch date and the Formation Lead (when you can see them), above a strip that marks the current stage: Draft, Exploratory, Engaged, then Active. The page has no list of formation items. An Archived project opens its project dashboard.
 
 ## Stages and the stage pills
 

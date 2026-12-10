@@ -13,6 +13,7 @@ import { NextFunction, Request, Response } from 'express';
 
 import { AuthorizationError, MicroserviceError, ServiceValidationError } from '../errors';
 import { getDashboardAccessReason } from '../helpers/dashboard-access.helper';
+import { getRequestedFoundationSlug } from '../helpers/validation.helper';
 import { personaDetectionService } from '../utils/persona-helper';
 import { logger } from '../services/logger.service';
 import { ProjectService } from '../services/project.service';
@@ -22,10 +23,8 @@ import { ProjectService } from '../services/project.service';
 // per-foundation ED and root-writer scoping.
 export async function requireDashboardAccess(req: Request, _res: Response, next: NextFunction): Promise<void> {
   try {
+    const requestedSlug = getRequestedFoundationSlug(req, 'require_dashboard_access').toLowerCase();
     const result = await personaDetectionService.getPersonas(req);
-    // The foundation travels as a body field on POST, a path param on `/api/foundations/:foundationSlug/...`, else the query.
-    const rawSlug = req.method === 'POST' ? req.body?.['foundationSlug'] : (req.params?.['foundationSlug'] ?? req.query['foundationSlug']);
-    const requestedSlug = typeof rawSlug === 'string' ? rawSlug.toLowerCase() : '';
 
     if ((await getDashboardAccessReason(req, result, requestedSlug)) !== 'none') {
       next();

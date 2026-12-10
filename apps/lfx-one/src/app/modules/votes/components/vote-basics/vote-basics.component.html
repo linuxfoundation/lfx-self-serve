@@ -158,7 +158,7 @@
             }
             @if (minVotersWarning(); as warning) {
               <lfx-message severity="warn" icon="fa-light fa-triangle-exclamation" [text]="warning" data-testid="vote-basics-min-voters-warning"></lfx-message>
-            } @else if (eligibleVoterCountState().status === 'error') {
+            } @else if (voterCountUnchecked()) {
               <lfx-message
                 severity="info"
                 icon="fa-light fa-circle-info"
@@ -166,6 +166,33 @@
                 data-testid="vote-basics-min-voters-unchecked"></lfx-message>
             }
           </div>
+
+          <!-- Meek STV Seats to fill (#6630): a whole number from 2 to 10, checked by meekStvSeatsValidator. -->
+          @if (isMeekStv()) {
+            @let showSeatsError = !!form().errors?.['meekStvSeats']?.range && !!form().get('num_winners')?.touched;
+            <div class="flex flex-col gap-1" data-testid="vote-basics-seats-block">
+              <label for="vote-seats" class="text-sm font-medium text-gray-700"> Seats to fill <span class="text-red-500">*</span> </label>
+              <lfx-input-text
+                [form]="form()"
+                control="num_winners"
+                type="number"
+                inputmode="numeric"
+                size="small"
+                inputId="vote-seats"
+                ariaLabel="Seats to fill"
+                [required]="true"
+                [invalid]="showSeatsError"
+                [describedBy]="showSeatsError ? 'vote-seats-hint vote-seats-error' : 'vote-seats-hint'"
+                data-testid="vote-basics-seats">
+              </lfx-input-text>
+              @if (showSeatsError) {
+                <p id="vote-seats-error" class="text-red-500 text-xs" data-testid="vote-basics-seats-error">
+                  Enter a whole number from {{ minSeats }} to {{ maxSeats }}.
+                </p>
+              }
+              <p id="vote-seats-hint" class="text-xs text-gray-400">How many options will be elected. From {{ minSeats }} to {{ maxSeats }}.</p>
+            </div>
+          }
 
           <!-- Majority rules (#6303): PCC's presets plus a Custom whole percentage from 1 to 100. -->
           @if (isMajority()) {
@@ -201,6 +228,9 @@
                   @if (showQuorumError) {
                     <p id="vote-quorum-error" class="text-red-500 text-xs" data-testid="vote-basics-quorum-error">Enter a whole number from 1 to 100.</p>
                   }
+                }
+                @if (quorumVotersHint(); as hint) {
+                  <p class="text-xs text-gray-600" data-testid="vote-basics-quorum-voters">{{ hint }}</p>
                 }
                 <p class="text-xs text-gray-400">Share of eligible voters who must take part (votes and abstentions) for the vote to count.</p>
               </div>

@@ -16,6 +16,7 @@ import type {
   FormationPipelinePerson,
   FormationPipelineQuery,
   FormationPipelineResponse,
+  FormationPipelineSummary,
   FormationPipelineRow,
   FormationPipelineViewer,
   QueryServiceResponse,
@@ -37,7 +38,7 @@ import {
 } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
-import { AuthorizationError } from '../errors';
+import { AuthorizationError, ResourceNotFoundError } from '../errors';
 import { checkFormationTeamMembership, checkLfStaffMembership } from '../helpers/formation-team.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
 import { collapseRootParentUid, resolveRootProjectUid } from '../helpers/root-project.helper';
@@ -105,6 +106,32 @@ export class FormationPipelineService {
 
     logger.debug(req, operation, 'Built formation pipeline', { row_count: rows.length, total: counts.total, foundation_scoped: !!query.foundationUid, viewer });
     return { rows, counts, viewer };
+  }
+
+  /**
+   * `GET /api/formations/pipeline/:projectUid/summary` — expected launch and Formation Lead for ONE project, addressed by
+   * uid so a similarly named project can never be returned. Same guard as the pipeline (`resolveViewer`, before any read) and
+   * the same visibility rule: a project in a stage the viewer may not see, or not on the pipeline at all (Active, unknown
+   * stage), is a 404 so the response does not reveal that it exists.
+   */
+  public async getSummary(req: Request, projectUid: string): Promise<FormationPipelineSummary> {
+    const operation = 'get_formation_pipeline_summary';
+    const viewer = await this.resolveViewer(req, operation);
+
+    const project = (await this.fetchProjectsByUids(req, [projectUid])).get(projectUid);
+    const stage = getPipelineStageKey(project?.stage);
+    if (!project || !stage || !isPipelineStageVisible(stage, viewer)) {
+      throw new ResourceNotFoundError('Formation project', projectUid, { operation, service: 'formation_pipeline', path: req.path });
+    }
+
+    const settings = (await this.fetchSettings(req, [projectUid])).get(projectUid);
+    return {
+      uid: project.uid,
+      slug: project.slug,
+      stage,
+      announcement_date: settings?.announcement_date || null,
+      formation_lead_name: settings?.formation_lead?.name?.trim() || null,
+    };
   }
 
   /**

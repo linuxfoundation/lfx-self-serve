@@ -76,7 +76,9 @@ vi.mock('../middleware/block-employee-view.middleware', () => ({
 // Toggled via `impersonatingStub` so the impersonation-blocked scenario can flip it per test.
 let impersonatingStub = false;
 vi.mock('../utils/auth-helper', () => ({ getEffectiveUsername: () => 'jdoe', isImpersonating: () => impersonatingStub }));
-// The ROI LF-staff gate (in every environment) asks `lf-staff#member`; each case sets the answer it needs.
+// No route in this file asks `lf-staff#member` any more — the ROI gate that did was removed with #6682.
+// The mock stays so the ROI suite can assert the check is never reached, and so a reinstated gate fails loudly
+// here rather than reaching the real persona service.
 vi.mock('../utils/persona-helper', () => ({ personaDetectionService: { checkLFStaff: () => checkLFStaff() } }));
 vi.mock('../services/logger.service', () => ({
   logger: {
@@ -254,7 +256,8 @@ describe('orgs router — GET /me/roll-up-set (#4126)', () => {
   });
 });
 
-describe('orgs router — ROI Metrics LF-staff gate', () => {
+// #6682 — the LF-staff gate is gone; `assertOrgLensRead` inside each handler is the only barrier.
+describe('orgs router — ROI Metrics access', () => {
   const ROI_PATHS = [
     '/lens/roi/summary',
     '/lens/roi/coverage',
@@ -266,29 +269,24 @@ describe('orgs router — ROI Metrics LF-staff gate', () => {
     '/lens/roi/projects/synthetic-project',
   ];
 
-  // GRANTED passes the `/lens` read gate, so a 403 here can only come from the LF-staff gate.
-  it.each(ROI_PATHS)('refuses %s to a non-staff caller', async (path) => {
+  it.each(ROI_PATHS)('admits a caller who is not LF staff to %s', async (path) => {
     const res = await fetch(`${baseUrl}/api/orgs/${GRANTED}${path}`);
 
-    expect(res.status).toBe(403);
-    expect(checkLFStaff).toHaveBeenCalled();
+    expect(res.status).not.toBe(403);
+    expect(checkLFStaff).not.toHaveBeenCalled();
   });
 
-  it('admits LF staff past the gate to the org read gate', async () => {
-    lfStaffStub = true;
+  it.each(ROI_PATHS)('refuses %s to a caller without company read access', async (path) => {
+    const res = await fetch(`${baseUrl}/api/orgs/${UNGRANTED}${path}`);
 
-    const res = await fetch(`${baseUrl}/api/orgs/${GRANTED}/lens/roi/summary`);
-
-    expect(res.status).not.toBe(403);
+    expect(res.status).toBe(403);
     expect(getAccessAwareOrgs).toHaveBeenCalled();
   });
 
-  it('refuses LF staff acting as another user', async () => {
-    lfStaffStub = true;
+  it('admits a session acting as another user, as any other read does', async () => {
     impersonatingStub = true;
 
-    expect((await fetch(`${baseUrl}/api/orgs/${GRANTED}/lens/roi/summary`)).status).toBe(403);
-    expect(checkLFStaff).not.toHaveBeenCalled();
+    expect((await fetch(`${baseUrl}/api/orgs/${GRANTED}/lens/roi/summary`)).status).not.toBe(403);
   });
 });
 
@@ -486,7 +484,7 @@ describe('orgs router — the Overview key resolver runs first on every Overview
   it.each(OVERVIEW_PATHS)('%s answers first through the resolver', (path) => {
     const first = getRoutes.find((route) => route?.path === path);
 
-    expect(first?.stack[0]?.handle.name).toBe('cdpOverviewKeyResolver');
+    expect(first?.stack[0]?.handle.name).toBe('cdpCompanyKeyResolver');
   });
 
   it.each(OVERVIEW_PATHS)('%s refuses a CDP id to a caller who is not LF staff, before the org gate', async (path) => {
@@ -518,4 +516,62 @@ describe('orgs router — the Overview key resolver runs first on every Overview
     expect(getAccessAwareOrgs).toHaveBeenCalled();
     expect(askedForLfStaff()).toBe(false);
   });
+});
+
+describe('orgs router — the Projects list takes a CDP id; the rest of Projects stays account-only', () => {
+  const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+  interface RouteLayer {
+    route?: { path: string; methods: Record<string, boolean>; stack: { handle: { name: string } }[] };
+  }
+  const getRoutes = (orgsRouter.stack as RouteLayer[]).map((layer) => layer.route).filter((route) => !!route?.methods['get']);
+  const askedForLfStaff = () =>
+    checkAccessStrict.mock.calls.some(([, resources]) =>
+      (resources as { resource: string; id: string }[]).some((r) => r.resource === 'team' && r.id === 'lf-staff')
+    );
+
+  beforeEach(() => {
+    vi.stubEnv('LFX_ORG_LENS_CDP_PROJECTS', 'true');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('answers the Projects list first through the resolver', () => {
+    const first = getRoutes.find((route) => route?.path === '/:orgUid/lens/projects');
+
+    expect(first?.stack[0]?.handle.name).toBe('cdpCompanyKeyResolver');
+  });
+
+  it('refuses a CDP id on the Projects list to a caller who is not LF staff, before the org gate', async () => {
+    const res = await fetch(`${baseUrl}/api/orgs/${CDP_ID}/lens/projects`);
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ code: 'NOT_FOUND' });
+    expect(askedForLfStaff()).toBe(true);
+    expect(getAccessAwareOrgs).not.toHaveBeenCalled();
+  });
+
+  it('keeps the org gate for an account id on the Projects list, without the LF-staff check', async () => {
+    const res = await fetch(`${baseUrl}/api/orgs/${UNGRANTED}/lens/projects`);
+
+    expect(res.status).toBe(403);
+    expect(getAccessAwareOrgs).toHaveBeenCalled();
+    expect(askedForLfStaff()).toBe(false);
+  });
+
+  it.each(['/lens/workspaces', '/lens/projects/search?q=kube', '/lens/projects/kubernetes/hero'])(
+    'refuses a CDP id on %s through the org gate, even to LF staff, without reaching the CDP resolver',
+    async (path) => {
+      checkAccessStrict.mockImplementation(
+        async (_req: unknown, resources: { id: string; access: string }[]) => new Map(resources.map((r) => [`${r.id}#${r.access}`, true]))
+      );
+
+      const res = await fetch(`${baseUrl}/api/orgs/${CDP_ID}${path}`);
+
+      expect(res.status).toBeGreaterThanOrEqual(400);
+      expect(res.status).toBeLessThan(500);
+      expect(askedForLfStaff()).toBe(false);
+    }
+  );
 });

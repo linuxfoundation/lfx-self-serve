@@ -21,7 +21,7 @@ import type {
   RedditKeywordsWindowOption,
 } from '../interfaces/campaign-optimize.interface';
 import type { CampaignMetricsWindow } from '../interfaces/campaign.interface';
-import { CAMPAIGN_METRICS_WINDOWS, isCanonicalPositiveInt64, MICROSOFT_KEYWORDS_WINDOWS } from './campaign.constants';
+import { CAMPAIGN_METRICS_WINDOWS, CAMPAIGN_PLATFORM_SHORT_NAMES, isCanonicalPositiveInt64, MICROSOFT_KEYWORDS_WINDOWS } from './campaign.constants';
 
 // ---------------------------------------------------------------------------
 // Optimize-tab reads and levers proxied to lfx-v2-campaign-service
@@ -392,14 +392,7 @@ export const CAMPAIGN_CONVERSIONS_STATUS_REASONS = {
  * The platform as a conversions reason names it ("Not reported by LinkedIn"). Separate from the picker's
  * labels ("LinkedIn Ads"), which read badly after "Not reported by".
  */
-export const CAMPAIGN_CONVERSIONS_PLATFORM_NAMES: Readonly<Record<string, string>> = {
-  'google-ads': 'Google Ads',
-  'microsoft-ads': 'Microsoft Advertising',
-  'linkedin-ads': 'LinkedIn',
-  'meta-ads': 'Meta',
-  'reddit-ads': 'Reddit',
-  'twitter-ads': 'X',
-};
+export const CAMPAIGN_CONVERSIONS_PLATFORM_NAMES: Readonly<Record<string, string>> = CAMPAIGN_PLATFORM_SHORT_NAMES;
 
 /** The live cost counter's label, by what the platform's read reports cost in. */
 export const CAMPAIGN_LIVE_COST_LABELS = {
@@ -448,9 +441,8 @@ export const CAMPAIGN_LIVE_METRICS_READ_FALLBACK = 'The live counters could not 
 
 /**
  * The Monitor tables whose rows offer actions: LinkedIn, Reddit, Meta, Microsoft Ads and X (Google Ads
- * is another owner's lane). X shares Microsoft's report-backed panel. Its rows are adopted ones, since X
- * create is off, so the act dialog withholds Resume (`PAUSE_ONLY_CAMPAIGN_PLATFORMS`) and offers a
- * daily budget only (`DAILY_ONLY_BUDGET_CAMPAIGN_PLATFORMS`).
+ * is another owner's lane). X shares Microsoft's report-backed panel, and its act dialog offers a daily
+ * budget only (`DAILY_ONLY_BUDGET_CAMPAIGN_PLATFORMS`).
  */
 export const CAMPAIGN_MONITOR_ACT_PLATFORMS: ReadonlySet<CampaignMonitorActPlatform> = new Set<CampaignMonitorActPlatform>([
   'linkedin-ads',

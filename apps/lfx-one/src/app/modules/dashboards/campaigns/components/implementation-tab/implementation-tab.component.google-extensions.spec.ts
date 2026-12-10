@@ -55,16 +55,19 @@ describe('ImplementationTabComponent google extension seeding', () => {
     fixture.detectChanges();
   }
 
-  it('seeds both editors from a brief that carries the generated lists', STATE_ONLY, () => {
+  it('seeds the extension editors from a brief that carries the generated lists', STATE_ONLY, () => {
     const c = seedChannel(fixture, { includeSearch: true });
 
     remountBrief({
       googleCallouts: ['Free To Attend'],
       googleSitelinks: [{ text: 'View the Agenda', finalUrl: 'https://events.example.com/agenda' }],
+      googleStructuredSnippets: [{ header: 'Types', values: ['Keynotes', 'Workshops', 'Labs'] }],
     });
 
     expect(c['googleCallouts']()).toEqual(['Free To Attend']);
     expect(c['googleSitelinks']()).toEqual([{ text: 'View the Agenda', finalUrl: 'https://events.example.com/agenda' }]);
+    // #6737: the structured snippets the brief drafted.
+    expect(c['googleStructuredSnippets']()).toEqual([{ header: 'Types', values: ['Keynotes', 'Workshops', 'Labs'] }]);
   });
 
   // #6451: the brief's Google countries seed the geo chips, keeping only codes the country picker offers.
@@ -74,6 +77,15 @@ describe('ImplementationTabComponent google extension seeding', () => {
     remountBrief({ structuredCopy: { google_search: { headlines: ['Attend'], descriptions: ['Join'], recommended_geos: ['es', 'FR', 'ZZ'] } } });
 
     expect(c['googleGeoTargets']()).toEqual(['ES', 'FR']);
+  });
+
+  // #6901: a Demand Gen-only brief carries its countries in the Demand Gen block.
+  it('seeds the Google countries from a Demand Gen-only brief', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+
+    remountBrief({ structuredCopy: { google_display: { headlines: ['Attend'], recommended_geos: ['DE', 'AT'] } } });
+
+    expect(c['googleGeoTargets']()).toEqual(['DE', 'AT']);
   });
 
   // A re-emit of the SAME brief must not lose typed entries. The live draft is fed back as the parent
@@ -175,12 +187,14 @@ describe('ImplementationTabComponent google extension seeding', () => {
     for (const key of listKeys) expect(held.draft?.[key]).toEqual(key === 'googleLanguages' ? ['EN'] : []);
     // Nothing typed for the previous brief survives. The NEXT brief's own generated Search copy prefills
     // the headlines and descriptions of the three image creatives (#4784, #1614), and every other field
-    // stays empty; the Demand Gen video ad is never seeded.
+    // stays empty; the Demand Gen video ad is never seeded. The display ad's long headline is the next
+    // brief's own event-facts line (#7041), since its copy leaves no headline or description for it.
     const prefilledFromNext: Record<string, string> = { headlines: 'Attend OSS', descriptions: 'Join us in Denver' };
     const seededGroups = ['performanceMaxCreative', 'demandGenCreative', 'displayCreative'];
     for (const [name, group] of Object.entries(held.draft?.googleCreatives ?? {})) {
       for (const [field, value] of Object.entries(group)) {
-        const expected = seededGroups.includes(name) ? (prefilledFromNext[field] ?? '') : '';
+        const nextOwn = name === 'displayCreative' && field === 'longHeadline' ? 'Join Open Source Summit' : prefilledFromNext[field];
+        const expected = seededGroups.includes(name) ? (nextOwn ?? '') : '';
         expect(value, `${name}.${field}`).toBe(expected);
       }
     }

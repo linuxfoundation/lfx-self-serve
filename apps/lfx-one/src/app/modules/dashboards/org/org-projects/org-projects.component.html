@@ -60,7 +60,7 @@
     <lfx-card styleClass="[&_.p-card-body]:p-0 [&_.p-card-content]:p-0" data-testid="org-projects-table-card">
       <div class="flex flex-col gap-3 px-5 py-4 border-b border-gray-100 lg:flex-row lg:items-center" data-testid="org-projects-toolbar">
         <div class="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-          @if (!isRollUp()) {
+          @if (!isRollUp() && !isCdp()) {
             <div class="w-full sm:w-64">
               <button
                 type="button"
@@ -69,6 +69,21 @@
                 [attr.aria-expanded]="workspacePopover.overlayVisible"
                 data-testid="org-projects-workspace-trigger">
                 <span class="truncate">{{ selectedWorkspaceName() }}</span>
+                <i class="fa-light fa-chevron-down text-xs text-gray-400" aria-hidden="true"></i>
+              </button>
+            </div>
+          }
+          <!-- A CDP company has the default workspace only and cannot create workspaces: the selector keeps the account page's layout, disabled.
+               aria-disabled (not disabled) keeps it focusable, and the reason is in its accessible name as well as the hover tooltip. -->
+          @if (isCdp()) {
+            <div class="w-full sm:w-64" pTooltip="Not available for CDP companies" tooltipPosition="top" data-testid="org-projects-workspace-wrapper">
+              <button
+                type="button"
+                aria-disabled="true"
+                [attr.aria-label]="cdpWorkspaceName + ' — Not available for CDP companies'"
+                class="flex h-9 w-full cursor-not-allowed items-center justify-between gap-2 rounded-md border border-gray-300 bg-gray-100 px-3 text-sm font-medium text-gray-500"
+                data-testid="org-projects-workspace-disabled">
+                <span class="truncate">{{ cdpWorkspaceName }}</span>
                 <i class="fa-light fa-chevron-down text-xs text-gray-400" aria-hidden="true"></i>
               </button>
             </div>
@@ -98,8 +113,13 @@
               styleClass="w-full"
               data-testid="org-projects-foundation-filter" />
           </div>
+          <!-- The Employees filter lists people, which a CDP company's Projects page never carries: the control keeps the account page's layout, disabled. -->
           @if (!isEmployeeView()) {
-            <div class="w-full sm:w-56">
+            <div
+              class="w-full sm:w-56"
+              [pTooltip]="isCdp() ? 'Not available for CDP companies' : ''"
+              tooltipPosition="top"
+              data-testid="org-projects-employee-filter-wrapper">
               <lfx-multi-select
                 [form]="filterForm"
                 control="employees"
@@ -110,11 +130,14 @@
                 data-testid="org-projects-employee-filter" />
             </div>
           }
-          <lfx-more-filters-toggle
-            [(expanded)]="moreFiltersExpanded"
-            [count]="hiddenFilterCount()"
-            controls="org-projects-more-filters"
-            dataTest="org-projects-more-filters-toggle" />
+          <!-- A CDP company has neither secondary filter: its list is the default organization scope, team members left out. -->
+          @if (!isCdp()) {
+            <lfx-more-filters-toggle
+              [(expanded)]="moreFiltersExpanded"
+              [count]="hiddenFilterCount()"
+              controls="org-projects-more-filters"
+              dataTest="org-projects-more-filters-toggle" />
+          }
         </div>
         <div class="flex shrink-0 items-center gap-2">
           <lfx-button
@@ -127,7 +150,7 @@
             [tooltip]="totalRecords() === 0 ? 'No rows to export' : undefined"
             (onClick)="exportCsv()"
             data-testid="org-projects-export-csv" />
-          @if (!isRollUp()) {
+          @if (!isRollUp() && !isCdp()) {
             <lfx-button
               label="Add Project"
               icon="fa-light fa-plus"
@@ -141,33 +164,35 @@
         </div>
       </div>
       <!-- Secondary filters, behind "More filters" (lfx-self-serve#4735) -->
-      <div
-        id="org-projects-more-filters"
-        class="flex flex-col gap-3 px-5 py-4 border-b border-gray-100 sm:flex-row sm:items-center"
-        [class.hidden]="!moreFiltersExpanded()"
-        data-testid="org-projects-more-filters">
-        <div class="w-full sm:w-60">
-          <lfx-org-scope-select
-            [form]="scopeForm"
-            control="orgScope"
-            [scope]="orgScopeInfo()"
-            [rollUp]="isRollUpFamily()"
-            [note]="orgScopeNote()"
-            dataTest="org-projects-org-scope-filter" />
+      @if (!isCdp()) {
+        <div
+          id="org-projects-more-filters"
+          class="flex flex-col gap-3 px-5 py-4 border-b border-gray-100 sm:flex-row sm:items-center"
+          [class.hidden]="!moreFiltersExpanded()"
+          data-testid="org-projects-more-filters">
+          <div class="w-full sm:w-60">
+            <lfx-org-scope-select
+              [form]="scopeForm"
+              control="orgScope"
+              [scope]="orgScopeInfo()"
+              [rollUp]="isRollUpFamily()"
+              [note]="orgScopeNote()"
+              dataTest="org-projects-org-scope-filter" />
+          </div>
+          <div class="w-full sm:w-52">
+            <lfx-select
+              [form]="scopeForm"
+              control="teamMembers"
+              size="small"
+              [options]="teamMembersOptions"
+              styleClass="w-full"
+              [ariaLabel]="teamMembersLabel"
+              [tooltip]="teamMembersTooltip"
+              tooltipPosition="top"
+              dataTest="org-projects-team-members-filter" />
+          </div>
         </div>
-        <div class="w-full sm:w-52">
-          <lfx-select
-            [form]="scopeForm"
-            control="teamMembers"
-            size="small"
-            [options]="teamMembersOptions"
-            styleClass="w-full"
-            [ariaLabel]="teamMembersLabel"
-            [tooltip]="teamMembersTooltip"
-            tooltipPosition="top"
-            dataTest="org-projects-team-members-filter" />
-        </div>
-      </div>
+      }
 
       <div class="p-5">
         @if (maintainerRolesUnavailable() && !isEmployeeView()) {
@@ -190,7 +215,7 @@
             <i class="fa-light fa-triangle-exclamation text-2xl text-amber-500" aria-hidden="true"></i>
             <p class="text-sm font-medium text-gray-900">Something went wrong loading your projects.</p>
             <p class="max-w-md text-sm text-gray-600">
-              @if (!isRollUp()) {
+              @if (!isRollUp() && !isCdp()) {
                 Your workspaces are still available.
               }
               Retry to load the project rows.
@@ -230,7 +255,7 @@
                     type="button"
                     class="flex items-center gap-1 whitespace-nowrap font-semibold"
                     (click)="toggleSort('name')"
-                    pTooltip="The open source project — click the name to open its detail page."
+                    [pTooltip]="isCdp() ? 'The open source project.' : 'The open source project — click the name to open its detail page.'"
                     tooltipPosition="top"
                     tooltipStyleClass="lfx-tooltip-wide"
                     data-testid="org-projects-sort-name">
@@ -331,7 +356,9 @@
                       <i class="text-xs" [class]="sortIconMap()['participants']" aria-hidden="true"></i>
                     </button>
                   </th>
-                  <th class="w-[4%] text-right"><span class="sr-only">Actions</span></th>
+                  @if (!isCdp()) {
+                    <th class="w-[4%] text-right"><span class="sr-only">Actions</span></th>
+                  }
                 }
               </tr>
             </ng-template>
@@ -339,8 +366,9 @@
               <tr [attr.data-row-index]="rowIndex" [attr.data-testid]="'org-projects-row-' + project.rowKey">
                 <td>
                   <div class="flex items-center gap-2">
-                    @if (project.orgMetricsUnavailable) {
-                      <!-- No org-scoped row exists for this project, so the project-detail page would 404 — render the name as plain text. -->
+                    @if (project.orgMetricsUnavailable || isCdp()) {
+                      <!-- No org-scoped row exists for this project (the project-detail page would 404), or the company is a CDP
+                           company, which has no project detail page: render the name as plain text. -->
                       <div class="flex items-center gap-2 text-left">
                         <lfx-avatar [image]="project.logoUrl" [label]="project.name" shape="square" styleClass="w-7 h-7 text-xs" />
                         <span class="text-sm font-medium text-gray-900">{{ project.name }}</span>
@@ -468,7 +496,7 @@
                   }
                 </td>
                 <td>
-                  @if (project.orgMetricsUnavailable) {
+                  @if (project.orgMetricsUnavailable || isCdp()) {
                     <span class="text-sm font-medium text-gray-900" [attr.data-testid]="'org-projects-contributors-' + project.rowKey">{{
                       project.contributors.length
                     }}</span>
@@ -485,7 +513,7 @@
                 </td>
                 @if (!isRollUp()) {
                   <td>
-                    @if (project.orgMetricsUnavailable) {
+                    @if (project.orgMetricsUnavailable || isCdp()) {
                       <span class="text-sm font-medium text-gray-900" [attr.data-testid]="'org-projects-participants-' + project.rowKey">{{
                         project.participants.length
                       }}</span>
@@ -500,19 +528,21 @@
                       >
                     }
                   </td>
-                  <td class="text-right">
-                    @if (canManageWorkspaces()) {
-                      <lfx-button
-                        icon="fa-light fa-ellipsis-vertical"
-                        severity="secondary"
-                        [text]="true"
-                        size="small"
-                        styleClass="!px-2"
-                        ariaLabel="Row actions"
-                        (onClick)="openRowMenu(rowActionMenu, project, $event)"
-                        [attr.data-testid]="'org-projects-row-menu-' + project.rowKey" />
-                    }
-                  </td>
+                  @if (!isCdp()) {
+                    <td class="text-right">
+                      @if (canManageWorkspaces()) {
+                        <lfx-button
+                          icon="fa-light fa-ellipsis-vertical"
+                          severity="secondary"
+                          [text]="true"
+                          size="small"
+                          styleClass="!px-2"
+                          ariaLabel="Row actions"
+                          (onClick)="openRowMenu(rowActionMenu, project, $event)"
+                          [attr.data-testid]="'org-projects-row-menu-' + project.rowKey" />
+                      }
+                    </td>
+                  }
                 }
               </tr>
             </ng-template>
