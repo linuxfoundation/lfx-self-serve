@@ -56,7 +56,14 @@ describe('ImplementationTabComponent x create', () => {
 
   async function mount(
     enabled: boolean | null,
-    options: { platforms?: string[]; draft?: CampaignImplementationDraft | null; read?: 'pending' | 'unknown'; briefId?: string | null; bidding?: boolean } = {}
+    options: {
+      platforms?: string[];
+      draft?: CampaignImplementationDraft | null;
+      read?: 'pending' | 'unknown';
+      briefId?: string | null;
+      bidding?: boolean;
+      briefData?: CampaignBriefOutput;
+    } = {}
   ): Promise<{ fixture: ComponentFixture<ImplementationTabComponent>; latest: () => CampaignImplementationDraft | null }> {
     const f = TestBed.createComponent(tabComponentUnderTest());
     let captured: CampaignImplementationDraft | null = null;
@@ -67,7 +74,7 @@ describe('ImplementationTabComponent x create', () => {
     if (options.read) f.componentRef.setInput('createCapabilityRead', options.read);
     const briefId = options.briefId === undefined ? BRIEF_ID : options.briefId;
     f.componentRef.setInput('briefPersistence', { status: briefId ? 'saved' : 'off', briefId, message: null, approved: true });
-    f.componentRef.setInput('briefData', brief(options.platforms));
+    f.componentRef.setInput('briefData', options.briefData ?? brief(options.platforms));
     f.detectChanges();
     await f.whenStable();
     f.detectChanges();
@@ -484,5 +491,20 @@ describe('ImplementationTabComponent x create', () => {
     fill(fixture);
 
     expect(submitted(fixture)['twitterConfig']).not.toHaveProperty('bidding');
+  });
+
+  // The pick is table-tested in campaign-social-copy-check.utils.spec.ts; this pins the wiring (#7017): a new brief opens
+  // on its first generated tweet X would take, and a draft's typed tweet still wins over it.
+  it("opens a new brief on its generated tweet, and keeps a draft's typed tweet over it", STATE_ONLY, async () => {
+    const generated = 'KubeCon EU 2099 meets in September. Join the maintainers.';
+    const briefData = { ...brief(), structuredCopy: { x_promoted: { variants: [{ text: '日'.repeat(200) }, { text: generated }] } } } as CampaignBriefOutput;
+    const { fixture, latest } = await mount(true, { briefData });
+
+    expect(c(fixture)['campaignForm'].controls['twitterTweetText'].value).toBe(generated);
+
+    const draft = { ...(latest() as CampaignImplementationDraft), twitterTweetText: 'Typed tweet' };
+    fixture.destroy();
+    const restored = await mount(true, { briefData, draft });
+    expect(c(restored.fixture)['campaignForm'].controls['twitterTweetText'].value).toBe('Typed tweet');
   });
 });

@@ -4,7 +4,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { SocialAdCopyField } from '../interfaces/campaign.interface';
-import { checkSocialAdVariants } from './campaign-social-copy-check.utils';
+import {
+  checkSocialAdVariants,
+  checkTwitterTweetVariants,
+  refineKeywordsRequired,
+  twitterBriefTweetSeed,
+  twitterTypedTweet,
+} from './campaign-social-copy-check.utils';
 
 const META: SocialAdCopyField[] = [
   { key: 'headline', maxWidth: 40, required: true },
@@ -157,5 +163,89 @@ describe('checkSocialAdVariants (#6860)', () => {
     const variant = { headline: 'Register Now', primary_text: 'Two days of cloud native talks.' };
     checkSocialAdVariants([variant], { fields: META, minVariants: 1, event: JAPAN });
     expect(variant.headline).toBe('Register Now');
+  });
+});
+
+describe('checkTwitterTweetVariants (#7017)', () => {
+  const ON_DATES = 'KubeCon Japan runs August 25-26 in Yokohama. Meet the maintainers of every graduated project.';
+  // Within the 256 characters asked for, but over X's 280 once weighed and the link appended: CJK counts 2 and any link 23.
+  const CJK = `KubeCon Japan ${'日'.repeat(200)}。`;
+  const SHORT_LINK = `KubeCon Japan runs August 25-26. ${'Meet the maintainers. '.repeat(9)}Join us: https://lf.io`;
+
+  it.each([
+    ['keeps a tweet that names the event on its dates', [{ text: ON_DATES }], [ON_DATES]],
+    [
+      'puts the event name in a tweet that does not say it (B3)',
+      [{ text: 'Two days of cloud native talks in Yokohama.' }],
+      ['KubeCon + CloudNativeCon Japan 2026: Two days of cloud native talks in Yokohama.'],
+    ],
+    [
+      'takes out a day the event does not run on (B10)',
+      [{ text: 'KubeCon Japan opens on August 27. Meet the maintainers.' }],
+      ['KubeCon Japan opens. Meet the maintainers.'],
+    ],
+    ['drops a tweet X weighs over its limit and keeps the one it takes', [{ text: CJK }, { text: ON_DATES }], [ON_DATES]],
+    ['drops a tweet whose short link X counts as 23', [{ text: SHORT_LINK }], []],
+    ['drops a variant with no text', [{ text: 42 }, null, { text: ON_DATES }], [ON_DATES]],
+    ['drops a long tweet the event name could only replace', [{ text: `${'Two days of cloud native talks. '.repeat(7)}Meet the maintainers there.` }], []],
+    [
+      'passes over a clean tweet X refuses for one it takes after a date repair',
+      [{ text: CJK }, { text: 'KubeCon Japan opens on August 27. Meet the maintainers.' }],
+      ['KubeCon Japan opens. Meet the maintainers.'],
+    ],
+    [
+      "keeps a tweet a date repair brings under X's count",
+      [{ text: `KubeCon Japan opens on August 27. ${'日'.repeat(115)}。` }],
+      [`KubeCon Japan opens. ${'日'.repeat(115)}。`],
+    ],
+    [
+      'keeps a date-repaired tweet when the clean one only reduces to the bare name',
+      [
+        { text: `${'Two days of cloud native talks. '.repeat(7)}Meet the maintainers there.` },
+        { text: 'KubeCon Japan opens on August 27. Meet the maintainers.' },
+      ],
+      ['KubeCon Japan opens. Meet the maintainers.'],
+    ],
+  ])('%s', (_case, variants, texts) => {
+    expect(checkTwitterTweetVariants(variants, JAPAN).map((variant) => variant['text'])).toEqual(texts);
+  });
+});
+
+describe('twitterBriefTweetSeed (#7017)', () => {
+  it.each([
+    ['no copy', undefined, ''],
+    ['no variants', { variants: 'none' }, ''],
+    ['the first variant, trimmed', { variants: [{ text: '  KubeCon Japan, August 25-26.  ' }, { text: 'Second.' }] }, 'KubeCon Japan, August 25-26.'],
+    ['the first variant X would take', { variants: [{ text: '日'.repeat(200) }, { text: 4 }, { text: 'KubeCon Japan.' }] }, 'KubeCon Japan.'],
+    ['none X would take', { variants: [{ text: ' ' }, '日'] }, ''],
+  ])('%s', (_case, copy, seed) => {
+    expect(twitterBriefTweetSeed(copy as Record<string, unknown> | undefined)).toBe(seed);
+  });
+});
+
+describe('twitterTypedTweet (#7017)', () => {
+  const copy = { x_promoted: { variants: [{ text: 'KubeCon Japan, August 25-26.' }] } };
+  it.each([
+    ['a typed tweet', 'Typed tweet', copy, 'Typed tweet'],
+    ["the replaced brief's seed", ' KubeCon Japan, August 25-26. ', copy, undefined],
+    ['the seed nested under platforms', 'KubeCon Japan, August 25-26.', { platforms: copy }, undefined],
+    ['a blank tweet', '  ', copy, undefined],
+    ['no tweet', undefined, copy, undefined],
+    ['a tweet when the replaced brief had no X copy', 'Typed tweet', null, 'Typed tweet'],
+  ])('%s', (_case, tweet, structuredCopy, carried) => {
+    expect(twitterTypedTweet(tweet, structuredCopy as Record<string, unknown> | null)).toBe(carried);
+  });
+});
+
+describe('refineKeywordsRequired (#7017)', () => {
+  it.each<[string, unknown, boolean]>([
+    ['an X-only selection refines without keywords', ['twitter-ads'], false],
+    ['Google needs its keywords', ['google-ads', 'twitter-ads'], true],
+    ['Microsoft needs its keywords', ['microsoft-ads'], true],
+    ['a social-only selection refines without keywords', ['linkedin-ads', 'meta-ads'], false],
+    ['no platforms named keeps the old rule', undefined, true],
+    ['an empty list is read as Google and keeps the old rule', [], true],
+  ])('%s', (_label, platforms, expected) => {
+    expect(refineKeywordsRequired(platforms)).toBe(expected);
   });
 });

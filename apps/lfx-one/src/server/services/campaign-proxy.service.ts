@@ -36,6 +36,7 @@ import {
   MAX_REDDIT_HEADLINE_LENGTH,
   REDDIT_GENERATED_BODY_MAX_CHARS,
   SOCIAL_AD_MIN_VARIANTS,
+  TWITTER_GENERATED_TWEET_MAX_CHARS,
 } from '@lfx-one/shared/constants';
 import { NEWSLETTER_SUGGESTION_TEXT_ADDRESS, NEWSLETTER_SUGGESTIONS_SYSTEM_PROMPT } from '../constants/campaign-newsletter.constants';
 import {
@@ -59,7 +60,7 @@ import {
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
 import { holdGoogleLinesToCopyRules } from '@lfx-one/shared/utils/campaign-google-copy-rules.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
-import { checkSocialAdVariants } from '@lfx-one/shared/utils/campaign-social-copy-check.utils';
+import { checkSocialAdVariants, checkTwitterTweetVariants } from '@lfx-one/shared/utils/campaign-social-copy-check.utils';
 import {
   googleBriefCampaignTypes,
   googleBriefCampaignTypesFromCopy,
@@ -752,6 +753,23 @@ META COPY RULES:
 - Include event dates naturally in at least one variant's primary text. Any date must be one of the event's own dates; another day is removed
 - Write complete sentences that end inside each limit: text over a limit is cut back to its last complete sentence, and a description with no complete sentence that fits is left out`;
 
+/**
+ * X's copy (#7017, the Google Ads reviewer's B2, B3 and B10): the tweet the Implement tab seeds, checked like the other
+ * platforms' variants and then against X's own count (`checkTwitterTweetVariants`). The urgency and dash rules (A6) are
+ * asked for here only, as for LinkedIn, Meta and Reddit; the server enforces them on Google copy alone.
+ */
+const COPY_X_SECTION = `
+X PROMOTED TWEET (key: "x_promoted"):
+- variants: array of 2-3 tweet variations, each containing:
+  - text: ≤ ${TWITTER_GENERATED_TWEET_MAX_CHARS} characters (the tweet; X adds the registration link after it, so never write a link)
+
+X COPY RULES:
+- Every variant names the event by its name and gives its dates. Any date must be one of the event's own dates; another day is removed
+- Write whole sentences that end inside the limit: text over it is cut back to its last complete sentence
+- Never use urgency or early-bird wording: no early bird, deadlines, price increases, limited seats, last chance or registering early
+- No emoji and no links: X counts an emoji as 2 characters and a link as 23, and a variant over X's limit is removed
+- NEVER use em-dashes (—) or en-dashes (–) — use commas or periods`;
+
 const COPY_RULES_SECTION = `
 IMPORTANT RULES:
 1. Dates and details must come ONLY from the data provided — never use training-data memory.
@@ -775,6 +793,7 @@ function buildCopySystemPrompt(platforms: string[], programType: CampaignProgram
   const includeLinkedIn = platforms.includes('linkedin-ads');
   const includeReddit = platforms.includes('reddit-ads');
   const includeMeta = platforms.includes('meta-ads');
+  const includeX = platforms.includes('twitter-ads');
 
   let prompt = getCopySystemPromptBase(programType) + '\n\nPLATFORM SPECIFICATIONS (hard limits — never exceed):\n';
 
@@ -788,6 +807,7 @@ function buildCopySystemPrompt(platforms: string[], programType: CampaignProgram
   if (includeLinkedIn) prompt += COPY_LINKEDIN_SECTION;
   if (includeReddit) prompt += COPY_REDDIT_SECTION;
   if (includeMeta) prompt += COPY_META_SECTION;
+  if (includeX) prompt += COPY_X_SECTION;
   prompt += COPY_RULES_SECTION;
   if (includeDemandGen) prompt += COPY_RULES_DEMAND_GEN_LINE;
 
@@ -796,6 +816,7 @@ function buildCopySystemPrompt(platforms: string[], programType: CampaignProgram
   if (includeLinkedIn) keys.push('"linkedin_sponsored"');
   if (includeReddit) keys.push('"reddit_promoted"');
   if (includeMeta) keys.push('"meta_ads"');
+  if (includeX) keys.push('"x_promoted"');
   prompt += `\n\nRespond with a JSON object (no markdown fences). Keys: ${keys.join(' and ')}.`;
 
   return prompt;
@@ -1592,11 +1613,10 @@ function getExtractionPrompt(programType?: CampaignProgramType): string {
  * brief-derived input it consumes is the KEYWORD list, which is generated for every paid brief
  * regardless of platform. So it is a legitimate member of this set that adds nothing to the prompt.
  *
- * `twitter-ads` is here on the same terms as Microsoft, with no copy key and no keywords: the tweet
- * is typed on the Implement tab. It joined when X create landed behind
- * `LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_CREATE`, because the Plan tab sends the selection here and a
- * refusal would fail the first step of an X campaign. An X-only brief therefore skips the copy and
- * keyword stages rather than falling back to the Google default.
+ * `twitter-ads` contributes `x_promoted` tweets (#7017) and no keywords. It joined when X create
+ * landed behind `LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_CREATE`, because the Plan tab sends the
+ * selection here and a refusal would fail the first step of an X campaign. An X-only brief
+ * therefore skips the keyword stage rather than falling back to the Google default.
  *
  * Kept as a hand-written list rather than derived from `CAMPAIGN_PLATFORMS`' create flag or from
  * the pause/resume set (`TOGGLEABLE_CAMPAIGN_PLATFORMS`): this one answers "can the brief generator
@@ -3127,7 +3147,7 @@ function normalizeBudgetSplit(searchBudgetPct: number, campaignTypes: string[]):
  * LinkedIn, Reddit and Meta keep the UTF-16 count `slice` used before, and their variants get the same sentence, date
  * and event-name checks ({@link checkSocialAdVariants}, #6860): a field is cut back to its last whole sentence, a day
  * the event does not run on is taken out, a variant that needed either is dropped while a better one remains, and
- * every variant names the event.
+ * every variant names the event. X's tweets get them too, and lose any variant X's own count refuses (#7017).
  *
  * The Google copy then gets one description short enough for Performance Max when a line can be cut back to whole
  * sentences that fit ({@link ensureShortGoogleDescription}, #5494, #6850); otherwise the Implement tab asks for one. The older nesting under `platforms`, and the older
@@ -3265,6 +3285,10 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
       { key: 'description', maxWidth: META_CHAR_LIMITS.description, required: false },
     ]);
   }
+  // X's tweets on the same checks, then X's own count (#7017): a tweet X would refuse is never seeded.
+  for (const tw of all('x_promoted')) {
+    if (Array.isArray(tw['variants'])) tw['variants'] = checkTwitterTweetVariants(tw['variants'], event);
+  }
 }
 
 /**
@@ -3312,16 +3336,16 @@ function extractEventNameFromUrl(url: string): string {
  * schema — and, worse, a failure of that pointless call `return`s from the stream BEFORE keyword
  * generation, so the one stage Microsoft actually needs never ran.
  *
- * `twitter-ads` contributes none either: the authored tweet is typed on the Implement tab, so an
- * X-only brief skips the stage exactly as a Microsoft-only one does.
+ * `twitter-ads` DOES (#7017): its `x_promoted` tweets seed the Implement tab's tweet, which an
+ * operator can still overwrite.
  *
  * Deliberately a predicate rather than a second list of keys: `buildCopyPrompt` and
  * `buildRefinePrompt` each build their own key list, and a third copy here could disagree with
- * both. Anything that is not Microsoft or X contributes copy today, so the rule is stated that way
+ * both. Anything that is not Microsoft contributes copy today, so the rule is stated that way
  * and a new copy-less platform is a one-line change here.
  */
 function contributesAdCopy(platform: string): boolean {
-  return platform !== 'microsoft-ads' && platform !== 'twitter-ads';
+  return platform !== 'microsoft-ads';
 }
 
 function buildCopyPrompt(body: CampaignBriefRequest, eventDetails: Record<string, unknown> | null, googleTypes: readonly GoogleBriefCampaignType[]): string {
@@ -3334,12 +3358,14 @@ function buildCopyPrompt(body: CampaignBriefRequest, eventDetails: Record<string
   const includeLinkedIn = platforms.includes('linkedin-ads');
   const includeReddit = platforms.includes('reddit-ads');
   const includeMeta = platforms.includes('meta-ads');
+  const includeX = platforms.includes('twitter-ads');
 
   const requestedKeys: string[] = [];
   if (includeGoogle) requestedKeys.push(...googleBriefCopyKeys(googleTypes));
   if (includeLinkedIn) requestedKeys.push('linkedin_sponsored');
   if (includeReddit) requestedKeys.push('reddit_promoted');
   if (includeMeta) requestedKeys.push('meta_ads');
+  if (includeX) requestedKeys.push('x_promoted');
 
   const extraParts: string[] = [];
   if (body.campaignGoal) extraParts.push(`Campaign Goal: ${body.campaignGoal}`);
@@ -3846,6 +3872,7 @@ function buildRefinePrompt(body: CampaignBriefRefineRequest, googleTypes: readon
   const hasLinkedIn = platforms.includes('linkedin-ads');
   const hasReddit = platforms.includes('reddit-ads');
   const hasMeta = platforms.includes('meta-ads');
+  const hasX = platforms.includes('twitter-ads');
 
   const keyInstructions: string[] = [];
   if (hasGoogle)
@@ -3857,6 +3884,7 @@ function buildRefinePrompt(body: CampaignBriefRefineRequest, googleTypes: readon
   if (hasLinkedIn) keyInstructions.push('"linkedin_sponsored"');
   if (hasReddit) keyInstructions.push('"reddit_promoted"');
   if (hasMeta) keyInstructions.push('"meta_ads"');
+  if (hasX) keyInstructions.push('"x_promoted"');
   const keyList = keyInstructions.join(', ');
   // The goal, as generation's copy prompt carries it: the system prompt picks the Google audience approach from it
   // (#6560), so a refine without it would fall back to prospecting on a conversions brief.

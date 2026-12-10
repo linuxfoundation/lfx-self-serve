@@ -1773,7 +1773,7 @@
           needing the same fix again for the next one.
         -->
         @if (!isEmailLike()) {
-          <!-- Not offered for an X-only brief: nothing in it is generated (see `refineApplies`). -->
+          <!-- Offered once a platform is selected (see `refineApplies`). -->
           @if (refineApplies()) {
             <lfx-button
               label="Refine Brief"
@@ -1784,9 +1784,7 @@
               ariaLabel="Provide feedback to regenerate the brief"
               data-testid="planning-refine-brief-btn" />
           } @else {
-            <span class="self-center text-xs text-gray-500" data-testid="planning-refine-x-only">
-              X-only briefs have no generated copy to refine. Write the tweet on the Implement tab.
-            </span>
+            <span class="self-center text-xs text-gray-500" data-testid="planning-refine-no-platform">Select a platform to refine the brief.</span>
           }
           <lfx-button
             label="Edit Brief"

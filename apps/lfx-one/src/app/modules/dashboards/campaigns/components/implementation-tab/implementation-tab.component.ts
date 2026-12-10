@@ -707,6 +707,7 @@ import {
   linkedInGeoSearchQueryRefusal,
   linkedInGeoSearchQueryText,
   linkedInBriefSeed,
+  twitterBriefTweetSeed,
   linkedInDraftFields,
   linkedInDraftRestore,
   newLinkedInVariantDraft,
@@ -12335,10 +12336,11 @@ export class ImplementationTabComponent implements OnInit {
       budgetUsd: seededDailyBudget ?? DEFAULT_GOOGLE_DAILY_BUDGET_USD,
       startDate: this.todayDate,
       endDate,
-      // The X fields are typed, never generated, so a new brief starts them blank. A same-event
-      // refine gets them back from `twitterDraft` in `applyDraft`, which runs after this seed.
+      // The X budget is typed, so a new brief starts it blank; the tweet opens on the brief's first generated tweet X
+      // would take (#7017), else blank. A draft and a same-event refine's `twitterDraft` restore the typed values in
+      // `applyDraft`, which runs after this seed, so an operator's tweet still wins.
       twitterBudget: '',
-      twitterTweetText: '',
+      twitterTweetText: twitterBriefTweetSeed(this.generatedCopy(brief, ['x_promoted'])),
     });
     // Reddit's lifetime budget from the brief (#6877, #6993): its share of the total, else the default raised to $5 a day.
     // After the reset above and before `applyDraft`, so a saved draft's own budget still wins.

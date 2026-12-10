@@ -3901,6 +3901,23 @@ describe('CampaignsComponent — bidding capability recovery (#3299)', () => {
     expect(tab()['twitterImageAssetBriefId']()).toBe('brief-1');
   });
 
+  // The carry rule is table-tested in campaign-social-copy-check.utils.spec.ts (`twitterTypedTweet`); this pins the wiring
+  // (#7017): a same-event refine opens on its own generated tweet, not on the replaced brief's seed.
+  it("opens a same-event refine on the refined brief's generated tweet", { timeout: 15_000 }, async () => {
+    listBriefCampaigns.mockReturnValue(capability(false, false, false, false, false, true));
+    const withTweet = (text: string): CampaignBriefOutput =>
+      ({ ...withTwitter, structuredCopy: { ...withTwitter.structuredCopy, x_promoted: { variants: [{ text }] } } }) as CampaignBriefOutput;
+
+    page().onProceedToImplementation(withTweet('First generated tweet.'));
+    await settle();
+    expect(tab()['campaignForm'].controls['twitterTweetText'].value).toBe('First generated tweet.');
+    await leaveForPlanning();
+
+    page().onProceedToImplementation(withTweet('Refined generated tweet.'));
+    await settle();
+    expect(tab()['campaignForm'].controls['twitterTweetText'].value).toBe('Refined generated tweet.');
+  });
+
   /** The X locations as edited survive a refine (#7015), an emptied list included, rather than the brief re-seeding them. */
   it('keeps the edited X locations, even an empty list, across a same-event proceed', { timeout: 15_000 }, async () => {
     listBriefCampaigns.mockReturnValue(capability(false, false, false, false, false, true));

@@ -10699,6 +10699,26 @@ describe('CampaignController.refineBrief email refusal', () => {
     ]);
   });
 
+  it.each([
+    ['refuses a Google refine with no keywords', ['google-ads'], true],
+    ['lets an X-only refine through with no keywords (#7017)', ['twitter-ads'], false],
+  ])('%s', async (_label, platforms, refused) => {
+    const streamRes = { ...buildRes(), setHeader: vi.fn(), flushHeaders: vi.fn(), on: vi.fn(), write: vi.fn(), end: vi.fn() } as unknown as Response;
+    const body = { feedback: 'punchier', currentCopy: { x_promoted: { variants: [] } }, currentKeywords: [], platforms };
+
+    await controller.refineBrief(buildReq(body), streamRes, next);
+
+    const keywordsRefused = vi
+      .mocked(next)
+      .mock.calls.some(
+        ([error]) =>
+          (error as unknown) instanceof ServiceValidationError &&
+          JSON.stringify((error as unknown as ServiceValidationError).toResponse()).includes('currentKeywords')
+      );
+    expect(keywordsRefused).toBe(refused);
+    expect(vi.mocked(streamRes.setHeader).mock.calls.length > 0).toBe(!refused);
+  });
+
   it('still validates currentCopy for a PAID refine', async () => {
     // The contrast: without it the guard above could swallow every refine, email or not.
     const body = { feedback: 'punchier', currentCopy: null, currentKeywords: [] };

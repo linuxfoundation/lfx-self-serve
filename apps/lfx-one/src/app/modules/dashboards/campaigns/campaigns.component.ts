@@ -117,6 +117,7 @@ import {
   sanitizeDisplayText,
   stripDiacritics,
   stripResourceLoadingHtml,
+  twitterTypedTweet,
 } from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { CheckboxComponent } from '@components/checkbox/checkbox.component';
@@ -9808,7 +9809,8 @@ export class CampaignsComponent {
     return {
       eventSlug: previous.eventSlug,
       twitterBudget: previous.twitterBudget,
-      twitterTweetText: previous.twitterTweetText,
+      // A typed tweet only (#7017): the replaced brief's generated seed must not cover the new brief's.
+      twitterTweetText: twitterTypedTweet(previous.twitterTweetText, this.briefOutput()?.structuredCopy),
       twitterImageAssetId: previous.twitterImageAssetId,
       twitterImageAssetName: previous.twitterImageAssetName,
       twitterImageAssetBriefId: previous.twitterImageAssetBriefId,
