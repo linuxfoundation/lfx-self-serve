@@ -1,7 +1,22 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, output, signal, Signal, WritableSignal } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Injector,
+  input,
+  output,
+  signal,
+  Signal,
+  viewChild,
+  WritableSignal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CreatableArtifactType, CreatePickerNode } from '@lfx-one/shared/interfaces';
 import { createPickerNodeIcon, sortCreatePickerResult } from '@lfx-one/shared/utils';
@@ -25,6 +40,7 @@ import { Subscription } from 'rxjs';
 export class CreateTargetTreeNodeComponent {
   private readonly pickerService = inject(CreateTargetPickerService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   public readonly node = input.required<CreatePickerNode>();
   public readonly artifactType = input.required<CreatableArtifactType>();
@@ -32,6 +48,9 @@ export class CreateTargetTreeNodeComponent {
   public readonly selectedKey = input<string | null>(null);
 
   public readonly nodeSelected = output<CreatePickerNode>();
+
+  private readonly toggleButton = viewChild<ElementRef<HTMLButtonElement>>('toggleButton');
+  private readonly rowButton = viewChild.required<ElementRef<HTMLButtonElement>>('rowButton');
 
   protected readonly expanded: WritableSignal<boolean> = signal(false);
   protected readonly loadingChildren: WritableSignal<boolean> = signal(false);
@@ -88,9 +107,16 @@ export class CreateTargetTreeNodeComponent {
       .subscribe({
         next: (result) => {
           const sorted = sortCreatePickerResult(result);
-          this.children.set([...sorted.projects, ...sorted.committees]);
+          const children = [...sorted.projects, ...sorted.committees];
+          // A row with no children loses its chevron. Focus on it would drop to the page, so it moves to the row's own button first.
+          const toggle = this.toggleButton()?.nativeElement;
+          const toggleFocused = children.length === 0 && !!toggle && toggle.ownerDocument.activeElement === toggle;
+          this.children.set(children);
           this.loadingChildren.set(false);
           this.childrenLoaded.set(true);
+          if (toggleFocused) {
+            afterNextRender(() => this.rowButton().nativeElement.focus(), { injector: this.injector });
+          }
         },
         error: (error) => {
           console.error('Failed to load create-picker children:', error);

@@ -154,11 +154,13 @@ export class MainLayoutComponent {
    * Escape closes the mobile drawer — unless an overlay opened above it (a navbar
    * popover or selector panel, a dialog, the What's New drawer, a nav tooltip) is still open: that overlay takes the key.
    * PrimeNG overlays stay in the DOM through their leave animation, and this listener is bound before any tooltip's.
+   * An Escape something already handled is not the drawer's either: a uikit modal (`UiModalService`) prevents the default
+   * of the Escape that closes it, and is gone from the DOM by the time the key reaches the document.
    */
-  @HostListener('document:keydown.escape')
-  public onEscape(): void {
+  @HostListener('document:keydown.escape', ['$event'])
+  public onEscape(event: KeyboardEvent): void {
     const overlayAbove = this.document.querySelector('.p-popover, .p-dialog-mask, .p-drawer, .lfxn-tooltip.is-visible');
-    if (!this.showMobileSidebar() || overlayAbove) {
+    if (!this.showMobileSidebar() || overlayAbove || event.defaultPrevented) {
       return;
     }
     this.closeMobileSidebar();

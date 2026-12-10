@@ -8,10 +8,10 @@ import { CreatableArtifactType, CreatePickerResultSet } from '@lfx-one/shared/in
 import { catchError, Observable, of } from 'rxjs';
 
 /**
- * Thin HTTP wrapper around the create picker's three BFF endpoints (LFXV2-2838). `getTree()` and
- * `search()` fail closed to an empty result set rather than surfacing an error — a picker that
- * can't load should look empty, not broken, since the create dialog has no error-recovery UI of
- * its own. `getChildren()` is the exception — see its own doc comment.
+ * Thin HTTP wrapper around the create picker's three BFF endpoints (LFXV2-2838). `search()` fails
+ * closed to an empty result set rather than surfacing an error — a picker that can't load should
+ * look empty, not broken, since the create dialog has no error-recovery UI of its own.
+ * `getTree()` and `getChildren()` pass errors on — see their own doc comments.
  */
 @Injectable({
   providedIn: 'root',
@@ -19,15 +19,14 @@ import { catchError, Observable, of } from 'rxjs';
 export class CreateTargetPickerService {
   private readonly http = inject(HttpClient);
 
-  /** Top-level direct-grant tree nodes for the given artifact type. */
+  /**
+   * Top-level direct-grant tree nodes for the given artifact type. Errors are NOT swallowed: the
+   * picker must tell a tree that failed to load from a confirmed empty one, as only the latter can
+   * mean the user has nowhere to create.
+   */
   public getTree(artifactType: CreatableArtifactType): Observable<CreatePickerResultSet> {
     const params = new HttpParams().set('artifactType', artifactType);
-    return this.http.get<CreatePickerResultSet>('/api/create-picker/tree', { params }).pipe(
-      catchError((error) => {
-        console.error('Failed to load create-picker tree:', error);
-        return of(EMPTY_CREATE_PICKER_RESULT);
-      })
-    );
+    return this.http.get<CreatePickerResultSet>('/api/create-picker/tree', { params });
   }
 
   /**

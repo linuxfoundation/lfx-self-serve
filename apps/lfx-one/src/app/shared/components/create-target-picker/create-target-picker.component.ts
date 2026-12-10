@@ -6,7 +6,7 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, i
 import { NgTemplateOutlet } from '@angular/common';
 import { FormControl } from '@angular/forms';
 import { COMMITTEE_WRITE_ARTIFACT_TYPES, CREATABLE_ARTIFACTS, CREATE_PICKER_MIN_SEARCH_LENGTH, EMPTY_CREATE_PICKER_RESULT } from '@lfx-one/shared/constants';
-import { CreatableArtifactType, CreatePickerAccessStep, CreatePickerNode, CreatePickerResultSet } from '@lfx-one/shared/interfaces';
+import { CreatableArtifactType, CreatePickerAccessStep, CreatePickerNode, CreatePickerResultSet, CreatePickerSearchRow } from '@lfx-one/shared/interfaces';
 import { createPickerNodeIcon, sortCreatePickerResult } from '@lfx-one/shared/utils';
 import { OpenIntercomDirective } from '@shared/directives/open-intercom.directive';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
@@ -14,7 +14,7 @@ import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.com
 import { UiSearchInputComponent } from '@shared/uikit/search-input/search-input.component';
 import { CreateTargetPickerService } from '@services/create-target-picker.service';
 import { WriterGrantsService } from '@services/writer-grants.service';
-import { combineLatest, distinctUntilChanged, filter, map, of, pairwise, startWith, switchMap, tap, timer } from 'rxjs';
+import { catchError, combineLatest, distinctUntilChanged, filter, map, Observable, of, pairwise, startWith, switchMap, tap, timer } from 'rxjs';
 
 import { CreateTargetTreeNodeComponent } from './create-target-tree-node.component';
 
@@ -26,8 +26,9 @@ const SEARCH_DEBOUNCE_MS = 300;
  * never pulls the full project list, and it renders committee rows too where the artifact type
  * allows a committee-scoped writer to create against them.
  *
- * @description The tree lists foundations, then projects, then groups, each A–Z; Up and Down move between its rows. When the user can
- * create the type nowhere, the picker shows an empty state that says how to get access instead of the field.
+ * @description The tree lists foundations, then projects, then groups, each A–Z; the arrow keys move through it as in the WAI-ARIA
+ * tree pattern. When the user can create the type nowhere, the picker shows an empty state that says how to get access instead of
+ * the field.
  */
 @Component({
   selector: 'lfx-create-target-picker',
@@ -53,7 +54,6 @@ export class CreateTargetPickerComponent {
   // See create-artifact-dialog's canContinue.
   public readonly selectionCleared = output<void>();
 
-  protected readonly nodeIcon = createPickerNodeIcon;
   protected readonly searchControl = new FormControl<string>('', { nonNullable: true });
 
   /** Whether this artifact type allows a committee-scoped writer to create against it — drives the label and the empty-state copy. */
@@ -70,6 +70,8 @@ export class CreateTargetPickerComponent {
   protected readonly isSearching: Signal<boolean> = computed(() => this.searchTerm().trim().length >= CREATE_PICKER_MIN_SEARCH_LENGTH);
 
   private readonly treeLoadedSignal: WritableSignal<boolean> = signal(false);
+  /** The tree request failed: its empty result says nothing about where the user can create. */
+  private readonly treeFailedSignal: WritableSignal<boolean> = signal(false);
   private readonly searchLoadedSignal: WritableSignal<boolean> = signal(false);
 
   protected readonly treeResult: Signal<CreatePickerResultSet> = this.initTreeResult();
@@ -83,6 +85,14 @@ export class CreateTargetPickerComponent {
   });
 
   protected readonly activeResult: Signal<CreatePickerResultSet> = computed(() => (this.isSearching() ? this.searchResult() : this.treeResult()));
+  /** The search results as flat rows, projects then groups, with each row's icon worked out once per result set. */
+  protected readonly searchRows: Signal<CreatePickerSearchRow[]> = computed(() => {
+    const result = this.searchResult();
+    return [
+      ...result.projects.map((node) => ({ node, icon: createPickerNodeIcon(node), sub: '' })),
+      ...result.committees.map((node) => ({ node, icon: createPickerNodeIcon(node), sub: `— ${node.projectName}` })),
+    ];
+  });
   protected readonly loaded: Signal<boolean> = computed(() => (this.isSearching() ? this.searchLoaded() : this.treeLoaded()));
   protected readonly isEmpty: Signal<boolean> = computed(() => {
     const result = this.activeResult();
@@ -90,13 +100,14 @@ export class CreateTargetPickerComponent {
   });
 
   /**
-   * True when the user can create this type nowhere: the direct-grant tree is empty and the writer summary, which also counts inherited and
-   * global grants, settled with none. A user with an inherited grant only still gets the field, as their targets are found by searching.
+   * Whether the tree loaded, came back empty, and the writer summary (direct, inherited and global `writer_guard` grants) settled with
+   * none. A user with an inherited grant only still gets the field, as their targets are found by searching.
    */
-  protected readonly noAccess: Signal<boolean> = computed(() => {
+  private readonly noDirectOrWriterTargets: Signal<boolean> = computed(() => {
     const tree = this.treeResult();
     return (
       this.treeLoaded() &&
+      !this.treeFailedSignal() &&
       tree.projects.length === 0 &&
       tree.committees.length === 0 &&
       this.writerGrants.summaryResolved() &&
@@ -105,6 +116,20 @@ export class CreateTargetPickerComponent {
       !this.writerGrants.hasWriterProject()
     );
   });
+  /**
+   * A project's meeting coordinators are writers of its groups, so they can create a vote or survey in one even with no grant the checks
+   * above count. For those types, an empty tree means no access only once the meeting tree, which lists the projects the user coordinates,
+   * comes back empty too: true or false once known, null while unknown or when it failed.
+   */
+  private readonly coordinatesMeetings: Signal<boolean | null> = this.initCoordinatesMeetings();
+
+  /**
+   * True when the user can create this type nowhere: the empty state replaces the field. Fails open: while anything it rests on is
+   * loading or has failed, the field stays.
+   */
+  protected readonly noAccess: Signal<boolean> = computed(
+    () => this.noDirectOrWriterTargets() && (!this.needsCoordinatorCheck(this.artifactType()) || this.coordinatesMeetings() === false)
+  );
   protected readonly noAccessHeading: Signal<string> = computed(() =>
     this.supportsCommitteeTarget() ? 'No foundations, projects or groups available' : 'No foundations or projects available'
   );
@@ -138,15 +163,39 @@ export class CreateTargetPickerComponent {
     this.targetSelected.emit(node);
   }
 
-  /** Up and Down move focus between the rows' pick buttons, Home and End to the first and last; Tab still reaches every control. */
+  /**
+   * The tree's keys, from the WAI-ARIA tree pattern, on the rows' pick buttons: Up and Down move between rows, Home and End to the first and
+   * last. Right opens a closed row, or moves into an open one's first child; Left closes an open row, or moves to its parent. Tab still
+   * reaches every control.
+   */
   protected onTreeKeydown(event: KeyboardEvent): void {
     const rows = Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>('[data-tree-row]'));
     const current = rows.indexOf(event.target as HTMLElement);
     if (current === -1) return;
-    const next = this.nextRowIndex(event.key, current, rows.length);
+    const horizontal = event.key === 'ArrowRight' || event.key === 'ArrowLeft';
+    const next = horizontal ? this.branchMove(event.key === 'ArrowRight', rows[current], rows) : this.nextRowIndex(event.key, current, rows.length);
     if (next === null) return;
     event.preventDefault();
     rows[next].focus();
+  }
+
+  /**
+   * Right or Left on one row: opens or closes it through its chevron, or moves to its first child or its parent. Returns the row to focus,
+   * the same one when it only opened or closed, or null when there is nothing to do (a search result, a leaf, a top-level row).
+   */
+  private branchMove(right: boolean, row: HTMLElement, rows: HTMLElement[]): number | null {
+    const item = row.closest<HTMLElement>('[role="treeitem"]');
+    const toggle = row.parentElement?.querySelector<HTMLButtonElement>(':scope > [data-testid="create-target-toggle"]') ?? null;
+    const expanded = toggle?.getAttribute('aria-expanded') === 'true';
+    if (toggle && right !== expanded) {
+      toggle.click();
+      return rows.indexOf(row);
+    }
+    const target = right
+      ? item?.querySelector<HTMLElement>(':scope > [role="group"] [data-tree-row]')
+      : item?.parentElement?.closest<HTMLElement>('[role="treeitem"]')?.querySelector<HTMLElement>('[data-tree-row]');
+    const index = target ? rows.indexOf(target) : -1;
+    return index === -1 ? null : index;
   }
 
   private nextRowIndex(key: string, current: number, count: number): number | null {
@@ -171,12 +220,52 @@ export class CreateTargetPickerComponent {
   private initTreeResult(): Signal<CreatePickerResultSet> {
     return toSignal(
       toObservable(this.artifactType).pipe(
-        tap(() => this.treeLoadedSignal.set(false)),
-        switchMap((artifactType) => this.pickerService.getTree(artifactType)),
+        tap(() => {
+          this.treeLoadedSignal.set(false);
+          this.treeFailedSignal.set(false);
+        }),
+        switchMap((artifactType) =>
+          this.pickerService.getTree(artifactType).pipe(
+            catchError((error) => {
+              console.error('Failed to load create-picker tree:', error);
+              this.treeFailedSignal.set(true);
+              return of(EMPTY_CREATE_PICKER_RESULT);
+            })
+          )
+        ),
         map(sortCreatePickerResult),
         tap(() => this.treeLoadedSignal.set(true))
       ),
       { initialValue: EMPTY_CREATE_PICKER_RESULT }
+    );
+  }
+
+  /** Group-hosted types other than a meeting, whose own tree already lists the projects the user coordinates. */
+  private needsCoordinatorCheck(artifactType: CreatableArtifactType): boolean {
+    return artifactType !== 'meeting' && COMMITTEE_WRITE_ARTIFACT_TYPES.includes(artifactType);
+  }
+
+  /** Asks for the meeting tree only when its answer decides the empty state: a vote or survey with nothing else to create in. */
+  private initCoordinatesMeetings(): Signal<boolean | null> {
+    const needed = computed(() => this.needsCoordinatorCheck(this.artifactType()) && this.noDirectOrWriterTargets());
+    return toSignal(
+      toObservable(needed).pipe(
+        distinctUntilChanged(),
+        switchMap((isNeeded): Observable<boolean | null> => {
+          if (!isNeeded) {
+            return of(null);
+          }
+          return this.pickerService.getTree('meeting').pipe(
+            map((meetingTree) => meetingTree.projects.length > 0 || meetingTree.committees.length > 0),
+            startWith(null),
+            catchError((error) => {
+              console.error('Failed to check meeting coordinator access for the create picker:', error);
+              return of(null);
+            })
+          );
+        })
+      ),
+      { initialValue: null }
     );
   }
 

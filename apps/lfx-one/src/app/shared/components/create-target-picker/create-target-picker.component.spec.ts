@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CreatePickerResultSet } from '@lfx-one/shared/interfaces';
 import { IntercomService } from '@services/intercom.service';
 import { CreateTargetPickerService } from '@services/create-target-picker.service';
 import { WriterGrantsService } from '@services/writer-grants.service';
 import { MessageService } from 'primeng/api';
-import { of } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CreateTargetPickerComponent } from './create-target-picker.component';
@@ -22,17 +22,36 @@ const TREE: CreatePickerResultSet = {
   committees: [{ kind: 'committee', uid: 'c-tsc', name: 'TSC', projectUid: 'p', projectSlug: 'p', projectName: 'P', isFoundation: false }],
 };
 
+const CHILDREN: CreatePickerResultSet = {
+  projects: [{ kind: 'project', uid: 'p-child', name: 'Child Project', slug: 'child', isFoundation: false }],
+  committees: [],
+};
+
 interface Grants {
   resolved?: boolean;
   failed?: boolean;
   writer?: boolean;
+  /** The meeting tree, which lists the projects the user coordinates; the tree given to `mount` when left out. */
+  meetingTree?: CreatePickerResultSet;
+  /** Every tree request fails. */
+  treeFails?: boolean;
 }
 
-/** Renders the picker for one type over a stubbed tree and writer summary. */
-async function render(artifactType: string, tree: CreatePickerResultSet, grants: Grants = {}): Promise<HTMLElement> {
+/** Mounts the picker for one type over a stubbed tree and writer summary; only the Acme foundation has a child. */
+async function mount(artifactType: string, tree: CreatePickerResultSet, grants: Grants = {}): Promise<ComponentFixture<CreateTargetPickerComponent>> {
   TestBed.configureTestingModule({
     providers: [
-      { provide: CreateTargetPickerService, useValue: { getTree: () => of(tree), search: () => of(EMPTY), getChildren: () => of(EMPTY) } },
+      {
+        provide: CreateTargetPickerService,
+        useValue: {
+          getTree: (type: string): Observable<CreatePickerResultSet> => {
+            if (grants.treeFails) return throwError(() => new Error('tree failed'));
+            return of(type === 'meeting' && grants.meetingTree ? grants.meetingTree : tree);
+          },
+          search: () => of(EMPTY),
+          getChildren: (_type: string, uid: string) => of(uid === 'f-acme' ? CHILDREN : EMPTY),
+        },
+      },
       {
         provide: WriterGrantsService,
         useValue: {
@@ -50,7 +69,11 @@ async function render(artifactType: string, tree: CreatePickerResultSet, grants:
   fixture.componentRef.setInput('artifactType', artifactType);
   await fixture.whenStable();
   fixture.detectChanges();
-  return fixture.nativeElement as HTMLElement;
+  return fixture;
+}
+
+async function render(artifactType: string, tree: CreatePickerResultSet, grants: Grants = {}): Promise<HTMLElement> {
+  return (await mount(artifactType, tree, grants)).nativeElement as HTMLElement;
 }
 
 const testId = (root: HTMLElement, id: string): HTMLElement | null => root.querySelector(`[data-testid="${id}"]`);
@@ -104,11 +127,92 @@ describe('CreateTargetPickerComponent', () => {
     ['an inherited or global writer grant', { writer: true }],
     ['a writer summary still loading', { resolved: false }],
     ['a failed writer summary', { failed: true }],
+    ['a tree that failed to load', { treeFails: true }],
   ])('keeps the field, for searching, with an empty tree and %s', async (_case, grants) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const root = await render('meeting', EMPTY, grants);
 
     expect(testId(root, 'create-target-no-access')).toBeNull();
     expect(testId(root, 'create-target-picker')).not.toBeNull();
     expect(testId(root, 'create-target-empty-state')?.textContent).toContain('try searching');
+  });
+
+  it('keeps the field for a vote when the user coordinates meetings for a project, which makes them a writer of its groups', async () => {
+    const root = await render('vote', EMPTY, { meetingTree: TREE });
+
+    expect(testId(root, 'create-target-no-access')).toBeNull();
+    expect(testId(root, 'create-target-picker')).not.toBeNull();
+  });
+
+  it('shows the empty state for a vote once the meeting tree is empty too', async () => {
+    const root = await render('vote', EMPTY, { meetingTree: EMPTY });
+
+    expect(testId(root, 'create-target-no-access')).not.toBeNull();
+  });
+
+  describe('tree keys', () => {
+    /** Presses a key on the focused row and lets the tree render what it opened or closed. */
+    async function press(fixture: ComponentFixture<CreateTargetPickerComponent>, key: string): Promise<void> {
+      (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+    const row = (root: HTMLElement, uid: string): HTMLElement => testId(root, `create-target-node-${uid}`) as HTMLElement;
+
+    it('moves between rows with Up, Down, Home and End', async () => {
+      const fixture = await mount('meeting', TREE);
+      const root = fixture.nativeElement as HTMLElement;
+      document.body.appendChild(root);
+      row(root, 'f-acme').focus();
+
+      await press(fixture, 'ArrowDown');
+      expect(document.activeElement).toBe(row(root, 'p-zeta'));
+      await press(fixture, 'End');
+      expect(document.activeElement).toBe(row(root, 'c-tsc'));
+      await press(fixture, 'Home');
+      expect(document.activeElement).toBe(row(root, 'f-acme'));
+      root.remove();
+    });
+
+    it('opens a row and steps into it with Right, and steps out and closes it with Left', async () => {
+      const fixture = await mount('meeting', TREE);
+      const root = fixture.nativeElement as HTMLElement;
+      document.body.appendChild(root);
+      row(root, 'f-acme').focus();
+
+      await press(fixture, 'ArrowRight');
+      expect(row(root, 'p-child')).not.toBeNull();
+      expect(document.activeElement).toBe(row(root, 'f-acme'));
+
+      await press(fixture, 'ArrowRight');
+      expect(document.activeElement).toBe(row(root, 'p-child'));
+
+      await press(fixture, 'ArrowLeft');
+      expect(document.activeElement).toBe(row(root, 'f-acme'));
+
+      await press(fixture, 'ArrowLeft');
+      expect(row(root, 'p-child')).toBeNull();
+      expect(document.activeElement).toBe(row(root, 'f-acme'));
+      root.remove();
+    });
+
+    it('moves focus from the chevron to the row when expanding shows the row has no children', async () => {
+      const fixture = await mount('meeting', TREE);
+      const root = fixture.nativeElement as HTMLElement;
+      document.body.appendChild(root);
+      const toggle = root
+        .querySelector<HTMLElement>('[data-tree-row][data-testid="create-target-node-p-zeta"]')
+        ?.parentElement?.querySelector<HTMLElement>('[data-testid="create-target-toggle"]');
+      toggle?.focus();
+
+      toggle?.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(toggle?.isConnected).toBe(false);
+      expect(document.activeElement).toBe(row(root, 'p-zeta'));
+      root.remove();
+    });
   });
 });

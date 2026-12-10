@@ -13,6 +13,7 @@
       <!-- Separate focusable control from the row's select button below — a click-handling span
            nested inside a button is not independently keyboard-reachable. -->
       <button
+        #toggleButton
         type="button"
         class="inline-flex size-[24px] shrink-0 items-center justify-center rounded-[6px] text-ui-neutral-400 hover:bg-ui-neutral-100 hover:text-ui-neutral-600 focus-visible:shadow-focus focus-visible:outline-none"
         (click)="toggleExpand($event)"
@@ -28,6 +29,7 @@
       <span class="size-[24px] shrink-0" aria-hidden="true"></span>
     }
     <button
+      #rowButton
       type="button"
       data-tree-row
       class="flex min-h-[36px] min-w-0 flex-1 items-center gap-[8px] rounded-[8px] p-[8px] text-left transition-colors duration-ui-fast focus-visible:shadow-focus focus-visible:outline-none motion-reduce:transition-none"

@@ -213,6 +213,17 @@ describe('MainLayoutComponent mobile drawer', () => {
     expect(appService.showMobileSidebar()).toBe(false);
   });
 
+  it('leaves the drawer open on an Escape a modal above it already handled', async () => {
+    const { fixture, appService } = await createLayout();
+    appService.openMobileSidebar();
+
+    const handled = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+    handled.preventDefault();
+    document.dispatchEvent(handled);
+    await fixture.whenStable();
+    expect(appService.showMobileSidebar()).toBe(true);
+  });
+
   // The iOS half of #4172: the panel's visibility is bound to the state itself, so it can't stay hidden while the state says open.
   it('shows the panel exactly while the state is open, and makes it inert while closed', async () => {
     const { fixture, appService, menuButton, panel } = await createLayout();

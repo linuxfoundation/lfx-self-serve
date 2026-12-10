@@ -58,3 +58,11 @@ export interface CreatePickerAccessStep {
   title: string;
   description: string;
 }
+
+/** One row of the create picker's flat search results: the node, its icon, and the parent project shown after a group's name. */
+export interface CreatePickerSearchRow {
+  node: CreatePickerNode;
+  icon: string;
+  /** "— {project}" for a group, empty for a foundation or project. */
+  sub: string;
+}

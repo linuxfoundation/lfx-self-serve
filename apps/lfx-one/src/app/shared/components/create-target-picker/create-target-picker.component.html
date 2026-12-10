@@ -64,11 +64,8 @@
         @if (loaded()) {
           @if (isSearching()) {
             <!-- Search results — flat, no expand affordance (independent matches, not a tree): projects, then groups. -->
-            @for (project of activeResult().projects; track project.uid) {
-              <ng-container *ngTemplateOutlet="searchRow; context: { $implicit: project, sub: '' }" />
-            }
-            @for (committee of activeResult().committees; track committee.uid) {
-              <ng-container *ngTemplateOutlet="searchRow; context: { $implicit: committee, sub: '— ' + committee.projectName }" />
+            @for (row of searchRows(); track row.node.kind + ':' + row.node.uid) {
+              <ng-container *ngTemplateOutlet="searchRow; context: { $implicit: row }" />
             }
           } @else {
             <!-- Default view: the user's direct-grant tree, lazy fan-out on expand. -->
@@ -118,7 +115,8 @@
   </div>
 }
 
-<ng-template #searchRow let-node let-sub="sub">
+<ng-template #searchRow let-row>
+  @let node = row.node;
   @let selected = selectedKey() === node.kind + ':' + node.uid;
   <div role="treeitem" aria-level="1" [attr.aria-selected]="selected" class="flex flex-none items-center pr-[8px]">
     <button
@@ -130,11 +128,11 @@
       [attr.aria-pressed]="selected"
       (click)="onNodeSelected(node)"
       [attr.data-testid]="'create-target-search-result-' + node.uid">
-      <i class="w-[16px] shrink-0 text-[13px] text-ui-neutral-400" [class]="nodeIcon(node)" aria-hidden="true"></i>
+      <i class="w-[16px] shrink-0 text-[13px] text-ui-neutral-400" [class]="row.icon" aria-hidden="true"></i>
       <span class="min-w-0 flex-1 break-words text-[14px] leading-[20px] text-ui-neutral-900">
         {{ node.name }}
-        @if (sub) {
-          <span class="text-[12px] text-ui-neutral-500">{{ sub }}</span>
+        @if (row.sub) {
+          <span class="text-[12px] text-ui-neutral-500">{{ row.sub }}</span>
         }
       </span>
       <i class="fa-light fa-check shrink-0 text-[12px] text-ui-accent-500 transition-opacity" [class.opacity-0]="!selected" aria-hidden="true"></i>
