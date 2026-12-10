@@ -14,6 +14,7 @@
       [required]="required()"
       [pill]="pill()"
       [prefixIcon]="prefixIcon()"
+      [panelMaxHeight]="panelMaxHeight()"
       [(value)]="value">
       @for (option of options(); track option.value) {
         <lfx-ui-option [value]="option.value" [label]="option.label" [disabled]="!!option.disabled" [icon]="option.icon ?? ''" />

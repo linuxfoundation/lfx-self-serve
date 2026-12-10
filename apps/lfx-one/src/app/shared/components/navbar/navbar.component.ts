@@ -27,7 +27,6 @@ import { ProjectSelectorComponent } from '@components/project-selector/project-s
 import { environment } from '@environments/environment';
 import {
   ACCOUNT_BASE_PATH,
-  CREATABLE_ARTIFACTS,
   LINKS_CONFIG,
   NAVBAR_BRAND_SITE,
   NAVBAR_DOCK_MORPH_MS,
@@ -47,7 +46,6 @@ import {
   PROFILE_SETTINGS_PATH,
 } from '@lfx-one/shared/constants';
 import {
-  CreatableArtifactConfig,
   Lens,
   LensOption,
   NavbarBrandApp,
@@ -151,14 +149,12 @@ export class NavbarComponent extends NavMenuBase {
   public readonly bannerOffset = input<boolean>(false);
 
   protected readonly brandMenu = viewChild<Popover>('brandMenu');
-  protected readonly createMenu = viewChild<Popover>('createMenu');
   protected readonly userMenu = viewChild<Popover>('userMenu');
   private readonly projectSelector = viewChild(ProjectSelectorComponent);
   private readonly orgSelector = viewChild(OrgSelectorComponent);
   protected readonly brandMenuOpen = signal(false);
   // Popover open state as signals: zoneless, an outside click or Escape closes a popover without
   // re-rendering the trigger, so `overlayVisible` would leave it styled and announced as open.
-  protected readonly createMenuOpen = signal(false);
   protected readonly userMenuOpen = signal(false);
   /** Scroll-edge state of the menu body — drives the top/bottom fade masks. */
   protected readonly menuScroll = viewChild(ScrollShadowDirective);
@@ -296,10 +292,6 @@ export class NavbarComponent extends NavMenuBase {
     if (count === 0) return "What's New";
     return `What's New (${count} unseen ${count === 1 ? 'update' : 'updates'})`;
   });
-  // Only offer artifact types the user can actually create somewhere (mirrors the Create button's visibility gate).
-  protected readonly creatableArtifacts = computed<CreatableArtifactConfig[]>(() =>
-    CREATABLE_ARTIFACTS.filter((artifact) => this.createPermissionService.creatableTypes().includes(artifact.type))
-  );
 
   protected readonly brandApps: NavbarBrandApp[] = [
     {
@@ -351,9 +343,7 @@ export class NavbarComponent extends NavMenuBase {
     return this.collapse.peek() ? 'Keep sidebar open' : 'Close sidebar';
   });
   /** A menu or panel opened from the navbar is up: a peek must not close under it. */
-  private readonly navbarMenuOpen: Signal<boolean> = computed(
-    () => this.brandMenuOpen() || this.createMenuOpen() || this.userMenuOpen() || this.selectorPanelOpen()
-  );
+  private readonly navbarMenuOpen: Signal<boolean> = computed(() => this.brandMenuOpen() || this.userMenuOpen() || this.selectorPanelOpen());
   private readonly panelEl = viewChild<ElementRef<HTMLElement>>('panel');
   private peekCloseTimer: ReturnType<typeof setTimeout> | null = null;
   private morphSettleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -423,10 +413,6 @@ export class NavbarComponent extends NavMenuBase {
     this.brandMenu()?.toggle(event);
   }
 
-  protected toggleCreateMenu(event: Event): void {
-    this.createMenu()?.toggle(event);
-  }
-
   protected toggleUserMenu(event: Event): void {
     this.userMenu()?.toggle(event);
   }
@@ -455,10 +441,10 @@ export class NavbarComponent extends NavMenuBase {
     ImpersonationDialogComponent.open(this.modal);
   }
 
-  protected openCreateDialog(artifact: CreatableArtifactConfig): void {
-    this.createMenu()?.hide();
+  /** Opens the Create dialog on its type step: choosing the type is part of the dialog. */
+  protected openCreateDialog(): void {
     this.closePeekForDialog();
-    this.createArtifactDialog.open(artifact.type);
+    this.createArtifactDialog.open();
   }
 
   protected retryMenu(): void {
@@ -710,7 +696,6 @@ export class NavbarComponent extends NavMenuBase {
       )
       .subscribe(() => {
         this.brandMenu()?.hide();
-        this.createMenu()?.hide();
         this.userMenu()?.hide();
         this.projectSelector()?.closePanel();
         this.orgSelector()?.closePanel();
