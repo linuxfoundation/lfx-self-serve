@@ -61,7 +61,7 @@ describe('ProjectClaAccessService', () => {
     expect(gatewayFetch).toHaveBeenCalledWith(
       req,
       CHECKS_URL,
-      expect.objectContaining({ method: 'POST', body: buildProjectClaAcsPermissions(PROJECT_SFID), bearerToken: undefined })
+      expect.objectContaining({ method: 'POST', body: buildProjectClaAcsPermissions(PROJECT_SFID), bearerToken: undefined, redactResponseBody: true })
     );
     expect(access.projectUid).toBe(PROJECT_UID);
     expect(access.permissions.claGroupView).toBe(true);

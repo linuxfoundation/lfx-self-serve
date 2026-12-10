@@ -13,26 +13,35 @@ import { catchError, combineLatest, distinctUntilChanged, map, Observable, of, s
 import { FeatureFlagService } from './feature-flag.service';
 import { ProjectContextService } from './project-context.service';
 
+const ACCESS_CACHE_MS = 5 * 60 * 1000;
+
+interface CachedAccess {
+  request: Observable<ProjectClaAccess>;
+  expiresAt: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class ProjectEasyclaService {
   private readonly http = inject(HttpClient);
   private readonly featureFlagService = inject(FeatureFlagService);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
-  private readonly accessByProject = new Map<string, Observable<ProjectClaAccess>>();
+  private readonly accessByProject = new Map<string, CachedAccess>();
+  private readonly accessVersion = signal(0);
 
   private readonly enabled = this.featureFlagService.getBooleanFlag(PROJECT_LENS_CLA_M4_ENABLED_FLAG, PROJECT_LENS_CLA_M4_ENABLED_DEFAULT);
 
   private readonly activeMenuProjectUid = computed((): string | null => {
     const project = this.projectContextService.menuProject();
-    return project?.uid && project.stage === ProjectStage.Active ? project.uid : null;
+    const context = this.projectContextService.menuContext();
+    return project?.uid && project.uid === context?.uid && project.stage === ProjectStage.Active ? project.uid : null;
   });
 
   public readonly menuEntryVisible: Signal<boolean> = this.initMenuEntryVisible();
 
   public getAccess(projectUid: string): Observable<ProjectClaAccess> {
     const cached = this.accessByProject.get(projectUid);
-    if (cached) return cached;
+    if (cached && cached.expiresAt > Date.now()) return cached.request;
 
     const request = this.http.get<ProjectClaAccess>(`/api/projects/${encodeURIComponent(projectUid)}/easycla/access`).pipe(
       catchError((error: unknown) => {
@@ -41,8 +50,14 @@ export class ProjectEasyclaService {
       }),
       shareReplay({ bufferSize: 1, refCount: false })
     );
-    this.accessByProject.set(projectUid, request);
+    this.accessByProject.set(projectUid, { request, expiresAt: Date.now() + ACCESS_CACHE_MS });
     return request;
+  }
+
+  /** Drops the cached answer, so the next read, and the menu entry, ask again. */
+  public refreshAccess(projectUid: string): void {
+    this.accessByProject.delete(projectUid);
+    this.accessVersion.update((version) => version + 1);
   }
 
   public listClaGroups(projectUid: string): Observable<ProjectClaGroupList> {
@@ -54,7 +69,7 @@ export class ProjectEasyclaService {
       return signal(false).asReadonly();
     }
     return toSignal(
-      combineLatest([toObservable(this.enabled), toObservable(this.activeMenuProjectUid)]).pipe(
+      combineLatest([toObservable(this.enabled), toObservable(this.activeMenuProjectUid), toObservable(this.accessVersion)]).pipe(
         switchMap(([enabled, projectUid]) =>
           enabled && projectUid
             ? this.getAccess(projectUid).pipe(

@@ -1,8 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, Signal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, PLATFORM_ID, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES, PROJECT_CLA_PAGE_COPY } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
@@ -16,10 +17,11 @@ import { ProjectEasyclaService } from '@services/project-easycla.service';
 
 const LOADING: ProjectEasyclaPageState = { kind: 'loading' };
 
-function failureState(error: unknown): ProjectEasyclaPageState {
+function failureState(error: unknown, isBrowser: boolean): ProjectEasyclaPageState {
   if (error instanceof HttpErrorResponse) {
     const code = (error.error as { code?: unknown } | null)?.code;
-    if (code === PROJECT_CLA_ERROR_CODES.lensDisabled) return LOADING;
+    // The browser guard has already let this user in, so a server refusal here must stay retryable.
+    if (code === PROJECT_CLA_ERROR_CODES.lensDisabled) return isBrowser ? { kind: 'unavailable' } : LOADING;
     if (code === PROJECT_CLA_ERROR_CODES.projectUnavailable) return { kind: 'not-available' };
     if (error.status === 403) return { kind: 'no-access' };
   }
@@ -35,6 +37,7 @@ function failureState(error: unknown): ProjectEasyclaPageState {
 export class ProjectEasyclaComponent {
   private readonly projectContextService = inject(ProjectContextService);
   private readonly projectEasycla = inject(ProjectEasyclaService);
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly attempt = signal(0);
 
   protected readonly copy = PROJECT_CLA_PAGE_COPY;
@@ -49,6 +52,8 @@ export class ProjectEasyclaComponent {
   });
 
   protected retry(): void {
+    const projectUid = this.project()?.uid;
+    if (projectUid) this.projectEasycla.refreshAccess(projectUid);
     this.attempt.update((count) => count + 1);
   }
 
@@ -77,7 +82,7 @@ export class ProjectEasyclaComponent {
                   )
                 )
       ),
-      catchError((error: unknown) => of(failureState(error))),
+      catchError((error: unknown) => of(failureState(error, this.isBrowser))),
       startWith(LOADING)
     );
   }

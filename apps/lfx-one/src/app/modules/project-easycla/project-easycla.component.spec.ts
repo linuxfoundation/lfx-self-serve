@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { signal } from '@angular/core';
+import { PLATFORM_ID, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_PAGE_COPY, PROJECT_CLA_PERMISSION_CHECKS } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
@@ -29,6 +29,7 @@ describe('ProjectEasyclaComponent', () => {
   const activeProject = signal<{ uid: string; name: string; stage: string } | null>(null);
   let getAccess: ReturnType<typeof vi.fn>;
   let listClaGroups: ReturnType<typeof vi.fn>;
+  let refreshAccess: ReturnType<typeof vi.fn>;
   let fixture: ComponentFixture<ProjectEasyclaComponent>;
 
   const query = (id: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${id}"]`);
@@ -45,12 +46,14 @@ describe('ProjectEasyclaComponent', () => {
     activeProject.set({ uid: PROJECT_UID, name: 'Synthetic Project', stage: ProjectStage.Active });
     getAccess = vi.fn(() => of(access(true)));
     listClaGroups = vi.fn(() => of({ projectUid: PROJECT_UID, claGroups: [] }));
+    refreshAccess = vi.fn();
 
     await TestBed.configureTestingModule({
       imports: [ProjectEasyclaComponent],
       providers: [
         { provide: ProjectContextService, useValue: { activeProject } },
-        { provide: ProjectEasyclaService, useValue: { getAccess, listClaGroups } },
+        { provide: ProjectEasyclaService, useValue: { getAccess, listClaGroups, refreshAccess } },
+        { provide: PLATFORM_ID, useValue: 'browser' },
       ],
     }).compileComponents();
   });
@@ -114,6 +117,7 @@ describe('ProjectEasyclaComponent', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
+    expect(refreshAccess).toHaveBeenCalledWith(PROJECT_UID);
     expect(getAccess).toHaveBeenCalledTimes(2);
     expect(query('project-easycla-unavailable')).toBeNull();
     expect(query('project-easycla-empty')).not.toBeNull();
@@ -150,7 +154,24 @@ describe('ProjectEasyclaComponent', () => {
     expect(getAccess).not.toHaveBeenCalled();
   });
 
-  it('keeps loading, not an error, when the server says EasyCLA is turned off for the user', async () => {
+  it('offers a retry when the server says EasyCLA is turned off for a user the browser let in', async () => {
+    getAccess.mockReturnValueOnce(throwError(() => httpError(404, PROJECT_CLA_ERROR_CODES.lensDisabled)));
+
+    await render();
+    expect(query('project-easycla-loading')).toBeNull();
+    expect(text('project-easycla-unavailable')).toContain(PROJECT_CLA_PAGE_COPY.unavailableTitle);
+
+    (query('project-easycla-unavailable')?.querySelector('button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(refreshAccess).toHaveBeenCalledWith(PROJECT_UID);
+    expect(query('project-easycla-empty')).not.toBeNull();
+  });
+
+  it('keeps loading during server rendering when the server says EasyCLA is turned off', async () => {
+    TestBed.overrideProvider(PLATFORM_ID, { useValue: 'server' });
     getAccess.mockReturnValue(throwError(() => httpError(404, PROJECT_CLA_ERROR_CODES.lensDisabled)));
 
     await render();

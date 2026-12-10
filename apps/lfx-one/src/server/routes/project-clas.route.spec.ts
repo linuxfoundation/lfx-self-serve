@@ -8,10 +8,12 @@ import type { NextFunction, Request, Response } from 'express';
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { resolveProjectSfid, listClaGroups, isImpersonating, isFlagEnabled, getAccess } = vi.hoisted(() => ({
+const { resolveProjectSfid, listClaGroups, isImpersonating, getEffectiveUsername, getEffectiveEmail, isFlagEnabled, getAccess } = vi.hoisted(() => ({
   resolveProjectSfid: vi.fn(),
   listClaGroups: vi.fn(),
   isImpersonating: vi.fn(),
+  getEffectiveUsername: vi.fn(),
+  getEffectiveEmail: vi.fn(),
   isFlagEnabled: vi.fn(),
   getAccess: vi.fn(),
 }));
@@ -30,7 +32,7 @@ vi.mock('../services/project-cla-access.service', () => ({
 vi.mock('../services/launchdarkly-server.service', () => ({
   LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled }) },
 }));
-vi.mock('../utils/auth-helper', () => ({ isImpersonating }));
+vi.mock('../utils/auth-helper', () => ({ isImpersonating, getEffectiveUsername, getEffectiveEmail }));
 vi.mock('../services/logger.service', () => ({
   logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn(), startOperation: vi.fn(() => 0), success: vi.fn() },
 }));
@@ -101,6 +103,8 @@ describe('project lens EasyCLA routes (#6709)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     isImpersonating.mockReturnValue(false);
+    getEffectiveUsername.mockReturnValue('synthetic-user');
+    getEffectiveEmail.mockReturnValue('contributor@example.org');
     isFlagEnabled.mockResolvedValue(true);
     resolveProjectSfid.mockResolvedValue(PROJECT_SFID);
     listClaGroups.mockResolvedValue([GROUP]);
@@ -122,10 +126,38 @@ describe('project lens EasyCLA routes (#6709)', () => {
 
       expect(status).toBe(404);
       expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.lensDisabled);
-      expect(isFlagEnabled).toHaveBeenCalledWith(expect.anything(), PROJECT_LENS_CLA_M4_ENABLED_FLAG, false);
+      expect(isFlagEnabled).toHaveBeenCalledWith(expect.anything(), PROJECT_LENS_CLA_M4_ENABLED_FLAG, false, expect.anything());
       expect(resolveProjectSfid).not.toHaveBeenCalled();
       expect(getAccess).not.toHaveBeenCalled();
       expect(listClaGroups).not.toHaveBeenCalled();
+    });
+
+    it('evaluates the flag for the LFID username with the verified email, so an email targeting rule matches', async () => {
+      await call('/access');
+
+      expect(isFlagEnabled).toHaveBeenCalledWith(expect.anything(), PROJECT_LENS_CLA_M4_ENABLED_FLAG, false, {
+        key: 'synthetic-user',
+        email: 'contributor@example.org',
+      });
+    });
+
+    it('leaves the email out when the session has no verified email', async () => {
+      getEffectiveEmail.mockReturnValue(null);
+
+      await call('/access');
+
+      expect(isFlagEnabled).toHaveBeenCalledWith(expect.anything(), PROJECT_LENS_CLA_M4_ENABLED_FLAG, false, { key: 'synthetic-user' });
+    });
+
+    it('answers EASYCLA_PROJECT_LENS_DISABLED when the session has no username', async () => {
+      getEffectiveUsername.mockReturnValue(null);
+      isFlagEnabled.mockResolvedValue(false);
+
+      const { status, body } = await call('/access');
+
+      expect(isFlagEnabled).toHaveBeenCalledWith(expect.anything(), PROJECT_LENS_CLA_M4_ENABLED_FLAG, false, undefined);
+      expect(status).toBe(404);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.lensDisabled);
     });
   });
 

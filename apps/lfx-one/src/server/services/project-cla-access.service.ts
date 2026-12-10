@@ -32,6 +32,7 @@ export class ProjectClaAccessService {
         service: SERVICE,
         errorMessage: 'Failed to check project EasyCLA permissions',
         errorCode: PROJECT_CLA_ERROR_CODES.unavailable,
+        redactResponseBody: true,
         method: 'POST',
         body: buildProjectClaAcsPermissions(projectSfid),
         bearerToken: isImpersonating(req) ? req.bearerToken : undefined,

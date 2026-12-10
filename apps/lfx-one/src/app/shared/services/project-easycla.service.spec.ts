@@ -25,6 +25,7 @@ function access(claGroupView: boolean): ProjectClaAccess {
 describe('ProjectEasyclaService', () => {
   const enabled = signal(true);
   const menuProject = signal<{ uid: string; stage: string } | null>(null);
+  const menuContext = signal<{ uid: string } | null>(null);
   let getBooleanFlag: ReturnType<typeof vi.fn>;
   let http: HttpTestingController;
 
@@ -35,7 +36,7 @@ describe('ProjectEasyclaService', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: FeatureFlagService, useValue: { getBooleanFlag } },
-        { provide: ProjectContextService, useValue: { menuProject } },
+        { provide: ProjectContextService, useValue: { menuProject, menuContext } },
         { provide: PLATFORM_ID, useValue: platform },
       ],
     });
@@ -46,10 +47,14 @@ describe('ProjectEasyclaService', () => {
   beforeEach(() => {
     enabled.set(true);
     menuProject.set({ uid: PROJECT_UID, stage: ProjectStage.Active });
+    menuContext.set({ uid: PROJECT_UID });
     getBooleanFlag = vi.fn(() => enabled);
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+    vi.useRealTimers();
+  });
 
   it('reads the M4 flag, off by default', () => {
     setUp();
@@ -79,6 +84,31 @@ describe('ProjectEasyclaService', () => {
       http.expectOne(ACCESS_URL).flush(access(true));
 
       expect(errors).toHaveLength(1);
+    });
+
+    it('asks again once the cached answer is five minutes old', () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const service = setUp();
+
+      service.getAccess(PROJECT_UID).subscribe();
+      http.expectOne(ACCESS_URL).flush(access(true));
+      vi.advanceTimersByTime(5 * 60 * 1000 - 1);
+      service.getAccess(PROJECT_UID).subscribe();
+      http.expectNone(ACCESS_URL);
+
+      vi.advanceTimersByTime(1);
+      service.getAccess(PROJECT_UID).subscribe();
+      http.expectOne(ACCESS_URL).flush(access(true));
+    });
+
+    it('asks again after refreshAccess', () => {
+      const service = setUp();
+
+      service.getAccess(PROJECT_UID).subscribe();
+      http.expectOne(ACCESS_URL).flush(access(true));
+      service.refreshAccess(PROJECT_UID);
+      service.getAccess(PROJECT_UID).subscribe();
+      http.expectOne(ACCESS_URL).flush(access(true));
     });
   });
 
@@ -144,6 +174,28 @@ describe('ProjectEasyclaService', () => {
       TestBed.tick();
 
       expect(service.menuEntryVisible()).toBe(false);
+    });
+
+    it('is false and asks nothing while the fetched project is still the previous one', () => {
+      menuContext.set({ uid: '00000000-0000-4000-8000-000000000002' });
+      const service = setUp();
+      TestBed.tick();
+
+      http.expectNone(ACCESS_URL);
+      expect(service.menuEntryVisible()).toBe(false);
+    });
+
+    it('shows the entry once a refresh succeeds after a failed check', () => {
+      const service = setUp();
+      TestBed.tick();
+      http.expectOne(ACCESS_URL).flush({}, { status: 502, statusText: 'Bad Gateway' });
+      expect(service.menuEntryVisible()).toBe(false);
+
+      service.refreshAccess(PROJECT_UID);
+      TestBed.tick();
+
+      http.expectOne(ACCESS_URL).flush(access(true));
+      expect(service.menuEntryVisible()).toBe(true);
     });
 
     it('is false and asks nothing on the server', () => {
