@@ -77,8 +77,8 @@ import { OpenIntercomDirective } from '@shared/directives/open-intercom.directiv
 import { ScrollShadowDirective } from '@shared/directives/scroll-shadow.directive';
 import { injectProfileRedesignEnabled } from '@shared/utils/profile-redesign.util';
 import { UiSwitchOptionComponent } from '@shared/uikit/switch/switch-option.component';
+import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiSwitchComponent } from '@shared/uikit/switch/switch.component';
-import { DialogService } from 'primeng/dynamicdialog';
 import { Popover, PopoverModule } from 'primeng/popover';
 import { filter, finalize, pairwise } from 'rxjs';
 
@@ -118,7 +118,6 @@ import { NavMenuBase } from './nav-menu-base.directive';
     UiSwitchComponent,
     UiSwitchOptionComponent,
   ],
-  providers: [DialogService],
   templateUrl: './navbar.component.html',
   styleUrl: './navbar.component.scss',
   host: {
@@ -132,7 +131,7 @@ import { NavMenuBase } from './nav-menu-base.directive';
   },
 })
 export class NavbarComponent extends NavMenuBase {
-  private readonly dialogService = inject(DialogService);
+  private readonly modal = inject(UiModalService);
   private readonly createArtifactDialog = inject(CreateArtifactDialogService);
   private readonly changelogService = inject(ChangelogService);
   private readonly sidebarNavService = inject(SidebarNavService);
@@ -450,13 +449,7 @@ export class NavbarComponent extends NavMenuBase {
   protected openImpersonationDialog(): void {
     this.userMenu()?.hide();
     this.closePeekForDialog();
-    this.dialogService.open(ImpersonationDialogComponent, {
-      header: 'Impersonate User',
-      width: '400px',
-      modal: true,
-      draggable: false,
-      resizable: false,
-    });
+    ImpersonationDialogComponent.open(this.modal);
   }
 
   protected openCreateDialog(artifact: CreatableArtifactConfig): void {
