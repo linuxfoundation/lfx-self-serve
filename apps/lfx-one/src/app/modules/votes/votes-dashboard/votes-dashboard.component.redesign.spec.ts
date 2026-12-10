@@ -6,7 +6,7 @@ import { Component, NO_ERRORS_SCHEMA, PLATFORM_ID, signal, WritableSignal } from
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
-import { PollStatus, VoteResponseStatus } from '@lfx-one/shared';
+import { PollStatus, VoteResponseStatus } from '@lfx-one/shared/enums';
 import { Lens, ProjectContext, Vote } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
@@ -154,6 +154,20 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(read<boolean>('canManageVotes')).toBe(false);
     });
 
+    it('resets Drafts and the list filter when management access disappears', async () => {
+      await management();
+      canWrite.set(true);
+      call('onRedesignTabChange', 'disabled');
+      await settle();
+      expect(read<{ status: string }>('filters').status).toBe(PollStatus.DISABLED);
+      activeContext.set({ uid: 'project-b', name: 'Synthetic Read-only Project', slug: 'read-only-project' });
+      canWrite.set(false);
+      await settle();
+      expect(read<string>('redesignTab')).toBe('active');
+      expect(read<{ status: string }>('filters').status).toBe(PollStatus.ACTIVE);
+      expect(read<{ value: string }[]>('redesignTabs').some((tab) => tab.value === 'disabled')).toBe(false);
+    });
+
     it('never asks for the summary the redesigned shell does not show', async () => {
       await management();
 
@@ -234,6 +248,20 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       call('onRedesignTabChange', 'all');
       expect(read<string | null>('redesignEmptyState')).toBe('no-votes');
     });
+    it.each(['project', 'foundation'] as const)('does not claim an empty %s list when fetching fails, and recovers on Retry', async (lens) => {
+      const fetch = vi.fn(() => of({ data: [], page_token: undefined }));
+      fetch.mockReturnValueOnce(throwError(() => new Error('list failed')));
+      voteService['getVotesByProjectPaginated'] = fetch;
+      await setup({ stateOnly: STATE_ONLY });
+      await management(lens);
+      expect(read<boolean>('managementListError')).toBe(true);
+      expect(read<string | null>('redesignEmptyState')).toBeNull();
+      fetch.mockReturnValue(of({ data: [], page_token: undefined }));
+      call('refreshVotes');
+      await settle();
+      expect(read<boolean>('managementListError')).toBe(false);
+      expect(read<string | null>('redesignEmptyState')).toBe('tab-empty');
+    });
   });
 
   describe('rendered', () => {
@@ -294,6 +322,15 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(element('votes-empty-no-votes')).not.toBeNull();
       expect(element('votes-empty-create')?.textContent?.trim()).toBe('Create vote');
       expect(element('votes-empty-tab')).toBeNull();
+    });
+
+    it('renders an alert and Retry rather than an empty management list', async () => {
+      voteService['getVotesByProjectPaginated'] = vi.fn(() => throwError(() => new Error('list failed')));
+      await setup();
+      await management();
+      expect(element('votes-redesign-error')?.getAttribute('role')).toBe('alert');
+      expect(element('votes-redesign-retry')).not.toBeNull();
+      expect(element('votes-redesign-empty')).toBeNull();
     });
 
     it('shows skeleton rows while the feed loads', async () => {

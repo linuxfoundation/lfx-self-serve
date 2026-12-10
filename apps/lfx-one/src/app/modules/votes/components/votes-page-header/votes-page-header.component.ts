@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser } from '@angular/common';
-import { afterNextRender, Component, computed, effect, inject, input, output, PLATFORM_ID, signal, Signal, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, inject, input, output, PLATFORM_ID, signal, Signal, viewChild } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { IMPERSONATION_BANNER_HEIGHT_PX, VOTE_LABEL } from '@lfx-one/shared/constants';
 import { PollType } from '@lfx-one/shared/enums';
 import { UiTabItem } from '@lfx-one/shared/interfaces';
 import { UserService } from '@services/user.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiTabsComponent } from '@shared/uikit/tabs/tabs.component';
+import { filter, pairwise } from 'rxjs';
 
 import { VoteCreateMenuComponent } from '../vote-create-menu/vote-create-menu.component';
 
@@ -70,14 +72,16 @@ export class VotesPageHeaderComponent {
    * back to Create vote, as on the flag-off page.
    */
   private returnFocusWhenMenuCloses(): void {
-    let wasOpen = false;
-    effect(() => {
-      const open = this.createMenu()?.isOpen() ?? false;
-      if (wasOpen && !open && isPlatformBrowser(this.platformId)) {
+    if (!isPlatformBrowser(this.platformId)) return;
+    toObservable(computed(() => this.createMenu()?.isOpen() ?? false))
+      .pipe(
+        pairwise(),
+        filter(([wasOpen, open]) => wasOpen && !open),
+        takeUntilDestroyed()
+      )
+      .subscribe(() => {
         const active = document.activeElement;
         if (!active || active === document.body || active.closest('[role="menu"]')) this.createButton()?.focus();
-      }
-      wasOpen = open;
-    });
+      });
   }
 }

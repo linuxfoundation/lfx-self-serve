@@ -20,7 +20,7 @@
         [id]="'votes-list-panel-' + redesignTab()"
         [attr.aria-labelledby]="'votes-list-tab-' + redesignTab()"
         data-testid="votes-redesign-panel">
-        @if (isMeLens() && myVotesError()) {
+        @if (isMeLens() ? myVotesError() : managementListError()) {
           <div class="flex flex-col items-center gap-3 py-8" role="alert" data-testid="votes-redesign-error">
             <p>Unable to load your {{ voteLabelPlural | lowercase }}</p>
             <lfx-ui-button variant="secondary" icon="fa-light fa-arrow-rotate-left" (click)="refreshVotes()" data-testid="votes-redesign-retry"
@@ -72,7 +72,14 @@
                     'Your ' + (voteLabel | lowercase) + ' list is incomplete. Retry to check for ' + (voteLabelPlural | lowercase) + ' in this view.'
                   "
                   data-testid="votes-empty-incomplete">
-                  <lfx-ui-button empty-state-action variant="secondary" icon="fa-light fa-arrow-rotate-left" (click)="refreshVotes()">Retry</lfx-ui-button>
+                  <lfx-ui-button
+                    empty-state-action
+                    variant="secondary"
+                    icon="fa-light fa-arrow-rotate-left"
+                    (click)="refreshVotes()"
+                    data-testid="votes-empty-incomplete-retry"
+                    >Retry</lfx-ui-button
+                  >
                 </lfx-ui-empty-state>
               }
               @default {

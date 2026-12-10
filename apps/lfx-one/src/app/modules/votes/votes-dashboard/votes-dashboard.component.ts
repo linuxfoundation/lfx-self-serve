@@ -151,6 +151,7 @@ export class VotesDashboardComponent {
   protected readonly myVotesStatusTab = signal<string>(PollStatus.ACTIVE);
   protected readonly myVotesNowMs = signal(Date.now());
   protected readonly myVotesError = signal(false);
+  protected readonly managementListError = signal(false);
   protected readonly myVotesComplete = signal(false);
   protected readonly managementClosingOnly = signal(false);
   protected readonly managementSummaryLoading = signal(true);
@@ -162,8 +163,15 @@ export class VotesDashboardComponent {
   protected readonly castDrawerVoteId = signal<string | null>(null);
   // Capture the mode per open session; a missing/refreshed list row must never turn review into a first submission.
   protected readonly castDrawerReviewMode = signal<boolean>(false);
-  /** Selected tab of the redesigned list (#6219): Needs your vote in the Me lens, Open elsewhere; back to the default when the lens changes. */
-  protected readonly redesignTab = linkedSignal<VotesListTab>(() => (this.isMeLens() ? 'needs-vote' : 'active'));
+  /** Selected redesign tab; keep it in the visible set when the lens or management access changes. */
+  protected readonly redesignTab = linkedSignal<{ me: boolean; manage: boolean }, VotesListTab>({
+    source: () => ({ me: this.isMeLens(), manage: this.canManageVotes() }),
+    computation: ({ me, manage }, previous) => {
+      if (!previous || previous.source.me !== me) return me ? 'needs-vote' : 'active';
+      if (previous.value === 'disabled' && !manage) return 'active';
+      return previous.value;
+    },
+  });
   /** Accepted ballots stay submitted for this dashboard's lifetime, even if a later indexed read still lags. */
   private readonly submittedVoteIds = signal<ReadonlySet<string>>(new Set());
 
@@ -177,13 +185,15 @@ export class VotesDashboardComponent {
 
   // === Filter State ===
   // Starts on Active, and on Active's default sort, so the first management list/count requests match the selected tab.
-  protected readonly filters = signal<VoteFilterState>(
-    { search: '', status: PollStatus.ACTIVE, group: null, pollType: null, sort: VoteSort.CLOSING_SOONEST },
-    {
-      equal: (a, b) =>
-        a.search === b.search && a.status === b.status && a.group === b.group && (a.pollType ?? null) === (b.pollType ?? null) && a.sort === b.sort,
-    }
-  );
+  protected readonly filters = linkedSignal<{ redesign: boolean; tab: VotesListTab }, VoteFilterState>({
+    source: () => ({ redesign: this.redesign(), tab: this.redesignTab() }),
+    computation: ({ redesign, tab }, previous) => {
+      const state = previous?.value ?? { search: '', status: PollStatus.ACTIVE, group: null, pollType: null, sort: VoteSort.CLOSING_SOONEST };
+      return redesign ? this.withStatusTab(state, tab === 'needs-vote' ? PollStatus.ACTIVE : tab) : state;
+    },
+    equal: (a, b) =>
+      a.search === b.search && a.status === b.status && a.group === b.group && (a.pollType ?? null) === (b.pollType ?? null) && a.sort === b.sort,
+  });
 
   // === Page Tokens ===
   // Sequential token array: index 0 = token for page 2, index 1 = token for page 3, etc.
@@ -742,7 +752,10 @@ export class VotesDashboardComponent {
     return toSignal(
       combineLatest([scope$, this.fetch$]).pipe(
         tap(() => {
-          if (!this.backgroundRefresh) this.loading.set(true);
+          if (!this.backgroundRefresh) {
+            this.loading.set(true);
+            this.managementListError.set(false);
+          }
         }),
         tap(([{ project, lens }]) => {
           const scope = `${lens}:${project?.uid ?? ''}`;
@@ -774,6 +787,9 @@ export class VotesDashboardComponent {
             filterState.sort
           ).pipe(
             tap(() => this.loading.set(false)),
+            tap(() => {
+              if (!silent) this.managementListError.set(false);
+            }),
             tap((response) => {
               if (this.managementClosingOnly() && response.total_records !== undefined) this.totalRecords.set(response.total_records);
             }),
@@ -835,7 +851,8 @@ export class VotesDashboardComponent {
             }),
             catchError((error: unknown) => {
               // Tab and sort selections are synchronous while switchMap may still hold the old request.
-              if (this.myVotesStatusTab() !== (filterState.status ?? 'all') || this.filters().sort !== filterState.sort) return EMPTY;
+              const selectedTab = this.redesign() ? this.redesignStatusTab() : this.myVotesStatusTab();
+              if (selectedTab !== (filterState.status ?? 'all') || this.filters().sort !== filterState.sort) return EMPTY;
               // Project and lens switches likewise land before toObservable cancels this request.
               if (this.project()?.uid !== project.uid || this.lensService.activeLens() !== lens) return EMPTY;
               // Mixed-version rollouts can route a new browser to a server without this sort.
@@ -853,6 +870,7 @@ export class VotesDashboardComponent {
                 return EMPTY;
               }
               this.loading.set(false);
+              if (!silent) this.managementListError.set(true);
               // A failed background poll keeps the current rows; the new array re-arms the poll so it
               // retries while the carrier window is still live (GH-4078).
               return of(silent ? [...this.votes()] : []);
@@ -1054,11 +1072,13 @@ export class VotesDashboardComponent {
   private initRedesignEmptyState(): Signal<VotesListEmptyState | null> {
     return computed(() => {
       const me = this.isMeLens();
-      if (this.redesignLoading() || this.redesignAwaitingCounts() || (me && this.myVotesError())) return null;
+      if (this.redesignLoading() || this.redesignAwaitingCounts() || (me ? this.myVotesError() : this.managementListError())) return null;
       if ((me ? this.redesignMeRows().length : this.votes().length) > 0) return null;
       if (me && !this.myVotesComplete()) return 'incomplete';
       // Without counts (failed), an empty All tab still means no votes; other tabs cannot claim the rest exist.
-      const total = me ? this.myVotesSummaryScope().length : (this.tabStatusCounts()?.all ?? (this.redesignTab() === 'all' ? 0 : undefined));
+      let total = this.tabStatusCounts()?.all;
+      if (me) total = this.myVotesSummaryScope().length;
+      else if (total === undefined && this.redesignTab() === 'all') total = 0;
       if (total === 0) return 'no-votes';
       return me && this.redesignTab() === 'needs-vote' ? 'caught-up' : 'tab-empty';
     });
