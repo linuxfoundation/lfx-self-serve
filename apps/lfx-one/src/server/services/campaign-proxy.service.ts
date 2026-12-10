@@ -23,6 +23,7 @@ import {
   GOOGLE_BRIEF_AUDIENCE_APPROACHES,
   GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST,
   GOOGLE_BRIEF_TARGETING_LIMITS,
+  GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION,
   GOOGLE_SHARED_CALLS_TO_ACTION,
   googleAdsBoundExtensionText,
   googleAdsToLower,
@@ -58,7 +59,7 @@ import {
   googleShortDescriptionCut,
   parseGoogleEventDayRange,
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
-import { holdGoogleLinesToCopyRules } from '@lfx-one/shared/utils/campaign-google-copy-rules.utils';
+import { googleEventCallToAction, holdGoogleLinesToCopyRules } from '@lfx-one/shared/utils/campaign-google-copy-rules.utils';
 import { campaignRegistrationUrlOrPage } from '@lfx-one/shared/utils/campaign-event-details.utils';
 import { campaignBriefHubSpotToken } from '@lfx-one/shared/utils/campaign-hubspot-utm.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
@@ -686,7 +687,7 @@ GOOGLE DEMAND GEN (key: "google_display" — runs on YouTube, Discover, Gmail, D
 - descriptions: 5 variations, ${googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription)}
 - long_headlines: 2 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.displayLongHeadline} characters (STRICT; the Display ad's one long headline): one complete sentence that names the event and gives a reason to attend. Never a count of attendees, speakers or sessions.
 - business_name: ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.businessName} chars — use the event's parent organization (e.g. "CNCF" for KubeCon). Default to "Linux Foundation" only if no specific foundation is identifiable.
-- call_to_action: one of ${GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => `"${option.value}"`).join(', ')} (exactly as written; Google Ads refuses any other text, "Register" included; used on the Demand Gen image ad and the Display ad)
+- call_to_action: one of ${GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => `"${option.value}"`).join(', ')} (exactly as written; Google Ads refuses any other text, "Register" included; used on the Demand Gen image ad and the Display ad). For an event, a registration button: ${GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION.map((option) => `"${option}"`).join(' or ')}, never "Learn More"
 `;
 
 const COPY_GOOGLE_RULES_SECTION = `
@@ -3240,6 +3241,8 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
       const [kept] = holdGoogleLinesToCopyRules([copy['business_name']], facts);
       copy['business_name'] = typeof kept === 'string' ? kept : '';
     }
+    // A registration-oriented button, never a generic "Learn More" (#7079). Search copy has none.
+    if ('call_to_action' in copy) copy['call_to_action'] = googleEventCallToAction(copy['call_to_action']);
   };
   for (const copy of eventRules ? all('google_search', 'google_display', 'demand_gen') : []) holdToCopyRules(copy);
 

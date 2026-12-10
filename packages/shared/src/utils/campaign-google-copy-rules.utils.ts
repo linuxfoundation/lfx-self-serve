@@ -8,9 +8,11 @@ import {
   GOOGLE_COPY_COUNT_NOUN_AFTER,
   GOOGLE_COPY_KNOWN_EVENT_CITIES,
   GOOGLE_COPY_KNOWN_EVENT_NAMES,
+  GOOGLE_COPY_LINUX_FOUNDATION_EVENT_NAMES,
   GOOGLE_COPY_PROJECT_EVENT_NAMES,
   GOOGLE_COPY_SCHOLARSHIP_PATTERNS,
   GOOGLE_COPY_URGENCY_PATTERNS,
+  GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION,
 } from '../constants/campaign.constants';
 import { GoogleBriefEventFacts, GoogleCopyRuleBreak } from '../interfaces/campaign.interface';
 
@@ -105,7 +107,9 @@ export function googleCopyRuleBreaks(line: string, event: Partial<GoogleBriefEve
   const punctuation = FORBIDDEN_CHARACTER.exec(line)?.[0];
   if (punctuation) breaks.push({ rule: 'punctuation', match: punctuation });
 
-  const projectEvent = GOOGLE_COPY_PROJECT_EVENT_NAMES.some((term) => holdsTerm(name, term));
+  // A project's event, unless the Linux Foundation presents it: Open Nexus India holds "KubeCon" among its summits (#7079).
+  const projectEvent =
+    GOOGLE_COPY_PROJECT_EVENT_NAMES.some((term) => holdsTerm(name, term)) && !GOOGLE_COPY_LINUX_FOUNDATION_EVENT_NAMES.some((term) => holdsTerm(name, term));
   const parent = projectEvent ? LINUX_FOUNDATION.exec(line)?.[0] : undefined;
   if (parent) breaks.push({ rule: 'parent-org', match: parent });
 
@@ -122,4 +126,13 @@ export function holdGoogleLinesToCopyRules(lines: readonly unknown[], event: Par
   return lines
     .map((line) => (typeof line === 'string' ? repairGoogleCopyPunctuation(line) : line))
     .filter((line) => typeof line !== 'string' || (line !== '' && googleCopyRuleBreaks(line, event).length === 0));
+}
+
+/**
+ * The call to action for an event brief's Demand Gen and Display ads (#7079): the reviewer's rules ask for a
+ * registration-oriented button, not a generic "Learn More". One of {@link GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION}
+ * is kept as written; anything else becomes the first of them.
+ */
+export function googleEventCallToAction(value: unknown): string {
+  return GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION.find((option) => option === value) ?? GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION[0];
 }
