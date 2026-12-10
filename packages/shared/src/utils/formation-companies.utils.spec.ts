@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { FormationCompanyRow } from '../interfaces/formation-companies.interface';
-import { buildFormationCompaniesCsvRows, countFormationCompanies, normalizeCompanyName } from './formation-companies.utils';
+import { buildFormationCompaniesCsvRows, countFormationCompanies, isPlaceholderAccountId, normalizeCompanyName } from './formation-companies.utils';
 
 describe('normalizeCompanyName', () => {
   it.each([
@@ -60,5 +60,17 @@ describe('buildFormationCompaniesCsvRows', () => {
       6
     );
     expect(rows[1]).toEqual(['Acme', 'Committee; Meetings', '0', '0', 'Member', 'Premier']);
+  });
+});
+
+describe('isPlaceholderAccountId', () => {
+  it('recognizes the v1 placeholder in both forms and nothing else', () => {
+    expect(isPlaceholderAccountId('0014100001NrJWnAAN')).toBe(true);
+    expect(isPlaceholderAccountId('0014100001nrjwnaan')).toBe(true);
+    expect(isPlaceholderAccountId('0014100001NrJWn')).toBe(true);
+    expect(isPlaceholderAccountId('0014100001nrjwn')).toBe(false);
+    expect(isPlaceholderAccountId('0014100001AbCdEAAZ')).toBe(false);
+    expect(isPlaceholderAccountId(null)).toBe(false);
+    expect(isPlaceholderAccountId('')).toBe(false);
   });
 });

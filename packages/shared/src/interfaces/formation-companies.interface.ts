@@ -35,3 +35,25 @@ export interface FormationCompaniesResponse {
   /** Size of the past-meetings window `meetings_attended` is measured against (the last 6, or fewer if the project has fewer). */
   meetings_window: number;
 }
+
+/** A company row as the table renders it: the API row plus its precomputed "Found in" label. */
+export interface FormationCompanyView extends FormationCompanyRow {
+  found_in_label: string;
+}
+
+/** Load state of the companies section. `hidden` is the 403 for a viewer outside the formation team. */
+export type FormationCompaniesState =
+  | { status: 'loading' }
+  | { status: 'hidden' }
+  | { status: 'error' }
+  | { status: 'ready'; data: FormationCompaniesResponse };
+
+/** Per-company working state while the three sources are merged server-side. */
+export interface FormationCompanyAccumulator {
+  name: string;
+  accountId: string | null;
+  sources: Set<FormationCompanySource>;
+  subscribers: number;
+  meetingIds: Set<string>;
+  memberFromSource: boolean;
+}

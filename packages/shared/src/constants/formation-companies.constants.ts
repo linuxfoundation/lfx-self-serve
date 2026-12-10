@@ -16,3 +16,9 @@ export const FORMATION_COMPANY_SOURCE_LABELS: Record<FormationCompanySource, str
   meetings: 'Meetings',
   mailing_list: 'Mailing list',
 };
+
+/** Filter sentinel meaning "no narrowing" on the companies table. */
+export const FORMATION_COMPANIES_FILTER_ALL = 'all';
+
+/** The Account id v1 assigns to members with no real organization (committee-service `IsV1PlaceholderOrgSFID`). Never a real company. */
+export const FORMATION_V1_PLACEHOLDER_ACCOUNT_ID = '0014100001NrJWnAAN';

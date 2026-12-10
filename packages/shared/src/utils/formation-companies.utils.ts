@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { FORMATION_V1_PLACEHOLDER_ACCOUNT_ID } from '../constants/formation-companies.constants';
 import type { FormationCompaniesCounts, FormationCompanyRow, FormationCompanySource } from '../interfaces/formation-companies.interface';
 
 /** Legal-form suffixes dropped from the end of a company name before comparing. A fixed list: anything fuzzier is a guess. */
@@ -67,4 +68,16 @@ export function buildFormationCompaniesCsvRows(
       row.membership_level ?? '',
     ]),
   ];
+}
+
+/**
+ * Whether an account id is the v1 placeholder, in its 18-character form (case-insensitive) or its 15-character form
+ * (case-sensitive, as in committee-service). A placeholder never identifies a company, so such a record is treated as name-only.
+ */
+export function isPlaceholderAccountId(id: string | null | undefined): boolean {
+  const value = (id ?? '').trim();
+  if (value.length === 15) {
+    return value === FORMATION_V1_PLACEHOLDER_ACCOUNT_ID.slice(0, 15);
+  }
+  return value.toLowerCase() === FORMATION_V1_PLACEHOLDER_ACCOUNT_ID.toLowerCase();
 }

@@ -4,13 +4,13 @@
 import { FORMATION_COMPANIES_FETCH_CONCURRENCY, FORMATION_COMPANIES_MEETING_WINDOW, FORMATION_TEAM_REQUIRED_CODE } from '@lfx-one/shared/constants';
 import type {
   FormationCompaniesResponse,
+  FormationCompanyAccumulator,
   FormationCompanyRow,
-  FormationCompanySource,
   GroupsIOMailingList,
   PastMeeting,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
-import { countFormationCompanies, normalizeCompanyName } from '@lfx-one/shared/utils';
+import { countFormationCompanies, isPlaceholderAccountId, normalizeCompanyName } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
 import { AuthorizationError } from '../errors';
@@ -24,15 +24,6 @@ import { MailingListService } from './mailing-list.service';
 import { MeetingService } from './meeting.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { OrganizationService } from './organization.service';
-
-interface CompanyAccumulator {
-  name: string;
-  accountId: string | null;
-  sources: Set<FormationCompanySource>;
-  subscribers: number;
-  meetingIds: Set<string>;
-  memberFromSource: boolean;
-}
 
 /**
  * Companies on a formation project (#5477), found automatically in the project's committees, its last past meetings
@@ -62,8 +53,9 @@ export class FormationCompaniesService {
       });
     }
 
-    const rows = new Map<string, CompanyAccumulator>();
+    const rows = new Map<string, FormationCompanyAccumulator>();
     const nameIndex = new Map<string, string>();
+    const ambiguousNames = new Set<string>();
 
     const [committeeOrgs, listOrgs, meetingResult] = await Promise.all([
       this.collectCommitteeOrgs(req, projectUid),
@@ -71,16 +63,18 @@ export class FormationCompaniesService {
       this.collectMeetingOrgs(req, projectUid),
     ]);
 
-    for (const org of committeeOrgs) {
-      this.upsert(rows, nameIndex, org.name, org.accountId).sources.add('committee');
+    // Account-backed committee records first, so every account is known before any name-only record is attached by name.
+    const committeeInOrder = [...committeeOrgs.filter((org) => org.accountId), ...committeeOrgs.filter((org) => !org.accountId)];
+    for (const org of committeeInOrder) {
+      this.upsert(rows, nameIndex, ambiguousNames, org.name, org.accountId).sources.add('committee');
     }
     for (const org of listOrgs) {
-      const row = this.upsert(rows, nameIndex, org.name, null);
+      const row = this.upsert(rows, nameIndex, ambiguousNames, org.name, null);
       row.sources.add('mailing_list');
       row.subscribers += 1;
     }
     for (const org of meetingResult.attendees) {
-      const row = this.upsert(rows, nameIndex, org.name, null);
+      const row = this.upsert(rows, nameIndex, ambiguousNames, org.name, null);
       row.sources.add('meetings');
       row.meetingIds.add(org.meetingId);
       if (org.isMember) {
@@ -115,7 +109,13 @@ export class FormationCompaniesService {
     return { rows: result, counts: countFormationCompanies(result), meetings_window: meetingResult.windowSize };
   }
 
-  private upsert(rows: Map<string, CompanyAccumulator>, nameIndex: Map<string, string>, rawName: string, accountId: string | null): CompanyAccumulator {
+  private upsert(
+    rows: Map<string, FormationCompanyAccumulator>,
+    nameIndex: Map<string, string>,
+    ambiguousNames: Set<string>,
+    rawName: string,
+    accountId: string | null
+  ): FormationCompanyAccumulator {
     const name = rawName.trim();
     const normalized = normalizeCompanyName(name);
     const accountKey = accountId ? `account:${accountId}` : null;
@@ -123,15 +123,16 @@ export class FormationCompaniesService {
     // The same account id always lands on the same row, whatever order the sources arrive in.
     if (accountKey && rows.has(accountKey)) {
       this.indexName(nameIndex, normalized, accountKey);
-      return rows.get(accountKey) as CompanyAccumulator;
+      return rows.get(accountKey) as FormationCompanyAccumulator;
     }
 
-    const nameKey = nameIndex.get(normalized);
+    // A name shared by two different accounts cannot say which company a name-only record means: it gets its own row.
+    const nameKey = ambiguousNames.has(normalized) ? undefined : nameIndex.get(normalized);
     const named = nameKey ? rows.get(nameKey) : undefined;
 
     if (named && (!accountId || !named.accountId)) {
       // An account-keyed item meeting a name-only row of the same normalized name adopts that row and re-keys it to the account,
-      // so a company never splits in two because its name-only record was read first. Two different account ids never merge by name.
+      // so a company never splits in two because its name-only record was read first.
       if (accountKey && nameKey && !named.accountId) {
         named.accountId = accountId;
         rows.delete(nameKey);
@@ -143,8 +144,16 @@ export class FormationCompaniesService {
       return named;
     }
 
+    if (named && accountId && named.accountId && named.accountId !== accountId) {
+      ambiguousNames.add(normalized);
+    }
+
     const key = accountKey ?? `name:${normalized}`;
-    const row: CompanyAccumulator = { name, accountId, sources: new Set(), subscribers: 0, meetingIds: new Set(), memberFromSource: false };
+    const existing = rows.get(key);
+    if (existing) {
+      return existing;
+    }
+    const row: FormationCompanyAccumulator = { name, accountId, sources: new Set(), subscribers: 0, meetingIds: new Set(), memberFromSource: false };
     rows.set(key, row);
     this.indexName(nameIndex, normalized, key);
     return row;
@@ -167,7 +176,10 @@ export class FormationCompaniesService {
     return perCommittee
       .flat()
       .filter((member) => !!member.organization?.name?.trim())
-      .map((member) => ({ name: member.organization!.name, accountId: member.organization!.id || null }));
+      .map((member) => ({
+        name: member.organization!.name,
+        accountId: member.organization!.id && !isPlaceholderAccountId(member.organization!.id) ? member.organization!.id : null,
+      }));
   }
 
   /** Organization names of every subscriber on the project's mailing lists, one entry per subscriber with an organization. */
@@ -183,10 +195,28 @@ export class FormationCompaniesService {
       { failOnPartial: true }
     );
     const perList = await this.mapWithConcurrency(lists, async (list) => this.mailingListService.getMembers(req, list.uid));
-    return perList
-      .flat()
-      .filter((member) => !!member.organization?.trim())
-      .map((member) => ({ name: member.organization as string }));
+    // One entry per person per company: someone on several of the project's lists counts once. The email is used to tell people apart
+    // here and goes no further; a subscriber with no email cannot be told apart, so each counts.
+    const seen = new Set<string>();
+    const subscribers: { name: string }[] = [];
+    for (const member of perList.flat()) {
+      const orgName = member.organization?.trim();
+      if (!orgName) continue;
+      const email = member.email?.trim().toLowerCase();
+      const personKey = email ? `${normalizeCompanyName(orgName)}|${email}` : null;
+      if (personKey) {
+        if (seen.has(personKey)) continue;
+        seen.add(personKey);
+      }
+      subscribers.push({ name: orgName });
+    }
+    return subscribers;
+  }
+
+  /** Indexed past meetings carry `start_time`, not `scheduled_start_time`; a record with neither sorts last. */
+  private startMillis(meeting: PastMeeting): number {
+    const parsed = Date.parse(meeting.scheduled_start_time || meeting.start_time || '');
+    return Number.isNaN(parsed) ? 0 : parsed;
   }
 
   /** Organizations of attendees at the project's most recent past meetings; each entry carries the meeting it came from. */
@@ -199,9 +229,7 @@ export class FormationCompaniesService {
       this.meetingService.getMeetings(req, token ? { ...query, page_token: token } : query, 'v1_past_meeting', false)
     )) as PastMeeting[];
 
-    const recent = [...meetings]
-      .sort((a, b) => Date.parse(b.scheduled_start_time ?? '') - Date.parse(a.scheduled_start_time ?? ''))
-      .slice(0, FORMATION_COMPANIES_MEETING_WINDOW);
+    const recent = [...meetings].sort((a, b) => this.startMillis(b) - this.startMillis(a)).slice(0, FORMATION_COMPANIES_MEETING_WINDOW);
 
     const perMeeting = await this.mapWithConcurrency(recent, async (meeting) => {
       const meetingId = meeting.meeting_and_occurrence_id ?? meeting.id;

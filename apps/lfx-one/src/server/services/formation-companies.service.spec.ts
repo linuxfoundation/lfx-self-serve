@@ -55,12 +55,17 @@ const { logger } = await import('./logger.service');
 const req = { path: '/api/formations/p1/companies' } as Request;
 
 function meeting(id: string, start: string) {
-  return { id, meeting_and_occurrence_id: id, scheduled_start_time: start };
+  return { id, meeting_and_occurrence_id: id, scheduled_start_time: start } as {
+    id: string;
+    meeting_and_occurrence_id: string;
+    scheduled_start_time?: string;
+    start_time?: string;
+  };
 }
 
 function setUpstream(opts: {
   committeeMembers?: { organization?: { name: string; id?: string } }[];
-  listMembers?: { organization?: string }[];
+  listMembers?: { organization?: string; email?: string }[];
   meetings?: ReturnType<typeof meeting>[];
   participants?: Record<string, { org_name?: string; is_attended: boolean; org_is_member?: boolean }[]>;
   accounts?: { accountId: string; isMember: boolean; membershipTierDisplayName: string | null }[];
@@ -155,6 +160,66 @@ describe('FormationCompaniesService', () => {
     const { rows } = await service.getCompanies(req, 'p1');
 
     expect(rows).toHaveLength(2);
+  });
+
+  it('treats the v1 placeholder account id as name-only, so it never collapses differently named companies', async () => {
+    setUpstream({
+      committeeMembers: [{ organization: { name: 'Acme', id: '0014100001NrJWnAAN' } }, { organization: { name: 'Globex', id: '0014100001NrJWn' } }],
+    });
+
+    const { rows } = await service.getCompanies(req, 'p1');
+
+    expect(rows.map((row) => row.name).sort()).toEqual(['Acme', 'Globex']);
+    expect(getOrgLensAccountContext).not.toHaveBeenCalled();
+  });
+
+  it('keeps name-only evidence apart when two accounts share a name, in either order', async () => {
+    setUpstream({
+      committeeMembers: [
+        { organization: { name: 'Acme' } },
+        { organization: { name: 'Acme', id: 'acct-1' } },
+        { organization: { name: 'Acme', id: 'acct-2' } },
+      ],
+      meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
+      participants: { m1: [{ org_name: 'Acme', is_attended: true }] },
+    });
+
+    const { rows } = await service.getCompanies(req, 'p1');
+
+    expect(rows).toHaveLength(3);
+    expect(rows.filter((row) => row.meetings_attended > 0)).toHaveLength(1);
+    expect(rows.filter((row) => row.meetings_attended > 0)[0].key).toBe('name:acme');
+  });
+
+  it('counts a person once when subscribed to several project lists', async () => {
+    setUpstream({
+      listMembers: [
+        { organization: 'Acme', email: 'one@example.test' },
+        { organization: 'Acme', email: 'ONE@example.test' },
+        { organization: 'Acme', email: 'two@example.test' },
+      ],
+    });
+
+    const { rows } = await service.getCompanies(req, 'p1');
+
+    expect(rows[0].mailing_list_subscribers).toBe(2);
+    expect(JSON.stringify(rows)).not.toContain('@');
+  });
+
+  it('picks the latest six meetings from start_time when scheduled_start_time is absent', async () => {
+    const meetings = Array.from({ length: 8 }, (_, index) => ({
+      id: `m${index}`,
+      meeting_and_occurrence_id: `m${index}`,
+      start_time: `2026-0${index + 1}-01T00:00:00Z`,
+    }));
+    setUpstream({
+      meetings: meetings as never,
+      participants: { m7: [{ org_name: 'Acme', is_attended: true }], m0: [{ org_name: 'Old Co', is_attended: true }] },
+    });
+
+    const { rows } = await service.getCompanies(req, 'p1');
+
+    expect(rows.map((row) => row.name)).toEqual(['Acme']);
   });
 
   it('keeps counts consistent with the rows', async () => {
