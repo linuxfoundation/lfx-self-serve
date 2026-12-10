@@ -539,6 +539,7 @@ import {
   googleGeoTargetTypeField,
   googleGeoTargetTypeHeldMessage,
   googleImageAdHeadlineSource,
+  googleDisplayLongHeadlineFallbacks,
   isGoogleAdsGeoTargetType,
   isGoogleLogoSlot,
   googleObservedDemographicsRefusal,
@@ -11856,12 +11857,13 @@ export class ImplementationTabComponent implements OnInit {
    * rules, because the brief writes one `google_display` set for both channels. The call to action is
    * kept only when it is one of `GOOGLE_DISPLAY_CALLS_TO_ACTION`.
    *
-   * The long headline (one value, 90 wide) is the first Demand Gen headline the headlines above did
-   * not already take (on a brief generated before #5384, usually one of the 31-40 wide ones too long
-   * for them), leaving out any that only give a place and a date as the headlines do (B3), and failing
-   * that the first Search description the descriptions did not take. A headline reads as a headline, so it is
-   * preferred over a description; skipping values already seeded keeps the ad from repeating one line
-   * in two of its fields. When every candidate is taken the field is left for the operator.
+   * The long headline (one value, 90 wide) is the first of the brief's own long headlines (#7041), then the first
+   * Demand Gen headline the headlines above did not already take (on a brief generated before #5384, usually one of
+   * the 31-40 wide ones too long for them), leaving out any that only give a place and a date as the headlines do
+   * (B3), then the first Search description the descriptions did not take, and last a line built from the event's
+   * name, city and dates (`googleDisplayLongHeadlineFallbacks`), so a display ad can be created from any brief. A
+   * headline reads as a headline, so it is preferred over a description; skipping values already seeded keeps the ad
+   * from repeating one line in two of its fields. When every candidate is taken the field is left for the operator.
    */
   private seedDisplayCreative(brief: CampaignBriefOutput): void {
     const channel = 'display';
@@ -11876,8 +11878,13 @@ export class ImplementationTabComponent implements OnInit {
       googleBriefEventFacts(brief.eventDetails)
     );
     const candidates = [
+      ...this.fittingCreativeCopy(channel, 'longHeadline', this.asArray(this.generatedDemandGenCopy(brief)?.['long_headlines'])),
       ...this.fittingCreativeCopy(channel, 'longHeadline', headlines),
       ...this.fittingCreativeCopy(channel, 'longHeadline', this.asArray(this.generatedCopy(brief, ['google_search'])?.['descriptions'])),
+      // Only beside generated copy: a brief with none seeds nothing, so the ad is not "filled in from the brief" by this alone.
+      ...(copy.headlines.length > 0 || copy.descriptions.length > 0
+        ? this.fittingCreativeCopy(channel, 'longHeadline', googleDisplayLongHeadlineFallbacks(googleBriefEventFacts(brief.eventDetails)))
+        : []),
     ];
     this.seedGoogleCreative(channel, {
       headlines: copy.headlines.join('\n'),

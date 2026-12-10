@@ -2209,6 +2209,7 @@ export class PlanningTabComponent implements OnInit {
 
     const budgetRaw = this.briefForm.controls.totalBudget.value;
     const budgetStr = typeof budgetRaw === 'string' ? budgetRaw.trim() : String(budgetRaw ?? '');
+    const hsUtm = this.hsUtm();
     const request = {
       url: this.briefForm.controls.url.value.trim(),
       // Sent explicitly. Omitting `platforms` is NOT enough on its own to mean "no ad channels":
@@ -2243,6 +2244,8 @@ export class PlanningTabComponent implements OnInit {
       // value would put a paid-ad number into an email brief rather than merely go unread.
       totalBudget: !this.isEmailLike() && budgetStr && Number.isFinite(Number(budgetStr)) ? Number(budgetStr) : undefined,
       programType: this.programTypeConfig().id,
+      // The token picked, typed or matched above, so generation does not look the event up again (#7041).
+      ...(hsUtm ? { hsUtm } : {}),
     };
 
     // A prior generate() may still be running server-side (e.g. a slow AI extraction call) with

@@ -4,6 +4,7 @@
 import { googleAdsToLower, googleAdsTrimSpace } from '../constants/campaign.constants';
 import { GoogleBriefEventFacts, GoogleDescriptionFitOptions, GoogleEventDayRange, GoogleShortDescriptionCut } from '../interfaces/campaign.interface';
 import { fitAdCopyToWidth, trimDanglingTail } from './campaign-ad-copy.utils';
+import { holdGoogleLinesToCopyRules } from './campaign-google-copy-rules.utils';
 
 /**
  * The checks the brief generator runs on its own Google copy before anyone sees it (#6679, Google Ads
@@ -647,4 +648,24 @@ export function checkDemandGenHeadlines(
  */
 export function googleImageAdHeadlineSource(demandGen: readonly unknown[], search: readonly unknown[], event: Partial<GoogleBriefEventFacts>): unknown[] {
   return [...demandGen, ...search].filter((line) => typeof line !== 'string' || !isPlaceAndDateOnlyHeadline(line, event));
+}
+
+/**
+ * Long headlines for a display ad built from the event's own facts (#7041), the most complete first: "Join <event> in
+ * <city>, <dates>", then without the dates, then the name alone. The Implement tab seeds the display ad's one long
+ * headline from these only when the brief's copy has none left to give, because a display ad without one cannot be
+ * created. Each line is held to the ad copy rules ({@link holdGoogleLinesToCopyRules}), and a city the event's name
+ * already holds is not repeated. Without an event name there is nothing to say, so the list is empty. Width is left to
+ * the caller, which fits each line to the field.
+ */
+export function googleDisplayLongHeadlineFallbacks(event: Partial<GoogleBriefEventFacts>): string[] {
+  const name = googleAdsTrimSpace(event.name ?? '');
+  if (name === '') return [];
+  const nameHolds = (text: string): boolean => googleAdsToLower(name).includes(googleAdsToLower(text));
+  const city = googleAdsTrimSpace(event.city ?? '');
+  const place = city !== '' && !nameHolds(city) ? ` in ${city}` : '';
+  const dates = googleAdsTrimSpace(event.dates ?? '');
+  const lines = [place !== '' && dates !== '' ? `Join ${name}${place}, ${dates}` : '', place !== '' ? `Join ${name}${place}` : '', `Join ${name}`];
+  const unique = [...new Set(lines.filter((line) => line !== ''))];
+  return holdGoogleLinesToCopyRules(unique, event).filter((line): line is string => typeof line === 'string');
 }

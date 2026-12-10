@@ -299,11 +299,18 @@ describe('ImplementationTabComponent Demand Gen and Display prefill', () => {
     expect(group('displayCreative')['longHeadline']).toBe('Search description 6');
   });
 
-  it('leaves the long headline empty when every candidate is already seeded elsewhere', STATE_ONLY, () => {
+  // #7041: a display ad cannot be created without its long headline, so the event's own facts fill it last.
+  it('builds the long headline from the event when every other candidate is already seeded elsewhere', STATE_ONLY, () => {
     seed(brief({ google_search: { headlines: [], descriptions: ['Only description'] }, google_display: { headlines: ['Only headline'] } }));
 
-    expect(group('displayCreative')['longHeadline']).toBe('');
+    expect(group('displayCreative')['longHeadline']).toBe('Join KubeCon EU 2026');
     expect(lines(group('displayCreative')['headlines'])).toEqual(['Only headline']);
+  });
+
+  it("seeds the long headline from the brief's own long headlines first", STATE_ONLY, () => {
+    seed(brief({ google_display: { headlines: ['Only headline'], long_headlines: ['Meet the maintainers who build Kubernetes at KubeCon EU 2026.'] } }));
+
+    expect(group('displayCreative')['longHeadline']).toBe('Meet the maintainers who build Kubernetes at KubeCon EU 2026.');
   });
 
   it('leaves both creatives empty, with no notice, when the brief has no generated copy', STATE_ONLY, () => {
