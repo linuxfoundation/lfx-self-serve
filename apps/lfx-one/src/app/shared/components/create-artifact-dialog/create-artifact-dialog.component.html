@@ -69,6 +69,7 @@
     <lfx-ui-select
       ariaLabel="What to create"
       class="[&_[role=combobox]]:!h-auto [&_[role=combobox]]:min-h-[48px]"
+      [panelMaxHeight]="340"
       [value]="chosen.type"
       (valueChange)="selectType($event)"
       data-testid="create-artifact-type-field">
@@ -83,7 +84,8 @@
       </ng-template>
       @for (option of artifacts; track option.type) {
         <lfx-ui-option [value]="option.type" [label]="option.label" [attr.data-testid]="'create-artifact-type-option-' + option.type">
-          <span class="flex min-w-0 items-center gap-[16px] py-[4px]">
+          <!-- 8px above and below: 52px rows, as in the design; six of them fit the 340px menu without scrolling. -->
+          <span class="flex min-w-0 items-center gap-[16px] py-[8px]">
             <i class="ui-icon w-[16px] shrink-0 text-center text-[16px] text-ui-neutral-900" [class]="option.icon" aria-hidden="true"></i>
             <span class="flex min-w-0 flex-col">
               <span class="text-[14px] leading-[20px]">{{ option.label }}</span>
