@@ -690,7 +690,7 @@ GOOGLE COPY RULES:
 - Never mention any other event, city or year: only this event's own name, city and year.
 - Never use em dashes or pipe characters.
 - Name only the organization presenting the event, spelled out where it fits. Never mention the Linux Foundation unless it presents the event.
-- A line that breaks any of these rules is removed.`;
+- A line with early bird or urgency wording, scholarships, another event, city or year, or the Linux Foundation where it does not present the event is removed. Em dashes and pipes are replaced with commas.`;
 
 const COPY_LINKEDIN_SECTION = `
 LINKEDIN SPONSORED CONTENT (key: "linkedin_sponsored"):

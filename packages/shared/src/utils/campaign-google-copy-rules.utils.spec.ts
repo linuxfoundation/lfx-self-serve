@@ -41,6 +41,7 @@ describe('googleCopyRuleBreaks (#6995)', () => {
     'Keynotes, Labs and Deep Dives',
     'Learn from the maintainers of the projects you run in production every day.',
     'Grants for contributors',
+    'Join 2000+ Cloud Native Engineers',
   ])('passes clean KubeCon Europe 2027 copy: "%s"', (line) => {
     expect(googleCopyRuleBreaks(line, KUBECON_EU)).toEqual([]);
   });

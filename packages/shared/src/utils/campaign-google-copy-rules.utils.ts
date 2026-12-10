@@ -24,8 +24,13 @@ import { GoogleBriefEventFacts, GoogleCopyRuleBreak } from '../interfaces/campai
  */
 
 /** An em dash, a horizontal bar or a pipe, with the spacing around it. An en dash, as in a date range, is allowed. */
-const FORBIDDEN_PUNCTUATION = /\s*[—―|]\s*/gu;
-const YEAR = /(?<![\p{L}\p{N}])(?:19|20)\d{2}(?![\p{L}\p{N}])/gu;
+const FORBIDDEN_CHARACTER = /[—―|]/u;
+const FORBIDDEN_PUNCTUATION = new RegExp(String.raw`\s*${FORBIDDEN_CHARACTER.source}\s*`, 'gu');
+/**
+ * A year: 20 and two more digits, standing alone. A count such as "2000+ engineers", a share ("2025%"), a price
+ * ("$2025") or part of a longer number ("12,2025") is not a year.
+ */
+const YEAR = /(?<![\p{L}\p{N}$,.])20\d{2}(?![\p{L}\p{N}+%])/gu;
 const LINUX_FOUNDATION = /(?<![\p{L}\p{N}])linux\s+foundation(?![\p{L}\p{N}])/iu;
 
 /** `term` as a whole word or phrase, ignoring case. */
@@ -78,7 +83,8 @@ export function googleCopyRuleBreaks(line: string, event: Partial<GoogleBriefEve
   const otherYear = eventYear === '' ? undefined : line.match(YEAR)?.find((year) => year !== eventYear);
   if (otherYear) breaks.push({ rule: 'other-year', match: otherYear });
 
-  if (/[—―|]/u.test(line)) breaks.push({ rule: 'punctuation', match: /[—―|]/u.exec(line)?.[0] ?? '' });
+  const punctuation = FORBIDDEN_CHARACTER.exec(line)?.[0];
+  if (punctuation) breaks.push({ rule: 'punctuation', match: punctuation });
 
   const projectEvent = GOOGLE_COPY_PROJECT_EVENT_NAMES.some((term) => holdsTerm(name, term));
   const parent = projectEvent ? LINUX_FOUNDATION.exec(line)?.[0] : undefined;
