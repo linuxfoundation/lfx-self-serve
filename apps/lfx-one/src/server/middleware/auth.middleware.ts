@@ -22,6 +22,9 @@ const DEFAULT_ROUTE_CONFIG: RouteAuthConfig[] = [
   { pattern: '/livez', type: 'api', auth: 'public' },
   { pattern: '/readyz', type: 'api', auth: 'public' },
 
+  // Stripe payments webhook (#7025): Stripe has no session, so it is public here and authenticated by the signature check on the raw body.
+  { pattern: '/webhooks/stripe', type: 'api', auth: 'public' },
+
   // Public API routes - optional authentication with token benefits
   { pattern: '/public/api', type: 'api', auth: 'optional', tokenRequired: false },
 
