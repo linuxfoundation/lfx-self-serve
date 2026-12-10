@@ -3820,7 +3820,8 @@ describe('Meek STV seats (#6630)', () => {
     [1, null],
     [2, 2],
     [10, 10],
-    [11, null],
+    [50, 50],
+    [51, null],
     [2.5, null],
     ['4', 4],
     ['', null],
@@ -3832,7 +3833,8 @@ describe('Meek STV seats (#6630)', () => {
 
   it.each([
     [PollType.MEEK_STV, 3, { num_winners: 3 }],
-    [PollType.MEEK_STV, 11, {}],
+    [PollType.MEEK_STV, 50, { num_winners: 50 }],
+    [PollType.MEEK_STV, 51, {}],
     [PollType.MEEK_STV, null, {}],
     [PollType.GENERIC, 3, {}],
     [PollType.MAJORITY, 3, {}],
@@ -3850,7 +3852,7 @@ describe('Meek STV seats (#6630)', () => {
   });
 
   it.each(voteRequestBuilders)('%s omits an out-of-range seat count', (_name, build) => {
-    expect(build(meek({ num_winners: 11 }), 'project-uid')).not.toHaveProperty('num_winners');
+    expect(build(meek({ num_winners: 51 }), 'project-uid')).not.toHaveProperty('num_winners');
   });
 
   it.each([
@@ -3895,7 +3897,7 @@ describe('Meek STV seats (#6630)', () => {
     [3, [2], 'Seats to fill is 3, so every question needs at least 4 options. Add options to question 2 or lower Seats to fill.'],
     [2, [1, 3], 'Seats to fill is 2, so every question needs at least 3 options. Add options to questions 1 and 3.'],
     [2, [], null],
-    [11, [1], null],
+    [51, [1], null],
     [2, undefined, null],
   ])('meekStvSeatsOptionsMessage(%j, %j)', (seats, questionNumbers, expected) => {
     expect(meekStvSeatsOptionsMessage(seats, questionNumbers)).toBe(expected);
@@ -3920,7 +3922,7 @@ describe('Meek STV seats (#6630)', () => {
     });
 
     it.each(draftBuilders)('%s pads to two options for an invalid seat count', (_name, build) => {
-      expect(build(meek({ num_winners: 50, questions: [] }), 'project-uid').poll_questions?.[0]?.choices).toEqual(options(2));
+      expect(build(meek({ num_winners: 51, questions: [] }), 'project-uid').poll_questions?.[0]?.choices).toEqual(options(2));
     });
 
     // ITX keeps the stored count when an invalid one is omitted, then rejects more seats than options.
@@ -3930,7 +3932,7 @@ describe('Meek STV seats (#6630)', () => {
 
       expect(request).not.toHaveProperty('num_winners');
       expect(request.poll_questions?.[0]?.choices?.map((choice) => choice.choice_text)).toEqual(['Alice', 'Bob', 'Carol', 'Option 1', 'Option 2']);
-      expect(buildDraftUpdateVoteRequest(meek({ num_winners: 11, questions: [] }), 'project-uid', 5).poll_questions?.[0]?.choices).toEqual(options(5));
+      expect(buildDraftUpdateVoteRequest(meek({ num_winners: 51, questions: [] }), 'project-uid', 5).poll_questions?.[0]?.choices).toEqual(options(5));
     });
 
     it('pads an edited draft to a valid form count rather than its stored one', () => {
@@ -3941,7 +3943,7 @@ describe('Meek STV seats (#6630)', () => {
     });
 
     it.each([undefined, null, 0])('pads an edited draft with a stored count of %j to the default', (stored) => {
-      expect(buildDraftUpdateVoteRequest(meek({ num_winners: 50, questions: [] }), 'project-uid', stored).poll_questions?.[0]?.choices).toEqual(options(2));
+      expect(buildDraftUpdateVoteRequest(meek({ num_winners: 51, questions: [] }), 'project-uid', stored).poll_questions?.[0]?.choices).toEqual(options(2));
     });
 
     it('drops a padded placeholder on reopen, for Meek STV only', () => {
