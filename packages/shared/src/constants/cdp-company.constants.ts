@@ -55,14 +55,10 @@ export const CDP_COMPANY_SECTION_KEYS = ['overview', 'projects', 'contributions'
  */
 export const CDP_COMPANY_DATA_SECTION_KEYS = ['contributions', 'profile', 'events', 'training', 'meetings', 'groups'] as const;
 
-/** Sections behind the `OrgLensCdpMeetingsGroups` server flag. */
-export const CDP_COMPANY_STAFF_SECTION_KEYS = ['meetings', 'groups'] as const;
-
 /** Refusal codes of the CDP company BFF. */
 export const CDP_COMPANY_ERROR_CODES = {
   NOT_FOUND: 'NOT_FOUND',
   ROLE_GRANTS_UNAVAILABLE: 'ROLE_GRANTS_UNAVAILABLE',
-  SECTION_OFF_BY_DESIGN: 'SECTION_OFF_BY_DESIGN',
   SECTION_COULD_NOT_VERIFY: 'SECTION_COULD_NOT_VERIFY',
   SECTION_COULD_NOT_LOAD: 'SECTION_COULD_NOT_LOAD',
 } as const;

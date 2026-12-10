@@ -5,7 +5,6 @@ import {
   CDP_COMPANY_ERROR_CODES,
   CDP_COMPANY_ID_PATTERN,
   CDP_COMPANY_SECTION_KEYS,
-  CDP_COMPANY_STAFF_SECTION_KEYS,
   NATS_CONFIG,
   ORG_ACCOUNT_ID_PATTERN,
   VALKEY_CACHE,
@@ -35,14 +34,12 @@ import type {
   CdpCompanyServiceResult,
   CdpOverviewCompany,
   CdpCompanyTrainingRow,
-  CdpSectionKey,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 import type { Bind } from 'snowflake-sdk';
 
 import { toIsoDate } from '../helpers/date-format.helper';
-import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
 import { resolveLfxOnePlatinumSchema } from '../helpers/snowflake-schema.helper';
 import { AccessCheckService } from './access-check.service';
 import { logger } from './logger.service';
@@ -95,7 +92,7 @@ export class CdpCompanyService {
         lastActiveMonth: profile.lastActiveMonth,
       },
       // A low-activity page serves no section (`getSection` answers 404 for each), so it lists none.
-      sections: state === 'ok' ? sectionStates() : [],
+      sections: state === 'ok' ? CDP_COMPANY_PAGE_SECTIONS : [],
     };
     return { ok: true, value: page, outcome: state === 'ok' ? 'ok' : 'low_activity' };
   }
@@ -120,7 +117,7 @@ export class CdpCompanyService {
 
   /**
    * `GET /api/companies/:cdpId/sections/:section`. A page that is not `ok` (low activity, redirect, unknown) answers
-   * 404 for every section; an off section 403 `SECTION_OFF_BY_DESIGN`.
+   * 404 for every section.
    */
   public async getSection(req: Request, cdpId: string, section: CdpDataSectionKey): Promise<CdpCompanyServiceResult<CdpCompanySectionPayload>> {
     let entry: CdpCompanyProfileCacheEntry;
@@ -131,10 +128,6 @@ export class CdpCompanyService {
     }
     if (entry.kind !== 'profile' || pageState(entry.profile) !== 'ok') {
       return notFound();
-    }
-
-    if (isStaffSection(section) && !isServerFeatureEnabled(ServerFeatureFlag.OrgLensCdpMeetingsGroups)) {
-      return refused(403, CDP_COMPANY_ERROR_CODES.SECTION_OFF_BY_DESIGN, 'off_by_design');
     }
 
     try {
@@ -488,23 +481,8 @@ function pageState(profile: CdpCompanyCachedProfile): CdpCompanyPageState {
   return profile.hasActivity730d ? 'not-enough-activity' : 'no-activity';
 }
 
-/** Page states the server decides and the page carries: the Overview, Projects, Meetings and Groups follow their flags; every other section is on. */
-function sectionStates(): CdpCompanySection[] {
-  const staffSectionsOn = isServerFeatureEnabled(ServerFeatureFlag.OrgLensCdpMeetingsGroups);
-  const overviewOn = isServerFeatureEnabled(ServerFeatureFlag.OrgLensCdpOverview);
-  const projectsOn = isServerFeatureEnabled(ServerFeatureFlag.OrgLensCdpProjects);
-  return CDP_COMPANY_SECTION_KEYS.map((key) => {
-    let on = true;
-    if (key === 'overview') on = overviewOn;
-    else if (key === 'projects') on = projectsOn;
-    else if (isStaffSection(key)) on = staffSectionsOn;
-    return { key, state: on ? 'on' : 'off-by-design' };
-  });
-}
-
-function isStaffSection(section: CdpSectionKey): boolean {
-  return (CDP_COMPANY_STAFF_SECTION_KEYS as readonly CdpSectionKey[]).includes(section);
-}
+/** The sections a listed company's page carries: every CDP section, all on. */
+const CDP_COMPANY_PAGE_SECTIONS: CdpCompanySection[] = CDP_COMPANY_SECTION_KEYS.map((key) => ({ key, state: 'on' }));
 
 function toCachedProfile(row: CdpCompanyProfileRow): CdpCompanyCachedProfile {
   const isSearchable = row.IS_SEARCHABLE === true;

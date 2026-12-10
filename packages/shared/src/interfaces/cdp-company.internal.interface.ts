@@ -23,17 +23,11 @@ export interface CdpOverviewCompany {
   name: string;
 }
 
-/**
- * What the CDP key resolver serves a CDP id on a route an account shares: the section its view is logged as, and the
- * server flag that switches it on (`ServerFeatureFlag`, a server-only enum, hence the parameter).
- */
-export interface CdpKeyResolverSection<TFlag extends string = string> {
-  section: Extract<CdpSectionKey, 'overview' | 'projects'>;
-  flag: TFlag;
-}
+/** A CDP page served by an account endpoint the CDP key resolver answers for a CDP id; its view is logged as this section. */
+export type CdpAccountPageKey = Extract<CdpSectionKey, 'overview' | 'projects'>;
 
 /** The `outcome` of one `cdp_company_view` log event. */
-export type CdpViewOutcome = 'ok' | 'redirect' | 'low_activity' | 'not_found' | 'off_by_design' | 'could_not_verify' | 'could_not_load' | 'error';
+export type CdpViewOutcome = 'ok' | 'redirect' | 'low_activity' | 'not_found' | 'could_not_verify' | 'could_not_load' | 'error';
 
 /** What a CDP company service read answers: the value, or the refusal the controller sends as `{ code }`. */
 export type CdpCompanyServiceResult<T> =
