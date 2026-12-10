@@ -203,13 +203,14 @@ export async function expectSegmentReady(page: Page): Promise<void> {
 }
 
 export function skipWhenAuthMissing(page: Page): void {
+  let hostname: string;
   try {
-    const { hostname } = new URL(page.url());
-    if (hostname === 'auth0.com' || hostname.endsWith('.auth0.com')) {
-      test.skip(true, 'TEST_USERNAME / TEST_PASSWORD not configured — see global-setup.ts');
-    }
+    hostname = new URL(page.url()).hostname;
   } catch {
     return;
+  }
+  if (hostname === 'auth0.com' || hostname.endsWith('.auth0.com')) {
+    test.skip(true, 'TEST_USERNAME / TEST_PASSWORD not configured — see global-setup.ts');
   }
 }
 
