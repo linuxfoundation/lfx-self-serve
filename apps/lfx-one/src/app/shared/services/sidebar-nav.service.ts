@@ -12,7 +12,6 @@ import {
   CDP_COMPANY_SECTION_META,
   COMMITTEE_LABEL,
   DOCUMENT_LABEL,
-  FORMATION_CHECKLIST_PATH,
   FORMATION_ENABLED_FLAG,
   MAILING_LIST_LABEL,
   MARKETING_OPS_FGA_ENABLED_FLAG,
@@ -115,19 +114,6 @@ export class SidebarNavService {
    */
   private readonly menuLens = this.lensService.menuLens;
 
-  /**
-   * True while `formationOverviewRedirectGuard` has let the selected project's `/project/overview`
-   * stand — flag off, or LaunchDarkly not ready within its budget (#2754). The nav then keeps its full
-   * shape in step with the dashboard the guard admitted, rather than collapsing to the formation-stage
-   * set under it once the provider catches up. Cleared when navigation leaves the overview
-   * (`formationOverviewReleaseGuard`) and before every run of the redirect guard, so it never
-   * applies on a page where the formation experience hides the nav.
-   */
-  private readonly formationOverviewAllowed = computed((): boolean => {
-    const slug = this.projectContextService.formationOverviewAllowedSlug();
-    return slug !== null && slug === this.projectContextService.selectedProject()?.slug;
-  });
-
   // Newsletter nav visibility: ED persona always sees it; non-ED users see it
   // when they have writer (or owner-equivalent) permission on the currently
   // active foundation/project. canWrite() is reactive to context changes.
@@ -218,9 +204,7 @@ export class SidebarNavService {
     if (this.menuLens() === 'foundation' && !this.writerGrantsService.summaryResolved()) return true;
     // The auditor / root-writer probe can surface the Formations item on its own.
     if (this.menuLens() === 'foundation' && this.foundationAuditorProbePending()) return true;
-    return (
-      this.menuLens() === 'project' && this.isFormationEnabled() && !this.formationOverviewAllowed() && !this.projectContextService.menuProjectStageResolved()
-    );
+    return this.menuLens() === 'project' && this.isFormationEnabled() && !this.projectContextService.menuProjectStageResolved();
   });
 
   // Lens-aware sidebar items
@@ -229,21 +213,16 @@ export class SidebarNavService {
       case 'foundation':
         return this.foundationLensItems();
       case 'project': {
-        // A project in a Formation stage (GH-1958, #2754) gets a reduced sidebar: the checklist, plus
-        // the Meetings, Mailing Lists and Groups a forming project already collaborates through
-        // (#3059). The dashboard, documents, governance, newsletters and Mktg OS entries stay
-        // hidden while it forms — for every persona, hybrid marketing-grant users included: the
-        // Marketing section they regained in this lens under LFXV2-2235 (see the end of this case) is
-        // knowingly withheld while the project is forming, a product decision on #2754. Dark-launched
-        // behind the formation flag plus `isFormationStageGate` on the active project: the same conjunction
-        // `formationOverviewRedirectGuard` uses to send `/project/overview` to the checklist, so the
-        // nav and the landing route never disagree. With the flag on, the nav's shape depends on the
-        // stage, so while that fetch is still in flight nothing is rendered rather than the full nav
-        // that the resolved stage may then collapse (a click in that window would reach a route the
-        // formation experience hides). Flag off never waits: the full nav is the answer regardless —
-        // as it is for a dashboard the redirect guard let stand (`formationOverviewAllowed`): the nav
-        // stays in step with that page rather than collapsing under it once the flag arrives late.
-        if (this.isFormationEnabled() && !this.formationOverviewAllowed()) {
+        // A project in a Formation stage (GH-1958, #2754) gets a reduced sidebar: the Dashboard it lands on, plus the
+        // Meetings, Mailing Lists and Groups a forming project already collaborates through (#3059). The documents,
+        // governance, newsletters and Mktg OS entries stay hidden while it forms — for every persona, hybrid marketing-grant
+        // users included: the Marketing section they regained in this lens under LFXV2-2235 (see the end of this case) is
+        // knowingly withheld while the project is forming, a product decision on #2754. Dark-launched behind the formation
+        // flag plus `isFormationStageGate` on the active project. With the flag on, the nav's shape depends on the stage, so
+        // while that fetch is still in flight nothing is rendered rather than the full nav that the resolved stage may then
+        // collapse (a click in that window would reach a route the formation experience hides). Flag off never waits: the
+        // full nav is the answer regardless.
+        if (this.isFormationEnabled()) {
           if (!this.projectContextService.menuProjectStageResolved()) {
             return [];
           }
@@ -872,12 +851,14 @@ export class SidebarNavService {
   };
 
   // --- Project Lens Items (base) ---
+  private readonly projectDashboardNavItem: SidebarMenuItem = {
+    label: 'Dashboard',
+    icon: 'fa-light fa-grid-2',
+    routerLink: '/project/overview',
+  };
+
   private readonly projectLensItems: SidebarMenuItem[] = [
-    {
-      label: 'Dashboard',
-      icon: 'fa-light fa-grid-2',
-      routerLink: '/project/overview',
-    },
+    this.projectDashboardNavItem,
     this.projectMeetingsNavItem,
     this.projectMailingListsNavItem,
     this.projectGroupsNavItem,
@@ -927,18 +908,10 @@ export class SidebarNavService {
     testId: 'sidebar-foundation-initiatives',
   };
 
-  // --- Project — Formation checklist (GH-1958; dark-launched, heads a Formation-stage project's sidebar — #2754) ---
-  private readonly formationNavItem: SidebarMenuItem = {
-    label: 'Formation',
-    icon: 'fa-light fa-list-check',
-    routerLink: FORMATION_CHECKLIST_PATH,
-    testId: 'sidebar-project-formation',
-  };
-
-  // The whole Project lens sidebar for a Formation-stage project (#2754, widened by #3059): the checklist
-  // first, as the lens's landing page, then the three collaboration surfaces a forming project already uses.
+  // The whole Project lens sidebar for a Formation-stage project (#2754, widened by #3059, #7028): the Dashboard it lands on,
+  // then the three collaboration surfaces a forming project already uses. The checklist entry is gone with the checklist.
   private readonly formationStageNavItems: SidebarMenuItem[] = [
-    this.formationNavItem,
+    this.projectDashboardNavItem,
     this.projectMeetingsNavItem,
     this.projectMailingListsNavItem,
     this.projectGroupsNavItem,

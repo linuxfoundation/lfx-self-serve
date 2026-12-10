@@ -7,14 +7,14 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { FormationService } from '@services/formation.service';
+import { ProjectApplicationService } from '@services/project-application.service';
 import { ProjectService } from '@services/project.service';
 import { bindLfxDocumentTitle } from '@shared/utils/document-title.util';
-import { ProjectStage } from '@lfx-one/shared/enums';
 import { FORMATION_PIPELINE_COPY, FORMATION_PIPELINE_STAGE_SEVERITY, FORMATION_POST_FORMATION_SUBTITLES } from '@lfx-one/shared/constants';
-import type { FormationChecklistResponse, FormationDetailPageState, FormationPipelineSummary } from '@lfx-one/shared/interfaces';
+import type { FormationCardRecord, FormationDetailPageState, FormationPipelineSummary, ProjectApplicationAccessState } from '@lfx-one/shared/interfaces';
 import { getFormationStageShortLabel, getPipelineLaunch, getPipelineStageKey, isPostFormationStage } from '@lfx-one/shared/utils';
 import { SkeletonModule } from 'primeng/skeleton';
-import { BehaviorSubject, catchError, combineLatest, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
+import { BehaviorSubject, catchError, combineLatest, distinctUntilChanged, EMPTY, map, of, startWith, Subject, switchMap } from 'rxjs';
 
 import { FormationCardComponent } from '../../dashboards/components/formation-card/formation-card.component';
 import { FormationPeopleCardComponent } from '../../dashboards/components/formation-people-card/formation-people-card.component';
@@ -22,7 +22,7 @@ import { FormationStageStripComponent } from '../components/formation-stage-stri
 
 /**
  * Foundation-lens drill-down for one queue row (`/foundation/formations/:projectSlug`,
- * LFXV2-3386): renders a child project's formation page (header and stage strip) while the project context — sidebar,
+ * LFXV2-3386): renders a child project's formation page (header, stage strip and sidebar cards) while the project context — sidebar,
  * `?project=` query param, cookie-persisted selections — stays on the parent foundation. The child
  * is addressed purely by the path param (the `/org/projects/:projectSlug` pattern), never via
  * `ProjectContextService`, which is exactly why this page exists instead of linking the queue rows
@@ -38,6 +38,7 @@ export class FormationDetailComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly projectService = inject(ProjectService);
   private readonly formationService = inject(FormationService);
+  private readonly projectApplicationService = inject(ProjectApplicationService);
 
   /** Re-fires the project lookup after a transient failure (`loadFailed` Retry). */
   private readonly retry$ = new BehaviorSubject<void>(undefined);
@@ -46,30 +47,36 @@ export class FormationDetailComponent {
     initialValue: this.route.snapshot.paramMap.get('projectSlug'),
   });
   private readonly state: Signal<FormationDetailPageState> = this.initState();
+  /** The project re-read after a stage or legal-entity save, so the header, strip and card show the new stage without the page going back to its skeleton. */
+  private readonly saved$ = new Subject<void>();
+  private readonly savedProject = toSignal(
+    this.saved$.pipe(
+      switchMap(() => {
+        const slug = this.projectSlug();
+        return slug ? this.projectService.getProjectStrict(slug).pipe(catchError(() => EMPTY)) : EMPTY;
+      })
+    ),
+    { initialValue: null }
+  );
   protected readonly projectLoading = computed(() => this.state().loading);
   protected readonly loadFailed = computed(() => this.state().error);
-  protected readonly project = computed(() => this.state().project);
-  /**
-   * Which projects get the in-place "formation is over" explanation instead of their checklist:
-   * only those that have actually gone Active or Archived (`isPostFormationStage`, LFXV2-3386).
-   *
-   * This used to be described as the exact complement of the queue's row predicate, and since
-   * GH-2584 it isn't — the queue now excludes `Formation - Disengaged`, which still opens here.
-   * That asymmetry is the point, not drift: leaving the queue is not the same as losing the
-   * checklist. A disengaged project's checklist is frozen and its history stays readable by
-   * direct link (GH-2328, GH-2584's sixth criterion), so widening this predicate to match the
-   * queue would blank exactly the page someone followed a link to read.
-   *
-   * Still deliberately NOT `!isFormationStageGate` (the `/project/formation` guard's gate): that
-   * would dead-end unrecognized stages, which GH-2366 keeps visible rather than fail closed.
-   * In-place beats bouncing to the project overview — which would also switch context, the very
-   * thing this page avoids.
-   */
+  protected readonly project = computed(() => {
+    const base = this.state().project;
+    const fresh = this.savedProject();
+    return base && fresh && fresh.uid === base.uid ? fresh : base;
+  });
   /** "It has completed formation." for Active, "It has been archived." for Archived: an archived project may never have launched (#5635). */
   protected readonly postFormationSubtitle = computed(
     () => FORMATION_POST_FORMATION_SUBTITLES[this.currentStage()] ?? FORMATION_POST_FORMATION_SUBTITLES['Active']
   );
 
+  /**
+   * Which projects get the in-place "formation is over" explanation instead of the formation page: only those that have actually
+   * gone Active or Archived (`isPostFormationStage`, LFXV2-3386). The queue excludes `Formation - Disengaged`, which still opens
+   * here on purpose: leaving the queue is not the same as losing the record, and a disengaged project stays readable by direct link
+   * (GH-2328, GH-2584's sixth criterion). Deliberately NOT `!isFormationStageGate`: that would dead-end unrecognized stages, which
+   * GH-2366 keeps visible rather than fail closed. In-place beats bouncing to the project overview, which would also switch context.
+   */
   protected readonly postFormation = computed(() => {
     return !!this.project() && isPostFormationStage(this.currentStage());
   });
@@ -89,11 +96,8 @@ export class FormationDetailComponent {
   /** True only for a transient failure (not a refusal or a hidden project), where the header offers a retry. */
   protected readonly summaryFailed = computed(() => this.activeSummary()?.failed === true);
 
-  /**
-   * The stage the header and strip show: the reloaded checklist's raw stage when it is present, so a stage saved from the
-   * formation card updates them too (`project()` is read once per slug), else the project's own stage.
-   */
-  protected readonly currentStage = computed(() => this.activeChecklist()?.formation.sub_stage_raw || this.project()?.stage || '');
+  /** The stage the header and strip show: the project's own stage, re-read after a save. */
+  protected readonly currentStage = computed(() => this.project()?.stage || '');
   protected readonly stageLabel = computed(() => getFormationStageShortLabel(this.currentStage()));
   protected readonly stageSeverity = computed(() => {
     const key = getPipelineStageKey(this.currentStage());
@@ -104,36 +108,38 @@ export class FormationDetailComponent {
   protected readonly launch = computed(() => getPipelineLaunch(this.summary()?.announcement_date));
   protected readonly formationLead = computed(() => this.summary()?.formation_lead_name || FORMATION_PIPELINE_COPY.notSet);
 
-  /** Re-fires the checklist read after the formation card saves (#5134), so the card re-renders the new stage. */
-  private readonly checklistReload$ = new BehaviorSubject<void>(undefined);
-  /**
-   * The checklist response, read only to feed the two sidebar cards — its items are never rendered on this page. Tagged with the
-   * slug it was fetched for; `activeChecklist` resolves only on a match, so a switch never pairs the previous child's card with the
-   * new project. `null` while loading and when the read fails or 404s (Draft, #5541): the rail is then omitted, as before.
-   */
-  private readonly checklistState: Signal<{ slug: string; response: FormationChecklistResponse | null; failed: boolean } | null> = this.initChecklist();
-  private readonly loadedChecklist = computed(() => {
-    const loaded = this.checklistState();
-    return loaded && loaded.slug === this.project()?.slug ? loaded : null;
+  /** Formation-team membership, one read shared with the Formations list; `null` until it answers and `false` for anyone else on error. */
+  private readonly access: Signal<ProjectApplicationAccessState | null> = toSignal(this.projectApplicationService.getAccessState(), { initialValue: null });
+  /** The caller's `project.writer` flag, from the project read. */
+  protected readonly canWrite = computed(() => this.project()?.writer === true);
+  /** Edit the stage and legal entity: the project's writer flag and formation-team membership, the pair the BFF re-checks on the write. */
+  protected readonly canEditRecord = computed(() => this.canWrite() && this.access()?.isFormationTeam === true);
+  /** What the formation card renders. The expected launch is omitted (`undefined`) when the summary read was refused or failed, so the card never claims "Not set". */
+  protected readonly cardRecord = computed((): FormationCardRecord | null => {
+    const project = this.project();
+    if (!project) {
+      return null;
+    }
+    const summary = this.summary();
+    return {
+      parent_project_uid: project.uid,
+      parent_project_slug: project.slug,
+      sub_stage_raw: this.currentStage(),
+      ...(summary && { announcement_date: summary.announcement_date }),
+    };
   });
-  protected readonly activeChecklist = computed(() => this.loadedChecklist()?.response ?? null);
-  /** True only for a transient failure (not the 404 of a project with no checklist), where the rail offers a retry. */
-  protected readonly checklistFailed = computed(() => this.loadedChecklist()?.failed === true);
 
   public constructor() {
     bindLfxDocumentTitle(computed(() => this.project()?.name));
   }
 
   protected onRecordSaved(): void {
-    this.checklistReload$.next(undefined);
+    this.saved$.next();
+    this.summaryReload$.next(undefined);
   }
 
   protected onRetrySummary(): void {
     this.summaryReload$.next(undefined);
-  }
-
-  protected onRetryChecklist(): void {
-    this.checklistReload$.next(undefined);
   }
 
   protected onRetry(): void {
@@ -174,11 +180,6 @@ export class FormationDetailComponent {
     );
   }
 
-  /** A Draft (Prospect) project has no checklist, so the read is skipped (#5541); post-formation projects show the not-in-formation body instead. */
-  private hasChecklist(stage: string): boolean {
-    return stage !== ProjectStage.Prospect && !isPostFormationStage(stage);
-  }
-
   private initSummary(): Signal<{ uid: string; summary: FormationPipelineSummary | null; failed: boolean } | null> {
     return toSignal(
       combineLatest([
@@ -202,30 +203,9 @@ export class FormationDetailComponent {
       { initialValue: null }
     );
   }
-
-  private initChecklist(): Signal<{ slug: string; response: FormationChecklistResponse | null; failed: boolean } | null> {
-    return toSignal(
-      combineLatest([
-        toObservable(this.project).pipe(map((project) => (project && this.hasChecklist(project.stage) ? project.slug : null))),
-        this.checklistReload$,
-      ]).pipe(
-        map(([slug]) => slug),
-        switchMap((slug) => {
-          if (!slug) {
-            return of(null);
-          }
-          return this.formationService.getQueueFormationChecklist(slug).pipe(
-            map((response) => ({ slug, response, failed: false })),
-            catchError((err: unknown) => of({ slug, response: null, failed: isTransientFailure(err) }))
-          );
-        })
-      ),
-      { initialValue: null }
-    );
-  }
 }
 
-/** A gateway/network failure worth retrying; a 4xx (refused, hidden, no checklist) is an expected empty state, not an error. */
+/** A gateway/network failure worth retrying; a 4xx (refused or hidden) is an expected empty state, not an error. */
 function isTransientFailure(err: unknown): boolean {
   const status = (err as { status?: unknown })?.status;
   return typeof status !== 'number' || status >= 500 || status === 0;

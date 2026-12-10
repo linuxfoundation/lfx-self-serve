@@ -28,9 +28,6 @@ import { campaignAccessGuard } from './shared/guards/campaign-access.guard';
 import { orgLensFullViewOnlyGuard } from './shared/guards/org-lens-full-view-only.guard';
 import { formationEnabledGuard } from './shared/guards/formation-enabled.guard';
 import { formationMeEnabledGuard } from './shared/guards/formation-me-enabled.guard';
-import { formationOverviewRedirectGuard } from './shared/guards/formation-overview-redirect.guard';
-import { formationOverviewReleaseGuard } from './shared/guards/formation-overview-release.guard';
-import { formationProjectEnabledGuard } from './shared/guards/formation-project-enabled.guard';
 import { formationsQueueAuditorGuard } from './shared/guards/formations-queue-auditor.guard';
 import { flatDocumentsRedirect } from './shared/guards/flat-documents-redirect.guard';
 import { lensRedirectGuard } from './shared/guards/lens-redirect.guard';
@@ -466,35 +463,21 @@ export const routes: Routes = [
         canActivate: [projectQueryParamGuard],
         loadComponent: () => import('./modules/dashboards/foundation-projects/foundation-projects.component').then((m) => m.FoundationProjectsComponent),
       },
-      // Project Lens dashboard (placeholder — reuses DashboardComponent for now). A project in a
-      // Formation stage lands on its checklist instead: `formationOverviewRedirectGuard` runs first
-      // so its redirect wins over `projectQueryParamGuard` (#2754). The guards must also re-run when
-      // only `?project=` changes — the project selector re-enters the lens that way while already on
-      // this route (`NavMenuBase.contextSwitchTarget`), and the default `paramsChange`
-      // policy would let that navigation complete without re-deciding the landing page.
-      // `formationOverviewReleaseGuard` (CanDeactivate) clears the fail-open record the redirect
-      // guard leaves for the sidebar whenever navigation leaves this route.
+      // Project Lens dashboard (placeholder — reuses DashboardComponent for now). Every project lands here, formation-stage
+      // ones included. The guard must also re-run when only `?project=` changes — the project selector re-enters the lens that
+      // way while already on this route (`NavMenuBase.contextSwitchTarget`), and the default `paramsChange` policy would let
+      // that navigation complete without re-validating the project.
       {
         path: 'project/overview',
         title: 'Project Dashboard',
         data: { lens: 'project' },
         runGuardsAndResolvers: 'paramsOrQueryParamsChange',
-        canActivate: [formationOverviewRedirectGuard, projectQueryParamGuard],
-        canDeactivate: [formationOverviewReleaseGuard],
+        canActivate: [projectQueryParamGuard],
         loadComponent: () => import('./modules/dashboards/dashboard.component').then((m) => m.DashboardComponent),
       },
-      // Formation checklist (GH-1958) — its own project-scoped route, not a dashboard section: dark-launched
-      // behind `formation-enabled` plus a Formation sub-stage check on `?project=` (CanMatch), so it's
-      // invisible for a non-formation project or with the flag off. `?item=<template_item_key>` opens
-      // that item's panel on arrival (#2732) — the section consumes and strips it.
-      {
-        path: 'project/formation',
-        title: 'Formation',
-        data: { lens: 'project' },
-        canMatch: [formationProjectEnabledGuard],
-        canActivate: [projectQueryParamGuard],
-        loadComponent: () => import('./modules/dashboards/formation/formation-page/formation-page.component').then((m) => m.FormationPageComponent),
-      },
+      // The formation checklist page is retired (#7028): nothing in LFX shows a formation checklist. The old path keeps working for
+      // bookmarks and old links and lands on the project overview, with `?project=` carried over so the project context is unchanged.
+      { path: 'project/formation', redirectTo: 'project/overview', pathMatch: 'full' },
       // Participating Organizations (#2091) — companies contributing code to the project, split by parent-foundation
       // membership. Project-only (no foundation counterpart, so not in LENS_REDIRECT_RESOURCES). Executive directors
       // and LF staff only (as Health Metrics). The guard checks the role only; the sidebar entry is hidden unless the

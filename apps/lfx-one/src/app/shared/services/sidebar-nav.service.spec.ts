@@ -50,7 +50,6 @@ describe('SidebarNavService', () => {
   const formationEnabled = signal(false);
   const activeProjectStage = signal<string | null>(null);
   const activeProjectStageResolved = signal(true);
-  const formationOverviewAllowedSlug = signal<string | null>(null);
   const hasFullFoundationAccess = signal(true);
   const currentPersona = signal('executive-director');
   const personaProjects = signal<Record<string, { projectUid: string; projectSlug: string; projectName: string | null }[]>>({});
@@ -80,8 +79,8 @@ describe('SidebarNavService', () => {
 
   const findByLink = (items: SidebarMenuItem[], routerLink: string): SidebarMenuItem | undefined => items.find((item) => item.routerLink === routerLink);
 
-  /** The whole project-lens sidebar for a Formation-stage project (#2754, #3059), in order. */
-  const formationStageLabels = ['Formation', 'Meetings', MAILING_LIST_LABEL.plural, COMMITTEE_LABEL.plural];
+  /** The whole project-lens sidebar for a Formation-stage project (#2754, #3059, #7028), in order. */
+  const formationStageLabels = ['Dashboard', 'Meetings', MAILING_LIST_LABEL.plural, COMMITTEE_LABEL.plural];
 
   const sectionItems = (items: SidebarMenuItem[], label: string): SidebarMenuItem[] =>
     items.find((item) => item.isSection && item.label === label)?.items ?? [];
@@ -109,7 +108,6 @@ describe('SidebarNavService', () => {
     formationEnabled.set(false);
     activeProjectStage.set(null);
     activeProjectStageResolved.set(true);
-    formationOverviewAllowedSlug.set(null);
     hasFullFoundationAccess.set(true);
     currentPersona.set('executive-director');
     personaProjects.set({});
@@ -179,7 +177,6 @@ describe('SidebarNavService', () => {
             menuCanWrite: canWrite,
             menuProjectStage: activeProjectStage,
             menuProjectStageResolved: activeProjectStageResolved,
-            formationOverviewAllowedSlug,
           },
         },
         { provide: UserService, useValue: { authenticated, impersonating } },
@@ -486,7 +483,7 @@ describe('SidebarNavService', () => {
     expect(labels(items)).toEqual(expect.arrayContaining(['Dashboard', 'Meetings', 'Governance']));
   });
 
-  it('reduces the project-lens nav to Formation, Meetings, Mailing Lists and Groups when the flag is on and the project is in a Formation stage', () => {
+  it('reduces the project-lens nav to Dashboard, Meetings, Mailing Lists and Groups, with no formation checklist entry, when the flag is on and the project is in a Formation stage', () => {
     activeLens.set('project');
     formationEnabled.set(true);
     activeProjectStage.set('Formation - Exploratory');
@@ -494,11 +491,7 @@ describe('SidebarNavService', () => {
     const items = TestBed.inject(SidebarNavService).sidebarItems();
 
     expect(items).toEqual([
-      expect.objectContaining({
-        label: 'Formation',
-        routerLink: '/project/formation',
-        testId: 'sidebar-project-formation',
-      }),
+      expect.objectContaining({ label: 'Dashboard', routerLink: '/project/overview' }),
       expect.objectContaining({ label: 'Meetings', routerLink: '/project/meetings' }),
       expect.objectContaining({ label: MAILING_LIST_LABEL.plural, routerLink: '/project/mailing-lists' }),
       expect.objectContaining({ label: COMMITTEE_LABEL.plural, routerLink: '/project/groups' }),
@@ -526,29 +519,6 @@ describe('SidebarNavService', () => {
     activeProjectStage.set(null);
 
     expect(TestBed.inject(SidebarNavService).sidebarItems()).toEqual([]);
-  });
-
-  it('keeps the full project-lens nav for a Formation-stage project whose dashboard the redirect guard let stand, so a late flag cannot collapse it under that page', () => {
-    activeLens.set('project');
-    formationEnabled.set(true);
-    selectedProject.set({ slug: 'forming' });
-    activeProjectStage.set('Formation - Exploratory');
-    formationOverviewAllowedSlug.set('forming');
-
-    const items = TestBed.inject(SidebarNavService).sidebarItems();
-
-    expect(findByLink(items, '/project/formation')).toBeUndefined();
-    expect(labels(items)).toEqual(expect.arrayContaining(['Dashboard', 'Meetings', 'Governance']));
-  });
-
-  it("still reduces to the formation-stage nav when the redirect guard's fail-open was for a different project", () => {
-    activeLens.set('project');
-    formationEnabled.set(true);
-    selectedProject.set({ slug: 'forming' });
-    activeProjectStage.set('Formation - Exploratory');
-    formationOverviewAllowedSlug.set('other-project');
-
-    expect(labels(TestBed.inject(SidebarNavService).sidebarItems())).toEqual(formationStageLabels);
   });
 
   it('keeps the full project-lens nav while the stage is still resolving when the flag is off', () => {

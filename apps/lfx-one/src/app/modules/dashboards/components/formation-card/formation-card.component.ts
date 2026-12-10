@@ -7,7 +7,7 @@ import { ButtonComponent } from '@components/button/button.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { environment } from '@environments/environment';
 import { FORMATION_RECORD_ERROR_MESSAGES, FORMATION_RECORD_SUCCESS_MESSAGE } from '@lfx-one/shared/constants';
-import type { Formation, FormationCardView, FormationRecordEditDrawerData, UpdateFormationRecordRequest } from '@lfx-one/shared/interfaces';
+import type { FormationCardRecord, FormationCardView, FormationRecordEditDrawerData, UpdateFormationRecordRequest } from '@lfx-one/shared/interfaces';
 import { formatAnnouncementDateLabel, getFormationSubStageLabel } from '@lfx-one/shared/utils';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectService } from '@services/project.service';
@@ -22,9 +22,9 @@ import { FormationRecordEditDrawerComponent } from '../formation-record-edit-dra
  * The Formation sidebar card (GH-1955) — sub-stage pill, announcement date, slug, and — for
  * project `auditor`s (and writers) only — a deep link into the admin tool. Each host decides when
  * to render it: the project dashboard sidebar gates on
- * `ProjectContextService.isActiveProjectInFormation`, while the two checklist hosts gate on a
- * non-null `formation` from the checklist response (#2719) — that signal describes the *parent
- * foundation* on the drill-down, so it cannot be their gate.
+ * `ProjectContextService.isActiveProjectInFormation`, while the foundation formation page passes a
+ * `formation` record built from the project it shows — the context service describes the *parent
+ * foundation* there, so it cannot be that page's gate.
  *
  * Epic 1 scope (revised #1955, 2 Sep 2026): the card renders only fields the synced record already
  * carries. Formation lead/coordinator/partner contacts and the intake block (repository, assigning
@@ -47,10 +47,10 @@ import { FormationRecordEditDrawerComponent } from '../formation-record-edit-dra
  * "Set up" sub-page need a product/PCC decision before a more specific link can be built.
  *
  * **Two data sources, one view-model** (`view` below). With the `formation` input set the card
- * renders entirely from an already-loaded `FormationChecklistResponse` and never reads
- * `ProjectContextService` — that's load-bearing on the foundation drill-down
- * (`/foundation/formations/:projectSlug`), where the context service points at the *foundation*,
- * so any partial fallback would render the parent's slug beside the child's checklist (#2719).
+ * renders entirely from that record and never reads `ProjectContextService` — that's load-bearing
+ * on the foundation drill-down (`/foundation/formations/:projectSlug`), where the context service
+ * points at the *foundation*, so any partial fallback would render the parent's slug beside the
+ * child's stage (#2719).
  * With the input left `null` (the project dashboard sidebar) it keeps the original behavior:
  * project fields and uid off `ProjectContextService.activeProject`, and the announcement date off
  * its shared `activeProjectAnnouncementDate`/`Loading`/`HasError`/`Readable` signals (GH-1955).
@@ -83,40 +83,39 @@ export class FormationCardComponent {
   private destroyed = false;
 
   /**
-   * Renders the card from an already-loaded checklist response instead of the project context —
-   * both checklist hosts (`/project/formation` and the foundation drill-down
-   * `/foundation/formations/:projectSlug`) pass the response their own
-   * `lfx-formation-checklist-section` just fetched, so everything the card *renders* — slug,
-   * sub-stage, announcement date, and whether the card appears at all — costs no extra request
-   * and rides the checklist's own read gate (#2719). The admin-tool deep link is the exception:
+   * Renders the card from a record the host built instead of the project context — the foundation
+   * drill-down (`/foundation/formations/:projectSlug`) passes the project it already loaded, so
+   * everything the card *renders* — slug, sub-stage, announcement date — costs no extra request
+   * (#2719). An absent `announcement_date` means the host could not read it, and the date row is
+   * omitted rather than shown as "Not set". The admin-tool deep link is the exception:
    * its `auditor` probe and SFID lookup stay separate calls and fail closed (see
    * `initIsAuditorState`/`initSfidState`), so a reader who can't make them simply sees the card
    * without the link. `null` (the default) preserves the original behavior: everything resolves
    * from `ProjectContextService`, as on the project dashboard sidebar.
    */
-  public readonly formation = input<Formation | null>(null);
+  public readonly formation = input<FormationCardRecord | null>(null);
 
   /**
-   * Whether to offer the stage / legal-entity edit panel (#5134) — the checklist response's
-   * `can_edit_record` (writer ∧ formation-team member). Only the two checklist hosts pass it; the
-   * project dashboard sidebar leaves it `false`, so that surface keeps the read-only card.
+   * Whether to offer the stage / legal-entity edit panel (#5134) — the project's `writer` flag
+   * and formation-team membership, both resolved by the host. Only the foundation formation page
+   * passes it; the project dashboard sidebar leaves it `false`, so that surface keeps the read-only card.
    */
   public readonly canEditRecord = input<boolean>(false);
-  /** Emitted after a successful save so the host reloads the checklist and the card re-renders the new stage. */
+  /** Emitted after a successful save so the host re-reads the project and the card re-renders the new stage. */
   public readonly recordSaved = output<void>();
-
-  /** Open required ("gating") items, from the checklist response already on the page — shown in the confirmation step. */
-  protected readonly openRequiredCount = computed(() => this.formation()?.gating_items_open ?? 0);
 
   protected readonly view: Signal<FormationCardView | null> = this.initView();
   /**
    * Announcement-date tri-state. Only meaningful in context mode — in input mode the date arrived
-   * with the checklist response, so there is nothing left to load or fail.
+   * with the record, so there is nothing left to load or fail.
    */
   protected readonly loading = computed(() => !this.formation() && this.projectContextService.activeProjectAnnouncementDateLoading());
   protected readonly hasError = computed(() => !this.formation() && this.projectContextService.activeProjectAnnouncementDateHasError());
-  /** Input mode always has a date (possibly "Not set") on the checklist response. Context mode only when the caller may read settings. */
-  protected readonly showAnnouncementDate = computed(() => !!this.formation() || this.projectContextService.activeProjectAnnouncementDateReadable());
+  /** Input mode shows the date when the host supplied one (possibly "Not set"). Context mode only when the caller may read settings. */
+  protected readonly showAnnouncementDate = computed(() => {
+    const formation = this.formation();
+    return formation ? formation.announcement_date !== undefined : this.projectContextService.activeProjectAnnouncementDateReadable();
+  });
   private readonly projectUid = computed(() => this.view()?.uid ?? null);
 
   private readonly isAuditorState: Signal<{ uid: string; isAuditor: boolean } | null> = this.initIsAuditorState();
@@ -154,7 +153,7 @@ export class FormationCardComponent {
     const save = (changes: UpdateFormationRecordRequest): Observable<void> => this.saveRecord(projectUid, changes, () => dismissing);
     this.drawerService
       .open<boolean, FormationRecordEditDrawerData, FormationRecordEditDrawerComponent>(FormationRecordEditDrawerComponent, {
-        data: { projectUid, openRequiredCount: this.openRequiredCount(), save },
+        data: { projectUid, save },
         width: 520,
         // Never blocks: the write is the card's, so closing mid-PUT is safe. It only records that the drawer is on its way out.
         canClose: () => {
@@ -174,7 +173,7 @@ export class FormationCardComponent {
    * Runs the PUT detached from the drawer (no `takeUntilDestroyed`: a sent write must complete) and replays the
    * outcome to the drawer, which only listens. After a save the active project's stage is re-read (a no-op on the
    * foundation drill-down, where the context is the foundation and not the edited child) and the host is told to
-   * reload the checklist — but only while this card still shows the project that was saved. A failure is shown inline
+   * re-read the project — but only while this card still shows the project that was saved. A failure is shown inline
    * only while the drawer is open, not being dismissed (`canClose` was never asked) and its outcome subscriber is still
    * attached; otherwise the drawer is gone or going, so it is surfaced as a toast instead of an inline message nobody can see.
    */
@@ -206,7 +205,7 @@ export class FormationCardComponent {
   /**
    * Input mode wins outright — no per-field fallback to `ProjectContextService`. See the class
    * doc: on the drill-down that service describes the parent foundation, so a mixed view-model
-   * would pair the foundation's slug with the child's checklist.
+   * would pair the foundation's slug with the child's stage.
    */
   private initView(): Signal<FormationCardView | null> {
     return computed(() => {
