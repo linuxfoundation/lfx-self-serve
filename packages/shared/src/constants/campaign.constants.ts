@@ -7867,6 +7867,18 @@ export const GOOGLE_COPY_URGENCY_PATTERNS: readonly RegExp[] = [
   /\bdeadline\s+(?:approaching|nears?|is\s+near)\b/i,
 ];
 
+/**
+ * Words before a 20xx that make it a count, not a year (#6995): "Join 2000 engineers", "Over 2025 attendees". Matched
+ * against the text before the number, so it ends at the number.
+ */
+export const GOOGLE_COPY_COUNT_CUE_BEFORE = /(?<![\p{L}\p{N}])(?:join|over|more\s+than|nearly|almost|about|around|up\s+to|meet|with)\s+$/iu;
+
+/**
+ * A CJK or Korean counter after a 20xx that makes it a count, not a year (#6995): "2000人", "2000以上", "2000명". The
+ * year suffix 年 is not one, so "2026年" stays a year. Matched against the text after the number.
+ */
+export const GOOGLE_COPY_COUNT_COUNTER_AFTER = /^\s*(?:人|名|社|件|以上|超|余|万|명|개)/u;
+
 /** Scholarship and financial-aid framing (#6995). A bare "grant" is left out on purpose, as in LF Ads' checker. */
 export const GOOGLE_COPY_SCHOLARSHIP_PATTERNS: readonly RegExp[] = [
   /\bscholarships?\b/i,

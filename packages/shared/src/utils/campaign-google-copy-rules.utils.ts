@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  GOOGLE_COPY_COUNT_COUNTER_AFTER,
+  GOOGLE_COPY_COUNT_CUE_BEFORE,
   GOOGLE_COPY_KNOWN_EVENT_CITIES,
   GOOGLE_COPY_KNOWN_EVENT_NAMES,
   GOOGLE_COPY_PROJECT_EVENT_NAMES,
@@ -30,6 +32,8 @@ const FORBIDDEN_PUNCTUATION = new RegExp(String.raw`\s*${FORBIDDEN_CHARACTER.sou
  * A year: 20 and two more digits, not inside a longer Latin word or number. A count such as "2000+ engineers", a share
  * ("2025%"), a price ("$2025") or a decimal is not a year. A comma before it is fine: a thousands group has three
  * digits, so "March 15–18,2026" is a year and no grouped number is. A CJK suffix or particle after it ("2026年") is too.
+ * In copy, a count cue before it ("Join 2000 engineers") or a counter after it ("2000人") makes it a count instead:
+ * see {@link isCount}.
  */
 const YEAR = /(?<![\p{Script=Latin}\p{N}$.])20\d{2}(?![\p{Script=Latin}\p{N}+%])/gu;
 const LINUX_FOUNDATION = /(?<![\p{L}\p{N}])linux\s+foundation(?![\p{L}\p{N}])/iu;
@@ -38,6 +42,11 @@ const LINUX_FOUNDATION = /(?<![\p{L}\p{N}])linux\s+foundation(?![\p{L}\p{N}])/iu
 function holdsTerm(text: string, term: string): boolean {
   const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
   return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'iu').test(text);
+}
+
+/** Whether the 20xx at `index` in `line` counts something ("Join 2000 engineers", "2000人") rather than naming a year. */
+function isCount(line: string, index: number, length: number): boolean {
+  return GOOGLE_COPY_COUNT_CUE_BEFORE.test(line.slice(0, index)) || GOOGLE_COPY_COUNT_COUNTER_AFTER.test(line.slice(index + length));
 }
 
 /** Every year the event's name and dates hold, so an edition that runs over New Year owns both years; empty when none. */
@@ -78,7 +87,10 @@ export function googleCopyRuleBreaks(line: string, event: Partial<GoogleBriefEve
   if (otherEvent) breaks.push({ rule: 'other-event', match: otherEvent });
 
   const eventYears = googleCopyEventYears(event);
-  const otherYear = eventYears.length === 0 ? undefined : line.match(YEAR)?.find((year) => !eventYears.includes(year));
+  const otherYear =
+    eventYears.length === 0
+      ? undefined
+      : [...line.matchAll(YEAR)].find((found) => !eventYears.includes(found[0]) && !isCount(line, found.index, found[0].length))?.[0];
   if (otherYear) breaks.push({ rule: 'other-year', match: otherYear });
 
   const punctuation = FORBIDDEN_CHARACTER.exec(line)?.[0];

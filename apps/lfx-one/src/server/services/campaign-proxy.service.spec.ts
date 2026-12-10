@@ -3196,6 +3196,24 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect((copy['google_display'] as { business_name: string }).business_name).toBe('');
     });
 
+    it('holds a Search headline the date repair leaves behind to the rules again (#6995)', () => {
+      const copy: Record<string, unknown> = { google_search: { headlines: ['Register Aug 27 Early', 'Cloud Native in Japan', 'Learn From Maintainers'] } };
+
+      truncateAdCopy(copy, { name: 'KubeCon + CloudNativeCon Japan 2026', dates: 'August 25–26, 2026', city: 'Yokohama', countryCode: 'JP' });
+
+      expect((copy['google_search'] as { headlines: string[] }).headlines).toEqual(['Cloud Native in Japan', 'Learn From Maintainers']);
+    });
+
+    it('repairs the punctuation of an event name the Demand Gen check adds (#6995)', () => {
+      const copy: Record<string, unknown> = { demand_gen: { headlines: ['Cloud Native in Japan', 'Learn From Maintainers'] } };
+
+      truncateAdCopy(copy, { name: 'OSS Japan — Tokyo', dates: 'December 8–9, 2026', city: 'Tokyo', countryCode: 'JP' });
+
+      const headlines = (copy['demand_gen'] as { headlines: string[] }).headlines;
+      expect(headlines).toContain('OSS Japan, Tokyo');
+      expect(headlines.join(' ')).not.toMatch(/—/);
+    });
+
     it('leaves a course brief to its own copy rules, so a bundle discount stays (#6995)', () => {
       const copy: Record<string, unknown> = { google_search: { headlines: ['Save 20% on Bundles', 'Learn Kubernetes Online', 'Get Certified'] } };
 

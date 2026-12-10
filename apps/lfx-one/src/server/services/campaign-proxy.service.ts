@@ -57,7 +57,7 @@ import {
   googleShortDescriptionCut,
   parseGoogleEventDayRange,
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
-import { holdGoogleLinesToCopyRules, repairGoogleCopyPunctuation } from '@lfx-one/shared/utils/campaign-google-copy-rules.utils';
+import { holdGoogleLinesToCopyRules } from '@lfx-one/shared/utils/campaign-google-copy-rules.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
 import { checkSocialAdVariants } from '@lfx-one/shared/utils/campaign-social-copy-check.utils';
 import {
@@ -3184,7 +3184,7 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
   // Event briefs only: a course's copy may offer a bundle discount.
   const eventRules = programType !== 'education';
   const facts = event ?? {};
-  for (const copy of eventRules ? all('google_search', 'google_display', 'demand_gen') : []) {
+  const holdToCopyRules = (copy: Record<string, unknown>): void => {
     for (const key of ['headlines', 'descriptions']) {
       if (Array.isArray(copy[key])) copy[key] = holdGoogleLinesToCopyRules(copy[key] as unknown[], facts);
     }
@@ -3192,7 +3192,8 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
       const [kept] = holdGoogleLinesToCopyRules([copy['business_name']], facts);
       copy['business_name'] = typeof kept === 'string' ? kept : '';
     }
-  }
+  };
+  for (const copy of eventRules ? all('google_search', 'google_display', 'demand_gen') : []) holdToCopyRules(copy);
 
   const widths = GENERATED_GOOGLE_COPY_WIDTHS;
   for (const gs of all('google_search')) {
@@ -3218,11 +3219,25 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
         maxWidth: widths.demandGenHeadline,
         charWidth: googleWidth,
       });
-      // The check can add the event's name, which may carry an em dash or a pipe: repaired, then fitted again (#6995).
-      if (eventRules) gd['headlines'] = fitLines((gd['headlines'] as string[]).map(repairGoogleCopyPunctuation), widths.demandGenHeadline, googleWidth);
     }
   }
   ensureShortGoogleDescription(pick('google_search'), pick('google_display', 'demand_gen'));
+
+  // The date repair and the Demand Gen check change lines after the first pass: the date repair can leave
+  // "Register Early" behind, and the check can add an event name with an em dash. So every Google line is held to the
+  // rules once more, and the headlines fitted again, since a comma can be wider than the em dash it replaces. No later step
+  // adds text to a description, so their sentence-aware fit stands (#6995).
+  if (eventRules) {
+    for (const gs of all('google_search')) {
+      holdToCopyRules(gs);
+      if (Array.isArray(gs['headlines'])) gs['headlines'] = fitLines(gs['headlines'], widths.searchHeadline, googleWidth);
+    }
+    for (const gd of all('google_display', 'demand_gen')) {
+      holdToCopyRules(gd);
+      if (Array.isArray(gd['headlines'])) gd['headlines'] = fitLines(gd['headlines'], widths.demandGenHeadline, googleWidth);
+      fitField(gd, 'business_name', widths.businessName, googleWidth);
+    }
+  }
 
   // The same sentence, date and event-name checks for the other platforms' variants (#6860).
   const checkVariants = (copy: Record<string, unknown>, fields: SocialAdCopyField[]): void => {
