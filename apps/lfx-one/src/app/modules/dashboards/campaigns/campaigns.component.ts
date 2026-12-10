@@ -3121,19 +3121,29 @@ export class CampaignsComponent {
     previewName: '',
   });
   /**
-   * The brief the image choices above were made for. The header and image controls live inside
-   * the Implement step and are destroyed on a trip to Plan or Monitor; when they mount again they
-   * are handed these choices back (`newsletterHeaderRestore` / `newsletterBodyImagesRestore`)
-   * rather than starting over at "keep" and overwriting them, but only for the same brief.
+   * The issue the image choices above were made for: the brief handed over from Plan, by identity.
+   * The header and image controls live inside the Implement step and are destroyed on a trip to
+   * Plan or Monitor; when they mount again they are handed these choices back
+   * (`newsletterHeaderRestore` / `newsletterBodyImagesRestore`) rather than starting over at
+   * "keep" and overwriting them, but only for the same issue.
+   *
+   * Keyed on the hand-over, not on `emailBriefId`: the id lands after Implement is shown, so a
+   * choice reported before the save finished would be stamped '' and dropped later, and two
+   * unsaved issues would both be ''. The hand-over object is set once per Plan hand-over and is
+   * the same object through the save.
    */
-  private readonly newsletterImageChoicesBriefId = signal('');
-  /** The header choice to restore into a re-mounted header control; null for a new brief or none yet. */
+  private readonly newsletterImageChoicesBrief = signal<CampaignBriefOutput | null>(null);
+  private readonly newsletterImageChoicesCurrent = computed<boolean>(() => {
+    const brief = this.newsletterImageChoicesBrief();
+    return brief !== null && brief === this.emailBriefOutput();
+  });
+  /** The header choice to restore into a re-mounted header control; null for another issue or none yet. */
   protected readonly newsletterHeaderRestore = computed<NewsletterHeaderImageChoice | null>(() =>
-    this.newsletterImageChoicesBriefId() === this.emailBriefId() ? this.newsletterHeaderChoice() : null
+    this.newsletterImageChoicesCurrent() ? this.newsletterHeaderChoice() : null
   );
-  /** The slot choices to restore into a re-mounted images control; empty for a new brief. */
+  /** The slot choices to restore into a re-mounted images control; empty for another issue. */
   protected readonly newsletterBodyImagesRestore = computed<NewsletterBodyImageChoice[]>(() =>
-    this.newsletterImageChoicesBriefId() === this.emailBriefId() ? this.newsletterBodyImageChoices() : []
+    this.newsletterImageChoicesCurrent() ? this.newsletterBodyImageChoices() : []
   );
   /** The mounted header control, for the preview's `Change image` to bring into view and focus. */
   private readonly newsletterHeaderControl = viewChild(NewsletterHeaderImageComponent);
@@ -6441,13 +6451,13 @@ export class CampaignsComponent {
   /** The header control's latest choice: see `NewsletterHeaderImageComponent`. */
   protected onNewsletterHeaderChoice(choice: NewsletterHeaderImageChoice): void {
     this.newsletterHeaderChoice.set(choice);
-    this.newsletterImageChoicesBriefId.set(this.emailBriefId());
+    this.newsletterImageChoicesBrief.set(this.emailBriefOutput());
   }
 
   /** The images control's latest choices, one per image slot: see `NewsletterBodyImagesComponent`. */
   protected onNewsletterBodyImageChoices(choices: NewsletterBodyImageChoice[]): void {
     this.newsletterBodyImageChoices.set(choices);
-    this.newsletterImageChoicesBriefId.set(this.emailBriefId());
+    this.newsletterImageChoicesBrief.set(this.emailBriefOutput());
   }
 
   /**

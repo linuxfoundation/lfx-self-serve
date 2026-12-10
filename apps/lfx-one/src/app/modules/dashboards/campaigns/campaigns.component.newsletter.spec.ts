@@ -794,9 +794,10 @@ describe('CampaignsComponent — newsletter issue', () => {
       const slotControl = (): NewsletterBodyImageSlotComponent | undefined =>
         fixture.debugElement.query(By.directive(NewsletterBodyImageSlotComponent))?.componentInstance as NewsletterBodyImageSlotComponent | undefined;
 
+      // Chosen before the brief's save has landed: the id is still '' while the operator works.
       const chooseAndLeave = async (): Promise<void> => {
         stageable();
-        internals().emailBriefId.set('brief-nl');
+        internals().emailBriefId.set('');
         internals().newsletterPreviousHeader.set(header);
         internals().newsletterPreviousBodyImages.set([photo]);
         await mountImplement();
@@ -840,9 +841,24 @@ describe('CampaignsComponent — newsletter issue', () => {
         expect((cfg['bodyImages'] as Record<string, unknown>[])[0]).toMatchObject({ assetId: 'asset-7' });
       });
 
-      it('starts over for another brief', async () => {
+      it('keeps a choice made before the brief id landed', async () => {
         await chooseAndLeave();
-        internals().emailBriefId.set('brief-other');
+        // The save lands while the operator is away: the id changes, the issue does not.
+        internals().emailBriefId.set('brief-saved-later');
+        await mountImplement();
+
+        expect(headerControl()!.form.controls.mode.value).toBe('link');
+        expect(internals().newsletterBodyImageChoices()).toEqual([expect.objectContaining({ slot: 1, mode: 'upload', assetId: 'asset-7' })]);
+      });
+
+      it('starts over for another issue, even one not saved yet', async () => {
+        await chooseAndLeave();
+        // A new hand-over from Plan, its id still '' as the last one's was not.
+        internals().emailBriefOutput.set({
+          ...newsletterBrief,
+          eventDetails: { ...newsletterBrief.eventDetails, newsletterIssue: 'December 2026' },
+        } as CampaignBriefOutput);
+        internals().emailBriefId.set('');
         await mountImplement();
 
         expect(headerControl()!.form.controls.mode.value).toBe('keep');
