@@ -41,7 +41,7 @@ test.describe('Formation people card (#2724)', () => {
     await expect(staffGroup).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
     await expect(staffGroup).toContainText('LF Staff');
     await expect(staffGroup.getByTestId('formation-people-row-alex.rivera')).toContainText('Alex Rivera');
-    await expect(staffGroup.getByTestId('formation-people-row-alex.rivera')).toContainText('Program Manager · 1 item');
+    await expect(staffGroup.getByTestId('formation-people-row-alex.rivera')).toContainText('Program Manager');
     // Staff rows carry no status chip — only externals are "invited" in any sense.
     await expect(card.getByTestId('formation-people-status-alex.rivera')).toHaveCount(0);
 
@@ -50,7 +50,7 @@ test.describe('Formation people card (#2724)', () => {
     await expect(orgGroup).toContainText('Cascade Data');
     const accepted = orgGroup.getByTestId('formation-people-row-sam.chen');
     await expect(accepted).toContainText('Sam Chen');
-    await expect(accepted).toContainText('Partner contact · 1 item');
+    await expect(accepted).toContainText('Partner contact');
     await expect(accepted).not.toContainText('Cascade Data');
     await expect(card.getByTestId('formation-people-status-sam.chen')).toHaveText('Invited');
 

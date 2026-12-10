@@ -29,7 +29,7 @@ const GROUPS = buildFormationPeopleRowGroups(PEOPLE, []);
 test.describe('Formation people card — structural contract', () => {
   test.beforeEach(async ({ page }) => {
     await stubFormationFlag(page, true);
-    await mockFormationPageApis(page, { project: buildBaseProject(FORMATION_PROJECT_SLUG) });
+    await mockFormationPageApis(page, { project: buildBaseProject(FORMATION_PROJECT_SLUG, { writer: true }) });
     await gotoFormationPageAsAuditor(page, FORMATION_PROJECT_SLUG);
     await expect(page.getByTestId('formation-people-card')).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
   });

@@ -40,8 +40,6 @@ async function openDrawer(page: Page, putStatus = 200): Promise<Request[]> {
 }
 
 test.describe('Formation record edit drawer (#5134)', () => {
-  test.beforeEach(async ({ page }) => {});
-
   test('saves only the changed legal entity name', async ({ page }) => {
     const puts = await openDrawer(page);
 
