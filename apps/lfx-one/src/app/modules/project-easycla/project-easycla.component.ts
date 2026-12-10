@@ -45,7 +45,11 @@ export class ProjectEasyclaComponent {
 
   protected readonly copy = PROJECT_CLA_PAGE_COPY;
   protected readonly unavailableSubtitle = PROJECT_CLA_ERROR_MESSAGES.unavailable;
-  protected readonly project = this.projectContextService.activeProject;
+  /** `activeProject` keeps the previous project's record until a switch's lookup answers, so it only counts once its uid matches. */
+  protected readonly project = computed((): Project | null => {
+    const project = this.projectContextService.activeProject();
+    return project?.uid && project.uid === this.projectContextService.activeContextUid() ? project : null;
+  });
 
   /** The selected project's lookup has answered with no record, which `activeProject` alone cannot tell from loading. */
   private readonly projectLookupFailed = computed(

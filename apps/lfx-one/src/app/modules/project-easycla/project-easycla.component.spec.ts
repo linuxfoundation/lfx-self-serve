@@ -178,6 +178,34 @@ describe('ProjectEasyclaComponent', () => {
     expect(query('project-easycla-unavailable')).toBeNull();
   });
 
+  it('drops the previous project while a switch is still looking up the next one', async () => {
+    const nextUid = '00000000-0000-4000-8000-000000000002';
+    await render();
+    expect(query('project-easycla-empty')).not.toBeNull();
+    getAccess.mockClear();
+
+    activeContextUid.set(nextUid);
+    activeProjectStageResolved.set(false);
+    activeProjectStage.set(null);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(query('project-easycla-loading')).not.toBeNull();
+    expect(query('project-easycla-empty')).toBeNull();
+    expect(text('page-header-eyebrow')).not.toContain('Synthetic Project');
+
+    activeProject.set({ uid: nextUid, name: 'Next Project', stage: ProjectStage.Archived });
+    activeProjectStageResolved.set(true);
+    activeProjectStage.set(ProjectStage.Archived);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(text('project-easycla-not-active')).toContain('Next Project is Archived.');
+    expect(getAccess).not.toHaveBeenCalled();
+  });
+
   it('offers a retry that reloads the selected project when its lookup failed', async () => {
     activeProject.set(null);
     activeProjectStage.set(null);
