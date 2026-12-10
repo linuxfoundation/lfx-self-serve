@@ -60,6 +60,20 @@ describe('EventUidResolver', () => {
     expect(await twoIds.resolver.resolve(undefined, 'x')).toBeNull();
   });
 
+  it('does not consult the config when the warehouse slug is ambiguous', async () => {
+    const { resolver } = setup([row('a', 'https://one.example/events/x'), row('b', 'https://two.example/events/x')], { x: { lfxEventId: 'from_config' } });
+    expect(await resolver.resolve(undefined, 'x')).toBeNull();
+  });
+
+  it('reads the config on every call (it is targeted per user) and caches only the warehouse answer, hit or miss', async () => {
+    const { resolver, execute, getJsonFlag } = setup([], { x: { lfxEventId: 'from_config' } });
+    expect(await resolver.resolve(undefined, 'x')).toEqual({ eventUid: 'from_config' });
+    getJsonFlag.mockResolvedValueOnce({});
+    expect(await resolver.resolve(undefined, 'x')).toBeNull();
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(getJsonFlag).toHaveBeenCalledTimes(2);
+  });
+
   it('throws when the warehouse cannot be read, so "no such event" and "could not look" differ', async () => {
     await expect(setup(new Error('snowflake down')).resolver.resolve(undefined, 'x')).rejects.toThrow('snowflake down');
   });
@@ -71,7 +85,7 @@ describe('EventUidResolver', () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it('remembers a resolution for a while but never a miss', async () => {
+  it('remembers a warehouse answer for a while, then asks again; a failed query is never remembered', async () => {
     const hit = setup([row('abc', 'https://e.example/x')]);
     await hit.resolver.resolve(undefined, 'x');
     await hit.resolver.resolve(undefined, 'x');
@@ -80,9 +94,9 @@ describe('EventUidResolver', () => {
     await hit.resolver.resolve(undefined, 'x');
     expect(hit.execute).toHaveBeenCalledTimes(2);
 
-    const miss = setup([]);
-    await miss.resolver.resolve(undefined, 'x');
-    await miss.resolver.resolve(undefined, 'x');
-    expect(miss.execute).toHaveBeenCalledTimes(2);
+    const failing = setup(new Error('down'));
+    await failing.resolver.resolve(undefined, 'x').catch(() => undefined);
+    await failing.resolver.resolve(undefined, 'x').catch(() => undefined);
+    expect(failing.execute).toHaveBeenCalledTimes(2);
   });
 });

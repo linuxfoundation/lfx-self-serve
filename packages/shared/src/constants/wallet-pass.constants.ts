@@ -80,3 +80,5 @@ export const WALLET_PASS_REGISTRATION_CACHE_MAX_ENTRIES = 1000;
 export const WALLET_PASS_EVENT_UID_CACHE_TTL_MS = 5 * 60 * 1000;
 /** Event service event_uid: an opaque key; the warehouse EVENT_ID and the config id both fit this. */
 export const WALLET_PASS_EVENT_UID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+/** How long an event's `/settings` answer is remembered; the events list asks once per registered event on every load. */
+export const WALLET_PASS_SETTINGS_CACHE_TTL_MS = 60 * 1000;

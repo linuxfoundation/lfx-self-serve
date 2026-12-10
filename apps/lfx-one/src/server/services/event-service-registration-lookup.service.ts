@@ -7,6 +7,7 @@ import {
   WALLET_PASS_EVENT_SERVICE_OPERATION,
   WALLET_PASS_REGISTRATION_CACHE_MAX_ENTRIES,
   WALLET_PASS_REGISTRATION_CACHE_TTL_MS,
+  WALLET_PASS_SETTINGS_CACHE_TTL_MS,
 } from '@lfx-one/shared/constants';
 import { RegistrationLookup, RegistrationLookupContext, WalletPassRegistration } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
@@ -51,6 +52,7 @@ interface AcceptedRegistrationResponse {
  */
 export class EventServiceRegistrationLookup implements RegistrationLookup {
   private readonly cache = new Map<string, { expires: number; value: WalletPassRegistration }>();
+  private readonly settingsCache = new Map<string, { expires: number; serves: boolean }>();
 
   public constructor(
     private readonly proxy: Pick<MicroserviceProxyService, 'proxyRequest'> = new MicroserviceProxyService(),
@@ -60,10 +62,17 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
 
   public async canServe(slug: string, context?: Pick<RegistrationLookupContext, 'req'>): Promise<boolean> {
     const req = context?.req as Request | undefined;
+    if (!req) {
+      return false;
+    }
     try {
       const resolved = await this.resolver.resolve(req, slug);
-      if (!resolved || !req) {
+      if (!resolved) {
         return false;
+      }
+      const cachedSettings = this.settingsCache.get(resolved.eventUid);
+      if (cachedSettings && cachedSettings.expires > this.now()) {
+        return cachedSettings.serves;
       }
       const settings = await this.proxy.proxyRequest<EventSettingsResponse>(
         req,
@@ -71,7 +80,10 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
         `/events/${encodeURIComponent(resolved.eventUid)}/settings`,
         'GET'
       );
-      return settings?.registration_lookup === true;
+      const serves = settings?.registration_lookup === true;
+      // Only an answer the service gave is kept (it says nothing about the caller); a 404 or an error is asked again next time.
+      this.settingsCache.set(resolved.eventUid, { expires: this.now() + WALLET_PASS_SETTINGS_CACHE_TTL_MS, serves });
+      return serves;
     } catch (error) {
       logger.warning(req, WALLET_PASS_EVENT_SERVICE_OPERATION, 'Settings check failed; offering no pass', { status: statusOf(error) });
       return false;

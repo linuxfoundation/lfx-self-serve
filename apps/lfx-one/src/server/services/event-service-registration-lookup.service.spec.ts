@@ -186,4 +186,27 @@ describe('EventServiceRegistrationLookup.canServe', () => {
     expect(await setup(() => ({ registration_lookup: true }), null).lookup.canServe('s', { req })).toBe(false);
     expect(await setup(() => ({ registration_lookup: true })).lookup.canServe('s')).toBe(false);
   });
+
+  it('remembers a settings answer for a minute, but never a 404 or an error', async () => {
+    const ok = setup(() => ({ registration_lookup: true }));
+    await ok.lookup.canServe('s', { req });
+    await ok.lookup.canServe('s', { req });
+    expect(ok.proxyRequest).toHaveBeenCalledTimes(1);
+    ok.advance(60 * 1000 + 1);
+    await ok.lookup.canServe('s', { req });
+    expect(ok.proxyRequest).toHaveBeenCalledTimes(2);
+
+    for (const status of [404, 503]) {
+      const failing = setup(() => upstreamError(status));
+      await failing.lookup.canServe('s', { req });
+      await failing.lookup.canServe('s', { req });
+      expect(failing.proxyRequest).toHaveBeenCalledTimes(2);
+    }
+  });
+
+  it('asks nobody without a request', async () => {
+    const { lookup, resolve } = setup(() => ({ registration_lookup: true }));
+    expect(await lookup.canServe('s')).toBe(false);
+    expect(resolve).not.toHaveBeenCalled();
+  });
 });
