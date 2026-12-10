@@ -163,7 +163,7 @@ import type {
   RedditKeywordMetricsResponse,
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
-import { redditPixelsQueryParams } from '@lfx-one/shared/utils';
+import { libraryUploadRole, redditPixelsQueryParams } from '@lfx-one/shared/utils';
 import { extractErrorMessage, isTransientHttpError, retryTransientHttpError, serverAuthoredMessage } from '@shared/utils/http-error.utils';
 import { strictHttpParams } from '@shared/utils/http-params.utils';
 import {
@@ -1735,7 +1735,8 @@ export class CampaignService {
         return EMPTY;
       }
       this.patchQueuedCreativeAsset(itemId, { status: 'uploading' });
-      return this.postCreativeAsset(file, queued.projectSlug, queued.briefId).pipe(
+      // A library image is stored as a logo or an ad image by its file name (#7040), so the asset plan keeps each out of the other's slots.
+      return this.postCreativeAsset(file, queued.projectSlug, queued.briefId, libraryUploadRole(queued.name, file.type)).pipe(
         // Backed off rather than retried at a fixed beat: a per-platform picker's upload can hold
         // the admission for several seconds, and two quick re-sends would both land inside it.
         this.retryCreativeAssetTransient(CREATIVE_ASSET_QUEUE_RETRIES),

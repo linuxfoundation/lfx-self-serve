@@ -557,6 +557,8 @@ import {
   googleSharedAdCopyApplies,
   googleSharedAdCopyLabel,
   googleStrategyTakesScheduleAdjustments,
+  googleSuggestedApplyBlockedMessage,
+  googleSuggestedAssetsForSlot,
   googleSuggestedLogoInAdSlot,
   googleSuggestedNegativeKeywordsText,
   campaignCreateNegativeKeywords,
@@ -7614,8 +7616,18 @@ export class ImplementationTabComponent implements OnInit {
     let kept = 0;
     // The images this click puts in ad image (non-logo) slots, checked against the plan's logo picks below (#6825).
     const placedInAdSlots: string[] = [];
+    // Logo slots are filled by the library's roles (#7040), so nothing is applied before the library has been read.
+    const libraryState = this.googleCreativeLibrary();
+    const blocked = googleSuggestedApplyBlockedMessage(libraryState.status);
+    if (blocked !== null) {
+      this.googleSuggestedApply.update((previous) => ({ briefId, message: blocked, seq: (previous?.seq ?? 0) + 1 }));
+      return;
+    }
+    const library = libraryState.assets;
     for (const assignment of assignments) {
-      if (assignment.platform !== 'google-ads' || assignment.assetIds.length === 0) continue;
+      // A logo slot takes only an image stored as a logo (#7040): the plan picks an unroled square card for it on size.
+      const assetIds = assignment.platform === 'google-ads' ? googleSuggestedAssetsForSlot(assignment.slot, assignment.assetIds, library) : [];
+      if (assetIds.length === 0) continue;
       const channel = GOOGLE_CHANNELS_WITH_CREATIVE.find((candidate) => GOOGLE_ADS_CHANNEL_TYPE_ENUMS[candidate] === assignment.channel);
       if (!channel) continue;
       // The plan names the slot in the platform layer's vocabulary, not the request's; see the table.
@@ -7631,8 +7643,8 @@ export class ImplementationTabComponent implements OnInit {
         kept += 1;
         continue;
       }
-      const max = fields.find((field) => field.control === control)?.max ?? assignment.assetIds.length;
-      for (const assetId of assignment.assetIds.slice(0, max)) {
+      const max = fields.find((field) => field.control === control)?.max ?? assetIds.length;
+      for (const assetId of assetIds.slice(0, max)) {
         this.holdGoogleImage(key, { id: assetId, name: '', briefId });
         if (!isGoogleLogoSlot(assignment.slot)) placedInAdSlots.push(assetId);
       }
@@ -7650,7 +7662,7 @@ export class ImplementationTabComponent implements OnInit {
     }
     // A plan can't tell a logo from a photo stored with no role, so a square logo may land in an ad image slot too
     // (#6825, C4); one stored with a role (#6839) is placed by it.
-    if (googleSuggestedLogoInAdSlot(assignments, placedInAdSlots, this.googleCreativeLibrary().assets)) {
+    if (googleSuggestedLogoInAdSlot(assignments, placedInAdSlots, library)) {
       message += ' An image suggested as your logo also went into an ad image slot. If it is your logo, remove it from the ad image slots.';
     }
     this.googleSuggestedApply.update((previous) => ({ briefId, message, seq: (previous?.seq ?? 0) + 1 }));
@@ -13121,8 +13133,8 @@ export class ImplementationTabComponent implements OnInit {
       }
       const labels = [...platforms].map((platform) => this.existingPlatformLabel(platform));
       return (
-        `Creating the same campaign again on ${labels.join(', ')} returns the one already created there instead of making a second, ` +
-        "and the results list it again. A second campaign on the same platform isn't available here yet."
+        `Create Another on ${labels.join(', ')} would return the campaign listed for it instead of making a second one. ` +
+        "A second campaign on the same platform isn't available here yet."
       );
     });
   }
