@@ -928,6 +928,10 @@ export interface MeetingRegistrantWithState extends MeetingRegistrant {
   rsvpStatus?: RsvpResponse;
   /** Added through "Add myself"; the only guest whose LFID and avatar go on the create body */
   selfAdded?: boolean;
+  /** Set by the composer when the organizer explicitly toggles Meeting Host, so a duplicate-mode guest-load retry can tell a real edit from an untouched default even when the edited value equals the default */
+  hostEdited?: boolean;
+  /** Set by the composer when the organizer explicitly changes attendance, so a duplicate-mode guest-load retry can tell a real edit from an untouched default even when the edited value equals the default */
+  attendanceEdited?: boolean;
 }
 
 /**

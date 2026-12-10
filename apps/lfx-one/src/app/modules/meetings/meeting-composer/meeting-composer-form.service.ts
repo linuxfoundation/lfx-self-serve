@@ -1950,21 +1950,27 @@ export class MeetingComposerFormService {
         }
 
         // Duplicate mode only: a `new` row can be either an untouched group/committee default or one the
-        // organizer has since edited (host/attendance) via `patchGuest`, which leaves `state: 'new'`
-        // either way. Only an edited row's local values win here — an untouched default is better
-        // replaced by the freshly loaded source fields (name, org, job title, ...) than kept as-is
-        // (#6991 review). Edited is judged against the group/committee default shape (`host: false`,
-        // non-optional attendance) from `newGuestDefaults`/`toGroupGuest`/`reconcileCommitteeMembers`,
-        // never against the freshly loaded source values — comparing to the source instead flagged an
-        // untouched default as "edited" whenever the source guest happened to be a host or optional,
-        // discarding the source's settings on every such retry (#6991 review, round 2). The row stays
-        // `new` (not `modified`): the new meeting doesn't exist yet, so there is still nothing for
-        // `setGuests`' `toUpdate` to update against.
-        if (this.mode() === 'duplicate' && local?.state === 'new') {
-          const edited = !!local.host || local.attendance === 'optional';
-          if (edited) {
-            return { ...local, originalData };
-          }
+        // organizer has since edited (host/attendance) via `patchGuest`. Each field is merged independently,
+        // keyed by the `hostEdited`/`attendanceEdited` flags `patchGuest` sets on the field it actually
+        // touched — an edited field keeps its local value across a guest-load retry, an untouched field is
+        // refreshed from the freshly loaded source (name, org, job title, host, attendance, ...) (#6991
+        // review). Value-diffing local against either the source or a default baseline can't tell these
+        // apart: an edit that lands on the default value (e.g. explicitly turning Host off) is
+        // indistinguishable from never having touched it, and a single-field edit was wrongly treated as
+        // license to keep the whole row, letting an untouched `host: false` default overwrite a real source
+        // host (#6991 review, round 3). The row stays `new` (not `modified`): the new meeting doesn't exist
+        // yet, so there is still nothing for `setGuests`' `toUpdate` to update against.
+        if (this.mode() === 'duplicate' && local?.state === 'new' && (local.hostEdited || local.attendanceEdited)) {
+          return {
+            ...registrant,
+            state: restoredState,
+            originalData,
+            tempId: local.tempId,
+            host: local.hostEdited ? local.host : registrant.host,
+            attendance: local.attendanceEdited ? local.attendance : registrant.attendance,
+            hostEdited: local.hostEdited,
+            attendanceEdited: local.attendanceEdited,
+          };
         }
 
         return { ...registrant, state: restoredState, originalData };

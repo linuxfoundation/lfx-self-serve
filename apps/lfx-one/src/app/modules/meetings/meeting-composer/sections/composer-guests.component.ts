@@ -361,7 +361,7 @@ export class ComposerGuestsComponent {
    */
   protected onToggleHost(guest: MeetingRegistrantWithState): void {
     const host = !guest.host;
-    this.patchGuest(guest, { host });
+    this.patchGuest(guest, { host, hostEdited: true });
 
     void this.liveAnnouncer.announce(
       `${this.guestLabel(guest)} ${host ? 'is now a meeting host' : 'is no longer a meeting host'}. Save the meeting to apply.`,
@@ -373,7 +373,7 @@ export class ComposerGuestsComponent {
   protected onSetAttendance(guest: MeetingRegistrantWithState, value: string | null): void {
     const attendance: MeetingGuestAttendance = value === 'optional' ? 'optional' : 'required';
     if ((guest.attendance ?? 'required') !== attendance) {
-      this.patchGuest(guest, { attendance });
+      this.patchGuest(guest, { attendance, attendanceEdited: true });
     }
   }
 
