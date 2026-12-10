@@ -21,21 +21,27 @@ import { expect, Page, test } from '@playwright/test';
 import { suppressCookieBanner } from './helpers/account-settings-email.helper';
 
 const PAGE_LOAD_TIMEOUT = 20_000;
-const RELEASES_ROUTE = '**/api/changelog/releases';
+// A glob ending at `releases` would miss `?fresh=true`, which the drawer adds when there are unseen updates.
+const RELEASES_ROUTE = '**/api/changelog/releases**';
 
 const release: ChangelogRelease = {
   id: 'e2e-release',
   version: '1.0.999',
   date: '2026-12-10T12:00:00.000Z',
   summary: 'E2E release',
-  intro: '',
+  intro: [],
   sections: [{ kind: 'features', label: 'Features', items: [[{ text: 'Something new' }]] }],
 };
 
+// On a touch viewport (`mobile-chrome`) the navbar is reached through the mobile menu, and the hidden desktop navbar stays mounted, so
+// only the visible copy of the trigger counts.
 async function openDrawer(page: Page): Promise<void> {
   await page.goto('/');
-  const trigger = page.getByTestId('lens-changelog-button');
-  await expect(trigger).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT });
+  const trigger = page.getByTestId('lens-changelog-button').filter({ visible: true });
+  const mobileMenuButton = page.getByTestId('mobile-menu-button').filter({ visible: true });
+  await expect(trigger.or(mobileMenuButton).first()).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT });
+  if (await mobileMenuButton.count()) await mobileMenuButton.click();
+  await expect(trigger).toBeVisible();
   await trigger.click();
   await expect(page.getByTestId('changelog-drawer')).toBeVisible();
 }
@@ -48,7 +54,7 @@ test.describe("What's New drawer", () => {
   });
 
   test('C1 shows the empty state when there are no releases', async ({ page }) => {
-    await page.route(RELEASES_ROUTE, (route) => route.fulfill({ json: { data: [] } satisfies ChangelogReleasesResponse }));
+    await page.route(RELEASES_ROUTE, (route) => route.fulfill({ json: { data: [], fresh: true } satisfies ChangelogReleasesResponse }));
 
     await openDrawer(page);
 
@@ -59,7 +65,9 @@ test.describe("What's New drawer", () => {
   test('C2 shows the error state and retries into the releases', async ({ page }) => {
     let fail = true;
     await page.route(RELEASES_ROUTE, (route) =>
-      fail ? route.fulfill({ status: 503, json: { error: 'unavailable' } }) : route.fulfill({ json: { data: [release] } satisfies ChangelogReleasesResponse })
+      fail
+        ? route.fulfill({ status: 503, json: { error: 'unavailable' } })
+        : route.fulfill({ json: { data: [release], fresh: true } satisfies ChangelogReleasesResponse })
     );
 
     await openDrawer(page);

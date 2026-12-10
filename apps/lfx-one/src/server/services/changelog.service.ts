@@ -28,6 +28,8 @@ export class ChangelogService {
   private static releasesCache: ChangelogReleasesCacheEntry | null = null;
   // One upstream fetch at a time: concurrent cache misses share it.
   private static releasesRefresh: Promise<ChangelogRelease[]> | null = null;
+  // Epoch ms before which a failed read is not retried; the last good copy is served until then.
+  private static releasesRetryAt = 0;
 
   private get apiUrl(): string {
     return (this._apiUrl ??= (process.env['CHANGELOG_API_URL'] || CHANGELOG_CONFIG.DEFAULT_API_URL).replace(/\/+$/, ''));
@@ -117,25 +119,31 @@ export class ChangelogService {
 
   /**
    * The latest self-serve releases for the What's New drawer, from the changelog's public feed (no key needed), parsed into sections.
-   * The parsed feed is reused for `RELEASES_CACHE_MS`; when a refresh fails, the last good copy is served instead of the error.
+   * The parsed feed is reused for `RELEASES_CACHE_MS`, unless `fresh` asks for a new read: the drawer asks for one when there are unseen
+   * updates, because opening it marks everything published so far as seen. When a read fails, the last good copy is served instead of
+   * the error, and the feed is not asked again for `RELEASES_RETRY_MS`. `fresh` in the reply says whether the feed was read just now.
    */
-  public async getReleases(req: Request): Promise<ChangelogReleasesResponse> {
+  public async getReleases(req: Request, options: { fresh?: boolean } = {}): Promise<ChangelogReleasesResponse> {
     const cached = ChangelogService.releasesCache;
-    if (cached && Date.now() - cached.fetchedAt < CHANGELOG_CONFIG.RELEASES_CACHE_MS) {
-      return { data: cached.releases };
+    const now = Date.now();
+    if (cached && !options.fresh && now - cached.fetchedAt < CHANGELOG_CONFIG.RELEASES_CACHE_MS) {
+      return { data: cached.releases, fresh: false };
+    }
+    // Within the back-off after a failed read, so an outage costs one timeout, not one per request.
+    if (cached && now < ChangelogService.releasesRetryAt) {
+      return { data: cached.releases, fresh: false };
     }
 
     try {
-      return { data: await this.refreshReleases(req) };
+      return { data: await this.refreshReleases(req), fresh: true };
     } catch (error) {
       if (!cached) throw error;
-      // Keep serving the last good copy, and wait RELEASES_RETRY_MS before asking the feed again, so an outage costs one timeout, not one per request.
-      ChangelogService.releasesCache = { ...cached, fetchedAt: Date.now() - CHANGELOG_CONFIG.RELEASES_CACHE_MS + CHANGELOG_CONFIG.RELEASES_RETRY_MS };
+      ChangelogService.releasesRetryAt = Date.now() + CHANGELOG_CONFIG.RELEASES_RETRY_MS;
       logger.warning(req, 'get_changelog_releases', 'Changelog refresh failed; serving the last good releases', {
         err: error,
         cached_age_ms: Date.now() - cached.fetchedAt,
       });
-      return { data: cached.releases };
+      return { data: cached.releases, fresh: false };
     }
   }
 
@@ -143,6 +151,7 @@ export class ChangelogService {
     ChangelogService.releasesRefresh ??= this.fetchReleases(req)
       .then((releases) => {
         ChangelogService.releasesCache = { fetchedAt: Date.now(), releases };
+        ChangelogService.releasesRetryAt = 0;
         return releases;
       })
       .finally(() => {

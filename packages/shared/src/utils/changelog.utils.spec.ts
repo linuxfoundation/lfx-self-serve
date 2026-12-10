@@ -65,7 +65,7 @@ describe('parseChangelogDescription', () => {
       '## Empty',
     ].join('\n');
     const { intro, sections } = parseChangelogDescription(md);
-    expect(intro).toBe('A short intro.');
+    expect(intro).toEqual([{ text: 'A short intro.' }]);
     expect(sections.map((s) => [s.kind, s.label, s.items.length])).toEqual([
       ['features', 'Features', 2],
       ['fixes', 'Bug Fixes', 1],
@@ -91,7 +91,38 @@ describe('parseChangelogDescription', () => {
   });
 
   it('handles an empty description', () => {
-    expect(parseChangelogDescription('')).toEqual({ intro: '', sections: [] });
+    expect(parseChangelogDescription('')).toEqual({ intro: [], sections: [] });
+  });
+
+  it('reads the intro like an item: bold and http(s) links as runs', () => {
+    const { intro } = parseChangelogDescription('See **the guide** at [docs](https://docs.lfx.dev) or `[x](javascript:alert(1))`.\n\n## Fixes\n- a');
+    expect(intro).toEqual([
+      { text: 'See ' },
+      { text: 'the guide', bold: true },
+      { text: ' at ' },
+      { text: 'docs', href: 'https://docs.lfx.dev' },
+      { text: ' or [x](javascript:alert(1)).' },
+    ]);
+  });
+
+  it('reads tab-separated headings and bullets', () => {
+    const { sections } = parseChangelogDescription('##\tFixes\n*\t\tone');
+    expect(sections).toEqual([{ kind: 'fixes', label: 'Bug Fixes', items: [[{ text: 'One' }]] }]);
+  });
+
+  // CodeQL js/polynomial-redos: these inputs took quadratic time with the earlier patterns.
+  it('stays linear on adversarial input', () => {
+    const n = 50_000;
+    const inputs = [
+      '[' + '[\\'.repeat(n),
+      '[](http://' + '[!](http://'.repeat(n),
+      '**' + 'a'.repeat(n),
+      '#' + '\t\t'.repeat(n) + '\r',
+      '*\t' + '\t\t'.repeat(n) + '\r',
+    ];
+    const started = performance.now();
+    for (const input of inputs) parseChangelogDescription(input);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
 
@@ -124,7 +155,7 @@ describe('toChangelogRelease', () => {
       version: '1.0.359',
       date: '2026-12-09T01:17:24.729Z',
       summary: 'Meetings & Votes',
-      intro: '',
+      intro: [],
       sections: [{ kind: 'fixes', label: 'Bug Fixes', items: [[{ text: 'Fixed' }]] }],
     });
   });

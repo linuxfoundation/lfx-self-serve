@@ -3,8 +3,12 @@
 
 import { ChangelogFeedEntry, ChangelogRelease, ChangelogSection, ChangelogSectionKind, ChangelogTextRun } from '../interfaces/changelog.interface';
 
-// `**bold**` or `[label](https://…)`; anything else stays plain text.
-const INLINE_PATTERN = /\*\*(.+?)\*\*|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+// `**bold**` or `[label](https://…)`; anything else stays plain text. Bold text cannot hold a `*`, and a link's label and URL cannot hold a
+// `[`, so a failed attempt stops where the next attempt of its kind starts and the scan stays linear on any input (CodeQL js/polynomial-redos).
+const INLINE_PATTERN = /\*\*([^*]+)\*\*|\[([^[\]]+)\]\((https?:\/\/[^\s()[\]]+)\)/g;
+// A heading or a bullet. The captured text must start with a non-space, so the whitespace before it can be split only one way.
+const HEADING_PATTERN = /^#{1,6}\s+(\S.*)$/;
+const BULLET_PATTERN = /^\s*[-*+]\s+(\S.*)$/;
 
 /**
  * Splits one line of release-note markdown into runs: plain text, `**bold**` and `[links](https://…)`. Only http(s) links are kept as
@@ -56,7 +60,7 @@ function capitalize(runs: ChangelogTextRun[]): ChangelogTextRun[] {
  * bullet under it is an item (indented lines continue the bullet), as is a plain paragraph line under a heading. Text before the first
  * heading becomes the intro. Empty sections are dropped.
  */
-export function parseChangelogDescription(markdown: string): { intro: string; sections: ChangelogSection[] } {
+export function parseChangelogDescription(markdown: string): { intro: ChangelogTextRun[]; sections: ChangelogSection[] } {
   const sections: ChangelogSection[] = [];
   const introLines: string[] = [];
   let current: ChangelogSection | null = null;
@@ -78,8 +82,8 @@ export function parseChangelogDescription(markdown: string): { intro: string; se
 
   for (const raw of (markdown ?? '').split(/\r?\n/)) {
     const line = raw.trimEnd();
-    const heading = /^#{1,6}\s+(.+)$/.exec(line.trim());
-    const item = /^\s*[-*+]\s+(.*)$/.exec(line);
+    const heading = HEADING_PATTERN.exec(line.trim());
+    const item = BULLET_PATTERN.exec(line);
     if (heading) {
       flushBullet();
       const text = heading[1].replace(/[*_`]/g, '').trim();
@@ -102,10 +106,8 @@ export function parseChangelogDescription(markdown: string): { intro: string; se
   }
   flushBullet();
 
-  const intro = introLines
-    .join(' ')
-    .replace(/\*\*|`/g, '')
-    .trim();
+  // Parsed like an item, so its bold and links render as they do in the lists.
+  const intro = parseChangelogInline(introLines.join(' ').trim());
   return { intro, sections: sections.filter((section) => section.items.length > 0) };
 }
 

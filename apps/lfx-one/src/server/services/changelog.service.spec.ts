@@ -62,6 +62,7 @@ describe('ChangelogService.getReleases', () => {
     expect(url.pathname).toBe(CHANGELOG_CONFIG.ENDPOINTS.PUBLIC_ENTRIES);
     expect(url.searchParams.get('productSlug')).toBe('self-serve');
     expect(url.searchParams.get('limit')).toBe('10');
+    expect(result.fresh).toBe(true);
     expect(result.data).toHaveLength(1);
     expect(result.data[0]).toMatchObject({ version: '1.0.359', summary: 'Meetings & Votes' });
     expect(result.data[0].sections.map((s) => s.kind)).toEqual(['features', 'fixes']);
@@ -73,13 +74,26 @@ describe('ChangelogService.getReleases', () => {
 
     await service.getReleases(req);
     vi.setSystemTime(Date.now() + CHANGELOG_CONFIG.RELEASES_CACHE_MS - 1);
-    await service.getReleases(req);
+    expect((await service.getReleases(req)).fresh).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     vi.setSystemTime(Date.now() + 2);
     fetchMock.mockResolvedValue(jsonResponse({ success: true, data: [] }));
-    expect((await service.getReleases(req)).data).toEqual([]);
+    expect(await service.getReleases(req)).toEqual({ data: [], fresh: true });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the feed again within the cache window when asked for fresh releases', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ success: true, data: [] }));
+    const service = new ChangelogService();
+    await service.getReleases(req);
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({ success: true, data: [entry] }));
+    const result = await service.getReleases(req, { fresh: true });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.fresh).toBe(true);
+    expect(result.data).toHaveLength(1);
   });
 
   it('serves the last good releases when a refresh fails', async () => {
@@ -89,8 +103,10 @@ describe('ChangelogService.getReleases', () => {
 
     vi.setSystemTime(Date.now() + CHANGELOG_CONFIG.RELEASES_CACHE_MS + 1);
     fetchMock.mockRejectedValueOnce(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
-    const result = await service.getReleases(req);
+    const result = await service.getReleases(req, { fresh: true });
 
+    // Not fresh, so the drawer does not mark it seen: a release the cached copy lacks must stay unseen.
+    expect(result).toMatchObject({ fresh: false });
     expect(result.data).toHaveLength(1);
     expect(logger.warning).toHaveBeenCalled();
   });
@@ -103,12 +119,13 @@ describe('ChangelogService.getReleases', () => {
     vi.setSystemTime(Date.now() + CHANGELOG_CONFIG.RELEASES_CACHE_MS + 1);
     fetchMock.mockRejectedValue(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
     await service.getReleases(req);
-    await service.getReleases(req);
+    // A fresh request within the back-off gets the last good copy too, without another read.
+    expect((await service.getReleases(req, { fresh: true })).fresh).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
     vi.setSystemTime(Date.now() + CHANGELOG_CONFIG.RELEASES_RETRY_MS + 1);
     fetchMock.mockResolvedValue(jsonResponse({ success: true, data: [] }));
-    expect((await service.getReleases(req)).data).toEqual([]);
+    expect(await service.getReleases(req)).toEqual({ data: [], fresh: true });
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
@@ -116,12 +133,15 @@ describe('ChangelogService.getReleases', () => {
     let resolve: (value: Response) => void = () => undefined;
     fetchMock.mockReturnValue(new Promise<Response>((r) => (resolve = r)));
 
-    const pending = [new ChangelogService().getReleases(req), new ChangelogService().getReleases(req)];
+    const pending = [new ChangelogService().getReleases(req), new ChangelogService().getReleases(req, { fresh: true })];
     resolve(jsonResponse({ success: true, data: [entry] }));
     const results = await Promise.all(pending);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(results.map((r) => r.data.length)).toEqual([1, 1]);
+    expect(results.map((r) => [r.data.length, r.fresh])).toEqual([
+      [1, true],
+      [1, true],
+    ]);
   });
 
   it('reports a timeout with no cached copy as a 504 MicroserviceError', async () => {

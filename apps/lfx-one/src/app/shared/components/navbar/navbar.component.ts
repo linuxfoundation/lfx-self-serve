@@ -504,7 +504,7 @@ export class NavbarComponent extends NavMenuBase {
     if (this.changelogDrawerRef) return;
     const ref = ChangelogDrawerComponent.open(this.drawer);
     this.changelogDrawerRef = ref;
-    ref.closed.subscribe(() => {
+    ref.closed.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       if (this.changelogDrawerRef === ref) this.changelogDrawerRef = null;
     });
   }

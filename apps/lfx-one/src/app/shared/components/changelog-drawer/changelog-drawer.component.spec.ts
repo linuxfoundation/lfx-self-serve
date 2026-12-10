@@ -1,13 +1,14 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { CHANGELOG_CONFIG } from '@lfx-one/shared/constants';
-import { ChangelogRelease } from '@lfx-one/shared/interfaces';
+import { ChangelogRelease, ChangelogReleasesResponse } from '@lfx-one/shared/interfaces';
 import { ChangelogService } from '@services/changelog.service';
 import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
-import { NEVER, Observable, of, throwError } from 'rxjs';
+import { map, NEVER, Observable, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChangelogDrawerComponent } from './changelog-drawer.component';
@@ -18,7 +19,7 @@ function release(overrides: Partial<ChangelogRelease> = {}): ChangelogRelease {
     version: '1.0.359',
     date: '2026-11-11T12:00:00.000Z',
     summary: 'Meetings & Votes improvements',
-    intro: '',
+    intro: [],
     sections: [
       { kind: 'features', label: 'Features', items: [[{ text: 'Meetings', bold: true }, { text: ' — Delete past recordings.' }]] },
       { kind: 'fixes', label: 'Bug Fixes', items: [[{ text: 'See ' }, { text: 'docs', href: 'https://docs.lfx.dev/' }]] },
@@ -33,12 +34,17 @@ describe('ChangelogDrawerComponent', () => {
   let fixture: ComponentFixture<ChangelogDrawerComponent>;
   let getReleases: ReturnType<typeof vi.fn>;
   let markViewed: ReturnType<typeof vi.fn>;
+  const unseenChangelogCount = signal(0);
 
-  async function create(releases$: Observable<ChangelogRelease[]>): Promise<HTMLElement> {
-    getReleases.mockReturnValue(releases$);
+  // A fresh read unless the test says otherwise.
+  const reply = (releases$: Observable<ChangelogRelease[]>, fresh = true): Observable<ChangelogReleasesResponse> =>
+    releases$.pipe(map((data) => ({ data, fresh })));
+
+  async function create(releases$: Observable<ChangelogRelease[]>, fresh = true): Promise<HTMLElement> {
+    getReleases.mockReturnValue(reply(releases$, fresh));
     await TestBed.configureTestingModule({
       imports: [ChangelogDrawerComponent],
-      providers: [provideNoopAnimations(), { provide: ChangelogService, useValue: { getReleases, markViewed } }],
+      providers: [provideNoopAnimations(), { provide: ChangelogService, useValue: { getReleases, markViewed, unseenChangelogCount } }],
     }).compileComponents();
     fixture = TestBed.createComponent(ChangelogDrawerComponent);
     fixture.detectChanges();
@@ -53,11 +59,36 @@ describe('ChangelogDrawerComponent', () => {
     TestBed.resetTestingModule();
     getReleases = vi.fn();
     markViewed = vi.fn();
+    unseenChangelogCount.set(0);
   });
 
-  it('marks the updates as seen when it opens', async () => {
-    await create(of([]));
+  it('asks for a fresh read when there are unseen updates, and marks them seen once it loads', async () => {
+    unseenChangelogCount.set(2);
+    await create(of([release()]));
+    expect(getReleases).toHaveBeenCalledWith(true);
     expect(markViewed).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the cached copy when nothing is unseen', async () => {
+    await create(of([]), false);
+    expect(getReleases).toHaveBeenCalledWith(false);
+    expect(markViewed).not.toHaveBeenCalled();
+  });
+
+  // The cached copy can miss a release published since it was read; marking sets the cutoff to now and would hide that release.
+  it('does not mark the updates seen from a cached copy', async () => {
+    unseenChangelogCount.set(1);
+    await create(of([release()]), false);
+    expect(all(fixture.nativeElement, 'changelog-drawer-release')).toHaveLength(1);
+    expect(markViewed).not.toHaveBeenCalled();
+  });
+
+  it('does not mark the updates seen while loading or when the load fails', async () => {
+    unseenChangelogCount.set(1);
+    await create(NEVER);
+    TestBed.resetTestingModule();
+    await create(throwError(() => new Error('boom')));
+    expect(markViewed).not.toHaveBeenCalled();
   });
 
   it('renders the DS header: title, subtitle, Changelog link and close', async () => {
@@ -69,6 +100,8 @@ describe('ChangelogDrawerComponent', () => {
     expect(link?.getAttribute('target')).toBe('_blank');
     expect(link?.getAttribute('aria-label')).toBe('Changelog (opens in a new tab)');
     expect(q(el, 'ui-drawer-close')).not.toBeNull();
+    // The host styles these two DS drawer parts by their test ids (no drawer input for them yet), so they must keep rendering.
+    expect(q(el, 'ui-drawer-body')).not.toBeNull();
   });
 
   it('shows the skeleton while loading', async () => {
@@ -112,6 +145,17 @@ describe('ChangelogDrawerComponent', () => {
     expect(more?.getAttribute('aria-label')).toBe('View more in Changelog (opens in a new tab)');
   });
 
+  it('renders the intro with its bold and links, and none when it is empty', async () => {
+    const intro = [{ text: 'Read ' }, { text: 'this', bold: true }, { text: ' in ' }, { text: 'the docs', href: 'https://docs.lfx.dev/' }];
+    const el = await create(of([release({ intro }), release({ id: 'r2' })]));
+    const [first, second] = all(el, 'changelog-drawer-release');
+    const shown = q(first, 'changelog-drawer-intro');
+    expect(shown?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Read this in the docs');
+    expect(shown?.querySelector('strong')?.textContent).toBe('this');
+    expect(shown?.querySelector('a')?.getAttribute('href')).toBe('https://docs.lfx.dev/');
+    expect(q(second, 'changelog-drawer-intro')).toBeNull();
+  });
+
   it('shows the empty state when there are no releases', async () => {
     const el = await create(of([]));
     expect(q(el, 'changelog-drawer-empty')).not.toBeNull();
@@ -122,7 +166,7 @@ describe('ChangelogDrawerComponent', () => {
     const el = await create(throwError(() => new Error('boom')));
     expect(q(el, 'changelog-drawer-error')).not.toBeNull();
 
-    getReleases.mockReturnValue(of([release()]));
+    getReleases.mockReturnValue(reply(of([release()])));
     (q(el, 'changelog-drawer-retry')?.querySelector('button') as HTMLButtonElement).click();
     fixture.detectChanges();
     await fixture.whenStable();

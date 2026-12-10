@@ -77,8 +77,8 @@ export interface ChangelogRelease {
   date: string;
   /** The entry's title, shown as the release summary. */
   summary: string;
-  /** Text before the first heading, if any. */
-  intro: string;
+  /** Text before the first heading as runs, like an item's; empty when there is none. */
+  intro: ChangelogTextRun[];
   sections: ChangelogSection[];
 }
 
@@ -91,6 +91,11 @@ export interface ChangelogReleasesCacheEntry {
 /** Reply of `GET /api/changelog/releases`. */
 export interface ChangelogReleasesResponse {
   data: ChangelogRelease[];
+  /**
+   * True when `data` was read from the feed for this request, so it holds every release published up to now. False for the server's
+   * cached copy. The drawer marks updates as seen only after a fresh read, so a release missing from a cached copy is never marked seen.
+   */
+  fresh: boolean;
 }
 
 /** What the What's New drawer shows: its loading skeleton, the releases, or its error state. */

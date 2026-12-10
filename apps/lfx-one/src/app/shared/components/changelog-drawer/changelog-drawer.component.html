@@ -60,8 +60,10 @@
               <p class="text-[14px] font-semibold leading-[20px] text-ui-neutral-800 [text-wrap:pretty]" data-testid="changelog-drawer-summary">
                 {{ release.summary }}
               </p>
-              @if (release.intro) {
-                <p class="text-[14px] leading-[20px] text-ui-neutral-800 [text-wrap:pretty]">{{ release.intro }}</p>
+              @if (release.intro.length > 0) {
+                <p class="text-[14px] leading-[20px] text-ui-neutral-800 [text-wrap:pretty]" data-testid="changelog-drawer-intro">
+                  <ng-container *ngTemplateOutlet="textRuns; context: { $implicit: release.intro }" />
+                </p>
               }
 
               @for (section of release.sections; track $index) {
@@ -81,19 +83,7 @@
                   }
                   <ul class="m-0 flex list-disc flex-col gap-[4px] pl-[18px] text-[12px] leading-[18px] text-ui-neutral-700">
                     @for (item of section.items; track $index) {
-                      <li>
-                        @for (run of item; track $index) {
-                          @if (run.href) {
-                            <a class="text-ui-accent-600 underline hover:text-ui-accent-700" [href]="run.href" target="_blank" rel="noopener noreferrer">{{
-                              run.text
-                            }}</a>
-                          } @else if (run.bold) {
-                            <strong class="font-semibold text-ui-neutral-800">{{ run.text }}</strong>
-                          } @else {
-                            {{ run.text }}
-                          }
-                        }
-                      </li>
+                      <li><ng-container *ngTemplateOutlet="textRuns; context: { $implicit: item }" /></li>
                     }
                   </ul>
                 </section>
@@ -115,3 +105,16 @@
     }
   }
 </lfx-ui-drawer>
+
+<!-- One line of release text: links (http(s) only, from the parser) open in a new tab; bold runs are emphasised. Never rendered as HTML. -->
+<ng-template #textRuns let-runs>
+  @for (run of runs; track $index) {
+    @if (run.href) {
+      <a class="text-ui-accent-600 underline hover:text-ui-accent-700" [href]="run.href" target="_blank" rel="noopener noreferrer">{{ run.text }}</a>
+    } @else if (run.bold) {
+      <strong class="font-semibold text-ui-neutral-800">{{ run.text }}</strong>
+    } @else {
+      {{ run.text }}
+    }
+  }
+</ng-template>
