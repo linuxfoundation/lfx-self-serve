@@ -159,6 +159,19 @@ describe('createCheckoutSession', () => {
     expect(create).not.toHaveBeenCalled();
     const query = (client.paymentIntents.search as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as { query: string };
     expect(query.query).toContain(`'${body.registrationDraftId}'`);
+    // Scoped to the signed-in user and the event, so a draft id held by someone else is never probed.
+    expect(query.query).toContain("metadata['lfx_lfid']:");
+    expect(query.query).toContain("metadata['lfx_event_slug']:'evt-2027'");
+  });
+
+  it('allows a new checkout once the draft payment is refunded, with a fresh idempotency key', async () => {
+    const { client, create } = makeClient();
+    const search = client.paymentIntents.search as ReturnType<typeof vi.fn>;
+    await service({ client }).createCheckoutSession(req, 'evt-2027', body);
+    search.mockReturnValue({ autoPagingToArray: async () => [{ id: 'pi_old', metadata: { lfx_registration_state: 'refunded' } }] });
+    await expect(service({ client }).createCheckoutSession(req, 'evt-2027', body)).resolves.toMatchObject({ sessionId: 'cs_test_1' });
+    const keys = create.mock.calls.map((call) => (call[1] as { idempotencyKey: string }).idempotencyKey);
+    expect(keys[0]).not.toBe(keys[1]);
   });
 
   it('refuses a three-decimal currency instead of charging the wrong amount', async () => {
@@ -251,12 +264,20 @@ describe('webhook', () => {
     expect(vi.mocked(logger.error).mock.calls[0]?.[1]).toBe('duplicate_paid_registration');
   });
 
-  it('ignores refunded and duplicate payments when looking for a sibling', async () => {
+  it('ignores refunded and duplicate payments when looking for a sibling, and scopes the search to the payer and event', async () => {
     const { client } = makeClient();
-    await service({ client }).handleWebhookEvent(completed);
+    (client.paymentIntents.search as ReturnType<typeof vi.fn>).mockReturnValue({
+      autoPagingToArray: async () => [
+        { id: 'pi_old', metadata: { lfx_registration_state: 'refunded' } },
+        { id: 'pi_dup', metadata: { lfx_registration_state: 'duplicate_payment' } },
+      ],
+    });
+    const registrar = { register: vi.fn(async () => ({ ok: true as const })) };
+    await service({ client, registrar }).handleWebhookEvent(completed);
     const { query } = (client.paymentIntents.search as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as { query: string };
-    expect(query).toContain("-metadata['lfx_registration_state']:'refunded'");
-    expect(query).toContain("-metadata['lfx_registration_state']:'duplicate_payment'");
+    expect(query).toContain("metadata['lfx_lfid']:");
+    expect(query).toContain("metadata['lfx_event_slug']:");
+    expect(registrar.register).toHaveBeenCalledOnce();
   });
 
   it('is a no-op for a duplicate delivery', async () => {
@@ -302,10 +323,21 @@ describe('refundPayment', () => {
 
   it('refunds 94 percent outside the window', async () => {
     const { client } = makeClient();
-    await expect(withClock(client).refundPayment('pi_1', 10000, '2027-06-01T00:00:00Z')).resolves.toEqual({ refundId: 're_1', amountMinor: 9400 });
+    await expect(withClock(client).refundPayment('pi_1', 10000, '2027-06-01T00:00:00Z')).resolves.toEqual({
+      refundId: 're_1',
+      amountMinor: 9400,
+      status: 'succeeded',
+    });
     expect(client.refunds.create).toHaveBeenCalledWith({ payment_intent: 'pi_1', amount: 9400 }, expect.any(Object));
     // The draft is freed for a new checkout once its payment is marked refunded.
     expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'refunded' } });
+  });
+
+  it('keeps the draft held while the refund is still pending', async () => {
+    const { client } = makeClient();
+    (client.refunds.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 're_2', status: 'pending' });
+    await expect(withClock(client).refundPayment('pi_1', 10000, '2027-06-01T00:00:00Z')).resolves.toMatchObject({ refundId: 're_2', status: 'pending' });
+    expect(client.paymentIntents.update).not.toHaveBeenCalled();
   });
 });
 
