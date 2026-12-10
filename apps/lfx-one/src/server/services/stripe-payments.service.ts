@@ -25,20 +25,27 @@ import {
 import { Request } from 'express';
 import Stripe from 'stripe';
 
-import { InvalidRequestError, MicroserviceError, ResourceNotFoundError } from '../errors';
-import { buildReconciliationRows, decideRefund, fromStripeMetadata, resolveRefundRule, toStripeMetadata } from '../helpers/event-payments.helper';
+import { BaseApiError, InvalidRequestError, MicroserviceError, ResourceNotFoundError } from '../errors';
+import { buildReconciliationRows, decideRefund, fromStripeMetadata, resolveRefundRule, toMinorUnits, toStripeMetadata } from '../helpers/event-payments.helper';
 import { getEffectiveUsername } from '../utils/auth-helper';
 import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { logger } from './logger.service';
 import { RegistrationSetupService } from './registration-setup.service';
 
-/** The one thing the webhook needs to record a paid registration. A payment reference is what the event service cannot accept yet (F17). */
+/**
+ * The one thing the webhook needs to record a paid registration. `register` MUST be idempotent on `idempotencyKey` (derived from the PaymentIntent): a redelivery
+ * or a failed state write runs it again, and two concurrent deliveries can both reach it.
+ *
+ *  A payment reference is what the event service cannot accept yet (F17). */
 export interface PaidRegistrationRegistrar {
-  register(metadata: EventPaymentMetadata, payment: { sessionId: string; paymentIntentId: string }): Promise<{ ok: true } | { ok: false; reason: string }>;
+  register(
+    metadata: EventPaymentMetadata,
+    payment: { sessionId: string; paymentIntentId: string; idempotencyKey: string }
+  ): Promise<{ ok: true } | { ok: false; reason: string }>;
 }
 
 /**
- * Until the event service accepts a paid ticket with a payment reference (upstream ask for Lewis), nothing can be recorded there. Never calls it, so
+ * Until the event service accepts a paid ticket with a payment reference (an upstream ask to the event service owners), nothing can be recorded there. Never calls it, so
  * every paid registration is parked as `paid_pending_record`.
  */
 export class UnsupportedPaidRegistrar implements PaidRegistrationRegistrar {
@@ -72,6 +79,7 @@ export interface StripeClientLike {
 export interface StripeEventLike {
   id: string;
   type: string;
+  livemode?: boolean;
   data: { object: Record<string, unknown> };
 }
 
@@ -87,6 +95,7 @@ export interface StripeChargeLike {
   created: number;
   currency: string;
   amount_captured: number;
+  amount_refunded?: number;
   disputed?: boolean;
   balance_transaction?: { fee: number } | string | null;
 }
@@ -189,7 +198,11 @@ export class StripePaymentsService {
       throw new ResourceNotFoundError('Ticket', undefined, { operation: 'create_event_checkout', service: STRIPE_SERVICE });
     }
 
-    const amountMinor = Math.round(ticket.price * 100);
+    const currency = ticket.currency.toLowerCase();
+    const amountMinor = toMinorUnits(ticket.price, currency);
+    if (amountMinor === null) {
+      throw new ResourceNotFoundError('Ticket', undefined, { operation: 'create_event_checkout', service: STRIPE_SERVICE });
+    }
     const eventCode = setup.setup.event.code ?? normalizedSlug;
     const metadata: EventPaymentMetadata = {
       eventCode,
@@ -204,27 +217,31 @@ export class StripePaymentsService {
     const baseUrl = (this.env['PCC_BASE_URL'] || 'http://localhost:4000').replace(/\/$/, '');
     const registerUrl = `${baseUrl}/events/${encodeURIComponent(normalizedSlug)}/register`;
 
-    const session = await this.client().checkout.sessions.create(
-      {
-        mode: 'payment',
-        client_reference_id: body.registrationDraftId,
-        line_items: [
-          {
-            quantity: 1,
-            price_data: {
-              currency: ticket.currency.toLowerCase(),
-              unit_amount: amountMinor,
-              product_data: { name: `${setup.setup.event.name} - ${ticket.registrationTypeName}`.slice(0, 250) },
+    const session = await this.guardStripe('create_event_checkout', () =>
+      this.client().checkout.sessions.create(
+        {
+          mode: 'payment',
+          // Card only: a delayed method would complete unpaid and never reach the registration step.
+          payment_method_types: ['card'],
+          client_reference_id: body.registrationDraftId,
+          line_items: [
+            {
+              quantity: 1,
+              price_data: {
+                currency,
+                unit_amount: amountMinor,
+                product_data: { name: `${setup.setup.event.name} - ${ticket.registrationTypeName}`.slice(0, 250) },
+              },
             },
-          },
-        ],
-        metadata: stripeMetadata,
-        payment_intent_data: { metadata: stripeMetadata },
-        success_url: `${registerUrl}?payment=success`,
-        cancel_url: `${registerUrl}?payment=cancelled`,
-      },
-      // The same user retrying the same draft and ticket reuses the session instead of opening a second one.
-      { idempotencyKey: this.hash(`checkout:${lfid}:${body.registrationDraftId}:${ticket.registrationTypeId}:${amountMinor}`) }
+          ],
+          metadata: stripeMetadata,
+          payment_intent_data: { metadata: stripeMetadata },
+          success_url: `${registerUrl}?payment=success`,
+          cancel_url: `${registerUrl}?payment=cancelled`,
+        },
+        // The same user retrying the same draft and ticket reuses the session instead of opening a second one.
+        { idempotencyKey: this.hash(`checkout:${lfid}:${body.registrationDraftId}:${ticket.registrationTypeId}:${amountMinor}`) }
+      )
     );
 
     if (!session.url) {
@@ -264,9 +281,14 @@ export class StripePaymentsService {
    * already in Stripe's ledger, which the reconciliation export reads, so they are only acknowledged here (operation and status logged, no ids).
    */
   public async handleWebhookEvent(event: StripeEventLike): Promise<'processed' | 'duplicate' | 'ignored'> {
+    // This build is test mode only: a live-mode event is never acted on, whatever key the server holds.
+    if (event.livemode === true) {
+      return 'ignored';
+    }
+
     switch (event.type) {
       case 'checkout.session.completed':
-        return this.handleCheckoutCompleted(event.data.object);
+        return this.guardStripe('stripe_webhook', () => this.handleCheckoutCompleted(event.data.object));
       case 'charge.refunded':
       case 'charge.dispute.created':
       case 'charge.dispute.closed':
@@ -300,9 +322,11 @@ export class StripePaymentsService {
       });
     }
 
-    const refund = await this.client().refunds.create(
-      { payment_intent: paymentIntentId, amount: decision.amountMinor },
-      { idempotencyKey: this.hash(`refund:${paymentIntentId}:${decision.amountMinor}`) }
+    const refund = await this.guardStripe('refund_event_payment', () =>
+      this.client().refunds.create(
+        { payment_intent: paymentIntentId, amount: decision.amountMinor },
+        { idempotencyKey: this.hash(`refund:${paymentIntentId}:${decision.amountMinor}`) }
+      )
     );
     return { refundId: refund.id, amountMinor: decision.amountMinor };
   }
@@ -322,10 +346,22 @@ export class StripePaymentsService {
     const to = Date.UTC(year, monthIndex, 1) / 1000;
     const inMonth = (created: number): boolean => created >= from && created < to;
 
+    return this.guardStripe('get_event_payments_reconciliation', () => this.readReconciliation(eventCode, month, inMonth));
+  }
+
+  private async readReconciliation(eventCode: string, month: string, inMonth: (created: number) => boolean): Promise<EventPaymentsReconciliationResponse> {
     const client = this.client();
     const intents = await client.paymentIntents
       .search({ query: `metadata['${EVENT_PAYMENT_METADATA_KEYS.eventCode}']:'${eventCode}'`, expand: ['data.latest_charge.balance_transaction'], limit: 100 })
       .autoPagingToArray({ limit: RECONCILIATION_MAX_RECORDS });
+
+    if (intents.length >= RECONCILIATION_MAX_RECORDS) {
+      // A finance export must never be silently incomplete.
+      throw new MicroserviceError('Too many payments to reconcile in one request', 413, 'RECONCILIATION_TOO_LARGE', {
+        operation: 'get_event_payments_reconciliation',
+        service: STRIPE_SERVICE,
+      });
+    }
 
     const entries: EventPaymentsLedgerEntry[] = [];
     for (const intent of intents) {
@@ -339,7 +375,8 @@ export class StripePaymentsService {
         entries.push({ type: 'charge', currency: charge.currency, amountMinor: charge.amount_captured, feeMinor: fee, chargeId: charge.id });
       }
 
-      const refunds = await client.refunds.list({ charge: charge.id, limit: 100 }).autoPagingToArray({ limit: 100 });
+      // A charge with nothing refunded needs no refund lookup; this keeps the export to a few Stripe calls per refunded or disputed payment.
+      const refunds = charge.amount_refunded ? await client.refunds.list({ charge: charge.id, limit: 100 }).autoPagingToArray({ limit: 100 }) : [];
       for (const refund of refunds) {
         if (refund.status === 'succeeded' && inMonth(refund.created)) {
           entries.push({ type: 'refund', currency: refund.currency, amountMinor: refund.amount, feeMinor: 0, chargeId: charge.id });
@@ -401,7 +438,7 @@ export class StripePaymentsService {
     }
 
     const registrar = this.deps.registrar ?? new UnsupportedPaidRegistrar();
-    const result = await registrar.register(metadata, { sessionId: session['id'], paymentIntentId });
+    const result = await registrar.register(metadata, { sessionId: session['id'], paymentIntentId, idempotencyKey: this.hash(`register:${paymentIntentId}`) });
     const state: EventPaymentRegistrationState = result.ok ? 'registered' : 'paid_pending_record';
     if (!result.ok) {
       logger.error(undefined, 'paid_registration_pending_record', Date.now(), new Error('Paid registration parked'), {
@@ -414,6 +451,30 @@ export class StripePaymentsService {
     await client.paymentIntents.update(paymentIntentId, { metadata: { [EVENT_PAYMENT_METADATA_KEYS.registrationState]: state } });
     logger.info(undefined, 'stripe_checkout_completed', 'Paid checkout handled', { event_code: metadata.eventCode, status: state });
     return 'processed';
+  }
+
+  /**
+   * Runs one Stripe interaction. A Stripe SDK error carries the object ids and sometimes the PaymentIntent metadata, and the error handler logs every
+   * enumerable property, so only its `type` and `code` leave this service, never the error itself.
+   */
+  private async guardStripe<T>(operation: string, run: () => Promise<T>): Promise<T> {
+    try {
+      return await run();
+    } catch (error) {
+      if (error instanceof BaseApiError) {
+        throw error;
+      }
+      const { type, code } = (error ?? {}) as { type?: unknown; code?: unknown };
+      logger.warning(undefined, operation, 'Stripe request failed', {
+        stripe_error_type: typeof type === 'string' ? type : 'unknown',
+        stripe_error_code: typeof code === 'string' ? code : undefined,
+      });
+      throw new MicroserviceError('Stripe request failed', 502, 'PAYMENTS_UNAVAILABLE', {
+        operation,
+        service: STRIPE_SERVICE,
+        clientMessage: 'Payments are not available right now.',
+      });
+    }
   }
 
   private clampMetadata(metadata: Record<string, string>): Record<string, string> {

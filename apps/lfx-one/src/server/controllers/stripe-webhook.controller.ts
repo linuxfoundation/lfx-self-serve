@@ -3,6 +3,7 @@
 
 import { NextFunction, Request, Response } from 'express';
 
+import { logger } from '../services/logger.service';
 import { StripePaymentsService } from '../services/stripe-payments.service';
 
 /**
@@ -13,10 +14,12 @@ export class StripeWebhookController {
   public constructor(private readonly payments: StripePaymentsService = new StripePaymentsService()) {}
 
   public async handle(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'stripe_webhook', {});
     try {
       const signature = req.header('stripe-signature');
       const event = this.payments.verifyWebhook(req.body, signature);
       const outcome = await this.payments.handleWebhookEvent(event);
+      logger.success(req, 'stripe_webhook', startTime, { outcome });
       res.status(200).json({ received: true, outcome });
     } catch (error) {
       next(error);

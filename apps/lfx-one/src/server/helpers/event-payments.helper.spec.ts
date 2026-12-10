@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { buildReconciliationRows, decideRefund, fromStripeMetadata, resolveRefundRule, toStripeMetadata } from './event-payments.helper';
+import { buildReconciliationRows, decideRefund, fromStripeMetadata, resolveRefundRule, toMinorUnits, toStripeMetadata } from './event-payments.helper';
 
 const NOW = new Date('2027-03-01T00:00:00Z');
 const rule = resolveRefundRule();
@@ -93,5 +93,26 @@ describe('stripe metadata', () => {
     expect(fromStripeMetadata({})).toBeNull();
     expect(fromStripeMetadata(null)).toBeNull();
     expect(fromStripeMetadata({ lfx_event_code: 'EVT1' })).toBeNull();
+  });
+});
+
+describe('toMinorUnits', () => {
+  it.each([
+    ['USD', 250, 25000],
+    ['eur', 19.99, 1999],
+    ['JPY', 5000, 5000],
+    ['KRW', 100000, 100000],
+  ])('%s %s -> %s', (currency, price, expected) => {
+    expect(toMinorUnits(price, currency)).toBe(expected);
+  });
+
+  it.each([
+    ['KWD', 10],
+    ['USD', 0],
+    ['USD', -5],
+    ['US', 10],
+    ['USD', Number.NaN],
+  ])('refuses %s %s', (currency, price) => {
+    expect(toMinorUnits(price, currency)).toBeNull();
   });
 });

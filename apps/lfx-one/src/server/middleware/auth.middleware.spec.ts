@@ -34,6 +34,25 @@ function buildRes(): Response {
 describe('authMiddleware route classification', () => {
   const middleware = createAuthMiddleware();
 
+  it.each([
+    ['/webhooks/stripe', 'allowed'],
+    ['/webhooks/stripe/', 'allowed'],
+    ['/webhooks/stripe-anything', 'blocked'],
+    ['/webhooks/stripe/extra', 'blocked'],
+  ])('classifies %s as %s for a signed-out request', async (path, outcome) => {
+    const req = buildReq({ path, authenticated: false });
+    const res = buildRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await middleware(req, res, next);
+
+    if (outcome === 'allowed') {
+      expect(next).toHaveBeenCalledWith();
+    } else {
+      expect(next).not.toHaveBeenCalledWith();
+    }
+  });
+
   it('captures impersonation as immutable request state during authentication', async () => {
     const req = buildReq({ path: '/api/rewards/summary', authenticated: true });
     req.appSession = {

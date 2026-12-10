@@ -460,6 +460,7 @@ app.use('/webhooks/stripe', stripeWebhookRouter);
 
 app.use('/public/api/*', apiErrorHandler);
 app.use('/api/*', apiErrorHandler);
+app.use('/webhooks/*', apiErrorHandler);
 
 // Profile auth callback registered in Auth0 Profile Client. Sits outside the /api error-handler
 // mount, so its impersonation guard lives in-handler rather than via blockDuringImpersonation

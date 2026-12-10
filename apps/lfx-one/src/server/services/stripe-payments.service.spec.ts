@@ -9,6 +9,7 @@ vi.mock('./logger.service', () => ({ logger: { info: vi.fn(), warning: vi.fn(), 
 vi.mock('stripe', () => ({ default: class {} }));
 vi.mock('../utils/auth-helper', () => ({ getEffectiveUsername: () => 'jdoe' }));
 
+import { STRIPE_TEST_SECRET_KEY_PREFIX } from '@lfx-one/shared/constants';
 import type { Request } from 'express';
 
 import { logger } from './logger.service';
@@ -21,7 +22,10 @@ interface CheckoutParams {
 }
 
 const req = {} as Request;
-const ENV = { STRIPE_SECRET_KEY: 'sk_test_abc', STRIPE_WEBHOOK_SECRET: 'whsec_test', PCC_BASE_URL: 'https://one.example' };
+// Built from parts so no secret-shaped literal sits in the repo.
+const TEST_KEY = `${STRIPE_TEST_SECRET_KEY_PREFIX}fixture`;
+const LIVE_KEY = ['sk', 'live', 'fixture'].join('_');
+const ENV = { STRIPE_SECRET_KEY: TEST_KEY, STRIPE_WEBHOOK_SECRET: ['whsec', 'fixture'].join('_'), PCC_BASE_URL: 'https://one.example' };
 
 const readySetup = (price: number | null = 250, extra: Record<string, unknown> = {}) => ({
   getSetup: vi.fn(async () => ({
@@ -97,7 +101,7 @@ describe('createCheckoutSession', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it.each([['sk_live_abc'], [''], [undefined]])('refuses a non-test key (%s)', async (key) => {
+  it.each([[LIVE_KEY], [''], [undefined]])('refuses a non-test key (%s)', async (key) => {
     const { client, create } = makeClient();
     const env = { ...ENV, STRIPE_SECRET_KEY: key } as NodeJS.ProcessEnv;
     await expect(service({ client, env }).createCheckoutSession(req, 'evt-2027', body)).rejects.toMatchObject({ statusCode: 503 });
@@ -108,6 +112,35 @@ describe('createCheckoutSession', () => {
     const { client, create } = makeClient();
     await expect(service({ client, setup: readySetup(price) }).createCheckoutSession(req, 'evt-2027', body)).rejects.toMatchObject({ statusCode: 404 });
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['JPY', 5000, 5000],
+    ['usd', 250, 25000],
+  ])('counts a %s price in that currency smallest unit', async (currency, price, unitAmount) => {
+    const { client, create } = makeClient();
+    await service({ client, setup: readySetup(price, { currency }) }).createCheckoutSession(req, 'evt-2027', body);
+    const params = create.mock.calls[0]?.[0] as unknown as CheckoutParams & { payment_method_types: string[] };
+    expect(params.line_items[0]?.price_data).toMatchObject({ unit_amount: unitAmount });
+    expect(params.payment_method_types).toEqual(['card']);
+  });
+
+  it('refuses a three-decimal currency instead of charging the wrong amount', async () => {
+    const { client, create } = makeClient();
+    await expect(service({ client, setup: readySetup(10, { currency: 'KWD' }) }).createCheckoutSession(req, 'evt-2027', body)).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('turns a Stripe failure into a 502 that carries no payment id', async () => {
+    const { client, create } = makeClient();
+    create.mockRejectedValue(Object.assign(new Error("No such payment_intent: 'pi_secret'"), { type: 'StripeInvalidRequestError', code: 'resource_missing' }));
+    const error = await service({ client })
+      .createCheckoutSession(req, 'evt-2027', body)
+      .catch((e) => e);
+    expect(error).toMatchObject({ statusCode: 502, code: 'PAYMENTS_UNAVAILABLE' });
+    expect(JSON.stringify([error.message, vi.mocked(logger.warning).mock.calls])).not.toMatch(/pi_secret/);
   });
 
   it('refuses a handoff ticket, an unknown ticket and on-behalf-of', async () => {
@@ -176,7 +209,13 @@ describe('webhook', () => {
   it('lets a failure to write the state propagate so Stripe redelivers', async () => {
     const { client } = makeClient();
     (client.paymentIntents.update as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('stripe down'));
-    await expect(service({ client }).handleWebhookEvent(completed)).rejects.toThrow('stripe down');
+    await expect(service({ client }).handleWebhookEvent(completed)).rejects.toMatchObject({ statusCode: 502 });
+  });
+
+  it('never acts on a live-mode event', async () => {
+    const registrar = { register: vi.fn() };
+    await expect(service({ registrar }).handleWebhookEvent({ ...completed, livemode: true })).resolves.toBe('ignored');
+    expect(registrar.register).not.toHaveBeenCalled();
   });
 
   it('ignores unpaid sessions, foreign sessions and unknown events', async () => {
@@ -217,7 +256,15 @@ describe('getReconciliation', () => {
           id: 'pi_1',
           metadata: {},
           currency: 'usd',
-          latest_charge: { id: 'ch_1', created, currency: 'usd', amount_captured: 50000, disputed: true, balance_transaction: { fee: 1500 } },
+          latest_charge: {
+            id: 'ch_1',
+            created,
+            currency: 'usd',
+            amount_captured: 50000,
+            disputed: true,
+            amount_refunded: 47000,
+            balance_transaction: { fee: 1500 },
+          },
         },
       ])
     );
@@ -254,7 +301,6 @@ describe('getReconciliation', () => {
         },
       ])
     );
-    (client.refunds.list as ReturnType<typeof vi.fn>).mockReturnValue(page([]));
 
     await expect(service({ client }).getReconciliation('EVT1', '2027-03')).resolves.toMatchObject({ rows: [] });
     await expect(service({ client }).getReconciliation("x' OR 1", '2027-03')).rejects.toMatchObject({ statusCode: 400 });

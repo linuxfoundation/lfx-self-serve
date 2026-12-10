@@ -1,13 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EVENT_PAYMENT_METADATA_KEYS, STRIPE_HANDLED_EVENT_TYPES } from '../constants/event-payments.constants';
-
 /** What the client sends to start a checkout. No price: the server reads it (D1). */
 export interface EventCheckoutRequest {
   registrationTypeId: string;
   registrationDraftId: string;
-  /** Set only when the signed-in user registers someone else (#7006). Recorded as `registered_by`; not acted on yet. */
+  /** Reserved for registering someone else (#7006). Refused with a 400 until that lands; never recorded. */
   onBehalfOf?: string;
 }
 
@@ -19,10 +17,6 @@ export interface EventCheckoutResponse {
 
 /** Where a paid registration stands. `paid_pending_record` means the payment succeeded but the event service could not record it yet. */
 export type EventPaymentRegistrationState = 'registered' | 'paid_pending_record';
-
-export type StripeHandledEventType = (typeof STRIPE_HANDLED_EVENT_TYPES)[number];
-
-export type EventPaymentMetadataKey = (typeof EVENT_PAYMENT_METADATA_KEYS)[keyof typeof EVENT_PAYMENT_METADATA_KEYS];
 
 /** The fields the Checkout Session metadata carries (D2). */
 export interface EventPaymentMetadata {

@@ -31,9 +31,6 @@ export const EVENT_PAYMENT_METADATA_KEYS = {
 /** Largest value Stripe accepts in one metadata value. */
 export const STRIPE_METADATA_VALUE_MAX_LENGTH = 500;
 
-/** Webhook events the payments webhook acts on. */
-export const STRIPE_HANDLED_EVENT_TYPES = ['checkout.session.completed', 'charge.refunded', 'charge.dispute.created', 'charge.dispute.closed'] as const;
-
 /** Largest webhook body read, in bytes. Stripe events are a few KB. */
 export const STRIPE_WEBHOOK_MAX_BODY_BYTES = 262144;
 

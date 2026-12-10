@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../services/stripe-payments.service', () => ({ StripePaymentsService: class {} }));
+vi.mock('../services/logger.service', () => ({ logger: { startOperation: vi.fn(() => 1), success: vi.fn() } }));
 
 import type { NextFunction, Request, Response } from 'express';
 

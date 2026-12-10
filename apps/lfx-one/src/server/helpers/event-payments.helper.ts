@@ -12,6 +12,20 @@ import {
 
 const MS_PER_DAY = 86_400_000;
 
+/** ISO 4217 currencies Stripe counts in whole units: `unit_amount` is the price itself, not price x 100. */
+const ZERO_DECIMAL_CURRENCIES = new Set(['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF']);
+/** Three-decimal currencies are not supported: refusing them is safer than charging a tenth of the price. */
+const THREE_DECIMAL_CURRENCIES = new Set(['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND']);
+
+/** A major-unit price in the smallest unit of its currency; null when the currency is not supported, so nothing is charged. */
+export function toMinorUnits(price: number, currency: string): number | null {
+  const code = currency.toUpperCase();
+  if (!/^[A-Z]{3}$/.test(code) || THREE_DECIMAL_CURRENCIES.has(code) || !Number.isFinite(price) || price <= 0) {
+    return null;
+  }
+  return ZERO_DECIMAL_CURRENCIES.has(code) ? Math.round(price) : Math.round(price * 100);
+}
+
 /** The refund rule an event runs under: its own override where valid, the default otherwise. A malformed override never loosens the rule. */
 export function resolveRefundRule(override?: Partial<EventRefundRule> | null): EventRefundRule {
   const windowDays =
