@@ -12714,6 +12714,9 @@ export class ImplementationTabComponent implements OnInit {
   private resetTwitterFields(): void {
     this.campaignForm.patchValue({ twitterBudget: '', twitterTweetText: '' });
     this.twitterGeoTargets.set([]);
+    // A half-typed location and its error belong to the brief being left, like the chips they would have added to.
+    this.twitterGeoAddForm.reset();
+    this.twitterGeoAddError.set(null);
   }
 
   private pollJob(jobId: string, projectSlug: string): void {

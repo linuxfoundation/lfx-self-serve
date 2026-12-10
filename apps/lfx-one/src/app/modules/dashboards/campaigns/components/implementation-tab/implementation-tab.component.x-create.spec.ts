@@ -167,6 +167,10 @@ describe('ImplementationTabComponent x create', () => {
       fixture.detectChanges();
       expect(q(fixture, 'implementation-twitter-geo-add-error')?.textContent).toContain('two-letter');
       expect(c(fixture)['twitterGeoAddForm'].controls.code.value).toBe('USA');
+      // A brief switch clears the half-typed code and its error with the chips.
+      c(fixture)['resetTwitterFields']();
+      expect(c(fixture)['twitterGeoAddForm'].controls.code.value).toBe('');
+      expect(c(fixture)['twitterGeoAddError']()).toBeNull();
       c(fixture)['twitterGeoAddForm'].controls.code.setValue(' ca ');
       (q(fixture, 'implementation-twitter-geo-add')?.querySelector('input') as HTMLInputElement).dispatchEvent(new Event('change', { bubbles: true }));
       fixture.detectChanges();
