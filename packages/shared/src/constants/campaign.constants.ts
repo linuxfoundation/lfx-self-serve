@@ -5160,6 +5160,42 @@ export const TWITTER_MAX_GEO_TARGETS = 50;
 export const TWITTER_UNTARGETABLE_COUNTRY_CODES: ReadonlySet<string> = new Set(['CU', 'IR', 'KP', 'RU', 'SY']);
 
 /**
+ * The only `twitterConfig.goal` campaign-service sends (#7021, `twitter.GoalWebsiteConversions`): the line item's goal
+ * under the `WEBSITE_CLICKS` objective, which needs a `primaryWebEventTag`. No goal is X's default for website clicks.
+ */
+export const TWITTER_GOAL_WEBSITE_CONVERSIONS = 'WEBSITE_CONVERSIONS';
+
+/**
+ * A web event tag id as campaign-service takes it once trimmed and lower-cased (`twitter.NormalizeConversionGoal`,
+ * `isWebEventTagID`): 1-32 ASCII letters or digits, the id `GET accounts/:account_id/web_event_tags` lists (not the
+ * tw-...-... event id Events Manager shows).
+ */
+export const TWITTER_WEB_EVENT_TAG_PATTERN = /^[a-z0-9]{1,32}$/;
+
+/**
+ * The server config value holding the LF X account's web event tag (#7021), set per environment in lfx-v2-argocd. The
+ * BFF fills `twitterConfig.primaryWebEventTag` from it; the browser never sends or sees it.
+ */
+export const CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV = 'CAMPAIGN_TWITTER_WEB_EVENT_TAG';
+
+/**
+ * The 403 and 503 an X create asking for website conversions answers (#7021) when the caller does not hold, or could not
+ * be checked for, `global_marketing_ops` on the project: the web event tag belongs to the X ad account every foundation
+ * shares, so campaign-service accepts `primaryWebEventTag` only on that relation (`TwitterMarketingOpsInputs`).
+ * Shaped like `REDDIT_CUSTOM_AUDIENCES_ACCESS_ERRORS`.
+ */
+export const TWITTER_WEBSITE_CONVERSIONS_ACCESS_ERRORS = {
+  restricted: {
+    code: 'TWITTER_WEBSITE_CONVERSIONS_RESTRICTED',
+    message: 'X website conversions can only be set by the LF marketing team, because every foundation shares one X ad account.',
+  },
+  unavailable: {
+    code: 'TWITTER_WEBSITE_CONVERSIONS_ACCESS_UNAVAILABLE',
+    message: 'Your access to X website conversions could not be verified. Try again in a few minutes.',
+  },
+} as const;
+
+/**
  * The largest image Microsoft Advertising takes as an image ad extension, in bytes. campaign-service
  * refuses anything larger at dispatch (`microsoft.MaxImageBytes`: the Image `Data` field holds at
  * most 102,400 base64 characters, which is 76,800 bytes) and never resizes it. Far below
@@ -7855,21 +7891,23 @@ export const GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_WIDTH = 60;
  * `maxHeadlineWeight`): it is the only Demand Gen ad the brief seeds, and the video ad's 40 would hand
  * it headlines it cannot use. `shortDescription` is the width of the one description the prompt asks every brief to
  * write for Performance Max's short slot (#5494); the BFF cuts a line back to whole sentences that fit when the model
- * writes none, so a brief can still lack it (#6850).
+ * writes none, so a brief can still lack it (#6850). `displayLongHeadline` is the display ad's one long headline (#7041),
+ * which the Demand Gen block's `long_headlines` are written for.
  */
 export const GENERATED_GOOGLE_COPY_WIDTHS = {
   searchHeadline: CAMPAIGN_CHAR_LIMITS.searchHeadline,
   searchDescription: CAMPAIGN_CHAR_LIMITS.searchDescription,
-  demandGenHeadline: demandGenFieldWidth('headlines'),
-  demandGenDescription: demandGenFieldWidth('descriptions'),
-  businessName: demandGenFieldWidth('businessName'),
+  demandGenHeadline: creativeFieldWidth('demand-gen', 'headlines'),
+  demandGenDescription: creativeFieldWidth('demand-gen', 'descriptions'),
+  businessName: creativeFieldWidth('demand-gen', 'businessName'),
   shortDescription: GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_WIDTH,
+  displayLongHeadline: creativeFieldWidth('display', 'longHeadline'),
 } as const;
 
-/** The Demand Gen image ad's catalogue width for one field, failing loudly if the catalogue loses it. */
-function demandGenFieldWidth(control: string): number {
-  const width = (GOOGLE_CREATIVE_FIELD_SPECS['demand-gen'] as readonly GoogleCreativeFieldSpec[]).find((field) => field.control === control)?.width;
-  if (width === undefined) throw new Error(`GOOGLE_CREATIVE_FIELD_SPECS['demand-gen'] has no width for ${control}`);
+/** One image ad's catalogue width for one field, failing loudly if the catalogue loses it. */
+function creativeFieldWidth(channel: 'demand-gen' | 'display', control: string): number {
+  const width = (GOOGLE_CREATIVE_FIELD_SPECS[channel] as readonly GoogleCreativeFieldSpec[]).find((field) => field.control === control)?.width;
+  if (width === undefined) throw new Error(`GOOGLE_CREATIVE_FIELD_SPECS['${channel}'] has no width for ${control}`);
   return width;
 }
 
@@ -8648,6 +8686,15 @@ export const GOOGLE_SEARCH_HEADLINE_JOBS: readonly GoogleHeadlineJob[] = [
   { job: 'host or organizer', count: '1' },
 ];
 
+/**
+ * How far under its limit the copy prompt asks a Google description to stop (#7031): 80 of Search's and Demand Gen's 90.
+ * The margin is what keeps a line the model miscounts by a few characters from being cut mid-sentence.
+ */
+export const GOOGLE_DESCRIPTION_PROMPT_MARGIN = 10;
+
+/** Characters per word, space included, that turn the description ceiling into a word count for the prompt (#7031). */
+export const GOOGLE_DESCRIPTION_PROMPT_CHARS_PER_WORD = 6.5;
+
 /** The Search ad's four descriptions: four different reasons, in this order (#7002). */
 export const GOOGLE_SEARCH_DESCRIPTION_REASONS: readonly string[] = [
   'who it is for and the outcome',
@@ -8669,3 +8716,67 @@ export const GOOGLE_DEMAND_GEN_HEADLINE_JOBS: readonly string[] = [
   'community',
   'host or organizer',
 ];
+
+/**
+ * Words that do not count when two lines of Google ad copy are compared for overlap (#7013): the paid-media reviewer's
+ * stopword list from "Event Ad Copy Rules for Google Ads", as their checker has it.
+ */
+export const GOOGLE_COPY_WARNING_STOPWORDS: readonly string[] = [
+  'the',
+  'a',
+  'an',
+  'and',
+  '&',
+  '+',
+  'for',
+  'to',
+  'of',
+  'in',
+  'on',
+  'at',
+  'by',
+  'with',
+  'from',
+  'your',
+  'our',
+  'is',
+  'are',
+  'it',
+  'this',
+  'that',
+];
+
+/**
+ * Clipped forms the reviewer asks to spell out (#7013): "NA" for North America, a short month ("Oct 22"), "cert" for
+ * certification, "conf" for conference, and a count of days ("2 Days"). Audience-standard short forms (AI, MCP, API) are
+ * not listed, so they pass. Case matters for "NA" and the months, so "na" inside a word or "Mar" as a name's start is
+ * not caught by accident.
+ */
+export const GOOGLE_COPY_CLIPPED_FORMS: readonly RegExp[] = [
+  /\bNA\b/u,
+  /\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\b\.?(?=\s*\d)/u,
+  /\bcerts?\b/iu,
+  /\bconfs?\b/iu,
+  /\b\d+\s+days?\b/iu,
+];
+
+/** Job, salary or hiring promises (#7013), from the reviewer's phrase list: hired, salary, resume, employers, hiring managers. */
+export const GOOGLE_COPY_JOB_PROMISE_PATTERNS: readonly RegExp[] = [
+  /\bhired\b/iu,
+  /\bsalar(?:y|ies)\b/iu,
+  /\bresumes?\b/iu,
+  /\bemployers?\b/iu,
+  /\bhiring\s+managers?\b/iu,
+  /\bhigher[\s-]paying\b/iu,
+];
+
+/**
+ * The share of its limit a line of Google ad copy has to reach before it is no longer well under it (#7013), as the
+ * reviewer set them: a headline 24 of 30, a description 80 of 90 (their "write to the limit" range starts there) and a
+ * path 12 of 15.
+ */
+export const GOOGLE_COPY_NEAR_CAP_SHARE: Readonly<Record<'headline' | 'description' | 'path', number>> = {
+  headline: 0.8,
+  description: 80 / 90,
+  path: 0.8,
+};

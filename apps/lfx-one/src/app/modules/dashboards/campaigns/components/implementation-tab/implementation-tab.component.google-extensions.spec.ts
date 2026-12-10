@@ -187,12 +187,14 @@ describe('ImplementationTabComponent google extension seeding', () => {
     for (const key of listKeys) expect(held.draft?.[key]).toEqual(key === 'googleLanguages' ? ['EN'] : []);
     // Nothing typed for the previous brief survives. The NEXT brief's own generated Search copy prefills
     // the headlines and descriptions of the three image creatives (#4784, #1614), and every other field
-    // stays empty; the Demand Gen video ad is never seeded.
+    // stays empty; the Demand Gen video ad is never seeded. The display ad's long headline is the next
+    // brief's own event-facts line (#7041), since its copy leaves no headline or description for it.
     const prefilledFromNext: Record<string, string> = { headlines: 'Attend OSS', descriptions: 'Join us in Denver' };
     const seededGroups = ['performanceMaxCreative', 'demandGenCreative', 'displayCreative'];
     for (const [name, group] of Object.entries(held.draft?.googleCreatives ?? {})) {
       for (const [field, value] of Object.entries(group)) {
-        const expected = seededGroups.includes(name) ? (prefilledFromNext[field] ?? '') : '';
+        const nextOwn = name === 'displayCreative' && field === 'longHeadline' ? 'Join Open Source Summit' : prefilledFromNext[field];
+        const expected = seededGroups.includes(name) ? (nextOwn ?? '') : '';
         expect(value, `${name}.${field}`).toBe(expected);
       }
     }

@@ -3034,6 +3034,9 @@
               {{ message }}
             </p>
           }
+          @if (googleSearchCopyWarnings().length > 0) {
+            <ng-container *ngTemplateOutlet="googleCopyWarningsTemplate; context: { $implicit: googleSearchCopyWarnings(), id: 'search' }" />
+          }
         </div>
       }
 
@@ -3505,6 +3508,9 @@
               }
             </div>
           }
+          @if (googleCreativeCopyWarnings()[section.channel]; as warnings) {
+            <ng-container *ngTemplateOutlet="googleCopyWarningsTemplate; context: { $implicit: warnings, id: section.channel }" />
+          }
           @if (section.channel === 'demand-gen' && demandGenAdsShown()) {
             <ng-container
               *ngTemplateOutlet="demandGenAdListTemplate; context: { $implicit: null, ads: campaignForm.controls.demandGenAds, prefix: 'demand-gen-ad' }" />
@@ -3587,6 +3593,23 @@
           }
         </div>
       }
+
+      <!--
+        The paid-media reviewer's copy warnings on one Google ad (#7013): copy worth a look before Create, never a
+        reason to hold it, so amber rather than red and nothing in canSubmit reads them.
+      -->
+      <ng-template #googleCopyWarningsTemplate let-warnings let-id="id">
+        <div
+          class="mt-3 flex flex-col gap-1 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+          [attr.data-testid]="'implementation-copy-warnings-' + id">
+          <p class="font-medium">Worth a look before Create</p>
+          <ul class="list-disc pl-4">
+            @for (warning of warnings; track $index) {
+              <li [attr.data-testid]="'implementation-copy-warning-' + id + '-' + warning.rule">{{ warning.message }}</li>
+            }
+          </ul>
+        </div>
+      </ng-template>
 
       <!-- One Display audience target's four lists (#5262): the single ad group's for 'single', else named group i's. -->
       <ng-template #displayAudiencesTemplate lfxDisplayAudiencesContext let-target let-audiences="audiences">
@@ -6748,6 +6771,41 @@
                 X campaigns are created paused and with no location targeting: once enabled, the campaign can serve in every market X serves.
                 {{ twitterGeoTargetsAvailable() ? 'Add a country above, or narrow it' : 'Narrow it' }} in X Ads Manager before enabling it if it should not.
               </p>
+            }
+
+            <!--
+              The goal (#7021), offered only while this caller can send website conversions: X create open, the
+              capability on, a web event tag configured and global_marketing_ops. The tag is the deployment's, filled
+              in by the BFF, so only the choice is shown. An events brief seeds conversions until the operator picks.
+            -->
+            @if (twitterWebsiteConversions() === 'on') {
+              <div class="mb-4 flex flex-col gap-2" data-testid="implementation-twitter-goal">
+                <span class="text-xs font-medium text-gray-700" id="twitter-goal-label">Optimize for</span>
+                <div class="flex flex-wrap gap-4" role="radiogroup" aria-labelledby="twitter-goal-label">
+                  <lfx-radio-button
+                    [form]="twitterGoalForm"
+                    control="goal"
+                    name="twitter-goal"
+                    value="conversions"
+                    label="Website conversions (registrations)"
+                    inputId="twitter-goal-conversions"
+                    (onChange)="onTwitterGoalChange()"
+                    data-testid="implementation-twitter-goal-conversions" />
+                  <lfx-radio-button
+                    [form]="twitterGoalForm"
+                    control="goal"
+                    name="twitter-goal"
+                    value="clicks"
+                    label="Website clicks"
+                    inputId="twitter-goal-clicks"
+                    (onChange)="onTwitterGoalChange()"
+                    data-testid="implementation-twitter-goal-clicks" />
+                </div>
+              </div>
+            }
+            <!-- An event campaign about to go out optimizing for clicks, and why (#7021): conversions off, no tag, or the role. -->
+            @if (twitterEventClicksNote(); as note) {
+              <lfx-ui-note class="mb-4" variant="warning" size="small" data-testid="implementation-twitter-event-clicks-note">{{ note }}</lfx-ui-note>
             }
 
             <!--

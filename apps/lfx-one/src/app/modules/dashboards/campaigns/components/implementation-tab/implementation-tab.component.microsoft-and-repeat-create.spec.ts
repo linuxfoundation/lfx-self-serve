@@ -836,7 +836,7 @@ describe('ImplementationTabComponent already created for this event', () => {
     setList([doc('g1', 'google-ads', 'active', 1), doc('gone', 'reddit-ads', 'deleted', 1), doc('claim', 'meta-ads', 'pending', 1)]);
 
     const notice = q('implementation-create-another-notice')?.textContent ?? '';
-    expect(notice).toContain('Creating the same campaign again on Google Ads returns the one already created there');
+    expect(notice).toContain('Create Another on Google Ads would return the campaign listed for it instead of making a second one');
     expect(notice, 'a deleted campaign was counted as one campaign-service returns').not.toContain('Reddit');
     expect(notice, 'a pending claim was counted as one campaign-service returns').not.toContain('Meta');
 

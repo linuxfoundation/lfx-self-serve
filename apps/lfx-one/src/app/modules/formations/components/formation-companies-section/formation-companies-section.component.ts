@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, inject, input, Signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, input, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { CardComponent } from '@components/card/card.component';
@@ -15,6 +15,7 @@ import type { FormationCompaniesState, FormationCompanyRow, FormationCompanyView
 import { buildFormationCompaniesCsvRows, countFormationCompanies, downloadCsv, normalizeCompanyName } from '@lfx-one/shared/utils';
 import { FormationService } from '@services/formation.service';
 import { SkeletonModule } from 'primeng/skeleton';
+import type { TablePageEvent } from 'primeng/table';
 import { catchError, debounceTime, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
 
 /**
@@ -69,6 +70,10 @@ export class FormationCompaniesSectionComponent {
     { initialValue: this.filterForm.getRawValue() }
   );
 
+  /** Offset of the first visible row. Reset to the first page whenever search or a filter changes, so a narrower list never lands on an empty page. */
+  protected readonly first = signal(0);
+  private readonly resetPageOnFilter = this.filterForm.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.first.set(0));
+
   protected readonly hidden = computed(() => this.state().status === 'hidden');
   protected readonly loading = computed(() => this.state().status === 'loading');
   protected readonly failed = computed(() => this.state().status === 'error');
@@ -107,6 +112,10 @@ export class FormationCompaniesSectionComponent {
     { key: 'meetings', label: 'Attending meetings', value: this.counts().attending_meetings },
     { key: 'members', label: 'LF members', value: this.counts().lf_members },
   ]);
+
+  protected onPage(event: TablePageEvent): void {
+    this.first.set(event.first);
+  }
 
   protected resetFilters(): void {
     this.filterForm.reset({ search: '', foundIn: FORMATION_COMPANIES_FILTER_ALL, membership: FORMATION_COMPANIES_FILTER_ALL });

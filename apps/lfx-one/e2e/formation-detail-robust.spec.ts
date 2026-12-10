@@ -38,7 +38,7 @@ test.describe('Formation checklist drill-down — structural contract', () => {
     await expect(page.getByTestId('formation-detail-container')).toBeVisible({ timeout: SIDEBAR_LOAD_TIMEOUT });
   });
 
-  test('nests the back link, heading, and checklist section inside the container', async ({ page }) => {
+  test('nests the back link, heading, and stage strip inside the container', async ({ page }) => {
     const container = page.getByTestId('formation-detail-container');
 
     const back = container.getByTestId('formation-detail-back');
@@ -47,21 +47,16 @@ test.describe('Formation checklist drill-down — structural contract', () => {
     await expect(back).toHaveAttribute('href', /.+/);
 
     await expect(container.locator('h1')).toBeAttached({ timeout: DATA_LOAD_TIMEOUT });
-    await expect(container.getByTestId('formation-checklist-section')).toBeAttached();
+    await expect(container.getByTestId('formation-stage-strip')).toBeAttached();
   });
 
-  test('nests the checklist section and the formation card under the two-column wrapper (#2719)', async ({ page }) => {
+  test('nests the stage strip and the formation card under the two-column wrapper (#2719)', async ({ page }) => {
     const columns = page.getByTestId('formation-detail-columns');
-    await expect(columns.getByTestId('formation-checklist-section')).toBeAttached();
+    await expect(columns.getByTestId('formation-stage-strip')).toBeAttached();
 
     const sidebar = columns.getByTestId('formation-detail-sidebar');
     await expect(sidebar).toBeAttached({ timeout: DATA_LOAD_TIMEOUT });
     await expect(sidebar.getByTestId('formation-card')).toBeAttached();
     await expect(sidebar.getByTestId('formation-people-card')).toBeAttached();
-  });
-
-  test('hosts the readiness strip inside the checklist section', async ({ page }) => {
-    const section = page.getByTestId('formation-checklist-section');
-    await expect(section.getByTestId('formation-readiness-strip')).toBeAttached({ timeout: DATA_LOAD_TIMEOUT });
   });
 });

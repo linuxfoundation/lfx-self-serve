@@ -92,6 +92,8 @@
               [value]="viewRows()"
               [paginator]="rows().length > 10"
               [rows]="10"
+              [first]="first()"
+              (onPage)="onPage($event)"
               dataKey="key"
               tableStyleClass="table-fixed min-w-[44rem]"
               [ariaLabel]="'Companies involved in this project'"

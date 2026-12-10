@@ -3,26 +3,35 @@
 
 import { TestBed } from '@angular/core/testing';
 import { CreateArtifactDialogComponent } from '@components/create-artifact-dialog/create-artifact-dialog.component';
-import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CreateArtifactDialogService } from './create-artifact-dialog.service';
 
 describe('CreateArtifactDialogService', () => {
-  it('opens the headless picker for the type and names the dialog from its heading', () => {
-    const ref = new DynamicDialogRef();
-    const host = { setInput: vi.fn(), changeDetectorRef: { detectChanges: vi.fn() } };
-    const open = vi.fn(() => ref);
-    TestBed.configureTestingModule({
-      providers: [{ provide: DialogService, useValue: { open, dialogComponentRefMap: new Map([[ref, host]]) } }],
-    });
+  const setup = () => {
+    const open = vi.fn(() => ({}));
+    TestBed.configureTestingModule({ providers: [{ provide: UiModalService, useValue: { open } }] });
+    return { open, service: TestBed.inject(CreateArtifactDialogService) };
+  };
 
-    TestBed.inject(CreateArtifactDialogService).open('meeting');
+  it('opens the dialog for a page CTA with its type, near the top of the window', () => {
+    const { open, service } = setup();
+
+    service.open('meeting');
 
     expect(open).toHaveBeenCalledWith(
       CreateArtifactDialogComponent,
-      expect.objectContaining({ showHeader: false, modal: true, dismissableMask: true, data: { type: 'meeting' } })
+      { data: { type: 'meeting' } },
+      expect.objectContaining({ positionStrategy: expect.anything() })
     );
-    expect(host.setInput).toHaveBeenCalledWith('pt', { pcDialog: { root: { 'aria-labelledby': CreateArtifactDialogComponent.headingId } } });
+  });
+
+  it('opens the dialog on the type step when no type is given', () => {
+    const { open, service } = setup();
+
+    service.open();
+
+    expect(open).toHaveBeenCalledWith(CreateArtifactDialogComponent, { data: { type: undefined } }, expect.anything());
   });
 });

@@ -678,6 +678,24 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_GEO_TARGETS:
     value:
 
+  # Lets an events brief's X campaign default to website conversions (#7021), sent as
+  # twitterConfig.goal WEBSITE_CONVERSIONS with the web event tag below, which the BFF fills in.
+  # A CAPABILITY flag that mirrors campaign-service's own TWITTER_WEBSITE_CONVERSIONS_ENABLED:
+  # campaign-service refuses the goal while its flag is off, so set both together, in the same
+  # environments. Only meaningful while LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_CREATE is on and
+  # CAMPAIGN_TWITTER_WEB_EVENT_TAG holds a valid tag; only global_marketing_ops callers get the
+  # default. Off (the default), X event campaigns stay on website clicks and the X section says why.
+  # Turning it off strands nothing. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_WEBSITE_CONVERSIONS:
+    value:
+
+  # The LF X account's web event tag id (#7021): 1-32 letters or digits, as X's
+  # GET accounts/:account_id/web_event_tags lists it (not the tw-...-... id Events Manager shows).
+  # Read by the BFF only, which fills twitterConfig.primaryWebEventTag from it; never sent to the
+  # browser. Empty or malformed reads as no tag: X event campaigns stay on website clicks.
+  CAMPAIGN_TWITTER_WEB_EVENT_TAG:
+    value:
+
   # Offers the Meta Instagram account id and the EU Digital Services Act beneficiary/payor in the
   # create flow, sent as `metaConfig.instagramUserId` / `dsaBeneficiary` / `dsaPayor`. With it on,
   # the form requires the Instagram id when an Instagram placement is enabled and both disclosures

@@ -109,6 +109,7 @@ import {
   GOOGLE_ADS_LANGUAGE_LABELS,
   GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS,
   GOOGLE_ADS_MAX_EXCLUDED_PLACEMENTS,
+  GOOGLE_ADS_MAX_SEARCH_AD_PATH_WIDTH,
   GOOGLE_ADS_MAX_CALL_EXTENSIONS,
   GOOGLE_ADS_MAX_CALLOUTS,
   GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES,
@@ -278,6 +279,8 @@ import {
 
 import type { Signal } from '@angular/core';
 import type {
+  TwitterGoal,
+  TwitterWebsiteConversionsState,
   CampaignBiddingCapabilityBlock,
   CampaignRedditCustomAudiencesBlock,
   CampaignRedditDemographicsBlock,
@@ -372,6 +375,7 @@ import type {
   GoogleChannelBudgetSplit,
   GoogleChannelCreateOutcome,
   GoogleConversionActionPickerState,
+  GoogleCopyWarning,
   GoogleCreativeChannel,
   GoogleCreativeEitherOrRule,
   GoogleCreativeFieldOption,
@@ -535,6 +539,7 @@ import {
   googleGeoTargetTypeField,
   googleGeoTargetTypeHeldMessage,
   googleImageAdHeadlineSource,
+  googleDisplayLongHeadlineFallbacks,
   isGoogleAdsGeoTargetType,
   isGoogleLogoSlot,
   googleObservedDemographicsRefusal,
@@ -553,6 +558,8 @@ import {
   googleSharedAdCopyApplies,
   googleSharedAdCopyLabel,
   googleStrategyTakesScheduleAdjustments,
+  googleSuggestedApplyBlockedMessage,
+  googleSuggestedAssetsForSlot,
   googleSuggestedLogoInAdSlot,
   googleSuggestedNegativeKeywordsText,
   campaignCreateNegativeKeywords,
@@ -836,8 +843,13 @@ import {
   twitterTweetTextError,
   normalizeTwitterGeoTargets,
   twitterGeoCodeError,
+  twitterConfigGoal,
+  twitterEventClicksNote,
+  twitterEventGoalSeed,
+  twitterEventGoalSeedPendingFromDraft,
   googleChannelBudgetSplit,
   googleCampaignConventionName,
+  googleCopyWarnings,
   googleSharedNegativeKeywordListsPayload,
   utf8ByteLength,
   googleSearchKeywordGroups,
@@ -1632,6 +1644,14 @@ export class ImplementationTabComponent implements OnInit {
   public readonly twitterGeoTargetsEnabled = input<boolean | null>(null);
   /** @see twitterGeoTargetsEnabled — an explicit yes, with X create open. */
   protected readonly twitterGeoTargetsAvailable = computed<boolean>(() => this.twitterCreateAvailable() && this.twitterGeoTargetsEnabled() === true);
+
+  /**
+   * Whether THIS caller can send X website conversions (#7021) — `CampaignListResult.twitterWebsiteConversions`: `on`
+   * only with X create open, `LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_WEBSITE_CONVERSIONS` on, a configured web event tag
+   * and `global_marketing_ops`; otherwise why not. Answered in the same read as `twitterCreateEnabled`, so
+   * `twitterCreateBlock` already holds Create until it is known. The tag itself never reaches the browser.
+   */
+  public readonly twitterWebsiteConversions = input<TwitterWebsiteConversionsState | null>(null);
 
   /**
    * Whether this deployment collects the Meta Instagram account id and the EU DSA
@@ -2970,6 +2990,30 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly twitterGeoAddForm = this.fb.nonNullable.group({ code: '' });
   /** Why the typed X location was not added (`twitterGeoCodeError`), or `null`; the typed text is kept for correcting. */
   protected readonly twitterGeoAddError = signal<string | null>(null);
+  /**
+   * The X goal (#7021), as a form for `lfx-radio-button`: website clicks (no `goal` sent) or website conversions, sent
+   * only while `twitterWebsiteConversions` is `on` (`twitterConfigGoal`). Seeded for an events brief, restored from the
+   * draft.
+   */
+  protected readonly twitterGoalForm = this.fb.nonNullable.group({ goal: 'clicks' as TwitterGoal });
+  /** The X goal as a signal (#7021), so the seed fires again when a brief switch resets the form under a pending seed. */
+  private readonly twitterGoal = toSignal(this.twitterGoalForm.controls.goal.valueChanges, { initialValue: this.twitterGoalForm.controls.goal.value });
+  /**
+   * Whether an events brief may still seed its X goal (#7021): the operator has not picked one. Set by
+   * `populateFromBrief`, restored from the draft (`twitterEventGoalSeedPendingFromDraft`), saved with it, and cleared by
+   * an operator pick.
+   */
+  private readonly twitterEventGoalSeedPending = signal(false);
+  /** What decides an events brief's X goal (#7021): the brief, this caller's capability and whether the seed decides. */
+  private readonly twitterEventGoalInput = computed(() => ({
+    programType: this.briefData()?.programType,
+    conversions: this.twitterWebsiteConversions(),
+    seedPending: this.twitterEventGoalSeedPending(),
+  }));
+  /** The line saying an X event campaign will optimize for clicks, and why (#7021), or `null`. */
+  protected readonly twitterEventClicksNote = computed<string | null>(() =>
+    twitterEventClicksNote({ ...this.twitterEventGoalInput(), goal: this.twitterGoal() })
+  );
   /** The picker is offered only for a saved brief that is not mid-save, since an upload belongs to one brief. */
   protected readonly twitterImagePickerDisabled = computed(() => !this.briefPersistence().briefId || this.briefPersistence().status === 'saving');
   protected readonly twitterMaxTweetChars = TWITTER_MAX_TWEET_WEIGHTED_CHARS;
@@ -5980,6 +6024,14 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googleFirstAdHeadlinesError: Signal<string | null> = this.initGoogleFirstAdCopyWidthError('headlines');
   protected readonly googleFirstAdDescriptionsError: Signal<string | null> = this.initGoogleFirstAdCopyWidthError('descriptions');
+  /**
+   * The paid-media reviewer's copy warnings (#7013) on the Search ad's own headlines, descriptions and paths, listed
+   * under its descriptions. They never hold Create: the copy can go to Google, it just deserves a look first. Typed copy
+   * is judged as generated copy is; a course's copy is exempt, as from the hard-fail rules (#6995).
+   */
+  protected readonly googleSearchCopyWarnings: Signal<GoogleCopyWarning[]> = this.initGoogleSearchCopyWarnings();
+  /** The same warnings on the Demand Gen image ad's headlines and descriptions, keyed by channel; a channel with none is absent. */
+  protected readonly googleCreativeCopyWarnings: Signal<Partial<Record<GoogleCreativeChannel, GoogleCopyWarning[]>>> = this.initGoogleCreativeCopyWarnings();
   protected readonly googleNegativeKeywordsError: Signal<string | null> = this.initGoogleNegativeKeywordsError();
   /**
    * The held-Search-settings sentence, or `''`: Search partners, display paths, further ads and
@@ -6446,6 +6498,23 @@ export class ImplementationTabComponent implements OnInit {
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((objective) => this.seedMetaEventObjective(objective));
+
+    // The X events goal seed (#7021) holds an untouched goal on conversions while this caller can send them, and on
+    // clicks otherwise. Observed, like the seeds around it, since it writes the form; it emits again when the capability
+    // is re-read, so a capability that goes away takes the goal back to clicks.
+    // It reads the goal too: a brief switch resets the form to clicks while the inputs stay the same, and the seed must
+    // still move it back.
+    toObservable(
+      computed(() => {
+        const seed = twitterEventGoalSeed(this.twitterEventGoalInput());
+        return seed === this.twitterGoal() ? null : seed;
+      })
+    )
+      .pipe(
+        filter((goal): goal is TwitterGoal => goal !== null),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((goal) => this.seedTwitterEventGoal(goal));
 
     // The Events - Purchase seed (#6522) waits for the conversion-action list, which loads only once the section shows.
     // Observed through `toObservable` rather than an `effect()`, which this repo reserves for logging: the seed writes
@@ -7548,8 +7617,18 @@ export class ImplementationTabComponent implements OnInit {
     let kept = 0;
     // The images this click puts in ad image (non-logo) slots, checked against the plan's logo picks below (#6825).
     const placedInAdSlots: string[] = [];
+    // Logo slots are filled by the library's roles (#7040), so nothing is applied before the library has been read.
+    const libraryState = this.googleCreativeLibrary();
+    const blocked = googleSuggestedApplyBlockedMessage(libraryState.status);
+    if (blocked !== null) {
+      this.googleSuggestedApply.update((previous) => ({ briefId, message: blocked, seq: (previous?.seq ?? 0) + 1 }));
+      return;
+    }
+    const library = libraryState.assets;
     for (const assignment of assignments) {
-      if (assignment.platform !== 'google-ads' || assignment.assetIds.length === 0) continue;
+      // A logo slot takes only an image stored as a logo (#7040): the plan picks an unroled square card for it on size.
+      const assetIds = assignment.platform === 'google-ads' ? googleSuggestedAssetsForSlot(assignment.slot, assignment.assetIds, library) : [];
+      if (assetIds.length === 0) continue;
       const channel = GOOGLE_CHANNELS_WITH_CREATIVE.find((candidate) => GOOGLE_ADS_CHANNEL_TYPE_ENUMS[candidate] === assignment.channel);
       if (!channel) continue;
       // The plan names the slot in the platform layer's vocabulary, not the request's; see the table.
@@ -7565,8 +7644,8 @@ export class ImplementationTabComponent implements OnInit {
         kept += 1;
         continue;
       }
-      const max = fields.find((field) => field.control === control)?.max ?? assignment.assetIds.length;
-      for (const assetId of assignment.assetIds.slice(0, max)) {
+      const max = fields.find((field) => field.control === control)?.max ?? assetIds.length;
+      for (const assetId of assetIds.slice(0, max)) {
         this.holdGoogleImage(key, { id: assetId, name: '', briefId });
         if (!isGoogleLogoSlot(assignment.slot)) placedInAdSlots.push(assetId);
       }
@@ -7584,7 +7663,7 @@ export class ImplementationTabComponent implements OnInit {
     }
     // A plan can't tell a logo from a photo stored with no role, so a square logo may land in an ad image slot too
     // (#6825, C4); one stored with a role (#6839) is placed by it.
-    if (googleSuggestedLogoInAdSlot(assignments, placedInAdSlots, this.googleCreativeLibrary().assets)) {
+    if (googleSuggestedLogoInAdSlot(assignments, placedInAdSlots, library)) {
       message += ' An image suggested as your logo also went into an ad image slot. If it is your logo, remove it from the ad image slots.';
     }
     this.googleSuggestedApply.update((previous) => ({ briefId, message, seq: (previous?.seq ?? 0) + 1 }));
@@ -8642,6 +8721,12 @@ export class ImplementationTabComponent implements OnInit {
 
   protected removeGooglePrice(index: number): void {
     this.googlePrices.update((prices) => prices.filter((_, i) => i !== index));
+    this.emitDraft();
+  }
+
+  /** An operator pick of the X goal (#7021) is their answer, so the events seed stands down. */
+  protected onTwitterGoalChange(): void {
+    this.twitterEventGoalSeedPending.set(false);
     this.emitDraft();
   }
 
@@ -10245,8 +10330,25 @@ export class ImplementationTabComponent implements OnInit {
       // The locations (#7015), ONLY on an explicit yes: campaign-service refuses the list while its
       // `TWITTER_CREATE_TARGETING_ENABLED` is off, and the create route refuses it while the capability is.
       ...(this.twitterGeoTargetsAvailable() && this.twitterGeoTargets().length > 0 ? { geoTargets: [...this.twitterGeoTargets()] } : {}),
+      // Website conversions (#7021) only while this caller can send them; the BFF fills the web event tag.
+      ...this.twitterGoalField(),
       ...this.biddingField('twitter-ads'),
     };
+  }
+
+  /** `twitterConfig.goal` (#7021), or nothing for website clicks: see `twitterConfigGoal`. */
+  private twitterGoalField(): Pick<TwitterCampaignCreateRequest, 'goal'> {
+    const goal = twitterConfigGoal(this.twitterGoalForm.controls.goal.value, this.twitterWebsiteConversions());
+    return goal === null ? {} : { goal };
+  }
+
+  /** Hold an events brief's untouched X goal where the seed puts it (#7021, `twitterEventGoalSeed`). */
+  private seedTwitterEventGoal(goal: TwitterGoal): void {
+    const control = this.twitterGoalForm.controls.goal;
+    // An operator pick in the same tick stands the seed down before this runs.
+    if (!this.twitterEventGoalSeedPending() || control.value === goal) return;
+    control.setValue(goal);
+    this.emitDraft();
   }
 
   /** Whether the uploaded X image goes out: X creation is an explicit yes and the asset was made for the open brief. */
@@ -10371,6 +10473,11 @@ export class ImplementationTabComponent implements OnInit {
   private applyTwitterDraft(draft: CampaignTwitterDraft): void {
     // The locations (#7015) whenever present: an empty list is a clear the operator made, kept over the brief's seed.
     if (draft.twitterGeoTargets !== undefined) this.twitterGeoTargets.set([...draft.twitterGeoTargets]);
+    // The X goal (#7021) and whether its events seed still decides, as the draft saved them; an older draft's goal is the
+    // operator's.
+    if (draft.twitterGoal === 'clicks' || draft.twitterGoal === 'conversions') this.twitterGoalForm.controls.goal.setValue(draft.twitterGoal);
+    const twitterGoalSeedPending = twitterEventGoalSeedPendingFromDraft(draft);
+    if (twitterGoalSeedPending !== null) this.twitterEventGoalSeedPending.set(twitterGoalSeedPending);
     if (draft.twitterBudget !== undefined) this.campaignForm.controls.twitterBudget.setValue(draft.twitterBudget);
     if (draft.twitterTweetText !== undefined) this.campaignForm.controls.twitterTweetText.setValue(draft.twitterTweetText);
     if (draft.twitterImageAssetId !== undefined) {
@@ -11762,12 +11869,13 @@ export class ImplementationTabComponent implements OnInit {
    * rules, because the brief writes one `google_display` set for both channels. The call to action is
    * kept only when it is one of `GOOGLE_DISPLAY_CALLS_TO_ACTION`.
    *
-   * The long headline (one value, 90 wide) is the first Demand Gen headline the headlines above did
-   * not already take (on a brief generated before #5384, usually one of the 31-40 wide ones too long
-   * for them), leaving out any that only give a place and a date as the headlines do (B3), and failing
-   * that the first Search description the descriptions did not take. A headline reads as a headline, so it is
-   * preferred over a description; skipping values already seeded keeps the ad from repeating one line
-   * in two of its fields. When every candidate is taken the field is left for the operator.
+   * The long headline (one value, 90 wide) is the first of the brief's own long headlines (#7041), then the first
+   * Demand Gen headline the headlines above did not already take (on a brief generated before #5384, usually one of
+   * the 31-40 wide ones too long for them), leaving out any that only give a place and a date as the headlines do
+   * (B3), then the first Search description the descriptions did not take, and last a line built from the event's
+   * name, city and dates (`googleDisplayLongHeadlineFallbacks`), so a display ad can be created from any brief that has generated copy. A
+   * headline reads as a headline, so it is preferred over a description; skipping values already seeded keeps the ad
+   * from repeating one line in two of its fields. When every candidate is taken the field is left for the operator.
    */
   private seedDisplayCreative(brief: CampaignBriefOutput): void {
     const channel = 'display';
@@ -11782,8 +11890,13 @@ export class ImplementationTabComponent implements OnInit {
       googleBriefEventFacts(brief.eventDetails)
     );
     const candidates = [
+      ...this.fittingCreativeCopy(channel, 'longHeadline', this.asArray(this.generatedDemandGenCopy(brief)?.['long_headlines'])),
       ...this.fittingCreativeCopy(channel, 'longHeadline', headlines),
       ...this.fittingCreativeCopy(channel, 'longHeadline', this.asArray(this.generatedCopy(brief, ['google_search'])?.['descriptions'])),
+      // Only beside generated copy: a brief with none seeds nothing, so the ad is not "filled in from the brief" by this alone.
+      ...(copy.headlines.length > 0 || copy.descriptions.length > 0
+        ? this.fittingCreativeCopy(channel, 'longHeadline', googleDisplayLongHeadlineFallbacks(googleBriefEventFacts(brief.eventDetails)))
+        : []),
     ];
     this.seedGoogleCreative(channel, {
       headlines: copy.headlines.join('\n'),
@@ -12131,6 +12244,8 @@ export class ImplementationTabComponent implements OnInit {
       microsoftBudgetUsd: this.microsoftBudgetUsd(),
       microsoftGeoTargets: [...this.microsoftGeoTargets()],
       twitterGeoTargets: [...this.twitterGeoTargets()],
+      twitterGoal: this.twitterGoalForm.controls.goal.value,
+      twitterEventGoalSeedPending: this.twitterEventGoalSeedPending(),
       microsoftKeywords: this.microsoftKeywords().map((k) => ({ ...k })),
       microsoftNegativeKeywordsText: this.microsoftNegativeKeywordsText(),
       microsoftNegativeKeywordMatchType: this.microsoftNegativeKeywordMatchType(),
@@ -12495,6 +12610,9 @@ export class ImplementationTabComponent implements OnInit {
     // An events brief's Meta objective follows the pixel and the conversion event capability (#6976). `applyDraft` runs
     // after this, so a saved draft still wins.
     this.metaEventObjectiveSeedPending.set(brief.programType === 'events');
+    // An events brief's X goal defaults to website conversions where this caller can send them (#7021). `applyDraft` runs
+    // after this, so a saved draft still wins.
+    this.twitterEventGoalSeedPending.set(brief.programType === 'events');
 
     const metaSeed = metaBriefSeed(brief);
     if (metaSeed) {
@@ -12740,6 +12858,7 @@ export class ImplementationTabComponent implements OnInit {
     // A half-typed location and its error belong to the brief being left, like the chips they would have added to.
     this.twitterGeoAddForm.reset();
     this.twitterGeoAddError.set(null);
+    this.twitterGoalForm.reset();
   }
 
   private pollJob(jobId: string, projectSlug: string): void {
@@ -13021,8 +13140,8 @@ export class ImplementationTabComponent implements OnInit {
       }
       const labels = [...platforms].map((platform) => this.existingPlatformLabel(platform));
       return (
-        `Creating the same campaign again on ${labels.join(', ')} returns the one already created there instead of making a second, ` +
-        "and the results list it again. A second campaign on the same platform isn't available here yet."
+        `Create Another on ${labels.join(', ')} would return the campaign listed for it instead of making a second one. ` +
+        "A second campaign on the same platform isn't available here yet."
       );
     });
   }
@@ -13183,6 +13302,59 @@ export class ImplementationTabComponent implements OnInit {
       return (channels.length > 0 ? channels : (['search'] as const)).map((channel) =>
         googleCampaignConventionName({ eventName: form.eventName, countryCode: form.countryCode, channel })
       );
+    });
+  }
+
+  /** Read off the form's own Search copy, so typed and generated lines are judged alike; see {@link googleSearchCopyWarnings}. */
+  private initGoogleSearchCopyWarnings(): Signal<GoogleCopyWarning[]> {
+    return computed(() => {
+      void this.campaignFormRevision();
+      if (!this.searchCopyApplies()) return [];
+      const form = this.campaignForm.getRawValue();
+      return googleCopyWarnings({
+        programType: this.briefData()?.programType,
+        eventName: form.eventName ?? '',
+        headlines: form.headlines as string[],
+        descriptions: form.descriptions as string[],
+        // The paths are sent only while the Search ads panel shows, so only then are they judged.
+        paths: this.googleSearchAdsAvailable() ? [this.googleSearchPath1(), this.googleSearchPath2()] : [],
+        widths: {
+          headline: CAMPAIGN_CHAR_LIMITS.searchHeadline,
+          description: CAMPAIGN_CHAR_LIMITS.searchDescription,
+          path: GOOGLE_ADS_MAX_SEARCH_AD_PATH_WIDTH,
+        },
+      });
+    });
+  }
+
+  /**
+   * Read off {@link googleCreativePayload}, as {@link googleCreativeError} is, so the warnings judge exactly the lines
+   * Create would send. Demand Gen only: the reviewer's rules cover Search and Demand Gen, and its video ad and named ad
+   * groups keep their copy elsewhere.
+   */
+  private initGoogleCreativeCopyWarnings(): Signal<Partial<Record<GoogleCreativeChannel, GoogleCopyWarning[]>>> {
+    return computed(() => {
+      void this.campaignFormRevision();
+      const warningsByChannel: Partial<Record<GoogleCreativeChannel, GoogleCopyWarning[]>> = {};
+      const payload = this.googleCreativePayload();
+      const eventName = this.campaignForm.getRawValue().eventName ?? '';
+      for (const section of this.googleCreativeSections()) {
+        const creative = payload[section.groupName];
+        if (section.channel !== 'demand-gen' || section.format !== 'image' || creative === undefined) continue;
+        const width = (control: string, fallback: number): number => section.fields.find((field) => field.control === control)?.width ?? fallback;
+        const warnings = googleCopyWarnings({
+          programType: this.briefData()?.programType,
+          eventName,
+          headlines: this.asArray(creative['headlines']),
+          descriptions: this.asArray(creative['descriptions']),
+          widths: {
+            headline: width('headlines', CAMPAIGN_CHAR_LIMITS.searchHeadline),
+            description: width('descriptions', CAMPAIGN_CHAR_LIMITS.searchDescription),
+          },
+        });
+        if (warnings.length > 0) warningsByChannel[section.channel] = warnings;
+      }
+      return warningsByChannel;
     });
   }
 

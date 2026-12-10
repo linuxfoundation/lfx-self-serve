@@ -48,6 +48,7 @@ import {
   HUBSPOT_APP_HOST_PATTERN,
 } from '@lfx-one/shared/constants';
 import type {
+  TwitterWebsiteConversionsState,
   AudienceBriefState,
   AudienceComposedList,
   AudienceComposeUnattachedEvent,
@@ -1219,6 +1220,8 @@ export class CampaignsComponent {
   protected readonly briefCampaignsTwitterCreateEnabled = signal<boolean | null>(null);
   /** Whether an X create carries its locations (#7015) — `CampaignListResult.twitterGeoTargetsEnabled`, read and cleared with `twitterCreateEnabled`. */
   protected readonly briefCampaignsTwitterGeoTargetsEnabled = signal<boolean | null>(null);
+  /** Whether THIS caller can send X website conversions (#7021) — `CampaignListResult.twitterWebsiteConversions`, read and cleared with `twitterCreateEnabled`. */
+  protected readonly briefCampaignsTwitterWebsiteConversions = signal<TwitterWebsiteConversionsState | null>(null);
   /** Whether a Meta create carries the Instagram id and EU DSA disclosures — `CampaignListResult.metaInstagramDsaEnabled`, read and cleared like the capabilities above. */
   protected readonly briefCampaignsMetaInstagramDsaEnabled = signal<boolean | null>(null);
   /** Meta audience targeting (#5905) — `CampaignListResult.metaAudienceTargetingEnabled`, and whether THIS caller may pick custom audiences (`metaCustomAudiencesEnabled`), read and cleared like the capabilities above. */
@@ -3470,6 +3473,7 @@ export class CampaignsComponent {
         this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(null);
         this.briefCampaignsTwitterCreateEnabled.set(null);
         this.briefCampaignsTwitterGeoTargetsEnabled.set(null);
+        this.briefCampaignsTwitterWebsiteConversions.set(null);
         this.briefCampaignsMetaInstagramDsaEnabled.set(null);
         this.briefCampaignsMetaAudienceTargetingEnabled.set(null);
         this.briefCampaignsMetaCallToActionEnabled.set(null);
@@ -6586,6 +6590,7 @@ export class CampaignsComponent {
           this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(result.microsoftNegativeKeywordsEnabled);
           this.briefCampaignsTwitterCreateEnabled.set(result.twitterCreateEnabled);
           this.briefCampaignsTwitterGeoTargetsEnabled.set(result.twitterGeoTargetsEnabled);
+          this.briefCampaignsTwitterWebsiteConversions.set(result.twitterWebsiteConversions ?? null);
           this.briefCampaignsMetaInstagramDsaEnabled.set(result.metaInstagramDsaEnabled);
           this.briefCampaignsMetaAudienceTargetingEnabled.set(result.metaAudienceTargetingEnabled ?? null);
           this.briefCampaignsMetaCallToActionEnabled.set(result.metaCallToActionEnabled ?? null);
@@ -6667,6 +6672,7 @@ export class CampaignsComponent {
           this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(null);
           this.briefCampaignsTwitterCreateEnabled.set(null);
           this.briefCampaignsTwitterGeoTargetsEnabled.set(null);
+          this.briefCampaignsTwitterWebsiteConversions.set(null);
           this.briefCampaignsMetaInstagramDsaEnabled.set(null);
           this.briefCampaignsMetaAudienceTargetingEnabled.set(null);
           this.briefCampaignsMetaCallToActionEnabled.set(null);
@@ -6793,6 +6799,7 @@ export class CampaignsComponent {
       this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(null);
       this.briefCampaignsTwitterCreateEnabled.set(null);
       this.briefCampaignsTwitterGeoTargetsEnabled.set(null);
+      this.briefCampaignsTwitterWebsiteConversions.set(null);
       this.briefCampaignsMetaInstagramDsaEnabled.set(null);
       this.briefCampaignsMetaAudienceTargetingEnabled.set(null);
       this.briefCampaignsMetaCallToActionEnabled.set(null);
@@ -6889,6 +6896,7 @@ export class CampaignsComponent {
             this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(result.microsoftNegativeKeywordsEnabled);
             this.briefCampaignsTwitterCreateEnabled.set(result.twitterCreateEnabled);
             this.briefCampaignsTwitterGeoTargetsEnabled.set(result.twitterGeoTargetsEnabled);
+            this.briefCampaignsTwitterWebsiteConversions.set(result.twitterWebsiteConversions ?? null);
             this.briefCampaignsMetaInstagramDsaEnabled.set(result.metaInstagramDsaEnabled);
             this.briefCampaignsMetaAudienceTargetingEnabled.set(result.metaAudienceTargetingEnabled ?? null);
             this.briefCampaignsMetaCallToActionEnabled.set(result.metaCallToActionEnabled ?? null);
@@ -6968,6 +6976,7 @@ export class CampaignsComponent {
             this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(null);
             this.briefCampaignsTwitterCreateEnabled.set(null);
             this.briefCampaignsTwitterGeoTargetsEnabled.set(null);
+            this.briefCampaignsTwitterWebsiteConversions.set(null);
             this.briefCampaignsMetaInstagramDsaEnabled.set(null);
             this.briefCampaignsMetaAudienceTargetingEnabled.set(null);
             this.briefCampaignsMetaCallToActionEnabled.set(null);
@@ -9820,6 +9829,9 @@ export class CampaignsComponent {
       twitterImageUploadFailedBriefId: previous.twitterImageUploadFailedBriefId,
       // The X locations as edited (#7015), an empty list included: the brief would otherwise re-seed over them.
       ...(previous.twitterGeoTargets === undefined ? {} : { twitterGeoTargets: [...previous.twitterGeoTargets] }),
+      // The X goal and whether its events seed still decides (#7021), so a refine neither drops a choice nor re-seeds over it.
+      ...(previous.twitterGoal === undefined ? {} : { twitterGoal: previous.twitterGoal }),
+      ...(previous.twitterEventGoalSeedPending === undefined ? {} : { twitterEventGoalSeedPending: previous.twitterEventGoalSeedPending }),
     };
   }
 }

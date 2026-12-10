@@ -940,6 +940,10 @@ export interface DecoratedMyFormation extends MyFormationSummary {
   /** `getFormationQueueStageDisplay(sub_stage, sub_stage_raw)`'s label — mirrors `FormationTableRow.stageLabel` (GH-1956, same #2370/#2373 gap fixed here). */
   stageLabel: string;
   stageSeverity: TagSeverity;
+  /** `MY_FORMATIONS_COPY.openFormationAriaLabel` for the row's name link (#5922). */
+  openAriaLabel: string;
+  /** `MY_FORMATIONS_COPY.progressAriaLabel` for the row's progress bar (#5922). */
+  progressAriaLabel: string;
 }
 
 /** Data handed to the formation record edit drawer through `UiDrawerService` (#5134). */

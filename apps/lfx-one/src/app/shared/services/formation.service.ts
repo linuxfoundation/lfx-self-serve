@@ -12,6 +12,7 @@ import type {
   FormationSubStage,
   FormationCompaniesResponse,
   FormationPipelineResponse,
+  FormationPipelineSummary,
   FormationsQueueResponse,
   MyFormationWorkResponse,
 } from '@lfx-one/shared/interfaces';
@@ -176,6 +177,11 @@ export class FormationService {
     if (foundationUid) params = params.set('foundation_uid', foundationUid);
     if (search) params = params.set('q', search);
     return this.http.get<FormationPipelineResponse>(FORMATION_PIPELINE_API_PATH, { params });
+  }
+
+  /** One project's expected launch and Formation Lead, by uid; refused (403) for callers outside the formation team and LF staff, 404 for a project the caller may not see. */
+  public getFormationPipelineSummary(projectUid: string): Observable<FormationPipelineSummary> {
+    return this.http.get<FormationPipelineSummary>(`${FORMATION_PIPELINE_API_PATH}/${encodeURIComponent(projectUid)}/summary`);
   }
 
   public getFormationsQueue(subStage?: FormationSubStage, search?: string, foundationUid?: string): Observable<FormationsQueueResponse> {

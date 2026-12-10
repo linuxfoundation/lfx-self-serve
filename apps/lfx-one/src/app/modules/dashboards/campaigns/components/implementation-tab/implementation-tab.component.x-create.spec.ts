@@ -191,6 +191,55 @@ describe('ImplementationTabComponent x create', () => {
     expect(submitted(fixture)['twitterConfig']['geoTargets']).toEqual(sent);
   });
 
+  // The seed, the note and the refusal are table-tested in campaign-twitter-event-goal.utils.spec.ts; these pin the wiring
+  // (#7021). The DOM: the goal picker shows only on `on`, and otherwise the note says why.
+  const events = (name = 'KubeCon EU 2099', slug = 'kubecon-eu-2099'): CampaignBriefOutput =>
+    ({ ...brief(), programType: 'events', eventDetails: { ...brief().eventDetails, name, slug } }) as CampaignBriefOutput;
+
+  async function withConversions(
+    fixture: ComponentFixture<ImplementationTabComponent>,
+    conversions: 'on' | 'no-tag'
+  ): Promise<ComponentFixture<ImplementationTabComponent>> {
+    fixture.componentRef.setInput('twitterWebsiteConversions', conversions);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  it.each(['on', 'no-tag'] as const)('shows the x goal picker or the clicks note when conversions are %s', async (conversions) => {
+    const fixture = await withConversions((await mount(true, { briefData: events() })).fixture, conversions);
+
+    expect(q(fixture, 'implementation-twitter-goal') === null).toBe(conversions !== 'on');
+    expect(q(fixture, 'implementation-twitter-event-clicks-note')?.textContent ?? null).toEqual(
+      conversions === 'on' ? null : expect.stringContaining('no X web event tag is configured')
+    );
+  });
+
+  // The state: the seed sends the goal, survives an events-to-events switch, and an operator pick stands it down and
+  // survives a draft restore.
+  it('seeds, sends and keeps the x goal for an events brief', STATE_ONLY, async () => {
+    const { fixture, latest } = await mount(true, { briefData: events() });
+    await withConversions(fixture, 'on');
+    fill(fixture);
+    expect(submitted(fixture)['twitterConfig']['goal']).toBe('WEBSITE_CONVERSIONS');
+    expect(latest()).toMatchObject({ twitterGoal: 'conversions', twitterEventGoalSeedPending: true });
+
+    // Another events brief on the same tab: the reset goes to clicks, and the seed moves it back.
+    fixture.componentRef.setInput('briefData', events('Open Source Summit', 'oss-na-2099'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(c(fixture)['twitterGoalForm'].controls.goal.value).toBe('conversions');
+
+    c(fixture)['twitterGoalForm'].controls.goal.setValue('clicks');
+    c(fixture)['onTwitterGoalChange']();
+    await fixture.whenStable();
+    expect(latest()).toMatchObject({ twitterGoal: 'clicks', twitterEventGoalSeedPending: false });
+    const restored = await mount(true, { briefData: events('Open Source Summit', 'oss-na-2099'), draft: latest() as CampaignImplementationDraft });
+    await withConversions(restored.fixture, 'on');
+    expect(c(restored.fixture)['twitterGoalForm'].controls.goal.value).toBe('clicks');
+  });
+
   /** A live brief switch (#4624): the budget and tweet typed for one event must not ride into the next. */
   it('drops the typed x budget and tweet text when a different brief is handed over', async () => {
     const { fixture, latest } = await mount(true);

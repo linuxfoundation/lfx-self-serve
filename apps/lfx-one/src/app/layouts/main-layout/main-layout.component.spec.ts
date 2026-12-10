@@ -213,6 +213,23 @@ describe('MainLayoutComponent mobile drawer', () => {
     expect(appService.showMobileSidebar()).toBe(false);
   });
 
+  // A DS modal or drawer (a CDK overlay, e.g. What's New opened from the drawer) takes Escape on <body> and marks it handled.
+  it('leaves the drawer open on an Escape that an overlay above it already handled', async () => {
+    const { fixture, appService } = await createLayout();
+    appService.openMobileSidebar();
+    const handle = (event: Event): void => event.preventDefault();
+    document.body.addEventListener('keydown', handle);
+
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await fixture.whenStable();
+    expect(appService.showMobileSidebar()).toBe(true);
+
+    document.body.removeEventListener('keydown', handle);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await fixture.whenStable();
+    expect(appService.showMobileSidebar()).toBe(false);
+  });
+
   // The iOS half of #4172: the panel's visibility is bound to the state itself, so it can't stay hidden while the state says open.
   it('shows the panel exactly while the state is open, and makes it inert while closed', async () => {
     const { fixture, appService, menuButton, panel } = await createLayout();

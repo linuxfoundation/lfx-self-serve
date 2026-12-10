@@ -19,6 +19,7 @@ import {
   isGoogleSharedNegativeKeywordListResourceName,
 } from '@lfx-one/shared/utils/campaign-google-shared-negative-lists.utils';
 import { normalizeTwitterGeoTargets, twitterGeoTargetsRefusal, twitterTweetTextError } from '@lfx-one/shared/utils/campaign-twitter.utils';
+import { twitterGoalRefusal, twitterWebsiteConversionsForCaller } from '@lfx-one/shared/utils/campaign-twitter-event-goal.utils';
 import { resolveLinkedInTargetingProfileId, roundUsdToCentsLikeGo } from '@lfx-one/shared/utils/campaign-linkedin.utils';
 import { correctLinkedInGeoTargets, linkedInConfigKeyRefusal } from '@lfx-one/shared/utils/campaign-linkedin-config.utils';
 import { linkedInGeoSearchLocations, linkedInGeoSearchQueryRefusal } from '@lfx-one/shared/utils/campaign-linkedin-geo.utils';
@@ -413,6 +414,7 @@ import {
   REDDIT_ADS_MONITOR_ACCOUNT_ID_PATTERN,
   TOGGLEABLE_CAMPAIGN_PLATFORMS,
   TWITTER_ADS_MONITOR_ACCOUNT_ID_PATTERN,
+  TWITTER_GOAL_WEBSITE_CONVERSIONS,
   TWITTER_MAX_BUDGET,
   VALID_CAMPAIGN_BID_TYPES,
   VALID_CAMPAIGN_BUDGET_TYPES,
@@ -436,6 +438,7 @@ import {
   META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE,
   META_CUSTOM_AUDIENCES_RESTRICTED_CODE,
   REDDIT_CUSTOM_AUDIENCES_ACCESS_ERRORS,
+  TWITTER_WEBSITE_CONVERSIONS_ACCESS_ERRORS,
   REDDIT_PIXELS_ACCESS_ERRORS,
   LINKEDIN_MARKETING_OPS_ACCESS_ERRORS,
   LINKEDIN_GEO_SEARCH_BUSY_MESSAGE,
@@ -486,6 +489,8 @@ import {
   canCreateMicrosoftSchedule,
   canSetMicrosoftNegativeKeywords,
   canSetTwitterGeoTargets,
+  canSetTwitterWebsiteConversions,
+  twitterWebEventTag,
   canCreateTwitter,
   canCreateWithAudienceSegments,
   canCreateWithBidding,
@@ -1545,6 +1550,12 @@ export class CampaignController {
       }
       if (redditConfigNamesCustomAudiences(body?.redditConfig)) {
         await this.requireMarketingOpsAccess(req, projectSlug, 'campaign_create', 'the Reddit custom audiences', REDDIT_CUSTOM_AUDIENCES_ACCESS_ERRORS);
+      }
+      // X website conversions (#7021): `buildTwitterConfig` fills the shared X account's web event tag, which
+      // campaign-service accepts only from `global_marketing_ops` on the project (403), so the same check is made here,
+      // before anything is queued, and never passes on a check that failed (503).
+      if (this.twitterConfigAsksForConversions(body)) {
+        await this.requireMarketingOpsAccess(req, projectSlug, 'campaign_create', 'X website conversions', TWITTER_WEBSITE_CONVERSIONS_ACCESS_ERRORS);
       }
 
       // Any top-level or variant LinkedIn key the create route does not check is refused before any LinkedIn
@@ -4173,8 +4184,14 @@ export class CampaignController {
       const metaTargetingDeployed = canSetMetaAudienceTargeting();
       const metaLeadFormsDeployed = canSetMetaLeadForm();
       const redditCustomAudiencesDeployed = canSetRedditCustomAudiences();
+      const twitterConversionsDeployment = canSetTwitterWebsiteConversions();
       const marketingOps =
-        segmentsDeployed || conversionsDeployed || metaTargetingDeployed || metaLeadFormsDeployed || redditCustomAudiencesDeployed
+        segmentsDeployed ||
+        conversionsDeployed ||
+        metaTargetingDeployed ||
+        metaLeadFormsDeployed ||
+        redditCustomAudiencesDeployed ||
+        twitterConversionsDeployment === 'on'
           ? await this.googleMarketingOpsAccess(req, projectSlug, 'list_brief_campaigns', 'Google marketing-ops capabilities')
           : 'denied';
       let googleAudienceSegmentsEnabled: boolean | null = false;
@@ -4215,8 +4232,12 @@ export class CampaignController {
       if (redditCustomAudiencesDeployed) {
         redditCustomAudiencesEnabled = marketingOps === 'unverified' ? null : marketingOps === 'granted';
       }
+      // X website conversions (#7021) on the deployment's answer and, when it is `on`, the same relation, which
+      // campaign-service checks before it accepts the shared X account's web event tag. The tag itself is not sent.
+      const twitterWebsiteConversions = twitterWebsiteConversionsForCaller(twitterConversionsDeployment, marketingOps);
       const result: CampaignListResult = {
         ...listed,
+        twitterWebsiteConversions,
         metaCustomAudiencesEnabled,
         metaLeadFormsEnabled,
         redditCustomAudiencesEnabled,
@@ -8019,6 +8040,8 @@ export class CampaignController {
    * - `geoTargets` (#7015): a non-empty list only while `canSetTwitterGeoTargets` (campaign-service refuses it with
    *   its `TWITTER_CREATE_TARGETING_ENABLED` off), then `twitterGeoTargetsRefusal`, the `NormalizeCreateTargeting`
    *   rules. Whether X offers a location for a code is X's answer at create, before anything is made.
+   * - `goal` / `primaryWebEventTag` (#7021): `twitterGoalRefusal`. The tag is never the request's (the BFF fills it from
+   *   `CAMPAIGN_TWITTER_WEB_EVENT_TAG`), and a goal needs `canSetTwitterWebsiteConversions` to answer `on`.
    *
    * A missing `twitterConfig` with `twitter-ads` selected is NOT refused here: `hasPlatformConfig`
    * already refuses an unconfigured platform by name inside `createCampaigns`.
@@ -8069,7 +8092,14 @@ export class CampaignController {
     }
     const geoRefusal = twitterGeoTargetsRefusal(geoTargets);
     if (geoRefusal !== null) return { field: 'twitterConfig.geoTargets', message: geoRefusal };
-    return null;
+    return twitterGoalRefusal(raw, canSetTwitterWebsiteConversions());
+  }
+
+  /** Whether an X create asks for website conversions (#7021): X selected and a non-blank `twitterConfig.goal`. */
+  private twitterConfigAsksForConversions(body: CampaignCreateRequest): boolean {
+    if (!Array.isArray(body?.platforms) || !body.platforms.includes('twitter-ads')) return false;
+    const goal = (body?.twitterConfig as { goal?: unknown } | undefined)?.goal;
+    return typeof goal === 'string' && goal.trim() !== '';
   }
 
   /** A real `YYYY-MM-DD` date, exactly as written: Go's `validateDate` does not trim, so neither does this. */
@@ -11237,6 +11267,9 @@ export class CampaignController {
     const { budgetAmount, startDate, endDate, tweetText, imageAssetId, geoTargets } = config as Partial<TwitterCampaignCreateRequest>;
     // `twitterConfigRefusal` has refused a list this deployment cannot send or campaign-service would refuse (#7015).
     const countries = Array.isArray(geoTargets) ? normalizeTwitterGeoTargets(geoTargets) : [];
+    // Website conversions (#7021): `twitterConfigRefusal` has refused a request-named tag and a goal this deployment
+    // cannot send, so the tag here is the server's own, filled in only when the request asks for the goal.
+    const webEventTag = this.twitterConfigAsksForConversions(body) ? twitterWebEventTag() : null;
     return {
       budgetAmount,
       startDate,
@@ -11244,6 +11277,7 @@ export class CampaignController {
       tweetText,
       ...(typeof imageAssetId === 'string' && imageAssetId.trim() !== '' ? { imageAssetId: imageAssetId.trim() } : {}),
       ...(countries.length > 0 ? { geoTargets: countries } : {}),
+      ...(webEventTag !== null ? { goal: TWITTER_GOAL_WEBSITE_CONVERSIONS, primaryWebEventTag: webEventTag } : {}),
       ...('bidding' in config ? { bidding: (config as { bidding?: unknown }).bidding } : {}),
     };
   }

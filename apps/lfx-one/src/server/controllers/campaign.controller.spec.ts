@@ -44,6 +44,8 @@ import {
   META_LEAD_FORMS_RESTRICTED_CODE,
   REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
   REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE,
+  CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV,
+  TWITTER_WEBSITE_CONVERSIONS_ACCESS_ERRORS,
 } from '@lfx-one/shared/constants';
 import type { CampaignBriefOutput } from '@lfx-one/shared/interfaces';
 
@@ -14496,6 +14498,44 @@ describe('CampaignController.createCampaign X', () => {
     }
     expect(createCampaigns).not.toHaveBeenCalled();
     expect(refusal()).toMatchObject({ field: 'twitterConfig.geoTargets', message: expect.stringContaining(refused) });
+  });
+
+  // #7021: the rules are table-tested in campaign-twitter-event-goal.utils.spec.ts; this pins the wiring: the tag is the
+  // server's, filled in only for a marketing-ops caller, and never the request's.
+  it.each<[string, string | undefined, Record<string, unknown>, boolean, Record<string, unknown> | null, string | null]>([
+    ['fills the tag from server config', ' O3BK1 ', { goal: 'website_conversions' }, true, { goal: 'WEBSITE_CONVERSIONS', primaryWebEventTag: 'o3bk1' }, null],
+    ['refuses the goal with no tag configured', undefined, { goal: 'WEBSITE_CONVERSIONS' }, true, null, 'no X web event tag is configured'],
+    ['refuses a tag named by the request', 'o3bk1', { goal: 'WEBSITE_CONVERSIONS', primaryWebEventTag: 'zz9' }, true, null, 'set by this deployment'],
+    [
+      'answers 403 for a caller without global_marketing_ops',
+      'o3bk1',
+      { goal: 'WEBSITE_CONVERSIONS' },
+      false,
+      null,
+      TWITTER_WEBSITE_CONVERSIONS_ACCESS_ERRORS.restricted.code,
+    ],
+  ])('%s', async (_label, tag, goalFields, marketingOps, sent, refused) => {
+    isServerFeatureEnabled.mockImplementation(() => true);
+    // Not a `...Once`: a row refused before the check would leave its answer queued for the next row.
+    const check = vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValue(marketingOps);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+    if (tag === undefined) delete process.env[CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV];
+    else process.env[CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV] = tag;
+
+    try {
+      await create({ platforms: ['twitter-ads'], twitterConfig: twitterConfig(goalFields) });
+    } finally {
+      delete process.env[CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV];
+      check.mockResolvedValue(true);
+    }
+
+    if (sent !== null) {
+      expect((createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['twitterConfig']).toMatchObject(sent);
+      return;
+    }
+    expect(createCampaigns).not.toHaveBeenCalled();
+    if (marketingOps) expect(refusal().message).toContain(refused);
+    else expect(vi.mocked(next).mock.calls[0][0]).toMatchObject({ code: refused });
   });
 
   it('projects the declared fields only, so a tweetId or asUserId never reaches campaign-service', async () => {

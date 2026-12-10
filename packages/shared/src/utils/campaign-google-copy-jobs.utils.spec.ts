@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { GOOGLE_DEMAND_GEN_HEADLINE_JOBS, GOOGLE_SEARCH_DESCRIPTION_REASONS, GOOGLE_SEARCH_HEADLINE_JOBS } from '../constants/campaign.constants';
-import { googleDemandGenEventCopyJobsPrompt, googleSearchEventCopyJobsPrompt } from './campaign-google-copy-jobs.utils';
+import { googleDemandGenEventCopyJobsPrompt, googleDescriptionLengthPrompt, googleSearchEventCopyJobsPrompt } from './campaign-google-copy-jobs.utils';
 
 /** The fewest and most headlines a job list asks for, from counts such as "1" and "1-2". */
 function headlineRange(): [number, number] {
@@ -43,5 +43,25 @@ describe('google event copy jobs (#7002)', () => {
     GOOGLE_DEMAND_GEN_HEADLINE_JOBS.forEach((job) => expect(prompt).toContain(job));
     expect(prompt).toContain('Exactly one headline names the event');
     expect(prompt).toContain('five different reasons');
+  });
+});
+
+describe('googleDescriptionLengthPrompt (#7031)', () => {
+  it.each([
+    [90, 80, 12],
+    [60, 50, 7],
+  ])('asks for one sentence under a %i limit: at most %i characters, %i words or fewer', (limit, target, words) => {
+    const prompt = googleDescriptionLengthPrompt(limit);
+    expect(prompt).toContain(`each ≤ ${limit} characters (STRICT)`);
+    expect(prompt).toContain(`ONE complete sentence of at most ${target} characters (${words} words or fewer)`);
+    expect(prompt).toContain(`rewrite any over ${target}`);
+    expect(prompt).not.toContain('one or two');
+    expect(prompt).not.toContain('Performance Max');
+  });
+
+  it('asks outright for one short line for Performance Max when given its width', () => {
+    expect(googleDescriptionLengthPrompt(90, 60)).toContain(
+      'At least ONE description must be ≤ 60 characters (9 words or fewer): Performance Max needs one for its short slot.'
+    );
   });
 });

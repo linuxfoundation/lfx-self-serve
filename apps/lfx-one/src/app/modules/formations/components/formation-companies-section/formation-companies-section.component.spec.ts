@@ -112,6 +112,15 @@ describe('FormationCompaniesSectionComponent (#5477)', () => {
     expect(q('formation-companies-row-a')).not.toBeNull();
   });
 
+  it('returns to the first page when a filter changes', async () => {
+    await render(of(respond(ROWS)));
+    fixture.componentInstance['first'].set(10);
+
+    fixture.componentInstance['filterForm'].patchValue({ search: 'glob' });
+
+    expect(fixture.componentInstance['first']()).toBe(0);
+  });
+
   it('exports only the rows it shows, as names and counts', async () => {
     await render(of(respond(ROWS)));
     fixture.componentInstance['filterForm'].patchValue({ membership: 'member' });

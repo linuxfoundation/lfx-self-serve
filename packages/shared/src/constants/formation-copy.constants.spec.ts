@@ -10,7 +10,10 @@ import {
   FORMATION_NO_CHECKLIST_COPY,
   FORMATION_NO_CHECKLIST_DISENGAGED_COPY,
   FORMATION_POST_FORMATION_SUBTITLES,
+  FORMATION_PIPELINE_PATH,
+  MY_FORMATIONS_PIPELINE_LINK_QUERY_PARAMS,
   getFormationNoChecklistCopy,
+  MY_FORMATIONS_COPY,
 } from './formation.constants';
 import { ProjectStage } from '../enums/project-stage.enum';
 import { FORMATION_INVITE_ROLE_OPTIONS } from './formation-people.constants';
@@ -55,5 +58,35 @@ describe('formation shared copy (#5635)', () => {
     expect(getFormationNoChecklistCopy(ProjectStage.FormationExploratory)).toBe(FORMATION_NO_CHECKLIST_COPY);
     expect(getFormationNoChecklistCopy(null)).toBe(FORMATION_NO_CHECKLIST_COPY);
     expect(FORMATION_NO_CHECKLIST_COPY.subtitle).toBe('Formation items start when the project moves into a formation stage.');
+  });
+});
+
+describe('My Formations copy (#5922)', () => {
+  it('words the callout and link, and points at the LF root Pipeline', () => {
+    expect(MY_FORMATIONS_COPY.pipelineCallout).toBe('Track every project in formation on the Pipeline.');
+    expect(MY_FORMATIONS_COPY.pipelineLink).toBe('Open the Pipeline');
+    expect(FORMATION_PIPELINE_PATH).toBe('/foundation/formations');
+    expect(MY_FORMATIONS_PIPELINE_LINK_QUERY_PARAMS).toEqual({ project: 'tlf' });
+  });
+
+  it('uses the neutral header and empty-state wording from the issue', () => {
+    expect(MY_FORMATIONS_COPY.description).toBe(
+      "Formations you're invited to, and any with formation items assigned to you, across all foundations and projects."
+    );
+    expect(MY_FORMATIONS_COPY.emptySubtitle).toBe("Formations you're invited to, or with formation items assigned to you, will appear here.");
+  });
+
+  it('has no "checklist" wording in any My Formations string', () => {
+    const strings = [
+      MY_FORMATIONS_COPY.description,
+      MY_FORMATIONS_COPY.emptySubtitle,
+      MY_FORMATIONS_COPY.pipelineCallout,
+      MY_FORMATIONS_COPY.pipelineLink,
+      MY_FORMATIONS_COPY.openFormationAriaLabel('Acme'),
+      MY_FORMATIONS_COPY.progressAriaLabel('Acme', 1, 2),
+    ];
+    for (const text of strings) {
+      expect(text).not.toMatch(/checklist/i);
+    }
   });
 });
