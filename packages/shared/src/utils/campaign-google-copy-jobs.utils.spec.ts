@@ -50,11 +50,18 @@ describe('googleDescriptionLengthPrompt (#7031)', () => {
   it.each([
     [90, 80, 12],
     [60, 50, 7],
-  ])('asks for one sentence under a %i limit: at most %i characters, about %i words', (limit, target, words) => {
+  ])('asks for one sentence under a %i limit: at most %i characters, %i words or fewer', (limit, target, words) => {
     const prompt = googleDescriptionLengthPrompt(limit);
     expect(prompt).toContain(`each ≤ ${limit} characters (STRICT)`);
-    expect(prompt).toContain(`ONE complete sentence of at most ${target} characters (about ${words} words)`);
+    expect(prompt).toContain(`ONE complete sentence of at most ${target} characters (${words} words or fewer)`);
     expect(prompt).toContain(`rewrite any over ${target}`);
     expect(prompt).not.toContain('one or two');
+    expect(prompt).not.toContain('Performance Max');
+  });
+
+  it('asks outright for one short line for Performance Max when given its width', () => {
+    expect(googleDescriptionLengthPrompt(90, 60)).toContain(
+      'At least ONE description must be ≤ 60 characters (9 words or fewer): Performance Max needs one for its short slot.'
+    );
   });
 });

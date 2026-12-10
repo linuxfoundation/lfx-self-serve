@@ -1228,7 +1228,7 @@ describe('CampaignProxyService Google extensions', () => {
       .find((body) => body.includes('PLATFORM SPECIFICATIONS'));
     expect(copyCall).toContain('Keys: \\"google_search\\".');
     expect(copyCall).not.toContain('GOOGLE DEMAND GEN');
-    expect(copyCall).toContain(googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.searchDescription));
+    expect(copyCall).toContain(googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.searchDescription, GENERATED_GOOGLE_COPY_WIDTHS.shortDescription));
     expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'] } });
   });
 
