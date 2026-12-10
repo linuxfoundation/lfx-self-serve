@@ -218,6 +218,37 @@ describe('ImplementationTabComponent microsoft flight dates', () => {
 
     expect(request['microsoftConfig']['negativeKeywords']).toEqual(sent);
   });
+
+  it('restores only a Microsoft match type from a draft, and holds Create on a refused line', STATE_ONLY, async () => {
+    const open = async (draft: CampaignImplementationDraft | null): Promise<ComponentFixture<ImplementationTabComponent>> => {
+      const f = TestBed.createComponent(tabComponentUnderTest());
+      if (draft) f.componentRef.setInput('draft', draft);
+      f.componentRef.setInput('microsoftScheduleEnabled', false);
+      f.componentRef.setInput('microsoftNegativeKeywordsEnabled', true);
+      f.componentRef.setInput('briefData', brief());
+      f.detectChanges();
+      await f.whenStable();
+      return f;
+    };
+    // A real draft from an edit, then saved with a match type Microsoft does not take.
+    const first = await open(null);
+    let saved: CampaignImplementationDraft | null = null;
+    first.componentInstance.draftChange.subscribe((d: CampaignImplementationDraft) => (saved = d));
+    component(first)['onMicrosoftNegativeKeywordsTextChange']('free tickets');
+    expect(saved).not.toBeNull();
+    const f = await open({ ...(saved as unknown as CampaignImplementationDraft), microsoftNegativeKeywordMatchType: 'Broad' });
+    const c = component(f);
+    expect(c['microsoftNegativeKeywordsText']()).toBe('free tickets');
+    expect(c['microsoftNegativeKeywordMatchType']()).toBe('Exact');
+
+    c['selectedPlatforms'].set(['microsoft-ads']);
+    c['campaignForm'].controls['eventName'].setValue('KubeCon EU 2026');
+    c['campaignForm'].controls['registrationUrl'].setValue('https://example.com/kubecon');
+    c['addMicrosoftKeyword']('service mesh');
+    c['onMicrosoftNegativeKeywordsTextChange']('free tickets!');
+
+    expect(c['createBlockedReason']()).toBe('Microsoft Ads: fix the negative keywords.');
+  });
 });
 
 /**

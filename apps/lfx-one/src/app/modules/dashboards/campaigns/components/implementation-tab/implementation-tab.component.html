@@ -5844,25 +5844,21 @@
             refusal the BFF answers the create with, and Create waits on it.
           -->
           @if (microsoftNegativeKeywordsAvailable()) {
-            <fieldset
-              class="mb-4 flex flex-col gap-2"
-              [attr.aria-describedby]="
-                microsoftNegativeKeywordsError() === null ? 'microsoft-negatives-hint' : 'microsoft-negatives-hint microsoft-negatives-error'
-              "
-              data-testid="implementation-microsoft-negatives">
+            <fieldset class="mb-4 flex flex-col gap-2" aria-describedby="microsoft-negatives-hint" data-testid="implementation-microsoft-negatives">
               <legend class="mb-1 text-xs font-medium text-gray-700">
                 Negative keywords ({{ microsoftNegativeKeywords().length }}/{{ microsoftNegativeRules.maxKeywords }})
               </legend>
               <p id="microsoft-negatives-hint" class="text-xs text-gray-500">
                 Searches the campaign never pays for, added when it is created. One per line, up to {{ microsoftNegativeRules.maxTextLength }} characters, using
-                letters, digits, spaces and & ' - . Filled in from the brief's suggestions, leaving out years, "conference" and words of the event's name; leave
-                it empty to add none.
+                letters, digits, spaces and & ' - . Filled in from the brief's suggestions; for an event, years, "conference" and words of the event's name are
+                left out. Leave it empty to add none.
               </p>
               <div class="flex flex-wrap items-start gap-2">
                 <lfx-ui-textarea
                   class="min-w-0 flex-1"
                   label="Keywords"
                   [value]="microsoftNegativeKeywordsText()"
+                  [error]="microsoftNegativeKeywordsError() ?? ''"
                   (valueChange)="onMicrosoftNegativeKeywordsTextChange($event)"
                   data-testid="implementation-microsoft-negatives-text" />
                 <lfx-ui-select
@@ -5877,9 +5873,6 @@
                   }
                 </lfx-ui-select>
               </div>
-              @if (microsoftNegativeKeywordsError(); as message) {
-                <p id="microsoft-negatives-error" class="text-xs text-red-600" data-testid="implementation-microsoft-negatives-error">{{ message }}</p>
-              }
             </fieldset>
           }
 
