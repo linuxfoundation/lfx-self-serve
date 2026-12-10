@@ -195,6 +195,11 @@ export function normalizeTwitterGeoTargets(codes: readonly unknown[] | null | un
   return [...kept];
 }
 
+/** Why one typed X location is not a code campaign-service takes (#7015), or `null`: two letters once trimmed. */
+export function twitterGeoCodeError(code: string): string | null {
+  return TWITTER_COUNTRY_CODE_PATTERN.test(code.trim().toUpperCase()) ? null : 'Enter a two-letter country code, such as US.';
+}
+
 /**
  * Why campaign-service would refuse `twitterConfig.geoTargets` (#7015), or `null`: its `NormalizeCreateTargeting`
  * rules, so a bad list is the request's 400 rather than a failed job. Absent or `null` asks for nothing. Otherwise a

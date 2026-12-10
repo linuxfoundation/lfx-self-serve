@@ -161,10 +161,17 @@ describe('ImplementationTabComponent x create', () => {
 
     if (enabled) {
       (q(fixture, 'implementation-twitter-geo-remove-US') as HTMLButtonElement).click();
+      // A code X's client would refuse is kept in the box with an error, not silently cleared.
+      c(fixture)['twitterGeoAddForm'].controls.code.setValue('USA');
+      c(fixture)['onTwitterGeoTargetAdd']();
+      fixture.detectChanges();
+      expect(q(fixture, 'implementation-twitter-geo-add-error')?.textContent).toContain('two-letter');
+      expect(c(fixture)['twitterGeoAddForm'].controls.code.value).toBe('USA');
       c(fixture)['twitterGeoAddForm'].controls.code.setValue(' ca ');
       (q(fixture, 'implementation-twitter-geo-add')?.querySelector('input') as HTMLInputElement).dispatchEvent(new Event('change', { bubbles: true }));
       fixture.detectChanges();
       expect(latest()?.twitterGeoTargets).toEqual(['CA']);
+      expect(q(fixture, 'implementation-twitter-geo-add-error')).toBeNull();
       const restored = await mount(true, { draft: { ...(latest() as CampaignImplementationDraft), twitterGeoTargets: [] } });
       expect(c(restored.fixture)['twitterGeoTargets']()).toEqual([]);
     }

@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { TWITTER_MAX_GEO_TARGETS, TWITTER_MAX_TWEET_WEIGHTED_CHARS, TWITTER_TCO_URL_WEIGHT } from '../constants/campaign.constants';
 import {
   normalizeTwitterGeoTargets,
+  twitterGeoCodeError,
   twitterComposedTweetLength,
   twitterGeoTargetsRefusal,
   twitterStartDateTooSoon,
@@ -116,6 +117,15 @@ describe('X locations (#7015)', () => {
     ['none for null', null, []],
   ])('normalizes %s', (_label, codes, expected) => {
     expect(normalizeTwitterGeoTargets(codes as unknown[] | null)).toEqual(expected);
+  });
+
+  it.each<[string, string, boolean]>([
+    ['a padded lowercase code', ' ca ', true],
+    ['an alpha-3 code', 'USA', false],
+    ['a country name', 'Canada', false],
+    ['a digit', 'U1', false],
+  ])('takes a typed %s: %s', (_label, code, ok) => {
+    expect(twitterGeoCodeError(code) === null).toBe(ok);
   });
 
   it.each<[string, unknown, string | null]>([

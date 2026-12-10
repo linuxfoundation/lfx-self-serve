@@ -833,6 +833,7 @@ import {
   twitterStartDateTooSoon,
   twitterTweetTextError,
   normalizeTwitterGeoTargets,
+  twitterGeoCodeError,
   googleChannelBudgetSplit,
   googleCampaignConventionName,
   googleSharedNegativeKeywordListsPayload,
@@ -2965,6 +2966,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly twitterMaxGeoTargets = TWITTER_MAX_GEO_TARGETS;
   /** The X location add box, as a form for `lfx-input-text` (frontend-checklist 14.1); never drafted or sent itself. */
   protected readonly twitterGeoAddForm = this.fb.nonNullable.group({ code: '' });
+  /** Why the typed X location was not added (`twitterGeoCodeError`), or `null`; the typed text is kept for correcting. */
+  protected readonly twitterGeoAddError = signal<string | null>(null);
   /** The picker is offered only for a saved brief that is not mid-save, since an upload belongs to one brief. */
   protected readonly twitterImagePickerDisabled = computed(() => !this.briefPersistence().briefId || this.briefPersistence().status === 'saving');
   protected readonly twitterMaxTweetChars = TWITTER_MAX_TWEET_WEIGHTED_CHARS;
@@ -8623,10 +8626,15 @@ export class ImplementationTabComponent implements OnInit {
   /** Add a typed X country (#7015), shaped as campaign-service takes it; whether X targets it is X's answer at create. */
   protected onTwitterGeoTargetAdd(): void {
     const control = this.twitterGeoAddForm.controls.code;
-    if (control.value.trim() !== '' && this.twitterGeoTargets().length < TWITTER_MAX_GEO_TARGETS) {
-      this.twitterGeoTargets.update((targets) => normalizeTwitterGeoTargets([...targets, control.value]));
-      this.emitDraft();
+    if (control.value.trim() === '') {
+      this.twitterGeoAddError.set(null);
+      return;
     }
+    const error = twitterGeoCodeError(control.value);
+    this.twitterGeoAddError.set(error);
+    if (error !== null || this.twitterGeoTargets().length >= TWITTER_MAX_GEO_TARGETS) return;
+    this.twitterGeoTargets.update((targets) => normalizeTwitterGeoTargets([...targets, control.value]));
+    this.emitDraft();
     control.setValue('');
   }
 
@@ -10339,6 +10347,8 @@ export class ImplementationTabComponent implements OnInit {
    * the LinkedIn upload's terms. Shared by the full-draft restore and the same-event carry.
    */
   private applyTwitterDraft(draft: CampaignTwitterDraft): void {
+    // The locations (#7015) whenever present: an empty list is a clear the operator made, kept over the brief's seed.
+    if (draft.twitterGeoTargets !== undefined) this.twitterGeoTargets.set([...draft.twitterGeoTargets]);
     if (draft.twitterBudget !== undefined) this.campaignForm.controls.twitterBudget.setValue(draft.twitterBudget);
     if (draft.twitterTweetText !== undefined) this.campaignForm.controls.twitterTweetText.setValue(draft.twitterTweetText);
     if (draft.twitterImageAssetId !== undefined) {
@@ -11617,8 +11627,6 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.microsoftGeoTargets !== undefined) {
       this.microsoftGeoTargets.set([...draft.microsoftGeoTargets]);
     }
-    // X's locations (#7015) on the same rule: an empty list is a clear the operator made, kept over the seed.
-    if (draft.twitterGeoTargets !== undefined) this.twitterGeoTargets.set([...draft.twitterGeoTargets]);
     if (draft.microsoftKeywords !== undefined) {
       this.microsoftKeywords.set(draft.microsoftKeywords.map((k) => ({ ...k })));
     }

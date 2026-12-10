@@ -9816,6 +9816,8 @@ export class CampaignsComponent {
       twitterImageUploadPendingBriefId: previous.twitterImageUploadPendingBriefId,
       twitterImageUploadFailedMessage: previous.twitterImageUploadFailedMessage,
       twitterImageUploadFailedBriefId: previous.twitterImageUploadFailedBriefId,
+      // The X locations as edited (#7015), an empty list included: the brief would otherwise re-seed over them.
+      ...(previous.twitterGeoTargets === undefined ? {} : { twitterGeoTargets: [...previous.twitterGeoTargets] }),
     };
   }
 }

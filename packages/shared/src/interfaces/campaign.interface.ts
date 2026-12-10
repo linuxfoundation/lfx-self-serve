@@ -10982,6 +10982,7 @@ export type CampaignTwitterDraft = Pick<
   | 'twitterImageUploadPendingBriefId'
   | 'twitterImageUploadFailedMessage'
   | 'twitterImageUploadFailedBriefId'
+  | 'twitterGeoTargets'
 >;
 
 /** The X section's read of which ad account an X create uses (LFXV2-3319). */

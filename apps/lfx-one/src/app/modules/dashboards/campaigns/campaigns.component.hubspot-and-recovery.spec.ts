@@ -3901,6 +3901,23 @@ describe('CampaignsComponent — bidding capability recovery (#3299)', () => {
     expect(tab()['twitterImageAssetBriefId']()).toBe('brief-1');
   });
 
+  /** The X locations as edited survive a refine (#7015), an emptied list included, rather than the brief re-seeding them. */
+  it('keeps the edited X locations, even an empty list, across a same-event proceed', { timeout: 15_000 }, async () => {
+    listBriefCampaigns.mockReturnValue(capability(false, false, false, false, false, true));
+    const roundTrip = async (codes: string[]): Promise<string[]> => {
+      tab()['twitterGeoTargets'].set(codes);
+      tab()['emitDraft']();
+      await leaveForPlanning();
+      page().onProceedToImplementation({ ...withTwitter } as CampaignBriefOutput);
+      await settle();
+      return tab()['twitterGeoTargets']();
+    };
+
+    await proceedAndTypeX();
+    expect(await roundTrip(['DE', 'FR'])).toEqual(['DE', 'FR']);
+    expect(await roundTrip([])).toEqual([]);
+  });
+
   /** A different event's X fields and image must not follow it onto the next one. */
   it('drops the typed X fields and image when the next proceed is for another event', { timeout: 15_000 }, async () => {
     listBriefCampaigns.mockReturnValue(capability(false, false, false, false, false, true));
