@@ -742,6 +742,7 @@ import {
   metaFrequencyCapRefusal,
   metaBasicsRefusal,
   metaBriefSeed,
+  microsoftBriefGeoSeed,
   googleBriefBiddingSeed,
   googleBriefChannelSeed,
   googleBriefGeoSeed,
@@ -12390,15 +12391,27 @@ export class ImplementationTabComponent implements OnInit {
         // returns null for — and exists only to satisfy the type without a cast.
         .map((k) => ({ text: k.term.trim(), matchType: canonicalMicrosoftMatchType(k.matchType) ?? 'Phrase' }))
     );
-    // Geo chips are left EMPTY here rather than seeded from the country code.
+    // Geo chips from the countries another selected platform suggests (#7004): Google's first, held to the venue
+    // region and to the codes Microsoft targets (`microsoftBriefGeoSeed`). None, as on a Microsoft-only brief, leaves
+    // them empty and `microsoftEffectiveGeoTargets` falls back to the event country ("defaults to XX").
     //
-    // `countryCodeValue` must not be read in this method: it is a `toSignal` over
-    // `campaignForm.valueChanges`, and when this seed ran tracked, reading it made the seed's own
-    // `patchValue` re-enter the effect continuously — the spec suite hung before running a single test.
-    //
-    // Nothing is lost by leaving it empty: `microsoftEffectiveGeoTargets` already falls back to
-    // the country code, so the request still carries a target, and the template renders that
-    // fallback explicitly ("defaults to XX") rather than leaving it invisible.
+    // The host is the brief's own `countryCode`, never `countryCodeValue`: that is a `toSignal` over
+    // `campaignForm.valueChanges`, and when this seed ran tracked, reading it made the seed's own `patchValue` re-enter
+    // the effect continuously — the spec suite hung before running a single test. This method runs inside the
+    // constructor effect's `untracked()`. `applyDraft` runs after it, so a draft's list, even an empty one saved before
+    // this seed existed, still wins.
+    this.microsoftGeoTargets.set(
+      microsoftBriefGeoSeed(
+        {
+          'google-ads': googleBriefTargetingBlock(brief.structuredCopy)?.['recommended_geos'],
+          'meta-ads': metaSeed?.geoTargets,
+          'reddit-ads': redditSeed?.geoTargets,
+          'linkedin-ads': linkedInSeed?.geoTargets.map((target) => target.label),
+        },
+        seededPlatforms,
+        details.countryCode
+      )
+    );
     this.briefHsToken.set(brief.hsUtm);
   }
 

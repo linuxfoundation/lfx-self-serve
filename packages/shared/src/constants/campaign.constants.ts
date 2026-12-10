@@ -1718,6 +1718,38 @@ export const MICROSOFT_MAX_KEYWORD_TEXT_LENGTH = 100;
 export const MICROSOFT_MAX_GEO_TARGETS = 30;
 
 /**
+ * The {@link COUNTRIES} codes Microsoft cannot target (#7004): those missing from the "Country Codes" table campaign-service
+ * resolves against (`isoCountryNames`, `internal/platform/microsoft/geo_countries.go`, cs main `a54258ccf`). A create
+ * carrying one fails before anything is made, so the brief's seed leaves them out. Hand-typed chips are not filtered,
+ * for the reason given on `microsoftEffectiveGeoTargets`.
+ */
+export const MICROSOFT_UNTARGETABLE_COUNTRY_CODES: ReadonlySet<string> = new Set([
+  'AX',
+  'BL',
+  'BQ',
+  'BV',
+  'CU',
+  'CW',
+  'EH',
+  'GG',
+  'GS',
+  'HM',
+  'IM',
+  'IO',
+  'IR',
+  'JE',
+  'KP',
+  'MF',
+  'SD',
+  'SJ',
+  'SS',
+  'SX',
+  'SY',
+  'TF',
+  'UM',
+]);
+
+/**
  * Maximum keyword rows one bulk pause/remove request may carry.
  *
  * This bounds SERVER FAN-OUT, not a platform limit. Each distinct campaign in the body costs a

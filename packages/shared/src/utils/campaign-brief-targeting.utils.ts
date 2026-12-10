@@ -11,9 +11,11 @@ import {
   BRIEF_GEO_NAME_ALIASES,
   BRIEF_GEO_REGION,
   LINKEDIN_GEO_RESOLVE_MAP,
+  MICROSOFT_MAX_GEO_TARGETS,
+  MICROSOFT_UNTARGETABLE_COUNTRY_CODES,
 } from '../constants/campaign.constants';
 import { COUNTRIES, getCountryByCode } from '../constants/countries.constants';
-import type { GoogleBriefAudience, GoogleBriefAudienceApproach, GoogleBriefTargeting } from '../interfaces/campaign.interface';
+import type { CampaignPlatform, GoogleBriefAudience, GoogleBriefAudienceApproach, GoogleBriefTargeting } from '../interfaces/campaign.interface';
 import { fitAdCopyToWidth } from './campaign-ad-copy.utils';
 import { googleBriefGeoSeed } from './campaign-google-brief-seed.utils';
 
@@ -163,6 +165,35 @@ export function briefVenueRegionGeoNames(names: readonly unknown[], hostCountry?
     }
   }
   return [...briefVenueRegionCodes([...spelling.keys()], host).map((code) => spelling.get(code) ?? linkedInCountryName(code)), ...unplaced];
+}
+
+/** Whose suggested countries Microsoft borrows, in order (#7004): Google's first, then the other platforms a brief can plan. */
+const MICROSOFT_GEO_SEED_SOURCES: readonly CampaignPlatform[] = ['google-ads', 'meta-ads', 'reddit-ads', 'linkedin-ads'];
+
+/**
+ * The countries a brief seeds Microsoft's locations with (#7004, Google Ads reviewer B4). A brief has no Microsoft
+ * `recommended_geos` (Microsoft gets no generated copy), so Microsoft borrows the first selected platform's suggestion,
+ * Google's before Meta's, Reddit's and LinkedIn's. Each entry is an ISO code or a country name (LinkedIn's); anything
+ * that is not a country is dropped. The list is held to the venue region ({@link briefVenueRegionCodes}: host first,
+ * India and China only when the event is there), stripped of codes Microsoft cannot target
+ * ({@link MICROSOFT_UNTARGETABLE_COUNTRY_CODES}) and capped at {@link MICROSOFT_MAX_GEO_TARGETS}. Empty when no selected
+ * platform suggests a country, so a Microsoft-only brief keeps the event-country fallback.
+ */
+export function microsoftBriefGeoSeed(
+  suggested: Readonly<Partial<Record<CampaignPlatform, unknown>>>,
+  selectedPlatforms: readonly string[],
+  hostCountry?: string | null
+): string[] {
+  for (const platform of MICROSOFT_GEO_SEED_SOURCES) {
+    if (!selectedPlatforms.includes(platform)) continue;
+    const list = suggested[platform];
+    const codes = (Array.isArray(list) ? list : []).map((entry) => (typeof entry === 'string' ? countryCodeForName(entry) : '')).filter((code) => code !== '');
+    if (codes.length === 0) continue;
+    return briefVenueRegionCodes(codes, hostCountry)
+      .filter((code) => !MICROSOFT_UNTARGETABLE_COUNTRY_CODES.has(code))
+      .slice(0, MICROSOFT_MAX_GEO_TARGETS);
+  }
+  return [];
 }
 
 /**
