@@ -627,6 +627,16 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_MICROSOFT_SCHEDULE:
     value:
 
+  # Sends the Implement tab's reviewed Microsoft negative keywords at create, as
+  # microsoftConfig.negativeKeywords (#7011). A CAPABILITY flag that mirrors campaign-service's own
+  # MICROSOFT_CREATE_NEGATIVE_KEYWORDS_ENABLED: campaign-service refuses the list while its flag is
+  # off, so set both together, in the same environments. Needs the create pipeline (CREATE, BRIEFS,
+  # JOBS) on. Off (the default), the Microsoft section shows no negatives editor and the create route
+  # refuses a request carrying the list. Turning it off strands nothing. Same accepted values as the
+  # flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_MICROSOFT_NEGATIVE_KEYWORDS:
+    value:
+
   # "Create another campaign" on a platform that already has one for the event (#4983): a
   # comma-separated list of platform ids, NOT a boolean. Empty (the default) is off. Each platform is
   # added only after the campaign-service release that supports a second, labelled campaign on it is

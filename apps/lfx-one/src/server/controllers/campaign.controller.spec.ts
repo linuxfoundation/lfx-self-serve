@@ -14669,6 +14669,53 @@ describe('CampaignController.createCampaign Microsoft uploaded image', () => {
 });
 
 /**
+ * `microsoftConfig.negativeKeywords` (#7011): forwarded, normalised, only when the cutover AND the Microsoft
+ * negative-keywords flag are on; refused, not dropped, otherwise, and held to campaign-service's rules. The rules are
+ * table-tested in campaign-create-negative-keywords.utils.spec.ts; this pins the wiring.
+ */
+describe('CampaignController.createCampaign Microsoft negative keywords', () => {
+  const microsoftConfig = (negativeKeywords: unknown): Record<string, unknown> => ({
+    eventName: 'KubeCon',
+    eventSlug: 'kubecon',
+    registrationUrl: 'https://example.com',
+    budgetUsd: 300,
+    geoTargets: ['US'],
+    keywords: [{ text: 'kubernetes', matchType: 'Exact' }],
+    negativeKeywords,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['the flag is on', true, [{ text: ' free   tickets ', matchType: 'Phrase' }], null],
+    ['the flag is off', false, [{ text: 'free tickets', matchType: 'Phrase' }], 'not enabled on this deployment'],
+    ['a negative is Broad', true, [{ text: 'free tickets', matchType: 'Broad' }], 'Use Exact or Phrase.'],
+  ])('when %s', async (_label, enabled, negativeKeywords, refused) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMicrosoftNegativeKeywords || enabled);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+    const next = vi.fn();
+
+    await new CampaignController().createCampaign(
+      buildReq({ platforms: ['microsoft-ads'], microsoftConfig: microsoftConfig(negativeKeywords) }, { project: 'tlf', brief_id: 'b-1' }),
+      buildRes(),
+      next
+    );
+
+    if (refused === null) {
+      const envelope = createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>;
+      expect(envelope['microsoftConfig']['negativeKeywords']).toEqual([{ text: 'free tickets', matchType: 'Phrase' }]);
+      expect(next).not.toHaveBeenCalled();
+      return;
+    }
+    expect(createCampaigns).not.toHaveBeenCalled();
+    const error = next.mock.calls[0][0] as ServiceValidationError;
+    expect(error.toResponse()['errors'][0]).toMatchObject({ field: 'microsoftConfig.negativeKeywords', message: expect.stringContaining(refused) });
+  });
+});
+
+/**
  * The Survey & Report surface's BFF edges: its brief lookup, its refine refusal, its URL check
  * (shape only, since nothing is fetched) and the send-workflow proxy.
  */

@@ -4604,6 +4604,21 @@ export const CAMPAIGN_NEGATIVE_KEYWORD_MATCH_TYPE_OPTIONS: readonly CampaignNega
   { value: 'Phrase', label: 'Phrase' },
 ] as const;
 
+/** Words of an event name too common to say a negative names the event ("open", "the"). Lower case; read by `eventSafeNegativeKeywords`. */
+export const EVENT_NAME_COMMON_WORDS: ReadonlySet<string> = new Set([
+  'and',
+  'for',
+  'the',
+  'open',
+  'source',
+  'day',
+  'days',
+  'north',
+  'america',
+  'europe',
+  'asia',
+]);
+
 /**
  * What the negative-keyword editor offers and sends per platform, from campaign-service's
  * `add-negative-keywords` contract:

@@ -64,6 +64,7 @@ import {
   googleDisplayDemographicsRefusal,
   googleObservedDemographicsRefusal,
 } from '@lfx-one/shared/utils/campaign-google-demographics.utils';
+import { campaignCreateNegativeKeywordsRefusal } from '@lfx-one/shared/utils/campaign-create-negative-keywords.utils';
 import {
   googleAdditionalSearchAdsRefusal,
   googleCreateNegativeKeywordsRefusal,
@@ -482,6 +483,7 @@ import {
   CampaignServiceClient,
   canCreateMetaInstagramDsa,
   canCreateMicrosoftSchedule,
+  canSetMicrosoftNegativeKeywords,
   canCreateTwitter,
   canCreateWithAudienceSegments,
   canCreateWithBidding,
@@ -1489,6 +1491,20 @@ export class CampaignController {
       if (this.unservedMicrosoftAssetField(body)) {
         next(
           ServiceValidationError.forField('microsoftConfig.imageAssetId', 'uploaded Microsoft images are not enabled on this deployment; remove the image', {
+            operation: 'campaign_create',
+            service: 'campaign_controller',
+          })
+        );
+        return;
+      }
+
+      // Microsoft's create-time negatives (#7011), refused rather than dropped while this deployment cannot send them,
+      // and held to campaign-service's rules (`microsoft.ValidateNegativeKeywords`) so a bad list is this request's 400
+      // rather than a failed job.
+      const microsoftNegativesRefusal = this.microsoftNegativeKeywordsRefusal(body);
+      if (microsoftNegativesRefusal !== null) {
+        next(
+          ServiceValidationError.forField('microsoftConfig.negativeKeywords', microsoftNegativesRefusal, {
             operation: 'campaign_create',
             service: 'campaign_controller',
           })
@@ -7917,6 +7933,22 @@ export class CampaignController {
   }
 
   /**
+   * Why `microsoftConfig.negativeKeywords` cannot be sent (#7011), or `null`. An absent, `null` or empty list asks for
+   * nothing. Otherwise refused while `canSetMicrosoftNegativeKeywords` is off (campaign-service would refuse it with
+   * its own flag off, and the legacy creator never reads it), then judged by `campaignCreateNegativeKeywordsRefusal`.
+   */
+  private microsoftNegativeKeywordsRefusal(body: CampaignCreateRequest): string | null {
+    const config: unknown = body?.microsoftConfig;
+    if (config === null || typeof config !== 'object') return null;
+    const negatives: unknown = (config as Record<string, unknown>)['negativeKeywords'];
+    if (negatives === undefined || negatives === null || (Array.isArray(negatives) && negatives.length === 0)) return null;
+    if (!canSetMicrosoftNegativeKeywords()) {
+      return 'Microsoft negative keywords at create are not enabled on this deployment; clear them, or add them from Optimize once the campaign is live';
+    }
+    return campaignCreateNegativeKeywordsRefusal(negatives, 'microsoft-ads');
+  }
+
+  /**
    * The first lane config carrying `bidding` while this deployment cannot honour it (see `createCampaign`), or `null`.
    * Reddit's is `redditCreateConfigRefusal`'s, judged only when the create selects Reddit.
    */
@@ -11070,7 +11102,9 @@ export class CampaignController {
     // `startDate` / `endDate` travel in `rest`, untouched as Meta's are. They reach this point only
     // when the deployment can honour them: `createCampaign` refuses either key first otherwise
     // (`unservedMicrosoftScheduleField`), rather than dropping a flight the operator set.
-    const { budgetUsd, cpcBid, timeZone, keywords, geoTargets, ...rest } = body.microsoftConfig as MicrosoftCampaignCreateRequest;
+    // `negativeKeywords` is named so it is normalised rather than passed through: `createCampaign` has already refused
+    // a list this deployment cannot send or campaign-service would refuse (`microsoftNegativeKeywordsRefusal`).
+    const { budgetUsd, cpcBid, timeZone, keywords, geoTargets, negativeKeywords, ...rest } = body.microsoftConfig as MicrosoftCampaignCreateRequest;
 
     // Finite AND positive. `Number.isFinite` rejects NaN and both infinities; the client applies
     // the same test during dispatch, so failing here reports it as a refusal instead of a job
@@ -11146,7 +11180,21 @@ export class CampaignController {
       geoTargets: cleanGeoTargets,
       ...(Number.isFinite(cpcBid) && (cpcBid as number) >= MICROSOFT_MIN_CPC_BID && (cpcBid as number) <= MICROSOFT_MAX_CPC_BID ? { cpcBid } : {}),
       ...(typeof timeZone === 'string' && timeZone.trim() ? { timeZone: timeZone.trim() } : {}),
+      ...this.microsoftCreateNegativeKeywords(negativeKeywords),
     };
+  }
+
+  /**
+   * The create-time Microsoft negatives as campaign-service takes them (`microsoftKeywordConfig`), each text with its
+   * whitespace collapsed and trimmed as `parseNegativeKeywordInput` normalises it, or `{}` when there are none.
+   */
+  private microsoftCreateNegativeKeywords(list: unknown): Record<string, unknown> {
+    if (!Array.isArray(list)) return {};
+    const negativeKeywords = list
+      .filter((kw) => typeof kw?.text === 'string' && typeof kw?.matchType === 'string')
+      .map((kw) => ({ text: (kw.text as string).replace(/\s+/g, ' ').trim(), matchType: kw.matchType as string }))
+      .filter((kw) => kw.text !== '');
+    return negativeKeywords.length > 0 ? { negativeKeywords } : {};
   }
 
   /**

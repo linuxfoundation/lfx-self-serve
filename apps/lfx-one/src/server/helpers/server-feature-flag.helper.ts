@@ -232,6 +232,18 @@ export enum ServerFeatureFlag {
   CampaignServiceMicrosoftSchedule = 'LFX_CUTOVER_CAMPAIGN_SERVICE_MICROSOFT_SCHEDULE',
 
   /**
+   * Sends the Implement tab's Microsoft negative keywords at create, as `microsoftConfig.negativeKeywords` (#7011).
+   *
+   * A CAPABILITY flag that mirrors campaign-service's own `MICROSOFT_CREATE_NEGATIVE_KEYWORDS_ENABLED`: campaign-service
+   * refuses a create carrying the list while its flag is off, so the two are set together, in the same environments.
+   * Only meaningful while the create cutover is on (`cutoverOwnsCreate`): the legacy creator never reads the list, so
+   * the capability the client sees (`CampaignListResult.microsoftNegativeKeywordsEnabled`) needs both. With it off the
+   * Microsoft section shows no negatives editor and the create route refuses a request carrying the list. Turning it
+   * back off strands nothing: campaigns already created keep their negatives. OFF by default.
+   */
+  CampaignServiceMicrosoftNegativeKeywords = 'LFX_CUTOVER_CAMPAIGN_SERVICE_MICROSOFT_NEGATIVE_KEYWORDS',
+
+  /**
    * Offers X (`twitter-ads`) in the create flow: the Plan picker lets it be chosen and the
    * Implement tab builds a `twitterConfig` (budget, flight dates, an authored promoted-only tweet,
    * an optional tweet image and, with `CampaignServiceBidding`, a bidding choice).

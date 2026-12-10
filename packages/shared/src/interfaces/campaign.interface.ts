@@ -2089,6 +2089,9 @@ export interface CampaignImplementationDraft {
   microsoftBudgetUsd?: number;
   microsoftGeoTargets?: string[];
   microsoftKeywords?: MicrosoftKeyword[];
+  /** The Microsoft create-time negatives as TYPED and their one match type (#7011); restored over the brief's seed. */
+  microsoftNegativeKeywordsText?: string;
+  microsoftNegativeKeywordMatchType?: CampaignNegativeKeywordMatchType;
   /** Empty string records "unset", which is the serve-capable default — see `cpcBid`. */
   microsoftCpcBid?: string;
   /**
@@ -5210,6 +5213,13 @@ export interface MicrosoftCampaignCreateRequest {
    * event name.
    */
   imageAssetId?: string;
+  /**
+   * OPTIONAL campaign-level negative keywords (#7011), `{ text, matchType }` with matchType Exact or Phrase, at most 60,
+   * each up to 100 characters. Sent ONLY when `CampaignListResult.microsoftNegativeKeywordsEnabled` is an explicit yes:
+   * campaign-service refuses the list while its `MICROSOFT_CREATE_NEGATIVE_KEYWORDS_ENABLED` is off, and the create
+   * route refuses it while the capability is off. Judged by `campaignCreateNegativeKeywordsRefusal`.
+   */
+  negativeKeywords?: CampaignNegativeKeywordInput[];
 }
 
 /**
@@ -9700,6 +9710,15 @@ export interface CampaignNegativeKeywordsSubmission {
 /** A platform whose campaigns take negative keywords through `add-negative-keywords`. */
 export type NegativeKeywordCampaignPlatform = 'google-ads' | 'microsoft-ads' | 'reddit-ads' | 'twitter-ads';
 
+/**
+ * Negative keywords sent when a search campaign is created, on the two platforms that take them there: Google Ads
+ * (`negativeKeywords`, #4991) and Microsoft Advertising (`microsoftConfig.negativeKeywords`, #7011). One editor text
+ * and one match type per platform; the platform's own `CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES` entry sets the cap,
+ * the text length and the match types, which are campaign-service's (`validateNegativeKeywords` in
+ * `internal/platform/googleads`, `ValidateNegativeKeywords` in `internal/platform/microsoft`).
+ */
+export type CreateNegativeKeywordPlatform = 'google-ads' | 'microsoft-ads';
+
 /** What the negative-keyword editor offers and sends for one platform (`CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES`). */
 export interface CampaignNegativeKeywordPlatformRules {
   /** The platform's name in outcome text ("Reddit refused it"). */
@@ -10145,6 +10164,15 @@ export interface CampaignListResult {
    * which sends no dates and keeps the "ignores the flight dates" warning.
    */
   microsoftScheduleEnabled: boolean;
+  /**
+   * Whether a Microsoft create may carry the reviewed negative keywords, as `microsoftConfig.negativeKeywords` (#7011).
+   *
+   * True only when the campaign-service create path serves the create AND the
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_MICROSOFT_NEGATIVE_KEYWORDS` flag says the deployed campaign-service has
+   * `MICROSOFT_CREATE_NEGATIVE_KEYWORDS_ENABLED` on. Modelled on the client like the capabilities above
+   * (`boolean | null`, `null` for unanswered), which shows no editor and sends no list.
+   */
+  microsoftNegativeKeywordsEnabled: boolean;
   /**
    * Whether the create flow may offer X (`twitter-ads`) at all, sent as `twitterConfig`.
    *
