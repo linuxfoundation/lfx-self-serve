@@ -36,6 +36,7 @@ import {
   ORG_LENS_LIST_INCOMPLETE_NOTICE,
   ORG_LENS_LIST_INCOMPLETE_RETRY_LABEL,
   ORG_LENS_LIST_INCOMPLETE_RETRYING_LABEL,
+  ORG_ROLLUP_SELECTED_EVENT,
 } from '@lfx-one/shared/constants';
 import {
   Account,
@@ -44,6 +45,7 @@ import {
   OrgItem,
   OrgRelatedCompanyRow,
   OrgRollUpFamily,
+  OrgRollUpPickSource,
   OrgRollUpSelectorRow,
   OrgRollUpSetOrg,
   OrgSelectorCdpGroup,
@@ -62,6 +64,8 @@ import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgNavigationService } from '@services/org-navigation.service';
 import { OrgRoleGrantsService, OrgRolePersona } from '@services/org-role-grants.service';
+import { PlausibleService } from '@services/plausible.service';
+import { SegmentService } from '@services/segment.service';
 import { NavTooltipDirective } from '@shared/directives/nav-tooltip.directive';
 import { OnRenderDirective } from '@shared/directives/on-render.directive';
 import { AutoFocus } from 'primeng/autofocus';
@@ -93,6 +97,8 @@ export class OrgSelectorComponent {
   private readonly injector = inject(Injector);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly elementIds = inject(ElementIdService);
+  private readonly plausible = inject(PlausibleService);
+  private readonly segment = inject(SegmentService);
 
   private readonly popoverRef = viewChild<Popover>('popover');
   private readonly triggerRef = viewChild<ElementRef<HTMLElement>>('selectorTrigger');
@@ -523,6 +529,7 @@ export class OrgSelectorComponent {
     if (!admitted) {
       return;
     }
+    this.trackRollUpPick(rootUid, searchMatch ? 'staff-search' : 'family-row');
     // #4133: a new roll-up pick lands on the family's Memberships page, not the page it was made from. Unlike
     // an organization switch, the roll-up does not support every page — Org Profile is single-org
     // by definition (#4125) — so carrying the current page across can land on one that has no
@@ -873,6 +880,14 @@ export class OrgSelectorComponent {
         );
       })
     );
+  }
+
+  /** `organizationCount` is the picked row's count: 0 for a staff-search family, whose set is fetched only after the pick. */
+  private trackRollUpPick(rootUid: string, source: OrgRollUpPickSource): void {
+    const organizationCount = this.rollUpRows().find((row) => row.rootUid === rootUid)?.organizationCount ?? 0;
+    const properties = { familyRootId: rootUid, organizationCount, source };
+    this.plausible.trackEvent(ORG_ROLLUP_SELECTED_EVENT, properties);
+    this.segment.trackEvent(ORG_ROLLUP_SELECTED_EVENT, properties);
   }
 
   private initRollUpRows(): OrgRollUpSelectorRow[] {
