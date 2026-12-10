@@ -37,8 +37,8 @@ export function googleSuggestedLogoInAdSlot(
 /**
  * The plan's picks for one Google slot that "Use suggested images" may put there (#7040). A logo slot takes only an
  * image stored as a logo: the plan ranks an image with no role on shape alone, so in a library uploaded before roles
- * it picked the largest square, an event card, over the real logo. With no logo stored the slot stays empty and the
- * coverage list says what is missing. Ad image slots take the plan's picks as they are; the plan itself keeps a
+ * it picked the largest square, an event card, over the real logo. With no logo stored the slot stays empty for the
+ * operator to fill. Ad image slots take the plan's picks as they are; the plan itself keeps a
  * stored logo out of them.
  */
 export function googleSuggestedAssetsForSlot(
