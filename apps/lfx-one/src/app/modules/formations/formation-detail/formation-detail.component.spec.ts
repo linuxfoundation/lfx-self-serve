@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FormationCardComponent } from '../../dashboards/components/formation-card/formation-card.component';
 import { FormationChecklistSectionComponent } from '../../dashboards/components/formation-checklist-section/formation-checklist-section.component';
+import { FormationCompaniesSectionComponent } from '../components/formation-companies-section/formation-companies-section.component';
 import { FormationPeopleCardComponent } from '../../dashboards/components/formation-people-card/formation-people-card.component';
 import { FormationDetailComponent } from './formation-detail.component';
 
@@ -42,6 +43,11 @@ class StubFormationCardComponent {
 @Component({ selector: 'lfx-formation-people-card', standalone: true, template: '<div data-testid="stub-formation-people-card"></div>' })
 class StubFormationPeopleCardComponent {
   public readonly checklist = input<FormationChecklistResponse | null>(null);
+}
+
+@Component({ selector: 'lfx-formation-companies-section', standalone: true, template: '<div data-testid="stub-formation-companies-section"></div>' })
+class StubFormationCompaniesSectionComponent {
+  public readonly projectUid = input.required<string>();
 }
 
 /** Only the `formation` block matters here — the stubbed card never reads the rest. */
@@ -86,8 +92,15 @@ describe('FormationDetailComponent', () => {
       ],
     })
       .overrideComponent(FormationDetailComponent, {
-        remove: { imports: [FormationChecklistSectionComponent, FormationCardComponent, FormationPeopleCardComponent] },
-        add: { imports: [StubFormationChecklistSectionComponent, StubFormationCardComponent, StubFormationPeopleCardComponent] },
+        remove: { imports: [FormationChecklistSectionComponent, FormationCardComponent, FormationPeopleCardComponent, FormationCompaniesSectionComponent] },
+        add: {
+          imports: [
+            StubFormationChecklistSectionComponent,
+            StubFormationCardComponent,
+            StubFormationPeopleCardComponent,
+            StubFormationCompaniesSectionComponent,
+          ],
+        },
       })
       .compileComponents();
 
@@ -347,8 +360,15 @@ describe('FormationDetailComponent', () => {
         ],
       })
         .overrideComponent(FormationDetailComponent, {
-          remove: { imports: [FormationChecklistSectionComponent, FormationCardComponent, FormationPeopleCardComponent] },
-          add: { imports: [StubFormationChecklistSectionComponent, StubFormationCardComponent, StubFormationPeopleCardComponent] },
+          remove: { imports: [FormationChecklistSectionComponent, FormationCardComponent, FormationPeopleCardComponent, FormationCompaniesSectionComponent] },
+          add: {
+            imports: [
+              StubFormationChecklistSectionComponent,
+              StubFormationCardComponent,
+              StubFormationPeopleCardComponent,
+              StubFormationCompaniesSectionComponent,
+            ],
+          },
         })
         .compileComponents();
 
