@@ -456,7 +456,7 @@ app.use('/api/mktg-agents', mktgAgentsRouter);
 app.get('/events/:slug/register', apiRateLimiter, createEventsRegisterHandler());
 
 // Stripe payments webhook (#7025): public in auth.middleware, authenticated by its signature, raw body parsed on the route itself.
-app.use('/webhooks/stripe', stripeWebhookRouter);
+app.use('/webhooks/stripe', apiRateLimiter, stripeWebhookRouter);
 
 app.use('/public/api/*', apiErrorHandler);
 app.use('/api/*', apiErrorHandler);

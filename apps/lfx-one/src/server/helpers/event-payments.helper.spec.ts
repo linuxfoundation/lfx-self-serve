@@ -102,6 +102,7 @@ describe('toMinorUnits', () => {
     ['eur', 19.99, 1999],
     ['JPY', 5000, 5000],
     ['KRW', 100000, 100000],
+    ['UGX', 50000, 5000000],
   ])('%s %s -> %s', (currency, price, expected) => {
     expect(toMinorUnits(price, currency)).toBe(expected);
   });

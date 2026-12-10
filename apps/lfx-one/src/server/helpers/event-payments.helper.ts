@@ -12,8 +12,11 @@ import {
 
 const MS_PER_DAY = 86_400_000;
 
-/** ISO 4217 currencies Stripe counts in whole units: `unit_amount` is the price itself, not price x 100. */
-const ZERO_DECIMAL_CURRENCIES = new Set(['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF']);
+/**
+ * ISO 4217 currencies Stripe counts in whole units: `unit_amount` is the price itself, not price x 100. Stripe's special cases (UGX, ISK and others)
+ * are zero-decimal in practice but still take the amount x 100 in the API, so they are deliberately not listed.
+ */
+const ZERO_DECIMAL_CURRENCIES = new Set(['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF']);
 /** Three-decimal currencies are not supported: refusing them is safer than charging a tenth of the price. */
 const THREE_DECIMAL_CURRENCIES = new Set(['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND']);
 

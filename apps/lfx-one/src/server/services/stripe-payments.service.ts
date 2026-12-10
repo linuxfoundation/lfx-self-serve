@@ -203,7 +203,8 @@ export class StripePaymentsService {
     if (amountMinor === null) {
       throw new ResourceNotFoundError('Ticket', undefined, { operation: 'create_event_checkout', service: STRIPE_SERVICE });
     }
-    const eventCode = setup.setup.event.code ?? normalizedSlug;
+    // A blank Cvent code would be dropped from the metadata and the paid session ignored later, so it falls back to the slug.
+    const eventCode = setup.setup.event.code?.trim() || normalizedSlug;
     const metadata: EventPaymentMetadata = {
       eventCode,
       eventSlug: normalizedSlug,
@@ -217,30 +218,33 @@ export class StripePaymentsService {
     const baseUrl = (this.env['PCC_BASE_URL'] || 'http://localhost:4000').replace(/\/$/, '');
     const registerUrl = `${baseUrl}/events/${encodeURIComponent(normalizedSlug)}/register`;
 
+    const sessionParams = {
+      mode: 'payment',
+      // Card only: a delayed method would complete unpaid and never reach the registration step.
+      payment_method_types: ['card'],
+      client_reference_id: body.registrationDraftId,
+      line_items: [
+        {
+          quantity: 1,
+          price_data: {
+            currency,
+            unit_amount: amountMinor,
+            product_data: { name: `${setup.setup.event.name} - ${ticket.registrationTypeName}`.slice(0, 250) },
+          },
+        },
+      ],
+      metadata: stripeMetadata,
+      payment_intent_data: { metadata: stripeMetadata },
+      success_url: `${registerUrl}?payment=success`,
+      cancel_url: `${registerUrl}?payment=cancelled`,
+    };
+
     const session = await this.guardStripe('create_event_checkout', () =>
       this.client().checkout.sessions.create(
-        {
-          mode: 'payment',
-          // Card only: a delayed method would complete unpaid and never reach the registration step.
-          payment_method_types: ['card'],
-          client_reference_id: body.registrationDraftId,
-          line_items: [
-            {
-              quantity: 1,
-              price_data: {
-                currency,
-                unit_amount: amountMinor,
-                product_data: { name: `${setup.setup.event.name} - ${ticket.registrationTypeName}`.slice(0, 250) },
-              },
-            },
-          ],
-          metadata: stripeMetadata,
-          payment_intent_data: { metadata: stripeMetadata },
-          success_url: `${registerUrl}?payment=success`,
-          cancel_url: `${registerUrl}?payment=cancelled`,
-        },
-        // The same user retrying the same draft and ticket reuses the session instead of opening a second one.
-        { idempotencyKey: this.hash(`checkout:${lfid}:${body.registrationDraftId}:${ticket.registrationTypeId}:${amountMinor}`) }
+        sessionParams,
+        // Keyed on the whole request, so a retry of the same checkout reuses its session and any change (currency, event, name) opens a new one
+        // instead of colliding with Stripe's rule that a key is tied to its original parameters.
+        { idempotencyKey: this.hash(`checkout:${lfid}:${JSON.stringify(sessionParams)}`) }
       )
     );
 
@@ -268,8 +272,10 @@ export class StripePaymentsService {
     if (!Buffer.isBuffer(rawBody) || rawBody.length === 0 || !signature) {
       throw new InvalidRequestError('Invalid webhook', 'INVALID_WEBHOOK', { operation: 'stripe_webhook', service: STRIPE_SERVICE });
     }
+    // Resolving the client can fail on a missing or live key: that is a 503 so Stripe redelivers, never a bad signature.
+    const client = this.client();
     try {
-      return this.client().webhooks.constructEvent(rawBody, signature, secret);
+      return client.webhooks.constructEvent(rawBody, signature, secret);
     } catch {
       throw new InvalidRequestError('Invalid webhook signature', 'INVALID_WEBHOOK_SIGNATURE', { operation: 'stripe_webhook', service: STRIPE_SERVICE });
     }

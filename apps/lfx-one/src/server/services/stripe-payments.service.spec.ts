@@ -27,13 +27,13 @@ const TEST_KEY = `${STRIPE_TEST_SECRET_KEY_PREFIX}fixture`;
 const LIVE_KEY = ['sk', 'live', 'fixture'].join('_');
 const ENV = { STRIPE_SECRET_KEY: TEST_KEY, STRIPE_WEBHOOK_SECRET: ['whsec', 'fixture'].join('_'), PCC_BASE_URL: 'https://one.example' };
 
-const readySetup = (price: number | null = 250, extra: Record<string, unknown> = {}) => ({
+const readySetup = (price: number | null = 250, extra: Record<string, unknown> = {}, code: string | null = 'EVT1') => ({
   getSetup: vi.fn(async () => ({
     status: 'ready' as const,
     setup: {
       eventSlug: 'evt-2027',
       cventEventId: 'cv-1',
-      event: { id: 'cv-1', name: 'Test Event', code: 'EVT1', startDate: '2027-06-01T00:00:00Z' },
+      event: { id: 'cv-1', name: 'Test Event', code: code as string, startDate: '2027-06-01T00:00:00Z' },
       tickets: [{ registrationTypeId: 'rt-1', registrationTypeName: 'General', price, currency: 'USD', isFree: price === 0, handoff: false, ...extra }],
       questions: [],
     },
@@ -125,6 +125,13 @@ describe('createCheckoutSession', () => {
     expect(params.payment_method_types).toEqual(['card']);
   });
 
+  it('keeps a blank Cvent event code from losing the paid session', async () => {
+    const { client, create } = makeClient();
+    await service({ client, setup: readySetup(250, {}, '  ') }).createCheckoutSession(req, 'evt-2027', body);
+    const params = create.mock.calls[0]?.[0] as unknown as CheckoutParams;
+    expect(params.metadata['lfx_event_code']).toBe('evt-2027');
+  });
+
   it('refuses a three-decimal currency instead of charging the wrong amount', async () => {
     const { client, create } = makeClient();
     await expect(service({ client, setup: readySetup(10, { currency: 'KWD' }) }).createCheckoutSession(req, 'evt-2027', body)).rejects.toMatchObject({
@@ -166,6 +173,12 @@ describe('webhook', () => {
     },
   };
   const completed = { id: 'evt_1', type: 'checkout.session.completed', data: { object: session } };
+
+  it('keeps a missing or live key a 503 instead of calling it a bad signature', () => {
+    const env = { ...ENV, STRIPE_SECRET_KEY: LIVE_KEY } as NodeJS.ProcessEnv;
+    const svc = new StripePaymentsService({ env });
+    expect(() => svc.verifyWebhook(Buffer.from('{}'), 't=1,v1=sig')).toThrowError(expect.objectContaining({ statusCode: 503 }));
+  });
 
   it('rejects a bad signature with a 400', () => {
     const { client } = makeClient();
