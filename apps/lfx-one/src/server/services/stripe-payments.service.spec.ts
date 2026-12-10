@@ -259,31 +259,41 @@ describe('refundPayment', () => {
 
 describe('getReconciliation', () => {
   const page = <T>(items: T[]) => ({ autoPagingToArray: async () => items });
+  const MARCH = Date.UTC(2027, 2, 10) / 1000;
+  const APRIL = Date.UTC(2027, 3, 10) / 1000;
+  const intentWith = (charge: Record<string, unknown>) =>
+    page([{ id: 'pi_1', metadata: {}, currency: 'eur', latest_charge: { id: 'ch_1', currency: 'eur', amount_captured: 50000, ...charge } }]);
 
-  it('builds the F18 row for the event code and month from Stripe', async () => {
-    const created = Date.UTC(2027, 2, 10) / 1000;
+  it('builds the F18 row in the settlement currency, fees and all', async () => {
     const { client } = makeClient();
+    // A EUR ticket on an account that settles in USD: amount and fee must both be the USD balance-transaction figures.
     (client.paymentIntents.search as ReturnType<typeof vi.fn>).mockReturnValue(
+      intentWith({ created: MARCH, disputed: true, amount_refunded: 47000, balance_transaction: { amount: 54000, fee: 1500, currency: 'usd', created: MARCH } })
+    );
+    (client.refunds.list as ReturnType<typeof vi.fn>).mockReturnValue(
       page([
         {
-          id: 'pi_1',
-          metadata: {},
-          currency: 'usd',
-          latest_charge: {
-            id: 'ch_1',
-            created,
-            currency: 'usd',
-            amount_captured: 50000,
-            disputed: true,
-            amount_refunded: 47000,
-            balance_transaction: { fee: 1500 },
-          },
+          id: 're_1',
+          created: MARCH,
+          amount: 47000,
+          currency: 'eur',
+          status: 'succeeded',
+          balance_transaction: { amount: -50760, fee: 0, currency: 'usd', created: MARCH },
         },
       ])
     );
-    (client.refunds.list as ReturnType<typeof vi.fn>).mockReturnValue(page([{ id: 're_1', created, amount: 47000, currency: 'usd', status: 'succeeded' }]));
     (client.disputes.list as ReturnType<typeof vi.fn>).mockReturnValue(
-      page([{ id: 'dp_1', created, amount: 50000, currency: 'usd', status: 'lost', charge: 'ch_1', balance_transactions: [{ fee: 1500, type: 'adjustment' }] }])
+      page([
+        {
+          id: 'dp_1',
+          created: MARCH,
+          amount: 50000,
+          currency: 'eur',
+          status: 'lost',
+          charge: 'ch_1',
+          balance_transactions: [{ amount: -54000, fee: 1500, currency: 'usd', created: MARCH }],
+        },
+      ])
     );
 
     const result = await service({ client }).getReconciliation('EVT1', '2027-03');
@@ -292,31 +302,63 @@ describe('getReconciliation', () => {
         eventCode: 'EVT1',
         month: '2027-03',
         currency: 'USD',
-        cardRevenueMinor: 50000,
-        refundsMinor: 47000,
-        disputes: [{ chargeId: 'ch_1', amountMinor: 50000, status: 'lost' }],
-        disputesMinor: 50000,
+        cardRevenueMinor: 54000,
+        refundsMinor: 50760,
+        disputes: [{ chargeId: 'ch_1', amountMinor: 54000, status: 'lost' }],
+        disputesMinor: 54000,
         feesMinor: 3000,
-        netMinor: -50000,
+        netMinor: -53760,
       },
     ]);
+  });
+
+  it('books a dispute opened in March and won in April in each month it moved', async () => {
+    const { client } = makeClient();
+    const withdrawal = { amount: -50000, fee: 1500, currency: 'usd', created: MARCH };
+    const reinstatement = { amount: 50000, fee: 0, currency: 'usd', created: APRIL };
+    const read = async (month: string) => {
+      (client.paymentIntents.search as ReturnType<typeof vi.fn>).mockReturnValue(
+        intentWith({ created: MARCH, disputed: true, balance_transaction: { amount: 50000, fee: 1500, currency: 'usd', created: MARCH } })
+      );
+      (client.disputes.list as ReturnType<typeof vi.fn>).mockReturnValue(
+        page([{ id: 'dp_1', created: MARCH, amount: 50000, currency: 'usd', status: 'won', charge: 'ch_1', balance_transactions: [withdrawal, reinstatement] }])
+      );
+      return (await service({ client }).getReconciliation('EVT1', month)).rows[0];
+    };
+
+    expect(await read('2027-03')).toMatchObject({ cardRevenueMinor: 50000, disputesMinor: 50000, feesMinor: 3000, netMinor: -3000 });
+    expect(await read('2027-04')).toMatchObject({ cardRevenueMinor: 0, disputesMinor: -50000, netMinor: 50000 });
+  });
+
+  it('counts nothing for a dispute that never withdrew funds', async () => {
+    const { client } = makeClient();
+    (client.paymentIntents.search as ReturnType<typeof vi.fn>).mockReturnValue(
+      intentWith({ created: MARCH, disputed: true, balance_transaction: { amount: 50000, fee: 1500, currency: 'usd', created: MARCH } })
+    );
+    (client.disputes.list as ReturnType<typeof vi.fn>).mockReturnValue(
+      page([{ id: 'dp_1', created: MARCH, amount: 50000, currency: 'usd', status: 'warning_closed', charge: 'ch_1', balance_transactions: [] }])
+    );
+    const [row] = (await service({ client }).getReconciliation('EVT1', '2027-03')).rows;
+    expect(row).toMatchObject({ disputesMinor: 0, netMinor: 48500 });
   });
 
   it('leaves out activity from other months and rejects a malformed query', async () => {
     const { client } = makeClient();
     (client.paymentIntents.search as ReturnType<typeof vi.fn>).mockReturnValue(
-      page([
-        {
-          id: 'pi_1',
-          metadata: {},
-          currency: 'usd',
-          latest_charge: { id: 'ch_1', created: Date.UTC(2027, 0, 5) / 1000, currency: 'usd', amount_captured: 100, balance_transaction: { fee: 3 } },
-        },
-      ])
+      intentWith({ created: Date.UTC(2027, 0, 5) / 1000, balance_transaction: { amount: 100, fee: 3, currency: 'usd', created: Date.UTC(2027, 0, 5) / 1000 } })
     );
 
     await expect(service({ client }).getReconciliation('EVT1', '2027-03')).resolves.toMatchObject({ rows: [] });
     await expect(service({ client }).getReconciliation("x' OR 1", '2027-03')).rejects.toMatchObject({ statusCode: 400 });
     await expect(service({ client }).getReconciliation('EVT1', '2027-13')).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it('only refuses an export larger than the cap, not one exactly at it', async () => {
+    const { client } = makeClient();
+    const many = (count: number) => page(Array.from({ length: count }, (_, i) => ({ id: `pi_${i}`, metadata: {}, currency: 'usd', latest_charge: null })));
+    (client.paymentIntents.search as ReturnType<typeof vi.fn>).mockReturnValue(many(5000));
+    await expect(service({ client }).getReconciliation('EVT1', '2027-03')).resolves.toMatchObject({ rows: [] });
+    (client.paymentIntents.search as ReturnType<typeof vi.fn>).mockReturnValue(many(5001));
+    await expect(service({ client }).getReconciliation('EVT1', '2027-03')).rejects.toMatchObject({ statusCode: 413 });
   });
 });

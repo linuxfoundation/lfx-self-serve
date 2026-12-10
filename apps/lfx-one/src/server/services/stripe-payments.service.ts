@@ -97,7 +97,15 @@ export interface StripeChargeLike {
   amount_captured: number;
   amount_refunded?: number;
   disputed?: boolean;
-  balance_transaction?: { fee: number } | string | null;
+  balance_transaction?: StripeBalanceTransactionLike | string | null;
+}
+
+/** A balance transaction: `amount` and `fee` are in `currency`, the account's settlement currency, which can differ from the charge's. */
+export interface StripeBalanceTransactionLike {
+  amount: number;
+  fee: number;
+  currency: string;
+  created: number;
 }
 
 export interface StripeRefundLike {
@@ -106,6 +114,7 @@ export interface StripeRefundLike {
   amount: number;
   currency: string;
   status: string | null;
+  balance_transaction?: StripeBalanceTransactionLike | string | null;
 }
 
 export interface StripeDisputeLike {
@@ -115,7 +124,7 @@ export interface StripeDisputeLike {
   currency: string;
   status: string;
   charge: string | { id: string };
-  balance_transactions?: { fee: number; type: string }[];
+  balance_transactions?: StripeBalanceTransactionLike[];
 }
 
 const STRIPE_SERVICE = 'stripe_payments';
@@ -359,9 +368,9 @@ export class StripePaymentsService {
     const client = this.client();
     const intents = await client.paymentIntents
       .search({ query: `metadata['${EVENT_PAYMENT_METADATA_KEYS.eventCode}']:'${eventCode}'`, expand: ['data.latest_charge.balance_transaction'], limit: 100 })
-      .autoPagingToArray({ limit: RECONCILIATION_MAX_RECORDS });
+      .autoPagingToArray({ limit: RECONCILIATION_MAX_RECORDS + 1 });
 
-    if (intents.length >= RECONCILIATION_MAX_RECORDS) {
+    if (intents.length > RECONCILIATION_MAX_RECORDS) {
       // A finance export must never be silently incomplete.
       throw new MicroserviceError('Too many payments to reconcile in one request', 413, 'RECONCILIATION_TOO_LARGE', {
         operation: 'get_event_payments_reconciliation',
@@ -369,6 +378,8 @@ export class StripePaymentsService {
       });
     }
 
+    // Every figure comes from a balance transaction: amount and fee are then in the same settlement currency, and each movement lands in the month
+    // Stripe booked it, so a dispute opened in one month and won in the next shows in both.
     const entries: EventPaymentsLedgerEntry[] = [];
     for (const intent of intents) {
       const charge = typeof intent.latest_charge === 'object' && intent.latest_charge ? intent.latest_charge : null;
@@ -376,38 +387,45 @@ export class StripePaymentsService {
         continue;
       }
 
-      if (inMonth(charge.created)) {
-        const fee = typeof charge.balance_transaction === 'object' && charge.balance_transaction ? charge.balance_transaction.fee : 0;
-        entries.push({ type: 'charge', currency: charge.currency, amountMinor: charge.amount_captured, feeMinor: fee, chargeId: charge.id });
+      const chargeLedger = typeof charge.balance_transaction === 'object' ? charge.balance_transaction : null;
+      if (!chargeLedger) {
+        throw new MicroserviceError('Stripe returned a charge without its balance transaction', 502, 'RECONCILIATION_INCOMPLETE', {
+          operation: 'get_event_payments_reconciliation',
+          service: STRIPE_SERVICE,
+        });
+      }
+      if (inMonth(chargeLedger.created)) {
+        entries.push({ type: 'charge', currency: chargeLedger.currency, amountMinor: chargeLedger.amount, feeMinor: chargeLedger.fee, chargeId: charge.id });
       }
 
       // A charge with nothing refunded needs no refund lookup; this keeps the export to a few Stripe calls per refunded or disputed payment.
-      const refunds = charge.amount_refunded ? await client.refunds.list({ charge: charge.id, limit: 100 }).autoPagingToArray({ limit: 100 }) : [];
+      const refunds = charge.amount_refunded
+        ? await client.refunds.list({ charge: charge.id, limit: 100, expand: ['data.balance_transaction'] }).autoPagingToArray({ limit: 100 })
+        : [];
       for (const refund of refunds) {
-        if (refund.status === 'succeeded' && inMonth(refund.created)) {
-          entries.push({ type: 'refund', currency: refund.currency, amountMinor: refund.amount, feeMinor: 0, chargeId: charge.id });
+        const ledger = refund.status === 'succeeded' && typeof refund.balance_transaction === 'object' ? refund.balance_transaction : null;
+        if (ledger && inMonth(ledger.created)) {
+          entries.push({ type: 'refund', currency: ledger.currency, amountMinor: Math.abs(ledger.amount), feeMinor: ledger.fee, chargeId: charge.id });
         }
       }
 
       if (charge.disputed) {
         const disputes = await client.disputes.list({ charge: charge.id, limit: 100, expand: ['data.balance_transactions'] }).autoPagingToArray({ limit: 100 });
         for (const dispute of disputes) {
-          if (!inMonth(dispute.created)) {
-            continue;
-          }
-          const fee = (dispute.balance_transactions ?? []).reduce((sum, bt) => sum + bt.fee, 0);
-          // A won dispute returns the money, so it nets to zero; every other status counts as lost or open.
-          const type = dispute.status === 'won' ? 'dispute_reversal' : 'dispute';
-          entries.push({
-            type: 'dispute',
-            currency: dispute.currency,
-            amountMinor: dispute.amount,
-            feeMinor: fee,
-            chargeId: charge.id,
-            status: dispute.status,
-          });
-          if (type === 'dispute_reversal') {
-            entries.push({ type, currency: dispute.currency, amountMinor: dispute.amount, feeMinor: 0, chargeId: charge.id });
+          for (const ledger of dispute.balance_transactions ?? []) {
+            if (!inMonth(ledger.created)) {
+              continue;
+            }
+            // A withdrawal is negative; the reinstatement of a won (or refunded) dispute is positive and cancels it.
+            const type = ledger.amount < 0 ? 'dispute' : 'dispute_reversal';
+            entries.push({
+              type,
+              currency: ledger.currency,
+              amountMinor: Math.abs(ledger.amount),
+              feeMinor: ledger.fee,
+              chargeId: charge.id,
+              status: dispute.status,
+            });
           }
         }
       }
