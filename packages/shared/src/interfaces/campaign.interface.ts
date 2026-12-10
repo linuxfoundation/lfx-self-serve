@@ -330,6 +330,14 @@ export type CampaignGoal = 'conversions' | 'brand-awareness' | 'traffic' | 'lead
 
 export type CampaignProgramType = 'events' | 'education';
 
+/** One job a generated Google event headline can do, and how many of an ad's headlines may do it (#7002). */
+export interface GoogleHeadlineJob {
+  /** What the headline says, as the prompt names it. */
+  job: string;
+  /** How many headlines do this job: one, or a range such as "1-2". */
+  count: string;
+}
+
 /**
  * How a campaign reaches its audience — the second selector after the program type.
  *

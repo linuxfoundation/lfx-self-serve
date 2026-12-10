@@ -67,6 +67,7 @@ import {
   filterGeneratedKeywords,
   truncateAdCopy,
 } from './campaign-proxy.service';
+import { googleSearchEventCopyJobsPrompt } from '@lfx-one/shared/utils/campaign-google-copy-jobs.utils';
 
 const req = {} as unknown as Request;
 
@@ -3552,6 +3553,28 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect(search['recommended_audience']).toEqual({ approach: 'both', segments: ['Customer list: past attendees'], rationale: 'Remarketing first.' });
       expect((search['assets_note'] as string).startsWith('Images and a logo for Demand Gen.')).toBe(true);
       expect((search['assets_note'] as string).length).toBeLessThanOrEqual(200);
+    });
+
+    it("gives an event brief's Google copy its jobs, and leaves a course's prompt alone (#7002)", async () => {
+      const service = stub(event, { google_search: { headlines: ['Register today'], descriptions: ['Join us.'] } });
+
+      await drain(
+        service.streamBrief(req, { url: 'https://events.example.com/argocon', platforms: ['google-ads'] }, new AbortController().signal) as AsyncGenerator<{
+          type: string;
+          data: unknown;
+        }>
+      );
+      await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://training.example.com/cka', platforms: ['google-ads'], programType: 'education' },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      const [eventPrompt, coursePrompt] = systemPrompts.filter((p) => p.includes('GOOGLE SEARCH (RSA)'));
+      expect(eventPrompt).toContain(googleSearchEventCopyJobsPrompt());
+      expect(coursePrompt).not.toContain(googleSearchEventCopyJobsPrompt());
     });
 
     it('gives the refine copy prompt the campaign goal the audience approach depends on (#6560)', async () => {

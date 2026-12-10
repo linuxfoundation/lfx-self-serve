@@ -109,6 +109,7 @@ import type {
   RedditObjectiveParams,
   RedditVideoGoal,
   SelectableMetaObjective,
+  GoogleHeadlineJob,
 } from '../interfaces/campaign.interface';
 import { lfxColors } from './colors.constants';
 import { COUNTRIES } from './countries.constants';
@@ -8584,3 +8585,44 @@ export const GOOGLE_DISPLAY_DEMOGRAPHIC_KEYS: [Exclude<keyof GoogleDisplayDemogr
 
 /** The longest HubSpot UTM token the planning tab accepts when typed by hand (#6552). */
 export const HUBSPOT_UTM_TOKEN_MAX_LENGTH = 256;
+
+/**
+ * The paid-media reviewer's job lists for Google event ad copy (#7002, review item A6, "Event Ad Copy Rules for Google
+ * Ads"). Google can show any two headlines side by side, so each of the Search ad's 15 headlines does one job and no two
+ * do the same one. The counts add up to 11 at least and 15 at most, so 15 headlines fit without doubling a one-off job.
+ */
+export const GOOGLE_SEARCH_HEADLINE_JOBS: readonly GoogleHeadlineJob[] = [
+  { job: 'event name (its own headline; it and the register headline are the only two that name the event)', count: '1' },
+  { job: 'register call to action', count: '1' },
+  { job: 'date', count: '1' },
+  { job: 'venue or city', count: '1' },
+  { job: 'format (keynotes, workshops, hands-on labs)', count: '1-2' },
+  { job: 'speaker groups (maintainers, end users, project leads)', count: '1-2' },
+  { job: 'topics', count: '1-2' },
+  { job: 'positioning (what sets it apart, as a concrete fact)', count: '1-2' },
+  { job: 'what it is (a conference, a summit, a hackathon)', count: '1' },
+  { job: 'community', count: '1' },
+  { job: 'host or organizer', count: '1' },
+];
+
+/** The Search ad's four descriptions: four different reasons, in this order (#7002). */
+export const GOOGLE_SEARCH_DESCRIPTION_REASONS: readonly string[] = [
+  'who it is for and the outcome',
+  'what you will learn, and from whom',
+  'logistics (date and place) and a call to action',
+  'team and community value',
+];
+
+/**
+ * The Demand Gen ad's five headlines take one job each from this list (#7002): short forms of
+ * {@link GOOGLE_SEARCH_HEADLINE_JOBS}, keep the two in step. These reach people who are not searching for the event, so
+ * only one names it.
+ */
+export const GOOGLE_DEMAND_GEN_HEADLINE_JOBS: readonly string[] = [
+  'event name, with its date or place',
+  'format',
+  'speaker groups',
+  'topics',
+  'community',
+  'host or organizer',
+];
