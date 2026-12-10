@@ -16,7 +16,7 @@ import type {
   PastMeeting,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
-import { countFormationCompanies, isPlaceholderAccountId, normalizeCompanyName } from '@lfx-one/shared/utils';
+import { countFormationCompanies, isPlaceholderAccountId, isSfidShaped, normalizeAccountSfid, normalizeCompanyName } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
 import { AuthorizationError } from '../errors';
@@ -58,30 +58,45 @@ export class FormationCompaniesService {
       });
     }
 
-    const rows = new Map<string, FormationCompanyAccumulator>();
-    const nameIndex = new Map<string, string>();
-    const ambiguousNames = new Set<string>();
-
     const [committeeOrgs, listOrgs, meetingResult] = await Promise.all([
       this.collectCommitteeOrgs(req, projectUid),
       this.collectMailingListOrgs(req, projectUid),
       this.collectMeetingOrgs(req, projectUid),
     ]);
 
-    // Account-backed committee records first, so every account is known before any name-only record is attached by name.
-    const committeeInOrder = [...committeeOrgs.filter((org) => org.accountId), ...committeeOrgs.filter((org) => !org.accountId)];
-    for (const org of committeeInOrder) {
-      this.upsert(rows, nameIndex, ambiguousNames, org.name, org.accountId).sources.add('committee');
+    const keyOf = this.buildKeyResolver(committeeOrgs);
+    const rows = new Map<string, FormationCompanyAccumulator>();
+    const rowFor = (name: string, accountId: string | null): FormationCompanyAccumulator => {
+      const key = keyOf(name, accountId);
+      let row = rows.get(key);
+      if (!row) {
+        row = {
+          name: name.trim(),
+          accountId: key.startsWith('account:') ? key.slice('account:'.length) : null,
+          sources: new Set(),
+          subscribers: 0,
+          meetingIds: new Set(),
+          memberFromSource: false,
+        };
+        rows.set(key, row);
+      }
+      return row;
+    };
+
+    // Account-backed committee records first, so an account row is named by its own record rather than by a name-only mention.
+    for (const org of [...committeeOrgs.filter((org) => org.accountId), ...committeeOrgs.filter((org) => !org.accountId)]) {
+      rowFor(org.name, org.accountId).sources.add('committee');
     }
     for (const org of listOrgs) {
-      const row = this.upsert(rows, nameIndex, ambiguousNames, org.name, null);
+      const row = rowFor(org.name, null);
       row.sources.add('mailing_list');
       row.subscribers += 1;
     }
     for (const org of meetingResult.attendees) {
-      const row = this.upsert(rows, nameIndex, ambiguousNames, org.name, null);
+      const row = rowFor(org.name, null);
       row.sources.add('meetings');
       row.meetingIds.add(org.meetingId);
+      // A flag only ever adds Member: a false or absent flag never overrides a Member result from another source.
       if (org.isMember) {
         row.memberFromSource = true;
       }
@@ -114,58 +129,27 @@ export class FormationCompaniesService {
     return { rows: result, counts: countFormationCompanies(result), meetings_window: meetingResult.windowSize };
   }
 
-  private upsert(
-    rows: Map<string, FormationCompanyAccumulator>,
-    nameIndex: Map<string, string>,
-    ambiguousNames: Set<string>,
-    rawName: string,
-    accountId: string | null
-  ): FormationCompanyAccumulator {
-    const name = rawName.trim();
-    const normalized = normalizeCompanyName(name);
-    const accountKey = accountId ? `account:${accountId}` : null;
-
-    // The same account id always lands on the same row, whatever order the sources arrive in.
-    if (accountKey && rows.has(accountKey)) {
-      this.indexName(nameIndex, normalized, accountKey);
-      return rows.get(accountKey) as FormationCompanyAccumulator;
+  /**
+   * Maps a record to its row key, independent of the order the sources were read in. An account id keys its own row. A name-only
+   * record joins the account row whose records use the same normalized name, but only when exactly one account does: a name used by
+   * two different accounts cannot say which company a name-only mention means, so it keeps its own row. Every name an account's
+   * records use counts as that account's name, so a shared alias is seen as ambiguous too.
+   */
+  private buildKeyResolver(committeeOrgs: { name: string; accountId: string | null }[]): (name: string, accountId: string | null) => string {
+    const accountsByName = new Map<string, Set<string>>();
+    for (const org of committeeOrgs) {
+      if (!org.accountId) continue;
+      const normalized = normalizeCompanyName(org.name);
+      const accounts = accountsByName.get(normalized) ?? new Set<string>();
+      accounts.add(org.accountId);
+      accountsByName.set(normalized, accounts);
     }
-
-    // A name shared by two different accounts cannot say which company a name-only record means: it gets its own row.
-    const nameKey = ambiguousNames.has(normalized) ? undefined : nameIndex.get(normalized);
-    const named = nameKey ? rows.get(nameKey) : undefined;
-
-    if (named && (!accountId || !named.accountId)) {
-      // An account-keyed item meeting a name-only row of the same normalized name adopts that row and re-keys it to the account,
-      // so a company never splits in two because its name-only record was read first.
-      if (accountKey && nameKey && !named.accountId) {
-        named.accountId = accountId;
-        rows.delete(nameKey);
-        rows.set(accountKey, named);
-        for (const [indexedName, indexedKey] of nameIndex) {
-          if (indexedKey === nameKey) nameIndex.set(indexedName, accountKey);
-        }
-      }
-      return named;
-    }
-
-    if (named && accountId && named.accountId && named.accountId !== accountId) {
-      ambiguousNames.add(normalized);
-    }
-
-    const key = accountKey ?? `name:${normalized}`;
-    const existing = rows.get(key);
-    if (existing) {
-      return existing;
-    }
-    const row: FormationCompanyAccumulator = { name, accountId, sources: new Set(), subscribers: 0, meetingIds: new Set(), memberFromSource: false };
-    rows.set(key, row);
-    this.indexName(nameIndex, normalized, key);
-    return row;
-  }
-
-  private indexName(nameIndex: Map<string, string>, normalized: string, key: string): void {
-    if (!nameIndex.has(normalized)) nameIndex.set(normalized, key);
+    return (name, accountId) => {
+      if (accountId) return `account:${accountId}`;
+      const normalized = normalizeCompanyName(name);
+      const accounts = accountsByName.get(normalized);
+      return accounts?.size === 1 ? `account:${Array.from(accounts)[0]}` : `name:${normalized}`;
+    };
   }
 
   /** Organizations of every committee member on the project, one entry per member with an organization. */
@@ -183,8 +167,16 @@ export class FormationCompaniesService {
       .filter((member) => !!member.organization?.name?.trim())
       .map((member) => ({
         name: member.organization!.name,
-        accountId: member.organization!.id && !isPlaceholderAccountId(member.organization!.id) ? member.organization!.id : null,
+        accountId: this.toAccountId(member.organization!.id),
       }));
+  }
+
+  /** An account id usable as a company key: SFID-shaped, not the v1 placeholder, in its 18-character form. Anything else is name-only. */
+  private toAccountId(id: string | null | undefined): string | null {
+    if (!id || !isSfidShaped(id) || isPlaceholderAccountId(id)) {
+      return null;
+    }
+    return normalizeAccountSfid(id);
   }
 
   /** Organization names of every subscriber on the project's mailing lists, one entry per subscriber with an organization. */

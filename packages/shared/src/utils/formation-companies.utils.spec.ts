@@ -4,7 +4,14 @@
 import { describe, expect, it } from 'vitest';
 
 import type { FormationCompanyRow } from '../interfaces/formation-companies.interface';
-import { buildFormationCompaniesCsvRows, countFormationCompanies, isPlaceholderAccountId, normalizeCompanyName } from './formation-companies.utils';
+import {
+  buildFormationCompaniesCsvRows,
+  countFormationCompanies,
+  isPlaceholderAccountId,
+  isSfidShaped,
+  normalizeAccountSfid,
+  normalizeCompanyName,
+} from './formation-companies.utils';
 
 describe('normalizeCompanyName', () => {
   it.each([
@@ -12,13 +19,20 @@ describe('normalizeCompanyName', () => {
     ['  ACME   Corp ', 'acme'],
     ['Acme, Inc.', 'acme'],
     ['Acme Inc', 'acme'],
-    ['Acme L.L.C.', 'acme l l c'],
+    ['Acme L.L.C.', 'acme'],
+    ['The Acme Company', 'acme'],
+    ['Acme Corp.', 'acme'],
+    ['Acme, Inc.', 'acme'],
+    ["Acme's", 'acmes'],
+    ['Société Générale S.A.', 'societe generale'],
+    ['Ångström Technologies', 'angstrom technologies'],
+    ['Acme\u00a0Inc', 'acme'],
     ['Acme LLC', 'acme'],
     ['Acme Ltd.', 'acme'],
     ['Acme Corporation', 'acme'],
     ['Acme Co., Ltd.', 'acme'],
     ['AT&T', 'at and t'],
-    ['Zürich Versicherung AG', 'zürich versicherung'],
+    ['Zürich Versicherung AG', 'zurich versicherung'],
   ])('%s -> %s', (input, expected) => {
     expect(normalizeCompanyName(input)).toBe(expected);
   });
@@ -72,5 +86,21 @@ describe('isPlaceholderAccountId', () => {
     expect(isPlaceholderAccountId('0014100001AbCdEAAZ')).toBe(false);
     expect(isPlaceholderAccountId(null)).toBe(false);
     expect(isPlaceholderAccountId('')).toBe(false);
+  });
+});
+
+describe('account id helpers', () => {
+  it('recognizes SFID-shaped ids and nothing else', () => {
+    expect(isSfidShaped('0014100001AbCdEAAZ')).toBe(true);
+    expect(isSfidShaped('0014100001AbCdE')).toBe(true);
+    expect(isSfidShaped('123e4567-e89b-12d3-a456-426614174000')).toBe(false);
+    expect(isSfidShaped('')).toBe(false);
+    expect(isSfidShaped(null)).toBe(false);
+  });
+
+  it('upgrades a 15-character id with the Salesforce checksum and leaves 18-character ids alone', () => {
+    expect(normalizeAccountSfid('001000000000000')).toBe('001000000000000AAA');
+    expect(normalizeAccountSfid('A00000000000000')).toBe('A00000000000000BAA');
+    expect(normalizeAccountSfid(' 0014100001AbCdEAAZ ')).toBe('0014100001AbCdEAAZ');
   });
 });

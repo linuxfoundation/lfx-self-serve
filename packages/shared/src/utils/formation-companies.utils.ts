@@ -9,6 +9,8 @@ const COMPANY_NAME_SUFFIXES = new Set([
   'inc',
   'incorporated',
   'llc',
+  'llp',
+  'lp',
   'ltd',
   'limited',
   'corp',
@@ -18,27 +20,70 @@ const COMPANY_NAME_SUFFIXES = new Set([
   'gmbh',
   'plc',
   'sa',
+  'sarl',
+  'sas',
+  'srl',
+  'spa',
   'ag',
   'bv',
-  'lp',
+  'nv',
+  'ab',
+  'oy',
+  'pty',
+  'pte',
+  'kk',
 ]);
 
 /**
- * The only normalization used to join a company name across sources: case-fold, drop punctuation, collapse whitespace and
- * drop trailing legal-form suffixes (Inc, LLC, Ltd, Corp, ...). Names that still differ after this stay separate companies.
- * A name that is only a suffix keeps it, so it never normalizes to an empty string.
+ * The only normalization used to join a company name across sources: fold accents and case, drop punctuation (so "Inc." and
+ * "L.L.C." read as "inc" and "llc"), collapse whitespace, drop a leading "The" and trailing legal-form suffixes (Inc, LLC, Ltd,
+ * Corp, ...). Names that still differ after this stay separate companies. A name that is only a suffix keeps it, so it never
+ * normalizes to an empty string.
  */
 export function normalizeCompanyName(name: string | null | undefined): string {
   const words = (name ?? '')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
     .toLowerCase()
     .replace(/&/g, ' and ')
+    .replace(/['\u2019`.]/g, '')
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .split(/\s+/)
     .filter(Boolean);
+  if (words.length > 1 && words[0] === 'the') {
+    words.shift();
+  }
   while (words.length > 1 && COMPANY_NAME_SUFFIXES.has(words[words.length - 1])) {
     words.pop();
   }
   return words.join(' ');
+}
+
+const SFID_SUFFIX_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ012345';
+
+/** Whether an id is shaped like a Salesforce id: 15 or 18 alphanumeric characters. Anything else (a UUID, a digest) is not an account id. */
+export function isSfidShaped(id: string | null | undefined): boolean {
+  return /^[A-Za-z0-9]{15}$|^[A-Za-z0-9]{18}$/.test((id ?? '').trim());
+}
+
+/** The 18-character, case-safe form of a Salesforce id (the form the Org Lens view is keyed on); an 18-character id is returned trimmed and unchanged. */
+export function normalizeAccountSfid(id: string): string {
+  const value = id.trim();
+  if (value.length !== 15) {
+    return value;
+  }
+  let suffix = '';
+  for (let chunk = 0; chunk < 3; chunk++) {
+    let bits = 0;
+    for (let i = 0; i < 5; i++) {
+      const char = value[chunk * 5 + i];
+      if (char >= 'A' && char <= 'Z') {
+        bits |= 1 << i;
+      }
+    }
+    suffix += SFID_SUFFIX_ALPHABET[bits];
+  }
+  return value + suffix;
 }
 
 /** Counts derived from the rows so the cards can never disagree with the table. */

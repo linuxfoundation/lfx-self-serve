@@ -52,6 +52,8 @@ vi.mock('./logger.service', () => ({
 const { FormationCompaniesService } = await import('./formation-companies.service');
 const { logger } = await import('./logger.service');
 
+const ACCT_1 = '0014100001AAAAAAAA';
+const ACCT_2 = '0014100001BBBBBBBB';
 const req = { path: '/api/formations/p1/companies' } as Request;
 
 function meeting(id: string, start: string) {
@@ -106,7 +108,7 @@ describe('FormationCompaniesService', () => {
 
   it('returns one row per company across the three sources with every source listed', async () => {
     setUpstream({
-      committeeMembers: [{ organization: { name: 'Acme Corp', id: 'acct-1' } }],
+      committeeMembers: [{ organization: { name: 'Acme Corp', id: ACCT_1 } }],
       listMembers: [{ organization: 'acme corp ' }, { organization: 'ACME, Inc.' }],
       meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
       participants: { m1: [{ org_name: 'Acme Corp', is_attended: true }] },
@@ -125,7 +127,7 @@ describe('FormationCompaniesService', () => {
 
   it('keeps a name that differs beyond punctuation and legal suffixes as its own row', async () => {
     setUpstream({
-      committeeMembers: [{ organization: { name: 'Acme Corp', id: 'acct-1' } }],
+      committeeMembers: [{ organization: { name: 'Acme Corp', id: ACCT_1 } }],
       listMembers: [{ organization: 'Acme Technologies' }],
     });
 
@@ -136,11 +138,11 @@ describe('FormationCompaniesService', () => {
 
   it('merges a name-only record and an account-id record of the same company, whichever is read first', async () => {
     setUpstream({
-      committeeMembers: [{ organization: { name: 'Acme' } }, { organization: { name: 'Acme', id: 'acct-1' } }],
+      committeeMembers: [{ organization: { name: 'Acme' } }, { organization: { name: 'Acme', id: ACCT_1 } }],
       listMembers: [{ organization: 'Acme' }],
       meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
       participants: { m1: [{ org_name: 'Acme', is_attended: true }] },
-      accounts: [{ accountId: 'acct-1', isMember: true, membershipTierDisplayName: 'Premier' }],
+      accounts: [{ accountId: ACCT_1, isMember: true, membershipTierDisplayName: 'Premier' }],
     });
 
     const { rows } = await service.getCompanies(req, 'p1');
@@ -155,7 +157,7 @@ describe('FormationCompaniesService', () => {
   });
 
   it('never merges two different account ids that share a name', async () => {
-    setUpstream({ committeeMembers: [{ organization: { name: 'Acme', id: 'acct-1' } }, { organization: { name: 'Acme', id: 'acct-2' } }] });
+    setUpstream({ committeeMembers: [{ organization: { name: 'Acme', id: ACCT_1 } }, { organization: { name: 'Acme', id: ACCT_2 } }] });
 
     const { rows } = await service.getCompanies(req, 'p1');
 
@@ -175,11 +177,7 @@ describe('FormationCompaniesService', () => {
 
   it('keeps name-only evidence apart when two accounts share a name, in either order', async () => {
     setUpstream({
-      committeeMembers: [
-        { organization: { name: 'Acme' } },
-        { organization: { name: 'Acme', id: 'acct-1' } },
-        { organization: { name: 'Acme', id: 'acct-2' } },
-      ],
+      committeeMembers: [{ organization: { name: 'Acme' } }, { organization: { name: 'Acme', id: ACCT_1 } }, { organization: { name: 'Acme', id: ACCT_2 } }],
       meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
       participants: { m1: [{ org_name: 'Acme', is_attended: true }] },
     });
@@ -255,9 +253,92 @@ describe('FormationCompaniesService', () => {
     expect(rows.map((row) => row.name)).toEqual(['Acme']);
   });
 
+  it('folds name variants of one company into its account row, whatever the source', async () => {
+    setUpstream({
+      committeeMembers: [{ organization: { name: 'Microsoft', id: ACCT_1 } }, { organization: { name: 'Microsoft Corporation' } }],
+      listMembers: [
+        { organization: 'The Microsoft Corp.', email: 'a@example.test' },
+        { organization: 'MICROSOFT, Inc.', email: 'b@example.test' },
+      ],
+      meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
+      participants: { m1: [{ org_name: 'Microsoft Corporation', is_attended: true }] },
+      accounts: [{ accountId: ACCT_1, isMember: true, membershipTierDisplayName: 'Premier' }],
+    });
+
+    const { rows } = await service.getCompanies(req, 'p1');
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      name: 'Microsoft',
+      mailing_list_subscribers: 2,
+      meetings_attended: 1,
+      lf_membership: 'member',
+      membership_level: 'Premier',
+    });
+  });
+
+  it('treats an id that is not SFID-shaped as name-only and never looks it up', async () => {
+    setUpstream({ committeeMembers: [{ organization: { name: 'Acme', id: '123e4567-e89b-12d3-a456-426614174000' } }] });
+
+    const { rows } = await service.getCompanies(req, 'p1');
+
+    expect(rows[0].key).toBe('name:acme');
+    expect(getOrgLensAccountContext).not.toHaveBeenCalled();
+  });
+
+  it('looks accounts up by their 18-character form and matches the result back to a 15-character id', async () => {
+    setUpstream({
+      committeeMembers: [{ organization: { name: 'Acme', id: '001000000000000' } }],
+      accounts: [{ accountId: '001000000000000AAA', isMember: true, membershipTierDisplayName: 'General' }],
+    });
+
+    const { rows } = await service.getCompanies(req, 'p1');
+
+    expect(getOrgLensAccountContext).toHaveBeenCalledWith(['001000000000000AAA']);
+    expect(rows[0]).toMatchObject({ lf_membership: 'member', membership_level: 'General' });
+  });
+
+  it('keeps Member when a participant flag is false or absent, and when only the flag says Member', async () => {
+    setUpstream({
+      committeeMembers: [{ organization: { name: 'Acme', id: ACCT_1 } }],
+      meetings: [meeting('m1', '2026-11-01T00:00:00Z'), meeting('m2', '2026-11-02T00:00:00Z')],
+      participants: {
+        m1: [
+          { org_name: 'Acme', is_attended: true, org_is_member: false },
+          { org_name: 'Globex', is_attended: true, org_is_member: true },
+        ],
+        m2: [
+          { org_name: 'Acme', is_attended: true },
+          { org_name: 'Globex', is_attended: true, org_is_member: false },
+        ],
+      },
+      accounts: [{ accountId: ACCT_1, isMember: true, membershipTierDisplayName: 'Premier' }],
+    });
+
+    const { rows } = await service.getCompanies(req, 'p1');
+
+    expect(rows.find((row) => row.name === 'Acme')).toMatchObject({ lf_membership: 'member', membership_level: 'Premier' });
+    expect(rows.find((row) => row.name === 'Globex')).toMatchObject({ lf_membership: 'member' });
+  });
+
+  it('treats a name used by two accounts as ambiguous even when one account uses it as an alias', async () => {
+    setUpstream({
+      committeeMembers: [
+        { organization: { name: 'Acme Holdings', id: ACCT_1 } },
+        { organization: { name: 'Acme', id: ACCT_1 } },
+        { organization: { name: 'Acme', id: ACCT_2 } },
+      ],
+      listMembers: [{ organization: 'Acme', email: 'a@example.test' }],
+    });
+
+    const { rows } = await service.getCompanies(req, 'p1');
+
+    expect(rows.filter((row) => row.mailing_list_subscribers > 0).map((row) => row.key)).toEqual(['name:acme']);
+  });
+
   it('keeps counts consistent with the rows', async () => {
     setUpstream({
-      committeeMembers: [{ organization: { name: 'Acme', id: 'acct-1' } }, { organization: { name: 'Globex' } }],
+      committeeMembers: [{ organization: { name: 'Acme', id: ACCT_1 } }, { organization: { name: 'Globex' } }],
       listMembers: [{ organization: 'Initech' }],
       meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
       participants: {
@@ -266,7 +347,7 @@ describe('FormationCompaniesService', () => {
           { org_name: 'Hooli', is_attended: false },
         ],
       },
-      accounts: [{ accountId: 'acct-1', isMember: true, membershipTierDisplayName: 'Premier' }],
+      accounts: [{ accountId: ACCT_1, isMember: true, membershipTierDisplayName: 'Premier' }],
     });
 
     const { rows, counts } = await service.getCompanies(req, 'p1');
@@ -283,10 +364,10 @@ describe('FormationCompaniesService', () => {
 
   it('maps membership to member with a level, and everything else to unknown', async () => {
     setUpstream({
-      committeeMembers: [{ organization: { name: 'Acme', id: 'acct-1' } }, { organization: { name: 'Globex', id: 'acct-2' } }],
+      committeeMembers: [{ organization: { name: 'Acme', id: ACCT_1 } }, { organization: { name: 'Globex', id: ACCT_2 } }],
       accounts: [
-        { accountId: 'acct-1', isMember: true, membershipTierDisplayName: 'Premier' },
-        { accountId: 'acct-2', isMember: false, membershipTierDisplayName: null },
+        { accountId: ACCT_1, isMember: true, membershipTierDisplayName: 'Premier' },
+        { accountId: ACCT_2, isMember: false, membershipTierDisplayName: null },
       ],
     });
 
@@ -297,7 +378,7 @@ describe('FormationCompaniesService', () => {
   });
 
   it('leaves membership unknown when the warehouse read fails, without failing the list', async () => {
-    setUpstream({ committeeMembers: [{ organization: { name: 'Acme', id: 'acct-1' } }] });
+    setUpstream({ committeeMembers: [{ organization: { name: 'Acme', id: ACCT_1 } }] });
     getOrgLensAccountContext.mockRejectedValue(new Error('warehouse down'));
 
     const { rows } = await service.getCompanies(req, 'p1');
