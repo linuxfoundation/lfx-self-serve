@@ -3,6 +3,7 @@
 
 import {
   CAMPAIGN_BID_OUTCOME_UNCONFIRMED,
+  CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV,
   CAMPAIGN_BUDGET_OUTCOME_UNCONFIRMED,
   CAMPAIGN_CREATE_STALE_BRIEF_MESSAGE,
   CAMPAIGN_DELIVERY_TYPES,
@@ -49,6 +50,7 @@ import {
   LINKEDIN_AD_ACCOUNT_ID_PATTERN,
 } from '@lfx-one/shared/constants';
 import { encodePathSegment } from '../helpers/url-validation';
+import { normalizeTwitterWebEventTag, twitterWebsiteConversionsDeployment } from '@lfx-one/shared/utils/campaign-twitter-event-goal.utils';
 import { parseNegativeKeywordInput } from '@lfx-one/shared/utils/campaign.utils';
 import { coerceCampaignEventDetails } from '@lfx-one/shared/utils/campaign-event-details.utils';
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
@@ -66,6 +68,7 @@ import {
   stripResourceLoadingHtml,
 } from '@lfx-one/shared/utils/html-utils';
 import type {
+  TwitterWebsiteConversionsDeployment,
   ApiResponse,
   BriefMetrics,
   CampaignAudience,
@@ -1250,6 +1253,26 @@ export function canCreateTwitter(): boolean {
  */
 export function canSetTwitterGeoTargets(): boolean {
   return canCreateTwitter() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceTwitterGeoTargets);
+}
+
+/**
+ * The LF X account's web event tag (#7021): `CAMPAIGN_TWITTER_WEB_EVENT_TAG`, normalised as campaign-service takes it,
+ * or `null` when unset or malformed. Read per call, so an argocd change needs no restart. Never sent to the browser.
+ */
+export function twitterWebEventTag(): string | null {
+  return normalizeTwitterWebEventTag(process.env[CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV]);
+}
+
+/**
+ * Whether this deployment can send X website conversions (#7021): X create is open (`canCreateTwitter`), the flag says
+ * the deployed campaign-service has `TWITTER_WEBSITE_CONVERSIONS_ENABLED` on, and a valid web event tag is configured.
+ * The caller's `global_marketing_ops` is the controller's question (`twitterWebsiteConversionsForCaller`).
+ */
+export function canSetTwitterWebsiteConversions(): TwitterWebsiteConversionsDeployment {
+  return twitterWebsiteConversionsDeployment(
+    canCreateTwitter() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceTwitterWebsiteConversions),
+    twitterWebEventTag()
+  );
 }
 
 /**

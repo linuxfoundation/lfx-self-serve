@@ -278,6 +278,8 @@ import {
 
 import type { Signal } from '@angular/core';
 import type {
+  TwitterGoal,
+  TwitterWebsiteConversionsState,
   CampaignBiddingCapabilityBlock,
   CampaignRedditCustomAudiencesBlock,
   CampaignRedditDemographicsBlock,
@@ -836,6 +838,10 @@ import {
   twitterTweetTextError,
   normalizeTwitterGeoTargets,
   twitterGeoCodeError,
+  twitterConfigGoal,
+  twitterEventClicksNote,
+  twitterEventGoalSeed,
+  twitterEventGoalSeedPendingFromDraft,
   googleChannelBudgetSplit,
   googleCampaignConventionName,
   googleSharedNegativeKeywordListsPayload,
@@ -1632,6 +1638,14 @@ export class ImplementationTabComponent implements OnInit {
   public readonly twitterGeoTargetsEnabled = input<boolean | null>(null);
   /** @see twitterGeoTargetsEnabled — an explicit yes, with X create open. */
   protected readonly twitterGeoTargetsAvailable = computed<boolean>(() => this.twitterCreateAvailable() && this.twitterGeoTargetsEnabled() === true);
+
+  /**
+   * Whether THIS caller can send X website conversions (#7021) — `CampaignListResult.twitterWebsiteConversions`: `on`
+   * only with X create open, `LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_WEBSITE_CONVERSIONS` on, a configured web event tag
+   * and `global_marketing_ops`; otherwise why not. Answered in the same read as `twitterCreateEnabled`, so
+   * `twitterCreateBlock` already holds Create until it is known. The tag itself never reaches the browser.
+   */
+  public readonly twitterWebsiteConversions = input<TwitterWebsiteConversionsState | null>(null);
 
   /**
    * Whether this deployment collects the Meta Instagram account id and the EU DSA
@@ -2970,6 +2984,26 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly twitterGeoAddForm = this.fb.nonNullable.group({ code: '' });
   /** Why the typed X location was not added (`twitterGeoCodeError`), or `null`; the typed text is kept for correcting. */
   protected readonly twitterGeoAddError = signal<string | null>(null);
+  /**
+   * The X goal (#7021), as a form for `lfx-radio-button`: website clicks (no `goal` sent) or website conversions, sent
+   * only while `twitterWebsiteConversions` is `on` (`twitterConfigGoal`). Seeded for an events brief, restored from the
+   * draft.
+   */
+  protected readonly twitterGoalForm = this.fb.nonNullable.group({ goal: 'clicks' as TwitterGoal });
+  /**
+   * Whether an events brief may still seed its X goal (#7021): the operator has not picked one. Set by
+   * `populateFromBrief`, restored from the draft (`twitterEventGoalSeedPendingFromDraft`), saved with it, and cleared by
+   * an operator pick.
+   */
+  private readonly twitterEventGoalSeedPending = signal(false);
+  /** What decides an events brief's X goal (#7021): the brief, this caller's capability and whether the seed decides. */
+  private readonly twitterEventGoalInput = computed(() => ({
+    programType: this.briefData()?.programType,
+    conversions: this.twitterWebsiteConversions(),
+    seedPending: this.twitterEventGoalSeedPending(),
+  }));
+  /** The line saying an X event campaign will optimize for clicks, and why (#7021), or `null`. */
+  protected readonly twitterEventClicksNote = computed<string | null>(() => twitterEventClicksNote(this.twitterEventGoalInput()));
   /** The picker is offered only for a saved brief that is not mid-save, since an upload belongs to one brief. */
   protected readonly twitterImagePickerDisabled = computed(() => !this.briefPersistence().briefId || this.briefPersistence().status === 'saving');
   protected readonly twitterMaxTweetChars = TWITTER_MAX_TWEET_WEIGHTED_CHARS;
@@ -6447,6 +6481,16 @@ export class ImplementationTabComponent implements OnInit {
       )
       .subscribe((objective) => this.seedMetaEventObjective(objective));
 
+    // The X events goal seed (#7021) holds an untouched goal on conversions while this caller can send them, and on
+    // clicks otherwise. Observed, like the seeds around it, since it writes the form; it emits again when the capability
+    // is re-read, so a capability that goes away takes the goal back to clicks.
+    toObservable(computed(() => twitterEventGoalSeed(this.twitterEventGoalInput())))
+      .pipe(
+        filter((goal): goal is TwitterGoal => goal !== null),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((goal) => this.seedTwitterEventGoal(goal));
+
     // The Events - Purchase seed (#6522) waits for the conversion-action list, which loads only once the section shows.
     // Observed through `toObservable` rather than an `effect()`, which this repo reserves for logging: the seed writes
     // the form and a signal.
@@ -8645,6 +8689,12 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  /** An operator pick of the X goal (#7021) is their answer, so the events seed stands down. */
+  protected onTwitterGoalChange(): void {
+    this.twitterEventGoalSeedPending.set(false);
+    this.emitDraft();
+  }
+
   /** Add a typed X country (#7015), shaped as campaign-service takes it; whether X targets it is X's answer at create. */
   protected onTwitterGeoTargetAdd(): void {
     const control = this.twitterGeoAddForm.controls.code;
@@ -10245,8 +10295,24 @@ export class ImplementationTabComponent implements OnInit {
       // The locations (#7015), ONLY on an explicit yes: campaign-service refuses the list while its
       // `TWITTER_CREATE_TARGETING_ENABLED` is off, and the create route refuses it while the capability is.
       ...(this.twitterGeoTargetsAvailable() && this.twitterGeoTargets().length > 0 ? { geoTargets: [...this.twitterGeoTargets()] } : {}),
+      // Website conversions (#7021) only while this caller can send them; the BFF fills the web event tag.
+      ...this.twitterGoalField(),
       ...this.biddingField('twitter-ads'),
     };
+  }
+
+  /** `twitterConfig.goal` (#7021), or nothing for website clicks: see `twitterConfigGoal`. */
+  private twitterGoalField(): Pick<TwitterCampaignCreateRequest, 'goal'> {
+    const goal = twitterConfigGoal(this.twitterGoalForm.controls.goal.value, this.twitterWebsiteConversions());
+    return goal === null ? {} : { goal };
+  }
+
+  /** Hold an events brief's untouched X goal where the seed puts it (#7021, `twitterEventGoalSeed`). */
+  private seedTwitterEventGoal(goal: TwitterGoal): void {
+    const control = this.twitterGoalForm.controls.goal;
+    if (control.value === goal) return;
+    control.setValue(goal);
+    this.emitDraft();
   }
 
   /** Whether the uploaded X image goes out: X creation is an explicit yes and the asset was made for the open brief. */
@@ -10371,6 +10437,11 @@ export class ImplementationTabComponent implements OnInit {
   private applyTwitterDraft(draft: CampaignTwitterDraft): void {
     // The locations (#7015) whenever present: an empty list is a clear the operator made, kept over the brief's seed.
     if (draft.twitterGeoTargets !== undefined) this.twitterGeoTargets.set([...draft.twitterGeoTargets]);
+    // The X goal (#7021) and whether its events seed still decides, as the draft saved them; an older draft's goal is the
+    // operator's.
+    if (draft.twitterGoal === 'clicks' || draft.twitterGoal === 'conversions') this.twitterGoalForm.controls.goal.setValue(draft.twitterGoal);
+    const twitterGoalSeedPending = twitterEventGoalSeedPendingFromDraft(draft);
+    if (twitterGoalSeedPending !== null) this.twitterEventGoalSeedPending.set(twitterGoalSeedPending);
     if (draft.twitterBudget !== undefined) this.campaignForm.controls.twitterBudget.setValue(draft.twitterBudget);
     if (draft.twitterTweetText !== undefined) this.campaignForm.controls.twitterTweetText.setValue(draft.twitterTweetText);
     if (draft.twitterImageAssetId !== undefined) {
@@ -12131,6 +12202,8 @@ export class ImplementationTabComponent implements OnInit {
       microsoftBudgetUsd: this.microsoftBudgetUsd(),
       microsoftGeoTargets: [...this.microsoftGeoTargets()],
       twitterGeoTargets: [...this.twitterGeoTargets()],
+      twitterGoal: this.twitterGoalForm.controls.goal.value,
+      twitterEventGoalSeedPending: this.twitterEventGoalSeedPending(),
       microsoftKeywords: this.microsoftKeywords().map((k) => ({ ...k })),
       microsoftNegativeKeywordsText: this.microsoftNegativeKeywordsText(),
       microsoftNegativeKeywordMatchType: this.microsoftNegativeKeywordMatchType(),
@@ -12495,6 +12568,9 @@ export class ImplementationTabComponent implements OnInit {
     // An events brief's Meta objective follows the pixel and the conversion event capability (#6976). `applyDraft` runs
     // after this, so a saved draft still wins.
     this.metaEventObjectiveSeedPending.set(brief.programType === 'events');
+    // An events brief's X goal defaults to website conversions where this caller can send them (#7021). `applyDraft` runs
+    // after this, so a saved draft still wins.
+    this.twitterEventGoalSeedPending.set(brief.programType === 'events');
 
     const metaSeed = metaBriefSeed(brief);
     if (metaSeed) {
@@ -12740,6 +12816,7 @@ export class ImplementationTabComponent implements OnInit {
     // A half-typed location and its error belong to the brief being left, like the chips they would have added to.
     this.twitterGeoAddForm.reset();
     this.twitterGeoAddError.set(null);
+    this.twitterGoalForm.reset();
   }
 
   private pollJob(jobId: string, projectSlug: string): void {

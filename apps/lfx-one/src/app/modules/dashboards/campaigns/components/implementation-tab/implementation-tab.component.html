@@ -6751,6 +6751,41 @@
             }
 
             <!--
+              The goal (#7021), offered only while this caller can send website conversions: X create open, the
+              capability on, a web event tag configured and global_marketing_ops. The tag is the deployment's, filled
+              in by the BFF, so only the choice is shown. An events brief seeds conversions until the operator picks.
+            -->
+            @if (twitterWebsiteConversions() === 'on') {
+              <div class="mb-4 flex flex-col gap-2" data-testid="implementation-twitter-goal">
+                <span class="text-xs font-medium text-gray-700" id="twitter-goal-label">Optimize for</span>
+                <div class="flex flex-wrap gap-4" role="radiogroup" aria-labelledby="twitter-goal-label">
+                  <lfx-radio-button
+                    [form]="twitterGoalForm"
+                    control="goal"
+                    name="twitter-goal"
+                    value="conversions"
+                    label="Website conversions (registrations)"
+                    inputId="twitter-goal-conversions"
+                    (onChange)="onTwitterGoalChange()"
+                    data-testid="implementation-twitter-goal-conversions" />
+                  <lfx-radio-button
+                    [form]="twitterGoalForm"
+                    control="goal"
+                    name="twitter-goal"
+                    value="clicks"
+                    label="Website clicks"
+                    inputId="twitter-goal-clicks"
+                    (onChange)="onTwitterGoalChange()"
+                    data-testid="implementation-twitter-goal-clicks" />
+                </div>
+              </div>
+            }
+            <!-- An event campaign about to go out optimizing for clicks, and why (#7021): conversions off, no tag, or the role. -->
+            @if (twitterEventClicksNote(); as note) {
+              <lfx-ui-note class="mb-4" variant="warning" size="small" data-testid="implementation-twitter-event-clicks-note">{{ note }}</lfx-ui-note>
+            }
+
+            <!--
               Which X ad account the create uses (LFXV2-3319). Shown, not chosen: `twitterConfig`
               carries no account id, and campaign-service creates under the account bound on the
               project's X connection (or, on a deployment forcing it, the LF system one).

@@ -166,6 +166,7 @@ export * from './credential-redaction.utils';
 export * from './campaign-bidding.utils';
 export * from './campaign-monitor-scope.utils';
 export * from './campaign-twitter.utils';
+export * from './campaign-twitter-event-goal.utils';
 export * from './campaign-linkedin.utils';
 export * from './campaign-reddit-create-gate.utils';
 export * from './campaign-microsoft-create-gate.utils';

@@ -191,6 +191,40 @@ describe('ImplementationTabComponent x create', () => {
     expect(submitted(fixture)['twitterConfig']['geoTargets']).toEqual(sent);
   });
 
+  // The seed, the note and the refusal are table-tested in campaign-twitter-event-goal.utils.spec.ts; this pins the wiring
+  // (#7021): an events brief seeds conversions only where the caller can send them, an operator pick stands the seed down
+  // and survives a draft restore, and `twitterConfig.goal` goes out only on `on`.
+  it.each([
+    ['on', 'WEBSITE_CONVERSIONS'],
+    ['no-tag', undefined],
+  ] as const)('seeds the x goal for an events brief when conversions are %s', async (conversions, sent) => {
+    const events = { ...brief(), programType: 'events' } as unknown as CampaignBriefOutput;
+    const { fixture, latest } = await mount(true, { briefData: events });
+    fixture.componentRef.setInput('twitterWebsiteConversions', conversions);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(q(fixture, 'implementation-twitter-goal') === null).toBe(conversions !== 'on');
+    expect(q(fixture, 'implementation-twitter-event-clicks-note')?.textContent ?? null).toEqual(
+      conversions === 'on' ? null : expect.stringContaining('no X web event tag is configured')
+    );
+    fill(fixture);
+    expect(submitted(fixture)['twitterConfig']['goal']).toBe(sent);
+
+    if (conversions === 'on') {
+      expect(latest()).toMatchObject({ twitterGoal: 'conversions', twitterEventGoalSeedPending: true });
+      c(fixture)['twitterGoalForm'].controls.goal.setValue('clicks');
+      c(fixture)['onTwitterGoalChange']();
+      expect(latest()).toMatchObject({ twitterGoal: 'clicks', twitterEventGoalSeedPending: false });
+      const restored = await mount(true, { briefData: events, draft: latest() as CampaignImplementationDraft });
+      restored.fixture.componentRef.setInput('twitterWebsiteConversions', 'on');
+      restored.fixture.detectChanges();
+      await restored.fixture.whenStable();
+      expect(c(restored.fixture)['twitterGoalForm'].controls.goal.value).toBe('clicks');
+    }
+  });
+
   /** A live brief switch (#4624): the budget and tweet typed for one event must not ride into the next. */
   it('drops the typed x budget and tweet text when a different brief is handed over', async () => {
     const { fixture, latest } = await mount(true);

@@ -52,6 +52,7 @@ import type {
   REDDIT_PLACEMENTS,
   REDDIT_SELECTABLE_OBJECTIVES,
   REDDIT_VIDEO_GOALS,
+  TWITTER_GOAL_WEBSITE_CONVERSIONS,
 } from '../constants/campaign.constants';
 import type { KeywordTargetingPlatform, MetaAdSetCampaignEligibility } from './campaign-optimize.interface';
 
@@ -2063,6 +2064,16 @@ export interface CampaignImplementationDraft {
    */
   twitterGeoTargets?: string[];
   /**
+   * The X goal as chosen or seeded (#7021). Restored when present; sent as `twitterConfig.goal` only while
+   * `twitterWebsiteConversions` is `on` (`twitterConfigGoal`).
+   */
+  twitterGoal?: TwitterGoal;
+  /**
+   * Whether an events brief may still seed its X goal (#7021): true until the operator picks a goal. Saved so that a
+   * reopened draft keeps following the seed. Absent on drafts saved before #7021.
+   */
+  twitterEventGoalSeedPending?: boolean;
+  /**
    * The Microsoft image extension, an upload only, on the Meta upload fields' terms above.
    * Round-trips regardless of `microsoftAssetUploadEnabled`.
    */
@@ -3507,6 +3518,31 @@ export interface MetaEventPixelOfferInput extends Omit<MetaEventObjectiveInput, 
 }
 
 /** What the Meta clicks note reads beside the events default: whether the seed still decides, and the objective now. */
+/** The X section's optimization goal (#7021): website clicks (no `goal` sent) or website conversions. */
+export type TwitterGoal = 'clicks' | 'conversions';
+
+/**
+ * Whether this deployment can send X website conversions (#7021, `twitterWebsiteConversionsDeployment`): `off` while X
+ * create or `LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_WEBSITE_CONVERSIONS` is off, `no-tag` while
+ * `CAMPAIGN_TWITTER_WEB_EVENT_TAG` holds no valid tag, `on` otherwise.
+ */
+export type TwitterWebsiteConversionsDeployment = 'on' | 'off' | 'no-tag';
+
+/**
+ * Whether THIS caller can send X website conversions (#7021): the deployment's answer, narrowed on `on` by
+ * `global_marketing_ops` on the project (`restricted` on a denial, `unverified` when the check failed).
+ */
+export type TwitterWebsiteConversionsState = TwitterWebsiteConversionsDeployment | 'restricted' | 'unverified';
+
+/** What decides an events brief's X goal (#7021, `twitterEventGoalSeed`, `twitterEventClicksNote`). */
+export interface TwitterEventGoalInput {
+  programType: unknown;
+  /** `CampaignListResult.twitterWebsiteConversions`: `null` while unanswered. */
+  conversions: TwitterWebsiteConversionsState | null;
+  /** The events seed still decides the goal: the operator has not picked one. */
+  seedPending: boolean;
+}
+
 export interface MetaEventClicksNoteInput extends MetaEventObjectiveInput {
   /** The events seed still decides the objective: the operator has not chosen one. */
   seedPending: boolean;
@@ -5253,8 +5289,8 @@ export interface MicrosoftCampaignCreateRequest {
  *   no location targeting and can serve in every market X serves once enabled, and the Implement tab
  *   says so.
  * - No destination URL and no objective. The destination is the SAVED brief's registration URL,
- *   which campaign-service tags with UTM parameters and appends to the tweet; every campaign is
- *   `WEBSITE_CLICKS`.
+ *   which campaign-service tags with UTM parameters and appends to the tweet; every campaign's
+ *   objective is `WEBSITE_CLICKS`, optimized for website conversions only when `goal` says so (#7021).
  * - No `tweetId` / `asUserId`. This app always authors a new promoted-only (nullcast) tweet from
  *   `tweetText`, which never posts to the public timeline, and leaves the publishing handle to the
  *   connection: campaign-service prefers the connection's `as_user_id` over a caller's for exactly
@@ -5297,6 +5333,17 @@ export interface TwitterCampaignCreateRequest {
    * resolved against X's own country list before anything is created. Judged by `twitterGeoTargetsRefusal`.
    */
   geoTargets?: string[];
+  /**
+   * OPTIONAL `WEBSITE_CONVERSIONS` (#7021): the line item optimizes for the LF X account's web event tag rather than
+   * website clicks. Sent ONLY while `CampaignListResult.twitterWebsiteConversions` is `on`; the create route refuses it
+   * otherwise (`twitterGoalRefusal`) and checks `global_marketing_ops`, as campaign-service does for the tag.
+   */
+  goal?: typeof TWITTER_GOAL_WEBSITE_CONVERSIONS;
+  /**
+   * NEVER sent by the browser (#7021): the create route refuses it, and `buildTwitterConfig` fills it from the server's
+   * `CAMPAIGN_TWITTER_WEB_EVENT_TAG` when `goal` is set. Declared so the BFF's projection to campaign-service names it.
+   */
+  primaryWebEventTag?: string;
   /**
    * Optional bidding choice (#3299) — see {@link CampaignBiddingConfig}. Omitted means X AUTO; a
    * manual bid must be at most `budgetAmount`, since X does not accept a line-item bid above its
@@ -10220,6 +10267,13 @@ export interface CampaignListResult {
    */
   twitterGeoTargetsEnabled: boolean;
   /**
+   * Whether THIS caller can send X website conversions (#7021): `canSetTwitterWebsiteConversions()` (X create open,
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_WEBSITE_CONVERSIONS` on, and a valid `CAMPAIGN_TWITTER_WEB_EVENT_TAG`) and,
+   * on `on`, `global_marketing_ops` on the listed project, the relation campaign-service checks before it accepts the
+   * tag. The tag itself never leaves the server. Optional, so a BFF that predates it reads as unanswered.
+   */
+  twitterWebsiteConversions?: TwitterWebsiteConversionsState | null;
+  /**
    * Whether a Meta create may carry `metaConfig.instagramUserId`, `dsaBeneficiary` and `dsaPayor`.
    *
    * True only when the campaign-service create path serves the create AND the
@@ -10996,6 +11050,8 @@ export type CampaignTwitterDraft = Pick<
   | 'twitterImageUploadFailedMessage'
   | 'twitterImageUploadFailedBriefId'
   | 'twitterGeoTargets'
+  | 'twitterGoal'
+  | 'twitterEventGoalSeedPending'
 >;
 
 /** The X section's read of which ad account an X create uses (LFXV2-3319). */

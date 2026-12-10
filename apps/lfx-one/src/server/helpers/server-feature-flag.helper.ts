@@ -278,6 +278,17 @@ export enum ServerFeatureFlag {
   CampaignServiceTwitterGeoTargets = 'LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_GEO_TARGETS',
 
   /**
+   * Lets an X create ask for website conversions, as `twitterConfig.goal` WEBSITE_CONVERSIONS (#7021), with the BFF
+   * filling `primaryWebEventTag` from `CAMPAIGN_TWITTER_WEB_EVENT_TAG`.
+   *
+   * A CAPABILITY flag that mirrors campaign-service's own `TWITTER_WEBSITE_CONVERSIONS_ENABLED`: campaign-service
+   * refuses a create carrying the goal while its flag is off, so the two are set together, in the same environments.
+   * Only meaningful while X create is open (`CampaignServiceTwitterCreate`) and a valid tag is configured. With it off,
+   * an events brief's X campaign stays on website clicks and the X section says why. OFF by default.
+   */
+  CampaignServiceTwitterWebsiteConversions = 'LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_WEBSITE_CONVERSIONS',
+
+  /**
    * Offers the Meta Instagram account id and the EU Digital Services Act beneficiary/payor in the
    * create flow, sent as `metaConfig.instagramUserId`, `dsaBeneficiary` and `dsaPayor`.
    *
