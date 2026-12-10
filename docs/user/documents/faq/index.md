@@ -4,7 +4,7 @@ description: Frequently asked questions about project documents in LFX Self Serv
 audience: [maintainer, board-member, executive-director]
 product_area: Documents
 tags: [documents, faq]
-last_updated: 2026-12-09
+last_updated: 2026-12-10
 intercom_collection: Documents
 ---
 
@@ -38,7 +38,7 @@ Yes, with write access, for project documents and for a group's documents. Selec
 
 ## Can I rename, move, or delete a document?
 
-Yes, with write access, for a project's own files, links, and folders and for a group's own on its **Documents** tab. Select **More actions** (three dots) on the row, then **Rename**, **Move to…** (files and links), or **Delete**. Deleting can't be undone, and a folder can only be deleted when it's empty: if it still has files or links in it, LFX tells you to delete or move what's inside first. Meeting, recording, mailing-list, and (on the project page) group documents can't be changed here. See [Manage Documents](../manage-documents/#rename-move-or-delete-documents).
+Yes, with write access, for a project's own files, links, and folders and for a group's own on its **Documents** tab. Select **More actions** (three dots) on the row, then **Rename**, **Move to…** (files and links), or **Delete**. Deleting can't be undone, and a folder can only be deleted when it's empty: if it still has files or links in it, LFX tells you to delete or move what's inside first. Mailing-list documents can be renamed or deleted here if you have write access to the list, but not moved. Meeting, recording, and (on the project page) group documents can't be changed here. See [Manage Documents](../manage-documents/#rename-move-or-delete-documents).
 
 ## Can I add a link instead of a file?
 
