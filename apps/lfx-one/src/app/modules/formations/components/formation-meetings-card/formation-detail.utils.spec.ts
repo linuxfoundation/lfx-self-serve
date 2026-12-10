@@ -25,6 +25,12 @@ describe('buildFormationUpcomingMeetings', () => {
     expect(new Date(row.startTime).getTime()).toBeGreaterThan(Date.now());
   });
 
+  it('keeps a meeting that is already under way and a series with a past origin', () => {
+    const rows = buildFormationUpcomingMeetings([meeting('running', -0.25), meeting('origin-past', -5000, { next_occurrence_start_time: at(6) })], 5);
+
+    expect(rows.map((row) => row.id)).toEqual(['running', 'origin-past']);
+  });
+
   it('does not offer Join on a restricted meeting the viewer is not invited to', () => {
     const [blocked] = buildFormationUpcomingMeetings([meeting('r', 0.05, { restricted: true, invited: false })], 5);
     const [open] = buildFormationUpcomingMeetings([meeting('o', 0.05)], 5);
@@ -42,7 +48,7 @@ describe('buildFormationUpcomingMeetings', () => {
 
 describe('buildFormationPastMeetings', () => {
   const past = (id: string, hoursAgo: number, extra: Record<string, unknown> = {}): PastMeeting =>
-    ({ id, title: id, scheduled_start_time: at(-hoursAgo), start_time: at(-hoursAgo), ...extra }) as unknown as PastMeeting;
+    ({ id, title: id, duration: 15, scheduled_start_time: at(-hoursAgo), start_time: at(-hoursAgo), ...extra }) as unknown as PastMeeting;
 
   it('orders newest first, using start_time when scheduled_start_time is missing', () => {
     const rows = buildFormationPastMeetings([past('old', 50), past('start-only', 1, { scheduled_start_time: undefined }), past('mid', 20)], 5);
@@ -57,6 +63,12 @@ describe('buildFormationPastMeetings', () => {
     );
 
     expect(rows.map((row) => row.id)).toEqual(['x-123']);
+  });
+
+  it('leaves out a meeting that has not ended yet, and keeps one with no duration once its start is past', () => {
+    const rows = buildFormationPastMeetings([past('running', 0.2), past('done', 3), past('no-duration', 4, { duration: undefined })], 5);
+
+    expect(rows.map((row) => row.id)).toEqual(['done', 'no-duration']);
   });
 
   it('links a recording only when it is viewable, not deleted and has a share URL', () => {

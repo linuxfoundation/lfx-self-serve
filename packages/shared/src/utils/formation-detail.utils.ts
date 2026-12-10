@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { FORMATION_DETAIL_COPY } from '../constants/formation.constants';
 import type { FormationMailingListRow, FormationPastMeetingRow, FormationUpcomingMeetingRow } from '../interfaces/formation.interface';
 import type { GroupsIOMailingList } from '../interfaces/mailing-list.interface';
 import type { Meeting, PastMeeting } from '../interfaces/meeting.interface';
@@ -36,7 +37,8 @@ export function buildFormationUpcomingMeetings(meetings: Meeting[], limit: numbe
 }
 
 /**
- * The formation page's recent past meetings, most recent first. Ordered with `sortPastMeetingsDescending` because the
+ * The formation page's recent past meetings, most recent first. A meeting that has not ended yet (the past-meeting index can
+ * already hold one that is under way; a record with no duration counts as zero minutes) is left out, as the upcoming list is where it shows. Ordered with `sortPastMeetingsDescending` because the
  * indexed past-meeting record can carry only `start_time` (no `scheduled_start_time`). A recording link appears only
  * when a viewable, non-deleted recording with a share URL exists.
  */
@@ -45,7 +47,8 @@ export function buildFormationPastMeetings(meetings: PastMeeting[], limit: numbe
     .flatMap((meeting): FormationPastMeetingRow[] => {
       const startTime = meeting.scheduled_start_time || meeting.start_time;
       const id = meeting.meeting_and_occurrence_id || meeting.id;
-      if (!startTime || !id) return [];
+      if (!startTime || !id || !hasMeetingEnded({ ...meeting, start_time: startTime, duration: Number.isFinite(meeting.duration) ? meeting.duration : 0 }))
+        return [];
       const hasRecording = meeting.has_recording === true && meeting.recording_deleted !== true && !!meeting.recording_share_url;
       return [{ id, title: meeting.title, startTime, recordingUrl: hasRecording ? (meeting.recording_share_url ?? null) : null }];
     })
@@ -61,6 +64,7 @@ export function buildFormationMailingLists(lists: GroupsIOMailingList[]): Format
       title: list.title || list.group_name,
       address: domain ? `${list.group_name}@${domain}` : list.group_name,
       subscriberCount: list.subscriber_count ?? 0,
+      subscribersLabel: FORMATION_DETAIL_COPY.mailingLists.subscribers(list.subscriber_count ?? 0),
     };
   });
 }

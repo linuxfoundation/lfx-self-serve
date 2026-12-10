@@ -276,18 +276,24 @@ export class MeetingService {
   }
 
   /**
-   * One page of a project's upcoming meetings (query-service `date_from` on `start_time`, as the upcoming count uses), for the
-   * formation page's Meetings card. Errors propagate so the card shows its own error and retry.
+   * The project's meetings as candidates for the formation page's upcoming list, read across pages (up to
+   * {@link MEETINGS_HOME_PROJECT_MAX_UPCOMING_PAGES}) with no date cutoff and no per-viewer includes. The root `start_time`
+   * range filter the upcoming count uses would drop a recurring series that began in the past and a meeting already under
+   * way, and the default order is by title, so the caller applies the occurrence-aware ended check and the ordering.
+   * Errors propagate so the card shows its own error and retry.
    */
-  public getUpcomingMeetingsForProject(uid: string, pageSize: number): Observable<Meeting[]> {
-    let params = this.projectScopeParams(uid, { pageSize });
-    for (const [key, value] of Object.entries(this.upcomingDateFilterParams())) {
-      params = params.set(key, value);
-    }
-    return this.http.get<PaginatedResponse<Meeting>>('/api/meetings', { params }).pipe(
-      map((response) => response.data),
+  public getUpcomingMeetingsForProject(uid: string): Observable<Meeting[]> {
+    const fetchPage = (pageToken?: string): Observable<PaginatedResponse<Meeting>> => {
+      let params = this.projectScopeParams(uid, { pageSize: QUERY_SERVICE_MAX_PAGE_SIZE });
+      if (pageToken) params = params.set('page_token', pageToken);
+      return this.http.get<PaginatedResponse<Meeting>>('/api/meetings', { params });
+    };
+    return fetchPage().pipe(
+      expand((response) => (response.page_token ? fetchPage(response.page_token) : EMPTY)),
+      take(MEETINGS_HOME_PROJECT_MAX_UPCOMING_PAGES),
+      reduce((meetings: Meeting[], response) => [...meetings, ...response.data], []),
       catchError((error) => {
-        console.error('Failed to load upcoming project meetings:', error);
+        console.error('Failed to load project meetings for the formation page:', error);
         return throwError(() => error);
       })
     );

@@ -19,6 +19,7 @@ const upcomingMeeting = (id: string, hoursAhead: number, overrides: Partial<Meet
 const pastMeeting = (id: string, hoursAgo: number, overrides: Partial<PastMeeting> = {}): PastMeeting =>
   ({
     id,
+    duration: 15,
     meeting_and_occurrence_id: id,
     title: `Past ${id}`,
     scheduled_start_time: inHours(-hoursAgo),
@@ -63,7 +64,7 @@ describe('FormationMeetingsCardComponent', () => {
 
     expect(getUpcomingMeetingsForProject).toHaveBeenCalledTimes(1);
     expect(getProjectPastMeetingsForHome).toHaveBeenCalledTimes(1);
-    expect(getUpcomingMeetingsForProject.mock.calls[0][0]).toBe('project-uid');
+    expect(getUpcomingMeetingsForProject).toHaveBeenCalledWith('project-uid');
     expect(ids('formation-meeting-details-')).toEqual(['formation-meeting-details-a', 'formation-meeting-details-b']);
     expect(ids('formation-past-meeting-').filter((id) => !id.includes('recording'))).toEqual(['formation-past-meeting-new', 'formation-past-meeting-old']);
     expect(q('formation-meeting-a')?.textContent).toContain('Upcoming a');
@@ -154,6 +155,30 @@ describe('FormationMeetingsCardComponent', () => {
     expect(q('formation-meetings-upcoming-error')).toBeNull();
     expect(q('formation-meeting-a')).not.toBeNull();
     expect(getUpcomingMeetingsForProject).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows Join when its window opens and drops a meeting once it ends, without reading again', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    try {
+      getUpcomingMeetingsForProject.mockReturnValue(of([upcomingMeeting('soon', 0.25, { duration: 15 })]));
+      getProjectPastMeetingsForHome.mockReturnValue(pastPage([]));
+
+      await render();
+
+      expect(q('formation-meeting-details-soon')).not.toBeNull();
+      expect(q('formation-meeting-join-soon')).toBeNull();
+
+      vi.advanceTimersByTime(10 * 60 * 1000);
+      fixture.detectChanges();
+      expect(q('formation-meeting-join-soon')).not.toBeNull();
+
+      vi.advanceTimersByTime(2 * HOUR_MS);
+      fixture.detectChanges();
+      expect(q('formation-meeting-details-soon')).toBeNull();
+      expect(getUpcomingMeetingsForProject).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows no "checklist", "x of y" or progress wording', async () => {

@@ -41,7 +41,7 @@
             <li class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4" [attr.data-testid]="'formation-meeting-' + meeting.id">
               <div class="flex min-w-0 flex-col">
                 <span class="truncate text-sm font-medium text-gray-900">{{ meeting.title }}</span>
-                <span class="text-xs text-gray-500">{{ dateLabel(meeting.startTime) }} · {{ timeLabel(meeting.startTime) }}</span>
+                <span class="text-xs text-gray-500">{{ meeting.dateLabel }} · {{ meeting.timeLabel }}</span>
               </div>
               <div class="flex shrink-0 items-center gap-4 text-sm">
                 @if (meeting.joinable) {
@@ -86,7 +86,7 @@
             <li class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4" [attr.data-testid]="'formation-past-meeting-' + meeting.id">
               <div class="flex min-w-0 flex-col">
                 <span class="truncate text-sm font-medium text-gray-900">{{ meeting.title }}</span>
-                <span class="text-xs text-gray-500">{{ dateLabel(meeting.startTime) }}</span>
+                <span class="text-xs text-gray-500">{{ meeting.dateLabel }}</span>
               </div>
               @if (meeting.recordingUrl) {
                 <a

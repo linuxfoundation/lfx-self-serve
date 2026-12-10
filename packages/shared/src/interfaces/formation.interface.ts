@@ -5,6 +5,7 @@ import { FormationActionType, FormationOwnerTeam, FormationTemplateSectionKey } 
 import type { Observable } from 'rxjs';
 
 import type { TagSeverity } from './components.interface';
+import type { Meeting, PastMeeting } from './meeting.interface';
 import { Project, UpdateFormationRecordRequest } from './project.interface';
 
 /**
@@ -991,4 +992,34 @@ export interface FormationMailingListRow {
   /** `group_name@domain`; just the group name when the domain is unknown, never a guessed one. */
   address: string;
   subscriberCount: number;
+  /** "1 subscriber" / "42 subscribers". */
+  subscribersLabel: string;
+}
+
+/** An upcoming-meeting row with its date and time already formatted in the viewer's locale and zone. */
+export interface FormationUpcomingMeetingView extends FormationUpcomingMeetingRow {
+  dateLabel: string;
+  timeLabel: string;
+}
+
+/** A past-meeting row with its date already formatted in the viewer's locale and zone. */
+export interface FormationPastMeetingView extends FormationPastMeetingRow {
+  dateLabel: string;
+}
+
+/**
+ * Fetched data of the formation page's Meetings card. A list is `null` when its read failed. The meetings are kept as fetched
+ * and the rows are rebuilt from them as time passes, so Join and ended rows never go stale and no read repeats.
+ */
+export interface FormationMeetingsCardState {
+  loading: boolean;
+  upcoming: Meeting[] | null;
+  past: PastMeeting[] | null;
+}
+
+/** State of the formation page's Mailing lists card. */
+export interface FormationMailingListCardState {
+  loading: boolean;
+  failed: boolean;
+  lists: FormationMailingListRow[];
 }
