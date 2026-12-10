@@ -166,25 +166,32 @@ export class CdpCompanyService {
   }
 
   /**
-   * Slugs → v2 uids (cached per slug; unknown slugs dropped), then one strict `project#viewer` batch. Throws on any lookup failure.
+   * Slugs → v2 uids (cached per slug), then one strict `project#viewer` batch. `viewable` holds the slugs the caller can
+   * view; `unresolved` the slugs no v2 project has. Throws on any lookup failure.
    * Resolved `NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY` slugs at a time, so a company active in many projects never bursts one
    * NATS round trip per project at once.
    */
-  public async viewableProjectSlugs(req: Request, slugs: readonly string[]): Promise<Set<string>> {
-    if (slugs.length === 0) return new Set();
+  public async projectViewAccess(req: Request, slugs: readonly string[]): Promise<{ viewable: Set<string>; unresolved: Set<string> }> {
+    if (slugs.length === 0) return { viewable: new Set(), unresolved: new Set() };
     const resolved: { slug: string; uid: string | null }[] = [];
     for (let start = 0; start < slugs.length; start += NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY) {
       const batch = slugs.slice(start, start + NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY);
       resolved.push(...(await Promise.all(batch.map(async (slug) => ({ slug, uid: await this.projectUid(req, slug) })))));
     }
+    const unresolved = new Set(resolved.filter((entry) => !entry.uid).map(({ slug }) => slug));
     const known = resolved.filter((entry): entry is { slug: string; uid: string } => !!entry.uid);
-    if (known.length === 0) return new Set();
+    if (known.length === 0) return { viewable: new Set(), unresolved };
 
     const access = await this.accessCheck.checkAccessStrict(
       req,
       known.map(({ uid }): AccessCheckRequest => ({ resource: 'project', id: uid, access: 'viewer' }))
     );
-    return new Set(known.filter(({ uid }) => access.get(`${uid}#viewer`) === true).map(({ slug }) => slug));
+    return { viewable: new Set(known.filter(({ uid }) => access.get(`${uid}#viewer`) === true).map(({ slug }) => slug)), unresolved };
+  }
+
+  /** The slugs the caller can view (unknown slugs dropped). Throws on any lookup failure. */
+  public async viewableProjectSlugs(req: Request, slugs: readonly string[]): Promise<Set<string>> {
+    return (await this.projectViewAccess(req, slugs)).viewable;
   }
 
   private async readSection(

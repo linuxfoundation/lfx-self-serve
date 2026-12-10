@@ -79,11 +79,13 @@ export interface CdpCompanyRedirectRow {
 /**
  * One `CDP_PROJECTS` row (lfx-self-serve#6610): the columns of an `ORG_LENS_PROJECTS` row, keyed by the CDP id instead
  * of the account, plus the company's contributor and participant counts per project. Counts and labels only: the table
- * has no person column. The slug keys the per-row `project#viewer` check.
+ * has no person column. The slug keys the per-row `project#viewer` check. `IS_LF_PROJECT` is false for a project outside
+ * the LF, which has no v2 project to check.
  */
 export interface CdpProjectsRow extends OrgLensProjectRowColumns {
   CONTRIBUTORS_COUNT: number | null;
   PARTICIPANTS_COUNT: number | null;
+  IS_LF_PROJECT: boolean | null;
 }
 
 /** One `CDP_COMPANY_CONTRIBUTIONS` row. Counts and labels only: no member id. */

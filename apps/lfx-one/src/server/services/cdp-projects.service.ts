@@ -18,12 +18,13 @@ const OPERATION = 'get_cdp_projects';
 
 /**
  * The Company Lens Projects page of a CDP company (lfx-self-serve#6610): the account page's `OrgLensProjectsResponse`,
- * read from `CDP_PROJECTS` keyed by the CDP id. The warehouse keeps LF projects only, the ones the Project lens lists
- * (Active or Archived, with a slug), ranked as the account page ranks them; the read takes the top 50 by that rank.
+ * read from `CDP_PROJECTS` keyed by the CDP id. The warehouse lists LF projects (the ones the Project lens lists) and
+ * projects outside the LF, ranked together as the account page ranks them; the read takes the top 50 by that rank.
  *
  * Runs behind the CDP key resolver: the caller is LF staff and the id a listed CDP company, so the cache entry
  * (`cdp-company:v1:<cdp id>:projects:v1`, the unfiltered rows) is read and filled only after that check. Per request a
- * row is kept only when the caller passes `project#viewer` on its project (one strict batch); a failed check answers
+ * row is kept only when the caller passes `project#viewer` on its project (one strict batch), except a project outside
+ * the LF that no v2 project has the slug of; a failed check answers
  * 503 `SECTION_COULD_NOT_VERIFY`. A table not built yet, or a failed read, answers 503 `SECTION_COULD_NOT_LOAD` and is
  * never stored: the page shows its error state, never an empty list that was not read.
  *
@@ -46,15 +47,17 @@ export class CdpProjectsService {
       return { ok: false, status: 503, code: CDP_COMPANY_ERROR_CODES.SECTION_COULD_NOT_LOAD, outcome: 'could_not_load' };
     }
 
-    let viewable: Set<string>;
+    let access: { viewable: Set<string>; unresolved: Set<string> };
     try {
-      viewable = await this.cdpCompanyService.viewableProjectSlugs(req, [...new Set(rows.map((row) => row.PROJECT_SLUG))]);
+      access = await this.cdpCompanyService.projectViewAccess(req, [...new Set(rows.map((row) => row.PROJECT_SLUG))]);
     } catch (error) {
       logger.warning(req, OPERATION, 'Project viewer check failed; CDP Projects cannot be verified', { err: error });
       return { ok: false, status: 503, code: CDP_COMPANY_ERROR_CODES.SECTION_COULD_NOT_VERIFY, outcome: 'could_not_verify' };
     }
 
-    const kept = rows.filter((row) => viewable.has(row.PROJECT_SLUG));
+    // A project outside the LF (`IS_LF_PROJECT` false) is public on Insights and has no v2 project to gate, so it is kept
+    // when no v2 project has its slug. Anything else, including an unknown flag, needs `project#viewer`.
+    const kept = rows.filter((row) => access.viewable.has(row.PROJECT_SLUG) || (row.IS_LF_PROJECT === false && access.unresolved.has(row.PROJECT_SLUG)));
     return {
       ok: true,
       outcome: 'ok',
@@ -78,7 +81,8 @@ export class CdpProjectsService {
     const sql = `
       SELECT${ORG_LENS_PROJECT_ROW_COLUMNS_SQL},
         CONTRIBUTORS_COUNT,
-        PARTICIPANTS_COUNT
+        PARTICIPANTS_COUNT,
+        IS_LF_PROJECT
       FROM ${resolveLfxOnePlatinumSchema()}.${TABLE}
       WHERE CDP_ID = ?
       ORDER BY PROJECT_RANK ASC, PROJECT_NAME ASC, PROJECT_SLUG ASC
@@ -89,7 +93,11 @@ export class CdpProjectsService {
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       async () => {
         try {
-          const result = await this.snowflakeService.execute<CdpProjectsRow>(sql, [cdpId], { expectMissingObject: TABLE });
+          // A build that has not yet added IS_LF_PROJECT must not count toward the shared circuit breaker; the read still fails closed.
+          const result = await this.snowflakeService.execute<CdpProjectsRow>(sql, [cdpId], {
+            expectMissingObject: TABLE,
+            expectInvalidIdentifier: 'IS_LF_PROJECT',
+          });
           return { rows: result.rows };
         } catch (error) {
           if (isMissingObjectError(error, TABLE)) return { rows: null };
