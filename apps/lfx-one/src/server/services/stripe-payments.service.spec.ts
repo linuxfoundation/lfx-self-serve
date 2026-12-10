@@ -133,6 +133,18 @@ describe('createCheckoutSession', () => {
     expect(params.metadata['lfx_event_code']).toBe('evt-2027');
   });
 
+  it('uses the slug when the Cvent code is one the reconciliation could not export, and refuses when neither fits', async () => {
+    const { client, create } = makeClient();
+    await service({ client, setup: readySetup(250, {}, 'EVT.2027') }).createCheckoutSession(req, 'evt-2027', body);
+    expect((create.mock.calls[0]?.[0] as unknown as CheckoutParams).metadata['lfx_event_code']).toBe('evt-2027');
+
+    const longSlug = `a${'b'.repeat(70)}`;
+    await expect(service({ client, setup: readySetup(250, {}, 'EVT.2027') }).createCheckoutSession(req, longSlug, body)).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses a three-decimal currency instead of charging the wrong amount', async () => {
     const { client, create } = makeClient();
     await expect(service({ client, setup: readySetup(10, { currency: 'KWD' }) }).createCheckoutSession(req, 'evt-2027', body)).rejects.toMatchObject({

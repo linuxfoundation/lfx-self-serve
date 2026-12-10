@@ -135,8 +135,12 @@ export class StripePaymentsService {
     if (amountMinor === null) {
       throw new ResourceNotFoundError('Ticket', undefined, { operation: 'create_event_checkout', service: STRIPE_PAYMENTS_SERVICE });
     }
-    // A blank Cvent code would be dropped from the metadata and the paid session ignored later, so it falls back to the slug.
-    const eventCode = setup.setup.event.code?.trim() || normalizedSlug;
+    // A blank Cvent code would be dropped from the metadata and the paid session ignored later, so it falls back to the slug. The code must also be one the
+    // reconciliation export accepts, or the payment could never be exported; anything else is refused before any charge exists.
+    const eventCode = [setup.setup.event.code?.trim(), normalizedSlug].find((candidate) => !!candidate && EVENT_PAYMENTS_EVENT_CODE_PATTERN.test(candidate));
+    if (!eventCode) {
+      throw new ResourceNotFoundError('Event', normalizedSlug, { operation: 'create_event_checkout', service: STRIPE_PAYMENTS_SERVICE });
+    }
     const metadata: EventPaymentMetadata = {
       eventCode,
       eventSlug: normalizedSlug,
