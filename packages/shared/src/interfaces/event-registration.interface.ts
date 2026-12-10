@@ -229,6 +229,17 @@ export interface RegistrationTemplateValidationResult {
 
 // ---- Per-event settings: the `event-registration-config` flag (#6526) ----
 
+/** Display details for an event that is configured in LFX but absent from the warehouse (the test event), so the Me lens list can show it (#6536). */
+export interface EventRegistrationListing {
+  name: string;
+  /** ISO 8601 start; the list is for upcoming events, so a past date hides the row. */
+  startDate: string;
+  endDate?: string;
+  location?: string;
+  /** Foundation short name shown in the Foundation column. */
+  foundation?: string;
+}
+
 /** One event's entry in the `event-registration-config` flag. Unknown keys (for example `memberCodes`, parked with #6555) are ignored. */
 export interface EventRegistrationConfigEntry {
   /** The public event slug this entry answers for, when the entry's flag key is not itself the slug (for example `test-one-page-form-2027`). Optional. */
@@ -236,6 +247,8 @@ export interface EventRegistrationConfigEntry {
   enabled: boolean;
   /** Informational: testers are targeted in LaunchDarkly, which serves everyone else the flag's default, an empty object. */
   testersOnly?: boolean;
+  /** Present only for events the warehouse does not carry; the Me lens list shows the entry (testers only when `testersOnly`). */
+  listing?: EventRegistrationListing;
   /** Required for every native event: the warehouse carries no Cvent event id. */
   cventEventId?: string;
   /** Per-event exceptions: registration types offered even though the template does not list them as public, matched on Cvent `code` or `name`. */

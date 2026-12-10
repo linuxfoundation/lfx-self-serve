@@ -97,6 +97,13 @@ vi.mock('./wallet-pass-availability.service', () => ({
     public availableSlugs = availableSlugs;
   },
 }));
+// Configured events (the test event) come from a LaunchDarkly flag served per user; a controllable stub here.
+const { getListedEvents } = vi.hoisted(() => ({ getListedEvents: vi.fn(async (): Promise<unknown[]> => []) }));
+vi.mock('./listed-config-events.service', () => ({
+  ListedConfigEventsService: class {
+    public getListedEvents = getListedEvents;
+  },
+}));
 vi.mock('./logger.service', () => ({
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
@@ -497,6 +504,7 @@ describe('EventsService.getMyEvents co-located exclusion', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     snowflakeMocks.execute.mockResolvedValue({ rows: [] });
+    getListedEvents.mockResolvedValue([]);
     service = new EventsService();
   });
 
@@ -524,17 +532,16 @@ describe('EventsService.getMyEvents co-located exclusion', () => {
     expect(sql.slice(registeredStart)).not.toContain('IS_COLOCATED_EVENT');
   });
 
-  it('reads the flag from EVENT_REGISTRATIONS without a dimension subquery', async () => {
+  it('reads the flag from EVENT_REGISTRATIONS without a NOT IN subquery', async () => {
     const { sql } = await queryFor({ isPast: false, affiliatedProjectSlugs: ['example'] });
 
-    expect(sql).not.toContain('SILVER_DIM.EVENTS');
     expect(sql).not.toContain('NOT IN (SELECT');
   });
 
-  it('adds no binds between the affiliated slugs and the user email', async () => {
+  it('binds the affiliated slugs for affiliated_upcoming, then for discovery, then the user email', async () => {
     const { binds } = await queryFor({ isPast: false, affiliatedProjectSlugs: ['a', 'b'] });
 
-    expect(binds.slice(0, 3)).toEqual(['a', 'b', USER_EMAIL]);
+    expect(binds.slice(0, 5)).toEqual(['a', 'b', 'a', 'b', USER_EMAIL]);
   });
 
   it.each([
@@ -957,7 +964,7 @@ describe('EventsService matches registrations on Salesforce ID or email', () => 
 
     const [sql, binds] = lastCall();
     expect(sql.match(/WHERE \(USER_ID = \? OR LOWER\(USER_EMAIL\) = \?\)/g)).toHaveLength(2);
-    expect(binds).toEqual(['a', SALESFORCE_ID, USER_EMAIL, SALESFORCE_ID, USER_EMAIL]);
+    expect(binds).toEqual(['a', 'a', SALESFORCE_ID, USER_EMAIL, SALESFORCE_ID, USER_EMAIL]);
     expectBindsMatchPlaceholders(sql, binds);
   });
 
@@ -1703,5 +1710,140 @@ describe('EventsService.getTravelFundOnlinePresence', () => {
 
     await expect(service.getTravelFundOnlinePresence(req)).rejects.toMatchObject({ statusCode: 401 });
     expect(auth0Mocks.getUserIdentities).not.toHaveBeenCalled();
+  });
+});
+
+describe('EventsService.getMyEvents discovery and configured events (#6536)', () => {
+  let service: InstanceType<typeof EventsService>;
+  const configured = {
+    slug: 'test-one-page-form-2027',
+    testersOnly: true,
+    listing: { name: 'Example Test Event', startDate: '2027-03-02T09:00:00.000Z', endDate: '2027-03-03T17:00:00.000Z', foundation: 'Example Foundation' },
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resolveMany.mockReset();
+    resolveMany.mockImplementation(async (_req: unknown, inputs: { slug: string | null }[]) =>
+      inputs.map((input) => ({ mode: input.slug === configured.slug ? 'native' : 'cvent', url: `https://example.test/${input.slug}` }))
+    );
+    getListedEvents.mockResolvedValue([]);
+    snowflakeMocks.execute.mockResolvedValue({ rows: [] });
+    service = new EventsService();
+  });
+
+  async function upcoming(options: Record<string, unknown> = {}) {
+    const result = await service.getMyEvents({} as never, REGISTRANT, {
+      isPast: false,
+      pageSize: 10,
+      offset: 0,
+      affiliatedProjectSlugs: ['example'],
+      ...options,
+    } as never);
+    const [sql, binds] = snowflakeMocks.execute.mock.calls[0] as [string, string[]];
+    return { result, sql, binds };
+  }
+
+  it('unions SILVER_DIM discovery at the lowest priority, so a registered or registration-backed row wins the dedupe', async () => {
+    const { sql } = await upcoming();
+
+    expect(sql).toContain('discovery_upcoming AS (');
+    expect(sql).toMatch(/FROM ANALYTICS\.SILVER_DIM\.EVENTS D/);
+    expect(sql).toContain('SELECT *, 1 AS SOURCE_PRIORITY FROM registered_events');
+    expect(sql).toContain('SELECT *, 2 AS SOURCE_PRIORITY FROM affiliated_upcoming');
+    expect(sql).toContain('SELECT *, 3 AS SOURCE_PRIORITY FROM discovery_upcoming');
+    expect(sql).toContain('PARTITION BY EVENT_ID ORDER BY SOURCE_PRIORITY');
+  });
+
+  it('discovers only open statuses of non-past events and keeps co-located events out', async () => {
+    const { sql } = await upcoming();
+    const discovery = sql.slice(sql.indexOf('discovery_upcoming AS ('), sql.indexOf('registered_events AS ('));
+
+    expect(discovery).toContain("D.EVENT_STATUS IN ('Planned', 'Pending', 'Active')");
+    expect(discovery).toContain('D.EVENT_IS_PAST = FALSE');
+    expect(discovery).toContain('IS_COLOCATED_EVENT');
+  });
+
+  it('skips discovery with no affiliations, in visa mode and on the past tab', async () => {
+    expect((await upcoming({ affiliatedProjectSlugs: [] })).sql).not.toContain('discovery_upcoming');
+    vi.clearAllMocks();
+    snowflakeMocks.execute.mockResolvedValue({ rows: [] });
+    expect((await upcoming({ isVisaRequestAccepted: true })).sql).not.toContain('discovery_upcoming');
+    vi.clearAllMocks();
+    snowflakeMocks.execute.mockResolvedValue({ rows: [] });
+    expect((await upcoming({ isPast: true })).sql).not.toContain('discovery_upcoming');
+  });
+
+  it('keeps binds equal to placeholders with discovery, with and without an event id', async () => {
+    for (const options of [{}, { eventId: 'evt-1' }]) {
+      vi.clearAllMocks();
+      snowflakeMocks.execute.mockResolvedValue({ rows: [] });
+      const { sql, binds } = await upcoming(options);
+      expect(binds).toHaveLength((sql.match(/\?/g) ?? []).length);
+    }
+  });
+
+  it('returns a discovered row with no registration as not registered, its action from the resolver', async () => {
+    snowflakeMocks.execute.mockResolvedValue({
+      rows: [
+        buildRow({ EVENT_ID: 'disc-1', EVENT_URL: 'https://events.example.org/disc-event/', IS_REGISTERED: false, USER_ROLE: null, REGISTRATION_STATUS: null }),
+      ],
+    });
+
+    const { result } = await upcoming();
+
+    expect(result.data[0]).toMatchObject({ id: 'disc-1', isRegistered: false, status: 'Not Registered', registration: { mode: 'cvent' } });
+  });
+
+  it('shows a configured event ahead of the query rows, resolved through its slug', async () => {
+    getListedEvents.mockResolvedValue([configured]);
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ EVENT_ID: 'evt-1', TOTAL_RECORDS: 4 })] });
+
+    const { result } = await upcoming();
+
+    expect(result.data.map((event) => event.id)).toEqual([configured.slug, 'evt-1']);
+    expect(result.data[0]).toMatchObject({ name: 'Example Test Event', isRegistered: false, registration: { mode: 'native' } });
+    expect(result.total).toBe(5);
+  });
+
+  it('shows no configured event when the flag serves none (a non-tester, no username or LaunchDarkly down)', async () => {
+    getListedEvents.mockResolvedValue([]);
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ TOTAL_RECORDS: 1 })] });
+
+    const { result } = await upcoming();
+
+    expect(result.data.map((event) => event.id)).toEqual(['evt-1']);
+    expect(result.total).toBe(1);
+  });
+
+  it('never reads the flag for the past tab, registered-only counts, or role, status and country filters', async () => {
+    for (const options of [{ isPast: true }, { registeredOnly: true }, { role: 'attendee' }, { status: 'registered' }, { country: 'Japan' }]) {
+      await upcoming(options);
+    }
+
+    expect(getListedEvents).not.toHaveBeenCalled();
+  });
+
+  it('applies the list filters to configured events', async () => {
+    getListedEvents.mockResolvedValue([configured]);
+
+    expect((await upcoming({ searchQuery: 'nomatch' })).result.data).toHaveLength(0);
+    expect((await upcoming({ projectName: 'Other Foundation' })).result.data).toHaveLength(0);
+    expect((await upcoming({ startDateFrom: '2027-04-01' })).result.data).toHaveLength(0);
+    expect((await upcoming({ eventId: configured.slug })).result.data.map((event) => event.id)).toEqual([configured.slug]);
+  });
+
+  it('pages consistently: pinned rows take the head of the list and the query offset shrinks to match', async () => {
+    getListedEvents.mockResolvedValue([configured]);
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ TOTAL_RECORDS: 3 })] });
+
+    const first = await upcoming({ pageSize: 2 });
+    expect(first.sql).toContain('LIMIT 1 OFFSET 0');
+
+    vi.clearAllMocks();
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ TOTAL_RECORDS: 3 })] });
+    const second = await upcoming({ pageSize: 2, offset: 2 });
+    expect(second.sql).toContain('LIMIT 2 OFFSET 1');
+    expect(second.result.data.map((event) => event.id)).not.toContain(configured.slug);
   });
 });
