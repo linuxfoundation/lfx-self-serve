@@ -12,7 +12,11 @@ import tailwindcss from 'tailwindcss';
 import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { TSC_PROJECTS } from './check-types.mjs';
+
 const appRoot = resolve(import.meta.dirname, '..');
+// `yarn check-types` runs scripts/check-types.mjs, which type-checks these projects (#7078).
+const checkedProjects = TSC_PROJECTS.map(({ project }) => project);
 
 function typescriptInputs(relativePath) {
   const configPath = resolve(appRoot, relativePath);
@@ -44,8 +48,9 @@ describe('release build inputs (#4736)', () => {
     const allSpecs = typescriptInputs('tsconfig.json').filter((file) => file.endsWith('.spec.ts'));
     expect(new Set([...appSpecs, ...serverSpecs])).toEqual(new Set(allSpecs));
     const { scripts } = JSON.parse(readFileSync(resolve(appRoot, 'package.json'), 'utf8'));
-    expect(scripts['check-types']).toContain('tsc --noEmit -p tsconfig.spec.json');
-    expect(scripts['check-types']).toContain('tsc --noEmit -p tsconfig.server-spec.json');
+    expect(scripts['check-types']).toContain('node scripts/check-types.mjs');
+    expect(checkedProjects).toContain('tsconfig.spec.json');
+    expect(checkedProjects).toContain('tsconfig.server-spec.json');
   });
 
   it('lints specs through the project that type-checks them', async () => {
@@ -69,8 +74,9 @@ describe('release build inputs (#4736)', () => {
 
   it('type-checks the Storybook project separately from the application in CI', () => {
     const { scripts } = JSON.parse(readFileSync(resolve(appRoot, 'package.json'), 'utf8'));
-    expect(scripts['check-types']).toContain('tsc --noEmit -p tsconfig.app.json');
-    expect(scripts['check-types']).toContain('tsc --noEmit -p .storybook/tsconfig.stories.json');
+    expect(scripts['check-types']).toContain('node scripts/check-types.mjs');
+    expect(checkedProjects).toContain('tsconfig.app.json');
+    expect(checkedProjects).toContain('.storybook/tsconfig.stories.json');
     const files = typescriptInputs('.storybook/tsconfig.stories.json');
     expect(files.some((file) => file.endsWith('.stories.ts'))).toBe(true);
     expect(files).not.toContain(resolve(appRoot, '.storybook/preview.ts'));

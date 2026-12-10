@@ -5,6 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
+import { PARALLEL_LANES, TSC_PROJECTS, tscArgs } from './check-types.mjs';
+
 // Execute the workflow's actual Node payload, not a second implementation of the gate logic.
 const workflow = readFileSync(new URL('../../../.github/workflows/quality-check.yml', import.meta.url), 'utf8');
 const gate = workflow.slice(workflow.indexOf('\n  quality-checks:'));
@@ -157,7 +159,9 @@ describe('CI cache safety contract', () => {
 
     const app = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
     const shared = JSON.parse(readFileSync(new URL('../../../packages/shared/package.json', import.meta.url), 'utf8'));
-    const tscCalls = [...app.scripts['check-types'].split('&&'), shared.scripts['check-types']].map((part) => part.trim()).filter((part) => part.startsWith('tsc '));
+    // apps/lfx-one's script runs its four projects through scripts/check-types.mjs (#7078).
+    expect(app.scripts['check-types']).toBe('yarn docs:build && node scripts/check-types.mjs');
+    const tscCalls = [...TSC_PROJECTS.map((project) => ['tsc', ...tscArgs(project)].join(' ')), shared.scripts['check-types'].trim()];
     expect(tscCalls).toHaveLength(5);
     for (const call of tscCalls) expect(call).toMatch(/ --incremental --tsBuildInfoFile \.\.\/\.\.\/node_modules\/\.cache\/tsc\/[\w-]+\.tsbuildinfo$/);
     expect(new Set(tscCalls.map((call) => call.split('--tsBuildInfoFile ')[1])).size).toBe(5);
@@ -190,6 +194,14 @@ describe('CI cache safety contract', () => {
     expect(step(job('frontend-tests'), 'Run frontend shard')).toMatch(/^\s+NG_BUILD_TYPE_CHECK: "0"$/m);
     expect(step(job('types'), 'Type checking')).toContain('run: yarn check-types');
     const app = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-    expect(app.scripts['check-types']).toContain('tsc --noEmit -p tsconfig.spec.json');
+    expect(app.scripts['check-types']).toContain('node scripts/check-types.mjs');
+    expect(TSC_PROJECTS.map(({ project }) => project)).toContain('tsconfig.spec.json');
+  });
+
+  // The types job runs the app's projects in two lanes (#7078). Each project must sit in exactly one lane,
+  // or the parallel run would skip it or check it twice.
+  it('runs every app tsc project exactly once in the types job', () => {
+    expect(step(job('types'), 'Type checking')).toMatch(/^\s+CHECK_TYPES_PARALLEL: "true"$/m);
+    expect(PARALLEL_LANES.flat().sort()).toEqual(TSC_PROJECTS.map(({ name }) => name).sort());
   });
 });

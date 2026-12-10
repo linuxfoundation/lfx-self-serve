@@ -18,7 +18,7 @@
     "logs:server": "pm2 logs --raw",
     "lint": "node scripts/run-eslint.mjs --fix",
     "lint:check": "node scripts/run-eslint.mjs",
-    "check-types": "yarn docs:build && tsc --noEmit -p tsconfig.app.json --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/lfx-one-app.tsbuildinfo && tsc --noEmit -p tsconfig.spec.json --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/lfx-one-spec.tsbuildinfo && tsc --noEmit -p tsconfig.server-spec.json --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/lfx-one-server-spec.tsbuildinfo && tsc --noEmit -p .storybook/tsconfig.stories.json --incremental --tsBuildInfoFile ../../node_modules/.cache/tsc/lfx-one-stories.tsbuildinfo",
+    "check-types": "yarn docs:build && node scripts/check-types.mjs",
     "check-types:e2e": "tsc --noEmit -p tsconfig.e2e.json --moduleResolution node",
     "format": "prettier --write \"src/**/*.{ts,html,scss,css,json}\"",
     "format:check": "prettier --check \"src/**/*.{ts,html,scss,css,json}\"",

@@ -288,7 +288,7 @@ A spec file that throws while loading and a spec file with nothing in it both re
 1. Playwright reports any collection error (a spec threw while loading, or a `forbidOnly` violation from a stray `test.only`), or
 2. a `*.spec.ts` file on disk under `e2e/` is missing from the collected set — catches a file that loads cleanly but silently contributes zero tests.
 
-It's wired into the `types` job (**Static Checks (types)**) in `.github/workflows/quality-check.yml`, so it runs on every PR regardless of whether the full `e2e-tests` job is enabled.
+It's wired into the `format` job (**Static Checks (format)**) in `.github/workflows/quality-check.yml`, so it runs on every PR regardless of whether the full `e2e-tests` job is enabled.
 
 ## Debugging
 

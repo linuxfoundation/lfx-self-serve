@@ -54,14 +54,16 @@ independently, so a failure in one does not prevent the others from reporting:
   - `guards`: fixture-data, company-address and company-copy guards, plus the campaign spec
     growth warning. It installs no dependencies and is the only job that fetches full history.
   - `format`: `yarn format:check`, with a restored prettier cache (see
-    [Prettier and tsc caches](#prettier-and-tsc-caches)).
+    [Prettier and tsc caches](#prettier-and-tsc-caches)), then E2E collection (no browser execution).
   - `lint`: `yarn lint:check`, its three ESLint runs in sequence on an 8 GB heap. It has no cache.
   - `types`: `yarn check-types` (shared's `tsc`, then apps/lfx-one's `docs:build` and its four
-    `tsc --noEmit` projects) with a restored `tsc --incremental` cache, then E2E collection (no
-    browser execution).
+    `tsc --noEmit` projects) with a restored `tsc --incremental` cache. `apps/lfx-one/scripts/check-types.mjs`
+    runs the four projects one after another, or in two lanes at once when `CHECK_TYPES_PARALLEL=true`,
+    which only this job sets. Locally they stay sequential, so the pre-commit hook never runs more
+    than one `tsc` (about 3 GB each) at a time.
 - `build`: the full `yarn build`.
-- `unit-tests`: a matrix with `fail-fast: false` of three server shards (Vitest `--shard=1/3`,
-  `2/3` and `3/3`) and the shared package suite. Each server shard builds the shared package and
+- `unit-tests`: a matrix with `fail-fast: false` of four server shards (Vitest `--shard=1/4`
+  through `4/4`) and the shared package suite. Each server shard builds the shared package and
   runs `docs:build` first.
 - `frontend-tests`: an app-spec matrix of shards 1–30, also with `fail-fast: false`. Each shard
   builds the shared package and runs `docs:build` before executing its app specs. A shard compiles
@@ -101,11 +103,11 @@ the effective setting and cache size; `yarn ng cache clean` clears this workspac
 
 The `format` and `types` jobs restore and save per-file caches under `node_modules/.cache/`:
 
-- **tsc, local and CI.** Each `tsc --noEmit` call in shared's and apps/lfx-one's `check-types`
-  scripts passes `--incremental` and a `--tsBuildInfoFile` under `node_modules/.cache/tsc/`, so a
-  local `yarn check-types` (including the pre-commit hook's) uses the same files as CI. Keep these
-  flags on the command line, not in a tsconfig: the Angular builder and type-aware ESLint read those
-  files too.
+- **tsc, local and CI.** Each `tsc --noEmit` call in shared's `check-types` script and in
+  apps/lfx-one's `scripts/check-types.mjs` passes `--incremental` and a `--tsBuildInfoFile` under
+  `node_modules/.cache/tsc/`, so a local `yarn check-types` (including the pre-commit hook's) uses
+  the same files as CI. Keep these flags on the command line, not in a tsconfig: the Angular builder
+  and type-aware ESLint read those files too.
 - **Prettier, CI only.** The `Check formatting` step appends `--cache --cache-strategy content` and
   a `--cache-location` under `node_modules/.cache/prettier/` to `yarn format:check`. The content
   strategy matters because a fresh checkout resets every mtime. The root script stays uncached on

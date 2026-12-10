@@ -134,6 +134,11 @@ jobs:
           path: node_modules/.cache/prettier
           key: ${{ steps.prettier-cache.outputs.cache-primary-key }}
 
+      # Here rather than in types, which sets the pace of the run (#7078). It needs only installed packages.
+      - name: Check E2E collection
+        working-directory: apps/lfx-one
+        run: yarn e2e:check-collection
+
   lint:
     name: Static Checks (lint)
     runs-on: ubuntu-latest
@@ -207,8 +212,11 @@ jobs:
           restore-keys: ${{ steps.tsc-cache-key.outputs.prefix }}
 
       # Turbo runs shared's tsc first, then apps/lfx-one's docs:build and its four tsc --noEmit projects.
-      # Every tsc call passes --incremental --tsBuildInfoFile under node_modules/.cache/tsc.
+      # Every tsc call passes --incremental --tsBuildInfoFile under node_modules/.cache/tsc. The app's
+      # projects run in two lanes at once here (#7078); local runs stay sequential (scripts/check-types.mjs).
       - name: Type checking
+        env:
+          CHECK_TYPES_PARALLEL: "true"
         run: yarn check-types
 
       - name: Save tsc cache
@@ -220,10 +228,6 @@ jobs:
         with:
           path: node_modules/.cache/tsc
           key: ${{ steps.tsc-cache.outputs.cache-primary-key }}
-
-      - name: Check E2E collection
-        working-directory: apps/lfx-one
-        run: yarn e2e:check-collection
 
   build:
     name: Production Build
@@ -286,17 +290,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Vitest's built-in --shard splits the server spec files three ways (#6788).
+        # Vitest's built-in --shard splits the server spec files four ways (#6788, #7078). Most of each
+        # shard's time goes to importing modules per file, so the time scales with files per shard.
         include:
-          - suite: server 1/3
+          - suite: server 1/4
             workspace: lfx-one-ui
-            command: test:server --shard=1/3
-          - suite: server 2/3
+            command: test:server --shard=1/4
+          - suite: server 2/4
             workspace: lfx-one-ui
-            command: test:server --shard=2/3
-          - suite: server 3/3
+            command: test:server --shard=2/4
+          - suite: server 3/4
             workspace: lfx-one-ui
-            command: test:server --shard=3/3
+            command: test:server --shard=3/4
+          - suite: server 4/4
+            workspace: lfx-one-ui
+            command: test:server --shard=4/4
           - suite: shared
             workspace: "@lfx-one/shared"
             command: test
