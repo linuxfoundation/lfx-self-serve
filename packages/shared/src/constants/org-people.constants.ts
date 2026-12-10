@@ -377,3 +377,11 @@ export const EMPTY_ORG_ACCESS_LIST_RESPONSE: OrgAccessListResponse = {
   summary: { totalUsers: 0, administrators: 0, viewers: 0 },
   canManage: false,
 };
+
+/**
+ * lfx-dbt's code-free former-employees table (lfx-self-serve#7061): the account's former employees with an LF
+ * identity. The People directory and the Org Lens Access tab tag a live seat or access row from this set, so a
+ * former employee who still holds governance or access is not listed as current. Missing until lf-dbt first
+ * deploys it; the read names it as an expected missing object and falls back to the code-gated ranges table.
+ */
+export const ORG_PEOPLE_FORMER_EMPLOYEES_TABLE = 'ANALYTICS.PLATINUM_LFX_ONE.ORG_PEOPLE_FORMER_EMPLOYEES';

@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { ORG_PEOPLE_FORMER_EMPLOYEES_TABLE } from '@lfx-one/shared/constants';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
@@ -56,7 +57,7 @@ describe('readOrgFormerUsernames', () => {
     expect(query).not.toContain('TIME_RANGE');
     expect(binds).toEqual([ACCOUNT]);
     // Named as expected, so the rollout miss is quiet and never counts toward the shared circuit breaker.
-    expect(options).toEqual({ expectMissingObject: 'ORG_PEOPLE_FORMER_EMPLOYEES' });
+    expect(options).toEqual({ expectMissingObject: ORG_PEOPLE_FORMER_EMPLOYEES_TABLE });
   });
 
   it('falls back to the code-gated former roster while the table has not been built yet', async () => {

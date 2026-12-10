@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { VALKEY_CACHE } from '@lfx-one/shared/constants';
+import { ORG_PEOPLE_FORMER_EMPLOYEES_TABLE, VALKEY_CACHE } from '@lfx-one/shared/constants';
 import type { OrgEmploymentFilter, OrgLensTimeRange, OrgPersonEmploymentKeys, OrgPersonEmploymentRow, OrgProjectScope } from '@lfx-one/shared/interfaces';
 
 import type { SnowflakeService } from '../services/snowflake.service';
@@ -47,9 +47,6 @@ export async function readOrgEmploymentPersonKeys(
   return new Set(keys[employment]);
 }
 
-/** Every former employee of the account with an LF identity, whether or not any code is credited to the account (lf-dbt). */
-const FORMER_EMPLOYEES_TABLE = 'ORG_PEOPLE_FORMER_EMPLOYEES';
-
 /**
  * Lowercased LF usernames of the account's former employees — everyone whose crowd.dev employment records at the
  * account's organizations have all ended, none open — cached per account. A warehouse error rejects, so callers
@@ -72,14 +69,14 @@ export async function readOrgFormerUsernames(snowflakeService: SnowflakeService,
       try {
         const query = `
           SELECT DISTINCT LOWER(TRIM(LF_USERNAME)) AS LF_USERNAME
-          FROM ANALYTICS.PLATINUM_LFX_ONE.${FORMER_EMPLOYEES_TABLE}
+          FROM ${ORG_PEOPLE_FORMER_EMPLOYEES_TABLE}
           WHERE ACCOUNT_ID = ? AND NULLIF(TRIM(LF_USERNAME), '') IS NOT NULL
         `;
-        return (await snowflakeService.execute<{ LF_USERNAME: string }>(query, [accountId], { expectMissingObject: FORMER_EMPLOYEES_TABLE })).rows.map(
-          (row) => row.LF_USERNAME
-        );
+        return (
+          await snowflakeService.execute<{ LF_USERNAME: string }>(query, [accountId], { expectMissingObject: ORG_PEOPLE_FORMER_EMPLOYEES_TABLE })
+        ).rows.map((row) => row.LF_USERNAME);
       } catch (error) {
-        if (!isMissingObjectError(error, FORMER_EMPLOYEES_TABLE)) throw error;
+        if (!isMissingObjectError(error, ORG_PEOPLE_FORMER_EMPLOYEES_TABLE)) throw error;
         const query = `
           SELECT DISTINCT LOWER(TRIM(LF_USERNAME)) AS LF_USERNAME
           FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_PEOPLE_ALL_RANGES
