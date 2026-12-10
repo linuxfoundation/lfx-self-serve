@@ -383,5 +383,7 @@ export const EMPTY_ORG_ACCESS_LIST_RESPONSE: OrgAccessListResponse = {
  * identity. The People directory and the Org Lens Access tab tag a live seat or access row from this set, so a
  * former employee who still holds governance or access is not listed as current. Missing until lf-dbt first
  * deploys it; the read names it as an expected missing object and falls back to the code-gated ranges table.
+ * The bare table name, so `isMissingObjectError` can match the object Snowflake blames whether it prints the
+ * name alone or qualified; the query qualifies it with `DEFAULT_LFX_ONE_PLATINUM_SCHEMA`.
  */
-export const ORG_PEOPLE_FORMER_EMPLOYEES_TABLE = 'ANALYTICS.PLATINUM_LFX_ONE.ORG_PEOPLE_FORMER_EMPLOYEES';
+export const ORG_PEOPLE_FORMER_EMPLOYEES_TABLE = 'ORG_PEOPLE_FORMER_EMPLOYEES';

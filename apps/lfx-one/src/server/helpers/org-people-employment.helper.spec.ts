@@ -73,6 +73,15 @@ describe('readOrgFormerUsernames', () => {
     expect(execute.mock.calls[1][1]).toEqual([ACCOUNT]);
   });
 
+  it('falls back when Snowflake blames only the bare table name', async () => {
+    const { service, execute } = snowflake([{ LF_USERNAME: 'grace' }], new Error("Object 'ORG_PEOPLE_FORMER_EMPLOYEES' does not exist or not authorized."));
+
+    await expect(readOrgFormerUsernames(service, ACCOUNT)).resolves.toEqual(['grace']);
+
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(execute.mock.calls[1][0]).toContain('ORG_PEOPLE_ALL_RANGES');
+  });
+
   it('does not swallow a warehouse error', async () => {
     const { service } = snowflake([], new Error('SQL execution internal error'));
 

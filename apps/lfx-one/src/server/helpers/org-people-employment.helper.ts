@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ORG_PEOPLE_FORMER_EMPLOYEES_TABLE, VALKEY_CACHE } from '@lfx-one/shared/constants';
+import { DEFAULT_LFX_ONE_PLATINUM_SCHEMA, ORG_PEOPLE_FORMER_EMPLOYEES_TABLE, VALKEY_CACHE } from '@lfx-one/shared/constants';
 import type { OrgEmploymentFilter, OrgLensTimeRange, OrgPersonEmploymentKeys, OrgPersonEmploymentRow, OrgProjectScope } from '@lfx-one/shared/interfaces';
 
 import type { SnowflakeService } from '../services/snowflake.service';
@@ -69,7 +69,7 @@ export async function readOrgFormerUsernames(snowflakeService: SnowflakeService,
       try {
         const query = `
           SELECT DISTINCT LOWER(TRIM(LF_USERNAME)) AS LF_USERNAME
-          FROM ${ORG_PEOPLE_FORMER_EMPLOYEES_TABLE}
+          FROM ${DEFAULT_LFX_ONE_PLATINUM_SCHEMA}.${ORG_PEOPLE_FORMER_EMPLOYEES_TABLE}
           WHERE ACCOUNT_ID = ? AND NULLIF(TRIM(LF_USERNAME), '') IS NOT NULL
         `;
         return (
