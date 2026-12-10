@@ -41,6 +41,8 @@ import {
   MAX_NEGATIVE_KEYWORDS_PER_REQUEST,
   MAX_SPONSORS,
   NEWSLETTER_BODY_IMAGE_LIMIT,
+  NEWSLETTER_BRIEF_UNCONFIRMED_CODE,
+  NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE,
   META_LEAD_FORMS_ACCESS_UNAVAILABLE_CODE,
   META_LEAD_FORMS_RESTRICTED_CODE,
   REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
@@ -3287,7 +3289,7 @@ describe('CampaignController.createCampaign cutover', () => {
       createCampaigns.mockClear();
       createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
       legacyCreate.mockResolvedValue({ jobId: 'job_1' });
-      newsletterBriefNoteLinks.mockResolvedValue(stored === 'newsletter' ? { links: [], newsletter: true } : null);
+      newsletterBriefNoteLinks.mockResolvedValue(stored === 'newsletter' ? { links: [], newsletter: true, unconfirmed: false } : null);
       await controller.createCampaign(
         buildReq(
           {
@@ -3346,32 +3348,51 @@ describe('CampaignController.createCampaign cutover', () => {
       expect((await stage({ abTestEnabled: true, subjectB: 'Subject B' }, 'newsletter', undefined))['abTestEnabled']).toBe(true);
     });
 
-    it('lets nothing newsletter-only through when the stored brief cannot be read', async () => {
-      createCampaigns.mockClear();
-      createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
-      legacyCreate.mockResolvedValue({ jobId: 'job_1' });
-      newsletterBriefNoteLinks.mockResolvedValue({ links: [], newsletter: false });
-      await controller.createCampaign(
-        buildReq(
-          {
-            platforms: ['hubspot'],
-            deliveryType: 'newsletter',
-            hubspotConfig: {
-              sourceEmailId: 'e-1',
-              bodyHtml: '<p>b</p>',
-              bodyImages: [{ imageUrl: 'https://cdn.example.com/1.png' }],
-              abTestEnabled: true,
-              subjectB: 'Subject B',
-            },
-          },
-          { project: 'tlf', brief_id: SLOT_BRIEF_ID }
-        ),
-        res,
-        next
-      );
-      const sent = envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
-      expect(sent['bodyImages']).toBeUndefined();
-      expect(sent['abTestEnabled']).toBeUndefined();
+    /**
+     * A brief that cannot be read may be a newsletter. A request asking for what only a newsletter
+     * may stage is refused then, creating nothing, rather than staged without those settings: the
+     * operator would get a draft other than the one previewed, and nothing would say so.
+     */
+    describe('when the stored brief cannot be read', () => {
+      const attempt = async (extra: Record<string, unknown>, hubspotConfig: Record<string, unknown>): Promise<void> => {
+        createCampaigns.mockClear();
+        legacyCreate.mockClear();
+        vi.mocked(next).mockClear();
+        createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+        legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+        newsletterBriefNoteLinks.mockResolvedValue({ links: [], newsletter: false, unconfirmed: true });
+        await controller.createCampaign(
+          buildReq(
+            { platforms: ['hubspot'], ...extra, hubspotConfig: { sourceEmailId: 'e-1', bodyHtml: '<p>b</p>', ...hubspotConfig } },
+            { project: 'tlf', brief_id: SLOT_BRIEF_ID }
+          ),
+          res,
+          next
+        );
+      };
+      const refusal = (): MicroserviceError => vi.mocked(next).mock.calls[0]?.[0] as unknown as MicroserviceError;
+
+      it.each([
+        ['the newsletter hint', { deliveryType: 'newsletter' }, {}],
+        ['content images', {}, { bodyImages: [{ imageUrl: 'https://cdn.example.com/1.png' }] }],
+        ['a subject-only A/B test', {}, { abTestEnabled: true, subjectB: 'Subject B' }],
+      ])('refuses a create that asks for %s, with a retryable 503, and creates nothing', async (_label, extra, hubspotConfig) => {
+        await attempt(extra, hubspotConfig);
+        expect(createCampaigns).not.toHaveBeenCalled();
+        expect(legacyCreate).not.toHaveBeenCalled();
+        expect(refusal()).toBeInstanceOf(MicroserviceError);
+        expect(refusal().statusCode).toBe(503);
+        expect(refusal().code).toBe(NEWSLETTER_BRIEF_UNCONFIRMED_CODE);
+        expect(refusal().message).toBe(NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE);
+      });
+
+      it('stages a create that asks for nothing newsletter-only, under the event rules', async () => {
+        await attempt({}, { abTestEnabled: true, subjectB: 'Subject B', bodyHtmlB: '<p>B</p>', bodyImages: [] });
+        expect(next).not.toHaveBeenCalled();
+        const sent = envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
+        expect(sent['bodyImages']).toBeUndefined();
+        expect(sent['abTestEnabled'], 'an event A/B test with its own body B is not newsletter-only').toBe(true);
+      });
     });
   });
 
@@ -3547,7 +3568,11 @@ describe('CampaignController.createCampaign cutover', () => {
     };
 
     it("keeps the links its notes carry and drops every other link's href", async () => {
-      newsletterBriefNoteLinks.mockResolvedValue({ links: ['https://acme.example/blog/guide/', 'https://reports.example/2026'], newsletter: true });
+      newsletterBriefNoteLinks.mockResolvedValue({
+        links: ['https://acme.example/blog/guide/', 'https://reports.example/2026'],
+        newsletter: true,
+        unconfirmed: false,
+      });
 
       const cfg = await stage({
         sourceEmailId: 'e-1',
@@ -3568,7 +3593,7 @@ describe('CampaignController.createCampaign cutover', () => {
     });
 
     it('stages a button only when it points at an address in the notes', async () => {
-      newsletterBriefNoteLinks.mockResolvedValue({ links: ['https://acme.example/november/'], newsletter: true });
+      newsletterBriefNoteLinks.mockResolvedValue({ links: ['https://acme.example/november/'], newsletter: true, unconfirmed: false });
 
       const vouched = await stage({ sourceEmailId: 'e-1', bodyHtml: '<p>b</p>', buttonText: 'Read More', buttonUrl: 'https://acme.example/november/' });
       expect(vouched['buttonUrl']).toBe('https://acme.example/november/');
@@ -3586,8 +3611,9 @@ describe('CampaignController.createCampaign cutover', () => {
 
     it('stages no link and no button when the brief cannot be read, even on the button host', async () => {
       // A brief it could not read answers no links: the brief may be a newsletter, so its body
-      // must not fall back to the host rule, which would vouch for the button's host.
-      newsletterBriefNoteLinks.mockResolvedValue({ links: [], newsletter: false });
+      // must not fall back to the host rule, which would vouch for the button's host. The request
+      // asks for nothing only a newsletter may send, so it is staged rather than refused.
+      newsletterBriefNoteLinks.mockResolvedValue({ links: [], newsletter: false, unconfirmed: true });
 
       const cfg = await stage({
         sourceEmailId: 'e-1',

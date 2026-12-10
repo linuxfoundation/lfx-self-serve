@@ -2098,7 +2098,7 @@ export class CampaignServiceClient {
    * `newsletterNoteLinks`, also saying whether the stored brief was READ as a newsletter's
    * (`NewsletterBriefNoteLinks.newsletter`): `null` for a brief read as another delivery type, the
    * notes' links with `newsletter: true` for a newsletter's, and no links with `newsletter: false`
-   * for a read that failed. A create gates what only a newsletter may send (its image slots, its
+   * and `unconfirmed: true` for a read that failed. A create gates what only a newsletter may send (its image slots, its
    * subject-only A/B test) on `newsletter`, the stored delivery type, never on the request's own
    * claim: a direct request naming `deliveryType: 'newsletter'` for an event brief must not get them.
    */
@@ -2106,15 +2106,15 @@ export class CampaignServiceClient {
     try {
       const loaded = await this.loadBriefById(req, projectSlug, briefId);
       if (loaded.status !== 'loaded' || loaded.brief === null) {
-        return { links: [], newsletter: false };
+        return { links: [], newsletter: false, unconfirmed: true };
       }
       if (loaded.brief.deliveryType !== 'newsletter') {
         return null;
       }
-      return { links: extractHttpLinks(loaded.brief.eventDetails?.sourceText), newsletter: true };
+      return { links: extractHttpLinks(loaded.brief.eventDetails?.sourceText), newsletter: true, unconfirmed: false };
     } catch (error) {
       logger.warning(req, 'newsletter_note_links', 'Could not read the brief for its notes; no link is vouched for', { err: error });
-      return { links: [], newsletter: false };
+      return { links: [], newsletter: false, unconfirmed: true };
     }
   }
 

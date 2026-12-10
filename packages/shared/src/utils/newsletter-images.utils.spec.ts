@@ -86,6 +86,28 @@ describe('hostile input', () => {
     expect(performance.now() - start).toBeLessThan(ms);
   };
 
+  it('stays linear on 200k characters of unclosed tags, quotes, comments and nesting', () => {
+    const M = 200_000;
+    const shapes = [
+      '<'.repeat(M),
+      '<p\t'.repeat(M / 3),
+      '<h2 '.repeat(M / 4),
+      '<a href="' + 'x'.repeat(M),
+      '<!--' + 'x'.repeat(M),
+      '<!' + '<'.repeat(M),
+      '</a'.repeat(M / 3),
+      '<script>' + '</'.repeat(M / 2),
+      '<p>' + '&'.repeat(M) + '</p>',
+      '<p>'.repeat(M / 4) + 'a</p>'.repeat(M / 5),
+      '<p>a'.repeat(M / 4) + '</p>'.repeat(M / 4),
+      '<!---->'.repeat(M / 7) + '<!--',
+    ];
+    for (const shape of shapes) {
+      within(250, () => imageSlotLinesIn(shape));
+      within(250, () => withImageSlotLines(shape, [image(0.5), image(1)]));
+    }
+  });
+
   it('stays linear on a run of unclosed tags, paragraphs and headings', () => {
     within(250, () => imageSlotLine(1, '<'.repeat(N)));
     within(250, () => imageSlotLinesIn('<p\t'.repeat(N)));
@@ -104,6 +126,128 @@ describe('hostile input', () => {
   });
 });
 
+/**
+ * The slot lines must land where campaign-service reads them: at the top level of the body, never
+ * inside a tag, an unterminated comment or an element the copy wraps itself in. These are the
+ * shapes the review of #7068 raised, then a seeded fuzz over the same building blocks.
+ */
+describe('withImageSlotLines: where a line can go', () => {
+  it('places lines by the original text when the copy holds characters that change length when lower-cased', () => {
+    const body = '<p>İstanbul İzmir</p><h2>One</h2><p>a</p><h2>Two</h2><p>b</p>';
+    const out = withImageSlotLines(body, [image(0.5)]);
+    expect(out).toBe('<p>İstanbul İzmir</p><h2>One</h2><p>a</p><p>[Image 1]</p><h2>Two</h2><p>b</p>');
+    expect(imageSlotLinesIn(out)).toEqual([1]);
+  });
+
+  it('does not take a heading that runs on into another tag for a section of its own', () => {
+    const body = '<h2 class="a" <p>One</h2><p>a</p><h2>Two</h2><p>b</p>';
+    const out = withImageSlotLines(body, [image(0.5)]);
+    expect(out).toBe('<h2 class="a" <p>One</h2><p>a</p><p>[Image 1]</p><h2>Two</h2><p>b</p>');
+    expect(imageSlotLinesIn(out)).toEqual([1]);
+  });
+
+  it('writes the lines outside copy that wraps itself in an element, and lifts a nested line out', () => {
+    const body = '<div class="NewsText"><h2>One</h2><p>a</p><p>[Image 1]</p><h2>Two</h2><p>b</p></div>';
+    const out = withImageSlotLines(body, [image(0), image(1)]);
+    expect(out).toBe('<div class="NewsText"><h2>One</h2><p>a</p><h2>Two</h2><p>b</p></div><p>[Image 1]</p><p>[Image 2]</p>');
+    expect(imageSlotLinesIn(out)).toEqual([1, 2]);
+  });
+
+  it('reads a slot line only at the top level, as campaign-service does', () => {
+    expect(imageSlotLinesIn('<div><p>[Image 1]</p></div><table><tr><td><p>[Image 2]</p></td></tr></table><p>[Image 3]</p>')).toEqual([3]);
+  });
+
+  it('never writes into a tag, a comment or an element left open at the end of the copy', () => {
+    expect(withImageSlotLines('<p>a</p><h2 class="x', [image(1)])).toBe('<p>a</p><p>[Image 1]</p><h2 class="x');
+    expect(withImageSlotLines('<p>a</p><!-- note', [image(1)])).toBe('<p>a</p><p>[Image 1]</p><!-- note');
+    expect(withImageSlotLines('<p>a</p><div><p>b', [image(1)])).toBe('<p>a</p><p>[Image 1]</p><div><p>b');
+    expect(withImageSlotLines('<p title="a > b">a</p>', [image(1)])).toBe('<p title="a > b">a</p><p>[Image 1]</p>');
+    expect(withImageSlotLines('<p>a</p><script>x = "<h2>";</script>', [image(1)])).toBe('<p>a</p><script>x = "<h2>";</script><p>[Image 1]</p>');
+  });
+
+  it('reads a line through entities and comments as campaign-service reads its visible text', () => {
+    expect(imageSlotLinesIn('<p>&#91;Image&nbsp;2&#93;</p><p><!-- x -->[Image 4]</p><p>[Image 5: a &amp; b]</p>')).toEqual([2, 4, 5]);
+  });
+
+  it('decodes every HTML5 character reference, the legacy ones written without a semicolon included', () => {
+    expect(imageSlotLinesIn('<p>&lbrack;Image&NewLine;1&rbrack;</p><p>[Image&nbsp3]</p><p>&LeftBracket;Image 6&RightBracket;</p>')).toEqual([1, 3]);
+    // `&LeftBracket;` is not a reference at all, in HTML5 or campaign-service, so that line is text.
+    const body = '<h2>One</h2><p>&lbrack;Image&Tab;1: the team&rbrack;</p><h2>Two</h2>';
+    expect(withImageSlotLines(body, [image(0.5, 'c1')]), 'a line spelled with references is the slot’s line').toBe(body);
+  });
+
+  it('reads a slot line whatever the length of its caption, as campaign-service does', () => {
+    const caption = 'x'.repeat(1_000);
+    const body = `<h2>One</h2><p>[Image 1: ${caption}]</p>`;
+    expect(imageSlotLinesIn(body)).toEqual([1]);
+    expect(withImageSlotLines(body, [image(1)]), 'no second line for the same slot').toBe(body);
+  });
+});
+
+describe('withImageSlotLines: seeded fuzz', () => {
+  // A small linear congruential generator, so every run sees the same bodies.
+  const random = (seed: number): (() => number) => {
+    let state = seed >>> 0;
+    return () => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 0x100000000;
+    };
+  };
+  const BLOCKS = [
+    'plain text ',
+    'İ',
+    'ẞ',
+    '😀',
+    'e\u0301',
+    '&nbsp;',
+    '&amp; ',
+    '<h2>Section</h2>',
+    '<H2 class="lead">Section</H2>',
+    '<p>Para</p>',
+    '<p><em>Para</em> two</p>',
+    '<P>UPPER</P>',
+    '<div class="a>b">',
+    '</div>',
+    '<table><tr><td>',
+    '</td></tr></table>',
+    '<!-- comment > -->',
+    '<br>',
+    '<img src="x.png" alt="a > b">',
+    '<p>[Image 2]</p>',
+  ];
+  const TAILS = ['', '', '', '<h2 class="open', '<!-- open', '<a href="x', '<div><p>left open', '<'];
+
+  // The fuzz's one existing slot line. Nested, it is lifted out of the copy (it would reach the
+  // email as text); at the top level it stays where it is.
+  const EXISTING = '<p>[Image 2]</p>';
+  const without = (text: string): string => text.split(EXISTING).join('');
+  const occurrences = (text: string): number => text.split(EXISTING).length - 1;
+
+  it('always writes each kept slot once, at the top level, and changes nothing else', () => {
+    const next = random(7068);
+    for (let run = 0; run < 2500; run++) {
+      let body = '';
+      const pieces = 1 + Math.floor(next() * 14);
+      for (let k = 0; k < pieces; k++) body += BLOCKS[Math.floor(next() * BLOCKS.length)];
+      body += TAILS[Math.floor(next() * TAILS.length)];
+      const count = 1 + Math.floor(next() * 4);
+      const images = Array.from({ length: count }, (_, k) => image(next(), `c${k + 1}`));
+      const out = withImageSlotLines(body, images);
+      const before = imageSlotLinesIn(body);
+      const after = imageSlotLinesIn(out);
+      let stripped = out;
+      for (let slot = 1; slot <= count; slot++) {
+        const expected = before.includes(slot) ? before.filter((s) => s === slot).length : 1;
+        expect(after.filter((s) => s === slot).length, `slot ${slot} in ${JSON.stringify(body)}`).toBe(expected);
+        if (!before.includes(slot)) stripped = stripped.replace(imageSlotLine(slot, `c${slot}`), '');
+      }
+      // Everything but the slot lines is untouched, and only the top-level existing line is kept.
+      expect(without(stripped), JSON.stringify(body)).toBe(without(body));
+      expect(occurrences(stripped), JSON.stringify(body)).toBe(before.filter((s) => s === 2).length);
+    }
+  });
+});
+
 describe('noteImageLinks', () => {
   it('keeps the image addresses and Drive file links in the notes, in order and in download form', () => {
     const notes = [
@@ -114,9 +258,15 @@ describe('noteImageLinks', () => {
     expect(noteImageLinks(notes)).toEqual([
       'https://cdn.example.com/keynote.JPG?w=800',
       'https://drive.google.com/uc?export=download&id=1aB_cD-eF9gH0iJkLmNoPqRsTuVwXyZ',
-      'https://cdn.example.com/logo.webp',
     ]);
     expect(noteImageLinks(undefined)).toEqual([]);
+  });
+
+  it('offers only the formats campaign-service can re-host: no WebP, AVIF or SVG link fills a slot', () => {
+    const notes =
+      'https://cdn.example.com/a.webp https://cdn.example.com/b.avif https://cdn.example.com/c.svg https://cdn.example.com/d.GIF https://cdn.example.com/e.jpeg';
+    expect(noteImageLinks(notes)).toEqual(['https://cdn.example.com/d.GIF', 'https://cdn.example.com/e.jpeg']);
+    expect(noteImageLinks('https://cdn.example.com/webp/photo https://cdn.example.com/png.dir/x')).toEqual([]);
   });
 });
 

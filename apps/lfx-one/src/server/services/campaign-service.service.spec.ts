@@ -3491,6 +3491,7 @@ describe('CampaignServiceClient.newsletterNoteLinks', () => {
     await expect(new CampaignServiceClient().newsletterBriefNoteLinks(req, 'tlf', 'b-1')).resolves.toEqual({
       links: ['https://acme.example/a'],
       newsletter: true,
+      unconfirmed: false,
     });
 
     proxyRequestWithResponse.mockResolvedValueOnce(
@@ -3499,7 +3500,13 @@ describe('CampaignServiceClient.newsletterNoteLinks', () => {
     await expect(new CampaignServiceClient().newsletterBriefNoteLinks(req, 'tlf', 'b-1')).resolves.toBeNull();
 
     proxyRequestWithResponse.mockRejectedValueOnce(new MicroserviceError('upstream timed out', 503, 'UNAVAILABLE'));
-    await expect(new CampaignServiceClient().newsletterBriefNoteLinks(req, 'tlf', 'b-1')).resolves.toEqual({ links: [], newsletter: false });
+    await expect(new CampaignServiceClient().newsletterBriefNoteLinks(req, 'tlf', 'b-1')).resolves.toEqual({ links: [], newsletter: false, unconfirmed: true });
+
+    // A brief that is not found is unconfirmed too: it may be a newsletter's the deployment cannot see.
+    proxyRequestWithResponse.mockRejectedValueOnce(
+      new MicroserviceError('not found', 404, 'NOT_FOUND', { errorBody: { name: 'not_found', message: 'brief not found' } })
+    );
+    await expect(new CampaignServiceClient().newsletterBriefNoteLinks(req, 'tlf', 'b-1')).resolves.toEqual({ links: [], newsletter: false, unconfirmed: true });
   });
 });
 

@@ -300,6 +300,8 @@ import {
   GOOGLE_AUDIENCES_RESTRICTED_CODE,
   GOOGLE_AUDIENCES_RESTRICTED_MESSAGE,
   GOOGLE_AUDIENCE_SEGMENTS_ACCESS_UNAVAILABLE_CODE,
+  NEWSLETTER_BRIEF_UNCONFIRMED_CODE,
+  NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE,
   GOOGLE_AUDIENCE_SEGMENTS_ACCESS_UNAVAILABLE_MESSAGE,
   GOOGLE_AUDIENCE_SEGMENTS_RESTRICTED_CODE,
   GOOGLE_AUDIENCE_SEGMENTS_RESTRICTED_MESSAGE,
@@ -8271,8 +8273,13 @@ export class CampaignController {
    * `storedIsNewsletter` is the same read's answer to whether the STORED brief is a newsletter's.
    * What only a newsletter may send (its image slots, its subject-only A/B test) is gated on it,
    * not on the request's `deliveryType`: a direct request must not claim a newsletter for an
-   * event brief, and a newsletter request without the hint must not lose its images. A failed
-   * read is not a newsletter here, which keeps the stricter event rules.
+   * event brief, and a newsletter request without the hint must not lose its images.
+   *
+   * A failed read is not a newsletter here, which keeps the stricter event rules for a request
+   * that asks for nothing a newsletter alone may send. One that does ask for it (content images, a
+   * subject-only A/B test, or the `deliveryType` hint) is refused with a 503 instead, creating
+   * nothing: staging it without those settings would give the operator a draft different from the
+   * one they previewed and approved, without a word. A retry reads the brief again.
    */
   private async emailNoteLinksToVouch(
     req: Request,
@@ -8290,7 +8297,28 @@ export class CampaignController {
       return none;
     }
     const read = await this.campaignServiceClient.newsletterBriefNoteLinks(req, projectSlug, briefId);
+    if (read?.unconfirmed && this.asksForNewsletterOnlySettings(body)) {
+      throw new MicroserviceError(NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE, 503, NEWSLETTER_BRIEF_UNCONFIRMED_CODE, {
+        operation: 'campaign_create',
+        service: 'campaign_controller',
+        path: req.path,
+        clientMessage: NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE,
+      });
+    }
     return read ? { noteLinks: read.links, storedIsNewsletter: read.newsletter } : none;
+  }
+
+  /**
+   * Whether a create asks for anything only a newsletter may stage: content images, a
+   * subject-only A/B test (no variant body), or the request's own `deliveryType` hint. Used only
+   * when the stored brief could not be read, to refuse rather than stage without them.
+   */
+  private asksForNewsletterOnlySettings(body: CampaignCreateRequest): boolean {
+    const config = body?.hubspotConfig;
+    const images = config?.bodyImages;
+    const subjectOnlyTest =
+      config?.abTestEnabled === true && typeof config.subjectB === 'string' && config.subjectB.trim() !== '' && !hasVisibleHtmlText(config.bodyHtmlB ?? '');
+    return body?.deliveryType === 'newsletter' || (Array.isArray(images) && images.length > 0) || subjectOnlyTest;
   }
 
   /**

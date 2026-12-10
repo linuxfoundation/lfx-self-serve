@@ -12050,6 +12050,12 @@ export type NewsletterBodyImagesStagingConfig = Pick<HubSpotCampaignCreateReques
 export interface NewsletterBriefNoteLinks {
   links: string[];
   newsletter: boolean;
+  /**
+   * True when the brief could not be read (not found, unreadable, or the read failed), so whether it is a newsletter's
+   * is unknown rather than known to be no. A create that carries newsletter-only settings is then refused rather than
+   * staged without them: see `CampaignController.emailNoteLinksToVouch`.
+   */
+  unconfirmed: boolean;
 }
 
 /** One image slot as the newsletter images control mounts it: its number, the previous issue's image there, and the notes link offered for it. */

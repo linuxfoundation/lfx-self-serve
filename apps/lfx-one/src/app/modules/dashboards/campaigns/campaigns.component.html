@@ -578,35 +578,53 @@
                     </p>
                   }
                 </div>
-                <!--
-                  The header image (product feedback, 2026-12-03): kept from the previous issue unless
-                  the operator uploads a file or pastes a link (a Google Drive share link included).
-                  The brief id is the email brief's, saved on arrival at Implement; an upload needs it.
-                -->
-                <div class="flex flex-col gap-1 border-t border-gray-200 pt-4">
-                  <lfx-newsletter-header-image
-                    [previous]="newsletterPreviousHeader()"
-                    [projectSlug]="activeFoundationSlug()"
-                    [briefId]="emailBriefId()"
-                    [available]="newsletterHeaderUploadAvailable()"
-                    [restore]="newsletterHeaderRestore()"
-                    (choiceChange)="onNewsletterHeaderChoice($event)" />
-                </div>
-                <!--
-                  The image slots (Dec 5 / Dec 7): the previous issue's content images are kept where
-                  they were, each marked in the copy as [Image N], and an image link in the notes, an
-                  upload or a pasted link fills a slot instead.
-                -->
-                <div class="flex flex-col gap-1 border-t border-gray-200 pt-4">
-                  <lfx-newsletter-body-images
-                    [previous]="newsletterPreviousBodyImages()"
-                    [noteLinks]="newsletterNoteImageLinks()"
-                    [projectSlug]="activeFoundationSlug()"
-                    [briefId]="emailBriefId()"
-                    [available]="newsletterHeaderUploadAvailable()"
-                    [restore]="newsletterBodyImagesRestore()"
-                    (choicesChange)="onNewsletterBodyImageChoices($event)" />
-                </div>
+                @if (newsletterImagesEditable()) {
+                  <!--
+                    Drawn once per image scope: when the issue's image choices are discarded (a new
+                    hand-over, a foundation switch) the scope changes and these controls are replaced
+                    by fresh ones, so a control still on screen cannot keep the discarded choices.
+                  -->
+                  @for (scope of newsletterImageScopes(); track scope) {
+                    <!--
+                      The header image (product feedback, 2026-12-03): kept from the previous issue unless
+                      the operator uploads a file or pastes a link (a Google Drive share link included).
+                      The brief id is the email brief's, saved on arrival at Implement; an upload needs it.
+                    -->
+                    <div class="flex flex-col gap-1 border-t border-gray-200 pt-4">
+                      <lfx-newsletter-header-image
+                        [previous]="newsletterPreviousHeader()"
+                        [projectSlug]="activeFoundationSlug()"
+                        [briefId]="emailBriefId()"
+                        [available]="newsletterHeaderUploadAvailable()"
+                        [restore]="newsletterHeaderRestore()"
+                        (choiceChange)="onNewsletterHeaderChoice($event)" />
+                    </div>
+                    <!--
+                      The image slots (Dec 5 / Dec 7): the previous issue's content images are kept where
+                      they were, each marked in the copy as [Image N], and an image link in the notes, an
+                      upload or a pasted link fills a slot instead.
+                    -->
+                    <div class="flex flex-col gap-1 border-t border-gray-200 pt-4">
+                      <lfx-newsletter-body-images
+                        [previous]="newsletterPreviousBodyImages()"
+                        [noteLinks]="newsletterNoteImageLinks()"
+                        [projectSlug]="activeFoundationSlug()"
+                        [briefId]="emailBriefId()"
+                        [available]="newsletterHeaderUploadAvailable()"
+                        [restore]="newsletterBodyImagesRestore()"
+                        (choicesChange)="onNewsletterBodyImageChoices($event)" />
+                    </div>
+                  }
+                } @else {
+                  <!--
+                    Cloned from an older newsletter: campaign-service reads the header and content images
+                    of the latest issue only, so there is nothing to show or replace, and the draft keeps
+                    that issue's images where they were.
+                  -->
+                  <p class="border-t border-gray-200 pt-4 text-sm text-gray-500" data-testid="campaigns-newsletter-images-latest-only">
+                    {{ newsletterImagesLatestOnlyNote() }}
+                  </p>
+                }
               } @else if (isSurvey()) {
                 <div class="flex flex-col gap-1" data-testid="campaigns-email-template-auto">
                   <h2 class="text-base font-semibold text-gray-900">Template</h2>
@@ -1257,14 +1275,16 @@
                           <i class="fa-light fa-image text-gray-400" aria-hidden="true"></i>
                           <span data-testid="campaigns-email-preview-newsletter-header-caption">{{ newsletterHeaderPreviewCaption() }}</span>
                         </span>
-                        <lfx-button
-                          label="Change image"
-                          icon="fa-light fa-pen-to-square"
-                          size="small"
-                          severity="secondary"
-                          [text]="true"
-                          (click)="onChangeNewsletterHeader()"
-                          data-testid="campaigns-email-preview-newsletter-header-change" />
+                        @if (newsletterImagesEditable()) {
+                          <lfx-button
+                            label="Change image"
+                            icon="fa-light fa-pen-to-square"
+                            size="small"
+                            severity="secondary"
+                            [text]="true"
+                            (click)="onChangeNewsletterHeader()"
+                            data-testid="campaigns-email-preview-newsletter-header-change" />
+                        }
                       </div>
                     } @else if (emailHeroImageUrl()) {
                       <ng-container *ngTemplateOutlet="heroBannerNote"></ng-container>
