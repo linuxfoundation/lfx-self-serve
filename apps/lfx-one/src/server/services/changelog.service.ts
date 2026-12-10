@@ -2,7 +2,15 @@
 // SPDX-License-Identifier: MIT
 
 import { CHANGELOG_CONFIG } from '@lfx-one/shared/constants';
-import { ChangelogViewMarkViewedResponse, ChangelogViewUnseenResponse } from '@lfx-one/shared/interfaces';
+import {
+  ChangelogFeedResponse,
+  ChangelogRelease,
+  ChangelogReleasesCacheEntry,
+  ChangelogReleasesResponse,
+  ChangelogViewMarkViewedResponse,
+  ChangelogViewUnseenResponse,
+} from '@lfx-one/shared/interfaces';
+import { toChangelogRelease } from '@lfx-one/shared/utils';
 import { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
@@ -16,6 +24,12 @@ export class ChangelogService {
   private _productId: string | undefined;
 
   private static readonly errorBodyPreviewLimit = 200;
+  // The public feed is the same for every viewer, so the parsed releases are shared across requests.
+  private static releasesCache: ChangelogReleasesCacheEntry | null = null;
+  // One upstream fetch at a time: concurrent cache misses share it.
+  private static releasesRefresh: Promise<ChangelogRelease[]> | null = null;
+  // Epoch ms before which a failed read is not retried; the last good copy is served until then.
+  private static releasesRetryAt = 0;
 
   private get apiUrl(): string {
     return (this._apiUrl ??= (process.env['CHANGELOG_API_URL'] || CHANGELOG_CONFIG.DEFAULT_API_URL).replace(/\/+$/, ''));
@@ -101,6 +115,92 @@ export class ChangelogService {
     }
 
     return this.parseJson<ChangelogViewMarkViewedResponse>(response, 'mark_changelog_viewed', 'CHANGELOG_MARK_VIEWED_ERROR');
+  }
+
+  /**
+   * The latest self-serve releases for the What's New drawer, from the changelog's public feed (no key needed), parsed into sections.
+   * The parsed feed is reused for `RELEASES_CACHE_MS`, unless `fresh` asks for a new read: the drawer asks for one when there are unseen
+   * updates, because opening it marks everything published so far as seen. When a read fails, the last good copy is served instead of
+   * the error, and the feed is not asked again for `RELEASES_RETRY_MS`. `fresh` in the reply says whether the feed was read just now.
+   */
+  public async getReleases(req: Request, options: { fresh?: boolean } = {}): Promise<ChangelogReleasesResponse> {
+    const cached = ChangelogService.releasesCache;
+    const now = Date.now();
+    if (cached && !options.fresh && now - cached.fetchedAt < CHANGELOG_CONFIG.RELEASES_CACHE_MS) {
+      return { data: cached.releases, fresh: false };
+    }
+    // Within the back-off after a failed read, so an outage costs one timeout, not one per request.
+    if (cached && now < ChangelogService.releasesRetryAt) {
+      return { data: cached.releases, fresh: false };
+    }
+
+    try {
+      return { data: await this.refreshReleases(req), fresh: true };
+    } catch (error) {
+      if (!cached) throw error;
+      ChangelogService.releasesRetryAt = Date.now() + CHANGELOG_CONFIG.RELEASES_RETRY_MS;
+      logger.warning(req, 'get_changelog_releases', 'Changelog refresh failed; serving the last good releases', {
+        err: error,
+        cached_age_ms: Date.now() - cached.fetchedAt,
+      });
+      return { data: cached.releases, fresh: false };
+    }
+  }
+
+  private refreshReleases(req: Request): Promise<ChangelogRelease[]> {
+    ChangelogService.releasesRefresh ??= this.fetchReleases(req)
+      .then((releases) => {
+        ChangelogService.releasesCache = { fetchedAt: Date.now(), releases };
+        ChangelogService.releasesRetryAt = 0;
+        return releases;
+      })
+      .finally(() => {
+        ChangelogService.releasesRefresh = null;
+      });
+    return ChangelogService.releasesRefresh;
+  }
+
+  private async fetchReleases(req: Request): Promise<ChangelogRelease[]> {
+    const url = new URL(CHANGELOG_CONFIG.ENDPOINTS.PUBLIC_ENTRIES, this.apiUrl);
+    url.searchParams.set('productSlug', CHANGELOG_CONFIG.PRODUCT_SLUG);
+    url.searchParams.set('limit', String(CHANGELOG_CONFIG.RELEASE_LIMIT));
+    url.searchParams.set('page', '1');
+
+    logger.debug(req, 'get_changelog_releases', 'Fetching changelog releases', { product_slug: CHANGELOG_CONFIG.PRODUCT_SLUG });
+
+    let response: Response;
+    try {
+      response = await fetch(url.toString(), {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch (error) {
+      // A timeout or network failure, reported as a gateway error rather than an unhandled DOMException.
+      throw new MicroserviceError('Changelog releases request failed to complete', 504, 'CHANGELOG_RELEASES_UNAVAILABLE', {
+        operation: 'get_changelog_releases',
+        service: 'changelog_service',
+        originalError: error instanceof Error ? error : undefined,
+      });
+    }
+
+    if (!response.ok) {
+      throw new MicroserviceError(`Changelog releases request failed: ${response.statusText}`, response.status, 'CHANGELOG_RELEASES_ERROR', {
+        operation: 'get_changelog_releases',
+        service: 'changelog_service',
+        errorBody: await this.previewErrorBody(response),
+      });
+    }
+
+    const feed = await this.parseJson<ChangelogFeedResponse>(response, 'get_changelog_releases', 'CHANGELOG_RELEASES_ERROR');
+    if (feed.success === false || !Array.isArray(feed.data)) {
+      throw new MicroserviceError('Changelog releases response was not successful', 502, 'CHANGELOG_RELEASES_ERROR', {
+        operation: 'get_changelog_releases',
+        service: 'changelog_service',
+      });
+    }
+
+    return feed.data.map(toChangelogRelease);
   }
 
   // Short-circuit when env vars are missing so misconfigured deployments fail fast with a clear error

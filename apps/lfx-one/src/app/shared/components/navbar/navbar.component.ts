@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { DialogRef } from '@angular/cdk/dialog';
 import { NgClass, NgTemplateOutlet } from '@angular/common';
 import {
   afterNextRender,
@@ -77,6 +78,7 @@ import { OpenIntercomDirective } from '@shared/directives/open-intercom.directiv
 import { ScrollShadowDirective } from '@shared/directives/scroll-shadow.directive';
 import { injectProfileRedesignEnabled } from '@shared/utils/profile-redesign.util';
 import { UiSwitchOptionComponent } from '@shared/uikit/switch/switch-option.component';
+import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiSwitchComponent } from '@shared/uikit/switch/switch.component';
 import { Popover, PopoverModule } from 'primeng/popover';
@@ -107,7 +109,6 @@ import { NavMenuBase } from './nav-menu-base.directive';
     NgTemplateOutlet,
     RouterModule,
     BadgeComponent,
-    ChangelogDrawerComponent,
     OrgSelectorComponent,
     ProjectSelectorComponent,
     PopoverModule,
@@ -132,6 +133,9 @@ import { NavMenuBase } from './nav-menu-base.directive';
 })
 export class NavbarComponent extends NavMenuBase {
   private readonly modal = inject(UiModalService);
+  private readonly drawer = inject(UiDrawerService);
+  /** The open What's New drawer, so a repeated click (or a replayed one) does not stack a second. */
+  private changelogDrawerRef: DialogRef<void, ChangelogDrawerComponent> | null = null;
   private readonly createArtifactDialog = inject(CreateArtifactDialogService);
   private readonly changelogService = inject(ChangelogService);
   private readonly sidebarNavService = inject(SidebarNavService);
@@ -287,7 +291,6 @@ export class NavbarComponent extends NavMenuBase {
   protected readonly canImpersonate = this.userService.canImpersonate;
   protected readonly isImpersonating = this.userService.impersonating;
   protected readonly unseenChangelogCount = this.changelogService.unseenChangelogCount;
-  protected readonly changelogDrawerVisible = signal(false);
   protected readonly changelogAriaLabel = computed(() => {
     const count = this.unseenChangelogCount();
     if (count === 0) return "What's New";
@@ -498,7 +501,12 @@ export class NavbarComponent extends NavMenuBase {
   protected openChangelogDrawer(): void {
     this.userMenu()?.hide();
     this.closePeekForDialog();
-    this.changelogDrawerVisible.set(true);
+    if (this.changelogDrawerRef) return;
+    const ref = ChangelogDrawerComponent.open(this.drawer);
+    this.changelogDrawerRef = ref;
+    ref.closed.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (this.changelogDrawerRef === ref) this.changelogDrawerRef = null;
+    });
   }
 
   protected navigateToDocs(): void {

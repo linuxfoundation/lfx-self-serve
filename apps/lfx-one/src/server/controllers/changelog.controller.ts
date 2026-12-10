@@ -25,6 +25,24 @@ export class ChangelogController {
     }
   }
 
+  public async getReleases(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'get_changelog_releases');
+
+    try {
+      // `?fresh=true` skips the cached copy (the drawer asks for it when there are unseen updates).
+      const result = await this.changelogService.getReleases(req, { fresh: req.query['fresh'] === 'true' });
+
+      logger.success(req, 'get_changelog_releases', startTime, {
+        release_count: result.data.length,
+        fresh: result.fresh,
+      });
+
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   public async markViewed(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'mark_changelog_viewed');
 

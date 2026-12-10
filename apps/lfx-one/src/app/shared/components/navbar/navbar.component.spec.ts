@@ -31,6 +31,7 @@ import { AppService } from '@services/app.service';
 import { NavbarCollapseService } from '@services/navbar-collapse.service';
 import { NavbarThemeService } from '@services/navbar-theme.service';
 import { ChangelogService } from '@services/changelog.service';
+import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
 import { CreateArtifactDialogService } from '@services/create-artifact-dialog.service';
 import { CreatePermissionService } from '@services/create-permission.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
@@ -50,6 +51,7 @@ import { NavbarComponent } from './navbar.component';
 
 /** The navbar's protected view state, reached through a narrow cast (template is overridden empty). */
 interface NavbarView {
+  openChangelogDrawer: () => void;
   lfid: Signal<string | null>;
   menuBlocks: Signal<NavbarMenuBlock<SidebarMenuItem & { trackKey: string }>[]>;
   lensTabs: Signal<LensOption[]>;
@@ -218,6 +220,22 @@ const createNavbar = async (...args: Parameters<typeof createNavbarFixture>): Pr
   (await createNavbarFixture(...args)).componentInstance as unknown as NavbarView;
 
 describe('NavbarComponent', () => {
+  describe("What's New drawer (#6577)", () => {
+    it('opens one drawer at a time and opens again once it closes', async () => {
+      const navbar = await createNavbar([], [], {});
+      const closed = new Subject<void>();
+      const open = vi.spyOn(TestBed.inject(UiDrawerService), 'open').mockReturnValue({ closed } as never);
+
+      navbar.openChangelogDrawer();
+      navbar.openChangelogDrawer();
+      expect(open).toHaveBeenCalledTimes(1);
+
+      closed.next();
+      navbar.openChangelogDrawer();
+      expect(open).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe('writer-summary recovery (#6468)', () => {
     it.each<Lens>(['me', 'org', 'foundation', 'project'])('offers recovery on %s without depending on menu items or available writer lenses', async (lens) => {
       const navbar = await createNavbar([], [], {}, { lens, lenses: [ALL_LENSES.me, ALL_LENSES.org], writerSummaryFailed: true });
