@@ -5,6 +5,12 @@
 const DRIVE_FILE_ID = /^[A-Za-z0-9_-]{10,}$/;
 
 /**
+ * A Drive resource key: the `resourcekey` a share link carries for a file shared under Drive's 2021
+ * security update. Without it, "Anyone with the link" access is refused for such a file.
+ */
+const DRIVE_RESOURCE_KEY = /^[A-Za-z0-9_-]{1,128}$/;
+
+/**
  * The file id a Google Drive share link names, or '' when the value is not one.
  *
  * Recognised, with or without the `/u/<n>/` account segment: `drive.google.com/file/d/<id>/...`,
@@ -48,8 +54,24 @@ export function driveFileId(value: string): string {
  * the file's bytes, through a redirect campaign-service follows under its own network guard, when
  * the file is shared as "Anyone with the link". The hint beside the field says so; sharing cannot
  * be read from the URL.
+ *
+ * The link's `resourcekey`, when it has one (a share link or a download link alike), is kept: a
+ * file shared under Drive's 2021 security update cannot be fetched without it. A value that is not
+ * a resource key is left out rather than copied into the address.
  */
 export function normalizeDriveShareLink(value: string): string {
   const id = driveFileId(value);
-  return id === '' ? value.trim() : `https://drive.google.com/uc?export=download&id=${id}`;
+  if (id === '') return value.trim();
+  const key = driveResourceKey(value);
+  return `https://drive.google.com/uc?export=download&id=${id}${key === '' ? '' : `&resourcekey=${key}`}`;
+}
+
+/** The `resourcekey` a Drive link carries, or '' when it has none or the value is not one. */
+function driveResourceKey(value: string): string {
+  try {
+    const key = (new URL(value.trim()).searchParams.get('resourcekey') ?? '').trim();
+    return DRIVE_RESOURCE_KEY.test(key) ? key : '';
+  } catch {
+    return '';
+  }
 }

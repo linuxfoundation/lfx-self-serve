@@ -39,4 +39,26 @@ describe('Google Drive share links', () => {
   it('does not rebuild an already-normalised link into a different one', () => {
     expect(normalizeDriveShareLink(DOWNLOAD)).toBe(DOWNLOAD);
   });
+
+  /** A file shared under Drive's 2021 security update cannot be fetched without its resource key. */
+  describe('the resource key', () => {
+    const KEY = '0-AbCdEf_gh-IjKl';
+    const KEYED = `${DOWNLOAD}&resourcekey=${KEY}`;
+
+    it.each([
+      ['a share link', `https://drive.google.com/file/d/${ID}/view?usp=sharing&resourcekey=${KEY}`],
+      ['an open link', `https://drive.google.com/open?id=${ID}&resourcekey=${KEY}`],
+      ['a download link', `https://drive.google.com/uc?export=download&id=${ID}&resourcekey=${KEY}`],
+      ['a download link with the key first', `https://drive.google.com/uc?resourcekey=${KEY}&id=${ID}`],
+    ])('is kept from %s', (_label, link) => {
+      expect(normalizeDriveShareLink(link)).toBe(KEYED);
+      expect(normalizeDriveShareLink(KEYED), 'the result stays as it is').toBe(KEYED);
+    });
+
+    it('is left out when the link has none, or carries something that is not one', () => {
+      expect(normalizeDriveShareLink(`https://drive.google.com/file/d/${ID}/view?usp=sharing`)).toBe(DOWNLOAD);
+      expect(normalizeDriveShareLink(`https://drive.google.com/file/d/${ID}/view?resourcekey=a%26export%3Dview`)).toBe(DOWNLOAD);
+      expect(normalizeDriveShareLink(`https://drive.google.com/file/d/${ID}/view?resourcekey=`)).toBe(DOWNLOAD);
+    });
+  });
 });

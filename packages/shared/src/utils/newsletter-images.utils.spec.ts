@@ -153,6 +153,30 @@ describe('withImageSlotLines: where a line can go', () => {
     expect(imageSlotLinesIn(out)).toEqual([1, 2]);
   });
 
+  it('keeps a slot line nested in a top-level paragraph, whose whole text campaign-service reads as the line', () => {
+    const body = '<p><p>[Image 1]</p></p><h2>One</h2><p>a</p>';
+    expect(imageSlotLinesIn(body)).toEqual([1]);
+    const out = withImageSlotLines(body, [image(0), image(1)]);
+    expect(out, 'slot 1 keeps its line; slot 2 gets one').toBe('<p><p>[Image 1]</p></p><h2>One</h2><p>a</p><p>[Image 2]</p>');
+    expect(imageSlotLinesIn(out)).toEqual([1, 2]);
+  });
+
+  it('lifts out a nested slot line that holds another, with the one inside it', () => {
+    const body = '<div><p>[Image 2]<p>[Image 1]</p></p></div><h2>One</h2>';
+    const out = withImageSlotLines(body, [image(0), image(1)]);
+    expect(out).toBe('<div></div><p>[Image 1]</p><h2>One</h2><p>[Image 2]</p>');
+    expect(imageSlotLinesIn(out)).toEqual([1, 2]);
+  });
+
+  it('leaves a nested paragraph closed by another element’s end tag where it is, so the nesting around it is unchanged', () => {
+    // `</div>` closes the paragraph and leaves the `<div>` open, as campaign-service reads it, so
+    // everything after it is nested: the line goes at the last top-level point, before the `<div>`.
+    const body = '<div><p>[Image 1]</div><h2>One</h2>';
+    const out = withImageSlotLines(body, [image(1)]);
+    expect(out).toBe('<p>[Image 1]</p><div><p>[Image 1]</div><h2>One</h2>');
+    expect(imageSlotLinesIn(out)).toEqual([1]);
+  });
+
   it('reads a slot line only at the top level, as campaign-service does', () => {
     expect(imageSlotLinesIn('<div><p>[Image 1]</p></div><table><tr><td><p>[Image 2]</p></td></tr></table><p>[Image 3]</p>')).toEqual([3]);
   });
@@ -214,16 +238,14 @@ describe('withImageSlotLines: seeded fuzz', () => {
     '<br>',
     '<img src="x.png" alt="a > b">',
     '<p>[Image 2]</p>',
+    '<p><p>[Image 1]</p></p>',
+    '<p>[Image 3]<p>x</p></p>',
+    '<div><p>[Image 2]<p>[Image 1]</p></p></div>',
+    '<section><p>[Image 3]</p></section>',
   ];
   const TAILS = ['', '', '', '<h2 class="open', '<!-- open', '<a href="x', '<div><p>left open', '<'];
 
-  // The fuzz's one existing slot line. Nested, it is lifted out of the copy (it would reach the
-  // email as text); at the top level it stays where it is.
-  const EXISTING = '<p>[Image 2]</p>';
-  const without = (text: string): string => text.split(EXISTING).join('');
-  const occurrences = (text: string): number => text.split(EXISTING).length - 1;
-
-  it('always writes each kept slot once, at the top level, and changes nothing else', () => {
+  it('always writes each kept slot once at the top level, keeps the rest of the copy, and is stable', () => {
     const next = random(7068);
     for (let run = 0; run < 2500; run++) {
       let body = '';
@@ -235,15 +257,16 @@ describe('withImageSlotLines: seeded fuzz', () => {
       const out = withImageSlotLines(body, images);
       const before = imageSlotLinesIn(body);
       const after = imageSlotLinesIn(out);
-      let stripped = out;
+      const where = JSON.stringify(body);
       for (let slot = 1; slot <= count; slot++) {
-        const expected = before.includes(slot) ? before.filter((s) => s === slot).length : 1;
-        expect(after.filter((s) => s === slot).length, `slot ${slot} in ${JSON.stringify(body)}`).toBe(expected);
-        if (!before.includes(slot)) stripped = stripped.replace(imageSlotLine(slot, `c${slot}`), '');
+        const expected = Math.max(1, before.filter((s) => s === slot).length);
+        expect(after.filter((s) => s === slot).length, `slot ${slot} in ${where}`).toBe(expected);
       }
-      // Everything but the slot lines is untouched, and only the top-level existing line is kept.
-      expect(without(stripped), JSON.stringify(body)).toBe(without(body));
-      expect(occurrences(stripped), JSON.stringify(body)).toBe(before.filter((s) => s === 2).length);
+      // Run again, nothing changes: every kept slot already has its line, and nothing is left to lift.
+      expect(withImageSlotLines(out, images), where).toBe(out);
+      // Only slot lines are added or lifted: with paragraph tags and slot-line text taken out, the copies match.
+      const text = (html: string): string => html.replace(/<\/?p>/g, '').replace(/\[Image \d+(?:: c\d+)?\]/g, '');
+      expect(text(out), where).toBe(text(body));
     }
   });
 });

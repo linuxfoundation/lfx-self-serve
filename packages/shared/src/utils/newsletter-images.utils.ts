@@ -59,7 +59,9 @@ export function imageSlotLinesIn(body: string): number[] {
  * A top-level slot line already in the body is left where it is, so a regenerated or edited body is
  * not given a second line for the same slot. A slot line nested in another element (the copy
  * wrapped in a `<div>`, say) is removed, since it would reach the email as literal text, and the
- * slot gets a top-level line instead. More images than `NEWSLETTER_BODY_IMAGE_LIMIT` are left out,
+ * slot gets a top-level line instead; one inside a top-level paragraph is left alone, because
+ * campaign-service reads that paragraph's whole text, so removing it would empty the very line
+ * that counted. More images than `NEWSLETTER_BODY_IMAGE_LIMIT` are left out,
  * as campaign-service would refuse them.
  */
 export function withImageSlotLines(body: string, images: readonly AudienceContentImage[]): string {
@@ -67,8 +69,12 @@ export function withImageSlotLines(body: string, images: readonly AudienceConten
   const scan = scanBody(body);
   const present = new Set(scan.paragraphs.filter((paragraph) => paragraph.topLevel && paragraph.slot !== null).map((paragraph) => paragraph.slot));
   const edits: { start: number; end: number; slot: number; html: string }[] = [];
-  for (const paragraph of scan.paragraphs) {
-    if (!paragraph.topLevel && paragraph.slot !== null) edits.push({ start: paragraph.start, end: paragraph.end, slot: 0, html: '' });
+  // The outermost removable paragraphs only: a removable paragraph's removable children go with it.
+  let removedUntil = -1;
+  for (const paragraph of [...scan.paragraphs].sort((a, b) => a.start - b.start)) {
+    if (!paragraph.removable || paragraph.start < removedUntil) continue;
+    edits.push({ start: paragraph.start, end: paragraph.end, slot: 0, html: '' });
+    removedUntil = paragraph.end;
   }
   images.slice(0, NEWSLETTER_BODY_IMAGE_LIMIT).forEach((image, index) => {
     const slot = index + 1;
@@ -80,7 +86,9 @@ export function withImageSlotLines(body: string, images: readonly AudienceConten
   });
   if (edits.length === 0) return body;
   // Removals and insertions never overlap: a removed paragraph is nested, so it lies strictly
-  // inside an element, and every insertion point is at the top level.
+  // inside an element, and every insertion point is at the top level. Nor does a removal change
+  // which top-level lines there are: nothing inside a top-level paragraph is removed, and a
+  // removed paragraph ends at its own `</p>`, so the nesting around it is unchanged.
   edits.sort((a, b) => a.start - b.start || a.slot - b.slot);
   let out = '';
   let cursor = 0;
@@ -175,7 +183,13 @@ interface ScannedParagraph {
   start: number;
   end: number;
   topLevel: boolean;
+  /** For a top-level paragraph, the slot of its line as campaign-service reads it; null for every other. */
   slot: number | null;
+  /**
+   * A nested slot line to lift out of the copy: a paragraph outside every top-level paragraph,
+   * ended by its own `</p>`, whose text, less that of its own removable paragraphs, is a slot line.
+   */
+  removable: boolean;
 }
 
 /** What one read of a body says about it. */
@@ -197,8 +211,12 @@ interface OpenParagraph {
   start: number;
   depth: number;
   firstText: number;
-  /** Whether another paragraph opened inside this one. */
-  holdsParagraph: boolean;
+  /** Whether it sits inside a top-level paragraph, whose text campaign-service reads as a whole. */
+  insideTopLevel: boolean;
+  /** The text pieces of each paragraph closed directly inside it, as [first, end) indexes into the pieces. */
+  childPieces: [number, number][];
+  /** Whether every paragraph closed directly inside it is removable. */
+  childrenRemovable: boolean;
 }
 
 /** Reads `html` once, as campaign-service's tokenizer would: see `BodyScan`. */
@@ -218,16 +236,32 @@ function scanBody(html: string): BodyScan {
     if (to <= from || open.length === 0) return;
     texts.push(decodeHTML(html.slice(from, to)));
   };
-  const closeParagraphs = (end: number): void => {
+  const closeParagraphs = (end: number, closedByParagraphTag: boolean): void => {
     while (open.length > 0 && open[open.length - 1].depth >= depth) {
       const paragraph = open.pop() as OpenParagraph;
-      const topLevel = paragraph.depth === 0;
-      // Read as a slot line: every top-level paragraph, as campaign-service reads them, and a
-      // nested one that holds no paragraph of its own (the only shape a nested slot line has).
-      // Top-level paragraphs never overlap, and a text piece is inside at most one paragraph that
-      // holds no other, so each piece is joined at most twice and the read stays linear.
-      const read = topLevel || !paragraph.holdsParagraph;
-      paragraphs.push({ start: paragraph.start, end, topLevel, slot: read ? slotOfText(texts, paragraph.firstText) : null });
+      if (paragraph.depth === 0) {
+        // Read as campaign-service reads it: the whole of its text, nested paragraphs included.
+        paragraphs.push({ start: paragraph.start, end, topLevel: true, slot: slotOfText(texts, paragraph.firstText, texts.length, []), removable: false });
+        continue;
+      }
+      if (paragraph.insideTopLevel) {
+        // Part of a top-level paragraph's text, so never lifted out: see `withImageSlotLines`.
+        paragraphs.push({ start: paragraph.start, end, topLevel: false, slot: null, removable: false });
+        continue;
+      }
+      // Its own text, without that of its removable paragraphs, which are lifted out with it.
+      // Read only when every paragraph inside it is removable: one that is not stays, so its text
+      // stays too and this paragraph is no slot line. Each text piece is read once here, by the
+      // innermost paragraph that reads it, and once more by its top-level paragraph if any, so
+      // the read stays linear however deep the nesting.
+      const ownSlot = paragraph.childrenRemovable ? slotOfText(texts, paragraph.firstText, texts.length, paragraph.childPieces) : null;
+      const removable = ownSlot !== null && closedByParagraphTag;
+      paragraphs.push({ start: paragraph.start, end, topLevel: false, slot: null, removable });
+      const parent = open[open.length - 1];
+      if (parent !== undefined) {
+        parent.childPieces.push([paragraph.firstText, texts.length]);
+        parent.childrenRemovable = parent.childrenRemovable && removable;
+      }
     }
   };
 
@@ -261,8 +295,8 @@ function scanBody(html: string): BodyScan {
       const selfClosing = tagEnd - 2 > i && html.charCodeAt(tagEnd - 2) === 0x2f; /* / */
       if (!selfClosing) {
         if (name === 'p') {
-          if (open.length > 0) open[open.length - 1].holdsParagraph = true;
-          open.push({ start: i, depth, firstText: texts.length, holdsParagraph: false });
+          const insideTopLevel = open.length > 0 && open[0].depth === 0;
+          open.push({ start: i, depth, firstText: texts.length, insideTopLevel, childPieces: [], childrenRemovable: true });
         }
         if (name === 'h2' && depth === 0) sections.push(i);
         if (!VOID_ELEMENTS.has(name)) depth++;
@@ -272,11 +306,13 @@ function scanBody(html: string): BodyScan {
     } else if (next === 0x2f /* / */) {
       const after = html.charCodeAt(i + 2);
       if (isAsciiLetter(after)) {
-        const tagEnd = tagAttributesEnd(html, tagNameEnd(html, i + 2));
+        const nameEnd = tagNameEnd(html, i + 2);
+        const tagEnd = tagAttributesEnd(html, nameEnd);
         if (tagEnd === -1) break;
+        const closesParagraph = asciiLower(html.slice(i + 2, nameEnd)) === 'p';
         if (depth > 0) depth--;
         i = tagEnd;
-        closeParagraphs(i);
+        closeParagraphs(i, closesParagraph);
       } else if (after === 0x3e /* > */) {
         i += 3;
       } else if (i + 2 >= len) {
@@ -303,10 +339,20 @@ function scanBody(html: string): BodyScan {
   return { paragraphs, sections, end: boundary };
 }
 
-/** The slot number of a paragraph whose text pieces start at `first`, or null when it is not a slot line. */
-function slotOfText(texts: readonly string[], first: number): number | null {
+/**
+ * The slot number of the text pieces `[first, end)`, less the `skip` ranges (ascending and apart),
+ * as a slot line reads; null when they are not a slot line.
+ */
+function slotOfText(texts: readonly string[], first: number, end: number, skip: readonly [number, number][]): number | null {
+  const pieces: string[] = [];
+  let at = first;
+  for (const [from, to] of skip) {
+    for (; at < from; at++) pieces.push(texts[at]);
+    at = Math.max(at, to);
+  }
+  for (; at < end; at++) pieces.push(texts[at]);
   // Whitespace collapsed as campaign-service's `visibleText` collapses it (`strings.Fields`).
-  const visible = texts.slice(first).join(' ').split(/\s+/).filter(Boolean).join(' ');
+  const visible = pieces.join(' ').split(/\s+/).filter(Boolean).join(' ');
   const line = IMAGE_SLOT_LINE_PATTERN.exec(visible);
   return line ? Number(line[1]) : null;
 }

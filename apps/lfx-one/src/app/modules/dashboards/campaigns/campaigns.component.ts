@@ -3132,9 +3132,13 @@ export class CampaignsComponent {
   protected readonly newsletterTemplateIsLatest = signal<boolean | null>(null);
   /** Whether the header and image controls are offered: on a newsletter, unless it is cloned from an older issue. */
   protected readonly newsletterImagesEditable = computed<boolean>(() => this.isNewsletter() && this.newsletterTemplateIsLatest() !== false);
-  /** What the Implement step says in place of the image controls for an issue cloned from an older newsletter. */
+  /**
+   * What the Implement step says in place of the image controls for an issue cloned from an older
+   * newsletter. The issue's name comes from HubSpot, so it is put in with `split`/`join`: through
+   * `String.replace` a `$&` or `$'` in it would be read as a replacement pattern.
+   */
   protected readonly newsletterImagesLatestOnlyNote = computed<string>(() =>
-    NEWSLETTER_IMAGES_LATEST_ONLY_NOTE.replace('{name}', this.newsletterTemplateName() || NEWSLETTER_IMAGES_UNNAMED_TEMPLATE)
+    NEWSLETTER_IMAGES_LATEST_ONLY_NOTE.split('{name}').join(this.newsletterTemplateName() || NEWSLETTER_IMAGES_UNNAMED_TEMPLATE)
   );
   /** How many image slots the issue has: one per previous content image and per notes link past them, capped. */
   private readonly newsletterImageSlotCount = computed<number>(() =>
@@ -3226,7 +3230,7 @@ export class CampaignsComponent {
     // issue's, which "the previous issue" would misname. See `newsletterTemplateIsLatest`.
     if (this.isNewsletter() && !this.newsletterImagesEditable()) {
       const name = this.newsletterTemplateName();
-      return name === '' ? NEWSLETTER_OLDER_ISSUE_HEADER_CAPTION_UNNAMED : NEWSLETTER_OLDER_ISSUE_HEADER_CAPTION.replace('{name}', name);
+      return name === '' ? NEWSLETTER_OLDER_ISSUE_HEADER_CAPTION_UNNAMED : NEWSLETTER_OLDER_ISSUE_HEADER_CAPTION.split('{name}').join(name);
     }
     const choice = this.newsletterHeaderChoice();
     const name = choice.previewName;
@@ -6571,16 +6575,16 @@ export class CampaignsComponent {
     return this.newsletterHeaderChoice().ready && this.newsletterBodyImageChoices().every((choice) => choice.ready);
   }
 
-  /**
-   * Make the issue on screen the one the image choices belong to: when the controls report for an
-   * issue other than the one the stored choices were made for, those are dropped first, so a
-   * choice can never carry from one issue onto another.
-   */
   /** Whether a create was refused because its newsletter brief could not be confirmed, which creates nothing. */
   private isNewsletterBriefUnconfirmed(error: unknown): boolean {
     return error instanceof HttpErrorResponse && (error.error as { code?: unknown } | null)?.code === NEWSLETTER_BRIEF_UNCONFIRMED_CODE;
   }
 
+  /**
+   * Make the issue on screen the one the image choices belong to: when the controls report for an
+   * issue other than the one the stored choices were made for, those are dropped first, so a
+   * choice can never carry from one issue onto another.
+   */
   private adoptNewsletterImageChoicesBrief(): void {
     const brief = this.emailBriefOutput();
     if (this.newsletterImageChoicesBrief() === brief) return;

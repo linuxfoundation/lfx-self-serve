@@ -6580,8 +6580,8 @@ export const NEWSLETTER_IMAGES_UNNAMED_TEMPLATE = 'the chosen issue';
 
 /**
  * What creating a newsletter answers when its stored brief could not be read to confirm it is a
- * newsletter, while the request carries newsletter-only settings (content images, or a subject-only
- * A/B test). Nothing is created, so a retry is safe.
+ * newsletter, while the request carries newsletter-only settings (content images, or the
+ * `deliveryType: 'newsletter'` hint). Nothing is created, so a retry is safe.
  */
 export const NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE = 'This issue could not be confirmed as a newsletter, so nothing was created. Try again in a moment.';
 

@@ -97,7 +97,9 @@ describe('CampaignsComponent — newsletter issue', () => {
     onStageEmailSend(): Promise<void>;
     onEmailProceedFromPlanning(brief: CampaignBriefOutput): void;
     onRetryNewsletterAudience(): void;
-    newsletterTemplateIsLatest: Signal<boolean | null>;
+    newsletterTemplateIsLatest: WritableSignal<boolean | null>;
+    newsletterTemplateName: WritableSignal<string>;
+    newsletterImagesLatestOnlyNote: Signal<string>;
     emailStagingMessage: Signal<string>;
     emailStagingUnresolved: Signal<boolean>;
     selectorForm: { controls: { deliveryType: { setValue(v: CampaignDeliveryType): void } } };
@@ -1057,6 +1059,19 @@ describe('CampaignsComponent — newsletter issue', () => {
       expect(cfg['heroAssetId']).toBeUndefined();
       expect(cfg['heroImageUrl']).toBeUndefined();
       expect(cfg['bodyImages']).toBeUndefined();
+    });
+
+    /** The cloned issue's name is HubSpot's text: a `$&` or `$'` in it is shown as written, never read as a pattern. */
+    it('names an older cloned issue exactly as written, replacement patterns and all', STATE_ONLY, () => {
+      select('newsletter');
+      internals().newsletterTemplateIsLatest.set(false);
+      internals().newsletterTemplateName.set("Q4 $& recap $' and $1");
+      expect(internals().newsletterImagesLatestOnlyNote()).toBe(
+        "Images can be changed when the issue is cloned from the latest issue. This issue keeps Q4 $& recap $' and $1's header and images where they were."
+      );
+      expect(internals().newsletterHeaderPreviewCaption()).toBe("Q4 $& recap $' and $1's header is kept");
+      internals().newsletterTemplateName.set('');
+      expect(internals().newsletterHeaderPreviewCaption()).toBe("The chosen issue's header is kept");
     });
 
     /** The BFF's one definite refusal of a newsletter create: nothing was created, so nothing is held. */

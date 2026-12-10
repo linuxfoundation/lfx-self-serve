@@ -3375,7 +3375,6 @@ describe('CampaignController.createCampaign cutover', () => {
       it.each([
         ['the newsletter hint', { deliveryType: 'newsletter' }, {}],
         ['content images', {}, { bodyImages: [{ imageUrl: 'https://cdn.example.com/1.png' }] }],
-        ['a subject-only A/B test', {}, { abTestEnabled: true, subjectB: 'Subject B' }],
       ])('refuses a create that asks for %s, with a retryable 503, and creates nothing', async (_label, extra, hubspotConfig) => {
         await attempt(extra, hubspotConfig);
         expect(createCampaigns).not.toHaveBeenCalled();
@@ -3384,6 +3383,14 @@ describe('CampaignController.createCampaign cutover', () => {
         expect(refusal().statusCode).toBe(503);
         expect(refusal().code).toBe(NEWSLETTER_BRIEF_UNCONFIRMED_CODE);
         expect(refusal().message).toBe(NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE);
+      });
+
+      it('stages an event A/B test whose variant B has a subject and no body yet, dropping the test as it always has', async () => {
+        await attempt({}, { abTestEnabled: true, subjectB: 'Subject B' });
+        expect(next).not.toHaveBeenCalled();
+        const sent = envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
+        expect(sent['abTestEnabled'], 'an event test needs its own body B').toBeUndefined();
+        expect(sent['subjectB']).toBeUndefined();
       });
 
       it('stages a create that asks for nothing newsletter-only, under the event rules', async () => {

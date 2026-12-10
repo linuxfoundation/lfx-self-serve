@@ -8276,8 +8276,8 @@ export class CampaignController {
    * event brief, and a newsletter request without the hint must not lose its images.
    *
    * A failed read is not a newsletter here, which keeps the stricter event rules for a request
-   * that asks for nothing a newsletter alone may send. One that does ask for it (content images, a
-   * subject-only A/B test, or the `deliveryType` hint) is refused with a 503 instead, creating
+   * that asks for nothing a newsletter alone may send. One that does ask for it (content images, or
+   * the `deliveryType` hint) is refused with a 503 instead, creating
    * nothing: staging it without those settings would give the operator a draft different from the
    * one they previewed and approved, without a word. A retry reads the brief again.
    */
@@ -8309,16 +8309,15 @@ export class CampaignController {
   }
 
   /**
-   * Whether a create asks for anything only a newsletter may stage: content images, a
-   * subject-only A/B test (no variant body), or the request's own `deliveryType` hint. Used only
-   * when the stored brief could not be read, to refuse rather than stage without them.
+   * Whether a create asks for anything only a newsletter may stage: the request's own
+   * `deliveryType: 'newsletter'` hint, or content images. Used only when the stored brief could
+   * not be read, to refuse rather than stage without them. An A/B test with a subject B and no
+   * body B is NOT one: an event email's test sends that shape while variant B is unfinished, and
+   * the A/B gate already drops it there, as it always has.
    */
   private asksForNewsletterOnlySettings(body: CampaignCreateRequest): boolean {
-    const config = body?.hubspotConfig;
-    const images = config?.bodyImages;
-    const subjectOnlyTest =
-      config?.abTestEnabled === true && typeof config.subjectB === 'string' && config.subjectB.trim() !== '' && !hasVisibleHtmlText(config.bodyHtmlB ?? '');
-    return body?.deliveryType === 'newsletter' || (Array.isArray(images) && images.length > 0) || subjectOnlyTest;
+    const images = body?.hubspotConfig?.bodyImages;
+    return body?.deliveryType === 'newsletter' || (Array.isArray(images) && images.length > 0);
   }
 
   /**
