@@ -4,8 +4,8 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable, Signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ChangelogViewMarkViewedResponse, ChangelogViewUnseenResponse } from '@lfx-one/shared/interfaces';
-import { catchError, EMPTY, map, merge, of, Subject, switchMap } from 'rxjs';
+import { ChangelogRelease, ChangelogReleasesResponse, ChangelogViewMarkViewedResponse, ChangelogViewUnseenResponse } from '@lfx-one/shared/interfaces';
+import { catchError, EMPTY, map, merge, Observable, of, Subject, switchMap } from 'rxjs';
 
 @Injectable({
   providedIn: 'root',
@@ -50,5 +50,10 @@ export class ChangelogService {
 
   public markViewed(): void {
     this.markViewedTrigger$.next();
+  }
+
+  /** The latest self-serve releases for the What's New drawer. Errors reach the caller, which shows its error state. */
+  public getReleases(): Observable<ChangelogRelease[]> {
+    return this.http.get<ChangelogReleasesResponse>(`${this.baseUrl}/releases`).pipe(map((res) => res.data));
   }
 }

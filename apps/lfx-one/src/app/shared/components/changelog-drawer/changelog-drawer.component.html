@@ -1,33 +1,112 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<p-drawer
-  [(visible)]="visible"
-  position="right"
-  [modal]="true"
-  [showCloseIcon]="false"
-  (onShow)="onShow()"
-  styleClass="xl:w-[40%] lg:w-[50%] md:w-[65%] sm:w-[85%] w-full"
-  data-testid="changelog-drawer">
-  <ng-template #header>
-    <div class="flex items-start justify-between gap-4 w-full" data-testid="changelog-drawer-header">
-      <div class="flex flex-col gap-1 flex-1">
-        <h2 class="text-lg font-semibold text-gray-900" data-testid="changelog-drawer-title">What's New</h2>
-        <p class="text-sm text-gray-500">Latest updates and improvements to LFX Self-Serve</p>
+<!-- Exact px, not rem: 14px root. Inter throughout but the DS title (Roboto Slab). -->
+<lfx-ui-drawer heading="What's New" subtitle="Latest updates and improvements to LFX Self-Serve" data-testid="changelog-drawer">
+  <ng-container drawerActions>
+    <lfx-ui-button
+      variant="tertiary-accent"
+      trailingIcon="fa-light fa-arrow-up-right"
+      [href]="changelogUrl"
+      ariaLabel="Changelog (opens in a new tab)"
+      data-testid="changelog-drawer-site-link">
+      Changelog
+    </lfx-ui-button>
+  </ng-container>
+
+  @switch (state().status) {
+    @case ('loading') {
+      <div class="flex flex-col" aria-busy="true" aria-label="Loading updates" data-testid="changelog-drawer-loading">
+        @for (row of skeletons; track row) {
+          <div class="flex flex-col gap-[12px] py-[20px] shadow-[inset_0_-1px_0_var(--ui-neutral-alpha-100)]">
+            <lfx-ui-skeleton width="140px" height="20px" />
+            <lfx-ui-skeleton width="90%" height="16px" />
+            <lfx-ui-skeleton width="70%" height="16px" />
+            <lfx-ui-skeleton width="80%" height="16px" />
+          </div>
+        }
       </div>
+    }
+    @case ('error') {
+      <lfx-ui-empty-state
+        class="py-[40px]"
+        icon="fa-light fa-triangle-exclamation"
+        heading="Updates could not be loaded"
+        description="Try again, or read them in the Changelog."
+        data-testid="changelog-drawer-error">
+        <lfx-ui-button empty-state-action variant="secondary" (click)="retry()" data-testid="changelog-drawer-retry">Try again</lfx-ui-button>
+      </lfx-ui-empty-state>
+    }
+    @case ('ready') {
+      @let releases = readyReleases();
+      @if (releases.length === 0) {
+        <lfx-ui-empty-state class="py-[40px]" icon="fa-light fa-gift" heading="No updates yet" data-testid="changelog-drawer-empty" />
+      } @else {
+        <div class="flex flex-col" data-testid="changelog-drawer-content">
+          @for (release of releases; track release.id) {
+            <article
+              class="flex flex-col gap-[12px] py-[20px] shadow-[inset_0_-1px_0_var(--ui-neutral-alpha-100)]"
+              [attr.aria-label]="release.version ? 'Version ' + release.version : release.summary"
+              data-testid="changelog-drawer-release">
+              <div class="flex items-center gap-[8px]">
+                @if (release.version) {
+                  <lfx-ui-badge variant="solid" size="sm" data-testid="changelog-drawer-version">v{{ release.version }}</lfx-ui-badge>
+                }
+                <time class="text-[12px] leading-[16px] text-ui-neutral-500" [attr.datetime]="release.date" data-testid="changelog-drawer-date">
+                  {{ release.date | date: 'MMM d, y' }}
+                </time>
+              </div>
 
-      <button
-        type="button"
-        (click)="onClose()"
-        class="p-1 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-md transition-colors flex-shrink-0"
-        aria-label="Close panel"
-        data-testid="changelog-drawer-close">
-        <i class="fa-light fa-xmark text-xl"></i>
-      </button>
-    </div>
-  </ng-template>
+              <p class="text-[14px] font-semibold leading-[20px] text-ui-neutral-800 [text-wrap:pretty]" data-testid="changelog-drawer-summary">
+                {{ release.summary }}
+              </p>
+              @if (release.intro) {
+                <p class="text-[14px] leading-[20px] text-ui-neutral-800 [text-wrap:pretty]">{{ release.intro }}</p>
+              }
 
-  <div class="changelog-host" data-testid="changelog-drawer-content">
-    <lfx-changelog product="self-serve" limit="10"></lfx-changelog>
-  </div>
-</p-drawer>
+              @for (section of release.sections; track $index) {
+                <section class="flex flex-col gap-[8px]" [attr.data-testid]="'changelog-drawer-section-' + section.kind">
+                  @if (section.label) {
+                    @let badge = sectionBadges[section.kind];
+                    <!-- Bug Fixes draws in the spec's darker amber (warning-700); the DS line badge draws warning-500. -->
+                    <lfx-ui-badge
+                      class="self-start"
+                      [class.!text-ui-warning-700]="section.kind === 'fixes'"
+                      [tone]="badge.tone"
+                      variant="line"
+                      size="sm"
+                      data-testid="changelog-drawer-section-badge">
+                      <i slot="icon" [class]="badge.icon" aria-hidden="true"></i>{{ section.label }}
+                    </lfx-ui-badge>
+                  }
+                  <ul class="m-0 flex list-disc flex-col gap-[4px] pl-[18px] text-[12px] leading-[18px] text-ui-neutral-700">
+                    @for (item of section.items; track $index) {
+                      <li>
+                        @for (run of item; track $index) {
+                          @if (run.href) {
+                            <a class="text-ui-accent-600 underline hover:text-ui-accent-700" [href]="run.href" target="_blank" rel="noopener noreferrer">{{
+                              run.text
+                            }}</a>
+                          } @else if (run.bold) {
+                            <strong class="font-semibold text-ui-neutral-800">{{ run.text }}</strong>
+                          } @else {
+                            {{ run.text }}
+                          }
+                        }
+                      </li>
+                    }
+                  </ul>
+                </section>
+              }
+            </article>
+          }
+          <div class="flex justify-center pb-[8px] pt-[20px]">
+            <lfx-ui-button variant="secondary" trailingIcon="fa-light fa-arrow-up-right" [href]="changelogUrl" data-testid="changelog-drawer-view-more">
+              View more in Changelog
+            </lfx-ui-button>
+          </div>
+        </div>
+      }
+    }
+  }
+</lfx-ui-drawer>

@@ -25,6 +25,22 @@ export class ChangelogController {
     }
   }
 
+  public async getReleases(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'get_changelog_releases');
+
+    try {
+      const result = await this.changelogService.getReleases(req);
+
+      logger.success(req, 'get_changelog_releases', startTime, {
+        release_count: result.data.length,
+      });
+
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   public async markViewed(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'mark_changelog_viewed');
 
