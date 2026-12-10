@@ -1378,8 +1378,8 @@ export interface IrvRoundSummary {
 
 /**
  * Per-choice vote count in one Meek STV round
- * @description Mirrors lfx-v2-voting-service `MeekSTVVoteCountResponseBody`. ITX computes fractional values; the voting
- * service currently declares them as integers.
+ * @description Mirrors lfx-v2-voting-service `MeekSTVVoteCountResponseBody`. Counts are decimals rounded to two places
+ * by ITX, which the voting service returns as numbers since #6629.
  */
 export interface MeekStvVoteCount {
   /** Choice identifier */
@@ -1987,6 +1987,98 @@ export interface IrvRoundStepLine {
   text: string;
 }
 
+/**
+ * One counting round (a column) of the Meek STV round view, built by `buildMeekStvRoundsView` (#6050)
+ * @description `totalVotes` is the round's `total_votes`; `exhaustedVotes` is the running total of votes with no
+ * continuing choice left; `quota` is the round's `threshold`, the votes an option needs to be elected.
+ */
+export interface MeekStvRoundColumn {
+  roundNumber: number;
+  totalVotes: number;
+  exhaustedVotes: number;
+  quota: number;
+  isFinal: boolean;
+}
+
+/**
+ * One option's count in one round of the Meek STV round view (#6050)
+ * @description `status` is `elected` in the round the option reaches the quota, `seated` in later rounds, `eliminated`
+ * in the round it is eliminated, and `out` (null votes) once it is eliminated or when the round does not count it.
+ */
+export interface MeekStvRoundCell {
+  roundNumber: number;
+  votes: number | null;
+  status: 'continuing' | 'elected' | 'seated' | 'eliminated' | 'out';
+}
+
+/** One option row of the Meek STV round view, with a cell per round (#6050). */
+export interface MeekStvRoundRow {
+  choiceId: string;
+  choiceText: string;
+  cells: MeekStvRoundCell[];
+}
+
+/** Votes one option received in a round from a surplus or an elimination (#6050). */
+export interface MeekStvRedistribution {
+  choiceId: string;
+  choiceText: string;
+  votes: number;
+}
+
+/** An option elected in a Meek STV round, with its count and surplus over the quota (#6050). */
+export interface MeekStvElectedStep {
+  choiceText: string;
+  votes: number;
+  surplus: number;
+}
+
+/** An option eliminated in a Meek STV round, with its count (#6050). */
+export interface MeekStvEliminatedStep {
+  choiceText: string;
+  votes: number;
+}
+
+/**
+ * What happened in one round of the Meek STV round view, built by `buildMeekStvRoundsView` (#6050)
+ * @description `surplusMoves` and `transferMoves` are the votes each option received this round from the surplus of the
+ * previous round's elected options (`surplusFrom`) and from the previous round's eliminated options (`transferFrom`).
+ * The source lists are empty when the previous round elected or eliminated nobody.
+ */
+export interface MeekStvRoundStep {
+  roundNumber: number;
+  quota: number;
+  elected: MeekStvElectedStep[];
+  eliminated: MeekStvEliminatedStep[];
+  surplusFrom: string[];
+  surplusMoves: MeekStvRedistribution[];
+  transferFrom: string[];
+  transferMoves: MeekStvRedistribution[];
+}
+
+/** Round-by-round Meek STV count for a ranked question, rendered by `lfx-vote-meek-stv-rounds` (#6050). */
+export interface MeekStvRoundsView {
+  rounds: MeekStvRoundColumn[];
+  rows: MeekStvRoundRow[];
+  steps: MeekStvRoundStep[];
+}
+
+/** A Meek STV round cell with its display text, derived by `lfx-vote-meek-stv-rounds`; `statusLabel` is null unless elected or eliminated in that round (#6050). */
+export interface MeekStvRoundDisplayCell extends MeekStvRoundCell {
+  votesText: string;
+  statusLabel: string | null;
+}
+
+/** A Meek STV option row with display cells, derived by `lfx-vote-meek-stv-rounds` (#6050). */
+export interface MeekStvRoundDisplayRow extends MeekStvRoundRow {
+  cells: MeekStvRoundDisplayCell[];
+}
+
+/** The plain-language sentences for one round of the Meek STV round notes, derived by `lfx-vote-meek-stv-rounds` (#6050). */
+export interface MeekStvRoundStepLine {
+  roundNumber: number;
+  lines: string[];
+}
+
 /** Results view model for a ranked-choice question — projection of PollQuestionResult built by `buildRankedQuestionViews` (vote.utils) and rendered by `lfx-vote-ranked-question-results`. */
 export interface RankedQuestionView {
   questionId: string;
@@ -2000,6 +2092,8 @@ export interface RankedQuestionView {
   standings: RankedStanding[];
   /** Round-by-round count for an instant-runoff outcome (`outcome.kind === 'irv'`) with round summaries; null otherwise */
   irvRounds: IrvRoundsView | null;
+  /** Round-by-round count for a Meek STV outcome (`outcome.kind === 'meek_stv'`) with round summaries; null otherwise (#6050) */
+  meekStvRounds: MeekStvRoundsView | null;
   /** Seats a Meek STV question fills (#6669); null for other methods or when no count is stored */
   seatCount: number | null;
 }

@@ -1,0 +1,122 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@let view = rounds();
+<section [id]="'vote-meek-stv-rounds-' + questionId()" class="flex flex-col gap-3" [attr.data-testid]="testIds() ? 'vote-meek-stv-rounds' : null">
+  <h5 class="text-sm font-semibold text-gray-900">Round-by-round count</h5>
+  <p class="text-sm text-slate-600">
+    An option is elected when its votes reach the quota, and the votes it holds above the quota (its surplus) move to the next choices on its ballots, so counts
+    can include fractions of a vote. When no option reaches the quota, the option with the fewest votes is eliminated and its votes move on.
+  </p>
+
+  <div
+    class="relative overflow-x-auto rounded-lg border border-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
+    tabindex="0"
+    role="region"
+    aria-label="Round-by-round count">
+    <table class="w-full border-collapse text-sm" [attr.data-testid]="testIds() ? 'vote-meek-stv-rounds-table' : null">
+      <caption class="sr-only">
+        Votes for each option in each counting round, with total votes, exhausted votes and the quota per round
+      </caption>
+      <thead>
+        <tr class="bg-gray-50">
+          <th scope="col" class="sticky left-0 z-10 bg-gray-50 px-3 py-3 text-left font-medium text-gray-600">Option</th>
+          @for (column of view.rounds; track column.roundNumber) {
+            <th scope="col" class="whitespace-nowrap px-3 py-3 text-left font-medium text-gray-600">
+              <span class="flex flex-col gap-0.5">
+                Round {{ column.roundNumber }}
+                @if (column.isFinal) {
+                  <span class="text-xs font-semibold text-emerald-700">Final round</span>
+                }
+              </span>
+            </th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of rows(); track row.choiceId) {
+          <tr class="border-t border-gray-100">
+            <th scope="row" class="sticky left-0 z-10 bg-white px-3 py-3 text-left font-semibold text-gray-900">
+              <span class="block w-32 break-words whitespace-normal sm:w-40">{{ row.choiceText }}</span>
+            </th>
+            @for (cell of row.cells; track cell.roundNumber) {
+              <td
+                class="whitespace-nowrap px-3 py-3 align-top"
+                [class.text-emerald-700]="cell.status === 'elected' || cell.status === 'seated'"
+                [class.font-semibold]="cell.status === 'elected'"
+                [class.text-slate-500]="cell.status === 'eliminated' || cell.status === 'out'"
+                [class.text-gray-700]="cell.status === 'continuing'"
+                [attr.data-status]="cell.status"
+                [attr.data-testid]="testIds() ? 'vote-meek-stv-rounds-cell-' + row.choiceId + '-' + cell.roundNumber : null">
+                @if (cell.status === 'out') {
+                  <span aria-hidden="true">{{ cell.votesText }}</span>
+                  <span class="sr-only">Not in this round</span>
+                } @else {
+                  <span class="flex flex-col gap-0.5">
+                    <span>{{ cell.votesText }}</span>
+                    @if (cell.statusLabel; as label) {
+                      <span class="text-xs font-medium">{{ label }}</span>
+                    }
+                  </span>
+                }
+              </td>
+            }
+          </tr>
+        }
+      </tbody>
+      <tfoot class="bg-gray-50 text-gray-700">
+        <tr class="border-t border-gray-200">
+          <th scope="row" class="sticky left-0 z-10 bg-gray-50 px-3 py-2 text-left font-medium text-gray-600">Total votes</th>
+          @for (column of view.rounds; track column.roundNumber) {
+            <td class="whitespace-nowrap px-3 py-2">{{ format(column.totalVotes) }}</td>
+          }
+        </tr>
+        <tr class="border-t border-gray-100">
+          <th scope="row" class="sticky left-0 z-10 bg-gray-50 px-3 py-2 text-left font-medium text-gray-600">Exhausted votes</th>
+          @for (column of view.rounds; track column.roundNumber) {
+            <td class="whitespace-nowrap px-3 py-2">{{ format(column.exhaustedVotes) }}</td>
+          }
+        </tr>
+        <tr class="border-t border-gray-100">
+          <th scope="row" class="sticky left-0 z-10 bg-gray-50 px-3 py-2 text-left font-medium text-gray-600">Quota</th>
+          @for (column of view.rounds; track column.roundNumber) {
+            <td class="whitespace-nowrap px-3 py-2">{{ format(column.quota) }}</td>
+          }
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+
+  <dl class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3" [attr.data-testid]="testIds() ? 'vote-meek-stv-rounds-definitions' : null">
+    <div class="rounded-md bg-gray-50 p-3 flex flex-col gap-1">
+      <dt class="font-semibold text-gray-900">Total votes</dt>
+      <dd class="text-slate-600">Votes held by the options in this round, as a whole number. Exhausted votes are not included.</dd>
+    </div>
+    <div class="rounded-md bg-gray-50 p-3 flex flex-col gap-1">
+      <dt class="font-semibold text-gray-900">Exhausted votes</dt>
+      <dd class="text-slate-600">Running total of votes on ballots with no ranked options left to receive them. These are not abstentions.</dd>
+    </div>
+    <div class="rounded-md bg-gray-50 p-3 flex flex-col gap-1">
+      <dt class="font-semibold text-gray-900">Quota</dt>
+      <dd class="text-slate-600">Votes an option needs to be elected in this round: the total votes divided by one more than the number of seats.</dd>
+    </div>
+  </dl>
+
+  @if (stepLines().length > 0) {
+    <div class="flex flex-col gap-2">
+      <h6 class="text-sm font-semibold text-gray-900">How each round was decided</h6>
+      <ol class="flex flex-col gap-2 text-sm text-slate-700">
+        @for (step of stepLines(); track step.roundNumber) {
+          <li
+            class="rounded-md border border-gray-200 border-l-4 p-3 flex flex-col gap-1 break-words"
+            [attr.data-testid]="testIds() ? 'vote-meek-stv-rounds-step-' + step.roundNumber : null">
+            <span class="font-semibold text-gray-900">Round {{ step.roundNumber }}:</span>
+            @for (line of step.lines; track $index) {
+              <span>{{ line }}</span>
+            }
+          </li>
+        }
+      </ol>
+    </div>
+  }
+</section>

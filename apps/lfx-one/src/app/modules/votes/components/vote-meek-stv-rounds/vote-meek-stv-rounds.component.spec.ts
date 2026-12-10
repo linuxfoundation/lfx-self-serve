@@ -1,0 +1,185 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MeekStvRoundsView, MeekStvRoundStep, MeekStvRoundSummary } from '@lfx-one/shared/interfaces';
+import { buildMeekStvRoundsView } from '@lfx-one/shared/utils';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { VoteMeekStvRoundsComponent } from './vote-meek-stv-rounds.component';
+
+const TEXT: Record<string, string> = { a: 'Candidate A', b: 'Candidate B', c: 'Candidate C', d: 'Candidate D' };
+const counts = (votes: Record<string, number>): { choice_id: string; vote_count: number }[] =>
+  Object.entries(votes).map(([choiceId, voteCount]) => ({ choice_id: choiceId, vote_count: voteCount }));
+
+/** Two seats: A elected in round 1, its surplus moves in round 2 as D is eliminated, D's votes move in round 3 and C is elected. */
+const SUMMARY: MeekStvRoundSummary[] = [
+  {
+    round_number: 1,
+    votes: counts({ a: 5, b: 3, c: 2, d: 1 }),
+    total_votes: 11,
+    exhausted_votes: 0,
+    threshold: 3.67,
+    message: '',
+    elected_choices: [{ choice_id: 'a', vote_count: 5, surplus_votes: 1.33 }],
+  },
+  {
+    round_number: 2,
+    votes: counts({ a: 3.67, b: 3.33, c: 3, d: 1 }),
+    total_votes: 11,
+    exhausted_votes: 0,
+    threshold: 3.67,
+    message: '',
+    eliminated_choices: counts({ d: 1 }),
+    surplus_votes: counts({ b: 0.33, c: 1 }),
+  },
+  {
+    round_number: 3,
+    votes: counts({ a: 3.67, b: 3.34, c: 3.5, d: 0 }),
+    total_votes: 10,
+    exhausted_votes: 0.49,
+    threshold: 3.5,
+    message: '',
+    elected_choices: [{ choice_id: 'c', vote_count: 3.5, surplus_votes: 0 }],
+    transferred_votes: counts({ b: 0.01, c: 0.5 }),
+  },
+];
+
+const VIEW = buildMeekStvRoundsView(SUMMARY, ['a', 'c', 'b', 'd'], (id) => TEXT[id] ?? id) as MeekStvRoundsView;
+
+function step(roundNumber: number, overrides: Partial<MeekStvRoundStep> = {}): MeekStvRoundStep {
+  return { roundNumber, quota: 4, elected: [], eliminated: [], surplusFrom: [], surplusMoves: [], transferFrom: [], transferMoves: [], ...overrides };
+}
+
+describe('VoteMeekStvRoundsComponent', () => {
+  let fixture: ComponentFixture<VoteMeekStvRoundsComponent>;
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({ imports: [VoteMeekStvRoundsComponent] }).compileComponents();
+    fixture = TestBed.createComponent(VoteMeekStvRoundsComponent);
+  });
+
+  function render(value: MeekStvRoundsView, testIds = true): HTMLElement {
+    fixture.componentRef.setInput('rounds', value);
+    fixture.componentRef.setInput('questionId', 'q1');
+    fixture.componentRef.setInput('testIds', testIds);
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  /** Collapses whitespace so text split across elements compares as a sentence. */
+  const textOf = (el: Element | null | undefined): string => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const cell = (el: HTMLElement, choiceId: string, round: number): HTMLElement | null =>
+    el.querySelector(`[data-testid="vote-meek-stv-rounds-cell-${choiceId}-${round}"]`);
+  /** Text of each innermost span: Angular drops whitespace between elements, so stacked spans are compared one by one. */
+  const parts = (el: Element | null | undefined): string[] =>
+    [...(el?.querySelectorAll('span') ?? [])].filter((span) => span.children.length === 0).map((span) => textOf(span));
+  const stepParts = (el: HTMLElement, round: number): string[] => parts(el.querySelector(`[data-testid="vote-meek-stv-rounds-step-${round}"]`));
+
+  it('renders the section with its linkable id, a column per round and the final round marker', () => {
+    const el = render(VIEW);
+
+    const section = el.querySelector('[data-testid="vote-meek-stv-rounds"]');
+    expect(section?.id).toBe('vote-meek-stv-rounds-q1');
+    expect(textOf(section?.querySelector('h5'))).toBe('Round-by-round count');
+    const headers = [...el.querySelectorAll('thead th')].map((th) => textOf(th));
+    expect(headers).toEqual(['Option', 'Round 1', 'Round 2', 'Round 3 Final round']);
+  });
+
+  it('keeps the scroll region keyboard focusable and labelled', () => {
+    const region = render(VIEW).querySelector('[role="region"]');
+
+    expect(region?.getAttribute('tabindex')).toBe('0');
+    expect(region?.getAttribute('aria-label')).toBe('Round-by-round count');
+    expect(textOf(region?.querySelector('caption'))).toContain('quota per round');
+  });
+
+  it('shows decimal counts to two places with Elected and Eliminated labels', () => {
+    const el = render(VIEW);
+
+    expect(parts(cell(el, 'b', 2))).toEqual(['3.33']);
+    expect(parts(cell(el, 'b', 3))).toEqual(['3.34']);
+    expect(parts(cell(el, 'c', 3))).toEqual(['3.5', 'Elected']);
+    expect(parts(cell(el, 'a', 1))).toEqual(['5', 'Elected']);
+    expect(parts(cell(el, 'd', 2))).toEqual(['1', 'Eliminated']);
+  });
+
+  it('shows seated options without a label and options out of the count as a dash', () => {
+    const el = render(VIEW);
+
+    expect(cell(el, 'a', 2)?.getAttribute('data-status')).toBe('seated');
+    expect(textOf(cell(el, 'a', 2))).toBe('3.67');
+    expect(cell(el, 'a', 2)?.classList).toContain('text-emerald-700');
+    expect(cell(el, 'd', 3)?.getAttribute('data-status')).toBe('out');
+    expect(cell(el, 'd', 3)?.querySelector('[aria-hidden="true"]')?.textContent).toBe('—');
+    expect(textOf(cell(el, 'd', 3)?.querySelector('.sr-only'))).toBe('Not in this round');
+  });
+
+  it('lists total votes, exhausted votes and the quota per round', () => {
+    const rows = [...render(VIEW).querySelectorAll('tfoot tr')].map((row) => [...row.children].map((child) => textOf(child)));
+
+    expect(rows).toEqual([
+      ['Total votes', '11', '11', '10'],
+      ['Exhausted votes', '0', '0', '0.49'],
+      ['Quota', '3.67', '3.67', '3.5'],
+    ]);
+  });
+
+  it('defines total votes, exhausted votes and the quota', () => {
+    const terms = [...render(VIEW).querySelectorAll('dt')].map((dt) => textOf(dt));
+    expect(terms).toEqual(['Total votes', 'Exhausted votes', 'Quota']);
+  });
+
+  it('describes each round with elections, eliminations, surplus and transferred votes', () => {
+    const el = render(VIEW);
+
+    expect(textOf(el.querySelector('h6'))).toBe('How each round was decided');
+    expect(stepParts(el, 1)).toEqual(['Round 1:', 'Candidate A reached the quota of 3.67 and was elected (Candidate A with 5, surplus 1.33).']);
+    expect(stepParts(el, 2)).toEqual([
+      'Round 2:',
+      'Candidate D had the fewest votes and was eliminated (Candidate D with 1).',
+      'Surplus from Candidate A moved: 1 to Candidate C, 0.33 to Candidate B.',
+    ]);
+    expect(stepParts(el, 3)).toEqual([
+      'Round 3:',
+      'Candidate C reached the quota of 3.5 and was elected (Candidate C with 3.5, surplus 0).',
+      'Votes from Candidate D moved: 0.5 to Candidate C, 0.01 to Candidate B.',
+    ]);
+  });
+
+  it('names several options in one sentence and omits an unknown source', () => {
+    const el = render({
+      ...VIEW,
+      steps: [
+        step(1, {
+          quota: 3.33,
+          elected: [
+            { choiceText: 'Candidate A', votes: 4, surplus: 0.67 },
+            { choiceText: 'Candidate B', votes: 3.5, surplus: 0.17 },
+          ],
+          transferMoves: [{ choiceId: 'c', choiceText: 'Candidate C', votes: 1.5 }],
+        }),
+      ],
+    });
+
+    expect(stepParts(el, 1)).toEqual([
+      'Round 1:',
+      'Candidate A and Candidate B reached the quota of 3.33 and were elected (Candidate A with 4, surplus 0.67; Candidate B with 3.5, surplus 0.17).',
+      'Votes moved: 1.5 to Candidate C.',
+    ]);
+  });
+
+  it('says when a round neither elected nor eliminated anyone', () => {
+    const el = render({ ...VIEW, steps: [step(1)] });
+    expect(stepParts(el, 1)).toEqual(['Round 1:', 'No option reached the quota or was eliminated in this round.']);
+  });
+
+  it('renders the same content without test ids for voters', () => {
+    const el = render(VIEW, false);
+
+    expect(el.querySelector('[data-testid]')).toBeNull();
+    expect(el.querySelector('section')?.id).toBe('vote-meek-stv-rounds-q1');
+    expect(textOf(el)).toContain('How each round was decided');
+    expect(textOf(el)).toContain('Votes from Candidate D moved: 0.5 to Candidate C, 0.01 to Candidate B.');
+  });
+});
