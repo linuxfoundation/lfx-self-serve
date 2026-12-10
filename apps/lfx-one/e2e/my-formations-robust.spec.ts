@@ -2,18 +2,18 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Me-lens My Formations page, structural contract (#2753). Asserts the data-testid nesting and
+ * Me-lens My Formations page, structural contract (#2753, #7028). Asserts the data-testid nesting and
  * control shape independent of copy — see my-formations.spec.ts for the content-based behaviour
  * coverage.
  */
 
 import { expect, test } from '@playwright/test';
 
-import { DATA_LOAD_TIMEOUT, FORMATION_PROJECT_SLUG, gotoMyFormations } from './helpers/formation-checklist.helper';
+import { DATA_LOAD_TIMEOUT, FORMATION_PROJECT_SLUG, gotoMyFormations } from './helpers/formation-page.helper';
 
 test.setTimeout(120_000);
 
-const CASCADE = `formation-${FORMATION_PROJECT_SLUG}`;
+const CASCADE = `e2e-${FORMATION_PROJECT_SLUG}-uid`;
 
 test.describe('Me-lens My Formations page structural contract (#2753)', () => {
   test.beforeEach(async ({ page }) => {
@@ -43,29 +43,25 @@ test.describe('Me-lens My Formations page structural contract (#2753)', () => {
     await expect(page.getByTestId('my-formations-no-results')).toHaveCount(0);
   });
 
-  test('each row carries a real labelled anchor, a stage tag, and the items, progress, announcement and blocking cells', async ({ page }) => {
+  test('each row carries a real labelled anchor, a stage tag, and the launch and next-meeting cells, and nothing else', async ({ page }) => {
     const row = page.getByTestId(`my-formations-row-${CASCADE}`);
 
     const open = row.getByTestId(`my-formations-open-${CASCADE}`);
     await expect(open).toBeAttached();
     expect(await open.evaluate((el) => el.tagName)).toBe('A');
-    await expect(open).toHaveAttribute('href', /\/project\/formation\?project=.+/);
+    await expect(open).toHaveAttribute('href', /\/project\/overview\?project=.+/);
     await expect(open).toHaveAttribute('aria-label', /formation page$/);
 
     // The stage test id sits on the lfx-tag host itself, so assert on the resolved element.
     const stage = row.getByTestId(`my-formations-stage-${CASCADE}`);
     await expect(stage).toBeAttached();
     expect(await stage.evaluate((el) => el.tagName)).toBe('LFX-TAG');
-    await expect(row.getByTestId(`my-formations-items-${CASCADE}`)).toBeAttached();
+    await expect(row.getByTestId(`my-formations-launch-${CASCADE}`)).toBeAttached();
+    await expect(row.getByTestId(`my-formations-next-meeting-${CASCADE}`)).toBeAttached();
 
-    const progress = row.getByTestId(`my-formations-progress-${CASCADE}`).locator('[role="progressbar"]');
-    await expect(progress).toBeAttached();
-    await expect(progress).toHaveAttribute('aria-valuenow', /^\d+$/);
-    await expect(progress).toHaveAttribute('aria-valuemin', '0');
-    await expect(progress).toHaveAttribute('aria-valuemax', '100');
-
-    await expect(row.getByTestId(`my-formations-announcement-${CASCADE}`)).toBeAttached();
-    await expect(row.getByTestId(`my-formations-blocking-${CASCADE}`)).toBeAttached();
+    // Four columns, no progress bar.
+    await expect(row.locator('td')).toHaveCount(4);
+    await expect(row.locator('[role="progressbar"]')).toHaveCount(0);
   });
 
   test('the sidebar entry is the last child of Engagement and points at /formations', async ({ page }) => {

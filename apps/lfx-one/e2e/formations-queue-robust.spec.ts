@@ -11,7 +11,7 @@ import { expect, test } from '@playwright/test';
 
 import { mockFormationsQueue } from './fixtures/mock-data';
 import { FormationApiMockHelper } from './helpers/formation-api-mock.helper';
-import { gotoFormationsQueue, setPersonaCookie, stubFormationFlag, stubNavLensItems, stubPersona } from './helpers/formation-checklist.helper';
+import { gotoFormationsQueue, setPersonaCookie, stubFormationFlag, stubNavLensItems, stubPersona } from './helpers/formation-page.helper';
 
 test.setTimeout(60_000);
 
@@ -38,10 +38,9 @@ test.describe('Formations queue — structural contract', () => {
       await expect(card.getByTestId('formations-table')).toBeAttached();
     });
 
-    test('renders one stat tile per queue metric', async ({ page }) => {
-      for (const label of ['In formation', 'Ready to activate', 'Blocked', 'On hold']) {
-        await expect(page.getByTestId(`stat-card-${label}`)).toBeVisible({ timeout: ELEMENT_TIMEOUT });
-      }
+    test('renders no stat tiles: the checklist health tiles are retired (#7028)', async ({ page }) => {
+      await expect(page.getByTestId('formations-table-card')).toBeVisible({ timeout: ELEMENT_TIMEOUT });
+      await expect(page.locator('[data-testid^="stat-card-"]')).toHaveCount(0);
     });
 
     test('renders a filter pill for "all" and every queue sub-stage', async ({ page }) => {
@@ -60,25 +59,25 @@ test.describe('Formations queue — structural contract', () => {
       await expect(table).toHaveAttribute('aria-label', 'Formations queue');
     });
 
-    test('the header row has the 5 documented columns in order', async ({ page }) => {
+    test('the header row has the 3 documented columns in order', async ({ page }) => {
       const headers = page.getByTestId('formations-table').locator('thead th');
-      await expect(headers).toHaveCount(5);
+      await expect(headers).toHaveCount(3);
       await expect(headers.nth(0)).toHaveText('Formation');
       await expect(headers.nth(1)).toHaveText('Stage');
-      await expect(headers.nth(2)).toHaveText('Progress');
-      await expect(headers.nth(3)).toHaveText('Announcement');
-      await expect(headers.nth(4)).toHaveText('Blocking');
+      await expect(headers.nth(2)).toHaveText('Announcement');
     });
 
-    test('renders one row per queue formation, keyed by uid, each with a named progress bar and a blocking cell', async ({ page }) => {
+    test('renders one row per queue formation, keyed by uid, each with a stage tag and an announcement cell', async ({ page }) => {
       for (const row of mockFormationsQueue) {
         await expect(page.getByTestId(`formations-table-row-${row.formation_uid}`)).toBeAttached();
-        await expect(page.getByTestId(`formations-table-progress-${row.formation_uid}`).locator('[role="img"]')).toHaveAttribute('aria-label', /item/);
-        await expect(page.getByTestId(`formations-table-blocking-${row.formation_uid}`)).toBeAttached();
+        await expect(page.getByTestId(`formations-table-stage-${row.formation_uid}`)).toBeAttached();
+        await expect(page.getByTestId(`formations-table-announcement-${row.formation_uid}`)).toBeAttached();
+        await expect(page.getByTestId(`formations-table-progress-${row.formation_uid}`)).toHaveCount(0);
+        await expect(page.getByTestId(`formations-table-blocking-${row.formation_uid}`)).toHaveCount(0);
       }
     });
 
-    test('a formation name is a real link to its checklist drill-down', async ({ page }) => {
+    test('a formation name is a real link to its formation page', async ({ page }) => {
       for (const row of mockFormationsQueue) {
         const link = page.getByTestId(`formations-table-open-${row.formation_uid}`);
         await expect(link).toBeAttached();
@@ -96,7 +95,7 @@ test.describe('Formations queue — structural contract', () => {
       await expect(page.getByTestId('formations-table')).toHaveCount(0);
     });
 
-    test('a 500 from the queue endpoint nests a retry button in place of the tiles and table', async ({ page }) => {
+    test('a 500 from the queue endpoint nests a retry button in place of the table', async ({ page }) => {
       await page.route('**/api/formations*', (route) => {
         if (route.request().method() !== 'GET') return route.fallback();
         return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });

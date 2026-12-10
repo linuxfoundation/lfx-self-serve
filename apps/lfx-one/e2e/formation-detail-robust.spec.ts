@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Formation checklist drill-down — robust structural tests (LFXV2-3386). Asserts the data-testid
+ * Formation page drill-down — robust structural tests (LFXV2-3386). Asserts the data-testid
  * contract and container nesting independent of copy/content — see formation-detail.spec.ts for
  * the content-based behavior coverage.
  */
@@ -14,26 +14,26 @@ import {
   DATA_LOAD_TIMEOUT,
   FORMATION_PROJECT_SLUG,
   gotoFormationDetail,
-  mockFormationChecklistApis,
+  mockFormationPageApis,
   setPersonaCookie,
   stubFoundationProject,
   stubFormationFlag,
   stubNavLensItems,
   stubPersona,
-} from './helpers/formation-checklist.helper';
+} from './helpers/formation-page.helper';
 
 test.setTimeout(60_000);
 
 const SIDEBAR_LOAD_TIMEOUT = 20_000;
 
-test.describe('Formation checklist drill-down — structural contract', () => {
+test.describe('Formation page drill-down — structural contract', () => {
   test.beforeEach(async ({ page }) => {
     await stubFormationFlag(page, true);
     await stubPersona(page, true);
     await setPersonaCookie(page);
     await stubNavLensItems(page);
     await stubFoundationProject(page);
-    await mockFormationChecklistApis(page, { project: buildBaseProject(FORMATION_PROJECT_SLUG) });
+    await mockFormationPageApis(page, { project: buildBaseProject(FORMATION_PROJECT_SLUG) });
     await gotoFormationDetail(page, FORMATION_PROJECT_SLUG);
     await expect(page.getByTestId('formation-detail-container')).toBeVisible({ timeout: SIDEBAR_LOAD_TIMEOUT });
   });

@@ -12,13 +12,13 @@ import {
   buildBaseProject,
   FORMATION_PROJECT_SLUG,
   gotoProjectOverview,
-  mockFormationChecklistApis,
+  mockFormationPageApis,
   setPersonaCookie,
   stubFormationFlag,
   stubPersona,
   stubProjectLensItems,
   waitForSidebar,
-} from './helpers/formation-checklist.helper';
+} from './helpers/formation-page.helper';
 
 // Two full page navigations plus a sidebar-load wait — the default 30s is too tight on slow CI runners.
 test.setTimeout(60_000);
@@ -45,7 +45,7 @@ test.describe('Project lens sidebar for a formation-stage project — structural
   test('keeps a formation project on the overview with only the formation-stage testids and no formation entry', async ({ page }) => {
     const project = buildBaseProject(FORMATION_PROJECT_SLUG, { stage: 'Formation - Engaged', category: 'project' });
     await stubProjectLensItems(page, project);
-    await mockFormationChecklistApis(page, { project });
+    await mockFormationPageApis(page, { project });
 
     await gotoProjectOverview(page, FORMATION_PROJECT_SLUG);
 
@@ -63,7 +63,7 @@ test.describe('Project lens sidebar for a formation-stage project — structural
   test('keeps an active project on the overview with every standard testid and no Formation testid', async ({ page }) => {
     const project = buildBaseProject(ACTIVE_PROJECT_SLUG, { stage: 'Active', category: 'project' });
     await stubProjectLensItems(page, project);
-    await mockFormationChecklistApis(page, { project });
+    await mockFormationPageApis(page, { project });
 
     await gotoProjectOverview(page, ACTIVE_PROJECT_SLUG);
 

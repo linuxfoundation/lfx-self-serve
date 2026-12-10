@@ -12,14 +12,14 @@ import {
   FORMATION_PROJECT_SLUG,
   FOUNDATION_SLUG,
   gotoFormationsQueue,
-  mockFormationChecklistApis,
+  mockFormationPageApis,
   setPersonaCookie,
   skipWhenAuthMissing,
   stubFormationFlag,
   stubFoundationProject,
   stubNavLensItems,
   stubPersona,
-} from './helpers/formation-checklist.helper';
+} from './helpers/formation-page.helper';
 
 test.setTimeout(60_000);
 
@@ -38,32 +38,22 @@ test.describe('Formations queue (GH-1958)', () => {
     await FormationApiMockHelper.setupFormationsQueueMock(page);
   });
 
-  test('an auditor sees the tiles and table, with every seeded row rendered', async ({ page }) => {
+  test('an auditor sees the table, with every seeded row rendered and no checklist health tiles', async ({ page }) => {
     await gotoFormationsQueue(page);
 
     await expect(page.getByTestId('formations-queue-container')).toBeVisible({ timeout: SIDEBAR_LOAD_TIMEOUT });
-    await expect(page.getByTestId('stat-card-In formation')).toBeVisible({ timeout: ELEMENT_TIMEOUT });
     await expect(page.getByTestId('formations-table')).toBeVisible({ timeout: ELEMENT_TIMEOUT });
 
     for (const row of mockFormationsQueue) {
       await expect(page.getByTestId(`formations-table-row-${row.formation_uid}`)).toBeVisible();
     }
 
-    // The health tiles read the BFF's unfiltered counts — the fixture has one gates-cleared row
-    // and two rows carrying one blocked item each — and the pills carry the per-stage counts.
-    await expect(page.getByTestId('stat-card-Ready to activate').locator('p').first()).toHaveText('1');
-    await expect(page.getByTestId('stat-card-Blocked')).toContainText('2 blocked items');
-    await expect(page.getByTestId('stat-card-On hold')).toBeVisible();
+    // The pills carry the BFF's unfiltered per-stage counts. The checklist-derived tiles, progress and blocking columns are gone (#7028).
     await expect(page.getByTestId('filter-pill-all')).toHaveText(`All (${mockFormationsQueue.length})`);
-
-    // Blocking names one item per row (#3066): the next open gate, red when it is itself blocked,
-    // and "Formation to set Active" once every gate is cleared.
-    const cascadeBlocking = page.getByTestId('formations-table-blocking-formation:cascade-data-alliance');
-    await expect(cascadeBlocking).toHaveText('Contribution agreement executed');
-    await expect(cascadeBlocking.locator('[data-blocked="false"]')).toBeVisible();
-    await expect(page.getByTestId('formations-table-blocking-formation:harbor-data-exchange').locator('[data-blocked="true"]')).toContainText('Intake review');
-    await expect(page.getByTestId('formations-table-blocking-formation:brightpath-working-group')).toHaveText('Formation to set Active');
-    await expect(page.getByTestId('formations-table-gates-cleared-formation:brightpath-working-group')).toBeVisible();
+    await expect(page.locator('[data-testid^="stat-card-"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="formations-table-blocking-"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="formations-table-progress-"]')).toHaveCount(0);
+    await expect(page.getByTestId('formations-queue-container')).not.toContainText(/checklist|\d+ of \d+|blocking/i);
   });
 
   test('a non-auditor contributor is redirected to /foundation/overview', async ({ page }) => {
@@ -84,9 +74,9 @@ test.describe('Formations queue (GH-1958)', () => {
     await expect(page.getByTestId('formations-table-row-formation:cascade-data-alliance')).toHaveCount(0);
   });
 
-  // LFXV2-3386: rows link to the foundation-lens checklist drill-down (child in the path param),
+  // LFXV2-3386: rows link to the foundation-lens formation page (child in the path param),
   // never to `/project/overview?project=<child>` — that handed the whole project context to the child.
-  test('a formation name links to its checklist drill-down', async ({ page }) => {
+  test('a formation name links to its formation page', async ({ page }) => {
     await gotoFormationsQueue(page);
     await expect(page.getByTestId('formations-table')).toBeVisible({ timeout: SIDEBAR_LOAD_TIMEOUT });
 
@@ -94,8 +84,8 @@ test.describe('Formations queue (GH-1958)', () => {
     await expect(link).toHaveAttribute('href', /\/foundation\/formations\/cascade-data-alliance/);
   });
 
-  test('clicking a formation name opens its checklist page keeping ?project=, and browser back returns to the queue with it', async ({ page }) => {
-    await mockFormationChecklistApis(page, { project: buildBaseProject(FORMATION_PROJECT_SLUG) });
+  test('clicking a formation name opens its formation page keeping ?project=, and browser back returns to the queue with it', async ({ page }) => {
+    await mockFormationPageApis(page, { project: buildBaseProject(FORMATION_PROJECT_SLUG) });
     await stubFoundationProject(page);
 
     // Start WITH `?project=<foundation>` in the queue URL — the point of queryParamsHandling
@@ -119,8 +109,8 @@ test.describe('Formations queue (GH-1958)', () => {
 
   // #2782: the whole row is a click target, not just the name — and it must preserve `?project=`
   // exactly like the name link does (LFXV2-3386).
-  test('clicking elsewhere on a row opens the same checklist page, keeping ?project=', async ({ page }) => {
-    await mockFormationChecklistApis(page, { project: buildBaseProject(FORMATION_PROJECT_SLUG) });
+  test('clicking elsewhere on a row opens the same formation page, keeping ?project=', async ({ page }) => {
+    await mockFormationPageApis(page, { project: buildBaseProject(FORMATION_PROJECT_SLUG) });
     await stubFoundationProject(page);
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -147,16 +137,14 @@ test.describe('Formations queue (GH-1958)', () => {
       await FormationApiMockHelper.setupFormationsQueueMock(page, mockFormationsQueueLifecycleMix);
     });
 
-    test('a Disengaged formation is in neither the table nor any tile count', async ({ page }) => {
+    test('a Disengaged formation is in neither the table nor any pill count', async ({ page }) => {
       await gotoFormationsQueue(page);
       await expect(page.getByTestId('formations-table')).toBeVisible({ timeout: SIDEBAR_LOAD_TIMEOUT });
 
       await expect(page.getByTestId('formations-table-row-formation:disengaged-fixture')).toHaveCount(0);
-      // Absent from the count too, not merely unrendered — the tiles and the table have to agree
+      // Absent from the count too, not merely unrendered — the pill counts and the table have to agree
       // on what is in the queue, which is the half of LFXV2-3386 easiest to regress silently.
-      // Scoped to the value <p> (the card's first paragraph) so this asserts the number itself and
-      // not a digit appearing anywhere in value + label + subLine.
-      await expect(page.getByTestId('stat-card-In formation').locator('p').first()).toHaveText('3');
+      await expect(page.getByTestId('filter-pill-all')).toHaveText('All (3)');
     });
 
     test('Active and Archived formations stay excluded', async ({ page }) => {
@@ -179,16 +167,6 @@ test.describe('Formations queue (GH-1958)', () => {
       // still in progress, so it is listed and its stage rendered verbatim. Without this, a
       // "tidier" filter that also required a mapped sub-stage would look correct and hide work.
       await expect(page.getByTestId('formations-table-row-formation:unmapped-fixture')).toBeVisible();
-    });
-
-    test('the "In formation" tile no longer claims rows are outside formation stages', async ({ page }) => {
-      await gotoFormationsQueue(page);
-      await expect(page.getByTestId('stat-card-In formation')).toBeVisible({ timeout: SIDEBAR_LOAD_TIMEOUT });
-
-      // Two of the three listed rows have no mapped sub-stage, so the removed clause would be
-      // rendering right now if it were still there — this fixture makes its absence meaningful
-      // rather than vacuous.
-      await expect(page.getByTestId('stat-card-In formation')).not.toContainText('outside formation stages');
     });
 
     test('a Confidential formation is listed for a caller who can see it', async ({ page }) => {

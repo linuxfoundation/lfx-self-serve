@@ -15,10 +15,10 @@ import {
   buildBaseProject,
   DATA_LOAD_TIMEOUT,
   FORMATION_PROJECT_SLUG,
-  gotoProjectFormation,
-  mockFormationChecklistApis,
+  gotoFormationPageAsAuditor,
+  mockFormationPageApis,
   stubFormationFlag,
-} from './helpers/formation-checklist.helper';
+} from './helpers/formation-page.helper';
 
 test.setTimeout(60_000);
 
@@ -29,13 +29,13 @@ const GROUPS = buildFormationPeopleRowGroups(PEOPLE, []);
 test.describe('Formation people card — structural contract', () => {
   test.beforeEach(async ({ page }) => {
     await stubFormationFlag(page, true);
-    await mockFormationChecklistApis(page, { project: buildBaseProject(FORMATION_PROJECT_SLUG) });
-    await gotoProjectFormation(page, FORMATION_PROJECT_SLUG);
+    await mockFormationPageApis(page, { project: buildBaseProject(FORMATION_PROJECT_SLUG) });
+    await gotoFormationPageAsAuditor(page, FORMATION_PROJECT_SLUG);
     await expect(page.getByTestId('formation-people-card')).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
   });
 
   test('sits in the page sidebar directly after the formation card', async ({ page }) => {
-    const sidebar = page.getByTestId('formation-page-sidebar');
+    const sidebar = page.getByTestId('formation-detail-sidebar');
     const children = sidebar.locator(':scope > *');
 
     await expect(children.nth(0).getByTestId('formation-card')).toBeAttached();

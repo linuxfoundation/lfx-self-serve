@@ -10,14 +10,7 @@
 
 import { expect, Page, test } from '@playwright/test';
 
-import {
-  DATA_LOAD_TIMEOUT,
-  gotoMyFormations,
-  setPersonaCookie,
-  skipWhenAuthMissing,
-  stubFormationFlag,
-  stubPersona,
-} from './helpers/formation-checklist.helper';
+import { DATA_LOAD_TIMEOUT, gotoMyFormations, setPersonaCookie, skipWhenAuthMissing, stubFormationFlag, stubPersona } from './helpers/formation-page.helper';
 import { waitForHydration } from './helpers/meeting-composer-guests.helper';
 import { buildProposal, mockProjectApplicationApis, PARENT_PROJECT_UID, PROPOSAL_UID } from './helpers/project-application.helper';
 

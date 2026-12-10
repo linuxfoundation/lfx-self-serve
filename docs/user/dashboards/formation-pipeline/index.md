@@ -12,13 +12,11 @@ The **Pipeline** tab lists every project the formation team is bringing into The
 
 ## Who can see it
 
-Formation team members see the **Pipeline** tab on the **Formations** page when The Linux Foundation is the selected foundation. It is the first tab and the one that opens by default. Linux Foundation staff outside the formation team see a read-only version (below). Everyone else sees the Formations page without it, and the page behind it refuses the request. The Formations feature must also be enabled for your account.
+Formation team members see the **Pipeline** tab on the **Formations** page when The Linux Foundation is the selected foundation. It is the first tab and the one that opens by default; **Project proposals** is the other. Linux Foundation staff outside the formation team see a read-only version (below). Everyone else sees the Formations page without the tabs, and the page behind it refuses the request. The Formations feature must also be enabled for your account.
 
 ### Linux Foundation staff
 
-Linux Foundation staff who are not on the formation team also see the **Pipeline** tab, with the **Formations** tab beside it. They do not see the **Project proposals** tab. Their view is read-only and leaves out **Draft** and **Confidential** projects entirely: those projects do not appear in the rows, the stage pills, the stat cards or the CSV export, and a line above the table says "Draft projects are visible to the formation team only." The view opens on Exploratory, Engaged and On hold. Contractors are not Linux Foundation staff and do not see the tab.
-
-To go back to the original list, select the **Formations** tab. Select **Pipeline** again to return.
+Linux Foundation staff who are not on the formation team also see the **Pipeline** tab. They do not see the **Project proposals** tab. Their view is read-only and leaves out **Draft** and **Confidential** projects entirely: those projects do not appear in the rows, the stage pills, the stat cards or the CSV export, and a line above the table says "Draft projects are visible to the formation team only." The view opens on Exploratory, Engaged and On hold. Contractors are not Linux Foundation staff and do not see the tab.
 
 ## What you see
 
@@ -50,7 +48,7 @@ The pills above the list choose which stages you see:
 - **All** shows every stage, including **Disengaged** and **Archived**.
 - **Draft**, **Exploratory**, **Engaged**, **On hold**, **Disengaged** and **Archived** each show one stage. The number in brackets is how many projects are in it. **Disengaged** and **Confidential** appear only when they have projects. (Linux Foundation staff see the same stages without Draft and Confidential; see [Linux Foundation staff](#linux-foundation-staff).)
 
-**Draft** is the name the formation team uses for a project that has been created but not yet explored. The **Formations** tab and the formation record use the same name. The **Archived** card reads **No longer active**: many archived projects launched before they were archived.
+**Draft** is the name the formation team uses for a project that has been created but not yet explored. The formation record and **My Formations** use the same name. The **Archived** card reads **No longer active**: many archived projects launched before they were archived.
 
 The cards above the pills show the same stages. Select a card to filter by that stage, and select it again to return to **In pipeline**. The **Engaged** card also tells you how many launch in the next 30 days.
 
@@ -72,3 +70,13 @@ Select **Export CSV** to download the projects you are looking at, across all pa
 ## On a phone
 
 Below 600 pixels wide the table becomes a list of cards, with the stage pills scrolling sideways. Each card shows the stage, expected launch, formation lead and ED / PM. Select **Load more** to see further projects. **Export CSV** is an icon button.
+
+## My Formations
+
+**My Formations** (under **Me**) lists the projects in formation that you are part of, across all foundations and projects. A project is listed while it is in **Draft**, **Exploratory**, **Engaged** or **On hold**, and when you hold a direct role on it (for example as its executive director or program manager) or sit on one of its groups.
+
+Each row shows the project, its stage, its expected launch date and the date of its next meeting, or **No meeting scheduled**. The soonest launch is first. Select a project name to open the project. Use the stage tabs and the search box to narrow the list.
+
+The formation team and Linux Foundation staff also see a link to the **Pipeline**, which lists every project in formation. If you are on the formation team or staff and hold no formations yourself, that link is all the page shows.
+
+A project whose formation lead is the only link to you is not listed yet; ask the formation team to add you to the project or one of its groups.

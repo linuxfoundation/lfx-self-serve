@@ -15,13 +15,13 @@ import {
   buildBaseProject,
   FORMATION_PROJECT_SLUG,
   gotoProjectOverview,
-  mockFormationChecklistApis,
+  mockFormationPageApis,
   setPersonaCookie,
   stubFormationFlag,
   stubPersona,
   stubProjectLensItems,
   waitForSidebar,
-} from './helpers/formation-checklist.helper';
+} from './helpers/formation-page.helper';
 
 // Two full page navigations plus a sidebar-load wait — the default 30s is too tight on slow CI runners.
 test.setTimeout(60_000);
@@ -51,7 +51,7 @@ test.describe('Project lens sidebar for a formation-stage project (#2754, #7028)
   test('offers Dashboard, Meetings, Mailing Lists and Groups, and no checklist entry, for a project that is still forming', async ({ page }) => {
     const project = buildBaseProject(FORMATION_PROJECT_SLUG, { stage: 'Formation - Engaged', category: 'project' });
     await stubProjectLensItems(page, project);
-    await mockFormationChecklistApis(page, { project });
+    await mockFormationPageApis(page, { project });
 
     await gotoProjectOverview(page, FORMATION_PROJECT_SLUG);
 
@@ -69,7 +69,7 @@ test.describe('Project lens sidebar for a formation-stage project (#2754, #7028)
   test('sends the retired /project/formation path to the project overview, keeping the project', async ({ page }) => {
     const project = buildBaseProject(FORMATION_PROJECT_SLUG, { stage: 'Formation - Engaged', category: 'project' });
     await stubProjectLensItems(page, project);
-    await mockFormationChecklistApis(page, { project });
+    await mockFormationPageApis(page, { project });
 
     await page.goto(`/project/formation?project=${FORMATION_PROJECT_SLUG}`);
 
@@ -79,7 +79,7 @@ test.describe('Project lens sidebar for a formation-stage project (#2754, #7028)
   test('keeps the usual links, with no Formation link, for an active project', async ({ page }) => {
     const project = buildBaseProject(ACTIVE_PROJECT_SLUG, { stage: 'Active', category: 'project' });
     await stubProjectLensItems(page, project);
-    await mockFormationChecklistApis(page, { project });
+    await mockFormationPageApis(page, { project });
 
     await gotoProjectOverview(page, ACTIVE_PROJECT_SLUG);
 
@@ -102,8 +102,8 @@ test.describe('Project lens sidebar for a formation-stage project (#2754, #7028)
 
     test('from an active project to a forming one stays on the overview with the formation-stage links', async ({ page }) => {
       await stubProjectLensItems(page, activeProject, formationProject);
-      await mockFormationChecklistApis(page, { project: activeProject });
-      await mockFormationChecklistApis(page, { project: formationProject });
+      await mockFormationPageApis(page, { project: activeProject });
+      await mockFormationPageApis(page, { project: formationProject });
 
       await gotoProjectOverview(page, ACTIVE_PROJECT_SLUG);
       await waitForSidebar(page);
@@ -118,8 +118,8 @@ test.describe('Project lens sidebar for a formation-stage project (#2754, #7028)
 
     test('from a forming project back to an active one shows the usual links', async ({ page }) => {
       await stubProjectLensItems(page, formationProject, activeProject);
-      await mockFormationChecklistApis(page, { project: activeProject });
-      await mockFormationChecklistApis(page, { project: formationProject });
+      await mockFormationPageApis(page, { project: activeProject });
+      await mockFormationPageApis(page, { project: formationProject });
 
       await gotoProjectOverview(page, FORMATION_PROJECT_SLUG);
       await waitForSidebar(page);
