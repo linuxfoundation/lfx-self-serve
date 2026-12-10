@@ -45,6 +45,7 @@ export class VotesPageHeaderComponent {
   public readonly createMethod = output<PollType>();
 
   protected readonly title = VOTE_LABEL.plural;
+  protected readonly createLabel = `Create ${VOTE_LABEL.singular.toLowerCase()}`;
   /** Where the header stops: below the mobile menu bar and impersonation banner. */
   protected readonly stickyTop = signal(0);
   protected readonly description: Signal<string> = computed(() =>

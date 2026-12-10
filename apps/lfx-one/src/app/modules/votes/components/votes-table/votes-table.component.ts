@@ -263,9 +263,8 @@ export class VotesTableComponent {
   private readonly extendedDeadlines = signal<Map<string, Pick<Vote, 'end_time' | 'end_time_timezone'>>>(new Map());
 
   // === Computed Signals ===
-  protected readonly rowsChrome: Signal<boolean> = computed(
-    () => this.chrome() === 'rows'
-  ); /** The filters the rows follow: the host's in `rows` chrome, else the table's own form. */
+  protected readonly rowsChrome: Signal<boolean> = computed(() => this.chrome() === 'rows');
+  /** The filters the rows follow: the host's in `rows` chrome, else the table's own form. */
   private readonly effectiveFilters: Signal<VoteFilterState> = computed(() => (this.rowsChrome() ? this.externalFilters() : null) ?? this.filterState());
   /** The order the rows follow: the host's sort in `rows` chrome, else the table's Sort menu. */
   private readonly effectiveSort: Signal<VoteSort> = computed(() => (this.rowsChrome() ? this.externalFilters()?.sort : undefined) ?? this.sort());

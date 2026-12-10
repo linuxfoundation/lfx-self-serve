@@ -17,7 +17,7 @@ import { UserService } from '@services/user.service';
 import { VoteService } from '@services/vote.service';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { NEVER, of } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { VoteCastDrawerComponent } from '../components/vote-cast-drawer/vote-cast-drawer.component';
@@ -183,7 +183,10 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
 
       call('onRedesignTabChange', 'active');
       expect(read<string | null>('redesignEmptyState')).toBe('tab-empty');
-      expect(read<{ heading: string }>('tabEmptyCopy').heading).toBe('No open votes');
+      expect(read<{ heading: string; description: string }>('tabEmptyCopy')).toEqual({
+        heading: 'No open votes',
+        description: 'Votes open for voting appear here. Select All to see the rest.',
+      });
     });
 
     it('says the list is incomplete instead of claiming there are no votes', async () => {
@@ -192,6 +195,44 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       await setup({ stateOnly: STATE_ONLY });
 
       expect(read<string | null>('redesignEmptyState')).toBe('incomplete');
+    });
+  });
+
+  describe('state, management empty list', () => {
+    beforeEach(() => {
+      voteService['getVotesByProjectPaginated'] = vi.fn(() => of({ data: [], page_token: undefined }));
+      voteService['getVotesCountByProject'] = vi.fn(() => of(0));
+    });
+
+    it('keeps the skeleton, not an empty-tab claim, while the tab counts load', async () => {
+      voteService['getVoteStatusCountsByProject'] = vi.fn(() => NEVER);
+      await setup({ stateOnly: STATE_ONLY });
+      await management();
+
+      expect(read<boolean>('redesignShowSkeleton')).toBe(true);
+      expect(read<string | null>('redesignEmptyState')).toBeNull();
+    });
+
+    it('has no votes yet once the counts show none', async () => {
+      voteService['getVoteStatusCountsByProject'] = vi.fn(() => of({ all: 0, active: 0, disabled: 0, ended: 0 }));
+      await setup({ stateOnly: STATE_ONLY });
+      await management();
+
+      expect(read<boolean>('redesignShowSkeleton')).toBe(false);
+      expect(read<string | null>('redesignEmptyState')).toBe('no-votes');
+    });
+
+    it('does not point to other tabs when the counts fail, and has no votes yet on an empty All tab', async () => {
+      voteService['getVoteStatusCountsByProject'] = vi.fn(() => throwError(() => new Error('status counts failed')));
+      await setup({ stateOnly: STATE_ONLY });
+      await management();
+
+      expect(read<boolean>('redesignShowSkeleton')).toBe(false);
+      expect(read<string | null>('redesignEmptyState')).toBe('tab-empty');
+      expect(read<{ description: string }>('tabEmptyCopy').description).toBe('Votes open for voting appear here.');
+
+      call('onRedesignTabChange', 'all');
+      expect(read<string | null>('redesignEmptyState')).toBe('no-votes');
     });
   });
 
@@ -240,6 +281,19 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       await settle();
       expect(element('votes-page-create')).not.toBeNull();
       expect(element('ui-tab-disabled')).not.toBeNull();
+    });
+
+    it('offers Create vote in the no-votes state of an empty project once the counts show none', async () => {
+      voteService['getVotesByProjectPaginated'] = vi.fn(() => of({ data: [], page_token: undefined }));
+      voteService['getVotesCountByProject'] = vi.fn(() => of(0));
+      voteService['getVoteStatusCountsByProject'] = vi.fn(() => of({ all: 0, active: 0, disabled: 0, ended: 0 }));
+      canWrite.set(true);
+      await setup();
+      await management();
+
+      expect(element('votes-empty-no-votes')).not.toBeNull();
+      expect(element('votes-empty-create')?.textContent?.trim()).toBe('Create vote');
+      expect(element('votes-empty-tab')).toBeNull();
     });
 
     it('shows skeleton rows while the feed loads', async () => {

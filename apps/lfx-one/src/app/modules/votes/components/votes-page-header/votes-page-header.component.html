@@ -22,7 +22,7 @@
           [ariaExpanded]="createMenu.isOpen()"
           (click)="createMenu.toggle($event)"
           data-testid="votes-page-create">
-          Create vote
+          {{ createLabel }}
         </lfx-ui-button>
         <lfx-vote-create-menu #createMenu (methodSelected)="createMethod.emit($event)" />
       </div>
@@ -31,7 +31,7 @@
   <!-- Collapses to a select when the tabs do not fit, so a phone never scrolls sideways. -->
   <lfx-ui-tabs
     [tabs]="tabs()"
-    ariaLabel="Votes views"
+    [ariaLabel]="title + ' views'"
     [idPrefix]="idPrefix()"
     [value]="tab()"
     (valueChange)="tabChange.emit($event)"

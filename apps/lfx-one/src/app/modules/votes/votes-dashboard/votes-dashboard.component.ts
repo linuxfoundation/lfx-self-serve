@@ -238,14 +238,18 @@ export class VotesDashboardComponent {
   );
   protected readonly redesignTabs: Signal<UiTabItem[]> = this.initRedesignTabs();
   protected readonly redesignLoading: Signal<boolean> = computed(() => (this.isMeLens() ? this.myVotesLoading() : this.loading()));
+  /** Management tab counts still loading: an empty list cannot yet tell "no votes" from "an empty tab", so the skeleton stays. */
+  private readonly redesignAwaitingCounts: Signal<boolean> = computed(() => !this.isMeLens() && this.managementStatusCountsLoading());
   protected readonly redesignEmptyState: Signal<VotesListEmptyState | null> = this.initRedesignEmptyState();
   /** Skeleton rows only before the first rows arrive; a reload over shown rows keeps the table and its own loading state. */
   protected readonly redesignShowSkeleton: Signal<boolean> = computed(
-    () => this.redesignLoading() && (this.isMeLens() ? this.redesignMeRows().length : this.votes().length) === 0
+    () => (this.redesignLoading() || this.redesignAwaitingCounts()) && (this.isMeLens() ? this.redesignMeRows().length : this.votes().length) === 0
   );
   protected readonly noVotesDescription: Signal<string> = computed(() => {
-    if (this.isMeLens()) return 'Votes you are invited to will appear here.';
-    return this.canManageVotes() ? 'Create a vote to gather decisions from your groups.' : 'Votes for this project or foundation will appear here.';
+    if (this.isMeLens()) return `${this.voteLabelPlural} you are invited to will appear here.`;
+    return this.canManageVotes()
+      ? `Create a ${this.voteLabel.toLowerCase()} to gather decisions from your groups.`
+      : `${this.voteLabelPlural} for this project or foundation will appear here.`;
   });
   protected readonly tabEmptyCopy: Signal<{ heading: string; description: string }> = this.initTabEmptyCopy();
 
@@ -1040,7 +1044,7 @@ export class VotesDashboardComponent {
       return definitions.map(({ value, label }): UiTabItem => {
         if (!counts) return { value, label };
         const count = value === 'needs-vote' ? this.filterMyVotesForTab(this.myVotesCountScope(), 'needs-vote', this.myVotesNowMs()).length : counts[value];
-        const countLabel = `${count} ${count === 1 ? 'vote' : 'votes'}`;
+        const countLabel = `${count} ${(count === 1 ? this.voteLabel : this.voteLabelPlural).toLowerCase()}`;
         return { value, label, count, countLabel, highlightCount: value === 'needs-vote' && count > 0 };
       });
     });
@@ -1050,27 +1054,31 @@ export class VotesDashboardComponent {
   private initRedesignEmptyState(): Signal<VotesListEmptyState | null> {
     return computed(() => {
       const me = this.isMeLens();
-      if (this.redesignLoading() || (me && this.myVotesError())) return null;
+      if (this.redesignLoading() || this.redesignAwaitingCounts() || (me && this.myVotesError())) return null;
       if ((me ? this.redesignMeRows().length : this.votes().length) > 0) return null;
       if (me && !this.myVotesComplete()) return 'incomplete';
-      const total = me ? this.myVotesSummaryScope().length : this.tabStatusCounts()?.all;
+      // Without counts (failed), an empty All tab still means no votes; other tabs cannot claim the rest exist.
+      const total = me ? this.myVotesSummaryScope().length : (this.tabStatusCounts()?.all ?? (this.redesignTab() === 'all' ? 0 : undefined));
       if (total === 0) return 'no-votes';
       return me && this.redesignTab() === 'needs-vote' ? 'caught-up' : 'tab-empty';
     });
   }
 
-  /** Copy for a tab with no rows while other tabs have votes. */
+  /** Copy for a tab with no rows; it points to the other tabs only when the counts are known. */
   private initTabEmptyCopy(): Signal<{ heading: string; description: string }> {
     return computed(() => {
+      const plural = this.voteLabelPlural;
+      const lowerPlural = plural.toLowerCase();
+      const seeTheRest = this.tabStatusCounts() ? ' Select All to see the rest.' : '';
       switch (this.redesignTab()) {
         case 'disabled':
-          return { heading: 'No drafts', description: 'Votes saved as drafts appear here before they open.' };
+          return { heading: 'No drafts', description: `${plural} saved as drafts appear here before they open.` };
         case 'ended':
-          return { heading: 'No closed votes', description: 'Votes appear here after voting closes.' };
+          return { heading: `No closed ${lowerPlural}`, description: `${plural} appear here after voting closes.` };
         case 'all':
-          return { heading: 'No votes yet', description: 'Votes will appear here.' };
+          return { heading: `No ${lowerPlural} yet`, description: `${plural} will appear here.` };
         default:
-          return { heading: 'No open votes', description: 'Votes open for voting appear here. Select All to see the rest.' };
+          return { heading: `No open ${lowerPlural}`, description: `${plural} open for voting appear here.${seeTheRest}` };
       }
     });
   }

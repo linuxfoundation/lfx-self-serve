@@ -22,14 +22,14 @@
         data-testid="votes-redesign-panel">
         @if (isMeLens() && myVotesError()) {
           <div class="flex flex-col items-center gap-3 py-8" role="alert" data-testid="votes-redesign-error">
-            <p>Unable to load your votes</p>
+            <p>Unable to load your {{ voteLabelPlural | lowercase }}</p>
             <lfx-ui-button variant="secondary" icon="fa-light fa-arrow-rotate-left" (click)="refreshVotes()" data-testid="votes-redesign-retry"
               >Retry</lfx-ui-button
             >
           </div>
         } @else if (redesignShowSkeleton()) {
           <div class="flex flex-col rounded-[12px] border border-gray-200" role="status" aria-busy="true" data-testid="votes-redesign-skeleton">
-            <span class="sr-only">Loading votes</span>
+            <span class="sr-only">Loading {{ voteLabelPlural | lowercase }}</span>
             @for (row of skeletonRows; track row) {
               <div class="flex items-center gap-[24px] border-t border-gray-100 px-[20px] py-[14px] first:border-t-0" aria-hidden="true">
                 <div class="flex min-w-0 flex-1 flex-col gap-[8px]">
@@ -54,12 +54,12 @@
               @case ('no-votes') {
                 <lfx-ui-empty-state
                   icon="fa-light fa-check-to-slot"
-                  heading="No votes yet"
+                  [heading]="'No ' + (voteLabelPlural | lowercase) + ' yet'"
                   [description]="noVotesDescription()"
                   data-testid="votes-empty-no-votes">
                   @if (canManageVotes()) {
                     <lfx-ui-button empty-state-action icon="fa-light fa-plus" [link]="['/votes', 'create']" data-testid="votes-empty-create"
-                      >Create vote</lfx-ui-button
+                      >Create {{ voteLabel | lowercase }}</lfx-ui-button
                     >
                   }
                 </lfx-ui-empty-state>
@@ -67,8 +67,10 @@
               @case ('incomplete') {
                 <lfx-ui-empty-state
                   icon="fa-light fa-triangle-exclamation"
-                  heading="Some votes could not be loaded"
-                  description="Your vote list is incomplete. Retry to check for votes in this view."
+                  [heading]="'Some ' + (voteLabelPlural | lowercase) + ' could not be loaded'"
+                  [description]="
+                    'Your ' + (voteLabel | lowercase) + ' list is incomplete. Retry to check for ' + (voteLabelPlural | lowercase) + ' in this view.'
+                  "
                   data-testid="votes-empty-incomplete">
                   <lfx-ui-button empty-state-action variant="secondary" icon="fa-light fa-arrow-rotate-left" (click)="refreshVotes()">Retry</lfx-ui-button>
                 </lfx-ui-empty-state>

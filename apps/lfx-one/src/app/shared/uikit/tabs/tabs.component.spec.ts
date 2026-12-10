@@ -427,6 +427,21 @@ describe('UiTabsComponent', () => {
       expect(value.textContent).toContain('2 groups');
     });
 
+    it('keeps the accent pill of a highlighted count in the trigger and the list', async () => {
+      collapsing.componentRef.setInput('tabs', [{ ...typeTabs[1], highlightCount: true }, typeTabs[2]]);
+      await collapsing.whenStable();
+      const pill = trigger().querySelector('[data-testid="ui-tabs-value-boards"] [data-highlighted]') as HTMLElement;
+      expect(pill.textContent?.trim()).toBe('2');
+      expect(pill.className).toContain('bg-ui-accent-500');
+
+      trigger().click();
+      await collapsing.whenStable();
+      const options = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="ui-option"]'));
+      expect(options[0].querySelector('[data-highlighted]')?.textContent?.trim()).toBe('2');
+      expect(options[1].querySelector('[data-highlighted]')).toBeNull();
+      expect(options[1].textContent).toContain('11');
+    });
+
     it("shows a chosen tab's selectLabel in the trigger instead of its label and count, and keeps the label in the list", async () => {
       collapsing.componentRef.setInput('tabs', [{ ...typeTabs[0], selectLabel: 'All types' }, ...typeTabs.slice(1)]);
       collapsing.componentInstance.value.set('all');
