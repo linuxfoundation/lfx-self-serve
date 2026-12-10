@@ -754,8 +754,9 @@ META COPY RULES:
 - Write complete sentences that end inside each limit: text over a limit is cut back to its last complete sentence, and a description with no complete sentence that fits is left out`;
 
 /**
- * X's copy (#7017, the Google Ads reviewer's B2, B3 and B10, and A6): the tweet the Implement tab seeds, held to the same
- * rules as the other platforms' variants and then to X's own count (`checkTwitterTweetVariants`).
+ * X's copy (#7017, the Google Ads reviewer's B2, B3 and B10): the tweet the Implement tab seeds, checked like the other
+ * platforms' variants and then against X's own count (`checkTwitterTweetVariants`). The urgency and dash rules (A6) are
+ * asked for here only, as for LinkedIn, Meta and Reddit; the server enforces them on Google copy alone.
  */
 const COPY_X_SECTION = `
 X PROMOTED TWEET (key: "x_promoted"):

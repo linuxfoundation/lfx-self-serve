@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { SocialAdCopyField } from '../interfaces/campaign.interface';
-import { checkSocialAdVariants, checkTwitterTweetVariants, twitterBriefTweetSeed } from './campaign-social-copy-check.utils';
+import { checkSocialAdVariants, checkTwitterTweetVariants, twitterBriefTweetSeed, twitterTypedTweet } from './campaign-social-copy-check.utils';
 
 const META: SocialAdCopyField[] = [
   { key: 'headline', maxWidth: 40, required: true },
@@ -181,6 +181,12 @@ describe('checkTwitterTweetVariants (#7017)', () => {
     ['drops a tweet X weighs over its limit and keeps the one it takes', [{ text: CJK }, { text: ON_DATES }], [ON_DATES]],
     ['drops a tweet whose short link X counts as 23', [{ text: SHORT_LINK }], []],
     ['drops a variant with no text', [{ text: 42 }, null, { text: ON_DATES }], [ON_DATES]],
+    ['drops a long tweet the event name could only replace', [{ text: `${'Two days of cloud native talks. '.repeat(7)}Meet the maintainers there.` }], []],
+    [
+      'passes over a clean tweet X refuses for one it takes after a date repair',
+      [{ text: CJK }, { text: 'KubeCon Japan opens on August 27. Meet the maintainers.' }],
+      ['KubeCon Japan opens. Meet the maintainers.'],
+    ],
   ])('%s', (_case, variants, texts) => {
     expect(checkTwitterTweetVariants(variants, JAPAN).map((variant) => variant['text'])).toEqual(texts);
   });
@@ -195,5 +201,19 @@ describe('twitterBriefTweetSeed (#7017)', () => {
     ['none X would take', { variants: [{ text: ' ' }, '日'] }, ''],
   ])('%s', (_case, copy, seed) => {
     expect(twitterBriefTweetSeed(copy as Record<string, unknown> | undefined)).toBe(seed);
+  });
+});
+
+describe('twitterTypedTweet (#7017)', () => {
+  const copy = { x_promoted: { variants: [{ text: 'KubeCon Japan, August 25-26.' }] } };
+  it.each([
+    ['a typed tweet', 'Typed tweet', copy, 'Typed tweet'],
+    ["the replaced brief's seed", ' KubeCon Japan, August 25-26. ', copy, undefined],
+    ['the seed nested under platforms', 'KubeCon Japan, August 25-26.', { platforms: copy }, undefined],
+    ['a blank tweet', '  ', copy, undefined],
+    ['no tweet', undefined, copy, undefined],
+    ['a tweet when the replaced brief had no X copy', 'Typed tweet', null, 'Typed tweet'],
+  ])('%s', (_case, tweet, structuredCopy, carried) => {
+    expect(twitterTypedTweet(tweet, structuredCopy as Record<string, unknown> | null)).toBe(carried);
   });
 });

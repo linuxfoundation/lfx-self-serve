@@ -191,14 +191,22 @@ const TWEET_FIELDS: readonly SocialAdCopyField[] = [{ key: 'text', maxWidth: TWI
 
 /**
  * A brief's generated X tweets (#7017) held to the checks the LinkedIn, Meta and Reddit variants get ({@link checkSocialAdVariants}:
- * whole sentences, the event's own dates, the event's name), then to X's own count: a variant `twitterTweetTextError`
- * refuses once the registration link is appended is dropped, even when that leaves none. X counts an emoji as 2 and any
- * link as 23, so a tweet within the characters asked for can still be over X's limit.
+ * whole sentences, the event's own dates, the event's name), and to X's own count, since X counts an emoji as 2 and any
+ * link as 23: a tweet `twitterTweetTextError` would refuse once the registration link is appended is left out before the
+ * best variants are picked, so a usable one is never passed over for it, and checked again after the event's name is
+ * added. A tweet the name check could only replace with the bare event name is dropped too, since its copy and dates
+ * would be lost. Either can leave none, and the Implement tab then opens with a blank tweet.
  */
 export function checkTwitterTweetVariants(variants: readonly unknown[], event?: SocialAdVariantCheckOptions['event']): Record<string, unknown>[] {
-  return checkSocialAdVariants(variants, { fields: TWEET_FIELDS, minVariants: SOCIAL_AD_MIN_VARIANTS, event }).filter(
-    (variant) => typeof variant['text'] === 'string' && twitterTweetTextError(variant['text']) === null
-  );
+  const fitsX = (text: unknown): boolean =>
+    typeof text === 'string' && twitterTweetTextError(fitCopyToSentence(text, TWITTER_GENERATED_TWEET_MAX_CHARS).text) === null;
+  const candidates = variants.filter((variant) => variant !== null && typeof variant === 'object' && fitsX((variant as Record<string, unknown>)['text']));
+  const name = typeof event?.name === 'string' ? event.name.trim() : '';
+  const bareName = name === '' ? '' : googleEventNameHeadline(name, TWITTER_GENERATED_TWEET_MAX_CHARS);
+  return checkSocialAdVariants(candidates, { fields: TWEET_FIELDS, minVariants: SOCIAL_AD_MIN_VARIANTS, event }).filter((variant) => {
+    const text = variant['text'];
+    return typeof text === 'string' && twitterTweetTextError(text) === null && text !== bareName;
+  });
 }
 
 /**
@@ -212,4 +220,18 @@ export function twitterBriefTweetSeed(copy: Record<string, unknown> | undefined)
     if (typeof text === 'string' && twitterTweetTextError(text) === null) return text.trim();
   }
   return '';
+}
+
+/**
+ * The tweet a same-event refine carries onto the new brief (#7017): the one the operator typed, or `undefined` when the
+ * tweet is blank or still the replaced brief's generated seed, so the new brief's own generated tweet is not overwritten
+ * by the old one. `structuredCopy` is the replaced brief's copy, with `x_promoted` at the top level or under `platforms`.
+ */
+export function twitterTypedTweet(tweet: string | undefined, structuredCopy: Record<string, unknown> | null | undefined): string | undefined {
+  if (tweet === undefined || tweet.trim() === '') return undefined;
+  const nested = structuredCopy?.['platforms'];
+  const block =
+    structuredCopy?.['x_promoted'] ?? (nested !== null && typeof nested === 'object' ? (nested as Record<string, unknown>)['x_promoted'] : undefined);
+  const seed = twitterBriefTweetSeed(block !== null && typeof block === 'object' && !Array.isArray(block) ? (block as Record<string, unknown>) : undefined);
+  return seed !== '' && tweet.trim() === seed ? undefined : tweet;
 }
