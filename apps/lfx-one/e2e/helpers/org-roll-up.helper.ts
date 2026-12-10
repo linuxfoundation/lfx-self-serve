@@ -174,7 +174,7 @@ export async function stubRollUpBff(page: Page, options: { familySize: 1 | 2 }):
 }
 
 export async function recordSegment(page: Page): Promise<void> {
-  await page.route('**/lfx-segment-analytics.min.js', (route) =>
+  await page.route('**/lfx-segment-analytics.min.js*', (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/javascript',
