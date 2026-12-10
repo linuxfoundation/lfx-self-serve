@@ -33,6 +33,7 @@ describe('campaignBriefBudgetSplit', () => {
     ['Microsoft and X take no share', 900, ['google-ads', 'microsoft-ads', 'twitter-ads'], { 'google-ads': 900 }, 'Seeded from the brief total ($900).'],
     ['no total', null, ['google-ads', 'linkedin-ads'], null, null],
     ['a zero total', 0, ['linkedin-ads'], null, null],
+    ['a total under half a cent', 0.004, ['linkedin-ads'], null, null],
     ['a non-finite total', Number.NaN, ['linkedin-ads'], null, null],
     ['no platform the split covers', 5000, ['microsoft-ads'], null, null],
   ])('%s', (_name, total, selected, shares, note) => {

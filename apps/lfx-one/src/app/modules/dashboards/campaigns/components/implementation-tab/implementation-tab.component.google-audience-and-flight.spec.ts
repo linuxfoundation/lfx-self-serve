@@ -5,7 +5,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS } from '@lfx-one/shared/constants';
+import { DEFAULT_GOOGLE_DAILY_BUDGET_USD, GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS } from '@lfx-one/shared/constants';
 import type { CampaignBriefOutput, CampaignImplementationDraft } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -636,6 +636,13 @@ describe('ImplementationTabComponent Google flight, result link and coverage gro
     expect(form.endDate).toBe('2099-03-15');
     expect(form.budgetUsd).toBe(1);
     expect(component()['googleBudgetOverPlan']()).toBe(true);
+  });
+
+  it('gives Google no share of the total on a brief without Google (#6993)', STATE_ONLY, () => {
+    seed('March 15-17, 2099', 1000, ['meta-ads']);
+
+    expect(component()['campaignForm'].getRawValue().budgetUsd).toBe(DEFAULT_GOOGLE_DAILY_BUDGET_USD);
+    expect(component()['googleBudgetOverPlan']()).toBe(false);
   });
 
   it('says the flight spends more than the brief plans beside the Google budget', () => {

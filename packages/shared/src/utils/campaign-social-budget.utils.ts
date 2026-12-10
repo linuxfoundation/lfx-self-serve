@@ -20,20 +20,22 @@ export function campaignBriefBudgetWeights(platforms: readonly CampaignBriefBudg
  * `null` when the total is not a positive number or none of those platforms is selected.
  */
 export function campaignBriefBudgetSplit(total: number | null | undefined, selected: readonly string[]): CampaignBriefBudgetSplit | null {
-  if (typeof total !== 'number' || !Number.isFinite(total) || total <= 0) return null;
+  if (typeof total !== 'number' || !Number.isFinite(total)) return null;
+  const totalCents = Math.round(total * 100);
+  // A total under half a cent rounds to nothing to split.
+  if (totalCents <= 0) return null;
   const platforms = CAMPAIGN_BRIEF_BUDGET_PLATFORMS.filter((platform) => selected.includes(platform));
   if (platforms.length === 0) return null;
 
   const weights = campaignBriefBudgetWeights(platforms);
   const weightSum = platforms.reduce((sum, platform) => sum + (weights[platform] ?? 0), 0);
-  const totalCents = Math.round(total * 100);
   const cents = platforms.map((platform) => Math.floor((totalCents * (weights[platform] ?? 0)) / weightSum));
   let left = totalCents - cents.reduce((sum, c) => sum + c, 0);
   for (let i = 0; left > 0; i = (i + 1) % cents.length, left--) cents[i]++;
 
   const shares: CampaignBriefBudgetSplit['shares'] = {};
   platforms.forEach((platform, i) => (shares[platform] = cents[i] / 100));
-  const amount = `$${formatUsd(totalCents / 100)}`;
+  const amount = `$${formatBudgetUsd(totalCents / 100)}`;
   const names = platforms.map((platform) => CAMPAIGN_PLATFORM_SHORT_NAMES[platform]);
   const note =
     platforms.length === 1
@@ -48,7 +50,7 @@ export function campaignBriefBudgetSeedNote(split: CampaignBriefBudgetSplit | nu
 }
 
 /** Whole dollars without cents, otherwise two decimals, with thousands separators: "20,000", "3,333.33". */
-function formatUsd(amount: number): string {
+export function formatBudgetUsd(amount: number): string {
   const cents = Number.isInteger(amount) ? 0 : 2;
   return amount.toLocaleString('en-US', { minimumFractionDigits: cents, maximumFractionDigits: cents });
 }

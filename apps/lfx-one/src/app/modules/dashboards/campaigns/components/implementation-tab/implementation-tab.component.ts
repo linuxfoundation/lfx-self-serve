@@ -3264,9 +3264,9 @@ export class ImplementationTabComponent implements OnInit {
    */
   private readonly googleCreativeSeeds = signal<Partial<Record<GoogleCreativeChannel, Record<string, string>>>>({});
   /**
-   * The brief's planning total the Google daily budget was divided from (#4847), shown beside the
-   * field so the operator can compare it with the flight total. Null when the brief has no positive
-   * total. Set by every brief seed, so a brief switch never shows the previous brief's figure.
+   * Google's share of the brief's planning total (#4847, #6993), which the Google daily budget was divided from, shown
+   * beside the field so the operator can compare it with the flight total. Null when the brief has no positive total or
+   * Google is not selected. Set by every brief seed, so a brief switch never shows the previous brief's figure.
    */
   protected readonly googleBriefTotalBudget = signal<number | null>(null);
   /**
@@ -3285,21 +3285,29 @@ export class ImplementationTabComponent implements OnInit {
     meta?: number;
     reddit?: number;
   } | null>(null);
-  /** Where each budget's seeded figure came from (#6993), while the budget still holds it; an operator's figure or a restored draft's hides it. */
+  /**
+   * Where each budget's seeded figure came from (#6993), while the budget still holds it. An operator's figure or a restored
+   * draft's hides it, and so does a lifetime share turned into a daily budget, since the note would then misstate the plan.
+   */
   protected readonly googleBudgetSeedNote = computed(() => {
     void this.campaignFormRevision();
     const seed = this.briefBudgetSeed();
     return campaignBriefBudgetSeedNote(seed?.split ?? null, seed?.google, this.campaignForm.controls.budgetUsd.value);
   });
   protected readonly linkedInBudgetSeedNote = computed(() =>
-    campaignBriefBudgetSeedNote(this.briefBudgetSeed()?.split ?? null, this.briefBudgetSeed()?.linkedIn, this.linkedInBudgetUsd())
+    campaignBriefBudgetSeedNote(
+      this.briefBudgetSeed()?.split ?? null,
+      this.briefBudgetSeed()?.linkedIn,
+      this.linkedInLifetimeBudget() ? this.linkedInBudgetUsd() : null
+    )
   );
   protected readonly metaBudgetSeedNote = computed(() =>
-    campaignBriefBudgetSeedNote(this.briefBudgetSeed()?.split ?? null, this.briefBudgetSeed()?.meta, this.metaBudgetUsd())
+    campaignBriefBudgetSeedNote(this.briefBudgetSeed()?.split ?? null, this.briefBudgetSeed()?.meta, this.metaLifetimeBudget() ? this.metaBudgetUsd() : null)
   );
-  protected readonly redditBudgetSeedNote = computed(() =>
-    campaignBriefBudgetSeedNote(this.briefBudgetSeed()?.split ?? null, this.briefBudgetSeed()?.reddit, this.redditBudgetUsd())
-  );
+  protected readonly redditBudgetSeedNote = computed(() => {
+    const lifetime = redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities()).budgetType === 'lifetime';
+    return campaignBriefBudgetSeedNote(this.briefBudgetSeed()?.split ?? null, this.briefBudgetSeed()?.reddit, lifetime ? this.redditBudgetUsd() : null);
+  });
   protected readonly googleMaxCallouts = GOOGLE_ADS_MAX_CALLOUTS;
   protected readonly googleMaxCalloutRunes = GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES;
   /**
@@ -5581,7 +5589,7 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly budgetOverview: Signal<CampaignBudgetOverview | null> = this.initBudgetOverview();
   /**
-   * Whether the flight on screen spends more than the brief's total (#1614): the seed floors the daily
+   * Whether the flight on screen spends more than Google's share of the brief's total (#1614, #6993): the seed floors the daily
    * budget at the minimum when the total cannot fund the flight, and the operator may raise it. Said
    * beside the field rather than refused, because spending more than the plan is the operator's call.
    */
@@ -12131,7 +12139,7 @@ export class ImplementationTabComponent implements OnInit {
     // keep within the brief's total only when Google is the brief's ONLY platform: the end date is one
     // control every selected platform's create reads, so shortening it for Google would cut a Meta or
     // LinkedIn flight short too. Beside other platforms the end date is kept and Google seeds the floor,
-    // and `googleBudgetOverPlan` says that spends more than the brief plans.
+    // and `googleBudgetOverPlan` says that spends more than the brief plans for Google.
     //
     // Google's part of the total is its share of the split (#6993): the total divided evenly across the selected Google, LinkedIn,
     // Meta and Reddit, so Google alone still takes all of it.
@@ -12146,6 +12154,9 @@ export class ImplementationTabComponent implements OnInit {
       seededPlatforms.length === 1 && seededPlatforms[0] === 'google-ads'
     );
     this.googleBriefTotalBudget.set(seededDailyBudget === null ? null : googleShare);
+    const googleFlightDays = campaignFlightDays(this.todayDate, endDate);
+    const googleSeedFunded =
+      seededDailyBudget !== null && googleShare !== null && googleFlightDays !== null && seededDailyBudget * googleFlightDays <= googleShare + 0.005;
     this.briefTotalBudget.set(briefTotal);
     this.campaignForm.patchValue({
       eventName: details.name,
@@ -12282,7 +12293,8 @@ export class ImplementationTabComponent implements OnInit {
         ? null
         : {
             split: budgetSplit,
-            google: seededDailyBudget,
+            // Only a daily budget the share funds: one raised to Google's floor did not come from the split.
+            google: googleSeedFunded ? seededDailyBudget : null,
             linkedIn: budgetSplit.shares['linkedin-ads'],
             meta: budgetSplit.shares['meta-ads'],
             reddit: redditShare === null ? undefined : this.redditBudgetUsd(),

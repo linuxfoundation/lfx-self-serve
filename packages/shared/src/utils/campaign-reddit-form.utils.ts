@@ -18,6 +18,7 @@ import type {
   RedditObjective,
   RedditVideoGoal,
 } from '../interfaces/campaign.interface';
+import { formatBudgetUsd } from './campaign-social-budget.utils';
 
 /**
  * The Implement tab's Reddit form rules (#5980): the budget, geo, subreddits, keywords, the Video Views goal and post,
@@ -120,14 +121,9 @@ export function redditBudgetPerDayLine(budgetUsd: number, budgetType: RedditBudg
   if (days === null) return null;
   const [count, unit] = flightLengthLabel(days).split('-');
   const over = `over ${count} ${unit}${count === '1' ? '' : 's'}`;
-  if (budgetType === 'daily') return `$${usd(budgetUsd)} a day ${over}, about $${usd(Math.round(budgetUsd * days * 100) / 100)} in total.`;
-  return `About $${usd(Math.round((budgetUsd / days) * 100) / 100)} a day ${over}.`;
-}
-
-/** Whole dollars without cents, otherwise two decimals, with thousands separators. */
-function usd(amount: number): string {
-  const cents = Number.isInteger(amount) ? 0 : 2;
-  return amount.toLocaleString('en-US', { minimumFractionDigits: cents, maximumFractionDigits: cents });
+  if (budgetType === 'daily')
+    return `$${formatBudgetUsd(budgetUsd)} a day ${over}, about $${formatBudgetUsd(Math.round(budgetUsd * days * 100) / 100)} in total.`;
+  return `About $${formatBudgetUsd(Math.round((budgetUsd / days) * 100) / 100)} a day ${over}.`;
 }
 
 /**
