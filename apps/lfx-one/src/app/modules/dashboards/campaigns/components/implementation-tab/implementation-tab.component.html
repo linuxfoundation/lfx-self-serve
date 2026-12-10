@@ -6683,15 +6683,72 @@
 
           @if (twitterCreateAvailable()) {
             <!--
-              Stated, not hidden: `twitterConfig` has no location field, so campaign-service creates
-              the line item with no location targeting at all. The campaign is created PAUSED, but
-              once enabled it can serve wherever X serves.
+              Locations (#7015), only while `twitterGeoTargetsAvailable`: campaign-service's
+              TWITTER_CREATE_TARGETING_ENABLED is on. Seeded from the brief's countries; free text
+              like Microsoft's, since X resolves each ISO code itself and refuses the create before
+              anything is made when it offers no location for one.
             -->
-            <p class="mb-4 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="implementation-twitter-no-geo">
-              <i class="fa-light fa-circle-info mr-1" aria-hidden="true"></i>
-              X campaigns are created paused and with no location targeting: once enabled, the campaign can serve in every market X serves. Narrow it in X Ads
-              Manager before enabling it if it should not.
-            </p>
+            @if (twitterGeoTargetsAvailable()) {
+              <div class="mb-4" data-testid="implementation-twitter-geo">
+                <label class="mb-2 block text-xs font-medium text-gray-700" for="twitter-geo-add">
+                  Locations ({{ twitterGeoTargets().length }}/{{ twitterMaxGeoTargets }})
+                </label>
+                <div class="flex flex-wrap items-center gap-2">
+                  @for (geo of twitterGeoTargets(); track geo) {
+                    <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
+                      {{ geo }}
+                      <button
+                        type="button"
+                        (click)="removeTwitterGeoTarget(geo)"
+                        class="ml-0.5 text-blue-600 hover:text-blue-800"
+                        [attr.aria-label]="'Remove ' + geo"
+                        [attr.data-testid]="'implementation-twitter-geo-remove-' + geo">
+                        <i class="fa-light fa-xmark text-[10px]" aria-hidden="true"></i>
+                      </button>
+                    </span>
+                  }
+                  @if (twitterGeoTargets().length < twitterMaxGeoTargets) {
+                    <!-- `lfx-input-text` over `twitterGeoAddForm` (frontend-checklist 14.1); `change` and `keydown.enter` bubble to the host. -->
+                    <lfx-input-text
+                      [form]="twitterGeoAddForm"
+                      control="code"
+                      inputId="twitter-geo-add"
+                      type="text"
+                      size="small"
+                      placeholder="+ ISO code"
+                      styleClass="!text-xs uppercase"
+                      [invalid]="twitterGeoAddError() !== null"
+                      [describedBy]="twitterGeoAddError() !== null ? 'twitter-geo-add-error' : null"
+                      dataTest="implementation-twitter-geo-add-input"
+                      (change)="onTwitterGeoTargetAdd()"
+                      (keydown.enter)="onTwitterGeoTargetAdd(); $event.preventDefault()"
+                      class="block w-24"
+                      data-testid="implementation-twitter-geo-add" />
+                  } @else {
+                    <span class="text-xs text-gray-400" data-testid="implementation-twitter-geo-full"
+                      >Maximum of {{ twitterMaxGeoTargets }} locations reached.</span
+                    >
+                  }
+                </div>
+                @if (twitterGeoAddError(); as error) {
+                  <p id="twitter-geo-add-error" role="alert" class="mt-2 text-xs text-red-600" data-testid="implementation-twitter-geo-add-error">
+                    {{ error }}
+                  </p>
+                }
+              </div>
+            }
+            <!--
+              Stated, not hidden: with no locations sent (the capability off, or every chip removed)
+              campaign-service creates the line item with no location targeting at all. The campaign
+              is created PAUSED, but once enabled it can serve wherever X serves.
+            -->
+            @if (!twitterGeoTargetsAvailable() || twitterGeoTargets().length === 0) {
+              <p class="mb-4 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="implementation-twitter-no-geo">
+                <i class="fa-light fa-circle-info mr-1" aria-hidden="true"></i>
+                X campaigns are created paused and with no location targeting: once enabled, the campaign can serve in every market X serves.
+                {{ twitterGeoTargetsAvailable() ? 'Add a country above, or narrow it' : 'Narrow it' }} in X Ads Manager before enabling it if it should not.
+              </p>
+            }
 
             <!--
               Which X ad account the create uses (LFXV2-3319). Shown, not chosen: `twitterConfig`

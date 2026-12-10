@@ -5144,6 +5144,22 @@ export const TWITTER_MIN_START_LEAD_MS = 5 * 60 * 1000;
 export const TWITTER_MAX_BUDGET = 1_000_000_000;
 
 /**
+ * The most countries one X create targets (#7015): campaign-service's `twitter.MaxGeoTargets`
+ * (`internal/platform/twitter/create_targeting.go`), which refuses a longer `twitterConfig.geoTargets`
+ * before anything is made. The brief's seed is capped here and the X section stops adding at it.
+ */
+export const TWITTER_MAX_GEO_TARGETS = 50;
+
+/**
+ * The {@link COUNTRIES} codes the brief's X seed leaves out (#7015). campaign-service resolves each code live against
+ * X's own country list (`resolveCountry`, `GET targeting_criteria/locations`, exactly one COUNTRIES entry) and refuses
+ * the create before anything is made when X offers none, so there is no fixed table to mirror. These are the countries
+ * under comprehensive US sanctions, and Russia, where X has paused advertising since 2022: X sells no ads in any of
+ * them. A code typed by hand is not filtered, so X's own answer decides it.
+ */
+export const TWITTER_UNTARGETABLE_COUNTRY_CODES: ReadonlySet<string> = new Set(['CU', 'IR', 'KP', 'RU', 'SY']);
+
+/**
  * The largest image Microsoft Advertising takes as an image ad extension, in bytes. campaign-service
  * refuses anything larger at dispatch (`microsoft.MaxImageBytes`: the Image `Data` field holds at
  * most 102,400 base64 characters, which is 76,800 bytes) and never resizes it. Far below

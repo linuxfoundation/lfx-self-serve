@@ -5008,6 +5008,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       // OFF with every flag off, on the same terms: Microsoft dates need the cutover AND their flag (#409).
       microsoftScheduleEnabled: false,
       microsoftNegativeKeywordsEnabled: false,
+      twitterGeoTargetsEnabled: false,
       // OFF with every flag off: X create needs the create cutover AND its own flag.
       twitterCreateEnabled: false,
       metaInstagramDsaEnabled: false,
@@ -6065,6 +6066,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       // OFF with every flag off, on the same terms: Microsoft dates need the cutover AND their flag (#409).
       microsoftScheduleEnabled: false,
       microsoftNegativeKeywordsEnabled: false,
+      twitterGeoTargetsEnabled: false,
       // OFF with every flag off: X create needs the create cutover AND its own flag.
       twitterCreateEnabled: false,
       metaInstagramDsaEnabled: false,

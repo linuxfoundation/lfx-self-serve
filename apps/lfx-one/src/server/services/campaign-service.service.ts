@@ -1244,6 +1244,15 @@ export function canCreateTwitter(): boolean {
 }
 
 /**
+ * Whether an X create may carry `twitterConfig.geoTargets` (#7015): X create is open (`canCreateTwitter`) AND the X
+ * locations flag says the deployed campaign-service has `TWITTER_CREATE_TARGETING_ENABLED` on, which refuses the list
+ * while it is off.
+ */
+export function canSetTwitterGeoTargets(): boolean {
+  return canCreateTwitter() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceTwitterGeoTargets);
+}
+
+/**
  * Whether a Microsoft create may reference an uploaded image by `microsoftConfig.imageAssetId`.
  *
  * Needs the campaign-service create path to serve the create AND the Microsoft-assets flag. Like
@@ -1544,6 +1553,7 @@ export class CampaignServiceClient {
         microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
         microsoftNegativeKeywordsEnabled: canSetMicrosoftNegativeKeywords(),
         twitterCreateEnabled: canCreateTwitter(),
+        twitterGeoTargetsEnabled: canSetTwitterGeoTargets(),
         metaInstagramDsaEnabled: canCreateMetaInstagramDsa(),
         metaAudienceTargetingEnabled: canSetMetaAudienceTargeting(),
         metaCallToActionEnabled: canSetMetaCallToAction(),
@@ -1657,6 +1667,7 @@ export class CampaignServiceClient {
       microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
       microsoftNegativeKeywordsEnabled: canSetMicrosoftNegativeKeywords(),
       twitterCreateEnabled: canCreateTwitter(),
+      twitterGeoTargetsEnabled: canSetTwitterGeoTargets(),
       metaInstagramDsaEnabled: canCreateMetaInstagramDsa(),
       metaAudienceTargetingEnabled: canSetMetaAudienceTargeting(),
       metaCallToActionEnabled: canSetMetaCallToAction(),

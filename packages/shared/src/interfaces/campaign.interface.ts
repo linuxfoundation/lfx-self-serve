@@ -2058,6 +2058,11 @@ export interface CampaignImplementationDraft {
   twitterImageUploadFailedMessage?: string;
   twitterImageUploadFailedBriefId?: string;
   /**
+   * The X locations as edited (#7015), ISO codes. Restored when present, even empty, over the brief's seed
+   * (`twitterBriefGeoSeed`); sent only while `twitterGeoTargetsEnabled` is an explicit yes.
+   */
+  twitterGeoTargets?: string[];
+  /**
    * The Microsoft image extension, an upload only, on the Meta upload fields' terms above.
    * Round-trips regardless of `microsoftAssetUploadEnabled`.
    */
@@ -5243,9 +5248,10 @@ export interface MicrosoftCampaignCreateRequest {
  * `buildTwitterConfig` validates and projects rather than renames. What the wire does NOT have is
  * as load-bearing as what it does:
  *
- * - No geo. campaign-service sets no location targeting on an X line item, so an X campaign
- *   created here is eligible to serve in every market X serves once it is enabled. The Implement
- *   tab says so rather than offering a control that would be sent nowhere.
+ * - Geo only behind a capability. `geoTargets` is sent only while `twitterGeoTargetsEnabled` says
+ *   campaign-service's `TWITTER_CREATE_TARGETING_ENABLED` is on (#7015). Without it the line item has
+ *   no location targeting and can serve in every market X serves once enabled, and the Implement tab
+ *   says so.
  * - No destination URL and no objective. The destination is the SAVED brief's registration URL,
  *   which campaign-service tags with UTM parameters and appends to the tweet; every campaign is
  *   `WEBSITE_CLICKS`.
@@ -5284,6 +5290,13 @@ export interface TwitterCampaignCreateRequest {
    * most `TWITTER_IMAGE_MAX_BYTES`; refused at dispatch otherwise.
    */
   imageAssetId?: string;
+  /**
+   * OPTIONAL countries the line item targets (#7015), ISO 3166-1 alpha-2, at most `TWITTER_MAX_GEO_TARGETS`. Sent ONLY
+   * when `CampaignListResult.twitterGeoTargetsEnabled` is an explicit yes: campaign-service refuses the list while its
+   * `TWITTER_CREATE_TARGETING_ENABLED` is off, and the create route refuses it while the capability is off. Each code is
+   * resolved against X's own country list before anything is created. Judged by `twitterGeoTargetsRefusal`.
+   */
+  geoTargets?: string[];
   /**
    * Optional bidding choice (#3299) — see {@link CampaignBiddingConfig}. Omitted means X AUTO; a
    * manual bid must be at most `budgetAmount`, since X does not accept a line-item bid above its
@@ -10198,6 +10211,15 @@ export interface CampaignListResult {
    */
   twitterCreateEnabled: boolean;
   /**
+   * Whether an X create may carry the section's locations, as `twitterConfig.geoTargets` (#7015).
+   *
+   * True only when the campaign-service create path serves the create AND the
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_GEO_TARGETS` flag says the deployed campaign-service has
+   * `TWITTER_CREATE_TARGETING_ENABLED` on. Answered in the same read as `twitterCreateEnabled`. `null` and `false` show
+   * no location chips and send no list: the X campaign is created with no location targeting, as before.
+   */
+  twitterGeoTargetsEnabled: boolean;
+  /**
    * Whether a Meta create may carry `metaConfig.instagramUserId`, `dsaBeneficiary` and `dsaPayor`.
    *
    * True only when the campaign-service create path serves the create AND the
@@ -10973,6 +10995,7 @@ export type CampaignTwitterDraft = Pick<
   | 'twitterImageUploadPendingBriefId'
   | 'twitterImageUploadFailedMessage'
   | 'twitterImageUploadFailedBriefId'
+  | 'twitterGeoTargets'
 >;
 
 /** The X section's read of which ad account an X create uses (LFXV2-3319). */

@@ -266,6 +266,18 @@ export enum ServerFeatureFlag {
   CampaignServiceTwitterCreate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_CREATE',
 
   /**
+   * Sends the X section's locations at create, as `twitterConfig.geoTargets` (#7015).
+   *
+   * A CAPABILITY flag that mirrors campaign-service's own `TWITTER_CREATE_TARGETING_ENABLED`: campaign-service refuses
+   * a create carrying the list while its flag is off, so the two are set together, in the same environments. Only
+   * meaningful while X create is open (`CampaignServiceTwitterCreate` and the create cutover); the capability the
+   * client sees (`CampaignListResult.twitterGeoTargetsEnabled`) needs all three. With it off the X section shows no
+   * location chips, says the campaign has no location targeting, and the create route refuses a request carrying the
+   * list. Turning it back off strands nothing: campaigns already created keep their targeting. OFF by default.
+   */
+  CampaignServiceTwitterGeoTargets = 'LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_GEO_TARGETS',
+
+  /**
    * Offers the Meta Instagram account id and the EU Digital Services Act beneficiary/payor in the
    * create flow, sent as `metaConfig.instagramUserId`, `dsaBeneficiary` and `dsaPayor`.
    *
