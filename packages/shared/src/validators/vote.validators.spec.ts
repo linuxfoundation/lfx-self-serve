@@ -185,10 +185,10 @@ describe('meekStvSeatsValidator (#6630)', () => {
   const meek = (overrides: SeatsValue = {}): SeatsValue => ({ poll_type: PollType.MEEK_STV, num_winners: 2, questions: [q('A', 'B', 'C')], ...overrides });
 
   it.each([PollType.GENERIC, PollType.MAJORITY, PollType.INSTANT_RUNOFF_VOTE, PollType.CONDORCET_IRV])('ignores %s even with a bad seat value', (pollType) => {
-    expect(validateSeats(meek({ poll_type: pollType, num_winners: 50, questions: [q('A')] }))).toBeNull();
+    expect(validateSeats(meek({ poll_type: pollType, num_winners: 51, questions: [q('A')] }))).toBeNull();
   });
 
-  it.each([1, 11, 2.5, null, ''])('flags a seat count of %j as out of range', (numWinners) => {
+  it.each([1, 51, 2.5, null, ''])('flags a seat count of %j as out of range', (numWinners) => {
     expect(validateSeats(meek({ num_winners: numWinners }))).toEqual({ meekStvSeats: { range: true } });
   });
 
@@ -198,8 +198,8 @@ describe('meekStvSeatsValidator (#6630)', () => {
     });
   });
 
-  it.each([2, 10, '3'])('accepts a valid seat count of %j when every question has more options', (numWinners) => {
-    const options = Array.from({ length: 11 }, (_, index) => `Option ${index}`);
+  it.each([2, 50, '3'])('accepts a valid seat count of %j when every question has more options', (numWinners) => {
+    const options = Array.from({ length: 51 }, (_, index) => `Option ${index}`);
     expect(validateSeats(meek({ num_winners: numWinners, questions: [q(...options)] }))).toBeNull();
   });
 });
