@@ -50,3 +50,11 @@ export interface CreatePickerChildrenQuery {
   parentUid: string;
   artifactType: CreatableArtifactType;
 }
+
+/** One way to get create access, listed in the Create dialog's empty state when the user can create the chosen type nowhere. */
+export interface CreatePickerAccessStep {
+  /** Font Awesome class, such as `fa-light fa-key`. */
+  icon: string;
+  title: string;
+  description: string;
+}

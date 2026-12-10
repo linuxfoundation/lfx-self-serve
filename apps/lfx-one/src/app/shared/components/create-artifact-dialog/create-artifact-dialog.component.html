@@ -1,41 +1,117 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<div class="flex flex-col gap-4" data-testid="create-artifact-dialog">
-  <!-- Header: neutral type icon + "Create <Type>" + description -->
-  <div class="flex items-start gap-3" data-testid="create-artifact-summary">
-    <div class="w-10 h-10 rounded-lg flex-shrink-0 flex items-center justify-center bg-gray-100 text-gray-500">
-      <i [class]="artifact.icon + ' text-xl'"></i>
+<!-- Exact [Npx] design values: rem undershoots at the 14px root. The height cap keeps the same space under the dialog as the
+     service leaves above it; step 2 then scrolls only its tree. -->
+<lfx-ui-modal
+  heading="What will you create today?"
+  [width]="480"
+  closable
+  style="max-height: min(800px, calc(100dvh - 2 * max(16px, 8vh)))"
+  data-testid="create-artifact-dialog">
+  @let chosen = artifact();
+  @if (!chosen) {
+    <!-- Step 1: the type. Picking one moves on to step 2, so there is no footer here. -->
+    <div
+      role="radiogroup"
+      aria-label="Featured"
+      class="-mx-[10px] grid grid-cols-3 gap-[4px] max-sm:grid-cols-1 max-sm:gap-[2px]"
+      data-testid="create-artifact-featured">
+      @for (option of featuredArtifacts; track option.type) {
+        <button
+          type="button"
+          role="radio"
+          [attr.aria-checked]="false"
+          class="group flex flex-col items-stretch gap-[12px] rounded-ui-md px-[8px] pb-[10px] pt-[8px] text-left transition-colors duration-ui-fast hover:bg-ui-neutral-50 focus-visible:shadow-focus focus-visible:outline-none motion-reduce:transition-none max-sm:flex-row max-sm:items-center max-sm:p-[8px]"
+          (click)="selectType(option.type)"
+          [attr.data-testid]="'create-artifact-type-' + option.type">
+          <span class="flex justify-start px-[2px]" aria-hidden="true">
+            <!-- Duotone, secondary layer at the default 40%: accent-700, lighter on hover and focus. -->
+            <i
+              class="text-[26px] leading-none text-ui-accent-700 transition-colors duration-ui-fast group-hover:text-ui-accent-500 group-focus-visible:text-ui-accent-500 motion-reduce:transition-none"
+              [class]="option.featuredIcon"></i>
+          </span>
+          <span class="flex min-w-0 flex-col px-[2px] max-sm:flex-1">
+            <span class="text-[14px] font-medium leading-[20px] text-ui-neutral-900">{{ option.label }}</span>
+            <span class="text-[12px] leading-[16px] text-ui-neutral-500">{{ option.description }}</span>
+          </span>
+        </button>
+      }
     </div>
-    <div class="flex flex-col">
-      <h2 [id]="headingId" class="text-lg font-semibold text-gray-900">{{ createLabel }}</h2>
-      <p class="text-xs text-gray-500">{{ artifact.description }}</p>
-    </div>
-  </div>
 
-  <!-- Target picker: lazy direct-grant tree by default, type-ahead search on ≥2 chars (LFXV2-2838) -->
-  <fieldset class="flex flex-col gap-1 border-0 m-0 p-0">
-    <legend class="text-sm text-gray-900 p-0">
-      {{ targetLabel }}
-      <span class="text-red-500">*</span>
-    </legend>
+    <div role="separator" aria-label="or" class="flex items-center gap-[12px] text-[12px] font-medium leading-[16px] text-ui-neutral-500">
+      <span class="h-px flex-1 bg-ui-neutral-200"></span>
+      OR
+      <span class="h-px flex-1 bg-ui-neutral-200"></span>
+    </div>
+
+    <div role="radiogroup" aria-label="More to create" class="-mx-[10px] flex flex-col gap-[2px]" data-testid="create-artifact-others">
+      @for (option of otherArtifacts; track option.type) {
+        <button
+          type="button"
+          role="radio"
+          [attr.aria-checked]="false"
+          class="flex w-full items-center gap-[12px] rounded-ui-sm px-[10px] py-[8px] text-left transition-colors duration-ui-fast hover:bg-ui-neutral-50 focus-visible:shadow-focus focus-visible:outline-none motion-reduce:transition-none"
+          (click)="selectType(option.type)"
+          [attr.data-testid]="'create-artifact-type-' + option.type">
+          <!-- The empty-state icon tile at 36px. -->
+          <span
+            class="grid size-[36px] shrink-0 place-items-center rounded-ui-sm bg-ui-background-100 text-[15px] text-ui-neutral-900 shadow-small"
+            aria-hidden="true">
+            <i class="ui-icon" [class]="option.icon"></i>
+          </span>
+          <span class="flex min-w-0 flex-1 flex-col">
+            <span class="text-[14px] font-medium leading-[20px] text-ui-neutral-900">{{ option.label }}</span>
+            <span class="text-[12px] leading-[16px] text-ui-neutral-500">{{ option.description }}</span>
+          </span>
+        </button>
+      }
+    </div>
+  } @else {
+    <!-- Step 2: where. The type field can still change the type; the picker below follows it. -->
+    <!-- The uikit select has no large size: its trigger grows to the design's 48px for the two-line value. -->
+    <lfx-ui-select
+      ariaLabel="What to create"
+      class="[&_[role=combobox]]:!h-auto [&_[role=combobox]]:min-h-[48px]"
+      [value]="chosen.type"
+      (valueChange)="selectType($event)"
+      data-testid="create-artifact-type-field">
+      <ng-template lfxUiSelectValue>
+        <span class="flex min-w-0 items-center gap-[16px] py-[6px]">
+          <i class="ui-icon w-[16px] shrink-0 text-center text-[16px] text-ui-neutral-900" [class]="chosen.icon" aria-hidden="true"></i>
+          <span class="flex min-w-0 flex-col text-left">
+            <span class="truncate text-[14px] font-medium leading-[20px] text-ui-neutral-900">{{ chosen.label }}</span>
+            <span class="truncate text-[12px] leading-[16px] text-ui-neutral-500">{{ chosen.description }}</span>
+          </span>
+        </span>
+      </ng-template>
+      @for (option of artifacts; track option.type) {
+        <lfx-ui-option [value]="option.type" [label]="option.label" [attr.data-testid]="'create-artifact-type-option-' + option.type">
+          <span class="flex min-w-0 items-center gap-[16px] py-[4px]">
+            <i class="ui-icon w-[16px] shrink-0 text-center text-[16px] text-ui-neutral-900" [class]="option.icon" aria-hidden="true"></i>
+            <span class="flex min-w-0 flex-col">
+              <span class="text-[14px] leading-[20px]">{{ option.label }}</span>
+              <span class="text-[12px] leading-[16px] text-ui-neutral-500">{{ option.description }}</span>
+            </span>
+          </span>
+        </lfx-ui-option>
+      }
+    </lfx-ui-select>
+
+    <!-- Lazy direct-grant tree by default, type-ahead search on ≥2 chars (LFXV2-2838). -->
     <lfx-create-target-picker
-      [artifactType]="artifact.type"
+      class="flex min-h-0 flex-col"
+      [artifactType]="chosen.type"
       [selectedTarget]="selectedTarget()"
       (targetSelected)="onTargetSelected($event)"
       (selectionCleared)="onSelectionCleared()"
       data-testid="create-artifact-target-picker" />
-  </fieldset>
-
-  <!-- Actions -->
-  <div class="flex justify-end gap-3" data-testid="create-artifact-modal-actions">
-    <lfx-button label="Cancel" severity="secondary" [text]="true" size="small" type="button" (onClick)="cancel()" data-testid="create-artifact-cancel-button" />
-    <lfx-button
-      [label]="createLabel"
-      [disabled]="!canContinue()"
-      size="small"
-      type="button"
-      (onClick)="onContinue()"
-      data-testid="create-artifact-continue-button" />
-  </div>
-</div>
+  }
+  <!-- Its own block: content projects into the footer slot only as the single root of a control-flow block. -->
+  @if (chosen) {
+    <ng-container modalActions>
+      <lfx-ui-button variant="secondary" (click)="cancel()" data-testid="create-artifact-cancel-button">Cancel</lfx-ui-button>
+      <lfx-ui-button [disabled]="!canContinue()" (click)="onContinue()" data-testid="create-artifact-continue-button">{{ createLabel() }}</lfx-ui-button>
+    </ng-container>
+  }
+</lfx-ui-modal>

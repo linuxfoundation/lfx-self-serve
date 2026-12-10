@@ -55,10 +55,9 @@
                 type="button"
                 class="lfxn__icon-btn lfxn__icon-btn--accent"
                 data-flip="create"
-                (click)="toggleCreateMenu($event)"
+                (click)="openCreateDialog()"
                 aria-label="Create new artifact"
-                aria-haspopup="menu"
-                [attr.aria-expanded]="createMenuOpen()"
+                aria-haspopup="dialog"
                 lfxNavTooltip="Create"
                 [lfxNavTooltipPlacement]="headTooltipPlacement()"
                 [attr.data-testid]="mobile() ? 'create-rail-button-mobile' : 'create-rail-button'">
@@ -566,37 +565,6 @@
         </span>
         <i class="fa-light fa-arrow-up-right-from-square lfxn-brand-menu__ext" aria-hidden="true"></i>
       </a>
-    </div>
-  </ng-template>
-</p-popover>
-
-<!-- Create menu — pick an artifact type, then a dialog resolves the project/foundation. -->
-<p-popover
-  #createMenu
-  appendTo="body"
-  styleClass="w-72 lfxn-menu-popover lfx-create-popover"
-  (onShow)="createMenuOpen.set(true)"
-  (onHide)="createMenuOpen.set(false)">
-  <ng-template #content>
-    @let creatables = creatableArtifacts();
-    <div class="py-1" [attr.data-testid]="mobile() ? 'create-menu-mobile' : 'create-menu'">
-      @for (artifact of creatables; track artifact.type; let i = $index) {
-        <!-- Thin separator wherever the semantic group changes (Engage | Decide | Organize) -->
-        @if (i > 0 && artifact.group !== creatables[i - 1].group) {
-          <div role="separator" class="my-1 border-t border-gray-100"></div>
-        }
-        <button
-          type="button"
-          (click)="openCreateDialog(artifact)"
-          [attr.data-testid]="(mobile() ? 'create-menu-mobile-option-' : 'create-menu-option-') + artifact.type"
-          class="group flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-gray-50 transition-colors">
-          <i [class]="artifact.icon + ' fa-fw text-base text-gray-400 mt-0.5'"></i>
-          <span class="flex flex-col min-w-0">
-            <span class="text-sm font-medium text-gray-900">{{ artifact.label }}</span>
-            <span class="text-xs text-gray-500">{{ artifact.description }}</span>
-          </span>
-        </button>
-      }
     </div>
   </ng-template>
 </p-popover>

@@ -1,37 +1,38 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, signal, Signal, WritableSignal } from '@angular/core';
+import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
+import { ChangeDetectionStrategy, Component, computed, inject, signal, Signal, WritableSignal } from '@angular/core';
 import { Router } from '@angular/router';
-import { ButtonComponent } from '@components/button/button.component';
 import { CreateTargetPickerComponent } from '@components/create-target-picker/create-target-picker.component';
-import { COMMITTEE_WRITE_ARTIFACT_TYPES, CREATABLE_ARTIFACTS, GROUPS_REDESIGN_FLAG } from '@lfx-one/shared/constants';
-import { CreatableArtifactConfig, CreatableArtifactType, CreatePickerNode, ProjectContext } from '@lfx-one/shared/interfaces';
+import { CREATABLE_ARTIFACTS, GROUPS_REDESIGN_FLAG } from '@lfx-one/shared/constants';
+import { CreatableArtifactConfig, CreatableArtifactType, CreateArtifactDialogData, CreatePickerNode, ProjectContext } from '@lfx-one/shared/interfaces';
 import { GroupComposerService } from '@app/modules/committees/group-composer/group-composer.service';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { LensService } from '@services/lens.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiModalComponent } from '@shared/uikit/modal/modal.component';
+import { UiOptionComponent } from '@shared/uikit/select/option.component';
+import { UiSelectComponent } from '@shared/uikit/select/select.component';
+import { UiSelectValueDirective } from '@shared/uikit/select/select-value.directive';
 
 /**
- * Create-flow target picker dialog (LFXV2-2838 rebuild). Resolves the create target explicitly
- * from the picker's selection — a pre-authorized project or committee row (direct-grant tree or
- * batch-access-checked search result) — rather than curating a writer-scoped project list and
- * gating navigation on whether the current persona happens to hold a matching lens. There is no
- * "you don't have access" dead end here: every row the picker renders already passed an access
- * check, so a selection is always safe to act on.
+ * The Create dialog: choose what to create, then where, then continue into that type's own create flow.
+ * @description Step 1 offers the types: Meeting, Vote and Survey as cards, the others in a list below. Picking one moves to step 2, where
+ * a type field can still change it and the target picker resolves the project or group. Every row the picker renders already passed an
+ * access check, so a pick is always safe to act on. Opened with a type (a page's own Create CTA), the dialog starts on step 2.
  */
 @Component({
   selector: 'lfx-create-artifact-dialog',
-  imports: [CreateTargetPickerComponent, ButtonComponent],
+  imports: [CreateTargetPickerComponent, UiButtonComponent, UiModalComponent, UiOptionComponent, UiSelectComponent, UiSelectValueDirective],
   templateUrl: './create-artifact-dialog.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CreateArtifactDialogComponent {
-  public static readonly headingId = 'create-artifact-heading';
-
-  private readonly dialogRef = inject(DynamicDialogRef);
-  private readonly config = inject(DynamicDialogConfig);
+  private readonly dialogRef = inject<DialogRef<boolean>>(DialogRef);
+  private readonly data = inject<CreateArtifactDialogData | null>(DIALOG_DATA, { optional: true });
   private readonly router = inject(Router);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly lensService = inject(LensService);
@@ -39,38 +40,41 @@ export class CreateArtifactDialogComponent {
   private readonly groupComposer = inject(GroupComposerService);
   private readonly groupsRedesign = inject(FeatureFlagService).getBooleanFlag(GROUPS_REDESIGN_FLAG, false);
 
-  // The artifact type is chosen in the rail popover and handed to the dialog as data;
-  // this dialog only resolves the project/committee target for that fixed type.
-  protected readonly artifact: CreatableArtifactConfig = this.resolveArtifact();
+  protected readonly artifacts = CREATABLE_ARTIFACTS;
+  protected readonly featuredArtifacts = CREATABLE_ARTIFACTS.filter((artifact) => artifact.featuredIcon);
+  protected readonly otherArtifacts = CREATABLE_ARTIFACTS.filter((artifact) => !artifact.featuredIcon);
 
-  protected readonly headingId = CreateArtifactDialogComponent.headingId;
+  /** The chosen type; null while the dialog is on step 1. */
+  public readonly artifact: WritableSignal<CreatableArtifactConfig | null> = signal(this.findArtifact(this.data?.type));
+  // "Create meeting", "Create mailing list".
+  protected readonly createLabel: Signal<string> = computed(() => `Create ${this.artifact()?.label.toLowerCase() ?? ''}`);
 
-  // Header + primary CTA copy, e.g. "Create Meeting".
-  protected readonly createLabel = `Create ${this.artifact.label}`;
+  public readonly selectedTarget: WritableSignal<CreatePickerNode | null> = signal<CreatePickerNode | null>(null);
+  protected readonly canContinue: Signal<boolean> = computed(() => this.artifact() !== null && this.selectedTarget() !== null);
 
-  // Only meeting/survey/vote allow a committee-scoped writer to create against them — the picker
-  // label shouldn't promise "Group" as an option for types that can't actually target one.
-  protected readonly targetLabel = COMMITTEE_WRITE_ARTIFACT_TYPES.includes(this.artifact.type)
-    ? 'Select Foundation/Project/Group'
-    : 'Select Foundation/Project';
-
-  protected readonly selectedTarget: WritableSignal<CreatePickerNode | null> = signal<CreatePickerNode | null>(null);
-  protected readonly canContinue: Signal<boolean> = computed(() => this.selectedTarget() !== null);
+  /** Picks the type, from a step-1 choice or the step-2 type field. A pick made for another type is dropped: its row may not offer the new one. */
+  public selectType(type: string | null): void {
+    const artifact = this.findArtifact(type);
+    if (!artifact || artifact.type === this.artifact()?.type) return;
+    this.artifact.set(artifact);
+    this.selectedTarget.set(null);
+  }
 
   public onTargetSelected(node: CreatePickerNode): void {
     this.selectedTarget.set(node);
   }
 
   // The picker's active result set just changed out from under the current pick (new search term,
-  // or a switch between tree/search view) — clear it so Continue can't fire on a row that's no
+  // or a switch between tree/search view) — clear it so Create can't fire on a row that's no
   // longer visible or selectable.
   public onSelectionCleared(): void {
     this.selectedTarget.set(null);
   }
 
   public onContinue(): void {
+    const artifact = this.artifact();
     const target = this.selectedTarget();
-    if (!target) {
+    if (!artifact || !target) {
       return;
     }
 
@@ -80,7 +84,7 @@ export class CreateArtifactDialogComponent {
         : { uid: target.projectUid, name: target.projectName, slug: target.projectSlug };
 
     // The group composer keeps its target to itself, so cancelling leaves the page's selection as it was.
-    if (this.artifact.type === 'group' && this.groupsRedesign()) {
+    if (artifact.type === 'group' && this.groupsRedesign()) {
       this.groupComposer.open(context);
       this.dialogRef.close(true);
       return;
@@ -100,12 +104,12 @@ export class CreateArtifactDialogComponent {
     this.setContext(target.isFoundation, context);
 
     // Meetings open their composer in place; every other type navigates to its `createRoute`.
-    if (this.artifact.type === 'meeting') {
+    if (artifact.type === 'meeting') {
       this.openMeetingComposer(target, context);
     } else if (target.kind === 'project') {
-      this.router.navigate([this.artifact.createRoute], { queryParams: { project: target.slug } });
+      this.router.navigate([artifact.createRoute], { queryParams: { project: target.slug } });
     } else {
-      this.router.navigate([this.artifact.createRoute], { queryParams: { project: target.projectSlug, committee_uid: target.uid } });
+      this.router.navigate([artifact.createRoute], { queryParams: { project: target.projectSlug, committee_uid: target.uid } });
     }
 
     this.dialogRef.close(true);
@@ -142,16 +146,7 @@ export class CreateArtifactDialogComponent {
     }
   }
 
-  private resolveArtifact(): CreatableArtifactConfig {
-    const type = this.config.data?.type as CreatableArtifactType | undefined;
-    const artifact = CREATABLE_ARTIFACTS.find((candidate) => candidate.type === type);
-    if (!artifact) {
-      // Only reachable if a caller opens the dialog with a bad type — a programming error. The
-      // template needs a config, so fall back to the first, but say so loudly rather than let the
-      // user quietly land on a create flow they never asked for.
-      console.error('CreateArtifactDialogComponent opened without a valid artifact type.', { type });
-      return CREATABLE_ARTIFACTS[0];
-    }
-    return artifact;
+  private findArtifact(type: CreatableArtifactType | string | null | undefined): CreatableArtifactConfig | null {
+    return CREATABLE_ARTIFACTS.find((candidate) => candidate.type === type) ?? null;
   }
 }

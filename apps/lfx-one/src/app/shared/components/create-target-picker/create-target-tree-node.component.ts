@@ -1,9 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, DestroyRef, inject, input, output, signal, Signal, WritableSignal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, output, signal, Signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CreatableArtifactType, CreatePickerNode } from '@lfx-one/shared/interfaces';
+import { createPickerNodeIcon, sortCreatePickerResult } from '@lfx-one/shared/utils';
 import { CreateTargetPickerService } from '@services/create-target-picker.service';
 import { Subscription } from 'rxjs';
 
@@ -17,6 +18,9 @@ import { Subscription } from 'rxjs';
   selector: 'lfx-create-target-tree-node',
   imports: [CreateTargetTreeNodeComponent],
   templateUrl: './create-target-tree-node.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  // The row's wrapper is the tree item, so the host itself stays out of the accessibility tree.
+  host: { role: 'none' },
 })
 export class CreateTargetTreeNodeComponent {
   private readonly pickerService = inject(CreateTargetPickerService);
@@ -45,7 +49,11 @@ export class CreateTargetTreeNodeComponent {
   protected readonly key: Signal<string> = computed(() => `${this.node().kind}:${this.node().uid}`);
   protected readonly isSelected: Signal<boolean> = computed(() => this.selectedKey() === this.key());
   protected readonly label: Signal<string> = computed(() => this.node().name);
-  protected readonly icon: Signal<string> = computed(() => (this.node().kind === 'project' ? 'fa-light fa-diagram-project' : 'fa-light fa-people-group'));
+  protected readonly icon: Signal<string> = computed(() => createPickerNodeIcon(this.node()));
+  /** The chevron shows until a load proves the row a leaf: children load only on expand, so whether there are any is unknown before. */
+  protected readonly hasToggle: Signal<boolean> = computed(() => !this.childrenLoaded() || this.loadFailed() || this.children().length > 0);
+  // Exact px: 8px plus 20px a level.
+  protected readonly indent: Signal<number> = computed(() => 8 + this.depth() * 20);
 
   protected toggleExpand(event: Event): void {
     event.stopPropagation();
@@ -79,7 +87,8 @@ export class CreateTargetTreeNodeComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (result) => {
-          this.children.set([...result.projects, ...result.committees]);
+          const sorted = sortCreatePickerResult(result);
+          this.children.set([...sorted.projects, ...sorted.committees]);
           this.loadingChildren.set(false);
           this.childrenLoaded.set(true);
         },
