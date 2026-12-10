@@ -3,13 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  GOOGLE_DEMAND_GEN_HEADLINE_JOBS,
-  GOOGLE_SEARCH_DESCRIPTION_REASONS,
-  GOOGLE_SEARCH_HEADLINE_JOBS,
-  googleDemandGenEventCopyJobsPrompt,
-  googleSearchEventCopyJobsPrompt,
-} from './campaign-google-copy-jobs.utils';
+import { GOOGLE_DEMAND_GEN_HEADLINE_JOBS, GOOGLE_SEARCH_DESCRIPTION_REASONS, GOOGLE_SEARCH_HEADLINE_JOBS } from '../constants/campaign.constants';
+import { googleDemandGenEventCopyJobsPrompt, googleSearchEventCopyJobsPrompt } from './campaign-google-copy-jobs.utils';
 
 /** The fewest and most headlines a job list asks for, from counts such as "1" and "1-2". */
 function headlineRange(): [number, number] {
@@ -38,7 +33,8 @@ describe('google event copy jobs (#7002)', () => {
   it('names every Search headline job with its count, and the event in one headline only', () => {
     const prompt = googleSearchEventCopyJobsPrompt();
     GOOGLE_SEARCH_HEADLINE_JOBS.forEach(({ job, count }) => expect(prompt).toContain(`${count} ${job}`));
-    expect(prompt).toMatch(/the only headline that names the event/);
+    expect(prompt).toMatch(/the only headlines that name the event/);
+    expect(prompt).toContain('Apart from the event name, no two headlines share');
   });
 
   it('gives Demand Gen one job per headline from the shared list, with the event named once', () => {
