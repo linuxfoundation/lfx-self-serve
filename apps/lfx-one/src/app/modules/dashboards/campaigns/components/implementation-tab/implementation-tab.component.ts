@@ -289,6 +289,7 @@ import type {
   CampaignBiddingPlatform,
   CampaignBriefOutput,
   CampaignBriefPersistenceState,
+  CampaignBriefBudgetSplit,
   CampaignBudgetOverview,
   CampaignBudgetOverviewChannel,
   CampaignCapabilityReadState,
@@ -753,6 +754,9 @@ import {
   googleCreateCapabilityBlock,
   redditCreateCapabilityBlock,
   redditBriefBudgetSeed,
+  redditBudgetPerDayLine,
+  campaignBriefBudgetSeedNote,
+  campaignBriefBudgetSplit,
   googleEventConversionActionSeed,
   googleEventConversionSeedPendingFromDraft,
   googleSlotGroupsNotShown,
@@ -2700,6 +2704,12 @@ export class ImplementationTabComponent implements OnInit {
     const { budgetType } = redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities());
     return redditBudgetFloorWarning(this.redditBudgetUsd(), budgetType, start, end, Date.now());
   });
+  /** The line under the Reddit budget (#6993): what it comes to a day, or in total, over the flight as campaign-service sends it. */
+  protected readonly redditBudgetPerDayLine = computed<string | null>(() => {
+    const { start, end } = this.googleBudgetInputs();
+    const { budgetType } = redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities());
+    return redditBudgetPerDayLine(this.redditBudgetUsd(), budgetType, start, end, Date.now());
+  });
   /** The Reddit subreddits and countries to exclude (#6108 row 3), kept whatever the capability says; only the request is gated. */
   protected readonly redditTargetingExclusions = signal<RedditTargetingExclusionsDraft>(redditBriefReset().targetingExclusions);
   /** The Reddit regions, cities and DMAs to target (#6108 row 7), kept whatever the capability says; only the request is gated. */
@@ -3264,6 +3274,32 @@ export class ImplementationTabComponent implements OnInit {
    * null whenever the Google daily budget was not seeded from it, so a brief without Google would show no total.
    */
   protected readonly briefTotalBudget = signal<number | null>(null);
+  /**
+   * The brief's total split across the selected platforms (#6993) and the amount each budget was seeded with, so the note
+   * under a budget shows only while it still holds its seed. Null when the brief has no total; set by every brief seed.
+   */
+  private readonly briefBudgetSeed = signal<{
+    split: CampaignBriefBudgetSplit;
+    google: number | null;
+    linkedIn?: number;
+    meta?: number;
+    reddit?: number;
+  } | null>(null);
+  /** Where each budget's seeded figure came from (#6993), while the budget still holds it; an operator's figure or a restored draft's hides it. */
+  protected readonly googleBudgetSeedNote = computed(() => {
+    void this.campaignFormRevision();
+    const seed = this.briefBudgetSeed();
+    return campaignBriefBudgetSeedNote(seed?.split ?? null, seed?.google, this.campaignForm.controls.budgetUsd.value);
+  });
+  protected readonly linkedInBudgetSeedNote = computed(() =>
+    campaignBriefBudgetSeedNote(this.briefBudgetSeed()?.split ?? null, this.briefBudgetSeed()?.linkedIn, this.linkedInBudgetUsd())
+  );
+  protected readonly metaBudgetSeedNote = computed(() =>
+    campaignBriefBudgetSeedNote(this.briefBudgetSeed()?.split ?? null, this.briefBudgetSeed()?.meta, this.metaBudgetUsd())
+  );
+  protected readonly redditBudgetSeedNote = computed(() =>
+    campaignBriefBudgetSeedNote(this.briefBudgetSeed()?.split ?? null, this.briefBudgetSeed()?.reddit, this.redditBudgetUsd())
+  );
   protected readonly googleMaxCallouts = GOOGLE_ADS_MAX_CALLOUTS;
   protected readonly googleMaxCalloutRunes = GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES;
   /**
@@ -12096,15 +12132,20 @@ export class ImplementationTabComponent implements OnInit {
     // control every selected platform's create reads, so shortening it for Google would cut a Meta or
     // LinkedIn flight short too. Beside other platforms the end date is kept and Google seeds the floor,
     // and `googleBudgetOverPlan` says that spends more than the brief plans.
+    //
+    // Google's part of the total is its share of the split (#6993): the total divided evenly across the selected Google, LinkedIn,
+    // Meta and Reddit, so Google alone still takes all of it.
     const briefTotal = brief.totalBudget ?? null;
     const seededPlatforms = brief.selectedPlatforms?.length ? this.selectablePlatforms(brief.selectedPlatforms) : this.selectedPlatforms();
+    const budgetSplit = campaignBriefBudgetSplit(briefTotal, seededPlatforms);
+    const googleShare = budgetSplit?.shares['google-ads'] ?? null;
     const { endDate, dailyBudget: seededDailyBudget } = googleSeededFlight(
-      briefTotal,
+      googleShare,
       this.todayDate,
       defaultCampaignEndDate(details.dates, this.todayDate, this.defaultEndDate),
       seededPlatforms.length === 1 && seededPlatforms[0] === 'google-ads'
     );
-    this.googleBriefTotalBudget.set(seededDailyBudget === null ? null : briefTotal);
+    this.googleBriefTotalBudget.set(seededDailyBudget === null ? null : googleShare);
     this.briefTotalBudget.set(briefTotal);
     this.campaignForm.patchValue({
       eventName: details.name,
@@ -12119,17 +12160,16 @@ export class ImplementationTabComponent implements OnInit {
       twitterBudget: '',
       twitterTweetText: '',
     });
-    // Reddit's lifetime budget from the brief (#6877): its total when Reddit is the only platform, never below $5 a day.
+    // Reddit's lifetime budget from the brief (#6877, #6993): its share of the total, else the default raised to $5 a day.
     // After the reset above and before `applyDraft`, so a saved draft's own budget still wins.
-    this.redditBudgetUsd.set(
-      redditBriefBudgetSeed({
-        briefTotal,
-        redditOnly: seededPlatforms.length === 1 && seededPlatforms[0] === 'reddit-ads',
-        startDate: this.todayDate,
-        endDate,
-        nowMs: Date.now(),
-      })
-    );
+    const redditShare = budgetSplit?.shares['reddit-ads'] ?? null;
+    this.redditBudgetUsd.set(redditBriefBudgetSeed({ share: redditShare, startDate: this.todayDate, endDate, nowMs: Date.now() }));
+    // Meta's share as a lifetime budget (#6993); with none, the reset's default stands.
+    const metaShare = budgetSplit?.shares['meta-ads'];
+    if (metaShare !== undefined) {
+      this.metaBudgetUsd.set(metaShare);
+      this.metaLifetimeBudget.set(true);
+    }
 
     if (brief.selectedPlatforms?.length) {
       // A brief saved BEFORE a platform was disabled still names it, and the Plan picker cannot
@@ -12228,12 +12268,26 @@ export class ImplementationTabComponent implements OnInit {
       this.campaignForm.controls.linkedInGeoTargets.setValue(correctLinkedInGeoTargets(linkedInSeed.geoTargets));
       this.campaignForm.controls.linkedInTargetingProfile.setValue(linkedInSeed.targetingProfile);
       this.resetLinkedInTargeting();
-      // The strategy's lifetime budget, only when it is a finite number (`linkedInBriefSeed`).
-      if (linkedInSeed.lifetimeBudgetUsd !== undefined) {
-        this.linkedInBudgetUsd.set(linkedInSeed.lifetimeBudgetUsd);
-        this.linkedInLifetimeBudget.set(true);
-      }
     }
+    // LinkedIn's lifetime budget (#6993): its share of the brief's total, else the strategy's own number when it is a finite
+    // one (`linkedInBriefSeed`), else the reset's default. Not raised to LinkedIn's minimum: a share under it shows the
+    // floor refusal under the budget. After the reset above and before `applyDraft`, so a saved draft's own budget still wins.
+    const linkedInBudget = budgetSplit?.shares['linkedin-ads'] ?? linkedInSeed?.lifetimeBudgetUsd;
+    if (linkedInBudget !== undefined) {
+      this.linkedInBudgetUsd.set(linkedInBudget);
+      this.linkedInLifetimeBudget.set(true);
+    }
+    this.briefBudgetSeed.set(
+      budgetSplit === null
+        ? null
+        : {
+            split: budgetSplit,
+            google: seededDailyBudget,
+            linkedIn: budgetSplit.shares['linkedin-ads'],
+            meta: budgetSplit.shares['meta-ads'],
+            reddit: redditShare === null ? undefined : this.redditBudgetUsd(),
+          }
+    );
 
     // The typed Reddit copy over the legacy `reddit_promoted` block (`redditBriefSeed`).
     const redditSeed = redditBriefSeed(brief);

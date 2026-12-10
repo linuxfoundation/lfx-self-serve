@@ -53,7 +53,6 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
   const brief = (): CampaignBriefOutput =>
     ({
       eventDetails: { name: 'KubeCon EU 2026', slug: EVENT_SLUG, countryCode: 'US', registrationUrl: 'https://example.com/kubecon' },
-      totalBudget: 500,
       selectedPlatforms: ['linkedin-ads', 'reddit-ads', 'meta-ads'],
       structuredCopy: { google_search: { headlines: ['Attend KubeCon'], descriptions: ['Join us in September'] } },
       linkedInCopy: {

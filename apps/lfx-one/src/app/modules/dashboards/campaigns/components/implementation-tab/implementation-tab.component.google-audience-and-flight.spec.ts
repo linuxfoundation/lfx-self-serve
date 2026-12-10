@@ -627,7 +627,7 @@ describe('ImplementationTabComponent Google flight, result link and coverage gro
   // PR #5389 review: the end date is one control every platform's create reads, so the Google floor may
   // move it only when Google is the brief's only platform.
   it.each([
-    ['a Meta-only brief', ['meta-ads']],
+    // A brief without Google gives Google no share of the total (#6993), so only a brief with Google and another platform seeds its floor.
     ['a Google and Meta brief', ['google-ads', 'meta-ads']],
   ])('keeps the event end date for %s, seeding the Google floor instead of shortening', STATE_ONLY, (_label, platforms) => {
     seed('March 15-17, 2099', 1000, platforms);

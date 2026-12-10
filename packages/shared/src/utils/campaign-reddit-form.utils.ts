@@ -96,17 +96,38 @@ function redditLifetimeFlightDays(startDate: string, endDate: string, nowMs: num
 }
 
 /**
- * The lifetime budget a brief opens the Reddit section with (#6877). The brief's total when Reddit is its only platform,
- * as Google seeds it (`googleSeededFlight`). Beside other platforms the brief does not say Reddit's share, so the default
- * stays, and the budget across channels shows the total. Either way it is raised to Reddit's $5 a day over the flight in
- * whole dollars, so a fresh brief never opens refused, and capped at the most Reddit accepts.
+ * The lifetime budget a brief opens the Reddit section with (#6877, #6993). Reddit's share of the brief's total
+ * (`campaignBriefBudgetSplit`) when the brief names one, capped at the most Reddit accepts and not raised to the floor:
+ * a share under $5 a day over the flight shows `redditBudgetFloorWarning` and holds Create, so the operator sees the
+ * plan does not fund Reddit. With no total, the $500 default, raised to $5 a day over the flight in whole dollars so
+ * a fresh brief never opens refused.
  */
 export function redditBriefBudgetSeed(input: RedditBriefBudgetSeedInput): number {
-  const total = input.briefTotal;
-  const base = input.redditOnly && typeof total === 'number' && Number.isFinite(total) && total >= 1 ? total : DEFAULT_REDDIT_BUDGET_USD;
+  if (input.share !== null) return Math.min(input.share, REDDIT_MAX_BUDGET_USD);
   const days = redditLifetimeFlightDays(input.startDate, input.endDate, input.nowMs);
   const floor = days === null ? 0 : Math.ceil(REDDIT_MIN_DAILY_SPEND_USD * days - 1e-6);
-  return Math.min(Math.max(base, floor), REDDIT_MAX_BUDGET_USD);
+  return Math.min(Math.max(DEFAULT_REDDIT_BUDGET_USD, floor), REDDIT_MAX_BUDGET_USD);
+}
+
+/**
+ * The line under the Reddit budget (#6993), counted over the flight as campaign-service sends it
+ * (`redditLifetimeFlightDays`): "About $3.33 a day over 30 days." for a lifetime budget, "$10 a day over 30 days, about
+ * $300 in total." for a daily one. `null` for a budget that is not a positive number or a flight that cannot be counted.
+ */
+export function redditBudgetPerDayLine(budgetUsd: number, budgetType: RedditBudgetType, startDate: string, endDate: string, nowMs: number): string | null {
+  if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) return null;
+  const days = redditLifetimeFlightDays(startDate, endDate, nowMs);
+  if (days === null) return null;
+  const [count, unit] = flightLengthLabel(days).split('-');
+  const over = `over ${count} ${unit}${count === '1' ? '' : 's'}`;
+  if (budgetType === 'daily') return `$${usd(budgetUsd)} a day ${over}, about $${usd(Math.round(budgetUsd * days * 100) / 100)} in total.`;
+  return `About $${usd(Math.round((budgetUsd / days) * 100) / 100)} a day ${over}.`;
+}
+
+/** Whole dollars without cents, otherwise two decimals, with thousands separators. */
+function usd(amount: number): string {
+  const cents = Number.isInteger(amount) ? 0 : 2;
+  return amount.toLocaleString('en-US', { minimumFractionDigits: cents, maximumFractionDigits: cents });
 }
 
 /**
@@ -156,7 +177,8 @@ export function redditCallToActionIsUnavailable(callToAction: string): boolean {
 export function redditCreateRefusal(input: RedditCreateRefusalInput): string | null {
   if (!redditBudgetIsUsable(input.budgetUsd)) return 'Reddit Ads: set a budget Reddit accepts.';
   // Below $5 a day over the flight: campaign-service refuses it (cs#703) after the job is queued, so it is held here (#6877).
-  if (input.budgetFloorWarning !== null) return "Reddit Ads: raise the budget to Reddit's $5 a day minimum.";
+  // The warning names the amount the flight needs, so the reason does too (#6993).
+  if (input.budgetFloorWarning !== null) return `Reddit Ads: ${input.budgetFloorWarning}`;
   // No usable geo at all: the request would carry [''], which Reddit cannot target and the preview does not show.
   if (input.geoTargetCount === 0) return 'Reddit Ads: add a location, or a country code.';
   // Video Views with no usable goal: both creators refuse it before anything is created, which would arrive as a dead job.

@@ -285,6 +285,47 @@ describe('ImplementationTabComponent linkedin round-trip across a tab switch', (
         .map((g) => g.urn)
     ).toEqual([US_GEO.urn]);
   });
+
+  // The split is table rows in `campaign-social-budget.utils.spec.ts` (`campaignBriefBudgetSplit`); this pins the wiring:
+  // beside Google, LinkedIn opens on half the brief's total (an even split) over the strategy's number, with the note saying so, the
+  // budget across channels adds up to the total, and a saved draft's own budget wins and drops the note (#6993).
+  it("seeds LinkedIn and Google with their shares of the brief's total, and keeps a saved budget", STATE_ONLY, async () => {
+    const withTotal = {
+      ...brief(),
+      totalBudget: 20000,
+      linkedInCopy: { ...brief().linkedInCopy, strategy: { budgetRecommendation: { dailyBudgetUsd: 250, lifetimeBudgetUsd: 7300, rationale: 'AI' } } },
+    } as unknown as CampaignBriefOutput;
+    interface Budget {
+      linkedInBudgetUsd(): number;
+      linkedInLifetimeBudget(): boolean;
+      linkedInBudgetSeedNote(): string | null;
+      googleBudgetSeedNote(): string | null;
+      budgetOverview(): { remaining: number | null } | null;
+    }
+    let saved: CampaignImplementationDraft | null = null;
+    const open = async (draft: CampaignImplementationDraft | null): Promise<Budget> => {
+      const f = TestBed.createComponent(tabComponentUnderTest());
+      f.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (saved = d));
+      if (draft) f.componentRef.setInput('draft', draft);
+      f.componentRef.setInput('briefData', withTotal);
+      f.detectChanges();
+      await f.whenStable();
+      return f.componentInstance as unknown as Budget;
+    };
+
+    const seeded = await open(null);
+    const note = 'Seeded from the brief total ($20,000), split evenly across Google Ads and LinkedIn.';
+    expect([seeded.linkedInBudgetUsd(), seeded.linkedInLifetimeBudget(), seeded.linkedInBudgetSeedNote(), seeded.googleBudgetSeedNote()]).toEqual([
+      10000,
+      true,
+      note,
+      note,
+    ]);
+    expect(Math.abs(seeded.budgetOverview()?.remaining ?? Number.NaN)).toBeLessThan(1);
+
+    const restored = await open({ ...(saved as unknown as CampaignImplementationDraft), linkedInBudgetUsd: 1500 });
+    expect([restored.linkedInBudgetUsd(), restored.linkedInBudgetSeedNote()]).toEqual([1500, null]);
+  });
 });
 
 /**
