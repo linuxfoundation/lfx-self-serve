@@ -84,7 +84,7 @@ export class ImpersonationDialogComponent {
   // The field takes typed text as its value only while the list has nobody to pick, so Enter on a listed person picks the person.
   protected readonly offerTyped: Signal<boolean> = computed(() => !this.searching() && this.rows().length === 0);
 
-  /** The combobox value: a listed person's username, or the exact text typed when the list had nobody. */
+  /** The combobox value: a listed person's `targetUser`, or the exact text typed when the list had nobody. */
   protected readonly value = signal<string | null>(null);
   // The person picked from the list. Kept apart from the list, which changes with every search, so the hint and the start request
   // still have them while the admin types again.
@@ -163,15 +163,20 @@ export class ImpersonationDialogComponent {
 
   protected onQueryChange(query: string): void {
     this.query.set(query);
-    // Text typed earlier and kept as the value is replaced by the new text, so Start never sends text the field no longer shows.
-    if (!this.picked() && this.value() !== null) this.value.set(null);
+    // Editing the text abandons a pick, and text typed earlier and kept as the value is replaced by the new text, so Start never
+    // sends a person or text the field no longer shows.
+    const person = this.picked();
+    if (person && query === this.labelOf(person)) return;
+    this.picked.set(null);
+    if (this.value() !== null) this.value.set(null);
     this.query$.next(query);
   }
 
   protected onValueChange(value: string | null): void {
     this.value.set(value);
-    // The list holds people only while typed text is not offered, so a value naming a listed username is a pick.
-    this.picked.set(this.suggestions().find((person) => person.username === value) ?? null);
+    // The list holds people only while typed text is not offered, so a value naming a listed person is a pick. Rows are keyed by
+    // `targetUser`, what the start request sends: a recent reached by an exact email can have no username.
+    this.picked.set(this.suggestions().find((person) => person.targetUser === value) ?? null);
     this.error.set('');
   }
 

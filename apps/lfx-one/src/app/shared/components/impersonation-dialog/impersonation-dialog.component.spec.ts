@@ -79,9 +79,9 @@ describe('ImpersonationDialogComponent', () => {
     return fixture.nativeElement as HTMLElement;
   }
 
-  // A pick from the list: the combobox reports the person's username as its value.
+  // A pick from the list: the combobox reports the person's targetUser as its value.
   function pick(entry: ImpersonationSuggestion): void {
-    dialog().onValueChange(entry.username);
+    dialog().onValueChange(entry.targetUser);
     fixture.detectChanges();
   }
 
@@ -106,6 +106,7 @@ describe('ImpersonationDialogComponent', () => {
       expect(root().querySelector('[data-testid="ui-modal-title"]')?.textContent).toContain('Impersonate User');
       expect(root().querySelector('[data-testid="impersonation-description"]')?.textContent).toContain('view the app as');
       expect(root().querySelector('[data-testid="impersonation-submit-button"]')?.textContent).toContain('Start Impersonation');
+      expect(root().querySelector('[data-testid="impersonation-submit-button"] i.fa-user-secret')).not.toBeNull();
       expect(root().querySelector('[data-testid="impersonation-cancel-button"]')).toBeNull();
     });
 
@@ -156,6 +157,31 @@ describe('ImpersonationDialogComponent', () => {
       expect(root().querySelector('[data-testid="impersonation-picked-email"]')?.textContent).toContain('jane.doe@example.com');
       dialog().submit();
       expect(startImpersonation).toHaveBeenCalledWith('jane.doe@example.com', false);
+    });
+
+    it('tells apart recents that have no username, sending the one picked', async () => {
+      recents = [
+        { targetUser: 'first@example.com', username: '', email: 'first@example.com', lastUsedAt: 2 },
+        { targetUser: 'second@example.com', username: '', email: 'second@example.com', lastUsedAt: 1 },
+      ];
+      await createDialog();
+      startImpersonation.mockReturnValue(NEVER);
+      pick(recents[1]);
+      dialog().submit();
+      expect(startImpersonation).toHaveBeenCalledWith('second@example.com', false);
+    });
+
+    it('drops a pick once the text in the field is edited away from the name', async () => {
+      const entry = person();
+      recents = [{ ...entry, lastUsedAt: 1 }];
+      await createDialog();
+      pick(entry);
+      dialog().onQueryChange('Jane Doe');
+      expect(dialog().picked()).not.toBeNull();
+      dialog().onQueryChange('bo');
+      expect(dialog().picked()).toBeNull();
+      expect(dialog().value()).toBeNull();
+      expect(dialog().canSubmit()).toBe(false);
     });
 
     it('sends typed text as entered when nobody was listed to pick', () => {

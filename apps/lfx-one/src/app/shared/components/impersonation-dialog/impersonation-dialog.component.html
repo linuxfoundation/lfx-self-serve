@@ -31,15 +31,15 @@
       (valueChange)="onValueChange($event)"
       (queryChange)="onQueryChange($event)"
       data-testid="impersonation-target-input">
-      @for (row of rows(); track row.person.username) {
-        <lfx-ui-option [value]="row.person.username" [label]="row.label" data-testid="impersonation-target-option">
+      @for (row of rows(); track row.person.targetUser) {
+        <lfx-ui-option [value]="row.person.targetUser" [label]="row.label" data-testid="impersonation-target-option">
           <span class="flex min-w-0 items-center gap-[10px] py-[8px]">
             <lfx-ui-avatar [name]="row.label" [src]="row.person.picture ?? ''" [size]="32" decorative />
             <span class="flex min-w-0 flex-col">
               <!-- The text parts touch the emphasis on purpose: a space there would show in the row. -->
               <!-- prettier-ignore -->
               <span class="truncate text-[14px] leading-[20px] text-ui-neutral-900">{{ row.labelParts.before }}@if (row.labelParts.match) {<strong class="font-medium">{{ row.labelParts.match }}</strong>}{{ row.labelParts.after }}</span>
-              <span class="truncate text-[12px] leading-[16px] text-ui-neutral-500">{{ row.person.email }}</span>
+              <span class="truncate text-[12px] leading-[16px] text-ui-neutral-500" [attr.title]="row.person.email">{{ row.person.email }}</span>
             </span>
           </span>
         </lfx-ui-option>
@@ -61,6 +61,7 @@
   <lfx-ui-button
     class="mt-[8px]"
     size="large"
+    icon="fa-light fa-user-secret"
     [fullWidth]="true"
     [loading]="loading()"
     [disabled]="!canSubmit()"
