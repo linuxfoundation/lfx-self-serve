@@ -19,6 +19,7 @@ import {
   googleBriefTargeting,
   googleBriefVenueRegionGeos,
   holdSocialBriefGeosToVenueRegion,
+  linkedInBriefSuggestedGeos,
   microsoftBriefGeoSeed,
   normalizeGoogleBriefAssetsNote,
   normalizeGoogleBriefAudience,
@@ -255,6 +256,18 @@ describe('microsoftBriefGeoSeed (#7004)', () => {
   });
 
   it.each([
+    [
+      'moves on when only the host survives a platform',
+      { 'google-ads': ['IN', 'CN', 'JE'], 'meta-ads': ['DE', 'FR'] },
+      ['google-ads', 'meta-ads'],
+      ['NL', 'DE', 'FR'],
+    ],
+    ['keeps the host alone when no platform adds a neighbour', { 'google-ads': ['IN', 'CN'], 'meta-ads': ['US'] }, ['google-ads', 'meta-ads'], ['NL']],
+  ])('%s', (_label, suggested, selected, expected) => {
+    expect(microsoftBriefGeoSeed(suggested, selected, 'NL')).toEqual(expected);
+  });
+
+  it.each([
     ['a non-array suggestion', { 'google-ads': 'NL', 'meta-ads': ['DE'] }, ['DE']],
     ['a suggestion with no countries', { 'google-ads': ['Europe', 7, ''], 'meta-ads': ['DE'] }, ['DE']],
     ['a suggestion the rules empty', { 'google-ads': ['IN', 'CN', 'JE'], 'meta-ads': ['DE'] }, ['DE']],
@@ -274,5 +287,18 @@ describe('microsoftBriefGeoSeed (#7004)', () => {
     expect(microsoftBriefGeoSeed({ 'google-ads': ['FR'] }, ['google-ads'], 'JE')).toEqual(['FR']);
     const all = COUNTRIES.map((country) => country.value);
     expect(microsoftBriefGeoSeed({ 'google-ads': all }, ['google-ads'], null)).toHaveLength(MICROSOFT_MAX_GEO_TARGETS);
+  });
+});
+
+describe('linkedInBriefSuggestedGeos (#7004)', () => {
+  const resolved = [{ urn: 'urn:li:geo:1', label: 'Belgium' }];
+  it.each<[string, unknown, unknown, string[]]>([
+    ['the generated names first', { linkedin_sponsored: { recommended_geos: ['Germany', 'France'] } }, resolved, ['Germany', 'France']],
+    ['names nested under platforms', { platforms: { linkedin_sponsored: { recommended_geos: ['Spain'] } } }, resolved, ['Spain']],
+    ['the resolved labels when the block has no names', { linkedin_sponsored: {} }, resolved, ['Belgium']],
+    ['none when the resolved targets are not a list', null, 'Belgium', []],
+    ['blank and non-string entries dropped', { linkedin_sponsored: { recommended_geos: ['', 7, 'Italy'] } }, [], ['Italy']],
+  ])('%s', (_label, copy, targets, expected) => {
+    expect(linkedInBriefSuggestedGeos(copy, targets)).toEqual(expected);
   });
 });

@@ -171,6 +171,26 @@ export function briefVenueRegionGeoNames(names: readonly unknown[], hostCountry?
 const MICROSOFT_GEO_SEED_SOURCES: readonly CampaignPlatform[] = ['google-ads', 'meta-ads', 'reddit-ads', 'linkedin-ads'];
 
 /**
+ * The countries a brief's LinkedIn block suggests, for borrowing into Microsoft's seed (#7004): the generated
+ * `linkedin_sponsored.recommended_geos` names (top level or under `platforms`), else the labels of the resolved
+ * targets, so a failed LinkedIn geo resolution does not lose the suggestion. A value that is not a list reads as none.
+ */
+export function linkedInBriefSuggestedGeos(structuredCopy: unknown, resolvedTargets: unknown): string[] {
+  const asRecord = (value: unknown): Record<string, unknown> | null =>
+    value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+  const copy = asRecord(structuredCopy);
+  for (const source of [copy, asRecord(copy?.['platforms'])]) {
+    const names = asRecord(source?.['linkedin_sponsored'])?.['recommended_geos'];
+    if (Array.isArray(names)) {
+      const kept = names.filter((name): name is string => typeof name === 'string' && name.trim() !== '');
+      if (kept.length > 0) return kept;
+    }
+  }
+  if (!Array.isArray(resolvedTargets)) return [];
+  return resolvedTargets.map((target) => asRecord(target)?.['label']).filter((label): label is string => typeof label === 'string' && label.trim() !== '');
+}
+
+/**
  * The countries a brief seeds Microsoft's locations with (#7004, Google Ads reviewer B4). A brief has no Microsoft
  * `recommended_geos` (Microsoft gets no generated copy), so Microsoft borrows the first selected platform's suggestion,
  * Google's before Meta's, Reddit's and LinkedIn's. Each entry is an ISO code or a country name (LinkedIn's); anything
@@ -185,6 +205,10 @@ export function microsoftBriefGeoSeed(
   selectedPlatforms: readonly string[],
   hostCountry?: string | null
 ): string[] {
+  const host = typeof hostCountry === 'string' ? hostCountry.trim().toUpperCase() : '';
+  // A platform whose suggestions all fall away leaves only the host, which briefVenueRegionCodes adds itself; keep it
+  // as a last resort and try the next platform, so a later platform's usable neighbours are not skipped.
+  let hostOnly: string[] = [];
   for (const platform of MICROSOFT_GEO_SEED_SOURCES) {
     if (!selectedPlatforms.includes(platform)) continue;
     const list = suggested[platform];
@@ -193,9 +217,10 @@ export function microsoftBriefGeoSeed(
     const seed = briefVenueRegionCodes(codes, hostCountry)
       .filter((code) => !MICROSOFT_UNTARGETABLE_COUNTRY_CODES.has(code))
       .slice(0, MICROSOFT_MAX_GEO_TARGETS);
-    if (seed.length > 0) return seed;
+    if (seed.some((code) => code !== host)) return seed;
+    if (hostOnly.length === 0) hostOnly = seed;
   }
-  return [];
+  return hostOnly;
 }
 
 /**

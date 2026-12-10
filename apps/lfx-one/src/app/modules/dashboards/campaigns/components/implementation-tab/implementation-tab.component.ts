@@ -742,6 +742,7 @@ import {
   metaFrequencyCapRefusal,
   metaBasicsRefusal,
   metaBriefSeed,
+  linkedInBriefSuggestedGeos,
   microsoftBriefGeoSeed,
   googleBriefBiddingSeed,
   googleBriefChannelSeed,
@@ -12409,7 +12410,7 @@ export class ImplementationTabComponent implements OnInit {
           'google-ads': googleBriefTargetingBlock(brief.structuredCopy)?.['recommended_geos'],
           'meta-ads': metaSeed?.geoTargets,
           'reddit-ads': redditSeed?.geoTargets,
-          'linkedin-ads': linkedInSeed?.geoTargets.map((target) => target.label),
+          'linkedin-ads': linkedInBriefSuggestedGeos(brief.structuredCopy, linkedInSeed?.geoTargets),
         },
         seededPlatforms,
         details.countryCode
