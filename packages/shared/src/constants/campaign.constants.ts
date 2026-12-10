@@ -6100,6 +6100,18 @@ export const MAX_HUBSPOT_BODY_HTML_LENGTH = 128 * 1024;
  */
 export const LF_OWNED_EMAIL_LINK_DOMAINS: readonly string[] = ['linuxfoundation.org'];
 
+/**
+ * The Privacy Policy address in the PRIVACY / VISIBILITY / QUESTIONS block that campaign-service
+ * writes onto every survey participation email (`SurveyDisclosureHTML`).
+ *
+ * The event page's links are what a body anchor may otherwise point at, and a survey has no event
+ * page, so without this the address lost its `href` in the preview and again in the staged draft,
+ * and a recipient saw it as plain text. It is an LF-owned address, so `emailLinkDestinations` admits
+ * it on the same host rule as any other LF link. The component sends it with the stage request as one
+ * of `secondaryLinkUrls`, which the controller judges, so the preview and the draft agree.
+ */
+export const SURVEY_DISCLOSURE_LINKS: readonly string[] = ['https://linuxfoundation.org/privacy'];
+
 /** At most this many event-page links are vouched for in one email body: all a brief carries (CFP, agenda, venue, sponsorship). */
 export const EMAIL_SECONDARY_LINK_LIMIT = 4;
 

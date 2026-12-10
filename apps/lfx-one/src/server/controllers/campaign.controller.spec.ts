@@ -7,6 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CAMPAIGN_BUDGET_X_CONFLICT_MESSAGE,
+  CAMPAIGN_EMAIL_HERO_IMAGE_ALT_MAX_LENGTH,
+  CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE,
+  CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES,
+  CAMPAIGN_EMAIL_HERO_IMAGE_TOO_LARGE_MESSAGE,
+  CAMPAIGN_EMAIL_HERO_IMAGE_WRONG_TYPE_MESSAGE,
   CAMPAIGN_EVENT_URL_MAX_LENGTH,
   CAMPAIGN_NEWSLETTER_SUGGESTION_BRAND_MAX_LENGTH,
   CAMPAIGN_NEWSLETTER_SUGGESTION_MAX_URLS,
@@ -3725,6 +3730,72 @@ describe('CampaignController.createCampaign cutover', () => {
     const sent = envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
     expect(sent['heroImageUrl']).toBe('https://cdn.example.com/hero.png');
     expect(String(sent['heroImageUrl'])).not.toContain('secret');
+  });
+
+  describe('the hero alt text', () => {
+    const stage = async (hubspotConfig: Record<string, unknown>): Promise<Record<string, unknown>> => {
+      createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+      legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+      await controller.createCampaign(
+        buildReq(
+          { platforms: ['hubspot'], hubspotConfig: { sourceEmailId: 'e-1', bodyHtml: '<p>b</p>', ...hubspotConfig } },
+          { project: 'tlf', brief_id: 'b-1' }
+        ),
+        res,
+        next
+      );
+      return envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
+    };
+    const HERO = { heroImageUrl: 'https://cdn.example.com/hero.png' };
+
+    it('forwards the alt text with the hero it describes, trimmed, and keeps the hero link beside it', async () => {
+      const sent = await stage({ ...HERO, heroLinkUrl: 'https://survey.example.org/s/abc', heroImageAlt: '  State of Neocloud Survey  ' });
+
+      // The survey and report surface sends its campaign's name, so a screen reader announces the email rather than
+      // campaign-service's generic "Survey banner".
+      expect(sent['heroImageAlt']).toBe('State of Neocloud Survey');
+      expect(sent['heroImageUrl']).toBe(HERO.heroImageUrl);
+      expect(sent['heroLinkUrl']).toBe('https://survey.example.org/s/abc');
+    });
+
+    it('caps a long campaign name so it cannot become a paragraph a screen reader reads aloud', async () => {
+      const sent = await stage({ ...HERO, heroImageAlt: 'a'.repeat(CAMPAIGN_EMAIL_HERO_IMAGE_ALT_MAX_LENGTH + 50) });
+
+      expect(sent['heroImageAlt']).toBe('a'.repeat(CAMPAIGN_EMAIL_HERO_IMAGE_ALT_MAX_LENGTH));
+    });
+
+    it('strips invisible and direction-overriding characters, because it becomes an alt attribute in a sent email', async () => {
+      const sent = await stage({ ...HERO, heroImageAlt: '\u202EState\u200B of Survey' });
+
+      expect(sent['heroImageAlt']).toBe('State of Survey');
+    });
+
+    it.each([
+      ['no alt text', undefined],
+      ['a blank one', '   '],
+      ['one that is only invisible characters', '\u200B\u202E'],
+      ['one that is not a string', 42],
+      ['one that is an object', { text: 'x' }],
+    ])('sends nothing for %s, rather than an empty string upstream would read as "blank this field"', async (_label, heroImageAlt) => {
+      const sent = await stage({ ...HERO, ...(heroImageAlt === undefined ? {} : { heroImageAlt }) });
+
+      expect(sent['heroImageAlt']).toBeUndefined();
+      expect(sent['heroImageUrl']).toBe(HERO.heroImageUrl);
+    });
+
+    it('drops the alt text with the hero when the hero is refused, as it describes nothing', async () => {
+      const sent = await stage({ heroImageUrl: 'http://169.254.169.254/hero.png', heroImageAlt: 'State of Neocloud Survey' });
+
+      expect(sent['heroImageUrl']).toBeUndefined();
+      expect(sent['heroImageAlt']).toBeUndefined();
+    });
+
+    it('drops it with a hero that has no body to sit beside, for the data-loss reason the hero itself is dropped', async () => {
+      const sent = await stage({ ...HERO, bodyHtml: '   ', heroImageAlt: 'State of Neocloud Survey' });
+
+      expect(sent['heroImageUrl']).toBeUndefined();
+      expect(sent['heroImageAlt']).toBeUndefined();
+    });
   });
 
   it('caps and sanitizes the sponsor list from a direct request', async () => {
@@ -14902,5 +14973,73 @@ describe('CampaignController.suggestNewsletterItems', () => {
 
     expect(next).toHaveBeenCalledWith(failure);
     expect(res.json).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The refusals that decide before anything is sent upstream. The router-level spec covers the raw parser, the answer, and
+ * the happy path through campaign-service's stubbed client; these call the handler directly, as a direct caller of the method
+ * would, so the checks the parser makes first are re-made by the handler and an empty file, which the parser's own behaviour
+ * decides the shape of, is pinned without depending on it.
+ */
+describe('CampaignController.uploadEmailHeroImage', () => {
+  let controller: CampaignController;
+  let res: Response;
+  let next: NextFunction;
+
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+  const reqFor = (body: unknown, contentType = 'image/png', query: Record<string, unknown> = { project: 'tlf' }): Request =>
+    ({ body, query, headers: { 'content-type': contentType }, path: '/api/campaigns/email/hero-image' }) as unknown as Request;
+  const refusal = (): unknown => (next as unknown as { mock: { calls: unknown[][] } }).mock.calls[0][0];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new CampaignController();
+    res = buildRes();
+    next = vi.fn();
+  });
+
+  it('refuses an empty file with a validation error naming the file, before anything is sent upstream', async () => {
+    await controller.uploadEmailHeroImage(reqFor(Buffer.alloc(0)), res, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    const error = refusal() as ServiceValidationError;
+    expect(error).toBeInstanceOf(ServiceValidationError);
+    expect(error.validationErrors.map((entry) => entry.field)).toEqual(['file']);
+    expect(JSON.stringify(error.validationErrors)).toContain(CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE);
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
+  it('refuses a missing project, never defaulting the foundation the image would be filed under', async () => {
+    await controller.uploadEmailHeroImage(reqFor(PNG, 'image/png', {}), res, next);
+
+    const error = refusal() as ServiceValidationError;
+    expect(error).toBeInstanceOf(ServiceValidationError);
+    expect(error.validationErrors.map((entry) => entry.field)).toEqual(['project']);
+  });
+
+  it('refuses an image over the limit with a 413 even when the raw parser was bypassed', async () => {
+    await controller.uploadEmailHeroImage(reqFor(Buffer.concat([PNG, Buffer.alloc(CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES)])), res, next);
+
+    const error = refusal() as MicroserviceError;
+    expect(error).toBeInstanceOf(MicroserviceError);
+    expect(error.statusCode).toBe(413);
+    expect(error.message).toBe(CAMPAIGN_EMAIL_HERO_IMAGE_TOO_LARGE_MESSAGE);
+  });
+
+  it.each([
+    ['a body the raw parser skipped, so no Buffer arrived', undefined, 'image/png'],
+    ['a parsed JSON body', { bytes: 'aGVsbG8=' }, 'application/json'],
+    ['an array of bytes', [0x89, 0x50, 0x4e, 0x47], 'image/png'],
+    ['a type outside the allowlist', Buffer.from('RIFF....WEBP', 'latin1'), 'image/webp'],
+    ['bytes that are not the declared type', Buffer.from([0xff, 0xd8, 0xff, 0xe0]), 'image/png'],
+  ])('refuses %s with a 415 and the shared message', async (_label, body, contentType) => {
+    await controller.uploadEmailHeroImage(reqFor(body, contentType), res, next);
+
+    const error = refusal() as MicroserviceError;
+    expect(error).toBeInstanceOf(MicroserviceError);
+    expect(error.statusCode).toBe(415);
+    expect(error.message).toBe(CAMPAIGN_EMAIL_HERO_IMAGE_WRONG_TYPE_MESSAGE);
+    expect(res.status).not.toHaveBeenCalled();
   });
 });

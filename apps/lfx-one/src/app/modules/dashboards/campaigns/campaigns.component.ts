@@ -11,6 +11,9 @@ import { Router } from '@angular/router';
 
 import {
   CAMPAIGN_DELIVERY_TYPES,
+  CAMPAIGN_EMAIL_HERO_IMAGE_ACCEPT,
+  CAMPAIGN_EMAIL_HERO_IMAGE_FAILED_MESSAGE,
+  CAMPAIGN_EMAIL_HERO_IMAGE_FORMAT_HINT,
   AUDIENCE_DESCRIBE_MAX_LIST_IDS,
   CAMPAIGN_EVENT_URL_QUERY_PARAM,
   CAMPAIGN_EMAIL_SEGMENT_LABELS,
@@ -46,6 +49,7 @@ import {
   EMAIL_HERO_PREVIEW_HOSTS,
   EMAIL_HERO_PREVIEW_IMAGE_PATH,
   HUBSPOT_APP_HOST_PATTERN,
+  SURVEY_DISCLOSURE_LINKS,
 } from '@lfx-one/shared/constants';
 import type {
   AudienceBriefState,
@@ -64,6 +68,9 @@ import type {
   CampaignBriefPersistenceState,
   CampaignCreateRequest,
   CampaignDeliveryType,
+  CampaignEmailHeroConfig,
+  CampaignEmailHeroImage,
+  CampaignEmailHeroUploadStatus,
   CampaignEmailSegment,
   CampaignEmailTypeOption,
   CampaignSendWorkflowResult,
@@ -101,6 +108,7 @@ import type {
   HubSpotMarketingEmail,
 } from '@lfx-one/shared/interfaces';
 import {
+  campaignEmailHeroImageFileError,
   canonicalHttpUrl,
   classifyEmailTemplate,
   deriveEmailTemplateScope,
@@ -111,6 +119,7 @@ import {
   hasVisibleHtmlText,
   isSentEmailTemplate,
   namesEditionPlace,
+  normalizeCampaignEmailHeroAlt,
   normalizeSponsors,
   sanitizeDisplayText,
   stripDiacritics,
@@ -877,6 +886,15 @@ export class CampaignsComponent {
   private abTestCopyGeneration = 0;
   /** Bumped whenever variant B is discarded, so an in-flight stage can tell it was cancelled. */
   private abTestDiscardGeneration = 0;
+
+  /**
+   * Guards a late hero upload against a context the page has since left.
+   *
+   * The upload is an await, and a new brief, a switch of asset type or foundation, a Remove, or a second pick can all land
+   * before its answer does. Clearing the signals cannot reach a request already on the wire, so each of those bumps this,
+   * and the answer that finds it changed drops itself instead of putting the PREVIOUS context's image back on the page.
+   */
+  private surveyHeroGeneration = 0;
 
   /**
    * The persist a concurrent caller can join instead of starting a second one.
@@ -2118,10 +2136,16 @@ export class CampaignsComponent {
    * The secondary links the event page published, as the scrape verified them (`verifyPageLink`): the
    * candidates `generatedDestinations` may vouch for, and what the stage request sends as
    * `secondaryLinkUrls` so the controller can judge the body the same way (#3306).
+   *
+   * A survey email adds the Privacy Policy address its standing disclosure block links to
+   * (`SURVEY_DISCLOSURE_LINKS`): a survey has no event page to publish one, and without it the link
+   * lost its `href` here and in the staged draft. The stage request sends this list as `secondaryLinkUrls`, and the
+   * controller judges the body's links against what it receives, so the two agree.
    */
   protected readonly emailExtractedLinks = computed<string[]>(() => {
     const details = this.emailBriefOutput()?.eventDetails;
-    return [details?.cfpUrl, details?.agendaUrl, details?.venueUrl, details?.sponsorshipUrl]
+    const disclosureLinks = this.isSurvey() ? SURVEY_DISCLOSURE_LINKS : [];
+    return [details?.cfpUrl, details?.agendaUrl, details?.venueUrl, details?.sponsorshipUrl, ...disclosureLinks]
       .map((link) => canonicalHttpUrl(link))
       .filter((link) => link !== '');
   });
@@ -2260,10 +2284,37 @@ export class CampaignsComponent {
    * hosts above (see `emailHeroImageHost`). This value is still what gets STAGED --
    * campaign-service fetches and re-hosts it behind its own guard at that point -- so it remains
    * the right thing to send, and the wrong thing to render for any other host.
+   *
+   * A survey or report is the exception to all of the above: it scrapes nothing, so its hero is the image the operator
+   * uploaded (`surveyHeroImageUrl`), already hosted in HubSpot and never fetched by this page. Both paths still sit behind
+   * a stageable body, for the data-loss reason in `onStageEmailSend`.
    */
   protected readonly emailHeroImageUrl = computed<string>(() => {
     if (!this.emailBodyIsStageable()) return '';
+    if (this.isSurvey()) return this.surveyHeroImageUrl();
     return canonicalHttpUrl(this.emailBriefOutput()?.eventDetails?.heroImageUrl);
+  });
+
+  /**
+   * The uploaded hero's URL in the form that is staged, or '' when none was uploaded.
+   *
+   * Through `canonicalHttpUrl`, the validator the controller applies, so what is staged and what the controller keeps cannot
+   * differ. Not gated on the body: the series stages one body per send and reads this directly, where `emailHeroImageUrl`
+   * answers for the single send's copy.
+   */
+  protected readonly surveyHeroImageUrl = computed<string>(() => canonicalHttpUrl(this.surveyHeroImage()?.url));
+
+  /**
+   * The hero's alt text: the campaign's name on the survey and report surface, '' everywhere else.
+   *
+   * Without it campaign-service falls back to a generic "Survey banner" for a survey and "Event banner" otherwise, and a
+   * screen reader would announce that instead of what the email is about. Empty on the event surface on purpose: its banner
+   * keeps campaign-service's own default, as it always has. Through `normalizeCampaignEmailHeroAlt`, the normalizer the
+   * controller applies too, so the value staged is the value the controller keeps.
+   */
+  protected readonly emailHeroAlt = computed<string>(() => {
+    if (!this.isSurvey()) return '';
+    return normalizeCampaignEmailHeroAlt(this.emailBriefOutput()?.eventDetails?.name);
   });
 
   /** Sponsors whose logo survives the same validation the controller applies, capped alike. */
@@ -2573,6 +2624,33 @@ export class CampaignsComponent {
   protected readonly emailStagingWarnings = signal<readonly string[]>([]);
 
   /**
+   * The hero image the operator uploaded for a survey or report email: the HubSpot-hosted copy campaign-service returned, or
+   * `null`. A survey has no event page to scrape a banner from, so this is its only hero. Held on the page, not on the
+   * brief: a reload, or a brief restored from an earlier session, starts without one and the operator uploads it again.
+   */
+  protected readonly surveyHeroImage = signal<CampaignEmailHeroImage | null>(null);
+  /**
+   * The picked file shown back to the operator, as an object URL, or '' when there is none. It is the file on THIS machine,
+   * so previewing it sends no request anywhere: the hosted copy is never fetched by the browser, which is the rule the
+   * scraped event banner is held to (see `emailHeroPreviewUrl`).
+   */
+  protected readonly surveyHeroPreviewUrl = signal<string>('');
+  /** Where the hero upload stands. `error` leaves any earlier hero in place: a failed replacement does not remove it. */
+  protected readonly surveyHeroStatus = signal<CampaignEmailHeroUploadStatus>('idle');
+  /** Why the last pick was refused or failed; '' otherwise. */
+  protected readonly surveyHeroError = signal<string>('');
+  /** The file picker's `accept` list, the same one the pre-upload check and the BFF route use. */
+  protected readonly surveyHeroAccept = CAMPAIGN_EMAIL_HERO_IMAGE_ACCEPT;
+  /** The picker's format line ("PNG, JPEG or GIF, up to 2 MB."), read from the constants the limit and the refusal messages live in. */
+  protected readonly surveyHeroFormatHint = CAMPAIGN_EMAIL_HERO_IMAGE_FORMAT_HINT;
+  /**
+   * Whether a hero upload is on the wire. Staging waits for it: the draft is cloned with whatever hero is held at the click,
+   * so one staged now would go out WITHOUT the image the operator just picked, which they would then have to add in HubSpot
+   * by hand. Read by both stage guards (`canStageEmail`, `canStageSequence`), each hint chain, and the single send's re-check.
+   */
+  protected readonly surveyHeroUploading = computed(() => this.surveyHeroStatus() === 'uploading');
+
+  /**
    * How many emails this survey is promoted by: one, or the full three-send series (see
    * `CAMPAIGN_SURVEY_EMAIL_COUNT_OPTIONS`; there is no two-send option).
    *
@@ -2654,6 +2732,8 @@ export class CampaignsComponent {
       this.surveySequenceState() !== 'generating' &&
       // Nor while the audience is being replaced: `emailAudience()` still holds the old row.
       !this.emailAudienceWriteInFlight() &&
+      // Nor while the hero image is still uploading: every draft would be cloned without it.
+      !this.surveyHeroUploading() &&
       // Nor over the single Stage button's own in-flight or unconfirmed create: send 1 is the same
       // brief, so a series create beside it could clone a second draft. A restarted series is
       // written on NEW briefs, so a hold left on the original brief no longer applies to it (its
@@ -2879,6 +2959,8 @@ export class CampaignsComponent {
       // this panel keeps having to close.
       this.emailCopyState() !== 'generating' &&
       this.abTestCopyState() !== 'generating' &&
+      // Nor while the hero image is still uploading: the draft would be cloned without it.
+      !this.surveyHeroUploading() &&
       // A survey series' first send IS this brief: while the series is staging, or holds a send
       // whose draft may exist, a single-send create could clone a second draft for it.
       !this.sequenceLocksSingleSend() &&
@@ -3328,6 +3410,10 @@ export class CampaignsComponent {
       // generation after every await, so none of them creates another HubSpot draft for a page
       // that no longer exists.
       this.surveySequenceGeneration++;
+      // The preview's object URL holds the picked file in memory until it is revoked, and an upload still on the wire
+      // must not write its answer into a page that is gone.
+      this.surveyHeroGeneration++;
+      this.releaseSurveyHeroPreview();
       this.negativeKeywordsService.releaseScope();
       this.keywordTargetingService.releaseScope();
       this.removedKeywordsService.releaseScope();
@@ -4595,6 +4681,8 @@ export class CampaignsComponent {
     // first, so returning to the asset writes on new briefs rather than its staged ones.
     this.retireStagedSeries();
     this.resetSurveySequence();
+    // A survey and a report are different assets, each its own brief: the banner uploaded for one is not the other's.
+    this.clearSurveyHero();
     this.emailCopy.set(null);
     this.emailCopyState.set('idle');
     // The copy is gone, so the once-per-stage auto-draft latch goes with it: left set, the next
@@ -4665,6 +4753,74 @@ export class CampaignsComponent {
       this.emailBriefPersistInFlight = null;
       this.cancelStagingPoll();
     }
+  }
+
+  /**
+   * Upload the picked file as the survey or report email's hero image.
+   *
+   * The file is checked here first (type and size, `campaignEmailHeroImageFileError`) so the common mistakes get their reason
+   * without a round trip; the BFF and campaign-service check the bytes again. A refused pick leaves any hero already
+   * uploaded in place, and so does a failed replacement: only a successful upload swaps the image.
+   *
+   * The preview is the picked file itself, as an object URL made once the upload has succeeded: a failed upload leaves no
+   * object URL behind, and the browser never fetches the hosted copy.
+   */
+  protected async onSurveyHeroFileSelected(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0] ?? null;
+    // Cleared so that picking the same file again, after a Remove or a failure, still fires `change`.
+    input.value = '';
+    if (file === null) {
+      return;
+    }
+
+    const refusal = campaignEmailHeroImageFileError(file);
+    if (refusal !== '') {
+      this.refuseSurveyHeroPick(refusal);
+      return;
+    }
+    const projectSlug = this.activeFoundationSlug();
+    if (projectSlug === '') {
+      this.refuseSurveyHeroPick('No foundation is selected. Reload the campaigns page from the sidebar.');
+      return;
+    }
+
+    // Bumped BEFORE the await, so a second pick, a Remove, a new brief or a foundation switch landing while this one is on
+    // the wire makes this answer drop itself.
+    const generation = ++this.surveyHeroGeneration;
+    const isCurrent = (): boolean => generation === this.surveyHeroGeneration;
+    this.surveyHeroStatus.set('uploading');
+    this.surveyHeroError.set('');
+
+    try {
+      const hero = await firstValueFrom(this.campaignService.uploadEmailHeroImage(file, projectSlug));
+      if (!isCurrent()) {
+        return;
+      }
+      this.releaseSurveyHeroPreview();
+      this.surveyHeroPreviewUrl.set(URL.createObjectURL(file));
+      this.surveyHeroImage.set(hero);
+      // Cleared too: a pick refused while this upload was on the wire left its reason showing, and the image that has now
+      // landed is not that file.
+      this.surveyHeroError.set('');
+      this.surveyHeroStatus.set('idle');
+    } catch (error) {
+      if (!isCurrent()) {
+        return;
+      }
+      // The reader the workflow build uses, and for the same reason: the BFF's own words (a 413 naming the limit, a 415
+      // naming the types, campaign-service's reason for a refused connection) are the actionable part.
+      this.surveyHeroError.set(this.sendWorkflowErrorText(error, CAMPAIGN_EMAIL_HERO_IMAGE_FAILED_MESSAGE));
+      this.surveyHeroStatus.set('error');
+    }
+  }
+
+  /**
+   * Remove the uploaded hero, so the next draft is staged without one. The image stays in HubSpot's file manager, where
+   * campaign-service put it; this page cannot delete it, and a draft already staged keeps its copy.
+   */
+  protected onRemoveSurveyHero(): void {
+    this.clearSurveyHero();
   }
 
   /**
@@ -5045,6 +5201,10 @@ export class CampaignsComponent {
       return;
     }
     const staged: string[] = [...this.sequenceStagedBriefIds()];
+    // Read ONCE, here, after the last await above: every send of the series is staged with the same hero. Reading it per
+    // send would let a Remove or a replacement during the loop leave the first drafts with one image and the later ones
+    // with another, or none.
+    const hero = this.heroConfigFields(this.surveyHeroImageUrl(), this.emailRegistrationUrl(), this.emailHeroAlt());
 
     for (const send of sends) {
       if (staged.includes(send.briefId)) {
@@ -5059,7 +5219,9 @@ export class CampaignsComponent {
       try {
         let outcome: { jobId: string; error?: string; indeterminate?: boolean };
         try {
-          outcome = await firstValueFrom(this.campaignService.createCampaign(this.sequenceStageRequest(brief, send, sourceEmailId), projectSlug, send.briefId));
+          outcome = await firstValueFrom(
+            this.campaignService.createCampaign(this.sequenceStageRequest(brief, send, sourceEmailId, hero), projectSlug, send.briefId)
+          );
         } catch (error) {
           // The request was SENT and no answer arrived -- a dropped connection, a gateway 5xx --
           // so the draft may exist, as the single-send path assumes. Held, not retried. Only an
@@ -5268,6 +5430,7 @@ export class CampaignsComponent {
     // each already require it, so snapshotting them captures the body condition too. A fifth
     // variable would only be a second place for the same fact to live.
     const heroImageUrl = this.emailHeroImageUrl();
+    const heroImageAlt = this.emailHeroAlt();
     const sponsors = this.emailSponsors();
     const ctaLabel = this.emailCtaLabel();
     const registrationUrl = this.emailRegistrationUrl();
@@ -5302,6 +5465,9 @@ export class CampaignsComponent {
       this.emailStaging() === 'staging' ||
       this.emailStagingUnresolved() ||
       this.sequenceLocksSingleSend() ||
+      // Re-checked with the rest: the button disables itself, but a click is not a promise, and the hero snapshotted
+      // above would be the previous image, or none, while a new one is still uploading.
+      this.surveyHeroUploading() ||
       // Hidden in series mode; refused here too, so nothing can stage a restarted survey's
       // ORIGINAL brief.
       this.surveySeriesMode() ||
@@ -5423,15 +5589,10 @@ export class CampaignsComponent {
           // heroLinkUrl is conditional for the same reason, but the hero IMAGE is not: the
           // controller pairs heroLinkUrl inside the heroImageUrl gate, so an image with no
           // registration URL still renders -- just unlinked, which is the correct degrade.
-          ...(heroImageUrl
-            ? {
-                heroImageUrl,
-                // The same predicate the CTA uses, for the same reason: the controller validates
-                // heroLinkUrl as absolute http(s), so a raw non-empty check here would send a
-                // link the server then drops.
-                ...(registrationUrl !== '' ? { heroLinkUrl: registrationUrl } : {}),
-              }
-            : {}),
+          // `registrationUrl` is already canonical http(s) (`emailRegistrationUrl`), the same predicate the CTA
+          // uses, so a raw non-empty check is not sending a link the server then drops. On a survey or report it
+          // is the link being promoted, so the uploaded hero opens the survey or report.
+          ...this.heroConfigFields(heroImageUrl, registrationUrl, heroImageAlt),
           ...(sponsors.length > 0 ? { sponsors } : {}),
           // A/B fields ride along only when the operator opted in AND variant B has content —
           // `hubspot.go`'s STEP 3B is best-effort but still requires non-empty subject/body to
@@ -9029,6 +9190,9 @@ export class CampaignsComponent {
     // arrival for the same stage skipped the draft and Stage cloned the template's old content.
     this.emailCopyAutoGeneratedFor = '';
     this.emailCopyError.set('');
+    // The uploaded hero belongs to the survey or report on screen, and a new brief, or a foundation whose HubSpot portal
+    // would receive it, is a different one: carried over, it would put the previous survey's banner on this one's draft.
+    this.clearSurveyHero();
     // Variant B belongs to the same brief as variant A — reset it alongside for the same reason.
     this.abTestForm.controls.enabled.setValue(false);
     this.abTestForm.controls.subjectB.setValue('');
@@ -9432,10 +9596,16 @@ export class CampaignsComponent {
    * and body, taken from what was generated for its stage rather than from the page's single
    * `emailCopy`, which only ever holds one of them.
    *
-   * No A/B variant and no hero: the survey surface does not offer a split test, and the hero
-   * image path belongs to the event scrape this surface does not run.
+   * No A/B variant: the survey surface does not offer a split test. The hero is the one the operator uploaded, if any, and
+   * is the same for every send (`hero` is read once by `onStageSequenceSends`); it is never a scraped event banner, because
+   * this surface runs no scrape.
    */
-  private sequenceStageRequest(brief: CampaignBriefOutput, send: CampaignSequenceSend, sourceEmailId: string): CampaignCreateRequest {
+  private sequenceStageRequest(
+    brief: CampaignBriefOutput,
+    send: CampaignSequenceSend,
+    sourceEmailId: string,
+    hero: CampaignEmailHeroConfig
+  ): CampaignCreateRequest {
     const details = brief.eventDetails;
     const content = this.sequenceSendContent(brief, send);
     return {
@@ -9459,8 +9629,66 @@ export class CampaignsComponent {
         bodyHtml: content.bodyHtml,
         preheader: send.copy.preheader,
         ...(content.buttonText !== '' ? { buttonText: content.buttonText, buttonUrl: content.buttonUrl } : {}),
+        // Rides with the body, like the single send's: the controller keeps a hero only beside a non-blank body.
+        ...hero,
       },
     };
+  }
+
+  /**
+   * The hero fields of a staged email's `hubspotConfig`, or nothing when there is no hero image.
+   *
+   * ONE builder for the single send and every send of a series, so the two cannot disagree about which fields a hero carries.
+   * Each field is present only when it has a value, because upstream reads an empty string as "blank this field" rather than
+   * "leave it alone". `heroLinkUrl` and `heroImageAlt` are never sent without the image they describe.
+   */
+  private heroConfigFields(heroImageUrl: string, heroLinkUrl: string, heroImageAlt: string): CampaignEmailHeroConfig {
+    if (heroImageUrl === '') {
+      return {};
+    }
+    return { heroImageUrl, ...(heroLinkUrl !== '' ? { heroLinkUrl } : {}), ...(heroImageAlt !== '' ? { heroImageAlt } : {}) };
+  }
+
+  /**
+   * Show why a picked file was not uploaded, leaving the hero already held, and any upload still on the wire, as they are.
+   *
+   * The status becomes `error` only when nothing is uploading: while an earlier pick is still in flight the status stays
+   * `uploading`, because that upload will land and staging must keep waiting for it. Reporting `error` here would release
+   * the stage guards (`surveyHeroUploading`) and let a draft be staged without the image about to arrive.
+   */
+  private refuseSurveyHeroPick(reason: string): void {
+    this.surveyHeroError.set(reason);
+    if (!this.surveyHeroUploading()) {
+      this.surveyHeroStatus.set('error');
+    }
+  }
+
+  /**
+   * Drop the uploaded hero and everything about its upload: the image, its preview, the status and the error.
+   *
+   * Called by Remove, and by every change of context the hero belongs to: a new brief or a foundation switch
+   * (`resetEmailBriefDerivedState`) and a different asset type (`onSelectEmailType`). The generation bump is what makes the
+   * clear STICK: an upload still on the wire answers afterwards and would otherwise put the previous context's image back.
+   */
+  private clearSurveyHero(): void {
+    this.surveyHeroGeneration++;
+    this.releaseSurveyHeroPreview();
+    this.surveyHeroImage.set(null);
+    this.surveyHeroStatus.set('idle');
+    this.surveyHeroError.set('');
+  }
+
+  /**
+   * Free the object URL behind the preview and clear it. An object URL holds its file in memory until it is revoked, so
+   * every replacement and every clear must pass through here; a URL that was never made (still '') is left alone, which is
+   * also what keeps this off the server, where none is ever created.
+   */
+  private releaseSurveyHeroPreview(): void {
+    const url = this.surveyHeroPreviewUrl();
+    if (url !== '') {
+      URL.revokeObjectURL(url);
+      this.surveyHeroPreviewUrl.set('');
+    }
   }
 
   /**

@@ -54,6 +54,7 @@ import { coerceCampaignEventDetails } from '@lfx-one/shared/utils/campaign-event
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
 import { hubspotEventSearchTerm, relatedEventCampaigns } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import { metaTargetingSearchAllowed } from '@lfx-one/shared/utils/campaign-meta-detailed-targeting.utils';
+import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
 import {
   emailLinkDestinations,
   escapeHtml,
@@ -117,6 +118,7 @@ import type {
   CampaignServiceCreativeAsset,
   CampaignServiceCreativeAssetList,
   CampaignServiceCreativeAssetPlan,
+  CampaignServiceEmailHeroImage,
   CampaignServiceHubSpotCampaign,
   CampaignServiceHubSpotCampaigns,
   CampaignServiceHubSpotEventSearch,
@@ -131,6 +133,8 @@ import type {
   CampaignServiceNegativeKeywords,
   CampaignSitelink,
   CampaignToggleStatus,
+  CampaignEmailHeroImage,
+  CampaignEmailHeroImageMimeType,
   CreativeAssetLibrary,
   CreativeAssetMimeType,
   CreativeAssetUploadMimeType,
@@ -1259,8 +1263,11 @@ const UPLOAD_BASE64_CHUNK_BYTES = 3 * 256 * 1024;
  * The `upload-creative-asset` JSON body, `{"content_type":…,"bytes":"<base64>"}`, written straight into one buffer of its
  * final size. A 30 MiB video (#5764 row 18) would otherwise sit in memory four times over (the bytes, the base64 string,
  * the JSON string and its UTF-8 buffer); this holds the bytes and the body, and one chunk's string at a time.
+ *
+ * The email hero upload (`uploadEmailHeroImage`) sends the same two-field body to its own route, so it takes this builder
+ * too: that is why a hero image type, which can be a GIF, is accepted beside a creative-asset type.
  */
-export function creativeAssetUploadBody(contentType: CreativeAssetUploadMimeType, bytes: Buffer): Buffer {
+export function creativeAssetUploadBody(contentType: CreativeAssetUploadMimeType | CampaignEmailHeroImageMimeType, bytes: Buffer): Buffer {
   const head = Buffer.from(`{"content_type":${JSON.stringify(contentType)},"bytes":"`, 'utf8');
   const tail = Buffer.from('"}', 'utf8');
   const encodedLength = Math.ceil(bytes.byteLength / 3) * 4;
@@ -3120,6 +3127,80 @@ export class CampaignServiceClient {
       // The STATUS is authoritative upstream (201 stored, 200 already existed); `created` mirrors it.
       created: response.status === 201,
     };
+  }
+
+  /**
+   * Upload an email hero image to the project's HubSpot file manager (`POST .../connection-hubspot/images`) and return
+   * the hosted copy, which a survey or report email then stages as `hubspotConfig.heroImageUrl`.
+   *
+   * Project-scoped, not brief-scoped: nothing is stored on a brief, and the hosted URL is the whole result. Which HubSpot
+   * portal receives the file is the PROJECT's connection's, resolved by campaign-service from `projectSlug`, exactly as
+   * for the template search and the campaign lookups above.
+   *
+   * The wire is the same two-field JSON as `uploadCreativeAsset` (`{"content_type":…,"bytes":"<base64>"}`), built by the
+   * same `creativeAssetUploadBody` and sent as a Buffer for the same reason: a declared `Content-Length`. The caller has
+   * already bounded the image (`CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES`, 2 MiB, which keeps the base64 body inside
+   * campaign-service's 4 MiB cap on a non-asset JSON body) and checked its type; campaign-service re-sniffs and decodes it
+   * in full, and its 400, 404 and 503 answers carry a readable reason that passes through.
+   *
+   * The answer is VALIDATED, not cast: the URL is what gets staged into a sent email and fetched by HubSpot, so a 2xx
+   * with a missing, private or non-http(s) address is refused here as a gateway fault rather than handed to the browser.
+   */
+  public async uploadEmailHeroImage(
+    req: Request,
+    projectSlug: string,
+    contentType: CampaignEmailHeroImageMimeType,
+    image: Buffer
+  ): Promise<CampaignEmailHeroImage> {
+    const path = `/projects/${encodePathSegment(projectSlug)}/connection-hubspot/images`;
+    const body = creativeAssetUploadBody(contentType, image);
+
+    logger.debug(req, 'upload_email_hero_image', 'Uploading email hero image to campaign-service', {
+      content_type: contentType,
+      byte_size: image.byteLength,
+    });
+
+    const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceEmailHeroImage>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      path,
+      'POST',
+      // The body is the SIXTH argument: a payload in the query position goes out with no body.
+      undefined,
+      body,
+      // A Buffer body carries no Content-Type of its own, so it is stated here.
+      { 'Content-Type': 'application/json' }
+    );
+
+    const hosted = response.data;
+    const url = canonicalHttpUrl(hosted?.url);
+    const byteSize = hosted?.byte_size;
+    const width = hosted?.width;
+    const height = hosted?.height;
+    if (
+      url === '' ||
+      // The type stored must be the type sent: a different one means the answer is not about the bytes that were uploaded.
+      hosted?.content_type !== contentType ||
+      typeof byteSize !== 'number' ||
+      !Number.isInteger(byteSize) ||
+      byteSize <= 0 ||
+      typeof width !== 'number' ||
+      !Number.isInteger(width) ||
+      width <= 0 ||
+      typeof height !== 'number' ||
+      !Number.isInteger(height) ||
+      height <= 0
+    ) {
+      logger.warning(req, 'upload_email_hero_image', 'Upstream answered the hero upload with an unusable image', { status: response.status });
+      throw new MicroserviceError('Email hero image upload answer was unusable', 502, 'BAD_GATEWAY', {
+        operation: 'upload_email_hero_image',
+        service: 'campaign_service_client',
+        path,
+        clientMessage: 'The image upload could not be confirmed. Please try again.',
+      });
+    }
+
+    return { url, contentType, byteSize, width, height };
   }
 
   /**

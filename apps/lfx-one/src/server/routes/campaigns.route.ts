@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES,
+  CAMPAIGN_EMAIL_HERO_IMAGE_MIME_TYPES,
+  CAMPAIGN_EMAIL_HERO_IMAGE_TOO_LARGE_MESSAGE,
   CREATIVE_ASSET_DOCUMENT_MAX_BYTES,
   CREATIVE_ASSET_DOCUMENT_MIME_TYPE,
   CREATIVE_ASSET_MAX_BYTES,
@@ -34,37 +37,45 @@ import {
 import { canSetLinkedInDocument, canSetLinkedInVideoAds, canSetMetaVideo, canSetRedditVideo } from '../services/campaign-service.service';
 
 /**
- * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 before it
- * reaches the global error handler, which keeps the real status only for BaseApiError instances
- * and would otherwise flatten it into a 500. Mirrors `mentorship-mentee.route.ts`.
+ * The error an upload route's raw body parser failed with, as the MicroserviceError the global error handler keeps the
+ * status of, or `null` when the failure is not the parser's and must go to the handler as it is.
+ *
+ * The size-limit error (`entity.too.large`) becomes a 413 before it reaches the global error handler, which keeps the real
+ * status only for BaseApiError instances and would otherwise flatten it into a 500. Mirrors `mentorship-mentee.route.ts`.
+ * `tooLargeMessage` is a function because the creative-asset route names the limit of the type that was exceeded, and that
+ * is only worked out when the limit is in fact the problem.
  */
-function handleCreativeAssetParseError(err: unknown, req: Request, _res: Response, next: NextFunction): void {
+function uploadParseError(err: unknown, req: Request, operation: string, tooLargeMessage: () => string): MicroserviceError | null {
+  const context = { operation, service: 'campaign_controller', path: req.path };
   if (err && typeof err === 'object' && (err as { type?: string }).type === 'entity.too.large') {
-    // Each type has its own parser and limit (see the route), so the message names the one that was exceeded.
-    const declared = [CREATIVE_ASSET_VIDEO_MIME_TYPE, CREATIVE_ASSET_DOCUMENT_MIME_TYPE].find((type) => req.is(type) === type);
-    next(
-      new MicroserviceError(creativeAssetTooLargeMessage(declared), 413, 'PAYLOAD_TOO_LARGE', {
-        operation: 'campaign_upload_creative_asset',
-        service: 'campaign_controller',
-        path: req.path,
-      })
-    );
-    return;
+    return new MicroserviceError(tooLargeMessage(), 413, 'PAYLOAD_TOO_LARGE', context);
   }
   // Every other body-parser refusal (an aborted upload, an unsupported Content-Encoding, a size
   // that disagrees with Content-Length) is the client's, and keeps its 4xx rather than becoming a 500.
   const status = err && typeof err === 'object' ? (err as { status?: unknown }).status : undefined;
   if (typeof status === 'number' && status >= 400 && status < 500) {
-    next(
-      new MicroserviceError('The image upload could not be read. Please try again.', status, status === 415 ? 'UNSUPPORTED_MEDIA_TYPE' : 'BAD_REQUEST', {
-        operation: 'campaign_upload_creative_asset',
-        service: 'campaign_controller',
-        path: req.path,
-      })
+    return new MicroserviceError(
+      'The image upload could not be read. Please try again.',
+      status,
+      status === 415 ? 'UNSUPPORTED_MEDIA_TYPE' : 'BAD_REQUEST',
+      context
     );
-    return;
   }
-  next(err);
+  return null;
+}
+
+function handleCreativeAssetParseError(err: unknown, req: Request, _res: Response, next: NextFunction): void {
+  next(
+    uploadParseError(err, req, 'campaign_upload_creative_asset', () => {
+      // Each type has its own parser and limit (see the route), so the message names the one that was exceeded.
+      const declared = [CREATIVE_ASSET_VIDEO_MIME_TYPE, CREATIVE_ASSET_DOCUMENT_MIME_TYPE].find((type) => req.is(type) === type);
+      return creativeAssetTooLargeMessage(declared);
+    }) ?? err
+  );
+}
+
+function handleEmailHeroImageParseError(err: unknown, req: Request, _res: Response, next: NextFunction): void {
+  next(uploadParseError(err, req, 'campaign_upload_email_hero_image', () => CAMPAIGN_EMAIL_HERO_IMAGE_TOO_LARGE_MESSAGE) ?? err);
 }
 
 const router = Router();
@@ -276,6 +287,16 @@ router.get('/keywords', (req, res, next) => campaignController.getKeywords(req, 
 // campaign-service only, from its saved Microsoft keyword reports: takes `?window=`, not `?days=`.
 router.get('/microsoft/keywords', (req, res, next) => campaignController.getMicrosoftKeywords(req, res, next));
 router.post('/email-copy', (req, res, next) => campaignController.generateEmailCopy(req, res, next));
+// The hero image of a survey or report email, uploaded by the operator: the raw bytes of a PNG, JPEG or GIF, buffered here
+// so the upstream JSON body can be sent with a declared Content-Length, and uploaded to the project's HubSpot file manager by
+// campaign-service. Its own raw parser with its own limit (CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES): the creative-asset parser's
+// type list has no GIF and its limit is 5x larger, and campaign-service caps this route's JSON body far below the asset route's.
+router.post(
+  '/email/hero-image',
+  express.raw({ type: [...CAMPAIGN_EMAIL_HERO_IMAGE_MIME_TYPES], limit: CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES }),
+  handleEmailHeroImageParseError,
+  (req: Request, res: Response, next: NextFunction) => campaignController.uploadEmailHeroImage(req, res, next)
+);
 router.get('/audience', (req, res, next) => campaignController.getAudience(req, res, next));
 // PLURAL, and not by accident: `/audience` above is the paid-channel demographics read, which has
 // nothing to do with a brief's HubSpot audience rows. Reusing that path would have made the two

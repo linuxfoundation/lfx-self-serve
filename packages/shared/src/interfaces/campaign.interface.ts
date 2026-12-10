@@ -5373,6 +5373,13 @@ export interface HubSpotCampaignCreateRequest {
    */
   heroLinkUrl?: string;
   /**
+   * The hero image's alt text, read by screen readers (`internal/dispatch/hubspot.go`'s `HeroImageAlt`). OPTIONAL;
+   * ignored when `heroImageUrl` is not set. The survey and report surface sends the campaign's name, because
+   * upstream's own fallback for a survey is the generic "Survey banner". The BFF trims it, strips invisible
+   * characters and caps it at `CAMPAIGN_EMAIL_HERO_IMAGE_ALT_MAX_LENGTH`.
+   */
+  heroImageAlt?: string;
+  /**
    * Sponsor logos, each rendered as its own image module in tiered rows during the same full
    * content rebuild (`internal/dispatch/hubspot.go`'s `Sponsors`). Capped upstream at 10, split
    * into two tiers of up to 5. OPTIONAL.

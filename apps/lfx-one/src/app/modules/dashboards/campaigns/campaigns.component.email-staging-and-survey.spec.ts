@@ -70,6 +70,7 @@ describe('CampaignsComponent — email delivery channel', () => {
     emailCopy: WritableSignal<EmailBriefCopy | null>;
     emailCtaDestination: Signal<string>;
     generatedDestinations: Signal<string[]>;
+    emailExtractedLinks: Signal<string[]>;
     emailBodyHtmlPreview: Signal<string>;
     emailCtaUnlinkedLabel: Signal<string>;
     emailHeroImageHost: Signal<string>;
@@ -1302,6 +1303,25 @@ describe('CampaignsComponent — email delivery channel', () => {
 
       const cfg = create.mock.calls[0][0].hubspotConfig;
       expect(cfg?.secondaryLinkUrls).toEqual(['https://kubecon.example/eu/cfp', 'https://training.linuxfoundation.org/venue']);
+    });
+
+    /**
+     * A survey email ends with campaign-service's standing disclosure block, whose Privacy Policy address
+     * has no event page to be published by. Without being vouched for here it lost its href in the preview
+     * and again in the staged draft. Event emails must not gain it.
+     */
+    it('vouches for the survey disclosure link on the survey surface only', STATE_ONLY, () => {
+      selectEmail();
+      expect(internals().emailExtractedLinks()).toEqual([]);
+
+      internals().selectorForm.controls.deliveryType.setValue('survey');
+      fixture.detectChanges();
+
+      expect(internals().emailExtractedLinks()).toEqual(['https://linuxfoundation.org/privacy']);
+      expect(internals().generatedDestinations()).toContain('https://linuxfoundation.org/privacy');
+
+      selectEmail();
+      expect(internals().emailExtractedLinks()).toEqual([]);
     });
 
     it('omits the CTA when the registration URL is not an http(s) URL', STATE_ONLY, async () => {
