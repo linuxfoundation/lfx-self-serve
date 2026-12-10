@@ -307,7 +307,28 @@ describe('webhook', () => {
     await expect(svc.handleWebhookEvent({ ...completed, data: { object: { ...session, payment_status: 'unpaid' } } })).resolves.toBe('ignored');
     await expect(svc.handleWebhookEvent({ ...completed, data: { object: { ...session, metadata: {} } } })).resolves.toBe('ignored');
     await expect(svc.handleWebhookEvent({ id: 'e', type: 'customer.created', data: { object: {} } })).resolves.toBe('ignored');
-    await expect(svc.handleWebhookEvent({ id: 'e', type: 'charge.refunded', data: { object: {} } })).resolves.toBe('processed');
+    await expect(svc.handleWebhookEvent({ id: 'e', type: 'charge.refunded', data: { object: {} } })).resolves.toBe('ignored');
+  });
+
+  describe('charge.refunded', () => {
+    const refunded = { id: 'e', type: 'charge.refunded', data: { object: { payment_intent: 'pi_1', amount_refunded: 9400 } } };
+
+    it('marks the payment refunded so a refund that settled later frees its draft', async () => {
+      const { client } = makeClient();
+      (client.paymentIntents.retrieve as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'pi_1', metadata: { lfx_registration_draft_id: 'draft-1' } });
+      await expect(service({ client }).handleWebhookEvent(refunded)).resolves.toBe('processed');
+      expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'refunded' } });
+    });
+
+    it('leaves charges this flow did not create, and already refunded ones, alone', async () => {
+      const { client } = makeClient();
+      const retrieve = client.paymentIntents.retrieve as ReturnType<typeof vi.fn>;
+      retrieve.mockResolvedValueOnce({ id: 'pi_1', metadata: {} });
+      await expect(service({ client }).handleWebhookEvent(refunded)).resolves.toBe('ignored');
+      retrieve.mockResolvedValueOnce({ id: 'pi_1', metadata: { lfx_registration_draft_id: 'draft-1', lfx_registration_state: 'refunded' } });
+      await expect(service({ client }).handleWebhookEvent(refunded)).resolves.toBe('ignored');
+      expect(client.paymentIntents.update).not.toHaveBeenCalled();
+    });
   });
 });
 

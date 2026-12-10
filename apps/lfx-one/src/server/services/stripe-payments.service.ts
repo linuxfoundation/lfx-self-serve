@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 
 import {
   EVENT_PAYMENT_METADATA_KEYS,
+  EVENT_PAYMENTS_RELEASED_STATES,
   EVENT_PAYMENTS_DRAFT_ID_PATTERN,
   EVENT_PAYMENTS_EVENT_CODE_PATTERN,
   EVENT_PAYMENTS_LIST_PAGE_LIMIT,
@@ -41,9 +42,6 @@ import { getEffectiveUsername } from '../utils/auth-helper';
 import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { logger } from './logger.service';
 import { RegistrationSetupService } from './registration-setup.service';
-
-/** Ledger states of a payment that no longer holds its draft. */
-const RELEASED_STATES: string[] = ['refunded', 'duplicate_payment'] satisfies EventPaymentRegistrationState[];
 
 /**
  * Until the event service accepts a paid ticket with a payment reference (an upstream ask to the event service owners), nothing can be recorded there. Never calls it, so
@@ -183,7 +181,7 @@ export class StripePaymentsService {
     // payment is never offered a second one. (Stripe's search can lag by up to a minute, so this narrows the window rather than closing it.)
     const draftIntents = await this.guardStripe('create_event_checkout', () => this.findDraftIntents(body.registrationDraftId, lfid, normalizedSlug));
     const isReleased = (intent: StripePaymentIntentLike): boolean =>
-      RELEASED_STATES.includes(intent.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState] ?? '');
+      EVENT_PAYMENTS_RELEASED_STATES.includes(intent.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState] ?? '');
     if (draftIntents.some((intent) => !isReleased(intent))) {
       throw new ConflictError('This registration is already paid', 'REGISTRATION_ALREADY_PAID', {
         operation: 'create_event_checkout',
@@ -254,6 +252,8 @@ export class StripePaymentsService {
       case 'checkout.session.completed':
         return this.guardStripe('stripe_webhook', () => this.handleCheckoutCompleted(event.data.object));
       case 'charge.refunded':
+        // A refund that was still pending when created succeeds later: this is what frees its draft for a new checkout.
+        return this.guardStripe('stripe_webhook', () => this.handleChargeRefunded(event.data.object));
       case 'charge.dispute.created':
       case 'charge.dispute.closed':
         logger.info(undefined, 'stripe_webhook_ledger_event', 'Payment ledger event received', { type: event.type, status: 'recorded_in_stripe' });
@@ -326,6 +326,24 @@ export class StripePaymentsService {
     const inMonth = (created: number): boolean => created >= from && created < to;
 
     return this.guardStripe('get_event_payments_reconciliation', () => this.readReconciliation(eventCode, month, inMonth));
+  }
+
+  private async handleChargeRefunded(charge: Record<string, unknown>): Promise<'processed' | 'ignored'> {
+    const paymentIntentId = charge['payment_intent'];
+    if (typeof paymentIntentId !== 'string' || !(Number(charge['amount_refunded']) > 0)) {
+      return 'ignored';
+    }
+    const client = this.client();
+    const intent = await client.paymentIntents.retrieve(paymentIntentId);
+    // Only payments this flow created carry its draft id; any other charge on the account is left alone.
+    if (!intent.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationDraftId] || intent.metadata[EVENT_PAYMENT_METADATA_KEYS.registrationState] === 'refunded') {
+      return 'ignored';
+    }
+    await client.paymentIntents.update(paymentIntentId, {
+      metadata: { [EVENT_PAYMENT_METADATA_KEYS.registrationState]: 'refunded' satisfies EventPaymentRegistrationState },
+    });
+    logger.info(undefined, 'stripe_charge_refunded', 'Refund recorded', { status: 'refunded' });
+    return 'processed';
   }
 
   /**
@@ -468,7 +486,8 @@ export class StripePaymentsService {
     // A second payment for a draft that a sibling payment already recorded is parked for a refund, never registered twice. Two payments racing each other
     // are both visible only to this alert; the registrar must be idempotent per draft.
     const siblings = (await this.findDraftIntents(metadata.registrationDraftId, metadata.lfid, metadata.eventSlug)).filter(
-      (candidate) => candidate.id !== paymentIntentId && !RELEASED_STATES.includes(candidate.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState] ?? '')
+      (candidate) =>
+        candidate.id !== paymentIntentId && !EVENT_PAYMENTS_RELEASED_STATES.includes(candidate.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState] ?? '')
     );
     if (siblings.length > 0) {
       logger.error(undefined, 'duplicate_paid_registration', Date.now(), new Error('Draft paid more than once'), {

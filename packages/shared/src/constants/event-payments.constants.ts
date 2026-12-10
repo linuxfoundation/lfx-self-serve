@@ -77,3 +77,5 @@ export const STRIPE_ZERO_DECIMAL_CURRENCIES: readonly string[] = [
 export const STRIPE_WHOLE_UNIT_REFUND_CURRENCIES: readonly string[] = ['ISK', 'UGX'];
 /** Three-decimal currencies are not supported: refusing them is safer than charging a tenth of the price. */
 export const STRIPE_THREE_DECIMAL_CURRENCIES: readonly string[] = ['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'];
+/** Ledger states of a payment that no longer holds its registration draft (a refunded or duplicate payment). */
+export const EVENT_PAYMENTS_RELEASED_STATES: readonly string[] = ['refunded', 'duplicate_payment'];
