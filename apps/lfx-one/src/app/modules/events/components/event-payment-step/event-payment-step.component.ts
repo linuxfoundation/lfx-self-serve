@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformBrowser } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, input, output, PLATFORM_ID, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, output, PLATFORM_ID, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ButtonComponent } from '@components/button/button.component';
 import { MessageComponent } from '@components/message/message.component';
 
@@ -27,6 +28,7 @@ import { EventPaymentService } from './event-payment.service';
 export class EventPaymentStepComponent {
   private readonly payments = inject(EventPaymentService);
   private readonly platformId = inject(PLATFORM_ID);
+  private readonly destroyRef = inject(DestroyRef);
 
   public readonly slug = input.required<string>();
   public readonly registrationTypeId = input.required<string>();
@@ -45,13 +47,16 @@ export class EventPaymentStepComponent {
 
     this.submitting.set(true);
     this.errorMessage.set(null);
-    this.payments.createCheckout(this.slug(), { registrationTypeId: this.registrationTypeId(), registrationDraftId: this.registrationDraftId() }).subscribe({
-      next: ({ url }) => window.location.assign(url),
-      error: () => {
-        this.submitting.set(false);
-        this.errorMessage.set('Payments are not available right now. Please try again later.');
-        this.checkoutFailed.emit();
-      },
-    });
+    this.payments
+      .createCheckout(this.slug(), { registrationTypeId: this.registrationTypeId(), registrationDraftId: this.registrationDraftId() })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ url }) => window.location.assign(url),
+        error: () => {
+          this.submitting.set(false);
+          this.errorMessage.set('Payments are not available right now. Please try again later.');
+          this.checkoutFailed.emit();
+        },
+      });
   }
 }
