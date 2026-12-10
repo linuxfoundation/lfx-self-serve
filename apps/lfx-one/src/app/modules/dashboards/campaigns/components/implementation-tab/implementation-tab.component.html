@@ -101,6 +101,11 @@
   {{ redditCreateCapabilityMessage() }}
 </div>
 
+<!-- Microsoft create-capability notice, announced (#7003). Top-level for the Reddit region's reason above. -->
+<div role="status" aria-live="polite" aria-atomic="true" class="sr-only" data-testid="implementation-microsoft-create-capability-live">
+  {{ microsoftCreateCapabilityMessage() }}
+</div>
+
 <!--
   Google ad extensions withheld, announced. Top-level for the same reason as the regions above:
   the visible notice is created by the change that gives it its text. Polite, because the campaign
@@ -5645,7 +5650,34 @@
             operator who assumed the flight applied would find it still spending after the end date.
             Naming that is the difference between a known limitation and an unpleasant surprise.
           -->
-          @if (microsoftScheduleAvailable()) {
+          <!-- Create waits for the create-capability read (#7003), as Reddit's does (#6877): until it answers,
+               the request leaves out the flight dates, so the "ignores the flight dates" note below is held
+               back too — it is not yet known to be true. Announced by the top-level live region. -->
+          @if (microsoftCreateCapabilityBlock(); as block) {
+            <div
+              class="mb-4 flex flex-col items-start gap-2 rounded-md px-3 py-2 text-xs"
+              [class.bg-gray-50]="block.kind === 'pending'"
+              [class.text-gray-700]="block.kind === 'pending'"
+              [class.bg-amber-50]="block.kind !== 'pending'"
+              [class.text-amber-800]="block.kind !== 'pending'"
+              [attr.data-testid]="'implementation-microsoft-create-capability-' + block.kind">
+              <p class="flex items-center gap-2">
+                @if (block.kind === 'pending') {
+                  <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+                }
+                {{ block.message }}
+              </p>
+              @if (block.kind === 'failed') {
+                <lfx-button
+                  label="Retry"
+                  size="small"
+                  severity="secondary"
+                  [outlined]="true"
+                  (onClick)="retryCreateCapabilities.emit()"
+                  data-testid="implementation-microsoft-create-capability-retry" />
+              }
+            </div>
+          } @else if (microsoftScheduleAvailable()) {
             <p class="mb-4 text-xs text-gray-500" data-testid="implementation-microsoft-flight">
               <i class="fa-light fa-calendar mr-1" aria-hidden="true"></i>
               The flight dates above are applied to the Microsoft ad group.
