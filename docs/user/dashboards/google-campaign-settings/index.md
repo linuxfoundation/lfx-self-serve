@@ -316,6 +316,17 @@ For an event brief, before those checks, every Google headline and description, 
 
 An em dash (—) or a pipe (|) is replaced with a comma. An en dash in a date range, such as "March 15–18", is kept. If an ad is left with too few headlines or descriptions, add your own before you create the campaign. A business name that breaks a rule, such as "Linux Foundation" for KubeCon, is left empty: type the presenting project's name, such as "CNCF", in the **Business name** box. Copy you type on this tab is not checked against these rules.
 
+Some lines are worth a second look without being wrong, so the tab lists them in a **Worth a look before Create** box under the Search ad's descriptions and in the **Demand Gen Creative** section. The box judges what is on the tab, whether the brief wrote it or you typed it, and never stops you creating the campaign. It names:
+
+- two headlines that say nearly the same thing: they share two or more words besides the event name, or one headline is another with one word swapped, such as "Register for AGNTCon 2027" and "Register for MCPCon 2027";
+- the event name in more than one headline, besides the register headline;
+- a description that repeats a headline in ordinary words; giving the venue or the date beside the headline that names them is fine;
+- short forms to spell out, such as "NA", "Oct 22", "cert" or "2 Days" (AI, MCP and API are fine);
+- job, salary or hiring promises, such as "get hired" or "employers";
+- how many lines are well under their limit: a headline under 24 of 30 characters, a description under 80 of 90, or a display path under 12 of 15. A date headline can stay short.
+
+A course brief's copy is not checked.
+
 A note on each of these creative sections says the copy came from the brief, while it still does. Copy from the brief makes the ad a started one, so add the required images below it to create the ad, or clear the copy to create the campaign without one. Copy you typed before you left the tab is kept when you come back.
 
 ### Call to action
