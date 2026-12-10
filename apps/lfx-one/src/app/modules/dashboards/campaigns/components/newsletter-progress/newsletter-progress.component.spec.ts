@@ -25,7 +25,7 @@ describe('NewsletterProgressComponent', () => {
     fixture = TestBed.createComponent(NewsletterProgressComponent);
     fixture.componentRef.setInput('steps', steps);
     fixture.componentRef.setInput('startedAt', startedAt);
-    fixture.componentRef.setInput('title', 'Reading the portal');
+    fixture.componentRef.setInput('heading', 'Reading the portal');
     fixture.detectChanges();
   };
 

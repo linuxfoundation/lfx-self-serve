@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, DestroyRef, effect, inject, input, Signal, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, input, Signal, signal } from '@angular/core';
 import { outputFromObservable, takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
@@ -11,16 +11,14 @@ import {
   CREATIVE_ASSET_MAX_BYTES,
   CREATIVE_ASSET_MIME_TYPES,
   CREATIVE_ASSET_TOO_LARGE_MESSAGE,
-  EMAIL_HERO_PREVIEW_HOSTS,
-  HUBSPOT_CONTENT_HOST_PATTERN,
+  NEWSLETTER_IMAGE_UPLOAD_FALLBACK_MESSAGE,
 } from '@lfx-one/shared/constants';
 import type { AudienceContentImage, CreativeAssetUploadOwner, NewsletterBodyImageChoice, NewsletterBodyImageMode } from '@lfx-one/shared/interfaces';
 import { canonicalHttpUrl, driveFileId, normalizeDriveShareLink } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { serverAuthoredMessage } from '@shared/utils/http-error.utils';
-import { map, Subscription } from 'rxjs';
-
-const UPLOAD_FALLBACK_MESSAGE = 'The image could not be uploaded. Try again.';
+import { imageHostOf, trustedImagePreviewUrl } from '@shared/utils/newsletter-image-preview.utils';
+import { filter, map, Subscription } from 'rxjs';
 
 /**
  * One of a newsletter issue's image slots: which picture goes where the previous issue had its
@@ -28,11 +26,18 @@ const UPLOAD_FALLBACK_MESSAGE = 'The image could not be uploaded. Try again.';
  * by default; the Nth image link in the issue's notes is offered in its place, and the operator
  * can upload a file or paste a link instead, a Google Drive share link included.
  *
+ * A notes link whose address ends in an image extension is chosen for the slot until the operator
+ * chooses otherwise. A Google Drive file link is offered but never chosen on its own: its address
+ * cannot say whether the file is an image (a PDF agenda or a recording looks the same), so the
+ * operator picks it after checking.
+ *
  * The same control as the header image's (`NewsletterHeaderImageComponent`), per slot, reported
  * as one normalised value (`NewsletterBodyImageChoice`) that `NewsletterBodyImagesComponent`
  * gathers and the Campaigns page folds into the staging payload's `bodyImages`. An upload goes
  * through `CampaignService.uploadCreativeAsset` under this slot's own owner, so two slots'
- * uploads do not abort each other as two picks for the same owner would.
+ * uploads do not abort each other as two picks for the same owner would. An upload still running
+ * when the slot is destroyed is cancelled: nothing resumes it, and the service would otherwise
+ * hold the file.
  */
 @Component({
   selector: 'lfx-newsletter-body-image-slot',
@@ -77,9 +82,9 @@ export class NewsletterBodyImageSlotComponent {
   private readonly values = toSignal(this.form.valueChanges.pipe(map(() => this.form.getRawValue())), { initialValue: this.form.getRawValue() });
   protected readonly mode: Signal<NewsletterBodyImageMode> = computed(() => this.values().mode);
   protected readonly owner: Signal<CreativeAssetUploadOwner> = computed((): CreativeAssetUploadOwner => `hubspot-image-${this.slot()}`);
-  protected readonly previousThumbnail: Signal<string> = computed(() => trustedPreviewUrl(this.previous()?.src ?? '', false));
+  protected readonly previousThumbnail: Signal<string> = computed(() => trustedImagePreviewUrl(this.previous()?.src ?? '', false));
   protected readonly previousLabel: Signal<string> = this.initPreviousLabel();
-  protected readonly noteLinkHost: Signal<string> = computed(() => hostOf(this.noteLink()));
+  protected readonly noteLinkHost: Signal<string> = computed(() => imageHostOf(this.noteLink()));
   protected readonly noteLinkIsDrive: Signal<boolean> = computed(() => driveFileId(this.noteLink()) !== '');
   /** The pasted link, after a Drive share link is turned into its download form, in canonical form; '' when unusable. */
   protected readonly linkTarget: Signal<string> = computed(() => canonicalHttpUrl(normalizeDriveShareLink(this.values().url)));
@@ -96,21 +101,29 @@ export class NewsletterBodyImageSlotComponent {
   public constructor() {
     // The previous image's alt text and link are the natural defaults for a replacement. Filled
     // once, never over something the operator typed.
-    effect(() => {
-      const prev = this.previous();
-      if (!prev) return;
-      if (this.form.controls.alt.pristine) this.form.controls.alt.setValue(prev.alt ?? '');
-      if (this.form.controls.link.pristine) this.form.controls.link.setValue(prev.link ?? '');
-    });
+    toObservable(this.previous)
+      .pipe(
+        filter((prev): prev is AudienceContentImage => prev !== null),
+        takeUntilDestroyed()
+      )
+      .subscribe((prev) => {
+        if (this.form.controls.alt.pristine) this.form.controls.alt.setValue(prev.alt ?? '');
+        if (this.form.controls.link.pristine) this.form.controls.link.setValue(prev.link ?? '');
+      });
     // An image link in the notes is what the operator asked for in this slot, so it is chosen
-    // until they choose otherwise; a link that leaves the notes takes its choice with it.
-    effect(() => {
-      const link = this.noteLink();
-      const mode = this.form.controls.mode;
-      if (link !== '' && mode.pristine) mode.setValue('notes');
-      if (link === '' && mode.value === 'notes') mode.setValue('keep');
+    // until they choose otherwise, unless it is a Drive file, which they choose themselves (see
+    // above); a link that leaves the notes takes its choice with it.
+    toObservable(this.noteLink)
+      .pipe(takeUntilDestroyed())
+      .subscribe((link) => {
+        const mode = this.form.controls.mode;
+        if (link !== '' && mode.pristine && driveFileId(link) === '') mode.setValue('notes');
+        if (link === '' && mode.value === 'notes') mode.setValue('keep');
+      });
+    this.destroyRef.onDestroy(() => {
+      if (this.uploadStatus() === 'uploading') this.campaignService.cancelCreativeAssetUpload(this.owner());
+      this.dropObjectUrl();
     });
-    this.destroyRef.onDestroy(() => this.dropObjectUrl());
   }
 
   protected onFilePicked(event: Event): void {
@@ -149,7 +162,7 @@ export class NewsletterBodyImageSlotComponent {
       },
       error: (err: unknown) => {
         this.campaignService.forgetCreativeAssetUpload(owner, upload$);
-        this.failUpload(serverAuthoredMessage(err, UPLOAD_FALLBACK_MESSAGE));
+        this.failUpload(serverAuthoredMessage(err, NEWSLETTER_IMAGE_UPLOAD_FALLBACK_MESSAGE));
       },
     });
   }
@@ -211,8 +224,8 @@ export class NewsletterBodyImageSlotComponent {
             assetId: '',
             imageUrl,
             ready: imageUrl !== '',
-            previewUrl: trustedPreviewUrl(imageUrl, true),
-            previewName: hostOf(imageUrl),
+            previewUrl: trustedImagePreviewUrl(imageUrl, true),
+            previewName: imageHostOf(imageUrl),
           };
         }
         case 'notes': {
@@ -223,8 +236,8 @@ export class NewsletterBodyImageSlotComponent {
             assetId: '',
             imageUrl,
             ready: imageUrl !== '',
-            previewUrl: trustedPreviewUrl(imageUrl, true),
-            previewName: hostOf(imageUrl),
+            previewUrl: trustedImagePreviewUrl(imageUrl, true),
+            previewName: imageHostOf(imageUrl),
           };
         }
         default:
@@ -261,29 +274,5 @@ export class NewsletterBodyImageSlotComponent {
     if (url === '') return;
     this.objectUrl.set('');
     if (typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url);
-  }
-}
-
-/**
- * The URL when the preview may load it, '' otherwise: https on a HubSpot content host, or, for a
- * link the operator gave, a Foundation event host the page's hero preview trusts too. Binding any
- * other `src` would make the operator's browser fetch it, the same rule as the header control's.
- */
-function trustedPreviewUrl(value: string, eventHosts: boolean): string {
-  try {
-    const url = new URL(value);
-    const trusted = HUBSPOT_CONTENT_HOST_PATTERN.test(url.hostname) || (eventHosts && EMAIL_HERO_PREVIEW_HOSTS.has(url.hostname));
-    return url.protocol === 'https:' && trusted ? url.href : '';
-  } catch {
-    return '';
-  }
-}
-
-/** The host of an http(s) URL, '' for anything else: what a link is called when it is not loaded. */
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return '';
   }
 }

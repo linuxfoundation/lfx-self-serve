@@ -1,9 +1,10 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, effect, ElementRef, inject, input, output, Signal, signal, untracked } from '@angular/core';
+import { Component, computed, ElementRef, inject, input, output, Signal, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { NEWSLETTER_BODY_IMAGE_LIMIT } from '@lfx-one/shared/constants';
-import type { AudienceContentImage, NewsletterBodyImageChoice } from '@lfx-one/shared/interfaces';
+import type { AudienceContentImage, NewsletterBodyImageChoice, NewsletterBodyImageSlotInput } from '@lfx-one/shared/interfaces';
 
 import { NewsletterBodyImageSlotComponent } from './newsletter-body-image-slot.component';
 
@@ -41,6 +42,10 @@ export class NewsletterBodyImagesComponent {
     const count = Math.min(Math.max(this.previous().length, this.noteLinks().length), NEWSLETTER_BODY_IMAGE_LIMIT);
     return Array.from({ length: count }, (_, index) => index + 1);
   });
+  /** Each slot with the previous issue's image and the notes link it is offered, for the template. */
+  protected readonly slotInputs: Signal<NewsletterBodyImageSlotInput[]> = computed(() =>
+    this.slots().map((slot) => ({ slot, previous: this.previous()[slot - 1] ?? null, noteLink: this.noteLinks()[slot - 1] ?? '' }))
+  );
   /** Every mounted slot's latest choice, in slot order; a slot that is gone takes its choice with it. */
   public readonly choiceList: Signal<NewsletterBodyImageChoice[]> = computed(() => {
     const slots = new Set(this.slots());
@@ -55,10 +60,9 @@ export class NewsletterBodyImagesComponent {
 
   public constructor() {
     // A slot that is gone takes its choice with it: the list is sent again when the slots change.
-    effect(() => {
-      this.slots();
-      untracked(() => this.choicesChange.emit(this.choiceList()));
-    });
+    toObservable(this.slots)
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.choicesChange.emit(this.choiceList()));
   }
 
   /**
@@ -70,14 +74,6 @@ export class NewsletterBodyImagesComponent {
     const el = this.host.nativeElement;
     el.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
     el.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.focus({ preventScroll: true });
-  }
-
-  protected previousFor(slot: number): AudienceContentImage | null {
-    return this.previous()[slot - 1] ?? null;
-  }
-
-  protected noteLinkFor(slot: number): string {
-    return this.noteLinks()[slot - 1] ?? '';
   }
 
   protected onSlotChoice(choice: NewsletterBodyImageChoice): void {

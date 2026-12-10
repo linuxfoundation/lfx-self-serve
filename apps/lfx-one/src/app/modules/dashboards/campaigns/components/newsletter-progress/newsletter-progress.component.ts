@@ -38,7 +38,7 @@ export class NewsletterProgressComponent {
   /** When the active step began (epoch milliseconds); null shows no elapsed time. */
   public readonly startedAt = input<number | null>(null);
   /** The panel's heading. */
-  public readonly title = input('Preparing');
+  public readonly heading = input('Preparing');
 
   // === Simple state ===
   /** Ticks once a second in the browser; the elapsed time is derived from it. Never ticks on the server. */

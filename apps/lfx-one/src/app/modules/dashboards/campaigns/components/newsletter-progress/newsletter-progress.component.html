@@ -3,7 +3,7 @@
 
 <div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-gray-50 p-4" role="status" aria-live="polite" data-testid="campaigns-newsletter-progress">
   <div class="flex flex-col gap-1">
-    <span class="text-sm font-medium text-gray-900" data-testid="campaigns-newsletter-progress-title">{{ title() }}</span>
+    <span class="text-sm font-medium text-gray-900" data-testid="campaigns-newsletter-progress-title">{{ heading() }}</span>
     <lfx-ui-progress
       [value]="doneCount()"
       [max]="steps().length"

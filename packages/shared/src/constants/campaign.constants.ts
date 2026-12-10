@@ -6526,6 +6526,9 @@ export const EMAIL_NOTE_LINK_LIMIT = 100;
  */
 export const NEWSLETTER_BODY_IMAGE_LIMIT = 10;
 
+/** What a newsletter's header or image-slot upload says when it fails with no message of the server's own. */
+export const NEWSLETTER_IMAGE_UPLOAD_FALLBACK_MESSAGE = 'The image could not be uploaded. Try again.';
+
 /**
  * The inline-style properties a generated email body may keep (#3306). campaign-service styles every
  * generated section inline (`internal/service/email_body_style.go`), because mail clients drop most

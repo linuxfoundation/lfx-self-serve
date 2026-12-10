@@ -401,6 +401,17 @@ function isoDay(value: string | undefined | null): string {
  * wire value enters the app, means no template has to remember to. An unusable value becomes
  * `''` so the templates' existing `@if (hubspotUrl)` guards drop the link rather than render it.
  */
+function httpHref(value: string | undefined | null): string {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  try {
+    const { protocol } = new URL(trimmed);
+    return protocol === 'http:' || protocol === 'https:' ? trimmed : '';
+  } catch {
+    return '';
+  }
+}
+
 /**
  * The newest issue's header image as `headerImage`, or nothing: its src becomes an `<img src>` and
  * its link an `[href]`, so each passes the same http(s) check as the row's other links.
@@ -427,17 +438,6 @@ function toBodyImages(wire: WireContentImage[] | undefined): { bodyImages: Audie
     return { ...header, position };
   });
   return { bodyImages: images };
-}
-
-function httpHref(value: string | undefined | null): string {
-  if (typeof value !== 'string') return '';
-  const trimmed = value.trim();
-  try {
-    const { protocol } = new URL(trimmed);
-    return protocol === 'http:' || protocol === 'https:' ? trimmed : '';
-  } catch {
-    return '';
-  }
 }
 
 function toDiscoveredList(wire: WireDiscoveredList): AudienceDiscoveredList {

@@ -143,7 +143,6 @@ import { CampaignService } from '@services/campaign.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { TooltipModule } from 'primeng/tooltip';
 import { distinctUntilChanged, filter, finalize, firstValueFrom, from, skip, Subscription, switchMap, take } from 'rxjs';
 
 import { HubSpotTemplateLabelPipe } from '../../../shared/pipes/hubspot-template-label.pipe';
@@ -285,7 +284,6 @@ function noteLinkDestination(ctaUrl: string | undefined, noteLinks: readonly str
     NewsletterHeaderImageComponent,
     NewsletterProgressComponent,
     PlanningTabComponent,
-    TooltipModule,
     ImplementationTabComponent,
     MonitoringTabComponent,
     AudienceBuilderTabComponent,
@@ -2943,6 +2941,15 @@ export class CampaignsComponent {
    * response can settle it, and rendering either answer before one arrives would be a guess.
    */
   protected readonly emailChannelEnabled = signal<boolean | null>(null);
+  /**
+   * Whether a newsletter's brand-newsletters read answered for the current foundation: the
+   * issues come from the brand's HubSpot portal, so an answer proves the channel is connected.
+   * Kept apart from `emailChannelEnabled`, which `loadEmailTemplatesIfNeverAnswered` reads as
+   * "the template search has never answered": setting that flag from this read made a later
+   * switch to the Email surface skip the search and leave the picker blank. Cleared on a
+   * foundation switch, like the flag.
+   */
+  protected readonly newsletterChannelProven = signal(false);
 
   /**
    * The project slug the CURRENT template search was issued against.
@@ -3158,7 +3165,9 @@ export class CampaignsComponent {
    * HubSpot channel is the signal this page does have, and a refused upload still comes back as
    * the BFF's own sentence in the control. null (unknown) keeps the picker held, as the control says.
    */
-  protected readonly newsletterHeaderUploadAvailable = computed<boolean | null>(() => (this.isNewsletter() ? this.emailChannelEnabled() : null));
+  protected readonly newsletterHeaderUploadAvailable = computed<boolean | null>(() =>
+    this.isNewsletter() ? (this.emailChannelEnabled() ?? (this.newsletterChannelProven() || null)) : null
+  );
   /** When each of the Implement step's runs began (epoch ms), for the progress panel's elapsed time. */
   protected readonly newsletterAudienceStartedAt = signal<number | null>(null);
   protected readonly emailCopyStartedAt = signal<number | null>(null);
@@ -3639,6 +3648,7 @@ export class CampaignsComponent {
         this.emailTemplateSubmittedQuery.set('');
         this.emailTemplatesTruncated.set(false);
         this.emailChannelEnabled.set(null);
+        this.newsletterChannelProven.set(false);
         this.emailTemplatesError.set(null);
         // The brand scope is per-search, and "Show all" was a choice about the previous portal.
         this.emailTemplatesScoped.set(false);
@@ -9533,13 +9543,12 @@ export class CampaignsComponent {
       const cloned = issues.find((email) => email.emailId === templateId);
       // The issues come from the brand's HubSpot portal, so this read answering is the proof that
       // the channel is connected which the image controls wait for (`newsletterHeaderUploadAvailable`).
-      // The template search is what usually sets the flag, and a newsletter cloned from a known
+      // The template search is what usually answers that, and a newsletter cloned from a known
       // issue never runs it (its arrival branch), so without this the header's and the slots'
       // upload pickers stayed locked behind "once this deployment's image capabilities have
-      // loaded" for the whole flow. Only an unknown flag is set: a search's own answer stands.
-      if (this.emailChannelEnabled() === null) {
-        this.emailChannelEnabled.set(true);
-      }
+      // loaded" for the whole flow. Recorded in its own signal, not `emailChannelEnabled`, so the
+      // Email surface still runs its template search on arrival.
+      this.newsletterChannelProven.set(true);
       this.newsletterTemplateName.set(cloned?.emailName ?? '');
       this.newsletterPreviousHeader.set(cloned?.headerImage ?? null);
       this.newsletterPreviousBodyImages.set(cloned?.bodyImages ?? []);

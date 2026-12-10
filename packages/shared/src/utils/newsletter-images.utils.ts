@@ -2,12 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import { NEWSLETTER_BODY_IMAGE_LIMIT } from '../constants/campaign.constants';
-import type { AudienceContentImage, HubSpotBodyImageRequest, HubSpotCampaignCreateRequest, NewsletterBodyImageChoice } from '../interfaces';
+import type { AudienceContentImage, HubSpotBodyImageRequest, NewsletterBodyImageChoice, NewsletterBodyImagesStagingConfig } from '../interfaces';
 import { driveFileId, normalizeDriveShareLink } from './drive-link.utils';
 import { escapeHtml, extractHttpLinks } from './html-utils';
-
-/** The `bodyImages` field of a staging config a newsletter's image-slot choices fill. */
-export type NewsletterBodyImagesStagingConfig = Pick<HubSpotCampaignCreateRequest, 'bodyImages'>;
 
 /**
  * The visible text of an image slot line: `[Image N]` or `[Image N: caption]`, as campaign-service

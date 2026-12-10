@@ -1,10 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { HubSpotCampaignCreateRequest, NewsletterHeaderImageChoice } from '../interfaces';
-
-/** The hero fields of a staging config a newsletter's header choice fills. */
-export type NewsletterHeaderStagingConfig = Pick<HubSpotCampaignCreateRequest, 'heroAssetId' | 'heroImageUrl' | 'heroLinkUrl' | 'heroImageAlt'>;
+import type { NewsletterHeaderImageChoice, NewsletterHeaderStagingConfig } from '../interfaces';
 
 /**
  * The `hubspotConfig` fields a newsletter issue's header choice stages with.

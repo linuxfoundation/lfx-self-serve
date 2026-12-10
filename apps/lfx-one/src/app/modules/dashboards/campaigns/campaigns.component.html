@@ -451,7 +451,7 @@
                 <lfx-newsletter-progress
                   [steps]="steps"
                   [startedAt]="newsletterImplementProgressStartedAt()"
-                  title="Preparing this issue"
+                  heading="Preparing this issue"
                   data-testid="campaigns-newsletter-implement-progress" />
               }
               <!--
@@ -1607,24 +1607,18 @@
               @if (!surveySeriesMode()) {
                 <div class="flex flex-col gap-2 border-t border-gray-200 pt-4" data-testid="campaigns-email-stage">
                   <div class="flex items-center gap-3">
-                    <!-- The wrapper carries the tooltip: a disabled button fires no hover of its own. -->
-                    <span
-                      class="inline-flex"
-                      [pTooltip]="emailStageBlockedReason()"
-                      [tooltipDisabled]="emailStageBlockedReason() === ''"
-                      tooltipPosition="top"
-                      data-testid="campaigns-email-stage-wrap">
-                      <lfx-button
-                        label="Stage Email Draft"
-                        icon="fa-light fa-paper-plane"
-                        severity="primary"
-                        [disabled]="!canStageEmail()"
-                        [loading]="emailStaging() === 'staging'"
-                        (onClick)="onStageEmailSend()"
-                        data-testid="campaigns-email-stage-btn" />
-                    </span>
+                    <lfx-button
+                      label="Stage Email Draft"
+                      icon="fa-light fa-paper-plane"
+                      severity="primary"
+                      [disabled]="!canStageEmail()"
+                      [loading]="emailStaging() === 'staging'"
+                      (onClick)="onStageEmailSend()"
+                      data-testid="campaigns-email-stage-btn" />
                     @if (!canStageEmail() && emailStaging() !== 'staging') {
-                      <!-- One sentence, from `emailStageBlockedReason`: the same ladder as `canStageEmail`. -->
+                      <!-- One sentence, from `emailStageBlockedReason`: the same ladder as `canStageEmail`. Shown as
+                           text beside the button, not as a hover tooltip: a disabled button takes no focus, so a
+                           tooltip on it or its wrapper never reaches a keyboard or screen-reader user. -->
                       <span class="text-sm text-gray-500" data-testid="campaigns-email-stage-hint">{{ emailStageBlockedReason() }}</span>
                     }
                   </div>

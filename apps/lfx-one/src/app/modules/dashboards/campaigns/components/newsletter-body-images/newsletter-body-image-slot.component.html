@@ -46,7 +46,8 @@
         [attr.data-testid]="'campaigns-newsletter-image-' + slot() + '-notes'" />
       <p class="ml-7 text-xs text-gray-500" [attr.data-testid]="'campaigns-newsletter-image-' + slot() + '-note-link'">
         @if (noteLinkIsDrive()) {
-          A Google Drive file, fetched as a download: it must be shared as <span class="font-medium">Anyone with the link</span>.
+          A Google Drive file, not chosen for you: its link cannot show whether it is an image, so choose it only if it is one. It is fetched as a download and
+          must be shared as <span class="font-medium">Anyone with the link</span>.
         } @else {
           Image from {{ noteLinkHost() }}, copied into HubSpot when the draft is staged.
         }

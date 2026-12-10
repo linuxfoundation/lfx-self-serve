@@ -7145,9 +7145,9 @@ export interface CampaignCreateRequest {
   hsToken?: string;
   /**
    * Which send surface staged this request; absent means an event email (or a paid campaign).
-   * Read by the BFF only, which never forwards it: campaign-service knows the surface from the
-   * brief. A newsletter's A/B test is a subject-line test (`hubspotConfig.bodyHtmlB` is not
-   * required), and nothing else in the request tells the two surfaces apart.
+   * A hint only, never forwarded and never trusted: what only a newsletter may send (its image
+   * slots, its subject-only A/B test, where `hubspotConfig.bodyHtmlB` is not required) is gated
+   * by the BFF on the STORED brief's delivery type, which campaign-service also knows.
    */
   deliveryType?: CampaignDeliveryType;
   campaignTypes: CampaignType[];
@@ -12028,11 +12028,35 @@ export interface AudienceHeaderImage {
  */
 export interface AudienceContentImage extends AudienceHeaderImage {
   /**
-   * How far through the issue's text the image sat, 0 (before any text) to 1 (after all of it):
-   * the share of the text that came before it. The next issue's copy gets the slot line at the
-   * matching share of its own sections.
+   * How far through the issue's content the image sat, 0 (before any block) to 1 (after all of
+   * them): the share of the content blocks above it, as campaign-service reports it. The next
+   * issue's copy gets the slot line at the matching share of its own sections.
    */
   position: number;
+}
+
+/** The hero fields of a staging config a newsletter's header choice fills (`newsletterHeaderStagingConfig`). */
+export type NewsletterHeaderStagingConfig = Pick<HubSpotCampaignCreateRequest, 'heroAssetId' | 'heroImageUrl' | 'heroLinkUrl' | 'heroImageAlt'>;
+
+/** The `bodyImages` field of a staging config a newsletter's image-slot choices fill (`newsletterBodyImagesStagingConfig`). */
+export type NewsletterBodyImagesStagingConfig = Pick<HubSpotCampaignCreateRequest, 'bodyImages'>;
+
+/**
+ * What the BFF learned about a staged email's STORED brief for a create (`CampaignServiceClient.newsletterBriefNoteLinks`):
+ * the addresses a newsletter's notes carry, and whether the brief was READ as a newsletter. `newsletter` is false for a read
+ * that failed: such a brief may be a newsletter, so its links are judged by an empty notes list (nothing vouched for), but
+ * nothing a newsletter alone may send (its image slots, its subject-only A/B test) is let through on a guess.
+ */
+export interface NewsletterBriefNoteLinks {
+  links: string[];
+  newsletter: boolean;
+}
+
+/** One image slot as the newsletter images control mounts it: its number, the previous issue's image there, and the notes link offered for it. */
+export interface NewsletterBodyImageSlotInput {
+  slot: number;
+  previous: AudienceContentImage | null;
+  noteLink: string;
 }
 
 /** How a newsletter issue's header image is chosen on Implement: `keep` the previous issue's, `upload` a file, or `link` to a hosted image. */

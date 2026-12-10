@@ -1734,9 +1734,9 @@ export class CampaignController {
       const metaFormat = this.metaFormatToForward(body);
       // The Meta Instant Form of a `leads` create (#5940), or none. See `metaLeadFormToForward`.
       const metaLeadFormIdToSend = await this.metaLeadFormToForward(req, projectSlug, body);
-      // The addresses a NEWSLETTER brief's notes carry, or null for every other create. See
-      // `emailNoteLinksToVouch`.
-      const emailNoteLinks = await this.emailNoteLinksToVouch(req, projectSlug, briefId, body);
+      // The addresses a NEWSLETTER brief's notes carry, or null for every other create, and
+      // whether the stored brief was read as a newsletter. See `emailNoteLinksToVouch`.
+      const { noteLinks: emailNoteLinks, storedIsNewsletter } = await this.emailNoteLinksToVouch(req, projectSlug, briefId, body);
       const configEnvelope = this.createConfigEnvelope(
         body,
         linkedInAdAccountId,
@@ -1745,7 +1745,8 @@ export class CampaignController {
         metaLeadFormIdToSend,
         metaDelivery,
         metaFormat,
-        emailNoteLinks
+        emailNoteLinks,
+        storedIsNewsletter
       );
 
       // The channel the Google config resolved to, read ONCE for every channel fence below rather
@@ -8226,7 +8227,8 @@ export class CampaignController {
     metaLeadFormIdToSend: string | null = null,
     metaDelivery: MetaDeliveryOptions = {},
     metaFormat: MetaAdFormat | null = null,
-    emailNoteLinks: readonly string[] | null = null
+    emailNoteLinks: readonly string[] | null = null,
+    storedIsNewsletter = false
   ): Record<string, unknown> {
     const envelope: Record<string, unknown> = {};
     if (body?.hsToken) envelope['hsToken'] = body.hsToken;
@@ -8247,7 +8249,7 @@ export class CampaignController {
     const twitterConfig = this.buildTwitterConfig(body);
     if (twitterConfig) envelope['twitterConfig'] = twitterConfig;
 
-    const hubspotConfig = this.buildHubSpotConfig(body, emailNoteLinks);
+    const hubspotConfig = this.buildHubSpotConfig(body, emailNoteLinks, storedIsNewsletter);
     if (hubspotConfig) envelope['hubspotConfig'] = hubspotConfig;
 
     return envelope;
@@ -8265,17 +8267,30 @@ export class CampaignController {
    * Asked only for a create that stages a HubSpot email with a body, and only when the request
    * names its brief: nothing else has a body to judge. A brief that cannot be read answers `[]`,
    * so the body loses every link and its button rather than falling back to the host rule.
+   *
+   * `storedIsNewsletter` is the same read's answer to whether the STORED brief is a newsletter's.
+   * What only a newsletter may send (its image slots, its subject-only A/B test) is gated on it,
+   * not on the request's `deliveryType`: a direct request must not claim a newsletter for an
+   * event brief, and a newsletter request without the hint must not lose its images. A failed
+   * read is not a newsletter here, which keeps the stricter event rules.
    */
-  private async emailNoteLinksToVouch(req: Request, projectSlug: string, briefId: string, body: CampaignCreateRequest): Promise<string[] | null> {
+  private async emailNoteLinksToVouch(
+    req: Request,
+    projectSlug: string,
+    briefId: string,
+    body: CampaignCreateRequest
+  ): Promise<{ noteLinks: string[] | null; storedIsNewsletter: boolean }> {
+    const none = { noteLinks: null, storedIsNewsletter: false };
     const stagesEmail = Array.isArray(body?.platforms) && body.platforms.includes('hubspot');
     const rawBody: unknown = body?.hubspotConfig?.bodyHtml;
     if (!stagesEmail || typeof rawBody !== 'string' || rawBody.trim() === '' || projectSlug === '' || !isCampaignServiceJobId(briefId)) {
-      return null;
+      return none;
     }
     if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceBriefs)) {
-      return null;
+      return none;
     }
-    return this.campaignServiceClient.newsletterNoteLinks(req, projectSlug, briefId);
+    const read = await this.campaignServiceClient.newsletterBriefNoteLinks(req, projectSlug, briefId);
+    return read ? { noteLinks: read.links, storedIsNewsletter: read.newsletter } : none;
   }
 
   /**
@@ -11314,7 +11329,11 @@ export class CampaignController {
    * The legacy path does NOT fail loudly on `hubspot`: it records "Unsupported platform(s)" in an
    * errors array and then completes with nothing created, which is why the refusal is explicit.
    */
-  private buildHubSpotConfig(body: CampaignCreateRequest, noteLinks: readonly string[] | null = null): Record<string, unknown> | null {
+  private buildHubSpotConfig(
+    body: CampaignCreateRequest,
+    noteLinks: readonly string[] | null = null,
+    storedIsNewsletter = false
+  ): Record<string, unknown> | null {
     // Type-checked at runtime, not just by the `CampaignCreateRequest` cast. This route has no
     // body validator — `req.body` is asserted, not parsed — so a caller sending
     // `sourceEmailId: 123` reaches here as a number and `.trim()` throws a TypeError, answering a
@@ -11444,9 +11463,10 @@ export class CampaignController {
     // cleared of invisible characters), an entry naming nothing usable becomes an empty one that
     // keeps the previous issue's image rather than being dropped and renumbering the slots after
     // it, and the list is cut at the limit campaign-service would refuse it over. Another
-    // delivery type has no previous issue to keep images from, so none are forwarded for it.
+    // delivery type has no previous issue to keep images from, so none are forwarded for it:
+    // judged by the STORED brief (`storedIsNewsletter`), never the request's `deliveryType`.
     const bodyImages =
-      body.deliveryType === 'newsletter' && Array.isArray(body.hubspotConfig?.bodyImages)
+      storedIsNewsletter && Array.isArray(body.hubspotConfig?.bodyImages)
         ? body.hubspotConfig.bodyImages.slice(0, NEWSLETTER_BODY_IMAGE_LIMIT).map((entry): Record<string, string> => {
             if (entry === null || typeof entry !== 'object') return {};
             const rawAssetId = (entry as { assetId?: unknown }).assetId;
@@ -11530,8 +11550,9 @@ export class CampaignController {
       // under the previous issue's header and footer, that campaign-service gives its own subject
       // and preview text. So the gate is the subject alone there, and `bodyHtmlB` goes out only
       // when it has visible text (campaign-service writes it between the kept chrome); an absent
-      // one keeps the issue's content, where '' would blank it.
-      ...(abTestEnabled && subjectB !== '' && (body.deliveryType === 'newsletter' || hasVisibleHtmlText(bodyHtmlB))
+      // one keeps the issue's content, where '' would blank it. A newsletter by its STORED brief
+      // (`storedIsNewsletter`): the request's `deliveryType` cannot relax this gate.
+      ...(abTestEnabled && subjectB !== '' && (storedIsNewsletter || hasVisibleHtmlText(bodyHtmlB))
         ? {
             abTestEnabled,
             subjectB,

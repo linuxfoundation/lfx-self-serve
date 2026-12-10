@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, DestroyRef, effect, ElementRef, inject, input, Signal, signal } from '@angular/core';
+import { Component, computed, DestroyRef, ElementRef, inject, input, Signal, signal } from '@angular/core';
 import { outputFromObservable, takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
@@ -11,16 +11,14 @@ import {
   CREATIVE_ASSET_MAX_BYTES,
   CREATIVE_ASSET_MIME_TYPES,
   CREATIVE_ASSET_TOO_LARGE_MESSAGE,
-  EMAIL_HERO_PREVIEW_HOSTS,
-  HUBSPOT_CONTENT_HOST_PATTERN,
+  NEWSLETTER_IMAGE_UPLOAD_FALLBACK_MESSAGE,
 } from '@lfx-one/shared/constants';
 import type { AudienceHeaderImage, NewsletterHeaderImageChoice, NewsletterHeaderImageMode } from '@lfx-one/shared/interfaces';
 import { canonicalHttpUrl, driveFileId, normalizeDriveShareLink } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { serverAuthoredMessage } from '@shared/utils/http-error.utils';
-import { map, Subscription } from 'rxjs';
-
-const UPLOAD_FALLBACK_MESSAGE = 'The image could not be uploaded. Try again.';
+import { imageHostOf, trustedImagePreviewUrl } from '@shared/utils/newsletter-image-preview.utils';
+import { filter, map, Subscription } from 'rxjs';
 
 /**
  * Which header image a newsletter issue is staged with: the previous issue's (kept as it is, the
@@ -37,7 +35,8 @@ const UPLOAD_FALLBACK_MESSAGE = 'The image could not be uploaded. Try again.';
  * platform picker's image: it needs a SAVED brief, which the page ensures on arrival at
  * Implement, and campaign-service resolves the asset scoped to that brief when the draft is staged.
  * The upload is not resumed after a tab switch: the page keeps this control mounted for the whole
- * Implement step, and an interrupted upload is simply picked again.
+ * Implement step, and an interrupted upload is simply picked again. So an upload still running
+ * when the control is destroyed is cancelled, rather than left holding the file in the service.
  *
  * The choice also carries what the email preview may SHOW for it (`previewUrl` / `previewName`):
  * the previous header when HubSpot hosts it, an uploaded file as a local `blob:` URL (the
@@ -92,13 +91,22 @@ export class NewsletterHeaderImageComponent {
   // === Derived state ===
   private readonly values = toSignal(this.form.valueChanges.pipe(map(() => this.form.getRawValue())), { initialValue: this.form.getRawValue() });
   protected readonly mode: Signal<NewsletterHeaderImageMode> = computed(() => this.values().mode);
-  protected readonly previousThumbnail: Signal<string> = this.initPreviousThumbnail();
+  /**
+   * The previous header, loaded as a picture only when HubSpot hosts it. Any other host is named
+   * instead: binding an arbitrary `src` makes the operator's browser fetch it, the same reason the
+   * event hero preview names rather than loads (`emailHeroImageHost` on the Campaigns page).
+   */
+  protected readonly previousThumbnail: Signal<string> = computed(() => trustedImagePreviewUrl(this.previous()?.src ?? '', false));
   protected readonly previousLabel: Signal<string> = this.initPreviousLabel();
   /** The link, after a Drive share link is turned into its download form, in the canonical form the BFF forwards; '' when unusable. */
   protected readonly linkTarget: Signal<string> = computed(() => canonicalHttpUrl(normalizeDriveShareLink(this.values().url)));
   protected readonly linkIsDrive: Signal<boolean> = computed(() => driveFileId(this.values().url) !== '');
-  /** The link, when the preview may load it: https on a HubSpot content host or a Foundation event host; '' for any other. */
-  protected readonly linkPreviewUrl: Signal<string> = this.initLinkPreviewUrl();
+  /**
+   * The link, when the preview may load it: https on a HubSpot content host or a Foundation event
+   * host; '' for any other. A pasted link is the operator's own, but a link to a host inside their
+   * network would still make their browser fetch it.
+   */
+  protected readonly linkPreviewUrl: Signal<string> = computed(() => trustedImagePreviewUrl(this.linkTarget(), true));
   protected readonly linkTyped: Signal<boolean> = computed(() => this.values().url.trim() !== '');
   protected readonly uploadAllowed: Signal<boolean> = computed(() => this.available() === true && this.briefId() !== '' && this.uploadStatus() !== 'uploading');
   protected readonly uploadHint: Signal<string> = this.initUploadHint();
@@ -111,13 +119,19 @@ export class NewsletterHeaderImageComponent {
   public constructor() {
     // The previous header's alt text and link are the natural defaults for a replacement: the
     // same brand, the same destination. Filled once, and never over something the operator typed.
-    effect(() => {
-      const prev = this.previous();
-      if (!prev) return;
-      if (this.form.controls.alt.pristine) this.form.controls.alt.setValue(prev.alt ?? '');
-      if (this.form.controls.link.pristine) this.form.controls.link.setValue(prev.link ?? '');
+    toObservable(this.previous)
+      .pipe(
+        filter((prev): prev is AudienceHeaderImage => prev !== null),
+        takeUntilDestroyed()
+      )
+      .subscribe((prev) => {
+        if (this.form.controls.alt.pristine) this.form.controls.alt.setValue(prev.alt ?? '');
+        if (this.form.controls.link.pristine) this.form.controls.link.setValue(prev.link ?? '');
+      });
+    this.destroyRef.onDestroy(() => {
+      if (this.uploadStatus() === 'uploading') this.campaignService.cancelCreativeAssetUpload('hubspot');
+      this.dropObjectUrl();
     });
-    this.destroyRef.onDestroy(() => this.dropObjectUrl());
   }
 
   /**
@@ -168,7 +182,7 @@ export class NewsletterHeaderImageComponent {
       },
       error: (err: unknown) => {
         this.campaignService.forgetCreativeAssetUpload('hubspot', upload$);
-        this.failUpload(serverAuthoredMessage(err, UPLOAD_FALLBACK_MESSAGE));
+        this.failUpload(serverAuthoredMessage(err, NEWSLETTER_IMAGE_UPLOAD_FALLBACK_MESSAGE));
       },
     });
   }
@@ -183,22 +197,6 @@ export class NewsletterHeaderImageComponent {
     this.dropObjectUrl();
     this.uploadStatus.set('idle');
     this.uploadError.set('');
-  }
-
-  /**
-   * The previous header, loaded as a picture only when HubSpot hosts it. Any other host is named
-   * instead: binding an arbitrary `src` makes the operator's browser fetch it, the same reason the
-   * event hero preview names rather than loads (`emailHeroImageHost` on the Campaigns page).
-   */
-  private initPreviousThumbnail(): Signal<string> {
-    return computed(() => {
-      try {
-        const url = new URL(this.previous()?.src ?? '');
-        return url.protocol === 'https:' && HUBSPOT_CONTENT_HOST_PATTERN.test(url.hostname) ? url.href : '';
-      } catch {
-        return '';
-      }
-    });
   }
 
   /** What the previous header is called: its alt text, else its file name. */
@@ -225,23 +223,6 @@ export class NewsletterHeaderImageComponent {
     });
   }
 
-  /**
-   * Same rule as the previous header's thumbnail, plus the Foundation's own event hosts the
-   * page's hero preview trusts: a pasted link is the operator's own, but a link to a host inside
-   * their network would still make their browser fetch it, so any other host is named instead.
-   */
-  private initLinkPreviewUrl(): Signal<string> {
-    return computed(() => {
-      try {
-        const url = new URL(this.linkTarget());
-        const trusted = HUBSPOT_CONTENT_HOST_PATTERN.test(url.hostname) || EMAIL_HERO_PREVIEW_HOSTS.has(url.hostname);
-        return url.protocol === 'https:' && trusted ? url.href : '';
-      } catch {
-        return '';
-      }
-    });
-  }
-
   private initChoice(): Signal<NewsletterHeaderImageChoice> {
     return computed(() => {
       const values = this.values();
@@ -254,7 +235,16 @@ export class NewsletterHeaderImageComponent {
         }
         case 'link': {
           const imageUrl = this.linkTarget();
-          return { mode: 'link', assetId: '', imageUrl, alt, link, ready: imageUrl !== '', previewUrl: this.linkPreviewUrl(), previewName: hostOf(imageUrl) };
+          return {
+            mode: 'link',
+            assetId: '',
+            imageUrl,
+            alt,
+            link,
+            ready: imageUrl !== '',
+            previewUrl: this.linkPreviewUrl(),
+            previewName: imageHostOf(imageUrl),
+          };
         }
         default:
           return {
@@ -289,14 +279,5 @@ export class NewsletterHeaderImageComponent {
     if (url === '') return;
     this.objectUrl.set('');
     if (typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url);
-  }
-}
-
-/** The host of an http(s) URL, '' for anything else: what a link is called when it is not loaded. */
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return '';
   }
 }

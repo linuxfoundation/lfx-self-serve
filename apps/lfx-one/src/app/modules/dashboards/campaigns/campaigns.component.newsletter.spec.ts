@@ -321,10 +321,8 @@ describe('CampaignsComponent — newsletter issue', () => {
       const hint = host().querySelector('[data-testid="campaigns-email-stage-hint"]')?.textContent ?? '';
       expect(hint).toContain('Waiting for the recipients to attach');
       expect(hint).not.toContain('Audience tab');
-      // The same sentence as a tooltip on the button's wrapper: a disabled button fires no hover.
-      expect(host().querySelector('[data-testid="campaigns-email-stage-wrap"]')?.getAttribute('ng-reflect-text') ?? hint).toContain(
-        'Waiting for the recipients'
-      );
+      // Shown as text beside the button, never only as a hover tooltip a keyboard or screen-reader user cannot reach.
+      expect(host().querySelector('[data-testid="campaigns-email-stage"] [ptooltip]'), 'no hover-only reason').toBeNull();
     });
 
     it('names the next move while the recipients are being read or need confirming', STATE_ONLY, () => {
@@ -527,6 +525,7 @@ describe('CampaignsComponent — newsletter issue', () => {
       // A newsletter never runs the template search that usually answers for the channel, so the
       // issues read, from the same portal, is what opens the header's and the slots' upload pickers.
       expect(internals().newsletterHeaderUploadAvailable(), 'the portal answered, so uploads are offered').toBe(true);
+      expect(internals().emailChannelEnabled(), 'the template search’s own flag is left unknown: it means "never searched"').toBeNull();
 
       // A search's own answer stands: the read does not overrule a "not connected".
       internals().emailChannelEnabled.set(false);
@@ -543,6 +542,31 @@ describe('CampaignsComponent — newsletter issue', () => {
       expect(internals().newsletterPreviousHeader()).toBeNull();
       expect(internals().newsletterPreviousBodyImages()).toEqual([]);
     });
+  });
+
+  /**
+   * The newsletter's brand-newsletters read proves the HubSpot channel for the image uploads, in
+   * its own signal: the template search's flag means "never answered", and the Email surface
+   * searches on arrival only while it is unknown, so setting it from the read left that picker blank.
+   */
+  it('still searches for templates on the Email surface after a newsletter proved the channel', () => {
+    const service = TestBed.inject(CampaignService);
+    const search = vi.spyOn(service, 'searchHubSpotEmails').mockReturnValue(NEVER);
+    select('email');
+    const page = fixture.componentInstance as unknown as {
+      newsletterChannelProven: WritableSignal<boolean>;
+      emailChannelEnabled: WritableSignal<boolean | null>;
+      emailTemplates: WritableSignal<unknown>;
+      emailTemplatesLoading: WritableSignal<boolean>;
+      loadEmailTemplatesIfNeverAnswered(): void;
+    };
+    page.emailTemplates.set(null);
+    page.emailTemplatesLoading.set(false);
+    page.emailChannelEnabled.set(null);
+    page.newsletterChannelProven.set(true);
+    search.mockClear();
+    page.loadEmailTemplatesIfNeverAnswered();
+    expect(search).toHaveBeenCalledTimes(1);
   });
 
   /**

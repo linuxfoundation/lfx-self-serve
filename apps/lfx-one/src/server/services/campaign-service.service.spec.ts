@@ -3483,6 +3483,24 @@ describe('CampaignServiceClient.newsletterNoteLinks', () => {
 
     await expect(new CampaignServiceClient().newsletterNoteLinks(req, 'tlf', 'b-1')).resolves.toEqual([]);
   });
+
+  it('says whether the stored brief was read as a newsletter, and that a failed read was not', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce(
+      apiResponse(storedBrief({ delivery_type: 'newsletter', stage: 'Newsletter', event_details: { name: 'N', sourceText: 'https://acme.example/a' } }))
+    );
+    await expect(new CampaignServiceClient().newsletterBriefNoteLinks(req, 'tlf', 'b-1')).resolves.toEqual({
+      links: ['https://acme.example/a'],
+      newsletter: true,
+    });
+
+    proxyRequestWithResponse.mockResolvedValueOnce(
+      apiResponse(storedBrief({ delivery_type: 'email', stage: 'Final Countdown', event_details: { name: 'E', sourceText: 'https://acme.example/a' } }))
+    );
+    await expect(new CampaignServiceClient().newsletterBriefNoteLinks(req, 'tlf', 'b-1')).resolves.toBeNull();
+
+    proxyRequestWithResponse.mockRejectedValueOnce(new MicroserviceError('upstream timed out', 503, 'UNAVAILABLE'));
+    await expect(new CampaignServiceClient().newsletterBriefNoteLinks(req, 'tlf', 'b-1')).resolves.toEqual({ links: [], newsletter: false });
+  });
 });
 
 describe('CampaignServiceClient.generateEmailCopy', () => {

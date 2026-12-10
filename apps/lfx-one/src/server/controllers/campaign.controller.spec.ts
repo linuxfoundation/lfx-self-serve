@@ -59,7 +59,7 @@ const {
   approveStoredBrief,
   loadBrief,
   loadBriefById,
-  newsletterNoteLinks,
+  newsletterBriefNoteLinks,
   createCampaigns,
   generateEmailCopy,
   legacyCreate,
@@ -107,7 +107,7 @@ const {
   approveStoredBrief: vi.fn(),
   loadBrief: vi.fn(),
   loadBriefById: vi.fn(),
-  newsletterNoteLinks: vi.fn(),
+  newsletterBriefNoteLinks: vi.fn(),
   createCampaigns: vi.fn(),
   generateEmailCopy: vi.fn(),
   legacyCreate: vi.fn(),
@@ -154,7 +154,7 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
       public approveStoredBrief = approveStoredBrief;
       public loadBrief = loadBrief;
       public loadBriefById = loadBriefById;
-      public newsletterNoteLinks = newsletterNoteLinks;
+      public newsletterBriefNoteLinks = newsletterBriefNoteLinks;
       public createCampaigns = createCampaigns;
       public generateEmailCopy = generateEmailCopy;
       public getJobStatus = svcGetJobStatus;
@@ -3273,15 +3273,29 @@ describe('CampaignController.createCampaign cutover', () => {
    * own image for, slot N at index N-1. Each entry gets the hero fields' own checks.
    */
   describe('newsletter image slots', () => {
-    const stage = async (hubspotConfig: Record<string, unknown>, deliveryType: string = 'newsletter'): Promise<Record<string, unknown>> => {
+    const SLOT_BRIEF_ID = '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+    /**
+     * Stages against a brief whose STORED delivery type is `stored`; `hint` is the request's own
+     * `deliveryType`, which the gate must not trust.
+     */
+    const stage = async (
+      hubspotConfig: Record<string, unknown>,
+      stored: 'newsletter' | 'event' = 'newsletter',
+      hint: string | undefined = stored === 'newsletter' ? 'newsletter' : undefined
+    ): Promise<Record<string, unknown>> => {
       // Several stages in one test: `envelopeFor` reads the first call, so each starts afresh.
       createCampaigns.mockClear();
       createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
       legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+      newsletterBriefNoteLinks.mockResolvedValue(stored === 'newsletter' ? { links: [], newsletter: true } : null);
       await controller.createCampaign(
         buildReq(
-          { platforms: ['hubspot'], deliveryType, hubspotConfig: { sourceEmailId: 'e-1', bodyHtml: '<p>[Image 1: team]</p><p>b</p>', ...hubspotConfig } },
-          { project: 'tlf', brief_id: 'b-1' }
+          {
+            platforms: ['hubspot'],
+            ...(hint ? { deliveryType: hint } : {}),
+            hubspotConfig: { sourceEmailId: 'e-1', bodyHtml: '<p>[Image 1: team]</p><p>b</p>', ...hubspotConfig },
+          },
+          { project: 'tlf', brief_id: SLOT_BRIEF_ID }
         ),
         res,
         next
@@ -3319,6 +3333,45 @@ describe('CampaignController.createCampaign cutover', () => {
       expect(((await stage({ bodyImages: many }))['bodyImages'] as unknown[]).length).toBe(NEWSLETTER_BODY_IMAGE_LIMIT);
       expect((await stage({ bodyImages: [{ imageUrl: 'https://cdn.example.com/1.png' }] }, 'event'))['bodyImages']).toBeUndefined();
       expect((await stage({ bodyImages: 'nope' }))['bodyImages']).toBeUndefined();
+    });
+
+    it('judges the delivery type by the stored brief, never the request’s own claim', async () => {
+      const one = [{ imageUrl: 'https://cdn.example.com/1.png' }];
+      expect((await stage({ bodyImages: one }, 'event', 'newsletter'))['bodyImages'], 'an event brief claimed as a newsletter gets no slots').toBeUndefined();
+      expect((await stage({ bodyImages: one }, 'newsletter', undefined))['bodyImages'], 'a newsletter brief without the hint keeps its slots').toEqual(one);
+      expect(
+        (await stage({ abTestEnabled: true, subjectB: 'Subject B' }, 'event', 'newsletter'))['abTestEnabled'],
+        'an event brief claimed as a newsletter still needs bodyHtmlB for its A/B test'
+      ).toBeUndefined();
+      expect((await stage({ abTestEnabled: true, subjectB: 'Subject B' }, 'newsletter', undefined))['abTestEnabled']).toBe(true);
+    });
+
+    it('lets nothing newsletter-only through when the stored brief cannot be read', async () => {
+      createCampaigns.mockClear();
+      createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+      legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+      newsletterBriefNoteLinks.mockResolvedValue({ links: [], newsletter: false });
+      await controller.createCampaign(
+        buildReq(
+          {
+            platforms: ['hubspot'],
+            deliveryType: 'newsletter',
+            hubspotConfig: {
+              sourceEmailId: 'e-1',
+              bodyHtml: '<p>b</p>',
+              bodyImages: [{ imageUrl: 'https://cdn.example.com/1.png' }],
+              abTestEnabled: true,
+              subjectB: 'Subject B',
+            },
+          },
+          { project: 'tlf', brief_id: SLOT_BRIEF_ID }
+        ),
+        res,
+        next
+      );
+      const sent = envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
+      expect(sent['bodyImages']).toBeUndefined();
+      expect(sent['abTestEnabled']).toBeUndefined();
     });
   });
 
@@ -3494,7 +3547,7 @@ describe('CampaignController.createCampaign cutover', () => {
     };
 
     it("keeps the links its notes carry and drops every other link's href", async () => {
-      newsletterNoteLinks.mockResolvedValue(['https://acme.example/blog/guide/', 'https://reports.example/2026']);
+      newsletterBriefNoteLinks.mockResolvedValue({ links: ['https://acme.example/blog/guide/', 'https://reports.example/2026'], newsletter: true });
 
       const cfg = await stage({
         sourceEmailId: 'e-1',
@@ -3504,7 +3557,7 @@ describe('CampaignController.createCampaign cutover', () => {
           '<a href="https://acme.example/blog/guide">Slashless</a></p>',
       });
 
-      expect(newsletterNoteLinks).toHaveBeenCalledWith(expect.anything(), 'tlf', NEWSLETTER_BRIEF_ID);
+      expect(newsletterBriefNoteLinks).toHaveBeenCalledWith(expect.anything(), 'tlf', NEWSLETTER_BRIEF_ID);
       expect(cfg['bodyHtml']).toContain('href="https://acme.example/blog/guide/"');
       // The notes give the guide WITH its trailing slash; the slashless address is not one they carry.
       expect(cfg['bodyHtml']).toContain('<a>Slashless</a>');
@@ -3515,7 +3568,7 @@ describe('CampaignController.createCampaign cutover', () => {
     });
 
     it('stages a button only when it points at an address in the notes', async () => {
-      newsletterNoteLinks.mockResolvedValue(['https://acme.example/november/']);
+      newsletterBriefNoteLinks.mockResolvedValue({ links: ['https://acme.example/november/'], newsletter: true });
 
       const vouched = await stage({ sourceEmailId: 'e-1', bodyHtml: '<p>b</p>', buttonText: 'Read More', buttonUrl: 'https://acme.example/november/' });
       expect(vouched['buttonUrl']).toBe('https://acme.example/november/');
@@ -3532,9 +3585,9 @@ describe('CampaignController.createCampaign cutover', () => {
     });
 
     it('stages no link and no button when the brief cannot be read, even on the button host', async () => {
-      // newsletterNoteLinks answers [] for a brief it could not read: the brief may be a newsletter,
-      // so its body must not fall back to the host rule, which would vouch for the button's host.
-      newsletterNoteLinks.mockResolvedValue([]);
+      // A brief it could not read answers no links: the brief may be a newsletter, so its body
+      // must not fall back to the host rule, which would vouch for the button's host.
+      newsletterBriefNoteLinks.mockResolvedValue({ links: [], newsletter: false });
 
       const cfg = await stage({
         sourceEmailId: 'e-1',
@@ -3548,7 +3601,7 @@ describe('CampaignController.createCampaign cutover', () => {
     });
 
     it('falls back to the host rule when the brief is not a newsletter', async () => {
-      newsletterNoteLinks.mockResolvedValue(null);
+      newsletterBriefNoteLinks.mockResolvedValue(null);
 
       const cfg = await stage({ sourceEmailId: 'e-1', bodyHtml: '<p><a href="https://acme.example/blog/guide">The guide</a></p>' });
 
@@ -3558,7 +3611,7 @@ describe('CampaignController.createCampaign cutover', () => {
     it('does not read the brief for a create that stages no email body', async () => {
       await stage({ sourceEmailId: 'e-1' });
 
-      expect(newsletterNoteLinks).not.toHaveBeenCalled();
+      expect(newsletterBriefNoteLinks).not.toHaveBeenCalled();
     });
   });
 
@@ -3680,15 +3733,17 @@ describe('CampaignController.createCampaign cutover', () => {
   it('forwards a newsletter A/B request on its subject alone, with no bodyHtmlB', async () => {
     createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
     legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+    // A newsletter by its STORED brief: the gate reads the brief, not the request's deliveryType.
+    newsletterBriefNoteLinks.mockResolvedValue({ links: [], newsletter: true });
 
     await controller.createCampaign(
       buildReq(
         {
           platforms: ['hubspot'],
           deliveryType: 'newsletter',
-          hubspotConfig: { sourceEmailId: 'e-1', abTestEnabled: true, subjectB: ' Subject B ', preheaderB: 'Preheader B' },
+          hubspotConfig: { sourceEmailId: 'e-1', bodyHtml: '<p>b</p>', abTestEnabled: true, subjectB: ' Subject B ', preheaderB: 'Preheader B' },
         },
-        { project: 'tlf', brief_id: 'b-1' }
+        { project: 'tlf', brief_id: '9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d' }
       ),
       res,
       next

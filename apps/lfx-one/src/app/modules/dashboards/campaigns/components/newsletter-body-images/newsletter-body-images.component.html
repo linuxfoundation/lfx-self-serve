@@ -5,18 +5,19 @@
   <legend class="text-base font-semibold text-gray-900">Images</legend>
   <p class="text-sm text-gray-500">
     The pictures in the issue&apos;s content. The previous issue&apos;s are kept where they were unless you replace them, and each place is marked in the draft
-    as [Image 1], [Image 2] and so on. An image link in the notes (PNG, JPEG, GIF, WebP or a Google Drive file) fills the matching place.
+    as [Image 1], [Image 2] and so on. An image link in the notes (PNG, JPEG, GIF or WebP) fills the matching place; a Google Drive file there is offered for
+    you to choose.
   </p>
   @if (slots().length === 0) {
     <p class="text-xs text-gray-500" data-testid="campaigns-newsletter-images-none">
       The previous issue has no images in its content. Add an image link to the notes to include one.
     </p>
   }
-  @for (slot of slots(); track slot) {
+  @for (item of slotInputs(); track item.slot) {
     <lfx-newsletter-body-image-slot
-      [slot]="slot"
-      [previous]="previousFor(slot)"
-      [noteLink]="noteLinkFor(slot)"
+      [slot]="item.slot"
+      [previous]="item.previous"
+      [noteLink]="item.noteLink"
       [projectSlug]="projectSlug()"
       [briefId]="briefId()"
       [available]="available()"

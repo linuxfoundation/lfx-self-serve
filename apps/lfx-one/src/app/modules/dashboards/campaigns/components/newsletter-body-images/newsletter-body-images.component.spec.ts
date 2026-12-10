@@ -97,8 +97,14 @@ describe('NewsletterBodyImagesComponent', () => {
         alt: 'The team',
         previewName: 'cdn.example.com',
       }),
-      expect.objectContaining({ slot: 2, mode: 'notes', imageUrl: DRIVE_DOWNLOAD, ready: true, previewName: 'drive.google.com' }),
+      // A Drive file is offered but not chosen: its link cannot say it is an image.
+      expect.objectContaining({ slot: 2, mode: 'keep', ready: true }),
     ]);
+    expect(q('campaigns-newsletter-image-2-notes'), 'the Drive file is still offered').not.toBeNull();
+    slots()[1].form.controls.mode.markAsDirty();
+    slots()[1].form.controls.mode.setValue('notes');
+    await settle();
+    expect(component.choiceList()[1]).toMatchObject({ slot: 2, mode: 'notes', imageUrl: DRIVE_DOWNLOAD, ready: true, previewName: 'drive.google.com' });
     expect(component.choiceList()[1].previous, 'a slot the notes add has no previous image').toBeUndefined();
     expect(text('campaigns-newsletter-image-1-note-link')).toContain('Image from cdn.example.com');
     expect(text('campaigns-newsletter-image-2-note-link')).toContain('Anyone with the link');
@@ -204,6 +210,26 @@ describe('NewsletterBodyImagesComponent', () => {
     const active = document.activeElement as HTMLInputElement | null;
     expect(active?.tagName).toBe('INPUT');
     expect(active?.id, 'the radio of the chosen mode, by the id the slot gives it').toBe('newsletter-image-1-keep');
+  });
+
+  it('never puts a Drive file from the notes, a PDF agenda say, in place of the previous image on its own', async () => {
+    const pdf = 'https://drive.google.com/file/d/1PdFaGeNdA_0123456789abcdefghijk/view?usp=sharing';
+    await build([TEAM], [pdf]);
+    expect(component.choiceList()[0]).toMatchObject({ slot: 1, mode: 'keep', ready: true, previous: TEAM });
+    expect(text('campaigns-newsletter-image-1-note-link')).toContain('choose it only if it is one');
+  });
+
+  it('cancels a slot’s upload still running when the slot goes away, and only then', async () => {
+    const pending = new Subject<CreativeAssetUploadResult>();
+    await build([TEAM, KEYNOTE]);
+    upload.mockReturnValue(pending.asObservable());
+    const [first] = slots();
+    first.form.controls.mode.setValue('upload');
+    await settle();
+    pick(first, png());
+    fixture.destroy();
+    expect(service.cancelCreativeAssetUpload).toHaveBeenCalledWith('hubspot-image-1');
+    expect(service.cancelCreativeAssetUpload, 'a slot with no upload running cancels nothing').toHaveBeenCalledTimes(1);
   });
 
   it('says how to get a slot when the previous issue has no images and the notes name none', async () => {
