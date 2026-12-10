@@ -1,0 +1,25 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<fieldset class="flex flex-col gap-3" data-testid="campaigns-newsletter-images">
+  <legend class="text-base font-semibold text-gray-900">Images</legend>
+  <p class="text-sm text-gray-500">
+    The pictures in the issue&apos;s content. The previous issue&apos;s are kept where they were unless you replace them, and each place is marked in the draft
+    as [Image 1], [Image 2] and so on. An image link in the notes (PNG, JPEG, GIF, WebP or a Google Drive file) fills the matching place.
+  </p>
+  @if (slots().length === 0) {
+    <p class="text-xs text-gray-500" data-testid="campaigns-newsletter-images-none">
+      The previous issue has no images in its content. Add an image link to the notes to include one.
+    </p>
+  }
+  @for (slot of slots(); track slot) {
+    <lfx-newsletter-body-image-slot
+      [slot]="slot"
+      [previous]="previousFor(slot)"
+      [noteLink]="noteLinkFor(slot)"
+      [projectSlug]="projectSlug()"
+      [briefId]="briefId()"
+      [available]="available()"
+      (choiceChange)="onSlotChoice($event)" />
+  }
+</fieldset>

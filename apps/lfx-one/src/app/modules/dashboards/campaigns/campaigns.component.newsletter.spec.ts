@@ -7,6 +7,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import type { Signal, WritableSignal } from '@angular/core';
 import type {
   AudienceAttachExistingResult,
+  AudienceContentImage,
+  AudienceHeaderImage,
   AudienceLastSentEmail,
   AudienceListDescription,
   AudienceSelectionSummaryItem,
@@ -14,9 +16,15 @@ import type {
   CampaignAudience,
   CampaignBriefOutput,
   CampaignDeliveryType,
+  CampaignNewsletterAudienceState,
   CampaignTab,
   EmailBriefCopy,
+  NewsletterBodyImageChoice,
+  NewsletterBodyImagePreview,
+  NewsletterHeaderImageChoice,
+  NewsletterProgressStep,
 } from '@lfx-one/shared/interfaces';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { CampaignService } from '@services/campaign.service';
 import { PersonaService } from '@services/persona.service';
@@ -26,6 +34,9 @@ import { NEVER, of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CampaignsComponent } from './campaigns.component';
 import { campaignsComponentUnderTest, seedSelectedFoundation, STATE_ONLY, trackStateOnlyTests } from './campaigns.spec-helper';
+import { NewsletterBodyImageSlotComponent } from './components/newsletter-body-images/newsletter-body-image-slot.component';
+import { NewsletterBodyImagesComponent } from './components/newsletter-body-images/newsletter-body-images.component';
+import { NewsletterHeaderImageComponent } from './components/newsletter-header-image/newsletter-header-image.component';
 
 seedSelectedFoundation({ uid: 'uid-tlf', slug: 'tlf', name: 'tlf' });
 // Most of these assert on signals and service calls, so they mount the page with no template
@@ -53,9 +64,34 @@ describe('CampaignsComponent — newsletter issue', () => {
     newsletterAudienceIncludes: Signal<AudienceSelectionSummaryItem[]>;
     newsletterAudienceExcludes: Signal<AudienceSelectionSummaryItem[]>;
     newsletterAudienceDescribeError: Signal<string | null>;
-    newsletterAudienceState: Signal<string>;
+    newsletterAudienceState: WritableSignal<CampaignNewsletterAudienceState>;
+    emailCopyState: WritableSignal<'idle' | 'generating' | 'error'>;
+    emailStaging: WritableSignal<'idle' | 'staging' | 'done' | 'error'>;
+    newsletterImplementProgress: Signal<NewsletterProgressStep[] | null>;
+    emailStageBlockedReason: Signal<string>;
     newsletterAudiencePrecedent: Signal<string>;
     programTypeOptions: { id: string; label: string }[];
+    newsletterPreviousHeader: WritableSignal<AudienceHeaderImage | null>;
+    newsletterPreviousBodyImages: WritableSignal<AudienceContentImage[]>;
+    newsletterBodyImageChoices: Signal<NewsletterBodyImageChoice[]>;
+    newsletterBodyImagePreviews: Signal<NewsletterBodyImagePreview[]>;
+    newsletterNoteImageLinks: Signal<string[]>;
+    newsletterHeaderChoice: Signal<NewsletterHeaderImageChoice>;
+    newsletterHeaderUploadAvailable: Signal<boolean | null>;
+    emailChannelEnabled: WritableSignal<boolean | null>;
+    newsletterHeaderPreviewCaption: Signal<string>;
+    abTestIsStageable: Signal<boolean>;
+    abTestForm: {
+      controls: {
+        enabled: { setValue(v: boolean): void };
+        subjectB: { setValue(v: string): void };
+        preheaderB: { setValue(v: string): void };
+        bodyHtmlB: { value: string; setValue(v: string): void };
+      };
+    };
+    onNewsletterHeaderChoice(choice: NewsletterHeaderImageChoice): void;
+    onNewsletterBodyImageChoices(choices: NewsletterBodyImageChoice[]): void;
+    onStageEmailSend(): Promise<void>;
     onEmailProceedFromPlanning(brief: CampaignBriefOutput): void;
     selectorForm: { controls: { deliveryType: { setValue(v: CampaignDeliveryType): void } } };
   }
@@ -283,8 +319,28 @@ describe('CampaignsComponent — newsletter issue', () => {
       fixture.detectChanges();
 
       const hint = host().querySelector('[data-testid="campaigns-email-stage-hint"]')?.textContent ?? '';
-      expect(hint).toContain('The recipients are being attached');
+      expect(hint).toContain('Waiting for the recipients to attach');
       expect(hint).not.toContain('Audience tab');
+      // The same sentence as a tooltip on the button's wrapper: a disabled button fires no hover.
+      expect(host().querySelector('[data-testid="campaigns-email-stage-wrap"]')?.getAttribute('ng-reflect-text') ?? hint).toContain(
+        'Waiting for the recipients'
+      );
+    });
+
+    it('names the next move while the recipients are being read or need confirming', STATE_ONLY, () => {
+      select('newsletter');
+      internals().emailBriefOutput.set(newsletterBrief);
+      internals().selectedEmailTemplateId.set('900');
+      internals().emailCopy.set(copy());
+
+      internals().newsletterAudienceState.set('loading');
+      expect(internals().emailStageBlockedReason()).toBe('Waiting for the recipients to attach. Staging opens as soon as that finishes.');
+
+      internals().newsletterAudienceState.set('suggested');
+      expect(internals().emailStageBlockedReason()).toBe('Confirm the recipients with Use these recipients above.');
+
+      internals().emailAudience.set(builtAudience);
+      expect(internals().emailStageBlockedReason(), 'nothing blocks: the sentence is empty').toBe('');
     });
 
     it('says the previous issue’s header and footer are kept, not replaced', () => {
@@ -296,7 +352,499 @@ describe('CampaignsComponent — newsletter issue', () => {
 
       const note = host().querySelector('[data-testid="campaigns-email-preview-note"]')?.textContent ?? '';
       expect(note).toContain('header, footer, social links, fonts and colours are kept');
+      expect(note).toContain('its header image unless you replace it');
+      expect(note).toContain('content images are kept too');
       expect(note).not.toContain('footer are replaced');
+    });
+  });
+
+  /**
+   * The header image (product feedback, 2026-12-03): the previous issue's is kept unless the
+   * operator uploads a file or pastes a link; campaign-service writes the replacement INTO the
+   * previous issue's header module. The control itself is tested beside it; these pin what the
+   * page does with its choice.
+   */
+  describe('header image', () => {
+    const uploaded: NewsletterHeaderImageChoice = {
+      mode: 'upload',
+      assetId: 'asset-1',
+      imageUrl: '',
+      alt: 'Acme',
+      link: 'https://acme.example/',
+      ready: true,
+      previewUrl: 'blob:november',
+      previewName: 'november.png',
+    };
+    const header: AudienceHeaderImage = { src: 'https://f.hubspotusercontent10.net/hubfs/1/acme-header.png', alt: 'Acme', link: 'https://acme.example/' };
+
+    const stageable = (): void => {
+      select('newsletter');
+      internals().emailBriefOutput.set(newsletterBrief);
+      internals().selectedEmailTemplateId.set('900');
+      internals().emailAudience.set(builtAudience);
+      internals().emailCopy.set(copy());
+      fixture.detectChanges();
+    };
+    const stage = async (): Promise<Record<string, unknown>> => {
+      const service = TestBed.inject(CampaignService);
+      vi.spyOn(service, 'persistBrief').mockReturnValue(of({ status: 'saved', approved: true, briefId: 'brief-nl', etag: null }) as never);
+      const create = vi.spyOn(service, 'createCampaign').mockReturnValue(of({ jobId: 'j1' }) as never);
+      await internals().onStageEmailSend();
+      return (create.mock.calls[0][0].hubspotConfig ?? {}) as Record<string, unknown>;
+    };
+
+    it('stages the operator’s own header, with its alt text and link', STATE_ONLY, async () => {
+      stageable();
+      internals().onNewsletterHeaderChoice(uploaded);
+      fixture.detectChanges();
+
+      const cfg = await stage();
+      expect(cfg['heroAssetId']).toBe('asset-1');
+      expect(cfg['heroImageAlt']).toBe('Acme');
+      expect(cfg['heroLinkUrl']).toBe('https://acme.example/');
+      // An upload names the stored asset, never a URL as well: the service takes one or the other.
+      expect(cfg['heroImageUrl']).toBeUndefined();
+    });
+
+    it('sends no header when the previous issue’s is kept', STATE_ONLY, async () => {
+      stageable();
+
+      const cfg = await stage();
+      expect(cfg['heroAssetId']).toBeUndefined();
+      expect(cfg['heroImageUrl']).toBeUndefined();
+      expect(cfg['heroImageAlt']).toBeUndefined();
+    });
+
+    // Full render, driven through the mounted control: the page's binding to it is the claim.
+    // Setting the page's choice by hand would be overwritten by the control's own first emit.
+    it('holds Stage while the choice is unfinished, and says why', async () => {
+      stageable();
+      internals().selectedEmailTab.set('implementation');
+      fixture.detectChanges();
+      const control = fixture.debugElement.query(By.directive(NewsletterHeaderImageComponent)).componentInstance as NewsletterHeaderImageComponent;
+
+      // Upload chosen, nothing uploaded yet.
+      control.form.controls.mode.setValue('upload');
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(internals().newsletterHeaderChoice()).toMatchObject({ mode: 'upload', ready: false });
+      expect(internals().canStageEmail()).toBe(false);
+      expect(host().querySelector('[data-testid="campaigns-email-stage-hint"]')?.textContent).toContain('Finish the header image above');
+
+      control.form.controls.mode.setValue('keep');
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(internals().canStageEmail()).toBe(true);
+    });
+
+    /** The choice belongs to the newsletter surface: an event email's hero comes from its brief. */
+    it('is ignored on any other surface', STATE_ONLY, async () => {
+      select('email');
+      internals().emailBriefOutput.set({ eventDetails: { name: 'KubeCon', slug: 'kubecon', registrationUrl: '' } } as unknown as CampaignBriefOutput);
+      internals().selectedEmailTemplateId.set('hs-1');
+      internals().emailAudience.set(builtAudience);
+      internals().onNewsletterHeaderChoice({ ...uploaded, ready: false });
+      fixture.detectChanges();
+
+      expect(internals().canStageEmail()).toBe(true);
+      internals().onNewsletterHeaderChoice(uploaded);
+      fixture.detectChanges();
+      const cfg = await stage();
+      expect(cfg['heroAssetId']).toBeUndefined();
+    });
+
+    /**
+     * The preview opens with the header the draft will (product feedback, 2026-12-04): pictured
+     * when the control vouches a URL, named otherwise, with `Change image` leading to the control.
+     */
+    it('captions the header the preview opens with, per choice', STATE_ONLY, () => {
+      select('newsletter');
+      const caption = (): string => internals().newsletterHeaderPreviewCaption();
+      expect(caption()).toBe('The previous issue’s header is kept');
+      internals().onNewsletterHeaderChoice({ ...uploaded, mode: 'keep', previewUrl: header.src, previewName: 'Acme' });
+      expect(caption()).toBe('The previous issue’s header is kept: Acme');
+      internals().onNewsletterHeaderChoice({ ...uploaded, ready: false, assetId: '' });
+      expect(caption()).toBe('Uploading november.png…');
+      internals().onNewsletterHeaderChoice(uploaded);
+      expect(caption()).toBe('november.png replaces the previous issue’s header');
+      internals().onNewsletterHeaderChoice({ ...uploaded, previewUrl: '', previewName: '' });
+      expect(caption()).toBe('Upload an image to replace the previous issue’s header');
+      internals().onNewsletterHeaderChoice({ ...uploaded, mode: 'link', previewUrl: '', previewName: 'cdn.example.com' });
+      expect(caption()).toBe('Image from cdn.example.com replaces the previous issue’s header; it is copied into HubSpot when the draft is staged');
+    });
+
+    // Full render, driven through the mounted control: its first emit is what the preview shows.
+    it('pictures the chosen header above the preview body, names an untrusted one, and leads back to the control', async () => {
+      stageable();
+      internals().newsletterPreviousHeader.set(header);
+      internals().selectedEmailTab.set('implementation');
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const slot = (): HTMLElement | null => host().querySelector('[data-testid="campaigns-email-preview-newsletter-header"]');
+      const picture = (): HTMLImageElement | null => host().querySelector('[data-testid="campaigns-email-preview-newsletter-header-image"]');
+      const caption = (): string => host().querySelector('[data-testid="campaigns-email-preview-newsletter-header-caption"]')?.textContent?.trim() ?? '';
+
+      expect(picture()?.getAttribute('src'), 'the kept header, on a HubSpot host, is loaded').toBe(header.src);
+      expect(picture()?.getAttribute('referrerpolicy')).toBe('no-referrer');
+      expect(caption()).toBe('The previous issue’s header is kept: Acme');
+      expect(host().querySelector('[data-testid="campaigns-email-preview-hero"]'), 'the event hero note is not a newsletter’s').toBeNull();
+
+      const control = fixture.debugElement.query(By.directive(NewsletterHeaderImageComponent)).componentInstance as NewsletterHeaderImageComponent;
+      control.form.controls.mode.setValue('link');
+      control.form.controls.url.setValue('https://cdn.example.com/december.png');
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(picture(), 'a link on an arbitrary host is named, never fetched').toBeNull();
+      expect(caption()).toContain('Image from cdn.example.com');
+
+      const focus = vi.spyOn(control, 'focus');
+      slot()?.querySelector<HTMLButtonElement>('[data-testid="campaigns-email-preview-newsletter-header-change"] button')?.click();
+      expect(focus).toHaveBeenCalledTimes(1);
+    });
+
+    /** What "Keep" keeps is shown from the same read that names the issue being cloned. */
+    it('shows the previous issue’s header from the brand-newsletters read', STATE_ONLY, async () => {
+      const service = TestBed.inject(CampaignService);
+      vi.spyOn(service, 'persistBrief').mockReturnValue(of({ enabled: true, briefId: 'brief-nl', etag: '"1"', created: true, approved: true }));
+      vi.spyOn(service, 'generateEmailCopy').mockReturnValue(of({ enabled: true, copy: copy() }));
+      vi.spyOn(service, 'listAudiences').mockReturnValue(of({ enabled: true, audiences: [] }));
+      const photo: AudienceContentImage = { src: 'https://f.hubspotusercontent10.net/hubfs/1/team.png', alt: 'The team', position: 0.5 };
+      vi.spyOn(service, 'getAudienceBrandNewsletters').mockReturnValue(of([{ ...previousIssue, headerImage: header, bodyImages: [photo] }]));
+      vi.spyOn(service, 'attachExistingAudience').mockReturnValue(
+        of({
+          master: { listId: '3797', name: 'Acme Newsletter Subscriptions', hubspotUrl: '' },
+          suppressionListIds: ['3732', '888'],
+          audience: { id: 'aud-2', briefId: 'brief-nl', platform: 'hubspot', platformMasterListId: '3797', status: 'built', version: 1 },
+        } as AudienceAttachExistingResult)
+      );
+      vi.spyOn(service, 'describeAudienceLists').mockReturnValue(of([]));
+
+      select('newsletter');
+      expect(internals().newsletterHeaderUploadAvailable(), 'unknown until the portal has answered').toBeNull();
+      internals().onEmailProceedFromPlanning(newsletterBrief);
+      await vi.waitFor(() => expect(internals().newsletterPreviousHeader()).toEqual(header));
+      expect(internals().newsletterPreviousBodyImages(), 'the content images come from the same read').toEqual([photo]);
+      // A newsletter never runs the template search that usually answers for the channel, so the
+      // issues read, from the same portal, is what opens the header's and the slots' upload pickers.
+      expect(internals().newsletterHeaderUploadAvailable(), 'the portal answered, so uploads are offered').toBe(true);
+
+      // A search's own answer stands: the read does not overrule a "not connected".
+      internals().emailChannelEnabled.set(false);
+      internals().onEmailProceedFromPlanning({ ...newsletterBrief } as CampaignBriefOutput);
+      await vi.waitFor(() => expect(internals().newsletterPreviousHeader()).toEqual(header));
+      expect(internals().newsletterHeaderUploadAvailable()).toBe(false);
+      internals().emailChannelEnabled.set(null);
+
+      // A new plan starts over: the previous header belongs to the issue it was read for.
+      internals().onEmailProceedFromPlanning({
+        ...newsletterBrief,
+        eventDetails: { ...newsletterBrief.eventDetails, referenceEmailIds: [] },
+      } as CampaignBriefOutput);
+      expect(internals().newsletterPreviousHeader()).toBeNull();
+      expect(internals().newsletterPreviousBodyImages()).toEqual([]);
+    });
+  });
+
+  /**
+   * The image slots (Dec 5 / Dec 7): the staged draft keeps the previous issue's content images
+   * where they were, marked in the copy as `[Image N]` lines, and the notes, an upload or a link
+   * fill a slot instead.
+   */
+  describe('image slots', () => {
+    const photo: AudienceContentImage = { src: 'https://f.hubspotusercontent10.net/hubfs/1/team.png', alt: 'The team', position: 0.5 };
+    const choice = (partial: Partial<NewsletterBodyImageChoice>): NewsletterBodyImageChoice => ({
+      slot: 1,
+      mode: 'keep',
+      assetId: '',
+      imageUrl: '',
+      alt: '',
+      link: '',
+      ready: true,
+      previewUrl: '',
+      previewName: '',
+      ...partial,
+    });
+
+    const stageable = (): void => {
+      select('newsletter');
+      internals().emailBriefOutput.set(newsletterBrief);
+      internals().selectedEmailTemplateId.set('900');
+      internals().emailAudience.set(builtAudience);
+      internals().emailCopy.set(copy({ body: '<h2>One</h2><p>a</p><h2>Two</h2><p>b</p>' }));
+      fixture.detectChanges();
+    };
+    const stage = async (): Promise<Record<string, unknown>> => {
+      const service = TestBed.inject(CampaignService);
+      vi.spyOn(service, 'persistBrief').mockReturnValue(of({ status: 'saved', approved: true, briefId: 'brief-nl', etag: null }) as never);
+      const create = vi.spyOn(service, 'createCampaign').mockReturnValue(of({ jobId: 'j1' }) as never);
+      await internals().onStageEmailSend();
+      return (create.mock.calls[0][0].hubspotConfig ?? {}) as Record<string, unknown>;
+    };
+
+    it('writes a slot line into the copy where the previous issue had each image, in the preview and the staged body', STATE_ONLY, async () => {
+      stageable();
+      expect(internals().emailBodyHtmlPreview()).not.toContain('[Image');
+      internals().newsletterPreviousBodyImages.set([photo]);
+      fixture.detectChanges();
+      expect(internals().emailBodyHtmlPreview()).toBe('<h2>One</h2><p>a</p><p>[Image 1: The team]</p><h2>Two</h2><p>b</p>');
+
+      const cfg = await stage();
+      expect(cfg['bodyHtml']).toContain('<p>[Image 1: The team]</p>');
+      expect(cfg['bodyImages'], 'every slot kept: the draft keeps them untold').toBeUndefined();
+    });
+
+    it('stages the slots’ own images, slot N at index N-1', STATE_ONLY, async () => {
+      stageable();
+      internals().onNewsletterBodyImageChoices([
+        choice({ slot: 1 }),
+        choice({ slot: 2, mode: 'notes', imageUrl: 'https://cdn.example.com/keynote.png', alt: 'Keynote', link: 'https://acme.example/keynote' }),
+      ]);
+      const cfg = await stage();
+      expect(cfg['bodyImages']).toEqual([{}, { imageUrl: 'https://cdn.example.com/keynote.png', link: 'https://acme.example/keynote', alt: 'Keynote' }]);
+    });
+
+    it('offers the image links in the notes to the slots, and nothing on another surface', STATE_ONLY, () => {
+      select('newsletter');
+      internals().emailBriefOutput.set({
+        ...newsletterBrief,
+        eventDetails: { ...newsletterBrief.eventDetails, sourceText: `${NOTES}\nKeynote photo: https://cdn.example.com/keynote.png` },
+      } as CampaignBriefOutput);
+      expect(internals().newsletterNoteImageLinks()).toEqual(['https://cdn.example.com/keynote.png']);
+      select('email');
+      expect(internals().newsletterNoteImageLinks()).toEqual([]);
+    });
+
+    // Full render, driven through the mounted slot control: the page's binding to it is the claim.
+    it('holds Stage while a slot’s choice is unfinished, and says why', async () => {
+      stageable();
+      internals().newsletterPreviousBodyImages.set([photo]);
+      internals().selectedEmailTab.set('implementation');
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const slot = fixture.debugElement.query(By.directive(NewsletterBodyImageSlotComponent)).componentInstance as NewsletterBodyImageSlotComponent;
+      expect(slot.slot()).toBe(1);
+      expect(internals().newsletterBodyImageChoices()).toEqual([expect.objectContaining({ slot: 1, mode: 'keep', ready: true, previous: photo })]);
+
+      slot.form.controls.mode.setValue('upload');
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(internals().canStageEmail()).toBe(false);
+      // The slot's report reaches the page during that pass; the hint is drawn on the next.
+      fixture.detectChanges();
+      expect(host().querySelector('[data-testid="campaigns-email-stage-hint"]')?.textContent).toContain('Finish the images above');
+
+      slot.form.controls.mode.setValue('keep');
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(internals().canStageEmail()).toBe(true);
+    });
+
+    /**
+     * The preview's strip of content images: the body frame loads nothing, so each slot's picture
+     * is shown beside it, from the slot's vouched URL, with a caption that says what the draft
+     * carries there. One row per mode, and one for a slot the notes added past the previous images.
+     */
+    it('describes each slot beside the preview: what the draft carries at its line, loaded only from the vouched URL', STATE_ONLY, () => {
+      select('newsletter');
+      internals().onNewsletterBodyImageChoices([
+        choice({ slot: 1, previewUrl: photo.src, previewName: 'The team', previous: photo }),
+        choice({
+          slot: 2,
+          mode: 'upload',
+          assetId: '',
+          ready: false,
+          previewUrl: 'blob:http://localhost/abc',
+          previewName: 'keynote.png',
+          alt: 'Keynote',
+          previous: photo,
+        }),
+        choice({ slot: 3, mode: 'link', imageUrl: 'https://cdn.example.com/x.png', previewName: 'cdn.example.com', previous: photo }),
+        choice({ slot: 4, mode: 'notes', imageUrl: 'https://cdn.example.com/y.png', previewName: 'cdn.example.com' }),
+        choice({ slot: 5, mode: 'upload', ready: false }),
+      ]);
+      expect(internals().newsletterBodyImagePreviews()).toEqual([
+        { slot: 1, src: photo.src, alt: 'The team', caption: 'The previous issue’s image is kept: The team' },
+        { slot: 2, src: 'blob:http://localhost/abc', alt: 'Keynote', caption: 'Uploading keynote.png…' },
+        {
+          slot: 3,
+          src: '',
+          alt: 'The team',
+          caption: 'Image from cdn.example.com replaces the previous issue’s image; it is copied into HubSpot when the draft is staged',
+        },
+        {
+          slot: 4,
+          src: '',
+          alt: 'Image 4',
+          caption: 'Image from cdn.example.com, in the notes, is added after the content; it is copied into HubSpot when the draft is staged',
+        },
+        { slot: 5, src: '', alt: 'Image 5', caption: 'Upload an image for this place' },
+      ]);
+    });
+
+    // Full render, driven through the mounted slot control: its report is what the strip shows.
+    it('pictures each slot beside the preview body, names an untrusted one, and leads back to the images control', async () => {
+      stageable();
+      internals().newsletterPreviousBodyImages.set([photo]);
+      internals().selectedEmailTab.set('implementation');
+      await fixture.whenStable();
+      fixture.detectChanges();
+      fixture.detectChanges();
+      const strip = (): HTMLElement | null => host().querySelector('[data-testid="campaigns-email-preview-newsletter-images"]');
+      const picture = (): HTMLImageElement | null => host().querySelector('[data-testid="campaigns-email-preview-newsletter-image-1-picture"]');
+      const caption = (): string => host().querySelector('[data-testid="campaigns-email-preview-newsletter-image-1-caption"]')?.textContent?.trim() ?? '';
+
+      expect(strip()).not.toBeNull();
+      expect(picture()?.getAttribute('src'), 'the kept image, on a HubSpot host, is loaded').toBe(photo.src);
+      expect(picture()?.getAttribute('referrerpolicy')).toBe('no-referrer');
+      expect(picture()?.getAttribute('alt')).toBe('The team');
+      expect(caption()).toBe('The previous issue’s image is kept: The team');
+
+      const slot = fixture.debugElement.query(By.directive(NewsletterBodyImageSlotComponent)).componentInstance as NewsletterBodyImageSlotComponent;
+      slot.form.controls.mode.setValue('link');
+      slot.form.controls.url.setValue('https://cdn.example.com/december.png');
+      await fixture.whenStable();
+      fixture.detectChanges();
+      fixture.detectChanges();
+      expect(picture(), 'a link on an arbitrary host is named, never fetched').toBeNull();
+      expect(caption()).toContain('Image from cdn.example.com');
+
+      const control = fixture.debugElement.query(By.directive(NewsletterBodyImagesComponent)).componentInstance as NewsletterBodyImagesComponent;
+      const focus = vi.spyOn(control, 'focus');
+      strip()?.querySelector<HTMLButtonElement>('[data-testid="campaigns-email-preview-newsletter-images-change"] button')?.click();
+      expect(focus).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  /**
+   * The waits on Implement, named (product feedback, 2026-12-03): the attach and the draft run on
+   * arrival and the HubSpot draft on Stage, each a portal read of tens of seconds. The panel is
+   * the page's own account of the steps, so these pin what each state maps to.
+   */
+  describe('progress', () => {
+    const states = (): string[] => (internals().newsletterImplementProgress() ?? []).map((step) => step.state);
+
+    it('appears only while a step runs, and only for a newsletter', STATE_ONLY, () => {
+      select('newsletter');
+      expect(internals().newsletterImplementProgress()).toBeNull();
+
+      internals().newsletterAudienceState.set('loading');
+      expect(states()).toEqual(['active', 'pending', 'pending']);
+
+      select('email');
+      expect(internals().newsletterImplementProgress()).toBeNull();
+    });
+
+    it('walks the steps as the attach, the draft and the staging run', STATE_ONLY, () => {
+      select('newsletter');
+      internals().newsletterAudienceState.set('attached');
+      internals().emailCopyState.set('generating');
+      expect(states()).toEqual(['done', 'active', 'pending']);
+
+      internals().emailCopyState.set('idle');
+      internals().emailCopy.set(copy());
+      internals().emailStaging.set('staging');
+      expect(states()).toEqual(['done', 'done', 'active']);
+
+      internals().emailStaging.set('done');
+      expect(internals().newsletterImplementProgress(), 'nothing runs any more').toBeNull();
+    });
+
+    it('says what a skipped or failed step means while a later one runs', STATE_ONLY, () => {
+      select('newsletter');
+      internals().newsletterAudienceState.set('suggested');
+      internals().emailCopyState.set('generating');
+      const steps = internals().newsletterImplementProgress() ?? [];
+      expect(steps[0]).toMatchObject({ state: 'skipped', hint: expect.stringContaining('Confirm the suggested recipients') });
+
+      internals().newsletterAudienceState.set('failed');
+      expect((internals().newsletterImplementProgress() ?? [])[0]).toMatchObject({ state: 'failed', hint: expect.stringContaining('Send audience') });
+    });
+
+    it('is drawn at the top of the Implement step while the recipients attach', () => {
+      select('newsletter');
+      internals().emailBriefOutput.set(newsletterBrief);
+      internals().selectedEmailTab.set('implementation');
+      internals().newsletterAudienceState.set('loading');
+      fixture.detectChanges();
+
+      const block = host().querySelector('[data-testid="campaigns-email-implementation"]');
+      const panel = block?.querySelector('[data-testid="campaigns-newsletter-implement-progress"]');
+      expect(panel?.textContent).toContain("Attaching the last issue's recipients");
+      // The page keeps its own sr-only live regions; within the step, the panel is the only one.
+      expect(block?.querySelectorAll('[role="status"]').length, 'one live region for the step').toBe(1);
+    });
+  });
+
+  /**
+   * A subject-line test (product feedback, 2026-12-03): a newsletter issue keeps one body under the
+   * previous issue's header and footer, so its variant B is a subject and a preheader, and
+   * campaign-service gives HubSpot's copy of the staged issue those two. The payload carries no
+   * body B, and the form offers none.
+   */
+  describe('subject-line A/B test', () => {
+    const stageable = (): void => {
+      select('newsletter');
+      internals().emailBriefOutput.set(newsletterBrief);
+      internals().selectedEmailTemplateId.set('900');
+      internals().emailAudience.set(builtAudience);
+      internals().emailCopy.set(copy());
+      fixture.detectChanges();
+    };
+    // The subject goes in BEFORE the tick: ticking an empty variant B starts a generation.
+    const armVariant = (subjectB: string, preheaderB = ''): void => {
+      internals().abTestForm.controls.subjectB.setValue(subjectB);
+      internals().abTestForm.controls.preheaderB.setValue(preheaderB);
+      internals().abTestForm.controls.enabled.setValue(true);
+      fixture.detectChanges();
+    };
+    const stage = async (): Promise<Record<string, unknown>> => {
+      const service = TestBed.inject(CampaignService);
+      vi.spyOn(service, 'persistBrief').mockReturnValue(of({ status: 'saved', approved: true, briefId: 'brief-nl', etag: null }) as never);
+      const create = vi.spyOn(service, 'createCampaign').mockReturnValue(of({ jobId: 'j1' }) as never);
+      await internals().onStageEmailSend();
+      // The request names its surface: the BFF's subject-only gate reads it.
+      expect(create.mock.calls[0][0].deliveryType).toBe('newsletter');
+      return (create.mock.calls[0][0].hubspotConfig ?? {}) as Record<string, unknown>;
+    };
+
+    it('stages the variant on its subject alone, with its preheader and no body', STATE_ONLY, async () => {
+      stageable();
+      armVariant('Acme Newsletter: what November brought', 'The other way round');
+
+      expect(internals().abTestIsStageable()).toBe(true);
+      const cfg = await stage();
+      expect(cfg['abTestEnabled']).toBe(true);
+      expect(cfg['subjectB']).toBe('Acme Newsletter: what November brought');
+      expect(cfg['preheaderB']).toBe('The other way round');
+      expect(cfg['bodyHtmlB']).toBeUndefined();
+    });
+
+    it('is no test without a subject', STATE_ONLY, async () => {
+      stageable();
+      armVariant('', 'A preheader alone');
+
+      expect(internals().abTestIsStageable()).toBe(false);
+      const cfg = await stage();
+      expect(cfg['abTestEnabled']).toBeUndefined();
+      expect(cfg['subjectB']).toBeUndefined();
+    });
+
+    it('offers the subject and preheader, no body editor, and sets the two subjects side by side', () => {
+      stageable();
+      internals().selectedEmailTab.set('implementation');
+      armVariant('Acme Newsletter: what November brought');
+
+      const block = host().querySelector('[data-testid="campaigns-email-abtest"]');
+      expect(block, 'the A/B control is offered on a newsletter').not.toBeNull();
+      expect(host().querySelector('[data-testid="campaigns-email-abtest-newsletter-note"]')?.textContent).toContain('sample of the list');
+      // `lfx-input-text` renders its dataTest as `data-test`.
+      expect(host().querySelector('[data-test="campaigns-email-abtest-subject-b"]')).not.toBeNull();
+      expect(host().querySelector('[data-test="campaigns-email-abtest-preheader-b"]')).not.toBeNull();
+      expect(host().querySelector('[data-testid="campaigns-email-abtest-body-b"]'), 'no body editor: both halves carry the issue').toBeNull();
+      expect(host().querySelector('[data-testid="campaigns-email-abtest-preview"]'), 'no body preview either').toBeNull();
+      expect(host().querySelector('[data-testid="campaigns-email-abtest-subjects-a"]')?.textContent?.trim()).toBe('Acme Newsletter: the guide is out');
+      expect(host().querySelector('[data-testid="campaigns-email-abtest-subjects-b"]')?.textContent?.trim()).toBe('Acme Newsletter: what November brought');
+      expect(host().querySelector('[data-testid="campaigns-email-abtest-empty-warning"]')).toBeNull();
     });
   });
 

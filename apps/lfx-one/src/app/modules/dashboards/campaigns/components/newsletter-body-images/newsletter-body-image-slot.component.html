@@ -1,0 +1,166 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<fieldset class="flex flex-col gap-2 rounded-md border border-gray-200 p-3" [attr.data-testid]="'campaigns-newsletter-image-' + slot()">
+  <legend class="px-1 text-sm font-semibold text-gray-900">Image {{ slot() }}</legend>
+  @if (previous(); as prev) {
+    <div class="flex items-center gap-3">
+      @if (previousThumbnail(); as thumbnail) {
+        <img
+          [src]="thumbnail"
+          [alt]="prev.alt || 'Previous image ' + slot()"
+          referrerpolicy="no-referrer"
+          class="h-12 max-w-[240px] rounded border border-gray-200 bg-white object-contain"
+          [attr.data-testid]="'campaigns-newsletter-image-' + slot() + '-thumbnail'" />
+      }
+      <p class="text-xs text-gray-500" [attr.data-testid]="'campaigns-newsletter-image-' + slot() + '-previous'">
+        In the previous issue: {{ previousLabel() }}. Marked in the draft as [Image {{ slot() }}].
+      </p>
+    </div>
+  } @else {
+    <p class="text-xs text-gray-500" [attr.data-testid]="'campaigns-newsletter-image-' + slot() + '-previous'">
+      Not in the previous issue: it is added after the content.
+    </p>
+  }
+
+  <div class="flex flex-col gap-1">
+    <lfx-radio-button
+      [form]="form"
+      control="mode"
+      name="newsletter-image-{{ slot() }}-mode"
+      value="keep"
+      [label]="previous() ? 'Keep the previous issue\'s image' : 'Leave it out'"
+      inputId="newsletter-image-{{ slot() }}-keep"
+      [attr.data-testid]="'campaigns-newsletter-image-' + slot() + '-keep'" />
+  </div>
+
+  @if (noteLink() !== '') {
+    <div class="flex flex-col gap-1">
+      <lfx-radio-button
+        [form]="form"
+        control="mode"
+        name="newsletter-image-{{ slot() }}-mode"
+        value="notes"
+        label="Use the image link from the notes"
+        inputId="newsletter-image-{{ slot() }}-notes"
+        [attr.data-testid]="'campaigns-newsletter-image-' + slot() + '-notes'" />
+      <p class="ml-7 text-xs text-gray-500" [attr.data-testid]="'campaigns-newsletter-image-' + slot() + '-note-link'">
+        @if (noteLinkIsDrive()) {
+          A Google Drive file, fetched as a download: it must be shared as <span class="font-medium">Anyone with the link</span>.
+        } @else {
+          Image from {{ noteLinkHost() }}, copied into HubSpot when the draft is staged.
+        }
+      </p>
+    </div>
+  }
+
+  <div class="flex flex-col gap-1">
+    <lfx-radio-button
+      [form]="form"
+      control="mode"
+      name="newsletter-image-{{ slot() }}-mode"
+      value="upload"
+      label="Upload an image"
+      inputId="newsletter-image-{{ slot() }}-upload"
+      [attr.data-testid]="'campaigns-newsletter-image-' + slot() + '-upload'" />
+    @if (mode() === 'upload') {
+      <div class="ml-7 flex flex-col gap-2">
+        @if (assetId() !== '') {
+          <div class="flex items-center gap-3" [attr.data-testid]="'campaigns-newsletter-image-' + slot() + '-asset'">
+            @if (objectUrl(); as picked) {
+              <img
+                [src]="picked"
+                [alt]="form.controls.alt.value || assetName()"
+                class="h-12 max-w-[240px] rounded border border-gray-200 bg-white object-contain"
+                [attr.data-testid]="'campaigns-newsletter-image-' + slot() + '-asset-thumbnail'" />
+            } @else {
+              <i class="fa-light fa-image text-gray-500" aria-hidden="true"></i>
+            }
+            <span class="text-sm text-gray-700">{{ assetName() }}</span>
+            <lfx-button
+              label="Remove"
+              size="small"
+              severity="secondary"
+              [outlined]="true"
+              (click)="onAssetRemove()"
+              [attr.data-testid]="'campaigns-newsletter-image-' + slot() + '-remove'" />
+          </div>
+        } @else {
+          <input
+            id="newsletter-image-{{ slot() }}-file"
+            type="file"
+            accept="image/png,image/jpeg"
+            [disabled]="!uploadAllowed()"
+            (change)="onFilePicked($event)"
+            attr.aria-describedby="newsletter-image-{{ slot() }}-upload-hint"
+            class="text-sm text-gray-900 file:mr-3 file:rounded-md file:border file:border-gray-300 file:bg-white file:px-3 file:py-1.5 file:text-sm file:text-gray-700 hover:file:bg-gray-50"
+            [attr.data-testid]="'campaigns-newsletter-image-' + slot() + '-file'" />
+        }
+        @if (uploadStatus() === 'uploading') {
+          <p class="text-xs text-gray-500" role="status" [attr.data-testid]="'campaigns-newsletter-image-' + slot() + '-uploading'">
+            Uploading {{ assetName() }}&hellip;
+          </p>
+        }
+        @if (uploadStatus() === 'error') {
+          <p class="text-xs text-red-700" role="alert" [attr.data-testid]="'campaigns-newsletter-image-' + slot() + '-upload-error'">{{ uploadError() }}</p>
+        }
+        <p id="newsletter-image-{{ slot() }}-upload-hint" class="text-xs text-gray-500">{{ uploadHint() }}</p>
+      </div>
+    }
+  </div>
+
+  <div class="flex flex-col gap-1">
+    <lfx-radio-button
+      [form]="form"
+      control="mode"
+      name="newsletter-image-{{ slot() }}-mode"
+      value="link"
+      label="Use an image link"
+      inputId="newsletter-image-{{ slot() }}-link"
+      [attr.data-testid]="'campaigns-newsletter-image-' + slot() + '-link'" />
+    @if (mode() === 'link') {
+      <div class="ml-7 flex flex-col gap-2">
+        <lfx-input-text
+          [form]="form"
+          control="url"
+          inputId="newsletter-image-{{ slot() }}-url"
+          placeholder="https://… or a Google Drive share link"
+          dataTest="campaigns-newsletter-image-{{ slot() }}-url" />
+        @if (linkIsDrive()) {
+          <p class="text-xs text-gray-500">
+            A Google Drive file: it is fetched as a download, so the file must be shared as <span class="font-medium">Anyone with the link</span>.
+          </p>
+        } @else if (linkTyped() && linkTarget() === '') {
+          <p class="text-xs text-red-700" role="alert" [attr.data-testid]="'campaigns-newsletter-image-' + slot() + '-url-invalid'">
+            Enter a full http(s) link to a PNG or JPEG image.
+          </p>
+        } @else {
+          <p class="text-xs text-gray-500">A PNG or JPEG the whole internet can open. It is copied into HubSpot when the draft is staged.</p>
+        }
+      </div>
+    }
+  </div>
+
+  @if (mode() !== 'keep') {
+    <div class="ml-7 grid gap-3 sm:grid-cols-2" [attr.data-testid]="'campaigns-newsletter-image-' + slot() + '-details'">
+      <div class="flex flex-col gap-1">
+        <label class="text-xs font-medium text-gray-700" for="newsletter-image-{{ slot() }}-alt">Alt text</label>
+        <lfx-input-text
+          [form]="form"
+          control="alt"
+          inputId="newsletter-image-{{ slot() }}-alt"
+          placeholder="What the picture shows"
+          dataTest="campaigns-newsletter-image-{{ slot() }}-alt" />
+      </div>
+      <div class="flex flex-col gap-1">
+        <label class="text-xs font-medium text-gray-700" for="newsletter-image-{{ slot() }}-link-url">Links to</label>
+        <lfx-input-text
+          [form]="form"
+          control="link"
+          inputId="newsletter-image-{{ slot() }}-link-url"
+          placeholder="https://"
+          dataTest="campaigns-newsletter-image-{{ slot() }}-link-url" />
+      </div>
+    </div>
+  }
+</fieldset>

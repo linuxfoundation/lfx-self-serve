@@ -410,8 +410,19 @@ export type CreativeAssetUploadStatus = 'idle' | 'uploading' | 'error';
  * `google` is ONE owner across every Google image slot: a new pick in any slot replaces a Google
  * upload still running in another, as a second Meta pick replaces the first. `meta-video` is ONE owner across the Meta
  * variants' videos (#6332), apart from the Meta image's, so a video pick never cancels the image upload.
+ * `hubspot` is the newsletter header image on the email surface.
  */
-export type CreativeAssetUploadOwner = 'reddit' | 'meta' | 'meta-video' | 'linkedin' | 'google' | 'microsoft' | 'twitter';
+export type CreativeAssetUploadOwner =
+  | 'reddit'
+  | 'meta'
+  | 'meta-video'
+  | 'linkedin'
+  | 'google'
+  | 'microsoft'
+  | 'twitter'
+  | 'hubspot'
+  /** A newsletter issue's image slot N: each slot's upload is its own, so two slots' do not abort each other. */
+  | `hubspot-image-${number}`;
 
 /**
  * The one non-image type a library upload pick takes (`enqueueCreativeAssetUploads`): a PDF for a LinkedIn document ad
@@ -5877,9 +5888,30 @@ export interface HubSpotCampaignCreateRequest {
   heroImageUrl?: string;
   /**
    * Destination the hero image links to (`internal/dispatch/hubspot.go`'s `HeroLinkURL`). OPTIONAL;
-   * ignored when `heroImageUrl` is not set.
+   * ignored when neither `heroImageUrl` nor `heroAssetId` is set.
    */
   heroLinkUrl?: string;
+  /**
+   * A creative asset stored for this brief (`POST /api/campaigns/brief/creative-assets`) to use as
+   * the hero or, for a newsletter, the header image: the operator's own file, uploaded by
+   * campaign-service to HubSpot's file manager (`internal/dispatch/hubspot.go`'s `HeroAssetID`).
+   * OPTIONAL; when set, `heroImageUrl` is not forwarded. A newsletter writes it into the previous
+   * issue's header module in place of that issue's banner.
+   */
+  heroAssetId?: string;
+  /**
+   * The hero or header image's alt text (`internal/dispatch/hubspot.go`'s `HeroImageAlt`). OPTIONAL;
+   * a newsletter keeps the previous issue's alt text when this is empty.
+   */
+  heroImageAlt?: string;
+  /**
+   * NEWSLETTER only: the issue's image slots, slot N at index N-1 (`internal/dispatch/hubspot.go`'s
+   * `BodyImages`). The staged draft keeps the previous issue's content images in their slots, at
+   * the `[Image N]` / `[Image N: caption]` lines in `bodyHtml`; an entry naming an image (a stored
+   * asset or a hosted URL) replaces that slot's image, an empty entry keeps the previous one. At most
+   * `NEWSLETTER_BODY_IMAGE_LIMIT` entries. OPTIONAL.
+   */
+  bodyImages?: HubSpotBodyImageRequest[];
   /**
    * Sponsor logos, each rendered as its own image module in tiered rows during the same full
    * content rebuild (`internal/dispatch/hubspot.go`'s `Sponsors`). Capped upstream at 10, split
@@ -7106,6 +7138,13 @@ export interface CampaignCreateRequest {
   countryCode: string;
   registrationUrl: string;
   hsToken?: string;
+  /**
+   * Which send surface staged this request; absent means an event email (or a paid campaign).
+   * Read by the BFF only, which never forwards it: campaign-service knows the surface from the
+   * brief. A newsletter's A/B test is a subject-line test (`hubspotConfig.bodyHtmlB` is not
+   * required), and nothing else in the request tells the two surfaces apart.
+   */
+  deliveryType?: CampaignDeliveryType;
   campaignTypes: CampaignType[];
   /**
    * The Google DAILY budget. campaign-service creates the Google budget with no period, which
@@ -11956,6 +11995,119 @@ export interface AudienceLastSentEmail {
    * the next issue's offers and news are found.
    */
   sourceUrl?: string;
+  /**
+   * Brand newsletters only, on the newest issue: the image that issue opens with, which the next
+   * issue keeps unless it supplies its own (`HubSpotStagingConfig.heroAssetId` / `heroImageUrl`).
+   */
+  headerImage?: AudienceHeaderImage;
+  /**
+   * Brand newsletters only, on the newest issue: the images in that issue's content, between its
+   * header and footer, in reading order. Each is an image slot the next issue keeps or fills
+   * (`HubSpotCampaignCreateRequest.bodyImages`); `position` says where in the copy its slot line goes.
+   */
+  bodyImages?: AudienceContentImage[];
+}
+
+/** The image a sent email opens with, as campaign-service read it from the email's draft. */
+export interface AudienceHeaderImage {
+  /** Where HubSpot hosts the image. */
+  src: string;
+  alt?: string;
+  /** Where the image links, when it does. */
+  link?: string;
+}
+
+/**
+ * An image in a sent newsletter's content, as campaign-service read it from the email's draft:
+ * image slot N is the Nth of these in reading order.
+ */
+export interface AudienceContentImage extends AudienceHeaderImage {
+  /**
+   * How far through the issue's text the image sat, 0 (before any text) to 1 (after all of it):
+   * the share of the text that came before it. The next issue's copy gets the slot line at the
+   * matching share of its own sections.
+   */
+  position: number;
+}
+
+/** How a newsletter issue's header image is chosen on Implement: `keep` the previous issue's, `upload` a file, or `link` to a hosted image. */
+export type NewsletterHeaderImageMode = 'keep' | 'upload' | 'link';
+
+/**
+ * The header-image choice the newsletter header control reports, already normalised for the
+ * staging payload: `assetId` is set for `upload` once the file is stored, `imageUrl` for `link`
+ * (a Google Drive share link already turned into its download form), and `ready` says whether a
+ * stage may proceed with it (`keep` always; the others once they name an image).
+ *
+ * `previewUrl` and `previewName` are for the email preview, not the payload: the picture the
+ * operator's browser may load for the choice (the previous header on a HubSpot host, an uploaded
+ * file as a local `blob:` URL, a link on a trusted host; `''` otherwise) and what to call it when
+ * it is named rather than loaded (the previous header's label, the file name, the link's host).
+ */
+export interface NewsletterHeaderImageChoice {
+  mode: NewsletterHeaderImageMode;
+  assetId: string;
+  imageUrl: string;
+  alt: string;
+  link: string;
+  ready: boolean;
+  previewUrl: string;
+  previewName: string;
+}
+
+/**
+ * How one of a newsletter issue's image slots is filled on Implement: `keep` the previous issue's
+ * image in it, `notes` an image link found in the issue's notes, `upload` a file, or `link` a pasted
+ * image address.
+ */
+export type NewsletterBodyImageMode = 'keep' | 'notes' | 'upload' | 'link';
+
+/**
+ * One image slot's choice, as the newsletter body-images control reports it: the same shape as
+ * `NewsletterHeaderImageChoice`, for the slot numbered `slot` (1-based, the order of the previous
+ * issue's images and of the `[Image N]` lines in the copy). `assetId` is set for `upload` once the
+ * file is stored, `imageUrl` for `notes` and `link` (a Google Drive share link already in its
+ * download form), and `ready` says whether a stage may proceed with it. `previous` is the previous
+ * issue's image in this slot, when it had one, so the control can show what `keep` keeps.
+ */
+export interface NewsletterBodyImageChoice {
+  slot: number;
+  mode: NewsletterBodyImageMode;
+  assetId: string;
+  imageUrl: string;
+  alt: string;
+  link: string;
+  ready: boolean;
+  previewUrl: string;
+  previewName: string;
+  previous?: AudienceContentImage;
+}
+
+/**
+ * One image slot as the email preview shows it, beside the body: the picture the operator's
+ * browser may load for the slot's choice (`src`, `''` when the image is named rather than
+ * loaded), its alt text, and the preview's one-line account of the choice (`caption`).
+ */
+export interface NewsletterBodyImagePreview {
+  slot: number;
+  src: string;
+  alt: string;
+  caption: string;
+}
+
+/**
+ * One image slot of a newsletter issue in the staging payload (`HubSpotCampaignCreateRequest.bodyImages`):
+ * the Nth entry is slot N. An empty entry keeps the previous issue's image in that slot.
+ */
+export interface HubSpotBodyImageRequest {
+  /** A hosted image to copy into the slot. Ignored beside `assetId`. */
+  imageUrl?: string;
+  /** A creative asset stored for this brief to put in the slot. */
+  assetId?: string;
+  /** The image's alt text; empty keeps the previous issue's. */
+  alt?: string;
+  /** Where the image links; empty keeps the previous issue's. */
+  link?: string;
 }
 
 export type AudienceLastSentMatchReason = 'event_name' | 'subject' | 'related_words' | 'brand_only';
@@ -12814,6 +12966,21 @@ export interface CampaignProgramPickerOption {
 
 /** Where a newsletter's recipients stand on Implement. */
 export type CampaignNewsletterAudienceState = 'idle' | 'loading' | 'attached' | 'suggested' | 'failed';
+
+/** Where one step of a newsletter's preparation stands, as `lfx-newsletter-progress` draws it. */
+export type NewsletterProgressStepState = 'pending' | 'active' | 'done' | 'failed' | 'skipped';
+
+/**
+ * One step of a newsletter's portal reads or staging, for the progress panel. The steps are the
+ * page's own account of what it is waiting on, not a progress channel from campaign-service.
+ */
+export interface NewsletterProgressStep {
+  key: string;
+  label: string;
+  state: NewsletterProgressStepState;
+  /** One line under the step, such as what a failure or a skip means for the operator. */
+  hint?: string;
+}
 
 /** One list in a newsletter audience suggestion. */
 export interface CampaignNewsletterAudienceList {

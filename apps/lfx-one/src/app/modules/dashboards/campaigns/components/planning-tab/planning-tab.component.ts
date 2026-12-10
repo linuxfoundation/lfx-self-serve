@@ -39,6 +39,7 @@ import {
   CAMPAIGN_SURVEY_SOURCE_TEXT_MAX_CHARS,
   CAMPAIGN_SURVEY_SOURCE_TEXT_RAW_MAX_CHARS,
   isGoogleAdsServableUrl,
+  CAMPAIGN_NEWSLETTER_PROGRESS_LABELS,
 } from '@lfx-one/shared/constants';
 import {
   briefSlugYearCandidates,
@@ -89,6 +90,7 @@ import {
 } from 'rxjs';
 
 import { CampaignBriefTargetingComponent } from '../campaign-brief-targeting/campaign-brief-targeting.component';
+import { NewsletterProgressComponent } from '../newsletter-progress/newsletter-progress.component';
 
 import type {
   AudienceLastSentEmail,
@@ -123,6 +125,7 @@ import type {
   LinkedInTargetingProfile,
   LinkedInTargetingStrategy,
   SSEEvent,
+  NewsletterProgressStep,
 } from '@lfx-one/shared/interfaces';
 
 /**
@@ -177,6 +180,7 @@ type PlanningStep = 'input' | 'generating' | 'review';
     NgClass,
     CampaignEventPickerComponent,
     CampaignBriefTargetingComponent,
+    NewsletterProgressComponent,
   ],
   templateUrl: './planning-tab.component.html',
   styleUrl: './planning-tab.component.scss',
@@ -467,6 +471,8 @@ export class PlanningTabComponent implements OnInit {
   /** The brand's previous sent newsletters, newest first: the template and the content references. */
   protected readonly newsletterReferences = signal<AudienceLastSentEmail[]>([]);
   protected readonly newsletterReferencesState = signal<'idle' | 'loading' | 'loaded' | 'failed'>('idle');
+  /** When the references read began (epoch ms), for the progress panel's elapsed time. */
+  protected readonly newsletterReferencesStartedAt = signal<number | null>(null);
   /** The newsletter brand and issue as typed, and the brief slug they name. */
   protected readonly newsletterBrandValue = toSignal(this.briefForm.controls.newsletterBrand.valueChanges, {
     initialValue: this.briefForm.controls.newsletterBrand.value,
@@ -481,6 +487,32 @@ export class PlanningTabComponent implements OnInit {
    */
   protected readonly newsletterBrands = signal<AudienceNewsletterBrand[]>([]);
   protected readonly newsletterBrandsState = signal<'idle' | 'loading' | 'loaded' | 'failed'>('idle');
+  /** When the brands read began (epoch ms), for the progress panel's elapsed time. */
+  protected readonly newsletterBrandsStartedAt = signal<number | null>(null);
+  /**
+   * The progress panel's steps while the portal is being read: the brands walk, then the brand's
+   * issues. null when neither read is running. Both reads are optimistic steps rather than a
+   * progress channel (campaign-service reports nothing while it walks), so the panel names the
+   * read and counts the seconds; see `NewsletterProgressComponent`.
+   */
+  protected readonly newsletterPlanProgress = computed<NewsletterProgressStep[] | null>(() => {
+    const brands = this.newsletterBrandsState();
+    const references = this.newsletterReferencesState();
+    if (brands !== 'loading' && references !== 'loading') return null;
+    let brandsState: NewsletterProgressStep['state'] = 'done';
+    if (brands === 'loading') brandsState = 'active';
+    else if (brands === 'failed') brandsState = 'failed';
+    const brandsStep: NewsletterProgressStep = { key: 'brands', label: CAMPAIGN_NEWSLETTER_PROGRESS_LABELS.brands, state: brandsState };
+    let issuesState: NewsletterProgressStep['state'] = 'pending';
+    if (references === 'loading') issuesState = brands === 'loading' ? 'pending' : 'active';
+    else if (references === 'loaded') issuesState = 'done';
+    else if (references === 'failed') issuesState = 'failed';
+    return [brandsStep, { key: 'issues', label: CAMPAIGN_NEWSLETTER_PROGRESS_LABELS.issues, state: issuesState }];
+  });
+  /** When the running read began: the brands walk while it runs, else the references read. */
+  protected readonly newsletterPlanProgressStartedAt = computed<number | null>(() =>
+    this.newsletterBrandsState() === 'loading' ? this.newsletterBrandsStartedAt() : this.newsletterReferencesStartedAt()
+  );
   protected readonly newsletterBrandOptions = computed(() =>
     this.newsletterBrands().map((row) => ({
       label: row.latestSentAt ? `${row.brand} (last sent ${row.latestSentAt.slice(0, 10)})` : row.brand,
@@ -1282,6 +1314,7 @@ export class PlanningTabComponent implements OnInit {
         distinctUntilChanged(),
         switchMap((project) => {
           this.newsletterBrandsState.set('loading');
+          this.newsletterBrandsStartedAt.set(Date.now());
           return this.campaignService.getAudienceNewsletterBrands(project).pipe(
             map((brands) => {
               this.newsletterBrandsState.set('loaded');
@@ -1349,6 +1382,7 @@ export class PlanningTabComponent implements OnInit {
             return of<AudienceLastSentEmail[]>([]);
           }
           this.newsletterReferencesState.set('loading');
+          this.newsletterReferencesStartedAt.set(Date.now());
           return this.campaignService.getAudienceBrandNewsletters(project, brand, CAMPAIGN_NEWSLETTER_REFERENCE_LIMIT).pipe(
             map((emails) => {
               this.newsletterReferencesState.set('loaded');

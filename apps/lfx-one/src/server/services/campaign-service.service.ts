@@ -1289,6 +1289,22 @@ export function canUseMicrosoftCreativeAssets(): boolean {
 }
 
 /**
+ * Whether an email stage may reference an uploaded image by `hubspotConfig.heroAssetId` (the header) or
+ * `hubspotConfig.bodyImages[].assetId` (a newsletter's content images).
+ *
+ * Needs only the campaign-service create path: the email channel has no asset flag of its own, because
+ * campaign-service's HubSpot dispatcher copies the stored bytes into the portal's file manager with no
+ * URL signing and binds the asset store whenever its database is, so nothing else is there to assert. The
+ * legacy creator has no HubSpot path at all, hence the cutover half. Admits an upload into the brief's
+ * library alongside the paid-platform asset flags: without it, a deployment with every paid platform's
+ * uploads off (a newsletter-only one, or a local environment) refused the newsletter header and content
+ * image uploads the stage path would have honoured.
+ */
+export function canUseHubSpotCreativeAssets(): boolean {
+  return cutoverOwnsCreate();
+}
+
+/**
  * One stored creative asset, snake_case upstream shape to the camelCase one the browser reads.
  *
  * Returns `null` rather than a partly-filled object when the answer is unusable, so the caller can

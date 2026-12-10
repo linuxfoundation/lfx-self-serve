@@ -37,17 +37,27 @@ describe('campaigns email preview template', () => {
    * browser-issued request for a value the component computed, which is the thing that must not
    * happen; a static `src` (a bundled asset) is fine and is not matched.
    */
-  it('binds an img src only to the allowlisted hero preview URL', () => {
-    // ONE exception, and only one: `heroSrc`, which the template takes from
-    // `emailHeroPreviewUrl()`. That value is '' unless the URL is https, on an exact host in
-    // EMAIL_HERO_PREVIEW_HOSTS, with an image path and no query -- so the browser never fetches a
-    // scraped value off that list. Every other bound src is still the vector this guards.
+  it('binds an img src only to the two allowlisted preview URLs', () => {
+    // TWO exceptions, each vouched before it is bound, and no third:
+    //
+    // - `heroSrc`, which the template takes from `emailHeroPreviewUrl()`. That value is '' unless
+    //   the URL is https, on an exact host in EMAIL_HERO_PREVIEW_HOSTS, with an image path and no
+    //   query -- so the browser never fetches a scraped value off that list.
+    // - `headerSrc`, the newsletter header the preview opens with, taken from
+    //   `newsletterHeaderChoice().previewUrl`. The header control fills that only with a URL it
+    //   vouches by the same discipline (`NewsletterHeaderImageComponent`): the previous issue's
+    //   header on a HubSpot content host, a `blob:` of the file the operator picked (the browser's
+    //   own copy; no request), or a pasted link on a HubSpot or EMAIL_HERO_PREVIEW_HOSTS host. A
+    //   link anywhere else leaves it '' and the header is named, not loaded.
+    //
+    // Every other bound src is still the vector this guards.
     const bound = template.match(/<img\b[^>]*\[src\]="[^"]*"/g) ?? [];
-    expect(bound.map((tag) => tag.match(/\[src\]="([^"]*)"/)?.[1])).toEqual(['heroSrc']);
+    expect(bound.map((tag) => tag.match(/\[src\]="([^"]*)"/)?.[1])).toEqual(['headerSrc', 'heroSrc']);
     expect(template).toMatch(/@if \(emailHeroPreviewUrl\(\); as heroSrc\)/);
+    expect(template).toMatch(/@if \(newsletterHeaderChoice\(\)\.previewUrl; as headerSrc\)/);
   });
 
-  it('has no img element anywhere in the template but the allowlisted hero preview', () => {
+  it('has no img element anywhere in the template but the two allowlisted previews', () => {
     // WHOLE template, not a region. The region-scoped version covered the first preview block
     // and missed the two A/B variant blocks, which render the same placeholder -- so a
     // reintroduced `<img>` in either was invisible to it. There is no `<img>` anywhere in this
@@ -62,10 +72,12 @@ describe('campaigns email preview template', () => {
       .map((part, index) => (index === 0 ? part : part.slice(part.indexOf('-->') + 3)))
       .join('');
 
-    // The hero preview is the single `<img>`, and it must stay the one bound to `heroSrc`.
+    // The newsletter header slot and the hero preview are the only `<img>`s, in template order,
+    // and each must stay the one bound to its vouched alias.
     const images = outsideComments.match(/<img\b[^>]*>/g) ?? [];
-    expect(images).toHaveLength(1);
-    expect(images[0]).toContain('[src]="heroSrc"');
+    expect(images).toHaveLength(2);
+    expect(images[0]).toContain('[src]="headerSrc"');
+    expect(images[1]).toContain('[src]="heroSrc"');
   });
 
   it('names the hero host instead, so the operator still knows a banner is coming', () => {

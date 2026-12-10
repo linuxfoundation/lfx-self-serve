@@ -40,6 +40,7 @@ import {
   MAX_NEGATIVE_KEYWORD_TEXT_LENGTH,
   MAX_NEGATIVE_KEYWORDS_PER_REQUEST,
   MAX_SPONSORS,
+  NEWSLETTER_BODY_IMAGE_LIMIT,
   META_LEAD_FORMS_ACCESS_UNAVAILABLE_CODE,
   META_LEAD_FORMS_RESTRICTED_CODE,
   REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
@@ -3217,6 +3218,110 @@ describe('CampaignController.createCampaign cutover', () => {
     expect(sent['buttonUrl']).toBeUndefined();
   });
 
+  /**
+   * The newsletter header image (product feedback, 2026-12-03): an operator's own file is a
+   * creative asset stored for the brief, named by `heroAssetId`; a pasted link may be a Google
+   * Drive share link. Both ride the same hero fields campaign-service already reads.
+   */
+  describe('newsletter header image', () => {
+    const stage = async (hubspotConfig: Record<string, unknown>): Promise<Record<string, unknown>> => {
+      createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+      legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+      await controller.createCampaign(
+        buildReq(
+          { platforms: ['hubspot'], hubspotConfig: { sourceEmailId: 'e-1', bodyHtml: '<p>b</p>', ...hubspotConfig } },
+          { project: 'tlf', brief_id: 'b-1' }
+        ),
+        res,
+        next
+      );
+      return envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
+    };
+
+    it('forwards a stored asset, its link and alt text, and not a URL beside it', async () => {
+      const sent = await stage({
+        heroAssetId: ' 0F3B8D6C-6A4E-4C1B-9A0E-1D2C3B4A5F60 ',
+        heroImageUrl: 'https://cdn.example.com/ignored.png',
+        heroLinkUrl: 'https://example.org/november',
+        // Trimmed and cleared of invisible characters (`sanitizeDisplayText`): a BIDI override here
+        // could reorder the alt text a screen reader speaks.
+        heroImageAlt: ' November‮ banner ',
+      });
+      expect(sent['heroAssetId'], 'the canonical lower-case id, as upstream writes it back').toBe('0f3b8d6c-6a4e-4c1b-9a0e-1d2c3b4a5f60');
+      expect(sent['heroImageUrl'], 'one image source: the asset wins').toBeUndefined();
+      expect(sent['heroLinkUrl']).toBe('https://example.org/november');
+      expect(sent['heroImageAlt']).toBe('November banner');
+    });
+
+    it('drops an id that is not a uuid, and the link and alt text that rode on it', async () => {
+      const sent = await stage({ heroAssetId: '../other-brief', heroLinkUrl: 'https://example.org/november', heroImageAlt: 'x' });
+      expect(sent['heroAssetId']).toBeUndefined();
+      expect(sent['heroLinkUrl']).toBeUndefined();
+      expect(sent['heroImageAlt']).toBeUndefined();
+    });
+
+    it('turns a Google Drive share link into its download form before validating it', async () => {
+      const sent = await stage({ heroImageUrl: 'https://drive.google.com/file/d/1aB_cD-eF9gH0iJkLmNoPqRsTuVwXyZ/view?usp=sharing', heroImageAlt: 'Header' });
+      expect(sent['heroImageUrl']).toBe('https://drive.google.com/uc?export=download&id=1aB_cD-eF9gH0iJkLmNoPqRsTuVwXyZ');
+      expect(sent['heroImageAlt']).toBe('Header');
+    });
+  });
+
+  /**
+   * The newsletter image slots (Dec 5 / Dec 7 follow-ups): the staged draft keeps the previous
+   * issue's content images in their slots, and `bodyImages` fills the slots this issue has its
+   * own image for, slot N at index N-1. Each entry gets the hero fields' own checks.
+   */
+  describe('newsletter image slots', () => {
+    const stage = async (hubspotConfig: Record<string, unknown>, deliveryType: string = 'newsletter'): Promise<Record<string, unknown>> => {
+      // Several stages in one test: `envelopeFor` reads the first call, so each starts afresh.
+      createCampaigns.mockClear();
+      createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+      legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+      await controller.createCampaign(
+        buildReq(
+          { platforms: ['hubspot'], deliveryType, hubspotConfig: { sourceEmailId: 'e-1', bodyHtml: '<p>[Image 1: team]</p><p>b</p>', ...hubspotConfig } },
+          { project: 'tlf', brief_id: 'b-1' }
+        ),
+        res,
+        next
+      );
+      return envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
+    };
+
+    it('forwards each slot with the same checks as the header image, and keeps an unusable slot as an empty entry', async () => {
+      const sent = await stage({
+        bodyImages: [
+          {
+            assetId: ' 0F3B8D6C-6A4E-4C1B-9A0E-1D2C3B4A5F60 ',
+            imageUrl: 'https://cdn.example.com/ignored.png',
+            link: 'https://example.org/one',
+            alt: ' Keynote‮ photo ',
+          },
+          {},
+          { imageUrl: 'https://drive.google.com/file/d/1aB_cD-eF9gH0iJkLmNoPqRsTuVwXyZ/view?usp=sharing', link: 'javascript:alert(1)' },
+          { assetId: '../other-brief', alt: 'x' },
+          'not an entry',
+        ],
+      });
+      expect(sent['bodyImages'], 'slot N stays at index N-1 even when a slot names nothing usable').toEqual([
+        { assetId: '0f3b8d6c-6a4e-4c1b-9a0e-1d2c3b4a5f60', link: 'https://example.org/one', alt: 'Keynote photo' },
+        {},
+        { imageUrl: 'https://drive.google.com/uc?export=download&id=1aB_cD-eF9gH0iJkLmNoPqRsTuVwXyZ' },
+        {},
+        {},
+      ]);
+    });
+
+    it('sends no list when no slot names an image, cuts the list at the limit, and forwards none for another delivery type', async () => {
+      expect((await stage({ bodyImages: [{}, { alt: 'only alt' }] }))['bodyImages'], 'keeping every slot is what the draft does untold').toBeUndefined();
+      const many = Array.from({ length: 12 }, (_, i) => ({ imageUrl: `https://cdn.example.com/${i}.png` }));
+      expect(((await stage({ bodyImages: many }))['bodyImages'] as unknown[]).length).toBe(NEWSLETTER_BODY_IMAGE_LIMIT);
+      expect((await stage({ bodyImages: [{ imageUrl: 'https://cdn.example.com/1.png' }] }, 'event'))['bodyImages']).toBeUndefined();
+      expect((await stage({ bodyImages: 'nope' }))['bodyImages']).toBeUndefined();
+    });
+  });
+
   it('bounds the sponsor list before parsing, then caps the survivors', async () => {
     createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
     legacyCreate.mockResolvedValue({ jobId: 'job_1' });
@@ -3570,6 +3675,33 @@ describe('CampaignController.createCampaign cutover', () => {
     const sent = envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
     expect(sent['previewTextB']).toBe('B preheader');
     expect(sent['preheaderB']).toBeUndefined();
+  });
+
+  it('forwards a newsletter A/B request on its subject alone, with no bodyHtmlB', async () => {
+    createCampaigns.mockResolvedValue({ enabled: false, jobId: null, error: null });
+    legacyCreate.mockResolvedValue({ jobId: 'job_1' });
+
+    await controller.createCampaign(
+      buildReq(
+        {
+          platforms: ['hubspot'],
+          deliveryType: 'newsletter',
+          hubspotConfig: { sourceEmailId: 'e-1', abTestEnabled: true, subjectB: ' Subject B ', preheaderB: 'Preheader B' },
+        },
+        { project: 'tlf', brief_id: 'b-1' }
+      ),
+      res,
+      next
+    );
+
+    // A newsletter's variant is the staged issue under its own subject line (and preview text):
+    // both halves carry the issue's content, so the subject is the whole gate and no body goes
+    // out. An absent `bodyHtmlB` keeps that content upstream, where '' would blank it.
+    const sent = envelopeFor(createCampaigns)['hubspotConfig'] as Record<string, unknown>;
+    expect(sent['abTestEnabled']).toBe(true);
+    expect(sent['subjectB']).toBe('Subject B');
+    expect(sent['previewTextB']).toBe('Preheader B');
+    expect(sent['bodyHtmlB']).toBeUndefined();
   });
 
   it('omits previewTextB entirely when blank, rather than blanking B preheader', async () => {

@@ -6068,6 +6068,18 @@ export const CAMPAIGN_NEWSLETTER_SOURCE_STORAGE_PREFIX = 'lfx-campaign-newslette
 /** How many previous issues the newsletter planner offers as references (upstream reads at most three). */
 export const CAMPAIGN_NEWSLETTER_REFERENCE_LIMIT = 3;
 
+/** The steps `lfx-newsletter-progress` names while a newsletter's portal reads and staging run. */
+export const CAMPAIGN_NEWSLETTER_PROGRESS_LABELS = {
+  brands: 'Reading newsletter brands',
+  issues: 'Finding previous issues',
+  recipients: "Attaching the last issue's recipients",
+  draft: 'Writing the draft',
+  staging: 'Creating the HubSpot draft',
+} as const;
+
+/** After this long on one step, the progress panel says that large portals take up to a minute. */
+export const CAMPAIGN_NEWSLETTER_PROGRESS_SLOW_AFTER_MS = 45_000;
+
 /** A HubSpot marketing-email id: digits only. Anything else cannot name an email upstream reads. */
 export const CAMPAIGN_HUBSPOT_EMAIL_ID_PATTERN = /^\d{1,20}$/;
 
@@ -6509,6 +6521,12 @@ export const EMAIL_SECONDARY_LINK_LIMIT = 4;
 export const EMAIL_NOTE_LINK_LIMIT = 100;
 
 /**
+ * The most image slots a newsletter issue stages with (`HubSpotCampaignCreateRequest.bodyImages`):
+ * campaign-service refuses a longer list (`maxBodyImages` in `internal/dispatch/hubspot_body_images.go`).
+ */
+export const NEWSLETTER_BODY_IMAGE_LIMIT = 10;
+
+/**
  * The inline-style properties a generated email body may keep (#3306). campaign-service styles every
  * generated section inline (`internal/service/email_body_style.go`), because mail clients drop most
  * other CSS, so stripping `style` previewed and staged the email unstyled. Only typography, colour,
@@ -6584,6 +6602,14 @@ export const EMAIL_HERO_PREVIEW_IMAGE_PATH = /\.(?:png|jpe?g|gif|webp|svg)$/i;
 
 /** HubSpot's app hosts (`app.hubspot.com`, regional `app-eu1.hubspot.com`): where a staged draft link may point. */
 export const HUBSPOT_APP_HOST_PATTERN = /^app(?:-[a-z0-9]+)?\.hubspot\.com$/;
+
+/**
+ * The hosts HubSpot serves a portal's files from (`*.hubspotusercontent-na1.net`, `f.hubspotusercontent10.net`,
+ * `cdn2.hubspot.net`, a portal's `*.hs-sites.com`): where a sent email's header image lives, and so the one class of
+ * image URL the newsletter header control lets the operator's browser load as a thumbnail. Any other host is named,
+ * never fetched, for the reason `emailHeroImageHost` on the Campaigns page gives.
+ */
+export const HUBSPOT_CONTENT_HOST_PATTERN = /^(?:[a-z0-9-]+\.)+(?:hubspotusercontent(?:-[a-z0-9]+|[0-9]+)?\.net|hubspot\.net|hubspot\.com|hs-sites\.com)$/;
 
 /**
  * The most list ids one audience-builder request may carry per array (include, suppression,

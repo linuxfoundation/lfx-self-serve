@@ -31,6 +31,8 @@ import type {
   AudienceQaCheck,
   AudienceQaCheckVerdict,
   AudienceQaFinding,
+  AudienceContentImage,
+  AudienceHeaderImage,
   AudienceQaResult,
   AudienceQaRunRequest,
   AudienceQaSeverity,
@@ -138,6 +140,18 @@ interface WireLastSentEmail {
   subject?: string;
   match_reason?: string;
   source_url?: string;
+  header_image?: WireHeaderImage;
+  body_images?: WireContentImage[];
+}
+
+interface WireHeaderImage {
+  src?: string;
+  alt?: string;
+  link?: string;
+}
+
+interface WireContentImage extends WireHeaderImage {
+  position?: number;
 }
 
 interface WireMasterListBrief {
@@ -387,6 +401,34 @@ function isoDay(value: string | undefined | null): string {
  * wire value enters the app, means no template has to remember to. An unusable value becomes
  * `''` so the templates' existing `@if (hubspotUrl)` guards drop the link rather than render it.
  */
+/**
+ * The newest issue's header image as `headerImage`, or nothing: its src becomes an `<img src>` and
+ * its link an `[href]`, so each passes the same http(s) check as the row's other links.
+ */
+function toHeaderImage(wire: WireHeaderImage | undefined): { headerImage: AudienceHeaderImage } | Record<string, never> {
+  const src = httpHref(wire?.src);
+  if (src === '') return {};
+  const alt = typeof wire?.alt === 'string' ? wire.alt.trim() : '';
+  const link = httpHref(wire?.link);
+  return { headerImage: { src, ...(alt ? { alt } : {}), ...(link ? { link } : {}) } };
+}
+
+/**
+ * The newest issue's content images as `bodyImages`, in reading order, or nothing: image slot N is
+ * the Nth. An image whose src is not http(s) is left out rather than skipped over, which would
+ * renumber the slots after it: it keeps its place as a slot the next issue can only fill, since it
+ * is still the Nth image of the previous issue's draft.
+ */
+function toBodyImages(wire: WireContentImage[] | undefined): { bodyImages: AudienceContentImage[] } | Record<string, never> {
+  if (!Array.isArray(wire) || wire.length === 0) return {};
+  const images = wire.map((image) => {
+    const header = toHeaderImage(image).headerImage ?? { src: '' };
+    const position = typeof image?.position === 'number' && Number.isFinite(image.position) ? Math.min(Math.max(image.position, 0), 1) : 1;
+    return { ...header, position };
+  });
+  return { bodyImages: images };
+}
+
 function httpHref(value: string | undefined | null): string {
   if (typeof value !== 'string') return '';
   const trimmed = value.trim();
@@ -856,6 +898,8 @@ export class AudienceBuilderProxyService {
 
     return (wire.emails ?? []).map((email) => ({
       ...(httpHref(email.source_url) ? { sourceUrl: httpHref(email.source_url) } : {}),
+      ...toHeaderImage(email.header_image),
+      ...toBodyImages(email.body_images),
       emailId: email.email_id,
       emailName: email.email_name,
       subject: email.subject || undefined,

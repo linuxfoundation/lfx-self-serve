@@ -17,6 +17,7 @@ import type {
   CampaignBriefPersistResult,
   CampaignBriefPersistenceState,
   CampaignImplementationDraft,
+  CampaignIndexDoc,
   CampaignDeliveryType,
   CampaignListResult,
   CampaignTab,
@@ -705,7 +706,10 @@ describe('CampaignsComponent — HubSpot template picker', () => {
     emailChannelEnabled: WritableSignal<boolean | null>;
     selectedEmailTemplateId: WritableSignal<string>;
     emailTemplatesAnnouncement: Signal<string>;
+    sendSurface: WritableSignal<'email' | 'survey' | 'newsletter'>;
     searchEmailTemplates(query: string): void;
+    onEmailProceedFromPlanning(brief: CampaignBriefOutput): void;
+    selectTab(tab: string, owner: string): void;
     onSelectEmailTemplate(id: string): void;
     emailBriefOutput: WritableSignal<CampaignBriefOutput | null>;
     emailTemplateSuggestionId: Signal<string>;
@@ -2378,6 +2382,55 @@ describe('CampaignsComponent — HubSpot template picker', () => {
     expect(picker().emailTemplatesTruncated()).toBe(true);
   });
 
+  // A newsletter is cloned from its previous issue, selected by id, and its UI never shows the
+  // picker -- yet the unfiltered walk that still ran on arrival set `emailTemplatesTruncated`,
+  // and the sentence that flag feeds lives in a live region mounted outside the tab switch, so
+  // "This may be a partial list" reached operators on every tab (product feedback, 2026-12-03).
+  it('selects a newsletter template by id on arrival without walking the portal', STATE_ONLY, () => {
+    picker().sendSurface.set('newsletter');
+    picker().emailTemplatesTruncated.set(true);
+
+    picker().onEmailProceedFromPlanning({
+      eventDetails: { name: 'LF Newsletter December 2026', slug: 'lf-newsletter-december-2026', referenceEmailIds: ['228625583742'] },
+    } as unknown as CampaignBriefOutput);
+
+    httpMock.expectNone((r) => r.url === '/api/campaigns/hubspot/emails');
+    expect(picker().selectedEmailTemplateId()).toBe('228625583742');
+    expect(picker().emailTemplatesTruncated()).toBe(false);
+  });
+
+  // The contrast that keeps the test above honest: with no previous issue to select, the walk
+  // is still the only way to offer a template, and it still runs.
+  it('still walks the portal for a newsletter that names no previous issue', STATE_ONLY, () => {
+    picker().sendSurface.set('newsletter');
+
+    picker().onEmailProceedFromPlanning({
+      eventDetails: { name: 'LF Newsletter December 2026', slug: 'lf-newsletter-december-2026' },
+    } as unknown as CampaignBriefOutput);
+
+    httpMock.expectOne((r) => r.url === '/api/campaigns/hubspot/emails');
+    expect(picker().selectedEmailTemplateId()).toBe('');
+  });
+
+  // The arrival branch is not the only caller of the walk. `loadEmailTemplatesIfNeverAnswered`
+  // runs on every later Implement entry, and a newsletter that never searched looks exactly like
+  // a picker nobody has used, so the first Monitor -> Implement round trip ran the walk the
+  // arrival had skipped and the sentence came straight back.
+  it('does not walk the portal when a newsletter re-enters Implement', STATE_ONLY, () => {
+    picker().sendSurface.set('newsletter');
+    picker().onEmailProceedFromPlanning({
+      eventDetails: { name: 'LF Newsletter December 2026', slug: 'lf-newsletter-december-2026', referenceEmailIds: ['228625583742'] },
+    } as unknown as CampaignBriefOutput);
+    httpMock.expectNone((r) => r.url === '/api/campaigns/hubspot/emails');
+
+    picker().selectTab('insights', 'email');
+    picker().selectTab('implementation', 'email');
+
+    httpMock.expectNone((r) => r.url === '/api/campaigns/hubspot/emails');
+    expect(picker().selectedEmailTemplateId()).toBe('228625583742');
+    expect(picker().emailTemplatesTruncated()).toBe(false);
+  });
+
   it('refuses to search without a foundation rather than listing another portal', STATE_ONLY, () => {
     ctx.set(null);
     fixture.detectChanges();
@@ -3012,7 +3065,9 @@ describe('CampaignsComponent email monitor', () => {
     emailMetricsRows(): BriefMetricsRow[];
     emailMetricsOkRows(): BriefMetricsRow[];
     emailMetricsPendingRows(): BriefMetricsRow[];
+    emailMetricsPendingTitle(): string;
     emailMetricsProblemRows(): BriefMetricsRow[];
+    briefCampaigns: { set(v: CampaignIndexDoc[] | null): void };
     emailMetricsTotals(): CampaignServiceEmailMetrics | null;
     emailMetricsNothingSent(): boolean;
     emailMetricsRates(): { delivery: number | null; open: number | null; click: number | null; bounce: number | null };
@@ -3108,6 +3163,39 @@ describe('CampaignsComponent email monitor', () => {
     expect(el.querySelector('[data-testid="campaigns-email-metrics-pending"]')).not.toBeNull();
     // The absence is the assertion: no card may render for an unmeasured row.
     expect(el.querySelector('[data-testid="campaigns-email-metrics-totals"]')).toBeNull();
+  });
+
+  /**
+   * The wording the pending panel settled on (product feedback, 2026-12-03): "not reporting
+   * numbers yet" plus the upstream reason read as an error for the ordinary state of an unsent
+   * draft. The heading counts drafts and pluralises noun and verb together; each row names the
+   * campaign where the page knows its name and falls back to the id, then gives the reason.
+   */
+  it('titles the pending panel by draft count and names each draft before its reason', () => {
+    internals().briefCampaigns.set([{ id: 'c1', campaign_name: 'LF Newsletter December 2026' } as unknown as CampaignIndexDoc]);
+    load([
+      { campaign_id: 'c1', platform: 'hubspot', status: 'not_ready', reason: 'HubSpot has no send statistics for this email yet.' } as BriefMetricsRow,
+      { campaign_id: 'c2', platform: 'hubspot', status: 'not_ready' } as BriefMetricsRow,
+    ]);
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="campaigns-email-metrics-pending-title"]')?.textContent?.trim()).toBe('2 drafts have no numbers yet');
+    expect(el.querySelector('[data-testid="campaigns-email-metrics-pending"]')?.textContent).toContain(
+      'Opens and clicks appear here after someone sends the draft in HubSpot.'
+    );
+    const rows = Array.from(el.querySelectorAll('[data-testid="campaigns-email-metrics-pending-row"]')).map((row) =>
+      Array.from(row.children)
+        .map((part) => part.textContent?.trim())
+        .join(' ')
+    );
+    expect(rows).toEqual(['LF Newsletter December 2026 HubSpot has no send statistics for this email yet.', 'c2 No detail was reported for this campaign.']);
+  });
+
+  it('singularises the pending title for one draft', STATE_ONLY, () => {
+    internals().emailMetrics.set(metrics([{ campaign_id: 'c1', platform: 'hubspot', status: 'not_ready', reason: 'unsent' } as BriefMetricsRow]));
+    internals().emailMetricsState.set('loaded');
+
+    expect(internals().emailMetricsPendingTitle()).toBe('1 draft has no numbers yet');
   });
 
   /**

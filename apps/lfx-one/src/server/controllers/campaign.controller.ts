@@ -6,6 +6,8 @@
 // barrel in dies with "PlatformLocation needs to be compiled using the JIT compiler".
 // Verified by switching to the barrel and watching the suite fail.
 import { emailLinkDestinations, emailLinkMatchKey, hasVisibleHtmlText, sanitizeDisplayText, stripResourceLoadingHtml } from '@lfx-one/shared/utils/html-utils';
+import { normalizeDriveShareLink } from '@lfx-one/shared/utils/drive-link.utils';
+import { isUuid } from '@lfx-one/shared/utils/string.utils';
 import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
 import { campaignSurveySourceTextTooLong, deriveNewsletterSlug, normalizeSponsors } from '@lfx-one/shared/utils/campaign.utils';
 import { campaignMonitorScope, withAccountWideSystemAccountRead, withRecordedProjects } from '@lfx-one/shared/utils/campaign-monitor-scope.utils';
@@ -454,6 +456,7 @@ import {
   META_LEAD_FORMS_RESTRICTED_MESSAGE,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASE_LENGTH,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASES,
+  NEWSLETTER_BODY_IMAGE_LIMIT,
 } from '@lfx-one/shared/constants';
 
 import { META_ACCOUNTS, REDDIT_ACCOUNTS } from '../constants';
@@ -543,6 +546,7 @@ import {
   canListRedditPixels,
   canSetRedditConversionPixel,
   canUseGoogleCreativeAssets,
+  canUseHubSpotCreativeAssets,
   canUseLinkedInCreativeAssets,
   canUseMetaCreativeAssets,
   canUseMicrosoftCreativeAssets,
@@ -3708,7 +3712,8 @@ export class CampaignController {
    *
    * Refused before anything is sent upstream: EVERY capability off (`canUseRedditCreativeAssets`,
    * `canUseGoogleCreativeAssets`, `canUseMetaCreativeAssets`, `canUseLinkedInCreativeAssets`,
-   * `canUseMicrosoftCreativeAssets` and `canCreateTwitter` (the tweet image) — nothing could use the asset; any one alone admits the upload), a missing `project` or `brief_id`,
+   * `canUseMicrosoftCreativeAssets`, `canCreateTwitter` (the tweet image) and `canUseHubSpotCreativeAssets` (an email's
+   * header or a newsletter's content images) — nothing could use the asset; any one alone admits the upload), a missing `project` or `brief_id`,
    * a `role` other than `logo` or `image` (optional, #6839; 400), a type outside
    * `CREATIVE_ASSET_UPLOAD_MIME_TYPES`, an MP4 while `canSetLinkedInVideoAds()`, `canSetRedditVideo()` and `canSetMetaVideo()` are
    * all off (only a LinkedIn video ad, a Reddit video post or a Meta video ad uses one), a PDF while `canSetLinkedInDocument()` is off (only a LinkedIn document ad uses one, campaign-service#665), or
@@ -3728,14 +3733,16 @@ export class CampaignController {
     // can use an image on any platform is reason enough to let it in. Refusing unless Reddit's
     // flag were on would mean a Google-only deployment could read and delete the library it is not
     // allowed to add to. On GOOGLE_ASSETS the upload is what the Google image slots name as
-    // `{ imageAssetId }` in a create.
+    // `{ imageAssetId }` in a create. The email channel counts too: an email stage names a stored
+    // header or content image, and it needs no flag beyond the create cutover.
     if (
       !canUseRedditCreativeAssets() &&
       !canUseGoogleCreativeAssets() &&
       !canUseMetaCreativeAssets() &&
       !canUseLinkedInCreativeAssets() &&
       !canUseMicrosoftCreativeAssets() &&
-      !canCreateTwitter()
+      !canCreateTwitter() &&
+      !canUseHubSpotCreativeAssets()
     ) {
       fail('file', 'image uploads are not enabled on this deployment; paste an image URL instead');
       return;
@@ -11420,7 +11427,39 @@ export class CampaignController {
     // `heroLinkUrl`, and `sponsors` and rendered each as its own module, but none was named here,
     // so the frontend baked their HTML into `bodyHtml` instead — HubSpot's rich-text sanitizer then
     // stripped the `<table>`/`<hr>` wrapper, leaving only one sponsor logo and no hosted hero image.
-    const heroImageUrl = canonicalHttpUrl(body.hubspotConfig?.heroImageUrl);
+    // A Google Drive share link is turned into its download form BEFORE validation, here as on the
+    // client, so a direct request pasting the share link gets the same image the UI would: the
+    // viewer page it names answers with HTML, which campaign-service refuses as "not an image".
+    const rawHeroImageUrl = body.hubspotConfig?.heroImageUrl;
+    const heroImageUrl = canonicalHttpUrl(typeof rawHeroImageUrl === 'string' ? normalizeDriveShareLink(rawHeroImageUrl) : rawHeroImageUrl);
+    // The operator's own file: a creative asset stored for THIS brief, which campaign-service
+    // resolves scoped to the brief and refuses pre-create when it is not one. Only its shape is
+    // checked here; lower-cased so the snapshot matches the canonical id upstream writes back.
+    const rawHeroAssetId = body.hubspotConfig?.heroAssetId;
+    const heroAssetId = typeof rawHeroAssetId === 'string' && isUuid(rawHeroAssetId.trim()) ? rawHeroAssetId.trim().toLowerCase() : '';
+    const rawHeroImageAlt = body.hubspotConfig?.heroImageAlt;
+    const heroImageAlt = sanitizeDisplayText(typeof rawHeroImageAlt === 'string' ? rawHeroImageAlt.trim() : '').slice(0, 200);
+    // A NEWSLETTER's image slots, slot N at index N-1: each entry gets the hero fields' own checks
+    // (the asset id's shape, the image and link URLs through the same validator, the alt text
+    // cleared of invisible characters), an entry naming nothing usable becomes an empty one that
+    // keeps the previous issue's image rather than being dropped and renumbering the slots after
+    // it, and the list is cut at the limit campaign-service would refuse it over. Another
+    // delivery type has no previous issue to keep images from, so none are forwarded for it.
+    const bodyImages =
+      body.deliveryType === 'newsletter' && Array.isArray(body.hubspotConfig?.bodyImages)
+        ? body.hubspotConfig.bodyImages.slice(0, NEWSLETTER_BODY_IMAGE_LIMIT).map((entry): Record<string, string> => {
+            if (entry === null || typeof entry !== 'object') return {};
+            const rawAssetId = (entry as { assetId?: unknown }).assetId;
+            const assetId = typeof rawAssetId === 'string' && isUuid(rawAssetId.trim()) ? rawAssetId.trim().toLowerCase() : '';
+            const rawImageUrl = (entry as { imageUrl?: unknown }).imageUrl;
+            const imageUrl = canonicalHttpUrl(typeof rawImageUrl === 'string' ? normalizeDriveShareLink(rawImageUrl) : rawImageUrl);
+            if (!assetId && !imageUrl) return {};
+            const rawAlt = (entry as { alt?: unknown }).alt;
+            const alt = sanitizeDisplayText(typeof rawAlt === 'string' ? rawAlt.trim() : '').slice(0, 200);
+            const link = canonicalHttpUrl((entry as { link?: unknown }).link);
+            return { ...(assetId ? { assetId } : { imageUrl }), ...(link ? { link } : {}), ...(alt ? { alt } : {}) };
+          })
+        : [];
     const sponsors = Array.isArray(body.hubspotConfig?.sponsors)
       ? // The logo goes through the SAME validator as the other link fields: it becomes an
         // `<img src>` in a sent email and is fetched server-side, so a non-empty check alone let
@@ -11462,8 +11501,20 @@ export class CampaignController {
       ...(hasVisibleHtmlText(bodyHtml)
         ? {
             ...(buttonUrl && buttonIsVouched ? { buttonUrl, ...(buttonText ? { buttonText } : {}) } : {}),
-            ...(heroImageUrl ? { heroImageUrl, ...(heroLinkUrl ? { heroLinkUrl } : {}) } : {}),
+            // One image source: the stored asset when the request names one, else the URL.
+            // Upstream ignores `heroImageUrl` beside `heroAssetId` anyway; not forwarding it keeps
+            // the snapshot honest about which image the draft got.
+            ...(heroAssetId || heroImageUrl
+              ? {
+                  ...(heroAssetId ? { heroAssetId } : { heroImageUrl }),
+                  ...(heroLinkUrl ? { heroLinkUrl } : {}),
+                  ...(heroImageAlt ? { heroImageAlt } : {}),
+                }
+              : {}),
             ...(sponsors.length > 0 ? { sponsors } : {}),
+            // Only when an entry names an image: a list of empty entries asks for what the draft
+            // does untold, keep the previous issue's images in their slots.
+            ...(bodyImages.some((entry) => Object.keys(entry).length > 0) ? { bodyImages } : {}),
           }
         : {}),
       // BOTH halves, matching `abTestIsStageable` on the client. This is the boundary that
@@ -11475,8 +11526,18 @@ export class CampaignController {
       // `previewText` above: the Go decoder reads the latter and silently drops the former.
       // Rides INSIDE the A/B gate and is dropped when blank -- upstream preserves the parent's
       // preview text for an absent value, so forwarding '' would BLANK B's preheader.
-      ...(abTestEnabled && subjectB !== '' && hasVisibleHtmlText(bodyHtmlB)
-        ? { abTestEnabled, subjectB, bodyHtmlB, ...(preheaderB !== '' ? { previewTextB: preheaderB } : {}) }
+      // A NEWSLETTER's test varies the subject line: its variant is a copy of the staged issue,
+      // under the previous issue's header and footer, that campaign-service gives its own subject
+      // and preview text. So the gate is the subject alone there, and `bodyHtmlB` goes out only
+      // when it has visible text (campaign-service writes it between the kept chrome); an absent
+      // one keeps the issue's content, where '' would blank it.
+      ...(abTestEnabled && subjectB !== '' && (body.deliveryType === 'newsletter' || hasVisibleHtmlText(bodyHtmlB))
+        ? {
+            abTestEnabled,
+            subjectB,
+            ...(hasVisibleHtmlText(bodyHtmlB) ? { bodyHtmlB } : {}),
+            ...(preheaderB !== '' ? { previewTextB: preheaderB } : {}),
+          }
         : {}),
     };
   }
