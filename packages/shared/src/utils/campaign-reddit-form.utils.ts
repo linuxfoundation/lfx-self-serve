@@ -129,6 +129,14 @@ export function redditBudgetPerDayLine(budgetUsd: number, budgetType: RedditBudg
 }
 
 /**
+ * The next UTC midnight strictly after `nowMs` (#6998 review): campaign-service sends a Reddit flight from 00:00 UTC of the
+ * start date to 00:00 UTC of the end date, so that is where its counted days or its end can next change.
+ */
+export function redditNextFlightDayChangeMs(nowMs: number): number {
+  return (Math.floor(nowMs / CAMPAIGN_DAY_MS) + 1) * CAMPAIGN_DAY_MS;
+}
+
+/**
  * A flight's length as the warning names it: hours under a day (a start nudged to now can leave less than one), else days
  * to one decimal, so a fractional flight is not rounded to a length that contradicts the minimum beside it.
  */

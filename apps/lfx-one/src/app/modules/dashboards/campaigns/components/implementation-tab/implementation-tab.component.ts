@@ -755,6 +755,7 @@ import {
   redditCreateCapabilityBlock,
   redditBriefBudgetSeed,
   redditBudgetPerDayLine,
+  redditNextFlightDayChangeMs,
   campaignBriefBudgetSeedNote,
   campaignBriefBudgetSplit,
   googleEventConversionActionSeed,
@@ -2698,8 +2699,11 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditDelivery = signal<RedditDeliveryDraft>(redditBriefReset().delivery);
   /** The budget box's label and hint: daily only once the budget type is offered and chosen. */
   protected readonly redditBudgetCopy = computed<RedditBudgetCopy>(() => redditBudgetCopy(this.redditDelivery(), this.redditDeliveryCapabilities()));
+  /** Now, ticking at each UTC midnight, where a Reddit flight's start and end fall (`redditNextFlightDayChangeMs`). */
+  private readonly redditFlightClockMs: Signal<number> = this.initFlightClock(redditNextFlightDayChangeMs);
   /** The warning under the budget box when the budget is under Reddit's $5 daily minimum for the flight (cs#703), else `null`. */
   protected readonly redditBudgetFloorWarning = computed<string | null>(() => {
+    void this.redditFlightClockMs();
     const { start, end } = this.googleBudgetInputs();
     const { budgetType } = redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities());
     return redditBudgetFloorWarning(this.redditBudgetUsd(), budgetType, start, end, Date.now());
@@ -2708,8 +2712,9 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditBudgetPerDayLine = computed<string | null>(() => {
     const { start, end } = this.googleBudgetInputs();
     const { budgetType } = redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities());
-    // The tab's flight clock, not `Date.now()`, so the line follows a start that has begun as the day moves on.
-    return redditBudgetPerDayLine(this.redditBudgetUsd(), budgetType, start, end, this.linkedInFlightClockMs());
+    // Re-read at each UTC midnight, where a Reddit flight starts and ends, as well as on every input change (#6998 review).
+    void this.redditFlightClockMs();
+    return redditBudgetPerDayLine(this.redditBudgetUsd(), budgetType, start, end, Date.now());
   });
   /** The Reddit subreddits and countries to exclude (#6108 row 3), kept whatever the capability says; only the request is gated. */
   protected readonly redditTargetingExclusions = signal<RedditTargetingExclusionsDraft>(redditBriefReset().targetingExclusions);
@@ -10770,6 +10775,15 @@ export class ImplementationTabComponent implements OnInit {
    * only: a server render reads the time once. The pending timer is cleared when the tab is destroyed.
    */
   private initLinkedInFlightClock(): Signal<number> {
+    return this.initFlightClock(linkedInNextFlightDayChangeMs);
+  }
+
+  /**
+   * A clock that ticks only at the moments `nextChangeMs` names, so a flight's counted days follow the time with the page
+   * left open, without polling. Browser only: a server render reads the time once. The pending timer is cleared when the
+   * tab is destroyed.
+   */
+  private initFlightClock(nextChangeMs: (nowMs: number) => number): Signal<number> {
     const clock = signal(Date.now());
     if (!isPlatformBrowser(this.platformId)) return clock.asReadonly();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -10780,7 +10794,7 @@ export class ImplementationTabComponent implements OnInit {
           clock.set(Date.now());
           schedule();
         },
-        Math.max(0, linkedInNextFlightDayChangeMs(now) - now)
+        Math.max(0, nextChangeMs(now) - now)
       );
     };
     schedule();

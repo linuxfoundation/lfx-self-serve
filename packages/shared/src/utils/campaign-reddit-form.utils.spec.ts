@@ -9,6 +9,7 @@ import {
   normaliseRedditGeoCodes,
   redditBriefBudgetSeed,
   redditBudgetPerDayLine,
+  redditNextFlightDayChangeMs,
   redditBudgetFloorWarning,
   redditBudgetIsUsable,
   redditCallToActionIsUnavailable,
@@ -76,6 +77,15 @@ describe('redditBriefBudgetSeed', () => {
   it('never seeds a budget its own floor warning refuses', () => {
     const budget = seed(null, '2027-06-01');
     expect(redditBudgetFloorWarning(budget, 'lifetime', '2027-01-01', '2027-06-01', now)).toBeNull();
+  });
+});
+
+describe('redditNextFlightDayChangeMs', () => {
+  it.each([
+    ['mid-day moves to the next midnight', '2026-11-30T23:33:10Z', '2026-12-01T00:00:00Z'],
+    ['midnight itself moves a whole day on', '2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z'],
+  ])('%s', (_name, now, want) => {
+    expect(redditNextFlightDayChangeMs(Date.parse(now))).toBe(Date.parse(want));
   });
 });
 
