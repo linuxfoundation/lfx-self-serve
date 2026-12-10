@@ -2874,6 +2874,47 @@ describe('MeetingJoinComponent', () => {
       expect(getMyMeetingRegistrants).toHaveBeenCalledTimes(1);
     });
 
+    it('shows the response snapshot again after returning to a meeting whose guest list was opened earlier', async () => {
+      const fixture = await renderOrganizer();
+      const component = fixture.componentInstance as unknown as { totalInvitees: () => number | null; organizerChipHosts: () => unknown[] };
+      const organizerMeeting = (id: string) => ({
+        meeting: buildMeeting({
+          id,
+          organizer: true,
+          invited: true,
+          is_invite_responses_enabled: true,
+          meeting_type: 'Technical',
+          recurrence: { type: 2, repeat_interval: 1 },
+          registrant_count: 5,
+          roster_hosts: [host],
+          viewer_rsvps: [ownAnswer],
+          series_timeline: timeline,
+        } as Partial<Meeting>),
+        project: buildProject(),
+      });
+      getPublicMeeting.mockImplementation((id: string) => of(organizerMeeting(id)));
+      // The meeting-fetch pipeline debounces route-param changes on a real timer (see the navigation tests above).
+      const navigateTo = async (id: string) => {
+        paramMap$.next(convertToParamMap({ id }));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await settle();
+      };
+
+      card(fixture).addClicked.emit();
+      await settle();
+      expect(component.totalInvitees()).toBe(3);
+
+      await navigateTo('meeting-2');
+      await navigateTo(MEETING_ID);
+
+      // Back on the first meeting with the list closed: nothing loaded, so the response snapshot stands in again.
+      expect(fixture.componentInstance.meeting().id).toBe(MEETING_ID);
+      expect(getMyMeetingRegistrants).toHaveBeenCalledTimes(1);
+      expect(component.totalInvitees()).toBe(5);
+      expect(component.organizerChipHosts()).toEqual([host]);
+      expect(card(fixture).breakdownDeferred()).toBe(true);
+    });
+
     it('falls back to its own requests when the meeting response lacks the fields', async () => {
       const fixture = await renderOrganizer({ registrant_count: undefined, roster_hosts: undefined, viewer_rsvps: undefined, series_timeline: undefined });
       const component = fixture.componentInstance as unknown as { totalInvitees: () => number | null; inviteeSummaryLabel: () => string };

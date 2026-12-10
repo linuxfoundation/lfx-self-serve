@@ -1965,6 +1965,9 @@ export class MeetingJoinComponent implements OnInit {
             // card doesn't hang on a skeleton. Refresh requests also land here until the list is opened.
             this.registrantsLoading.set(false);
             this.registrantsLoadFailed.set(false);
+            // The roster is now empty, so no meeting+occurrence has a loaded one. Otherwise returning in place to a
+            // meeting whose list was opened earlier would read this empty list as its loaded roster (#6978).
+            this.registrantsRosterKey.set(null);
             return of([] as MeetingRegistrant[]);
           }
           this.registrantsLoading.set(true);

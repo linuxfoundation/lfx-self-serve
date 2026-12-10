@@ -79,7 +79,7 @@ Marking a guest as a host is separate from being an organizer. Only organizers c
 
 The **Invited** card shows how many people are invited. When the meeting collects RSVPs, it also shows how many have accepted, for example "6 of 10 accepted". Hover over that line (or focus it with the keyboard) to see the full breakdown of accepted, declined, and awaiting a reply.
 
-On a meeting's join page, the **People Invited** card shows only how many people are invited until you open the guest list, with **Show Members** or the invited count. It then shows how many replied **Yes**, **Maybe**, and **No**.
+On a meeting's join page, the **People Invited** card shows only how many people are invited until you open the guest list, with **Show Members**, the invited count, or **Invite people**. When the meeting collects RSVPs, it then shows how many replied **Yes**, **Maybe**, and **No**.
 
 On a phone, each guest's row shows their status as text: **Accepted**, **Declined**, **Invite declined** (they declined the calendar invitation without replying to the RSVP), **Maybe**, or **Pending**. A guest with no name on file appears as **Guest**.
 
