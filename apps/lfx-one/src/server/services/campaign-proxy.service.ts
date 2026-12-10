@@ -2135,11 +2135,11 @@ export class CampaignProxyService {
       // none -- so it degrades to a poor default rather than a wrong destination.
       const eventName = (eventDetails?.['name'] as string) || extractEventNameFromUrl(pageUrl || body.url) || extractEventNameFromUrl(body.url);
       // The token the Plan tab already holds, picked, typed or matched to the edition (#7041). Looking the event up
-      // again by its scraped name could miss that campaign, or create another one, so it is used as sent.
-      const pickedHsUtm = campaignBriefHubSpotToken(body.hsUtm);
-      if (pickedHsUtm !== null) {
+      // again by its scraped name could miss that campaign, or create another one, so it is not looked up. Nor is it
+      // echoed back: the Plan tab keeps its own token, and may already have matched another edition's to the dates the
+      // `event` frame above carried, which an echo of the token sent would undo.
+      if (campaignBriefHubSpotToken(body.hsUtm) !== null) {
         yield { type: 'status', data: 'Using the HubSpot campaign you picked...' };
-        yield { type: 'hubspot_utm', data: { hsUtm: pickedHsUtm, eventName } };
       } else if (eventName) {
         yield { type: 'status', data: 'Looking up HubSpot campaign...' };
         try {

@@ -226,7 +226,8 @@ describe('CampaignProxyService email delivery type', () => {
     );
 
     expect(events).toContainEqual({ type: 'status', data: 'Using the HubSpot campaign you picked...' });
-    expect(events.find((e) => e.type === 'hubspot_utm')?.data).toMatchObject({ hsUtm: 'KubeCon-EU-2027' });
+    // Not echoed back either: the Plan tab may have matched another edition's token to the scraped dates meanwhile.
+    expect(events.some((e) => e.type === 'hubspot_utm')).toBe(false);
     expect(events.some((e) => e.type === 'status' && e.data === 'Looking up HubSpot campaign...')).toBe(false);
   });
 

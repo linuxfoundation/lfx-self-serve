@@ -26,16 +26,6 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vite
 
 import { PlanningTabComponent } from './planning-tab.component';
 
-/** The Plan tab's HubSpot-token surface the #7041 wiring tests drive. */
-interface HsTokenPlan {
-  lastLookedUpEvent: string;
-  briefForm: { controls: { url: { value: string; setValue(value: string): void } } };
-  extractEventName(url: string): string;
-  selectHsMatch(hsUtm: string, name: string): void;
-  onUrlInput(): void;
-  generate(): void;
-}
-
 /**
  * APP-SIDE specs for brief read-back behavior: loading a saved brief from the database when the
  * user types an event URL, offering restore, and handling failures and foundation changes.
@@ -2647,7 +2637,14 @@ describe('PlanningTabComponent delivery-type mode', () => {
   it('sends the HubSpot token the Plan tab holds with the generation request', async () => {
     await build('paid-marketing');
     fillRequiredFields();
-    const plan = fixture.componentInstance as unknown as HsTokenPlan;
+    const plan = fixture.componentInstance as unknown as {
+      lastLookedUpEvent: string;
+      briefForm: { controls: { url: { value: string; setValue(value: string): void } } };
+      extractEventName(url: string): string;
+      selectHsMatch(hsUtm: string, name: string): void;
+      onUrlInput(): void;
+      generate(): void;
+    };
     plan.lastLookedUpEvent = plan.extractEventName(plan.briefForm.controls.url.value.trim());
     plan.selectHsMatch('KubeCon-EU-2027', 'KubeCon EU 2027');
     fixture.detectChanges();
@@ -2661,7 +2658,14 @@ describe('PlanningTabComponent delivery-type mode', () => {
   it("does not send the previous event's HubSpot token when the URL changed before its lookup ran", async () => {
     await build('paid-marketing');
     fillRequiredFields();
-    const plan = fixture.componentInstance as unknown as HsTokenPlan;
+    const plan = fixture.componentInstance as unknown as {
+      lastLookedUpEvent: string;
+      briefForm: { controls: { url: { value: string; setValue(value: string): void } } };
+      extractEventName(url: string): string;
+      selectHsMatch(hsUtm: string, name: string): void;
+      onUrlInput(): void;
+      generate(): void;
+    };
     plan.lastLookedUpEvent = plan.extractEventName(plan.briefForm.controls.url.value.trim());
     plan.selectHsMatch('KubeCon-EU-2027', 'KubeCon EU 2027');
     plan.briefForm.controls.url.setValue('https://events.linuxfoundation.org/open-source-summit-north-america/');

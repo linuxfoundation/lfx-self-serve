@@ -548,15 +548,23 @@ export function googleHeadlineNamesEvent(line: string, name: string | null | und
  */
 export function googleEventNameHeadline(name: string | null | undefined, maxWidth: number, charWidth: CharWidth = (char) => char.length): string {
   if (typeof name !== 'string' || name.trim() === '') return '';
+  const width = (text: string): number => [...text].reduce((sum, char) => sum + charWidth(char), 0);
+  return eventNameForms(name).find((candidate) => width(candidate) <= maxWidth) ?? '';
+}
+
+/**
+ * The forms of an event's name, longest first, as {@link googleEventNameHeadline} tries them: the full
+ * name, without its year, the leading part with region and year, with the region, alone, then its
+ * leading words down to three. Empty forms are left out.
+ */
+function eventNameForms(name: string): string[] {
   const { full, noYear, base, region: nameRegion, year } = nameParts(name);
   // A leading part that already ends in the region ("Open Nexus India Featuring: … India") gets it once (#6821).
   const region = nameRegion !== '' && !` ${base.toLowerCase()}`.endsWith(` ${nameRegion.toLowerCase()}`) ? nameRegion : '';
   const join = (...parts: string[]): string => parts.filter((part) => part !== '').join(' ');
   const leading = base.split(' ');
   const shorter = leading.slice(3).map((_word, dropped) => leading.slice(0, leading.length - 1 - dropped).join(' '));
-  const candidates = [full, noYear, join(base, region, year), join(base, region), base, ...shorter];
-  const width = (text: string): number => [...text].reduce((sum, char) => sum + charWidth(char), 0);
-  return candidates.find((candidate) => candidate !== '' && width(candidate) <= maxWidth) ?? '';
+  return [full, noYear, join(base, region, year), join(base, region), base, ...shorter].filter((form) => form !== '');
 }
 
 /**
@@ -652,11 +660,12 @@ export function googleImageAdHeadlineSource(demandGen: readonly unknown[], searc
 
 /**
  * Long headlines for a display ad built from the event's own facts (#7041), the most complete first: "Join <event> in
- * <city>, <dates>", then without the dates, then the name alone. The Implement tab seeds the display ad's one long
- * headline from these only when the brief's copy has none left to give, because a display ad without one cannot be
- * created. Each line is held to the ad copy rules ({@link holdGoogleLinesToCopyRules}), and a city the event's name
- * already holds is not repeated. Without an event name there is nothing to say, so the list is empty. Width is left to
- * the caller, which fits each line to the field.
+ * <city>, <dates>", then without the city, then without the dates, then the name alone, then "Join" with each shorter
+ * form of the name ({@link googleEventNameHeadline}'s forms), so a name too wide for the field still leaves a line that
+ * fits. The Implement tab seeds the display ad's one long headline from these only when the brief's copy has none left
+ * to give, because a display ad without one cannot be created. Each line is held to the ad copy rules
+ * ({@link holdGoogleLinesToCopyRules}), and a city the event's name already holds is not repeated. Without an event name
+ * there is nothing to say, so the list is empty. Width is left to the caller, which takes the first line that fits.
  */
 export function googleDisplayLongHeadlineFallbacks(event: Partial<GoogleBriefEventFacts>): string[] {
   const name = googleAdsTrimSpace(event.name ?? '');
@@ -665,7 +674,12 @@ export function googleDisplayLongHeadlineFallbacks(event: Partial<GoogleBriefEve
   const city = googleAdsTrimSpace(event.city ?? '');
   const place = city !== '' && !nameHolds(city) ? ` in ${city}` : '';
   const dates = googleAdsTrimSpace(event.dates ?? '');
-  const lines = [place !== '' && dates !== '' ? `Join ${name}${place}, ${dates}` : '', place !== '' ? `Join ${name}${place}` : '', `Join ${name}`];
+  const lines = [
+    place !== '' && dates !== '' ? `Join ${name}${place}, ${dates}` : '',
+    dates !== '' ? `Join ${name}, ${dates}` : '',
+    place !== '' ? `Join ${name}${place}` : '',
+    ...eventNameForms(name).map((form) => `Join ${form}`),
+  ];
   const unique = [...new Set(lines.filter((line) => line !== ''))];
   return holdGoogleLinesToCopyRules(unique, event).filter((line): line is string => typeof line === 'string');
 }
