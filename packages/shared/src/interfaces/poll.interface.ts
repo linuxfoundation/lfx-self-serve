@@ -2075,7 +2075,7 @@ export interface MeekStvRoundDisplayColumn extends MeekStvRoundColumn {
   quotaText: string;
 }
 
-/** A Meek STV round cell with its display text, derived by `lfx-vote-meek-stv-rounds`; `statusLabel` is null unless elected or eliminated in that round (#6050). */
+/** A Meek STV round cell with its display text, derived by `lfx-vote-meek-stv-rounds`; `statusLabel` identifies elected, previously elected and eliminated options (#6050). */
 export interface MeekStvRoundDisplayCell extends MeekStvRoundCell {
   votesText: string;
   statusLabel: string | null;

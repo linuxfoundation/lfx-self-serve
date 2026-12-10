@@ -26,9 +26,10 @@ export function formatMeekStvCount(value: number): string {
 /**
  * Builds the round-by-round Meek STV view from a question's `meek_stv_round_summary` (#6050)
  * @description Rounds are sorted by `round_number`. Rows follow `orderedChoiceIds` (the caller's standings order), then
- * any other choice a round counts, in first-seen order. An option is `elected` in the round it reaches the quota and
- * `seated` after; it is `eliminated` in its elimination round and `out` after, as it is in any round that does not count
- * it. When the count ends, meek-stv fills any open seats with the remaining options without logging them in any round's
+ * any other counted choice in first-seen order, then event-only choices and declared winners. An option is `elected` in
+ * its election round and `seated` after; it is `eliminated` in its elimination round and `out` after. Known statuses survive
+ * missing vote snapshots; event counts are used when available, otherwise counts stay unknown. When the count ends, meek-stv
+ * fills any open seats with the remaining options without logging them in any round's
  * `elected_choices`, so a winner that never reached the quota is `elected` in the final round and named in the final
  * step's `electedWithoutQuota`. A round's `surplus_votes` and `transferred_votes` are what each option gained from the
  * previous round's elected and eliminated options, so the step names those as the sources. An elected option's surplus
@@ -52,7 +53,14 @@ export function buildMeekStvRoundsView(
   const sortedRounds = [...rounds].sort((a, b) => a.round_number - b.round_number);
   const finalRoundNumber = sortedRounds[sortedRounds.length - 1].round_number;
 
-  const rowIds = [...new Set([...orderedChoiceIds, ...sortedRounds.flatMap((round) => (round.votes ?? []).map((vote) => vote.choice_id))])];
+  const rowIds = [
+    ...new Set([
+      ...orderedChoiceIds,
+      ...sortedRounds.flatMap((round) => (round.votes ?? []).map((vote) => vote.choice_id)),
+      ...sortedRounds.flatMap((round) => [...(round.elected_choices ?? []), ...(round.eliminated_choices ?? [])].map((choice) => choice.choice_id)),
+      ...winnerIds,
+    ]),
+  ];
   const rowPosition = new Map(rowIds.map((id, index) => [id, index]));
   const electedRound = firstRoundOf(sortedRounds, (round) => round.elected_choices);
   const eliminatedRound = firstRoundOf(sortedRounds, (round) => round.eliminated_choices);
@@ -101,7 +109,6 @@ function buildCell(round: MeekStvRoundSummary, choiceId: string, electedRound: M
   if (eliminatedIn !== undefined && eliminatedIn < roundNumber) return out;
 
   const vote = (round.votes ?? []).find((entry) => entry.choice_id === choiceId);
-  if (!vote) return out;
 
   const electedIn = electedRound.get(choiceId);
   let status: MeekStvRoundCell['status'] = 'continuing';
@@ -111,8 +118,11 @@ function buildCell(round: MeekStvRoundSummary, choiceId: string, electedRound: M
     status = 'seated';
   } else if (eliminatedIn === roundNumber) {
     status = 'eliminated';
+  } else if (!vote) {
+    return out;
   }
-  return { roundNumber, votes: vote.vote_count, status };
+  const event = [...(round.elected_choices ?? []), ...(round.eliminated_choices ?? [])].find((entry) => entry.choice_id === choiceId);
+  return { roundNumber, votes: vote?.vote_count ?? event?.vote_count ?? null, status };
 }
 
 /**

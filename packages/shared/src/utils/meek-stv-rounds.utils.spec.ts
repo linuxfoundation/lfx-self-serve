@@ -92,6 +92,39 @@ describe('buildMeekStvRoundsView', () => {
     expect(view?.rows.find((row) => row.choiceId === 'd')?.cells[2].votes).toBeNull();
   });
 
+  it('keeps event-only options and their supplied election or elimination counts without a vote snapshot', () => {
+    const rounds = [round(1, {}, { elected: { a: [5, 0] }, eliminated: { d: 1.5 } }), round(2, {})];
+    const view = buildMeekStvRoundsView(rounds, [], ['a'], textOf);
+
+    expect(view?.rows.map((row) => row.choiceId)).toEqual(['a', 'd']);
+    expect(view?.rows[0].cells).toEqual([
+      { roundNumber: 1, votes: 5, status: 'elected' },
+      { roundNumber: 2, votes: null, status: 'seated' },
+    ]);
+    expect(view?.rows[1].cells).toEqual([
+      { roundNumber: 1, votes: 1.5, status: 'eliminated' },
+      { roundNumber: 2, votes: null, status: 'out' },
+    ]);
+  });
+
+  it('marks a declared remaining-seat winner elected even with no snapshot or event count', () => {
+    const view = buildMeekStvRoundsView([round(1, { b: 2 }), round(2, {})], ['b'], ['c'], textOf);
+
+    expect(view?.rows.map((row) => row.choiceId)).toEqual(['b', 'c']);
+    expect(view?.rows[1].cells).toEqual([
+      { roundNumber: 1, votes: null, status: 'out' },
+      { roundNumber: 2, votes: null, status: 'elected' },
+    ]);
+    expect(view?.steps[1].electedWithoutQuota).toEqual(['Candidate C']);
+    expect(view?.rows[0].cells[1]).toEqual({ roundNumber: 2, votes: null, status: 'out' });
+  });
+
+  it('prefers the round snapshot count over an event count, including zero', () => {
+    const view = buildMeekStvRoundsView([round(1, { a: 0 }, { elected: { a: [5, 0] } })], ['a'], ['a'], textOf);
+
+    expect(view?.rows[0].cells[0]).toEqual({ roundNumber: 1, votes: 0, status: 'elected' });
+  });
+
   it('keeps two-decimal counts exactly as sent', () => {
     const view = buildMeekStvRoundsView(ROUNDS, ['a', 'c'], WINNERS, textOf);
     const votes = Object.fromEntries(view?.rows.map((row) => [row.choiceId, row.cells.map((cell) => cell.votes)]) ?? []);

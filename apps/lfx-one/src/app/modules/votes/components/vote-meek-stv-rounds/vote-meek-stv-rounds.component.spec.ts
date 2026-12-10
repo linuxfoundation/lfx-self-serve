@@ -115,15 +115,35 @@ describe('VoteMeekStvRoundsComponent', () => {
     expect(parts(cell(el, 'd', 2))).toEqual(['1', 'Eliminated']);
   });
 
-  it('shows seated options without a label and options out of the count as a dash', () => {
+  it('labels previously elected options and shows options out of the count as a dash', () => {
     const el = render(VIEW);
 
     expect(cell(el, 'a', 2)?.getAttribute('data-status')).toBe('seated');
-    expect(textOf(cell(el, 'a', 2))).toBe('3.67');
+    expect(parts(cell(el, 'a', 2))).toEqual(['3.67', 'Previously elected']);
+    expect(parts(cell(el, 'a', 3))).toEqual(['3.67', 'Previously elected']);
     expect(cell(el, 'a', 2)?.classList).toContain('text-emerald-700');
     expect(cell(el, 'd', 3)?.getAttribute('data-status')).toBe('out');
     expect(cell(el, 'd', 3)?.querySelector('[aria-hidden="true"]')?.textContent).toBe('—');
     expect(textOf(cell(el, 'd', 3)?.querySelector('.sr-only'))).toBe('Not in this round');
+  });
+
+  it('shows known statuses with unknown counts instead of saying the option is not in the round', () => {
+    const view = buildMeekStvRoundsView(
+      [
+        { ...SUMMARY[0], votes: [] },
+        { ...SUMMARY[1], votes: [] },
+      ],
+      ['a', 'c', 'd'],
+      ['a', 'c'],
+      (id) => TEXT[id] ?? id
+    ) as MeekStvRoundsView;
+    const el = render(view);
+
+    expect(parts(cell(el, 'a', 1))).toEqual(['5', 'Elected']);
+    expect(parts(cell(el, 'a', 2))).toEqual(['—', 'Previously elected']);
+    expect(parts(cell(el, 'c', 2))).toEqual(['—', 'Elected']);
+    expect(parts(cell(el, 'd', 2))).toEqual(['1', 'Eliminated']);
+    expect(textOf(cell(el, 'c', 2))).not.toContain('Not in this round');
   });
 
   it('lists total votes, exhausted votes and the quota per round', () => {

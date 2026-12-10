@@ -65,6 +65,8 @@ export class VoteMeekStvRoundsComponent {
     switch (cell.status) {
       case 'elected':
         return 'Elected';
+      case 'seated':
+        return 'Previously elected';
       case 'eliminated':
         return 'Eliminated';
       default:
