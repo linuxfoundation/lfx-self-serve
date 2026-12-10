@@ -60,6 +60,7 @@ describe('googleCopyWarnings', () => {
     ['the same template with one word swapped', 'Register for AGNTCon 2027', 'Register for MCPCon 2027'],
     ['two shared words besides the event name', 'AGNTCon 2027 in San Francisco', 'MCPCon 2027 in San Francisco'],
     ['two short headlines with one word swapped', 'Hands-On Workshops', 'Hands-On Labs'],
+    ['the same headline twice, in any case', 'Register for KubeCon 2026', 'register for kubecon 2026'],
   ])('flags a near-duplicate headline pair: %s', (_case, first, second) => {
     const warnings = googleCopyWarnings(strongWith({ headlines: [first, second] }));
     expect(warnings[0]).toEqual({
@@ -79,6 +80,19 @@ describe('googleCopyWarnings', () => {
     expect(warnings.find((warning) => warning.rule === 'event-name-repeated')?.message).toBe(
       '2 headlines name the event besides the register one: "AGNTCon + MCPCon North America", "AGNTCon Keynotes on Agents". Keep the name to one headline.'
     );
+  });
+
+  it.each([
+    ['a shortened name', 'KubeCon Europe 2027', ['KubeCon Keynotes', 'KubeCon Workshops']],
+    ['the second brand of a paired name', 'AGNTCon + MCPCon North America 2027', ['MCPCon Keynotes', 'Hands-On MCPCon Labs']],
+  ])('counts %s as the event name', (_case, eventName, headlines) => {
+    expect(rules(strongWith({ eventName, headlines, descriptions: [] }))).toContain('event-name-repeated');
+  });
+
+  it('matches the event name by whole words, so a short name is not found inside another word', () => {
+    expect(
+      rules(strongWith({ eventName: 'ONS 2027', headlines: ['Breakout Sessions Daily', 'Deployment Options Explained'], descriptions: [] }))
+    ).not.toContain('event-name-repeated');
   });
 
   it('flags a description that repeats a headline in ordinary words, but not one that gives its venue or date', () => {

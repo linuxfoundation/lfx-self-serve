@@ -8,6 +8,7 @@ import {
   GOOGLE_COPY_WARNING_STOPWORDS,
 } from '../constants/campaign.constants';
 import { GoogleCopyWarning, GoogleCopyWarningInput } from '../interfaces/campaign.interface';
+import { googleHeadlineNamesEvent } from './campaign-google-brief-check.utils';
 import { googleAdsTextWeight } from './campaign-google-search-ads.utils';
 
 /**
@@ -25,6 +26,8 @@ const WORD = /[\p{L}\p{N}$%]+(?:[-–][\p{L}\p{N}]+)*/gu;
 const YEAR = /^(?:19|20)\d\d$/u;
 /** A headline that is the register call to action, which may name the event as well as the event-name headline. */
 const REGISTER = /\bregister\b/iu;
+/** A brand word that names an event alone: three or more characters, two or more capitals (KubeCon, MCPCon, AGNTCon, ONS, RISC-V). */
+const BRAND = /^(?=[\p{L}\p{N}-]{3,}$)\p{Lu}[\p{L}\p{N}-]*\p{Lu}[\p{L}\p{N}-]*$/u;
 
 const STOPWORDS = new Set(GOOGLE_COPY_WARNING_STOPWORDS);
 
@@ -53,18 +56,17 @@ function ordinaryWords(text: string): Set<string> {
 }
 
 /**
- * The forms of the event name a headline can carry, lower-cased: the name without its year, and for a paired name
- * ("AGNTCon + MCPCon North America") its first part too, which is how a 30-wide headline names it.
+ * Whether a headline names the event: {@link googleHeadlineNamesEvent} on the whole name, or the brand word that starts
+ * any part of a paired name, both word for word. So "KubeCon" names "KubeCon Europe 2027", "MCPCon" names "AGNTCon +
+ * MCPCon North America 2027", and "ONS" is not found inside "Sessions".
  */
-function eventNameForms(eventName: string): string[] {
-  const bare = eventName
-    .replace(/\b(?:19|20)\d\d\b/gu, ' ')
-    .replace(/\s+/gu, ' ')
-    .trim()
-    .replace(/[\s,:;–-]+$/u, '');
-  if (bare === '') return [];
-  const first = bare.split(/\s\+\s/u)[0].trim();
-  return [...new Set([bare, first].filter((form) => form !== '').map((form) => form.toLowerCase()))];
+function namesEvent(line: string, eventName: string): boolean {
+  if (googleHeadlineNamesEvent(line, eventName)) return true;
+  const tokens: string[] = line.toLowerCase().match(WORD) ?? [];
+  return eventName.split(/\s\+\s/u).some((part) => {
+    const brand = part.trim().split(/\s+/u)[0] ?? '';
+    return BRAND.test(brand) && tokens.includes(brand.toLowerCase());
+  });
 }
 
 /** The non-empty trimmed text lines of a list, in order. */
@@ -87,9 +89,10 @@ function sharedCount(a: Set<string>, b: Set<string>): number {
  * Whether two headlines say nearly the same thing (the reviewer's `is_near_duplicate`): two or more shared meaningful
  * words besides the event name's, or the same template with one word swapped ("Register for AGNTCon 2027" beside
  * "Register for MCPCon 2027"). The swap is judged on every word, the event name's included, because swapping one
- * event's name for another is exactly the template the reviewer means.
+ * event's name for another is exactly the template the reviewer means. The same line twice is a duplicate too.
  */
 function nearDuplicate(a: string, b: string, eventWords: Set<string>): boolean {
+  if (a.toLowerCase() === b.toLowerCase()) return true;
   const wordsA = contentWords(a);
   const wordsB = contentWords(b);
   const swapped = sharedCount(wordsA, wordsB) > 0 && wordsA.size === wordsB.size && withoutAll(wordsA, wordsB).size === 1;
@@ -117,8 +120,7 @@ export function googleCopyWarnings(input: GoogleCopyWarningInput): GoogleCopyWar
   if (input.programType === 'education') return [];
   const [path1 = '', path2 = ''] = (input.paths ?? []).map((value) => (typeof value === 'string' ? value.trim() : ''));
   const paths = path1 === '' ? [] : lines([path1, path2]);
-  const forms = eventNameForms(input.eventName);
-  const eventWords = contentWords(forms.join(' '));
+  const eventWords = contentWords(input.eventName);
   const warnings: GoogleCopyWarning[] = [];
 
   for (let i = 0; i < headlines.length; i++) {
@@ -132,7 +134,7 @@ export function googleCopyWarnings(input: GoogleCopyWarningInput): GoogleCopyWar
     }
   }
 
-  const naming = headlines.filter((line) => !REGISTER.test(line) && forms.some((form) => line.toLowerCase().includes(form)));
+  const naming = headlines.filter((line) => !REGISTER.test(line) && namesEvent(line, input.eventName));
   if (naming.length > 1) {
     warnings.push({
       rule: 'event-name-repeated',
