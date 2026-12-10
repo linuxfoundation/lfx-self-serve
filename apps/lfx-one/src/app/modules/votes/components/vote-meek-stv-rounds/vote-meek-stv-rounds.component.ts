@@ -94,9 +94,9 @@ export class VoteMeekStvRoundsComponent {
         `${joinNames(step.eliminated.map((choice) => choice.choiceText))} had the fewest votes and ${this.wasWere(step.eliminated.length)} eliminated (${details.join('; ')}).`
       );
     }
+    if (lines.length === 0) lines.push('No option reached the quota or was eliminated in this round.');
     if (step.surplusMoves.length > 0) lines.push(this.movesText('Surplus', step.surplusFrom, step.surplusMoves));
     if (step.transferMoves.length > 0) lines.push(this.movesText('Votes', step.transferFrom, step.transferMoves));
-    if (lines.length === 0) lines.push('No option reached the quota or was eliminated in this round.');
     return lines;
   }
 

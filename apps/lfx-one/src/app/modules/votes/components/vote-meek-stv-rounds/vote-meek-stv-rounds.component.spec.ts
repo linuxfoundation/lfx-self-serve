@@ -212,6 +212,19 @@ describe('VoteMeekStvRoundsComponent', () => {
     expect(stepParts(el, 1)).toEqual(['Round 1:', 'No option reached the quota or was eliminated in this round.']);
   });
 
+  it('states that nobody was elected or eliminated even when votes moved', () => {
+    const el = render({
+      ...VIEW,
+      steps: [
+        step(1, { surplusMoves: [{ choiceId: 'b', choiceText: 'Candidate B', votes: 0.67 }] }),
+        step(2, { transferMoves: [{ choiceId: 'c', choiceText: 'Candidate C', votes: 1.5 }] }),
+      ],
+    });
+
+    expect(stepParts(el, 1)).toEqual(['Round 1:', 'No option reached the quota or was eliminated in this round.', 'Surplus moved: 0.67 to Candidate B.']);
+    expect(stepParts(el, 2)).toEqual(['Round 2:', 'No option reached the quota or was eliminated in this round.', 'Votes moved: 1.5 to Candidate C.']);
+  });
+
   it('renders the same content without test ids for voters', () => {
     const el = render(VIEW, false);
 
