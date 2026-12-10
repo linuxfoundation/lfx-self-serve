@@ -160,6 +160,23 @@ export class MentorshipMenteeService {
   }
 
   /**
+   * Emails the signed-in user a new issue of the completion letter for one of their graduated mentee
+   * applications. The request has no body and upstream answers 204 once its email service has taken the
+   * letter. Its 404 (not the caller's mentee application), 409 (not graduated) and 503 (the send failed)
+   * propagate so the page can say why. Nothing on the page changes, so nothing is re-read.
+   */
+  public async sendMenteeCompletionLetter(req: Request, applicationId: string): Promise<void> {
+    logger.debug(req, 'mentorship_send_mentee_completion_letter', 'Sending mentee completion letter', { applicationId });
+    await proxyMentorshipRequest<void>(
+      this.microserviceProxy,
+      req,
+      `${MENTORSHIP_ME_APPLICATIONS_PATH}/${encodeURIComponent(applicationId)}/completion-letter`,
+      'POST'
+    );
+    logger.debug(req, 'mentorship_send_mentee_completion_letter', 'Mentee completion letter sent', { applicationId });
+  }
+
+  /**
    * Changes the status of one of the signed-in user's tasks through the assignee route,
    * `PATCH /tasks/{id}/submission`. The body is only the status: upstream refuses `file` there, and checks a
    * required file against the one already uploaded through the file route. Its 400 (a

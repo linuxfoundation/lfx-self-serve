@@ -10,6 +10,7 @@ import { MENTORSHIP_MENTEE_APPLICANT_BANNER_LIMIT_SUFFIX, MENTORSHIP_MENTEE_OVER
 import { MentorshipMenteeApplication, MentorshipMenteeApplicationsResponse } from '@lfx-one/shared/interfaces';
 import { buildMentorshipProgramsUrl } from '@lfx-one/shared/utils';
 import { MenteeApplicationWithdrawService } from '@modules/mentorship/services/mentee-application-withdraw.service';
+import { MenteeCompletionLetterService } from '@modules/mentorship/services/mentee-completion-letter.service';
 import { MentorshipMenteeService } from '@services/mentorship-mentee.service';
 import { ConfirmationService } from 'primeng/api';
 import { menteeServiceTestDouble, menteeTestApplication, menteeTestTask } from '@shared/testing/mentorship-mentee-test-data';
@@ -23,6 +24,9 @@ describe('MenteeOverviewComponent', () => {
   let menteeService: ReturnType<typeof menteeServiceTestDouble>;
   let confirmWithdraw: ReturnType<typeof vi.fn>;
   let withdrawingId: ReturnType<typeof signal<string | null>>;
+  let sendLetter: ReturnType<typeof vi.fn>;
+  let sendingLetterId: ReturnType<typeof signal<string | null>>;
+  let sentLetterIds: ReturnType<typeof signal<ReadonlySet<string>>>;
   let navigate: ReturnType<typeof vi.fn>;
 
   const element = (): HTMLElement => fixture.nativeElement as HTMLElement;
@@ -48,6 +52,9 @@ describe('MenteeOverviewComponent', () => {
     }
     confirmWithdraw = vi.fn();
     withdrawingId = signal<string | null>(null);
+    sendLetter = vi.fn();
+    sendingLetterId = signal<string | null>(null);
+    sentLetterIds = signal<ReadonlySet<string>>(new Set());
     navigate = vi.fn();
 
     TestBed.resetTestingModule();
@@ -58,12 +65,16 @@ describe('MenteeOverviewComponent', () => {
         { provide: Router, useValue: { navigate } },
       ],
     });
-    // The withdraw flow is provided on the component, so its stand-in goes there too.
+    // The withdraw and completion letter flows are provided on the component, so their stand-ins go there too.
     TestBed.overrideComponent(MenteeOverviewComponent, {
       set: {
         providers: [
           ConfirmationService,
           { provide: MenteeApplicationWithdrawService, useValue: { confirmWithdraw, withdrawingId: withdrawingId.asReadonly() } },
+          {
+            provide: MenteeCompletionLetterService,
+            useValue: { send: sendLetter, sendingId: sendingLetterId.asReadonly(), sentIds: sentLetterIds.asReadonly() },
+          },
         ],
       },
     });
@@ -322,6 +333,44 @@ describe('MenteeOverviewComponent', () => {
     const [activeCard, pendingCard] = allByTestId('mentee-application-card');
     expect(activeCard.querySelector('button[data-testid^="mentee-overview-withdraw-"]')).toBeNull();
     expect(pendingCard.querySelector('button[data-testid^="mentee-overview-withdraw-"]')).toBeTruthy();
+  });
+
+  // ---- Completion letter ----------------------------------------------------
+
+  it('offers the completion letter only on graduated cards', async () => {
+    await bootstrap({
+      applications: [
+        menteeTestApplication({ id: 'accepted', upstreamStatus: 'accepted' }),
+        menteeTestApplication({ id: 'graduated', upstreamStatus: 'graduated' }),
+        menteeTestApplication({ id: 'pending' }),
+      ],
+    });
+    expect(allByTestId('mentee-application-card')).toHaveLength(3);
+    expect(element().querySelectorAll('button[data-testid^="mentee-overview-completion-letter-"]')).toHaveLength(1);
+    expect(text(byTestId('mentee-overview-completion-letter-graduated'))).toBe('Email me my completion letter');
+  });
+
+  it('sends the completion letter for the card application', async () => {
+    await bootstrap({ applications: [menteeTestApplication({ id: 'graduated', upstreamStatus: 'graduated' })] });
+    (byTestId('mentee-overview-completion-letter-graduated') as HTMLButtonElement).click();
+    expect(sendLetter).toHaveBeenCalledWith('graduated');
+  });
+
+  it('disables the completion letter while a send is in flight, then keeps it disabled once sent', async () => {
+    await bootstrap({ applications: [menteeTestApplication({ id: 'graduated', upstreamStatus: 'graduated' })] });
+    const button = (): HTMLButtonElement => byTestId('mentee-overview-completion-letter-graduated') as HTMLButtonElement;
+    expect(button().disabled).toBe(false);
+
+    sendingLetterId.set('graduated');
+    await settle();
+    expect(button().disabled).toBe(true);
+    expect(button().getAttribute('aria-busy')).toBe('true');
+
+    sendingLetterId.set(null);
+    sentLetterIds.set(new Set(['graduated']));
+    await settle();
+    expect(button().disabled).toBe(true);
+    expect(button().getAttribute('aria-busy')).toBe('false');
   });
 
   // ---- Past applications ----------------------------------------------------

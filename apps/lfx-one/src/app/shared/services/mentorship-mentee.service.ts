@@ -95,6 +95,15 @@ export class MentorshipMenteeService {
   }
 
   /**
+   * Emails the signed-in mentee a new issue of the completion letter for one of their graduated
+   * applications. Nothing cached changes, so no cache is cleared. A failure is left to the caller,
+   * which decides whether the list is stale.
+   */
+  public sendMenteeCompletionLetter(applicationId: string): Observable<void> {
+    return this.http.post<void>(`/api/mentorship/mentee/applications/${encodeURIComponent(applicationId)}/completion-letter`, null).pipe(take(1));
+  }
+
+  /**
    * Moves one of the signed-in mentee's tasks to `in_progress` or `submitted`. The body is only the
    * status: the file goes through `uploadMenteeTaskFile`. On success the cached applications are
    * dropped, so the Overview, My Tasks and the open-task badge re-read. A failure is left to the caller,
