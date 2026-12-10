@@ -76,11 +76,10 @@ export class CreateTargetTreeNodeComponent {
   protected readonly icon: Signal<string> = computed(() => createPickerNodeIcon(this.node()));
   /**
    * The chevron shows once the row's children have loaded and there are some. A failed load shows it too, as opening the row retries the
-   * load, and it stays through that retry; while the first load runs, the space stays empty.
+   * load. It stays through that retry, open or closed, as the failure is cleared only once the retry answers; while the first load runs,
+   * the space stays empty.
    */
-  protected readonly hasToggle: Signal<boolean> = computed(
-    () => this.loadFailed() || (this.expanded() && this.loadingChildren()) || (this.childrenLoaded() && this.children().length > 0)
-  );
+  protected readonly hasToggle: Signal<boolean> = computed(() => this.loadFailed() || (this.childrenLoaded() && this.children().length > 0));
   // Exact px: 8px plus 20px a level.
   protected readonly indent: Signal<number> = computed(() => 8 + this.depth() * 20);
 
@@ -133,7 +132,6 @@ export class CreateTargetTreeNodeComponent {
 
   private loadChildren(): void {
     this.loadingChildren.set(true);
-    this.loadFailed.set(false);
     this.childrenSubscription?.unsubscribe();
     const target = this.node();
     this.childrenSubscription = this.pickerService
@@ -148,6 +146,7 @@ export class CreateTargetTreeNodeComponent {
           const toggleFocused = children.length === 0 && !!toggle && toggle.ownerDocument.activeElement === toggle;
           this.children.set(children);
           this.loadingChildren.set(false);
+          this.loadFailed.set(false);
           this.childrenLoaded.set(true);
           if (children.length === 0) this.expanded.set(false);
           if (toggleFocused) {

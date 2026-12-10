@@ -8,7 +8,7 @@ import { IntercomService } from '@services/intercom.service';
 import { CreateTargetPickerService } from '@services/create-target-picker.service';
 import { WriterGrantsService } from '@services/writer-grants.service';
 import { MessageService } from 'primeng/api';
-import { Observable, of, throwError } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CreateTargetPickerComponent } from './create-target-picker.component';
@@ -35,6 +35,8 @@ interface Grants {
   meetingTree?: CreatePickerResultSet;
   /** Every tree request fails. */
   treeFails?: boolean;
+  /** Answers Zeta's retry, which stays in flight until it emits; the retry finds no children when left out. */
+  zetaRetry?: Subject<CreatePickerResultSet>;
 }
 
 /** Mounts the picker for one type over a stubbed tree and writer summary; only the Acme foundation has a child. */
@@ -58,6 +60,7 @@ async function mount(artifactType: string, tree: CreatePickerResultSet, grants: 
               zetaFailedOnce = true;
               return throwError(() => new Error('children failed'));
             }
+            if (uid === 'p-zeta' && grants.zetaRetry) return grants.zetaRetry;
             return of(EMPTY);
           },
         },
@@ -231,6 +234,35 @@ describe('CreateTargetPickerComponent', () => {
 
       expect(toggle?.isConnected).toBe(false);
       expect(document.activeElement).toBe(row(root, 'p-zeta'));
+      root.remove();
+    });
+
+    it('keeps the chevron, and focus on it, when the row is closed while a retried load runs', async () => {
+      const zetaRetry = new Subject<CreatePickerResultSet>();
+      const fixture = await mount('meeting', TREE, { zetaRetry });
+      const root = fixture.nativeElement as HTMLElement;
+      document.body.appendChild(root);
+      const toggle = (): HTMLElement | null | undefined =>
+        row(root, 'p-zeta').parentElement?.querySelector<HTMLElement>('[data-testid="create-target-toggle"]');
+      const first = toggle();
+      first?.focus();
+
+      first?.click();
+      await fixture.whenStable();
+      first?.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(toggle()).toBe(first);
+      expect(first?.getAttribute('aria-expanded')).toBe('false');
+      expect(document.activeElement).toBe(first);
+
+      zetaRetry.next(CHILDREN);
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(toggle()).toBe(first);
+      expect(document.activeElement).toBe(first);
       root.remove();
     });
   });
