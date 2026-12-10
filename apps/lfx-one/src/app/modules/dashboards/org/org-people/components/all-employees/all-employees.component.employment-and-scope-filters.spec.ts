@@ -510,9 +510,7 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
     it('lists a former employee who still holds a live seat under "Former employees", with their seat and stored activity', async () => {
       await mount('browser', '/?employment=former&metric=commits');
       await answerCurrent();
-      live$.next(
-        response([row('live-grace', 'Grace Hopper', { lfUsername: 'grace', sources: ['committee'], seatsCount: 1, committeeSeatsCount: 1 })], 1)
-      );
+      live$.next(response([row('live-grace', 'Grace Hopper', { lfUsername: 'grace', sources: ['committee'], seatsCount: 1, committeeSeatsCount: 1 })], 1));
       live$.complete();
       former$.next(response([row('p-9', 'Grace Hopper', { lfUsername: 'grace', isFormer: true, commitsCount: 4 })], 1));
       former$.complete();

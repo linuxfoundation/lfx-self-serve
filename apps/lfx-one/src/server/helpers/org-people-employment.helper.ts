@@ -75,9 +75,9 @@ export async function readOrgFormerUsernames(snowflakeService: SnowflakeService,
           FROM ANALYTICS.PLATINUM_LFX_ONE.${FORMER_EMPLOYEES_TABLE}
           WHERE ACCOUNT_ID = ? AND NULLIF(TRIM(LF_USERNAME), '') IS NOT NULL
         `;
-        return (
-          await snowflakeService.execute<{ LF_USERNAME: string }>(query, [accountId], { expectMissingObject: FORMER_EMPLOYEES_TABLE })
-        ).rows.map((row) => row.LF_USERNAME);
+        return (await snowflakeService.execute<{ LF_USERNAME: string }>(query, [accountId], { expectMissingObject: FORMER_EMPLOYEES_TABLE })).rows.map(
+          (row) => row.LF_USERNAME
+        );
       } catch (error) {
         if (!isMissingObjectError(error, FORMER_EMPLOYEES_TABLE)) throw error;
         const query = `
