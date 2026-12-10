@@ -5160,6 +5160,42 @@ export const TWITTER_MAX_GEO_TARGETS = 50;
 export const TWITTER_UNTARGETABLE_COUNTRY_CODES: ReadonlySet<string> = new Set(['CU', 'IR', 'KP', 'RU', 'SY']);
 
 /**
+ * The only `twitterConfig.goal` campaign-service sends (#7021, `twitter.GoalWebsiteConversions`): the line item's goal
+ * under the `WEBSITE_CLICKS` objective, which needs a `primaryWebEventTag`. No goal is X's default for website clicks.
+ */
+export const TWITTER_GOAL_WEBSITE_CONVERSIONS = 'WEBSITE_CONVERSIONS';
+
+/**
+ * A web event tag id as campaign-service takes it once trimmed and lower-cased (`twitter.NormalizeConversionGoal`,
+ * `isWebEventTagID`): 1-32 ASCII letters or digits, the id `GET accounts/:account_id/web_event_tags` lists (not the
+ * tw-...-... event id Events Manager shows).
+ */
+export const TWITTER_WEB_EVENT_TAG_PATTERN = /^[a-z0-9]{1,32}$/;
+
+/**
+ * The server config value holding the LF X account's web event tag (#7021), set per environment in lfx-v2-argocd. The
+ * BFF fills `twitterConfig.primaryWebEventTag` from it; the browser never sends or sees it.
+ */
+export const CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV = 'CAMPAIGN_TWITTER_WEB_EVENT_TAG';
+
+/**
+ * The 403 and 503 an X create asking for website conversions answers (#7021) when the caller does not hold, or could not
+ * be checked for, `global_marketing_ops` on the project: the web event tag belongs to the X ad account every foundation
+ * shares, so campaign-service accepts `primaryWebEventTag` only on that relation (`TwitterMarketingOpsInputs`).
+ * Shaped like `REDDIT_CUSTOM_AUDIENCES_ACCESS_ERRORS`.
+ */
+export const TWITTER_WEBSITE_CONVERSIONS_ACCESS_ERRORS = {
+  restricted: {
+    code: 'TWITTER_WEBSITE_CONVERSIONS_RESTRICTED',
+    message: 'X website conversions can only be set by the LF marketing team, because every foundation shares one X ad account.',
+  },
+  unavailable: {
+    code: 'TWITTER_WEBSITE_CONVERSIONS_ACCESS_UNAVAILABLE',
+    message: 'Your access to X website conversions could not be verified. Try again in a few minutes.',
+  },
+} as const;
+
+/**
  * The largest image Microsoft Advertising takes as an image ad extension, in bytes. campaign-service
  * refuses anything larger at dispatch (`microsoft.MaxImageBytes`: the Image `Data` field holds at
  * most 102,400 base64 characters, which is 76,800 bytes) and never resizes it. Far below
