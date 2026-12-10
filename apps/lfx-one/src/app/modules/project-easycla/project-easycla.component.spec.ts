@@ -164,6 +164,8 @@ describe('ProjectEasyclaComponent', () => {
     expect(loading?.getAttribute('role')).toBe('status');
     expect(loading?.getAttribute('aria-live')).toBe('polite');
     expect(loading?.textContent).toContain('Loading EasyCLA');
+    expect(loading?.querySelector('.animate-spin')).not.toBeNull();
+    expect(loading?.querySelector('[class*="fa-"]')).toBeNull();
     expect(getAccess).not.toHaveBeenCalled();
   });
 

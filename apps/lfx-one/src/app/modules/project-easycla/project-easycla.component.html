@@ -12,8 +12,9 @@
 
   @switch (state().kind) {
     @case ('loading') {
-      <div class="flex justify-center py-16 text-gray-500" role="status" aria-live="polite" data-testid="project-easycla-loading">
-        <i class="fa-light fa-spinner-third fa-spin text-2xl" aria-hidden="true"></i>
+      <div class="flex justify-center py-16" role="status" aria-live="polite" data-testid="project-easycla-loading">
+        <!-- CSS spinner: first paint must not wait on the deferred Font Awesome kit. -->
+        <div class="h-9 w-9 shrink-0 rounded-full border-2 border-blue-200 border-t-blue-500 animate-spin" aria-hidden="true"></div>
         <span class="sr-only">Loading EasyCLA</span>
       </div>
     }
