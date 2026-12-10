@@ -8705,3 +8705,67 @@ export const GOOGLE_DEMAND_GEN_HEADLINE_JOBS: readonly string[] = [
   'community',
   'host or organizer',
 ];
+
+/**
+ * Words that do not count when two lines of Google ad copy are compared for overlap (#7013): the paid-media reviewer's
+ * stopword list from "Event Ad Copy Rules for Google Ads", as their checker has it.
+ */
+export const GOOGLE_COPY_WARNING_STOPWORDS: readonly string[] = [
+  'the',
+  'a',
+  'an',
+  'and',
+  '&',
+  '+',
+  'for',
+  'to',
+  'of',
+  'in',
+  'on',
+  'at',
+  'by',
+  'with',
+  'from',
+  'your',
+  'our',
+  'is',
+  'are',
+  'it',
+  'this',
+  'that',
+];
+
+/**
+ * Clipped forms the reviewer asks to spell out (#7013): "NA" for North America, a short month ("Oct 22"), "cert" for
+ * certification, "conf" for conference, and a count of days ("2 Days"). Audience-standard short forms (AI, MCP, API) are
+ * not listed, so they pass. Case matters for "NA" and the months, so "na" inside a word or "Mar" as a name's start is
+ * not caught by accident.
+ */
+export const GOOGLE_COPY_CLIPPED_FORMS: readonly RegExp[] = [
+  /\bNA\b/u,
+  /\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\b\.?(?=\s*\d)/u,
+  /\bcerts?\b/iu,
+  /\bconfs?\b/iu,
+  /\b\d+\s+days?\b/iu,
+];
+
+/** Job, salary or hiring promises (#7013), from the reviewer's phrase list: hired, salary, resume, employers, hiring managers. */
+export const GOOGLE_COPY_JOB_PROMISE_PATTERNS: readonly RegExp[] = [
+  /\bhired\b/iu,
+  /\bsalar(?:y|ies)\b/iu,
+  /\bresumes?\b/iu,
+  /\bemployers?\b/iu,
+  /\bhiring\s+managers?\b/iu,
+  /\bhigher[\s-]paying\b/iu,
+];
+
+/**
+ * The share of its limit a line of Google ad copy has to reach before it is no longer well under it (#7013), as the
+ * reviewer set them: a headline 24 of 30, a description 80 of 90 (their "write to the limit" range starts there) and a
+ * path 12 of 15.
+ */
+export const GOOGLE_COPY_NEAR_CAP_SHARE: Readonly<Record<'headline' | 'description' | 'path', number>> = {
+  headline: 0.8,
+  description: 80 / 90,
+  path: 0.8,
+};

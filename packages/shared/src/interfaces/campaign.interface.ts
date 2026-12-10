@@ -281,6 +281,26 @@ export interface GoogleCopyRuleBreak {
   match: string;
 }
 
+/** A warning rule of the paid-media reviewer's Google ad copy rules (#7013): the copy can go to Google, but should be looked at first. */
+export type GoogleCopyWarningRule = 'near-duplicate' | 'event-name-repeated' | 'restates-headline' | 'clipped' | 'job-promise' | 'under-cap';
+
+/** One warning about a Google ad's copy (#7013), with the sentence the Implement tab shows. */
+export interface GoogleCopyWarning {
+  rule: GoogleCopyWarningRule;
+  message: string;
+}
+
+/** One Google ad's copy as the Implement tab holds it, and the widths its lines are held to (#7013). */
+export interface GoogleCopyWarningInput {
+  /** The event's name as the tab holds it; years in it are ignored. Empty when unknown. */
+  eventName: string;
+  headlines: readonly unknown[];
+  descriptions: readonly unknown[];
+  /** The Search ad's display paths; empty for other ads. */
+  paths?: readonly unknown[];
+  widths: { headline: number; description: number; path?: number };
+}
+
 /**
  * The event's first and last day as comparable keys (month × 100 + day), read by
  * `parseGoogleEventDayRange`. `wraps` marks a range over New Year, whose January keys are shifted by

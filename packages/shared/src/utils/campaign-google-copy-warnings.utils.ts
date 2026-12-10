@@ -1,0 +1,180 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import {
+  GOOGLE_COPY_CLIPPED_FORMS,
+  GOOGLE_COPY_JOB_PROMISE_PATTERNS,
+  GOOGLE_COPY_NEAR_CAP_SHARE,
+  GOOGLE_COPY_WARNING_STOPWORDS,
+} from '../constants/campaign.constants';
+import { GoogleCopyWarning, GoogleCopyWarningInput } from '../interfaces/campaign.interface';
+import { googleAdsTextWeight } from './campaign-google-search-ads.utils';
+
+/**
+ * The paid-media reviewer's warning rules for Google event ad copy (#7013, review item A6, "Event Ad Copy Rules for
+ * Google Ads"). Unlike the hard-fail rules (#6995), these never hold copy back: the copy can go to Google, and the
+ * Implement tab lists what to look at before Create, for generated and typed copy alike.
+ *
+ * The rules are calibrated on the reviewer's own worked example: their approved AGNTCon + MCPCon Search ad warns only
+ * that two headlines are short, which they accept, because a date cannot be padded.
+ */
+
+/** A word, as the reviewer's checker reads one: letters, digits, `$` and `%`, with inner hyphens or en dashes. */
+const WORD = /[\p{L}\p{N}$%]+(?:[-–][\p{L}\p{N}]+)*/gu;
+/** A year, which never counts as a shared word: the hard-fail rules already judge it (#6995). */
+const YEAR = /^(?:19|20)\d\d$/u;
+/** A headline that is the register call to action, which may name the event as well as the event-name headline. */
+const REGISTER = /\bregister\b/iu;
+
+const STOPWORDS = new Set(GOOGLE_COPY_WARNING_STOPWORDS);
+
+/** The meaningful words of a line, lower-cased: no stopwords and no years. */
+function contentWords(text: string): Set<string> {
+  return new Set((text.toLowerCase().match(WORD) ?? []).filter((word) => !STOPWORDS.has(word) && !YEAR.test(word)));
+}
+
+/**
+ * The words of a description written as ordinary words: lower case, or capitalized only because a sentence starts
+ * there. Names, places and short forms (Moscone Center, San Francisco, MCP) are left out, as are numbers, because a
+ * description that gives the venue or the date beside the headline that names it adds logistics, not a repeat.
+ */
+function ordinaryWords(text: string): Set<string> {
+  const words = new Set<string>();
+  for (const found of text.matchAll(WORD)) {
+    const word = found[0];
+    if (!/\p{L}/u.test(word)) continue;
+    const sentenceStart = /(?:^|[.!?:]\s*)$/u.test(text.slice(0, found.index).trimEnd());
+    const rest = sentenceStart ? word.slice(1) : word;
+    if (rest !== rest.toLowerCase()) continue;
+    const lower = word.toLowerCase();
+    if (!STOPWORDS.has(lower)) words.add(lower);
+  }
+  return words;
+}
+
+/**
+ * The forms of the event name a headline can carry, lower-cased: the name without its year, and for a paired name
+ * ("AGNTCon + MCPCon North America") its first part too, which is how a 30-wide headline names it.
+ */
+function eventNameForms(eventName: string): string[] {
+  const bare = eventName
+    .replace(/\b(?:19|20)\d\d\b/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .replace(/[\s,:;–-]+$/u, '');
+  if (bare === '') return [];
+  const first = bare.split(/\s\+\s/u)[0].trim();
+  return [...new Set([bare, first].filter((form) => form !== '').map((form) => form.toLowerCase()))];
+}
+
+/** The non-empty trimmed text lines of a list, in order. */
+function lines(values: readonly unknown[] | undefined): string[] {
+  return (values ?? [])
+    .filter((value): value is string => typeof value === 'string')
+    .map((value) => value.trim())
+    .filter((value) => value !== '');
+}
+
+function withoutAll(words: Set<string>, drop: Set<string>): Set<string> {
+  return new Set([...words].filter((word) => !drop.has(word)));
+}
+
+function sharedCount(a: Set<string>, b: Set<string>): number {
+  return [...a].filter((word) => b.has(word)).length;
+}
+
+/**
+ * Whether two headlines say nearly the same thing (the reviewer's `is_near_duplicate`): two or more shared meaningful
+ * words besides the event name's, or the same template with one word swapped ("Register for AGNTCon 2027" beside
+ * "Register for MCPCon 2027"). The swap is judged on every word, the event name's included, because swapping one
+ * event's name for another is exactly the template the reviewer means.
+ */
+function nearDuplicate(a: string, b: string, eventWords: Set<string>): boolean {
+  const wordsA = contentWords(a);
+  const wordsB = contentWords(b);
+  const swapped = sharedCount(wordsA, wordsB) > 0 && wordsA.size === wordsB.size && withoutAll(wordsA, wordsB).size === 1;
+  return swapped || sharedCount(withoutAll(wordsA, eventWords), withoutAll(wordsB, eventWords)) >= 2;
+}
+
+/** The first pattern's match in a line, or `null`. */
+function firstMatch(line: string, patterns: readonly RegExp[]): string | null {
+  for (const pattern of patterns) {
+    const found = line.match(pattern);
+    if (found) return found[0];
+  }
+  return null;
+}
+
+/**
+ * The reviewer's warnings on one Google ad's copy, in a fixed order: near-duplicate headline pairs, the event name in
+ * more than one headline, a description that restates a headline, clipped forms, job or salary promises, and one count
+ * of lines well under their limit. Empty when nothing needs a look. Pure, so the Implement tab and the tests read the
+ * same rules.
+ */
+export function googleCopyWarnings(input: GoogleCopyWarningInput): GoogleCopyWarning[] {
+  const headlines = lines(input.headlines);
+  const descriptions = lines(input.descriptions);
+  const paths = lines(input.paths);
+  const forms = eventNameForms(input.eventName);
+  const eventWords = contentWords(forms.join(' '));
+  const warnings: GoogleCopyWarning[] = [];
+
+  for (let i = 0; i < headlines.length; i++) {
+    for (let j = i + 1; j < headlines.length; j++) {
+      if (nearDuplicate(headlines[i], headlines[j], eventWords)) {
+        warnings.push({
+          rule: 'near-duplicate',
+          message: `Headlines "${headlines[i]}" and "${headlines[j]}" say nearly the same thing. Google can show them side by side, so give one a different job.`,
+        });
+      }
+    }
+  }
+
+  const naming = headlines.filter((line) => !REGISTER.test(line) && forms.some((form) => line.toLowerCase().includes(form)));
+  if (naming.length > 1) {
+    warnings.push({
+      rule: 'event-name-repeated',
+      message: `${naming.length} headlines name the event besides the register one: ${naming.map((line) => `"${line}"`).join(', ')}. Keep the name to one headline.`,
+    });
+  }
+
+  for (const description of descriptions) {
+    const ordinary = withoutAll(ordinaryWords(description), eventWords);
+    const restated = headlines.find((headline) => sharedCount(withoutAll(contentWords(headline), eventWords), ordinary) >= 2);
+    if (restated !== undefined) {
+      warnings.push({
+        rule: 'restates-headline',
+        message: `Description "${description}" repeats headline "${restated}". Give it a different reason to register.`,
+      });
+    }
+  }
+
+  for (const line of [...headlines, ...descriptions, ...paths]) {
+    const clipped = firstMatch(line, GOOGLE_COPY_CLIPPED_FORMS);
+    if (clipped !== null) warnings.push({ rule: 'clipped', message: `"${line}" uses a short form ("${clipped.trim()}"). Spell it out.` });
+    const promise = firstMatch(line, GOOGLE_COPY_JOB_PROMISE_PATTERNS);
+    if (promise !== null) warnings.push({ rule: 'job-promise', message: `"${line}" promises a job or pay ("${promise}"). Leave that out.` });
+  }
+
+  // Rounded before the ceiling so a share like 80/90 lands on 80 of 90, not 81 through floating-point error.
+  const floor = (width: number, share: number): number => Math.ceil(Number((width * share).toFixed(6)));
+  const { headline, description, path } = input.widths;
+  const short = [
+    ...headlines.filter((line) => googleAdsTextWeight(line) < floor(headline, GOOGLE_COPY_NEAR_CAP_SHARE.headline)),
+    ...descriptions.filter((line) => googleAdsTextWeight(line) < floor(description, GOOGLE_COPY_NEAR_CAP_SHARE.description)),
+    ...(path === undefined ? [] : paths.filter((line) => googleAdsTextWeight(line) < floor(path, GOOGLE_COPY_NEAR_CAP_SHARE.path))),
+  ].length;
+  if (short > 0) {
+    const limits = [
+      `headlines under ${floor(headline, GOOGLE_COPY_NEAR_CAP_SHARE.headline)} of ${headline}`,
+      `descriptions under ${floor(description, GOOGLE_COPY_NEAR_CAP_SHARE.description)} of ${description}`,
+      ...(path === undefined || paths.length === 0 ? [] : [`paths under ${floor(path, GOOGLE_COPY_NEAR_CAP_SHARE.path)} of ${path}`]),
+    ];
+    warnings.push({
+      rule: 'under-cap',
+      message: `${short} ${short === 1 ? 'line is' : 'lines are'} well under the limit (${limits.join(', ')}). Write closer to it where the line allows; a date can stay short.`,
+    });
+  }
+
+  return warnings;
+}

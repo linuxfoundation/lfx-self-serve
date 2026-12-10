@@ -109,6 +109,7 @@ import {
   GOOGLE_ADS_LANGUAGE_LABELS,
   GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS,
   GOOGLE_ADS_MAX_EXCLUDED_PLACEMENTS,
+  GOOGLE_ADS_MAX_SEARCH_AD_PATH_WIDTH,
   GOOGLE_ADS_MAX_CALL_EXTENSIONS,
   GOOGLE_ADS_MAX_CALLOUTS,
   GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES,
@@ -374,6 +375,7 @@ import type {
   GoogleChannelBudgetSplit,
   GoogleChannelCreateOutcome,
   GoogleConversionActionPickerState,
+  GoogleCopyWarning,
   GoogleCreativeChannel,
   GoogleCreativeEitherOrRule,
   GoogleCreativeFieldOption,
@@ -844,6 +846,7 @@ import {
   twitterEventGoalSeedPendingFromDraft,
   googleChannelBudgetSplit,
   googleCampaignConventionName,
+  googleCopyWarnings,
   googleSharedNegativeKeywordListsPayload,
   utf8ByteLength,
   googleSearchKeywordGroups,
@@ -6018,6 +6021,14 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googleFirstAdHeadlinesError: Signal<string | null> = this.initGoogleFirstAdCopyWidthError('headlines');
   protected readonly googleFirstAdDescriptionsError: Signal<string | null> = this.initGoogleFirstAdCopyWidthError('descriptions');
+  /**
+   * The paid-media reviewer's copy warnings (#7013) on the Search ad's own headlines, descriptions and paths, listed
+   * under its descriptions. They never hold Create: the copy can go to Google, it just deserves a look first. Typed copy
+   * is judged as generated copy is; a course's copy is exempt, as from the hard-fail rules (#6995).
+   */
+  protected readonly googleSearchCopyWarnings: Signal<GoogleCopyWarning[]> = this.initGoogleSearchCopyWarnings();
+  /** The same warnings on the Demand Gen image ad's headlines and descriptions, keyed by channel; a channel with none is absent. */
+  protected readonly googleCreativeCopyWarnings: Signal<Partial<Record<GoogleCreativeChannel, GoogleCopyWarning[]>>> = this.initGoogleCreativeCopyWarnings();
   protected readonly googleNegativeKeywordsError: Signal<string | null> = this.initGoogleNegativeKeywordsError();
   /**
    * The held-Search-settings sentence, or `''`: Search partners, display paths, further ads and
@@ -13286,6 +13297,57 @@ export class ImplementationTabComponent implements OnInit {
    * Gated on the Google platform too: with Google unselected these arrays are not on screen, and
    * a LinkedIn-only or Meta-only create must not be blocked by an empty Google headline.
    */
+  private initGoogleSearchCopyWarnings(): Signal<GoogleCopyWarning[]> {
+    return computed(() => {
+      void this.campaignFormRevision();
+      if (!this.searchCopyApplies() || this.briefData()?.programType === 'education') return [];
+      const form = this.campaignForm.getRawValue();
+      return googleCopyWarnings({
+        eventName: form.eventName ?? '',
+        headlines: form.headlines as string[],
+        descriptions: form.descriptions as string[],
+        // The paths are sent only while the Search ads panel shows, so only then are they judged.
+        paths: this.googleSearchAdsAvailable() ? [this.googleSearchPath1(), this.googleSearchPath2()] : [],
+        widths: {
+          headline: CAMPAIGN_CHAR_LIMITS.searchHeadline,
+          description: CAMPAIGN_CHAR_LIMITS.searchDescription,
+          path: GOOGLE_ADS_MAX_SEARCH_AD_PATH_WIDTH,
+        },
+      });
+    });
+  }
+
+  /**
+   * Read off {@link googleCreativePayload}, as {@link googleCreativeError} is, so the warnings judge exactly the lines
+   * Create would send. Demand Gen only: the reviewer's rules cover Search and Demand Gen, and its video ad and named ad
+   * groups keep their copy elsewhere.
+   */
+  private initGoogleCreativeCopyWarnings(): Signal<Partial<Record<GoogleCreativeChannel, GoogleCopyWarning[]>>> {
+    return computed(() => {
+      void this.campaignFormRevision();
+      const warningsByChannel: Partial<Record<GoogleCreativeChannel, GoogleCopyWarning[]>> = {};
+      if (this.briefData()?.programType === 'education') return warningsByChannel;
+      const payload = this.googleCreativePayload();
+      const eventName = this.campaignForm.getRawValue().eventName ?? '';
+      for (const section of this.googleCreativeSections()) {
+        const creative = payload[section.groupName];
+        if (section.channel !== 'demand-gen' || section.format !== 'image' || creative === undefined) continue;
+        const width = (control: string, fallback: number): number => section.fields.find((field) => field.control === control)?.width ?? fallback;
+        const warnings = googleCopyWarnings({
+          eventName,
+          headlines: this.asArray(creative['headlines']),
+          descriptions: this.asArray(creative['descriptions']),
+          widths: {
+            headline: width('headlines', CAMPAIGN_CHAR_LIMITS.searchHeadline),
+            description: width('descriptions', CAMPAIGN_CHAR_LIMITS.searchDescription),
+          },
+        });
+        if (warnings.length > 0) warningsByChannel[section.channel] = warnings;
+      }
+      return warningsByChannel;
+    });
+  }
+
   private initSearchCopyApplies(): Signal<boolean> {
     return computed(() => {
       void this.campaignFormRevision();
