@@ -3,6 +3,7 @@
 
 import {
   CAMPAIGN_BID_OUTCOME_UNCONFIRMED,
+  CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV,
   CAMPAIGN_BUDGET_OUTCOME_UNCONFIRMED,
   CAMPAIGN_CREATE_STALE_BRIEF_MESSAGE,
   CAMPAIGN_DELIVERY_TYPES,
@@ -49,9 +50,11 @@ import {
   LINKEDIN_AD_ACCOUNT_ID_PATTERN,
 } from '@lfx-one/shared/constants';
 import { encodePathSegment } from '../helpers/url-validation';
+import { normalizeTwitterWebEventTag, twitterWebsiteConversionsDeployment } from '@lfx-one/shared/utils/campaign-twitter-event-goal.utils';
 import { parseNegativeKeywordInput } from '@lfx-one/shared/utils/campaign.utils';
 import { coerceCampaignEventDetails } from '@lfx-one/shared/utils/campaign-event-details.utils';
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
+import { campaignReusedCampaignFacts } from '@lfx-one/shared/utils/campaign-reused-campaign.utils';
 import { hubspotEventSearchTerm, relatedEventCampaigns } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import { metaTargetingSearchAllowed } from '@lfx-one/shared/utils/campaign-meta-detailed-targeting.utils';
 import { restoreGoogleStructuredSnippets } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
@@ -65,6 +68,7 @@ import {
   stripResourceLoadingHtml,
 } from '@lfx-one/shared/utils/html-utils';
 import type {
+  TwitterWebsiteConversionsDeployment,
   ApiResponse,
   BriefMetrics,
   CampaignAudience,
@@ -211,6 +215,8 @@ interface CampaignServiceJobPollResponse {
     error?: string;
     /** lfx-v2-campaign-service#453: an existing campaign came back instead of a new one. */
     reused?: boolean;
+    /** lfx-v2-campaign-service#722: with `reused`, what the platform reported about a campaign it found by name and kept. */
+    reused_campaign?: { status?: string; budget_amount?: number; budget_type?: string; created_at?: string };
     slot_version?: number;
     variant?: string;
     funnel_stage?: CampaignFunnelStage;
@@ -677,6 +683,16 @@ export function createAnotherRefusal(platforms: readonly string[], another: Camp
  */
 export function canCreateMicrosoftSchedule(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMicrosoftSchedule);
+}
+
+/**
+ * Whether a Microsoft create may carry `microsoftConfig.negativeKeywords` (#7011): the campaign-service create path
+ * serves it AND the Microsoft negative-keywords flag says the deployed campaign-service has
+ * `MICROSOFT_CREATE_NEGATIVE_KEYWORDS_ENABLED` on. The legacy creator never reads the list, and campaign-service
+ * refuses it with its own flag off.
+ */
+export function canSetMicrosoftNegativeKeywords(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMicrosoftNegativeKeywords);
 }
 
 /**
@@ -1231,6 +1247,35 @@ export function canCreateTwitter(): boolean {
 }
 
 /**
+ * Whether an X create may carry `twitterConfig.geoTargets` (#7015): X create is open (`canCreateTwitter`) AND the X
+ * locations flag says the deployed campaign-service has `TWITTER_CREATE_TARGETING_ENABLED` on, which refuses the list
+ * while it is off.
+ */
+export function canSetTwitterGeoTargets(): boolean {
+  return canCreateTwitter() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceTwitterGeoTargets);
+}
+
+/**
+ * The LF X account's web event tag (#7021): `CAMPAIGN_TWITTER_WEB_EVENT_TAG`, normalised as campaign-service takes it,
+ * or `null` when unset or malformed. Read per call, so an argocd change needs no restart. Never sent to the browser.
+ */
+export function twitterWebEventTag(): string | null {
+  return normalizeTwitterWebEventTag(process.env[CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV]);
+}
+
+/**
+ * Whether this deployment can send X website conversions (#7021): X create is open (`canCreateTwitter`), the flag says
+ * the deployed campaign-service has `TWITTER_WEBSITE_CONVERSIONS_ENABLED` on, and a valid web event tag is configured.
+ * The caller's `global_marketing_ops` is the controller's question (`twitterWebsiteConversionsForCaller`).
+ */
+export function canSetTwitterWebsiteConversions(): TwitterWebsiteConversionsDeployment {
+  return twitterWebsiteConversionsDeployment(
+    canCreateTwitter() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceTwitterWebsiteConversions),
+    twitterWebEventTag()
+  );
+}
+
+/**
  * Whether a Microsoft create may reference an uploaded image by `microsoftConfig.imageAssetId`.
  *
  * Needs the campaign-service create path to serve the create AND the Microsoft-assets flag. Like
@@ -1529,7 +1574,9 @@ export class CampaignServiceClient {
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
         biddingEnabled: canCreateWithBidding(),
         microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
+        microsoftNegativeKeywordsEnabled: canSetMicrosoftNegativeKeywords(),
         twitterCreateEnabled: canCreateTwitter(),
+        twitterGeoTargetsEnabled: canSetTwitterGeoTargets(),
         metaInstagramDsaEnabled: canCreateMetaInstagramDsa(),
         metaAudienceTargetingEnabled: canSetMetaAudienceTargeting(),
         metaCallToActionEnabled: canSetMetaCallToAction(),
@@ -1641,7 +1688,9 @@ export class CampaignServiceClient {
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
       biddingEnabled: canCreateWithBidding(),
       microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
+      microsoftNegativeKeywordsEnabled: canSetMicrosoftNegativeKeywords(),
       twitterCreateEnabled: canCreateTwitter(),
+      twitterGeoTargetsEnabled: canSetTwitterGeoTargets(),
       metaInstagramDsaEnabled: canCreateMetaInstagramDsa(),
       metaAudienceTargetingEnabled: canSetMetaAudienceTargeting(),
       metaCallToActionEnabled: canSetMetaCallToAction(),
@@ -6201,6 +6250,8 @@ export function adaptJobPollResponse(response: CampaignServiceJobPollResponse): 
   // coalesces to `[]` at the point of rendering, where the distinction no longer matters.
   const platformResults: CampaignPlatformResult[] | undefined = response.result?.map((r) => {
     const warnings = cleanWarnings(r.warnings);
+    // lfx-v2-campaign-service#722: read only beside `reused`, so a stray field on a created campaign is never shown.
+    const reusedCampaign = r.reused === true ? campaignReusedCampaignFacts(r.reused_campaign) : undefined;
     return {
       platform: r.platform,
       ok: r.ok,
@@ -6210,6 +6261,7 @@ export function adaptJobPollResponse(response: CampaignServiceJobPollResponse): 
       error: r.error,
       // lfx-v2-campaign-service#453. Copied only when sent, so an older service's result is unchanged.
       ...(r.reused === true ? { reused: true } : {}),
+      ...(reusedCampaign ? { reusedCampaign } : {}),
       ...(typeof r.slot_version === 'number' ? { slotVersion: r.slot_version } : {}),
       ...(typeof r.variant === 'string' && r.variant !== '' ? { variant: r.variant } : {}),
       ...(r.funnel_stage ? { funnelStage: r.funnel_stage } : {}),

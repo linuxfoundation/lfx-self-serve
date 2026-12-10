@@ -185,23 +185,6 @@ describe('OrgRollUpFamiliesService', () => {
     expect(service.hasServerFamilies()).toBe(false);
     expect(service.families()).toEqual([]);
     expect(service.unsettled()).toBe(true);
-    expect(service.answered()).toBe(true);
-  });
-
-  it('is answered once any answer lands for the current grants load, and not before', () => {
-    TestBed.tick();
-    expect(service.answered()).toBe(false);
-
-    grantsLoad(1);
-    expect(service.answered()).toBe(false);
-    http.expectOne(ORG_ROLL_UP_SET_PATH).flush('boom', { status: 503, statusText: 'Service Unavailable' });
-    expect(service.answered()).toBe(true);
-
-    loadedAtMs.set(2);
-    expect(service.answered()).toBe(false);
-    TestBed.tick();
-    http.expectOne(ORG_ROLL_UP_SET_PATH).flush(response());
-    expect(service.answered()).toBe(true);
   });
 
   // An outage must never read as a family that shrank: unusable, and unsettled so nothing demotes.
@@ -238,7 +221,6 @@ describe('OrgRollUpFamiliesService', () => {
 
       service.setStaffAnchor(UID_C);
       expect(service.unsettled()).toBe(true);
-      expect(service.answered()).toBe(false);
       TestBed.tick();
       const pending = http.expectOne(anchoredUrl(UID_C));
       expect(service.families().map((family) => family.rootUid)).toEqual([UID_A, UID_C]);

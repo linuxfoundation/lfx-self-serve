@@ -25,7 +25,6 @@ import { CookieRegistryService } from './cookie-registry.service';
 import { OrgClaOnlyAccessService } from './org-cla-only-access.service';
 import { OrgRoleGrantsService } from './org-role-grants.service';
 import { OrgRollUpFamiliesService } from './org-roll-up-families.service';
-import { OrgRollUpFlagService } from './org-roll-up-flag.service';
 
 // Spec 050: the organization a `/company/{segment}/…` address names is adopted by the path-param guard
 // before the persona refresh re-seeds organizations. That re-seed runs `initializeUserOrganizations`
@@ -83,7 +82,6 @@ describe('AccountContextService — address-adopted selection', () => {
           provide: OrgRollUpFamiliesService,
           useValue: { hasServerFamilies: signal(false), families: signal([]), unsettled: signal(false), staffAnchor: signal(null), setStaffAnchor: vi.fn() },
         },
-        { provide: OrgRollUpFlagService, useValue: { enabled: signal(true), unsettled: signal(false) } },
         { provide: HttpClient, useValue: { get: vi.fn().mockReturnValue(of(null)) } },
       ],
     });
@@ -462,7 +460,6 @@ describe('AccountContextService — Snowflake enrichment platform boundary', () 
           provide: OrgRollUpFamiliesService,
           useValue: { hasServerFamilies: signal(false), families: signal([]), unsettled: signal(false), staffAnchor: signal(null), setStaffAnchor: vi.fn() },
         },
-        { provide: OrgRollUpFlagService, useValue: { enabled: signal(true), unsettled: signal(false) } },
         { provide: HttpClient, useValue: { get: vi.fn().mockReturnValue(of(null)) } },
       ],
     });
@@ -613,16 +610,12 @@ describe('AccountContextService — family roll-up', () => {
     hasServerFamilies: WritableSignal<boolean>;
     families: Signal<OrgRollUpFamily[]>;
     unsettled: WritableSignal<boolean>;
-    answered: WritableSignal<boolean>;
     incomplete: WritableSignal<boolean>;
     loading: WritableSignal<boolean>;
     staffAnchor: WritableSignal<string | null>;
     setStaffAnchor: ReturnType<typeof vi.fn>;
     orgsByUid: WritableSignal<Map<string, OrgRollUpSetOrg>>;
   };
-  /** The `org-lens-rollup-enabled` gate — on and settled unless a test says otherwise. */
-  let rollUpFlag: { enabled: WritableSignal<boolean>; unsettled: WritableSignal<boolean> };
-
   /** Stands in for the roll-up set endpoint: groups what the caller holds (persona seeds and every grant set) under each organization's top parent. */
   const groupLikeServer = (): OrgRollUpFamily[] => {
     const seeds = (service as unknown as { userOrganizations: Signal<Account[]> }).userOrganizations();
@@ -675,14 +668,12 @@ describe('AccountContextService — family roll-up', () => {
       hasServerFamilies: signal(true),
       families: computed(() => serverAnswer() ?? groupLikeServer()),
       unsettled: signal(false),
-      answered: signal(true),
       incomplete: signal(false),
       loading: signal(false),
       staffAnchor: signal<string | null>(null),
       setStaffAnchor: vi.fn((uid: string | null) => serverFamilies.staffAnchor.set(uid)),
       orgsByUid: signal(new Map<string, OrgRollUpSetOrg>()),
     };
-    rollUpFlag = { enabled: signal(true), unsettled: signal(false) };
     TestBed.configureTestingModule({
       providers: [
         {
@@ -697,7 +688,6 @@ describe('AccountContextService — family roll-up', () => {
         { provide: AnalyticsService, useValue: { getOrgLensAccountContext: vi.fn(() => of(liveRows)) } },
         { provide: OrgRoleGrantsService, useValue: grants },
         { provide: OrgRollUpFamiliesService, useValue: serverFamilies },
-        { provide: OrgRollUpFlagService, useValue: rollUpFlag },
         { provide: OrgClaOnlyAccessService, useValue: { claOnlyOrgUids } },
         { provide: UrlSerializer, useClass: DefaultUrlSerializer },
         {
@@ -774,18 +764,9 @@ describe('AccountContextService — family roll-up', () => {
       expect(serverFamilies.setStaffAnchor.mock.calls.every(([uid]) => uid === null)).toBe(true);
     });
 
-    it('sends no anchor while the roll-up flag is off', () => {
-      rollUpFlag.enabled.set(false);
-      service.setAccount(seedB);
-      TestBed.tick();
-
-      expect(lastAnchor()).toBeNull();
-    });
-
     it('keeps a restored staff roll-up selected through the family lookup, then confirms it', () => {
       cookies.set(COOKIE, JSON.stringify({ uid: SEGMENT }));
       serverFamilies.unsettled.set(true);
-      serverFamilies.answered.set(false);
       serverAnswer.set([]);
       service.initializeUserOrganizations([]);
       TestBed.tick();
@@ -795,7 +776,6 @@ describe('AccountContextService — family roll-up', () => {
 
       serverAnswer.set([{ rootUid: ROOT, name: 'Alpha', orgUids: [UID_A, UID_B] }]);
       serverFamilies.unsettled.set(false);
-      serverFamilies.answered.set(true);
       TestBed.tick();
 
       expect(service.isRollUp()).toBe(true);
@@ -1034,32 +1014,6 @@ describe('AccountContextService — family roll-up', () => {
 
         expect(service.selectRollUp(ROOT, { admitWhilePending: true })).toBe(false);
       });
-
-      it('holds a restored staff roll-up when the flag turns on after an unanchored answer', () => {
-        rollUpFlag.enabled.set(false);
-        rollUpFlag.unsettled.set(true);
-        cookies.set(COOKIE, JSON.stringify({ uid: SEGMENT }));
-        serverAnswer.set([]);
-        service.initializeUserOrganizations([]);
-        TestBed.tick();
-        expect(service.isRollUp()).toBe(true);
-        refetchOnAnchor();
-
-        rollUpFlag.enabled.set(true);
-        rollUpFlag.unsettled.set(false);
-        expect(service.grantsUnsettled()).toBe(true);
-        TestBed.tick();
-
-        expect(service.isRollUp()).toBe(true);
-        expect(lastAnchor()).toBe(ROOT);
-
-        serverAnswer.set([alpha]);
-        serverFamilies.unsettled.set(false);
-        TestBed.tick();
-
-        expect(service.isRollUp()).toBe(true);
-        expect(JSON.parse(cookies.get(COOKIE) as string)).toEqual({ uid: SEGMENT });
-      });
     });
   });
 
@@ -1161,162 +1115,12 @@ describe('AccountContextService — family roll-up', () => {
     });
   });
 
-  /**
-   * The `org-lens-rollup-enabled` dark-launch gate (#4132). LaunchDarkly answers for an anonymous
-   * context before the signed-in viewer, so "not known yet" is held like unsettled grants, and only
-   * a settled "off" withdraws the roll-up.
-   */
-  describe('org-lens-rollup-enabled flag', () => {
-    it('offers no roll-up while the flag is off, though the families are known', () => {
-      service.initializeUserOrganizations([seedA, seedB]);
-      expect(service.canSelectRollUpFor(ROOT)).toBe(true);
+  it('reports the families incomplete or loading as the families service does', () => {
+    serverFamilies.incomplete.set(true);
+    serverFamilies.loading.set(true);
 
-      rollUpFlag.enabled.set(false);
-
-      expect(service.rollUpFamilies()).not.toEqual([]);
-      expect(service.eligibleRollUpFamilies()).toEqual([]);
-      expect(service.canSelectRollUp()).toBe(false);
-      expect(service.selectRollUp(ROOT)).toBe(false);
-      expect(service.selectRollUp(ROOT, { admitWhilePending: true })).toBe(false);
-    });
-
-    it('admits a roll-up address while the flag has not answered, but offers no new pick', () => {
-      rollUpFlag.enabled.set(false);
-      rollUpFlag.unsettled.set(true);
-      service.initializeUserOrganizations([seedA, seedB]);
-
-      expect(service.canSelectRollUpFor(ROOT)).toBe(false);
-      expect(service.selectRollUp(ROOT)).toBe(false);
-      expect(service.selectRollUp(ROOT, { admitWhilePending: true })).toBe(true);
-      expect(service.isRollUp()).toBe(true);
-    });
-
-    it('holds a restored roll-up while the flag has not answered, and demotes once it settles off', () => {
-      cookies.set(COOKIE, JSON.stringify({ uid: SEGMENT }));
-      rollUpFlag.enabled.set(false);
-      rollUpFlag.unsettled.set(true);
-      service.initializeUserOrganizations([seedA, seedB]);
-      TestBed.tick();
-
-      expect(service.isRollUp()).toBe(true);
-      expect(JSON.parse(cookies.get(COOKIE) as string)).toEqual({ uid: SEGMENT });
-
-      rollUpFlag.unsettled.set(false);
-      TestBed.tick();
-
-      expect(service.isRollUp()).toBe(false);
-      expect([UID_A, UID_B]).toContain(service.selectedAccount().uid);
-      expect(JSON.parse(cookies.get(COOKIE) as string).uid).not.toBe(SEGMENT);
-    });
-
-    // An outage must not keep a withdrawn roll-up selected: a flag settled off waits only for the
-    // grants to answer, not for a good answer.
-    it('demotes a restored roll-up when the flag settles off during a families outage', () => {
-      cookies.set(COOKIE, JSON.stringify({ uid: SEGMENT }));
-      serverFamilies.unsettled.set(true);
-      grants.lookupOutcome.set('failed');
-      rollUpFlag.enabled.set(false);
-      rollUpFlag.unsettled.set(true);
-      service.initializeUserOrganizations([seedA, seedB]);
-      TestBed.tick();
-      expect(service.isRollUp()).toBe(true);
-
-      rollUpFlag.unsettled.set(false);
-      TestBed.tick();
-
-      expect(service.grantsUnsettled()).toBe(true);
-      expect(service.isRollUp()).toBe(false);
-      expect([UID_A, UID_B]).toContain(service.selectedAccount().uid);
-    });
-
-    // A grants request that fails outright never starts the families request, so `answered` never
-    // turns true; the flag-off demotion must not wait on it.
-    it('demotes a restored roll-up when the flag settles off and a cold grants request failed', () => {
-      cookies.set(COOKIE, JSON.stringify({ uid: SEGMENT }));
-      grants.lookupOutcome.set('failed');
-      serverFamilies.hasServerFamilies.set(false);
-      serverFamilies.unsettled.set(true);
-      serverFamilies.answered.set(false);
-      rollUpFlag.enabled.set(false);
-      rollUpFlag.unsettled.set(true);
-      service.initializeUserOrganizations([seedA, seedB]);
-      TestBed.tick();
-      expect(service.isRollUp()).toBe(true);
-
-      rollUpFlag.unsettled.set(false);
-      TestBed.tick();
-
-      expect(service.isRollUp()).toBe(false);
-      expect([UID_A, UID_B]).toContain(service.selectedAccount().uid);
-      expect(JSON.parse(cookies.get(COOKIE) as string).uid).not.toBe(SEGMENT);
-    });
-
-    it('holds a roll-up address with the flag off until the grants have answered at all', () => {
-      grants.loaded.set(false);
-      rollUpFlag.enabled.set(false);
-
-      expect(service.selectRollUp(ROOT, { admitWhilePending: true })).toBe(true);
-
-      grants.loaded.set(true);
-      service.initializeUserOrganizations([seedA, seedB]);
-      TestBed.tick();
-
-      expect(service.isRollUp()).toBe(false);
-    });
-
-    // On a cold visit the grants answer before the families do: demoting then would fall back to
-    // whichever organization sorts first, not one in the family the address named.
-    it('holds a roll-up address with the flag off until the families have answered, then demotes into its family', () => {
-      const UID_Z = '0014100000MgzZZZZZ';
-      const seedZ: Account = { accountId: UID_Z, accountName: 'Zulu', membershipTier: '', uid: UID_Z };
-      cookies.set(COOKIE, JSON.stringify({ uid: SEGMENT }));
-      grants.writerSet.set(new Set([UID_B, UID_Z]));
-      serverFamilies.hasServerFamilies.set(false);
-      serverFamilies.unsettled.set(true);
-      serverFamilies.answered.set(false);
-      rollUpFlag.enabled.set(false);
-      service.initializeUserOrganizations([seedZ, seedB]);
-      TestBed.tick();
-
-      expect(service.isRollUp()).toBe(true);
-
-      serverFamilies.hasServerFamilies.set(true);
-      serverFamilies.unsettled.set(false);
-      serverFamilies.answered.set(true);
-      TestBed.tick();
-
-      expect(service.isRollUp()).toBe(false);
-      expect(service.selectedAccount().uid).toBe(UID_B);
-    });
-
-    it('keeps a restored roll-up once the flag settles on', () => {
-      cookies.set(COOKIE, JSON.stringify({ uid: SEGMENT }));
-      rollUpFlag.enabled.set(false);
-      rollUpFlag.unsettled.set(true);
-      service.initializeUserOrganizations([seedA, seedB]);
-      TestBed.tick();
-
-      rollUpFlag.unsettled.set(false);
-      rollUpFlag.enabled.set(true);
-      TestBed.tick();
-
-      expect(service.isRollUp()).toBe(true);
-      expect(service.selectedAccount()).toEqual(expect.objectContaining({ uid: SEGMENT, accountName: 'All Alpha Companies' }));
-    });
-
-    // With the flag off the families feed nothing on screen, so the switcher must not carry their
-    // incomplete-list notice or keep its Retry busy on their refetch.
-    it('reports the families incomplete or loading only while the flag is on', () => {
-      serverFamilies.incomplete.set(true);
-      serverFamilies.loading.set(true);
-      expect(service.rollUpFamiliesIncomplete()).toBe(true);
-      expect(service.rollUpFamiliesLoading()).toBe(true);
-
-      rollUpFlag.enabled.set(false);
-
-      expect(service.rollUpFamiliesIncomplete()).toBe(false);
-      expect(service.rollUpFamiliesLoading()).toBe(false);
-    });
+    expect(service.rollUpFamiliesIncomplete()).toBe(true);
+    expect(service.rollUpFamiliesLoading()).toBe(true);
   });
 
   /**

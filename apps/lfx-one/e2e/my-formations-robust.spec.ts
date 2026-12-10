@@ -50,7 +50,7 @@ test.describe('Me-lens My Formations page structural contract (#2753)', () => {
     await expect(open).toBeAttached();
     expect(await open.evaluate((el) => el.tagName)).toBe('A');
     await expect(open).toHaveAttribute('href', /\/project\/formation\?project=.+/);
-    await expect(open).toHaveAttribute('aria-label', /formation checklist$/);
+    await expect(open).toHaveAttribute('aria-label', /formation page$/);
 
     // The stage test id sits on the lfx-tag host itself, so assert on the resolved element.
     const stage = row.getByTestId(`my-formations-stage-${CASCADE}`);

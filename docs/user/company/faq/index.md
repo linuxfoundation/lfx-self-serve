@@ -1,6 +1,6 @@
 ---
 title: Company FAQ
-description: Short answers about the Company lens — what the lens is and what you can do in it, how to switch companies, what the Company Overview dashboard shows, what the Memberships page shows, what the Projects page shows and how to add a project to it, what the People and Code Contributions pages show and how their time range carries between them, what the Events, Training & Certification, Meetings and Groups pages show, what the Projects, People, Code Contributions, Events and Training & Certification pages show for a company family, what the Company Profile page shows and who can edit it, where to see the company's involvement in one foundation, what a leaderboard score breakdown shows, who sees Crowdfunding Initiatives, adding and removing Company Lens access, and, for EasyCLA, who can edit a corporate CLA, what View only means, who can see a company, access after a CLA Manager change, and how a first CLA Manager is added.
+description: Short answers about the Company lens — what the lens is and what you can do in it, how to switch companies, how to see the companies in one company family together, what the Company Overview dashboard shows, what the Memberships page shows, what the Projects page shows and how to add a project to it, what the People and Code Contributions pages show and how their time range carries between them, what the Events, Training & Certification, Meetings and Groups pages show, what the Company Overview, Memberships, Projects, People, Code Contributions, Events and Training & Certification pages show for a company family, what the Company Profile page shows and who can edit it, where to see the company's involvement in one foundation, what a leaderboard score breakdown shows, who sees Crowdfunding Initiatives, adding and removing Company Lens access, and, for EasyCLA, who can edit a corporate CLA, what View only means, who can see a company, access after a CLA Manager change, and how a first CLA Manager is added.
 audience: [all]
 product_area: Company
 tags:
@@ -32,21 +32,29 @@ tags:
     leaderboard,
     crowdfunding,
   ]
-last_updated: 2026-12-08
+last_updated: 2026-12-10
 intercom_collection: Company
 ---
 
 ## What is the Company lens, and what can I do in it?
 
-The Company lens in LFX Self Serve shows one company at a time: how it takes part in Linux Foundation foundations and projects, its foundation memberships, its projects, its people and their activity, its profile, and its corporate CLAs (Contributor License Agreements). You can open a company there when you hold a role on it, such as an admin or viewer role, or a CLA Manager or initial CLA Manager designee role. An admin or viewer sees **Dashboard**, **Memberships**, **Projects**, the **Company Engagement** pages (**People**, **Code Contributions**, **Events**, **Training & Certification**, **Meetings**, **Groups** and **Crowdfunding**, which has an **Initiatives** tab, only for an Admin granted directly on that company, and a **Donations** tab), **ROI Metrics**, **EasyCLA** and **Company Profile**. A CLA Manager, or an initial CLA Manager designee, with no other role on that company sees only **EasyCLA**. See [What can I do in the Company lens?](../#what-can-i-do-in-the-company-lens).
+The Company lens in LFX Self Serve usually shows one company at a time: how it takes part in Linux Foundation foundations and projects, its foundation memberships, its projects, its people and their activity, its profile, and its corporate CLAs (Contributor License Agreements). You can open a company there when you hold a role on it, such as an admin or viewer role, or a CLA Manager or initial CLA Manager designee role. An admin or viewer sees **Dashboard**, **Memberships**, **Projects**, the **Company Engagement** pages (**People**, **Code Contributions**, **Events**, **Training & Certification**, **Meetings**, **Groups** and **Crowdfunding**, which has an **Initiatives** tab, only for an Admin granted directly on that company, and a **Donations** tab), **ROI Metrics**, **EasyCLA** and **Company Profile**. A CLA Manager, or an initial CLA Manager designee, with no other role on that company sees only **EasyCLA**. See [What can I do in the Company lens?](../#what-can-i-do-in-the-company-lens). To see several of your companies in one company family together, see [Can I see all my companies in one company family at once?](#can-i-see-all-my-companies-in-one-company-family-at-once).
 
 ## How do I switch to a different company?
 
 You switch companies from the company switcher at the top of the sidebar in the Company lens. Select it, then select another company from the list. You stay on the same page, now showing the company you picked, unless your only role on that company is CLA (Contributor License Agreement) Manager or initial CLA Manager designee (the person nominated to sign the company's corporate CLA and become its first CLA Manager), in which case you land on its **EasyCLA** page. The browser's Back button usually returns you to the previous one. If you can open only one company, the switcher has no list to open. See [How do I switch to a different company?](../choose-a-company/#how-do-i-switch-to-a-different-company).
 
+## Can I see all my companies in one company family at once?
+
+You can see the companies in one company family together when you have an admin or viewer role, including an inherited one, on two or more of them. A company family is a parent company and the companies under it, such as its subsidiaries. The company switcher then lists a roll-up for that family first, as **All**, the family's name and **Companies** (for example, **All Acme Companies**). Select it to see those companies together; it opens on the **Memberships** page. Companies where your only role is CLA Manager or initial CLA Manager designee are not part of a roll-up, and **Meetings**, **Groups**, **ROI Metrics**, **EasyCLA**, **Company Profile** and **Crowdfunding** still cover one company at a time. See [What is a company family roll-up?](../choose-a-company/#what-is-a-company-family-roll-up).
+
 ## What does the Company Overview dashboard show?
 
 The Company Overview, the **Dashboard** of the Company lens, summarizes how the selected company takes part in Linux Foundation foundations and projects. Its **Involvement** cards count the company's active contributors, maintainer roles, event attendees (registered or attended, counted by **Employee match**: a company email address on record or an LF account on the company roster) and speakers, and its people's training: people with training activity, certified people and courses taken. Selecting one of the three **Education** cards opens **Training & Certification**. Its **Foundations and Projects** section totals the foundations it is a member of, its projects, governance roles and this week's meetings, then lists each foundation with the company's role, voting status and meeting participation. Selecting a foundation row, other than **Outside LF**, opens **Memberships**, and selecting an LF project opens that project's page. Return on investment (ROI) figures are on a separate **ROI Metrics** page — see the [ROI documentation](../../roi/). See [What is the Company Overview?](../company-overview/#what-is-the-company-overview).
+
+## What does the Company Overview show for a company family?
+
+When you pick a company family in the company selector, listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**), the Company Overview's Involvement cards count every company in that family that you have access to, and a person at more than one company counts once. **Maintainer roles** counts each role once, and **across N LF foundations** counts each foundation once. A **Company** filter narrows the cards to one company. Foundations and Projects is not combined: each company has its own section with its own table. See [What does the Company Overview show for a company family?](../company-overview/#what-does-the-company-overview-show-for-a-company-family).
 
 ## Where do I see my company's involvement in one foundation?
 
@@ -55,6 +63,10 @@ You see a company's involvement in one foundation on the Foundation overview, in
 ## What does the Memberships page show?
 
 The Memberships page lists the selected company's foundation memberships. **Active** lists current memberships, **Expired** lists memberships that have ended, and **Discover** lists foundations where the company's people contribute but it has no active membership. Select a foundation name on **Active** to open that membership's key contacts, board and committee seats, and membership agreements. A CLA Manager or initial CLA Manager designee with no other role on the company sees **EasyCLA** instead of **Memberships**. See [What is the Memberships page?](../memberships/#what-is-the-memberships-page).
+
+## What does the Memberships page show for a company family?
+
+When you pick a company family in the company selector, listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**), the Memberships page lists the foundation memberships of every company in that family that you have access to, with one row per company and foundation. A **Company** column names each row's company as plain text, and selecting the foundation name opens that company's own membership detail page. The cards count the rows the table shows, so two companies in one foundation count as two. A **Company** menu narrows each tab to one company, and there is no **Discover** tab. See [What does the Memberships page show for a company family?](../memberships/#what-does-the-memberships-page-show-for-a-company-family).
 
 ## What does the Projects page show?
 

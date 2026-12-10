@@ -4,8 +4,8 @@
 /**
  * Create Quick-Link E2E — smoke set.
  *
- * Exercises the rail "Create" button → type popover → target-picker dialog (LFXV2-2838 rebuild).
- * The rail button and its menu are unconditional — `CreatePermissionService` no longer gates
+ * Exercises the rail "Create" button → Create dialog: its type step, then its target picker (LFXV2-2838 rebuild, #6579).
+ * The rail button and the dialog's types are unconditional — `CreatePermissionService` no longer gates
  * either on any eligibility probe, since a probe that could say "no" would hide the button (or
  * empty the menu behind it) for exactly the inherited-writer/committee-only users this rebuild
  * exists to serve. The create-target picker's own fail-closed empty state is the real signal for
@@ -14,8 +14,10 @@
  *
  * Coverage map:
  * - S1: rail "Create" button renders (unconditional; a basic smoke check that the button exists at all)
- * - S2: clicking it opens a popover listing the six artifact types, in grouped order, with descriptions
- * - S3: picking a type opens the dialog (header + target picker) with Continue disabled,
+ * - S2: clicking it opens the dialog on its type step: Meeting, Vote and Survey featured, then Group,
+ *       Newsletter and Mailing List below an "OR" divider; no footer yet
+ * - S2b: the step-2 type field changes the type in place, and the action names it ("Create newsletter")
+ * - S3: picking a type moves to the target picker with Continue disabled,
  *       and picking a direct-grant tree row enables Continue
  * - S4: the picker's default view is the direct-grant tree (search input + at least one
  *       selectable row) — replaces the old project-selector's search + All/Foundations/Projects
@@ -42,11 +44,8 @@
  *       account — but when it is, this exercises the path directly rather than only asserting
  *       picker shape.
  * - M1: (separate describe block, `mobile-chrome` project only — see `skipOnDesktopViewport`)
- *       LFXV2-3248: the mobile drawer's own Create trigger (`create-rail-button-mobile`) opens a
- *       distinctly-testid'd popover (`create-menu-mobile`) anchored near the tapped button, not
- *       pinned at the desktop rail's fixed coordinates — regression guard for the `lg`-scoped
- *       rail-anchoring CSS of the former lens-switcher rail (the navbar anchors both menus to
- *       their own trigger).
+ *       LFXV2-3248: the mobile drawer's own Create trigger (`create-rail-button-mobile`) opens the
+ *       Create dialog, whose featured types stack in one column on a phone.
  *
  * What this suite does NOT attempt: a deterministic "committee target selectable for meeting but
  * not newsletter" scenario. That requires a fixture user with a specific, known grant shape
@@ -97,7 +96,8 @@ async function skipWhenNoCreatePermission(page: Page): Promise<void> {
   await openDialogForType(page, 'meeting');
 
   const firstNode = pickerResults(page).locator('[data-testid^="create-target-node-"]').first();
-  const emptyState = page.getByTestId('create-target-empty-state');
+  // The tree's own empty state, or the dialog's no-access state when the user can create a meeting nowhere.
+  const emptyState = page.getByTestId('create-target-empty-state').or(page.getByTestId('create-target-no-access'));
   await expect(firstNode.or(emptyState)).toBeVisible({ timeout: 10_000 });
 
   const isEmpty = await emptyState.isVisible().catch(() => false);
@@ -108,17 +108,21 @@ async function skipWhenNoCreatePermission(page: Page): Promise<void> {
   }
 }
 
-async function openCreateMenu(page: Page): Promise<void> {
+async function openCreateDialog(page: Page): Promise<void> {
   const trigger = page.getByTestId('create-rail-button');
   await expect(trigger).toBeVisible({ timeout: RAIL_TIMEOUT });
   await trigger.click();
-  await expect(page.getByTestId('create-menu')).toBeVisible({ timeout: 5_000 });
+  await expect(page.getByTestId('create-artifact-dialog')).toBeVisible({ timeout: 5_000 });
 }
 
 async function openDialogForType(page: Page, type: 'meeting' | 'newsletter' | 'vote' | 'survey' | 'group' | 'mailing-list'): Promise<void> {
-  await openCreateMenu(page);
-  await page.getByTestId(`create-menu-option-${type}`).click();
-  await expect(page.getByTestId('create-artifact-dialog')).toBeVisible({ timeout: 5_000 });
+  await openCreateDialog(page);
+  await page.getByTestId(`create-artifact-type-${type}`).click();
+  await expect(page.getByTestId('create-artifact-type-field')).toBeVisible({ timeout: 5_000 });
+}
+
+function searchInput(page: Page): Locator {
+  return page.getByTestId('create-target-search-input').locator('input');
 }
 
 function continueButton(page: Page): Locator {
@@ -129,7 +133,7 @@ function pickerResults(page: Page): Locator {
   return page.getByTestId('create-target-results');
 }
 
-test.describe('Create Quick-Link — rail popover + dialog smoke set', () => {
+test.describe('Create Quick-Link — rail button + Create dialog smoke set', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto(APP_HOME, { waitUntil: 'domcontentloaded' });
     skipWhenAuthMissing(page);
@@ -141,29 +145,38 @@ test.describe('Create Quick-Link — rail popover + dialog smoke set', () => {
     await expect(page.getByTestId('create-rail-button')).toBeVisible({ timeout: RAIL_TIMEOUT });
   });
 
-  // S2 — the button opens a popover listing all six types, in the grouped sequence
-  test('S2: clicking the button opens a popover with the six artifact types in grouped order', async ({ page }) => {
-    await openCreateMenu(page);
+  // S2 — the button opens the dialog on its type step: three featured types, then the others
+  test('S2: clicking the button opens the dialog on its type step', async ({ page }) => {
+    await openCreateDialog(page);
 
-    // Grouped sequence: Engage (meeting, newsletter) | Decide (vote, survey) | Organize (group, mailing-list).
-    const expectedOrder = ['meeting', 'newsletter', 'vote', 'survey', 'group', 'mailing-list'];
+    await expect(page.getByTestId('create-artifact-dialog')).toContainText('What will you create today?');
+    const typesIn = (testId: string) =>
+      page
+        .getByTestId(testId)
+        .locator('[data-testid^="create-artifact-type-"]')
+        .evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid')?.replace('create-artifact-type-', '')));
+    expect(await typesIn('create-artifact-featured')).toEqual(['meeting', 'vote', 'survey']);
+    expect(await typesIn('create-artifact-others')).toEqual(['group', 'newsletter', 'mailing-list']);
+    await expect(page.getByTestId('create-artifact-type-meeting')).toContainText('Schedule a one-time or recurring call.');
 
-    for (const type of expectedOrder) {
-      await expect(page.getByTestId(`create-menu-option-${type}`)).toBeVisible();
-    }
+    // Picking the type is the step's action, so it has no footer.
+    await expect(page.getByTestId('create-artifact-continue-button')).toHaveCount(0);
+  });
 
-    // Assert render order matches the constant order, not just presence.
-    const renderedOrder = await page
-      .getByTestId('create-menu')
-      .locator('[data-testid^="create-menu-option-"]')
-      .evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid')?.replace('create-menu-option-', '')));
-    expect(renderedOrder).toEqual(expectedOrder);
+  // S2b — the step-2 type field changes the type without going back to step 1
+  test('S2b: the type field changes the type in place and the action follows it', async ({ page }) => {
+    await openDialogForType(page, 'meeting');
+    await expect(continueButton(page)).toHaveText('Create meeting');
 
-    await expect(page.getByTestId('create-menu-option-meeting')).toContainText('Schedule a recurring or one-time meeting');
+    await page.getByTestId('create-artifact-type-field').getByRole('combobox').click();
+    await page.getByTestId('create-artifact-type-option-newsletter').click();
+
+    await expect(continueButton(page)).toHaveText('Create newsletter');
+    await expect(page.getByTestId('create-target-picker').or(page.getByTestId('create-target-no-access'))).toBeVisible();
   });
 
   // S3 — picking a direct-grant tree row enables Continue
-  test('S3: picking "Meeting" opens the dialog and picking a tree row enables Continue', async ({ page }) => {
+  test('S3: picking "Meeting" opens the target picker and picking a tree row enables Continue', async ({ page }) => {
     await openDialogForType(page, 'meeting');
 
     const firstNode = pickerResults(page).locator('[data-testid^="create-target-node-"]').first();
@@ -177,7 +190,7 @@ test.describe('Create Quick-Link — rail popover + dialog smoke set', () => {
   test('S4: the picker opens on the direct-grant tree with a search input and selectable rows', async ({ page }) => {
     await openDialogForType(page, 'meeting');
 
-    await expect(page.getByTestId('create-target-search-input')).toBeVisible();
+    await expect(searchInput(page)).toBeVisible();
     await expect(pickerResults(page).locator('[data-testid^="create-target-node-"]').first()).toBeVisible({ timeout: 10_000 });
   });
 
@@ -240,7 +253,7 @@ test.describe('Create Quick-Link — rail popover + dialog smoke set', () => {
   test('S7: an unmatched search term shows the fail-closed empty state', async ({ page }) => {
     await openDialogForType(page, 'meeting');
 
-    await page.getByTestId('create-target-search-input').fill('zzzznonexistentqueryzzzz');
+    await searchInput(page).fill('zzzznonexistentqueryzzzz');
     await expect(page.getByTestId('create-target-empty-state')).toBeVisible({ timeout: 10_000 });
     // No row could have been picked, so Continue never becomes enabled from this state.
     await expect(continueButton(page)).toBeDisabled();
@@ -250,11 +263,11 @@ test.describe('Create Quick-Link — rail popover + dialog smoke set', () => {
   test('S8: typing a search term switches the picker from tree to search results', async ({ page }) => {
     await openDialogForType(page, 'meeting');
 
-    const searchInput = page.getByTestId('create-target-search-input');
-    await searchInput.fill('a');
+    const input = searchInput(page);
+    await input.fill('a');
     // Single char: still the tree, not search — a tree node row is still identifiable.
     await expect(pickerResults(page).locator('[data-testid^="create-target-node-"]').first()).toBeVisible();
-    await searchInput.fill('an');
+    await input.fill('an');
     // ≥2 chars: search mode. Either a result row or the empty state renders, never both absent.
     await expect(pickerResults(page).locator('[data-testid^="create-target-search-result-"], [data-testid="create-target-empty-state"]').first()).toBeVisible({
       timeout: 10_000,
@@ -284,7 +297,7 @@ test.describe('Create Quick-Link — search-fallback for an inherited-writer (LF
       test.skip(true, 'Test user has a direct-grant tree row — this test only covers the empty-tree/search-only path.');
     }
 
-    await page.getByTestId('create-target-search-input').fill('on');
+    await searchInput(page).fill('on');
     const searchResult = pickerResults(page).locator('[data-testid^="create-target-search-result-"]').first();
     const searchEmptyState = page.getByTestId('create-target-empty-state');
     await expect(searchResult.or(searchEmptyState)).toBeVisible({ timeout: 10_000 });
@@ -299,14 +312,9 @@ test.describe('Create Quick-Link — search-fallback for an inherited-writer (LF
 });
 
 // The mobile drawer's own Create trigger is a separate element from the desktop rail button
-// (data-testid="create-rail-button-mobile"), opening a distinctly-testid'd copy of the same
-// popover (data-testid="create-menu-mobile") — see LFXV2-3248. The regression this suite guards
-// (the former lens-switcher rail's anchoring CSS) is gated at the `lg` breakpoint (1024px,
-// matching tailwind.config.js), so the skip boundary matches that rather than `md` (768px) —
-// a touch device's viewport in [768, 1024) still renders the mobile drawer (the app's own responsive
-// split is keyed on `lg`, not `md`; a non-touch device keeps the navbar rail at every width), so gating
-// the skip at `md` would incorrectly treat that range as desktop and skip M1 even though the regression
-// this test guards still applies there.
+// (data-testid="create-rail-button-mobile") — see LFXV2-3248. The app's responsive split is keyed
+// on `lg` (1024px, matching tailwind.config.js): a touch device's viewport below it renders the
+// mobile drawer, so the skip boundary matches that rather than `md` (768px).
 function skipOnDesktopViewport(page: Page): void {
   const viewport = page.viewportSize();
   if (viewport && viewport.width >= 1024) {
@@ -321,51 +329,18 @@ test.describe('Create Quick-Link — mobile trigger (LFXV2-3248)', () => {
     skipOnDesktopViewport(page);
   });
 
-  // M1 — the mobile drawer's own Create button renders and opens its own popover instance
-  test('M1: the mobile "Create" button opens the artifact-type popover from the drawer', async ({ page }) => {
+  // M1 — the mobile drawer's own Create button opens the Create dialog, with the featured types stacked
+  test('M1: the mobile "Create" button opens the Create dialog from the drawer', async ({ page }) => {
     await page.getByTestId('mobile-menu-button').click();
 
     const trigger = page.getByTestId('create-rail-button-mobile');
     await expect(trigger).toBeVisible({ timeout: RAIL_TIMEOUT });
     await trigger.click();
 
-    const menu = page.getByTestId('create-menu-mobile');
-    await expect(menu).toBeVisible({ timeout: 5_000 });
-    await expect(page.getByTestId('create-menu-mobile-option-meeting')).toBeVisible();
-
-    // Regression guard for the rail-anchoring CSS scoped to the `lg` breakpoint
-    // (lens-switcher.component.scss): assert the computed style directly rather than a pixel-
-    // distance heuristic. A bounding-box comparison against the trigger was tried first, but on
-    // the real Pixel 5 layout the mobile trigger's measured x (~115px, confirmed via a live
-    // authenticated session) sits close enough to the rail's fixed x=56 that any tolerance loose
-    // enough to avoid flaking on icon-group width (canImpersonate() adds/removes an icon,
-    // shifting the trailing `ml-auto` group) would also pass while the bug is present.
-    //
-    // Read `position` off the actual `.p-popover` panel, not `menu` — `menu` (create-menu-mobile)
-    // is the projected content div PrimeNG renders *inside* the popover, and `position` isn't an
-    // inherited CSS property, so reading it off that inner div would always resolve to the UA
-    // default `static` regardless of the outer panel's state, making the assertion a no-op. The
-    // rail-anchoring rule (and PrimeNG's own base stylesheet) target the outer panel element,
-    // identified here by its unique `lfx-create-popover` class.
-    //
-    // Deliberate exception to data-testid-first selection: `<p-popover>` doesn't currently wire a
-    // data-testid onto its panel root — it could via PrimeNG's `pt.root` passthrough (as
-    // button.component.ts does for `aria-pressed`), but adding that is a production-template
-    // change out of scope for this test-only commit. The class this test already relies on to
-    // scope the SCSS override is the stable hook available today.
-    //
-    // `.filter({ visible: true })`: `lfx-navbar` mounts twice at once (desktop rail +
-    // mobile drawer instances in main-layout.component.html), each with its own `.p-popover
-    // .lfx-create-popover` panel. This only resolves to one element today because PrimeNG lazily
-    // creates the panel DOM on first `show()`/`toggle()` — the never-toggled desktop instance's
-    // panel isn't in the DOM during this test. The visibility filter hardens that assumption so a
-    // future PrimeNG version with eager panel creation fails on the real regression instead of a
-    // Playwright strict-mode "resolved to 2 elements" error.
-    const panel = page.locator('.p-popover.lfx-create-popover').filter({ visible: true });
-    const menuPosition = await panel.evaluate((el) => getComputedStyle(el).position);
-    // PrimeNG's own anchor-relative default sets `position: absolute`; the regressed (rail-pinned)
-    // state is `position: fixed`. Assert the specific expected value, not just an exclusion, so an
-    // unrelated regression to some other value (e.g. `static`) doesn't slip through either.
-    expect(menuPosition).toBe('absolute');
+    await expect(page.getByTestId('create-artifact-dialog')).toBeVisible({ timeout: 5_000 });
+    // At a phone's width the featured cards stack in one column: Vote sits under Meeting, not beside it.
+    const meeting = await page.getByTestId('create-artifact-type-meeting').boundingBox();
+    const vote = await page.getByTestId('create-artifact-type-vote').boundingBox();
+    expect(meeting && vote && Math.round(vote.x) === Math.round(meeting.x) && vote.y > meeting.y).toBe(true);
   });
 });

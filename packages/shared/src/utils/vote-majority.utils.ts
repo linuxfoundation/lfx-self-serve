@@ -27,3 +27,28 @@ export function resolveMajorityRuleValue(choice: VoteMajorityRuleChoice | undefi
   if (choice === 'custom') return parseMajorityPercent(custom);
   return typeof choice === 'number' ? choice : null;
 }
+
+/**
+ * Fewest voters who must take part for a Majority quorum to be met (#6488)
+ * @description The smallest turnout that passes the raw quorum check `cast * 100 >= required * recipients` in
+ * `computeMajorityQuorumStatus` (`majority-results.utils.ts`), so the create form and the results agree.
+ * @param quorumPercent - Quorum as a whole percentage
+ * @param eligibleVoters - How many people the vote would go to
+ * @returns `Math.ceil(quorumPercent * eligibleVoters / 100)`
+ */
+export function majorityQuorumVotersRequired(quorumPercent: number, eligibleVoters: number): number {
+  return Math.ceil((quorumPercent * eligibleVoters) / 100);
+}
+
+/**
+ * Create-form hint that puts a Majority quorum in people (#6488), e.g. "50% = 10 of 20 eligible voters must take part"
+ * @param quorumPercent - The resolved quorum, or `null` when none is set or a Custom value is invalid
+ * @param eligibleVoters - The group's eligible voter count, or `null` while it is unknown
+ * @returns The hint, or `null` when either value is unknown or no one is eligible
+ */
+export function formatMajorityQuorumVotersHint(quorumPercent: number | null, eligibleVoters: number | null): string | null {
+  if (quorumPercent === null || eligibleVoters === null || eligibleVoters < 1) return null;
+  const needed = majorityQuorumVotersRequired(quorumPercent, eligibleVoters);
+  const noun = eligibleVoters === 1 ? 'voter' : 'voters';
+  return `${quorumPercent}% = ${needed} of ${eligibleVoters} eligible ${noun} must take part`;
+}

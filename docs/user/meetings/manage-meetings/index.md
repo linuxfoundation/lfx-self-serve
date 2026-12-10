@@ -4,7 +4,7 @@ description: How to edit, cancel, and delete project meetings in LFX Self Serve.
 audience: [all]
 product_area: Meetings
 tags: [meetings, manage, edit, cancel, delete, recurring, occurrence]
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 intercom_collection: Meetings
 ---
 
@@ -14,7 +14,7 @@ This article applies to users with **maintainer**, **board-member**, or **execut
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
 2. Select **Meetings** from the left navigation, in your **Project** or **Foundation** lens. Your personal **Meetings** view also shows meetings across your projects, and the edit and delete buttons still appear there for meetings you organize.
-3. On the **Upcoming** tab, find the meeting. Each meeting you organize shows **Edit** and **Delete** icon buttons on its card. You can also open a meeting's page and manage it from there.
+3. On the **Upcoming** tab, find the meeting. Each meeting you organize shows **Edit** and **Delete** icon buttons on its card, and an upcoming one also shows **Message guests** (an envelope icon, see [Manage Participants](../manage-participants/#message-your-guests)). You can also open a meeting's page and manage it from there.
 
 ## Edit a meeting
 

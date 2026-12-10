@@ -241,6 +241,19 @@ describe('LastMeetingCardComponent', () => {
       expect(query(fixture, 'meetings-home-last-card-recording')).toBeNull();
     });
 
+    it('combines a tombstoned recording and summary into one note, even without the feed flags', async () => {
+      const fixture = await render({
+        row: rowOf(buildMeeting()),
+        summary: buildSummary({ deleted_at: '2026-12-07T12:00:00Z' }),
+        recordingUrl: null,
+        recordingTombstoned: true,
+      });
+
+      expect(query(fixture, 'meetings-home-last-card-recording')).toBeNull();
+      expect(query(fixture, 'meetings-home-last-card-summary')).toBeNull();
+      expect(text(fixture, 'meetings-home-last-card-artifacts-deleted')).toBe('Recording and AI summary deleted');
+    });
+
     it('puts Recording before AI Summary', async () => {
       const fixture = await render({ row: rowOf(buildMeeting()), summary: buildSummary(), recordingUrl: 'https://zoom.example/rec' });
 
@@ -255,14 +268,18 @@ describe('LastMeetingCardComponent', () => {
       const fixture = await render({ row: rowOf(buildMeeting()), summary, recordingUrl: 'https://zoom.example/rec' });
 
       clickButton(fixture, 'ui-split-button-main');
-      clickButton(fixture, 'ui-split-button-secondary');
+      clickButton(fixture, 'ui-split-button-chevron');
+      fixture.detectChanges();
+      (document.querySelector('[data-testid="meetings-home-last-card-recording-copy"]') as HTMLElement).click();
       clickButton(fixture, 'meetings-home-last-card-summary');
 
       expect(openDetails).not.toHaveBeenCalled();
-      expect(query(fixture, 'ui-split-button-secondary')?.getAttribute('aria-label')).toBe('Copy recording link');
+      expect(query(fixture, 'ui-split-button-chevron')?.getAttribute('aria-label')).toBe('More recording actions');
       expect(dialogs.openRecording).toHaveBeenCalledWith('https://zoom.example/rec');
       expect(dialogs.copyRecordingLink).toHaveBeenCalledWith('https://zoom.example/rec');
-      expect(dialogs.openSummary).toHaveBeenCalledWith(expect.objectContaining({ key: 'm-1-occ', title: 'Steering sync' }), summary, expect.any(Function));
+      expect(dialogs.openSummary).toHaveBeenCalledWith(expect.objectContaining({ key: 'm-1-occ', title: 'Steering sync' }), summary, expect.any(Function), {
+        onDeleted: expect.any(Function),
+      });
     });
 
     it('passes a summary saved in the dialog back out', async () => {

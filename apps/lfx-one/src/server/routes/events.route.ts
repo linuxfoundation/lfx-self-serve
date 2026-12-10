@@ -5,9 +5,11 @@ import { Router } from 'express';
 
 import { EventsController } from '../controllers/events.controller';
 import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
+import { WalletPassController } from '../controllers/wallet-pass.controller';
 
 const router = Router();
 const eventsController = new EventsController();
+const walletPassController = new WalletPassController();
 
 router.get('/', (req, res, next) => eventsController.getMyEvents(req, res, next));
 router.get('/all', (req, res, next) => eventsController.getEvents(req, res, next));
@@ -24,4 +26,8 @@ router.post('/travel-fund-applications', blockDuringImpersonation, (req, res, ne
 router.get('/search-organizations', (req, res, next) => eventsController.searchOrganizations(req, res, next));
 router.get('/certificate', (req, res, next) => eventsController.getCertificate(req, res, next));
 router.get('/visa-letter', (req, res, next) => eventsController.getVisaLetter(req, res, next));
+router.get('/:slug/my-pass', (req, res, next) => walletPassController.getMyPass(req, res, next));
+router.get('/:slug/my-pass/apple', (req, res, next) => walletPassController.getApplePass(req, res, next));
+router.get('/:slug/my-pass/google', (req, res, next) => walletPassController.getGooglePass(req, res, next));
+
 export default router;

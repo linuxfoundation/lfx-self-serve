@@ -16,6 +16,19 @@ export interface OrgOverviewRollUpFields {
   rollUp?: OrgLensRollUpCoverage;
 }
 
+/** The companies, and the coverage, one family read served for a roll-up on the Company Overview. */
+export interface OrgOverviewRollUpAnswer {
+  rollUpKey: string;
+  organizations: readonly OrgLensRowOrganization[];
+  coverage: OrgLensRollUpCoverage | null;
+}
+
+/** What one company's foundations and projects section showed, for ordering the sections on a roll-up Overview. A failed read counts as no data. */
+export interface OrgOverviewSectionCounts {
+  foundations: number;
+  projects: number;
+}
+
 /** Foundation entry in the org foundation coverage response. */
 export interface OrgFoundationCoverageFoundation {
   foundationId: string;
@@ -24,7 +37,7 @@ export interface OrgFoundationCoverageFoundation {
 }
 
 /** GET /api/analytics/org-foundation-coverage — how many LF foundations this organization is involved in. */
-export interface OrgFoundationCoverageResponse {
+export interface OrgFoundationCoverageResponse extends OrgOverviewRollUpFields {
   accountId: string;
   /** `null` when the count could not be read (a CDP company's table missing or failing); never a 0 that was not measured. */
   foundationCount: number | null;

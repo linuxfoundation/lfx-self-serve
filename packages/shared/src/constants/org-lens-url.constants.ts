@@ -90,6 +90,7 @@ export const ORG_LENS_ROLL_UP_HOME_PAGE = 'memberships';
  * Membership test as `ORG_LENS_PAGE_SEGMENTS`: `=== true`.
  */
 export const ORG_LENS_ROLL_UP_PAGES: Readonly<Record<string, true>> = {
+  overview: true,
   memberships: true,
   events: true,
   training: true,
@@ -113,6 +114,10 @@ export const ROLLUP_ACCOUNT_NAME = 'All Companies Roll-Up';
 
 /** Fewest organizations in one family a roll-up is worth offering over: with one, it is the organization. */
 export const ROLLUP_MIN_ORGANIZATIONS = 2;
+
+export const ORG_ROLLUP_SELECTED_EVENT = 'org_rollup_selected';
+
+export const ORG_ROLLUP_ACCESS_CHECK_CONCURRENCY = 4;
 
 /**
  * Query parameters an organization switch nulls (a `queryParamsHandling: 'merge'` navigation) on every Org Lens

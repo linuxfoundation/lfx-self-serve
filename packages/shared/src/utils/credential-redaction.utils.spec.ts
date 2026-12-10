@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { CREDENTIAL_REDACTION_MAX_URL_DEPTH, MEETING_PASSWORD_QUERY_PARAMS } from '../constants/credential-redaction.constants';
-import { redactInviteToken, redactLoggedUrl, redactMeetingPassword, redactMeetingPasswordInText } from './credential-redaction.utils';
+import { redactInviteToken, redactLoggedUrl, redactMeetingPassword, redactMeetingPasswordInText, redactWalletPassToken } from './credential-redaction.utils';
 
 /** `inner` carried as a percent-encoded `returnTo` `levels` times, as nested redirects carry a URL. */
 function nested(inner: string, levels: number): string {
@@ -264,6 +264,32 @@ describe('nested URL depth', () => {
 
     expect(redacted).not.toContain('SECRET');
     expect(redacted.length).toBeLessThanOrEqual(MAX_REDACTION_GROWTH * url.length);
+  });
+});
+
+describe('redactWalletPassToken', () => {
+  it('redacts the token on the Apple and Google pass routes only', () => {
+    expect(redactWalletPassToken('/api/events/test-summit/my-pass/apple?token=SECRET', 'http://localhost')).toBe(
+      '/api/events/test-summit/my-pass/apple?token=redacted'
+    );
+    expect(redactWalletPassToken('/api/events/test-summit/my-pass/google?token=SECRET', 'http://localhost')).toBe(
+      '/api/events/test-summit/my-pass/google?token=redacted'
+    );
+    expect(redactWalletPassToken('/api/events/test-summit/my-pass/google/?x=1&token=SECRET', 'http://localhost')).not.toContain('SECRET');
+    expect(redactWalletPassToken('/api/events/test-summit/my-pass/other?token=keep', 'http://localhost')).toBe(
+      '/api/events/test-summit/my-pass/other?token=keep'
+    );
+    expect(redactWalletPassToken('/api/events/test-summit/my-pass?token=keep', 'http://localhost')).toBe('/api/events/test-summit/my-pass?token=keep');
+    expect(redactWalletPassToken('/api/events/test-summit/my-pass/apple', 'http://localhost')).toBe('/api/events/test-summit/my-pass/apple');
+  });
+
+  it('is applied by redactLoggedUrl', () => {
+    expect(redactLoggedUrl('/api/events/test-summit/my-pass/apple?token=SECRET', 'http://localhost')).toBe(
+      '/api/events/test-summit/my-pass/apple?token=redacted'
+    );
+    expect(redactLoggedUrl('/api/events/test-summit/my-pass/google?token=SECRET', 'http://localhost')).toBe(
+      '/api/events/test-summit/my-pass/google?token=redacted'
+    );
   });
 });
 

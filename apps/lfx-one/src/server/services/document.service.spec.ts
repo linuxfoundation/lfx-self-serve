@@ -118,49 +118,55 @@ describe('DocumentService.getMyDocuments — committee-scoped request from a non
 
 describe('DocumentService.getCommitteeDocumentCount', () => {
   const req = { bearerToken: 'user-token' } as unknown as Request;
+  const ARTIFACT_TYPES = ['v1_past_meeting_recording', 'v1_past_meeting_transcript', 'v1_past_meeting_summary'];
+  type Params = Record<string, unknown>;
+  // Count sources answer with `count`; the past meeting artifact types are listed, two live documents each unless overridden.
+  const respond = (count: (params: Params) => { count: number; has_more: boolean }, rows: (params: Params) => Params[] = () => [{ id: 'a' }, { id: 'b' }]) =>
+    proxyRequestMock.mockImplementation(async (_req: Request, _service: string, path: string, _method: string, params: Params) =>
+      path === '/query/resources/count' ? count(params) : { resources: rows(params).map((data) => ({ type: params['type'], id: data['id'], data })) }
+    );
 
   beforeEach(() => {
     vi.clearAllMocks();
+    fetchAllQueryResourcesMock.mockImplementation(async (_req: Request, fetchPage: () => Promise<{ resources: { data: unknown }[] }>) =>
+      (await fetchPage()).resources.map((resource) => resource.data)
+    );
   });
 
-  it('sums the count of every document source for the committee', async () => {
-    proxyRequestMock.mockResolvedValue({ count: 2, has_more: false });
+  it('sums every document source for the committee, listing the past meeting artifact types', async () => {
+    respond(() => ({ count: 2, has_more: false }));
 
     const total = await new DocumentService().getCommitteeDocumentCount(req, COMMITTEE_UID);
 
-    const calls = proxyRequestMock.mock.calls.map((call) => ({ path: call[2], params: call[4] as Record<string, unknown> }));
-    expect(calls.every((call) => call.path === '/query/resources/count')).toBe(true);
-    expect(calls.map((call) => call.params['type'])).toEqual([
+    const calls = proxyRequestMock.mock.calls.map((call) => ({ path: call[2], params: call[4] as Params }));
+    expect(calls.filter((call) => call.path === '/query/resources/count').map((call) => call.params['type'])).toEqual([
       'committee_link',
       'committee_document',
       'groupsio_artifact',
       'v1_meeting_attachment',
       'v1_past_meeting_attachment',
-      'v1_past_meeting_recording',
-      'v1_past_meeting_transcript',
-      'v1_past_meeting_summary',
-      'groupsio_artifact',
+      'groupsio_artifact', // the soft-deleted count, last
     ]);
+    const listed = calls.filter((call) => call.path === '/query/resources');
+    expect(listed.map((call) => call.params['type'])).toEqual(ARTIFACT_TYPES);
     expect(calls[0].params['tags']).toBe(`committee_uid:${COMMITTEE_UID}`);
-    expect(calls[7].params['parent']).toBe(`committee:${COMMITTEE_UID}`);
-    // Soft-deleted mailing list documents stay indexed, so the total is the eight sources less the deleted count.
-    expect(calls[8].params['tags_all']).toEqual([`committee_uid:${COMMITTEE_UID}`, 'deleted:true']);
+    expect(listed.every((call) => call.params['parent'] === `committee:${COMMITTEE_UID}`)).toBe(true);
+    // Soft-deleted mailing list documents stay indexed, so the total is every live source less the deleted count.
+    expect(calls.find((call) => call.params['tags_all'])?.params['tags_all']).toEqual([`committee_uid:${COMMITTEE_UID}`, 'deleted:true']);
     expect(total).toBe(14);
   });
 
   it('takes soft-deleted mailing list documents off the total', async () => {
-    proxyRequestMock.mockImplementation(async (_req: Request, _service: string, _path: string, _method: string, params: Record<string, unknown>) => ({
-      count: params['tags_all'] ? 3 : 5,
-      has_more: false,
-    }));
+    respond((params) => ({ count: params['tags_all'] ? 3 : 5, has_more: false }));
 
     const total = await new DocumentService().getCommitteeDocumentCount(req, COMMITTEE_UID);
 
-    expect(total).toBe(8 * 5 - 3);
+    // Five counted sources at 5, three listed past meeting artifact types with two live documents each, less 3 deleted.
+    expect(total).toBe(5 * 5 + 3 * 2 - 3);
   });
 
   it('counts no deleted documents when the deleted filter is unsatisfiable (no soft-deleted artifact exists yet)', async () => {
-    proxyRequestMock.mockImplementation(async (_req: Request, _service: string, _path: string, _method: string, params: Record<string, unknown>) => {
+    respond((params) => {
       if (params['tags_all']) throw unsatisfiable('tag "deleted:true" is not carried by any indexed groupsio_artifact document');
       return { count: 2, has_more: false };
     });
@@ -168,32 +174,63 @@ describe('DocumentService.getCommitteeDocumentCount', () => {
     expect(await new DocumentService().getCommitteeDocumentCount(req, COMMITTEE_UID)).toBe(16);
   });
 
+  it('leaves out recordings, transcripts and summaries the organizer deleted', async () => {
+    respond(
+      () => ({ count: 0, has_more: false }),
+      (params) => [{ id: `${params['type']}-live` }, { id: `${params['type']}-deleted`, deleted_at: '2026-12-09T12:00:00Z' }]
+    );
+
+    await expect(new DocumentService().getCommitteeDocumentCount(req, COMMITTEE_UID)).resolves.toBe(3);
+  });
+
+  it('lists past meeting artifacts at the largest page size', async () => {
+    respond(() => ({ count: 0, has_more: false }));
+
+    await new DocumentService().getCommitteeDocumentCount(req, COMMITTEE_UID);
+
+    const listed = proxyRequestMock.mock.calls.filter((call) => call[2] === '/query/resources').map((call) => call[4] as Params);
+    expect(listed.every((params) => params['page_size'] === 1000)).toBe(true);
+  });
+
+  it('falls back to the plain count when listing an artifact type hits the pagination cap', async () => {
+    respond(() => ({ count: 2, has_more: false }));
+    fetchAllQueryResourcesMock.mockRejectedValue(new MicroserviceError('Query service pagination stopped: max_pages', 502, 'QUERY_SERVICE_PAGINATION_LIMIT'));
+
+    // Eight counted sources at 2, less the 2 soft-deleted mailing list documents.
+    await expect(new DocumentService().getCommitteeDocumentCount(req, COMMITTEE_UID)).resolves.toBe(14);
+    const counted = proxyRequestMock.mock.calls.filter((call) => call[2] === '/query/resources/count').map((call) => (call[4] as Params)['type']);
+    expect(counted).toEqual(expect.arrayContaining(ARTIFACT_TYPES));
+  });
+
   it('throws when a source fails, so a partial total is never presented as exact', async () => {
-    proxyRequestMock.mockImplementation(async (_req: Request, _service: string, _path: string, _method: string, params: Record<string, unknown>) => {
-      if (params['type'] === 'v1_past_meeting_recording') throw new Error('upstream unavailable');
-      return { count: 1, has_more: false };
-    });
+    respond(
+      () => ({ count: 1, has_more: false }),
+      (params) => {
+        if (params['type'] === 'v1_past_meeting_recording') throw new Error('upstream unavailable');
+        return [];
+      }
+    );
 
     await expect(new DocumentService().getCommitteeDocumentCount(req, COMMITTEE_UID)).rejects.toThrow('upstream unavailable');
   });
 
   it('throws when a source reports an incomplete count', async () => {
-    proxyRequestMock.mockImplementation(async (_req: Request, _service: string, _path: string, _method: string, params: Record<string, unknown>) => ({
-      count: 1,
-      has_more: params['type'] === 'groupsio_artifact',
-    }));
+    respond((params) => ({ count: 1, has_more: params['type'] === 'groupsio_artifact' }));
 
     await expect(new DocumentService().getCommitteeDocumentCount(req, COMMITTEE_UID)).rejects.toThrow('incomplete');
   });
 
   it('returns a genuine zero when every source reports zero', async () => {
-    proxyRequestMock.mockResolvedValue({ count: 0, has_more: false });
+    respond(
+      () => ({ count: 0, has_more: false }),
+      () => []
+    );
 
     await expect(new DocumentService().getCommitteeDocumentCount(req, COMMITTEE_UID)).resolves.toBe(0);
   });
 
   it('counts a source rejected as an unsatisfiable filter as zero and sums the rest (#6184)', async () => {
-    proxyRequestMock.mockImplementation(async (_req: Request, _service: string, _path: string, _method: string, params: Record<string, unknown>) => {
+    respond((params) => {
       if (params['type'] === 'groupsio_artifact') throw unsatisfiable();
       return { count: 2, has_more: false };
     });
@@ -209,7 +246,7 @@ describe('DocumentService.getCommitteeDocumentCount', () => {
   });
 
   it('still throws on a 400 that is not an unsatisfiable filter', async () => {
-    proxyRequestMock.mockImplementation(async (_req: Request, _service: string, _path: string, _method: string, params: Record<string, unknown>) => {
+    respond((params) => {
       if (params['type'] === 'groupsio_artifact') throw unsatisfiable('at least one search parameter must be provided');
       return { count: 2, has_more: false };
     });
@@ -245,6 +282,17 @@ describe('DocumentService.getMyDocuments — meeting summaries', () => {
 
     expect(summary.source).toBe('summary');
     expect(summary.summaryContent).toBe('# Notes');
+  });
+
+  it('leaves out a summary the organizer deleted, which the index keeps as a tombstone', async () => {
+    summariesFetch([
+      { ...baseSummary, id: 'live', content: '# Notes', edited_content: '' },
+      { ...baseSummary, id: 'deleted', content: '', edited_content: '', deleted_at: '2026-12-09T12:00:00Z', deleted_by: { username: 'organizer' } },
+    ]);
+
+    const documents = await new DocumentService().getMyDocuments(req, { committee_uid: COMMITTEE_UID });
+
+    expect(documents.map((document) => document.id)).toEqual(['past_meeting_summary:live']);
   });
 
   it('prefers edited_content when the summary was edited', async () => {

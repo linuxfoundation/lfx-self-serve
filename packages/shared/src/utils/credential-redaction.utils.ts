@@ -197,6 +197,41 @@ function redactMeetingPasswordAt(url: string, base: string | undefined, depth: n
   }
 }
 
+const WALLET_PASS_DOWNLOAD_PATH_PATTERN = /^\/api\/events\/[^/]+\/my-pass\/(?:apple|google)\/?$/i;
+
+/**
+ * Returns `url` with the wallet pass download `token` query param replaced by a marker, or unchanged when the path is not a pass download (Apple or Google)
+ * or the param is absent. A nested URL (`returnTo` and the like) is followed up to {@link CREDENTIAL_REDACTION_MAX_URL_DEPTH} levels
+ * and a deeper one loses its query. The token is short-lived and bound to the signed-in user (#6561), but it never belongs in a log.
+ */
+export function redactWalletPassToken(url: string, base?: string): string {
+  return redactWalletPassTokenAt(url, base, 0);
+}
+
+function redactWalletPassTokenAt(url: string, base: string | undefined, depth: number): string {
+  try {
+    const parsed = new URL(url, base);
+    const isPassPath = WALLET_PASS_DOWNLOAD_PATH_PATTERN.test(parsed.pathname);
+    const redacted = redactQueryValues(parsed, (key, value) => {
+      if (isPassPath && key === INVITE_TOKEN_QUERY_PARAM) {
+        return CREDENTIAL_REDACTION_MARKER;
+      }
+      if (isNestedUrlWithQuery(value)) {
+        return changedOrNull(value, (nested) =>
+          depth < CREDENTIAL_REDACTION_MAX_URL_DEPTH ? redactWalletPassTokenAt(nested, parsed.origin, depth + 1) : withoutQuery(nested)
+        );
+      }
+      return null;
+    });
+    if (!redacted) {
+      return url;
+    }
+    return url.startsWith('/') ? `${parsed.pathname}${parsed.search}${parsed.hash}` : parsed.toString();
+  } catch {
+    return url.split('?')[0];
+  }
+}
+
 /**
  * Returns a request URL fit for a server log: the invite `token` and any meeting passcode replaced
  * by a marker. Meeting join links (and the legacy `?password=` API calls) carry the passcode in the
@@ -204,5 +239,5 @@ function redactMeetingPasswordAt(url: string, base: string | undefined, depth: n
  * {@link redactInviteToken} alone.
  */
 export function redactLoggedUrl(url: string, base: string): string {
-  return redactMeetingPassword(redactInviteToken(url, base), base);
+  return redactWalletPassToken(redactMeetingPassword(redactInviteToken(url, base), base), base);
 }

@@ -120,14 +120,14 @@ describe('VoteDetailFactsComponent', () => {
       expect(label('quorum')).toBe('Quorum');
       expect(value('quorum')).toBe('60%');
       expect(label('threshold')).toBe('Winning threshold');
-      expect(value('threshold')).toBe('50%');
+      expect(value('threshold')).toBe('50% or more');
     });
 
-    it('reads unset rules as no quorum and plurality', () => {
+    it('reads unset rules as no quorum and no threshold', () => {
       render(makeVote({ poll_type: PollType.MAJORITY }));
 
       expect(value('quorum')).toBe('No quorum');
-      expect(value('threshold')).toBe('None (plurality)');
+      expect(value('threshold')).toBe('No threshold (most votes wins)');
     });
 
     it.each([PollType.GENERIC, PollType.INSTANT_RUNOFF_VOTE])('shows no rule rows for %s', (pollType) => {

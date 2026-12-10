@@ -203,6 +203,37 @@ describe('redactRumEvent', () => {
     expect(event.resource.url).toBe(`${ORIGIN}/meetings/m-1?password=redacted`);
   });
 
+  it.each(['apple', 'google'])('redacts the wallet pass token from a %s pass resource URL, relative or absolute', (platform) => {
+    const path = `/api/events/test-summit/my-pass/${platform}?token=${SECRET}`;
+    const absolute = { type: 'resource', resource: { url: `${ORIGIN}${path}` } };
+    const relative = { type: 'resource', resource: { url: path } };
+
+    redactRumEvent(absolute, ORIGIN);
+    redactRumEvent(relative, ORIGIN);
+
+    expect(absolute.resource.url).toBe(`${ORIGIN}/api/events/test-summit/my-pass/${platform}?token=redacted`);
+    expect(relative.resource.url).toBe(`/api/events/test-summit/my-pass/${platform}?token=redacted`);
+  });
+
+  it('redacts the wallet pass token from the resource URL of an error event, and from a view URL', () => {
+    const event = {
+      type: 'error',
+      error: { resource: { url: `${ORIGIN}/api/events/test-summit/my-pass/google?token=${SECRET}` } },
+      view: { url: `${ORIGIN}/login?returnTo=${encodeURIComponent(`/api/events/test-summit/my-pass/apple?token=${SECRET}`)}` },
+    };
+
+    redactRumEvent(event, ORIGIN);
+
+    expect(JSON.stringify(event)).not.toContain(SECRET);
+    expect(event.error.resource.url).toBe(`${ORIGIN}/api/events/test-summit/my-pass/google?token=redacted`);
+  });
+
+  it('refuses to record replay on a wallet pass URL that carries a token', () => {
+    expect(shouldRecordReplay(`${ORIGIN}/api/events/test-summit/my-pass/apple?token=${SECRET}`, ORIGIN)).toBe(false);
+    expect(shouldRecordReplay(`${ORIGIN}/api/events/test-summit/my-pass/google?token=${SECRET}`, ORIGIN)).toBe(false);
+    expect(shouldRecordReplay(`${ORIGIN}/api/events/test-summit/my-pass`, ORIGIN)).toBe(true);
+  });
+
   it('redacts the resource URL, message and stack of an error event', () => {
     const event = {
       type: 'error',

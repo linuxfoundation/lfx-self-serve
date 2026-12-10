@@ -36,6 +36,7 @@ import {
   MAX_REDDIT_HEADLINE_LENGTH,
   REDDIT_GENERATED_BODY_MAX_CHARS,
   SOCIAL_AD_MIN_VARIANTS,
+  TWITTER_GENERATED_TWEET_MAX_CHARS,
 } from '@lfx-one/shared/constants';
 import { NEWSLETTER_SUGGESTION_TEXT_ADDRESS, NEWSLETTER_SUGGESTIONS_SYSTEM_PROMPT } from '../constants/campaign-newsletter.constants';
 import {
@@ -57,12 +58,16 @@ import {
   googleShortDescriptionCut,
   parseGoogleEventDayRange,
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
+import { holdGoogleLinesToCopyRules } from '@lfx-one/shared/utils/campaign-google-copy-rules.utils';
+import { campaignRegistrationUrlOrPage } from '@lfx-one/shared/utils/campaign-event-details.utils';
+import { campaignBriefHubSpotToken } from '@lfx-one/shared/utils/campaign-hubspot-utm.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
-import { checkSocialAdVariants } from '@lfx-one/shared/utils/campaign-social-copy-check.utils';
+import { checkSocialAdVariants, checkTwitterTweetVariants } from '@lfx-one/shared/utils/campaign-social-copy-check.utils';
 import {
   googleBriefCampaignTypes,
   googleBriefCampaignTypesFromCopy,
   googleBriefCopyKeys,
+  googleBriefTargetingKey,
   withoutUnplannedGoogleCopy,
 } from '@lfx-one/shared/utils/campaign-google-brief-types.utils';
 import {
@@ -74,6 +79,11 @@ import {
 import { googleAdsTextWeight } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 import { keywordsForCampaignGoal, negativeKeywordsWithoutYears } from '@lfx-one/shared/utils/campaign-search-keywords.utils';
 import { campaignNameRegion } from '@lfx-one/shared/utils/campaign-google-name.utils';
+import {
+  googleDemandGenEventCopyJobsPrompt,
+  googleDescriptionLengthPrompt,
+  googleSearchEventCopyJobsPrompt,
+} from '@lfx-one/shared/utils/campaign-google-copy-jobs.utils';
 import {
   keywordHistoryLowPerformers,
   keywordHistoryPromptBlock,
@@ -647,22 +657,34 @@ function getCopySystemPromptBase(programType?: CampaignProgramType): string {
 const COPY_GOOGLE_SEARCH_SECTION = `
 GOOGLE SEARCH (RSA):
 - Headlines: 15 total, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.searchHeadline} characters (STRICT — Google rejects longer)
-- Descriptions: 4 total, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.searchDescription} characters (STRICT), and each one or two COMPLETE sentences of about 80 characters, so none runs into the limit. At least ONE description must be ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.shortDescription} characters: Performance Max needs one for its short slot.
+- Descriptions: 4 total, ${googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.searchDescription, GENERATED_GOOGLE_COPY_WIDTHS.shortDescription)}
 - Tone: direct, benefit-led, include CTA (e.g. "Register Now", "Enroll Now", "Learn More")
-- recommended_geos (in "google_search"): array of ISO 3166-1 alpha-2 country codes to target, host country first. For an event in the United States or Canada, return ["US", "CA"]; for an event in Mexico, return ["MX", "US", "CA"] (North America stays this narrow). For an event anywhere else, return the host country and only the countries in its own region whose people realistically travel to it (for an event in Japan, nearby East Asia and Pacific markets; for one in Europe, other European countries); never a country in another region. There is no minimum: a short list is better than padding. Never include ${GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST.map((code) => `"${code}"`).join(' or ')} (India or China) unless the event is held there: clicks in India cost so much less that they take the whole budget, and China has its own sites. For an online program, return the countries its audience is concentrated in. Use only these codes, which are the ones Google targeting accepts here: ${Object.keys(GOOGLE_ADS_GEO_TARGET_MAP).sort().join(', ')}.
-- recommended_audience (in "google_search"): who the Google campaigns should reach, as an object:
+`;
+
+/**
+ * The Google targeting spec (#6560), asked for in the block {@link googleBriefTargetingKey} names: the Search block,
+ * or the Demand Gen block when Demand Gen is planned alone (#6901), so a Demand Gen-only brief still carries the
+ * countries, audience and assets note the Implement tab seeds.
+ */
+function copyGoogleTargetingSection(key: 'google_search' | 'google_display'): string {
+  return `
+GOOGLE TARGETING:
+- recommended_geos (in "${key}"): array of ISO 3166-1 alpha-2 country codes to target, host country first. For an event in the United States or Canada, return ["US", "CA"]; for an event in Mexico, return ["MX", "US", "CA"] (North America stays this narrow). For an event anywhere else, return the host country and only the countries in its own region whose people realistically travel to it (for an event in Japan, nearby East Asia and Pacific markets; for one in Europe, other European countries); never a country in another region. There is no minimum: a short list is better than padding. Never include ${GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST.map((code) => `"${code}"`).join(' or ')} (India or China) unless the event is held there: clicks in India cost so much less that they take the whole budget, and China has its own sites. For an online program, return the countries its audience is concentrated in. Use only these codes, which are the ones Google targeting accepts here: ${Object.keys(GOOGLE_ADS_GEO_TARGET_MAP).sort().join(', ')}.
+- recommended_audience (in "${key}"): who the Google campaigns should reach, as an object:
   - approach: one of ${GOOGLE_BRIEF_AUDIENCE_APPROACHES.map((value) => `"${value}"`).join(', ')}. "prospecting" reaches new people through audience segments; "target_lists" reaches people already known through customer lists and remarketing; "both" does both. When the Campaign Goal is conversions or lead generation, lean "target_lists" or "both" (remarketing to site visitors, past attendees or learners). When it is brand awareness, traffic or engagement, or no goal is given, lean "prospecting".
   - segments: 3-${GOOGLE_BRIEF_TARGETING_LIMITS.maxSegments} short descriptions of audience segment TYPES that Google Ads offers, each naming its type first, e.g. "Website visitors: event site, last 180 days" (retargeting), "Custom segment: people searching Kubernetes, cloud native" (prospecting by intent), "Customer list: past attendees (HubSpot)", and "In-market: Software / Cloud services" or an affinity segment only layered on top of those. Never suggest similar audiences or lookalikes: Google retired them in 2023. Describe segments only; never claim a list already exists in the account.
   - rationale: ≤ ${GOOGLE_BRIEF_TARGETING_LIMITS.rationaleLength} characters, one plain sentence on why this approach fits the goal and audience.
-- assets_note (in "google_search"): ≤ ${GOOGLE_BRIEF_TARGETING_LIMITS.assetsNoteLength} characters, one plain note on the creative assets the Google campaigns need, e.g. landscape and square images and a logo; sitelinks and callouts are generated from the page. A note, not a checklist.
+- assets_note (in "${key}"): ≤ ${GOOGLE_BRIEF_TARGETING_LIMITS.assetsNoteLength} characters, one plain note on the creative assets the Google campaigns need, e.g. landscape and square images and a logo; sitelinks and callouts are generated from the page. A note, not a checklist.
 `;
+}
 
 /** The Demand Gen half of the Google copy spec, sent only when Demand Gen is planned (#6828). */
 const COPY_GOOGLE_DEMAND_GEN_SECTION = `
 GOOGLE DEMAND GEN (key: "google_display" — runs on YouTube, Discover, Gmail, Display):
 - headlines: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline} characters (STRICT — the Demand Gen image ad takes ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline})
 - Headline content: these ads reach people who are not searching for the event, so each headline must give them a reason to click: what they will learn, who they will meet at an event, or what they can do afterwards. Write about the event or program itself, not its logistics. At most ONE of the 5 headlines may name a city or dates; never write a headline that is only a place and a date (e.g. "Barcelona, March 15-18"). At least ONE headline must name the event itself (e.g. "KubeCon Europe 2027"), since people who do not know it see nothing else; one that is only a place and a date is removed.
-- descriptions: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription} characters (STRICT), and each one or two COMPLETE sentences of about 80 characters ending in a full stop, so none runs into the limit. A description cut at the limit mid-sentence is removed.
+- descriptions: 5 variations, ${googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription)}
+- long_headlines: 2 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.displayLongHeadline} characters (STRICT; the Display ad's one long headline): one complete sentence that names the event and gives a reason to attend. Never a count of attendees, speakers or sessions.
 - business_name: ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.businessName} chars — use the event's parent organization (e.g. "CNCF" for KubeCon). Default to "Linux Foundation" only if no specific foundation is identifiable.
 - call_to_action: one of ${GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => `"${option.value}"`).join(', ')} (exactly as written; Google Ads refuses any other text, "Register" included; used on the Demand Gen image ad and the Display ad)
 `;
@@ -672,6 +694,18 @@ GOOGLE COPY RULES:
 - Write every headline and description as a complete phrase or sentence that ends inside its limit. A description over the limit is cut back to its last complete sentence and a headline to its last whole word, so never write past it.
 - Any date in the copy must be one of the event's own dates; a line naming another day is removed.
 - Google counts Chinese, Japanese, Korean and full-width characters as 2 toward every limit.`;
+
+/**
+ * LF's ad copy rules for event campaigns (#6995, the paid-media reviewer's doc, A6), sent with the Google copy rules for
+ * an event brief only: a course's copy may offer a bundle discount, which these forbid.
+ */
+const COPY_GOOGLE_EVENT_RULES_SECTION = `
+- Never mention early bird, discounts, savings, price increases, deadlines, limited seats, last chance or registering early.
+- Never mention scholarships, financial aid or fee waivers.
+- Never mention any other event, city or year: only this event's own name, city and year.
+- Never use em dashes or pipe characters.
+- Name only the organization presenting the event, spelled out where it fits. Never mention the Linux Foundation unless it presents the event.
+- A line with early bird or urgency wording, scholarships, another event, city or year, or the Linux Foundation where it does not present the event is removed. Em dashes and pipes are replaced with commas.`;
 
 const COPY_LINKEDIN_SECTION = `
 LINKEDIN SPONSORED CONTENT (key: "linkedin_sponsored"):
@@ -697,7 +731,6 @@ REDDIT PROMOTED POSTS (key: "reddit_promoted"):
   - headline: ≤ 300 characters (the post title — must feel native to Reddit, not corporate)
   - body: ≤ 500 characters (optional body text for text ads — conversational, community-focused)
 - recommended_subreddits: array of 10-15 REAL subreddit names that exist on Reddit (e.g. "kubernetes", "devops", "opensource", "programming", "cloudcomputing", "docker", "homelab", "sysadmin", "linux", "CNCF"). Use lowercase subreddit names WITHOUT the "r/" prefix. Only include subreddits that actually exist and are active. Select based on event topic and target audience.
-- recommended_interests: array of 3-5 Reddit interest categories (e.g. "Technology", "Programming", "Cloud Computing")
 - recommended_keywords: array of 10-15 high-intent keywords related to the event topic (e.g. "kubernetes conference", "cloud native summit", "devops training", "container orchestration"). These are used for Reddit keyword targeting.
 - recommended_geos: array of ISO 3166-1 alpha-2 country codes, host country first. For a course, return the countries its audience is concentrated in. For an event, return the host country and only countries in its own region whose people realistically travel to it: an event in Japan targets ["JP", "KR", "TW"], one in San Francisco ["US", "CA"]. Never a country in another region, and never "IN" or "CN" unless the event is held there. There is no minimum: a short list is better than padding.
 
@@ -727,6 +760,23 @@ META COPY RULES:
 - Include event dates naturally in at least one variant's primary text. Any date must be one of the event's own dates; another day is removed
 - Write complete sentences that end inside each limit: text over a limit is cut back to its last complete sentence, and a description with no complete sentence that fits is left out`;
 
+/**
+ * X's copy (#7017, the Google Ads reviewer's B2, B3 and B10): the tweet the Implement tab seeds, checked like the other
+ * platforms' variants and then against X's own count (`checkTwitterTweetVariants`). The urgency and dash rules (A6) are
+ * asked for here only, as for LinkedIn, Meta and Reddit; the server enforces them on Google copy alone.
+ */
+const COPY_X_SECTION = `
+X PROMOTED TWEET (key: "x_promoted"):
+- variants: array of 2-3 tweet variations, each containing:
+  - text: ≤ ${TWITTER_GENERATED_TWEET_MAX_CHARS} characters (the tweet; X adds the registration link after it, so never write a link)
+
+X COPY RULES:
+- Every variant names the event by its name and gives its dates. Any date must be one of the event's own dates; another day is removed
+- Write whole sentences that end inside the limit: text over it is cut back to its last complete sentence
+- Never use urgency or early-bird wording: no early bird, deadlines, price increases, limited seats, last chance or registering early
+- No emoji and no links: X counts an emoji as 2 characters and a link as 23, and a variant over X's limit is removed
+- NEVER use em-dashes (—) or en-dashes (–) — use commas or periods`;
+
 const COPY_RULES_SECTION = `
 IMPORTANT RULES:
 1. Dates and details must come ONLY from the data provided — never use training-data memory.
@@ -740,23 +790,31 @@ const COPY_RULES_DEMAND_GEN_LINE = `
 
 /**
  * The copy system prompt for the selected platforms. `googleTypes` are the Google campaign types the brief plans
- * (#6828): the Demand Gen spec and key are left out when Demand Gen is not planned.
+ * (#6828): the spec and key of a type that is not planned are left out, Search included when Demand Gen is planned
+ * alone (#6901), and the targeting spec goes in the block that carries it.
  */
 function buildCopySystemPrompt(platforms: string[], programType: CampaignProgramType | undefined, googleTypes: readonly GoogleBriefCampaignType[]): string {
   const includeGoogle = platforms.includes('google-ads');
+  const includeSearch = includeGoogle && googleTypes.includes('search');
   const includeDemandGen = includeGoogle && googleTypes.includes('demand-gen');
   const includeLinkedIn = platforms.includes('linkedin-ads');
   const includeReddit = platforms.includes('reddit-ads');
   const includeMeta = platforms.includes('meta-ads');
+  const includeX = platforms.includes('twitter-ads');
 
   let prompt = getCopySystemPromptBase(programType) + '\n\nPLATFORM SPECIFICATIONS (hard limits — never exceed):\n';
 
-  if (includeGoogle) prompt += COPY_GOOGLE_SEARCH_SECTION;
-  if (includeDemandGen) prompt += COPY_GOOGLE_DEMAND_GEN_SECTION;
+  // An event brief's Google copy is built by job (#7002, the paid-media reviewer's doc, A6); a course keeps its own prompt.
+  const eventCopy = programType !== 'education';
+  if (includeSearch) prompt += COPY_GOOGLE_SEARCH_SECTION + (eventCopy ? googleSearchEventCopyJobsPrompt() + '\n' : '');
+  if (includeDemandGen) prompt += COPY_GOOGLE_DEMAND_GEN_SECTION + (eventCopy ? googleDemandGenEventCopyJobsPrompt() + '\n' : '');
+  if (includeGoogle) prompt += copyGoogleTargetingSection(googleBriefTargetingKey(googleTypes));
   if (includeGoogle) prompt += COPY_GOOGLE_RULES_SECTION;
+  if (includeGoogle && programType !== 'education') prompt += COPY_GOOGLE_EVENT_RULES_SECTION;
   if (includeLinkedIn) prompt += COPY_LINKEDIN_SECTION;
   if (includeReddit) prompt += COPY_REDDIT_SECTION;
   if (includeMeta) prompt += COPY_META_SECTION;
+  if (includeX) prompt += COPY_X_SECTION;
   prompt += COPY_RULES_SECTION;
   if (includeDemandGen) prompt += COPY_RULES_DEMAND_GEN_LINE;
 
@@ -765,6 +823,7 @@ function buildCopySystemPrompt(platforms: string[], programType: CampaignProgram
   if (includeLinkedIn) keys.push('"linkedin_sponsored"');
   if (includeReddit) keys.push('"reddit_promoted"');
   if (includeMeta) keys.push('"meta_ads"');
+  if (includeX) keys.push('"x_promoted"');
   prompt += `\n\nRespond with a JSON object (no markdown fences). Keys: ${keys.join(' and ')}.`;
 
   return prompt;
@@ -1561,11 +1620,10 @@ function getExtractionPrompt(programType?: CampaignProgramType): string {
  * brief-derived input it consumes is the KEYWORD list, which is generated for every paid brief
  * regardless of platform. So it is a legitimate member of this set that adds nothing to the prompt.
  *
- * `twitter-ads` is here on the same terms as Microsoft, with no copy key and no keywords: the tweet
- * is typed on the Implement tab. It joined when X create landed behind
- * `LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_CREATE`, because the Plan tab sends the selection here and a
- * refusal would fail the first step of an X campaign. An X-only brief therefore skips the copy and
- * keyword stages rather than falling back to the Google default.
+ * `twitter-ads` contributes `x_promoted` tweets (#7017) and no keywords. It joined when X create
+ * landed behind `LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_CREATE`, because the Plan tab sends the
+ * selection here and a refusal would fail the first step of an X campaign. An X-only brief
+ * therefore skips the keyword stage rather than falling back to the Google default.
  *
  * Kept as a hand-written list rather than derived from `CAMPAIGN_PLATFORMS`' create flag or from
  * the pause/resume set (`TOGGLEABLE_CAMPAIGN_PLATFORMS`): this one answers "can the brief generator
@@ -2022,6 +2080,18 @@ export class CampaignProxyService {
         // rather than an `<a href>`, and verifying it would strip working CTAs from briefs that
         // work today. A RELATIVE one is verified against the page's anchors and made absolute: it
         // can only have come from an href, and `coerceCampaignEventDetails` blanks relative URLs.
+        //
+        // A page with no registration link (registration not open yet) gets the page itself, the one the
+        // operator picked, so the brief can still create campaigns (#7041). The log says so, so the operator
+        // knows to change it once registration opens. Sitelinks below keep the scraped link only.
+        const scrapedRegistrationUrl = resolveRegistrationUrl(eventDetails['registration_url'], pageLinks, pageBaseUrl);
+        const registrationUrl = campaignRegistrationUrlOrPage(scrapedRegistrationUrl, body.url);
+        if (scrapedRegistrationUrl === '' && registrationUrl !== '') {
+          yield {
+            type: 'status',
+            data: `No registration link was found on the ${isEducation ? 'course' : 'event'} page, so the page itself is used as the registration URL. Change it in Edit brief once registration opens.`,
+          };
+        }
         yield {
           type: 'event',
           data: {
@@ -2031,7 +2101,7 @@ export class CampaignProxyService {
             countryCode: eventDetails['country_code'] ?? '',
             audience: eventDetails['audience'] ?? '',
             themes: Array.isArray(eventDetails['themes']) ? eventDetails['themes'] : [],
-            registrationUrl: resolveRegistrationUrl(eventDetails['registration_url'], pageLinks, pageBaseUrl),
+            registrationUrl,
             speakers: Array.isArray(eventDetails['speakers']) ? eventDetails['speakers'] : [],
             slug: eventDetails['slug'] ?? '',
             formatNotes: eventDetails['format_notes'] ?? '',
@@ -2064,7 +2134,13 @@ export class CampaignProxyService {
       // operator can override the name, and this is only a fallback for when the scrape found
       // none -- so it degrades to a poor default rather than a wrong destination.
       const eventName = (eventDetails?.['name'] as string) || extractEventNameFromUrl(pageUrl || body.url) || extractEventNameFromUrl(body.url);
-      if (eventName) {
+      // The token the Plan tab already holds, picked, typed or matched to the edition (#7041). Looking the event up
+      // again by its scraped name could miss that campaign, or create another one, so it is not looked up. Nor is it
+      // echoed back: the Plan tab keeps its own token, and may already have matched another edition's to the dates the
+      // `event` frame above carried, which an echo of the token sent would undo.
+      if (campaignBriefHubSpotToken(body.hsUtm) !== null) {
+        yield { type: 'status', data: 'Using the HubSpot campaign you picked...' };
+      } else if (eventName) {
         yield { type: 'status', data: 'Looking up HubSpot campaign...' };
         try {
           const hsUtm = await resolveHubSpotUtm(eventName);
@@ -2143,7 +2219,7 @@ export class CampaignProxyService {
           const structured = JSON.parse(text) as Record<string, unknown>;
 
           withoutUnplannedGoogleCopy(structured, googleTypes);
-          truncateAdCopy(structured, eventDetails ? googleBriefEventFacts(eventDetails) : undefined);
+          truncateAdCopy(structured, eventDetails ? googleBriefEventFacts(eventDetails) : undefined, body.programType);
           // An event's countries stay in its region (#6861, B4); a course's stay global, as its LinkedIn strategy's do.
           // Without the event's details (this route's own refine mode skips extraction) the host is unknown, and the
           // filter would drop India from an India-hosted brief, so the model's countries are left as they are.
@@ -2418,7 +2494,7 @@ export class CampaignProxyService {
           const text = stripJsonFences(fullCopy);
           const structured = JSON.parse(text) as Record<string, unknown>;
           withoutUnplannedGoogleCopy(structured, googleTypes);
-          truncateAdCopy(structured, body.eventDetails ? googleBriefEventFacts(body.eventDetails) : undefined);
+          truncateAdCopy(structured, body.eventDetails ? googleBriefEventFacts(body.eventDetails) : undefined, body.programType);
           if (body.programType !== 'education' && body.eventDetails) {
             holdSocialBriefGeosToVenueRegion(structured, googleBriefEventFacts(body.eventDetails).countryCode);
           }
@@ -3096,12 +3172,12 @@ function normalizeBudgetSplit(searchBudgetPct: number, campaignTypes: string[]):
  * LinkedIn, Reddit and Meta keep the UTF-16 count `slice` used before, and their variants get the same sentence, date
  * and event-name checks ({@link checkSocialAdVariants}, #6860): a field is cut back to its last whole sentence, a day
  * the event does not run on is taken out, a variant that needed either is dropped while a better one remains, and
- * every variant names the event.
+ * every variant names the event. X's tweets get them too, and lose any variant X's own count refuses (#7017).
  *
  * The Google copy then gets one description short enough for Performance Max when a line can be cut back to whole
  * sentences that fit ({@link ensureShortGoogleDescription}, #5494, #6850); otherwise the Implement tab asks for one. The older nesting under `platforms`, and the older
- * `demand_gen` key, are held to the same limits. The Google Search block's targeting fields
- * (`recommended_audience`, `assets_note`) are bounded too ({@link normalizeGoogleBriefTargetingFields}, #6560), so the
+ * `demand_gen` key, are held to the same limits. The Google targeting fields (`recommended_audience`, `assets_note`),
+ * in the Search block or in the Demand Gen block of a Demand Gen-only brief (#6901), are bounded too ({@link normalizeGoogleBriefTargetingFields}, #6560), so the
  * brief saves what the Plan tab's Targeting block shows. Similar-audience segments are dropped (B8), and with the
  * event's country the suggested countries are held to the venue's region (B4, #6734).
  *
@@ -3110,8 +3186,12 @@ function normalizeBudgetSplit(searchBudgetPct: number, campaignTypes: string[]):
  * is taken out where dropping would leave fewer lines than Google needs (B10). Demand Gen headlines
  * lose any that are only a place and a date, gain the event's name when none carries it, and are
  * filled from the Search headlines that pass (B3, {@link checkDemandGenHeadlines}).
+ *
+ * Before any of that, an event brief's Google copy is held to the reviewer's hard-fail rules (#6995, A6,
+ * {@link holdGoogleLinesToCopyRules}): a line that breaks one is dropped, whatever that leaves. A course brief is not
+ * (`programType` 'education'): its copy may offer a bundle discount.
  */
-export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBriefEventFacts): void {
+export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBriefEventFacts, programType?: CampaignProgramType): void {
   const googleWidth = (char: string): number => googleAdsTextWeight(char);
   const days = parseGoogleEventDayRange(event?.dates);
   // Fitted, then checked against the event's dates and chosen so each ad keeps its minimum, in one pass (B2, B10, #6794).
@@ -3146,6 +3226,23 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
       keys.map((key) => source?.[key]).filter((found): found is Record<string, unknown> => found !== null && typeof found === 'object' && !Array.isArray(found))
     );
 
+  // The paid-media reviewer's hard-fail rules run first (#6995, A6), so a line that breaks one is never fitted or
+  // counted toward an ad's minimum: urgency or scholarship framing, another event's name, city or year, the Linux
+  // Foundation in a project's event copy. Em dashes, bars and pipes become commas.
+  // Event briefs only: a course's copy may offer a bundle discount.
+  const eventRules = programType !== 'education';
+  const facts = event ?? {};
+  const holdToCopyRules = (copy: Record<string, unknown>): void => {
+    for (const key of ['headlines', 'long_headlines', 'descriptions']) {
+      if (Array.isArray(copy[key])) copy[key] = holdGoogleLinesToCopyRules(copy[key] as unknown[], facts);
+    }
+    if (typeof copy['business_name'] === 'string') {
+      const [kept] = holdGoogleLinesToCopyRules([copy['business_name']], facts);
+      copy['business_name'] = typeof kept === 'string' ? kept : '';
+    }
+  };
+  for (const copy of eventRules ? all('google_search', 'google_display', 'demand_gen') : []) holdToCopyRules(copy);
+
   const widths = GENERATED_GOOGLE_COPY_WIDTHS;
   for (const gs of all('google_search')) {
     normalizeGoogleBriefTargetingFields(gs, event?.countryCode);
@@ -3157,10 +3254,15 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
   const pickedSearchHeadlines = pick('google_search')?.['headlines'];
   const searchHeadlines = Array.isArray(pickedSearchHeadlines) ? pickedSearchHeadlines.filter((line): line is string => typeof line === 'string') : [];
   for (const gd of all('google_display', 'demand_gen')) {
+    // A Demand Gen-only brief carries its targeting here (#6901); with no targeting fields this changes nothing.
+    normalizeGoogleBriefTargetingFields(gd, event?.countryCode);
     if (Array.isArray(gd['headlines'])) gd['headlines'] = fitLines(gd['headlines'], widths.demandGenHeadline, googleWidth);
     if (Array.isArray(gd['descriptions']))
       gd['descriptions'] = fitDescriptions(gd['descriptions'], widths.demandGenDescription, GOOGLE_DEMAND_GEN_IMAGE_AD_LINES.minDescriptions);
     fitField(gd, 'business_name', widths.businessName, googleWidth);
+    // The display ad's long headline candidates (#7041). None is required: for a brief with other generated copy the Implement tab falls back to the event's facts.
+    if (Array.isArray(gd['long_headlines'])) gd['long_headlines'] = fitLines(gd['long_headlines'], widths.displayLongHeadline, googleWidth);
+    onEventDates(gd, 'long_headlines', 0);
     onEventDates(gd, 'headlines', GOOGLE_DEMAND_GEN_IMAGE_AD_LINES.minHeadlines);
     if (event && Array.isArray(gd['headlines'])) {
       gd['headlines'] = checkDemandGenHeadlines(gd['headlines'] as string[], searchHeadlines, event, {
@@ -3171,6 +3273,23 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
     }
   }
   ensureShortGoogleDescription(pick('google_search'), pick('google_display', 'demand_gen'));
+
+  // The date repair and the Demand Gen check change lines after the first pass: the date repair can leave
+  // "Register Early" behind, and the check can add an event name with an em dash. So every Google line is held to the
+  // rules once more, and the headlines fitted again, since a comma can be wider than the em dash it replaces. No later step
+  // adds text to a description, so their sentence-aware fit stands (#6995).
+  if (eventRules) {
+    for (const gs of all('google_search')) {
+      holdToCopyRules(gs);
+      if (Array.isArray(gs['headlines'])) gs['headlines'] = fitLines(gs['headlines'], widths.searchHeadline, googleWidth);
+    }
+    for (const gd of all('google_display', 'demand_gen')) {
+      holdToCopyRules(gd);
+      if (Array.isArray(gd['headlines'])) gd['headlines'] = fitLines(gd['headlines'], widths.demandGenHeadline, googleWidth);
+      if (Array.isArray(gd['long_headlines'])) gd['long_headlines'] = fitLines(gd['long_headlines'], widths.displayLongHeadline, googleWidth);
+      fitField(gd, 'business_name', widths.businessName, googleWidth);
+    }
+  }
 
   // The same sentence, date and event-name checks for the other platforms' variants (#6860).
   const checkVariants = (copy: Record<string, unknown>, fields: SocialAdCopyField[]): void => {
@@ -3194,6 +3313,10 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
       { key: 'primary_text', maxWidth: META_CHAR_LIMITS.primaryText, required: true },
       { key: 'description', maxWidth: META_CHAR_LIMITS.description, required: false },
     ]);
+  }
+  // X's tweets on the same checks, then X's own count (#7017): a tweet X would refuse is never seeded.
+  for (const tw of all('x_promoted')) {
+    if (Array.isArray(tw['variants'])) tw['variants'] = checkTwitterTweetVariants(tw['variants'], event);
   }
 }
 
@@ -3242,16 +3365,16 @@ function extractEventNameFromUrl(url: string): string {
  * schema — and, worse, a failure of that pointless call `return`s from the stream BEFORE keyword
  * generation, so the one stage Microsoft actually needs never ran.
  *
- * `twitter-ads` contributes none either: the authored tweet is typed on the Implement tab, so an
- * X-only brief skips the stage exactly as a Microsoft-only one does.
+ * `twitter-ads` DOES (#7017): its `x_promoted` tweets seed the Implement tab's tweet, which an
+ * operator can still overwrite.
  *
  * Deliberately a predicate rather than a second list of keys: `buildCopyPrompt` and
  * `buildRefinePrompt` each build their own key list, and a third copy here could disagree with
- * both. Anything that is not Microsoft or X contributes copy today, so the rule is stated that way
+ * both. Anything that is not Microsoft contributes copy today, so the rule is stated that way
  * and a new copy-less platform is a one-line change here.
  */
 function contributesAdCopy(platform: string): boolean {
-  return platform !== 'microsoft-ads' && platform !== 'twitter-ads';
+  return platform !== 'microsoft-ads';
 }
 
 function buildCopyPrompt(body: CampaignBriefRequest, eventDetails: Record<string, unknown> | null, googleTypes: readonly GoogleBriefCampaignType[]): string {
@@ -3264,12 +3387,14 @@ function buildCopyPrompt(body: CampaignBriefRequest, eventDetails: Record<string
   const includeLinkedIn = platforms.includes('linkedin-ads');
   const includeReddit = platforms.includes('reddit-ads');
   const includeMeta = platforms.includes('meta-ads');
+  const includeX = platforms.includes('twitter-ads');
 
   const requestedKeys: string[] = [];
   if (includeGoogle) requestedKeys.push(...googleBriefCopyKeys(googleTypes));
   if (includeLinkedIn) requestedKeys.push('linkedin_sponsored');
   if (includeReddit) requestedKeys.push('reddit_promoted');
   if (includeMeta) requestedKeys.push('meta_ads');
+  if (includeX) requestedKeys.push('x_promoted');
 
   const extraParts: string[] = [];
   if (body.campaignGoal) extraParts.push(`Campaign Goal: ${body.campaignGoal}`);
@@ -3776,6 +3901,7 @@ function buildRefinePrompt(body: CampaignBriefRefineRequest, googleTypes: readon
   const hasLinkedIn = platforms.includes('linkedin-ads');
   const hasReddit = platforms.includes('reddit-ads');
   const hasMeta = platforms.includes('meta-ads');
+  const hasX = platforms.includes('twitter-ads');
 
   const keyInstructions: string[] = [];
   if (hasGoogle)
@@ -3787,6 +3913,7 @@ function buildRefinePrompt(body: CampaignBriefRefineRequest, googleTypes: readon
   if (hasLinkedIn) keyInstructions.push('"linkedin_sponsored"');
   if (hasReddit) keyInstructions.push('"reddit_promoted"');
   if (hasMeta) keyInstructions.push('"meta_ads"');
+  if (hasX) keyInstructions.push('"x_promoted"');
   const keyList = keyInstructions.join(', ');
   // The goal, as generation's copy prompt carries it: the system prompt picks the Google audience approach from it
   // (#6560), so a refine without it would fall back to prospecting on a conversions brief.

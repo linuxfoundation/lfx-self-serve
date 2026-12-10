@@ -49,7 +49,7 @@ Select **Next** when the required fields are filled in.
 ### Voting methods
 
 - **Plurality** (the default): voters pick from the options, and the option with the most votes wins.
-- **Majority**: voters pick one option. An option wins only if it reaches the winning threshold, and the vote only counts if enough voters take part. See [Majority rules](#majority-rules).
+- **Majority**: voters pick one option. The leading option must reach the winning threshold to win, and you can require a minimum turnout (quorum). See [Majority rules](#majority-rules).
 - **Instant Runoff**: voters rank the options. The option with the fewest first choices is eliminated and its ballots move to each voter's next choice, round by round, until one option has a majority.
 - **Condorcet IRV**: voters rank the options; the winner beats every other option head-to-head, with instant-runoff elimination when no such winner exists.
 - **Meek STV**: voters rank the options to fill several seats. Each elected option keeps only the votes it needs, and the surplus moves to the voters' next choices until every seat is filled. See [Seats to fill](#seats-to-fill).
@@ -64,10 +64,10 @@ New votes default to Plurality unless you choose another method. A direct creati
 
 When you choose **Majority**, two settings appear under **Voting Method**:
 
-- **Quorum**: the share of eligible voters who must take part for the vote to count. Votes and abstentions both count as taking part. Choose **None**, **25%**, **50%** or **75%**. A new Majority vote starts at **None**.
-- **Winning Threshold**: the share of the votes cast for an option that the leading option needs to win. Abstentions don't count toward this share. Choose **None (plurality)**, where the option with the most votes wins, **50%** or **75%**. A new Majority vote starts at **50%**.
+- **Quorum**: the share of eligible voters who must take part for the vote to count. Votes and abstentions both count as taking part. Choose **No quorum**, **25%**, **50%** or **75%**. A new Majority vote starts at **No quorum**. Once LFX knows how many people in the group can vote, a line such as **50% = 10 of 20 eligible voters must take part** shows how many must take part; it never holds up **Next**.
+- **Winning Threshold**: the share of the votes cast for an option that the leading option needs to win. Abstentions don't count toward this share. Choose **No threshold (most votes wins)**, where the option with the most votes wins, **50% or more** or **75% or more**. Reaching the percentage exactly is enough. A new Majority vote starts at **50% or more**.
 
-For either setting, choose **Custom** to enter your own percentage: a whole number from 1 to 100. **Next** stays unavailable until a custom value is valid. **Save as Draft** and **Open Vote** refuse invalid custom values with a warning. If you jump to Review while editing a draft, an invalid custom rule is labeled **Invalid custom value**; selecting **Open Vote** returns you to Basics to correct it.
+For either setting, choose **Custom** to enter your own percentage: a whole number from 1 to 100. A custom threshold shows as, for example, **60% or more** on the review step and in the vote's details. **Next** stays unavailable until a custom value is valid. **Save as Draft** and **Open Vote** refuse invalid custom values with a warning. If you jump to Review while editing a draft, an invalid custom rule is labeled **Invalid custom value**; selecting **Open Vote** returns you to Basics to correct it.
 
 Quorum and winning threshold are saved with the vote and shown in its details. When a Majority vote closes and its final results load, a leading option is marked **Winner** only if it meets the winning threshold and quorum was met. If either rule is not met, the results show **No winner** with the reason. Options tied for the lead are marked **Tied** when the rules are met.
 

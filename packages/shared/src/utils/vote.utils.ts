@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { addDays } from 'date-fns';
+import { addDays, isValid, parseISO } from 'date-fns';
 import { FormControl, type FormGroup } from '@angular/forms';
 import {
   CLONE_VOTE_DEFAULT_DURATION_DAYS,
@@ -15,8 +15,11 @@ import {
 } from '../constants/poll.constants';
 import { LEGACY_VOTE_TIMEZONE } from '../constants/timezones.constants';
 import {
+  MY_VOTES_RESPONSE_TAB,
   VOTE_MAJORITY_DEFAULT_QUORUM,
   VOTE_MAJORITY_DEFAULT_THRESHOLD,
+  VOTE_MAJORITY_NO_QUORUM_LABEL,
+  VOTE_MAJORITY_NO_THRESHOLD_LABEL,
   VOTE_MEEK_STV_DEFAULT_SEATS,
   VOTE_METHOD_OPTIONS,
   VOTE_PARTICIPATION_STATUS_FILTER_LABELS,
@@ -54,6 +57,7 @@ import type {
   MyVoteBallot,
   MyVoteResponse,
   MyVotesQuickFilter,
+  MyVotesResponseTab,
   PollAnswer,
   PollCommentPrompt,
   PollCommentResult,
@@ -76,6 +80,7 @@ import type {
   VoteParticipationVoter,
   VoteParticipationVoterRowView,
   VoterResultsState,
+  VoteStatusCounts,
   VoteVoter,
   VoteVoterChoiceFilterOption,
   VoteVoterChoiceSummary,
@@ -146,6 +151,32 @@ export function canChangeSubmittedBallot({ canChangeVote, allowVoteChange, statu
 export function matchesMyVotesQuickFilter(vote: Vote, filter: MyVotesQuickFilter, nowMs: number): boolean {
   if (filter === 'closing-soon') return isVoteClosingSoon(vote, nowMs);
   return isVoteAwaitingMyBallot(vote);
+}
+
+/** True when a votes-table tab value is a Me-lens personal-response tab rather than a lifecycle status (#6940). */
+export function isMyVotesResponseTab(tab: string | null | undefined): tab is MyVotesResponseTab {
+  return tab === MY_VOTES_RESPONSE_TAB.VOTED || tab === MY_VOTES_RESPONSE_TAB.NOT_VOTED;
+}
+
+/**
+ * True when a My Votes row belongs in a personal-response tab (#6940), whatever its lifecycle status.
+ * @description Voted is a RESPONDED row (abstentions included) and Not Voted an AWAITING_RESPONSE row. An absent
+ * `response_status` means the response is unknown, so the row matches neither tab rather than being shown as Not Voted.
+ */
+export function matchesMyVotesResponseTab(vote: Pick<Vote, 'response_status'>, tab: MyVotesResponseTab): boolean {
+  if (tab === MY_VOTES_RESPONSE_TAB.VOTED) return vote.response_status === VoteResponseStatus.RESPONDED;
+  return vote.response_status === VoteResponseStatus.AWAITING_RESPONSE;
+}
+
+/** Me-lens Voted / Not Voted tab counts (#6940), bucketed with {@link matchesMyVotesResponseTab} so badges equal the tab's rows. */
+export function countVotesByMyResponse(votes: readonly Pick<Vote, 'response_status'>[]): Required<Pick<VoteStatusCounts, 'voted' | 'not_voted'>> {
+  let voted = 0;
+  let notVoted = 0;
+  for (const vote of votes) {
+    if (matchesMyVotesResponseTab(vote, MY_VOTES_RESPONSE_TAB.VOTED)) voted++;
+    else if (matchesMyVotesResponseTab(vote, MY_VOTES_RESPONSE_TAB.NOT_VOTED)) notVoted++;
+  }
+  return { voted, not_voted: notVoted };
 }
 
 /**
@@ -679,11 +710,11 @@ function normalizeDescription(description: string | null | undefined): string {
  * Display text for a Majority rule (#6303), shared by the review step and the Majority quorum card on the vote detail page
  * @param value - Stored or resolved percentage; `null`/`undefined` means the rule is not set
  * @param kind - Which rule, for the not-set wording
- * @returns `'50%'`, `'No quorum'` or `'None (plurality)'`
+ * @returns A quorum as `'50%'`, a threshold as `'50% or more'` (#6488), or {@link VOTE_MAJORITY_NO_QUORUM_LABEL} / {@link VOTE_MAJORITY_NO_THRESHOLD_LABEL} when not set
  */
 export function formatMajorityRule(value: number | null | undefined, kind: 'quorum' | 'threshold'): string {
-  if (value === null || value === undefined) return kind === 'quorum' ? 'No quorum' : 'None (plurality)';
-  return `${value}%`;
+  if (value === null || value === undefined) return kind === 'quorum' ? VOTE_MAJORITY_NO_QUORUM_LABEL : VOTE_MAJORITY_NO_THRESHOLD_LABEL;
+  return kind === 'threshold' ? `${value}% or more` : `${value}%`;
 }
 
 /**
@@ -904,25 +935,53 @@ export function isVoteSort(value: unknown): value is VoteSort {
  * votes, latest scheduled deadline first. `CLOSING_LATEST`: active and ended votes with a deadline, latest first. Under
  * both, drafts, unrecognized statuses and votes with no parseable `end_time` come last, newest created first, so a
  * vote is never placed by a deadline it doesn't show. `CREATED_NEWEST`/`CREATED_OLDEST` order by `creation_time`.
- * A missing or unparseable `creation_time` always sorts last. There is no `now` dependency, so the order is stable
- * across offset pages; remaining ties break on `uid` by codepoint, as in {@link compareVotesByRecency}.
+ * A missing or unparseable `creation_time` always sorts last.
+ * `RECENTLY_CLOSED` (#6939) orders by actual closure time: ended votes with a trusted closure time first, newest
+ * first — `early_end_time` when present (an unparseable one is untrusted, never replaced by the deadline), otherwise
+ * `end_time` only once it is at or before `nowMs`; then ended votes without a trusted closure time, newest created
+ * first, so no closure date is invented; then active votes with a deadline, soonest first (status decides, so a stale
+ * `early_end_time` on an active row is ignored); then drafts, unrecognized statuses and undated active votes, newest
+ * created first. Only `RECENTLY_CLOSED` reads `nowMs`, so callers capture one value per sort pass to keep the order
+ * consistent; the other sorts have no `now` dependency. Remaining ties break on `uid` by codepoint, as in
+ * {@link compareVotesByRecency}.
  * @param a - First vote
  * @param b - Second vote
  * @param sort - Selected sort
+ * @param nowMs - Epoch ms that decides whether a past `end_time` is a trusted closure time; capture it once per sort
  * @returns Negative when `a` sorts before `b`, positive when after, zero when equivalent
  */
-export function compareVotesBySort(a: Vote, b: Vote, sort: VoteSort): number {
-  const result = compareVotesBySortKey(a, b, sort);
+export function compareVotesBySort(a: Vote, b: Vote, sort: VoteSort, nowMs: number): number {
+  const result = compareVotesBySortKey(a, b, sort, nowMs);
   if (result !== 0) return result;
   // Codepoint, not localeCompare: see compareVotesByRecency.
   if (a.uid === b.uid) return 0;
   return a.uid < b.uid ? -1 : 1;
 }
 
+/**
+ * Sorts a copy of the list, preparing Recently closed keys once per row per pass.
+ * @param votes - Rows to order without mutating the caller's array
+ * @param sort - Selected ordering
+ * @param nowMs - One cutoff shared by every row in this pass
+ */
+export function sortVotesBySort(votes: readonly Vote[], sort: VoteSort, nowMs: number = Date.now()): Vote[] {
+  if (sort !== VoteSort.RECENTLY_CLOSED) return [...votes].sort((a, b) => compareVotesBySort(a, b, sort, nowMs));
+  return votes
+    .map((vote) => ({ vote, key: voteRecentlyClosedSortKey(vote, nowMs) }))
+    .sort((a, b) => {
+      const result = compareVoteRecentlyClosedKeys(a.key, b.key);
+      if (result !== 0) return result;
+      if (a.vote.uid === b.vote.uid) return 0;
+      return a.vote.uid < b.vote.uid ? -1 : 1;
+    })
+    .map(({ vote }) => vote);
+}
+
 /** {@link compareVotesBySort} without its uid tiebreak. */
-function compareVotesBySortKey(a: Vote, b: Vote, sort: VoteSort): number {
+function compareVotesBySortKey(a: Vote, b: Vote, sort: VoteSort, nowMs: number): number {
   if (sort === VoteSort.CREATED_NEWEST) return compareVotesByCreationTime(a, b, true);
   if (sort === VoteSort.CREATED_OLDEST) return compareVotesByCreationTime(a, b, false);
+  if (sort === VoteSort.RECENTLY_CLOSED) return compareVotesByActualClosure(a, b, nowMs);
 
   const bucketA = voteClosingSortBucket(a, sort);
   const bucketB = voteClosingSortBucket(b, sort);
@@ -944,6 +1003,55 @@ function voteClosingSortBucket(vote: Vote, sort: VoteSort): number {
   if (status === PollStatus.ACTIVE) return 0;
   if (status === PollStatus.ENDED) return sort === VoteSort.CLOSING_SOONEST ? 1 : 0;
   return 2;
+}
+
+/** {@link compareVotesBySort}'s `RECENTLY_CLOSED` order (#6939), without its uid tiebreak. */
+function compareVotesByActualClosure(a: Vote, b: Vote, nowMs: number): number {
+  return compareVoteRecentlyClosedKeys(voteRecentlyClosedSortKey(a, nowMs), voteRecentlyClosedSortKey(b, nowMs));
+}
+
+/** Prepare only the timestamp used by the row's bucket; non-ended rows never validate closure dates. */
+function voteRecentlyClosedSortKey(vote: Vote, nowMs: number) {
+  const status = normalizePollStatus(vote.status);
+  if (status === PollStatus.ENDED) {
+    const closure = voteActualClosureMs(vote, nowMs);
+    if (closure !== null) return { bucket: 0, time: closure };
+    return { bucket: 1, time: parseVoteSortTime(vote.creation_time) };
+  }
+  if (status === PollStatus.ACTIVE) {
+    const deadline = parseVoteSortTime(vote.end_time);
+    if (deadline !== null) return { bucket: 2, time: deadline };
+  }
+  return { bucket: 3, time: parseVoteSortTime(vote.creation_time) };
+}
+
+/** Compare prepared keys with unknown creation times last, without parsing inside the sort loop. */
+function compareVoteRecentlyClosedKeys(a: ReturnType<typeof voteRecentlyClosedSortKey>, b: ReturnType<typeof voteRecentlyClosedSortKey>): number {
+  if (a.bucket !== b.bucket) return a.bucket - b.bucket;
+  if (a.time === b.time) return 0;
+  if (a.time === null) return 1;
+  if (b.time === null) return -1;
+  return a.bucket === 2 ? a.time - b.time : b.time - a.time;
+}
+
+/**
+ * A vote's trusted actual closure time (#6939): a parseable `early_end_time`, otherwise an `end_time` at or before
+ * `nowMs`. A present but unparseable `early_end_time` returns null rather than falling back to the deadline the vote
+ * never reached, and a future `end_time` (an administrative close) returns null rather than inventing a closure date.
+ * Status is not checked here; callers only trust the result for ended votes.
+ */
+function voteActualClosureMs(vote: Vote, nowMs: number): number | null {
+  if (vote.early_end_time) return parseVoteClosureTime(vote.early_end_time);
+  const endMs = parseVoteClosureTime(vote.end_time);
+  return endMs !== null && endMs <= nowMs ? endMs : null;
+}
+
+/** Epoch ms of a trusted closure instant, or null; never infer midnight or a machine-local timezone. */
+export function parseVoteClosureTime(value: string | null | undefined): number | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return null;
+  // Date.parse normalizes impossible calendar dates (for example February 30); parseISO rejects them.
+  if (!isValid(parseISO(value.toUpperCase()))) return null;
+  return parseVoteSortTime(value);
 }
 
 /** `creation_time` order with a missing or unparseable value last in either direction. */

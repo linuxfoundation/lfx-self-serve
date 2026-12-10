@@ -51,6 +51,7 @@ import {
   MeetingRsvp,
   PaginatedResponse,
   PastMeeting,
+  PastMeetingArtifactDeleteRequest,
   PastMeetingAttachment,
   PastMeetingParticipant,
   PastMeetingRecording,
@@ -67,6 +68,10 @@ import {
   PublicProjectMeetingsResponse,
   QueryServiceCountResponse,
   ReconcilePastMeetingParticipantsResponse,
+  ResendMeetingInvitesRequest,
+  ResendMeetingInvitesResponse,
+  SendMeetingMessageRequest,
+  SendMeetingMessageResponse,
   UpdateMeetingAttachmentRequest,
   UpdateMeetingOccurrenceRequest,
   UpdateMeetingRegistrantRequest,
@@ -865,6 +870,41 @@ export class MeetingService {
     return this.updatePastMeetingSummary(pastMeetingUid, summaryUid, { approved: true });
   }
 
+  /** Deletes a past meeting's recording; organizer only. Drops the cached recording so the next read shows the deletion. */
+  public deletePastMeetingRecording(pastMeetingUid: string): Observable<void> {
+    return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/recording`).pipe(
+      take(1),
+      tap(() => this.pastMeetingRecordingCache.delete(pastMeetingUid))
+    );
+  }
+
+  /** Deletes a past meeting's transcript; organizer only. */
+  public deletePastMeetingTranscript(pastMeetingUid: string): Observable<void> {
+    return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/transcript`).pipe(take(1));
+  }
+
+  /** Deletes a past meeting's AI summary; organizer only. */
+  public deletePastMeetingSummary(pastMeetingUid: string, summaryUid: string): Observable<void> {
+    return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/summary/${encodeURIComponent(summaryUid)}`).pipe(take(1));
+  }
+
+  /**
+   * Deletes a past meeting's recording, transcript or AI summary; organizer only.
+   * @description Fails without a request when an AI summary has no uid, rather than calling `…/summary/` with an empty segment.
+   */
+  public deletePastMeetingArtifact(request: PastMeetingArtifactDeleteRequest): Observable<void> {
+    switch (request.kind) {
+      case 'recording':
+        return this.deletePastMeetingRecording(request.pastMeetingUid);
+      case 'transcript':
+        return this.deletePastMeetingTranscript(request.pastMeetingUid);
+      case 'summary':
+        return request.summaryUid
+          ? this.deletePastMeetingSummary(request.pastMeetingUid, request.summaryUid)
+          : throwError(() => new Error('Missing summary uid'));
+    }
+  }
+
   public addMeetingRegistrants(
     meetingUid: string,
     registrantData: CreateMeetingRegistrantRequest[]
@@ -1032,6 +1072,23 @@ export class MeetingService {
     }
 
     return new FormGroup(controls);
+  }
+
+  /**
+   * Emails the meeting's guests selected by `request.audience`, or with `request.test` one copy to the
+   * signed-in organizer (#6840). Organizer-only; resolves with per-recipient counts. A 502
+   * `MEETING_MESSAGE_SEND_FAILED` means nothing was sent (counts in `details`).
+   */
+  public sendMeetingMessage(meetingUid: string, request: SendMeetingMessageRequest): Observable<SendMeetingMessageResponse> {
+    return this.http.post<SendMeetingMessageResponse>(`/api/meetings/${encodeURIComponent(meetingUid)}/messages`, request).pipe(take(1));
+  }
+
+  /**
+   * Resends the meeting invitation to the guests selected by `request.audience` (#6840).
+   * Organizer-only; resolves with sent/failed counts.
+   */
+  public resendMeetingInvites(meetingUid: string, request: ResendMeetingInvitesRequest): Observable<ResendMeetingInvitesResponse> {
+    return this.http.post<ResendMeetingInvitesResponse>(`/api/meetings/${encodeURIComponent(meetingUid)}/registrants/resend`, request).pipe(take(1));
   }
 
   public resendMeetingInvitation(meetingUid: string, registrantId: string): Observable<{ message: string }> {

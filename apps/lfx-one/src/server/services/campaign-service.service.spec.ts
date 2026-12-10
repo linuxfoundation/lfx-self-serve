@@ -5007,6 +5007,8 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       biddingEnabled: false,
       // OFF with every flag off, on the same terms: Microsoft dates need the cutover AND their flag (#409).
       microsoftScheduleEnabled: false,
+      microsoftNegativeKeywordsEnabled: false,
+      twitterGeoTargetsEnabled: false,
       // OFF with every flag off: X create needs the create cutover AND its own flag.
       twitterCreateEnabled: false,
       metaInstagramDsaEnabled: false,
@@ -6063,6 +6065,8 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       biddingEnabled: false,
       // OFF with every flag off, on the same terms: Microsoft dates need the cutover AND their flag (#409).
       microsoftScheduleEnabled: false,
+      microsoftNegativeKeywordsEnabled: false,
+      twitterGeoTargetsEnabled: false,
       // OFF with every flag off: X create needs the create cutover AND its own flag.
       twitterCreateEnabled: false,
       metaInstagramDsaEnabled: false,
@@ -7997,6 +8001,25 @@ describe('CampaignServiceClient — create another campaign', () => {
     expect(adapted.status === 'done' && adapted.platformResults?.[0]).toEqual(
       expect.objectContaining({ reused: true, slotVersion: 2, variant: 'demand-gen', funnelStage: 'mid', tactic: 'retargeting' })
     );
+  });
+
+  it('carries what LinkedIn reported about a campaign it found by name, only beside reused (lfx-v2-campaign-service#722)', () => {
+    const reportedCampaign = { status: 'paused', budget_amount: 2500, budget_type: 'lifetime', created_at: '2026-03-02T09:15:00Z' };
+    const adapted = adaptJobPollResponse({
+      job_id: 'j',
+      status: 'succeeded',
+      result: [
+        { platform: 'linkedin-ads', ok: true, campaign_id: '777', reused: true, reused_campaign: reportedCampaign },
+        { platform: 'reddit-ads', ok: true, campaign_id: '8', reused_campaign: reportedCampaign },
+        { platform: 'linkedin-ads', ok: true, campaign_id: '779', reused: true, reused_campaign: { status: 'Weird' } },
+      ],
+    });
+
+    const results = adapted.status === 'done' ? adapted.platformResults : undefined;
+    expect(results?.[0].reusedCampaign).toEqual({ status: 'paused', budgetAmount: 2500, budgetType: 'lifetime', createdAt: '2026-03-02T09:15:00Z' });
+    expect(results?.[1]).not.toHaveProperty('reusedCampaign');
+    // Found by name with nothing usable reported: still marked, so the note does not fall back to campaign-service's record.
+    expect(results?.[2].reusedCampaign).toEqual({});
   });
 });
 

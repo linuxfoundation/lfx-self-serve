@@ -28,6 +28,9 @@ const otlpEndpoint = process.env['OTEL_EXPORTER_OTLP_ENDPOINT'];
 // Pages whose `?token=` is a signed credential. Mirrors isInviteLandingPath and
 // isMentorshipMentorInvitePath in packages/shared/src/utils/url.utils.ts; this bootstrap imports no app code.
 const CREDENTIAL_URL_PATHS = new Set(['/invite', '/invite/error', '/mentorship/mentor/invites']);
+// Wallet pass downloads (/api/events/:slug/my-pass/apple and /google): their `?token=` is a signed, user-bound credential (#6561).
+// Mirrors WALLET_PASS_DOWNLOAD_PATH_PATTERN in packages/shared/src/utils/credential-redaction.utils.ts.
+const WALLET_PASS_CREDENTIAL_PATH_PATTERN = /^\/api\/events\/[^/]+\/my-pass\/(?:apple|google)$/i;
 // Levels of `returnTo` followed; a deeper one loses its query. Mirrors CREDENTIAL_REDACTION_MAX_URL_DEPTH.
 const MAX_RETURN_TO_DEPTH = 4;
 // Upstream path that carries the mentor invite token as a segment.
@@ -35,6 +38,10 @@ export const MENTOR_INVITE_UPSTREAM_PATH = '/mentorship/v1/mentor-invites/';
 // Upstream mentor candidate search, whose `?search=` can be a full email address. Mirrors the path the BFF builds in
 // MentorshipAdminService.getMentorCandidates (MENTORSHIP_PROGRAMS_PATH + /{id}/mentor-candidates).
 export const MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN = /\/mentorship\/v1\/programs\/[^/]+\/mentor-candidates\/?$/;
+// Upstream Cvent contact search (GET {CVENT_DEFAULT_API_BASE_URL}/contacts?filter=email eq '...' | sourceId eq '...'): the filter holds a person's
+// email address or LFID username, and url.full keeps the query string. Matches the '/contacts' path CventService.listContacts requests; CVENT_API_BASE_URL can move the base, so only the trailing path is
+// matched. Suppressing any `/contacts` upstream call is the safe direction.
+export const CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN = /\/contacts\/?$/;
 
 /**
  * Returns a root-relative request URL with every invite `token` replaced by `redacted`, on the
@@ -49,7 +56,7 @@ function redactCredentialUrlAt(rawUrl, depth) {
   try {
     const url = new URL(rawUrl, 'http://localhost');
     const path = url.pathname.length > 1 && url.pathname.endsWith('/') ? url.pathname.slice(0, -1) : url.pathname;
-    const isCredentialPath = CREDENTIAL_URL_PATHS.has(path);
+    const isCredentialPath = CREDENTIAL_URL_PATHS.has(path) || WALLET_PASS_CREDENTIAL_PATH_PATTERN.test(path);
     let redacted = false;
     // Walk every entry rather than get/set by key, so each value of a repeated key is redacted and kept in place.
     const entries = [...url.searchParams].map(([key, value]) => {
@@ -282,14 +289,15 @@ if (!otlpEndpoint) {
         // The mentor-invite upstream call carries the signed invite token as a path segment, so it
         // is suppressed the same way: url.full/url.path would export the credential. The mentor
         // candidate search is suppressed too: its query can be a full email address, and url.full
-        // keeps the query string.
+        // keeps the query string. So is the Cvent contact search, whose filter holds an email or an LFID username.
         ignoreRequestHook: (request) => {
           try {
             const url = new URL(request.path, request.origin);
             return (
               url.hostname === 'hooks.slack.com' ||
               url.pathname.includes(MENTOR_INVITE_UPSTREAM_PATH) ||
-              MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN.test(url.pathname)
+              MENTOR_CANDIDATES_UPSTREAM_PATH_PATTERN.test(url.pathname) ||
+              CVENT_CONTACT_SEARCH_UPSTREAM_PATH_PATTERN.test(url.pathname)
             );
           } catch {
             return false;

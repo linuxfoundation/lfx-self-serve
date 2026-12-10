@@ -919,8 +919,9 @@ describe('ImplementationTabComponent meta ad options', () => {
     choose(f, 'optimizationGoal', 'LANDING_PAGE_VIEWS');
     objective(f, 'conversions');
 
-    expect(c(f)['metaAdOptions']()).toEqual({ callToAction: 'BOOK_NOW' });
-    expect(latest()?.metaAdOptions).toEqual({ callToAction: 'BOOK_NOW' });
+    // The goal conversions does not take is cleared; the event starts on Complete registration (#6879).
+    expect(c(f)['metaAdOptions']()).toEqual({ callToAction: 'BOOK_NOW', conversionEvent: 'COMPLETE_REGISTRATION' });
+    expect(latest()?.metaAdOptions).toEqual({ callToAction: 'BOOK_NOW', conversionEvent: 'COMPLETE_REGISTRATION' });
   });
 
   it('refuses landing page views under manual bidding, disabling the option', async () => {

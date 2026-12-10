@@ -2,30 +2,81 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
-@if (recordingUrl() || hasSummary()) {
-  <div class="flex flex-none items-center gap-[6px]" data-testid="meetings-home-row-artifacts">
+@if (recordingUrl() || hasSummary() || deletedNote()) {
+  <!-- At least the buttons' 28px, so a lone note centres on the row's menu as they do. With only the note left, the whole group hides at 480px or less, as the note does. -->
+  <div
+    class="flex min-h-[28px] flex-none items-center gap-[6px] @[481px]:flex"
+    [class.hidden]="!recordingUrl() && !hasSummary()"
+    data-testid="meetings-home-row-artifacts">
     @if (recordingUrl(); as recordingUrl) {
       <lfx-ui-split-button
         label="Recording"
         variant="secondary"
         size="small"
         icon="fa-light fa-circle-play"
-        secondaryIcon="fa-light fa-link"
-        secondaryTooltip="Copy recording link"
+        menuIcon="fa-light fa-ellipsis"
+        menuLabel="More recording actions"
+        [menu]="recordingMenu"
         (triggered)="openRecording(recordingUrl)"
-        (secondaryTriggered)="copyRecordingLink(recordingUrl)"
         data-testid="meetings-home-row-recording" />
+      <ng-template #recordingMenu>
+        <lfx-ui-menu ariaLabel="Recording actions">
+          <lfx-ui-menu-item icon="fa-light fa-link" (triggered)="copyRecordingLink(recordingUrl)" data-testid="meetings-home-row-recording-copy"
+            >Copy recording link</lfx-ui-menu-item
+          >
+          @if (organizer()) {
+            <lfx-ui-menu-separator />
+            <lfx-ui-menu-item
+              variant="danger"
+              icon="fa-light fa-trash"
+              (triggered)="deleteArtifact('recording')"
+              data-testid="meetings-home-row-recording-delete"
+              >Delete recording</lfx-ui-menu-item
+            >
+          }
+        </lfx-ui-menu>
+      </ng-template>
     }
     @if (hasSummary()) {
-      <lfx-ui-button
-        [variant]="summaryPending() ? 'secondary-accent' : 'secondary'"
-        size="small"
-        [icon]="summaryPending() ? '' : 'fa-light fa-sparkles'"
-        [loading]="loadingSummary()"
-        (click)="openSummary()"
-        data-testid="meetings-home-row-summary">
-        {{ summaryPending() ? 'Review summary' : 'AI Summary' }}
-      </lfx-ui-button>
+      <!-- A summary awaiting review keeps its accent "Review summary" button; its dialog offers the delete. -->
+      @if (organizer() && summaryUid() && !summaryPending()) {
+        <lfx-ui-split-button
+          label="AI Summary"
+          variant="secondary"
+          size="small"
+          icon="fa-light fa-sparkles"
+          menuIcon="fa-light fa-ellipsis"
+          menuLabel="More AI summary actions"
+          [menu]="summaryMenu"
+          [disabled]="loadingSummary()"
+          (triggered)="openSummary()"
+          data-testid="meetings-home-row-summary" />
+        <ng-template #summaryMenu>
+          <lfx-ui-menu ariaLabel="AI summary actions">
+            <lfx-ui-menu-item variant="danger" icon="fa-light fa-trash" (triggered)="deleteArtifact('summary')" data-testid="meetings-home-row-summary-delete"
+              >Delete AI summary</lfx-ui-menu-item
+            >
+          </lfx-ui-menu>
+        </ng-template>
+      } @else {
+        <lfx-ui-button
+          [variant]="summaryPending() ? 'secondary-accent' : 'secondary'"
+          size="small"
+          [icon]="summaryPending() ? '' : 'fa-light fa-sparkles'"
+          [loading]="loadingSummary()"
+          (click)="openSummary()"
+          data-testid="meetings-home-row-summary">
+          {{ summaryPending() ? 'Review summary' : 'AI Summary' }}
+        </lfx-ui-button>
+      }
+    }
+    @if (deletedNote(); as note) {
+      <!-- Hidden at 480px or less, where the row has no room for it. -->
+      <span
+        class="hidden text-[12px] italic leading-[16px] text-gray-500 @[481px]:inline [&:not(:first-child)]:ml-[6px]"
+        data-testid="meetings-home-row-artifacts-deleted"
+        >{{ note }}</span
+      >
     }
   </div>
 }

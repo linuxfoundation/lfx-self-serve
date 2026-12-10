@@ -1617,3 +1617,138 @@ describe('MeetingRegistrantsDisplayComponent — add myself', () => {
     expect(button()).not.toBeNull();
   });
 });
+
+/**
+ * Row selection and the guest message / bulk resend entry points (#6840).
+ * @description Only organizers of an upcoming date get them. "Select all" covers every row the filters
+ * show, the bulk bar appears once a guest is picked, and a new filter starts the selection over.
+ */
+describe('MeetingRegistrantsDisplayComponent — guest selection (#6840)', () => {
+  const registrant = (uid: string, overrides: Partial<MeetingRegistrant> = {}): MeetingRegistrant =>
+    ({
+      uid,
+      email: `${uid}@acme-motors.example`,
+      first_name: uid,
+      last_name: 'Byron',
+      type: 'direct',
+      invite_accepted: null,
+      rsvp: null,
+      ...overrides,
+    }) as MeetingRegistrant;
+
+  async function mount(options: { organizer?: boolean; pastMeeting?: boolean; occurrence?: MeetingOccurrence | null } = {}) {
+    TestBed.configureTestingModule({
+      providers: [
+        provideNoopAnimations(),
+        { provide: MessageService, useValue: { add: vi.fn() } },
+        { provide: UserService, useValue: { getMeetingSelfGuest: () => of(null), user: signal(null), viewerUsername: signal(null) } },
+        { provide: CommitteeService, useValue: { getCommitteeMembers: vi.fn().mockReturnValue(of([])) } },
+        {
+          provide: MeetingService,
+          useValue: {
+            createRegistrantFormGroup: () => new FormGroup({}),
+            getPastMeetingParticipants: vi.fn().mockReturnValue(of([])),
+            getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+            getMyMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+          },
+        },
+      ],
+    });
+    await TestBed.compileComponents();
+
+    const fixture = TestBed.createComponent(MeetingRegistrantsDisplayComponent);
+    fixture.componentRef.setInput('meeting', {
+      id: 'meeting-1',
+      title: 'Sync',
+      start_time: '2099-01-01T00:00:00Z',
+      organizer: options.organizer ?? true,
+      cancelled_occurrences: [],
+    });
+    fixture.componentRef.setInput('pastMeeting', options.pastMeeting ?? false);
+    fixture.componentRef.setInput('occurrence', options.occurrence ?? null);
+    fixture.componentRef.setInput('initialRegistrants', [registrant('ada'), registrant('bo'), registrant('cy', { first_name: 'Zed' })]);
+    fixture.componentRef.setInput('showAddRegistrant', !options.pastMeeting);
+    fixture.componentRef.setInput('visible', true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  const query = (fixture: Awaited<ReturnType<typeof mount>>, selector: string): HTMLElement | null =>
+    (fixture.nativeElement as HTMLElement).querySelector(selector);
+  const rowCheckbox = (fixture: Awaited<ReturnType<typeof mount>>, uid: string): HTMLInputElement =>
+    query(fixture, `[data-testid="registrant-select-${uid}"] input`) as HTMLInputElement;
+  const click = async (fixture: Awaited<ReturnType<typeof mount>>, input: HTMLInputElement): Promise<void> => {
+    input.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+  };
+
+  it('offers the actions and a labelled checkbox per guest to organizers', async () => {
+    const fixture = await mount();
+
+    // Everyone-wide actions live in the ⋯ menu right of the filters.
+    expect(query(fixture, '[data-testid="registrants-guest-actions-button"] button')?.getAttribute('aria-label')).toBe('Guest list actions');
+    const items = (fixture.componentInstance as unknown as { guestActionMenuItems: { label: string }[] }).guestActionMenuItems;
+    expect(items.map((item) => item.label)).toEqual(['Message guests', 'Resend invites']);
+    expect(rowCheckbox(fixture, 'ada').getAttribute('aria-label')).toBe('Select ada Byron');
+  });
+
+  it.each([
+    ['a guest who is not an organizer', { organizer: false }],
+    ['a cancelled date', { occurrence: { occurrence_id: '4070908800', start_time: '2099-01-01T00:00:00Z', duration: 60, status: 'cancel' } }],
+  ])('offers nothing for %s', async (_, options) => {
+    const fixture = await mount(options);
+
+    expect(query(fixture, '[data-testid="registrants-guest-actions"]')).toBeNull();
+    expect(query(fixture, '[data-testid="registrants-guest-actions-button"]')).toBeNull();
+    expect(query(fixture, '[data-testid^="registrant-select-"]')).toBeNull();
+  });
+
+  it('shows the bulk bar for picked guests and selects every filtered row with select all', async () => {
+    const fixture = await mount();
+    const selectAll = query(fixture, '[data-testid="registrants-select-all"] input') as HTMLInputElement;
+
+    // The guest's name is the checkbox's accessible label, so RUM gets a fixed action name instead.
+    expect(query(fixture, '[data-testid="registrant-select-bo"]')?.getAttribute('data-dd-action-name')).toBe('Select guest');
+    await click(fixture, rowCheckbox(fixture, 'bo'));
+    expect(query(fixture, '[data-testid="registrants-bulk-count"]')?.textContent?.trim()).toBe('1 selected');
+    expect(selectAll.indeterminate).toBe(true);
+
+    await click(fixture, selectAll);
+    expect(query(fixture, '[data-testid="registrants-bulk-count"]')?.textContent?.trim()).toBe('3 selected');
+
+    await click(fixture, query(fixture, '[data-testid="registrants-bulk-clear"] button') as HTMLInputElement);
+    expect(query(fixture, '[data-testid="registrants-bulk-bar"]')).toBeNull();
+  });
+
+  it('selects only the rows the search leaves and starts over when the search changes', async () => {
+    const fixture = await mount();
+    const component = fixture.componentInstance as unknown as { selectedGuestUids: () => ReadonlySet<string>; toggleAllGuests: (on: boolean) => void };
+
+    fixture.componentInstance.searchControl.setValue('zed');
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    fixture.detectChanges();
+    component.toggleAllGuests(true);
+    expect([...component.selectedGuestUids()]).toEqual(['cy']);
+
+    fixture.componentInstance.searchControl.setValue('');
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    fixture.detectChanges();
+    expect(component.selectedGuestUids().size).toBe(0);
+  });
+
+  it('opens the composer for the picked guests', async () => {
+    const fixture = await mount();
+    const component = fixture.componentInstance as unknown as { drawerGuestUids: () => string[] };
+
+    await click(fixture, rowCheckbox(fixture, 'ada'));
+    await click(fixture, query(fixture, '[data-testid="registrants-bulk-message"] button') as HTMLInputElement);
+
+    expect(fixture.componentInstance.messageDrawerVisible()).toBe(true);
+    expect(component.drawerGuestUids()).toEqual(['ada']);
+    // The open composer lazily imports its editor; let that settle before the environment is torn down.
+    await vi.dynamicImportSettled();
+  });
+});

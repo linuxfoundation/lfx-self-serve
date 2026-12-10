@@ -55,6 +55,8 @@ export * from './permissions.interface';
 // Meeting interfaces
 export * from './meeting.interface';
 export * from './meeting-list.interface';
+export * from './meeting-message.interface';
+export * from './meeting-message-drawer.interface';
 
 // Calendar interfaces
 export * from './calendar.interface';
@@ -483,3 +485,4 @@ export * from './cdp-company.internal.interface';
 export * from './cdp-company-view.interface';
 export * from './event-registration.interface';
 export * from './rate-limiter.interface';
+export * from './wallet-pass.interface';

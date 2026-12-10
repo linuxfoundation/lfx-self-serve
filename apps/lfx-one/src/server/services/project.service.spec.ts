@@ -197,6 +197,10 @@ vi.mock('@lfx-one/shared/utils', async () => {
   const projectStageUtils = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/project-stage.utils')>(
     '../../../../../packages/shared/src/utils/project-stage.utils'
   );
+  // The real isPastMeetingArtifactDeleted, so the documents listing test exercises the tombstone check itself.
+  const pastMeetingArtifactUtils = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/past-meeting-artifact.utils')>(
+    '../../../../../packages/shared/src/utils/past-meeting-artifact.utils'
+  );
   // The real keyword history bind helpers (#6559); the utils file imports only a constants file and types.
   const keywordHistoryUtils = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/campaign-keyword-history.utils')>(
     '../../../../../packages/shared/src/utils/campaign-keyword-history.utils'
@@ -205,6 +209,7 @@ vi.mock('@lfx-one/shared/utils', async () => {
     computeIsFoundation: actual.computeIsFoundation,
     keywordHistoryCampaignNamePattern: keywordHistoryUtils.keywordHistoryCampaignNamePattern,
     keywordHistoryStartDate: keywordHistoryUtils.keywordHistoryStartDate,
+    isPastMeetingArtifactDeleted: pastMeetingArtifactUtils.isPastMeetingArtifactDeleted,
     isPubliclyDiscoverableProject: projectStageUtils.isPubliclyDiscoverableProject,
     maskEmailForLogs: emailUtils.maskEmailForLogs,
     maskIdentifierForLogs: emailUtils.maskIdentifierForLogs,
@@ -286,6 +291,7 @@ describe('ProjectService — create picker methods', () => {
     proxyRequest.mockReset();
     addProjectWriterToResources.mockReset();
     checkAccess.mockReset();
+    checkAccessStrict.mockReset();
     service = new ProjectService();
   });
 
@@ -346,6 +352,10 @@ describe('ProjectService — create picker methods', () => {
   });
 
   describe('getDirectGrantProjects', () => {
+    /** A strict access check answering each request from the given `id#access` grants. */
+    const grants = (granted: string[]) => (_req: Request, resources: { id: string; access: string }[]) =>
+      Promise.resolve(new Map(resources.map((r) => [`${r.id}#${r.access}`, granted.includes(`${r.id}#${r.access}`)])));
+
     it('queries filter_grants=direct and returns only writer-permitted projects', async () => {
       proxyRequest.mockResolvedValueOnce(
         pageOf([
@@ -353,27 +363,23 @@ describe('ProjectService — create picker methods', () => {
           { uid: 'b', slug: 'b' },
         ])
       );
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: p.uid === 'a' })))
-      );
+      checkAccessStrict.mockImplementationOnce(grants(['a#writer_guard']));
 
       const result = await service.getDirectGrantProjects(req);
 
       expect(result.map((p) => p.uid)).toEqual(['a']);
       expect(proxyRequest).toHaveBeenCalledTimes(1);
       expect(proxyRequest.mock.calls[0][4]).toMatchObject({ type: 'project', filter_grants: 'direct' });
+      expect(addProjectWriterToResources).not.toHaveBeenCalled();
     });
 
     it('excludes the ROOT pseudo-project', async () => {
       proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'root', slug: 'root' }]));
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: true })))
-      );
 
       const result = await service.getDirectGrantProjects(req);
 
       expect(result).toEqual([]);
-      expect(addProjectWriterToResources).not.toHaveBeenCalled();
+      expect(checkAccessStrict).not.toHaveBeenCalled();
     });
 
     it('OR-includes meeting_coordinator when requested, without re-checking existing writers', async () => {
@@ -383,17 +389,34 @@ describe('ProjectService — create picker methods', () => {
           { uid: 'b', slug: 'b' },
         ])
       );
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: p.uid === 'a' })))
-      );
-      checkAccess.mockResolvedValueOnce(new Map([['b#meeting_coordinator', true]]));
+      checkAccessStrict.mockImplementationOnce(grants(['a#writer_guard'])).mockImplementationOnce(grants(['b#meeting_coordinator']));
 
       const result = await service.getDirectGrantProjects(req, true);
 
       expect(result.map((p) => p.uid).sort()).toEqual(['a', 'b']);
       // Only the non-writer ('b') needed the extra round trip.
-      expect(checkAccess).toHaveBeenCalledTimes(1);
-      expect(checkAccess.mock.calls[0][1]).toEqual([{ resource: 'project', id: 'b', access: 'meeting_coordinator' }]);
+      expect(checkAccessStrict).toHaveBeenCalledTimes(2);
+      expect(checkAccessStrict.mock.calls[1][1]).toEqual([{ resource: 'project', id: 'b', access: 'meeting_coordinator' }]);
+      expect(checkAccess).not.toHaveBeenCalled();
+    });
+
+    // The picker reads an empty tree as "maybe nowhere to create", so an unverified answer must fail rather than come back empty.
+    it.each([
+      ['writer', false],
+      ['meeting coordinator', true],
+    ])('rejects when the %s check fails, instead of returning no projects', async (_check, includeMeetingCoordinator) => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'b', slug: 'b' }]));
+      if (includeMeetingCoordinator) checkAccessStrict.mockImplementationOnce(grants([]));
+      checkAccessStrict.mockRejectedValueOnce(new Error('access check unavailable'));
+
+      await expect(service.getDirectGrantProjects(req, includeMeetingCoordinator)).rejects.toThrow('access check unavailable');
+    });
+
+    it('rejects when a later listing page fails, instead of returning the pages before it', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'a', slug: 'a' }], 'page-2')).mockRejectedValueOnce(new Error('page 2 unavailable'));
+
+      await expect(service.getDirectGrantProjects(req, true)).rejects.toThrow('page 2 unavailable');
+      expect(checkAccessStrict).not.toHaveBeenCalled();
     });
   });
 
@@ -799,15 +822,36 @@ describe('ProjectService — create picker methods', () => {
 
   describe('getChildProjects', () => {
     it('queries parent=project:<uid> and filters to writer-permitted children', async () => {
-      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'child-1', slug: 'child-1' }]));
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: true })))
+      proxyRequest.mockResolvedValueOnce(
+        pageOf([
+          { uid: 'child-1', slug: 'child-1' },
+          { uid: 'child-2', slug: 'child-2' },
+        ])
+      );
+      checkAccessStrict.mockImplementationOnce((_req: Request, resources: { id: string; access: string }[]) =>
+        Promise.resolve(new Map(resources.map((r) => [`${r.id}#${r.access}`, r.id === 'child-1'])))
       );
 
       const result = await service.getChildProjects(req, 'parent-uid');
 
       expect(result.map((p) => p.uid)).toEqual(['child-1']);
       expect(proxyRequest.mock.calls[0][4]).toMatchObject({ type: 'project', parent: 'project:parent-uid' });
+      expect(addProjectWriterToResources).not.toHaveBeenCalled();
+    });
+
+    // The picker hides the chevron of a row with no children, so an unverified answer must fail rather than come back empty.
+    it('rejects when the writer check fails, instead of returning no children', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'child-1', slug: 'child-1' }]));
+      checkAccessStrict.mockRejectedValueOnce(new Error('access check unavailable'));
+
+      await expect(service.getChildProjects(req, 'parent-uid')).rejects.toThrow('access check unavailable');
+    });
+
+    it('rejects when a later listing page fails, instead of returning the pages before it', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'child-1', slug: 'child-1' }], 'page-2')).mockRejectedValueOnce(new Error('page 2 unavailable'));
+
+      await expect(service.getChildProjects(req, 'parent-uid')).rejects.toThrow('page 2 unavailable');
+      expect(checkAccessStrict).not.toHaveBeenCalled();
     });
   });
 
@@ -2340,6 +2384,16 @@ describe('ProjectService — getProjectsByIds', () => {
     });
   });
 
+  it('rejects on a failed batch when the lookup is strict, instead of reading the failure as "no such project"', async () => {
+    proxyRequest.mockRejectedValueOnce(new Error('query failed'));
+
+    await expect(service.getProjectsByIds(req, ['one', 'two'], undefined, { strict: true })).rejects.toThrow('query failed');
+    expect(warning).toHaveBeenCalledWith(req, 'get_projects_by_ids', 'Batched project fetch failed for batch, rethrowing', {
+      batch_size: 2,
+      error: 'query failed',
+    });
+  });
+
   /**
    * Models query-service paging: it answers each `uid:` filter (up to `page_size` hits) and emits a
    * `page_token` whenever the page is full (hits == page_size), even if nothing is left.
@@ -3738,5 +3792,48 @@ describe('ProjectService.updateProjectDocument', () => {
     await expect(service.updateProjectDocument(req, 'project-1', 'doc-1', 'meeting' as never, { name: 'New' })).rejects.toMatchObject({ statusCode: 400 });
     expect(fetchWithETag).not.toHaveBeenCalled();
     expect(updateWithETag).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProjectService.getProjectDocuments — deleted meeting artifacts', () => {
+  const req = { bearerToken: 'user-token' } as unknown as Request;
+  const base = {
+    meeting_id: 'meeting-1',
+    meeting_and_occurrence_id: 'meeting-1-occ-1',
+    title: 'Weekly sync',
+    start_time: '2026-11-01T10:00:00Z',
+    created_at: '2026-11-01T10:00:00Z',
+  };
+  const tombstone = { deleted_at: '2026-12-09T12:00:00Z', deleted_by: { username: 'organizer' } };
+  const byType: Record<string, Record<string, unknown>[]> = {
+    v1_past_meeting_recording: [
+      { ...base, id: 'rec-live', sessions: [{ share_url: 'https://zoom.example/rec' }] },
+      { ...base, id: 'rec-deleted', recording_files: [], ...tombstone },
+    ],
+    v1_past_meeting_transcript: [
+      { ...base, id: 'tr-live', recording_files: [{ download_url: 'https://zoom.example/tr' }] },
+      { ...base, id: 'tr-deleted', ...tombstone },
+    ],
+    v1_past_meeting_summary: [
+      { ...base, id: 'sum-live', content: '# Notes', edited_content: '' },
+      { ...base, id: 'sum-deleted', content: '', edited_content: '', ...tombstone },
+    ],
+  };
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    proxyRequest.mockImplementation((_req: unknown, _svc: string, _path: string, _method: string, params?: Record<string, unknown>) =>
+      Promise.resolve({ resources: (byType[params?.['type'] as string] ?? []).map((data) => ({ type: params?.['type'], id: data['id'], data })) })
+    );
+  });
+
+  it('lists only the recordings, transcripts and summaries the organizer has not deleted', async () => {
+    const documents = await new ProjectService().getProjectDocuments(req, 'project-1');
+
+    expect(documents.map((document) => document.uid).filter((uid) => uid.startsWith('past_meeting_'))).toEqual([
+      'past_meeting_recording:rec-live',
+      'past_meeting_transcript:tr-live',
+      'past_meeting_summary:sum-live',
+    ]);
   });
 });

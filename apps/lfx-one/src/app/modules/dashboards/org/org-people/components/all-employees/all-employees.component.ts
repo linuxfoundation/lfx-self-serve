@@ -902,9 +902,14 @@ export class AllEmployeesComponent {
       // Only a single role gets a pill — several collapse to a count chip, so building pills for them would be dead work.
       keyContactRolePills: AllEmployeesComponent.keyContactRolePillsOf(row),
       keyContactRolesTooltip: allEmployeeKeyContactRoles(row).length > 1 ? allEmployeeKeyContactRoles(row).join(', ') : '',
+      nameTooltip: AllEmployeesComponent.nameTooltipOf(row),
       rowClass: AllEmployeesComponent.rowClassActivity,
       searchKeys: AllEmployeesComponent.searchKeysOf(row),
     }));
+  }
+
+  private static nameTooltipOf(row: OrgAllEmployeeRow): string {
+    return [row.name, row.title, row.isUnclassified ? ORG_ALL_EMPLOYEE_UNCLASSIFIED_ROW_NOTE : null].filter(Boolean).join(' — ');
   }
 
   /**

@@ -676,9 +676,10 @@
                   class="w-full rounded-r-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                   data-testid="planning-budget-input" />
               </div>
-              <!-- The Implement tab's seed: googleSeededFlight(total, today, defaultCampaignEndDate(...)). -->
+              <!-- The Implement tab's seed: campaignBriefBudgetSplit(total, platforms), then googleSeededFlight(share, today, defaultCampaignEndDate(...)) (#6993). -->
               <p class="text-xs text-gray-500" data-testid="planning-budget-pacing-hint">
-                Google daily budget = Total ÷ days from today through the end date (the event's first day, else 30 days out), and never under 1 a day
+                The total is split evenly across the selected Google Ads, LinkedIn, Meta and Reddit budgets. Google daily budget = its share ÷ days from today
+                through the end date (the event's first day, else 30 days out), and never under 1 a day
               </p>
             </div>
           </div>
@@ -716,17 +717,25 @@
             </button>
           }
         </div>
-        <!-- The Google campaign types the brief writes copy for (#6828). Search is always planned: it carries the
-             brief's keywords and targeting. -->
+        <!-- The Google campaign types the brief writes copy for (#6828). Either can be planned alone (#6901); the last
+             ticked box stays ticked, so a Google brief always plans one. -->
         @if (isPlatformSelected('google-ads')) {
           <fieldset class="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-4" data-testid="planning-google-types">
             <legend class="mb-2 text-xs font-medium text-gray-700">Google campaign types</legend>
+            <!-- Read from the planned types, not the boxes' own signals: Search stays planned, and locked, where this
+                 deployment cannot create Demand Gen. -->
             <lfx-ui-checkbox
-              label="Search (always planned: it carries the keywords and targeting)"
-              [checked]="true"
-              [disabled]="true"
+              label="Search"
+              [checked]="googleCampaignTypes().includes('search')"
+              (checkedChange)="planSearch.set($event)"
+              [disabled]="demandGenEnabled() === false || (googleCampaignTypes().length === 1 && googleCampaignTypes().includes('search'))"
               data-testid="planning-google-type-search" />
-            <lfx-ui-checkbox label="Demand Gen" [(checked)]="planDemandGen" data-testid="planning-google-type-demand-gen" />
+            <lfx-ui-checkbox
+              label="Demand Gen"
+              [checked]="googleCampaignTypes().includes('demand-gen')"
+              (checkedChange)="planDemandGen.set($event)"
+              [disabled]="googleCampaignTypes().length === 1 && googleCampaignTypes().includes('demand-gen')"
+              data-testid="planning-google-type-demand-gen" />
           </fieldset>
         }
       </div>
@@ -1764,7 +1773,7 @@
           needing the same fix again for the next one.
         -->
         @if (!isEmailLike()) {
-          <!-- Not offered for an X-only brief: nothing in it is generated (see `refineApplies`). -->
+          <!-- Offered once a platform is selected (see `refineApplies`). -->
           @if (refineApplies()) {
             <lfx-button
               label="Refine Brief"
@@ -1775,9 +1784,7 @@
               ariaLabel="Provide feedback to regenerate the brief"
               data-testid="planning-refine-brief-btn" />
           } @else {
-            <span class="self-center text-xs text-gray-500" data-testid="planning-refine-x-only">
-              X-only briefs have no generated copy to refine. Write the tweet on the Implement tab.
-            </span>
+            <span class="self-center text-xs text-gray-500" data-testid="planning-refine-no-platform">Select a platform to refine the brief.</span>
           }
           <lfx-button
             label="Edit Brief"

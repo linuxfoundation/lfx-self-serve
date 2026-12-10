@@ -2,24 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Artifact types a permitted user can create from the rail "Create" quick-link.
+ * Artifact types a permitted user can create from the Create dialog.
  * Values map 1:1 to the existing creation routes (see `CREATABLE_ARTIFACTS`).
  */
 export type CreatableArtifactType = 'meeting' | 'newsletter' | 'vote' | 'survey' | 'group' | 'mailing-list';
 
 /**
- * Semantic grouping for the quick-link menu — the ordering rationale, not usage
- * frequency: Engage (Meeting, Newsletter), Decide (Vote, Survey), Organize
- * (Group, Mailing List). The popover draws a thin separator wherever consecutive
- * entries change group, so the grouping reads as deliberate. No group labels are
- * rendered yet — the field exists to drive separators and to anchor future labels.
- */
-export type CreatableArtifactGroup = 'engage' | 'decide' | 'organize';
-
-/**
- * Static, non-permission config for a creatable artifact type — drives the
- * type-selection rows in the rail "Create" popover, and the header of the
- * project-selection dialog that follows.
+ * Static, non-permission config for a creatable artifact type — drives the type choices of the
+ * Create dialog and its type field.
  */
 export interface CreatableArtifactConfig {
   /** Stable identifier used for filtering, routing, and test ids. */
@@ -32,6 +22,11 @@ export interface CreatableArtifactConfig {
   icon: string;
   /** Absolute route to the existing creation flow, e.g. '/meetings/create'. */
   createRoute: string;
-  /** Semantic group this entry belongs to; a change between adjacent entries draws a menu separator. */
-  group: CreatableArtifactGroup;
+  /** Font Awesome duotone icon of a featured type, shown as a card above the other types; absent on the types listed below the divider. */
+  featuredIcon?: string;
+}
+
+/** What the Create dialog opens with: a page's own Create CTA passes its type and skips the type step; the sidebar passes none. */
+export interface CreateArtifactDialogData {
+  type?: CreatableArtifactType;
 }

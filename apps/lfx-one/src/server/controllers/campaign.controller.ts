@@ -9,14 +9,17 @@ import { emailLinkDestinations, emailLinkMatchKey, hasVisibleHtmlText, sanitizeD
 import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
 import { campaignSurveySourceTextTooLong, deriveNewsletterSlug, normalizeSponsors } from '@lfx-one/shared/utils/campaign.utils';
 import { campaignMonitorScope, withAccountWideSystemAccountRead, withRecordedProjects } from '@lfx-one/shared/utils/campaign-monitor-scope.utils';
+import { refineKeywordsRequired } from '@lfx-one/shared/utils/campaign-social-copy-check.utils';
 import { withRelatedMatches } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import { googleCampaignConventionName } from '@lfx-one/shared/utils/campaign-google-name.utils';
+import { googleSearchKeywordGroups } from '@lfx-one/shared/utils/campaign-google-keyword-groups.utils';
 import {
   googleSharedNegativeKeywordListsPayload,
   googleSharedNegativeKeywordListsRefusal,
   isGoogleSharedNegativeKeywordListResourceName,
 } from '@lfx-one/shared/utils/campaign-google-shared-negative-lists.utils';
-import { twitterTweetTextError } from '@lfx-one/shared/utils/campaign-twitter.utils';
+import { normalizeTwitterGeoTargets, twitterGeoTargetsRefusal, twitterTweetTextError } from '@lfx-one/shared/utils/campaign-twitter.utils';
+import { twitterGoalRefusal, twitterWebsiteConversionsForCaller } from '@lfx-one/shared/utils/campaign-twitter-event-goal.utils';
 import { resolveLinkedInTargetingProfileId, roundUsdToCentsLikeGo } from '@lfx-one/shared/utils/campaign-linkedin.utils';
 import { correctLinkedInGeoTargets, linkedInConfigKeyRefusal } from '@lfx-one/shared/utils/campaign-linkedin-config.utils';
 import { linkedInGeoSearchLocations, linkedInGeoSearchQueryRefusal } from '@lfx-one/shared/utils/campaign-linkedin-geo.utils';
@@ -63,6 +66,7 @@ import {
   googleDisplayDemographicsRefusal,
   googleObservedDemographicsRefusal,
 } from '@lfx-one/shared/utils/campaign-google-demographics.utils';
+import { campaignCreateNegativeKeywordsRefusal } from '@lfx-one/shared/utils/campaign-create-negative-keywords.utils';
 import {
   googleAdditionalSearchAdsRefusal,
   googleCreateNegativeKeywordsRefusal,
@@ -353,6 +357,8 @@ import {
   GOOGLE_PERFORMANCE_MAX_SEARCH_THEMES_NEED_CREATIVE_REFUSAL,
   GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_REFUSAL,
   GOOGLE_SEARCH_AD_GROUP_NAME,
+  GOOGLE_SEARCH_EVENT_AD_GROUP_NAME,
+  GOOGLE_SEARCH_TOPICS_AD_GROUP_NAME,
   GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_CODE,
   GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_ACCESS_UNAVAILABLE_MESSAGE,
   GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_CODE,
@@ -408,6 +414,7 @@ import {
   REDDIT_ADS_MONITOR_ACCOUNT_ID_PATTERN,
   TOGGLEABLE_CAMPAIGN_PLATFORMS,
   TWITTER_ADS_MONITOR_ACCOUNT_ID_PATTERN,
+  TWITTER_GOAL_WEBSITE_CONVERSIONS,
   TWITTER_MAX_BUDGET,
   VALID_CAMPAIGN_BID_TYPES,
   VALID_CAMPAIGN_BUDGET_TYPES,
@@ -431,6 +438,7 @@ import {
   META_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_MESSAGE,
   META_CUSTOM_AUDIENCES_RESTRICTED_CODE,
   REDDIT_CUSTOM_AUDIENCES_ACCESS_ERRORS,
+  TWITTER_WEBSITE_CONVERSIONS_ACCESS_ERRORS,
   REDDIT_PIXELS_ACCESS_ERRORS,
   LINKEDIN_MARKETING_OPS_ACCESS_ERRORS,
   LINKEDIN_GEO_SEARCH_BUSY_MESSAGE,
@@ -479,6 +487,10 @@ import {
   CampaignServiceClient,
   canCreateMetaInstagramDsa,
   canCreateMicrosoftSchedule,
+  canSetMicrosoftNegativeKeywords,
+  canSetTwitterGeoTargets,
+  canSetTwitterWebsiteConversions,
+  twitterWebEventTag,
   canCreateTwitter,
   canCreateWithAudienceSegments,
   canCreateWithBidding,
@@ -922,7 +934,8 @@ export class CampaignController {
       return;
     }
 
-    if (!body.currentKeywords || !Array.isArray(body.currentKeywords) || body.currentKeywords.length === 0) {
+    // An X-only brief (#7017) has no generated keywords, so its refine sends an empty list (`refineKeywordsRequired`).
+    if (!body.currentKeywords || !Array.isArray(body.currentKeywords) || (refineKeywordsRequired(body.platforms) && body.currentKeywords.length === 0)) {
       const validationError = ServiceValidationError.forField('currentKeywords', 'currentKeywords must be a non-empty array', {
         operation: 'campaign_refine_brief',
         service: 'campaign_controller',
@@ -1493,6 +1506,20 @@ export class CampaignController {
         return;
       }
 
+      // Microsoft's create-time negatives (#7011), refused rather than dropped while this deployment cannot send them,
+      // and held to campaign-service's rules (`microsoft.ValidateNegativeKeywords`) so a bad list is this request's 400
+      // rather than a failed job.
+      const microsoftNegativesRefusal = this.microsoftNegativeKeywordsRefusal(body);
+      if (microsoftNegativesRefusal !== null) {
+        next(
+          ServiceValidationError.forField('microsoftConfig.negativeKeywords', microsoftNegativesRefusal, {
+            operation: 'campaign_create',
+            service: 'campaign_controller',
+          })
+        );
+        return;
+      }
+
       // Reddit's config refusals (#6108 rows 1-3 and 5-9, plus `bidding`, the uploaded image and the per-campaign pixel):
       // each feature refused, never dropped, while this deployment cannot send it, and held to campaign-service's rules,
       // in its PreflightCreate order. Only for a create that selects Reddit: campaign-service pre-checks and dispatches
@@ -1523,6 +1550,12 @@ export class CampaignController {
       }
       if (redditConfigNamesCustomAudiences(body?.redditConfig)) {
         await this.requireMarketingOpsAccess(req, projectSlug, 'campaign_create', 'the Reddit custom audiences', REDDIT_CUSTOM_AUDIENCES_ACCESS_ERRORS);
+      }
+      // X website conversions (#7021): `buildTwitterConfig` fills the shared X account's web event tag, which
+      // campaign-service accepts only from `global_marketing_ops` on the project (403), so the same check is made here,
+      // before anything is queued, and never passes on a check that failed (503).
+      if (this.twitterConfigAsksForConversions(body)) {
+        await this.requireMarketingOpsAccess(req, projectSlug, 'campaign_create', 'X website conversions', TWITTER_WEBSITE_CONVERSIONS_ACCESS_ERRORS);
       }
 
       // Any top-level or variant LinkedIn key the create route does not check is refused before any LinkedIn
@@ -4151,8 +4184,14 @@ export class CampaignController {
       const metaTargetingDeployed = canSetMetaAudienceTargeting();
       const metaLeadFormsDeployed = canSetMetaLeadForm();
       const redditCustomAudiencesDeployed = canSetRedditCustomAudiences();
+      const twitterConversionsDeployment = canSetTwitterWebsiteConversions();
       const marketingOps =
-        segmentsDeployed || conversionsDeployed || metaTargetingDeployed || metaLeadFormsDeployed || redditCustomAudiencesDeployed
+        segmentsDeployed ||
+        conversionsDeployed ||
+        metaTargetingDeployed ||
+        metaLeadFormsDeployed ||
+        redditCustomAudiencesDeployed ||
+        twitterConversionsDeployment === 'on'
           ? await this.googleMarketingOpsAccess(req, projectSlug, 'list_brief_campaigns', 'Google marketing-ops capabilities')
           : 'denied';
       let googleAudienceSegmentsEnabled: boolean | null = false;
@@ -4193,8 +4232,12 @@ export class CampaignController {
       if (redditCustomAudiencesDeployed) {
         redditCustomAudiencesEnabled = marketingOps === 'unverified' ? null : marketingOps === 'granted';
       }
+      // X website conversions (#7021) on the deployment's answer and, when it is `on`, the same relation, which
+      // campaign-service checks before it accepts the shared X account's web event tag. The tag itself is not sent.
+      const twitterWebsiteConversions = twitterWebsiteConversionsForCaller(twitterConversionsDeployment, marketingOps);
       const result: CampaignListResult = {
         ...listed,
+        twitterWebsiteConversions,
         metaCustomAudiencesEnabled,
         metaLeadFormsEnabled,
         redditCustomAudiencesEnabled,
@@ -7914,6 +7957,22 @@ export class CampaignController {
   }
 
   /**
+   * Why `microsoftConfig.negativeKeywords` cannot be sent (#7011), or `null`. An absent, `null` or empty list asks for
+   * nothing. Otherwise refused while `canSetMicrosoftNegativeKeywords` is off (campaign-service would refuse it with
+   * its own flag off, and the legacy creator never reads it), then judged by `campaignCreateNegativeKeywordsRefusal`.
+   */
+  private microsoftNegativeKeywordsRefusal(body: CampaignCreateRequest): string | null {
+    const config: unknown = body?.microsoftConfig;
+    if (config === null || typeof config !== 'object') return null;
+    const negatives: unknown = (config as Record<string, unknown>)['negativeKeywords'];
+    if (negatives === undefined || negatives === null || (Array.isArray(negatives) && negatives.length === 0)) return null;
+    if (!canSetMicrosoftNegativeKeywords()) {
+      return 'Microsoft negative keywords at create are not enabled on this deployment; clear them, or add them from Optimize once the campaign is live';
+    }
+    return campaignCreateNegativeKeywordsRefusal(negatives, 'microsoft-ads');
+  }
+
+  /**
    * The first lane config carrying `bidding` while this deployment cannot honour it (see `createCampaign`), or `null`.
    * Reddit's is `redditCreateConfigRefusal`'s, judged only when the create selects Reddit.
    */
@@ -7978,6 +8037,11 @@ export class CampaignController {
    * - `tweetText`: non-blank, and within X's weighted cap once the destination link is appended
    *   (copy that carries a link of its own is judged on its own weight, see `twitterTweetTextError`).
    * - `imageAssetId`: when present, a non-blank string; whether it names an asset is upstream's call.
+   * - `geoTargets` (#7015): a non-empty list only while `canSetTwitterGeoTargets` (campaign-service refuses it with
+   *   its `TWITTER_CREATE_TARGETING_ENABLED` off), then `twitterGeoTargetsRefusal`, the `NormalizeCreateTargeting`
+   *   rules. Whether X offers a location for a code is X's answer at create, before anything is made.
+   * - `goal` / `primaryWebEventTag` (#7021): `twitterGoalRefusal`. The tag is never the request's (the BFF fills it from
+   *   `CAMPAIGN_TWITTER_WEB_EVENT_TAG`), and a goal needs `canSetTwitterWebsiteConversions` to answer `on`.
    *
    * A missing `twitterConfig` with `twitter-ads` selected is NOT refused here: `hasPlatformConfig`
    * already refuses an unconfigured platform by name inside `createCampaigns`.
@@ -8019,7 +8083,23 @@ export class CampaignController {
         message: 'the X image must be the id of an image uploaded to this brief; omit imageAssetId for a tweet with no image',
       };
     }
-    return null;
+    const geoTargets = raw.geoTargets;
+    if (Array.isArray(geoTargets) && geoTargets.length > 0 && !canSetTwitterGeoTargets()) {
+      return {
+        field: 'twitterConfig.geoTargets',
+        message: 'X location targeting is not enabled on this deployment; remove geoTargets, and the campaign targets every market X serves',
+      };
+    }
+    const geoRefusal = twitterGeoTargetsRefusal(geoTargets);
+    if (geoRefusal !== null) return { field: 'twitterConfig.geoTargets', message: geoRefusal };
+    return twitterGoalRefusal(raw, canSetTwitterWebsiteConversions());
+  }
+
+  /** Whether an X create asks for website conversions (#7021): X selected and a non-blank `twitterConfig.goal`. */
+  private twitterConfigAsksForConversions(body: CampaignCreateRequest): boolean {
+    if (!Array.isArray(body?.platforms) || !body.platforms.includes('twitter-ads')) return false;
+    const goal = (body?.twitterConfig as { goal?: unknown } | undefined)?.goal;
+    return typeof goal === 'string' && goal.trim() !== '';
   }
 
   /** A real `YYYY-MM-DD` date, exactly as written: Go's `validateDate` does not trim, so neither does this. */
@@ -8650,6 +8730,14 @@ export class CampaignController {
     // takes. Normalized only, as every creative is: campaign-service judges each count, shape and
     // width before the budget mutate (`validateSearchAssets`), and the Implement tab first.
     const searchAssets = this.googleCreative(body, 'search');
+    // The service's keyword shape is `{text, matchType}` with an upper-case enum; the UI carries
+    // `{term, matchType}` in title case alongside brief-only fields (intentLevel, notes) the
+    // dispatcher has no field for.
+    // A blank term is dropped, as the Implement tab drops it (#4848): campaign-service refuses it,
+    // and the operator would see only the generic failure.
+    const searchKeywords = (body.keywords ?? [])
+      .filter((k) => typeof k?.term === 'string' && k.term.trim() !== '')
+      .map((k) => ({ text: k.term, matchType: k.matchType.toUpperCase() }));
 
     return {
       budget,
@@ -8663,15 +8751,10 @@ export class CampaignController {
       ...this.googleBidding(body),
       headlines: body.headlines ?? [],
       descriptions: body.descriptions ?? [],
-      // The service's keyword shape is `{text, matchType}` with an upper-case enum; the UI carries
-      // `{term, matchType}` in title case alongside brief-only fields (intentLevel, notes) the
-      // dispatcher has no field for.
-      // A blank term is dropped, as the Implement tab drops it (#4848): campaign-service refuses it,
-      // and the operator would see only the generic failure.
-      keywords: (body.keywords ?? [])
-        .filter((k) => typeof k?.term === 'string' && k.term.trim() !== '')
-        .map((k) => ({ text: k.term, matchType: k.matchType.toUpperCase() })),
-      ...this.googleSearchAds(body),
+      // Still sent with the ad groups below: a group's own list replaces it upstream, so it only
+      // matters when the campaign is one ad group.
+      keywords: searchKeywords,
+      ...this.googleSearchAds(body, searchKeywords),
       ...this.googleCreateNegativeKeywords(body),
       // Only `true` is sent: absent and `false` both mean Google Search only upstream (#4991).
       ...(body.searchPartners === true ? { searchPartners: true } : {}),
@@ -9006,16 +9089,22 @@ export class CampaignController {
    * audiences are not repeated there because upstream inherits each from the campaign level. An ad
    * that sets no path of its own inherits the campaign-level pair upstream.
    *
+   * When the keywords split by theme (#6872, `googleSearchKeywordGroups`), the campaign is instead two
+   * named ad groups, `Event` and `Topics`, each with its own keywords and every ad, so the copy is the
+   * same in both. With no further ad a group carries no `ads`, and upstream builds its one ad from the
+   * campaign-level copy, as it does for the single group.
+   *
    * Normalized only — blank lines dropped, text trimmed — as `createCampaign` names every refusal first.
    */
-  private googleSearchAds(body: CampaignCreateRequest): Record<string, unknown> {
+  private googleSearchAds(body: CampaignCreateRequest, keywords: readonly { text: string; matchType: string }[]): Record<string, unknown> {
     const out: Record<string, unknown> = {};
     const path1 = typeof body.path1 === 'string' ? googleAdsTrimSpace(body.path1) : '';
     const path2 = typeof body.path2 === 'string' ? googleAdsTrimSpace(body.path2) : '';
     if (path1 !== '') out['path1'] = path1;
     if (path2 !== '') out['path2'] = path2;
     const extra = Array.isArray(body.additionalSearchAds) ? body.additionalSearchAds : [];
-    if (extra.length === 0) return out;
+    const groups = googleSearchKeywordGroups(keywords, (keyword) => keyword.text, body.eventName);
+    if (extra.length === 0 && groups === null) return out;
     const lines = (list: unknown): string[] =>
       Array.isArray(list)
         ? list
@@ -9028,15 +9117,22 @@ export class CampaignController {
       const p2 = typeof adPath2 === 'string' ? googleAdsTrimSpace(adPath2) : '';
       return { headlines: lines(headlines), descriptions: lines(descriptions), ...(p1 !== '' ? { path1: p1 } : {}), ...(p2 !== '' ? { path2: p2 } : {}) };
     };
-    out['adGroups'] = [
-      {
-        name: GOOGLE_SEARCH_AD_GROUP_NAME,
-        ads: [
-          ad(body.headlines, body.descriptions, body.path1, body.path2),
-          ...extra.map((entry) => ad(entry?.headlines, entry?.descriptions, entry?.path1, entry?.path2)),
-        ],
-      },
-    ];
+    const ads =
+      extra.length === 0
+        ? {}
+        : {
+            ads: [
+              ad(body.headlines, body.descriptions, body.path1, body.path2),
+              ...extra.map((entry) => ad(entry?.headlines, entry?.descriptions, entry?.path1, entry?.path2)),
+            ],
+          };
+    out['adGroups'] =
+      groups === null
+        ? [{ name: GOOGLE_SEARCH_AD_GROUP_NAME, ...ads }]
+        : [
+            { name: GOOGLE_SEARCH_EVENT_AD_GROUP_NAME, keywords: groups.event, ...ads },
+            { name: GOOGLE_SEARCH_TOPICS_AD_GROUP_NAME, keywords: groups.topics, ...ads },
+          ];
     return out;
   }
 
@@ -11051,7 +11147,9 @@ export class CampaignController {
     // `startDate` / `endDate` travel in `rest`, untouched as Meta's are. They reach this point only
     // when the deployment can honour them: `createCampaign` refuses either key first otherwise
     // (`unservedMicrosoftScheduleField`), rather than dropping a flight the operator set.
-    const { budgetUsd, cpcBid, timeZone, keywords, geoTargets, ...rest } = body.microsoftConfig as MicrosoftCampaignCreateRequest;
+    // `negativeKeywords` is named so it is normalised rather than passed through: `createCampaign` has already refused
+    // a list this deployment cannot send or campaign-service would refuse (`microsoftNegativeKeywordsRefusal`).
+    const { budgetUsd, cpcBid, timeZone, keywords, geoTargets, negativeKeywords, ...rest } = body.microsoftConfig as MicrosoftCampaignCreateRequest;
 
     // Finite AND positive. `Number.isFinite` rejects NaN and both infinities; the client applies
     // the same test during dispatch, so failing here reports it as a refusal instead of a job
@@ -11127,7 +11225,21 @@ export class CampaignController {
       geoTargets: cleanGeoTargets,
       ...(Number.isFinite(cpcBid) && (cpcBid as number) >= MICROSOFT_MIN_CPC_BID && (cpcBid as number) <= MICROSOFT_MAX_CPC_BID ? { cpcBid } : {}),
       ...(typeof timeZone === 'string' && timeZone.trim() ? { timeZone: timeZone.trim() } : {}),
+      ...this.microsoftCreateNegativeKeywords(negativeKeywords),
     };
+  }
+
+  /**
+   * The create-time Microsoft negatives as campaign-service takes them (`microsoftKeywordConfig`), each text with its
+   * whitespace collapsed and trimmed as `parseNegativeKeywordInput` normalises it, or `{}` when there are none.
+   */
+  private microsoftCreateNegativeKeywords(list: unknown): Record<string, unknown> {
+    if (!Array.isArray(list)) return {};
+    const negativeKeywords = list
+      .filter((kw) => typeof kw?.text === 'string' && typeof kw?.matchType === 'string')
+      .map((kw) => ({ text: (kw.text as string).replace(/\s+/g, ' ').trim(), matchType: kw.matchType as string }))
+      .filter((kw) => kw.text !== '');
+    return negativeKeywords.length > 0 ? { negativeKeywords } : {};
   }
 
   /**
@@ -11152,13 +11264,20 @@ export class CampaignController {
     if (!Array.isArray(body?.platforms) || !body.platforms.includes('twitter-ads')) return null;
     const config: unknown = body?.twitterConfig;
     if (config === null || typeof config !== 'object' || Array.isArray(config)) return null;
-    const { budgetAmount, startDate, endDate, tweetText, imageAssetId } = config as Partial<TwitterCampaignCreateRequest>;
+    const { budgetAmount, startDate, endDate, tweetText, imageAssetId, geoTargets } = config as Partial<TwitterCampaignCreateRequest>;
+    // `twitterConfigRefusal` has refused a list this deployment cannot send or campaign-service would refuse (#7015).
+    const countries = Array.isArray(geoTargets) ? normalizeTwitterGeoTargets(geoTargets) : [];
+    // Website conversions (#7021): `twitterConfigRefusal` has refused a request-named tag and a goal this deployment
+    // cannot send, so the tag here is the server's own, filled in only when the request asks for the goal.
+    const webEventTag = this.twitterConfigAsksForConversions(body) ? twitterWebEventTag() : null;
     return {
       budgetAmount,
       startDate,
       endDate,
       tweetText,
       ...(typeof imageAssetId === 'string' && imageAssetId.trim() !== '' ? { imageAssetId: imageAssetId.trim() } : {}),
+      ...(countries.length > 0 ? { geoTargets: countries } : {}),
+      ...(webEventTag !== null ? { goal: TWITTER_GOAL_WEBSITE_CONVERSIONS, primaryWebEventTag: webEventTag } : {}),
       ...('bidding' in config ? { bidding: (config as { bidding?: unknown }).bidding } : {}),
     };
   }

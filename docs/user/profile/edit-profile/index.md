@@ -4,7 +4,7 @@ description: How to update your name, photo, About me, company, address and cont
 audience: [all]
 product_area: Profile
 tags: [profile, edit, personal-information, about-me, bio, photo, remove-photo, address, location, lfid, username]
-last_updated: 2026-12-05
+last_updated: 2026-12-07
 intercom_collection: Profile
 ---
 
@@ -46,6 +46,8 @@ Reloading or closing the browser tab shows your browser's own leave prompt inste
 ### If you're asked to sign in again
 
 Some changes need you to confirm your sign-in first. If LFX sends you to sign in, your unsaved field changes are saved when you return. A photo you were uploading isn't kept: choose the file again. If you were removing your photo, select **Remove photo** again.
+
+If you're using the Edit Profile drawer, invalid unsaved fields keep you in the drawer before sign-in. Correct any format errors first: phone numbers support numbers, spaces, hyphens, parentheses and periods, with an optional leading **+**, but not extensions. Postal codes support letters, numbers, spaces and hyphens. Your edits stay in place while you correct them.
 
 ### Profile picture
 
@@ -101,6 +103,8 @@ To add or change a work experience entry, open [**Work history & Affiliations**]
 ## Email, password, and API token
 
 Adding or verifying email addresses, changing your password, and your developer API tokens are managed on the [**Email settings**](https://app.lfx.dev/account/email-settings), [**Password**](https://app.lfx.dev/account/password) and [**Developer settings**](https://app.lfx.dev/account/developer-settings) pages, under **Settings** in Account & Settings — see [Settings](../../account/settings/). Your primary email, the address LFX sends notifications and account messages to, is chosen there too, with **Make Primary**.
+
+Changing your primary email applies immediately and doesn't change where meeting invitations go — they stay on their current address. If LFX first asks you to confirm your account, sign in when prompted; you're brought back to **Email settings**, where you choose **Make Primary** on your new address to finish.
 
 ## Related
 

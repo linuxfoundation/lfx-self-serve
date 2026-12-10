@@ -1,0 +1,38 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { PAST_MEETING_ARTIFACT_COPY, PAST_MEETING_ARTIFACT_ORDER } from '../constants/past-meeting-artifact.constants';
+import type { PastMeetingArtifactDeleteConfirmation, PastMeetingArtifactKind, PastMeetingArtifactTombstone } from '../interfaces/meeting.interface';
+
+/** Whether the organizer deleted this past meeting artifact. */
+export function isPastMeetingArtifactDeleted(artifact: PastMeetingArtifactTombstone | null | undefined): boolean {
+  return !!artifact?.deleted_at;
+}
+
+/** Tooltip of a deleted artifact's disabled button, e.g. "Recording deleted by meeting organizer". */
+export function getPastMeetingArtifactDeletedTooltip(kind: PastMeetingArtifactKind): string {
+  return `${PAST_MEETING_ARTIFACT_COPY[kind].title} deleted by meeting organizer`;
+}
+
+/**
+ * One note for every deleted artifact of a meeting, e.g. "Recording and AI summary deleted".
+ * @returns null when nothing was deleted
+ */
+export function getPastMeetingArtifactsDeletedNote(kinds: PastMeetingArtifactKind[]): string | null {
+  const names = PAST_MEETING_ARTIFACT_ORDER.filter((kind) => kinds.includes(kind)).map((kind, index) =>
+    index === 0 ? PAST_MEETING_ARTIFACT_COPY[kind].title : PAST_MEETING_ARTIFACT_COPY[kind].noun
+  );
+  if (names.length === 0) return null;
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `${list} deleted`;
+}
+
+/** Confirmation copy before deleting an artifact; the delete also removes it from Zoom and from every other LFX surface, and cannot be undone. */
+export function getPastMeetingArtifactDeleteConfirmation(kind: PastMeetingArtifactKind): PastMeetingArtifactDeleteConfirmation {
+  const { noun } = PAST_MEETING_ARTIFACT_COPY[kind];
+  return {
+    header: `Delete ${noun}?`,
+    message: `This permanently deletes the ${noun} of this meeting for everyone. It's also removed everywhere else it appears in LFX, such as Documents. This can't be undone.`,
+    acceptLabel: `Delete ${noun}`,
+  };
+}

@@ -27,6 +27,9 @@ const {
     getPastMeetingById: vi.fn(),
     getPastMeetingParticipants: vi.fn(),
     canViewPastMeetingParticipants: vi.fn(),
+    deletePastMeetingRecording: vi.fn(),
+    deletePastMeetingTranscript: vi.fn(),
+    deletePastMeetingSummary: vi.fn(),
   },
   reconciliationSvc: {
     reconcilePastMeetingParticipants: vi.fn(),
@@ -358,5 +361,50 @@ describe('PastMeetingController.getPastMeetingParticipants — visibility gate (
 
     expect(res.json).toHaveBeenCalledWith([]);
     expect(next).not.toHaveBeenCalled();
+  });
+});
+
+describe('PastMeetingController artifact deletes', () => {
+  let controller: PastMeetingController;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    validateUidParameterMock.mockReturnValue(true);
+    controller = new PastMeetingController();
+  });
+
+  it('answers 204 once each delete succeeds', async () => {
+    const req = { ...buildReq(true), params: { uid: PAST_MEETING_UID, summaryUid: 'sum-1' } };
+    for (const handler of ['deletePastMeetingRecording', 'deletePastMeetingTranscript', 'deletePastMeetingSummary'] as const) {
+      const res = buildRes();
+      const next = vi.fn();
+      await controller[handler](req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(204);
+      expect(next).not.toHaveBeenCalled();
+    }
+    expect(meetingSvc.deletePastMeetingRecording).toHaveBeenCalledWith(req, PAST_MEETING_UID);
+    expect(meetingSvc.deletePastMeetingSummary).toHaveBeenCalledWith(req, PAST_MEETING_UID, 'sum-1');
+  });
+
+  it("forwards upstream's 403 to the error handler and sends nothing itself", async () => {
+    const forbidden = Object.assign(new Error('Forbidden'), { statusCode: 403 });
+    meetingSvc.deletePastMeetingRecording.mockRejectedValueOnce(forbidden);
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.deletePastMeetingRecording(buildReq(true), res, next);
+
+    expect(next).toHaveBeenCalledWith(forbidden);
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
+  it('stops before the service when the summary uid fails validation', async () => {
+    validateUidParameterMock.mockReturnValueOnce(true).mockReturnValueOnce(false);
+    const req = { ...buildReq(true), params: { uid: PAST_MEETING_UID, summaryUid: '' } };
+
+    await controller.deletePastMeetingSummary(req, buildRes(), vi.fn());
+
+    expect(meetingSvc.deletePastMeetingSummary).not.toHaveBeenCalled();
   });
 });

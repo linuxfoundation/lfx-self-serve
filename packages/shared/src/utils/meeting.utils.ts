@@ -59,6 +59,7 @@ import type {
   V1SummaryDetail,
   Vote,
 } from '../interfaces';
+import { firstValidTimestampMs } from './iso-timestamp.utils';
 import { normalizePollStatus } from './poll.utils';
 
 const RECURRENCE_NEVER_ENDS_YEARS_OFFSET = 100;
@@ -1037,17 +1038,16 @@ export function transformV1SummaryToV2(summary: PastMeetingSummary): PastMeeting
 
     created_at: summary.created_at || raw.summary_created_time || '',
     updated_at: summary.updated_at || raw.summary_last_modified_time || raw.modified_at || '',
+
+    // An organizer's deletion keeps the record as a tombstone; drop these and the summary reads as never deleted.
+    ...(summary.deleted_at ? { deleted_at: summary.deleted_at } : {}),
+    ...(summary.deleted_by ? { deleted_by: summary.deleted_by } : {}),
   };
 }
 
 function summaryRecency(summary: PastMeetingSummary): number {
-  // Try updated_at first, but fall back to created_at when it's missing or unparsable
-  const updated = summary.updated_at ? Date.parse(summary.updated_at) : NaN;
-  if (!Number.isNaN(updated)) {
-    return updated;
-  }
-  const created = summary.created_at ? Date.parse(summary.created_at) : NaN;
-  return Number.isNaN(created) ? 0 : created;
+  // Try updated_at first, but fall back to created_at when it's missing, unparsable or Go's zero date
+  return firstValidTimestampMs(summary.updated_at, summary.created_at) ?? 0;
 }
 
 function summaryHasContent(summary: PastMeetingSummary): boolean {
@@ -1063,14 +1063,27 @@ export function selectPrimaryPastMeetingSummary(resources: QueryServiceItem<Past
   }
 
   const transformed = resources.map((resource) => transformV1SummaryToV2(resource.data));
-  const withContent = transformed.filter(summaryHasContent);
+  // An organizer-deleted summary has no content but stays a candidate, so deleting the primary summary
+  // shows it as deleted instead of promoting an older summary of the same occurrence.
+  const candidates = transformed.filter((summary) => summaryHasContent(summary) || !!summary.deleted_at);
 
-  // No content-bearing record: preserve input (query-service UID) order — legacy resources[0] behavior.
-  if (withContent.length === 0) {
+  // No content-bearing or deleted record: preserve input (query-service UID) order — legacy resources[0] behavior.
+  if (candidates.length === 0) {
     return transformed[0];
   }
 
-  return withContent.reduce((best, current) => (summaryRecency(current) > summaryRecency(best) ? current : best));
+  return candidates.reduce((best, current) => (candidateOrder(current) > candidateOrder(best) ? current : best));
+}
+
+/**
+ * Ranks candidates by when each summary was generated, which neither an edit nor a delete changes, so the same
+ * summary stays primary before and after it is deleted. A record without a creation time falls back to its update
+ * time. For a deleted one that is the delete, which ranks it newest; organizers only delete the primary summary,
+ * so it stays primary and shows as deleted instead of promoting an older one.
+ */
+function candidateOrder(summary: PastMeetingSummary): number {
+  // Go's zero date ("0001-01-01T00:00:00Z") marks an unset creation time, so it counts as missing.
+  return firstValidTimestampMs(summary.created_at) ?? summaryRecency(summary);
 }
 
 /**

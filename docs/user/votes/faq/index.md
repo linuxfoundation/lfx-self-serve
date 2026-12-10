@@ -4,7 +4,7 @@ description: Frequently asked questions about creating, voting on, and managing 
 audience: [all]
 product_area: Votes
 tags: [votes, faq, governance, elections, abstain, results, present, clone, cancel, email]
-last_updated: 2026-12-05
+last_updated: 2026-12-09
 intercom_collection: Votes
 ---
 
@@ -89,7 +89,7 @@ Select **⋮ → Clone**. The questions and settings are copied into a new **Cre
 
 ## Why can't I see a vote I should be able to vote in?
 
-Go to **Me → Votes**. It lists every vote you are invited to across all your projects and foundations, so you don't need to switch to a project or foundation lens to vote. The list opens on the **Active** tab; select **All** or **Ended** to see your other votes. The Project and Foundation **Votes** dashboards are for managing votes.
+Go to **Me → Votes**. It lists every vote you are invited to across all your projects and foundations, so you don't need to switch to a project or foundation lens to vote. The list opens on the **Active** tab; select **All** or **Ended** to see your other votes, or **Voted** or **Not Voted** to see the votes you have or haven't voted on. The Project and Foundation **Votes** dashboards are for managing votes.
 
 If the vote isn't listed in **Me → Votes**, you may not be in its **Eligible Participants**. Contact the person managing the vote or your project administrator.
 

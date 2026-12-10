@@ -47,7 +47,7 @@
     } @else {
       <lfx-ui-button [variant]="copyVariant" icon="fa-light fa-copy" (click)="copyLink()" data-testid="meeting-details-copy-link">Copy Link</lfx-ui-button>
     }
-    @if (canEdit() || canSubscribe() || canCancel() || canDelete() || canResend() || canRemove()) {
+    @if (canEdit() || canMessage() || canSubscribe() || canCancel() || canDelete() || canResend() || canRemove()) {
       <lfx-ui-button
         #moreButton
         variant="secondary"
@@ -65,9 +65,16 @@
 </div>
 
 <ng-template #moreMenu>
-  <lfx-ui-menu ariaLabel="Meeting actions" data-testid="meeting-details-more-menu">
+  <!-- Wide enough for "Resend your Invitation" in full. -->
+  <lfx-ui-menu ariaLabel="Meeting actions" class="!w-[224px]" data-testid="meeting-details-more-menu">
     @if (canEdit()) {
       <lfx-ui-menu-item icon="fa-light fa-pen" (triggered)="editMeeting()" data-testid="meeting-details-edit">Edit Meeting</lfx-ui-menu-item>
+    }
+    @if (canMessage()) {
+      <lfx-ui-menu-item icon="fa-light fa-envelope" (triggered)="messageGuests()" data-testid="meeting-details-message-guests">Message guests</lfx-ui-menu-item>
+      <lfx-ui-menu-item icon="fa-light fa-share-all" (triggered)="resendInvites()" data-testid="meeting-details-resend-invites"
+        >Resend Invites</lfx-ui-menu-item
+      >
     }
     @if (canSubscribe()) {
       <lfx-ui-menu-item icon="fa-light fa-calendar-plus" (triggered)="subscribeToCalendar()" data-testid="meeting-details-subscribe-calendar"
@@ -76,18 +83,18 @@
     }
     @if (canResend()) {
       <lfx-ui-menu-item
-        icon="fa-light fa-paper-plane"
+        icon="fa-light fa-share"
         [disabled]="!!ownActions()?.resending()"
         (triggered)="confirmResend()"
         data-testid="meeting-details-menu-resend"
-        >Resend Invite</lfx-ui-menu-item
+        >Resend your Invitation</lfx-ui-menu-item
       >
     }
     @if (canRemove()) {
       <lfx-ui-menu-item icon="fa-light fa-user-xmark" (triggered)="confirmRemove()" data-testid="meeting-details-menu-remove">Remove Myself</lfx-ui-menu-item>
     }
     @if (canCancel() || canDelete()) {
-      @if (canEdit() || canSubscribe() || canResend() || canRemove()) {
+      @if (canEdit() || canMessage() || canSubscribe() || canResend() || canRemove()) {
         <lfx-ui-menu-separator />
       }
       @if (canCancel()) {

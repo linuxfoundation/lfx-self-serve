@@ -72,22 +72,6 @@ export const MAILING_LIST_COMMITTEE_SYNC_ENABLED_FLAG = 'mailing-list-committee-
 export const ORG_LENS_PRIVATE_RELEASE_FLAG = 'org-lens-private-release';
 
 /**
- * Dark-launch gate for the Org Lens family roll-up (#4132): the All Organizations rows in the
- * organization selector and every `/org/family-{top account id}/…` address. Default false. The
- * per-page roll-up views ship behind this same flag, so the public release is one flip once the
- * last page lands.
- *
- * Read through `OrgRollUpFlagService`, which separates "off" from "not known yet": LaunchDarkly
- * answers for an anonymous context before the signed-in one, and a roll-up restored from the
- * cookie or an address must ride that window out rather than be demoted by it.
- *
- * The server also evaluates it for one path (`LaunchDarklyServerService`): the LF staff family
- * (#5901), added to `/api/orgs/me/roll-up-set` for an `anchor` and admitted by the roll-up read gate,
- * only while it is on for the caller. Every other BFF route answers the same with the flag off.
- */
-export const ORG_LENS_ROLLUP_ENABLED_FLAG = 'org-lens-rollup-enabled';
-
-/**
  * Dark-launch gate for FGA-based (`marketing_auditor` / `campaign_manager`) Marketing Impact and
  * Campaigns access (LFXV2-2235/LFXV2-2236). Default false: the reverted PR #1112 caused a total
  * lockout for all users when these guards shipped without a kill switch (see the LFXV2-2231
@@ -244,6 +228,9 @@ export const INSIGHTS_PUBLIC_API_TOKEN_ACCESS_FLAG = 'insights-public-api-token-
  * Remove the flag once the feature is stable.
  */
 export const EVENT_SHARE_KIT_FLAG = 'event-share-kit';
+
+export const PROJECT_LENS_CLA_M4_ENABLED_FLAG = 'project-lens-cla-m4-enabled';
+export const PROJECT_LENS_CLA_M4_ENABLED_DEFAULT = false;
 
 /**
  * How long the server's LaunchDarkly SDK may take to connect on first use, in seconds. The request

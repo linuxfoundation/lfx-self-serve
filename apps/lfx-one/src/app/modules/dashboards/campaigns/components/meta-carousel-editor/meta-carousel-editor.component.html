@@ -49,6 +49,9 @@
             <lfx-ui-option [value]="option.value" [label]="option.label" />
           }
         </lfx-ui-select>
+        @if (view.imageWarning) {
+          <p class="text-xs text-amber-700" [attr.data-testid]="'meta-carousel-editor-image-warning-' + i">{{ view.imageWarning }}</p>
+        }
       }
       @if (urlAvailable()) {
         <lfx-ui-input

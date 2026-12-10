@@ -84,6 +84,21 @@ export class OrgInvolvementService {
     );
   }
 
+  public async getFamilyFoundationCoverage(scope: OrgOverviewFamilyScope): Promise<OrgFoundationCoverageResponse> {
+    const companies = OrgInvolvementService.memberAccountIds(scope);
+    if (companies.length === 0) {
+      return { accountId: scope.rollUpKey, foundationCount: 0, foundations: [], ...OrgInvolvementService.rollUpFields(scope) };
+    }
+    const response = await withOrgCache(
+      scope.rollUpKey,
+      `coverage-family:v1:${OrgInvolvementService.digest(companies)}`,
+      VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
+      () => this.fetchFamilyFoundationCoverage(scope.rollUpKey, companies),
+      OrgInvolvementService.hasAccountId
+    );
+    return { ...response, ...OrgInvolvementService.rollUpFields(scope) };
+  }
+
   /**
    * The Overview's Active Contributors card, always at the default organization scope (lfx-self-serve-ops#1219): the
    * Overview has no scope picker, so it counts the account's Insights organization, or every related organization for an
@@ -237,6 +252,18 @@ export class OrgInvolvementService {
       organizations: scope.organizations.map((organization): OrgLensRowOrganization => ({ accountId: organization.accountId, name: organization.name })),
       rollUp: scope.coverage,
     };
+  }
+
+  private async fetchFamilyFoundationCoverage(rollUpKey: string, companies: readonly string[]): Promise<OrgFoundationCoverageResponse> {
+    const query = `
+      SELECT COUNT(DISTINCT FOUNDATION_ID) AS FOUNDATION_COUNT
+      FROM ANALYTICS.PLATINUM_LFX_ONE.ORG_FOUNDATION_COVERAGE
+      WHERE ACCOUNT_ID IN (${companies.map(() => '?').join(', ')})
+    `;
+
+    const result = await this.snowflakeService.execute<{ FOUNDATION_COUNT: number | null }>(query, [...companies]);
+
+    return { accountId: rollUpKey, foundationCount: result.rows[0]?.FOUNDATION_COUNT ?? 0, foundations: [] };
   }
 
   private async fetchFoundationCoverage(accountId: string): Promise<OrgFoundationCoverageResponse> {

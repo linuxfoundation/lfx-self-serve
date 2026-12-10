@@ -3,7 +3,16 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { GOOGLE_ADS_GEO_TARGET_MAP, GOOGLE_BRIEF_TARGETING_LIMITS, GOOGLE_GEO_REGION } from '../constants/campaign.constants';
+import {
+  GOOGLE_ADS_GEO_TARGET_MAP,
+  GOOGLE_BRIEF_TARGETING_LIMITS,
+  GOOGLE_GEO_REGION,
+  MICROSOFT_MAX_GEO_TARGETS,
+  MICROSOFT_UNTARGETABLE_COUNTRY_CODES,
+  TWITTER_MAX_GEO_TARGETS,
+  TWITTER_UNTARGETABLE_COUNTRY_CODES,
+} from '../constants/campaign.constants';
+import { COUNTRIES } from '../constants/countries.constants';
 import type { GoogleBriefAudience, GoogleBriefTargeting } from '../interfaces/campaign.interface';
 import {
   briefVenueRegionCodes,
@@ -12,9 +21,12 @@ import {
   googleBriefTargeting,
   googleBriefVenueRegionGeos,
   holdSocialBriefGeosToVenueRegion,
+  linkedInBriefSuggestedGeos,
+  microsoftBriefGeoSeed,
   normalizeGoogleBriefAssetsNote,
   normalizeGoogleBriefAudience,
   normalizeGoogleBriefTargetingFields,
+  twitterBriefGeoSeed,
 } from './campaign-brief-targeting.utils';
 
 const words = (count: number): string => Array.from({ length: count }, () => 'cloud').join(' ');
@@ -227,5 +239,101 @@ describe('googleBriefTargeting', () => {
     ['is null for no copy', null, null],
   ])('%s', (_label, search, expected) => {
     expect(googleBriefTargeting(search)).toEqual(expected);
+  });
+});
+
+describe('microsoftBriefGeoSeed (#7004)', () => {
+  const eu = { google: ['NL', 'DE', 'US', 'IN', 'FR'], meta: ['ES', 'PT'], reddit: ['IT'], linkedIn: ['Belgium', 'Europe'] };
+  const sources = { 'google-ads': eu.google, 'meta-ads': eu.meta, 'reddit-ads': eu.reddit, 'linkedin-ads': eu.linkedIn };
+
+  it.each([
+    ['Google first, held to the venue region', ['google-ads', 'meta-ads', 'microsoft-ads'], 'NL', ['NL', 'DE', 'FR']],
+    ['Meta when Google is not selected', ['meta-ads', 'reddit-ads', 'microsoft-ads'], 'NL', ['NL', 'ES', 'PT']],
+    ['Reddit after Meta', ['reddit-ads', 'microsoft-ads'], 'NL', ['NL', 'IT']],
+    ['LinkedIn names read as countries', ['linkedin-ads', 'microsoft-ads'], 'NL', ['NL', 'BE']],
+    ['nothing for a Microsoft-only brief', ['microsoft-ads'], 'NL', []],
+    ['India kept when the event is there', ['google-ads'], 'IN', ['IN']],
+    ['only the India and China rule without a host', ['google-ads'], '', ['NL', 'DE', 'US', 'FR']],
+  ])('%s', (_label, selected, host, expected) => {
+    expect(microsoftBriefGeoSeed(sources, selected, host)).toEqual(expected);
+  });
+
+  it.each([
+    [
+      'moves on when only the host survives a platform',
+      { 'google-ads': ['IN', 'CN', 'JE'], 'meta-ads': ['DE', 'FR'] },
+      ['google-ads', 'meta-ads'],
+      ['NL', 'DE', 'FR'],
+    ],
+    ['keeps the host alone when no platform adds a neighbour', { 'google-ads': ['IN', 'CN'], 'meta-ads': ['US'] }, ['google-ads', 'meta-ads'], ['NL']],
+  ])('%s', (_label, suggested, selected, expected) => {
+    expect(microsoftBriefGeoSeed(suggested, selected, 'NL')).toEqual(expected);
+  });
+
+  it.each([
+    ['a course keeps its countries global, India included', 'education', ['US', 'IN']],
+    ['an event is held to the venue region', 'events', ['NL']],
+  ])('%s', (_label, programType, expected) => {
+    expect(microsoftBriefGeoSeed({ 'meta-ads': ['US', 'IN', 'JE'] }, ['meta-ads'], programType === 'education' ? null : 'NL', programType)).toEqual(expected);
+  });
+
+  it.each([
+    ['a non-array suggestion', { 'google-ads': 'NL', 'meta-ads': ['DE'] }, ['DE']],
+    ['a suggestion with no countries', { 'google-ads': ['Europe', 7, ''], 'meta-ads': ['DE'] }, ['DE']],
+    ['a suggestion the rules empty', { 'google-ads': ['IN', 'CN', 'JE'], 'meta-ads': ['DE'] }, ['DE']],
+  ])('skips %s to the next selected platform', (_label, suggested, expected) => {
+    expect(microsoftBriefGeoSeed(suggested, ['google-ads', 'meta-ads'], null)).toEqual(expected);
+  });
+
+  it('pins the untargetable list to COUNTRIES, so a new country re-checks it against campaign-service', () => {
+    const codes = new Set<string>(COUNTRIES.map((country) => country.value));
+    expect([...MICROSOFT_UNTARGETABLE_COUNTRY_CODES].filter((code) => !codes.has(code))).toEqual([]);
+    // 249 when the list was taken from cs geo_countries.go (a54258ccf); a change means re-diffing the two.
+    expect(codes.size).toBe(249);
+  });
+
+  it('drops codes Microsoft cannot target, even the host, and caps at the Microsoft limit', () => {
+    expect(microsoftBriefGeoSeed({ 'google-ads': ['JE', 'GB', 'IM'] }, ['google-ads'], 'GB')).toEqual(['GB']);
+    expect(microsoftBriefGeoSeed({ 'google-ads': ['FR'] }, ['google-ads'], 'JE')).toEqual(['FR']);
+    const all = COUNTRIES.map((country) => country.value);
+    expect(microsoftBriefGeoSeed({ 'google-ads': all }, ['google-ads'], null)).toHaveLength(MICROSOFT_MAX_GEO_TARGETS);
+  });
+});
+
+describe('linkedInBriefSuggestedGeos (#7004)', () => {
+  const resolved = [{ urn: 'urn:li:geo:1', label: 'Belgium' }];
+  it.each<[string, unknown, unknown, string[]]>([
+    ['the generated names first', { linkedin_sponsored: { recommended_geos: ['Germany', 'France'] } }, resolved, ['Germany', 'France']],
+    ['names nested under platforms', { platforms: { linkedin_sponsored: { recommended_geos: ['Spain'] } } }, resolved, ['Spain']],
+    ['the resolved labels when the block has no names', { linkedin_sponsored: {} }, resolved, ['Belgium']],
+    ['none when the resolved targets are not a list', null, 'Belgium', []],
+    ['blank and non-string entries dropped', { linkedin_sponsored: { recommended_geos: ['', 7, 'Italy'] } }, [], ['Italy']],
+  ])('%s', (_label, copy, targets, expected) => {
+    expect(linkedInBriefSuggestedGeos(copy, targets)).toEqual(expected);
+  });
+});
+
+describe('twitterBriefGeoSeed (#7015)', () => {
+  const sources = { 'google-ads': ['NL', 'DE', 'US', 'IN', 'FR'], 'meta-ads': ['ES', 'PT'], 'linkedin-ads': ['Belgium'] };
+
+  it.each<[string, Record<string, unknown>, string[], string | null, string | null, string[]]>([
+    ['Google first, held to the venue region', sources, ['google-ads', 'meta-ads', 'twitter-ads'], 'NL', 'events', ['NL', 'DE', 'FR']],
+    ['Meta when Google is not selected', sources, ['meta-ads', 'twitter-ads'], 'NL', null, ['NL', 'ES', 'PT']],
+    ['LinkedIn names read as countries', sources, ['linkedin-ads', 'twitter-ads'], 'NL', 'events', ['NL', 'BE']],
+    ['the event country alone on an X-only brief', sources, ['twitter-ads'], 'nl', 'events', ['NL']],
+    ['nothing for an event with no known country', sources, ['twitter-ads'], '', 'events', []],
+    ['a course keeps its countries global, India included', sources, ['google-ads', 'twitter-ads'], null, 'education', ['NL', 'DE', 'US', 'IN', 'FR']],
+    ['nothing for an X-only course, so it stays global', sources, ['twitter-ads'], 'NL', 'education', []],
+    ['no sanctioned country, even the host', { 'meta-ads': ['IR', 'TR'] }, ['meta-ads'], 'IR', 'events', ['TR']],
+    ['no sanctioned host alone', {}, ['twitter-ads'], 'CU', 'events', []],
+  ])('%s', (_label, suggested, selected, host, programType, expected) => {
+    expect(twitterBriefGeoSeed(suggested, selected, host, programType)).toEqual(expected);
+  });
+
+  it('caps at the X limit and pins the sanctioned list to COUNTRIES', () => {
+    const all = COUNTRIES.map((country) => country.value);
+    expect(twitterBriefGeoSeed({ 'google-ads': all }, ['google-ads'], null, 'education')).toHaveLength(TWITTER_MAX_GEO_TARGETS);
+    const codes = new Set<string>(all);
+    expect([...TWITTER_UNTARGETABLE_COUNTRY_CODES].filter((code) => !codes.has(code))).toEqual([]);
   });
 });

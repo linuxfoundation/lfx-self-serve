@@ -25,7 +25,7 @@ import { redditDeliveryDraftFields, redditDeliveryFromDraft } from './campaign-r
 import { emptyRedditDemographicsDraft, redditDemographicsFromDraft, redditDemographicsHeld } from './campaign-reddit-demographics.utils';
 import { redditSubCountryGeoFromDraft } from './campaign-reddit-subcountry-geo.utils';
 import { redditTargetingExclusionsFromDraft } from './campaign-reddit-targeting-exclusions.utils';
-import { redditTargetingListFromDraft } from './campaign-reddit-targeting-lists.utils';
+import { redditBriefInterestSeed, redditTargetingListFromDraft } from './campaign-reddit-targeting-lists.utils';
 import { emptyRedditVideoPostDraft, redditVideoPostFromDraft, redditVideoPostHeld } from './campaign-reddit-video.utils';
 
 /**
@@ -189,14 +189,15 @@ export function redditBriefReset(): RedditBriefReset {
 
 /**
  * What a brief's Reddit copy seeds, or `null` when it has none (the reset lists then stand). The typed `redditCopy` wins
- * over the legacy `structuredCopy.reddit_promoted` block, whose missing lists seed empty.
+ * over the legacy `structuredCopy.reddit_promoted` block, whose missing lists seed empty. Interests always seed empty
+ * ({@link redditBriefInterestSeed}), whatever the brief names.
  */
 export function redditBriefSeed(brief: Pick<CampaignBriefOutput, 'structuredCopy' | 'redditCopy'>): RedditBriefSeed | null {
   if (brief.redditCopy) {
     return {
       variants: brief.redditCopy.variants,
       subreddits: brief.redditCopy.recommendedSubreddits,
-      interests: brief.redditCopy.recommendedInterests,
+      interests: redditBriefInterestSeed(),
       keywords: brief.redditCopy.recommendedKeywords,
       geoTargets: brief.redditCopy.recommendedGeos,
     };
@@ -206,7 +207,7 @@ export function redditBriefSeed(brief: Pick<CampaignBriefOutput, 'structuredCopy
   return {
     variants: (legacy['variants'] as RedditAdVariant[]) ?? [],
     subreddits: (legacy['recommended_subreddits'] as string[]) ?? [],
-    interests: (legacy['recommended_interests'] as string[]) ?? [],
+    interests: redditBriefInterestSeed(),
     keywords: (legacy['recommended_keywords'] as string[]) ?? [],
     geoTargets: (legacy['recommended_geos'] as string[]) ?? [],
   };

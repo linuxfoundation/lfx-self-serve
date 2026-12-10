@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { SOCIAL_AD_MIN_VARIANTS, TWITTER_GENERATED_TWEET_MAX_CHARS } from '../constants/campaign.constants';
 import { GoogleEventDayRange, SocialAdCopyField, SocialAdVariantCheckOptions } from '../interfaces/campaign.interface';
 import { trimDanglingTail } from './campaign-ad-copy.utils';
 import {
@@ -12,6 +13,7 @@ import {
   parseGoogleEventDayRange,
   withoutDatesOutsideEvent,
 } from './campaign-google-brief-check.utils';
+import { twitterTweetTextError } from './campaign-twitter.utils';
 
 /**
  * The Google Ads reviewer's copy checks (round 2: B2, B3 and B10), applied to the LinkedIn, Meta and Reddit
@@ -182,4 +184,71 @@ export function checkSocialAdVariants(variants: readonly unknown[], options: Soc
     record[head.key] = prefixName === '' ? shortName : `${prefixName}: ${current}`;
   }
   return records;
+}
+
+/** A generated tweet's one field: the whole tweet, which gets the event's name when it does not say it. */
+const TWEET_FIELDS: readonly SocialAdCopyField[] = [{ key: 'text', maxWidth: TWITTER_GENERATED_TWEET_MAX_CHARS, required: true }];
+
+/**
+ * A brief's generated X tweets (#7017) held to the checks the LinkedIn, Meta and Reddit variants get ({@link checkSocialAdVariants}:
+ * whole sentences, the event's own dates, the event's name), and to X's own count, since X counts an emoji as 2 and any
+ * link as 23: a tweet `twitterTweetTextError` would refuse once the registration link is appended is left out before the
+ * best variants are picked, so a usable one is never passed over for it, and checked again after the event's name is
+ * added. A tweet the name check could only replace with the bare event name is dropped too, since its copy and dates
+ * would be lost. Either can leave none, and the Implement tab then opens with a blank tweet.
+ */
+export function checkTwitterTweetVariants(variants: readonly unknown[], event?: SocialAdVariantCheckOptions['event']): Record<string, unknown>[] {
+  // No length filter before the repairs: taking out an off-event date can bring a tweet under X's count, so the
+  // per-tweet check below judges each tweet only after its repair and name insertion.
+  const candidates = variants.filter(
+    (variant) => variant !== null && typeof variant === 'object' && typeof (variant as Record<string, unknown>)['text'] === 'string'
+  );
+  const name = typeof event?.name === 'string' ? event.name.trim() : '';
+  const bareName = name === '' ? '' : googleEventNameHeadline(name, TWITTER_GENERATED_TWEET_MAX_CHARS);
+  const accepted = (variant: Record<string, unknown>): boolean => {
+    const text = variant['text'];
+    return typeof text === 'string' && twitterTweetTextError(text) === null && text !== bareName;
+  };
+  // Each tweet is checked on its own first, so one the final check would drop (its name repair left only the bare name)
+  // cannot win the pick and push out a lower-ranked tweet that survives, e.g. one that only needed a date taken out.
+  const survivors = candidates.filter((variant) => checkSocialAdVariants([variant], { fields: TWEET_FIELDS, minVariants: 1, event }).some(accepted));
+  return checkSocialAdVariants(survivors, { fields: TWEET_FIELDS, minVariants: SOCIAL_AD_MIN_VARIANTS, event }).filter(accepted);
+}
+
+/**
+ * The tweet a new brief opens the X section with (#7017): the first generated variant X would take, trimmed, or '' when
+ * the brief has none (a brief from before X copy, or one whose every variant was refused).
+ */
+export function twitterBriefTweetSeed(copy: Record<string, unknown> | undefined): string {
+  const variants: unknown[] = Array.isArray(copy?.['variants']) ? copy['variants'] : [];
+  for (const variant of variants) {
+    const text = variant !== null && typeof variant === 'object' ? (variant as Record<string, unknown>)['text'] : undefined;
+    if (typeof text === 'string' && twitterTweetTextError(text) === null) return text.trim();
+  }
+  return '';
+}
+
+/**
+ * The tweet a same-event refine carries onto the new brief (#7017): the one the operator typed, or `undefined` when the
+ * tweet is blank or still the replaced brief's generated seed, so the new brief's own generated tweet is not overwritten
+ * by the old one. `structuredCopy` is the replaced brief's copy, with `x_promoted` at the top level or under `platforms`.
+ */
+export function twitterTypedTweet(tweet: string | undefined, structuredCopy: Record<string, unknown> | null | undefined): string | undefined {
+  if (tweet === undefined || tweet.trim() === '') return undefined;
+  const nested = structuredCopy?.['platforms'];
+  const block =
+    structuredCopy?.['x_promoted'] ?? (nested !== null && typeof nested === 'object' ? (nested as Record<string, unknown>)['x_promoted'] : undefined);
+  const seed = twitterBriefTweetSeed(block !== null && typeof block === 'object' && !Array.isArray(block) ? (block as Record<string, unknown>) : undefined);
+  return seed !== '' && tweet.trim() === seed ? undefined : tweet;
+}
+
+/**
+ * Whether a brief refine must carry generated keywords (#7017): only Google Ads and Microsoft Ads generate them, so a
+ * selection with neither (an X-only brief) refines its copy with an empty list. A request that names no platforms (missing,
+ * empty, or not a list) keeps the old rule and must carry keywords.
+ */
+export function refineKeywordsRequired(platforms: unknown): boolean {
+  // An empty list reaches the generator as Google Ads (`streamRefinedBrief`), so it needs keywords like a missing one.
+  if (!Array.isArray(platforms) || platforms.length === 0) return true;
+  return platforms.some((platform) => platform === 'google-ads' || platform === 'microsoft-ads');
 }

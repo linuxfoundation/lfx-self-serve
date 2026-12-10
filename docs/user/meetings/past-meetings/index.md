@@ -1,10 +1,10 @@
 ---
 title: Past Meetings
-description: How to find a past meeting, read its attendance, and watch its recording or read its AI summary in LFX Self Serve.
+description: How to find a past meeting, read its attendance, watch its recording or read its AI summary, and delete them as an organizer in LFX Self Serve.
 audience: [all]
 product_area: Meetings
-tags: [meetings, past meetings, attendance, participants, recording, transcript, ai summary]
-last_updated: 2026-12-04
+tags: [meetings, past meetings, attendance, participants, recording, transcript, ai summary, delete recording]
+last_updated: 2026-12-09
 intercom_collection: Meetings
 ---
 
@@ -101,6 +101,18 @@ To review a summary, organizers and Meeting Hosts use the meeting's card on the 
 3. Select **Approve** to share it. Once approved, the window shows **Approved**.
 
 Only organizers and Meeting Hosts can edit or approve a summary. Being a Meeting Host doesn't give anyone the other organizer permissions, such as editing or deleting the meeting.
+
+### Delete a recording, transcript, or AI summary
+
+Organizers can delete a past meeting's recording, transcript, or AI summary, for example when a meeting covered something that shouldn't be kept. Each one is deleted on its own, so you can delete the recording and keep the summary.
+
+1. Find the **Recording** or **AI Summary** button on the meeting's card, its details page, or its join page. To delete the transcript, use the **Transcript** button on the meeting's join page.
+2. Select the **⋯** button next to it, then **Delete recording**, **Delete AI summary**, or **Delete transcript**. You can also select **Delete** in the summary or transcript window.
+3. Confirm in the window that opens.
+
+Deleting removes it for everyone, and from everywhere else it appears in LFX, such as **Documents**. It can't be undone. Afterwards the button stays on the page but is greyed out, and hovering over it shows, for example, "Recording deleted by meeting organizer".
+
+Only organizers can delete these. Meeting Hosts and guests don't see the **⋯** button.
 
 ## Related
 

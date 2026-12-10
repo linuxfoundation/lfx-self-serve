@@ -3,11 +3,13 @@
 
 import { CUSTOM_ELEMENTS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import {
   ORG_DEFAULT_PROJECT_SCOPE_LABEL,
   ORG_EVENTS_EMPLOYEE_MATCH_CAPTION_PHRASE,
   ORG_EVENTS_PARTICIPATION_CAPTION_PHRASE,
+  ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE,
+  ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE,
   ORG_EVENTS_SPEAKERS_CAPTION_PHRASE,
   ORG_LENS_DEFAULT_VIEW_PHRASE,
   ORG_OVERVIEW_ACTIVE_CONTRIBUTORS_DEFINITION,
@@ -19,6 +21,7 @@ import {
 import type { Account, DashboardMetricCard, OrgTrainingStats } from '@lfx-one/shared/interfaces';
 import { buildOrgTrainingStatTiles } from '@lfx-one/shared/utils';
 import { MetricCardComponent } from '@components/metric-card/metric-card.component';
+import { SelectComponent } from '@components/select/select.component';
 import { AccountContextService } from '@services/account-context.service';
 import { OrgInvolvementAnalyticsService } from '@services/org-involvement-analytics.service';
 import { OrgLensTrainingService } from '@shared/services/org-lens-training.service';
@@ -72,7 +75,7 @@ async function buildMetrics(
   TestBed.configureTestingModule({
     imports: [OrgOverviewInvolvementComponent],
     providers: [
-      { provide: AccountContextService, useValue: { selectedAccount, selectedUrlSegment: signal('acme') } },
+      { provide: AccountContextService, useValue: { selectedAccount, selectedUrlSegment: signal('acme'), isRollUp: signal(false) } },
       { provide: OrgInvolvementAnalyticsService, useValue: analytics },
       { provide: OrgLensTrainingService, useValue: { getTrainingStats: () => trainingStats } },
       ...(cdpCompany
@@ -225,7 +228,7 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
     TestBed.configureTestingModule({
       imports: [OrgOverviewInvolvementComponent],
       providers: [
-        { provide: AccountContextService, useValue: { selectedAccount } },
+        { provide: AccountContextService, useValue: { selectedAccount, isRollUp: signal(false) } },
         {
           provide: OrgInvolvementAnalyticsService,
           useValue: {
@@ -256,8 +259,12 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
-    expect(getTrainingStats).toHaveBeenCalledWith('org-uid-1', { range: '730d', foundation: null, project: null, course: null, level: null, format: null });
-    expect(getTrainingStats).toHaveBeenLastCalledWith('org-uid-2', { range: '730d', foundation: null, project: null, course: null, level: null, format: null });
+    expect(getTrainingStats).toHaveBeenCalledWith('org-uid-1', { range: '730d', foundation: null, project: null, course: null, level: null, format: null }, '');
+    expect(getTrainingStats).toHaveBeenLastCalledWith(
+      'org-uid-2',
+      { range: '730d', foundation: null, project: null, course: null, level: null, format: null },
+      ''
+    );
     const card = trainingCard(fixture.componentInstance.primaryMetrics());
     expect(card.value).toBe('—');
     expect(card.subtitle).not.toContain('Mar 5, 2030');
@@ -275,7 +282,7 @@ describe('OrgOverviewInvolvementComponent training tile', () => {
     TestBed.configureTestingModule({
       imports: [OrgOverviewInvolvementComponent],
       providers: [
-        { provide: AccountContextService, useValue: { selectedAccount } },
+        { provide: AccountContextService, useValue: { selectedAccount, isRollUp: signal(false) } },
         {
           provide: OrgInvolvementAnalyticsService,
           useValue: {
@@ -339,7 +346,7 @@ describe('OrgOverviewInvolvementComponent Education cards in the template', () =
     TestBed.configureTestingModule({
       imports: [OrgOverviewInvolvementComponent],
       providers: [
-        { provide: AccountContextService, useValue: { selectedAccount, selectedUrlSegment: signal('acme') } },
+        { provide: AccountContextService, useValue: { selectedAccount, selectedUrlSegment: signal('acme'), isRollUp: signal(false) } },
         {
           provide: OrgInvolvementAnalyticsService,
           useValue: {
@@ -462,7 +469,7 @@ describe('OrgOverviewInvolvementComponent organization scope', () => {
     TestBed.configureTestingModule({
       imports: [OrgOverviewInvolvementComponent],
       providers: [
-        { provide: AccountContextService, useValue: { selectedAccount } },
+        { provide: AccountContextService, useValue: { selectedAccount, isRollUp: signal(false) } },
         {
           provide: OrgInvolvementAnalyticsService,
           useValue: {
@@ -493,7 +500,189 @@ describe('OrgOverviewInvolvementComponent organization scope', () => {
     expect(element.querySelector('[data-testid="dashboard-organization-involvement-section"]')).not.toBeNull();
     expect(element.querySelector('lfx-org-scope-select')).toBeNull();
     expect(element.querySelector('[data-test="dashboard-involvement-org-scope-filter"]')).toBeNull();
-    expect(getContributorsMonthly).toHaveBeenCalledWith(ACCOUNT_ID);
-    expect(getContributorsMonthly.mock.calls.every((call: unknown[]) => call.length === 1)).toBe(true);
+    expect(getContributorsMonthly).toHaveBeenCalledWith(ACCOUNT_ID, '');
+    expect(getContributorsMonthly.mock.calls.every((call: unknown[]) => call.length === 2 && call[1] === '')).toBe(true);
+  });
+});
+
+describe('OrgOverviewInvolvementComponent in a family roll-up', () => {
+  const ROLL_UP_KEY = 'family-001000000000001AAA';
+  const ALPHA = { accountId: '001000000000002AAA', name: 'Alpha Inc' };
+  const ZETA = { accountId: '001000000000003AAA', name: 'Zeta Corp' };
+  const ROLL_UP = { organizations: [ALPHA, ZETA], rollUp: { complete: true, excludedCount: 0 } };
+
+  async function buildRollUp(
+    url = `/company/${ROLL_UP_KEY}/overview`,
+    template = false,
+    served: { organizations?: (typeof ROLL_UP)['organizations']; rollUp?: (typeof ROLL_UP)['rollUp'] } = ROLL_UP
+  ) {
+    const selectedAccount = signal<Account>({ accountId: ROLL_UP_KEY, accountName: 'All Alpha Companies', membershipTier: '', uid: ROLL_UP_KEY, slug: null });
+    const analytics = {
+      getFoundationCoverage: vi.fn(() => of({ accountId: ROLL_UP_KEY, foundationCount: 3, foundations: [] })),
+      getContributorsMonthly: vi.fn((accountId: string) =>
+        of({ accountId, totalActiveContributors: 70, monthlyData: [10], monthlyLabels: ['Jan 2030'], ...served })
+      ),
+      getMaintainersMonthly: vi.fn((accountId: string) => of({ accountId, maintainerRoles: 9, monthlyData: [4], monthlyLabels: ['Jan 2030'], ...served })),
+      getEventAttendanceMonthly: vi.fn((accountId: string) =>
+        of({
+          accountId,
+          accountName: '',
+          totalAttended: 30,
+          totalSpeakers: 5,
+          attendeesMonthlyData: [30],
+          speakersMonthlyData: [5],
+          monthlyLabels: ['Jan 2030'],
+          ...served,
+        })
+      ),
+    };
+    const getTrainingStats = vi.fn(() => of(TRAINING_STATS));
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      imports: [OrgOverviewInvolvementComponent],
+      providers: [
+        provideRouter([{ path: '**', children: [] }]),
+        {
+          provide: AccountContextService,
+          useValue: {
+            selectedAccount,
+            selectedUrlSegment: signal(ROLL_UP_KEY),
+            isRollUp: signal(true),
+            selectedRollUpOrganizations: signal([{ uid: ZETA.accountId, ...ZETA, logoUrl: null }]),
+          },
+        },
+        { provide: OrgInvolvementAnalyticsService, useValue: analytics },
+        { provide: OrgLensTrainingService, useValue: { getTrainingStats } },
+      ],
+    });
+    if (template) {
+      TestBed.overrideComponent(OrgOverviewInvolvementComponent, {
+        remove: { imports: [MetricCardComponent, SelectComponent] },
+        add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
+      });
+    } else {
+      TestBed.overrideComponent(OrgOverviewInvolvementComponent, { set: { template: '', imports: [] } });
+    }
+    await TestBed.inject(Router).navigateByUrl(url);
+    const fixture = TestBed.createComponent(OrgOverviewInvolvementComponent);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    return { fixture, analytics, getTrainingStats };
+  }
+
+  it('reads every card for the whole family by its roll-up key', async () => {
+    const { analytics, getTrainingStats } = await buildRollUp();
+
+    expect(analytics.getContributorsMonthly).toHaveBeenCalledWith(ROLL_UP_KEY, '');
+    expect(analytics.getMaintainersMonthly).toHaveBeenCalledWith(ROLL_UP_KEY, '');
+    expect(analytics.getEventAttendanceMonthly).toHaveBeenCalledWith(ROLL_UP_KEY, '');
+    expect(getTrainingStats).toHaveBeenCalledWith(ROLL_UP_KEY, expect.anything(), '');
+  });
+
+  it('reads the foundation count for the whole family, so the heading counts each foundation once', async () => {
+    const { fixture, analytics } = await buildRollUp();
+
+    expect(analytics.getFoundationCoverage).toHaveBeenCalledWith(ROLL_UP_KEY, '');
+    expect(fixture.componentInstance.subtitleText()).toBe('across 3 LF foundations');
+  });
+
+  it('narrows the foundation count to the company the address picks', async () => {
+    const { analytics } = await buildRollUp(`/company/${ROLL_UP_KEY}/overview?company=${ZETA.accountId}`);
+
+    expect(analytics.getFoundationCoverage).toHaveBeenLastCalledWith(ROLL_UP_KEY, ZETA.accountId);
+  });
+
+  it("falls back to the caller's own list of the family's companies when the family answers name none", async () => {
+    const { fixture } = await buildRollUp(undefined, false, {});
+
+    expect(fixture.componentInstance.companyOptions().map((option) => option.value)).toEqual(['', ZETA.accountId]);
+  });
+
+  it('heads the section Involvement and credits contributors to each company, since the page title names the family', async () => {
+    const { fixture } = await buildRollUp();
+    const contributors = fixture.componentInstance.primaryMetrics().find((card) => card.title === 'Active Contributors');
+
+    expect(fixture.componentInstance.heading()).toBe('Involvement');
+    expect(contributors?.subtitle).toContain('credited to each company at the time of their work');
+  });
+
+  it('offers every company the family answer served in the Company filter', async () => {
+    const { fixture } = await buildRollUp();
+
+    expect(fixture.componentInstance.companyOptions().map((option) => option.value)).toEqual(['', ALPHA.accountId, ZETA.accountId]);
+  });
+
+  it('narrows every card read to the company the address picks, once the family answer can check it', async () => {
+    const { analytics, getTrainingStats } = await buildRollUp(`/company/${ROLL_UP_KEY}/overview?company=${ZETA.accountId}`);
+
+    expect(analytics.getContributorsMonthly).toHaveBeenLastCalledWith(ROLL_UP_KEY, ZETA.accountId);
+    expect(analytics.getMaintainersMonthly).toHaveBeenLastCalledWith(ROLL_UP_KEY, ZETA.accountId);
+    expect(analytics.getEventAttendanceMonthly).toHaveBeenLastCalledWith(ROLL_UP_KEY, ZETA.accountId);
+    expect(getTrainingStats).toHaveBeenLastCalledWith(ROLL_UP_KEY, expect.anything(), ZETA.accountId);
+  });
+
+  it('writes a Company pick to the address', async () => {
+    const { fixture } = await buildRollUp();
+    const router = TestBed.inject(Router);
+
+    fixture.componentInstance.companyForm.controls.company.setValue(ALPHA.accountId);
+    await fixture.whenStable();
+
+    expect(router.parseUrl(router.url).queryParamMap.get('company')).toBe(ALPHA.accountId);
+  });
+
+  it('opens Training & Certification for the company the address picks', async () => {
+    const { fixture } = await buildRollUp(`/company/${ROLL_UP_KEY}/overview?company=${ZETA.accountId}`);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+    fixture.componentInstance.openTraining();
+
+    expect(navigate).toHaveBeenCalledWith(['/company', ROLL_UP_KEY, 'training'], { queryParams: { company: ZETA.accountId } });
+  });
+
+  it('opens Training & Certification with no query when no company is picked', async () => {
+    const { fixture } = await buildRollUp();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+    fixture.componentInstance.openTraining();
+
+    expect(navigate).toHaveBeenCalledWith(['/company', ROLL_UP_KEY, 'training']);
+  });
+
+  it('clears the Company pick from the address when All companies is chosen', async () => {
+    const { fixture } = await buildRollUp(`/company/${ROLL_UP_KEY}/overview?company=${ZETA.accountId}&range=730d`);
+    const router = TestBed.inject(Router);
+
+    fixture.componentInstance.companyForm.controls.company.setValue('');
+    await fixture.whenStable();
+
+    const params = router.parseUrl(router.url).queryParamMap;
+    expect(params.has('company')).toBe(false);
+    expect(params.get('range')).toBe('730d');
+  });
+
+  it("says when some of the family's companies are left out or could not load", async () => {
+    const { fixture } = await buildRollUp(undefined, true, { organizations: [ALPHA, ZETA], rollUp: { complete: false, excludedCount: 2 } });
+    const notice = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="org-overview-roll-up-notice"]');
+
+    expect(notice?.textContent).toContain(ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE);
+    expect(notice?.textContent).toContain(ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE);
+  });
+
+  it('shows no coverage notice when every company of the family is counted', async () => {
+    const { fixture } = await buildRollUp(undefined, true);
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="org-overview-roll-up-notice"]')).toBeNull();
+  });
+
+  it('shows the Company filter and says a person in more than one company is counted once', async () => {
+    const { fixture } = await buildRollUp(undefined, true);
+    const element = fixture.nativeElement as HTMLElement;
+
+    expect(element.querySelector('lfx-select')).not.toBeNull();
+    expect(element.querySelector('[data-testid="org-overview-roll-up-totals-note"]')?.textContent?.trim()).toBe(
+      'A person in more than one company is counted once in the totals.'
+    );
   });
 });

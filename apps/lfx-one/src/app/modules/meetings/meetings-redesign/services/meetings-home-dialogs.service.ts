@@ -5,7 +5,7 @@ import { Clipboard } from '@angular/cdk/clipboard';
 import { DialogRef } from '@angular/cdk/dialog';
 import { DOCUMENT } from '@angular/common';
 import { inject, Injectable } from '@angular/core';
-import { MeetingDialogOrigin, MeetingHomeRow, MeetingSummaryDialogData, MeetingTranscriptDialogData, PastMeetingSummary } from '@lfx-one/shared/interfaces';
+import { MeetingHomeRow, MeetingSummaryDialogData, MeetingTranscriptDialogData, PastMeetingSummary } from '@lfx-one/shared/interfaces';
 import { isValidUrl } from '@lfx-one/shared/utils';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
@@ -26,14 +26,14 @@ export class MeetingsHomeDialogsService {
     row: MeetingHomeRow,
     summary: PastMeetingSummary,
     onChange?: (summary: PastMeetingSummary) => void,
-    options: Pick<MeetingSummaryDialogData, 'origin' | 'showPending'> = {}
+    options: Pick<MeetingSummaryDialogData, 'origin' | 'showPending' | 'onDeleted'> = {}
   ): DialogRef<void> {
     return this.modal.open<void, MeetingSummaryDialogData>(MeetingsHomeSummaryDialogComponent, { data: { row, summary, onChange, ...options } });
   }
 
   /** The caller checks the transcript exists; from the drawer (`origin: 'drawer'`) the meeting context block is left out. */
-  public openTranscript(pastMeetingId: string, row: MeetingHomeRow, options: { origin?: MeetingDialogOrigin } = {}): DialogRef<void> {
-    return this.modal.open<void, MeetingTranscriptDialogData>(MeetingTranscriptDialogComponent, { data: { row, pastMeetingId, origin: options.origin } });
+  public openTranscript(pastMeetingId: string, row: MeetingHomeRow, options: Pick<MeetingTranscriptDialogData, 'origin' | 'onDeleted'> = {}): DialogRef<void> {
+    return this.modal.open<void, MeetingTranscriptDialogData>(MeetingTranscriptDialogComponent, { data: { row, pastMeetingId, ...options } });
   }
 
   /** Opens the recording's share link in a new tab. */

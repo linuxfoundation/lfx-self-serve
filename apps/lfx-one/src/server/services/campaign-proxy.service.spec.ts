@@ -48,6 +48,7 @@ vi.mock('../helpers/url-validation', () => ({
 
 import {
   CAMPAIGN_DELIVERY_TYPES,
+  GENERATED_GOOGLE_COPY_WIDTHS,
   GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES,
   GOOGLE_ADS_MAX_FINAL_URL_BYTES,
   GOOGLE_BRIEF_CALLOUT_COUNT,
@@ -67,6 +68,7 @@ import {
   filterGeneratedKeywords,
   truncateAdCopy,
 } from './campaign-proxy.service';
+import { googleDescriptionLengthPrompt, googleSearchEventCopyJobsPrompt } from '@lfx-one/shared/utils/campaign-google-copy-jobs.utils';
 
 const req = {} as unknown as Request;
 
@@ -211,6 +213,41 @@ describe('CampaignProxyService email delivery type', () => {
     // NOT a quiet `done`: the whole point is that the caller is not told the refinement happened.
     expect(events.some((e) => e.type === 'done')).toBe(false);
     expect(generatedAdCopy()).toBe(false);
+  });
+
+  // #7041: the token the Plan tab holds is used as sent, never looked up again by the scraped name.
+  it('uses the HubSpot token the request carries instead of looking the event up', async () => {
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2027', platforms: ['google-ads'], hsUtm: 'KubeCon-EU-2027' },
+        new AbortController().signal
+      ) as AsyncGenerator<{ type: string; data: unknown }>
+    );
+
+    expect(events).toContainEqual({ type: 'status', data: 'Using the HubSpot campaign you picked...' });
+    // Not echoed back either: the Plan tab may have matched another edition's token to the scraped dates meanwhile.
+    expect(events.some((e) => e.type === 'hubspot_utm')).toBe(false);
+    expect(events.some((e) => e.type === 'status' && e.data === 'Looking up HubSpot campaign...')).toBe(false);
+  });
+
+  // #7041: a page with no registration link (registration not open yet) gets the page itself, and the log says so.
+  it('uses the event page as the registration URL when the page gives none', async () => {
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-na-2027/', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    expect((events.find((e) => e.type === 'event')?.data as { registrationUrl?: string } | undefined)?.registrationUrl).toBe(
+      'https://events.example.com/kubecon-na-2027/'
+    );
+    expect(events.some((e) => e.type === 'status' && String(e.data).startsWith('No registration link was found on the event page'))).toBe(true);
   });
 
   /**
@@ -362,11 +399,11 @@ describe('CampaignProxyService email delivery type', () => {
   });
 
   /**
-   * X, selectable in the Plan tab behind `twitterCreateEnabled`, is served like Microsoft with no
-   * copy key, and needs no keywords either: an X-only brief skips both stages rather than paying
-   * for the Google default.
+   * X, selectable in the Plan tab behind `twitterCreateEnabled`, gets its tweets from the copy stage
+   * (#7017) and needs no keywords: an X-only brief skips the keyword stage rather than paying for
+   * the Google default.
    */
-  it('accepts an X-only brief, skipping the ad-copy and keyword stages', async () => {
+  it('accepts an X-only brief, generating its copy and skipping the keyword stage', async () => {
     const events = await drain(
       service.streamBrief(
         req,
@@ -377,9 +414,8 @@ describe('CampaignProxyService email delivery type', () => {
 
     expect(events.some((e) => e.type === 'error')).toBe(false);
     expect(events.some((e) => e.type === 'done')).toBe(true);
-    expect(generatedAdCopy()).toBe(false);
+    expect(generatedAdCopy()).toBe(true);
     expect(generatedKeywords()).toBe(false);
-    expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({});
   });
 
   /** The contrast: a platform this service genuinely cannot serve is still refused by name. */
@@ -1227,7 +1263,35 @@ describe('CampaignProxyService Google extensions', () => {
       .find((body) => body.includes('PLATFORM SPECIFICATIONS'));
     expect(copyCall).toContain('Keys: \\"google_search\\".');
     expect(copyCall).not.toContain('GOOGLE DEMAND GEN');
+    expect(copyCall).toContain(googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.searchDescription, GENERATED_GOOGLE_COPY_WIDTHS.shortDescription));
     expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'] } });
+  });
+
+  // Demand Gen alone (#6901): no Search spec or block, and the targeting is asked for in the Demand Gen block.
+  it('asks for and keeps only the Demand Gen block, with the targeting in it, when Demand Gen is planned alone', async () => {
+    stubStream({
+      copy: JSON.stringify({ google_search: { headlines: ['KubeCon EU 2026'] }, google_display: { headlines: ['KubeCon EU 2026'], recommended_geos: ['ES'] } }),
+    });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'], googleCampaignTypes: ['demand-gen'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{ type: string; data: unknown }>
+    );
+
+    const copyCall = vi
+      .mocked(fetch)
+      .mock.calls.map(([, init]) => String((init as { body?: string } | undefined)?.body ?? ''))
+      .find((body) => body.includes('PLATFORM SPECIFICATIONS'));
+    expect(copyCall).toContain('Keys: \\"google_display\\".');
+    expect(copyCall).not.toContain('GOOGLE SEARCH (RSA)');
+    expect(copyCall).toContain(googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription));
+    expect(copyCall).toContain('recommended_geos (in \\"google_display\\")');
+    const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, Record<string, unknown>>;
+    expect(Object.keys(copy)).toEqual(['google_display']);
+    expect(copy['google_display']['recommended_geos']).toEqual(['ES']);
   });
 
   // A refinement through streamBrief keeps the types of the copy it revises, as the dedicated refine endpoint does.
@@ -3109,6 +3173,20 @@ describe('CampaignProxyService generated copy and keywords', () => {
   const words = (count: number, word = 'cloud'): string => Array.from({ length: count }, () => word).join(' ');
 
   describe('truncateAdCopy', () => {
+    // #7041: the display ad's long headlines are held to the copy rules and fitted to its 90, like every other Google line.
+    it('holds the Demand Gen block long headlines to the copy rules and the display width', () => {
+      const long = 'Join KubeCon + CloudNativeCon Europe in Barcelona and learn from the maintainers who build cloud native';
+      const copy: Record<string, unknown> = { google_display: { long_headlines: [long, 'Meet KubeCon | Europe maintainers.', 7] } };
+
+      truncateAdCopy(copy);
+
+      const fitted = (copy['google_display'] as { long_headlines: string[] }).long_headlines;
+      expect(fitted).toEqual([
+        'Join KubeCon + CloudNativeCon Europe in Barcelona and learn from the maintainers who build',
+        'Meet KubeCon, Europe maintainers.',
+      ]);
+    });
+
     it('cuts Google descriptions over 90 back to their last whole sentence, never mid-word (#5378, #6679 B2)', () => {
       const line = 'Two days of GitOps talks and labs with the people who build it. Learn Argo CD, Rollouts & Events';
       // A short line already present, so the #5494 net below leaves the long ones as fitted.
@@ -3156,6 +3234,44 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect(search[1]).toBe('Register now.');
       expect(display).toHaveLength(1);
       expect(display[0]).not.toMatch(/Aug 27/);
+    });
+
+    it("holds the Google copy to the reviewer's hard-fail rules before fitting it (#6995)", () => {
+      const copy: Record<string, unknown> = {
+        google_search: { headlines: ['KubeCon — Register Now', 'Early Bird Ends Soon', 'Two Days in Amsterdam', 'Learn From Maintainers'] },
+        google_display: { business_name: 'The Linux Foundation' },
+      };
+
+      truncateAdCopy(copy, { name: 'KubeCon + CloudNativeCon Europe 2027', dates: 'March 15–18, 2027', city: 'Barcelona', countryCode: 'ES' });
+
+      expect((copy['google_search'] as { headlines: string[] }).headlines).toEqual(['KubeCon, Register Now', 'Learn From Maintainers']);
+      expect((copy['google_display'] as { business_name: string }).business_name).toBe('');
+    });
+
+    it('holds a Search headline the date repair leaves behind to the rules again (#6995)', () => {
+      const copy: Record<string, unknown> = { google_search: { headlines: ['Register Aug 27 Early', 'Cloud Native in Japan', 'Learn From Maintainers'] } };
+
+      truncateAdCopy(copy, { name: 'KubeCon + CloudNativeCon Japan 2026', dates: 'August 25–26, 2026', city: 'Yokohama', countryCode: 'JP' });
+
+      expect((copy['google_search'] as { headlines: string[] }).headlines).toEqual(['Cloud Native in Japan', 'Learn From Maintainers']);
+    });
+
+    it('repairs the punctuation of an event name the Demand Gen check adds (#6995)', () => {
+      const copy: Record<string, unknown> = { demand_gen: { headlines: ['Cloud Native in Japan', 'Learn From Maintainers'] } };
+
+      truncateAdCopy(copy, { name: 'OSS Japan — Tokyo', dates: 'December 8–9, 2026', city: 'Tokyo', countryCode: 'JP' });
+
+      const headlines = (copy['demand_gen'] as { headlines: string[] }).headlines;
+      expect(headlines).toContain('OSS Japan, Tokyo');
+      expect(headlines.join(' ')).not.toMatch(/—/);
+    });
+
+    it('leaves a course brief to its own copy rules, so a bundle discount stays (#6995)', () => {
+      const copy: Record<string, unknown> = { google_search: { headlines: ['Save 20% on Bundles', 'Learn Kubernetes Online', 'Get Certified'] } };
+
+      truncateAdCopy(copy, undefined, 'education');
+
+      expect((copy['google_search'] as { headlines: string[] }).headlines).toEqual(['Save 20% on Bundles', 'Learn Kubernetes Online', 'Get Certified']);
     });
 
     it("checks the Google copy against the event's name and dates when it has them (#6679 B3, B10)", () => {
@@ -3490,6 +3606,28 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect((search['assets_note'] as string).length).toBeLessThanOrEqual(200);
     });
 
+    it("gives an event brief's Google copy its jobs, and leaves a course's prompt alone (#7002)", async () => {
+      const service = stub(event, { google_search: { headlines: ['Register today'], descriptions: ['Join us.'] } });
+
+      await drain(
+        service.streamBrief(req, { url: 'https://events.example.com/argocon', platforms: ['google-ads'] }, new AbortController().signal) as AsyncGenerator<{
+          type: string;
+          data: unknown;
+        }>
+      );
+      await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://training.example.com/cka', platforms: ['google-ads'], programType: 'education' },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      const [eventPrompt, coursePrompt] = systemPrompts.filter((p) => p.includes('GOOGLE SEARCH (RSA)'));
+      expect(eventPrompt).toContain(googleSearchEventCopyJobsPrompt());
+      expect(coursePrompt).not.toContain(googleSearchEventCopyJobsPrompt());
+    });
+
     it('gives the refine copy prompt the campaign goal the audience approach depends on (#6560)', async () => {
       const service = stub({}, { google_search: { headlines: ['Register today'], descriptions: ['Join us.'] } });
 
@@ -3746,6 +3884,31 @@ describe('CampaignProxyService generated copy and keywords', () => {
       const keywordPrompt = userPrompts.find((p) => p.includes('paid search keywords for this training/certification program')) ?? '';
       expect(keywordPrompt).not.toBe('');
       expect(keywordPrompt).not.toContain('Never target another event.');
+    });
+
+    // The checks are table-tested in campaign-social-copy-check.utils.spec.ts; this pins the wiring (#7017): both copy
+    // prompts ask for `x_promoted`, and what comes back loses the tweet X would refuse.
+    it.each(['generate', 'refine'])('asks for X tweets on %s and drops one X would refuse', async (path) => {
+      const tweet = 'ArgoCon Europe 2027 comes to Barcelona on March 22. Meet the GitOps maintainers.';
+      const service = stub(event, { x_promoted: { variants: [{ text: `ArgoCon ${'日'.repeat(200)}。` }, { text: tweet }] } });
+      const stream =
+        path === 'generate'
+          ? service.streamBrief(req, { url: 'https://events.example.com/argocon', platforms: ['twitter-ads'] }, new AbortController().signal)
+          : service.streamRefinedBrief(
+              req,
+              { currentCopy: {}, currentKeywords: [], feedback: 'shorter', platforms: ['twitter-ads'], eventDetails: event as never },
+              new AbortController().signal
+            );
+
+      const events = await drain(stream as AsyncGenerator<{ type: string; data: unknown }>);
+
+      const copyPrompt = systemPrompts.find((p) => p.includes('PLATFORM SPECIFICATIONS')) ?? '';
+      expect(copyPrompt).toContain('X PROMOTED TWEET (key: "x_promoted")');
+      expect(copyPrompt).toContain('text: ≤ 256 characters');
+      expect(copyPrompt).toContain('Keys: "x_promoted".');
+      expect(userPrompts.some((p) => p.includes('"x_promoted"'))).toBe(true);
+      const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, { variants: unknown[] }>;
+      expect(copy['x_promoted'].variants).toEqual([{ text: tweet }]);
     });
   });
 });

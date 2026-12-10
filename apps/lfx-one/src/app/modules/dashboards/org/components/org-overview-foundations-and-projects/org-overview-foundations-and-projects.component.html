@@ -99,6 +99,7 @@
                 [expanded]="!!expansionMap()[row.foundationId]"
                 [index]="i"
                 [navigable]="showMembershipsLink()"
+                [membershipsLink]="membershipsLink()"
                 [employeeView]="employeeView()"
                 (toggle)="toggleExpansion(row.foundationId)"
                 (rowClick)="onRowClick($event)"

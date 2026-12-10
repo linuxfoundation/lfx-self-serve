@@ -1,7 +1,9 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { isPlatformBrowser, LowerCasePipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, PLATFORM_ID, signal, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
@@ -16,6 +18,7 @@ import {
   MyVotesQuickFilter,
   ProjectContext,
   StatCardItem,
+  ValidationError,
   Vote,
   VoteFilterState,
   VoteListResponse,
@@ -23,7 +26,7 @@ import {
   VoteSummary,
 } from '@lfx-one/shared/interfaces';
 import {
-  compareVotesBySort,
+  countVotesByMyResponse,
   countVotesByStatus,
   findCursorWalkStartIndex,
   getUserTimezone,
@@ -33,6 +36,7 @@ import {
   matchesVotePollTypeFilter,
   recordPageToken,
   resolveCursorWalkOutcome,
+  sortVotesBySort,
 } from '@lfx-one/shared/utils';
 import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
@@ -90,6 +94,7 @@ export class VotesDashboardComponent {
   private readonly projectContextService = inject(ProjectContextService);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly router = inject(Router);
+  private readonly liveAnnouncer = inject(LiveAnnouncer);
 
   // === Constants ===
   protected readonly voteLabel = VOTE_LABEL.singular;
@@ -113,6 +118,7 @@ export class VotesDashboardComponent {
   protected readonly rowsPerPage = signal<number>(10);
   protected readonly currentFirst = signal<number>(0);
   protected readonly totalRecords = signal<number>(0);
+  protected readonly managementSortNowMs = signal<number | null>(null);
   protected readonly totalCountReady = signal(false);
   protected readonly myVotesLoading = signal<boolean>(true);
   protected readonly foundationFilter = signal<string | null>(null);
@@ -263,6 +269,10 @@ export class VotesDashboardComponent {
     this.managementClosingOnly.set(false);
     this.pageTokens = [];
     this.currentFirst.set(0);
+    // The table resets its sort without a sortSelected event; table filter updates no longer carry sort on their own.
+    if (!this.isMeLens()) {
+      this.filters.update((state) => ({ ...this.withStatusTab(state, 'all'), sort: VOTE_SORT_DEFAULT_BY_TAB['all'] ?? VoteSort.CLOSING_SOONEST }));
+    }
   }
 
   /**
@@ -359,7 +369,32 @@ export class VotesDashboardComponent {
     this.projectFilter.set(value);
   }
 
+  protected onSortSelected(sort: VoteSort): void {
+    if (this.isMeLens()) return;
+    this.onFiltersChange({ ...this.withStatusTab(this.filters(), this.myVotesStatusTab()), sort });
+  }
+
+  /**
+   * The table's filter stream carries its own copy of the sort, which lags the host's selection until the next render.
+   * A pending search or Group update could otherwise undo a newer selection or the legacy-server fallback, so outside
+   * the Me lens only a tab change takes the table's sort.
+   */
+  protected onTableFiltersChange(state: VoteFilterState): void {
+    const current = this.filters();
+    this.onFiltersChange(this.isMeLens() || state.status !== current.status ? state : { ...state, sort: current.sort });
+  }
+
   protected onFiltersChange(state: VoteFilterState): void {
+    const current = this.filters();
+    // The table's later filter emission echoes an already-applied synchronous sort selection.
+    if (
+      current.search === state.search &&
+      current.status === state.status &&
+      current.group === state.group &&
+      current.pollType === state.pollType &&
+      current.sort === state.sort
+    )
+      return;
     this.pageTokens = [];
     this.currentFirst.set(0);
     this.filters.set(state);
@@ -676,7 +711,6 @@ export class VotesDashboardComponent {
             tap((response) => {
               if (this.managementClosingOnly() && response.total_records !== undefined) this.totalRecords.set(response.total_records);
             }),
-            map((response: VoteListResponse) => response.data),
             // Optimistic merge (GH-2730): overlay just-opened votes' known-active status over stale
             // index rows. Skipped under a server-side `status:` filter — the filtered response can't
             // contain the just-opened row (Active tab: absent until convergence) and mustn't re-badge
@@ -699,26 +733,59 @@ export class VotesDashboardComponent {
             // overlay ran first it would see an already-rebadged Active row and evict the carrier
             // while the index is still actually lagging — losing the new vote again on the next tab
             // that skips the overlay (e.g. the server-filtered Active tab).
-            map((votes) =>
-              this.voteService.mergeRecentlyCreatedVotes(votes, {
+            map((response: VoteListResponse) => {
+              const original = response.data;
+              const cutoff = response.sort_as_of ?? null;
+              this.managementSortNowMs.set(cutoff);
+              const created = this.voteService.mergeRecentlyCreatedVotes(original, {
                 projectUid: project.uid,
                 statusFilter: filterState.status,
                 closingOnly: this.managementClosingOnly(),
-                nowMs: Date.now(),
+                nowMs: cutoff ?? Date.now(),
                 searchName: searchName || undefined,
                 group: filterState.group || undefined,
                 pollType: filterState.pollType,
                 isFirstPage: pageIndex === 0,
-              })
-            ),
-            map((votes) => (filterState.status ? votes : this.voteService.mergeRecentlyOpenedVotes(votes))),
-            // Carriers can add rows or change a closing-sort status bucket after BFF ordering (#6568).
-            // Reorder only this page; keep indexed page membership/cursors and first-page insertion intact.
-            map((votes) => {
+              });
+              const votes = filterState.status ? created : this.voteService.mergeRecentlyOpenedVotes(created);
               const sort = filterState.sort;
-              return sort ? [...votes].sort((a, b) => compareVotesBySort(a, b, sort)) : votes;
+              // Carrier helpers may return a new array even when no row on this page changed.
+              const changed =
+                votes.length !== original.length ||
+                votes.some((vote, index) => {
+                  const before = original[index];
+                  return (
+                    !before ||
+                    vote.uid !== before.uid ||
+                    vote.status !== before.status ||
+                    vote.end_time !== before.end_time ||
+                    vote.early_end_time !== before.early_end_time ||
+                    vote.creation_time !== before.creation_time
+                  );
+                });
+              if (!sort || !changed || (sort === VoteSort.RECENTLY_CLOSED && cutoff === null)) return votes;
+              // Preserve page membership, using exactly the BFF cutoff rather than the browser clock.
+              return sortVotesBySort(votes, sort, cutoff ?? Date.now());
             }),
-            catchError(() => {
+            catchError((error: unknown) => {
+              // Tab and sort selections are synchronous while switchMap may still hold the old request.
+              if (this.myVotesStatusTab() !== (filterState.status ?? 'all') || this.filters().sort !== filterState.sort) return EMPTY;
+              // Project and lens switches likewise land before toObservable cancels this request.
+              if (this.project()?.uid !== project.uid || this.lensService.activeLens() !== lens) return EMPTY;
+              // Mixed-version rollouts can route a new browser to a server without this sort.
+              // Change the visible selection too; never label a deadline-sorted page Recently closed.
+              if (
+                filterState.sort === VoteSort.RECENTLY_CLOSED &&
+                error instanceof HttpErrorResponse &&
+                error.status === 400 &&
+                error.error?.code === 'VALIDATION_ERROR' &&
+                Array.isArray(error.error.errors) &&
+                error.error.errors.some((validation: ValidationError) => validation.field === 'sort' && validation.code === 'FIELD_VALIDATION_ERROR')
+              ) {
+                this.onFiltersChange({ ...this.filters(), sort: VoteSort.CLOSING_LATEST });
+                void this.liveAnnouncer.announce('Recently closed is unavailable. Votes sorted by Closing latest.', 'polite');
+                return EMPTY;
+              }
               this.loading.set(false);
               // A failed background poll keeps the current rows; the new array re-arms the poll so it
               // retries while the carrier window is still live (GH-4078).
@@ -881,6 +948,7 @@ export class VotesDashboardComponent {
 
   /**
    * Personal status-tab counts over the same scope as the list; quick filters and the status tab never narrow them.
+   * The Voted / Not Voted counts (#6940) bucket the same set with the table's response-tab rule.
    * Voting Type narrows these counts but not `myVotesSummaryScope`, so the summary tiles keep their contextual totals (#6361).
    */
   private initMyVotesStatusCounts(): Signal<VoteStatusCounts | null> {
@@ -890,7 +958,8 @@ export class VotesDashboardComponent {
       const { search, pollType } = this.filters();
       const term = search.toLowerCase();
       const votes = this.myVotesSummaryScope().filter((vote) => matchesVotePollTypeFilter(vote, pollType));
-      return countVotesByStatus(term ? votes.filter((vote) => vote.name.toLowerCase().includes(term)) : votes);
+      const matching = term ? votes.filter((vote) => vote.name.toLowerCase().includes(term)) : votes;
+      return { ...countVotesByStatus(matching), ...countVotesByMyResponse(matching) };
     });
   }
 

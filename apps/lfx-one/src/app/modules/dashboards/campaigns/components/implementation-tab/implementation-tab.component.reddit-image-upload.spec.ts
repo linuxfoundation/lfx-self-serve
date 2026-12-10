@@ -45,6 +45,7 @@ describe('ImplementationTabComponent reddit image upload', () => {
     onRedditImageFileChange(event: Event): void;
     creativeLibraryRevision: () => number;
     canSubmit: () => boolean;
+    createBlockedReason: () => string | null;
     submit(): void;
   }
   const at = (f: ComponentFixture<ImplementationTabComponent>): Internals => f.componentInstance as unknown as Internals;
@@ -303,7 +304,8 @@ describe('ImplementationTabComponent reddit image upload', () => {
     f.detectChanges();
 
     expect(c.redditImageUploadStatus()).toBe('idle');
-    expect(c.canSubmit()).toBe(true);
+    // The upload no longer holds Create; with no image and no post, the no-ad refusal does (#6877).
+    expect(c.createBlockedReason()).toBe('Reddit Ads: add a post or an image, or the campaign has no ad.');
   });
 
   // The failure is recorded under the brief the upload STARTED for, so a brief switched to mid-upload
@@ -344,7 +346,8 @@ describe('ImplementationTabComponent reddit image upload', () => {
 
     expect(cancelCreativeAssetUpload).toHaveBeenCalled();
     expect(c.redditImageUploadStatus()).toBe('idle');
-    expect(c.canSubmit()).toBe(true);
+    // The upload no longer holds Create; with no image and no post, the no-ad refusal does (#6877).
+    expect(c.createBlockedReason()).toBe('Reddit Ads: add a post or an image, or the campaign has no ad.');
   });
 
   // A foundation switch clears the current brief but keeps the draft. The upload belongs to the brief
@@ -486,6 +489,8 @@ describe('ImplementationTabComponent reddit image upload', () => {
     const draft = first.latest() as CampaignImplementationDraft;
     first.fixture.destroy();
     const second = await mount(true, true, { ...draft, eventSlug: 'kubecon-eu-2026' });
+    // An image URL, so the create has an ad and goes out (#6877).
+    typeImageUrl(second.fixture, 'https://example.com/promo.png');
     expect('imageAssetId' in submit(second.fixture)).toBe(false);
   });
 

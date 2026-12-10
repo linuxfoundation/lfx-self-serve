@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { OrgLensFoundationProject } from './org-lens.interface';
+import type { OrgLensRollUpCoverage } from './org-selector.interface';
 
 export interface OrgLensRowOrganization {
   accountId: string;
@@ -37,6 +38,7 @@ export interface OrgActiveMembershipsResponse {
   summary: OrgMembershipsSummary;
   memberships: OrgActiveMembership[];
   organizations?: OrgLensRowOrganization[];
+  rollUp?: OrgLensRollUpCoverage;
 }
 
 /**
@@ -75,6 +77,7 @@ export interface OrgExpiredMembershipsResponse {
   accountId: string;
   memberships: OrgExpiredMembership[];
   organizations?: OrgLensRowOrganization[];
+  rollUp?: OrgLensRollUpCoverage;
 }
 
 export interface OrgDiscoverOpportunity {
@@ -434,7 +437,7 @@ export interface ActiveMembershipRow extends OrgActiveMembership {
   tierRange: string;
   memberSinceFormatted: string;
   membershipLink: string[] | null;
-  companyLinkLabel: string | null;
+  foundationLinkLabel: string | null;
 }
 
 export interface ExpiredMembershipRow extends OrgExpiredMembership {

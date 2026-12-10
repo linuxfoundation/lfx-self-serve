@@ -1,0 +1,71 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<!-- PrimeNG's own Escape is off: it would also close the guest list drawer this dialog can open over. Escape is handled
+     on the dialog's sections and stops there. Mask clicks are off too: during a resend close() refuses, and PrimeNG would
+     hide the dialog anyway. -->
+<p-dialog
+  [visible]="visible()"
+  (visibleChange)="onVisibleChange($event)"
+  (onShow)="focusHeading()"
+  [modal]="true"
+  [draggable]="false"
+  [resizable]="false"
+  [dismissableMask]="false"
+  [closeOnEscape]="false"
+  [closable]="false"
+  appendTo="body"
+  [style]="{ width: '30rem', maxWidth: 'calc(100vw - 2rem)' }"
+  data-testid="meeting-resend-invites-dialog">
+  <ng-template #header>
+    <div tabindex="-1" class="flex w-full items-start justify-between gap-4 outline-none" (keydown.escape)="onEscape($event)">
+      <div class="flex min-w-0 flex-1 flex-col gap-1">
+        <h2 #heading tabindex="-1" class="text-lg font-semibold text-gray-900 outline-none">Resend invites</h2>
+        <p class="break-words text-sm text-gray-500" data-testid="meeting-resend-invites-note">Guests get the original invitation again.</p>
+      </div>
+      <button
+        type="button"
+        (click)="close()"
+        class="flex-shrink-0 rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
+        aria-label="Close"
+        data-testid="meeting-resend-invites-close">
+        <i class="fa-light fa-xmark text-xl" aria-hidden="true"></i>
+      </button>
+    </div>
+  </ng-template>
+
+  <div tabindex="-1" class="flex flex-col gap-2 pb-1 outline-none" (keydown.escape)="onEscape($event)">
+    <lfx-meeting-message-audience
+      [meeting]="meeting()"
+      [active]="visible()"
+      [selectedUids]="selectedUids()"
+      [disabled]="sending()"
+      [(occurrenceId)]="occurrenceId"
+      [(audience)]="audience"
+      [idPrefix]="'meeting-resend-' + meeting().id" />
+    @if (rosterReady() && recipientCount() === 0) {
+      <p class="text-xs text-gray-500" aria-live="polite" data-testid="meeting-resend-invites-empty-hint">No guests match this selection</p>
+    }
+  </div>
+
+  <ng-template #footer>
+    <div tabindex="-1" class="flex items-center justify-end gap-2 outline-none" (keydown.escape)="onEscape($event)">
+      <lfx-button
+        label="Cancel"
+        size="small"
+        severity="secondary"
+        [outlined]="true"
+        [disabled]="sending()"
+        (onClick)="close()"
+        data-testid="meeting-resend-invites-cancel" />
+      <lfx-button
+        [label]="sendLabel()"
+        icon="fa-light fa-paper-plane"
+        size="small"
+        [loading]="sending()"
+        [disabled]="!canSend()"
+        (onClick)="onResend()"
+        data-testid="meeting-resend-invites-send" />
+    </div>
+  </ng-template>
+</p-dialog>

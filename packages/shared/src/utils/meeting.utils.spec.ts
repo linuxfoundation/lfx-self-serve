@@ -95,6 +95,7 @@ import {
   sortPastMeetingsDescending,
   toMeetingApiVotingStatuses,
   meetingSelectionHasVotingFilter,
+  transformV1SummaryToV2,
 } from './meeting.utils';
 
 /**
@@ -1228,6 +1229,76 @@ describe('selectPrimaryPastMeetingSummary', () => {
     expect(selectPrimaryPastMeetingSummary(resources)?.uid).toBe('newer');
   });
 
+  it('keeps a deleted primary summary instead of promoting an older one', () => {
+    const resources = [
+      summaryResource('older', { uid: 'older', content: 'Older summary', created_at: '2026-01-01T10:00:00Z', updated_at: '2026-01-01T10:00:00Z' }),
+      summaryResource('deleted', {
+        uid: 'deleted',
+        content: '',
+        created_at: '2026-02-01T10:00:00Z',
+        updated_at: '2026-04-01T10:00:00Z',
+        deleted_at: '2026-04-01T10:00:00Z',
+      }),
+    ];
+
+    const primary = selectPrimaryPastMeetingSummary(resources);
+    expect(primary?.uid).toBe('deleted');
+    expect(primary?.deleted_at).toBe('2026-04-01T10:00:00Z');
+  });
+
+  it('keeps the same primary before and after it is deleted when an older summary was edited later', () => {
+    // A is older but was edited after B was generated; B is the newer summary and stays primary.
+    const a = { uid: 'a', content: 'Edited older summary', created_at: '2026-01-01T10:00:00Z', updated_at: '2026-03-02T10:00:00Z' };
+    const b = { uid: 'b', content: 'Newer summary', created_at: '2026-02-01T10:00:00Z', updated_at: '2026-03-01T10:00:00Z' };
+    const bDeleted = { ...b, content: '', updated_at: '2026-04-01T10:00:00Z', deleted_at: '2026-04-01T10:00:00Z' };
+
+    expect(selectPrimaryPastMeetingSummary([summaryResource('a', a), summaryResource('b', b)])?.uid).toBe('b');
+    expect(selectPrimaryPastMeetingSummary([summaryResource('a', a), summaryResource('b', bDeleted)])?.uid).toBe('b');
+  });
+
+  it("treats Go's zero creation date as missing and ranks by update time", () => {
+    const zero = '0001-01-01T00:00:00Z';
+    const older = { uid: 'older', content: 'Older summary', created_at: zero, updated_at: '2026-01-01T10:00:00Z' };
+    const newer = { uid: 'newer', content: 'Newer summary', created_at: zero, updated_at: '2026-02-01T10:00:00Z' };
+
+    expect(selectPrimaryPastMeetingSummary([summaryResource('newer', newer), summaryResource('older', older)])?.uid).toBe('newer');
+    expect(selectPrimaryPastMeetingSummary([summaryResource('older', older), summaryResource('newer', newer)])?.uid).toBe('newer');
+  });
+
+  it("keeps a deleted primary primary when its creation date is Go's zero date", () => {
+    const zero = '0001-01-01T00:00:00Z';
+    const older = { uid: 'older', content: 'Older summary', created_at: zero, updated_at: '2026-01-01T10:00:00Z' };
+    const newer = { uid: 'newer', content: 'Newer summary', created_at: zero, updated_at: '2026-02-01T10:00:00Z' };
+    const newerDeleted = { ...newer, content: '', updated_at: '2026-03-01T10:00:00Z', deleted_at: '2026-03-01T10:00:00Z' };
+
+    expect(selectPrimaryPastMeetingSummary([summaryResource('older', older), summaryResource('newer', newer)])?.uid).toBe('newer');
+    expect(selectPrimaryPastMeetingSummary([summaryResource('older', older), summaryResource('newer', newerDeleted)])?.uid).toBe('newer');
+  });
+
+  it('keeps an edited primary before and after it is deleted', () => {
+    const a = { uid: 'a', content: 'Older summary', created_at: '2026-01-01T10:00:00Z', updated_at: '2026-01-01T10:00:00Z' };
+    const b = { uid: 'b', content: 'Edited newer summary', created_at: '2026-02-01T10:00:00Z', updated_at: '2026-03-15T10:00:00Z' };
+    const bDeleted = { ...b, content: '', updated_at: '2026-04-01T10:00:00Z', deleted_at: '2026-04-01T10:00:00Z' };
+
+    expect(selectPrimaryPastMeetingSummary([summaryResource('a', a), summaryResource('b', b)])?.uid).toBe('b');
+    expect(selectPrimaryPastMeetingSummary([summaryResource('a', a), summaryResource('b', bDeleted)])?.uid).toBe('b');
+  });
+
+  it('ranks a deleted summary by creation, so a genuinely newer summary still wins', () => {
+    const resources = [
+      summaryResource('deleted', {
+        uid: 'deleted',
+        content: '',
+        created_at: '2026-01-01T10:00:00Z',
+        updated_at: '2026-04-01T10:00:00Z',
+        deleted_at: '2026-04-01T10:00:00Z',
+      }),
+      summaryResource('newer', { uid: 'newer', content: 'Newer summary', created_at: '2026-02-01T10:00:00Z', updated_at: '2026-02-01T10:00:00Z' }),
+    ];
+
+    expect(selectPrimaryPastMeetingSummary(resources)?.uid).toBe('newer');
+  });
+
   it('falls back to the first record when all summaries are empty, even with differing timestamps', () => {
     const resources = [
       summaryResource('first', { uid: 'first', content: '', updated_at: '2026-01-01T10:00:00Z' }),
@@ -2147,5 +2218,28 @@ describe('getMeetingCommitteeSelectionKey', () => {
     expect(original).not.toBe(getMeetingCommitteeSelectionKey([{ uid: 'group-b', allowed_voting_statuses: ['voting_rep'] }]));
     expect(original).not.toBe(getMeetingCommitteeSelectionKey([{ uid: 'group-a', allowed_voting_statuses: ['observer'] }]));
     expect(original).not.toBe(getMeetingCommitteeSelectionKey([{ uid: 'group-a' }]));
+  });
+});
+
+describe('transformV1SummaryToV2 tombstone', () => {
+  it("keeps an organizer's deletion marker on a v1 summary", () => {
+    const v1 = {
+      id: 'sum-1',
+      content: '',
+      deleted_at: '2026-12-07T12:00:00Z',
+      deleted_by: { username: 'organizer', name: 'Org Anizer' },
+    } as unknown as PastMeetingSummary;
+
+    expect(transformV1SummaryToV2(v1)).toMatchObject({
+      uid: 'sum-1',
+      deleted_at: '2026-12-07T12:00:00Z',
+      deleted_by: { username: 'organizer', name: 'Org Anizer' },
+    });
+  });
+
+  it('adds no deletion fields to a summary that was never deleted', () => {
+    const v1 = { id: 'sum-1', content: 'Notes' } as unknown as PastMeetingSummary;
+
+    expect(transformV1SummaryToV2(v1)).not.toHaveProperty('deleted_at');
   });
 });

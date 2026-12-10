@@ -63,6 +63,30 @@ describe('LinkedInObjectivePickerComponent', () => {
     expect(draft.objective).toBeNull();
   });
 
+  it('reads the rules without conversions chosen while told to, reports the read with its account, reads nothing more on a seed, and reads again when the operator chooses conversions (#6881)', async () => {
+    const reported: string[] = [];
+    fixture.componentInstance.conversionsStateChange.subscribe((read) => reported.push(`${read.accountId} ${read.state.status}`));
+    fixture.componentRef.setInput('readRules', true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(draft.objective).toBeNull();
+    expect(getLinkedInConversions).toHaveBeenCalledWith('tlf', '100000002');
+    expect(reported.at(-1)).toBe('100000002 loaded');
+
+    // The tab seeding conversions after the read reads nothing more, nor does choosing another objective.
+    fixture.componentRef.setInput('draft', { ...emptyLinkedInObjectiveDraft(), objective: 'conversions' });
+    fixture.detectChanges();
+    picker()['onObjectiveChange']('traffic');
+    fixture.detectChanges();
+    expect(getLinkedInConversions).toHaveBeenCalledTimes(1);
+    expect(reported.at(-1)).toBe('100000002 loaded');
+
+    // The operator choosing conversions anew reads afresh, so a rule added in Campaign Manager shows.
+    picker()['onObjectiveChange']('conversions');
+    fixture.detectChanges();
+    expect(getLinkedInConversions).toHaveBeenCalledTimes(2);
+  });
+
   it('offers the target cost only while told to, and a typed value reaches the draft with the shared rule saying why', () => {
     expect(query('linkedin-objective-picker-target-cost')).toBeNull();
     fixture.componentRef.setInput('targetCostOffered', true);

@@ -1,0 +1,50 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+# Project Lens EasyCLA — server module
+
+Internal note for the server routes behind EasyCLA in the Project Lens (#6709, #6710). Not Help Center copy.
+
+## Routes
+
+Mounted at `/api/projects/:projectUid/easycla`, where `:projectUid` is the v2 project id.
+
+| Route                         | Answers                                                |
+| ----------------------------- | ------------------------------------------------------ |
+| `GET /access`                 | What the caller may do in EasyCLA (`ProjectClaAccess`) |
+| `GET /cla-groups`             | The project's CLA Groups (`ProjectClaGroupList`)       |
+| `GET /cla-groups/:claGroupId` | One CLA Group of the project (`ProjectClaGroup`)       |
+
+Every request passes these steps, in this order:
+
+1. **Feature flag.** `project-lens-cla-m4-enabled` is evaluated for the caller keyed by LFID username, with the verified email as a context attribute so a targeting rule on `email` matches as it does in the browser (both are the impersonated user's while impersonating). Off, or LaunchDarkly not reachable, answers **404 `EASYCLA_PROJECT_LENS_DISABLED`** before any other step. The browser route `/project/easycla` and its menu entry read the same flag.
+2. **Impersonation.** While impersonating, any method other than `GET` or `HEAD` is refused with **403 `IMPERSONATION_READ_ONLY`** before anything else runs. EasyCLA records the acting user on what it changes, so an impersonated change would be attributed to the wrong person. The block covers the whole router, so write routes added later inherit it.
+3. **Project scope.** The uid is converted to the Salesforce project id with `ProjectService.getProjectSfidByUid` (the v1 mapping lookup). No mapping, an answer that is not a Salesforce id, or a failed lookup all answer **404 `EASYCLA_PROJECT_UNAVAILABLE`**, which the lens shows as "EasyCLA is not available". The lookup cannot tell a missing mapping from an outage.
+4. **CLA Group membership** (routes with `:claGroupId`). The group must appear in EasyCLA's CLA Group list for the project's Salesforce id; otherwise **404 `EASYCLA_CLA_GROUP_NOT_IN_PROJECT`**. EasyCLA still authorizes the call itself.
+
+## Who can do what
+
+EasyCLA decides, from the caller's v1 (ACS) roles on the project, as it does for PCC. The routes send the signed-in user's own API gateway token, and during impersonation the impersonated user's token on reads. No machine token is used. Self Serve's own Manage and View project roles grant nothing here.
+
+`GET /access` asks ACS what PCC asks, so the lens shows and hides actions the same way:
+
+- **Permissions.** One `POST user-service /me/permissions/checks` with PCC's EasyCLA checks on the project's Salesforce id (`PROJECT_CLA_PERMISSION_CHECKS`, each `resource:action:project:<sfid>`), returned by name. An answer ACS leaves out is `false`. If the call fails the route answers **502 `EASYCLA_UNAVAILABLE`**, so the page offers a retry instead of reading the failure as no access.
+- **LF staff.** `GET user-service /me/permissions?role=lf-staff`; `true` when ACS returns any permission for the role, as PCC reads it. A failed read is `false`. This is the ACS role, not the OpenFGA `team:lf-staff` check the rest of Self Serve uses.
+
+Both reads use the impersonated user's token while impersonating, and fail rather than answer for the impersonator when that token is missing.
+
+The menu shows EasyCLA only when the flag is on, the project's v2 `stage` is `Active`, and `claGroupView` (`cla_group:view`) is allowed. ACS grants that check to exactly the v1 project roles that can use EasyCLA in PCC. The Active rule is applied in the lens only, as PCC does; EasyCLA authorizes every call regardless.
+
+## Errors
+
+| Upstream answer                        | Route answer | Code                                   |
+| -------------------------------------- | ------------ | -------------------------------------- |
+| 401 or 403                             | 403          | `EASYCLA_FORBIDDEN`                    |
+| 404                                    | 404          | `EASYCLA_NOT_FOUND`                    |
+| 400, 409 or 422                        | same         | `EASYCLA_REJECTED` (EasyCLA's message) |
+| 5xx, network failure or malformed body | 502          | `EASYCLA_UNAVAILABLE`                  |
+| Timeout                                | 504          | `EASYCLA_UNAVAILABLE`                  |
+
+The upstream body is dropped from every mapped error, because the gateway's 403 names the user and the error handler logs any body an error still carries. A rejection relays only EasyCLA's parsed message, as the client message. Codes and copy live in `PROJECT_CLA_ERROR_CODES` and `PROJECT_CLA_ERROR_MESSAGES` (`packages/shared/src/constants/cla.constants.ts`).
+
+The CLA Group payload carries no template PDF addresses. Downloads are limited to LF staff in the lens, and the task that adds them owns that check.
