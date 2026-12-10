@@ -112,6 +112,8 @@ describe('ImplementationTabComponent microsoft flight dates', () => {
 
       expect(query('implementation-microsoft-no-flight')?.textContent).toContain('Microsoft campaigns are created paused and ignore the flight dates above');
       expect(query('implementation-microsoft-flight')).toBeNull();
+      // MS6: with no schedule the daily budget has no end date, so no flight total.
+      expect(query('implementation-microsoft-budget-flight')?.textContent).toContain('with no end date');
     });
 
     it('sends no flight dates on microsoftConfig, so the create is unchanged', async () => {
@@ -133,6 +135,8 @@ describe('ImplementationTabComponent microsoft flight dates', () => {
 
       expect(query('implementation-microsoft-no-flight')).toBeNull();
       expect(query('implementation-microsoft-flight')?.textContent).toContain('The flight dates above are applied to the Microsoft ad group.');
+      // MS6: the daily budget over the 30-day flight, start and end days both counted.
+      expect(query('implementation-microsoft-budget-flight')?.textContent?.trim()).toBe('About 500 a day, 15,000 over 30 days.');
     });
 
     it('sends the form flight dates on microsoftConfig exactly as metaConfig carries them', STATE_ONLY, async () => {
@@ -161,6 +165,7 @@ describe('ImplementationTabComponent microsoft flight dates', () => {
       });
       expect(query('implementation-microsoft-create-capability-pending')).not.toBeNull();
       expect(query('implementation-microsoft-no-flight')).toBeNull();
+      expect(query('implementation-microsoft-budget-flight')).toBeNull();
       expect(reason()).toBe('Microsoft Ads: resolve the flight dates notice.');
 
       settle({ createCapabilityRead: 'failed' });

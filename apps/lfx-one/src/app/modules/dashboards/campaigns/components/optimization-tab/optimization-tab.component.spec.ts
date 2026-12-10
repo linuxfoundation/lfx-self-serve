@@ -22,7 +22,6 @@ import {
   CAMPAIGN_RESUME_REFUSED_CODE,
   CAMPAIGN_TOGGLE_FAILURE_MESSAGES,
   CAMPAIGN_TOGGLE_UNCONFIRMED_MESSAGES,
-  CAMPAIGN_UNAVAILABLE_RESUME_PLATFORM_REASON,
   META_AD_SET_BLOCKED_STALE_REASON,
   META_AD_SET_CONFLICT_MESSAGE,
   META_AD_SET_DELIBERATE_PAUSE_ADVICE,
@@ -729,18 +728,17 @@ describe('OptimizationTabComponent — pause/resume (LFXV2-3224)', () => {
     expect(updateCampaignStatus).toHaveBeenCalledWith(expect.objectContaining({ platform: 'twitter-ads', status: 'PAUSED' }));
   });
 
-  // Upstream refuses ACTIVE on every adopted row with 409, and every X row is adopted while X
-  // create is off: Resume would be a dead control, so it is withheld with where to resume instead.
-  it('withholds Resume on a paused X row, with the reason, and dispatches nothing', () => {
+  // TW4: an X row created from LFX One resumes there like any other platform's.
+  it('offers Resume on a paused X row and dispatches ACTIVE', () => {
     render([doc({ platform: 'twitter-ads', status: 'paused' })]);
 
     const button = fixture.nativeElement.querySelector('[data-testid="optimization-campaign-toggle-c-1"]');
-    expect(button.disabled).toBe(true);
-    const reason = fixture.nativeElement.querySelector('[data-testid="optimization-campaign-unavailable-c-1"]');
-    expect(reason.textContent).toContain(CAMPAIGN_UNAVAILABLE_RESUME_PLATFORM_REASON);
+    expect(button.disabled).toBe(false);
+    expect(button.textContent).toContain('Resume');
+    expect(fixture.nativeElement.querySelector('[data-testid="optimization-campaign-unavailable-c-1"]')).toBeNull();
 
     button.click();
-    expect(updateCampaignStatus).not.toHaveBeenCalled();
+    expect(updateCampaignStatus).toHaveBeenCalledWith(expect.objectContaining({ platform: 'twitter-ads', status: 'ACTIVE' }));
   });
 
   // The platform guard must not swallow the platforms this app DOES offer — the mutation that

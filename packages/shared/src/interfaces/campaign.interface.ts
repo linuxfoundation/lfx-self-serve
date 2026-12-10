@@ -165,6 +165,19 @@ export interface CampaignBudgetOverviewChannel {
   endDayExcluded?: boolean;
 }
 
+/** A daily budget the brief's total does not seed, for the line under it (`dailyBudgetFlightLine`; MS6, TW6). */
+export interface DailyBudgetFlightLineInput {
+  /** The daily amount as entered, in the ad account's currency; null, zero or negative shows no line. */
+  daily: number | null;
+  /** The flight's first and last days, `YYYY-MM-DD`. */
+  startDate: string;
+  endDate: string;
+  /** The budget runs with no end date (Microsoft without a schedule), so it has no flight total. */
+  openEnded: boolean;
+  /** The platform stops at the start of the end date (X), so the budget spends one day fewer. */
+  endDayExcluded: boolean;
+}
+
 /** One row of the budget across channels. */
 export interface CampaignBudgetOverviewRow {
   platform: CampaignPlatform;

@@ -660,8 +660,9 @@ environment:
   # needs the create pipeline (CREATE, BRIEFS, JOBS) on, because the legacy creator has no X path.
   #
   # Off (the default), X stays "Coming soon" in the picker, and the create route refuses a request
-  # that selects `twitter-ads` or carries `twitterConfig` with a 400. The Monitor tab and the
-  # pause-only treatment of adopted X rows are unaffected either way. Turning it back off strands
+  # that selects `twitter-ads` or carries `twitterConfig` with a 400. The Monitor tab is unaffected
+  # either way; adopted X rows can be paused but not resumed, and X campaigns created here pause and
+  # resume like any other platform's. Turning it back off strands
   # nothing: X campaigns already created stay listed, monitored and pausable. Same accepted values
   # as the flags above.
   LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_CREATE:

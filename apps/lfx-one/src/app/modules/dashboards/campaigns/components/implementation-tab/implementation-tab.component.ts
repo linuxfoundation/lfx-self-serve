@@ -764,6 +764,7 @@ import {
   redditBudgetPerDayLine,
   redditNextFlightDayChangeMs,
   campaignBriefBudgetSeedNote,
+  dailyBudgetFlightLine,
   campaignBriefBudgetSplit,
   googleEventConversionActionSeed,
   googleEventConversionSeedPendingFromDraft,
@@ -3021,6 +3022,19 @@ export class ImplementationTabComponent implements OnInit {
     return campaignCreateNegativeKeywordsRefusal(this.microsoftNegativeKeywords(), 'microsoft-ads');
   });
   protected readonly microsoftBudgetUsd = signal(DEFAULT_MICROSOFT_BUDGET_USD);
+  /**
+   * The line under the Microsoft budget (MS6): over the flight while the schedule applies, else "no end date". None while
+   * the create-capability notice shows, when whether the flight applies is not yet known, or while the budget is refused.
+   */
+  protected readonly microsoftBudgetFlightLine = computed<string | null>(() => {
+    if (this.microsoftCreateCapabilityBlock() !== null) return null;
+    const { start, end } = this.googleBudgetInputs();
+    const openEnded = !this.microsoftScheduleAvailable();
+    // A budget Create refuses (under 1 or over the cap) shows no line, as X's does.
+    const budget = this.microsoftBudgetUsd();
+    const daily = budget >= 1 && budget <= MICROSOFT_MAX_BUDGET ? budget : null;
+    return dailyBudgetFlightLine({ daily, startDate: start, endDate: end, openEnded, endDayExcluded: false });
+  });
   protected readonly microsoftCpcBid = signal('');
 
   /**
@@ -5118,6 +5132,13 @@ export class ImplementationTabComponent implements OnInit {
     if (amount === null) return 'Enter a daily budget for X.';
     if (amount < 1 || amount > TWITTER_MAX_BUDGET) return `Enter a daily budget from 1 to ${TWITTER_MAX_BUDGET.toLocaleString('en-US')}.`;
     return null;
+  });
+
+  /** The line under the X budget (TW6): over the flight, one day fewer since X stops at the start of the end date. None while the budget is refused. */
+  protected readonly twitterBudgetFlightLine = computed<string | null>(() => {
+    const { start, end } = this.googleBudgetInputs();
+    const daily = this.twitterBudgetError() === null ? this.twitterBudgetAmount() : null;
+    return dailyBudgetFlightLine({ daily, startDate: start, endDate: end, openEnded: false, endDayExcluded: true });
   });
 
   /** The authored tweet's copy as typed. */

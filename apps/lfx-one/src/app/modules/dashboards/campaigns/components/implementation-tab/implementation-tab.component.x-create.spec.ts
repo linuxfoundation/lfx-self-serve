@@ -185,6 +185,10 @@ describe('ImplementationTabComponent x create', () => {
     expect(q(fixture, 'implementation-twitter-preview-text')?.textContent).toContain('Join us at KubeCon');
     expect(q(fixture, 'implementation-twitter-preview-link')?.textContent).toContain('https://example.com/kubecon');
     expect(q(fixture, 'implementation-twitter-tweet-count')?.textContent).toContain('42/280');
+    // TW6: 30 calendar days, one fewer because X stops at the start of the end date.
+    expect(q(fixture, 'implementation-twitter-budget-flight')?.textContent?.trim()).toBe(
+      'About 75 a day, 2,175 over 29 days, stopping at the start of the end date.'
+    );
   });
 
   describe.each([
