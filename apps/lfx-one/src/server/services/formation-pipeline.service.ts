@@ -130,7 +130,7 @@ export class FormationPipelineService {
       slug: project.slug,
       stage,
       announcement_date: settings?.announcement_date || null,
-      formation_lead: this.toPerson(settings?.formation_lead),
+      formation_lead_name: settings?.formation_lead?.name?.trim() || null,
     };
   }
 

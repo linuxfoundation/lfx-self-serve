@@ -216,5 +216,6 @@ export interface FormationPipelineSummary {
   stage: FormationPipelineStage;
   /** Expected launch (`project_settings.announcement_date`); `null` when unset. */
   announcement_date: string | null;
-  formation_lead: FormationPipelinePerson | null;
+  /** The Formation Lead's display name only (no email or username); `null` when unset or unnamed. */
+  formation_lead_name: string | null;
 }

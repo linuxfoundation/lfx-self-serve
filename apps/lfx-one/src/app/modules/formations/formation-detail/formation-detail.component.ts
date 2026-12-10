@@ -10,9 +10,9 @@ import { FormationService } from '@services/formation.service';
 import { ProjectService } from '@services/project.service';
 import { bindLfxDocumentTitle } from '@shared/utils/document-title.util';
 import { ProjectStage } from '@lfx-one/shared/enums';
-import { FORMATION_PIPELINE_STAGE_SEVERITY, FORMATION_POST_FORMATION_SUBTITLES } from '@lfx-one/shared/constants';
+import { FORMATION_PIPELINE_COPY, FORMATION_PIPELINE_STAGE_SEVERITY, FORMATION_POST_FORMATION_SUBTITLES } from '@lfx-one/shared/constants';
 import type { FormationChecklistResponse, FormationDetailPageState, FormationPipelineSummary } from '@lfx-one/shared/interfaces';
-import { getFormationStageShortLabel, getPipelineFormationLead, getPipelineLaunch, getPipelineStageKey, isPostFormationStage } from '@lfx-one/shared/utils';
+import { getFormationStageShortLabel, getPipelineLaunch, getPipelineStageKey, isPostFormationStage } from '@lfx-one/shared/utils';
 import { SkeletonModule } from 'primeng/skeleton';
 import { BehaviorSubject, catchError, combineLatest, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
 
@@ -99,7 +99,7 @@ export class FormationDetailComponent {
   /** False while the summary is loading and when the read was refused or failed, so the header never claims "Not set" for a value it could not read. */
   protected readonly summaryLoaded = computed(() => !!this.summary());
   protected readonly launch = computed(() => getPipelineLaunch(this.summary()?.announcement_date));
-  protected readonly formationLead = computed(() => getPipelineFormationLead(this.summary() ?? { formation_lead: null }));
+  protected readonly formationLead = computed(() => this.summary()?.formation_lead_name || FORMATION_PIPELINE_COPY.notSet);
 
   /** Re-fires the checklist read after the formation card saves (#5134), so the card re-renders the new stage. */
   private readonly checklistReload$ = new BehaviorSubject<void>(undefined);

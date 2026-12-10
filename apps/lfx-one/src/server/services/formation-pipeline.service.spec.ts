@@ -723,14 +723,14 @@ describe('FormationPipelineService.getSummary', () => {
       slug: 'alpha',
       stage: 'engaged',
       announcement_date: '2099-10-25',
-      formation_lead: { name: 'Pat Lead', email: 'lead@example.org', username: 'plead' },
+      formation_lead_name: 'Pat Lead',
     });
   });
 
   it('returns nulls when the project has no settings document', async () => {
     mockSummary({ uid: 'p1', stage: 'Formation - Exploratory' });
 
-    await expect(service.getSummary(req, 'p1')).resolves.toMatchObject({ announcement_date: null, formation_lead: null });
+    await expect(service.getSummary(req, 'p1')).resolves.toMatchObject({ announcement_date: null, formation_lead_name: null });
   });
 
   it.each([

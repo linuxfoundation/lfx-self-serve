@@ -24,7 +24,7 @@ function summary(overrides: Partial<FormationPipelineSummary> = {}): FormationPi
     slug: 'child-project',
     stage: 'engaged',
     announcement_date: '2099-10-25',
-    formation_lead: { name: 'Pat Lead', email: 'lead@example.org', username: 'plead' },
+    formation_lead_name: 'Pat Lead',
     ...overrides,
   };
 }
@@ -129,7 +129,7 @@ describe('FormationDetailComponent', () => {
 
     it('shows "Not set" only for a loaded summary whose fields are empty', async () => {
       getProjectStrict.mockReturnValue(of(buildProject()));
-      getFormationPipelineSummary.mockReturnValue(of(summary({ announcement_date: null, formation_lead: null })));
+      getFormationPipelineSummary.mockReturnValue(of(summary({ announcement_date: null, formation_lead_name: null })));
 
       await render();
 

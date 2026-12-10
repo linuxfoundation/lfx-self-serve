@@ -296,7 +296,7 @@ export async function mockFormationChecklistApis(
         slug: opts.project.slug,
         stage: 'engaged',
         announcement_date: '2099-10-25',
-        formation_lead: { name: 'Pat Lead', email: 'lead@example.org', username: 'plead' },
+        formation_lead_name: 'Pat Lead',
       }),
     })
   );
