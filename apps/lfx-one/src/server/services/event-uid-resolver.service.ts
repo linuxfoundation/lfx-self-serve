@@ -5,25 +5,16 @@ import {
   EVENT_REGISTRATION_CONFIG_FLAG,
   SHARE_KIT_SLUG_PATTERN,
   WALLET_PASS_EVENT_UID_CACHE_TTL_MS,
+  WALLET_PASS_EVENT_UID_RESOLVE_OPERATION,
   WALLET_PASS_EVENT_UID_PATTERN,
 } from '@lfx-one/shared/constants';
+import { ResolvedEventUid, WarehouseEventUidAnswer } from '@lfx-one/shared/interfaces';
 import { canonicalEventPageIdentity, extractEventSlugFromUrl } from '@lfx-one/shared/utils/event-registration-link.utils';
 import { Request } from 'express';
 
 import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { logger } from './logger.service';
 import { SnowflakeService } from './snowflake.service';
-
-/** The event service's key for an event, and the foundation slug when LFX's event data names one. */
-export interface ResolvedEventUid {
-  eventUid: string;
-  foundation?: string;
-}
-
-const OPERATION = 'resolve_event_uid';
-
-/** `none`: no event has this slug (the config may name it). `ambiguous`: it names more than one, so nothing may. */
-type WarehouseAnswer = { kind: 'found'; value: ResolvedEventUid } | { kind: 'none' } | { kind: 'ambiguous' };
 
 /**
  * The one place that turns an event slug into the event service's `event_uid` (an opaque key that must equal the key of the event's entry in
@@ -36,7 +27,7 @@ type WarehouseAnswer = { kind: 'found'; value: ResolvedEventUid } | { kind: 'non
  */
 export class EventUidResolver {
   /** Warehouse answers only (a hit or a miss): they say nothing about the person. The config fallback is read per request, because the flag is targeted per user. */
-  private readonly cache = new Map<string, { expires: number; value: WarehouseAnswer }>();
+  private readonly cache = new Map<string, { expires: number; value: WarehouseEventUidAnswer }>();
 
   public constructor(
     private readonly flags: Pick<LaunchDarklyServerService, 'getJsonFlag'> = LaunchDarklyServerService.getInstance(),
@@ -48,7 +39,7 @@ export class EventUidResolver {
     if (!SHARE_KIT_SLUG_PATTERN.test(slug)) {
       return null;
     }
-    let answer: WarehouseAnswer;
+    let answer: WarehouseEventUidAnswer;
     const cached = this.cache.get(slug);
     if (cached && cached.expires > this.now()) {
       answer = cached.value;
@@ -63,7 +54,7 @@ export class EventUidResolver {
   }
 
   /** Same slug rule as the Register deep link: the last path segment of EVENT_URL. Two different pages sharing a slug is ambiguous, so none. */
-  private async fromWarehouse(req: Request | undefined, slug: string): Promise<WarehouseAnswer> {
+  private async fromWarehouse(req: Request | undefined, slug: string): Promise<WarehouseEventUidAnswer> {
     // The slug holds only [a-z0-9-], so LIKE wildcards cannot occur in it.
     const sql = `
       SELECT EVENT_ID, EVENT_URL, PROJECT_SLUG
@@ -76,7 +67,7 @@ export class EventUidResolver {
     try {
       rows = (await this.warehouse.execute<{ EVENT_ID: string | null; EVENT_URL: string | null; PROJECT_SLUG: string | null }>(sql, [`%/${slug}`])).rows;
     } catch (error) {
-      logger.warning(req, OPERATION, 'Warehouse lookup failed', { err: error });
+      logger.warning(req, WALLET_PASS_EVENT_UID_RESOLVE_OPERATION, 'Warehouse lookup failed', { err: error });
       throw error;
     }
 
@@ -87,7 +78,10 @@ export class EventUidResolver {
     const pages = new Set(matches.map((row) => canonicalEventPageIdentity(row.EVENT_URL)));
     const ids = new Set(matches.map((row) => row.EVENT_ID).filter((id): id is string => typeof id === 'string' && WALLET_PASS_EVENT_UID_PATTERN.test(id)));
     if (pages.size !== 1 || ids.size !== 1) {
-      logger.warning(req, OPERATION, 'Slug does not name exactly one event in the warehouse; no event_uid', { page_count: pages.size, id_count: ids.size });
+      logger.warning(req, WALLET_PASS_EVENT_UID_RESOLVE_OPERATION, 'Slug does not name exactly one event in the warehouse; no event_uid', {
+        page_count: pages.size,
+        id_count: ids.size,
+      });
       return { kind: 'ambiguous' };
     }
     const foundation = matches.find((row) => row.PROJECT_SLUG)?.PROJECT_SLUG?.toLowerCase();

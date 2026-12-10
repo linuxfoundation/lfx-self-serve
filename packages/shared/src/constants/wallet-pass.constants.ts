@@ -82,3 +82,6 @@ export const WALLET_PASS_EVENT_UID_CACHE_TTL_MS = 5 * 60 * 1000;
 export const WALLET_PASS_EVENT_UID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 /** How long an event's `/settings` answer is remembered; the events list asks once per registered event on every load. */
 export const WALLET_PASS_SETTINGS_CACHE_TTL_MS = 60 * 1000;
+
+/** Log operation name of the slug -> event_uid resolver. */
+export const WALLET_PASS_EVENT_UID_RESOLVE_OPERATION = 'resolve_event_uid';

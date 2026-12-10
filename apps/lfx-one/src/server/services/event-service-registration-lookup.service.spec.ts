@@ -107,6 +107,20 @@ describe('EventServiceRegistrationLookup.findAcceptedRegistration', () => {
     }
   );
 
+  it.each([[null], [{}], [[]], ['text'], [{ status: 7 }]])('an empty or malformed answer (%j) is unavailable, never "not registered"', async (answer) => {
+    const { lookup } = setup(() => answer);
+    await expect(lookup.findAcceptedRegistration('s', 'a@b.example', context)).rejects.toMatchObject({ statusCode: 503 });
+  });
+
+  it('keeps two LFIDs that share a verified email apart in the cache', async () => {
+    const { lookup, proxyRequest } = setup(() => accepted());
+    await lookup.findAcceptedRegistration('s', 'shared@b.example', { username: 'first', req });
+    await lookup.findAcceptedRegistration('s', 'shared@b.example', { username: 'second', req });
+    expect(proxyRequest).toHaveBeenCalledTimes(2);
+    await lookup.findAcceptedRegistration('s', 'shared@b.example', { username: 'first', req });
+    expect(proxyRequest).toHaveBeenCalledTimes(2);
+  });
+
   it('an Accepted answer without event name or start date is unavailable, not a half pass', async () => {
     const { lookup } = setup(() => accepted({ event_name: undefined }));
     await expect(lookup.findAcceptedRegistration('s', 'a@b.example', context)).rejects.toMatchObject({ statusCode: 503 });

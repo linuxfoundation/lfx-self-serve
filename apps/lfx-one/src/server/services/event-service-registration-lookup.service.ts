@@ -9,7 +9,13 @@ import {
   WALLET_PASS_REGISTRATION_CACHE_TTL_MS,
   WALLET_PASS_SETTINGS_CACHE_TTL_MS,
 } from '@lfx-one/shared/constants';
-import { RegistrationLookup, RegistrationLookupContext, WalletPassRegistration } from '@lfx-one/shared/interfaces';
+import {
+  EventServiceRegistrationResponse,
+  EventServiceSettingsResponse,
+  RegistrationLookup,
+  RegistrationLookupContext,
+  WalletPassRegistration,
+} from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
@@ -17,27 +23,6 @@ import { resolveEventTimeZone } from '../utils/wallet-pass-time.util';
 import { EventUidResolver } from './event-uid-resolver.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
-
-/** `GET /events/{event_uid}/settings` of lfx-v2-event-service. */
-interface EventSettingsResponse {
-  native_registration?: boolean;
-  registration_lookup?: boolean;
-}
-
-/** `GET /events/{event_uid}/registration` of lfx-v2-event-service. Optional values are present only when Cvent has them. */
-interface AcceptedRegistrationResponse {
-  status?: string;
-  confirmation_number?: string;
-  attendee_name?: string;
-  ticket_name?: string;
-  event_name?: string;
-  start_date?: string;
-  end_date?: string;
-  timezone?: string;
-  venue?: string;
-  venue_city?: string;
-  venue_address?: string;
-}
 
 /**
  * The real registration source: lfx-v2-event-service, called with the signed-in person's token through the shared microservice proxy.
@@ -74,7 +59,7 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
       if (cachedSettings && cachedSettings.expires > this.now()) {
         return cachedSettings.serves;
       }
-      const settings = await this.proxy.proxyRequest<EventSettingsResponse>(
+      const settings = await this.proxy.proxyRequest<EventServiceSettingsResponse>(
         req,
         'LFX_V2_EVENT_SERVICE',
         `/events/${encodeURIComponent(resolved.eventUid)}/settings`,
@@ -106,15 +91,17 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
       return null;
     }
 
-    const key = createHash('sha256').update(`${verifiedEmail.trim().toLowerCase()}\u0000${resolved.eventUid}`).digest('hex');
+    const key = createHash('sha256')
+      .update(`${context?.username?.trim() ?? ''}\u0000${verifiedEmail.trim().toLowerCase()}\u0000${resolved.eventUid}`)
+      .digest('hex');
     const cached = this.cache.get(key);
     if (cached && cached.expires > this.now()) {
       return { ...cached.value };
     }
 
-    let body: AcceptedRegistrationResponse;
+    let body: EventServiceRegistrationResponse;
     try {
-      body = await this.proxy.proxyRequest<AcceptedRegistrationResponse>(
+      body = await this.proxy.proxyRequest<EventServiceRegistrationResponse>(
         req,
         'LFX_V2_EVENT_SERVICE',
         `/events/${encodeURIComponent(resolved.eventUid)}/registration`,
@@ -149,8 +136,12 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
   }
 
   /** null: not an Accepted registration with a confirmation number. 'malformed': Accepted, but without what the pass cannot do without. */
-  private toRegistration(body: AcceptedRegistrationResponse | null | undefined, foundation?: string): WalletPassRegistration | 'malformed' | null {
-    if (!body || body.status !== 'Accepted' || typeof body.confirmation_number !== 'string' || body.confirmation_number.trim() === '') {
+  private toRegistration(body: EventServiceRegistrationResponse | null | undefined, foundation?: string): WalletPassRegistration | 'malformed' | null {
+    if (typeof body !== 'object' || body === null || typeof body.status !== 'string') {
+      // An empty body, `{}` or `[]` is not an answer the service gives; it is never "not registered".
+      return 'malformed';
+    }
+    if (body.status !== 'Accepted' || typeof body.confirmation_number !== 'string' || body.confirmation_number.trim() === '') {
       return null;
     }
     if (typeof body.event_name !== 'string' || !body.event_name || typeof body.start_date !== 'string' || !body.start_date) {
