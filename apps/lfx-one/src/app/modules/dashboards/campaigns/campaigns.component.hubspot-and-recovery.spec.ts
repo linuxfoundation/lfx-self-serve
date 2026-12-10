@@ -3698,6 +3698,7 @@ describe('CampaignsComponent — bidding capability recovery (#3299)', () => {
       microsoftAssetUploadEnabled: false,
       biddingEnabled,
       microsoftScheduleEnabled,
+      microsoftNegativeKeywordsEnabled: false,
       twitterCreateEnabled,
       metaInstagramDsaEnabled,
       googleAudienceSegmentsEnabled,

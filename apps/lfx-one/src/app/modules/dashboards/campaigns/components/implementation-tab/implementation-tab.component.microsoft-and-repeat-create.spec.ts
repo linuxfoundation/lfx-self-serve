@@ -189,6 +189,35 @@ describe('ImplementationTabComponent microsoft flight dates', () => {
       expect(Object.keys(request['microsoftConfig'])).not.toContain('endDate');
     });
   });
+
+  // The seed and the refusal are table-tested in campaign-create-negative-keywords.utils.spec.ts; this pins the wiring
+  // (#7011): the brief's suggestions seed the editor held to the I16 rule, an operator edit wins, and the reviewed list
+  // reaches `microsoftConfig.negativeKeywords` only on an explicit yes.
+  it.each([
+    [true, [{ text: 'free tickets', matchType: 'Phrase' }]],
+    [null, undefined],
+  ])('sends the reviewed negatives on microsoftConfig when the capability is %s', STATE_ONLY, async (enabled, sent) => {
+    const f = TestBed.createComponent(tabComponentUnderTest());
+    f.componentRef.setInput('microsoftScheduleEnabled', false);
+    f.componentRef.setInput('microsoftNegativeKeywordsEnabled', enabled);
+    f.componentRef.setInput('briefData', { ...brief(), negativeKeywords: ['kubecon 2025', 'tech conferences', 'free tickets', 'cheap hotels'] });
+    f.detectChanges();
+    await f.whenStable();
+    const c = component(f);
+    expect(c['microsoftNegativeKeywordsText']()).toBe('free tickets\ncheap hotels');
+    c['selectedPlatforms'].set(['meta-ads', 'microsoft-ads']);
+    c['campaignForm'].controls['eventName'].setValue('KubeCon EU 2026');
+    c['campaignForm'].controls['registrationUrl'].setValue('https://example.com/kubecon');
+    c['campaignForm'].controls['startDate'].setValue('2026-09-01');
+    c['campaignForm'].controls['endDate'].setValue('2026-09-30');
+    c['addMicrosoftKeyword']('service mesh');
+    c['onMicrosoftNegativeKeywordsTextChange']('free tickets');
+    c['onMicrosoftNegativeKeywordMatchTypeChange']('Phrase');
+
+    const request = await submitted(f);
+
+    expect(request['microsoftConfig']['negativeKeywords']).toEqual(sent);
+  });
 });
 
 /**

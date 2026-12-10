@@ -313,6 +313,7 @@ import type {
   CampaignExistingRow,
   CampaignIndexDoc,
   CampaignKeyword,
+  CampaignNegativeKeywordInput,
   CampaignNegativeKeywordMatchType,
   CampaignPlatform,
   CampaignPlatformResult,
@@ -553,6 +554,9 @@ import {
   googleStrategyTakesScheduleAdjustments,
   googleSuggestedLogoInAdSlot,
   googleSuggestedNegativeKeywordsText,
+  campaignCreateNegativeKeywords,
+  campaignCreateNegativeKeywordsRefusal,
+  microsoftSuggestedNegativeKeywordsText,
   googleUnknownDemographicExclusionWarning,
   googleUnpickedUserLists,
   googleUploadRoleForSlot,
@@ -1544,6 +1548,16 @@ export class ImplementationTabComponent implements OnInit {
    * it was before campaign-service could schedule a Microsoft ad group.
    */
   public readonly microsoftScheduleEnabled = input<boolean | null>(null);
+
+  /**
+   * Whether a Microsoft create may carry the reviewed negative keywords (#7011) —
+   * `CampaignListResult.microsoftNegativeKeywordsEnabled`, behind `LFX_CUTOVER_CAMPAIGN_SERVICE_MICROSOFT_NEGATIVE_KEYWORDS`.
+   * It answers in the same read as `microsoftScheduleEnabled`, so `microsoftCreateCapabilityBlock` (#7003) already holds
+   * Create until it is known. `null` and `false` show no editor and send no list, the create exactly as before.
+   */
+  public readonly microsoftNegativeKeywordsEnabled = input<boolean | null>(null);
+  /** @see microsoftNegativeKeywordsEnabled — an explicit yes, never a `null`. */
+  protected readonly microsoftNegativeKeywordsAvailable = computed<boolean>(() => this.microsoftNegativeKeywordsEnabled() === true);
 
   /**
    * Whether THIS caller may send Google audience segments — `CampaignListResult.googleAudienceSegmentsEnabled`.
@@ -2983,6 +2997,27 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly microsoftKeywordDraft = signal('');
   protected readonly microsoftGeoTargets = signal<string[]>([]);
   protected readonly microsoftKeywords = signal<MicrosoftKeyword[]>([]);
+  /**
+   * The Microsoft create-time negative keywords (#7011) as typed, one per line, seeded from the brief's suggestions
+   * held to the I16 rule (`microsoftSuggestedNegativeKeywordsText`), and the one match type they are all sent with
+   * (Exact or Phrase; Microsoft takes no Broad negative). A draft's own text restores over the seed.
+   */
+  protected readonly microsoftNegativeKeywordsText = signal('');
+  protected readonly microsoftNegativeKeywordMatchType = signal<CampaignNegativeKeywordMatchType>(
+    CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['microsoft-ads'].defaultMatchType
+  );
+  protected readonly microsoftNegativeRules = CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['microsoft-ads'];
+  /** The negatives a Microsoft create carries: the editor's kept lines, under its match type. */
+  protected readonly microsoftNegativeKeywords = computed<CampaignNegativeKeywordInput[]>(() =>
+    campaignCreateNegativeKeywords(this.microsoftNegativeKeywordsText(), this.microsoftNegativeKeywordMatchType(), 'microsoft-ads')
+  );
+  /** The editor's line problems first, numbered as the operator sees them, then the shared refusal on what is sent. */
+  protected readonly microsoftNegativeKeywordsError = computed<string | null>(() => {
+    if (!this.microsoftNegativeKeywordsAvailable()) return null;
+    const { problems } = parseNegativeKeywordInput(this.microsoftNegativeKeywordsText(), this.microsoftNegativeRules.maxTextLength);
+    if (problems.length > 0) return `Negative keyword line ${problems[0].line} ("${googleAdsEchoed(problems[0].text)}"): ${problems[0].reason}`;
+    return campaignCreateNegativeKeywordsRefusal(this.microsoftNegativeKeywords(), 'microsoft-ads');
+  });
   protected readonly microsoftBudgetUsd = signal(DEFAULT_MICROSOFT_BUDGET_USD);
   protected readonly microsoftCpcBid = signal('');
 
@@ -5451,6 +5486,7 @@ export class ImplementationTabComponent implements OnInit {
       return `Microsoft Ads: set a daily budget from $1 to $${MICROSOFT_MAX_BUDGET}.`;
     if (microsoftSelected && this.microsoftEffectiveKeywords().length === 0) return 'Microsoft Ads: add at least one keyword.';
     if (microsoftSelected && this.microsoftEffectiveGeoTargets().length === 0) return 'Microsoft Ads: add at least one location.';
+    if (microsoftSelected && this.microsoftNegativeKeywordsError() !== null) return 'Microsoft Ads: fix the negative keywords.';
     // The legacy max CPC field is hidden — and not sent — while the Bidding control is offered, so
     // a stale value in it must not block a create the operator cannot see the reason for.
     if (microsoftSelected && this.microsoftLegacyCpcBidApplies() && !this.microsoftCpcBidValid()) return 'Microsoft Ads: fix the max CPC bid.';
@@ -8199,6 +8235,18 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
+  protected onMicrosoftNegativeKeywordsTextChange(text: string): void {
+    this.microsoftNegativeKeywordsText.set(text);
+    this.emitDraft();
+  }
+
+  protected onMicrosoftNegativeKeywordMatchTypeChange(value: unknown): void {
+    const match = this.microsoftNegativeRules.matchTypes.find((option) => option.value === value);
+    if (!match) return;
+    this.microsoftNegativeKeywordMatchType.set(match.value);
+    this.emitDraft();
+  }
+
   protected onGoogleNegativeKeywordMatchTypeChange(matchType: CampaignNegativeKeywordMatchType): void {
     this.googleNegativeKeywordMatchType.set(matchType);
     this.emitDraft();
@@ -9370,6 +9418,11 @@ export class ImplementationTabComponent implements OnInit {
               // the guard and the request cannot disagree — see `microsoftEffectiveGeoTargets`.
               geoTargets: this.microsoftEffectiveGeoTargets(),
               keywords: this.microsoftEffectiveKeywords(),
+              // The reviewed negatives (#7011), ONLY on an explicit yes: campaign-service refuses the list while its
+              // `MICROSOFT_CREATE_NEGATIVE_KEYWORDS_ENABLED` is off, and the create route refuses it while the capability is.
+              ...(this.microsoftNegativeKeywordsAvailable() && this.microsoftNegativeKeywords().length > 0
+                ? { negativeKeywords: this.microsoftNegativeKeywords() }
+                : {}),
               // Sent only when set. An explicit 0 would claim a bid the account does not have,
               // whereas omitting it lets Microsoft apply the account-currency minimum.
               //
@@ -11522,6 +11575,8 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.microsoftKeywords !== undefined) {
       this.microsoftKeywords.set(draft.microsoftKeywords.map((k) => ({ ...k })));
     }
+    if (draft.microsoftNegativeKeywordsText !== undefined) this.microsoftNegativeKeywordsText.set(draft.microsoftNegativeKeywordsText);
+    if (draft.microsoftNegativeKeywordMatchType !== undefined) this.microsoftNegativeKeywordMatchType.set(draft.microsoftNegativeKeywordMatchType);
     if (draft.microsoftCpcBid !== undefined) {
       this.microsoftCpcBid.set(draft.microsoftCpcBid);
     }
@@ -11997,6 +12052,8 @@ export class ImplementationTabComponent implements OnInit {
       microsoftBudgetUsd: this.microsoftBudgetUsd(),
       microsoftGeoTargets: [...this.microsoftGeoTargets()],
       microsoftKeywords: this.microsoftKeywords().map((k) => ({ ...k })),
+      microsoftNegativeKeywordsText: this.microsoftNegativeKeywordsText(),
+      microsoftNegativeKeywordMatchType: this.microsoftNegativeKeywordMatchType(),
       microsoftCpcBid: this.microsoftCpcBid(),
       // Snapshotted whatever `biddingAvailable()` says, like the Reddit creative below: a capability
       // decides what is sent, not what the draft remembers. Entries copied so the parent holds values.
@@ -12370,6 +12427,11 @@ export class ImplementationTabComponent implements OnInit {
     // what the shared judge accepts and capped at its count, as the Microsoft seed below is filtered:
     // an untouched create must not open held on a suggestion. A draft's own text restores over this.
     this.googleNegativeKeywordsText.set(googleSuggestedNegativeKeywordsText(brief.negativeKeywords));
+    // Microsoft's from the same suggestions (#7011), held to the I16 rule: no year, conference or event-name negative
+    // on an event brief. A draft's own text restores over this.
+    this.microsoftNegativeKeywordsText.set(
+      microsoftSuggestedNegativeKeywordsText(brief.negativeKeywords, { programType: brief.programType, eventName: brief.eventDetails?.name })
+    );
 
     // Microsoft's seed (LFXV2-3312). The brief's own keywords feed it DIRECTLY, with no
     // translation: `CampaignKeyword.matchType` is already the PascalCase vocabulary
@@ -12499,6 +12561,8 @@ export class ImplementationTabComponent implements OnInit {
     this.microsoftBudgetUsd.set(DEFAULT_MICROSOFT_BUDGET_USD);
     this.microsoftCpcBid.set('');
     this.microsoftGeoTargets.set([]);
+    this.microsoftNegativeKeywordsText.set('');
+    this.microsoftNegativeKeywordMatchType.set(CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['microsoft-ads'].defaultMatchType);
   }
 
   /**

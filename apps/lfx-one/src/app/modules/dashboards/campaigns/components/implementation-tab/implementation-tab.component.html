@@ -5838,6 +5838,51 @@
             }
           </div>
 
+          <!--
+            Negative keywords at create (#7011): only on an explicit yes from the capability read, which answers with the
+            flight dates one, so Create already waits for it. Seeded from the brief's suggestions; the error is the shared
+            refusal the BFF answers the create with, and Create waits on it.
+          -->
+          @if (microsoftNegativeKeywordsAvailable()) {
+            <fieldset
+              class="mb-4 flex flex-col gap-2"
+              [attr.aria-describedby]="
+                microsoftNegativeKeywordsError() === null ? 'microsoft-negatives-hint' : 'microsoft-negatives-hint microsoft-negatives-error'
+              "
+              data-testid="implementation-microsoft-negatives">
+              <legend class="mb-1 text-xs font-medium text-gray-700">
+                Negative keywords ({{ microsoftNegativeKeywords().length }}/{{ microsoftNegativeRules.maxKeywords }})
+              </legend>
+              <p id="microsoft-negatives-hint" class="text-xs text-gray-500">
+                Searches the campaign never pays for, added when it is created. One per line, up to {{ microsoftNegativeRules.maxTextLength }} characters, using
+                letters, digits, spaces and & ' - . Filled in from the brief's suggestions, leaving out years, "conference" and words of the event's name; leave
+                it empty to add none.
+              </p>
+              <div class="flex flex-wrap items-start gap-2">
+                <lfx-ui-textarea
+                  class="min-w-0 flex-1"
+                  label="Keywords"
+                  [value]="microsoftNegativeKeywordsText()"
+                  (valueChange)="onMicrosoftNegativeKeywordsTextChange($event)"
+                  data-testid="implementation-microsoft-negatives-text" />
+                <lfx-ui-select
+                  class="w-32"
+                  label="Match type"
+                  size="small"
+                  [value]="microsoftNegativeKeywordMatchType()"
+                  (valueChange)="onMicrosoftNegativeKeywordMatchTypeChange($event)"
+                  data-testid="implementation-microsoft-negatives-match-type">
+                  @for (option of microsoftNegativeRules.matchTypes; track option.value) {
+                    <lfx-ui-option [value]="option.value" [label]="option.label" />
+                  }
+                </lfx-ui-select>
+              </div>
+              @if (microsoftNegativeKeywordsError(); as message) {
+                <p id="microsoft-negatives-error" class="text-xs text-red-600" data-testid="implementation-microsoft-negatives-error">{{ message }}</p>
+              }
+            </fieldset>
+          }
+
           <!-- Geo Targets -->
           <div>
             <label class="mb-2 block text-xs font-medium text-gray-700" for="microsoft-geo-add">
