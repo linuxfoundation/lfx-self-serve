@@ -511,8 +511,6 @@ export const routes: Routes = [
         canActivate: [dashboardAccessGuard, projectQueryParamGuard],
         loadComponent: () => import('./modules/dashboards/participating-orgs/participating-orgs.component').then((m) => m.ParticipatingOrgsComponent),
       },
-      // EasyCLA in the Project Lens (M4, #6710), dark-launched behind `project-lens-cla-m4-enabled`; its server routes check
-      // the same flag. The page decides the Active, not-available and no-access states itself.
       {
         path: 'project/easycla',
         title: 'EasyCLA',

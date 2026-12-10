@@ -143,7 +143,19 @@ describe('ProjectEasyclaComponent', () => {
 
     await render();
 
-    expect(query('project-easycla-loading')).not.toBeNull();
+    const loading = query('project-easycla-loading');
+    expect(loading?.getAttribute('role')).toBe('status');
+    expect(loading?.getAttribute('aria-live')).toBe('polite');
+    expect(loading?.textContent).toContain('Loading EasyCLA');
     expect(getAccess).not.toHaveBeenCalled();
+  });
+
+  it('keeps loading, not an error, when the server says EasyCLA is turned off for the user', async () => {
+    getAccess.mockReturnValue(throwError(() => httpError(404, PROJECT_CLA_ERROR_CODES.lensDisabled)));
+
+    await render();
+
+    expect(query('project-easycla-loading')).not.toBeNull();
+    expect(query('project-easycla-unavailable')).toBeNull();
   });
 });

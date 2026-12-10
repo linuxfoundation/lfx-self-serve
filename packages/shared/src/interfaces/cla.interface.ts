@@ -1522,7 +1522,6 @@ export interface ProjectClaGroupList {
   claGroups: ProjectClaGroup[];
 }
 
-/** Names of PCC's EasyCLA permission checks for a project (`PROJECT_CLA_PERMISSION_CHECKS`). */
 export type ProjectClaPermissionKey =
   | 'claGroupView'
   | 'claGroupCreate'
@@ -1551,10 +1550,17 @@ export type ProjectClaPermissionKey =
 
 export type ProjectClaPermissions = Record<ProjectClaPermissionKey, boolean>;
 
-/** `GET /api/projects/:projectUid/easycla/access`: what the caller may do in EasyCLA for the project. */
+export type ProjectEasyclaPageState =
+  | { kind: 'loading' }
+  | { kind: 'not-active'; detail: string }
+  | { kind: 'not-available' }
+  | { kind: 'no-access' }
+  | { kind: 'unavailable' }
+  | { kind: 'empty'; detail: string }
+  | { kind: 'ready' };
+
 export interface ProjectClaAccess {
   projectUid: string;
   permissions: ProjectClaPermissions;
-  /** Holds the ACS `lf-staff` role, which the LF-staff-only lens rules read. */
   isLfStaff: boolean;
 }

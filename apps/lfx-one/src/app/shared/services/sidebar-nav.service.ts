@@ -271,7 +271,6 @@ export class SidebarNavService {
         // Participating companies (#2091) is shown only to callers the BFF will serve: LF staff, or an executive
         // director whose scoped foundations cover the active project (see `canSeeParticipatingOrgs`).
         const participatingOrgsItems = this.canSeeParticipatingOrgs() ? [this.projectParticipatingOrgsNavItem] : [];
-        // EasyCLA (M4, #6710) follows Participating companies: flag on, Active project, and a v1 role EasyCLA accepts.
         const easyclaItems = this.projectEasycla.menuEntryVisible() ? [this.projectEasyclaNavItem] : [];
         const items = [...coreItems, ...participatingOrgsItems, ...easyclaItems, ...writerItems, ...mktgOsItems, this.projectGovernanceSection];
         // Marketing-only FGA users who are also hybrid personas (e.g. a project role plus a
@@ -925,7 +924,6 @@ export class SidebarNavService {
     testId: 'sidebar-project-participating-orgs',
   };
 
-  // --- Project — EasyCLA (M4, #6710; dark-launched behind project-lens-cla-m4-enabled) ---
   private readonly projectEasyclaNavItem: SidebarMenuItem = {
     label: 'EasyCLA',
     icon: 'fa-light fa-file-signature',

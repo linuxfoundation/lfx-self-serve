@@ -30,11 +30,10 @@ import { ProjectClaAccessService } from './project-cla-access.service';
 const PROJECT_UID = '00000000-0000-4000-8000-000000000001';
 const PROJECT_SFID = 'a0900000000TestAAA';
 const CHECKS_URL = 'https://gw.test/user-service/v1/me/permissions/checks';
-const LF_STAFF_URL = 'https://gw.test/user-service/v1/me/permissions?role=lf-staff';
+const STAFF_ROLE_URL = 'https://gw.test/user-service/v1/me/permissions?role=lf-staff';
 const VIEW = `cla_group:view:project:${PROJECT_SFID}`;
 const CREATE = `cla_group_create:create:project:${PROJECT_SFID}`;
 
-/** Routes the two gateway reads by URL. */
 function answer(checks: unknown, lfStaff: unknown): void {
   gatewayFetch.mockImplementation(async (_req: Request, url: string) => {
     const value = url === CHECKS_URL ? checks : lfStaff;
@@ -75,7 +74,7 @@ describe('ProjectClaAccessService', () => {
 
     const access = await service.getAccess(req, PROJECT_UID, PROJECT_SFID);
 
-    expect(gatewayFetch).toHaveBeenCalledWith(req, LF_STAFF_URL, expect.objectContaining({ redactResponseBody: true }));
+    expect(gatewayFetch).toHaveBeenCalledWith(req, STAFF_ROLE_URL, expect.objectContaining({ redactResponseBody: true }));
     expect(access.isLfStaff).toBe(true);
   });
 
@@ -109,7 +108,7 @@ describe('ProjectClaAccessService', () => {
     await service.getAccess(req, PROJECT_UID, PROJECT_SFID);
 
     expect(gatewayFetch).toHaveBeenCalledWith(req, CHECKS_URL, expect.objectContaining({ bearerToken: 'target-token' }));
-    expect(gatewayFetch).toHaveBeenCalledWith(req, LF_STAFF_URL, expect.objectContaining({ bearerToken: 'target-token' }));
+    expect(gatewayFetch).toHaveBeenCalledWith(req, STAFF_ROLE_URL, expect.objectContaining({ bearerToken: 'target-token' }));
   });
 
   it('never answers for the impersonator when the target token is missing', async () => {

@@ -29,7 +29,7 @@ export class ProjectClasController {
       });
       res.setHeader('Cache-Control', 'no-store');
       res.json(access);
-    } catch (error) {
+    } catch (error: unknown) {
       next(error);
     }
   }

@@ -19,7 +19,6 @@ import { blockDuringImpersonation } from './impersonation-readonly.middleware';
 
 const projectClaService = new ProjectClaService();
 
-/** With the M4 flag off (or unreadable) for the user, the module does not exist: 404 before any lookup. */
 export async function requireProjectClaFlag(req: Request, _res: Response, next: NextFunction): Promise<void> {
   const enabled = await LaunchDarklyServerService.getInstance().isFlagEnabled(req, PROJECT_LENS_CLA_M4_ENABLED_FLAG, PROJECT_LENS_CLA_M4_ENABLED_DEFAULT);
   if (!enabled) {

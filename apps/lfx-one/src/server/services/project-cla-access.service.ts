@@ -15,11 +15,6 @@ import { logger } from './logger.service';
 
 const SERVICE = 'project_cla_access_service';
 
-/**
- * What the caller may do in EasyCLA for a project, asked of ACS the way PCC asks: its EasyCLA permission checks on the
- * project's Salesforce id, and the `lf-staff` role. The answers only show or hide actions; EasyCLA still authorizes every
- * call. While impersonating, both answers must be the target's, so they are read with the target's token.
- */
 export class ProjectClaAccessService {
   public async getAccess(req: Request, projectUid: string, projectSfid: string): Promise<ProjectClaAccess> {
     const [permissions, isLfStaff] = await Promise.all([this.checkPermissions(req, projectSfid), this.isLfStaff(req)]);
@@ -42,8 +37,7 @@ export class ProjectClaAccessService {
         bearerToken: isImpersonating(req) ? req.bearerToken : undefined,
       });
       return toProjectClaPermissions(payload, projectSfid);
-    } catch (error) {
-      // "Could not check" must not read as "no access", so the page can offer a retry.
+    } catch (error: unknown) {
       throw new MicroserviceError('Failed to check project EasyCLA permissions', 502, PROJECT_CLA_ERROR_CODES.unavailable, {
         operation,
         service: SERVICE,
@@ -72,8 +66,8 @@ export class ProjectClaAccessService {
         }
       );
       return Array.isArray(payload?.Permissions) && payload.Permissions.length > 0;
-    } catch (error) {
-      logger.warning(req, operation, 'lf-staff role read failed closed', { reason: error instanceof Error ? error.message : 'unknown' });
+    } catch (error: unknown) {
+      logger.warning(req, operation, 'lf-staff role read failed closed', { reason: (error as Error)?.message ?? 'unknown' });
       return false;
     }
   }

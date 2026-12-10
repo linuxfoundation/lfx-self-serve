@@ -13,7 +13,6 @@ import { catchError, combineLatest, distinctUntilChanged, map, Observable, of, s
 import { FeatureFlagService } from './feature-flag.service';
 import { ProjectContextService } from './project-context.service';
 
-/** EasyCLA in the Project Lens (M4): the caller's access per project and the project's CLA Groups. */
 @Injectable({ providedIn: 'root' })
 export class ProjectEasyclaService {
   private readonly http = inject(HttpClient);
@@ -24,20 +23,13 @@ export class ProjectEasyclaService {
 
   private readonly enabled = this.featureFlagService.getBooleanFlag(PROJECT_LENS_CLA_M4_ENABLED_FLAG, PROJECT_LENS_CLA_M4_ENABLED_DEFAULT);
 
-  /** The menu's project when it is Active, else null: only an Active project can have the entry. */
   private readonly activeMenuProjectUid = computed((): string | null => {
     const project = this.projectContextService.menuProject();
     return project?.uid && project.stage === ProjectStage.Active ? project.uid : null;
   });
 
-  /**
-   * Whether the Project Lens menu shows EasyCLA: flag on, project Active, and ACS allows `cla_group:view` — the check
-   * held by exactly the v1 project roles that can use EasyCLA in PCC. False while loading and on any error, and never
-   * asks ACS while the flag is off or the project is not Active.
-   */
   public readonly menuEntryVisible: Signal<boolean> = this.initMenuEntryVisible();
 
-  /** The caller's EasyCLA access for one project, fetched once per project; a failure is not kept, so a retry refetches. */
   public getAccess(projectUid: string): Observable<ProjectClaAccess> {
     const cached = this.accessByProject.get(projectUid);
     if (cached) return cached;
@@ -66,7 +58,7 @@ export class ProjectEasyclaService {
         switchMap(([enabled, projectUid]) =>
           enabled && projectUid
             ? this.getAccess(projectUid).pipe(
-                map((access) => access.permissions?.claGroupView === true),
+                map((access) => access.permissions.claGroupView === true),
                 catchError(() => of(false)),
                 startWith(false)
               )

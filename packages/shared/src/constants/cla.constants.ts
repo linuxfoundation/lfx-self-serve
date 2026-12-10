@@ -284,7 +284,6 @@ export const ORG_CLA_ACCESS_REFUSED_COPY = {
  */
 export const ORG_EASYCLA_PATH = `/${ORG_LENS_URL_ROOT}/easycla`;
 
-/** EasyCLA in the Project Lens (M4); the selected project rides on `?project=` like the other project pages. */
 export const PROJECT_EASYCLA_PATH = '/project/easycla';
 
 /**
@@ -1102,13 +1101,8 @@ export const PROJECT_CLA_ERROR_MESSAGES = {
   unavailable: 'EasyCLA is not responding right now. Please try again.',
 } as const;
 
-/** ACS object type of every Project Lens EasyCLA permission check: the project's Salesforce id. */
 export const ACS_PROJECT_OBJECT_TYPE = 'project';
 
-/**
- * The EasyCLA permission checks PCC sends for a project (lfx-pcc `base-cla.component.ts` `getPermissions`), by name.
- * `claGroupView` is held by exactly the v1 project roles that can use EasyCLA, so it decides the menu entry.
- */
 export const PROJECT_CLA_PERMISSION_CHECKS: Readonly<Record<ProjectClaPermissionKey, { resource: string; action: string }>> = {
   claGroupView: { resource: 'cla_group', action: 'view' },
   claGroupCreate: { resource: 'cla_group_create', action: 'create' },
@@ -1136,7 +1130,6 @@ export const PROJECT_CLA_PERMISSION_CHECKS: Readonly<Record<ProjectClaPermission
   gitlabRepositoriesUpdate: { resource: 'gitlab_repositories', action: 'update' },
 };
 
-/** The ACS role PCC reads for its LF-staff-only EasyCLA actions. */
 export const ACS_LF_STAFF_ROLE = 'lf-staff';
 
 export const PROJECT_CLA_PAGE_COPY = {
