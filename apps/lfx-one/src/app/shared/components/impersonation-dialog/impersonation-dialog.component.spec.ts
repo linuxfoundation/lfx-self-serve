@@ -1,36 +1,41 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { signal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import {
   IMPERSONATION_EMPTY_TARGET_MESSAGE,
   IMPERSONATION_SELF_MESSAGE,
   IMPERSONATION_TARGET_USER_NOT_FOUND_CODE,
+  IMPERSONATION_TRANSITION_MESSAGES,
   IMPERSONATION_USER_NOT_FOUND_MESSAGE,
 } from '@lfx-one/shared/constants';
-import { ImpersonationSuggestion, RecentImpersonation } from '@lfx-one/shared/interfaces';
+import { ImpersonationPickerRow, ImpersonationSuggestion, RecentImpersonation } from '@lfx-one/shared/interfaces';
 import { ImpersonationService } from '@services/impersonation.service';
 import { UserService } from '@services/user.service';
-import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/autocomplete';
-import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { NEVER, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ImpersonationDialogComponent } from './impersonation-dialog.component';
 
 interface DialogHarness {
-  targetUserForm: { controls: { targetUser: { value: string; setValue: (value: unknown) => void } } };
-  suggestions: () => ImpersonationSuggestion[];
+  rows: () => ImpersonationPickerRow[];
+  picked: () => ImpersonationSuggestion | null;
+  value: () => string | null;
+  offerTyped: () => boolean;
+  canSubmit: () => boolean;
   error: () => string;
+  loading: () => boolean;
+  heading: string;
+  actionLabel: string;
   submit: () => void;
-  onSearchComplete: (event: AutoCompleteCompleteEvent) => void;
+  close: () => void;
   onEnter: () => void;
-  onSearchCleared: () => void;
-  onSuggestionSelected: (event: AutoCompleteSelectEvent) => void;
+  onQueryChange: (query: string) => void;
+  onValueChange: (value: string | null) => void;
 }
 
 function person(overrides: Partial<ImpersonationSuggestion> = {}): ImpersonationSuggestion {
@@ -41,30 +46,23 @@ describe('ImpersonationDialogComponent', () => {
   let fixture: ComponentFixture<ImpersonationDialogComponent>;
   let startImpersonation: ReturnType<typeof vi.fn>;
   let searchUsers: ReturnType<typeof vi.fn>;
+  let close: ReturnType<typeof vi.fn>;
   let recents: RecentImpersonation[];
-
   let currentImpersonator: { email: string } | null;
   let currentUser: { email: string; 'https://sso.linuxfoundation.org/claims/username': string } | null;
 
-  async function createDialog(dialogData?: Record<string, unknown>): Promise<void> {
+  async function createDialog(data?: { switching?: boolean }): Promise<void> {
     TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
       imports: [ImpersonationDialogComponent],
       providers: [
         provideNoopAnimations(),
-        provideHttpClient(),
-        provideHttpClientTesting(),
-        { provide: DynamicDialogRef, useValue: { close: vi.fn() } },
-        { provide: DynamicDialogConfig, useValue: { closable: true, data: dialogData } },
+        { provide: DialogRef, useValue: { close, id: 'impersonation-test' } },
+        { provide: DIALOG_DATA, useValue: data ?? null },
         { provide: UserService, useValue: { user: signal(currentUser), impersonator: signal(currentImpersonator) } },
         {
           provide: ImpersonationService,
-          useValue: {
-            startImpersonation,
-            searchUsers,
-            getRecentImpersonations: () => recents,
-            addRecentImpersonation: vi.fn(),
-          },
+          useValue: { startImpersonation, searchUsers, getRecentImpersonations: () => recents, addRecentImpersonation: vi.fn() },
         },
       ],
     }).compileComponents();
@@ -73,298 +71,208 @@ describe('ImpersonationDialogComponent', () => {
     await fixture.whenStable();
   }
 
-  function pickTarget(target: string): void {
-    dialog().onSuggestionSelected({
-      value: { targetUser: target, username: target, email: `${target}@example.com` },
-    } as unknown as AutoCompleteSelectEvent);
-  }
-
   function dialog(): DialogHarness {
     return fixture.componentInstance as unknown as DialogHarness;
+  }
+
+  function root(): HTMLElement {
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  // A pick from the list: the combobox reports the person's username as its value.
+  function pick(entry: ImpersonationSuggestion): void {
+    dialog().onValueChange(entry.username);
+    fixture.detectChanges();
+  }
+
+  // Text typed and kept as the value, which the combobox only does while the list has nobody to pick.
+  function enterTyped(text: string): void {
+    dialog().onQueryChange(text);
+    dialog().onValueChange(text);
   }
 
   beforeEach(async () => {
     startImpersonation = vi.fn();
     searchUsers = vi.fn().mockReturnValue(of([]));
+    close = vi.fn();
     recents = [];
     currentUser = null;
     currentImpersonator = null;
     await createDialog();
   });
 
-  async function submitAs(target: string, httpError: { error?: { error?: string; code?: string } }): Promise<void> {
-    startImpersonation.mockReturnValueOnce(throwError(() => httpError));
-    pickTarget(target);
-    dialog().submit();
-    await fixture.whenStable();
-  }
-
-  it('shows the locate copy for TARGET_USER_NOT_FOUND instead of the raw token-exchange 400', async () => {
-    await submitAs('HWilson', {
-      error: {
-        code: IMPERSONATION_TARGET_USER_NOT_FOUND_CODE,
-        error: 'token exchange request failed: upstream returned status 400',
-      },
+  describe('layout', () => {
+    it('renders the DS modal with the start copy and a single full-width action', () => {
+      expect(root().querySelector('[data-testid="ui-modal-title"]')?.textContent).toContain('Impersonate User');
+      expect(root().querySelector('[data-testid="impersonation-description"]')?.textContent).toContain('view the app as');
+      expect(root().querySelector('[data-testid="impersonation-submit-button"]')?.textContent).toContain('Start Impersonation');
+      expect(root().querySelector('[data-testid="impersonation-cancel-button"]')).toBeNull();
     });
 
-    const alert = fixture.nativeElement.querySelector('[data-testid="impersonation-error"]');
-    expect(alert?.textContent).toContain(IMPERSONATION_USER_NOT_FOUND_MESSAGE);
-    expect(alert?.textContent).not.toContain('token exchange request failed');
-    expect(alert?.textContent).not.toContain('upstream returned status 400');
-  });
-
-  it('shows a generic fallback for other failures instead of upstream text', async () => {
-    await submitAs('jdoe', {
-      error: {
-        code: 'CTE_NATS_ERROR',
-        error: 'Impersonation token exchange failed: TIMEOUT',
-      },
+    it('uses the switch copy when opened from the banner', async () => {
+      await createDialog({ switching: true });
+      expect(root().querySelector('[data-testid="ui-modal-title"]')?.textContent).toContain('Switch User');
+      expect(root().querySelector('[data-testid="impersonation-description"]')?.textContent).toContain('switch to');
+      expect(root().querySelector('[data-testid="impersonation-submit-button"]')?.textContent).toContain('Switch User');
     });
 
-    const alert = fixture.nativeElement.querySelector('[data-testid="impersonation-error"]');
-    expect(alert?.textContent).toContain('We could not start impersonation. Please try again.');
-    expect(alert?.textContent).not.toContain('TIMEOUT');
-  });
-
-  it('keeps a live status region mounted and fills it only while loading', async () => {
-    const status = (): HTMLElement | null => fixture.nativeElement.querySelector('[data-testid="impersonation-loading-status"]');
-    expect(status()).not.toBeNull();
-    expect(status()?.textContent?.trim()).toBe('');
-
-    startImpersonation.mockReturnValueOnce(NEVER);
-    pickTarget('jdoe');
-    dialog().submit();
-    await fixture.whenStable();
-
-    expect(status()?.textContent).toContain('Starting impersonation...');
-  });
-
-  it('does not let the dialog be dismissed while the request is pending', async () => {
-    const config = TestBed.inject(DynamicDialogConfig);
-    expect(config.closable).toBe(true);
-
-    startImpersonation.mockReturnValueOnce(NEVER);
-    pickTarget('jdoe');
-    dialog().submit();
-    await fixture.whenStable();
-
-    expect(config.closable).toBe(false);
-  });
-
-  describe('single search field', () => {
-    it('renders one field for name, email, or username and no separate context selector', () => {
-      expect(fixture.nativeElement.querySelectorAll('lfx-autocomplete')).toHaveLength(1);
-      expect(fixture.nativeElement.querySelector('[data-test="impersonation-persona-select"]')).toBeNull();
-      expect(fixture.nativeElement.querySelector('input')?.getAttribute('placeholder')).toBe('e.g. John Doe, jdoe, or jdoe@example.com');
+    it('closes from the header button', () => {
+      (root().querySelector('[data-testid="impersonation-close-button"] button') as HTMLButtonElement).click();
+      expect(close).toHaveBeenCalledWith(false);
     });
 
-    it('submits typed text as entered when nothing was picked', () => {
-      startImpersonation.mockReturnValueOnce(NEVER);
-      dialog().targetUserForm.controls.targetUser.setValue('  Jane.Doe@Example.com ');
+    it('disables the action until a person is picked or text is entered', () => {
+      expect(dialog().canSubmit()).toBe(false);
+      expect(root().querySelector('[data-testid="impersonation-submit-button"] button')?.hasAttribute('disabled')).toBe(true);
+      enterTyped('jdoe');
+      fixture.detectChanges();
+      expect(root().querySelector('[data-testid="impersonation-submit-button"] button')?.hasAttribute('disabled')).toBe(false);
+    });
+  });
 
+  describe('opening', () => {
+    it('opens on the DS modal and refuses to close while the request runs', () => {
+      const open = vi.fn().mockReturnValue({});
+      ImpersonationDialogComponent.open({ open } as unknown as UiModalService, true);
+
+      expect(open).toHaveBeenCalledWith(ImpersonationDialogComponent, expect.objectContaining({ data: { switching: true } }), expect.anything());
+      const predicate = open.mock.calls[0][2].closePredicate as (r: unknown, c: unknown, d: unknown) => boolean;
+      const busy = Object.assign(Object.create(ImpersonationDialogComponent.prototype), { loading: () => true });
+      const idle = Object.assign(Object.create(ImpersonationDialogComponent.prototype), { loading: () => false });
+      expect(predicate(undefined, undefined, busy)).toBe(false);
+      expect(predicate(undefined, undefined, idle)).toBe(true);
+    });
+  });
+
+  describe('submitting', () => {
+    it('sends a picked person’s targetUser and lists their username and email under the field', async () => {
+      const entry = person({ targetUser: 'jane.doe@example.com' });
+      recents = [{ ...entry, lastUsedAt: 1 }];
+      await createDialog();
+      startImpersonation.mockReturnValue(NEVER);
+      pick(entry);
+
+      expect(root().querySelector('[data-testid="impersonation-picked-username"]')?.textContent).toContain('jdoe');
+      expect(root().querySelector('[data-testid="impersonation-picked-email"]')?.textContent).toContain('jane.doe@example.com');
       dialog().submit();
-
-      expect(startImpersonation).toHaveBeenCalledWith('Jane.Doe@Example.com', false);
+      expect(startImpersonation).toHaveBeenCalledWith('jane.doe@example.com', false);
     });
 
-    it('does not let Enter start typed text that was not picked', () => {
-      dialog().targetUserForm.controls.targetUser.setValue('jdoe@example.com');
-
-      dialog().onEnter();
-
-      expect(startImpersonation).not.toHaveBeenCalled();
-    });
-
-    const startButton = (): HTMLButtonElement => fixture.nativeElement.querySelector('[data-testid="impersonation-submit-button"] button');
-
-    it('never disables Start for what is in the field, only while a request is running', async () => {
-      expect(startButton().disabled).toBe(false);
-
-      dialog().targetUserForm.controls.targetUser.setValue('   ');
-      await fixture.whenStable();
-      expect(startButton().disabled).toBe(false);
-
-      pickTarget('jdoe');
-      await fixture.whenStable();
-      expect(startButton().disabled).toBe(false);
-
-      startImpersonation.mockReturnValueOnce(NEVER);
+    it('sends typed text as entered when nobody was listed to pick', () => {
+      startImpersonation.mockReturnValue(NEVER);
+      enterTyped('someone@example.com');
+      expect(dialog().picked()).toBeNull();
       dialog().submit();
-      await fixture.whenStable();
-      expect(startButton().disabled).toBe(true);
+      expect(startImpersonation).toHaveBeenCalledWith('someone@example.com', false);
     });
 
-    it('starts with a single character typed into the real input, even though nothing matches it', async () => {
-      startImpersonation.mockReturnValueOnce(NEVER);
-      const input = fixture.nativeElement.querySelector('input') as HTMLInputElement;
-      input.value = 'A';
-      input.dispatchEvent(new Event('input'));
-      await fixture.whenStable();
-
-      startButton().click();
-
-      expect(startImpersonation).toHaveBeenCalledWith('A', false);
+    it('drops text kept earlier once the admin types again', () => {
+      enterTyped('old@example.com');
+      dialog().onQueryChange('ne');
+      expect(dialog().value()).toBeNull();
+      expect(dialog().canSubmit()).toBe(false);
     });
 
-    it('explains an empty field instead of sending a request', async () => {
-      startButton().click();
-      await fixture.whenStable();
-
-      expect(startImpersonation).not.toHaveBeenCalled();
+    it('explains an empty field instead of sending a request', () => {
+      dialog().submit();
       expect(dialog().error()).toBe(IMPERSONATION_EMPTY_TARGET_MESSAGE);
-
-      dialog().targetUserForm.controls.targetUser.setValue('   ');
-      dialog().submit();
       expect(startImpersonation).not.toHaveBeenCalled();
     });
 
     it('refuses typed text that is the signed-in admin’s own username or email', async () => {
       currentUser = { email: 'admin@example.com', 'https://sso.linuxfoundation.org/claims/username': 'admin' };
       await createDialog();
-
-      dialog().targetUserForm.controls.targetUser.setValue('ADMIN');
+      enterTyped('ADMIN');
       dialog().submit();
+      expect(dialog().error()).toBe(IMPERSONATION_SELF_MESSAGE);
+      enterTyped('admin@example.com');
+      dialog().submit();
+      expect(dialog().error()).toBe(IMPERSONATION_SELF_MESSAGE);
       expect(startImpersonation).not.toHaveBeenCalled();
+    });
+
+    it('refuses the real admin’s email as self while switching, and sends the current target on for the server to refuse', async () => {
+      currentUser = { email: 'target@example.com', 'https://sso.linuxfoundation.org/claims/username': 'target' };
+      currentImpersonator = { email: 'admin@example.com' };
+      await createDialog({ switching: true });
+      startImpersonation.mockReturnValue(NEVER);
+
+      enterTyped('admin@example.com');
+      dialog().submit();
       expect(dialog().error()).toBe(IMPERSONATION_SELF_MESSAGE);
 
-      dialog().targetUserForm.controls.targetUser.setValue('Admin@Example.com');
+      enterTyped('target');
       dialog().submit();
-      expect(startImpersonation).not.toHaveBeenCalled();
+      expect(startImpersonation).toHaveBeenCalledWith('target', true);
     });
 
-    describe('while switching', () => {
-      beforeEach(async () => {
-        currentUser = { email: 'alex.smith@example.com', 'https://sso.linuxfoundation.org/claims/username': 'asmith' };
-        currentImpersonator = { email: 'Admin@example.com' };
-        await createDialog({ switching: true });
-        startImpersonation.mockReturnValue(NEVER);
-      });
-
-      it('refuses the real admin’s email as self', () => {
-        dialog().targetUserForm.controls.targetUser.setValue('ADMIN@example.com');
-
-        dialog().submit();
-
-        expect(startImpersonation).not.toHaveBeenCalled();
-        expect(dialog().error()).toBe(IMPERSONATION_SELF_MESSAGE);
-      });
-
-      it('sends the current target on for the server to refuse, not as self', () => {
-        dialog().targetUserForm.controls.targetUser.setValue('asmith');
-        dialog().submit();
-        expect(startImpersonation).toHaveBeenCalledWith('asmith', true);
-        expect(dialog().error()).not.toBe(IMPERSONATION_SELF_MESSAGE);
-      });
-    });
-
-    const jane: ImpersonationSuggestion = { targetUser: 'jdoe', username: 'jdoe', email: 'jane.doe@example.com', name: 'Jane Doe' };
-
-    function pick(entry: ImpersonationSuggestion): void {
-      dialog().onSuggestionSelected({ value: entry } as unknown as AutoCompleteSelectEvent);
-    }
-
-    function details(): string | undefined {
-      return fixture.nativeElement.querySelector('[data-testid="impersonation-picked-details"]')?.textContent?.replace(/\s+/g, ' ').trim();
-    }
-
-    it('shows a picked person’s name in the field, not their username', () => {
-      pick(jane);
-
-      expect(dialog().targetUserForm.controls.targetUser.value).toBe('Jane Doe');
-    });
-
-    it('falls back to the username, then the email, when the person has no name', () => {
-      pick({ ...jane, name: undefined });
-      expect(dialog().targetUserForm.controls.targetUser.value).toBe('jdoe');
-
-      pick({ ...jane, name: undefined, username: '' });
-      expect(dialog().targetUserForm.controls.targetUser.value).toBe('jane.doe@example.com');
-    });
-
-    it('lists the picked person’s username and email under the field', async () => {
-      expect(details()).toBeUndefined();
-
-      pick(jane);
-      await fixture.whenStable();
-
-      expect(details()).toBe('Username jdoe · Email jane.doe@example.com');
-    });
-
-    it('submits the picked person’s username while the field shows their name', () => {
-      pick(jane);
-      startImpersonation.mockReturnValueOnce(NEVER);
-
+    it('shows the locate copy for TARGET_USER_NOT_FOUND and re-enables the field', async () => {
+      startImpersonation.mockReturnValue(throwError(() => ({ error: { code: IMPERSONATION_TARGET_USER_NOT_FOUND_CODE } })));
+      enterTyped('ghost');
       dialog().submit();
+      fixture.detectChanges();
 
-      expect(startImpersonation).toHaveBeenCalledWith('jdoe', false);
+      expect(dialog().error()).toBe(IMPERSONATION_USER_NOT_FOUND_MESSAGE);
+      expect(dialog().loading()).toBe(false);
+      const alert = root().querySelector('[data-testid="impersonation-error"]');
+      expect(alert?.getAttribute('role')).toBe('alert');
     });
 
-    it('does not start on the Enter that picked the person, only on the next one', () => {
-      dialog().onSuggestionSelected({ value: jane, originalEvent: { key: 'Enter' } } as unknown as AutoCompleteSelectEvent);
-      startImpersonation.mockReturnValueOnce(NEVER);
+    it('shows a generic fallback for other failures instead of upstream text', () => {
+      startImpersonation.mockReturnValue(throwError(() => ({ error: { error: 'upstream detail' } })));
+      enterTyped('jdoe');
+      dialog().submit();
+      expect(dialog().error()).not.toContain('upstream detail');
+      expect(dialog().error()).toBeTruthy();
+    });
 
+    it('keeps a live status region mounted and fills it, and the button, only while loading', () => {
+      const status = (): string => root().querySelector('[data-testid="impersonation-loading-status"]')?.textContent?.trim() ?? '';
+      expect(status()).toBe('');
+      startImpersonation.mockReturnValue(NEVER);
+      enterTyped('jdoe');
+      dialog().submit();
+      fixture.detectChanges();
+
+      expect(status()).toBe(IMPERSONATION_TRANSITION_MESSAGES.starting);
+      const button = root().querySelector('[data-testid="impersonation-submit-button"] button');
+      expect(button?.textContent).toContain(IMPERSONATION_TRANSITION_MESSAGES.starting);
+      expect(button?.getAttribute('aria-busy')).toBe('true');
+      expect(root().querySelector('[data-testid="impersonation-close-button"] button')?.hasAttribute('disabled')).toBe(true);
+    });
+
+    it('ignores a second submit while the first is running', () => {
+      startImpersonation.mockReturnValue(NEVER);
+      enterTyped('jdoe');
+      dialog().submit();
+      dialog().submit();
+      expect(startImpersonation).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Enter', () => {
+    it('does nothing while the field is empty', () => {
       dialog().onEnter();
       expect(startImpersonation).not.toHaveBeenCalled();
-
-      dialog().onEnter();
-      expect(startImpersonation).toHaveBeenCalledWith('jdoe', false);
-    });
-
-    it('does not hold back Enter after a mouse pick', () => {
-      dialog().onSuggestionSelected({ value: jane, originalEvent: { type: 'click' } } as unknown as AutoCompleteSelectEvent);
-      startImpersonation.mockReturnValueOnce(NEVER);
-
-      dialog().onEnter();
-
-      expect(startImpersonation).toHaveBeenCalledWith('jdoe', false);
-    });
-
-    it('submits on Enter once a person is picked', () => {
-      pick(jane);
-      startImpersonation.mockReturnValueOnce(NEVER);
-
-      dialog().onEnter();
-
-      expect(startImpersonation).toHaveBeenCalledWith('jdoe', false);
-    });
-
-    it('drops the pick and its details, and submits what was typed instead, once the name is edited', async () => {
-      pick(jane);
-      startImpersonation.mockReturnValueOnce(NEVER);
-      dialog().targetUserForm.controls.targetUser.setValue('someone.else');
-      await fixture.whenStable();
-
-      dialog().submit();
-
-      expect(details()).toBeUndefined();
-      expect(startImpersonation).toHaveBeenCalledWith('someone.else', false);
-    });
-
-    it('drops the pick when the field is cleared', async () => {
-      pick(jane);
-      dialog().targetUserForm.controls.targetUser.setValue('');
-      await fixture.whenStable();
-
-      expect(details()).toBeUndefined();
-    });
-
-    it('clears an earlier error when a person is picked', async () => {
-      await submitAs('ghost', { error: { code: IMPERSONATION_TARGET_USER_NOT_FOUND_CODE } });
-      expect(dialog().error()).not.toBe('');
-
-      dialog().onSuggestionSelected({ value: { targetUser: 'jdoe', username: 'jdoe', email: 'j@example.com' } } as unknown as AutoCompleteSelectEvent);
-
       expect(dialog().error()).toBe('');
+    });
+
+    it('starts once there is something to start', () => {
+      startImpersonation.mockReturnValue(NEVER);
+      enterTyped('jdoe');
+      dialog().onEnter();
+      expect(startImpersonation).toHaveBeenCalledWith('jdoe', false);
     });
   });
 
   describe('suggestions', () => {
     const recent: RecentImpersonation = { targetUser: 'asmith', username: 'asmith', email: 'alex.smith@example.com', name: 'Alex Smith', lastUsedAt: 1 };
 
-    async function search(query: string): Promise<ImpersonationSuggestion[]> {
-      dialog().onSearchComplete({ query } as AutoCompleteCompleteEvent);
-      await fixture.whenStable();
-      return dialog().suggestions();
+    async function search(query: string): Promise<ImpersonationPickerRow[]> {
+      dialog().onQueryChange(query);
+      // Past the search's 250ms debounce.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return dialog().rows();
     }
 
     beforeEach(async () => {
@@ -372,153 +280,92 @@ describe('ImpersonationDialogComponent', () => {
       await createDialog();
     });
 
-    it('offers the recents before anything is typed', () => {
-      expect(dialog().suggestions()).toEqual([recent]);
-    });
-
-    it('lists every recent for an empty query without searching', async () => {
-      expect(await search('')).toEqual([recent]);
+    it('offers the recents before anything is typed, without searching', () => {
+      expect(
+        dialog()
+          .rows()
+          .map((row) => row.person.username)
+      ).toEqual(['asmith']);
       expect(searchUsers).not.toHaveBeenCalled();
     });
 
-    it('only filters the recents for a single character', async () => {
-      expect(await search('z')).toEqual([]);
-      expect(await search('a')).toEqual([recent]);
+    it('only filters the recents below three characters', async () => {
+      expect((await search('al')).map((row) => row.person.username)).toEqual(['asmith']);
+      expect((await search('zz')).length).toBe(0);
       expect(searchUsers).not.toHaveBeenCalled();
     });
 
-    it('does not search for two characters, which is less than the search needs', async () => {
-      expect(await search('al')).toEqual([recent]);
-
-      expect(searchUsers).not.toHaveBeenCalled();
-    });
-
-    it('searches once the query has three characters', async () => {
-      await search('jan');
-
-      expect(searchUsers).toHaveBeenCalledWith('jan');
-    });
-
-    it('sends the typed text to the search with its case intact', async () => {
-      await search('  Jane.Doe@Example.com ');
-
-      expect(searchUsers).toHaveBeenCalledWith('Jane.Doe@Example.com');
-    });
-
-    it('lists the people the search finds with their username as the target', async () => {
+    it('searches once the query has three characters, with its case intact', async () => {
       searchUsers.mockReturnValue(of([person()]));
-
-      expect(await search('jane')).toEqual([{ targetUser: 'jdoe', username: 'jdoe', email: 'jane.doe@example.com', name: 'Jane Doe' }]);
+      const rows = await search('JaNe');
+      expect(searchUsers).toHaveBeenCalledWith('JaNe');
+      expect(rows.map((row) => row.person.username)).toEqual(['jdoe']);
     });
 
     it('lists matching recents ahead of found people and does not repeat a person', async () => {
-      searchUsers.mockReturnValue(of([person({ username: 'ASmith', targetUser: 'ASmith', email: 'alex.smith@example.com' }), person({ username: 'jdoe' })]));
-
-      const suggestions = await search('ale');
-
-      // The recent leads; the found row for the same person (same username, different case) is not listed again.
-      expect(suggestions.map((s) => s.username)).toEqual(['asmith', 'jdoe']);
+      searchUsers.mockReturnValue(of([person({ username: 'ASMITH', targetUser: 'ASMITH' }), person({ username: 'zed', targetUser: 'zed', name: 'Alex Zed' })]));
+      expect((await search('alex')).map((row) => row.person.username)).toEqual(['asmith', 'zed']);
     });
 
-    it('keeps the order the search returned', async () => {
-      searchUsers.mockReturnValue(of([person({ username: 'zed', targetUser: 'zed' }), person({ username: 'amy', targetUser: 'amy' })]));
-
-      expect((await search('jane')).map((s) => s.username)).toEqual(['zed', 'amy']);
+    it('splits the name around the typed text so the row can emphasise it', async () => {
+      const [row] = await search('lex');
+      expect(row.labelParts).toEqual({ before: 'A', match: 'lex', after: ' Smith' });
     });
 
-    it('cancels a pending lookup and restores the recents when the field is cleared', async () => {
-      searchUsers.mockReturnValue(of([person()]));
-      expect((await search('jane')).map((s) => s.username)).toEqual(['jdoe']);
-
-      dialog().onSearchCleared();
-      await fixture.whenStable();
-
-      expect(dialog().suggestions()).toEqual([recent]);
+    it('falls back to the username when a person has no name', async () => {
+      searchUsers.mockReturnValue(of([person({ name: undefined }), person({ name: '', username: 'xuser', targetUser: 'xuser', email: 'x@example.org' })]));
+      const rows = await search('xjd');
+      expect(rows.map((row) => row.label)).toEqual(['jdoe', 'xuser']);
     });
 
-    it('falls back to the recents when the search yields nothing', async () => {
+    it('falls back to the recents when the search fails', async () => {
+      searchUsers.mockReturnValue(throwError(() => new Error('down')));
+      expect((await search('alex')).map((row) => row.person.username)).toEqual(['asmith']);
+    });
+
+    it('offers the typed text as a value only while the list has nobody', async () => {
       searchUsers.mockReturnValue(of([]));
-
-      expect(await search('ale')).toEqual([recent]);
-    });
-  });
-
-  describe('Enter', () => {
-    beforeEach(() => {
-      startImpersonation.mockReturnValue(NEVER);
+      expect(dialog().offerTyped()).toBe(false);
+      await search('nobody@example.com');
+      expect(dialog().offerTyped()).toBe(true);
     });
 
-    it('leaves a half-typed name to the suggestion list instead of submitting it', () => {
-      dialog().targetUserForm.controls.targetUser.setValue('al');
-
-      dialog().onEnter();
-
-      expect(startImpersonation).not.toHaveBeenCalled();
-    });
-
-    it('starts the impersonation once a person is picked', () => {
-      pickTarget('asmith');
-
-      dialog().onEnter();
-
-      expect(startImpersonation).toHaveBeenCalledWith('asmith', false);
+    it('marks a value naming a listed person as a pick', async () => {
+      await search('alex');
+      dialog().onValueChange('asmith');
+      expect(dialog().picked()?.email).toBe('alex.smith@example.com');
     });
   });
 
   describe('own identities in the recents', () => {
-    const admin: RecentImpersonation = { targetUser: 'admin', username: 'admin', email: 'admin@example.com', lastUsedAt: 3 };
-    const other: RecentImpersonation = { targetUser: 'jdoe', username: 'jdoe', email: 'jane.doe@example.com', lastUsedAt: 2 };
-
     it('leaves the signed-in admin out when starting', async () => {
-      recents = [admin, other];
-      currentUser = { email: 'ADMIN@example.com', 'https://sso.linuxfoundation.org/claims/username': 'admin' };
-      await createDialog();
-
-      expect(
-        dialog()
-          .suggestions()
-          .map((s) => s.username)
-      ).toEqual(['jdoe']);
-    });
-
-    it('leaves the impersonating admin out, as well as the current target, when switching', async () => {
-      recents = [admin, other, { targetUser: 'asmith', username: 'asmith', email: 'alex.smith@example.com', lastUsedAt: 1 }];
-      currentUser = { email: 'alex.smith@example.com', 'https://sso.linuxfoundation.org/claims/username': 'asmith' };
-      currentImpersonator = { email: 'Admin@example.com' };
-      await createDialog({ switching: true });
-
-      expect(
-        dialog()
-          .suggestions()
-          .map((s) => s.username)
-      ).toEqual(['jdoe']);
-    });
-  });
-
-  describe('when opened from the banner to switch users', () => {
-    it('leaves the current target out of the recents but keeps the others', async () => {
+      currentUser = { email: 'admin@example.com', 'https://sso.linuxfoundation.org/claims/username': 'admin' };
       recents = [
+        { targetUser: 'admin', username: 'admin', email: 'admin@example.com', lastUsedAt: 2 },
         { targetUser: 'asmith', username: 'asmith', email: 'alex.smith@example.com', lastUsedAt: 1 },
-        { targetUser: 'jdoe', username: 'jdoe', email: 'jane.doe@example.com', lastUsedAt: 2 },
       ];
-      currentUser = { email: 'ALEX.SMITH@example.com', 'https://sso.linuxfoundation.org/claims/username': 'asmith' };
-      await createDialog({ switching: true });
-
+      await createDialog();
       expect(
         dialog()
-          .suggestions()
-          .map((s) => s.username)
-      ).toEqual(['jdoe']);
+          .rows()
+          .map((row) => row.person.username)
+      ).toEqual(['asmith']);
     });
 
-    it('starts the change as a switch', async () => {
+    it('leaves the impersonating admin and the current target out when switching', async () => {
+      currentUser = { email: 'target@example.com', 'https://sso.linuxfoundation.org/claims/username': 'target' };
+      currentImpersonator = { email: 'admin@example.com' };
+      recents = [
+        { targetUser: 'target', username: 'target', email: 'target@example.com', lastUsedAt: 3 },
+        { targetUser: 'admin', username: 'admin', email: 'admin@example.com', lastUsedAt: 2 },
+        { targetUser: 'asmith', username: 'asmith', email: 'alex.smith@example.com', lastUsedAt: 1 },
+      ];
       await createDialog({ switching: true });
-      startImpersonation.mockReturnValue(NEVER);
-
-      pickTarget('jdoe');
-      dialog().submit();
-
-      expect(startImpersonation).toHaveBeenCalledWith('jdoe', true);
+      expect(
+        dialog()
+          .rows()
+          .map((row) => row.person.username)
+      ).toEqual(['asmith']);
     });
   });
 });

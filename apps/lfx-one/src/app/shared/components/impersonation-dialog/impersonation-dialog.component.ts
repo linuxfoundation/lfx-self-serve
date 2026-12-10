@@ -1,101 +1,139 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, computed, inject, signal } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { FormControl, FormGroup, Validators } from '@angular/forms';
-import { AutocompleteComponent } from '@components/autocomplete/autocomplete.component';
-import { ButtonComponent } from '@components/button/button.component';
+import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
+import { afterRenderEffect, ChangeDetectionStrategy, Component, computed, inject, Signal, signal, untracked, viewChild, viewChildren } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import {
   IMPERSONATION_EMPTY_TARGET_MESSAGE,
   IMPERSONATION_SEARCH_MIN_LENGTH,
   IMPERSONATION_SELF_MESSAGE,
   IMPERSONATION_TRANSITION_MESSAGES,
 } from '@lfx-one/shared/constants';
-import { ImpersonationSuggestion, RecentImpersonation } from '@lfx-one/shared/interfaces';
+import { ImpersonationDialogData, ImpersonationPickerRow, ImpersonationSuggestion, RecentImpersonation } from '@lfx-one/shared/interfaces';
 import { excludeUserSearchIdentities, resolveImpersonationStartErrorMessage } from '@lfx-one/shared/utils';
 import { ImpersonationService } from '@services/impersonation.service';
 import { UserService } from '@services/user.service';
-import { lockDynamicDialogWhile } from '@shared/utils/lock-dynamic-dialog.util';
-import { AutoCompleteCompleteEvent, AutoCompleteSelectEvent } from 'primeng/autocomplete';
-import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { map, Observable, of, Subject, switchMap, take } from 'rxjs';
+import { UiAvatarComponent } from '@shared/uikit/avatar/avatar.component';
+import { UiButtonComponent } from '@shared/uikit/button/button.component';
+import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
+import { UiErrorComponent } from '@shared/uikit/error/error.component';
+import { UiModalComponent } from '@shared/uikit/modal/modal.component';
+import { UiModalService } from '@shared/uikit/modal/modal.service';
+import { UiOptionComponent } from '@shared/uikit/select/option.component';
+import { catchError, debounceTime, distinctUntilChanged, map, Observable, of, Subject, switchMap, take, tap } from 'rxjs';
 
+/**
+ * Picks a person and starts impersonating them, or, opened from the impersonation banner, switches to another person.
+ * @description The field searches by name, email or username. A typed exact email or username can be used as entered when the search lists
+ * nobody, since the search can miss an account. Once the request succeeds the page reloads, so the dialog stays open under its loading button.
+ */
 @Component({
   selector: 'lfx-impersonation-dialog',
-  imports: [AutocompleteComponent, ButtonComponent],
+  imports: [UiAvatarComponent, UiButtonComponent, UiComboboxComponent, UiErrorComponent, UiModalComponent, UiOptionComponent],
   templateUrl: './impersonation-dialog.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ImpersonationDialogComponent {
   private readonly impersonationService = inject(ImpersonationService);
   private readonly userService = inject(UserService);
-  private readonly dialogRef = inject(DynamicDialogRef);
-  private readonly dialogConfig = inject(DynamicDialogConfig, { optional: true });
+  private readonly dialogRef = inject<DialogRef<boolean>>(DialogRef);
+  private readonly data = inject<ImpersonationDialogData | null>(DIALOG_DATA, { optional: true });
 
   // True when opened from the impersonation banner to swap the active target rather than start a session.
-  protected readonly switching = Boolean(this.dialogConfig?.data?.['switching']);
+  protected readonly switching = Boolean(this.data?.switching);
+  protected readonly heading = this.switching ? 'Switch User' : 'Impersonate User';
+  protected readonly actionLabel = this.switching ? 'Switch User' : 'Start Impersonation';
+  protected readonly description = this.switching
+    ? 'Search for the user you want to switch to by name, email, or username, or enter their exact email or username.'
+    : 'Search for the user you want to view the app as by name, email, or username, or enter their exact email or username.';
 
-  protected targetUserForm = new FormGroup({
-    targetUser: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
-  });
-
-  protected loading = signal(false);
-  protected loadingMessage = computed(() => (this.loading() ? IMPERSONATION_TRANSITION_MESSAGES[this.switching ? 'switching' : 'starting'] : ''));
-  protected error = signal('');
+  /** True while the start request runs; the dialog cannot close meanwhile (its close predicate), as the page reloads once it is done. */
+  public readonly loading = signal(false);
+  protected readonly loadingMessage: Signal<string> = computed(() =>
+    this.loading() ? IMPERSONATION_TRANSITION_MESSAGES[this.switching ? 'switching' : 'starting'] : ''
+  );
+  protected readonly error = signal('');
   // The admin and, while switching, the current target are left out of the recents, as the server leaves them out
   // of the directory results: picking either is pointless, and the target would only be refused as already impersonated.
-  protected recentImpersonations = signal<RecentImpersonation[]>(this.withoutOwnIdentities(this.impersonationService.getRecentImpersonations()));
+  private readonly recentImpersonations: RecentImpersonation[] = this.withoutOwnIdentities(this.impersonationService.getRecentImpersonations());
 
-  // Typed text goes through a subject rather than a valueChanges pipeline: PrimeNG's `delay` already
-  // coalesces keystrokes before `completeMethod` fires, and its panel only opens for a suggestions
-  // change that follows the completion it asked for.
-  private readonly searchQuery$ = new Subject<string>();
-  protected readonly suggestions = toSignal(this.searchQuery$.pipe(switchMap((query) => this.findSuggestions(query))), {
-    initialValue: this.recentImpersonations() as ImpersonationSuggestion[],
+  /** The trimmed text typed in the field, as the combobox reports it. */
+  protected readonly query = signal('');
+  private readonly query$ = new Subject<string>();
+  protected readonly searching = signal(false);
+  private readonly suggestions: Signal<ImpersonationSuggestion[]> = toSignal(
+    this.query$.pipe(
+      distinctUntilChanged(),
+      switchMap((query) => this.findSuggestions(query))
+    ),
+    { initialValue: this.recentImpersonations as ImpersonationSuggestion[] }
+  );
+  protected readonly rows: Signal<ImpersonationPickerRow[]> = computed(() => {
+    const query = this.query().toLowerCase();
+    return this.suggestions().map((person) => {
+      const label = this.labelOf(person);
+      const start = query ? label.toLowerCase().indexOf(query) : -1;
+      const labelParts =
+        start < 0
+          ? { before: label, match: '', after: '' }
+          : { before: label.slice(0, start), match: label.slice(start, start + query.length), after: label.slice(start + query.length) };
+      return { person, label, labelParts };
+    });
   });
+  // The field takes typed text as its value only while the list has nobody to pick, so Enter on a listed person picks the person.
+  protected readonly offerTyped: Signal<boolean> = computed(() => !this.searching() && this.rows().length === 0);
 
-  // The person picked from the list — the only thing Start acts on. The field shows their name, which is not what the
-  // start request sends, so the pick is kept here and its `targetUser` (the username) is submitted for as long as the
-  // field still shows that name. The username and email are listed under the field for context.
+  /** The combobox value: a listed person's username, or the exact text typed when the list had nobody. */
+  protected readonly value = signal<string | null>(null);
+  // The person picked from the list. Kept apart from the list, which changes with every search, so the hint and the start request
+  // still have them while the admin types again.
   protected readonly picked = signal<ImpersonationSuggestion | null>(null);
-  private pickedLabel = '';
-  // Set when the pick was made with Enter: that same keydown then bubbles to the wrapper's onEnter, which must not
-  // also start the impersonation before the admin has seen the username and email under the field.
-  private pickedByEnter = false;
+  protected readonly canSubmit: Signal<boolean> = computed(() => !!this.picked() || !!this.value()?.trim());
+
+  private readonly combobox = viewChild(UiComboboxComponent);
+  private readonly options = viewChildren(UiOptionComponent);
 
   public constructor() {
-    // Closing mid-request would drop the loading UI while the change still goes through and reloads the page.
-    lockDynamicDialogWhile(this.loading);
-
-    // Typing over or clearing the shown name abandons the pick: the box then holds what the admin typed.
-    this.targetUserForm.controls.targetUser.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => {
-      if (this.picked() && value !== this.pickedLabel) {
-        this.picked.set(null);
-        this.pickedByEnter = false;
-      }
+    // The combobox highlights the first row as the text changes, before the search has replaced the rows, so nothing would be
+    // highlighted once they arrive. Highlight the first person then, so Enter picks a single match.
+    afterRenderEffect(() => {
+      const options = this.options();
+      const combobox = this.combobox();
+      if (!combobox || !this.query() || options.length === 0) return;
+      untracked(() => {
+        if (!options.some((option) => combobox.isActive(option.item))) combobox.highlight(options[0].item);
+      });
     });
   }
 
+  /** Opens the dialog; while the request runs it cannot be closed. */
+  public static open(modal: UiModalService, switching = false): DialogRef<boolean, ImpersonationDialogComponent> {
+    return modal.open<boolean, ImpersonationDialogData, ImpersonationDialogComponent>(
+      ImpersonationDialogComponent,
+      { data: { switching }, autoFocus: '[data-testid=ui-combobox-input]' },
+      { closePredicate: (_result, _config, dialog) => !(dialog instanceof ImpersonationDialogComponent && dialog.loading()) }
+    );
+  }
+
   public submit(): void {
-    // Start is never disabled, so anything can be tried: a pick sends its username, and otherwise whatever the field
-    // holds is sent as entered, for the exchange to resolve as an exact email or username. The search can miss someone
-    // (short text, or an account with no LFID), so an admin who knows an exact value must be able to try it unpicked,
-    // and an unknown user is refused by the start request. Read from the control rather than a mirrored signal so it is always what is shown.
-    const typed = this.targetUserForm.controls.targetUser.value;
-    const target = this.picked()?.targetUser ?? (typeof typed === 'string' ? typed.trim() : '');
+    if (this.loading()) return;
+    // A pick sends its username (`targetUser`); otherwise the typed text is sent as entered, for the exchange to resolve as an exact
+    // email or username. An unknown user is refused by the start request.
+    const person = this.picked();
+    const target = person?.targetUser ?? this.value()?.trim() ?? '';
     if (!target) {
       this.error.set(IMPERSONATION_EMPTY_TARGET_MESSAGE);
       return;
     }
 
-    if (!this.picked() && this.isOwnIdentity(target)) {
+    if (!person && this.isOwnIdentity(target)) {
       this.error.set(IMPERSONATION_SELF_MESSAGE);
       return;
     }
 
     this.loading.set(true);
     this.error.set('');
-    this.targetUserForm.controls.targetUser.disable();
 
     this.impersonationService
       .startImpersonation(target, this.switching)
@@ -109,67 +147,53 @@ export class ImpersonationDialogComponent {
             name: response.targetUser.name,
             picture: response.targetUser.picture,
           });
-          // Left open (still under its loading overlay) until the reload unloads the page: closing it here would
-          // drop the loading UI for the whole reload.
+          // Left open, under its loading button, until the reload unloads the page: closing it here would drop the loading UI for the whole reload.
           window.location.reload();
         },
         error: (err) => {
           this.loading.set(false);
-          this.targetUserForm.controls.targetUser.enable();
           this.error.set(resolveImpersonationStartErrorMessage(err.error?.code));
         },
       });
   }
 
-  public cancel(): void {
+  protected close(): void {
     this.dialogRef.close(false);
   }
 
-  // Enter starts the impersonation only once someone is picked; before that it belongs to the suggestion list, so a
-  // half-typed name is not sent. Typed text is started with the Start button.
-  protected onEnter(): void {
-    if (this.pickedByEnter) {
-      this.pickedByEnter = false;
-      return;
-    }
-
-    if (this.picked()) {
-      this.submit();
-    }
+  protected onQueryChange(query: string): void {
+    this.query.set(query);
+    // Text typed earlier and kept as the value is replaced by the new text, so Start never sends text the field no longer shows.
+    if (!this.picked() && this.value() !== null) this.value.set(null);
+    this.query$.next(query);
   }
 
-  // Emptying the field must cancel a lookup still in flight (switchMap) and bring the recents back.
-  protected onSearchCleared(): void {
-    this.searchQuery$.next('');
-  }
-
-  protected onSearchComplete(event: AutoCompleteCompleteEvent): void {
-    this.searchQuery$.next(event.query ?? '');
-  }
-
-  protected onSuggestionSelected(event: AutoCompleteSelectEvent): void {
-    // p-autocomplete writes the full option object into the form on select; replace it with
-    // the targetUser string so submit() and free-text typing both see a plain string.
-    const entry = event.value as ImpersonationSuggestion | null;
-    if (!entry || typeof entry !== 'object') return;
-
-    // Name first, falling back to what is known, so the box never shows a blank for a person with no name on record.
-    this.pickedByEnter = (event.originalEvent as KeyboardEvent | undefined)?.key === 'Enter';
-    this.pickedLabel = entry.name || entry.username || entry.email;
-    this.picked.set(entry);
-    this.targetUserForm.controls.targetUser.setValue(this.pickedLabel);
+  protected onValueChange(value: string | null): void {
+    this.value.set(value);
+    // The list holds people only while typed text is not offered, so a value naming a listed username is a pick.
+    this.picked.set(this.suggestions().find((person) => person.username === value) ?? null);
     this.error.set('');
   }
 
+  // The open list keeps Enter for itself (it picks the highlighted row). With the list closed, Enter starts what the field holds.
+  protected onEnter(): void {
+    if (this.canSubmit()) this.submit();
+  }
+
+  protected labelOf(person: ImpersonationSuggestion): string {
+    // Name first, falling back to what is known, so a row never shows a blank for a person with no name on record.
+    return person.name || person.username || person.email;
+  }
+
   /**
-   * What the picker offers for a typed query: matching recents first, then everyone with an LFID that the search finds
-   * by username, email or name. Fewer characters than the search needs only filters the recents. The search runs as the
-   * signed-in admin (the route also leaves the admin and the current target out) and returns only people with a
-   * username, since an impersonation target needs one. A failed search falls back to the recents alone.
+   * What the picker offers for a typed query: matching recents first, then everyone with an LFID that the search finds by username,
+   * email or name. Fewer characters than the search needs only filters the recents. The search runs as the signed-in admin (the route
+   * also leaves the admin and the current target out) and returns only people with a username, since an impersonation target needs one.
+   * A failed search falls back to the recents alone.
    */
   private findSuggestions(query: string): Observable<ImpersonationSuggestion[]> {
-    const term = query.trim().toLowerCase();
-    const recents = this.recentImpersonations().filter(
+    const term = query.toLowerCase();
+    const recents = this.recentImpersonations.filter(
       (entry) =>
         !term ||
         entry.email.toLowerCase().includes(term) ||
@@ -179,14 +203,20 @@ export class ImpersonationDialogComponent {
     );
 
     if (term.length < IMPERSONATION_SEARCH_MIN_LENGTH) {
+      this.searching.set(false);
       return of(recents);
     }
 
-    return this.impersonationService.searchUsers(query.trim()).pipe(
+    this.searching.set(true);
+    return of(query).pipe(
+      debounceTime(250),
+      switchMap((text) => this.impersonationService.searchUsers(text)),
       map((found) => {
         const listed = new Set(recents.map((entry) => entry.username.toLowerCase()));
         return [...recents, ...found.filter((person) => !listed.has(person.username.toLowerCase()))];
-      })
+      }),
+      catchError(() => of(recents)),
+      tap(() => this.searching.set(false))
     );
   }
 
@@ -208,8 +238,7 @@ export class ImpersonationDialogComponent {
   }
 
   private ownIdentities(): { username?: string | null; email?: string | null }[] {
-    // Not impersonating, the signed-in user is the admin. While switching it is the current target, and the admin
-    // is the impersonator.
+    // Not impersonating, the signed-in user is the admin. While switching it is the current target, and the admin is the impersonator.
     const user = this.userService.user();
     const identities = [{ username: user?.['https://sso.linuxfoundation.org/claims/username'], email: user?.email }];
     if (this.switching) {

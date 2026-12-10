@@ -43,7 +43,6 @@ import { SidebarNavService } from '@services/sidebar-nav.service';
 import { UserService } from '@services/user.service';
 import { WriterGrantsService } from '@services/writer-grants.service';
 import { NavTooltipDirective } from '@shared/directives/nav-tooltip.directive';
-import { DialogService } from 'primeng/dynamicdialog';
 import { EMPTY, Observable, of, Subject } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -198,7 +197,6 @@ const createNavbarFixture = async (
       { provide: NavigationService, useValue: { loaded: vi.fn(() => signal(true)) } },
       { provide: AccountContextService, useValue: { hasOrgSelectorAccess: vi.fn(() => false) } },
       { provide: ChangelogService, useValue: { unseenChangelogCount: signal(0), loadUnseenCount: vi.fn() } },
-      { provide: DialogService, useValue: { open: vi.fn() } },
       {
         provide: SidebarNavService,
         useValue: { sidebarItemsPending: signal(itemsPending), menuLookupFailed: signal(lookupFailed), menuRetryPending: signal(retrying), retryMenuLookups },
