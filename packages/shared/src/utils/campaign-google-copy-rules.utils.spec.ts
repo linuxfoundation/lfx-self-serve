@@ -33,6 +33,8 @@ describe('googleCopyRuleBreaks (#6995)', () => {
     ["Join 2026's KubeCon", 'other-year'],
     ['Meet 2026 Speakers', 'other-year'],
     ['With 2026 Keynotes', 'other-year'],
+    ['KubeCon 2016 Speakers', 'other-year'],
+    ['Join 2015 Attendees Again', 'other-year'],
     ['KubeCon — Register Now', 'punctuation'],
     ['KubeCon | Register Now', 'punctuation'],
     ['Presented by the Linux Foundation', 'parent-org'],

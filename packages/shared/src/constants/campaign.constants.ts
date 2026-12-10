@@ -7876,15 +7876,17 @@ export const GOOGLE_COPY_COUNT_CUE_BEFORE = /(?<![\p{L}\p{N}])(?:over|more\s+tha
 
 /**
  * People or things counted after a 20xx, with up to two words between (#6995): "2000 engineers", "2000 Cloud Native
- * Engineers". Only read as a count when the number is also far from the event's years
- * ({@link GOOGLE_COPY_COUNT_MIN_YEAR_DISTANCE}), so "Meet 2026 Speakers" stays an edition year. Matched against the text
- * after the number.
+ * Engineers". Only read as a count when the number is also below {@link GOOGLE_COPY_COUNT_NOUN_BELOW_YEAR}, so "Meet 2026
+ * Speakers" and "KubeCon 2016 Speakers" stay edition years. Matched against the text after the number.
  */
 export const GOOGLE_COPY_COUNT_NOUN_AFTER =
   /^(?:\s+[\p{L}-]+){0,2}?\s+(?:engineers|developers|attendees|people|participants|members|speakers|sessions|talks|contributors|maintainers|companies|organizations|practitioners|leaders|technologists|experts|peers)(?![\p{L}\p{N}])/iu;
 
-/** How many years a 20xx must be from every event year before a counted noun after it makes it a count (#6995). */
-export const GOOGLE_COPY_COUNT_MIN_YEAR_DISTANCE = 10;
+/**
+ * A 20xx below this, followed by a counted noun, is a count (#6995). Copy for an LF event never names an edition before
+ * it (LinuxCon began in 2009, KubeCon in 2015), so "2000 engineers" is a headcount and "2016 Speakers" an old edition.
+ */
+export const GOOGLE_COPY_COUNT_NOUN_BELOW_YEAR = 2010;
 
 /**
  * A CJK or Korean counter after a 20xx that makes it a count, not a year (#6995): "2000人", "2000以上", "2000명". The
