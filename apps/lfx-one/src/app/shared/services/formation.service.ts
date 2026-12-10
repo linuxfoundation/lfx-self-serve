@@ -126,15 +126,14 @@ export class FormationService {
    * subscribers into one HTTP request per navigation, and tears the subscription down (re-fetching
    * on the next subscribe) once the last consumer unsubscribes. The source is
    * `refreshMyFormations$`, not the bare `HttpClient` call, so `invalidateMyFormations()`
-   * (wired into every write method above, the item drawer's completion/skip paths, and the page's
-   * Retry) re-runs the fetch and pushes the new response straight to whichever page/tile is already
+   * (called by the My Formations page's Retry) re-runs the fetch and pushes the new response straight to whichever page/tile is already
    * on screen — no re-navigation needed.
    */
   public getMyFormations(): Observable<MyFormationsResponse> {
     return this.myFormations$;
   }
 
-  /** Re-fetches `getMyFormations()` and republishes it to every live subscriber. Called automatically by the write methods above. */
+  /** Re-fetches `getMyFormations()` and republishes it to every live subscriber. Called by the My Formations page's Retry. */
   public invalidateMyFormations(): void {
     this.refreshMyFormations$.next();
   }

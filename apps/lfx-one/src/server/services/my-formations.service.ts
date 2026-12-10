@@ -8,6 +8,7 @@ import type {
   CommitteeMember,
   FormationPipelineStage,
   Meeting,
+  MyFormationProjectRef,
   MyFormationRow,
   MyFormationsResponse,
   QueryServiceResponse,
@@ -21,13 +22,6 @@ import { formationPipelineService } from './formation-pipeline.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { ProjectService } from './project.service';
-
-interface FormationProjectRef {
-  uid: string;
-  slug: string;
-  name: string;
-  stage: FormationPipelineStage;
-}
 
 /**
  * "My Formations" (#7028): the projects in formation (Draft, Exploratory, Engaged, On hold) the caller belongs to, with expected launch
@@ -57,7 +51,7 @@ export class MyFormationsService {
     ]);
 
     let degraded = granted.degraded || committeeProjectUids.degraded;
-    const known = new Map<string, FormationProjectRef>(granted.projects.map((project) => [project.uid, project]));
+    const known = new Map<string, MyFormationProjectRef>(granted.projects.map((project) => [project.uid, project]));
 
     // Group-only projects: their records come from one batched read. A grant row already carries its stage.
     const missingUids = [...committeeProjectUids.uids].filter((uid) => !known.has(uid));
@@ -97,7 +91,7 @@ export class MyFormationsService {
   }
 
   /** A project in a live formation stage, or `null` for anything else (Active, Archived, Disengaged, Confidential, unknown). */
-  private toRef(project: { uid: string; slug: string; name: string; stage?: string | null }): FormationProjectRef | null {
+  private toRef(project: { uid: string; slug: string; name: string; stage?: string | null }): MyFormationProjectRef | null {
     const stage = getPipelineStageKey(project.stage);
     if (!stage || !FORMATION_PIPELINE_LIVE_STAGES.includes(stage)) {
       return null;
@@ -105,10 +99,10 @@ export class MyFormationsService {
     return { uid: project.uid, slug: project.slug, name: project.name, stage };
   }
 
-  private async readGrantedProjects(req: Request, operation: string): Promise<{ projects: FormationProjectRef[]; degraded: boolean }> {
+  private async readGrantedProjects(req: Request, operation: string): Promise<{ projects: MyFormationProjectRef[]; degraded: boolean }> {
     try {
       const rows = await this.projectService.getDirectGrantProjectRows(req, { failOnPartial: true });
-      const projects = rows.map((row) => this.toRef(row)).filter((ref): ref is FormationProjectRef => ref !== null);
+      const projects = rows.map((row) => this.toRef(row)).filter((ref): ref is MyFormationProjectRef => ref !== null);
       return { projects, degraded: false };
     } catch (error) {
       logger.warning(req, operation, 'Direct-grant project read failed; granted formations will be missing', { err: error });

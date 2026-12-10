@@ -38,3 +38,6 @@ export interface DecoratedMyFormationRow extends MyFormationRow {
   nextMeetingLabel: string;
   openAriaLabel: string;
 }
+
+/** A project in formation, as resolved from the caller's direct grants or group seats before enrichment. */
+export type MyFormationProjectRef = Pick<MyFormationRow, 'uid' | 'slug' | 'name' | 'stage'>;

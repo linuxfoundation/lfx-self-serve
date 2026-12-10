@@ -51,7 +51,7 @@ describe('decorateMyFormationRow', () => {
     expect(decorated.stageSeverity).toBe('accent');
     expect(decorated.launchLabel).toBe('Mar 5, 2099');
     expect(decorated.nextMeetingLabel).toBe('Feb 10, 2099');
-    expect(decorated.openAriaLabel).toBe('Open the Acme Project formation page');
+    expect(decorated.openAriaLabel).toBe('Open the Acme Project project overview');
     expect(JSON.stringify(decorated)).not.toMatch(/checklist|progress|blocking/i);
   });
 

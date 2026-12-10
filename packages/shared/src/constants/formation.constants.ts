@@ -98,9 +98,8 @@ export const SEEDED_FORMATION_TEMPLATE_UID = 'formation-template-seed-v1';
 
 /**
  * Fallback section key/title for a formation item whose `section_key` matches none of the
- * current template's sections — exactly what a template section rename produces for items still
- * carrying the old key. `formation-checklist-section.component.ts` buckets such items here instead
- * of silently dropping them.
+ * current template's sections. No UI renders the checklist after #7028; kept until the unused
+ * checklist surface is removed (follow-up).
  */
 export const FORMATION_ORPHAN_SECTION = { key: '__orphan__', title: 'Other' } as const;
 
@@ -340,8 +339,9 @@ export const FORMATION_ACTIVITY_RELATIVE_TIME_WINDOW_MS = 7 * 86_400_000;
  * beside the nav rail and the page sidebar, not the viewport — a 1440px viewport leaves the panel
  * ~720px. `compact` (panel ≥ 42rem): status | title | actions on one line, with the team/assignee/
  * due meta on a second line under the title. `full` (panel ≥ 64rem): one column per cell, and
- * `FormationChecklistSectionComponent`'s header captions bind the same template so they sit over
- * the columns they label by construction. Fixed tracks: status 9rem, team 7rem, assignee 8rem, due
+ * the checklist section's header captions bound the same template. The checklist UI is gone
+ * (#7028); the constant stays only because `tailwind.config.js` still spreads it into the safelist
+ * (follow-up removes both). Fixed tracks: status 9rem, team 7rem, assignee 8rem, due
  * 6rem, actions 9.5rem ("View details" plus the overflow button). Spread into `tailwind.config.js`'s
  * safelist (the shared package is outside Tailwind's `content` glob).
  */
@@ -450,17 +450,12 @@ export const FORMATION_STATUS_MENU_ITEM_DISPLAY = {
  */
 export const FORMATION_TEAM_NAME = 'formation';
 
-/** The project-page formation checklist route; `?project=<slug>` names the project (GH-1958). */
+/** The retired project-page formation route (#7028): `app.routes.ts` redirects it to the project overview, keeping `?project=<slug>`. */
 export const FORMATION_CHECKLIST_PATH = '/project/formation';
 
 /**
- * Query param that deep-links to one checklist item (#2732): `?item=<template_item_key>` — the
- * item's stable key, never its uid. Honoured by `FormationChecklistSectionComponent` on both hosts
- * (`/project/formation` and `/foundation/formations/:projectSlug`), which opens that item's panel
- * once the checklist has loaded and then strips the param from the URL, so a refresh or Back never
- * re-opens it. `buildFormationPendingActionView` (`formation-me.utils.ts`) builds the link for the
- * Me-lens pending-action row; the same shape is what the formation-service item-assigned email can
- * append (#2573, #2616, #1961).
+ * Query param of the retired checklist item deep link (#2732): `?item=<template_item_key>`. Nothing honours it after
+ * #7028 (the checklist UI is gone); it remains only for the legacy pending-action link builder and goes with it (follow-up).
  */
 export const FORMATION_ITEM_QUERY_PARAM = 'item';
 
@@ -482,13 +477,13 @@ export const MY_FORMATIONS_PIPELINE_LINK_QUERY_PARAMS = { project: LF_FOUNDATION
  */
 export const MY_FORMATIONS_COPY = {
   description: "Projects in formation you're part of, across all foundations and projects.",
-  emptySubtitle: 'Projects in formation that you lead, manage, or sit on a group for will appear here.',
+  emptySubtitle: 'Projects in formation where you hold a role or sit on a group will appear here.',
   pipelineCallout: 'Track every project in formation on the Pipeline.',
   pipelineLink: 'Open the Pipeline',
   noMeeting: 'No meeting scheduled',
   searchPlaceholder: 'Search formations…',
   errorMessage: 'Something went wrong loading your formations.',
-  openFormationAriaLabel: (projectName: string): string => `Open the ${projectName} formation page`,
+  openFormationAriaLabel: (projectName: string): string => `Open the ${projectName} project overview`,
 } as const;
 
 /** Stage pills of the My Formations list: every live pipeline stage, in pipeline order, after "All". */
@@ -498,8 +493,8 @@ export const MY_FORMATIONS_STAGE_TAB_OPTIONS: FilterPillOption[] = [
 ];
 
 /**
- * Empty state of the checklist section when the checklist read is not-found. Neutral on purpose: the BFF masks 403 and 404 alike, so the copy
- * must not claim the project lacks access or does not exist.
+ * Not-found empty-state copy of the retired checklist section (#7028). No UI renders it now; it goes with the
+ * unused checklist surface (follow-up).
  */
 export const FORMATION_NO_CHECKLIST_COPY = {
   title: 'Nothing to track for this project yet',

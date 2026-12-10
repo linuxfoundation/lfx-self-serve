@@ -441,6 +441,16 @@ describe('FormationsQueueComponent — Project proposals tab (#3037)', () => {
         }
       });
 
+      it('strips the retired ?tab=formations from the address bar, replacing the history entry', async () => {
+        const navigate = vi.spyOn(Router.prototype, 'navigate').mockResolvedValue(true);
+        try {
+          await render({ slug: 'tlf', isFormationTeam: false, isLfStaff: true, tab: 'formations' });
+          expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { tab: null }, queryParamsHandling: 'merge', replaceUrl: true }));
+        } finally {
+          navigate.mockRestore();
+        }
+      });
+
       it('lands on Pipeline for the retired ?tab=formations link', async () => {
         const fixture = await render({ slug: 'tlf', isFormationTeam: false, isLfStaff: true, tab: 'formations' });
         expect(query(fixture, 'formations-queue-pipeline')).not.toBeNull();

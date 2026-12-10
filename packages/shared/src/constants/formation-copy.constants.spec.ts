@@ -71,7 +71,7 @@ describe('My Formations copy (#5922)', () => {
 
   it('describes the page as the projects in formation the caller belongs to', () => {
     expect(MY_FORMATIONS_COPY.description).toBe("Projects in formation you're part of, across all foundations and projects.");
-    expect(MY_FORMATIONS_COPY.emptySubtitle).toBe('Projects in formation that you lead, manage, or sit on a group for will appear here.');
+    expect(MY_FORMATIONS_COPY.emptySubtitle).toBe('Projects in formation where you hold a role or sit on a group will appear here.');
   });
 
   it('has no "checklist" wording in any My Formations string', () => {

@@ -642,9 +642,9 @@ export interface PendingActionItem {
   briefActionUid?: string;
   /** Project uid the formation item belongs to (set on FormationItem action types). Pairs with `formationItemKey` as the item's address; the row's link itself is built from `formationProjectSlug`. */
   formationProjectUid?: string;
-  /** Owning project slug (set on FormationItem action types) — drives `?project=` on the row's checklist link (#2732), mirroring `inviteProjectSlug`. */
+  /** Owning project slug (set on FormationItem action types) — legacy checklist link (#2732); nothing sources these rows after #7028, mirroring `inviteProjectSlug`. */
   formationProjectSlug?: string;
-  /** `template_item_key` (set on FormationItem action types) — the stable key the checklist's `?item=` deep link takes (`FORMATION_ITEM_QUERY_PARAM`, #2732). */
+  /** `template_item_key` (set on FormationItem action types) — the retired checklist's `?item=` deep-link key (`FORMATION_ITEM_QUERY_PARAM`, #2732). */
   formationItemKey?: string;
   /** Formation item uid (set on FormationItem action types). Gives HiddenActionsService's identifier scheme, and `getRowKey`, a stable per-item key. */
   formationItemUid?: string;

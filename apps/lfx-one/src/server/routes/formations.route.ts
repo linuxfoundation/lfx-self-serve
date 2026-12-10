@@ -23,12 +23,11 @@ const router = Router();
 // controller (GH-2576 Phase 2).
 router.get('/projects/:slug/formation', getProjectFormation);
 
-// People on this formation (#2724) — the checklist sidebar's people card, served from the project's
-// settings roles. Same ungated per-project audience as the checklist read above: the service's own
-// masking checklist read is the access gate, and the settings read behind it degrades to an
+// People on this formation (#2724) — the formation page's people card, served from the project's
+// settings roles. The service's own strict `auditor_guard` access check is the gate (a deny is masked
+// as not-found, an access-check outage fails loudly), and the settings read behind it degrades to an
 // `unavailable` state for a caller upstream 403s (global-grant staff) instead of failing the card.
-// The foundation drill-down only mounts the card after its auditor-gated checklist call succeeded,
-// so this path needs no `requireAuditor` twin.
+// The drill-down mounts the card unconditionally (#7028), so this path needs no `requireAuditor` twin.
 router.get('/projects/:slug/formation/people', getFormationPeople);
 
 // Shared fail-closed gate (GH-2328): every item mutation below is denied (409 CHECKLIST_READ_ONLY)

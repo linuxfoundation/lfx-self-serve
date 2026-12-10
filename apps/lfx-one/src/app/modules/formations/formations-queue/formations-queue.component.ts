@@ -85,9 +85,13 @@ export class FormationsQueueComponent {
    * `showProposalsTab` is unchanged.
    */
   protected readonly showPipelineTab = computed(() => this.isLfRoot() && (this.isFormationTeam() === true || this.access()?.isLfStaff === true));
-  /** A `?tab=proposals` link opened by someone who sees Pipeline but not the proposals tab (LF staff). */
-  private readonly ignoredProposalsLink = computed(
-    () => this.requestedTab() === PROJECT_APPLICATION_TABS.proposals && this.showPipelineTab() && !this.showProposalsTab()
+  /**
+   * A tab link that shows Pipeline instead: `?tab=proposals` opened by someone who sees Pipeline but not the proposals tab (LF
+   * staff), or the retired `?tab=formations` (#7028).
+   */
+  private readonly ignoredTabLink = computed(
+    () =>
+      this.requestedTab() === 'formations' || (this.requestedTab() === PROJECT_APPLICATION_TABS.proposals && this.showPipelineTab() && !this.showProposalsTab())
   );
   /**
    * The page tabs, with the pending-proposals count (#5229) on the Project proposals tab once the shared staff read
@@ -160,8 +164,8 @@ export class FormationsQueueComponent {
       .subscribe(() => this.projectApplicationService.refreshStaff());
 
     // `?tab=proposals` is the formation team's. For staff it is ignored and Pipeline shows, so the address bar says so too (#5544);
-    // Pipeline is the default and carries no param.
-    toObservable(this.ignoredProposalsLink)
+    // the retired `?tab=formations` gets the same treatment. Pipeline is the default and carries no param.
+    toObservable(this.ignoredTabLink)
       .pipe(filter(Boolean), takeUntilDestroyed())
       .subscribe(() => this.router.navigate([], { relativeTo: this.route, queryParams: { tab: null }, queryParamsHandling: 'merge', replaceUrl: true }));
   }
@@ -169,7 +173,7 @@ export class FormationsQueueComponent {
   protected onPageTabChange(tab: string): void {
     this.router.navigate([], {
       relativeTo: this.route,
-      // Pipeline is the default for those who see the tab, so it carries no param; Formations must say so.
+      // Pipeline is the default for those who see the tab, so it carries no param.
       // Leaving the Pipeline drops its filter and sort params; they belong to that tab only (#5619).
       queryParams: { tab: tab === FORMATION_PIPELINE_TAB_ID ? null : tab, ...(tab === FORMATION_PIPELINE_TAB_ID ? {} : clearedPipelineUrlParams()) },
       queryParamsHandling: 'merge',

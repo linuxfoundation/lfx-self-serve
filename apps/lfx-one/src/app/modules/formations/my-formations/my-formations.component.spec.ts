@@ -307,7 +307,7 @@ describe('MyFormationsComponent — Pipeline callout for team and staff (#5922, 
     const ariaLabels = Array.from(fixture.nativeElement.querySelectorAll('[aria-label]')).map((el) => (el as HTMLElement).getAttribute('aria-label') ?? '');
 
     expect(fixture.nativeElement.textContent).not.toMatch(/checklist/i);
-    expect(ariaLabels.some((label) => /formation page$/.test(label))).toBe(true);
+    expect(ariaLabels.some((label) => /project overview$/.test(label))).toBe(true);
     for (const label of ariaLabels) {
       expect(label).not.toMatch(/checklist|progress/i);
     }

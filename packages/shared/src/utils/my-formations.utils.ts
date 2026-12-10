@@ -18,10 +18,16 @@ export function formatNextMeetingLabel(start: string | null | undefined): string
   return formatIsoDateLabel(new Date(start).toISOString().slice(0, 10));
 }
 
+/** Epoch ms of a launch date; an unset or unparseable date sorts last. */
+function launchTime(date: string | null | undefined): number {
+  const time = date ? Date.parse(date) : Number.NaN;
+  return Number.isNaN(time) ? Number.POSITIVE_INFINITY : time;
+}
+
 /** Soonest expected launch first, an unset launch last, ties by name — the order a caller scans "what is coming up" in. */
 export function compareMyFormationRows(a: MyFormationRow, b: MyFormationRow): number {
-  const launchA = a.announcement_date ? Date.parse(a.announcement_date) : Number.POSITIVE_INFINITY;
-  const launchB = b.announcement_date ? Date.parse(b.announcement_date) : Number.POSITIVE_INFINITY;
+  const launchA = launchTime(a.announcement_date);
+  const launchB = launchTime(b.announcement_date);
   if (launchA !== launchB) {
     return launchA < launchB ? -1 : 1;
   }
