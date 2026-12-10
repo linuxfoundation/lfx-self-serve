@@ -188,6 +188,11 @@ describe('checkTwitterTweetVariants (#7017)', () => {
       ['KubeCon Japan opens. Meet the maintainers.'],
     ],
     [
+      "keeps a tweet a date repair brings under X's count",
+      [{ text: `KubeCon Japan opens on August 27. ${'日'.repeat(115)}。` }],
+      [`KubeCon Japan opens. ${'日'.repeat(115)}。`],
+    ],
+    [
       'keeps a date-repaired tweet when the clean one only reduces to the bare name',
       [
         { text: `${'Two days of cloud native talks. '.repeat(7)}Meet the maintainers there.` },

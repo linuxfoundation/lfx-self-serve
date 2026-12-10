@@ -198,9 +198,11 @@ const TWEET_FIELDS: readonly SocialAdCopyField[] = [{ key: 'text', maxWidth: TWI
  * would be lost. Either can leave none, and the Implement tab then opens with a blank tweet.
  */
 export function checkTwitterTweetVariants(variants: readonly unknown[], event?: SocialAdVariantCheckOptions['event']): Record<string, unknown>[] {
-  const fitsX = (text: unknown): boolean =>
-    typeof text === 'string' && twitterTweetTextError(fitCopyToSentence(text, TWITTER_GENERATED_TWEET_MAX_CHARS).text) === null;
-  const candidates = variants.filter((variant) => variant !== null && typeof variant === 'object' && fitsX((variant as Record<string, unknown>)['text']));
+  // No length filter before the repairs: taking out an off-event date can bring a tweet under X's count, so the
+  // per-tweet check below judges each tweet only after its repair and name insertion.
+  const candidates = variants.filter(
+    (variant) => variant !== null && typeof variant === 'object' && typeof (variant as Record<string, unknown>)['text'] === 'string'
+  );
   const name = typeof event?.name === 'string' ? event.name.trim() : '';
   const bareName = name === '' ? '' : googleEventNameHeadline(name, TWITTER_GENERATED_TWEET_MAX_CHARS);
   const accepted = (variant: Record<string, unknown>): boolean => {
