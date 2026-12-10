@@ -285,6 +285,7 @@ describe('CommitteeService — create picker methods', () => {
   beforeEach(() => {
     proxyRequest.mockReset();
     addAccessToResources.mockReset();
+    checkAccessStrict.mockReset();
     resolveAuditUserDisplayName.mockReset();
     vi.mocked(fetchAllQueryResources).mockReset();
     service = new CommitteeService();
@@ -317,6 +318,13 @@ describe('CommitteeService — create picker methods', () => {
       checkAccessStrict.mockRejectedValueOnce(new Error('access check unavailable'));
 
       await expect(service.getDirectGrantCommittees(req)).rejects.toThrow('access check unavailable');
+    });
+
+    it('rejects when a later listing page fails, instead of returning the pages before it', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'a' }], 'page-2')).mockRejectedValueOnce(new Error('page 2 unavailable'));
+
+      await expect(service.getDirectGrantCommittees(req)).rejects.toThrow('page 2 unavailable');
+      expect(checkAccessStrict).not.toHaveBeenCalled();
     });
   });
 

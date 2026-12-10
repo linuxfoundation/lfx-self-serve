@@ -69,7 +69,8 @@ export class CreatePickerService {
 
     return {
       projects: rootProjects.map((p) => this.toProjectNode(p)),
-      committees: await this.toCommitteeNodes(req, orphanCommittees),
+      // Strict: a committee whose project is dropped would leave the tree emptier than it is, which can read as "no access".
+      committees: await this.toCommitteeNodes(req, orphanCommittees, true),
     };
   }
 
@@ -175,15 +176,17 @@ export class CreatePickerService {
    * merge: committees whose project can't be resolved are omitted
    * entirely rather than emitted with blank `projectSlug`/`projectName`: a picked row with an
    * empty project slug would navigate with `?project=` empty, which `writerGuard` cannot resolve —
-   * exactly the post-selection dead end this picker is supposed to make impossible.
+   * exactly the post-selection dead end this picker is supposed to make impossible. With `strict`,
+   * a failed lookup rejects rather than reading as "no such project", so no committee is dropped
+   * for an outage.
    */
-  private async toCommitteeNodes(req: Request, committees: Committee[]): Promise<CreatePickerCommitteeNode[]> {
+  private async toCommitteeNodes(req: Request, committees: Committee[], strict: boolean = false): Promise<CreatePickerCommitteeNode[]> {
     if (committees.length === 0) {
       return [];
     }
 
     const projectUids = [...new Set(committees.map((c) => c.project_uid).filter(Boolean))];
-    const projectsByUid = await this.projectService.getProjectsByIds(req, projectUids);
+    const projectsByUid = await this.projectService.getProjectsByIds(req, projectUids, undefined, { strict });
 
     return committees.flatMap((c): CreatePickerCommitteeNode[] => {
       const project = projectsByUid.get(c.project_uid);

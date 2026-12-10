@@ -411,6 +411,13 @@ describe('ProjectService — create picker methods', () => {
 
       await expect(service.getDirectGrantProjects(req, includeMeetingCoordinator)).rejects.toThrow('access check unavailable');
     });
+
+    it('rejects when a later listing page fails, instead of returning the pages before it', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'a', slug: 'a' }], 'page-2')).mockRejectedValueOnce(new Error('page 2 unavailable'));
+
+      await expect(service.getDirectGrantProjects(req, true)).rejects.toThrow('page 2 unavailable');
+      expect(checkAccessStrict).not.toHaveBeenCalled();
+    });
   });
 
   // Membership-funded + Active + not an Internal Allocation, per the real computeIsFoundation.
@@ -2351,6 +2358,16 @@ describe('ProjectService — getProjectsByIds', () => {
     expect(result.size).toBe(0);
     expect(warning).toHaveBeenCalledOnce();
     expect(warning).toHaveBeenCalledWith(req, 'get_projects_by_ids', 'Batched project fetch failed for batch, skipping', {
+      batch_size: 2,
+      error: 'query failed',
+    });
+  });
+
+  it('rejects on a failed batch when the lookup is strict, instead of reading the failure as "no such project"', async () => {
+    proxyRequest.mockRejectedValueOnce(new Error('query failed'));
+
+    await expect(service.getProjectsByIds(req, ['one', 'two'], undefined, { strict: true })).rejects.toThrow('query failed');
+    expect(warning).toHaveBeenCalledWith(req, 'get_projects_by_ids', 'Batched project fetch failed for batch, rethrowing', {
       batch_size: 2,
       error: 'query failed',
     });

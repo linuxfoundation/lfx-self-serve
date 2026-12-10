@@ -255,17 +255,21 @@ export class CommitteeService {
    * query-service result set to the caller's own direct tuples before any access-check runs.
    * Filtered to `writer === true` — this method exists for the create picker only, so the
    * broader "public || writer || member" semantics `getCommittees` applies for its other
-   * (unscoped-listing) callers don't apply here. The writer check is strict: a failed access check
-   * rejects instead of reading as "not a writer", since the picker takes an empty tree to mean the
-   * user may have nowhere to create, and an unverified answer must not look like one.
+   * (unscoped-listing) callers don't apply here. The listing and the writer check are strict: a
+   * listing page or an access check that fails rejects instead of reading as "not a writer", since
+   * the picker takes an empty tree to mean the user may have nowhere to create, and an unverified
+   * answer must not look like one.
    */
   public async getDirectGrantCommittees(req: Request): Promise<Committee[]> {
-    const resources = await fetchAllQueryResources<Committee>(req, (pageToken) =>
-      this.microserviceProxy.proxyRequest<QueryServiceResponse<Committee>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-        type: 'committee',
-        filter_grants: 'direct',
-        ...(pageToken && { page_token: pageToken }),
-      })
+    const resources = await fetchAllQueryResources<Committee>(
+      req,
+      (pageToken) =>
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<Committee>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          type: 'committee',
+          filter_grants: 'direct',
+          ...(pageToken && { page_token: pageToken }),
+        }),
+      { failOnPartial: true }
     );
     const access = await this.accessCheckService.checkAccessStrict(
       req,

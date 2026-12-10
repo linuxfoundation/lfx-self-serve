@@ -125,6 +125,16 @@ describe('CreatePickerService', () => {
       expect(result.committees).toEqual([]);
     });
 
+    // An outage must not drop the committee and leave an empty tree, which the picker can read as "no access".
+    it('resolves committee projects strictly and rejects when that lookup fails', async () => {
+      getDirectGrantProjects.mockResolvedValueOnce([]);
+      getDirectGrantCommittees.mockResolvedValueOnce([committee('orphan-committee', 'other-project')]);
+      getProjectsByIds.mockRejectedValueOnce(new Error('project lookup unavailable'));
+
+      await expect(service.getTree(req, 'vote')).rejects.toThrow('project lookup unavailable');
+      expect(getProjectsByIds).toHaveBeenCalledWith(req, ['other-project'], undefined, { strict: true });
+    });
+
     it('excludes a direct-grant child project from the root when its parent project is also directly granted', async () => {
       getDirectGrantProjects.mockResolvedValueOnce([project('parent-proj'), project('child-proj', false, 'parent-proj')]);
       getDirectGrantCommittees.mockResolvedValueOnce([]);

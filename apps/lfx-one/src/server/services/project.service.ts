@@ -596,10 +596,10 @@ export class ProjectService {
    * (#2795) deliberately does not, because a view-only formation invite is an `auditor` grant.
    *
    * `failOnPartial` is passed straight through to `fetchAllQueryResources`, which otherwise returns
-   * the pages it managed to read when a later one fails. The create picker tolerates that prefix
-   * (a shorter default tree, with search still reaching everything); a caller for whom this set IS
-   * the answer — the formation path, where a missing page silently drops invited formations under a
-   * `'complete'` state — must pass `true` so the failure reaches its own degrade handling.
+   * the pages it managed to read when a later one fails. A caller for whom this set IS the answer
+   * must pass `true` so the failure reaches its own degrade handling: the formation path, where a
+   * missing page silently drops invited formations under a `'complete'` state, and the create
+   * picker's tree, where a missing page can empty the tree and read as "no access".
    */
   public async getDirectGrantProjectRows(req: Request, options: { failOnPartial?: boolean } = {}): Promise<Project[]> {
     const resources = await fetchAllQueryResources<Project>(
@@ -622,12 +622,13 @@ export class ProjectService {
   /**
    * Direct-FGA-grant projects for the create picker's default tree — `getDirectGrantProjectRows`
    * narrowed to the projects the caller can create under (writer, or meeting coordinator when
-   * requested), via the same access-check pass the picker's search path uses, run strictly: an
-   * access check that fails rejects instead of reading as "no access". The picker takes an empty
-   * tree to mean the user may have nowhere to create, so an unverified answer must not look like one.
+   * requested), via the same access-check pass the picker's search path uses, run strictly: a
+   * listing page or an access check that fails rejects instead of reading as "no access". The picker
+   * takes an empty tree to mean the user may have nowhere to create, so an unverified answer must not
+   * look like one.
    */
   public async getDirectGrantProjects(req: Request, includeMeetingCoordinator: boolean = false): Promise<Project[]> {
-    const rows = await this.getDirectGrantProjectRows(req);
+    const rows = await this.getDirectGrantProjectRows(req, { failOnPartial: true });
     return this.filterToCreatableProjects(req, rows, includeMeetingCoordinator, true);
   }
 
@@ -778,9 +779,18 @@ export class ProjectService {
    * (OR semantics on data.uid), and skips access checks — enrichment callers
    * (e.g., persona enrichment) don't need writer/organizer flags.
    *
+   * A batch that fails contributes no projects, so a failure reads as "no such project". With
+   * `lookup.strict` it rejects instead, for a caller that drops what it cannot resolve and must not
+   * mistake an outage for an answer.
+   *
    * Returns a map keyed by `uid` for O(1) lookup by the caller.
    */
-  public async getProjectsByIds(req: Request, uids: string[] | Set<string>, options?: ApiRequestOptions): Promise<Map<string, Project>> {
+  public async getProjectsByIds(
+    req: Request,
+    uids: string[] | Set<string>,
+    options?: ApiRequestOptions,
+    lookup: { strict?: boolean } = {}
+  ): Promise<Map<string, Project>> {
     const idArray = Array.from(new Set(uids)).filter(Boolean);
     if (idArray.length === 0) return new Map();
 
@@ -790,7 +800,7 @@ export class ProjectService {
       batches.push(idArray.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE));
     }
 
-    const batchResults = await Promise.all(batches.map((batch) => this.fetchProjectBatchByIds(req, batch, options)));
+    const batchResults = await Promise.all(batches.map((batch) => this.fetchProjectBatchByIds(req, batch, options, lookup.strict ?? false)));
 
     // ROOT is an administrative pseudo-project — never surface it even if a caller accidentally passes its UID.
     const byUid = new Map<string, Project>();
@@ -8941,10 +8951,10 @@ export class ProjectService {
   }
 
   /**
-   * Fetches one bounded UID batch and preserves the existing fail-soft behavior.
+   * Fetches one bounded UID batch and preserves the existing fail-soft behavior, unless `strict`.
    * Only fully successful paginated responses are checked for omitted UIDs.
    */
-  private async fetchProjectBatchByIds(req: Request, batch: string[], options?: ApiRequestOptions): Promise<Project[]> {
+  private async fetchProjectBatchByIds(req: Request, batch: string[], options?: ApiRequestOptions, strict: boolean = false): Promise<Project[]> {
     try {
       const projects = await fetchAllQueryResources<Project>(
         req,
@@ -8973,10 +8983,16 @@ export class ProjectService {
       this.warnOnMissingProjectUids(req, batch, projects);
       return projects;
     } catch (error) {
-      logger.warning(req, 'get_projects_by_ids', 'Batched project fetch failed for batch, skipping', {
-        batch_size: batch.length,
-        error: error instanceof Error ? error.message : String(error),
-      });
+      logger.warning(
+        req,
+        'get_projects_by_ids',
+        strict ? 'Batched project fetch failed for batch, rethrowing' : 'Batched project fetch failed for batch, skipping',
+        {
+          batch_size: batch.length,
+          error: error instanceof Error ? error.message : String(error),
+        }
+      );
+      if (strict) throw error;
       return [];
     }
   }
