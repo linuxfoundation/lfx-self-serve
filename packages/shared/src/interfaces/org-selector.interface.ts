@@ -175,7 +175,6 @@ export interface OrgRollUpSelectorRow {
   isSelected: boolean;
 }
 
-/** Where a family roll-up was picked: a family the caller is offered, or a family surfaced by an LF staff search. */
 export type OrgRollUpPickSource = 'family-row' | 'staff-search';
 
 export interface OrgRelatedCompanyRow {

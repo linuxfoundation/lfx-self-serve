@@ -220,7 +220,6 @@ describe('OrgSelectorComponent.selectItem', () => {
     expect(selected).toHaveBeenCalledWith(rowB);
   });
 
-  // #4139: the roll-up event must stay distinguishable from a company switch, which sends nothing.
   it('sends no roll-up analytics event for a single-company switch', () => {
     pick(rowB);
 

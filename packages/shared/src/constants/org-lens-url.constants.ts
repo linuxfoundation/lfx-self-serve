@@ -115,7 +115,6 @@ export const ROLLUP_ACCOUNT_NAME = 'All Companies Roll-Up';
 /** Fewest organizations in one family a roll-up is worth offering over: with one, it is the organization. */
 export const ROLLUP_MIN_ORGANIZATIONS = 2;
 
-/** Analytics event sent when a family roll-up is picked in the company switcher; a single-company pick sends none. */
 export const ORG_ROLLUP_SELECTED_EVENT = 'org_rollup_selected';
 
 export const ORG_ROLLUP_ACCESS_CHECK_CONCURRENCY = 4;

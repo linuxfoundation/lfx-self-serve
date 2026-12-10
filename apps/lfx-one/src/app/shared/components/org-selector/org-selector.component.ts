@@ -882,7 +882,6 @@ export class OrgSelectorComponent {
     );
   }
 
-  /** `organizationCount` is the picked row's count: 0 for a staff-search family, whose set is fetched only after the pick. */
   private trackRollUpPick(rootUid: string, source: OrgRollUpPickSource): void {
     const organizationCount = this.rollUpRows().find((row) => row.rootUid === rootUid)?.organizationCount ?? 0;
     const properties = { familyRootId: rootUid, organizationCount, source };
