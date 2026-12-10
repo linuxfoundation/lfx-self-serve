@@ -8,6 +8,8 @@ import type { RedditCreateRefusalInput } from '../interfaces/campaign.interface'
 import {
   normaliseRedditGeoCodes,
   redditBriefBudgetSeed,
+  redditBudgetPerDayLine,
+  redditNextFlightDayChangeMs,
   redditBudgetFloorWarning,
   redditBudgetIsUsable,
   redditCallToActionIsUnavailable,
@@ -59,25 +61,46 @@ describe('redditEffectiveKeywords', () => {
 
 describe('redditBriefBudgetSeed', () => {
   const now = Date.parse('2027-01-01T08:00:00Z');
-  const seed = (briefTotal: number | null, redditOnly: boolean, endDate = '2027-02-01') =>
-    redditBriefBudgetSeed({ briefTotal, redditOnly, startDate: '2027-01-01', endDate, nowMs: now });
+  const seed = (share: number | null, endDate = '2027-02-01') => redditBriefBudgetSeed({ share, startDate: '2027-01-01', endDate, nowMs: now });
 
-  it.each([
-    ['the brief total when Reddit is the only platform', 3000, true, '2027-02-01', 3000],
-    ['the default beside other platforms', 3000, false, '2027-02-01', 500],
-    ['the default when the brief names no total', null, true, '2027-02-01', 500],
-    ['the default for an unusable total', 0, true, '2027-02-01', 500],
-    ['$5 a day when the total is below it', 20, true, '2027-02-01', 154],
-    ['$5 a day when the default is below it, on a long flight', null, false, '2027-06-01', 754],
-    ['the default for unusable dates', null, false, 'not-a-date', 500],
-    ['the most Reddit accepts', 5e9, true, '2027-02-01', 1e9],
-  ])('seeds %s', (_label, total, redditOnly, endDate, expected) => {
-    expect(seed(total, redditOnly, endDate)).toBe(expected);
+  it.each<[string, number | null, string, number]>([
+    ["Reddit's share of the brief total", 3000, '2027-02-01', 3000],
+    ['a share below $5 a day, left for the floor warning to hold (#6993)', 20, '2027-02-01', 20],
+    ['the default when the brief names no total', null, '2027-02-01', 500],
+    ['$5 a day when the default is below it, on a long flight', null, '2027-06-01', 754],
+    ['the default for unusable dates', null, 'not-a-date', 500],
+    ['the most Reddit accepts', 5e9, '2027-02-01', 1e9],
+  ])('seeds %s', (_label, share, endDate, expected) => {
+    expect(seed(share, endDate)).toBe(expected);
   });
 
   it('never seeds a budget its own floor warning refuses', () => {
-    const budget = seed(null, false, '2027-06-01');
+    const budget = seed(null, '2027-06-01');
     expect(redditBudgetFloorWarning(budget, 'lifetime', '2027-01-01', '2027-06-01', now)).toBeNull();
+  });
+});
+
+describe('redditNextFlightDayChangeMs', () => {
+  it.each([
+    ['mid-day moves to the next midnight', '2026-11-30T23:33:10Z', '2026-12-01T00:00:00Z'],
+    ['midnight itself moves a whole day on', '2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z'],
+  ])('%s', (_name, now, want) => {
+    expect(redditNextFlightDayChangeMs(Date.parse(now))).toBe(Date.parse(want));
+  });
+});
+
+describe('redditBudgetPerDayLine', () => {
+  const now = Date.parse('2026-11-30T23:33:10Z');
+  // Counted as campaign-service sends the flight: the start day through the day before the end date (#6993).
+  it.each<[string, number, 'lifetime' | 'daily', string, string, string | null]>([
+    ['a lifetime budget spread over the flight', 100, 'lifetime', '2026-12-01', '2026-12-31', 'About $3.33 a day over 30 days.'],
+    ['a daily budget and its total', 10, 'daily', '2026-12-01', '2026-12-31', '$10 a day over 30 days, about $300 in total.'],
+    ['one day', 20000, 'lifetime', '2026-12-01', '2026-12-02', 'About $20,000 a day over 1 day.'],
+    ['under a day, no per-day rate', 100, 'lifetime', '2026-11-30', '2026-12-01', '$100 over 1 hour.'],
+    ['no end date yet', 100, 'lifetime', '2026-12-01', '', null],
+    ['no usable budget', 0, 'lifetime', '2026-12-01', '2026-12-31', null],
+  ])('%s', (_name, budget, type, start, end, want) => {
+    expect(redditBudgetPerDayLine(budget, type, start, end, now)).toBe(want);
   });
 });
 
@@ -220,16 +243,18 @@ describe('redditCreateRefusal', () => {
     ['held demographics, after delivery', { deliveryRefusal: 'Placement.', demographicsBlock: 'Held.' }, 'Reddit Ads: Placement.'],
     ['held and refused demographics, the hold first', { demographicsBlock: 'Held.', demographicsRefusal: 'Refused.' }, 'Reddit Ads: Held.'],
     ['a refused schedule, before variants', { demographicsRefusal: 'Window.', variantsRefusal: 'Variant.' }, 'Reddit Ads: Window.'],
-    ['a budget under $5 a day', { budgetFloorWarning: 'Floor.' }, "Reddit Ads: raise the budget to Reddit's $5 a day minimum."],
-    [
-      'a budget under $5 a day, before the geo',
-      { budgetFloorWarning: 'Floor.', geoTargetCount: 0 },
-      "Reddit Ads: raise the budget to Reddit's $5 a day minimum.",
-    ],
+    ['a budget under $5 a day', { budgetFloorWarning: 'Floor.' }, 'Reddit Ads: Floor.'],
+    ['a budget under $5 a day, before the geo', { budgetFloorWarning: 'Floor.', geoTargetCount: 0 }, 'Reddit Ads: Floor.'],
     ['no ad', { noAdWarning: 'No post.' }, 'Reddit Ads: add a post or an image, or the campaign has no ad.'],
     ['no ad, with no image control offered', { noAdWarning: 'No post.', creativeAvailable: false }, 'Reddit Ads: add a post, or the campaign has no ad.'],
     ['no ad, after the Video Views post error', { videoPostError: 'x', noAdWarning: 'No post.' }, 'Reddit Ads: Video Views needs a video post.'],
   ])('%s', (_name, over, expected) => {
     expect(redditCreateRefusal({ ...ok, ...over })).toBe(expected);
+  });
+
+  // X1 (#6993): the create's reason names the amount, as the warning does.
+  it('holds Create on $100 over 30 days with the $150 named', () => {
+    const budgetFloorWarning = redditBudgetFloorWarning(100, 'lifetime', '2026-12-01', '2026-12-31', Date.parse('2026-11-30T23:33:10Z'));
+    expect(redditCreateRefusal({ ...ok, budgetFloorWarning })).toContain("over this 30-day flight that's $150.00");
   });
 });

@@ -186,6 +186,7 @@ export * from './campaign-linkedin-config.utils';
 export * from './campaign-linkedin-geo.utils';
 export * from './campaign-linkedin-form.utils';
 export * from './campaign-linkedin-budget.utils';
+export * from './campaign-social-budget.utils';
 export * from './campaign-linkedin-text-ads.utils';
 export * from './campaign-linkedin-targeting.utils';
 export * from './campaign-linkedin-targeting-form.utils';

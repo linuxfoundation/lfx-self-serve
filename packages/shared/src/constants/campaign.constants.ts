@@ -291,12 +291,18 @@ export const DEFAULT_REDDIT_BUDGET_USD = 500;
 
 /**
  * The Meta, LinkedIn and Microsoft budgets the Implementation tab starts from, on the Reddit budget's
- * terms: a brief switch on a live mount resets each to this (#4624). Only the LinkedIn budget is then
- * overwritten from the brief, when it carries a lifetime budget.
+ * terms: a brief switch on a live mount resets each to this (#4624). A brief with a total then seeds
+ * Meta and LinkedIn with their share of it (#6993); without one, LinkedIn takes the strategy's lifetime budget when there is one.
  */
 export const DEFAULT_META_BUDGET_USD = 500;
 export const DEFAULT_LINKEDIN_BUDGET_USD = 500;
 export const DEFAULT_MICROSOFT_BUDGET_USD = 500;
+
+/**
+ * The platforms whose budget the brief's total seeds (#6993), in the order they take any leftover cent. Microsoft and X
+ * take no share: Microsoft's daily budget may run with no end date, and X's budget is typed, never generated.
+ */
+export const CAMPAIGN_BRIEF_BUDGET_PLATFORMS = ['google-ads', 'linkedin-ads', 'meta-ads', 'reddit-ads'] as const;
 
 /**
  * The Google daily budget the Implementation tab starts from when the brief carries no total to

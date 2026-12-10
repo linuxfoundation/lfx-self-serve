@@ -191,7 +191,6 @@ describe('ImplementationTabComponent Meta geo targets', () => {
   async function seedFromBrief(geos: string[], shape: 'structured' | 'typed'): Promise<void> {
     const brief: Record<string, any> = {
       eventDetails: { name: 'KubeCon EU 2026', slug: 'kubecon-eu-2026', countryCode: 'US', registrationUrl: 'https://events.example.com/k' },
-      totalBudget: 500,
       keywords: [],
       hsUtm: '',
     };
@@ -263,7 +262,6 @@ describe('ImplementationTabComponent meta ad image', () => {
   const brief = (): CampaignBriefOutput =>
     ({
       eventDetails: { name: 'KubeCon EU 2026', slug: 'kubecon-eu-2026', countryCode: 'US', registrationUrl: 'https://example.com/kubecon' },
-      totalBudget: 500,
       selectedPlatforms: ['meta-ads'],
       metaCopy: {
         variants: [
@@ -528,7 +526,6 @@ describe('ImplementationTabComponent meta instagram and dsa', () => {
   const brief = (): CampaignBriefOutput =>
     ({
       eventDetails: { name: 'KubeCon EU 2026', slug: 'kubecon-eu-2026', countryCode: 'US', registrationUrl: 'https://example.com/kubecon' },
-      totalBudget: 500,
       selectedPlatforms: ['meta-ads'],
       structuredCopy: { google_search: { headlines: ['Attend KubeCon'], descriptions: ['Join us in September'] } },
       metaCopy: {

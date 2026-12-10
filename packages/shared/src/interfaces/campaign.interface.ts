@@ -751,12 +751,24 @@ export interface RedditCreateCapabilityFacts {
   persistenceOff: boolean;
 }
 
-/** What `redditBriefBudgetSeed` reads (#6877). */
+/** A platform whose budget the brief's total seeds (#6993). */
+export type CampaignBriefBudgetPlatform = 'google-ads' | 'linkedin-ads' | 'meta-ads' | 'reddit-ads';
+
+/** Each seeded platform's weight in the split of the brief's total (`campaignBriefBudgetWeights`, #6993). */
+export type CampaignBriefBudgetWeights = Partial<Record<CampaignBriefBudgetPlatform, number>>;
+
+/** The brief's total split across the selected platforms (`campaignBriefBudgetSplit`, #6993). */
+export interface CampaignBriefBudgetSplit {
+  /** Each selected platform's share for the flight, to the cent. The shares add up to the brief's total. */
+  shares: Partial<Record<CampaignBriefBudgetPlatform, number>>;
+  /** Where the figures came from, shown under each budget while it still holds its seed. */
+  note: string;
+}
+
+/** What `redditBriefBudgetSeed` reads (#6877, #6993). */
 export interface RedditBriefBudgetSeedInput {
-  /** The brief's total budget for the flight, or `null` when it names none. */
-  briefTotal: number | null;
-  /** Reddit Ads is the brief's only platform, so the whole total is Reddit's. */
-  redditOnly: boolean;
+  /** Reddit's share of the brief's total (`campaignBriefBudgetSplit`), or `null` when the brief names no total. */
+  share: number | null;
   /** The flight the seed opens with, `YYYY-MM-DD`. */
   startDate: string;
   endDate: string;

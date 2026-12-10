@@ -127,6 +127,9 @@ describe('ImplementationTabComponent reddit budget gate', () => {
     form.controls['endDate'].setValue('2099-08-31');
     fixture.detectChanges();
     expect(warning()?.textContent).toContain("over this 30-day flight that's $150.00");
+    // The per-day line under it, and Create's reason naming the amount (#6993).
+    expect(fixture.nativeElement.querySelector('[data-testid="implementation-reddit-budget-per-day"]')?.textContent).toBe('About $1.67 a day over 30 days.');
+    expect((fixture.componentInstance as unknown as { createBlockedReason(): string | null }).createBlockedReason()).toContain('$150.00');
   });
 
   it('renders the reddit config section when reddit is selected', () => {

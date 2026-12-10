@@ -529,13 +529,17 @@
                   About {{ flight.total | number: '1.0-2' }} over {{ flight.days }} {{ flight.days === 1 ? 'day' : 'days' }}, start and end days included.
                 }
                 @if (googleBriefTotalBudget(); as planned) {
-                  The brief plans {{ planned | number: '1.0-2' }} in total.
+                  The brief plans {{ planned | number: '1.0-2' }} for Google.
                 }
               </span>
+              <!-- Where the seeded figure came from (#6993), while the budget still holds it. -->
+              @if (googleBudgetSeedNote(); as seedNote) {
+                <span class="text-xs text-gray-500" data-testid="implementation-budget-seed-note">{{ seedNote }}</span>
+              }
               @if (googleBudgetOverPlan()) {
                 <span class="text-xs text-amber-700" data-testid="implementation-budget-over-plan"
-                  >This flight spends more than the brief plans. Lower the daily budget, which can't go below 1, or shorten the flight to stay within the
-                  plan.</span
+                  >This flight spends more than the brief plans for Google. Lower the daily budget, which can't go below 1, or shorten the flight to stay within
+                  the plan.</span
                 >
               }
               @if (googleBudgetInvalid()) {
@@ -4360,6 +4364,10 @@
                 min="1"
                 class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 data-testid="implementation-linkedin-budget" />
+              <!-- Where the seeded figure came from (#6993), while the budget still holds it. -->
+              @if (linkedInBudgetSeedNote(); as seedNote) {
+                <p class="text-xs text-gray-500" data-testid="implementation-linkedin-budget-seed-note">{{ seedNote }}</p>
+              }
               <!-- The budget per day over the flight, and LinkedIn's minimum for it (#6880), which holds Create. -->
               @if (linkedInBudgetPlan().perDayLine; as perDayLine) {
                 <p class="text-xs text-gray-500" data-testid="implementation-linkedin-budget-per-day">{{ perDayLine }}</p>
@@ -4835,6 +4843,10 @@
                   {{ metaLifetimeBudget() ? 'The total for the whole flight.' : 'A daily amount.' }}
                 }
               </span>
+              <!-- Where the seeded figure came from (#6993), while the budget still holds it. -->
+              @if (metaBudgetSeedNote(); as seedNote) {
+                <span class="text-xs text-gray-500" data-testid="implementation-meta-budget-seed-note">{{ seedNote }}</span>
+              }
             </div>
             <div class="flex items-end gap-2 pb-1">
               <label class="flex items-center gap-2 text-sm text-gray-700">
@@ -6010,6 +6022,13 @@
                 class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 data-testid="implementation-reddit-budget" />
               <p class="text-xs text-gray-500" data-testid="implementation-reddit-budget-hint">{{ redditBudgetCopy().hint }}</p>
+              <!-- The budget over the flight (#6993), and where a seeded figure came from while the budget still holds it. -->
+              @if (redditBudgetPerDayLine(); as perDayLine) {
+                <p class="text-xs text-gray-500" data-testid="implementation-reddit-budget-per-day">{{ perDayLine }}</p>
+              }
+              @if (redditBudgetSeedNote(); as seedNote) {
+                <p class="text-xs text-gray-500" data-testid="implementation-reddit-budget-seed-note">{{ seedNote }}</p>
+              }
               <!-- Reddit's $5 daily minimum for the flight (cs#703): it holds Create (#6877), since campaign-service refuses it after the job is queued. -->
               @if (redditBudgetFloorWarning(); as floorWarning) {
                 <p class="text-xs text-red-600" role="status" data-testid="implementation-reddit-budget-floor-warning">{{ floorWarning }}</p>
