@@ -11,7 +11,7 @@ export function googleSearchEventCopyJobsPrompt(): string {
   const jobs = GOOGLE_SEARCH_HEADLINE_JOBS.map((entry) => `  - ${entry.count} ${entry.job}`).join('\n');
   const reasons = GOOGLE_SEARCH_DESCRIPTION_REASONS.map((reason, index) => `  ${index + 1}. ${reason}`).join('\n');
   return [
-    '- Headlines, one per job. Google shows any two side by side, so no two headlines do the same job:',
+    '- Headlines, one per job; a job marked 1-2 may take a second headline only when it states a different fact. Google shows any two side by side, so no two headlines say the same thing:',
     jobs,
     '  Two or three headlines use the words people would search for to find this event (its topic or technology).',
     '  Apart from the event name, no two headlines share two or more meaningful words.',

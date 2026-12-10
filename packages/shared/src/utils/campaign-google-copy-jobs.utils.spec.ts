@@ -35,6 +35,7 @@ describe('google event copy jobs (#7002)', () => {
     GOOGLE_SEARCH_HEADLINE_JOBS.forEach(({ job, count }) => expect(prompt).toContain(`${count} ${job}`));
     expect(prompt).toContain('it and the register headline are the only two that name the event');
     expect(prompt).toContain('Apart from the event name, no two headlines share');
+    expect(prompt).toContain('a job marked 1-2 may take a second headline only when it states a different fact');
   });
 
   it('gives Demand Gen one job per headline from the shared list, with the event named once', () => {
