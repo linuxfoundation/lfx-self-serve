@@ -14,7 +14,7 @@ This article applies to users with **maintainer**, **board-member**, or **execut
 
 1. Sign in to [app.lfx.dev](https://app.lfx.dev).
 2. Select **Meetings** from the left navigation, in your **Project** or **Foundation** lens. Your personal **Meetings** view also shows meetings across your projects, and the edit and delete buttons still appear there for meetings you organize.
-3. On the **Upcoming** tab, find the meeting. Each meeting you organize shows **Edit**, **Delete**, and **Duplicate meeting** icon buttons on its card, next to **Copy meeting link**, and also shows **Message guests** (an envelope icon, see [Manage Participants](../manage-participants/#message-your-guests)). You can also open a meeting's page and manage it from there. The **Past** tab shows **Duplicate meeting** too, but not **Edit** or **Delete** — a meeting that already ran can't be changed, only copied into a new one.
+3. On the **Upcoming** tab, find the meeting. Each meeting you organize shows **Edit**, **Delete**, and **Duplicate meeting** icon buttons on its card, next to **Copy meeting link**, and also shows **Message guests** (an envelope icon, see [Manage Participants](../manage-participants/#message-your-guests)). You can also open a meeting's page and manage it from there. The **Past** tab shows **Delete** and **Duplicate meeting** too, but not **Edit** — a meeting that already ran can't be changed, only removed or copied into a new one.
 
 ## Edit a meeting
 
@@ -64,7 +64,7 @@ Before an occurrence is cancelled, you see its **Occurrence Details** (title, da
 
 Select **Duplicate meeting** on a meeting's card (Upcoming or Past) or on a past meeting's details page. This opens the meeting composer prefilled with the original's title, type, description, agenda, duration, timezone, platform features, visibility and join restriction, recurrence, and invited guests and groups.
 
-Nothing is created yet. Review the prefilled sections, set a new date and time, and select **Save** to create the new meeting. Recordings, summaries, and attendance from the original meeting are never copied — only its settings and guest list.
+Nothing is created yet. Review the prefilled sections, set a new date and time, and select **Duplicate meeting** to create the new meeting. Recordings, summaries, and attendance from the original meeting are never copied — only its settings and guest list.
 
 If the original meeting's guest list can't be loaded, the composer still opens so you can duplicate it, with an inline notice and an empty guest list — add guests before saving.
 
