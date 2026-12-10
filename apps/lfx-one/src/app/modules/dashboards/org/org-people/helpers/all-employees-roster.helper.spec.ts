@@ -105,6 +105,30 @@ describe('reconcileAllEmployeeRows', () => {
     expect(reconcileAllEmployeeRows(live, former, [], { showCurrent: true, showFormer: false, showUnclassified: false })).toEqual([]);
   });
 
+  // Copilot review on #7071: an access-only former has no role to merge into. When an unclassified off-roster row
+  // describes the same person, the server's tag must survive that fold, or All shows them unclassified and Former
+  // omits them.
+  it('keeps a server-tagged access-only former former when they fold into an unclassified off-roster row', () => {
+    const live = [row('live-ada', { sources: ['access'], lfUsername: 'ada', isFormer: true, accessBadge: 'viewer' })];
+    const former = [row('cdp:p-7', { lfUsername: 'ada', isUnclassified: true, commitsCount: 3 })];
+
+    const rows = reconcileAllEmployeeRows(live, former, [], ALL_VIEW);
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      personKey: 'cdp:p-7',
+      isFormer: true,
+      isUnclassified: false,
+      commitsCount: 3,
+      accessBadge: 'viewer',
+      sources: ['snowflake', 'access'],
+    });
+    expect(reconcileAllEmployeeRows(live, former, [], { showCurrent: true, showFormer: false, showUnclassified: false })).toEqual([]);
+    expect(reconcileAllEmployeeRows(live, former, [], { showCurrent: false, showFormer: true, showUnclassified: false }).map((r) => r.personKey)).toEqual([
+      'cdp:p-7',
+    ]);
+  });
+
   // Key contacts are unchanged by #7061: a role on a currently active membership is the one live source that still
   // asserts employment, so a former employee who holds one is current again.
   it('still makes a former employee current again when their live row carries a key-contact role', () => {

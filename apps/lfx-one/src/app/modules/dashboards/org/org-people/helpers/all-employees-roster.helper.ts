@@ -61,6 +61,7 @@ export function reconcileAllEmployeeRows(
   const storedKeys = new Set<string>();
   const liveRoles = new Map<string, OrgAllEmployeeRow>();
   const liveAccess = new Map<string, OrgAllEmployeeRow['accessBadge']>();
+  const taggedAccessRows = new Map<string, OrgAllEmployeeRow>();
   const folded = new Set<OrgAllEmployeeRow>();
   const shownFormerRows: OrgAllEmployeeRow[] = [];
   for (const row of liveRows) {
@@ -85,6 +86,9 @@ export function reconcileAllEmployeeRows(
       liveRoles.set(liveUsername, row);
     } else {
       liveAccess.set(liveUsername, row.accessBadge);
+      // An access-only former employee has no role to merge into; a matching unclassified off-roster row still
+      // needs the server's tag, so keep the row for the former loop (lfx-self-serve#7061).
+      if (row.isFormer) taggedAccessRows.set(liveUsername, row);
     }
     folded.add(row);
   }
@@ -95,7 +99,22 @@ export function reconcileAllEmployeeRows(
     const role = formerUsername ? liveRoles.get(formerUsername) : undefined;
     const accessBadge = (formerUsername ? liveAccess.get(formerUsername) : undefined) ?? row.accessBadge;
     if (!role) {
-      if (view.showUnclassified || !row.isUnclassified) shownFormerRows.push({ ...row, accessBadge });
+      const taggedAccess = row.isUnclassified && formerUsername ? taggedAccessRows.get(formerUsername) : undefined;
+      if (!taggedAccess) {
+        if (view.showUnclassified || !row.isUnclassified) shownFormerRows.push({ ...row, accessBadge });
+        continue;
+      }
+      // The server tagged this access-only live row former, while the off-roster row for the same person has no
+      // employment record (unclassified). Keep the tag: the warehouse activity and badge stay, the unclassified
+      // flag clears, and the person lists under Former and All instead of dropping out of both.
+      shownFormerRows.push({
+        ...row,
+        ...liveDisplayFields(row, taggedAccess),
+        isFormer: true,
+        isUnclassified: false,
+        sources: [...new Set([...row.sources, ...taggedAccess.sources])],
+        accessBadge: taggedAccess.accessBadge ?? accessBadge,
+      });
       continue;
     }
     const merged: OrgAllEmployeeRow = {
