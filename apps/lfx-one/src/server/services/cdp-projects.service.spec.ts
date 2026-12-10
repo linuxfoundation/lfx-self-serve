@@ -142,7 +142,7 @@ describe('CdpProjectsService', () => {
     expect(sql).not.toMatch(/\b(ACCOUNT_ID|MEMBER_ID|PARTICIPANT_(ID|NAME|AVATAR_URL)|MAINTAINER_(NAME|AVATAR_URL))\b/);
     expect(binds).toEqual([CDP_ID]);
     expect(options).toEqual({ expectMissingObject: 'CDP_PROJECTS', expectInvalidIdentifier: 'IS_LF_PROJECT' });
-    expect(withCache.mock.calls[0][0]).toBe(`cdp-company:v1:${CDP_ID}:projects:v1`);
+    expect(withCache.mock.calls[0][0]).toBe(`cdp-company:v1:${CDP_ID}:projects:v2`);
   });
 
   it('maps a row exactly as the account page does, with counts as anonymous people and no maintainers', async () => {

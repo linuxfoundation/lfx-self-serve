@@ -22,7 +22,7 @@ const OPERATION = 'get_cdp_projects';
  * projects outside the LF, ranked together as the account page ranks them; the read takes the top 50 by that rank.
  *
  * Runs behind the CDP key resolver: the caller is LF staff and the id a listed CDP company, so the cache entry
- * (`cdp-company:v1:<cdp id>:projects:v1`, the unfiltered rows) is read and filled only after that check. Per request a
+ * (`cdp-company:v1:<cdp id>:projects:v2`, the unfiltered rows) is read and filled only after that check. Per request a
  * row is kept only when the caller passes `project#viewer` on its project (one strict batch), except a project outside
  * the LF that no v2 project has the slug of; a failed check answers
  * 503 `SECTION_COULD_NOT_VERIFY`. A table not built yet, or a failed read, answers 503 `SECTION_COULD_NOT_LOAD` and is
@@ -91,7 +91,7 @@ export class CdpProjectsService {
       LIMIT ${DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT}
     `;
     const entry = await valkeyService.withCache<{ rows: CdpProjectsRow[] | null }>(
-      buildCdpCompanyCacheKey(cdpId, 'projects:v1'),
+      buildCdpCompanyCacheKey(cdpId, 'projects:v2'),
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       async () => {
         try {
