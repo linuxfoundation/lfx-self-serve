@@ -4,7 +4,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { SocialAdCopyField } from '../interfaces/campaign.interface';
-import { checkSocialAdVariants, checkTwitterTweetVariants, twitterBriefTweetSeed, twitterTypedTweet } from './campaign-social-copy-check.utils';
+import {
+  checkSocialAdVariants,
+  checkTwitterTweetVariants,
+  refineKeywordsRequired,
+  twitterBriefTweetSeed,
+  twitterTypedTweet,
+} from './campaign-social-copy-check.utils';
 
 const META: SocialAdCopyField[] = [
   { key: 'headline', maxWidth: 40, required: true },
@@ -228,5 +234,17 @@ describe('twitterTypedTweet (#7017)', () => {
     ['a tweet when the replaced brief had no X copy', 'Typed tweet', null, 'Typed tweet'],
   ])('%s', (_case, tweet, structuredCopy, carried) => {
     expect(twitterTypedTweet(tweet, structuredCopy as Record<string, unknown> | null)).toBe(carried);
+  });
+});
+
+describe('refineKeywordsRequired (#7017)', () => {
+  it.each<[string, unknown, boolean]>([
+    ['an X-only selection refines without keywords', ['twitter-ads'], false],
+    ['Google needs its keywords', ['google-ads', 'twitter-ads'], true],
+    ['Microsoft needs its keywords', ['microsoft-ads'], true],
+    ['a social-only selection refines without keywords', ['linkedin-ads', 'meta-ads'], false],
+    ['no platforms named keeps the old rule', undefined, true],
+  ])('%s', (_label, platforms, expected) => {
+    expect(refineKeywordsRequired(platforms)).toBe(expected);
   });
 });
