@@ -131,7 +131,7 @@
       (click)="onNodeSelected(node)"
       [attr.data-testid]="'create-target-search-result-' + node.uid">
       <i class="w-[16px] shrink-0 text-[13px] text-ui-neutral-400" [class]="nodeIcon(node)" aria-hidden="true"></i>
-      <span class="min-w-0 flex-1 truncate text-[14px] leading-[20px] text-ui-neutral-900">
+      <span class="min-w-0 flex-1 break-words text-[14px] leading-[20px] text-ui-neutral-900">
         {{ node.name }}
         @if (sub) {
           <span class="text-[12px] text-ui-neutral-500">{{ sub }}</span>

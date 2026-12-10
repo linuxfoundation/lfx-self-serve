@@ -200,7 +200,7 @@ const createNavbarFixture = async (
         useValue: { sidebarItemsPending: signal(itemsPending), menuLookupFailed: signal(lookupFailed), menuRetryPending: signal(retrying), retryMenuLookups },
       },
       { provide: WriterGrantsService, useValue: { lookupFailed: signal(writerSummaryFailed), retrySummary: vi.fn(() => of(undefined)) } },
-      { provide: CreatePermissionService, useValue: { canShowCreateButton: signal(false), creatableTypes: signal([]) } },
+      { provide: CreatePermissionService, useValue: { canShowCreateButton: signal(false) } },
       { provide: CreateArtifactDialogService, useValue: { open: openCreateArtifactDialog } },
     ],
   });

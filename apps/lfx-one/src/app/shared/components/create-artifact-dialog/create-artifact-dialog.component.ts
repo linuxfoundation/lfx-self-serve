@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
-import { ChangeDetectionStrategy, Component, computed, inject, signal, Signal, WritableSignal } from '@angular/core';
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, ElementRef, inject, Injector, signal, Signal, WritableSignal } from '@angular/core';
 import { Router } from '@angular/router';
 import { CreateTargetPickerComponent } from '@components/create-target-picker/create-target-picker.component';
 import { CREATABLE_ARTIFACTS, GROUPS_REDESIGN_FLAG } from '@lfx-one/shared/constants';
@@ -39,6 +39,8 @@ export class CreateArtifactDialogComponent {
   private readonly composer = inject(MeetingComposerService);
   private readonly groupComposer = inject(GroupComposerService);
   private readonly groupsRedesign = inject(FeatureFlagService).getBooleanFlag(GROUPS_REDESIGN_FLAG, false);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
 
   protected readonly artifacts = CREATABLE_ARTIFACTS;
   protected readonly featuredArtifacts = CREATABLE_ARTIFACTS.filter((artifact) => artifact.featuredIcon);
@@ -51,6 +53,14 @@ export class CreateArtifactDialogComponent {
 
   public readonly selectedTarget: WritableSignal<CreatePickerNode | null> = signal<CreatePickerNode | null>(null);
   protected readonly canContinue: Signal<boolean> = computed(() => this.artifact() !== null && this.selectedTarget() !== null);
+
+  /** A step-1 choice: picks the type, then moves focus to the type field, as the card that had it is gone with step 1. */
+  public chooseType(type: string): void {
+    this.selectType(type);
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('[data-testid="create-artifact-type-field"] [role="combobox"]')?.focus(), {
+      injector: this.injector,
+    });
+  }
 
   /** Picks the type, from a step-1 choice or the step-2 type field. A pick made for another type is dropped: its row may not offer the new one. */
   public selectType(type: string | null): void {
