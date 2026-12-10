@@ -38,7 +38,7 @@
         @if (tab.highlightCount) {
           <!-- Accent pill for a count that asks for attention; 18px tall, 11px text, exact px at the 14px root. -->
           <span
-            class="inline-grid h-[18px] min-w-[20px] place-items-center rounded-ui-full bg-ui-accent-500 px-[6px] text-[11px] font-medium tabular-nums text-ui-white forced-colors:border forced-colors:border-[color:CanvasText]"
+            class="inline-grid h-[18px] min-w-[20px] place-items-center rounded-ui-full bg-ui-accent-500 px-[6px] text-[11px] font-medium tabular-nums text-ui-black forced-colors:border forced-colors:border-[color:CanvasText]"
             [attr.data-highlighted]="''"
             [attr.data-testid]="'ui-tab-count-' + tab.value"
             >{{ tab.count }}</span
@@ -94,7 +94,7 @@
       @if (tab.highlightCount) {
         <!-- The tab row's accent pill, so the cue survives the collapse. -->
         <span
-          class="inline-grid h-[18px] min-w-[20px] shrink-0 place-items-center rounded-ui-full bg-ui-accent-500 px-[6px] text-[11px] font-medium tabular-nums text-ui-white forced-colors:border forced-colors:border-[color:CanvasText]"
+          class="inline-grid h-[18px] min-w-[20px] shrink-0 place-items-center rounded-ui-full bg-ui-accent-500 px-[6px] text-[11px] font-medium tabular-nums text-ui-black forced-colors:border forced-colors:border-[color:CanvasText]"
           [attr.data-highlighted]="''"
           [attr.aria-hidden]="tab.countLabel ? 'true' : null"
           >{{ tab.count }}</span

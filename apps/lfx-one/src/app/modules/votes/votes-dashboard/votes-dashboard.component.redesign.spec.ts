@@ -168,6 +168,27 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(read<{ value: string }[]>('redesignTabs').some((tab) => tab.value === 'disabled')).toBe(false);
     });
 
+    it('starts Open on its first page when Drafts access disappears on the same project', async () => {
+      const list = vi.fn(() => of({ data: [vote('managed', 1)], page_token: 'drafts-cursor' }));
+      voteService['getVotesByProjectPaginated'] = list;
+      await management();
+      canWrite.set(true);
+      call('onRedesignTabChange', 'disabled');
+      await settle();
+      call('onPageChange', { first: 10, rows: 10 });
+      await settle();
+      expect(read<number>('currentFirst')).toBe(10);
+
+      canWrite.set(false);
+      await settle();
+
+      expect(read<string>('redesignTab')).toBe('active');
+      expect(read<number>('currentFirst')).toBe(0);
+      const [, , cursor, , filters] = list.mock.calls.at(-1) as unknown[];
+      expect(cursor).toBeUndefined();
+      expect(filters).toContain(`status:${PollStatus.ACTIVE}`);
+    });
+
     it('never asks for the summary the redesigned shell does not show', async () => {
       await management();
 
@@ -297,6 +318,15 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(element('votes-me-stats')).not.toBeNull();
       expect(element('votes-status-tabs')).not.toBeNull();
       expect(element('votes-redesign')).toBeNull();
+    });
+
+    it('mounts a single cast drawer in the Me lens with the flag on or off', async () => {
+      await setup({ redesign: false });
+      expect(fixture.nativeElement.querySelectorAll('[data-testid="votes-dashboard-cast-drawer"]').length).toBe(1);
+
+      fixture.componentRef.setInput('redesign', true);
+      await settle();
+      expect(fixture.nativeElement.querySelectorAll('[data-testid="votes-dashboard-cast-drawer"]').length).toBe(1);
     });
 
     it('offers Create vote to a manager and hides it from other viewers', async () => {

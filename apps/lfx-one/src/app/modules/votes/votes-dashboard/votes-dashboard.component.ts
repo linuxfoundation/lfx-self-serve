@@ -748,6 +748,7 @@ export class VotesDashboardComponent {
     // in-flight first fetch and re-issued it; observed in the network log as duplicate aborted
     // GET /api/votes requests on arrival, GH-2826).
     let previousScope: string | undefined;
+    let previousStatus: PollStatus | null | undefined;
 
     return toSignal(
       combineLatest([scope$, this.fetch$]).pipe(
@@ -765,6 +766,16 @@ export class VotesDashboardComponent {
             this.pageTokens = [];
             this.currentFirst.set(0);
           }
+        }),
+        // A status change with no click behind it (e.g. Drafts falling back to Open when management
+        // access disappears) must not reuse the previous status's cursor or page offset. Kept apart
+        // from the scope reset above so it never clears the closing-only shortcut that sets the status.
+        tap(([{ filters: filterState }]) => {
+          if (previousStatus !== undefined && filterState.status !== previousStatus) {
+            this.pageTokens = [];
+            this.currentFirst.set(0);
+          }
+          previousStatus = filterState.status;
         }),
         switchMap(([{ project, filters: filterState, lens }]) => {
           const silent = this.backgroundRefresh;

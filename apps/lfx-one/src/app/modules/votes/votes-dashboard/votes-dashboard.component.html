@@ -254,18 +254,6 @@
       }
     }
   </div>
-
-  <!-- Vote Cast Drawer (#4330) — Me lens only: opens in place for an active vote, empty for a first ballot or prefilled to review and, when allowed, update the voter's own ballot (#4723). -->
-  @if (isMeLens()) {
-    <lfx-vote-cast-drawer
-      [(visible)]="castDrawerVisible"
-      [voteId]="castDrawerVoteId()"
-      [listVote]="castDrawerVote()"
-      [changeMode]="castDrawerReviewMode()"
-      (voteSubmitted)="onCastVoteSubmitted($event)"
-      (ballotUnavailable)="onCastBallotUnavailable()"
-      data-testid="votes-dashboard-cast-drawer"></lfx-vote-cast-drawer>
-  }
 }
 
 <!-- Vote Cast Drawer (#4330) — Me lens only: opens in place for an active vote, empty for a first ballot or prefilled to review and, when allowed, update the voter's own ballot (#4723). -->
