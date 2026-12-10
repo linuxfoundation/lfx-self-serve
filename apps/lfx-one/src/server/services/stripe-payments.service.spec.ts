@@ -10,10 +10,11 @@ vi.mock('stripe', () => ({ default: class {} }));
 vi.mock('../utils/auth-helper', () => ({ getEffectiveUsername: () => 'jdoe' }));
 
 import { STRIPE_TEST_SECRET_KEY_PREFIX } from '@lfx-one/shared/constants';
+import type { PaidRegistrationRegistrar, StripeClientLike } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
 import { logger } from './logger.service';
-import { PaidRegistrationRegistrar, StripeClientLike, StripePaymentsService, UnsupportedPaidRegistrar } from './stripe-payments.service';
+import { StripePaymentsService, UnsupportedPaidRegistrar } from './stripe-payments.service';
 
 interface CheckoutParams {
   line_items: { price_data: Record<string, unknown> }[];

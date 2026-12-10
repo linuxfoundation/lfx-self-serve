@@ -36,3 +36,39 @@ export const STRIPE_WEBHOOK_MAX_BODY_BYTES = 262144;
 
 /** Reconciliation month, `YYYY-MM`. */
 export const EVENT_PAYMENTS_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** The service name stamped on payment errors and logs. */
+export const STRIPE_PAYMENTS_SERVICE = 'stripe_payments';
+
+/** Largest number of PaymentIntents one reconciliation reads; above it the export is refused rather than returned incomplete. */
+export const EVENT_PAYMENTS_RECONCILIATION_MAX_RECORDS = 5000;
+
+export const EVENT_PAYMENTS_EVENT_CODE_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+export const EVENT_PAYMENTS_DRAFT_ID_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
+export const EVENT_PAYMENTS_REGISTRATION_TYPE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+
+export const MS_PER_DAY = 86_400_000;
+
+/**
+ * ISO 4217 currencies Stripe counts in whole units: `unit_amount` is the price itself, not price x 100. Stripe's special cases (UGX, ISK and others)
+ * are zero-decimal in practice but still take the amount x 100 in the API, so they are deliberately not listed.
+ */
+export const STRIPE_ZERO_DECIMAL_CURRENCIES: readonly string[] = [
+  'BIF',
+  'CLP',
+  'DJF',
+  'GNF',
+  'JPY',
+  'KMF',
+  'KRW',
+  'MGA',
+  'PYG',
+  'RWF',
+  'VND',
+  'VUV',
+  'XAF',
+  'XOF',
+  'XPF',
+];
+/** Three-decimal currencies are not supported: refusing them is safer than charging a tenth of the price. */
+export const STRIPE_THREE_DECIMAL_CURRENCIES: readonly string[] = ['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'];

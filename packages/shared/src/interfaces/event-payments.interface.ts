@@ -75,3 +75,89 @@ export interface EventPaymentsReconciliationResponse {
   month: string;
   rows: EventPaymentsReconciliationRow[];
 }
+
+/**
+ * The one thing the webhook needs to record a paid registration. `register` MUST be idempotent on `idempotencyKey` (derived from the PaymentIntent): a redelivery
+ * or a failed state write runs it again, and two concurrent deliveries can both reach it.
+ *
+ * A payment reference is what the event service cannot accept yet (F17).
+ */
+export interface PaidRegistrationRegistrar {
+  register(
+    metadata: EventPaymentMetadata,
+    payment: { sessionId: string; paymentIntentId: string; idempotencyKey: string }
+  ): Promise<{ ok: true } | { ok: false; reason: string }>;
+}
+
+/** The slice of the Stripe SDK this service uses, so specs stand in without the network. */
+export interface StripeClientLike {
+  checkout: {
+    sessions: { create(params: Record<string, unknown>, options?: Record<string, unknown>): Promise<{ id: string; url: string | null }> };
+  };
+  paymentIntents: {
+    retrieve(id: string): Promise<{ id: string; metadata: Record<string, string> | null }>;
+    update(id: string, params: { metadata: Record<string, string> }): Promise<unknown>;
+    search(
+      params: Record<string, unknown>
+    ): AsyncIterable<StripePaymentIntentLike> & { autoPagingToArray(options: { limit: number }): Promise<StripePaymentIntentLike[]> };
+  };
+  refunds: {
+    create(params: Record<string, unknown>, options?: Record<string, unknown>): Promise<{ id: string; status: string | null }>;
+    list(params: Record<string, unknown>): { autoPagingToArray(options: { limit: number }): Promise<StripeRefundLike[]> };
+  };
+  disputes: {
+    list(params: Record<string, unknown>): { autoPagingToArray(options: { limit: number }): Promise<StripeDisputeLike[]> };
+  };
+  webhooks: { constructEvent(payload: Buffer, header: string, secret: string): StripeEventLike };
+}
+
+export interface StripeEventLike {
+  id: string;
+  type: string;
+  livemode?: boolean;
+  data: { object: Record<string, unknown> };
+}
+
+export interface StripePaymentIntentLike {
+  id: string;
+  metadata: Record<string, string> | null;
+  currency: string;
+  latest_charge?: StripeChargeLike | string | null;
+}
+
+export interface StripeChargeLike {
+  id: string;
+  created: number;
+  currency: string;
+  amount_captured: number;
+  amount_refunded?: number;
+  disputed?: boolean;
+  balance_transaction?: StripeBalanceTransactionLike | string | null;
+}
+
+/** A balance transaction: `amount` and `fee` are in `currency`, the account's settlement currency, which can differ from the charge's. */
+export interface StripeBalanceTransactionLike {
+  amount: number;
+  fee: number;
+  currency: string;
+  created: number;
+}
+
+export interface StripeRefundLike {
+  id: string;
+  created: number;
+  amount: number;
+  currency: string;
+  status: string | null;
+  balance_transaction?: StripeBalanceTransactionLike | string | null;
+}
+
+export interface StripeDisputeLike {
+  id: string;
+  created: number;
+  amount: number;
+  currency: string;
+  status: string;
+  charge: string | { id: string };
+  balance_transactions?: StripeBalanceTransactionLike[];
+}

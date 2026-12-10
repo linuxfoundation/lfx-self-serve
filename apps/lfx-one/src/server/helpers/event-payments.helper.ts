@@ -1,7 +1,14 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { EVENT_PAYMENT_METADATA_KEYS, EVENT_REFUND_PERCENTAGE_DEFAULT, EVENT_REFUND_WINDOW_DAYS_DEFAULT } from '@lfx-one/shared/constants';
+import {
+  EVENT_PAYMENT_METADATA_KEYS,
+  EVENT_REFUND_PERCENTAGE_DEFAULT,
+  EVENT_REFUND_WINDOW_DAYS_DEFAULT,
+  MS_PER_DAY,
+  STRIPE_THREE_DECIMAL_CURRENCIES,
+  STRIPE_ZERO_DECIMAL_CURRENCIES,
+} from '@lfx-one/shared/constants';
 import {
   EventPaymentMetadata,
   EventPaymentsLedgerEntry,
@@ -10,23 +17,13 @@ import {
   EventRefundRule,
 } from '@lfx-one/shared/interfaces';
 
-const MS_PER_DAY = 86_400_000;
-
-/**
- * ISO 4217 currencies Stripe counts in whole units: `unit_amount` is the price itself, not price x 100. Stripe's special cases (UGX, ISK and others)
- * are zero-decimal in practice but still take the amount x 100 in the API, so they are deliberately not listed.
- */
-const ZERO_DECIMAL_CURRENCIES = new Set(['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF']);
-/** Three-decimal currencies are not supported: refusing them is safer than charging a tenth of the price. */
-const THREE_DECIMAL_CURRENCIES = new Set(['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND']);
-
 /** A major-unit price in the smallest unit of its currency; null when the currency is not supported, so nothing is charged. */
 export function toMinorUnits(price: number, currency: string): number | null {
   const code = currency.toUpperCase();
-  if (!/^[A-Z]{3}$/.test(code) || THREE_DECIMAL_CURRENCIES.has(code) || !Number.isFinite(price) || price <= 0) {
+  if (!/^[A-Z]{3}$/.test(code) || STRIPE_THREE_DECIMAL_CURRENCIES.includes(code) || !Number.isFinite(price) || price <= 0) {
     return null;
   }
-  return ZERO_DECIMAL_CURRENCIES.has(code) ? Math.round(price) : Math.round(price * 100);
+  return STRIPE_ZERO_DECIMAL_CURRENCIES.includes(code) ? Math.round(price) : Math.round(price * 100);
 }
 
 /** The refund rule an event runs under: its own override where valid, the default otherwise. A malformed override never loosens the rule. */

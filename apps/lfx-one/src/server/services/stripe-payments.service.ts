@@ -5,10 +5,15 @@ import { createHash } from 'node:crypto';
 
 import {
   EVENT_PAYMENT_METADATA_KEYS,
+  EVENT_PAYMENTS_DRAFT_ID_PATTERN,
+  EVENT_PAYMENTS_EVENT_CODE_PATTERN,
   EVENT_PAYMENTS_MONTH_PATTERN,
+  EVENT_PAYMENTS_RECONCILIATION_MAX_RECORDS,
+  EVENT_PAYMENTS_REGISTRATION_TYPE_ID_PATTERN,
   EVENT_PAYMENTS_STRIPE_FLAG,
   SHARE_KIT_SLUG_PATTERN,
   STRIPE_METADATA_VALUE_MAX_LENGTH,
+  STRIPE_PAYMENTS_SERVICE,
   STRIPE_TEST_SECRET_KEY_PREFIX,
 } from '@lfx-one/shared/constants';
 import {
@@ -20,7 +25,10 @@ import {
   EventPaymentsReconciliationResponse,
   EventRefundDecision,
   EventRefundRule,
+  PaidRegistrationRegistrar,
   RegistrationSetupReader,
+  StripeClientLike,
+  StripeEventLike,
 } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 import Stripe from 'stripe';
@@ -33,18 +41,6 @@ import { logger } from './logger.service';
 import { RegistrationSetupService } from './registration-setup.service';
 
 /**
- * The one thing the webhook needs to record a paid registration. `register` MUST be idempotent on `idempotencyKey` (derived from the PaymentIntent): a redelivery
- * or a failed state write runs it again, and two concurrent deliveries can both reach it.
- *
- *  A payment reference is what the event service cannot accept yet (F17). */
-export interface PaidRegistrationRegistrar {
-  register(
-    metadata: EventPaymentMetadata,
-    payment: { sessionId: string; paymentIntentId: string; idempotencyKey: string }
-  ): Promise<{ ok: true } | { ok: false; reason: string }>;
-}
-
-/**
  * Until the event service accepts a paid ticket with a payment reference (an upstream ask to the event service owners), nothing can be recorded there. Never calls it, so
  * every paid registration is parked as `paid_pending_record`.
  */
@@ -53,86 +49,6 @@ export class UnsupportedPaidRegistrar implements PaidRegistrationRegistrar {
     return { ok: false, reason: 'event_service_does_not_accept_paid_tickets' };
   }
 }
-
-/** The slice of the Stripe SDK this service uses, so specs stand in without the network. */
-export interface StripeClientLike {
-  checkout: {
-    sessions: { create(params: Record<string, unknown>, options?: Record<string, unknown>): Promise<{ id: string; url: string | null }> };
-  };
-  paymentIntents: {
-    retrieve(id: string): Promise<{ id: string; metadata: Record<string, string> | null }>;
-    update(id: string, params: { metadata: Record<string, string> }): Promise<unknown>;
-    search(
-      params: Record<string, unknown>
-    ): AsyncIterable<StripePaymentIntentLike> & { autoPagingToArray(options: { limit: number }): Promise<StripePaymentIntentLike[]> };
-  };
-  refunds: {
-    create(params: Record<string, unknown>, options?: Record<string, unknown>): Promise<{ id: string; status: string | null }>;
-    list(params: Record<string, unknown>): { autoPagingToArray(options: { limit: number }): Promise<StripeRefundLike[]> };
-  };
-  disputes: {
-    list(params: Record<string, unknown>): { autoPagingToArray(options: { limit: number }): Promise<StripeDisputeLike[]> };
-  };
-  webhooks: { constructEvent(payload: Buffer, header: string, secret: string): StripeEventLike };
-}
-
-export interface StripeEventLike {
-  id: string;
-  type: string;
-  livemode?: boolean;
-  data: { object: Record<string, unknown> };
-}
-
-export interface StripePaymentIntentLike {
-  id: string;
-  metadata: Record<string, string> | null;
-  currency: string;
-  latest_charge?: StripeChargeLike | string | null;
-}
-
-export interface StripeChargeLike {
-  id: string;
-  created: number;
-  currency: string;
-  amount_captured: number;
-  amount_refunded?: number;
-  disputed?: boolean;
-  balance_transaction?: StripeBalanceTransactionLike | string | null;
-}
-
-/** A balance transaction: `amount` and `fee` are in `currency`, the account's settlement currency, which can differ from the charge's. */
-export interface StripeBalanceTransactionLike {
-  amount: number;
-  fee: number;
-  currency: string;
-  created: number;
-}
-
-export interface StripeRefundLike {
-  id: string;
-  created: number;
-  amount: number;
-  currency: string;
-  status: string | null;
-  balance_transaction?: StripeBalanceTransactionLike | string | null;
-}
-
-export interface StripeDisputeLike {
-  id: string;
-  created: number;
-  amount: number;
-  currency: string;
-  status: string;
-  charge: string | { id: string };
-  balance_transactions?: StripeBalanceTransactionLike[];
-}
-
-const STRIPE_SERVICE = 'stripe_payments';
-/** Largest list read per reconciliation; an event's card payments for one month stay far below this. */
-const RECONCILIATION_MAX_RECORDS = 5000;
-const EVENT_CODE_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
-const DRAFT_ID_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
-const REGISTRATION_TYPE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**
  * Stripe Checkout for paid event tickets, TEST MODE ONLY (#7025). The server alone decides the price; the card is entered on Stripe's hosted page
@@ -157,7 +73,7 @@ export class StripePaymentsService {
     if (!key || !key.startsWith(STRIPE_TEST_SECRET_KEY_PREFIX)) {
       throw new MicroserviceError('Stripe test key not configured', 503, 'PAYMENTS_UNAVAILABLE', {
         operation: 'stripe_key_check',
-        service: STRIPE_SERVICE,
+        service: STRIPE_PAYMENTS_SERVICE,
         clientMessage: 'Payments are not available right now.',
       });
     }
@@ -173,44 +89,50 @@ export class StripePaymentsService {
   /** `POST /api/events/:slug/checkout`: creates a test-mode Checkout Session priced from the server's own read of the event. */
   public async createCheckoutSession(req: Request, slug: string, body: EventCheckoutRequest): Promise<EventCheckoutResponse> {
     if (!(await this.isEnabled(req))) {
-      throw new ResourceNotFoundError('Checkout', undefined, { operation: 'create_event_checkout', service: STRIPE_SERVICE });
+      throw new ResourceNotFoundError('Checkout', undefined, { operation: 'create_event_checkout', service: STRIPE_PAYMENTS_SERVICE });
     }
     this.getTestSecretKey();
 
     const normalizedSlug = slug.toLowerCase();
     if (!SHARE_KIT_SLUG_PATTERN.test(normalizedSlug)) {
-      throw new InvalidRequestError('Invalid event', 'INVALID_EVENT', { operation: 'create_event_checkout', service: STRIPE_SERVICE });
+      throw new InvalidRequestError('Invalid event', 'INVALID_EVENT', { operation: 'create_event_checkout', service: STRIPE_PAYMENTS_SERVICE });
     }
-    if (!REGISTRATION_TYPE_ID_PATTERN.test(body?.registrationTypeId ?? '') || !DRAFT_ID_PATTERN.test(body?.registrationDraftId ?? '')) {
-      throw new InvalidRequestError('Invalid checkout request', 'INVALID_CHECKOUT_REQUEST', { operation: 'create_event_checkout', service: STRIPE_SERVICE });
+    if (
+      !EVENT_PAYMENTS_REGISTRATION_TYPE_ID_PATTERN.test(body?.registrationTypeId ?? '') ||
+      !EVENT_PAYMENTS_DRAFT_ID_PATTERN.test(body?.registrationDraftId ?? '')
+    ) {
+      throw new InvalidRequestError('Invalid checkout request', 'INVALID_CHECKOUT_REQUEST', {
+        operation: 'create_event_checkout',
+        service: STRIPE_PAYMENTS_SERVICE,
+      });
     }
     if (body.onBehalfOf) {
       // Registering someone else is #7006; until it lands the field is refused rather than silently charged to the wrong person.
       throw new InvalidRequestError('Registering on behalf of someone is not supported yet', 'ON_BEHALF_OF_UNSUPPORTED', {
         operation: 'create_event_checkout',
-        service: STRIPE_SERVICE,
+        service: STRIPE_PAYMENTS_SERVICE,
       });
     }
     const lfid = getEffectiveUsername(req);
     if (!lfid) {
-      throw new InvalidRequestError('A signed-in user is required', 'USER_REQUIRED', { operation: 'create_event_checkout', service: STRIPE_SERVICE });
+      throw new InvalidRequestError('A signed-in user is required', 'USER_REQUIRED', { operation: 'create_event_checkout', service: STRIPE_PAYMENTS_SERVICE });
     }
 
     const setup = await (this.deps.setup ?? new RegistrationSetupService()).getSetup(req, normalizedSlug);
     if (setup.status !== 'ready') {
-      throw new ResourceNotFoundError('Event', normalizedSlug, { operation: 'create_event_checkout', service: STRIPE_SERVICE });
+      throw new ResourceNotFoundError('Event', normalizedSlug, { operation: 'create_event_checkout', service: STRIPE_PAYMENTS_SERVICE });
     }
 
     const ticket = setup.setup.tickets.find((candidate) => candidate.registrationTypeId === body.registrationTypeId);
     // A ticket whose price is unknown, free or in an unknown currency is never charged: the price is never defaulted.
     if (!ticket || ticket.price === null || !ticket.currency || ticket.isFree || ticket.handoff || !(ticket.price > 0)) {
-      throw new ResourceNotFoundError('Ticket', undefined, { operation: 'create_event_checkout', service: STRIPE_SERVICE });
+      throw new ResourceNotFoundError('Ticket', undefined, { operation: 'create_event_checkout', service: STRIPE_PAYMENTS_SERVICE });
     }
 
     const currency = ticket.currency.toLowerCase();
     const amountMinor = toMinorUnits(ticket.price, currency);
     if (amountMinor === null) {
-      throw new ResourceNotFoundError('Ticket', undefined, { operation: 'create_event_checkout', service: STRIPE_SERVICE });
+      throw new ResourceNotFoundError('Ticket', undefined, { operation: 'create_event_checkout', service: STRIPE_PAYMENTS_SERVICE });
     }
     // A blank Cvent code would be dropped from the metadata and the paid session ignored later, so it falls back to the slug.
     const eventCode = setup.setup.event.code?.trim() || normalizedSlug;
@@ -260,7 +182,7 @@ export class StripePaymentsService {
     if (!session.url) {
       throw new MicroserviceError('Stripe returned no checkout url', 502, 'PAYMENTS_UNAVAILABLE', {
         operation: 'create_event_checkout',
-        service: STRIPE_SERVICE,
+        service: STRIPE_PAYMENTS_SERVICE,
         clientMessage: 'Payments are not available right now.',
       });
     }
@@ -275,18 +197,21 @@ export class StripePaymentsService {
     if (!secret) {
       throw new MicroserviceError('Stripe webhook secret not configured', 503, 'PAYMENTS_UNAVAILABLE', {
         operation: 'stripe_webhook',
-        service: STRIPE_SERVICE,
+        service: STRIPE_PAYMENTS_SERVICE,
       });
     }
     if (!Buffer.isBuffer(rawBody) || rawBody.length === 0 || !signature) {
-      throw new InvalidRequestError('Invalid webhook', 'INVALID_WEBHOOK', { operation: 'stripe_webhook', service: STRIPE_SERVICE });
+      throw new InvalidRequestError('Invalid webhook', 'INVALID_WEBHOOK', { operation: 'stripe_webhook', service: STRIPE_PAYMENTS_SERVICE });
     }
     // Resolving the client can fail on a missing or live key: that is a 503 so Stripe redelivers, never a bad signature.
     const client = this.client();
     try {
       return client.webhooks.constructEvent(rawBody, signature, secret);
     } catch {
-      throw new InvalidRequestError('Invalid webhook signature', 'INVALID_WEBHOOK_SIGNATURE', { operation: 'stripe_webhook', service: STRIPE_SERVICE });
+      throw new InvalidRequestError('Invalid webhook signature', 'INVALID_WEBHOOK_SIGNATURE', {
+        operation: 'stripe_webhook',
+        service: STRIPE_PAYMENTS_SERVICE,
+      });
     }
   }
 
@@ -331,7 +256,7 @@ export class StripePaymentsService {
     if (!decision.allowed) {
       throw new MicroserviceError('Refund refused by the event refund rule', 409, 'REFUND_NOT_ALLOWED', {
         operation: 'refund_event_payment',
-        service: STRIPE_SERVICE,
+        service: STRIPE_PAYMENTS_SERVICE,
         clientMessage: 'This payment can no longer be refunded.',
         details: { reason: decision.reason },
       });
@@ -349,10 +274,10 @@ export class StripePaymentsService {
   /** Reconciliation for one event code and month (D5, F18), read back from Stripe. */
   public async getReconciliation(eventCode: string, month: string): Promise<EventPaymentsReconciliationResponse> {
     this.getTestSecretKey();
-    if (!EVENT_CODE_PATTERN.test(eventCode) || !EVENT_PAYMENTS_MONTH_PATTERN.test(month)) {
+    if (!EVENT_PAYMENTS_EVENT_CODE_PATTERN.test(eventCode) || !EVENT_PAYMENTS_MONTH_PATTERN.test(month)) {
       throw new InvalidRequestError('Invalid event code or month', 'INVALID_RECONCILIATION_QUERY', {
         operation: 'get_event_payments_reconciliation',
-        service: STRIPE_SERVICE,
+        service: STRIPE_PAYMENTS_SERVICE,
       });
     }
 
@@ -368,13 +293,13 @@ export class StripePaymentsService {
     const client = this.client();
     const intents = await client.paymentIntents
       .search({ query: `metadata['${EVENT_PAYMENT_METADATA_KEYS.eventCode}']:'${eventCode}'`, expand: ['data.latest_charge.balance_transaction'], limit: 100 })
-      .autoPagingToArray({ limit: RECONCILIATION_MAX_RECORDS + 1 });
+      .autoPagingToArray({ limit: EVENT_PAYMENTS_RECONCILIATION_MAX_RECORDS + 1 });
 
-    if (intents.length > RECONCILIATION_MAX_RECORDS) {
+    if (intents.length > EVENT_PAYMENTS_RECONCILIATION_MAX_RECORDS) {
       // A finance export must never be silently incomplete.
       throw new MicroserviceError('Too many payments to reconcile in one request', 413, 'RECONCILIATION_TOO_LARGE', {
         operation: 'get_event_payments_reconciliation',
-        service: STRIPE_SERVICE,
+        service: STRIPE_PAYMENTS_SERVICE,
       });
     }
 
@@ -391,7 +316,7 @@ export class StripePaymentsService {
       if (!chargeLedger) {
         throw new MicroserviceError('Stripe returned a charge without its balance transaction', 502, 'RECONCILIATION_INCOMPLETE', {
           operation: 'get_event_payments_reconciliation',
-          service: STRIPE_SERVICE,
+          service: STRIPE_PAYMENTS_SERVICE,
         });
       }
       if (inMonth(chargeLedger.created)) {
@@ -495,7 +420,7 @@ export class StripePaymentsService {
       });
       throw new MicroserviceError('Stripe request failed', 502, 'PAYMENTS_UNAVAILABLE', {
         operation,
-        service: STRIPE_SERVICE,
+        service: STRIPE_PAYMENTS_SERVICE,
         clientMessage: 'Payments are not available right now.',
       });
     }
