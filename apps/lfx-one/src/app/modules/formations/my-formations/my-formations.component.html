@@ -124,7 +124,7 @@
                       [routerLink]="[checklistPath]"
                       [queryParams]="{ project: row.project_slug }"
                       class="lfx-table-name-link text-sm text-gray-900 font-medium no-underline hover:underline"
-                      [attr.aria-label]="copy.openFormationAriaLabel(row.project_name)"
+                      [attr.aria-label]="row.openAriaLabel"
                       [attr.data-testid]="'my-formations-open-' + row.formation_uid">
                       {{ row.project_name }}
                     </a>
@@ -141,7 +141,7 @@
                           class="h-full bg-blue-600 rounded-full"
                           [style.width.%]="row.progressPercent"
                           role="progressbar"
-                          [attr.aria-label]="copy.progressAriaLabel(row.project_name, row.items_done, row.items_total)"
+                          [attr.aria-label]="row.progressAriaLabel"
                           [attr.aria-valuenow]="row.progressPercent"
                           aria-valuemin="0"
                           aria-valuemax="100"></div>
