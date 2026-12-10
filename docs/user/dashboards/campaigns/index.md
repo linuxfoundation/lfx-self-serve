@@ -46,6 +46,8 @@ On **Implement**, if a saved draft holds a Meta Instagram account ID or EU DSA d
 
 With **Microsoft Advertising** selected, **Create Campaign** waits while the page checks whether the campaign's start and end dates can be sent to Microsoft, so a campaign is not created without them before the check has answered. A note in the Microsoft section says so, or asks you to save the brief first if it is not saved yet. If the check fails, select **Retry** in the note. Once the check answers, the note says whether the flight dates are applied to the Microsoft ad group.
 
+Where Microsoft negative keywords are turned on, the Microsoft section also has a **Negative keywords** box: searches the campaign never pays for, added when it is created. It opens with the brief's suggested negatives, one per line, leaving out any that name a year, "conference" or a word of the event's name, since people search for an event by those. Edit the list, or empty it to add none, and choose **Exact** or **Phrase** as the match type for all of them. A list you edited, or one saved in a draft, is kept. **Create Campaign** stays unavailable while a line is one Microsoft would refuse, and the box says which.
+
 If the page shows **You don't have access to campaigns for this foundation.**, your access to campaigns does not cover the foundation selected in the context picker.
 
 ## Related
