@@ -34,7 +34,7 @@ import {
 import { Request } from 'express';
 import Stripe from 'stripe';
 
-import { BaseApiError, InvalidRequestError, MicroserviceError, ResourceNotFoundError } from '../errors';
+import { BaseApiError, ConflictError, InvalidRequestError, MicroserviceError, ResourceNotFoundError } from '../errors';
 import { buildReconciliationRows, decideRefund, fromStripeMetadata, resolveRefundRule, toMinorUnits, toStripeMetadata } from '../helpers/event-payments.helper';
 import { getEffectiveUsername } from '../utils/auth-helper';
 import { LaunchDarklyServerService } from './launchdarkly-server.service';
@@ -174,6 +174,24 @@ export class StripePaymentsService {
       success_url: `${registerUrl}?payment=success`,
       cancel_url: `${registerUrl}?payment=cancelled`,
     };
+
+    // The idempotency key below only reuses an identical request for about a day, so the draft itself is checked too: one that already has a succeeded
+    // payment is never offered a second one. (Stripe's search can lag by up to a minute, so this narrows the window rather than closing it.)
+    const alreadyPaid = await this.guardStripe('create_event_checkout', () =>
+      this.client()
+        .paymentIntents.search({
+          query: `metadata['${EVENT_PAYMENT_METADATA_KEYS.registrationDraftId}']:'${body.registrationDraftId}' AND status:'succeeded'`,
+          limit: 1,
+        })
+        .autoPagingToArray({ limit: 1 })
+    );
+    if (alreadyPaid.length > 0) {
+      throw new ConflictError('This registration is already paid', 'REGISTRATION_ALREADY_PAID', {
+        operation: 'create_event_checkout',
+        service: STRIPE_PAYMENTS_SERVICE,
+        clientMessage: 'This registration has already been paid.',
+      });
+    }
 
     const session = await this.guardStripe('create_event_checkout', () =>
       this.client().checkout.sessions.create(

@@ -45,7 +45,11 @@ const makeClient = (overrides: Partial<StripeClientLike> = {}) => {
   const create = vi.fn<StripeClientLike['checkout']['sessions']['create']>(async () => ({ id: 'cs_test_1', url: 'https://checkout.stripe.example/pay' }));
   const client = {
     checkout: { sessions: { create } },
-    paymentIntents: { retrieve: vi.fn(async () => ({ id: 'pi_1', metadata: {} })), update: vi.fn(async () => ({})), search: vi.fn() },
+    paymentIntents: {
+      retrieve: vi.fn(async () => ({ id: 'pi_1', metadata: {} })),
+      update: vi.fn(async () => ({})),
+      search: vi.fn(() => ({ autoPagingToArray: async () => [] })),
+    },
     refunds: { create: vi.fn(async () => ({ id: 're_1', status: 'succeeded' })), list: vi.fn() },
     disputes: { list: vi.fn() },
     webhooks: { constructEvent: vi.fn() },
@@ -143,6 +147,18 @@ describe('createCheckoutSession', () => {
       statusCode: 404,
     });
     expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a second checkout for a draft that already has a succeeded payment', async () => {
+    const { client, create } = makeClient();
+    (client.paymentIntents.search as ReturnType<typeof vi.fn>).mockReturnValue({ autoPagingToArray: async () => [{ id: 'pi_paid', metadata: {} }] });
+    await expect(service({ client }).createCheckoutSession(req, 'evt-2027', body)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'REGISTRATION_ALREADY_PAID',
+    });
+    expect(create).not.toHaveBeenCalled();
+    const query = (client.paymentIntents.search as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as { query: string };
+    expect(query.query).toContain(`'${body.registrationDraftId}'`);
   });
 
   it('refuses a three-decimal currency instead of charging the wrong amount', async () => {
