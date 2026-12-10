@@ -4,6 +4,20 @@
 import { expect, Page, test } from '@playwright/test';
 
 import {
+  ROLL_UP_COMPANIES,
+  rollUpContributions,
+  rollUpEventFoundations,
+  rollUpEvents,
+  rollUpEventsSummary,
+  rollUpFoundationsAndProjects,
+  rollUpMemberships,
+  rollUpPeople,
+  rollUpProjects,
+  rollUpTrainingFilterOptions,
+  rollUpTrainingGroups,
+  rollUpTrainingStats,
+} from '../fixtures/mock-data/org-roll-up.mock';
+import {
   SYNTHETIC_ORG_ACCOUNT_ID,
   SYNTHETIC_ORG_DOMAIN,
   SYNTHETIC_ORG_LEGAL_NAME,
@@ -32,7 +46,18 @@ const ORGS = [
   { uid: SOLO_UID, name: SOLO_NAME, slug: SOLO_SLUG, primaryDomain: 'solo.example' },
 ];
 
-export const ROLL_UP_PAGES = ['overview', 'memberships', 'projects', 'people', 'contributions', 'events', 'training'] as const;
+export const ROLL_UP_TABLE_PAGES = [
+  { path: 'memberships', companyHeader: 'memberships-active-company-header', errorStates: ['memberships-error-state'] },
+  { path: 'projects', companyHeader: 'org-projects-company-header', errorStates: ['org-projects-table-error'] },
+  {
+    path: 'people',
+    companyHeader: 'org-people-all-employees-company-header',
+    errorStates: ['org-people-all-employees-error', 'org-people-all-employees-former-error'],
+  },
+  { path: 'contributions', companyHeader: 'org-contributions-company-header', errorStates: ['org-contributions-error', 'org-contributions-kpis-error'] },
+  { path: 'events', companyHeader: 'org-events-company-header', errorStates: ['org-events-load-error', 'org-events-stat-error'] },
+  { path: 'training', companyHeader: 'org-training-groups-company-header', errorStates: ['org-training-stats-error', 'org-training-groups-error'] },
+] as const;
 
 export const SINGLE_COMPANY_PAGES = [
   { path: 'meetings', label: 'Meetings' },
@@ -58,6 +83,31 @@ export async function stubRollUpBff(page: Page, options: { familySize: 1 | 2 }):
   await page.route(
     (url) => url.pathname.startsWith('/api/') && fixtureKeys.some((key) => url.href.includes(key)),
     (route) => route.fulfill(unavailable)
+  );
+
+  const lensReads = new Map<string, () => unknown>([
+    [`/api/orgs/${FAMILY_SEGMENT}/lens/memberships/active`, () => rollUpMemberships(FAMILY_SEGMENT)],
+    [`/api/orgs/${FAMILY_SEGMENT}/lens/projects`, rollUpProjects],
+    [`/api/orgs/${FAMILY_SEGMENT}/lens/people/all`, () => rollUpPeople(FAMILY_SEGMENT, true)],
+    [`/api/orgs/${FAMILY_SEGMENT}/lens/people/former`, () => rollUpPeople(FAMILY_SEGMENT, false)],
+    [`/api/orgs/${FAMILY_SEGMENT}/lens/contributions`, () => rollUpContributions(FAMILY_SEGMENT)],
+    [`/api/orgs/${FAMILY_SEGMENT}/lens/events`, rollUpEvents],
+    [`/api/orgs/${FAMILY_SEGMENT}/lens/events/summary`, rollUpEventsSummary],
+    [`/api/orgs/${FAMILY_SEGMENT}/lens/events/foundations`, rollUpEventFoundations],
+    [`/api/orgs/${FAMILY_SEGMENT}/lens/training/stats`, rollUpTrainingStats],
+    [`/api/orgs/${FAMILY_SEGMENT}/lens/training/filter-options`, rollUpTrainingFilterOptions],
+    [`/api/orgs/${FAMILY_SEGMENT}/lens/training/groups`, rollUpTrainingGroups],
+    ...ROLL_UP_COMPANIES.map((company): [string, () => unknown] => [
+      `/api/orgs/${company.accountId}/lens/foundations-and-projects`,
+      () => rollUpFoundationsAndProjects(company),
+    ]),
+  ]);
+  await page.route(
+    (url) => lensReads.has(url.pathname),
+    (route) => {
+      const read = lensReads.get(new URL(route.request().url()).pathname);
+      return read && route.request().method() === 'GET' ? route.fulfill(json(read())) : route.fallback();
+    }
   );
 
   await page.route('**/api/orgs/me/role-grants', (route) =>

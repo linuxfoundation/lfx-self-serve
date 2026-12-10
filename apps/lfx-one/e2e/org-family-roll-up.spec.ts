@@ -14,7 +14,7 @@ import {
   openSelector,
   openSelectorFromHome,
   recordSegment,
-  ROLL_UP_PAGES,
+  ROLL_UP_TABLE_PAGES,
   segmentCalls,
   SINGLE_COMPANY_PAGES,
   skipWhenAuthMissing,
@@ -81,13 +81,19 @@ test.describe('Family roll-up', () => {
       await expect(page).toHaveURL(ROLL_UP_HOME, { timeout: TIMEOUT });
     });
 
-    for (const path of ROLL_UP_PAGES.filter((candidate) => candidate !== 'overview')) {
-      test(`R3: the ${path} page renders its Company filter in the roll-up`, async ({ page }) => {
+    for (const { path, companyHeader, errorStates } of ROLL_UP_TABLE_PAGES) {
+      test(`R3: the ${path} page lists each company's rows under a Company column in the roll-up`, async ({ page }) => {
         await openRollUp(page, path);
 
         await expect(page).toHaveURL(new RegExp(`/company/${FAMILY_SEGMENT}/${path}(\\?|#|$)`), { timeout: TIMEOUT });
         await expect(page.getByRole('combobox', { name: 'Filter by company', exact: true })).toBeVisible({ timeout: TIMEOUT });
-        await expect(page.getByTestId('org-rollup-unavailable')).toHaveCount(0);
+        await expect(page.getByTestId(companyHeader)).toHaveText('Company', { timeout: TIMEOUT });
+        for (const company of [FAMILY_ROOT_NAME, FAMILY_SUB_NAME]) {
+          await expect(page.getByRole('cell', { name: company, exact: true }).first()).toBeVisible({ timeout: TIMEOUT });
+        }
+        for (const errorState of [...errorStates, 'org-rollup-unavailable']) {
+          await expect(page.getByTestId(errorState), `${errorState} should not be shown`).toHaveCount(0);
+        }
       });
     }
 
@@ -99,6 +105,8 @@ test.describe('Family roll-up', () => {
       await expect(titles).toHaveCount(2, { timeout: TIMEOUT });
       await expect(titles.filter({ hasText: `${FAMILY_ROOT_NAME}'s Foundations and Projects` })).toHaveCount(1);
       await expect(titles.filter({ hasText: `${FAMILY_SUB_NAME}'s Foundations and Projects` })).toHaveCount(1);
+      await expect(page.getByTestId('org-overview-foundations-and-projects-table')).toHaveCount(2, { timeout: TIMEOUT });
+      await expect(page.getByTestId('org-overview-foundations-and-projects-error')).toHaveCount(0);
     });
 
     test('R4: single-company pages are absent from the roll-up sidebar and their addresses redirect to Memberships', async ({ page }) => {

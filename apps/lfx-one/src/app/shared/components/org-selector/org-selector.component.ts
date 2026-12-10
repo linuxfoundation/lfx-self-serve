@@ -883,7 +883,7 @@ export class OrgSelectorComponent {
   }
 
   private trackRollUpPick(rootUid: string, source: OrgRollUpPickSource): void {
-    const organizationCount = this.rollUpRows().find((row) => row.rootUid === rootUid)?.organizationCount ?? 0;
+    const organizationCount = source === 'staff-search' ? 0 : (this.rollUpRows().find((row) => row.rootUid === rootUid)?.organizationCount ?? 0);
     const properties = { familyRootId: rootUid, organizationCount, source };
     this.plausible.trackEvent(ORG_ROLLUP_SELECTED_EVENT, properties);
     this.segment.trackEvent(ORG_ROLLUP_SELECTED_EVENT, properties);

@@ -854,6 +854,15 @@ describe('OrgSelectorComponent family roll-ups', () => {
     it('marks a family picked from a staff search, whose size the switcher does not know', async () => {
       const charlieSub: OrgItem = { uid: UID_D, accountId: UID_D, name: 'Charlie Labs', logoUrl: null, familyRootUid: UID_C, familyRootName: 'Charlie' };
       const view = await create({ families: [], staffSearch: 'charlie', items: [charlieSub] });
+      const context = TestBed.inject(AccountContextService) as unknown as {
+        selectedRollUpRootUid: WritableSignal<string | null>;
+        selectedRollUpFamily: WritableSignal<OrgRollUpFamily | null>;
+      };
+      selectRollUpSpy.mockImplementation((rootUid: string) => {
+        context.selectedRollUpRootUid.set(rootUid);
+        context.selectedRollUpFamily.set({ rootUid, name: 'Charlie', orgUids: [UID_D] });
+        return true;
+      });
 
       view.selectRollUp(UID_C);
 
