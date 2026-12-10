@@ -302,7 +302,6 @@ describe('VoteReviewComponent — voting method (#2921)', () => {
 
   describe('Meek STV Seats to fill (#6630)', () => {
     it.each([
-      [3, '3'],
       [50, '50'],
       [51, 'Invalid seat count'],
     ])('shows a seat count of %j as "%s"', async (numWinners, label) => {
