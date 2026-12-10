@@ -747,12 +747,14 @@ describe('analytics router — a company row with no family read refuses a famil
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it('/org-lens-account-context never reads a family key as an account', async () => {
+  it('/org-lens-account-context answers 400 for a family key among the accountIds before any read', async () => {
     caller({ grants: [OWN] });
 
-    await (await fetch(`${baseUrl}/api/analytics/org-lens-account-context?accountIds=${OWN},${ROLL_UP_KEY}`)).arrayBuffer();
+    const res = await fetch(`${baseUrl}/api/analytics/org-lens-account-context?accountIds=${OWN},${ROLL_UP_KEY}`);
 
-    expect(queried(ROLL_UP_KEY)).toBe(false);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ errors: [expect.objectContaining({ field: 'accountIds' })] });
     expect(resolveOrgLensRollUp).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
   });
 });

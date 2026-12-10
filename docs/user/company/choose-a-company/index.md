@@ -61,7 +61,7 @@ These pages show a company family, and each explains what it shows for one:
 - [Events](../faq/#what-does-the-events-page-show-for-a-company-family)
 - [Training & Certification](../training/#what-does-the-training-amp-certification-page-show-for-a-company-family)
 
-**Meetings**, **Groups**, **ROI Metrics**, **EasyCLA**, **Company Profile** and **Crowdfunding** cover one company at a time. For a company family, the sidebar has no **Meetings**, **Groups** or **ROI Metrics**, and opening any of these six pages, such as from a bookmark, takes you to the family's **Memberships** page. To use one of them, select one company in the company switcher.
+**Meetings**, **Groups**, **ROI Metrics**, **EasyCLA**, **Company Profile** and **Crowdfunding** cover one company at a time. For a company family, the sidebar has none of these six pages, and opening any of them, such as from a bookmark, takes you to the family's **Memberships** page. To use one of them, select one company in the company switcher.
 
 If your access changes so that a roll-up is no longer offered to you, LFX switches you to one of your companies, in the same family when you have one there, and reloads the page for it.
 
