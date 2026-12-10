@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { QUERY_SERVICE_MAX_PAGE_SIZE } from '@lfx-one/shared/constants';
+import { MAILING_LIST_ARTIFACT_WRITE_DENIED_MESSAGE, QUERY_SERVICE_MAX_PAGE_SIZE } from '@lfx-one/shared/constants';
 import {
   MailingListAudienceAccess,
   MailingListMemberDeliveryMode,
@@ -45,8 +45,6 @@ import { AccessCheckService } from './access-check.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
 import { ProjectService } from './project.service';
-
-const ARTIFACT_WRITE_DENIED_MESSAGE = 'You do not have permission to manage documents on this mailing list';
 
 /** Reduces a service to the identity fields safe to return for a service the caller has no direct access to. */
 function toInheritedService(service: GroupsIOService): InheritedGroupsIOService {
@@ -888,7 +886,7 @@ export class MailingListService {
    * Requires writer access on the mailing list.
    */
   public async updateArtifactName(req: Request, mailingListId: string, artifactId: string, data: UpdateMailingListArtifactRequest): Promise<GroupsIOArtifact> {
-    await this.assertWriterAccess(req, mailingListId, ARTIFACT_WRITE_DENIED_MESSAGE);
+    await this.assertWriterAccess(req, mailingListId, MAILING_LIST_ARTIFACT_WRITE_DENIED_MESSAGE);
 
     const artifact = await this.microserviceProxy.proxyRequest<GroupsIOArtifact>(
       req,
@@ -909,7 +907,7 @@ export class MailingListService {
    * Requires writer access on the mailing list.
    */
   public async deleteArtifact(req: Request, mailingListId: string, artifactId: string): Promise<void> {
-    await this.assertWriterAccess(req, mailingListId, ARTIFACT_WRITE_DENIED_MESSAGE);
+    await this.assertWriterAccess(req, mailingListId, MAILING_LIST_ARTIFACT_WRITE_DENIED_MESSAGE);
 
     await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', `/groupsio/mailing-lists/${mailingListId}/artifacts/${artifactId}`, 'DELETE');
 

@@ -37,6 +37,7 @@ describe('DocumentUpdateDialogComponent', () => {
   const close = vi.fn();
   const updateCommitteeDocument = vi.fn();
   const updateProjectDocument = vi.fn();
+  const updateArtifact = vi.fn();
 
   let config: { data: DocumentUpdateDialogData; closable?: boolean };
 
@@ -50,7 +51,7 @@ describe('DocumentUpdateDialogComponent', () => {
         { provide: DynamicDialogRef, useValue: { close } },
         { provide: CommitteeService, useValue: { updateCommitteeDocument } },
         { provide: ProjectService, useValue: { updateProjectDocument } },
-        { provide: MailingListService, useValue: { updateArtifact: vi.fn() } },
+        { provide: MailingListService, useValue: { updateArtifact } },
       ],
     });
     const fixture = TestBed.createComponent(DocumentUpdateDialogStateComponent);
@@ -62,6 +63,7 @@ describe('DocumentUpdateDialogComponent', () => {
     close.mockReset();
     updateCommitteeDocument.mockReset().mockReturnValue(of({ id: 'd-1' }));
     updateProjectDocument.mockReset().mockReturnValue(of({ uid: 'd-1' }));
+    updateArtifact.mockReset().mockReturnValue(of({ artifact_id: 'art-1', name: 'Bylaws' }));
   });
 
   it('has nothing to save until the name differs', () => {
@@ -102,6 +104,25 @@ describe('DocumentUpdateDialogComponent', () => {
 
     expect(updateProjectDocument).toHaveBeenCalledWith('p-1', 'd-1', 'link', { name: 'Bylaws' });
     expect(updateCommitteeDocument).not.toHaveBeenCalled();
+  });
+
+  it('renames a mailing list document by its artifact id on its list', () => {
+    const cmp = create({ entityType: 'mailing_list', entityId: 'ml-1', documentUid: 'art-1', documentType: 'file', name: 'minutes.txt' });
+    cmp.form.controls.name.setValue('  Bylaws ');
+    cmp.onSubmit();
+
+    expect(updateArtifact).toHaveBeenCalledWith('ml-1', 'art-1', { name: 'Bylaws' });
+    expect(updateProjectDocument).not.toHaveBeenCalled();
+    expect(updateCommitteeDocument).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledWith({ artifact_id: 'art-1', name: 'Bylaws' });
+  });
+
+  it('limits a mailing list document name to 255 characters', () => {
+    const cmp = create({ entityType: 'mailing_list', entityId: 'ml-1', documentUid: 'art-1', documentType: 'file' });
+
+    cmp.form.controls.name.setValue('x'.repeat(256));
+    expect(cmp.form.invalid).toBe(true);
+    expect(cmp.nameMaxLength).toBe(255);
   });
 
   it('moves into a folder', () => {

@@ -53,6 +53,8 @@ export interface GroupsIOArtifactQueryResult {
   media_type?: string;
   last_posted_at?: string;
   created_at: string;
+  /** Last change in LFX (a rename, for instance); used to tell whether a rename made on this page is newer than the fetched row. */
+  updated_at?: string;
   /** Set when the artifact was soft deleted in LFX. Soft-deleted artifacts stay indexed, so lists must skip them. */
   deleted_at?: string;
 }

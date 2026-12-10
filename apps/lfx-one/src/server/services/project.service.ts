@@ -40,6 +40,7 @@ import {
   KEYWORD_HISTORY_MAX_ROWS,
   KEYWORD_HISTORY_MIN_CLICKS,
   KEYWORD_HISTORY_MIN_IMPRESSIONS,
+  MAILING_LIST_ARTIFACT_UID_PREFIX,
 } from '@lfx-one/shared/constants';
 import { NatsSubjects, ProjectStage } from '@lfx-one/shared/enums';
 import {
@@ -7903,12 +7904,13 @@ export class ProjectService {
       const mailingList = a.group_id ? mailingListByGroupId.get(a.group_id) : undefined;
       const mailingListTitle = mailingList?.title;
       return {
-        uid: `groupsio_artifact:${a.artifact_id}`,
+        uid: `${MAILING_LIST_ARTIFACT_UID_PREFIX}${a.artifact_id}`,
         type: 'link' as const,
         name: getArtifactDisplayName(a, mailingListTitle || a.artifact_id),
         url: a.type === 'link' ? a.link_url : (a.download_url ?? a.link_url),
         mime_type: a.media_type,
         created_at: a.last_posted_at || a.created_at,
+        updated_at: a.updated_at,
         project_uid: a.project_uid,
         document_source: 'mailing_list' as const,
         document_source_name: mailingListTitle ?? '',

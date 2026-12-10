@@ -1,7 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { DELETED_ARTIFACT_TAG, QUERY_SERVICE_FILTERS_OR_BATCH_SIZE, QUERY_SERVICE_MAX_PAGE_SIZE } from '@lfx-one/shared/constants';
+import {
+  DELETED_ARTIFACT_TAG,
+  MAILING_LIST_ARTIFACT_UID_PREFIX,
+  QUERY_SERVICE_FILTERS_OR_BATCH_SIZE,
+  QUERY_SERVICE_MAX_PAGE_SIZE,
+} from '@lfx-one/shared/constants';
 import {
   CommitteeLinkQueryResult,
   GroupsIOArtifactQueryResult,
@@ -361,7 +366,7 @@ export class DocumentService {
       const mailingList = a.group_id ? mailingListByGroupId.get(a.group_id) : undefined;
       const mailingListName = mailingList?.title;
       return {
-        id: `groupsio_artifact:${a.artifact_id}`,
+        id: `${MAILING_LIST_ARTIFACT_UID_PREFIX}${a.artifact_id}`,
         name: getArtifactDisplayName(a, mailingListName || a.artifact_id),
         source: 'mailing_list' as MyDocumentSource,
         foundationName: '',

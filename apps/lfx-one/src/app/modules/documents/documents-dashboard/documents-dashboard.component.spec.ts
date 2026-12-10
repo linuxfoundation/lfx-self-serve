@@ -34,6 +34,7 @@ describe('DocumentsDashboardComponent', () => {
   let messageService: { add: Mock };
   let getProjectDocuments: Mock;
   let deleteProjectDocument: Mock;
+  let deleteArtifact: Mock;
   let dialogOpen: Mock;
   let dialogResult: ProjectDocument | undefined;
   /**
@@ -57,6 +58,7 @@ describe('DocumentsDashboardComponent', () => {
     messageService = { add: vi.fn() };
     getProjectDocuments = vi.fn(() => of(projectDocuments));
     deleteProjectDocument = vi.fn(() => of(undefined));
+    deleteArtifact = vi.fn(() => of(undefined));
     dialogResult = undefined;
     dialogOpen = vi.fn(() => ({ onClose: of(dialogResult) }));
   });
@@ -68,7 +70,7 @@ describe('DocumentsDashboardComponent', () => {
         provideRouter([]),
         { provide: DocumentService, useValue: { getMyDocuments: vi.fn(() => of(legacyDocuments)) } },
         { provide: ProjectService, useValue: { getProjectDocuments, deleteProjectDocument } },
-        { provide: MailingListService, useValue: { deleteArtifact: vi.fn() } },
+        { provide: MailingListService, useValue: { deleteArtifact } },
         { provide: MessageService, useValue: messageService },
         {
           provide: ProjectContextService,
@@ -355,6 +357,75 @@ describe('DocumentsDashboardComponent', () => {
       expect(deleteProjectDocument).toHaveBeenCalledWith('project-1', 'own-link', 'link');
       expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', summary: 'Deleted' }));
       expect(getProjectDocuments).toHaveBeenCalledTimes(2);
+    });
+
+    describe('mailing list documents', () => {
+      const mailingListRow = (): MyDocumentItem => fixture.componentInstance['filteredDocuments']().find((doc) => doc.source === 'mailing_list')!;
+
+      beforeEach(() => {
+        projectDocuments = [
+          document('groupsio_artifact:art-1', '2026-10-01', {
+            type: 'file',
+            document_source: 'mailing_list',
+            mailing_list_uid: 'ml-1',
+            mailing_list_writable: true,
+          }),
+        ];
+      });
+
+      it('offers row actions only on a list the user can write to', async () => {
+        await render();
+        expect(mailingListRow().manageableType).toBe('file');
+
+        TestBed.resetTestingModule();
+        projectDocuments = [
+          document('groupsio_artifact:art-1', '2026-10-01', {
+            type: 'file',
+            document_source: 'mailing_list',
+            mailing_list_uid: 'ml-1',
+            mailing_list_writable: false,
+          }),
+        ];
+        await render();
+        expect(mailingListRow().manageableType).toBeUndefined();
+      });
+
+      it('deletes by the artifact id on its list, says so, and reloads, without touching the project API', async () => {
+        await render();
+
+        tableInstance().documentDelete.emit(mailingListRow());
+        await fixture.whenStable();
+
+        expect(deleteArtifact).toHaveBeenCalledWith('ml-1', 'art-1');
+        expect(deleteProjectDocument).not.toHaveBeenCalled();
+        expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', summary: 'Deleted' }));
+        expect(getProjectDocuments).toHaveBeenCalledTimes(2);
+      });
+
+      it('shows the server’s reason when the delete fails', async () => {
+        deleteArtifact.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 403, error: { error: 'Not allowed on this list' } })));
+        await render();
+
+        tableInstance().documentDelete.emit(mailingListRow());
+        await fixture.whenStable();
+
+        expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: 'Not allowed on this list' }));
+        expect(getProjectDocuments).toHaveBeenCalledTimes(1);
+      });
+
+      it('opens the rename dialog on the list with the artifact id', async () => {
+        await render();
+
+        tableInstance().documentRename.emit(mailingListRow());
+
+        expect(dialogOpen.mock.calls[0][1].data).toMatchObject({
+          mode: 'rename',
+          entityType: 'mailing_list',
+          entityId: 'ml-1',
+          documentUid: 'art-1',
+          documentType: 'file',
+        });
+      });
     });
 
     it('shows the server’s reason and keeps the list as it was when the delete fails', async () => {

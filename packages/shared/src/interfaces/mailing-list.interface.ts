@@ -643,6 +643,8 @@ export interface GroupsIOArtifact {
   name?: string;
   filename?: string;
   link_url?: string;
+  /** When the artifact last changed; a rename returns the new value. */
+  updated_at?: string;
 }
 
 /** Body of a mailing list artifact rename. */
