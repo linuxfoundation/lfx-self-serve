@@ -733,3 +733,28 @@ describe('analytics router — a family roll-up key on the Overview rows goes th
     expect(getAccessAwareOrgs).not.toHaveBeenCalled();
   });
 });
+
+describe('analytics router — a company row with no family read refuses a family roll-up key with a 400', () => {
+  const ROLL_UP_KEY = 'family-0014100000BetaAAAA';
+  const refusingRows = [...ORG_SCOPED_ROWS].filter((path) => !FAMILY_READ_ROWS.has(path) && path !== '/org-lens-account-context');
+
+  it.each(refusingRows)('%s answers 400 before any read', async (path) => {
+    const res = await fetch(`${baseUrl}/api/analytics${path}?accountId=${ROLL_UP_KEY}&foundationSlug=cncf&projectSlug=cncf`);
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ errors: [expect.objectContaining({ field: 'accountId' })] });
+    expect(resolveOrgLensRollUp).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('/org-lens-account-context answers 400 for a family key among the accountIds before any read', async () => {
+    caller({ grants: [OWN] });
+
+    const res = await fetch(`${baseUrl}/api/analytics/org-lens-account-context?accountIds=${OWN},${ROLL_UP_KEY}`);
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ errors: [expect.objectContaining({ field: 'accountIds' })] });
+    expect(resolveOrgLensRollUp).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
+});

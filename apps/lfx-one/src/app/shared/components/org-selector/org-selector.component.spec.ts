@@ -4,7 +4,7 @@
 import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { CDP_COMPANY_SEARCH_DEBOUNCE_MS, ROLLUP_ACCOUNT_NAME } from '@lfx-one/shared/constants';
+import { CDP_COMPANY_SEARCH_DEBOUNCE_MS, ORG_ROLLUP_SELECTED_EVENT, ROLLUP_ACCOUNT_NAME } from '@lfx-one/shared/constants';
 import { Account, DisplayOrgItem, OrgItem, OrgRelatedCompanyRow, OrgRollUpFamily, OrgRollUpSetOrg, OrgSelectorRow } from '@lfx-one/shared/interfaces';
 import { isOrgRollUpSegment, orgRollUpAccount } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
@@ -17,6 +17,8 @@ import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgNavigationService } from '@services/org-navigation.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
+import { PlausibleService } from '@services/plausible.service';
+import { SegmentService } from '@services/segment.service';
 import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -52,6 +54,8 @@ describe('OrgSelectorComponent.selectItem', () => {
   let noteAddressed: ReturnType<typeof vi.fn>;
   let noteViewModeAddressed: ReturnType<typeof vi.fn>;
   let noteFullAccessAddressed: ReturnType<typeof vi.fn>;
+  let plausibleTrack: ReturnType<typeof vi.fn>;
+  let segmentTrack: ReturnType<typeof vi.fn>;
 
   const pick = (item: OrgItem): void => (fixture.componentInstance as unknown as { selectItem(item: OrgItem): void }).selectItem(item);
 
@@ -70,6 +74,8 @@ describe('OrgSelectorComponent.selectItem', () => {
     noteAddressed = vi.fn();
     noteViewModeAddressed = vi.fn();
     noteFullAccessAddressed = vi.fn();
+    plausibleTrack = vi.fn();
+    segmentTrack = vi.fn();
     const empty = signal(new Set<string>());
 
     await TestBed.configureTestingModule({
@@ -144,6 +150,8 @@ describe('OrgSelectorComponent.selectItem', () => {
         { provide: OrgLensNavigationService, useValue: { navigateToSelectedOrg, isOnNotFound, isOnCdpCompanyPage: () => false } },
         // Spec 053: the FR-010 list-incomplete notice reads this service; a stub keeps the spec off HttpClient.
         { provide: OrgLensEmptyStateService, useValue: { listIncomplete: signal(false), retrying, retry } },
+        { provide: PlausibleService, useValue: { trackEvent: plausibleTrack } },
+        { provide: SegmentService, useValue: { trackEvent: segmentTrack } },
       ],
     }).compileComponents();
 
@@ -210,6 +218,13 @@ describe('OrgSelectorComponent.selectItem', () => {
     expect(refreshCanonicalRecord).toHaveBeenCalledTimes(1);
     expect(navigateToSelectedOrg).toHaveBeenCalledWith('switch');
     expect(selected).toHaveBeenCalledWith(rowB);
+  });
+
+  it('sends no roll-up analytics event for a single-company switch', () => {
+    pick(rowB);
+
+    expect(plausibleTrack).not.toHaveBeenCalledWith(ORG_ROLLUP_SELECTED_EVENT, expect.anything());
+    expect(segmentTrack).not.toHaveBeenCalledWith(ORG_ROLLUP_SELECTED_EVENT, expect.anything());
   });
 
   // M3: the path guard skips the resolver for the selection it already holds, so the pick carries the row's answer.
@@ -446,6 +461,8 @@ describe('OrgSelectorComponent navbar card', () => {
         },
         { provide: OrgLensEmptyStateService, useValue: { listIncomplete: signal(false), retrying: signal(false), retry: vi.fn() } },
         { provide: LensService, useValue: { previewingMenuLens: signal(false) } },
+        { provide: PlausibleService, useValue: { trackEvent: vi.fn() } },
+        { provide: SegmentService, useValue: { trackEvent: vi.fn() } },
       ],
     })
       // Signal logic only — the template's viewport-deferred list needs an IntersectionObserver jsdom lacks.
@@ -604,6 +621,8 @@ describe('OrgSelectorComponent family roll-ups', () => {
   const navigateSpy = vi.fn();
   const rollUpHomeSpy = vi.fn();
   const setAccountSpy = vi.fn();
+  const plausibleTrackSpy = vi.fn();
+  const segmentTrackSpy = vi.fn();
   let onNotFound: ReturnType<typeof vi.fn>;
 
   const create = async (opts: {
@@ -632,6 +651,8 @@ describe('OrgSelectorComponent family roll-ups', () => {
     navigateSpy.mockReset();
     rollUpHomeSpy.mockReset();
     setAccountSpy.mockReset();
+    plausibleTrackSpy.mockReset();
+    segmentTrackSpy.mockReset();
     onNotFound = vi.fn(() => opts.onNotFound ?? false);
     const selectedRootUid = opts.selectedRootUid ?? null;
     TestBed.resetTestingModule();
@@ -709,6 +730,8 @@ describe('OrgSelectorComponent family roll-ups', () => {
         },
         { provide: OrgLensEmptyStateService, useValue: { listIncomplete: signal(false), retrying: signal(false), retry: vi.fn() } },
         { provide: LensService, useValue: { previewingMenuLens: signal(false) } },
+        { provide: PlausibleService, useValue: { trackEvent: plausibleTrackSpy } },
+        { provide: SegmentService, useValue: { trackEvent: segmentTrackSpy } },
       ],
     })
       .overrideComponent(OrgSelectorComponent, { set: { template: '' } })
@@ -815,6 +838,56 @@ describe('OrgSelectorComponent family roll-ups', () => {
     view.selectRollUp(UID_C);
     expect(selectRollUpSpy).toHaveBeenCalledTimes(1);
     expect(rollUpHomeSpy).not.toHaveBeenCalled();
+  });
+
+  describe('roll-up pick analytics (#4139)', () => {
+    it('sends the roll-up event to both trackers with the family, its size and where it was picked', async () => {
+      const view = await create({ families: [acmeFamily, charlieFamily] });
+
+      view.selectRollUp(UID_C);
+
+      const properties = { familyRootId: UID_C, organizationCount: 2, source: 'family-row' };
+      expect(plausibleTrackSpy).toHaveBeenCalledExactlyOnceWith(ORG_ROLLUP_SELECTED_EVENT, properties);
+      expect(segmentTrackSpy).toHaveBeenCalledExactlyOnceWith(ORG_ROLLUP_SELECTED_EVENT, properties);
+    });
+
+    it('marks a family picked from a staff search, whose size the switcher does not know', async () => {
+      const charlieSub: OrgItem = { uid: UID_D, accountId: UID_D, name: 'Charlie Labs', logoUrl: null, familyRootUid: UID_C, familyRootName: 'Charlie' };
+      const view = await create({ families: [], staffSearch: 'charlie', items: [charlieSub] });
+      const context = TestBed.inject(AccountContextService) as unknown as {
+        selectedRollUpRootUid: WritableSignal<string | null>;
+        selectedRollUpFamily: WritableSignal<OrgRollUpFamily | null>;
+      };
+      selectRollUpSpy.mockImplementation((rootUid: string) => {
+        context.selectedRollUpRootUid.set(rootUid);
+        context.selectedRollUpFamily.set({ rootUid, name: 'Charlie', orgUids: [UID_D] });
+        return true;
+      });
+
+      view.selectRollUp(UID_C);
+
+      const properties = { familyRootId: UID_C, organizationCount: 0, source: 'staff-search' };
+      expect(plausibleTrackSpy).toHaveBeenCalledExactlyOnceWith(ORG_ROLLUP_SELECTED_EVENT, properties);
+      expect(segmentTrackSpy).toHaveBeenCalledExactlyOnceWith(ORG_ROLLUP_SELECTED_EVENT, properties);
+    });
+
+    it('sends nothing when the family is already selected', async () => {
+      const view = await create({ families: [acmeFamily], selectedRootUid: UID_A, count: 4, selected: acmeRollUp });
+
+      view.selectRollUp(UID_A);
+
+      expect(plausibleTrackSpy).not.toHaveBeenCalled();
+      expect(segmentTrackSpy).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing when the service refuses the selection', async () => {
+      const view = await create({ families: [charlieFamily], accepted: false });
+
+      view.selectRollUp(UID_C);
+
+      expect(plausibleTrackSpy).not.toHaveBeenCalled();
+      expect(segmentTrackSpy).not.toHaveBeenCalled();
+    });
   });
 
   // Regression, PR #4415 review: the same-selection shortcut skipped `selectItem`'s not-found
@@ -1152,6 +1225,8 @@ describe('OrgSelectorComponent CDP group follows the displayed B2B search', () =
         },
         { provide: OrgLensEmptyStateService, useValue: { listIncomplete: signal(false), retrying: signal(false), retry: vi.fn() } },
         { provide: LensService, useValue: { previewingMenuLens: signal(false) } },
+        { provide: PlausibleService, useValue: { trackEvent: vi.fn() } },
+        { provide: SegmentService, useValue: { trackEvent: vi.fn() } },
       ],
     })
       .overrideComponent(OrgSelectorComponent, { set: { template: '' } })

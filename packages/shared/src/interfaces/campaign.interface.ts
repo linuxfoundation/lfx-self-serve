@@ -1051,6 +1051,11 @@ export interface CampaignBriefRequest {
   targetAudience?: string;
   valueProp?: string;
   totalBudget?: number;
+  /**
+   * The HubSpot UTM token the Plan tab holds for the event, picked, typed or matched to the edition (#7041). Generation
+   * uses it instead of looking the event up again by its scraped name. Absent when the Plan tab has none.
+   */
+  hsUtm?: string;
   refineFeedback?: string;
   previousCopy?: Record<string, unknown>;
 }

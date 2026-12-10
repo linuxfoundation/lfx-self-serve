@@ -105,6 +105,8 @@ export class UiSelectComponent extends UiOptionHost implements ControlValueAcces
   public readonly prefixIcon = input<string>('');
   /** Fully rounded trigger with 16px side padding, like `rounded` on the input. */
   public readonly pill = input<boolean, unknown>(false, { transform: booleanAttribute });
+  /** The open list's tallest height in px before it scrolls. Raise it for a short list of tall rows that should show whole. */
+  public readonly panelMaxHeight = input<number>(320);
   /** The `value` of the picked option, or `null` for none. Supports two-way binding with `[(value)]`. */
   public readonly value = model<string | null>(null);
   /** Emits `true` when the list opens and `false` when it closes, so a page can reset its search query. */
