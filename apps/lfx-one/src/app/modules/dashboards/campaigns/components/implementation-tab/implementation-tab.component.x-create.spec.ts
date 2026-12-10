@@ -161,9 +161,8 @@ describe('ImplementationTabComponent x create', () => {
 
     if (enabled) {
       (q(fixture, 'implementation-twitter-geo-remove-US') as HTMLButtonElement).click();
-      const add = q(fixture, 'implementation-twitter-geo-add') as HTMLInputElement;
-      add.value = ' ca ';
-      add.dispatchEvent(new Event('change'));
+      c(fixture)['twitterGeoAddForm'].controls.code.setValue(' ca ');
+      (q(fixture, 'implementation-twitter-geo-add')?.querySelector('input') as HTMLInputElement).dispatchEvent(new Event('change', { bubbles: true }));
       fixture.detectChanges();
       expect(latest()?.twitterGeoTargets).toEqual(['CA']);
       const restored = await mount(true, { draft: { ...(latest() as CampaignImplementationDraft), twitterGeoTargets: [] } });

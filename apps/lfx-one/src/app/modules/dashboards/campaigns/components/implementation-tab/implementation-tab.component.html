@@ -6705,14 +6705,24 @@
                     </span>
                   }
                   @if (twitterGeoTargets().length < twitterMaxGeoTargets) {
-                    <input
-                      id="twitter-geo-add"
+                    <!-- `lfx-input-text` over `twitterGeoAddForm` (frontend-checklist 14.1); `change` and `keydown.enter` bubble to the host. -->
+                    <lfx-input-text
+                      [form]="twitterGeoAddForm"
+                      control="code"
+                      inputId="twitter-geo-add"
                       type="text"
+                      size="small"
                       placeholder="+ ISO code"
-                      (change)="onTwitterGeoTargetAdd($event)"
-                      (keydown.enter)="onTwitterGeoTargetAdd($event); $event.preventDefault()"
-                      class="w-24 rounded-md border border-dashed border-blue-300 bg-white px-2 py-1 text-xs uppercase text-blue-600 placeholder:normal-case placeholder:text-blue-400"
+                      styleClass="!text-xs uppercase"
+                      dataTest="implementation-twitter-geo-add-input"
+                      (change)="onTwitterGeoTargetAdd()"
+                      (keydown.enter)="onTwitterGeoTargetAdd(); $event.preventDefault()"
+                      class="block w-24"
                       data-testid="implementation-twitter-geo-add" />
+                  } @else {
+                    <span class="text-xs text-gray-400" data-testid="implementation-twitter-geo-full"
+                      >Maximum of {{ twitterMaxGeoTargets }} locations reached.</span
+                    >
                   }
                 </div>
               </div>

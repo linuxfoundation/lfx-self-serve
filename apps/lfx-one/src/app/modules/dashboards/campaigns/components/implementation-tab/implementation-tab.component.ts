@@ -2963,6 +2963,8 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly twitterGeoTargets = signal<string[]>([]);
   protected readonly twitterMaxGeoTargets = TWITTER_MAX_GEO_TARGETS;
+  /** The X location add box, as a form for `lfx-input-text` (frontend-checklist 14.1); never drafted or sent itself. */
+  protected readonly twitterGeoAddForm = this.fb.nonNullable.group({ code: '' });
   /** The picker is offered only for a saved brief that is not mid-save, since an upload belongs to one brief. */
   protected readonly twitterImagePickerDisabled = computed(() => !this.briefPersistence().briefId || this.briefPersistence().status === 'saving');
   protected readonly twitterMaxTweetChars = TWITTER_MAX_TWEET_WEIGHTED_CHARS;
@@ -8619,13 +8621,13 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /** Add a typed X country (#7015), shaped as campaign-service takes it; whether X targets it is X's answer at create. */
-  protected onTwitterGeoTargetAdd(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    if (this.twitterGeoTargets().length < TWITTER_MAX_GEO_TARGETS) {
-      this.twitterGeoTargets.update((targets) => normalizeTwitterGeoTargets([...targets, input.value]));
+  protected onTwitterGeoTargetAdd(): void {
+    const control = this.twitterGeoAddForm.controls.code;
+    if (control.value.trim() !== '' && this.twitterGeoTargets().length < TWITTER_MAX_GEO_TARGETS) {
+      this.twitterGeoTargets.update((targets) => normalizeTwitterGeoTargets([...targets, control.value]));
       this.emitDraft();
     }
-    input.value = '';
+    control.setValue('');
   }
 
   protected removeTwitterGeoTarget(code: string): void {

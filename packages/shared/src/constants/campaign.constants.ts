@@ -5175,10 +5175,10 @@ export const TWITTER_MAX_GEO_TARGETS = 50;
  * The {@link COUNTRIES} codes the brief's X seed leaves out (#7015). campaign-service resolves each code live against
  * X's own country list (`resolveCountry`, `GET targeting_criteria/locations`, exactly one COUNTRIES entry) and refuses
  * the create before anything is made when X offers none, so there is no fixed table to mirror. These are the countries
- * under comprehensive US sanctions, where X sells no advertising; a code typed by hand is not filtered, so X's own
- * answer decides it.
+ * under comprehensive US sanctions, and Russia, where X has paused advertising since 2022: X sells no ads in any of
+ * them. A code typed by hand is not filtered, so X's own answer decides it.
  */
-export const TWITTER_UNTARGETABLE_COUNTRY_CODES: ReadonlySet<string> = new Set(['CU', 'IR', 'KP', 'SY']);
+export const TWITTER_UNTARGETABLE_COUNTRY_CODES: ReadonlySet<string> = new Set(['CU', 'IR', 'KP', 'RU', 'SY']);
 
 /**
  * The largest image Microsoft Advertising takes as an image ad extension, in bytes. campaign-service
