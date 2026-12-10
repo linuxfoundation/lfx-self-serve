@@ -268,6 +268,13 @@ describe('microsoftBriefGeoSeed (#7004)', () => {
   });
 
   it.each([
+    ['a course keeps its countries global, India included', 'education', ['US', 'IN']],
+    ['an event is held to the venue region', 'events', ['NL']],
+  ])('%s', (_label, programType, expected) => {
+    expect(microsoftBriefGeoSeed({ 'meta-ads': ['US', 'IN', 'JE'] }, ['meta-ads'], programType === 'education' ? null : 'NL', programType)).toEqual(expected);
+  });
+
+  it.each([
     ['a non-array suggestion', { 'google-ads': 'NL', 'meta-ads': ['DE'] }, ['DE']],
     ['a suggestion with no countries', { 'google-ads': ['Europe', 7, ''], 'meta-ads': ['DE'] }, ['DE']],
     ['a suggestion the rules empty', { 'google-ads': ['IN', 'CN', 'JE'], 'meta-ads': ['DE'] }, ['DE']],

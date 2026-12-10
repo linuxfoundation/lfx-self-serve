@@ -203,9 +203,13 @@ export function linkedInBriefSuggestedGeos(structuredCopy: unknown, resolvedTarg
 export function microsoftBriefGeoSeed(
   suggested: Readonly<Partial<Record<CampaignPlatform, unknown>>>,
   selectedPlatforms: readonly string[],
-  hostCountry?: string | null
+  hostCountry?: string | null,
+  programType?: string | null
 ): string[] {
-  const host = typeof hostCountry === 'string' ? hostCountry.trim().toUpperCase() : '';
+  // A course's countries stay global, as the generate and refine paths leave them (no venue region, no India/China
+  // rule); only Microsoft's own eligibility and count limit apply. An event's are held to the venue region.
+  const course = programType === 'education';
+  const host = course ? '' : typeof hostCountry === 'string' ? hostCountry.trim().toUpperCase() : '';
   // A platform whose suggestions all fall away leaves only the host, which briefVenueRegionCodes adds itself; keep it
   // as a last resort and try the next platform, so a later platform's usable neighbours are not skipped.
   let hostOnly: string[] = [];
@@ -214,7 +218,7 @@ export function microsoftBriefGeoSeed(
     const list = suggested[platform];
     const codes = (Array.isArray(list) ? list : []).map((entry) => (typeof entry === 'string' ? countryCodeForName(entry) : '')).filter((code) => code !== '');
     if (codes.length === 0) continue;
-    const seed = briefVenueRegionCodes(codes, hostCountry)
+    const seed = (course ? [...new Set(codes.map((code) => code.trim().toUpperCase()))] : briefVenueRegionCodes(codes, hostCountry))
       .filter((code) => !MICROSOFT_UNTARGETABLE_COUNTRY_CODES.has(code))
       .slice(0, MICROSOFT_MAX_GEO_TARGETS);
     if (seed.some((code) => code !== host)) return seed;

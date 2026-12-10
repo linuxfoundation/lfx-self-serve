@@ -12413,7 +12413,8 @@ export class ImplementationTabComponent implements OnInit {
           'linkedin-ads': linkedInBriefSuggestedGeos(brief.structuredCopy, linkedInSeed?.geoTargets),
         },
         seededPlatforms,
-        details.countryCode
+        details.countryCode,
+        brief.programType
       )
     );
     this.briefHsToken.set(brief.hsUtm);
