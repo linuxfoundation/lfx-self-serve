@@ -38,7 +38,15 @@ function providers(data: Record<string, unknown> = {}, events: MyEvent[] = [], i
         getTravelFundOnlinePresence: vi.fn(() => of({ githubAccount: null, linkedinHandle: '' })),
       },
     },
-    { provide: UserService, useValue: { user: signal({ sub: 'auth0|applicant' }), apiGatewayUserId: signal('sfid-1'), impersonating: signal(impersonating) } },
+    {
+      provide: UserService,
+      useValue: {
+        user: signal({ sub: 'auth0|applicant' }),
+        apiGatewayUserId: signal('sfid-1'),
+        impersonating: signal(impersonating),
+        getUserEmails: vi.fn(() => of({ primary_email: 'applicant@acme-motors.example', alternate_emails: [] })),
+      },
+    },
     { provide: MessageService, useValue: { add: vi.fn() } },
   ];
 }
@@ -288,8 +296,10 @@ describe('TravelFundApplicationDialogComponent', () => {
       const saved = JSON.parse(sessionStorage.getItem(TRAVEL_FUND_PENDING_APPLICATION_KEY) ?? 'null') as TravelFundPendingApplication;
       expect(saved).toMatchObject({ ownerSub: 'auth0|applicant', eventId: COMMUNITY_EVENT.id, step: 'about-me', communityEvent: { name: 'Example Meetup' } });
       expect(saved.expenses).toBeUndefined();
-      expect(saved.aboutMe).not.toHaveProperty('email');
+      // The chosen email is kept; the underrepresented-group answers, the "Other" description included, are not.
+      expect(saved.aboutMe.email).toBe('applicant@acme-motors.example');
       expect(saved.aboutMe).not.toHaveProperty('isLgbtqia');
+      expect(saved.aboutMe).not.toHaveProperty('diversityOtherDescription');
       expect(location.href).toBe('/api/profile/identities/social/connect?provider=github&returnTo=%2Fevents');
     });
 

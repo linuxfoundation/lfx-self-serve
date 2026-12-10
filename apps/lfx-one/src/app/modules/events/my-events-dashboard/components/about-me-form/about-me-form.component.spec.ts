@@ -7,7 +7,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { EventsService } from '@app/shared/services/events.service';
 import { SelectComponent } from '@components/select/select.component';
 import { UserService } from '@app/shared/services/user.service';
-import { TravelFundAboutMe, TravelFundGithubConnectOutcome, TravelFundOnlinePresence } from '@lfx-one/shared/interfaces';
+import { EmailManagementData, TravelFundAboutMe, TravelFundGithubConnectOutcome, TravelFundOnlinePresence } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { Observable, of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -30,17 +30,38 @@ interface MountOptions {
   /** What the online presence endpoint answers; defaults to one linked GitHub account */
   presence?: Observable<TravelFundOnlinePresence>;
   impersonating?: boolean;
+  /** What the emails endpoint answers; defaults to EMAILS */
+  emails?: Observable<EmailManagementData>;
+  /** The session email */
+  sessionEmail?: string;
 }
 
 const LINKED: TravelFundOnlinePresence = { githubAccount: { githubId: '11', githubUsername: 'octocat' }, linkedinHandle: '' };
 const NOT_LINKED: TravelFundOnlinePresence = { githubAccount: null, linkedinHandle: '' };
+const PRIMARY_EMAIL = 'ada@acme-motors.example';
+const ALTERNATE_EMAIL = 'ada.alt@acme-motors.example';
+const EMAILS: EmailManagementData = {
+  primary_email: PRIMARY_EMAIL,
+  alternate_emails: [
+    { email: ALTERNATE_EMAIL, verified: true },
+    { email: 'unverified@acme-motors.example', verified: false },
+    { email: 'ADA@acme-motors.example', verified: true },
+  ],
+};
 
 async function mount<T extends AboutMeFormComponent>(component: Type<T>, inputs: EventInputs = {}, options: MountOptions = {}): Promise<ComponentFixture<T>> {
   await TestBed.configureTestingModule({
     imports: [component],
     providers: [
       provideNoopAnimations(),
-      { provide: UserService, useValue: { user: signal(null), impersonating: signal(options.impersonating ?? false) } },
+      {
+        provide: UserService,
+        useValue: {
+          user: signal(options.sessionEmail ? { email: options.sessionEmail } : null),
+          impersonating: signal(options.impersonating ?? false),
+          getUserEmails: vi.fn(() => options.emails ?? of(EMAILS)),
+        },
+      },
       {
         provide: EventsService,
         useValue: { searchOrganizations: vi.fn(() => of({ data: [] })), getTravelFundOnlinePresence: vi.fn(() => options.presence ?? of(LINKED)) },
@@ -65,6 +86,8 @@ type OnlinePresenceState = AboutMeFormComponent & {
   websiteShowsError: () => boolean;
   onConnectGithub: () => void;
   onRetryOnlinePresence: () => void;
+  emailOptions: () => { label: string; value: string }[];
+  isDiversityOther: () => boolean;
 };
 
 const state = (form: AboutMeFormComponent): OnlinePresenceState => form as OnlinePresenceState;
@@ -429,7 +452,8 @@ describe('AboutMeFormComponent Online presence (state)', () => {
     expect(controls.isCncfAmbassador.value).toBe('yes');
     expect(controls.linkedinHandle.value).toBe('jane-doe');
     expect(controls.githubId.value).toBe('11');
-    expect(controls.email.value).toBe('');
+    // The restored email is no longer one of the applicant's, so the primary is selected instead.
+    expect(controls.email.value).toBe(PRIMARY_EMAIL);
   });
 
   it('marks the restored answers as entered, so one that was invalid shows its error again', async () => {
@@ -452,6 +476,103 @@ describe('AboutMeFormComponent Online presence (state)', () => {
     expect(controls.lastName.touched).toBe(false);
     expect(controls.isWoman.touched).toBe(false);
     expect(controls.githubId.touched).toBe(false);
+  });
+});
+
+describe('AboutMeFormComponent email (state)', () => {
+  it('lists the primary, then each verified alternate once, and selects the primary', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, {}, { sessionEmail: 'session@acme-motors.example' });
+
+    expect(
+      state(form)
+        .emailOptions()
+        .map((option) => option.value)
+    ).toEqual([PRIMARY_EMAIL, ALTERNATE_EMAIL]);
+    expect(form.form.controls.email.value).toBe(PRIMARY_EMAIL);
+    expect(form.form.controls.email.valid).toBe(true);
+  });
+
+  it('emits the chosen email', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent);
+    const changes: TravelFundAboutMe[] = [];
+    form.formChange.subscribe((value) => changes.push(value));
+
+    form.form.controls.email.setValue(ALTERNATE_EMAIL);
+
+    expect(changes.at(-1)?.email).toBe(ALTERNATE_EMAIL);
+  });
+
+  it('requires an email', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent);
+
+    form.form.controls.email.setValue('');
+
+    expect(form.form.controls.email.hasError('required')).toBe(true);
+  });
+
+  it('keeps the session email when the emails cannot be read', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { componentInstance: form } = await mount(
+      StateOnlyAboutMeFormComponent,
+      {},
+      { sessionEmail: 'session@acme-motors.example', emails: throwError(() => new Error('down')) }
+    );
+
+    expect(
+      state(form)
+        .emailOptions()
+        .map((option) => option.value)
+    ).toEqual(['session@acme-motors.example']);
+    expect(form.form.controls.email.value).toBe('session@acme-motors.example');
+  });
+
+  it("puts back a restored application's email that is still listed, whether the emails load before or after", async () => {
+    const restored = { firstName: 'Ada', email: ALTERNATE_EMAIL } as TravelFundAboutMe;
+
+    const loadedFirst = await mount(StateOnlyAboutMeFormComponent, { initialValue: restored });
+    expect(loadedFirst.componentInstance.form.controls.email.value).toBe(ALTERNATE_EMAIL);
+
+    TestBed.resetTestingModule();
+    const emails = new Subject<EmailManagementData>();
+    const loadedLater = await mount(StateOnlyAboutMeFormComponent, { initialValue: restored }, { emails });
+    emails.next(EMAILS);
+    expect(loadedLater.componentInstance.form.controls.email.value).toBe(ALTERNATE_EMAIL);
+  });
+});
+
+describe('AboutMeFormComponent "Other" group description (state)', () => {
+  it('requires a non-blank description of at most 255 characters only while Other is checked', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent);
+    const { isDiversityOther, diversityOtherDescription } = form.form.controls;
+
+    expect(state(form).isDiversityOther()).toBe(false);
+    expect(diversityOtherDescription.valid).toBe(true);
+
+    isDiversityOther.setValue(true);
+    expect(state(form).isDiversityOther()).toBe(true);
+    expect(diversityOtherDescription.hasError('required')).toBe(true);
+    diversityOtherDescription.setValue('   ');
+    expect(diversityOtherDescription.valid).toBe(false);
+    diversityOtherDescription.setValue('a'.repeat(256));
+    expect(diversityOtherDescription.hasError('maxlength')).toBe(true);
+    diversityOtherDescription.setValue('a'.repeat(255));
+    expect(diversityOtherDescription.valid).toBe(true);
+  });
+
+  it('emits the description, and clears it when Other is unchecked', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent);
+    const changes: TravelFundAboutMe[] = [];
+    form.formChange.subscribe((value) => changes.push(value));
+    const { isDiversityOther, diversityOtherDescription } = form.form.controls;
+
+    isDiversityOther.setValue(true);
+    diversityOtherDescription.setValue('Example group');
+    expect(changes.at(-1)).toMatchObject({ isDiversityOther: true, diversityOtherDescription: 'Example group' });
+
+    isDiversityOther.setValue(false);
+    expect(diversityOtherDescription.value).toBe('');
+    expect(diversityOtherDescription.valid).toBe(true);
+    expect(changes.at(-1)).toMatchObject({ isDiversityOther: false, diversityOtherDescription: '' });
   });
 });
 
@@ -593,6 +714,34 @@ describe('AboutMeFormComponent (render)', () => {
       expect(select.panelStyleClass(), id).toBe('dd-privacy-hidden');
       expect(select.optionActionName(), id).toBeTruthy();
     }
+  });
+
+  it('asks for the "Other" group description only while Other is checked, and keeps it out of Session Replay', async () => {
+    const fixture = await mount(AboutMeFormComponent);
+    expect(testIds(fixture)).not.toContain('about-me-diversity-other-description');
+
+    fixture.componentInstance.form.controls.isDiversityOther.setValue(true);
+    fixture.detectChanges();
+    const host = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="about-me-diversity-other-description"]');
+    expect(host?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(host?.querySelector('input')?.getAttribute('maxlength')).toBe('255');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('You selected Other. Specify your group');
+
+    fixture.componentInstance.form.controls.isDiversityOther.setValue(false);
+    fixture.detectChanges();
+    expect(testIds(fixture)).not.toContain('about-me-diversity-other-description');
+  });
+
+  it('offers the email as a select, kept out of Session Replay', async () => {
+    const fixture = await mount(AboutMeFormComponent);
+    const host = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="about-me-email"]');
+    const select = fixture.debugElement.query((el) => el.attributes['data-testid'] === 'about-me-email').componentInstance as SelectComponent;
+
+    expect(select).toBeInstanceOf(SelectComponent);
+    expect(select.options().map((option: { value: string }) => option.value)).toEqual([PRIMARY_EMAIL, ALTERNATE_EMAIL]);
+    expect(host?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(select.panelStyleClass()).toBe('dd-privacy-mask');
+    expect(select.ariaLabelledBy()).toBe('about-me-email-label');
   });
 
   it('asks for the partial funding description only for Partial Assistance', async () => {

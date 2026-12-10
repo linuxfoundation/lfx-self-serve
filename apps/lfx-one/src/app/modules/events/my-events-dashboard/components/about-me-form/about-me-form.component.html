@@ -187,8 +187,25 @@
   <!-- Row 2: Email | Citizenship Country -->
   <div class="grid grid-cols-2 gap-4">
     <div class="flex flex-col gap-1">
-      <label for="about-me-email" class="text-sm font-medium text-gray-700">Email</label>
-      <lfx-input-text [form]="form" control="email" id="about-me-email" type="email" size="small" styleClass="w-full" dataTest="about-me-email" />
+      <label id="about-me-email-label" class="text-sm font-medium text-gray-700">Email <span class="text-red-500">*</span></label>
+      <!-- data-dd-privacy="mask" here and dd-privacy-mask on the panel (rendered in <body>) keep the addresses out of Session Replay.
+           data-dd-action-name on the host and optionActionName on each option row: RUM names clicks from element text regardless of the privacy level. -->
+      <lfx-select
+        data-dd-privacy="mask"
+        data-dd-action-name="Email"
+        panelStyleClass="dd-privacy-mask"
+        [form]="form"
+        control="email"
+        [options]="emailOptions()"
+        ariaLabelledBy="about-me-email-label"
+        placeholder="Select email"
+        styleClass="w-full"
+        dataTest="about-me-email"
+        optionActionName="Email option"
+        data-testid="about-me-email" />
+      @if (form.get('email')?.invalid && form.get('email')?.touched) {
+        <span class="text-xs text-red-500" data-testid="about-me-email-error">Email is required</span>
+      }
     </div>
     <div class="flex flex-col gap-1">
       <label for="about-me-citizenship-country" class="text-sm font-medium text-gray-700">
@@ -321,6 +338,37 @@
       <lfx-checkbox [form]="form" control="isDiversityOther" label="Other" />
       <lfx-checkbox [form]="form" control="preferNotToAnswer" label="Prefer not to answer" />
     </div>
+    @if (isDiversityOther()) {
+      <div class="grid grid-cols-2 gap-4">
+        <div class="flex flex-col gap-1">
+          <label for="about-me-diversity-other-description-input" class="text-sm font-medium text-gray-700">
+            You selected Other. Specify your group <span class="text-red-500">*</span>
+          </label>
+          <!-- data-dd-privacy="mask": special-category data; keep it out of Session Replay even if never submitted.
+               data-dd-action-name: RUM names actions from element text regardless of the mask. -->
+          <lfx-input-text
+            data-dd-privacy="mask"
+            data-dd-action-name="Other group description"
+            [form]="form"
+            control="diversityOtherDescription"
+            inputId="about-me-diversity-other-description-input"
+            size="small"
+            [maxlength]="diversityOtherDescriptionMaxLength"
+            styleClass="w-full"
+            dataTest="about-me-diversity-other-description"
+            data-testid="about-me-diversity-other-description" />
+          @if (form.get('diversityOtherDescription')?.invalid && form.get('diversityOtherDescription')?.touched) {
+            <span class="text-xs text-red-500" data-testid="about-me-diversity-other-description-error">
+              @if (form.get('diversityOtherDescription')?.hasError('maxlength')) {
+                Maximum {{ diversityOtherDescriptionMaxLength }} characters allowed
+              } @else {
+                This field is required
+              }
+            </span>
+          }
+        </div>
+      </div>
+    }
   </div>
 
   <!-- Short answers, in question order; cells flow left to right -->

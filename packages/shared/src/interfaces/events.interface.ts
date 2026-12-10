@@ -644,6 +644,8 @@ export interface TravelFundAboutMe {
   isWoman: boolean;
   isPersonWithDisability: boolean;
   isDiversityOther: boolean;
+  /** The applicant's own group, asked only when isDiversityOther is checked */
+  diversityOtherDescription?: string;
   preferNotToAnswer: boolean;
   attendingForCompany: string;
   willingToBlog: string;
@@ -689,7 +691,7 @@ export interface TravelFundPendingApplication {
   ownerSub: string;
   eventId: string;
   step: TravelFundStep;
-  /** About Me answers, without the email and the underrepresented-group answers (see TRAVEL_FUND_PENDING_OMITTED_FIELDS) */
+  /** About Me answers, without the underrepresented-group answers (see TRAVEL_FUND_PENDING_OMITTED_FIELDS) */
   aboutMe: Partial<TravelFundAboutMe>;
   communityEvent?: TravelFundCommunityEvent;
   expenses?: TravelFundExpenses;
@@ -740,6 +742,78 @@ export interface TravelFundApplication {
   userId: string;
   aboutMe: TravelFundAboutMe;
   expenses: TravelFundExpenses;
+}
+
+/**
+ * The community-event fields of a user-service travel fund request. myprofile sends every one of them for every
+ * event: for an event other than the community event, the text fields are '' and the dates are tomorrow's.
+ */
+export interface TravelFundUserServiceCommunityEventFields {
+  isCommunityEvent: boolean;
+  communityEventName: string;
+  communityEventLocationName: string;
+  communityEventLocationAddress: string;
+  communityEventLocationCity: string;
+  communityEventLocationState: string;
+  communityEventLocationZip: string;
+  communityEventLocationCountry: string;
+  /** YYYY-MM-DDT00:00:00Z */
+  communityEventStartDate: string;
+  /** YYYY-MM-DDT00:00:00Z */
+  communityEventEndDate: string;
+  /** The open source involvement answer; '' for CNCF events, which don't ask it */
+  communityEventJustificationForFunding: string;
+}
+
+/** The funding and project-specific fields of a user-service travel fund request; each is always sent. */
+export interface TravelFundUserServiceProjectFields {
+  fundingRequestOption: string;
+  fundingTypeFromOrganization: string;
+  fundedFromOrganization: boolean;
+  fundingFromOrgPartialDescription: string;
+  scholarshipReason: string;
+  projectInvolvementDescription: string;
+  receivedTravelFundingLast12Months: boolean;
+  isActiveKubernetesMaintainer: boolean;
+  isCNCFAmbassador: boolean;
+  isActiveCNCFProjectMaintainer: boolean;
+  isActivePytorchProjectContributorOrMaintainer: boolean;
+  contributedCNCFProjectsList: string;
+  attendingOnBehalfOfOrg: boolean;
+  isCNCFEvent: boolean;
+  isPyTorchEvent: boolean;
+}
+
+/**
+ * The body of `POST /user-service/v1/users/{id}/travelfundrequests`: the keys and values myprofile sent,
+ * plus `username`, which only self-serve sends.
+ */
+export interface TravelFundUserServiceRequest extends TravelFundUserServiceCommunityEventFields, TravelFundUserServiceProjectFields {
+  accommodationNumberOfNights: number;
+  citizenshipCountry: string;
+  email: string;
+  /** The event's user-service ID; 'community' for the community event */
+  eventID: string;
+  firstName: string;
+  lastName: string;
+  onBehalfRequest: boolean;
+  organizationID: string;
+  requestingUserID: string;
+  travelCostEstimationUSD: number;
+  travelingFromCountry: string;
+  userID: string;
+  /** Self-serve only: the applicant's chosen email */
+  username: string;
+  isDiversityLGBTQIAPlus: boolean;
+  isDiversityOther: boolean;
+  /** The "Other" group description; '' when Other isn't checked */
+  diversityGroupOtherDescription: string;
+  isDiversityPersonWithDisability: boolean;
+  isDiversityPreferNotToAnswer: boolean;
+  isDiversityWoman: boolean;
+  githubHandle: string;
+  publicProfileLink: string;
+  willingToWriteBlogOnEvent: boolean;
 }
 
 /** Server-side result of resolving a submitted travel fund event ID against the open travel fund events */

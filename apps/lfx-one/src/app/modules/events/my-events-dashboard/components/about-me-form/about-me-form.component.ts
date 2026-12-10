@@ -28,13 +28,20 @@ import {
   TRAVEL_FUND_WEBSITE_TOO_LONG_MESSAGE,
   TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
   TRAVEL_FUND_DEFAULT_ORG_FUNDING,
+  TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH,
   TRAVEL_FUND_ORG_FUNDING_OPTIONS,
   TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF,
   TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH,
   WHOLE_NUMBER_PATTERN,
   YES_NO_OPTIONS,
 } from '@lfx-one/shared/constants';
-import { TravelFundAboutMe, TravelFundGithubAccount, TravelFundGithubConnectOutcome, TravelFundOnlinePresence } from '@lfx-one/shared/interfaces';
+import {
+  EmailManagementData,
+  TravelFundAboutMe,
+  TravelFundGithubAccount,
+  TravelFundGithubConnectOutcome,
+  TravelFundOnlinePresence,
+} from '@lfx-one/shared/interfaces';
 import { isValidLinkedinHandle, isValidWebsiteUrl, normalizeLinkedinHandle } from '@lfx-one/shared/utils';
 import { TooltipModule } from 'primeng/tooltip';
 import { catchError, finalize, map, of, startWith } from 'rxjs';
@@ -82,7 +89,8 @@ export class AboutMeFormComponent {
   public readonly form = this.fb.group({
     firstName: ['', Validators.required],
     lastName: ['', Validators.required],
-    email: [''],
+    // One of the applicant's verified emails, chosen from emailOptions; the server checks it again on submit
+    email: ['', Validators.required],
     citizenshipCountry: ['', Validators.required],
     // Set only from the linked account the server reports; the applicant can't type one
     githubId: ['', Validators.required],
@@ -100,6 +108,7 @@ export class AboutMeFormComponent {
     isWoman: [false],
     isPersonWithDisability: [false],
     isDiversityOther: [false],
+    diversityOtherDescription: [''],
     preferNotToAnswer: [false],
     receivedTravelFundingLast12Months: [''],
     isActiveKubernetesMaintainer: [''],
@@ -115,6 +124,7 @@ export class AboutMeFormComponent {
   public readonly yesNoOptions = YES_NO_OPTIONS;
   public readonly scholarshipReasonMaxLength = TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH;
   public readonly cncfProjectsListMaxLength = TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH;
+  public readonly diversityOtherDescriptionMaxLength = TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH;
   public readonly linkedinInvalidMessage = TRAVEL_FUND_LINKEDIN_INVALID_MESSAGE;
   public readonly websiteInvalidMessage = TRAVEL_FUND_WEBSITE_INVALID_MESSAGE;
   public readonly websiteTooLongMessage = TRAVEL_FUND_WEBSITE_TOO_LONG_MESSAGE;
@@ -130,8 +140,13 @@ export class AboutMeFormComponent {
   /** Social connect is blocked while impersonating */
   protected readonly impersonating = this.userService.impersonating;
 
+  /** The applicant's primary email, then their verified alternates; only the session email until (or unless) they load */
+  protected readonly emailOptions = signal<{ label: string; value: string }[]>([]);
+
   /** The partial funding description is asked only for Partial Assistance */
   protected readonly isPartialFunding: Signal<boolean> = this.initIsPartialFunding();
+  /** The "Other" group description is asked only when Other is checked */
+  protected readonly isDiversityOther: Signal<boolean> = this.initIsDiversityOther();
   protected readonly companyLabel = computed(() => (this.isCncfEvent() ? this.cncfCompanyLabel : 'Company'));
   protected readonly orgFundingLabel = computed(() => (this.isCncfEvent() ? this.cncfOrgFundingLabel : this.orgFundingLabelDefault));
   protected readonly orgFundingOptions = computed(() => (this.isCncfEvent() ? TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF : TRAVEL_FUND_ORG_FUNDING_OPTIONS));
@@ -161,16 +176,15 @@ export class AboutMeFormComponent {
   private initialValueApplied = false;
 
   public constructor() {
-    this.form.get('email')?.disable();
-
     const user = this.userService.user();
     if (user) {
       this.form.patchValue({
         firstName: user.given_name ?? '',
         lastName: user.family_name ?? '',
-        email: user.email ?? '',
       });
     }
+    this.emailOptions.set(toEmailOptions(user?.email ? [user.email] : []));
+    this.form.controls.email.setValue(this.pickEmail(undefined));
 
     this.form.statusChanges.pipe(startWith(this.form.status), takeUntilDestroyed()).subscribe(() => {
       this.formValidityChange.emit(this.form.valid);
@@ -197,6 +211,17 @@ export class AboutMeFormComponent {
       if (slug !== value) this.form.controls.linkedinHandle.setValue(slug);
     });
 
+    // Other's description is required only while Other is checked, and is cleared when it's unchecked.
+    this.form.controls.isDiversityOther.valueChanges.pipe(startWith(this.form.controls.isDiversityOther.value), takeUntilDestroyed()).subscribe((checked) => {
+      const description = this.form.controls.diversityOtherDescription;
+      if (!checked) description.reset('');
+      this.setControlValidators(
+        description,
+        checked ? [Validators.required, Validators.pattern(/\S/), Validators.maxLength(this.diversityOtherDescriptionMaxLength)] : []
+      );
+    });
+
+    this.loadEmails();
     this.loadOnlinePresence();
     this.resetConnectingOnBackForwardRestore();
   }
@@ -225,6 +250,11 @@ export class AboutMeFormComponent {
       ),
       { initialValue: false }
     );
+  }
+
+  private initIsDiversityOther(): Signal<boolean> {
+    const control = this.form.controls.isDiversityOther;
+    return toSignal(control.valueChanges.pipe(startWith(control.value)), { initialValue: control.value });
   }
 
   private initControlValue(control: AbstractControl<string>): Signal<string> {
@@ -299,6 +329,35 @@ export class AboutMeFormComponent {
       });
   }
 
+  /**
+   * Lists the applicant's verified emails, as the profile page does, and selects the restored email when it's
+   * still listed, otherwise the primary. A failed read keeps the session email, which the server also accepts.
+   */
+  private loadEmails(): void {
+    this.userService
+      .getUserEmails()
+      .pipe(
+        map(toVerifiedEmails),
+        catchError((error: unknown) => {
+          console.error('Failed to load the email addresses for the travel fund application:', error);
+          return of<string[]>([]);
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((emails) => {
+        if (emails.length === 0) return;
+        this.emailOptions.set(toEmailOptions(emails));
+        this.form.controls.email.setValue(this.pickEmail(this.initialValue()?.email));
+      });
+  }
+
+  /** The listed email matching `preferred`, otherwise the first listed one (the primary), or '' when none is listed. */
+  private pickEmail(preferred: string | undefined): string {
+    const options = this.emailOptions();
+    const wanted = preferred?.trim().toLowerCase();
+    return options.find((option) => option.value.toLowerCase() === wanted)?.value ?? options[0]?.value ?? '';
+  }
+
   /** Puts back a restored application's answers, except the GitHub account, which is always read again. */
   private applyInitialValueOnce(): void {
     if (this.initialValueApplied) return;
@@ -310,8 +369,8 @@ export class AboutMeFormComponent {
     const { accommodationNumberOfNights, ...answers } = initial;
     const nights = typeof accommodationNumberOfNights === 'number' && Number.isFinite(accommodationNumberOfNights) ? String(accommodationNumberOfNights) : '';
     const { githubId, email } = this.form.controls;
-    // The GitHub account is re-read from the linked accounts, and the email always comes from the session.
-    this.form.patchValue({ ...answers, githubId: githubId.value, email: email.value, accommodationNumberOfNights: nights });
+    // The GitHub account is re-read from the linked accounts, and the email must still be one of the listed ones.
+    this.form.patchValue({ ...answers, githubId: githubId.value, email: this.pickEmail(answers.email), accommodationNumberOfNights: nights });
 
     // The applicant already entered these, so an answer that was invalid before the redirect shows its error
     // again instead of leaving Next disabled with nothing to explain why. Empty answers stay untouched.
@@ -367,6 +426,22 @@ export class AboutMeFormComponent {
       accommodationNumberOfNights: WHOLE_NUMBER_PATTERN.test(rawNights) ? Number(rawNights) : Number.NaN,
     };
   }
+}
+
+/** The primary email, then each verified alternate, without duplicates. */
+function toVerifiedEmails(data: EmailManagementData): string[] {
+  const emails = [data.primary_email, ...data.alternate_emails.filter((alternate) => alternate.verified).map((alternate) => alternate.email)];
+  const seen = new Set<string>();
+  return emails.filter((email) => {
+    const key = email?.trim().toLowerCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function toEmailOptions(emails: string[]): { label: string; value: string }[] {
+  return emails.map((email) => ({ label: email, value: email }));
 }
 
 /** Empty passes (LinkedIn is optional); otherwise a bare vanity slug. */

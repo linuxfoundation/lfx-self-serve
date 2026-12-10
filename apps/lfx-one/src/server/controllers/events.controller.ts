@@ -8,9 +8,11 @@ import { NextFunction, Request, Response } from 'express';
 import { AuthenticationError, ServiceValidationError } from '../errors';
 import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
 import { resolveEventRegistrant } from '../helpers/event-registrant.helper';
+import { resolveVerifiedUserEmails } from '../helpers/user-emails.helper';
 import { getValidatedIsoDateQueryParam, parseOffsetPagination } from '../helpers/validation.helper';
 import { logger } from '../services/logger.service';
 import { CertificateService } from '../services/certificate.service';
+import { EmailVerificationService } from '../services/email-verification.service';
 import { VisaLetterService } from '../services/visa-letter.service';
 import {
   DEFAULT_EVENTS_PAGE_SIZE,
@@ -47,6 +49,7 @@ export class EventsController {
   private readonly visaLetterService = new VisaLetterService();
   private readonly personaDetectionService = new PersonaDetectionService();
   private readonly userService = new UserService();
+  private readonly emailVerificationService = new EmailVerificationService();
 
   /**
    * GET /api/events
@@ -553,8 +556,8 @@ export class EventsController {
         validateCommunityEvent(payload.communityEvent);
       }
 
-      // Overwrite client-provided email with session email for data integrity
-      payload.aboutMe.email = userEmail;
+      // The applicant picks one of their own verified emails; the address sent upstream is the server's copy of it.
+      payload.aboutMe.email = await this.resolveTravelFundEmail(req, payload.aboutMe.email);
 
       const result = await this.eventsService.submitTravelFundApplication(req, payload, travelFundEvent);
       logger.success(req, 'submit_travel_fund_application', startTime, {
@@ -565,6 +568,24 @@ export class EventsController {
     } catch (error) {
       next(error);
     }
+  }
+
+  /**
+   * The applicant's chosen email, if it is one of their verified emails (primary first, then verified
+   * alternates; only the session email when the lookup fails). Anything else is a 422 on aboutMe.email.
+   */
+  private async resolveTravelFundEmail(req: Request, chosenEmail: unknown): Promise<string> {
+    const chosen = typeof chosenEmail === 'string' ? chosenEmail.trim().toLowerCase() : '';
+    const verifiedEmails = chosen ? await resolveVerifiedUserEmails(req, this.emailVerificationService) : [];
+    const email = verifiedEmails.find((verified) => verified === chosen);
+
+    if (!email) {
+      throw ServiceValidationError.forField('aboutMe.email', 'Choose one of your verified email addresses', {
+        operation: 'submit_travel_fund_application',
+      });
+    }
+
+    return email;
   }
 
   private async handleEventRequestsEndpoint(

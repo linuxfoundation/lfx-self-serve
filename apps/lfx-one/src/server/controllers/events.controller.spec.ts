@@ -23,6 +23,7 @@ const {
   getAffiliatedProjectSlugs,
   generateVisaLetter,
   resolveEventRegistrant,
+  resolveVerifiedUserEmails,
   logger,
 } = vi.hoisted(() => ({
   getEffectiveEmail: vi.fn(() => 'user@example.com'),
@@ -40,6 +41,7 @@ const {
   getAffiliatedProjectSlugs: vi.fn(),
   generateVisaLetter: vi.fn(),
   resolveEventRegistrant: vi.fn(async (_req: unknown, _userService: unknown, email: string) => ({ email, userId: 'sfid-1' })),
+  resolveVerifiedUserEmails: vi.fn(async () => ['user@example.com', 'alt@example.org']),
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
 
@@ -80,6 +82,8 @@ vi.mock('../services/persona-detection.service', () => ({
 vi.mock('../services/logger.service', () => ({ logger }));
 vi.mock('../services/user.service', () => ({ UserService: class {} }));
 vi.mock('../helpers/event-registrant.helper', () => ({ resolveEventRegistrant }));
+vi.mock('../helpers/user-emails.helper', () => ({ resolveVerifiedUserEmails }));
+vi.mock('../services/email-verification.service', () => ({ EmailVerificationService: class {} }));
 vi.mock('../utils/auth-helper', () => ({ getEffectiveEmail, getEffectiveName: () => 'User' }));
 
 import { EventsController } from './events.controller';
@@ -223,7 +227,7 @@ describe('EventsController.submitTravelFundApplication', () => {
       params: {},
       query: {},
       path: '/test',
-      body: { eventId: 'platform-1', aboutMe: {}, termsAccepted: true, expenses: {}, ...body },
+      body: { eventId: 'platform-1', aboutMe: { email: 'user@example.com' }, termsAccepted: true, expenses: {}, ...body },
     } as unknown as Request;
   }
 
@@ -268,6 +272,37 @@ describe('EventsController.submitTravelFundApplication', () => {
 
     expect(next).toHaveBeenCalledExactlyOnceWith(expect.any(ServiceValidationError));
     expect(submitTravelFundApplication).not.toHaveBeenCalled();
+  });
+
+  describe('email', () => {
+    beforeEach(() => {
+      getOpenTravelFundEvent.mockResolvedValue({ userServiceEventId: 'platform-1', isCommunityEvent: false, projectId: 'proj-1' });
+    });
+
+    it("submits a verified alternate email the applicant chose, as the server's copy of it", async () => {
+      const next = vi.fn();
+
+      await controller.submitTravelFundApplication(buildSubmitReq({ aboutMe: { email: '  Alt@Example.org ' } }), buildRes(), next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(submitTravelFundApplication.mock.calls[0][1].aboutMe.email).toBe('alt@example.org');
+      // Not strict: a failed lookup falls back to the session email instead of blocking the application.
+      expect(resolveVerifiedUserEmails).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything());
+    });
+
+    it.each([
+      ['an email the applicant does not own', 'someone@example.net'],
+      ['no email', undefined],
+      ['a non-string email', ['user@example.com']],
+    ])('rejects %s as a validation error on aboutMe.email', async (_label, email) => {
+      const next = vi.fn();
+
+      await controller.submitTravelFundApplication(buildSubmitReq({ aboutMe: { email } }), buildRes(), next);
+
+      expect(next).toHaveBeenCalledExactlyOnceWith(expect.any(ServiceValidationError));
+      expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 400, validationErrors: [expect.objectContaining({ field: 'aboutMe.email' })] });
+      expect(submitTravelFundApplication).not.toHaveBeenCalled();
+    });
   });
 
   it('accepts a complete community event application', async () => {
