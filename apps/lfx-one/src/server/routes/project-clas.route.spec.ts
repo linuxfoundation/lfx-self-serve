@@ -8,10 +8,12 @@ import type { NextFunction, Request, Response } from 'express';
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { resolveProjectSfid, listClaGroups, isImpersonating } = vi.hoisted(() => ({
+const { resolveProjectSfid, listClaGroups, isImpersonating, isFlagEnabled, getAccess } = vi.hoisted(() => ({
   resolveProjectSfid: vi.fn(),
   listClaGroups: vi.fn(),
   isImpersonating: vi.fn(),
+  isFlagEnabled: vi.fn(),
+  getAccess: vi.fn(),
 }));
 
 vi.mock('../services/project-cla.service', () => ({
@@ -20,13 +22,21 @@ vi.mock('../services/project-cla.service', () => ({
     public listClaGroups = listClaGroups;
   },
 }));
+vi.mock('../services/project-cla-access.service', () => ({
+  ProjectClaAccessService: class {
+    public getAccess = getAccess;
+  },
+}));
+vi.mock('../services/launchdarkly-server.service', () => ({
+  LaunchDarklyServerService: { getInstance: () => ({ isFlagEnabled }) },
+}));
 vi.mock('../utils/auth-helper', () => ({ isImpersonating }));
 vi.mock('../services/logger.service', () => ({
   logger: { info: vi.fn(), warning: vi.fn(), error: vi.fn(), debug: vi.fn(), startOperation: vi.fn(() => 0), success: vi.fn() },
 }));
 
-import { PROJECT_CLA_ERROR_CODES } from '@lfx-one/shared/constants';
-import type { ProjectClaGroup } from '@lfx-one/shared/interfaces';
+import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_PERMISSION_CHECKS, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
+import type { ProjectClaAccess, ProjectClaGroup, ProjectClaPermissions } from '@lfx-one/shared/interfaces';
 
 import { MicroserviceError, ResourceNotFoundError } from '../errors';
 import router from './project-clas.route';
@@ -51,6 +61,12 @@ const GROUP: ProjectClaGroup = {
   totalSignatures: 0,
   setupCompletionPct: 0,
   projects: [],
+};
+
+const ACCESS: ProjectClaAccess = {
+  projectUid: PROJECT_UID,
+  permissions: { ...(Object.fromEntries(Object.keys(PROJECT_CLA_PERMISSION_CHECKS).map((key) => [key, false])) as ProjectClaPermissions), claGroupView: true },
+  isLfStaff: false,
 };
 
 let server: Server;
@@ -85,8 +101,67 @@ describe('project lens EasyCLA routes (#6709)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     isImpersonating.mockReturnValue(false);
+    isFlagEnabled.mockResolvedValue(true);
     resolveProjectSfid.mockResolvedValue(PROJECT_SFID);
     listClaGroups.mockResolvedValue([GROUP]);
+    getAccess.mockResolvedValue(ACCESS);
+  });
+
+  describe('feature flag (#6710)', () => {
+    it.each(
+      ['GET', 'POST'].flatMap((method) => [
+        [method, '/access'],
+        [method, '/cla-groups'],
+        [method, `/cla-groups/${GROUP_ID}`],
+      ])
+    )('answers EASYCLA_PROJECT_LENS_DISABLED to %s %s while the flag is off, before any lookup', async (method, path) => {
+      isFlagEnabled.mockResolvedValue(false);
+      isImpersonating.mockReturnValue(true);
+
+      const { status, body } = await call(path, method);
+
+      expect(status).toBe(404);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.lensDisabled);
+      expect(isFlagEnabled).toHaveBeenCalledWith(expect.anything(), PROJECT_LENS_CLA_M4_ENABLED_FLAG, false);
+      expect(resolveProjectSfid).not.toHaveBeenCalled();
+      expect(getAccess).not.toHaveBeenCalled();
+      expect(listClaGroups).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('access (#6710)', () => {
+    it('returns the caller’s EasyCLA access for the project’s Salesforce id', async () => {
+      const { status, body } = await call('/access');
+
+      expect(status).toBe(200);
+      expect(body).toEqual(ACCESS);
+      expect(getAccess).toHaveBeenCalledWith(expect.anything(), PROJECT_UID, PROJECT_SFID);
+    });
+
+    it('answers EASYCLA_PROJECT_UNAVAILABLE when the project id lookup fails, without asking ACS', async () => {
+      resolveProjectSfid.mockRejectedValue(new ResourceNotFoundError('EasyCLA project', PROJECT_UID, { code: PROJECT_CLA_ERROR_CODES.projectUnavailable }));
+
+      const { status, body } = await call('/access');
+
+      expect(status).toBe(404);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.projectUnavailable);
+      expect(getAccess).not.toHaveBeenCalled();
+    });
+
+    it('answers EASYCLA_UNAVAILABLE when the permission check fails', async () => {
+      getAccess.mockRejectedValue(new MicroserviceError('down', 502, PROJECT_CLA_ERROR_CODES.unavailable));
+
+      const { status, body } = await call('/access');
+
+      expect(status).toBe(502);
+      expect(body['code']).toBe(PROJECT_CLA_ERROR_CODES.unavailable);
+    });
+
+    it('serves the read while impersonating', async () => {
+      isImpersonating.mockReturnValue(true);
+
+      expect((await call('/access')).status).toBe(200);
+    });
   });
 
   it('lists the project’s CLA Groups for its Salesforce id', async () => {
