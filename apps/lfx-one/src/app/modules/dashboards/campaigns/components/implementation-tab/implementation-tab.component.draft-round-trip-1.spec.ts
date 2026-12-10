@@ -105,6 +105,7 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     redditInterests: () => string[];
     redditKeywords: () => string[];
     redditGeoTargets: () => string[];
+    microsoftGeoTargets: () => string[];
     redditVariants: () => unknown[];
     redditConversionPixelId: () => string;
     redditImageUrl: () => string;
@@ -1101,12 +1102,13 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
       q(testId).dispatchEvent(new Event(event));
       f.detectChanges();
     }
-    expect(mounted.latest()).toMatchObject({ microsoftBudgetUsd: 650, microsoftCpcBid: '2.5', microsoftGeoTargets: ['JP'] });
+    expect(mounted.latest()).toMatchObject({ microsoftBudgetUsd: 650, microsoftCpcBid: '2.5', microsoftGeoTargets: ['US', 'JP'] });
 
     const next = otherBrief();
     await switchBrief(f, next);
 
-    expect(mounted.latest()).toMatchObject({ eventSlug: 'oss-na-2026', microsoftBudgetUsd: 500, microsoftCpcBid: '', microsoftGeoTargets: [] });
+    expect(mounted.latest()).toMatchObject({ eventSlug: 'oss-na-2026', microsoftBudgetUsd: 500, microsoftCpcBid: '', microsoftGeoTargets: ['US'] });
+    // ['US'] is the new brief's own seed (its Meta countries, #7004), not the typed JP carried over.
     // The brief does not name Microsoft, so its section is picked again to read the inputs.
     at(f).selectedPlatforms.set(['microsoft-ads']);
     f.detectChanges();
@@ -1122,6 +1124,44 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     const fresh = await freshMount(next);
     (fresh.fixture.componentInstance as unknown as Record<string, (k: string) => void>)['addMicrosoftKeyword']('service mesh');
     expect(config).toEqual(submitOne(fresh.fixture, 'microsoft-ads', 'microsoftConfig'));
+  });
+
+  /** #7004: a brief that plans Google, at a Netherlands venue; Google suggests a country outside Europe and India. */
+  const euBrief = (): CampaignBriefOutput =>
+    ({
+      ...brief(),
+      eventDetails: { name: 'KubeCon EU 2027', slug: EVENT_SLUG, countryCode: 'NL', registrationUrl: 'https://example.com/kubecon' },
+      selectedPlatforms: ['google-ads', 'microsoft-ads'],
+      structuredCopy: { google_search: { headlines: ['Attend KubeCon'], descriptions: ['Join us'], recommended_geos: ['DE', 'US', 'IN', 'FR', 'GB'] } },
+    }) as unknown as CampaignBriefOutput;
+
+  async function mountEu(draft: CampaignImplementationDraft | null) {
+    const f = TestBed.createComponent(tabComponentUnderTest());
+    let captured: CampaignImplementationDraft | null = null;
+    f.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (captured = d));
+    if (draft) f.componentRef.setInput('draft', draft);
+    f.componentRef.setInput('briefData', euBrief());
+    f.detectChanges();
+    await f.whenStable();
+    return { f, latest: () => captured as CampaignImplementationDraft | null };
+  }
+
+  it('seeds microsoft locations from a google brief, and a draft list, even an empty one, wins over the seed', STATE_ONLY, async () => {
+    const first = await mountEu(null);
+    expect(at(first.f).microsoftGeoTargets()).toEqual(['NL', 'DE', 'FR', 'GB']);
+
+    const draft = first.latest() as CampaignImplementationDraft;
+    expect(at((await mountEu({ ...draft, microsoftGeoTargets: ['DE', 'FR'] })).f).microsoftGeoTargets()).toEqual(['DE', 'FR']);
+    expect(at((await mountEu({ ...draft, microsoftGeoTargets: [] })).f).microsoftGeoTargets()).toEqual([]);
+  });
+
+  it('puts a removed seeded location into the draft', async () => {
+    const mounted = await mountEu(null);
+    const remove = mounted.f.nativeElement.querySelector('[data-testid="implementation-microsoft-geo-remove-NL"]') as HTMLButtonElement | null;
+    expect(remove).not.toBeNull();
+    remove?.click();
+    mounted.f.detectChanges();
+    expect(mounted.latest()?.microsoftGeoTargets).toEqual(['DE', 'FR', 'GB']);
   });
 
   it('renders the pixel through the shared lfx-input-text wrapper, tied to its hint', async () => {

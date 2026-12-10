@@ -742,6 +742,8 @@ import {
   metaFrequencyCapRefusal,
   metaBasicsRefusal,
   metaBriefSeed,
+  linkedInBriefSuggestedGeos,
+  microsoftBriefGeoSeed,
   googleBriefBiddingSeed,
   googleBriefChannelSeed,
   googleBriefGeoSeed,
@@ -4084,8 +4086,10 @@ export class ImplementationTabComponent implements OnInit {
    * Meta has a client-side ineligible set because Meta refuses those codes at the ad set, AFTER
    * the campaign POST. Microsoft resolves every ISO-2 code against its own geographical-locations
    * file at create time and fails BEFORE anything is created, so an unresolvable code costs a
-   * clear upstream error rather than a half-built campaign. Duplicating that resolution here would
-   * be a second list that could only drift from Microsoft's own.
+   * clear upstream error rather than a half-built campaign. Filtering what the operator typed here
+   * would silently drop a chip they chose. Only the brief's seed is filtered, against
+   * `MICROSOFT_UNTARGETABLE_COUNTRY_CODES` (#7004), so a suggestion never opens Create on a code
+   * Microsoft refuses.
    *
    * Empty is a real answer: it means nothing usable was supplied, and `canSubmit` blocks on it
    * rather than letting Microsoft serve the campaign EVERYWHERE.
@@ -7856,7 +7860,8 @@ export class ImplementationTabComponent implements OnInit {
    *
    * No eligibility filter here at all, for the reason given on `microsoftEffectiveGeoTargets`:
    * Microsoft resolves codes against its own table at create time and fails before creating
-   * anything, so membership is its call rather than a list this app would have to keep in step.
+   * anything, so a typed code is its call. Only the brief's seed is held to
+   * `MICROSOFT_UNTARGETABLE_COUNTRY_CODES` (#7004).
    */
   protected addMicrosoftGeoTarget(code: string): void {
     // Same door-refusal as the keyword cap — the client bounds geo targets at 30.
@@ -12408,15 +12413,28 @@ export class ImplementationTabComponent implements OnInit {
         // returns null for — and exists only to satisfy the type without a cast.
         .map((k) => ({ text: k.term.trim(), matchType: canonicalMicrosoftMatchType(k.matchType) ?? 'Phrase' }))
     );
-    // Geo chips are left EMPTY here rather than seeded from the country code.
+    // Geo chips from the countries another selected platform suggests (#7004): Google's first, held to the venue
+    // region and to the codes Microsoft targets (`microsoftBriefGeoSeed`). None, as on a Microsoft-only brief, leaves
+    // them empty and `microsoftEffectiveGeoTargets` falls back to the event country ("defaults to XX").
     //
-    // `countryCodeValue` must not be read in this method: it is a `toSignal` over
-    // `campaignForm.valueChanges`, and when this seed ran tracked, reading it made the seed's own
-    // `patchValue` re-enter the effect continuously — the spec suite hung before running a single test.
-    //
-    // Nothing is lost by leaving it empty: `microsoftEffectiveGeoTargets` already falls back to
-    // the country code, so the request still carries a target, and the template renders that
-    // fallback explicitly ("defaults to XX") rather than leaving it invisible.
+    // The host is the brief's own `countryCode`, never `countryCodeValue`: that is a `toSignal` over
+    // `campaignForm.valueChanges`, and when this seed ran tracked, reading it made the seed's own `patchValue` re-enter
+    // the effect continuously — the spec suite hung before running a single test. This method runs inside the
+    // constructor effect's `untracked()`. `applyDraft` runs after it, so a draft's list, even an empty one saved before
+    // this seed existed, still wins.
+    this.microsoftGeoTargets.set(
+      microsoftBriefGeoSeed(
+        {
+          'google-ads': googleBriefTargetingBlock(brief.structuredCopy)?.['recommended_geos'],
+          'meta-ads': metaSeed?.geoTargets,
+          'reddit-ads': redditSeed?.geoTargets,
+          'linkedin-ads': linkedInBriefSuggestedGeos(brief.structuredCopy, linkedInSeed?.geoTargets),
+        },
+        seededPlatforms,
+        details.countryCode,
+        brief.programType
+      )
+    );
     this.briefHsToken.set(brief.hsUtm);
   }
 

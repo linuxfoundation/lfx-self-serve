@@ -11,9 +11,11 @@ import {
   BRIEF_GEO_NAME_ALIASES,
   BRIEF_GEO_REGION,
   LINKEDIN_GEO_RESOLVE_MAP,
+  MICROSOFT_MAX_GEO_TARGETS,
+  MICROSOFT_UNTARGETABLE_COUNTRY_CODES,
 } from '../constants/campaign.constants';
 import { COUNTRIES, getCountryByCode } from '../constants/countries.constants';
-import type { GoogleBriefAudience, GoogleBriefAudienceApproach, GoogleBriefTargeting } from '../interfaces/campaign.interface';
+import type { CampaignPlatform, GoogleBriefAudience, GoogleBriefAudienceApproach, GoogleBriefTargeting } from '../interfaces/campaign.interface';
 import { fitAdCopyToWidth } from './campaign-ad-copy.utils';
 import { googleBriefGeoSeed } from './campaign-google-brief-seed.utils';
 
@@ -163,6 +165,66 @@ export function briefVenueRegionGeoNames(names: readonly unknown[], hostCountry?
     }
   }
   return [...briefVenueRegionCodes([...spelling.keys()], host).map((code) => spelling.get(code) ?? linkedInCountryName(code)), ...unplaced];
+}
+
+/** Whose suggested countries Microsoft borrows, in order (#7004): Google's first, then the other platforms a brief can plan. */
+const MICROSOFT_GEO_SEED_SOURCES: readonly CampaignPlatform[] = ['google-ads', 'meta-ads', 'reddit-ads', 'linkedin-ads'];
+
+/**
+ * The countries a brief's LinkedIn block suggests, for borrowing into Microsoft's seed (#7004): the generated
+ * `linkedin_sponsored.recommended_geos` names (top level or under `platforms`), else the labels of the resolved
+ * targets, so a failed LinkedIn geo resolution does not lose the suggestion. A value that is not a list reads as none.
+ */
+export function linkedInBriefSuggestedGeos(structuredCopy: unknown, resolvedTargets: unknown): string[] {
+  const asRecord = (value: unknown): Record<string, unknown> | null =>
+    value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+  const copy = asRecord(structuredCopy);
+  for (const source of [copy, asRecord(copy?.['platforms'])]) {
+    const names = asRecord(source?.['linkedin_sponsored'])?.['recommended_geos'];
+    if (Array.isArray(names)) {
+      const kept = names.filter((name): name is string => typeof name === 'string' && name.trim() !== '');
+      if (kept.length > 0) return kept;
+    }
+  }
+  if (!Array.isArray(resolvedTargets)) return [];
+  return resolvedTargets.map((target) => asRecord(target)?.['label']).filter((label): label is string => typeof label === 'string' && label.trim() !== '');
+}
+
+/**
+ * The countries a brief seeds Microsoft's locations with (#7004, Google Ads reviewer B4). A brief has no Microsoft
+ * `recommended_geos` (Microsoft gets no generated copy), so Microsoft borrows the first selected platform's suggestion,
+ * Google's before Meta's, Reddit's and LinkedIn's. Each entry is an ISO code or a country name (LinkedIn's); anything
+ * that is not a country is dropped. The list is held to the venue region ({@link briefVenueRegionCodes}: host first,
+ * India and China only when the event is there), stripped of codes Microsoft cannot target
+ * ({@link MICROSOFT_UNTARGETABLE_COUNTRY_CODES}) and capped at {@link MICROSOFT_MAX_GEO_TARGETS}. Empty when no selected
+ * platform suggests a country that survives those rules, so a Microsoft-only brief keeps the event-country fallback. A
+ * platform whose countries all fall out gives way to the next one.
+ */
+export function microsoftBriefGeoSeed(
+  suggested: Readonly<Partial<Record<CampaignPlatform, unknown>>>,
+  selectedPlatforms: readonly string[],
+  hostCountry?: string | null,
+  programType?: string | null
+): string[] {
+  // A course's countries stay global, as the generate and refine paths leave them (no venue region, no India/China
+  // rule); only Microsoft's own eligibility and count limit apply. An event's are held to the venue region.
+  const course = programType === 'education';
+  const host = course ? '' : typeof hostCountry === 'string' ? hostCountry.trim().toUpperCase() : '';
+  // A platform whose suggestions all fall away leaves only the host, which briefVenueRegionCodes adds itself; keep it
+  // as a last resort and try the next platform, so a later platform's usable neighbours are not skipped.
+  let hostOnly: string[] = [];
+  for (const platform of MICROSOFT_GEO_SEED_SOURCES) {
+    if (!selectedPlatforms.includes(platform)) continue;
+    const list = suggested[platform];
+    const codes = (Array.isArray(list) ? list : []).map((entry) => (typeof entry === 'string' ? countryCodeForName(entry) : '')).filter((code) => code !== '');
+    if (codes.length === 0) continue;
+    const seed = (course ? [...new Set(codes.map((code) => code.trim().toUpperCase()))] : briefVenueRegionCodes(codes, hostCountry))
+      .filter((code) => !MICROSOFT_UNTARGETABLE_COUNTRY_CODES.has(code))
+      .slice(0, MICROSOFT_MAX_GEO_TARGETS);
+    if (seed.some((code) => code !== host)) return seed;
+    if (hostOnly.length === 0) hostOnly = seed;
+  }
+  return hostOnly;
 }
 
 /**
