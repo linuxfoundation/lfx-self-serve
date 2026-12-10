@@ -56,7 +56,9 @@ export class CdpProjectsService {
     }
 
     // A project outside the LF (`IS_LF_PROJECT` false) is public on Insights and has no v2 project to gate, so it is kept
-    // when no v2 project has its slug. Anything else, including an unknown flag, needs `project#viewer`.
+    // when no v2 project has its slug. The slug lookup alone cannot prove that (a miss also covers a project hidden from the
+    // responder), so the warehouse lists a project as outside the LF only when no Salesforce project of any status has its
+    // slug. Anything else, including an unknown flag, needs `project#viewer`.
     const kept = rows.filter((row) => access.viewable.has(row.PROJECT_SLUG) || (row.IS_LF_PROJECT === false && access.unresolved.has(row.PROJECT_SLUG)));
     return {
       ok: true,
