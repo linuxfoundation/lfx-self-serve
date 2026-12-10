@@ -2708,7 +2708,8 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditBudgetPerDayLine = computed<string | null>(() => {
     const { start, end } = this.googleBudgetInputs();
     const { budgetType } = redditDeliveryInEffect(this.redditDelivery(), this.redditDeliveryCapabilities());
-    return redditBudgetPerDayLine(this.redditBudgetUsd(), budgetType, start, end, Date.now());
+    // The tab's flight clock, not `Date.now()`, so the line follows a start that has begun as the day moves on.
+    return redditBudgetPerDayLine(this.redditBudgetUsd(), budgetType, start, end, this.linkedInFlightClockMs());
   });
   /** The Reddit subreddits and countries to exclude (#6108 row 3), kept whatever the capability says; only the request is gated. */
   protected readonly redditTargetingExclusions = signal<RedditTargetingExclusionsDraft>(redditBriefReset().targetingExclusions);

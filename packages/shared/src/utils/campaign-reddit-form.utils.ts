@@ -112,8 +112,8 @@ export function redditBriefBudgetSeed(input: RedditBriefBudgetSeedInput): number
 
 /**
  * The line under the Reddit budget (#6993), counted over the flight as campaign-service sends it
- * (`redditLifetimeFlightDays`): "About $3.33 a day over 30 days." for a lifetime budget, "$10 a day over 30 days, about
- * $300 in total." for a daily one. `null` for a budget that is not a positive number or a flight that cannot be counted.
+ * (`redditLifetimeFlightDays`): "About $3.33 a day over 30 days." for a lifetime budget ("$100 over 12 hours." under a
+ * day), "$10 a day over 30 days, about $300 in total." for a daily one. `null` for a budget that is not a positive number or a flight that cannot be counted.
  */
 export function redditBudgetPerDayLine(budgetUsd: number, budgetType: RedditBudgetType, startDate: string, endDate: string, nowMs: number): string | null {
   if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) return null;
@@ -123,6 +123,8 @@ export function redditBudgetPerDayLine(budgetUsd: number, budgetType: RedditBudg
   const over = `over ${count} ${unit}${count === '1' ? '' : 's'}`;
   if (budgetType === 'daily')
     return `$${formatBudgetUsd(budgetUsd)} a day ${over}, about $${formatBudgetUsd(Math.round(budgetUsd * days * 100) / 100)} in total.`;
+  // Under a day there is no per-day rate to show: the whole budget spends over those hours.
+  if (days < 1) return `$${formatBudgetUsd(budgetUsd)} ${over}.`;
   return `About $${formatBudgetUsd(Math.round((budgetUsd / days) * 100) / 100)} a day ${over}.`;
 }
 

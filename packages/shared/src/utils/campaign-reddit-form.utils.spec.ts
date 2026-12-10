@@ -86,6 +86,7 @@ describe('redditBudgetPerDayLine', () => {
     ['a lifetime budget spread over the flight', 100, 'lifetime', '2026-12-01', '2026-12-31', 'About $3.33 a day over 30 days.'],
     ['a daily budget and its total', 10, 'daily', '2026-12-01', '2026-12-31', '$10 a day over 30 days, about $300 in total.'],
     ['one day', 20000, 'lifetime', '2026-12-01', '2026-12-02', 'About $20,000 a day over 1 day.'],
+    ['under a day, no per-day rate', 100, 'lifetime', '2026-11-30', '2026-12-01', '$100 over 1 hour.'],
     ['no end date yet', 100, 'lifetime', '2026-12-01', '', null],
     ['no usable budget', 0, 'lifetime', '2026-12-01', '2026-12-31', null],
   ])('%s', (_name, budget, type, start, end, want) => {
