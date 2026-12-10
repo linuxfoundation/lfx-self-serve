@@ -170,6 +170,23 @@ describe('MyFormationsService (#7028)', () => {
     expect(result.formations).toEqual([expect.objectContaining({ uid: 'p-1', announcement_date: null, next_meeting_start: null })]);
   });
 
+  it('shows no next meeting rather than a later one when a meeting page fails partway', async () => {
+    getDirectGrantProjectRows.mockResolvedValue([project('p-1', 'Prospect')]);
+    routeQueries({
+      v1_meeting: (params) => {
+        if (params['page_token']) {
+          throw new Error('page 2 down');
+        }
+        return { ...page([{ project_uid: 'p-1', start_time: '2027-03-01T10:00:00Z' }]), page_token: 'next' };
+      },
+    });
+
+    const result = await service.getMyFormations(req, 'someone', NOW);
+
+    expect(result.state).toBe('complete');
+    expect(result.formations[0].next_meeting_start).toBeNull();
+  });
+
   it('ignores meetings that already started', async () => {
     getDirectGrantProjectRows.mockResolvedValue([project('p-1', 'Prospect')]);
     routeQueries({ v1_meeting: () => page([{ project_uid: 'p-1', start_time: '2026-12-09T10:00:00Z' }]) });

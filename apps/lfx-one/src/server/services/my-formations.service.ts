@@ -189,13 +189,17 @@ export class MyFormationsService {
     try {
       await Promise.all(
         chunkArray(uids, QUERY_SERVICE_FILTERS_OR_BATCH_SIZE).map(async (batch) => {
-          const meetings = await fetchAllQueryResources<Meeting>(req, (pageToken) =>
-            this.microserviceProxy.proxyRequest<QueryServiceResponse<Meeting>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-              type: 'v1_meeting',
-              tags: batch.map((uid) => `project_uid:${uid}`),
-              page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
-              ...(pageToken && { page_token: pageToken }),
-            })
+          // A page that fails must not leave a later meeting standing in as the "next" one, so a partial read fails the whole read.
+          const meetings = await fetchAllQueryResources<Meeting>(
+            req,
+            (pageToken) =>
+              this.microserviceProxy.proxyRequest<QueryServiceResponse<Meeting>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+                type: 'v1_meeting',
+                tags: batch.map((uid) => `project_uid:${uid}`),
+                page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
+                ...(pageToken && { page_token: pageToken }),
+              }),
+            { failOnPartial: true }
           );
           for (const meeting of meetings) {
             const iso = meeting.next_occurrence_start_time || meeting.start_time;
