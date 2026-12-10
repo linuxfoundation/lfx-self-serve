@@ -7891,21 +7891,23 @@ export const GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_WIDTH = 60;
  * `maxHeadlineWeight`): it is the only Demand Gen ad the brief seeds, and the video ad's 40 would hand
  * it headlines it cannot use. `shortDescription` is the width of the one description the prompt asks every brief to
  * write for Performance Max's short slot (#5494); the BFF cuts a line back to whole sentences that fit when the model
- * writes none, so a brief can still lack it (#6850).
+ * writes none, so a brief can still lack it (#6850). `displayLongHeadline` is the display ad's one long headline (#7041),
+ * which the Demand Gen block's `long_headlines` are written for.
  */
 export const GENERATED_GOOGLE_COPY_WIDTHS = {
   searchHeadline: CAMPAIGN_CHAR_LIMITS.searchHeadline,
   searchDescription: CAMPAIGN_CHAR_LIMITS.searchDescription,
-  demandGenHeadline: demandGenFieldWidth('headlines'),
-  demandGenDescription: demandGenFieldWidth('descriptions'),
-  businessName: demandGenFieldWidth('businessName'),
+  demandGenHeadline: creativeFieldWidth('demand-gen', 'headlines'),
+  demandGenDescription: creativeFieldWidth('demand-gen', 'descriptions'),
+  businessName: creativeFieldWidth('demand-gen', 'businessName'),
   shortDescription: GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_WIDTH,
+  displayLongHeadline: creativeFieldWidth('display', 'longHeadline'),
 } as const;
 
-/** The Demand Gen image ad's catalogue width for one field, failing loudly if the catalogue loses it. */
-function demandGenFieldWidth(control: string): number {
-  const width = (GOOGLE_CREATIVE_FIELD_SPECS['demand-gen'] as readonly GoogleCreativeFieldSpec[]).find((field) => field.control === control)?.width;
-  if (width === undefined) throw new Error(`GOOGLE_CREATIVE_FIELD_SPECS['demand-gen'] has no width for ${control}`);
+/** One image ad's catalogue width for one field, failing loudly if the catalogue loses it. */
+function creativeFieldWidth(channel: 'demand-gen' | 'display', control: string): number {
+  const width = (GOOGLE_CREATIVE_FIELD_SPECS[channel] as readonly GoogleCreativeFieldSpec[]).find((field) => field.control === control)?.width;
+  if (width === undefined) throw new Error(`GOOGLE_CREATIVE_FIELD_SPECS['${channel}'] has no width for ${control}`);
   return width;
 }
 

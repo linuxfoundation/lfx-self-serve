@@ -9,6 +9,7 @@ import {
   fitGoogleDescription,
   fitGoogleDescriptions,
   googleBriefEventFacts,
+  googleDisplayLongHeadlineFallbacks,
   googleEventNameHeadline,
   googleHeadlineNamesEvent,
   googleImageAdHeadlineSource,
@@ -440,5 +441,40 @@ describe('event name in Demand Gen headlines (B3)', () => {
   it('adds no second copy of a shortened name headline already in the list', () => {
     const headlines = ['Open Source Summit', 'Learn Linux from maintainers'];
     expect(checkDemandGenHeadlines(headlines, [], { name: 'Open Source Summit North America 2026' }, limits)).toEqual(headlines);
+  });
+});
+
+describe('googleDisplayLongHeadlineFallbacks', () => {
+  const na2028 = { name: 'KubeCon + CloudNativeCon North America 2028', dates: 'December 11-14, 2028', city: 'Denver', countryCode: 'US' };
+
+  it('offers the name, city and dates first, then less, then shorter forms of the name, each held to the copy rules', () => {
+    expect(googleDisplayLongHeadlineFallbacks(na2028)).toEqual([
+      'Join KubeCon + CloudNativeCon North America 2028 in Denver, December 11-14, 2028',
+      'Join KubeCon + CloudNativeCon North America 2028, December 11-14, 2028',
+      'Join KubeCon + CloudNativeCon North America 2028 in Denver',
+      'Join KubeCon + CloudNativeCon North America 2028',
+      'Join KubeCon + CloudNativeCon North America',
+      'Join KubeCon North America 2028',
+      'Join KubeCon North America',
+      'Join KubeCon',
+    ]);
+  });
+
+  it('keeps the dates when there is no separate city to name', () => {
+    expect(googleDisplayLongHeadlineFallbacks({ name: 'KubeCon Japan Yokohama', city: 'Yokohama', dates: 'July 29-30, 2027' })[0]).toBe(
+      'Join KubeCon Japan Yokohama, July 29-30, 2027'
+    );
+    expect(googleDisplayLongHeadlineFallbacks({ name: 'KubeCon Japan Yokohama', city: '', dates: 'July 29-30, 2027' })[0]).toBe(
+      'Join KubeCon Japan Yokohama, July 29-30, 2027'
+    );
+  });
+
+  it('does not repeat a city the name holds, and has nothing to say without a name', () => {
+    expect(googleDisplayLongHeadlineFallbacks({ name: 'KubeCon Japan Yokohama', city: 'Yokohama', dates: '' })[0]).toBe('Join KubeCon Japan Yokohama');
+    expect(googleDisplayLongHeadlineFallbacks({ name: '  ', city: 'Denver', dates: 'December 11-14, 2028' })).toEqual([]);
+  });
+
+  it('repairs or drops a line the copy rules refuse', () => {
+    expect(googleDisplayLongHeadlineFallbacks({ name: 'OSS Summit | Europe', city: '', dates: '' })[0]).toBe('Join OSS Summit, Europe');
   });
 });
