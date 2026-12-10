@@ -39,6 +39,40 @@ describe('buildFormationUpcomingMeetings', () => {
     expect(open.joinable).toBe(true);
   });
 
+  it('lets a date that inherits the series duration be joinable', () => {
+    const start = at(0.05);
+    const [row] = buildFormationUpcomingMeetings([meeting('series', -3000, { occurrences: [{ occurrence_id: 'o1', start_time: start }], duration: 60 })], 5);
+
+    expect(row.joinable).toBe(true);
+  });
+
+  it('shows nothing for a series whose every date is cancelled, or whose shown date is cancelled with no occurrence list', () => {
+    const allCancelled = meeting('cancelled', -3000, {
+      next_occurrence_start_time: at(24),
+      occurrences: [{ occurrence_id: 'o1', start_time: at(24), duration: 60, status: 'cancel' }],
+    });
+    const startMs = Date.parse(at(48));
+    const noList = meeting('no-list', 48, {
+      recurrence: { type: 1 },
+      cancelled_occurrences: [String(Math.floor(startMs / 1000))],
+      start_time: new Date(startMs).toISOString(),
+    });
+
+    expect(buildFormationUpcomingMeetings([allCancelled, noList], 5)).toEqual([]);
+  });
+
+  it("shows a renamed date's own title and falls back to the series title", () => {
+    const rows = buildFormationUpcomingMeetings(
+      [
+        meeting('renamed', 24, { title: 'Series', occurrences: [{ occurrence_id: 'o1', start_time: at(24), duration: 60, title: 'Renamed date' }] }),
+        meeting('plain', 30, { title: 'Series', occurrences: [{ occurrence_id: 'o2', start_time: at(30), duration: 60 }] }),
+      ],
+      5
+    );
+
+    expect(rows.map((row) => row.title)).toEqual(['Renamed date', 'Series']);
+  });
+
   it('carries a meeting password so the meeting page can open', () => {
     const [row] = buildFormationUpcomingMeetings([meeting('p', 24, { password: 'pw' })], 5);
 

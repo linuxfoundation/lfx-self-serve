@@ -3,6 +3,7 @@
 
 import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
+import { MEETINGS_HOME_PROJECT_MAX_UPCOMING_PAGES } from '@lfx-one/shared/constants';
 import type {
   BatchRegistrantOperationResponse,
   CreateMeetingRegistrantRequest,
@@ -1062,5 +1063,49 @@ describe('MeetingService cache eviction on a failed write', () => {
 
     await expect(firstValueFrom(service.getMeetingDetail(MEETING_UID))).resolves.toEqual(fresh);
     expect(get).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('MeetingService.getUpcomingMeetingsForProject (#6999 A2)', () => {
+  let get: ReturnType<typeof vi.fn>;
+  let service: MeetingService;
+
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    get = vi.fn();
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: { get } }] });
+    service = TestBed.inject(MeetingService);
+  });
+
+  const page = (ids: string[], pageToken?: string) => of({ data: ids.map((id) => ({ id }) as Meeting), page_token: pageToken });
+
+  it('follows page tokens, concatenates the pages, and sends no date cutoff or per-viewer includes', async () => {
+    get.mockReturnValueOnce(page(['a'], 'next')).mockReturnValueOnce(page(['b', 'c']));
+
+    const meetings = await firstValueFrom(service.getUpcomingMeetingsForProject('project-uid'));
+
+    expect(meetings.map((meeting) => meeting.id)).toEqual(['a', 'b', 'c']);
+    expect(get).toHaveBeenCalledTimes(2);
+    const first = get.mock.calls[0][1].params as HttpParams;
+    expect(first.get('tags')).toBe('project_uid:project-uid');
+    expect(first.has('date_from')).toBe(false);
+    expect(first.has('include')).toBe(false);
+    expect((get.mock.calls[1][1].params as HttpParams).get('page_token')).toBe('next');
+  });
+
+  it('stops at the page cap even when more pages remain', async () => {
+    get.mockImplementation(() => page(['x'], 'more'));
+
+    const meetings = await firstValueFrom(service.getUpcomingMeetingsForProject('project-uid'));
+
+    expect(get).toHaveBeenCalledTimes(MEETINGS_HOME_PROJECT_MAX_UPCOMING_PAGES);
+    expect(meetings).toHaveLength(MEETINGS_HOME_PROJECT_MAX_UPCOMING_PAGES);
+  });
+
+  it('propagates a failed read so the card can show its error', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    get.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+    await expect(firstValueFrom(service.getUpcomingMeetingsForProject('project-uid'))).rejects.toBeInstanceOf(HttpErrorResponse);
   });
 });

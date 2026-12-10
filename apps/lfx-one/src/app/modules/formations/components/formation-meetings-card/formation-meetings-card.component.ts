@@ -4,15 +4,12 @@
 import { afterNextRender, Component, computed, DestroyRef, inject, input, signal, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { FORMATION_DETAIL_COPY, FORMATION_MEETINGS_CARD_LIMIT } from '@lfx-one/shared/constants';
+import { FORMATION_DETAIL_COPY, FORMATION_MEETINGS_CARD_LIMIT, FORMATION_MEETINGS_CLOCK_TICK_MS } from '@lfx-one/shared/constants';
 import type { FormationMeetingsCardState, FormationPastMeetingView, FormationUpcomingMeetingView } from '@lfx-one/shared/interfaces';
 import { buildFormationPastMeetings, buildFormationUpcomingMeetings } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { SkeletonModule } from 'primeng/skeleton';
 import { BehaviorSubject, catchError, combineLatest, filter, forkJoin, map, of, startWith, switchMap } from 'rxjs';
-
-/** How often the card re-evaluates Join and ended meetings against the clock. */
-const CLOCK_TICK_MS = 30_000;
 
 /**
  * Meetings card on the formation page (#6999 A2): the project's upcoming meetings (date and time in the viewer's zone, join and
@@ -68,7 +65,7 @@ export class FormationMeetingsCardComponent {
   public constructor() {
     afterNextRender(() => {
       this.browserReady.set(true);
-      const timer = setInterval(() => this.now.set(Date.now()), CLOCK_TICK_MS);
+      const timer = setInterval(() => this.now.set(Date.now()), FORMATION_MEETINGS_CLOCK_TICK_MS);
       this.destroyRef.onDestroy(() => clearInterval(timer));
     });
   }

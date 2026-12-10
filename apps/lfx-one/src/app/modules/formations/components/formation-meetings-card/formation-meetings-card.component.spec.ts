@@ -94,6 +94,17 @@ describe('FormationMeetingsCardComponent', () => {
     expect(html).not.toMatch(/\.ics|calendar\.google|google\.com\/calendar|webcal:/i);
   });
 
+  it('never puts a meeting password in a link address', async () => {
+    getUpcomingMeetingsForProject.mockReturnValue(of([upcomingMeeting('locked', 0.05, { password: 'shared-secret' })]));
+    getProjectPastMeetingsForHome.mockReturnValue(pastPage([]));
+
+    await render();
+
+    expect(q('formation-meeting-join-locked')?.getAttribute('href')).toBe('/meetings/locked');
+    expect(q('formation-meeting-details-locked')?.getAttribute('href')).toBe('/meetings/locked');
+    expect(fixture.nativeElement.innerHTML).not.toContain('shared-secret');
+  });
+
   it('shows a recording link only for a viewable recording, and no transcript link', async () => {
     getUpcomingMeetingsForProject.mockReturnValue(of([]));
     getProjectPastMeetingsForHome.mockReturnValue(

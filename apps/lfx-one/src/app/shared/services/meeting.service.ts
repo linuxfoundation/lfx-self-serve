@@ -79,7 +79,7 @@ import {
   UpdatePastMeetingSummaryRequest,
 } from '@lfx-one/shared/interfaces';
 import { isBatchRegistrantOperationResponse, mergeBatchRegistrantResponses } from '@lfx-one/shared/utils';
-import { catchError, concatMap, EMPTY, expand, from, identity, map, Observable, of, reduce, shareReplay, take, tap, throwError, toArray } from 'rxjs';
+import { catchError, concatMap, defer, EMPTY, expand, from, identity, map, Observable, of, reduce, shareReplay, take, tap, throwError, toArray } from 'rxjs';
 
 import { extractErrorMessage, retryPropagationLag } from '@shared/utils/http-error.utils';
 import { UploadQueueService } from './upload-queue.service';
@@ -288,10 +288,15 @@ export class MeetingService {
       if (pageToken) params = params.set('page_token', pageToken);
       return this.http.get<PaginatedResponse<Meeting>>('/api/meetings', { params });
     };
-    return fetchPage().pipe(
-      expand((response) => (response.page_token ? fetchPage(response.page_token) : EMPTY)),
-      take(MEETINGS_HOME_PROJECT_MAX_UPCOMING_PAGES),
-      reduce((meetings: Meeting[], response) => [...meetings, ...response.data], []),
+    // Counts pages in the projector rather than with `take`: `expand` requests the next page before `take` completes, which
+    // would send one request past the cap.
+    return defer(() => {
+      let fetched = 1;
+      return fetchPage().pipe(
+        expand((response) => (response.page_token && fetched++ < MEETINGS_HOME_PROJECT_MAX_UPCOMING_PAGES ? fetchPage(response.page_token) : EMPTY)),
+        reduce((meetings: Meeting[], response) => [...meetings, ...response.data], [])
+      );
+    }).pipe(
       catchError((error) => {
         console.error('Failed to load project meetings for the formation page:', error);
         return throwError(() => error);

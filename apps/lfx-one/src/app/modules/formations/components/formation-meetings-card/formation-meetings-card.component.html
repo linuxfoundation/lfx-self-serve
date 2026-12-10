@@ -47,7 +47,7 @@
                 @if (meeting.joinable) {
                   <a
                     [routerLink]="['/meetings', meeting.id]"
-                    [queryParams]="meeting.password ? { password: meeting.password } : {}"
+                    [state]="meeting.password ? { password: meeting.password } : {}"
                     class="font-medium text-blue-600 no-underline hover:underline"
                     [attr.aria-label]="copy.join + ' ' + meeting.title"
                     [attr.data-testid]="'formation-meeting-join-' + meeting.id">
@@ -56,7 +56,7 @@
                 }
                 <a
                   [routerLink]="['/meetings', meeting.id]"
-                  [queryParams]="meeting.password ? { password: meeting.password } : {}"
+                  [state]="meeting.password ? { password: meeting.password } : {}"
                   class="text-blue-600 no-underline hover:underline"
                   [attr.aria-label]="copy.details + ' for ' + meeting.title"
                   [attr.data-testid]="'formation-meeting-details-' + meeting.id">

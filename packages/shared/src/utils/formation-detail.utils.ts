@@ -5,7 +5,16 @@ import { FORMATION_DETAIL_COPY } from '../constants/formation.constants';
 import type { FormationMailingListRow, FormationPastMeetingRow, FormationUpcomingMeetingRow } from '../interfaces/formation.interface';
 import type { GroupsIOMailingList } from '../interfaces/mailing-list.interface';
 import type { Meeting, PastMeeting } from '../interfaces/meeting.interface';
-import { canJoinMeeting, getCurrentOrNextOccurrence, getUpcomingMeetingStartTime, hasMeetingEnded, sortPastMeetingsDescending } from './meeting.utils';
+import {
+  canJoinMeeting,
+  getActiveOccurrences,
+  getCurrentOrNextOccurrence,
+  getUpcomingMeetingStartTime,
+  hasMeetingEnded,
+  resolveShownOccurrenceId,
+  sortPastMeetingsDescending,
+} from './meeting.utils';
+import { isSameOccurrenceId } from './rsvp-calculator.util';
 
 /**
  * The formation page's upcoming meetings: the date shown is each meeting's next occurrence, dates that are over are dropped,
@@ -13,19 +22,29 @@ import { canJoinMeeting, getCurrentOrNextOccurrence, getUpcomingMeetingStartTime
  */
 export function buildFormationUpcomingMeetings(meetings: Meeting[], limit: number): FormationUpcomingMeetingRow[] {
   return meetings
-    .flatMap((meeting): FormationUpcomingMeetingRow[] => {
+    .flatMap((raw): FormationUpcomingMeetingRow[] => {
+      // Indexed occurrences omit `duration` when there is no per-occurrence override; without the series length the join and
+      // ended checks compute NaN, so a date inheriting its duration would never be joinable.
+      const meeting: Meeting = raw.occurrences?.length
+        ? { ...raw, occurrences: raw.occurrences.map((item) => ({ ...item, duration: item.duration ?? raw.duration })) }
+        : raw;
+      // Every date cancelled: the series origin and `next_occurrence_start_time` are cancelled dates too, so there is nothing to show.
+      if (meeting.occurrences?.length && getActiveOccurrences(meeting.occurrences, meeting.cancelled_occurrences).length === 0) return [];
       const occurrence = getCurrentOrNextOccurrence(meeting);
       const startTime = getUpcomingMeetingStartTime(meeting, occurrence);
       if (!startTime) return [];
       // Without a usable occurrence, `hasMeetingEnded` and `canJoinMeeting` read the series origin, which for a recurring
       // series is long past; judge the date actually shown instead.
       const shown: Meeting = occurrence ? meeting : { ...meeting, start_time: startTime };
+      // With no occurrence list at all, the shown date can still be a cancelled one.
+      if (!occurrence && meeting.cancelled_occurrences?.some((id) => isSameOccurrenceId(resolveShownOccurrenceId(shown), id))) return [];
       if (hasMeetingEnded(shown, occurrence ?? undefined)) return [];
       const blocked = meeting.restricted === true && meeting.invited !== true;
       return [
         {
           id: meeting.id,
-          title: meeting.title,
+          // A renamed individual date carries its own title.
+          title: occurrence?.title || meeting.title,
           startTime,
           joinable: !blocked && canJoinMeeting(shown, occurrence),
           password: meeting.password || null,

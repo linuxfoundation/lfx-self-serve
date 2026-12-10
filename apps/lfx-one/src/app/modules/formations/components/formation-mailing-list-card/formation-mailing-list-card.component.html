@@ -24,9 +24,7 @@
         <li class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4" [attr.data-testid]="'formation-mailing-list-' + list.uid">
           <div class="flex min-w-0 flex-col">
             <span class="truncate text-sm font-medium text-gray-900" [attr.data-testid]="'formation-mailing-list-address-' + list.uid">{{ list.address }}</span>
-            <span class="text-xs text-gray-500" [attr.data-testid]="'formation-mailing-list-subscribers-' + list.uid">{{
-              copy.subscribers(list.subscriberCount)
-            }}</span>
+            <span class="text-xs text-gray-500" [attr.data-testid]="'formation-mailing-list-subscribers-' + list.uid">{{ list.subscribersLabel }}</span>
           </div>
           <a
             [routerLink]="['/mailing-lists', list.uid]"

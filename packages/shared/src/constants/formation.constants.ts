@@ -517,6 +517,9 @@ export const FORMATION_POST_FORMATION_SUBTITLES: Record<string, string> = {
 /** How many upcoming and recent past meetings the formation page's Meetings card lists before "View all meetings" (#6999 A2). */
 export const FORMATION_MEETINGS_CARD_LIMIT = 5;
 
+/** How often the formation page's Meetings card re-evaluates Join and ended meetings against the clock (#6999 A2). */
+export const FORMATION_MEETINGS_CLOCK_TICK_MS = 30_000;
+
 /** Copy for the formation page's Meetings and Mailing lists cards (#6999 A2). No call to action in the empty states. */
 export const FORMATION_DETAIL_COPY = {
   meetings: {
