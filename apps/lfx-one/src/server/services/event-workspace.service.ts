@@ -152,7 +152,7 @@ export class EventWorkspaceService {
     return filled({
       registered: forecast.registrationsNow,
       goal: forecast.goal,
-      forecastAvg: forecast.forecastAvg,
+      forecast,
       lastEditionSameDaysOut: prior,
       lastEditionReason: prior === null ? 'editions-not-linked' : null,
       lastEditionFinal: null,

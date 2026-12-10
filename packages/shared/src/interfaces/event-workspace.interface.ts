@@ -1,6 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import type { HealthMetricsEventsForecastEvent } from './health-metrics-events.interface';
+
 /** Why a workspace block carries no data; the page renders it as an empty state, never as an error for the whole page. */
 export type EventWorkspaceBlockReason =
   | 'not-available-in-data-layer'
@@ -43,7 +45,11 @@ export interface EventWorkspaceEvent {
 export interface EventWorkspacePacing {
   registered: number;
   goal: number | null;
-  forecastAvg: number | null;
+  /**
+   * Health Metrics > Events' own forecast record for the event, passed through untouched: the page builds the Predicted
+   * figure, its range and the verdict from it with the same function Health Metrics uses, so the two cannot differ.
+   */
+  forecast: HealthMetricsEventsForecastEvent;
   /** The previous edition's registrations at the same days out, as Health Metrics > Events reads it; null when the data layer has none. */
   lastEditionSameDaysOut: number | null;
   /** Why `lastEditionSameDaysOut` is null; null when it is set. */

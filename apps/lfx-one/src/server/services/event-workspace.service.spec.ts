@@ -117,7 +117,9 @@ describe('EventWorkspaceService.getWorkspace', () => {
       isPastEvent: false,
       daysOut: 145,
     });
-    expect(workspace.pacing.data).toMatchObject({ registered: 50, goal: 8000, forecastAvg: 4339 });
+    expect(workspace.pacing.data).toMatchObject({ registered: 50, goal: 8000 });
+    // Health Metrics' own record, untouched, so the page's forecast, range and verdict are Health Metrics'.
+    expect(workspace.pacing.data?.forecast).toEqual(forecastEvent());
     expect(workspace.sponsorship.data).toMatchObject({ bookedUsd: 756210, count: 14, goalUsd: 3500000 });
     expect(workspace.afterEvent).toEqual({ data: null, reason: 'not-applicable' });
     expect(workspace.asOf).toBe('2026-12-05T12:00:00.000Z');
