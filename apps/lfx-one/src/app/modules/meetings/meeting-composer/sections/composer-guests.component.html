@@ -155,8 +155,8 @@
             <div class="flex items-start gap-2">
               <i class="fa-light fa-triangle-exclamation mt-0.5 text-red-500" aria-hidden="true"></i>
               <div class="flex flex-col gap-1">
-                <p class="text-sm text-red-700">We couldn't load the guests already invited to this meeting.</p>
                 @if (formService.meetingId()) {
+                  <p class="text-sm text-red-700">We couldn't load the guests already invited to this meeting.</p>
                   @if (formService.hasUnreconciledGroupSelection()) {
                     <p class="text-sm text-red-700" data-testid="composer-guests-group-blocked">
                       A group is waiting on that list, so saving now would attach the group without inviting its members. Try again before saving.
