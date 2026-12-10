@@ -458,7 +458,14 @@ export class ComposerGuestsComponent {
     this.truncatedGroupChips.set(updateTruncatedKeys(this.truncatedGroupChips(), trackId, event.currentTarget as HTMLElement));
   }
 
-  protected addDirectGuest(formValue: Record<string, unknown>, announce = true): MeetingRegistrantWithState | null {
+  /**
+   * @param hostEdited Set when `formValue['host']` came from a form that showed the organizer an explicit
+   *   "Meeting Host" checkbox (the manual dialog) rather than a default the caller hardcoded (quick-add
+   *   search, which never renders the checkbox, and "Add myself") — so a duplicate guest-load retry can
+   *   tell this guest's host choice was a deliberate edit even when it matches a freshly loaded source
+   *   registrant's own `host: false` default (#6991 review).
+   */
+  protected addDirectGuest(formValue: Record<string, unknown>, announce = true, hostEdited = false): MeetingRegistrantWithState | null {
     const email = (formValue['email'] as string | null) ?? '';
 
     if (email && this.invitedEmails().has(email.toLowerCase())) {
@@ -480,6 +487,7 @@ export class ComposerGuestsComponent {
       username: (formValue['username'] as string | null) || null,
       type: 'direct',
       ...(formValue['selfAdded'] === true ? { selfAdded: true } : {}),
+      ...(hostEdited ? { hostEdited: true } : {}),
     };
 
     this.formService.updateGuests((current) => [guest, ...current]);
@@ -509,7 +517,7 @@ export class ComposerGuestsComponent {
     dialogRef.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((result: ManualGuestDialogResult | undefined) => {
       returned = result?.guest ?? null;
       if (returned && !onDone) {
-        this.addDirectGuest(returned);
+        this.addDirectGuest(returned, true, true);
       }
     });
     if (onDone) {

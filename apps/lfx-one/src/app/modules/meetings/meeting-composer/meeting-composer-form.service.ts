@@ -1960,17 +1960,38 @@ export class MeetingComposerFormService {
         // license to keep the whole row, letting an untouched `host: false` default overwrite a real source
         // host (#6991 review, round 3). The row stays `new` (not `modified`): the new meeting doesn't exist
         // yet, so there is still nothing for `setGuests`' `toUpdate` to update against.
-        if (this.mode() === 'duplicate' && local?.state === 'new' && (local.hostEdited || local.attendanceEdited)) {
-          return {
-            ...registrant,
-            state: restoredState,
-            originalData,
-            tempId: local.tempId,
-            host: local.hostEdited ? local.host : registrant.host,
-            attendance: local.attendanceEdited ? local.attendance : registrant.attendance,
-            hostEdited: local.hostEdited,
-            attendanceEdited: local.attendanceEdited,
-          };
+        if (this.mode() === 'duplicate' && local?.state === 'new') {
+          // Committee attribution (`type`/`committee_uid`/...) and `selfAdded` are organizer-driven,
+          // unsaved-row state the source registrant fetch cannot speak to: `reconcileCommitteeMembers`
+          // only re-derives a committee row's attribution when the composer's own committee selection
+          // changes, not on every guest-load retry, so a `new` row that is currently a committee member
+          // (or was added via "Add myself") must carry that forward across the retry instead of falling
+          // back to whatever attribution the freshly loaded source registrant happens to carry — which
+          // reflects the *source* meeting's own grouping, not the new draft's (#6991 review).
+          const attribution: Partial<MeetingRegistrantWithState> = local.selfAdded ? { selfAdded: true } : {};
+          if (local.type === 'committee') {
+            attribution.type = 'committee';
+            attribution.committee_uid = local.committee_uid;
+            attribution.committee_name = local.committee_name;
+            attribution.committee_role = local.committee_role;
+            attribution.committee_voting_status = local.committee_voting_status;
+          }
+
+          if (local.hostEdited || local.attendanceEdited) {
+            return {
+              ...registrant,
+              state: restoredState,
+              originalData,
+              tempId: local.tempId,
+              host: local.hostEdited ? local.host : registrant.host,
+              attendance: local.attendanceEdited ? local.attendance : registrant.attendance,
+              hostEdited: local.hostEdited,
+              attendanceEdited: local.attendanceEdited,
+              ...attribution,
+            };
+          }
+
+          return { ...registrant, state: restoredState, originalData, ...attribution };
         }
 
         return { ...registrant, state: restoredState, originalData };
