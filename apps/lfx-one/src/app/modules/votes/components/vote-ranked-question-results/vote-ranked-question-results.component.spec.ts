@@ -85,6 +85,7 @@ const meekStvRounds: MeekStvRoundsView = {
       quota: 2.67,
       elected: [{ choiceText: 'Candidate One', votes: 3.5, surplus: 0.83 }],
       eliminated: [],
+      electedWithoutQuota: [],
       surplusFrom: [],
       surplusMoves: [],
       transferFrom: [],

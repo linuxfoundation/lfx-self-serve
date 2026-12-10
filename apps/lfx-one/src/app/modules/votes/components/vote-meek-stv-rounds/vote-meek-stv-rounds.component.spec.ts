@@ -12,7 +12,7 @@ const TEXT: Record<string, string> = { a: 'Candidate A', b: 'Candidate B', c: 'C
 const counts = (votes: Record<string, number>): { choice_id: string; vote_count: number }[] =>
   Object.entries(votes).map(([choiceId, voteCount]) => ({ choice_id: choiceId, vote_count: voteCount }));
 
-/** Two seats: A elected in round 1, its surplus moves in round 2 as D is eliminated, D's votes move in round 3 and C is elected. */
+/** Two seats: A elected in round 1, its surplus moves in round 2 as D is eliminated, D's votes move in round 3 and C is elected. Upstream sends an elected surplus of 0. */
 const SUMMARY: MeekStvRoundSummary[] = [
   {
     round_number: 1,
@@ -21,7 +21,7 @@ const SUMMARY: MeekStvRoundSummary[] = [
     exhausted_votes: 0,
     threshold: 3.67,
     message: '',
-    elected_choices: [{ choice_id: 'a', vote_count: 5, surplus_votes: 1.33 }],
+    elected_choices: [{ choice_id: 'a', vote_count: 5, surplus_votes: 0 }],
   },
   {
     round_number: 2,
@@ -45,10 +45,21 @@ const SUMMARY: MeekStvRoundSummary[] = [
   },
 ];
 
-const VIEW = buildMeekStvRoundsView(SUMMARY, ['a', 'c', 'b', 'd'], (id) => TEXT[id] ?? id) as MeekStvRoundsView;
+const VIEW = buildMeekStvRoundsView(SUMMARY, ['a', 'c', 'b', 'd'], ['a', 'c'], (id) => TEXT[id] ?? id) as MeekStvRoundsView;
 
 function step(roundNumber: number, overrides: Partial<MeekStvRoundStep> = {}): MeekStvRoundStep {
-  return { roundNumber, quota: 4, elected: [], eliminated: [], surplusFrom: [], surplusMoves: [], transferFrom: [], transferMoves: [], ...overrides };
+  return {
+    roundNumber,
+    quota: 4,
+    elected: [],
+    eliminated: [],
+    electedWithoutQuota: [],
+    surplusFrom: [],
+    surplusMoves: [],
+    transferFrom: [],
+    transferMoves: [],
+    ...overrides,
+  };
 }
 
 describe('VoteMeekStvRoundsComponent', () => {
@@ -126,8 +137,15 @@ describe('VoteMeekStvRoundsComponent', () => {
   });
 
   it('defines total votes, exhausted votes and the quota', () => {
-    const terms = [...render(VIEW).querySelectorAll('dt')].map((dt) => textOf(dt));
+    const el = render(VIEW);
+    const terms = [...el.querySelectorAll('dt')].map((dt) => textOf(dt));
+    const definitions = [...el.querySelectorAll('dd')].map((dd) => textOf(dd));
+
     expect(terms).toEqual(['Total votes', 'Exhausted votes', 'Quota']);
+    expect(definitions[0]).toBe('Votes held by the options in this round, rounded down to a whole number. Exhausted votes are not included.');
+    expect(definitions[2]).toBe(
+      'Votes an option needs to be elected in this round: the votes held by the options, before rounding down, divided by one more than the number of seats.'
+    );
   });
 
   it('describes each round with elections, eliminations, surplus and transferred votes', () => {
@@ -166,6 +184,26 @@ describe('VoteMeekStvRoundsComponent', () => {
       'Round 1:',
       'Candidate A and Candidate B reached the quota of 3.33 and were elected (Candidate A with 4, surplus 0.67; Candidate B with 3.5, surplus 0.17).',
       'Votes moved: 1.5 to Candidate C.',
+    ]);
+  });
+
+  it('says which winners took the remaining seats when the count ended', () => {
+    const el = render({
+      ...VIEW,
+      steps: [
+        step(1, { electedWithoutQuota: ['Candidate C'], eliminated: [{ choiceText: 'Candidate D', votes: 1 }] }),
+        step(2, { electedWithoutQuota: ['Candidate B', 'Candidate C'] }),
+      ],
+    });
+
+    expect(stepParts(el, 1)).toEqual([
+      'Round 1:',
+      'Candidate C was elected to the remaining seat when the count ended, without reaching the quota.',
+      'Candidate D had the fewest votes and was eliminated (Candidate D with 1).',
+    ]);
+    expect(stepParts(el, 2)).toEqual([
+      'Round 2:',
+      'Candidate B and Candidate C were elected to the remaining seats when the count ended, without reaching the quota.',
     ]);
   });
 

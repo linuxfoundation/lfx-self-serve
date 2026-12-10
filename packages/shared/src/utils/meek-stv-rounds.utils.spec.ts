@@ -11,7 +11,7 @@ const textOf = (id: string): string => TEXT[id] ?? id;
 const counts = (votes: Record<string, number>): { choice_id: string; vote_count: number }[] =>
   Object.entries(votes).map(([choice_id, vote_count]) => ({ choice_id, vote_count }));
 
-/** One round as the voting service sends it: two-decimal counts, and a snapshot that keeps eliminated options at 0. */
+/** One round as the voting service sends it: two-decimal counts, a snapshot that keeps eliminated options at 0, and an elected surplus of 0 (meek-stv logs it before computing it). */
 function round(
   roundNumber: number,
   votes: Record<string, number>,
@@ -41,20 +41,22 @@ function round(
   };
 }
 
+const WINNERS = ['a', 'c'];
+
 /** Two seats: A elected in round 1, its surplus moves in round 2 as D is eliminated, D's votes move in round 3 and C is elected. */
 const ROUNDS: MeekStvRoundSummary[] = [
-  round(1, { a: 5, b: 3, c: 2, d: 1 }, { elected: { a: [5, 1.33] } }),
+  round(1, { a: 5, b: 3, c: 2, d: 1 }, { elected: { a: [5, 0] } }),
   round(2, { a: 3.67, b: 3.33, c: 3, d: 1 }, { surplus: { b: 0.33, c: 1 }, eliminated: { d: 1 } }),
   round(3, { a: 3.67, b: 3.34, c: 3.5, d: 0 }, { total: 10, exhausted: 0.49, quota: 3.5, transfers: { b: 0.01, c: 0.5 }, elected: { c: [3.5, 0] } }),
 ];
 
 describe('buildMeekStvRoundsView', () => {
   it('returns null when there are no rounds', () => {
-    expect(buildMeekStvRoundsView([], ['a'], textOf)).toBeNull();
+    expect(buildMeekStvRoundsView([], ['a'], [], textOf)).toBeNull();
   });
 
   it('sorts rounds by round number and marks only the last as final', () => {
-    const view = buildMeekStvRoundsView([...ROUNDS].reverse(), ['a', 'c'], textOf);
+    const view = buildMeekStvRoundsView([...ROUNDS].reverse(), ['a', 'c'], WINNERS, textOf);
 
     expect(view?.rounds).toEqual([
       { roundNumber: 1, totalVotes: 11, exhaustedVotes: 0, quota: 3.67, isFinal: false },
@@ -65,7 +67,7 @@ describe('buildMeekStvRoundsView', () => {
 
   it('orders rows by the given choice ids, then other counted choices in first-seen order', () => {
     const extra = [...ROUNDS.slice(0, 2), { ...ROUNDS[2], votes: [...ROUNDS[2].votes, { choice_id: 'e', vote_count: 0 }] }];
-    const view = buildMeekStvRoundsView(extra, ['a', 'c'], textOf);
+    const view = buildMeekStvRoundsView(extra, ['a', 'c'], WINNERS, textOf);
 
     expect(view?.rows.map((row) => [row.choiceId, row.choiceText])).toEqual([
       ['a', 'Candidate A'],
@@ -78,7 +80,7 @@ describe('buildMeekStvRoundsView', () => {
   });
 
   it('marks elected options seated in later rounds and eliminated options out afterwards', () => {
-    const view = buildMeekStvRoundsView(ROUNDS, ['a', 'c'], textOf);
+    const view = buildMeekStvRoundsView(ROUNDS, ['a', 'c'], WINNERS, textOf);
     const statuses = Object.fromEntries(view?.rows.map((row) => [row.choiceId, row.cells.map((cell) => cell.status)]) ?? []);
 
     expect(statuses).toEqual({
@@ -91,7 +93,7 @@ describe('buildMeekStvRoundsView', () => {
   });
 
   it('keeps two-decimal counts exactly as sent', () => {
-    const view = buildMeekStvRoundsView(ROUNDS, ['a', 'c'], textOf);
+    const view = buildMeekStvRoundsView(ROUNDS, ['a', 'c'], WINNERS, textOf);
     const votes = Object.fromEntries(view?.rows.map((row) => [row.choiceId, row.cells.map((cell) => cell.votes)]) ?? []);
 
     expect(votes['a']).toEqual([5, 3.67, 3.67]);
@@ -99,8 +101,39 @@ describe('buildMeekStvRoundsView', () => {
     expect(votes['c']).toEqual([2, 3, 3.5]);
   });
 
+  it("derives an elected option's surplus from its votes over the round's quota, since upstream always sends 0", () => {
+    const rounds = [round(1, { a: 6, b: 2, c: 2 }, { total: 10, quota: 3.33, elected: { a: [6, 0] } })];
+    const step = buildMeekStvRoundsView(rounds, ['a', 'b', 'c'], ['a'], textOf)?.steps[0];
+
+    expect(step?.elected).toEqual([{ choiceText: 'Candidate A', votes: 6, surplus: 2.67 }]);
+  });
+
+  it('marks a winner seated when the count ended, without reaching the quota, as elected in the final round', () => {
+    const rounds = [
+      round(1, { a: 6, b: 2, c: 2 }, { total: 10, quota: 3.33, elected: { a: [6, 0] } }),
+      round(2, { a: 3.33, b: 3.2, c: 3.3 }, { total: 9, exhausted: 0.17, quota: 3.33, surplus: { b: 1.2, c: 1.3 }, eliminated: { b: 3.2 } }),
+    ];
+    const view = buildMeekStvRoundsView(rounds, ['a', 'c', 'b'], ['a', 'c'], textOf);
+    const statuses = Object.fromEntries(view?.rows.map((row) => [row.choiceId, row.cells.map((cell) => cell.status)]) ?? []);
+
+    expect(statuses).toEqual({ a: ['elected', 'seated'], c: ['continuing', 'elected'], b: ['continuing', 'eliminated'] });
+    expect(view?.steps.map((step) => step.electedWithoutQuota)).toEqual([[], ['Candidate C']]);
+    expect(view?.steps[1].elected).toEqual([]);
+  });
+
+  it('names several remaining-seat winners in row order and ignores winners already elected or eliminated in a round', () => {
+    const rounds = [
+      round(1, { a: 4, b: 3, c: 2, d: 1 }, { total: 10, quota: 2.5, elected: { a: [4, 0], b: [3, 0] }, eliminated: { d: 1 } }),
+      round(2, { a: 2.5, b: 2.5, c: 2.2, d: 0 }),
+    ];
+    const view = buildMeekStvRoundsView(rounds, ['a', 'b', 'c', 'd'], ['c', 'a', 'd', 'b', 'e'], textOf);
+
+    expect(view?.steps.map((step) => step.electedWithoutQuota)).toEqual([[], ['Candidate C', 'e']]);
+    expect(view?.rows.find((row) => row.choiceId === 'd')?.cells.map((cell) => cell.status)).toEqual(['eliminated', 'out']);
+  });
+
   it('describes each round with the previous round as the source of surplus and transferred votes', () => {
-    const view = buildMeekStvRoundsView(ROUNDS, ['a', 'c'], textOf);
+    const view = buildMeekStvRoundsView(ROUNDS, ['a', 'c'], WINNERS, textOf);
 
     expect(view?.steps).toEqual([
       {
@@ -108,6 +141,7 @@ describe('buildMeekStvRoundsView', () => {
         quota: 3.67,
         elected: [{ choiceText: 'Candidate A', votes: 5, surplus: 1.33 }],
         eliminated: [],
+        electedWithoutQuota: [],
         surplusFrom: [],
         surplusMoves: [],
         transferFrom: [],
@@ -118,6 +152,7 @@ describe('buildMeekStvRoundsView', () => {
         quota: 3.67,
         elected: [],
         eliminated: [{ choiceText: 'Candidate D', votes: 1 }],
+        electedWithoutQuota: [],
         surplusFrom: ['Candidate A'],
         surplusMoves: [
           { choiceId: 'c', choiceText: 'Candidate C', votes: 1 },
@@ -131,6 +166,7 @@ describe('buildMeekStvRoundsView', () => {
         quota: 3.5,
         elected: [{ choiceText: 'Candidate C', votes: 3.5, surplus: 0 }],
         eliminated: [],
+        electedWithoutQuota: [],
         surplusFrom: [],
         surplusMoves: [],
         transferFrom: ['Candidate D'],
@@ -144,7 +180,7 @@ describe('buildMeekStvRoundsView', () => {
 
   it('leaves moves unattributed when the previous round elected and eliminated nobody, and drops zero amounts', () => {
     const rounds = [round(1, { a: 2, b: 2 }), round(2, { a: 2.67, b: 2 }, { surplus: { a: 0.67, b: 0 } })];
-    const step = buildMeekStvRoundsView(rounds, ['a', 'b'], textOf)?.steps[1];
+    const step = buildMeekStvRoundsView(rounds, ['a', 'b'], [], textOf)?.steps[1];
 
     expect(step?.surplusFrom).toEqual([]);
     expect(step?.surplusMoves).toEqual([{ choiceId: 'a', choiceText: 'Candidate A', votes: 0.67 }]);
@@ -152,7 +188,7 @@ describe('buildMeekStvRoundsView', () => {
 
   it('orders equal moves by row position', () => {
     const rounds = [round(1, { a: 5, b: 1, c: 1 }, { elected: { a: [5, 1] } }), round(2, { a: 4, b: 1.5, c: 1.5 }, { surplus: { c: 0.5, b: 0.5 } })];
-    const step = buildMeekStvRoundsView(rounds, ['a', 'b', 'c'], textOf)?.steps[1];
+    const step = buildMeekStvRoundsView(rounds, ['a', 'b', 'c'], [], textOf)?.steps[1];
 
     expect(step?.surplusMoves.map((move) => move.choiceId)).toEqual(['b', 'c']);
   });

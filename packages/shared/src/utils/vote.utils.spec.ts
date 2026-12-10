@@ -1885,12 +1885,16 @@ describe('buildRankedQuestionViews', () => {
             meek_stv_round_summary: [
               {
                 round_number: 1,
-                votes: [],
+                votes: [
+                  { choice_id: 'a', vote_count: 2 },
+                  { choice_id: 'b', vote_count: 3 },
+                  { choice_id: 'c', vote_count: 4 },
+                ],
                 total_votes: 9,
                 exhausted_votes: 0,
                 threshold: 3,
                 message: '',
-                elected_choices: [{ choice_id: 'c', vote_count: 4, surplus_votes: 1 }],
+                elected_choices: [{ choice_id: 'c', vote_count: 4, surplus_votes: 0 }],
               },
             ],
           }),
@@ -1903,6 +1907,15 @@ describe('buildRankedQuestionViews', () => {
         ['b', 2, 'elected', null],
         ['a', 3, 'not_elected', null],
       ]);
+      expect(view.meekStvRounds?.rows.map((row) => [row.choiceId, row.cells[0].status])).toEqual([
+        ['c', 'elected'],
+        ['b', 'elected'],
+        ['a', 'continuing'],
+      ]);
+      expect(view.meekStvRounds?.steps[0]).toMatchObject({
+        elected: [{ choiceText: 'Candidate C', votes: 4, surplus: 1 }],
+        electedWithoutQuota: ['Candidate B'],
+      });
     });
 
     it('reports no Meek STV seats as no winner', () => {

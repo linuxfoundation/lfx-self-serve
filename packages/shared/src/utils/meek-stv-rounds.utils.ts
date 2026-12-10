@@ -28,17 +28,23 @@ export function formatMeekStvCount(value: number): string {
  * @description Rounds are sorted by `round_number`. Rows follow `orderedChoiceIds` (the caller's standings order), then
  * any other choice a round counts, in first-seen order. An option is `elected` in the round it reaches the quota and
  * `seated` after; it is `eliminated` in its elimination round and `out` after, as it is in any round that does not count
- * it. A round's `surplus_votes` and `transferred_votes` are what each option gained from the previous round's elected
- * and eliminated options, so the step names those as the sources. Counts are passed through unchanged, never summed,
- * so the two-decimal upstream values display exactly. Node-safe: imports types only.
+ * it. When the count ends, meek-stv fills any open seats with the remaining options without logging them in any round's
+ * `elected_choices`, so a winner that never reached the quota is `elected` in the final round and named in the final
+ * step's `electedWithoutQuota`. A round's `surplus_votes` and `transferred_votes` are what each option gained from the
+ * previous round's elected and eliminated options, so the step names those as the sources. An elected option's surplus
+ * is its votes over that round's quota, because the upstream `surplus_votes` on an elected choice is always 0. Counts
+ * are otherwise passed through unchanged, never summed, so the two-decimal upstream values display exactly. Node-safe:
+ * imports types only.
  * @param rounds - The question's `meek_stv_round_summary`
  * @param orderedChoiceIds - Choice ids in the order rows should read
+ * @param winnerIds - The declared winners; any not elected in a round took a remaining seat in the final round
  * @param textOf - Resolves a choice id to its display text
  * @returns The round view, or null when there are no rounds
  */
 export function buildMeekStvRoundsView(
   rounds: MeekStvRoundSummary[],
   orderedChoiceIds: string[],
+  winnerIds: string[],
   textOf: (choiceId: string) => string
 ): MeekStvRoundsView | null {
   if (!rounds.length) return null;
@@ -50,6 +56,8 @@ export function buildMeekStvRoundsView(
   const rowPosition = new Map(rowIds.map((id, index) => [id, index]));
   const electedRound = firstRoundOf(sortedRounds, (round) => round.elected_choices);
   const eliminatedRound = firstRoundOf(sortedRounds, (round) => round.eliminated_choices);
+  const electedWithoutQuota = [...new Set(winnerIds)].filter((choiceId) => !electedRound.has(choiceId) && !eliminatedRound.has(choiceId));
+  for (const choiceId of electedWithoutQuota) electedRound.set(choiceId, finalRoundNumber);
 
   const columns: MeekStvRoundColumn[] = sortedRounds.map((round) => ({
     roundNumber: round.round_number,
@@ -67,7 +75,9 @@ export function buildMeekStvRoundsView(
 
   const byRow = (a: { choiceId: string }, b: { choiceId: string }): number =>
     (rowPosition.get(a.choiceId) ?? rowIds.length) - (rowPosition.get(b.choiceId) ?? rowIds.length);
-  const steps = sortedRounds.map((round, index) => buildStep(round, index > 0 ? sortedRounds[index - 1] : null, byRow, textOf));
+  const steps = sortedRounds.map((round, index) =>
+    buildStep(round, index > 0 ? sortedRounds[index - 1] : null, round.round_number === finalRoundNumber ? electedWithoutQuota : [], byRow, textOf)
+  );
 
   return { rounds: columns, rows, steps };
 }
@@ -105,15 +115,24 @@ function buildCell(round: MeekStvRoundSummary, choiceId: string, electedRound: M
   return { roundNumber, votes: vote.vote_count, status };
 }
 
-/** What happened in one round: who was elected or eliminated, and the surplus and transfers received from the previous round. */
+/**
+ * What happened in one round: who was elected or eliminated, and the surplus and transfers received from the previous round.
+ * The surplus is derived from the round's quota (see `buildMeekStvRoundsView`) and rounded to two places like upstream counts.
+ */
 function buildStep(
   round: MeekStvRoundSummary,
   previous: MeekStvRoundSummary | null,
+  electedWithoutQuota: string[],
   byRow: (a: { choiceId: string }, b: { choiceId: string }) => number,
   textOf: (choiceId: string) => string
 ): MeekStvRoundStep {
   const elected = (round.elected_choices ?? [])
-    .map((choice) => ({ choiceId: choice.choice_id, choiceText: textOf(choice.choice_id), votes: choice.vote_count, surplus: choice.surplus_votes }))
+    .map((choice) => ({
+      choiceId: choice.choice_id,
+      choiceText: textOf(choice.choice_id),
+      votes: choice.vote_count,
+      surplus: Math.round(Math.max(choice.vote_count - round.threshold, 0) * 100) / 100,
+    }))
     .sort(byRow)
     .map(({ choiceText, votes, surplus }) => ({ choiceText, votes, surplus }));
   const eliminated = (round.eliminated_choices ?? [])
@@ -131,6 +150,7 @@ function buildStep(
     quota: round.threshold,
     elected,
     eliminated,
+    electedWithoutQuota: namesOf(electedWithoutQuota.map((choiceId) => ({ choice_id: choiceId }))),
     surplusFrom: namesOf(previous?.elected_choices),
     surplusMoves: buildMoves(round.surplus_votes, byRow, textOf),
     transferFrom: namesOf(previous?.eliminated_choices),

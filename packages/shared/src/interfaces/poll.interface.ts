@@ -1397,7 +1397,10 @@ export interface MeekStvElectedChoice {
   choice_id: string;
   /** Votes for this choice when elected */
   vote_count: number;
-  /** Votes over the quota, transferred onward */
+  /**
+   * Votes over the quota, transferred onward. meek-stv v1.0.3 logs the elected choice before it computes the surplus, so
+   * ITX always sends 0 here; `buildMeekStvRoundsView` derives the surplus from `vote_count` and the round's `threshold` (#6050).
+   */
   surplus_votes: number;
 }
 
@@ -2002,8 +2005,9 @@ export interface MeekStvRoundColumn {
 
 /**
  * One option's count in one round of the Meek STV round view (#6050)
- * @description `status` is `elected` in the round the option reaches the quota, `seated` in later rounds, `eliminated`
- * in the round it is eliminated, and `out` (null votes) once it is eliminated or when the round does not count it.
+ * @description `status` is `elected` in the round the option reaches the quota (or in the final round for a winner that
+ * took a remaining seat without reaching it), `seated` in later rounds, `eliminated` in the round it is eliminated, and
+ * `out` (null votes) once it is eliminated or when the round does not count it.
  */
 export interface MeekStvRoundCell {
   roundNumber: number;
@@ -2025,7 +2029,7 @@ export interface MeekStvRedistribution {
   votes: number;
 }
 
-/** An option elected in a Meek STV round, with its count and surplus over the quota (#6050). */
+/** An option elected in a Meek STV round, with its count and surplus over that round's quota (#6050). */
 export interface MeekStvElectedStep {
   choiceText: string;
   votes: number;
@@ -2042,13 +2046,15 @@ export interface MeekStvEliminatedStep {
  * What happened in one round of the Meek STV round view, built by `buildMeekStvRoundsView` (#6050)
  * @description `surplusMoves` and `transferMoves` are the votes each option received this round from the surplus of the
  * previous round's elected options (`surplusFrom`) and from the previous round's eliminated options (`transferFrom`).
- * The source lists are empty when the previous round elected or eliminated nobody.
+ * The source lists are empty when the previous round elected or eliminated nobody. `electedWithoutQuota` names, on the
+ * final step only, the winners the count seated when it ended without their reaching the quota.
  */
 export interface MeekStvRoundStep {
   roundNumber: number;
   quota: number;
   elected: MeekStvElectedStep[];
   eliminated: MeekStvEliminatedStep[];
+  electedWithoutQuota: string[];
   surplusFrom: string[];
   surplusMoves: MeekStvRedistribution[];
   transferFrom: string[];
@@ -2060,6 +2066,13 @@ export interface MeekStvRoundsView {
   rounds: MeekStvRoundColumn[];
   rows: MeekStvRoundRow[];
   steps: MeekStvRoundStep[];
+}
+
+/** A Meek STV round column with its footer values as display text, derived by `lfx-vote-meek-stv-rounds` (#6050). */
+export interface MeekStvRoundDisplayColumn extends MeekStvRoundColumn {
+  totalVotesText: string;
+  exhaustedVotesText: string;
+  quotaText: string;
 }
 
 /** A Meek STV round cell with its display text, derived by `lfx-vote-meek-stv-rounds`; `statusLabel` is null unless elected or eliminated in that round (#6050). */

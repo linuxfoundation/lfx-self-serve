@@ -248,6 +248,7 @@ export function buildRankedQuestionViews(
         ? buildMeekStvRoundsView(
             pr.meek_stv_round_summary ?? [],
             standings.map((row) => row.choiceId),
+            winnerIds,
             textOf
           )
         : null;

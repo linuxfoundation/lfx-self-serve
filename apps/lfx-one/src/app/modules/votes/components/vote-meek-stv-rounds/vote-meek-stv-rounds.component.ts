@@ -5,6 +5,7 @@ import { Component, computed, input, Signal } from '@angular/core';
 import {
   MeekStvRedistribution,
   MeekStvRoundCell,
+  MeekStvRoundDisplayColumn,
   MeekStvRoundDisplayRow,
   MeekStvRoundsView,
   MeekStvRoundStep,
@@ -31,6 +32,15 @@ export class VoteMeekStvRoundsComponent {
   public readonly testIds = input<boolean>(true);
 
   // === Computed Signals ===
+  /** Round columns with the footer's total votes, exhausted votes and quota as display text. */
+  protected readonly columns: Signal<MeekStvRoundDisplayColumn[]> = computed(() =>
+    this.rounds().rounds.map((column) => ({
+      ...column,
+      totalVotesText: formatMeekStvCount(column.totalVotes),
+      exhaustedVotesText: formatMeekStvCount(column.exhaustedVotes),
+      quotaText: formatMeekStvCount(column.quota),
+    }))
+  );
   /** Option rows with each cell's vote text and status label. */
   protected readonly rows: Signal<MeekStvRoundDisplayRow[]> = computed(() =>
     this.rounds().rows.map((row) => ({
@@ -44,11 +54,6 @@ export class VoteMeekStvRoundsComponent {
   );
   /** The sentences describing what happened in each round. */
   protected readonly stepLines: Signal<MeekStvRoundStepLine[]> = this.initStepLines();
-
-  // === Protected Methods ===
-  protected format(value: number): string {
-    return formatMeekStvCount(value);
-  }
 
   // === Private Initializers ===
   private initStepLines(): Signal<MeekStvRoundStepLine[]> {
@@ -75,6 +80,12 @@ export class VoteMeekStvRoundsComponent {
       );
       lines.push(
         `${joinNames(step.elected.map((choice) => choice.choiceText))} reached the quota of ${formatMeekStvCount(step.quota)} and ${this.wasWere(step.elected.length)} elected (${details.join('; ')}).`
+      );
+    }
+    if (step.electedWithoutQuota.length > 0) {
+      const count = step.electedWithoutQuota.length;
+      lines.push(
+        `${joinNames(step.electedWithoutQuota)} ${this.wasWere(count)} elected to the remaining ${count === 1 ? 'seat' : 'seats'} when the count ended, without reaching the quota.`
       );
     }
     if (step.eliminated.length > 0) {

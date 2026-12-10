@@ -1,7 +1,6 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-@let view = rounds();
 <section [id]="'vote-meek-stv-rounds-' + questionId()" class="flex flex-col gap-3" [attr.data-testid]="testIds() ? 'vote-meek-stv-rounds' : null">
   <h5 class="text-sm font-semibold text-gray-900">Round-by-round count</h5>
   <p class="text-sm text-slate-600">
@@ -21,7 +20,7 @@
       <thead>
         <tr class="bg-gray-50">
           <th scope="col" class="sticky left-0 z-10 bg-gray-50 px-3 py-3 text-left font-medium text-gray-600">Option</th>
-          @for (column of view.rounds; track column.roundNumber) {
+          @for (column of columns(); track column.roundNumber) {
             <th scope="col" class="whitespace-nowrap px-3 py-3 text-left font-medium text-gray-600">
               <span class="flex flex-col gap-0.5">
                 Round {{ column.roundNumber }}
@@ -67,20 +66,20 @@
       <tfoot class="bg-gray-50 text-gray-700">
         <tr class="border-t border-gray-200">
           <th scope="row" class="sticky left-0 z-10 bg-gray-50 px-3 py-2 text-left font-medium text-gray-600">Total votes</th>
-          @for (column of view.rounds; track column.roundNumber) {
-            <td class="whitespace-nowrap px-3 py-2">{{ format(column.totalVotes) }}</td>
+          @for (column of columns(); track column.roundNumber) {
+            <td class="whitespace-nowrap px-3 py-2">{{ column.totalVotesText }}</td>
           }
         </tr>
         <tr class="border-t border-gray-100">
           <th scope="row" class="sticky left-0 z-10 bg-gray-50 px-3 py-2 text-left font-medium text-gray-600">Exhausted votes</th>
-          @for (column of view.rounds; track column.roundNumber) {
-            <td class="whitespace-nowrap px-3 py-2">{{ format(column.exhaustedVotes) }}</td>
+          @for (column of columns(); track column.roundNumber) {
+            <td class="whitespace-nowrap px-3 py-2">{{ column.exhaustedVotesText }}</td>
           }
         </tr>
         <tr class="border-t border-gray-100">
           <th scope="row" class="sticky left-0 z-10 bg-gray-50 px-3 py-2 text-left font-medium text-gray-600">Quota</th>
-          @for (column of view.rounds; track column.roundNumber) {
-            <td class="whitespace-nowrap px-3 py-2">{{ format(column.quota) }}</td>
+          @for (column of columns(); track column.roundNumber) {
+            <td class="whitespace-nowrap px-3 py-2">{{ column.quotaText }}</td>
           }
         </tr>
       </tfoot>
@@ -90,7 +89,7 @@
   <dl class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3" [attr.data-testid]="testIds() ? 'vote-meek-stv-rounds-definitions' : null">
     <div class="rounded-md bg-gray-50 p-3 flex flex-col gap-1">
       <dt class="font-semibold text-gray-900">Total votes</dt>
-      <dd class="text-slate-600">Votes held by the options in this round, as a whole number. Exhausted votes are not included.</dd>
+      <dd class="text-slate-600">Votes held by the options in this round, rounded down to a whole number. Exhausted votes are not included.</dd>
     </div>
     <div class="rounded-md bg-gray-50 p-3 flex flex-col gap-1">
       <dt class="font-semibold text-gray-900">Exhausted votes</dt>
@@ -98,7 +97,9 @@
     </div>
     <div class="rounded-md bg-gray-50 p-3 flex flex-col gap-1">
       <dt class="font-semibold text-gray-900">Quota</dt>
-      <dd class="text-slate-600">Votes an option needs to be elected in this round: the total votes divided by one more than the number of seats.</dd>
+      <dd class="text-slate-600">
+        Votes an option needs to be elected in this round: the votes held by the options, before rounding down, divided by one more than the number of seats.
+      </dd>
     </div>
   </dl>
 
