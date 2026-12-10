@@ -16,6 +16,11 @@ class StubCreateMenuComponent {
   public readonly methodSelected = output<PollType>();
   public readonly isOpen = signal(false);
   public readonly toggle = vi.fn(() => this.isOpen.update((open) => !open));
+  /** Stands in for the real menu's last-shown panel. */
+  public panel: HTMLElement | null = null;
+  public contains(node: Node | null): boolean {
+    return !!node && !!this.panel?.contains(node);
+  }
 }
 
 const TABS: UiTabItem[] = [
@@ -104,6 +109,7 @@ describe('VotesPageHeaderComponent', () => {
     list.setAttribute('role', 'menu');
     list.tabIndex = -1;
     document.body.appendChild(list);
+    menu.panel = list;
 
     try {
       menu.isOpen.set(true);
@@ -115,6 +121,33 @@ describe('VotesPageHeaderComponent', () => {
       expect(document.activeElement).toBe(create);
     } finally {
       list.remove();
+    }
+  });
+
+  it('leaves focus in another menu that opened as the Create vote menu closed', async () => {
+    fixture.componentRef.setInput('meLens', false);
+    fixture.componentRef.setInput('canCreate', true);
+    await fixture.whenStable();
+    const menu = fixture.debugElement.query((node) => node.componentInstance instanceof StubCreateMenuComponent).componentInstance as StubCreateMenuComponent;
+    // The Create vote panel, and a row's More actions menu opened by the same click.
+    const createPanel = document.createElement('ul');
+    const rowMenu = document.createElement('ul');
+    rowMenu.setAttribute('role', 'menu');
+    rowMenu.tabIndex = -1;
+    document.body.append(createPanel, rowMenu);
+    menu.panel = createPanel;
+
+    try {
+      menu.isOpen.set(true);
+      await fixture.whenStable();
+      rowMenu.focus();
+      menu.isOpen.set(false);
+      await fixture.whenStable();
+
+      expect(document.activeElement).toBe(rowMenu);
+    } finally {
+      createPanel.remove();
+      rowMenu.remove();
     }
   });
 

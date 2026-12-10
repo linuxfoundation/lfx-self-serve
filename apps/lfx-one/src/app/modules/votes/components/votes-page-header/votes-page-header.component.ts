@@ -68,8 +68,8 @@ export class VotesPageHeaderComponent {
 
   /**
    * PrimeNG returns focus to the element that got the click, which here is the button's non-focusable host, so Escape would leave
-   * focus on the page. When the menu closes with focus on the page or still in the closing menu (removed a moment later), it goes
-   * back to Create vote, as on the flag-off page.
+   * focus on the page. When the menu closes with focus on the page or still in its own panel (removed a moment later), it goes
+   * back to Create vote, as on the flag-off page. Focus in any other menu, such as a row's actions opened by the same click, stays.
    */
   private returnFocusWhenMenuCloses(): void {
     if (!isPlatformBrowser(this.platformId)) return;
@@ -81,7 +81,7 @@ export class VotesPageHeaderComponent {
       )
       .subscribe(() => {
         const active = document.activeElement;
-        if (!active || active === document.body || active.closest('[role="menu"]')) this.createButton()?.focus();
+        if (!active || active === document.body || this.createMenu()?.contains(active)) this.createButton()?.focus();
       });
   }
 }
