@@ -30,6 +30,8 @@ import { AboutMeFormComponent } from '../about-me-form/about-me-form.component';
 import { CommunityEventFormComponent } from '../community-event-form/community-event-form.component';
 import { TravelExpensesFormComponent } from '../travel-expenses-form/travel-expenses-form.component';
 import {
+  TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR,
+  TRAVEL_FUND_EMAIL_NOT_VERIFIED_ON_SUBMIT_MESSAGE,
   TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR,
   TRAVEL_FUND_GITHUB_NOT_LINKED_ON_SUBMIT_MESSAGE,
   TRAVEL_FUND_PROJECT_IDS,
@@ -231,6 +233,10 @@ export class TravelFundApplicationDialogComponent {
             this.onGithubAccountNotLinked();
             return;
           }
+          if (error instanceof HttpErrorResponse && error.error?.code === TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR) {
+            this.onEmailNotVerified();
+            return;
+          }
           this.messageService.add({
             severity: 'error',
             summary: 'Error',
@@ -282,6 +288,16 @@ export class TravelFundApplicationDialogComponent {
     this.messageService.add({ severity: 'error', summary: 'GitHub Not Linked', detail: TRAVEL_FUND_GITHUB_NOT_LINKED_ON_SUBMIT_MESSAGE });
     this.step.set('about-me');
     this.aboutMeForm()?.reloadOnlinePresence();
+  }
+
+  /**
+   * The server didn't accept the chosen email as one of the applicant's verified emails (removed in another tab,
+   * say). Trying again can't fix that, so the applicant goes back to About Me, whose email list is read again.
+   */
+  private onEmailNotVerified(): void {
+    this.messageService.add({ severity: 'error', summary: 'Email Not Verified', detail: TRAVEL_FUND_EMAIL_NOT_VERIFIED_ON_SUBMIT_MESSAGE });
+    this.step.set('about-me');
+    this.aboutMeForm()?.reloadEmails();
   }
 
   /** Reopens a saved application on its event and step; the step's forms start from the saved answers. */

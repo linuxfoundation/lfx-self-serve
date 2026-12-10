@@ -74,7 +74,7 @@ describe('pending travel fund application', () => {
     expect(takePendingTravelFundApplication(storage, undefined, NOW)).toBeNull();
   });
 
-  it('keeps the answers worth restoring, without the email or the underrepresented-group answers', () => {
+  it('keeps the answers worth restoring, the chosen email included, without the underrepresented-group answers', () => {
     const kept = toPendingAboutMe({
       firstName: 'Ada',
       email: 'ada@acme-motors.example',
@@ -82,11 +82,12 @@ describe('pending travel fund application', () => {
       isWoman: true,
       isPersonWithDisability: true,
       isDiversityOther: true,
+      diversityOtherDescription: 'Example group',
       preferNotToAnswer: false,
       githubId: '11',
     } as TravelFundAboutMe);
 
-    expect(kept).toEqual({ firstName: 'Ada', githubId: '11' });
+    expect(kept).toEqual({ firstName: 'Ada', email: 'ada@acme-motors.example', githubId: '11' });
   });
 
   it.each([
