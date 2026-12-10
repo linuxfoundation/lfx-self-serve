@@ -5,20 +5,13 @@ import { isPlatformBrowser } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { computed, inject, Injectable, PLATFORM_ID, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { PROJECT_LENS_CLA_M4_ENABLED_DEFAULT, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
+import { PROJECT_CLA_ACCESS_CACHE_MS, PROJECT_LENS_CLA_M4_ENABLED_DEFAULT, PROJECT_LENS_CLA_M4_ENABLED_FLAG } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
-import type { ProjectClaAccess, ProjectClaGroupList } from '@lfx-one/shared/interfaces';
+import type { ProjectClaAccess, ProjectClaCachedAccess, ProjectClaGroupList } from '@lfx-one/shared/interfaces';
 import { catchError, combineLatest, distinctUntilChanged, map, Observable, of, shareReplay, startWith, switchMap, throwError } from 'rxjs';
 
 import { FeatureFlagService } from './feature-flag.service';
 import { ProjectContextService } from './project-context.service';
-
-const ACCESS_CACHE_MS = 5 * 60 * 1000;
-
-interface CachedAccess {
-  request: Observable<ProjectClaAccess>;
-  expiresAt: number;
-}
 
 @Injectable({ providedIn: 'root' })
 export class ProjectEasyclaService {
@@ -26,7 +19,7 @@ export class ProjectEasyclaService {
   private readonly featureFlagService = inject(FeatureFlagService);
   private readonly projectContextService = inject(ProjectContextService);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
-  private readonly accessByProject = new Map<string, CachedAccess>();
+  private readonly accessByProject = new Map<string, ProjectClaCachedAccess>();
   private readonly accessVersion = signal(0);
 
   private readonly enabled = this.featureFlagService.getBooleanFlag(PROJECT_LENS_CLA_M4_ENABLED_FLAG, PROJECT_LENS_CLA_M4_ENABLED_DEFAULT);
@@ -50,7 +43,7 @@ export class ProjectEasyclaService {
       }),
       shareReplay({ bufferSize: 1, refCount: false })
     );
-    this.accessByProject.set(projectUid, { request, expiresAt: Date.now() + ACCESS_CACHE_MS });
+    this.accessByProject.set(projectUid, { request, expiresAt: Date.now() + PROJECT_CLA_ACCESS_CACHE_MS });
     return request;
   }
 

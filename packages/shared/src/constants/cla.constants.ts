@@ -8,6 +8,7 @@ import type {
   OrgClaManagerRefusal,
   OrgClaStatusDisplay,
   ProjectClaPermissionKey,
+  ProjectEasyclaPageState,
 } from '../interfaces/cla.interface';
 import { ORG_LENS_URL_ROOT } from './org-lens-url.constants';
 
@@ -1131,6 +1132,11 @@ export const PROJECT_CLA_PERMISSION_CHECKS: Readonly<Record<ProjectClaPermission
 };
 
 export const ACS_LF_STAFF_ROLE = 'lf-staff';
+
+/** How long the browser reuses a project's EasyCLA access answer before asking again. */
+export const PROJECT_CLA_ACCESS_CACHE_MS = 5 * 60 * 1000;
+
+export const PROJECT_EASYCLA_LOADING_STATE: ProjectEasyclaPageState = { kind: 'loading' };
 
 export const PROJECT_CLA_PAGE_COPY = {
   title: 'EasyCLA',

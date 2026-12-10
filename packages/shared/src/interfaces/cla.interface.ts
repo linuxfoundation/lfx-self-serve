@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { Signal, Type } from '@angular/core';
+import type { Observable } from 'rxjs';
 import type { UiBadgeTone } from './uikit.interface';
 
 import type {
@@ -1563,4 +1564,10 @@ export interface ProjectClaAccess {
   projectUid: string;
   permissions: ProjectClaPermissions;
   isLfStaff: boolean;
+}
+
+/** A project's shared access request in the browser cache, and when it stops being reused. */
+export interface ProjectClaCachedAccess {
+  request: Observable<ProjectClaAccess>;
+  expiresAt: number;
 }

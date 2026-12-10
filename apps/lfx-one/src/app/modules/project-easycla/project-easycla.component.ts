@@ -5,7 +5,12 @@ import { isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, PLATFORM_ID, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { PROJECT_CLA_ERROR_CODES, PROJECT_CLA_ERROR_MESSAGES, PROJECT_CLA_PAGE_COPY } from '@lfx-one/shared/constants';
+import {
+  PROJECT_CLA_ERROR_CODES,
+  PROJECT_CLA_ERROR_MESSAGES,
+  PROJECT_CLA_PAGE_COPY,
+  PROJECT_EASYCLA_LOADING_STATE as LOADING,
+} from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
 import type { Project, ProjectEasyclaPageState } from '@lfx-one/shared/interfaces';
 import { catchError, combineLatest, map, Observable, of, startWith, switchMap } from 'rxjs';
@@ -14,8 +19,6 @@ import { EmptyStateComponent } from '@components/empty-state/empty-state.compone
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectEasyclaService } from '@services/project-easycla.service';
-
-const LOADING: ProjectEasyclaPageState = { kind: 'loading' };
 
 function failureState(error: unknown, isBrowser: boolean): ProjectEasyclaPageState {
   if (error instanceof HttpErrorResponse) {
@@ -44,6 +47,15 @@ export class ProjectEasyclaComponent {
   protected readonly unavailableSubtitle = PROJECT_CLA_ERROR_MESSAGES.unavailable;
   protected readonly project = this.projectContextService.activeProject;
 
+  /** The selected project's lookup has answered with no record, which `activeProject` alone cannot tell from loading. */
+  private readonly projectLookupFailed = computed(
+    (): boolean =>
+      !this.project() &&
+      !!this.projectContextService.activeContextUid() &&
+      this.projectContextService.activeProjectStageResolved() &&
+      this.projectContextService.activeProjectStage() === null
+  );
+
   protected readonly state: Signal<ProjectEasyclaPageState> = this.initState();
 
   protected readonly detail = computed((): string => {
@@ -53,18 +65,25 @@ export class ProjectEasyclaComponent {
 
   protected retry(): void {
     const projectUid = this.project()?.uid;
-    if (projectUid) this.projectEasycla.refreshAccess(projectUid);
+    if (projectUid) {
+      this.projectEasycla.refreshAccess(projectUid);
+    } else {
+      this.projectContextService.refreshActiveProject(this.projectContextService.activeContextUid());
+    }
     this.attempt.update((count) => count + 1);
   }
 
   private initState(): Signal<ProjectEasyclaPageState> {
-    return toSignal(combineLatest([toObservable(this.project), toObservable(this.attempt)]).pipe(switchMap(([project]) => this.load(project))), {
-      initialValue: LOADING,
-    });
+    return toSignal(
+      combineLatest([toObservable(this.project), toObservable(this.projectLookupFailed), toObservable(this.attempt)]).pipe(
+        switchMap(([project, lookupFailed]) => this.load(project, lookupFailed))
+      ),
+      { initialValue: LOADING }
+    );
   }
 
-  private load(project: Project | null): Observable<ProjectEasyclaPageState> {
-    if (!project?.uid) return of(LOADING);
+  private load(project: Project | null, lookupFailed: boolean): Observable<ProjectEasyclaPageState> {
+    if (!project?.uid) return of(lookupFailed ? { kind: 'unavailable' } : LOADING);
     if (project.stage !== ProjectStage.Active) {
       return of({ kind: 'not-active', detail: `${project.name} is ${project.stage || 'not Active'}.` });
     }

@@ -27,6 +27,10 @@ function httpError(status: number, code: string): HttpErrorResponse {
 
 describe('ProjectEasyclaComponent', () => {
   const activeProject = signal<{ uid: string; name: string; stage: string } | null>(null);
+  const activeContextUid = signal('');
+  const activeProjectStageResolved = signal(false);
+  const activeProjectStage = signal<string | null>(null);
+  let refreshActiveProject: ReturnType<typeof vi.fn>;
   let getAccess: ReturnType<typeof vi.fn>;
   let listClaGroups: ReturnType<typeof vi.fn>;
   let refreshAccess: ReturnType<typeof vi.fn>;
@@ -44,6 +48,10 @@ describe('ProjectEasyclaComponent', () => {
 
   beforeEach(async () => {
     activeProject.set({ uid: PROJECT_UID, name: 'Synthetic Project', stage: ProjectStage.Active });
+    activeContextUid.set(PROJECT_UID);
+    activeProjectStageResolved.set(true);
+    activeProjectStage.set(ProjectStage.Active);
+    refreshActiveProject = vi.fn();
     getAccess = vi.fn(() => of(access(true)));
     listClaGroups = vi.fn(() => of({ projectUid: PROJECT_UID, claGroups: [] }));
     refreshAccess = vi.fn();
@@ -51,7 +59,10 @@ describe('ProjectEasyclaComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ProjectEasyclaComponent],
       providers: [
-        { provide: ProjectContextService, useValue: { activeProject } },
+        {
+          provide: ProjectContextService,
+          useValue: { activeProject, activeContextUid, activeProjectStageResolved, activeProjectStage, refreshActiveProject },
+        },
         { provide: ProjectEasyclaService, useValue: { getAccess, listClaGroups, refreshAccess } },
         { provide: PLATFORM_ID, useValue: 'browser' },
       ],
@@ -144,6 +155,8 @@ describe('ProjectEasyclaComponent', () => {
 
   it('waits while no project is selected', async () => {
     activeProject.set(null);
+    activeContextUid.set('');
+    activeProjectStage.set(null);
 
     await render();
 
@@ -151,6 +164,33 @@ describe('ProjectEasyclaComponent', () => {
     expect(loading?.getAttribute('role')).toBe('status');
     expect(loading?.getAttribute('aria-live')).toBe('polite');
     expect(loading?.textContent).toContain('Loading EasyCLA');
+    expect(getAccess).not.toHaveBeenCalled();
+  });
+
+  it('waits while the selected project is still loading', async () => {
+    activeProject.set(null);
+    activeProjectStageResolved.set(false);
+    activeProjectStage.set(null);
+
+    await render();
+
+    expect(query('project-easycla-loading')).not.toBeNull();
+    expect(query('project-easycla-unavailable')).toBeNull();
+  });
+
+  it('offers a retry that reloads the selected project when its lookup failed', async () => {
+    activeProject.set(null);
+    activeProjectStage.set(null);
+
+    await render();
+    expect(query('project-easycla-loading')).toBeNull();
+    expect(text('project-easycla-unavailable')).toContain(PROJECT_CLA_PAGE_COPY.unavailableTitle);
+
+    (query('project-easycla-unavailable')?.querySelector('button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(refreshActiveProject).toHaveBeenCalledWith(PROJECT_UID);
+    expect(refreshAccess).not.toHaveBeenCalled();
     expect(getAccess).not.toHaveBeenCalled();
   });
 
