@@ -461,6 +461,8 @@ describe('OrgSelectorComponent navbar card', () => {
         },
         { provide: OrgLensEmptyStateService, useValue: { listIncomplete: signal(false), retrying: signal(false), retry: vi.fn() } },
         { provide: LensService, useValue: { previewingMenuLens: signal(false) } },
+        { provide: PlausibleService, useValue: { trackEvent: vi.fn() } },
+        { provide: SegmentService, useValue: { trackEvent: vi.fn() } },
       ],
     })
       // Signal logic only — the template's viewport-deferred list needs an IntersectionObserver jsdom lacks.
@@ -849,7 +851,7 @@ describe('OrgSelectorComponent family roll-ups', () => {
       expect(segmentTrackSpy).toHaveBeenCalledExactlyOnceWith(ORG_ROLLUP_SELECTED_EVENT, properties);
     });
 
-    it('marks a family picked from a staff search, whose size is not known until it is fetched', async () => {
+    it('marks a family picked from a staff search, whose size the switcher does not know', async () => {
       const charlieSub: OrgItem = { uid: UID_D, accountId: UID_D, name: 'Charlie Labs', logoUrl: null, familyRootUid: UID_C, familyRootName: 'Charlie' };
       const view = await create({ families: [], staffSearch: 'charlie', items: [charlieSub] });
 
@@ -1214,6 +1216,8 @@ describe('OrgSelectorComponent CDP group follows the displayed B2B search', () =
         },
         { provide: OrgLensEmptyStateService, useValue: { listIncomplete: signal(false), retrying: signal(false), retry: vi.fn() } },
         { provide: LensService, useValue: { previewingMenuLens: signal(false) } },
+        { provide: PlausibleService, useValue: { trackEvent: vi.fn() } },
+        { provide: SegmentService, useValue: { trackEvent: vi.fn() } },
       ],
     })
       .overrideComponent(OrgSelectorComponent, { set: { template: '' } })

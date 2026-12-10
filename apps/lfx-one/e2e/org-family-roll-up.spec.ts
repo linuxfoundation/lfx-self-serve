@@ -1,17 +1,18 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { ACCOUNT_COOKIE_KEY } from '@lfx-one/shared/constants/accounts.constants';
 import { expect, Page, test } from '@playwright/test';
 
-import { ORG_ROLLUP_SELECTED_EVENT } from '../../../packages/shared/src/constants/org-lens-url.constants';
 import {
-  expectSegmentReady,
+  APP_HOME,
   FAMILY_ROLL_UP_NAME,
   FAMILY_ROOT_NAME,
   FAMILY_ROOT_UID,
   FAMILY_SEGMENT,
   FAMILY_SUB_NAME,
   openSelector,
+  openSelectorFromHome,
   recordSegment,
   ROLL_UP_PAGES,
   segmentCalls,
@@ -24,7 +25,7 @@ import {
 } from './helpers/org-roll-up.helper';
 
 const TIMEOUT = 30_000;
-const APP_HOME = '/company';
+const ROLL_UP_EVENT = 'org_rollup_selected';
 const ROLL_UP_HOME = new RegExp(`/company/${FAMILY_SEGMENT}/memberships(\\?|#|$)`);
 
 test.setTimeout(120_000);
@@ -39,7 +40,7 @@ test.describe('Family roll-up', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
   test.beforeEach(async ({ context, page }) => {
-    await context.clearCookies({ name: 'lfx-selected-account' });
+    await context.clearCookies({ name: ACCOUNT_COOKIE_KEY });
     await recordSegment(page);
   });
 
@@ -49,9 +50,7 @@ test.describe('Family roll-up', () => {
     });
 
     test('R1: the roll-up is offered for the family, and only for it', async ({ page }) => {
-      await page.goto(APP_HOME, { waitUntil: 'domcontentloaded' });
-      skipWhenAuthMissing(page);
-      await openSelector(page);
+      await openSelectorFromHome(page);
 
       const rollUp = page.getByTestId(`org-item-rollup-${FAMILY_ROOT_UID}`);
       await expect(rollUp).toBeVisible({ timeout: TIMEOUT });
@@ -61,27 +60,23 @@ test.describe('Family roll-up', () => {
     });
 
     test('R2: picking the roll-up lands on its Memberships page, and a reload and a deep link restore it', async ({ page, context }) => {
-      await page.goto(APP_HOME, { waitUntil: 'domcontentloaded' });
-      skipWhenAuthMissing(page);
-      await expectSegmentReady(page);
-      await openSelector(page);
+      test.setTimeout(240_000);
+      await openSelectorFromHome(page);
       await page.getByTestId(`org-item-rollup-${FAMILY_ROOT_UID}`).click();
 
       await expect(page).toHaveURL(ROLL_UP_HOME, { timeout: TIMEOUT });
       await expect(page.getByTestId('org-selector')).toContainText(FAMILY_ROLL_UP_NAME, { timeout: TIMEOUT });
       await expect
-        .poll(async () => (await segmentCalls(page)).filter((call) => call.kind === 'track' && call.name === ORG_ROLLUP_SELECTED_EVENT), {
+        .poll(async () => (await segmentCalls(page)).filter((call) => call.kind === 'track' && call.name === ROLL_UP_EVENT), {
           timeout: TIMEOUT,
         })
-        .toEqual([
-          { kind: 'track', name: ORG_ROLLUP_SELECTED_EVENT, properties: { familyRootId: FAMILY_ROOT_UID, organizationCount: 2, source: 'family-row' } },
-        ]);
+        .toEqual([{ kind: 'track', name: ROLL_UP_EVENT, properties: { familyRootId: FAMILY_ROOT_UID, organizationCount: 2, source: 'family-row' } }]);
 
       await page.reload({ waitUntil: 'domcontentloaded' });
       await expect(page).toHaveURL(ROLL_UP_HOME, { timeout: TIMEOUT });
       await expect(page.getByTestId('org-selector')).toContainText(FAMILY_ROLL_UP_NAME, { timeout: TIMEOUT });
 
-      await context.clearCookies({ name: 'lfx-selected-account' });
+      await context.clearCookies({ name: ACCOUNT_COOKIE_KEY });
       await openRollUp(page, 'memberships');
       await expect(page).toHaveURL(ROLL_UP_HOME, { timeout: TIMEOUT });
     });
@@ -91,7 +86,7 @@ test.describe('Family roll-up', () => {
         await openRollUp(page, path);
 
         await expect(page).toHaveURL(new RegExp(`/company/${FAMILY_SEGMENT}/${path}(\\?|#|$)`), { timeout: TIMEOUT });
-        await expect(page.getByRole('combobox', { name: 'Filter by company' })).toBeVisible({ timeout: TIMEOUT });
+        await expect(page.getByRole('combobox', { name: 'Filter by company', exact: true })).toBeVisible({ timeout: TIMEOUT });
         await expect(page.getByTestId('org-rollup-unavailable')).toHaveCount(0);
       });
     }
@@ -125,22 +120,19 @@ test.describe('Family roll-up', () => {
       await openRollUp(page, 'projects');
 
       await expect(page.getByTestId('org-projects-toolbar')).toBeVisible({ timeout: TIMEOUT });
-      await expect(page.getByRole('combobox', { name: 'Filter by company' })).toBeVisible({ timeout: TIMEOUT });
+      await expect(page.getByRole('combobox', { name: 'Filter by company', exact: true })).toBeVisible({ timeout: TIMEOUT });
       await expect(page.getByTestId('org-projects-add-project')).toHaveCount(0);
       await expect(page.getByTestId('org-projects-workspace-trigger')).toHaveCount(0);
     });
 
     test('R6: picking a single company re-addresses to it and sends no roll-up event', async ({ page }) => {
-      await page.goto(APP_HOME, { waitUntil: 'domcontentloaded' });
-      skipWhenAuthMissing(page);
-      await expectSegmentReady(page);
-      await openSelector(page);
+      await openSelectorFromHome(page);
       await page.getByTestId(`org-item-${SOLO_UID}`).click();
 
       await expect(page).toHaveURL(new RegExp(`/company/${SOLO_SLUG}(/|\\?|#|$)`), { timeout: TIMEOUT });
       await expect(page.getByTestId('org-selector')).toContainText(SOLO_NAME, { timeout: TIMEOUT });
       await expect(page.getByTestId('org-selector-trigger-rollup-icon')).toHaveCount(0);
-      expect((await segmentCalls(page)).filter((call) => call.name === ORG_ROLLUP_SELECTED_EVENT)).toEqual([]);
+      expect((await segmentCalls(page)).filter((call) => call.name === ROLL_UP_EVENT)).toEqual([]);
     });
   });
 

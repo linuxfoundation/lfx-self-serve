@@ -3,20 +3,32 @@
 
 import { expect, Page, test } from '@playwright/test';
 
-export const FAMILY_ROOT_UID = '0014100000RuaAAAAA';
-export const FAMILY_SUB_UID = '0014100000RubBBBBB';
+import {
+  SYNTHETIC_ORG_ACCOUNT_ID,
+  SYNTHETIC_ORG_DOMAIN,
+  SYNTHETIC_ORG_LEGAL_NAME,
+  SYNTHETIC_ORG_NAME,
+  SYNTHETIC_ORG_SLUG,
+  SYNTHETIC_SECOND_ORG_ACCOUNT_ID,
+  SYNTHETIC_SECOND_ORG_DOMAIN,
+  SYNTHETIC_SECOND_ORG_LEGAL_NAME,
+} from '../fixtures/mock-data/synthetic-org.mock';
+
+export const FAMILY_ROOT_UID = SYNTHETIC_ORG_ACCOUNT_ID;
+export const FAMILY_SUB_UID = SYNTHETIC_SECOND_ORG_ACCOUNT_ID;
 export const SOLO_UID = '0014100000RucCCCCC';
-export const FAMILY_NAME = 'RollUp Alpha';
+export const FAMILY_NAME = SYNTHETIC_ORG_NAME;
 export const FAMILY_ROLL_UP_NAME = `All ${FAMILY_NAME} Companies`;
-export const FAMILY_ROOT_NAME = 'RollUp Alpha, Inc.';
-export const FAMILY_SUB_NAME = 'RollUp Alpha Labs, LLC';
+export const FAMILY_ROOT_NAME = SYNTHETIC_ORG_LEGAL_NAME;
+export const FAMILY_SUB_NAME = SYNTHETIC_SECOND_ORG_LEGAL_NAME;
 export const SOLO_NAME = 'RollUp Solo Corp';
 export const SOLO_SLUG = 'rollup-solo-corp';
 export const FAMILY_SEGMENT = `family-${FAMILY_ROOT_UID}`;
+export const APP_HOME = '/company';
 
 const ORGS = [
-  { uid: FAMILY_ROOT_UID, name: FAMILY_ROOT_NAME, slug: 'rollup-alpha-inc', primaryDomain: 'alpha.example' },
-  { uid: FAMILY_SUB_UID, name: FAMILY_SUB_NAME, slug: 'rollup-alpha-labs', primaryDomain: 'alpha-labs.example' },
+  { uid: FAMILY_ROOT_UID, name: FAMILY_ROOT_NAME, slug: SYNTHETIC_ORG_SLUG, primaryDomain: SYNTHETIC_ORG_DOMAIN },
+  { uid: FAMILY_SUB_UID, name: FAMILY_SUB_NAME, slug: 'beta-coastal', primaryDomain: SYNTHETIC_SECOND_ORG_DOMAIN },
   { uid: SOLO_UID, name: SOLO_NAME, slug: SOLO_SLUG, primaryDomain: 'solo.example' },
 ];
 
@@ -38,7 +50,7 @@ export interface SegmentCall {
 }
 
 const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
-const notFound = { status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'Organization not found', code: 'NOT_FOUND' }) };
+const notFound = { status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'Company not found' }) };
 const unavailable = { status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Service unavailable', code: 'SERVICE_UNAVAILABLE' }) };
 
 export async function stubRollUpBff(page: Page, options: { familySize: 1 | 2 }): Promise<void> {
@@ -56,6 +68,9 @@ export async function stubRollUpBff(page: Page, options: { familySize: 1 | 2 }):
         cascadingWriters: [],
         cascadingAuditors: [],
         isStaff: false,
+        degraded: false,
+        lookupOutcome: 'ok',
+        staffCheck: 'ok',
         username: 'e2e-roll-up',
         loaded_at: new Date().toISOString(),
       })
@@ -99,7 +114,7 @@ export async function stubRollUpBff(page: Page, options: { familySize: 1 | 2 }):
     return route.fulfill(hit ? json({ uid: hit.uid, slug: hit.slug, name: hit.name }) : notFound);
   });
   await page.route('**/api/orgs/uid/*', (route) => {
-    if (route.request().method() !== 'GET') return route.continue();
+    if (route.request().method() !== 'GET') return route.fallback();
     const uid = decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop() ?? '');
     const hit = ORGS.find((org) => org.uid === uid);
     return route.fulfill(
@@ -116,7 +131,9 @@ export async function recordSegment(page: Page): Promise<void> {
       body: `(() => {
         const calls = (window.__e2eSegmentCalls = window.__e2eSegmentCalls || []);
         const instance = {
-          initWithEventSanitizer: async () => {},
+          initWithEventSanitizer: async () => {
+            calls.push({ kind: 'page', name: 'initial' });
+          },
           track: (name, properties) => calls.push({ kind: 'track', name, properties }),
           page: (name, properties) => calls.push({ kind: 'page', name, properties }),
           identifyAuth0User: () => {},
@@ -128,7 +145,7 @@ export async function recordSegment(page: Page): Promise<void> {
 }
 
 export async function segmentCalls(page: Page): Promise<SegmentCall[]> {
-  return page.evaluate(() => (window as unknown as { __e2eSegmentCalls?: SegmentCall[] }).__e2eSegmentCalls ?? []);
+  return page.evaluate(() => (window as Window & { __e2eSegmentCalls?: SegmentCall[] }).__e2eSegmentCalls ?? []);
 }
 
 export async function expectSegmentReady(page: Page): Promise<void> {
@@ -151,4 +168,11 @@ export async function openSelector(page: Page): Promise<void> {
   await expect(trigger).toBeVisible({ timeout: 30_000 });
   await trigger.click();
   await expect(page.getByTestId('org-selector-list')).toBeVisible({ timeout: 10_000 });
+}
+
+export async function openSelectorFromHome(page: Page): Promise<void> {
+  await page.goto(APP_HOME, { waitUntil: 'domcontentloaded' });
+  skipWhenAuthMissing(page);
+  await expectSegmentReady(page);
+  await openSelector(page);
 }
