@@ -462,6 +462,16 @@ export class MeetingComposerFormService {
   private guestsLoadGeneration = 0;
 
   /**
+   * Duplicate mode only: the specific occurrence id being duplicated, when the source is a past
+   * occurrence of a recurring series. `null` for a live-meeting duplicate, where there is no single
+   * occurrence to scope to.
+   * @description Set once in {@link loadDuplicateSource} and read back by every later
+   * {@link loadGuests} call for this open, including a guests-only retry, which re-fetches without
+   * going through `loadDuplicateSource` again (#6847).
+   */
+  private duplicateOccurrenceId: string | null = null;
+
+  /**
    * The newest group-member snapshot that arrived while the saved guests were still loading.
    * @description Only the newest is worth keeping: reconciliation is a full pass over the selection,
    * so an older snapshot has nothing to add once a later one has landed. Cleared by `resetState` and
@@ -514,6 +524,7 @@ export class MeetingComposerFormService {
     this.meetingId.set(context.mode === 'duplicate' ? null : (context.meetingUid ?? null));
     this.occurrenceId.set(context.mode === 'edit' ? (context.occurrenceId ?? null) : null);
     this.duplicateSource.set(context.mode === 'duplicate' ? { meetingUid: context.meetingUid, sourcePastMeetingUid: context.sourcePastMeetingUid } : null);
+    this.duplicateOccurrenceId = null;
     this.occurrence.set(null);
     this.savedSnapshot.set(null);
     this.meeting.set(null);
@@ -1190,12 +1201,14 @@ export class MeetingComposerFormService {
     // replacing the snapshot would replay whichever selection happened to be in flight when the load
     // failed — inviting members of a group they have since dropped, and omitting the one they added.
     if (this.guestsLoadFailed()) {
-      // Duplicate mode with no source left to retry against (`meetingId()` unset — see
-      // `composer-guests-redesign.component.html`'s unavailable-vs-retry split) can never clear this
-      // failure: buffering here would hold the selection forever and block Save with no way out. The
-      // composer already promises an empty-list fallback for that case, so reconcile against the
-      // (legitimately, permanently) empty guest list now instead of waiting on a retry that can't happen.
-      if (this.mode() === 'duplicate' && !this.meetingId()) {
+      // Duplicate mode promises an empty-list fallback for a failed guest load (the composer still
+      // opens, with an inline notice, rather than dead-ending) — see `loadDuplicateSource` and
+      // `composer-guests-redesign.component.html`'s unavailable-vs-retry split. Buffering here instead
+      // would hold the group selection until a retry the organizer may never click, leaving
+      // `hasUnreconciledGroupSelection` stuck and Save/Duplicate disabled with no way out. Edit mode has
+      // no such fallback — a failed edit-mode load always has a real saved roster to retry against — so
+      // it keeps buffering below.
+      if (this.mode() === 'duplicate') {
         this.reconcileCommitteeMembers(members);
         return;
       }
@@ -1726,6 +1739,11 @@ export class MeetingComposerFormService {
           // doc comment on `MeetingComposerContext`.
           const guestSourceUid = source.sourcePastMeetingUid ? (sourceMeeting as PastMeeting).meeting_id : source.meetingUid;
 
+          // A past occurrence only ever invites series-wide guests plus whoever was added to that one
+          // date; duplicating it must not also pull in guests scoped to the series' *other* occurrences,
+          // which the unscoped registrant fetch below would otherwise include (#6847).
+          this.duplicateOccurrenceId = source.sourcePastMeetingUid ? (sourceMeeting as PastMeeting).occurrence_id : null;
+
           if (guestSourceUid) {
             this.meetingId.set(guestSourceUid);
             this.loadGuests(guestSourceUid);
@@ -1804,10 +1822,33 @@ export class MeetingComposerFormService {
         // rendered, three files away. Held here instead, it stays true for whatever calls
         // `retryLoadGuests` next.
         if (this.guestsLoadFailed()) {
+          // Duplicate mode's failure fallback is immediate (see `syncCommitteeMembers`), so a group
+          // selection buffered while this fetch was still in flight — mid-flight and failure share the
+          // same "guests() reads empty" hazard — has nothing left to wait for: drain it against the same
+          // empty list `syncCommitteeMembers` would have reconciled against, or it stays stuck until a
+          // retry the organizer may never trigger. Edit mode keeps buffering: it always has a real saved
+          // roster to retry against.
+          if (this.mode() === 'duplicate') {
+            const deferredOnFailure = this.deferredCommitteeMembers();
+            if (deferredOnFailure) {
+              this.deferredCommitteeMembers.set(null);
+              this.reconcileCommitteeMembers(deferredOnFailure);
+            }
+          }
+
           return;
         }
 
-        this.setGuests(this.mergeLoadedGuests(loaded.map((registrant) => this.withOccurrenceScope(registrant))));
+        const scoped = loaded.map((registrant) => this.withOccurrenceScope(registrant));
+
+        // Duplicating a past occurrence: keep series-wide guests (no scope) plus guests scoped to the
+        // occurrence being duplicated, and drop everyone scoped to one of the series' other occurrences.
+        const filtered =
+          this.mode() === 'duplicate' && this.duplicateOccurrenceId !== null
+            ? scoped.filter((registrant) => !registrant.occurrence_id || isSameOccurrenceId(registrant.occurrence_id, this.duplicateOccurrenceId))
+            : scoped;
+
+        this.setGuests(this.mergeLoadedGuests(filtered));
 
         // Straight to `reconcileCommitteeMembers`, not back through `syncCommitteeMembers`: `take(1)`
         // hands the value to this subscriber before it completes, so `finalize` has not yet flipped
@@ -1823,16 +1864,20 @@ export class MeetingComposerFormService {
   }
 
   /**
-   * Single-occurrence edit only: reads a listed guest's occurrence scope into `occurrence_id`.
+   * Single-occurrence edit, and a past-occurrence duplicate, only: reads a listed guest's occurrence
+   * scope into `occurrence_id`.
    * @description The registrant list comes from the query-service index, which stores the scope as
    * `occurrence` (empty = every occurrence) and does not rename it, so a listed guest never carries
-   * `occurrence_id`. The occurrence edit needs it to tell series guests from this occurrence's own, so the
-   * rename happens here, for that mode alone, rather than on the shared list everyone else reads.
+   * `occurrence_id`. An occurrence edit needs it to tell series guests from this occurrence's own, and a
+   * past-occurrence duplicate needs it to filter out guests scoped to the series' other occurrences
+   * (#6847) — so the rename happens here, for those cases alone, rather than on the shared list everyone
+   * else reads.
    */
   private withOccurrenceScope(registrant: MeetingRegistrant): MeetingRegistrant {
     const occurrence = (registrant as MeetingRegistrant & { occurrence?: unknown }).occurrence;
+    const needsScope = this.isOccurrenceEdit() || (this.mode() === 'duplicate' && this.duplicateOccurrenceId !== null);
 
-    if (!this.isOccurrenceEdit() || registrant.occurrence_id || typeof occurrence !== 'string' || !occurrence) {
+    if (!needsScope || registrant.occurrence_id || typeof occurrence !== 'string' || !occurrence) {
       return registrant;
     }
 
@@ -1855,9 +1900,15 @@ export class MeetingComposerFormService {
    *   duplicate mode (#6847): these rows belong to the *source* meeting, not the one being created, so
    *   they must flow through {@link MeetingComposerFormService#setGuests}'s `toAdd` path rather than
    *   read as already-saved on a meeting that doesn't exist yet).
+   *
+   * Duplicate mode also dedupes the fetch itself by email and clears each row's `occurrence_id` first
+   * (#6847): the new meeting has none of the source's occurrences, and without this, a guest registered
+   * both series-wide and for one specific occurrence would otherwise survive the fetch as two rows for
+   * the same person.
    */
   private mergeLoadedGuests(loaded: MeetingRegistrant[]): MeetingRegistrantWithState[] {
     const restoredState: MeetingRegistrantWithState['state'] = this.mode() === 'duplicate' ? 'new' : 'existing';
+    const effectiveLoaded = this.mode() === 'duplicate' ? this.dedupeDuplicateGuestsByEmail(loaded) : loaded;
     const localByUid = new Map<string, MeetingRegistrantWithState>();
     const localByEmail = new Map<string, MeetingRegistrantWithState>();
     this.guests().forEach((guest) => {
@@ -1872,10 +1923,10 @@ export class MeetingComposerFormService {
     });
 
     const suppressed = this.suppressedGuestEmails();
-    const loadedEmails = new Set(loaded.map((registrant) => registrant.email?.toLowerCase() ?? ''));
+    const loadedEmails = new Set(effectiveLoaded.map((registrant) => registrant.email?.toLowerCase() ?? ''));
     const pending = this.guests().filter((guest) => guest.state === 'new' && !loadedEmails.has(guest.email?.toLowerCase() ?? ''));
 
-    const restored = loaded.map((registrant) => {
+    const restored = effectiveLoaded.map((registrant) => {
       const email = registrant.email?.toLowerCase() ?? '';
       const local = (registrant.uid ? localByUid.get(registrant.uid) : undefined) ?? localByEmail.get(email);
       const originalData = { ...registrant };
@@ -1892,6 +1943,42 @@ export class MeetingComposerFormService {
     });
 
     return [...pending, ...restored];
+  }
+
+  /**
+   * Duplicate mode only: collapses a fetch down to one row per email and clears its `occurrence_id`.
+   * @description The new meeting has none of the source's occurrences, so a stale scope would only
+   * confuse the guest list, and a person registered both series-wide and for one specific occurrence
+   * would otherwise come through as two rows. When both exist, the occurrence-specific row wins —
+   * someone explicitly re-added for that date is the more deliberate signal — breaking any further tie
+   * in favor of a host row, since host access is the one setting worth not silently dropping.
+   */
+  private dedupeDuplicateGuestsByEmail(loaded: MeetingRegistrant[]): MeetingRegistrant[] {
+    const byEmail = new Map<string, MeetingRegistrant>();
+
+    loaded.forEach((registrant) => {
+      const email = registrant.email?.toLowerCase();
+      if (!email) {
+        return;
+      }
+
+      const existing = byEmail.get(email);
+      if (!existing) {
+        byEmail.set(email, registrant);
+        return;
+      }
+
+      const existingIsSpecific = !!existing.occurrence_id;
+      const candidateIsSpecific = !!registrant.occurrence_id;
+
+      if (candidateIsSpecific && !existingIsSpecific) {
+        byEmail.set(email, registrant);
+      } else if (candidateIsSpecific === existingIsSpecific && registrant.host && !existing.host) {
+        byEmail.set(email, registrant);
+      }
+    });
+
+    return Array.from(byEmail.values()).map((registrant) => ({ ...registrant, occurrence_id: null }));
   }
 
   /**
