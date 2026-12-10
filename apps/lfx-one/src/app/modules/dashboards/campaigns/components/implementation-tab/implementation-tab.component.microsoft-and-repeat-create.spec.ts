@@ -170,6 +170,8 @@ describe('ImplementationTabComponent microsoft flight dates', () => {
       expect(retried).toHaveBeenCalledTimes(1);
 
       settle({ microsoftScheduleEnabled: true, createCapabilityRead: 'ready' });
+      expect(query('implementation-microsoft-create-capability-failed')).toBeNull();
+      expect(query('implementation-microsoft-flight')).not.toBeNull();
       const request = await submitted();
       expect(request['microsoftConfig']['startDate']).toBe('2026-09-01');
       expect(request['microsoftConfig']['endDate']).toBe('2026-09-30');
