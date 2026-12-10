@@ -6,7 +6,6 @@ import { CommitteeMemberStatus } from '@lfx-one/shared/enums';
 import type {
   Committee,
   CommitteeMember,
-  FormationPipelineStage,
   Meeting,
   MyFormationProjectRef,
   MyFormationRow,
