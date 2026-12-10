@@ -41,6 +41,7 @@ vi.mock('@lfx-one/shared/constants', async () => ({
   // hand-written copy here would let a column-drift regression pass.
   ...(await import('../../../../../packages/shared/src/constants/org-cache-compact.constants')),
   ...(await import('../../../../../packages/shared/src/constants/org-commit-filters.constants')),
+  ...(await import('../../../../../packages/shared/src/constants/org-lens-projects.constants')),
   ...(await import('../../../../../packages/shared/src/constants/org-maintainer-roles.constants')),
   ...(await import('../../../../../packages/shared/src/constants/training.constants')),
 }));
