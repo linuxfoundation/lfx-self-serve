@@ -255,13 +255,13 @@ describe('FormationCompaniesService', () => {
 
   it('folds name variants of one company into its account row, whatever the source', async () => {
     setUpstream({
-      committeeMembers: [{ organization: { name: 'Microsoft', id: ACCT_1 } }, { organization: { name: 'Microsoft Corporation' } }],
+      committeeMembers: [{ organization: { name: 'Umbrella', id: ACCT_1 } }, { organization: { name: 'Umbrella Corporation' } }],
       listMembers: [
-        { organization: 'The Microsoft Corp.', email: 'a@example.test' },
-        { organization: 'MICROSOFT, Inc.', email: 'b@example.test' },
+        { organization: 'The Umbrella Corp.', email: 'a@example.test' },
+        { organization: 'UMBRELLA, Inc.', email: 'b@example.test' },
       ],
       meetings: [meeting('m1', '2026-11-01T00:00:00Z')],
-      participants: { m1: [{ org_name: 'Microsoft Corporation', is_attended: true }] },
+      participants: { m1: [{ org_name: 'Umbrella Corporation', is_attended: true }] },
       accounts: [{ accountId: ACCT_1, isMember: true, membershipTierDisplayName: 'Premier' }],
     });
 
@@ -269,7 +269,7 @@ describe('FormationCompaniesService', () => {
 
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
-      name: 'Microsoft',
+      name: 'Umbrella',
       mailing_list_subscribers: 2,
       meetings_attended: 1,
       lf_membership: 'member',
