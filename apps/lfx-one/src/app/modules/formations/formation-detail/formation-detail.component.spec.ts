@@ -4,32 +4,40 @@
 import { Component, input, output } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { Formation, FormationChecklistResponse, Project } from '@lfx-one/shared/interfaces';
+import type { Formation, FormationChecklistResponse, FormationPipelineSummary, Project } from '@lfx-one/shared/interfaces';
+import { FormationService } from '@services/formation.service';
 import { ProjectService } from '@services/project.service';
-import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FormationCardComponent } from '../../dashboards/components/formation-card/formation-card.component';
-import { FormationChecklistSectionComponent } from '../../dashboards/components/formation-checklist-section/formation-checklist-section.component';
 import { FormationPeopleCardComponent } from '../../dashboards/components/formation-people-card/formation-people-card.component';
 import { FormationDetailComponent } from './formation-detail.component';
 
-/**
- * Stubbed out (the `formation-page.component.spec.ts` pattern) so this spec's failure mode stays
- * about the drill-down page's own wiring — slug resolution, state branches, and the `projectSlug`
- * binding — not the section's data/rendering logic, which the section's own specs cover.
- */
-@Component({ selector: 'lfx-formation-checklist-section', standalone: true, template: '<div data-testid="stub-formation-checklist-section"></div>' })
-class StubFormationChecklistSectionComponent {
-  public reloadCount = 0;
-  public readonly projectSlug = input<string | null>(null);
-  public readonly heading = input<string>('Formation Checklist');
-  public readonly stage = input<string | null>(null);
-  public readonly responseLoaded = output<FormationChecklistResponse | null>();
+function buildProject(overrides: Partial<Project> = {}): Project {
+  return { uid: 'child-uid', slug: 'child-project', name: 'Durable Agents', stage: 'Formation - Engaged', ...overrides } as Project;
+}
 
-  public reload(): void {
-    this.reloadCount += 1;
-  }
+function summary(overrides: Partial<FormationPipelineSummary> = {}): FormationPipelineSummary {
+  return {
+    uid: 'child-uid',
+    slug: 'child-project',
+    stage: 'engaged',
+    announcement_date: '2099-10-25',
+    formation_lead_name: 'Pat Lead',
+    ...overrides,
+  };
+}
+
+function checklistResponse(canEdit = false): FormationChecklistResponse {
+  return {
+    formation: { parent_project_uid: 'child-uid', parent_project_slug: 'child-project', sub_stage_raw: '' } as Formation,
+    template: null,
+    items: [],
+    can_write: false,
+    can_set_status: false,
+    can_edit_record: canEdit,
+  };
 }
 
 @Component({ selector: 'lfx-formation-card', standalone: true, template: '<div data-testid="stub-formation-card"></div>' })
@@ -44,36 +52,11 @@ class StubFormationPeopleCardComponent {
   public readonly checklist = input<FormationChecklistResponse | null>(null);
 }
 
-/** Only the `formation` block matters here — the stubbed card never reads the rest. */
-function checklistResponse(): FormationChecklistResponse {
-  return {
-    formation: {
-      parent_project_uid: 'child-uid',
-      parent_project_slug: 'child-project',
-      sub_stage_raw: 'Formation - Engaged',
-      announcement_date: '2026-10-25',
-    } as Formation,
-    template: null,
-    items: [],
-    can_write: false,
-    can_set_status: false,
-    can_edit_record: false,
-  };
-}
-
-function buildProject(overrides: Partial<Project> = {}): Project {
-  return {
-    uid: 'child-uid',
-    slug: 'child-project',
-    name: 'Durable Agents',
-    stage: 'Formation - Engaged',
-    ...overrides,
-  } as Project;
-}
-
 describe('FormationDetailComponent', () => {
   let fixture: ComponentFixture<FormationDetailComponent>;
   const getProjectStrict = vi.fn();
+  const getFormationPipelineSummary = vi.fn();
+  const getQueueFormationChecklist = vi.fn();
 
   const render = async (slug: string | null = 'child-project'): Promise<void> => {
     const paramMap = convertToParamMap(slug ? { projectSlug: slug } : {});
@@ -83,11 +66,12 @@ describe('FormationDetailComponent', () => {
         provideRouter([]),
         { provide: ActivatedRoute, useValue: { paramMap: of(paramMap), snapshot: { paramMap } } },
         { provide: ProjectService, useValue: { getProjectStrict } },
+        { provide: FormationService, useValue: { getFormationPipelineSummary, getQueueFormationChecklist } },
       ],
     })
       .overrideComponent(FormationDetailComponent, {
-        remove: { imports: [FormationChecklistSectionComponent, FormationCardComponent, FormationPeopleCardComponent] },
-        add: { imports: [StubFormationChecklistSectionComponent, StubFormationCardComponent, StubFormationPeopleCardComponent] },
+        remove: { imports: [FormationCardComponent, FormationPeopleCardComponent] },
+        add: { imports: [StubFormationCardComponent, StubFormationPeopleCardComponent] },
       })
       .compileComponents();
 
@@ -97,300 +81,353 @@ describe('FormationDetailComponent', () => {
     fixture.detectChanges();
   };
 
+  const q = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
+  const text = (): string => fixture.nativeElement.textContent as string;
+
   beforeEach(() => {
     TestBed.resetTestingModule();
     getProjectStrict.mockReset();
+    getFormationPipelineSummary.mockReset();
+    getFormationPipelineSummary.mockReturnValue(of(summary()));
+    getQueueFormationChecklist.mockReset();
+    getQueueFormationChecklist.mockReturnValue(of(checklistResponse()));
   });
 
-  it('renders the resolved project name as the heading and hosts the checklist section with the path slug', async () => {
-    getProjectStrict.mockReturnValue(of(buildProject()));
+  describe('header', () => {
+    it('shows the "Project in formation" label, name, stage badge, expected launch and Formation Lead', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
 
-    await render('child-project');
+      await render();
 
-    expect(getProjectStrict).toHaveBeenCalledWith('child-project');
-    expect(fixture.nativeElement.querySelector('h1')?.textContent).toContain('Durable Agents');
+      expect(getProjectStrict).toHaveBeenCalledWith('child-project');
+      expect(q('formation-detail-label')?.textContent).toContain('Project in formation');
+      expect(fixture.nativeElement.querySelector('h1')?.textContent).toContain('Durable Agents');
+      expect(q('formation-detail-stage-badge')?.textContent).toContain('Engaged');
+      expect(q('formation-detail-launch')?.textContent).toContain('2099');
+      expect(q('formation-detail-lead')?.textContent).toContain('Pat Lead');
+    });
 
-    const stub = fixture.debugElement.children[0].query((node) => node.componentInstance instanceof StubFormationChecklistSectionComponent);
-    expect(stub?.componentInstance.projectSlug()).toBe('child-project');
+    it('labels a Prospect project "Draft"', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject({ stage: 'Prospect' })));
+
+      await render();
+
+      expect(q('formation-detail-stage-badge')?.textContent).toContain('Draft');
+    });
+
+    it('still renders name and stage, and hides launch and lead rather than claiming "Not set", when the summary read is refused', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
+      getFormationPipelineSummary.mockReturnValue(throwError(() => ({ status: 403 })));
+
+      await render();
+
+      expect(fixture.nativeElement.querySelector('h1')?.textContent).toContain('Durable Agents');
+      expect(q('formation-detail-stage-badge')).not.toBeNull();
+      expect(q('formation-detail-summary')).toBeNull();
+      expect(text()).not.toContain('Not set');
+    });
+
+    it('shows "Not set" only for a loaded summary whose fields are empty', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
+      getFormationPipelineSummary.mockReturnValue(of(summary({ announcement_date: null, formation_lead_name: null })));
+
+      await render();
+
+      expect(q('formation-detail-launch')?.textContent).toContain('Not set');
+      expect(q('formation-detail-lead')?.textContent).toContain('Not set');
+    });
+
+    it('looks the summary up by project uid, never by name', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
+
+      await render();
+
+      expect(getFormationPipelineSummary).toHaveBeenCalledWith('child-uid');
+    });
+
+    it('says "Engaged", not "Formation - Engaged", in the badge', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
+
+      await render();
+
+      expect(q('formation-detail-stage-badge')?.textContent?.trim()).toBe('Engaged');
+      expect(text()).not.toContain('Formation - ');
+    });
   });
 
-  it('passes the neutral "Formation items" heading to the section', async () => {
-    getProjectStrict.mockReturnValue(of(buildProject()));
+  describe('stage strip', () => {
+    it.each([
+      ['Prospect', 'prospect'],
+      ['Formation - Exploratory', 'exploratory'],
+      ['Formation - Engaged', 'engaged'],
+    ])('marks the %s stage current', async (stage, current) => {
+      getProjectStrict.mockReturnValue(of(buildProject({ stage })));
 
-    await render('child-project');
+      await render();
 
-    const stub = fixture.debugElement.children[0].query((node) => node.componentInstance instanceof StubFormationChecklistSectionComponent);
-    expect(stub?.componentInstance.heading()).toBe('Formation items');
+      for (const key of ['prospect', 'exploratory', 'engaged', 'active']) {
+        const expected = key === current ? 'current' : null;
+        const state = q(`formation-stage-${key}`)?.getAttribute('data-state');
+        if (expected) expect(state).toBe('current');
+        else expect(state).not.toBe('current');
+      }
+      expect(q(`formation-stage-${current}`)?.getAttribute('aria-current')).toBe('step');
+    });
+
+    it('lists Draft, Exploratory, Engaged and Active in order, without dates when none exist', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
+
+      await render();
+
+      const labels = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="formation-stage-strip"] li')).map((li) =>
+        (li as HTMLElement).querySelector('span')?.textContent?.trim()
+      );
+      expect(labels).toEqual(['Draft', 'Exploratory', 'Engaged', 'Active']);
+      expect(fixture.nativeElement.querySelector('[data-testid^="formation-stage-date-"]')).toBeNull();
+    });
+
+    it('shows On hold as a badge with no step current', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject({ stage: 'Formation - On Hold' })));
+
+      await render();
+
+      expect(q('formation-detail-stage-badge')?.textContent).toContain('On hold');
+      expect(fixture.nativeElement.querySelector('[data-state="current"]')).toBeNull();
+    });
   });
 
-  // #5635: whichever state the page is in, none of its own copy says "checklist".
-  describe('renders no "checklist" wording (#5635)', () => {
+  describe('formation items section is gone', () => {
     const lookups: [string, () => unknown][] = [
       ['loading', () => new Subject<Project>()],
       ['not-found', () => throwError(() => ({ status: 404 }))],
       ['error', () => throwError(() => ({ status: 500 }))],
       ['post-formation', () => of(buildProject({ stage: 'Active' }))],
+      ['draft', () => of(buildProject({ stage: 'Prospect' }))],
       ['in formation', () => of(buildProject())],
     ];
 
-    it.each(lookups)('in the %s state', async (_state, lookup) => {
+    it.each(lookups)('renders no items section, checklist wording or counts in the %s state', async (_state, lookup) => {
       getProjectStrict.mockReturnValue(lookup());
 
-      await render('child-project');
+      await render();
 
-      expect(fixture.nativeElement.textContent).not.toMatch(/checklist/i);
+      expect(fixture.nativeElement.querySelector('lfx-formation-checklist-section')).toBeNull();
+      expect(text()).not.toMatch(/checklist|formation items|\d+ of \d+/i);
     });
+  });
+
+  it('renders a Draft project without any checklist read and without the rail', async () => {
+    getProjectStrict.mockReturnValue(of(buildProject({ stage: 'Prospect' })));
+
+    await render();
+
+    expect(getQueueFormationChecklist).not.toHaveBeenCalled();
+    expect(q('formation-detail-sidebar')).toBeNull();
+
+    expect(q('formation-detail-error')).toBeNull();
+    expect(q('formation-detail-not-found')).toBeNull();
+    expect(q('formation-stage-prospect')?.getAttribute('data-state')).toBe('current');
   });
 
   it.each([
     ['Active', 'It has completed formation.'],
     ['Archived', 'It has been archived.'],
-  ])('words the post-formation subtitle for a %s project', async (stage, subtitle) => {
+  ])('replaces the body for a %s project and skips the pipeline lookup', async (stage, subtitle) => {
     getProjectStrict.mockReturnValue(of(buildProject({ stage })));
 
-    await render('child-project');
+    await render();
 
-    const text = fixture.nativeElement.querySelector('[data-testid="formation-detail-not-in-formation"]')?.textContent;
-    expect(text).toContain(subtitle);
-    expect(text).not.toContain(stage === 'Active' ? 'archived' : 'completed formation');
-  });
-
-  it("passes the project's stage to the section, so its empty state can say why there is nothing to track", async () => {
-    getProjectStrict.mockReturnValue(of(buildProject({ stage: 'Formation - Disengaged' })));
-
-    await render('child-project');
-
-    const stub = fixture.debugElement.children[0].query((node) => node.componentInstance instanceof StubFormationChecklistSectionComponent);
-    expect(stub?.componentInstance.stage()).toBe('Formation - Disengaged');
+    expect(q('formation-detail-not-in-formation')?.textContent).toContain(subtitle);
+    expect(fixture.nativeElement.querySelector('h1')).toBeNull();
+    expect(q('formation-stage-strip')).toBeNull();
+    expect(getFormationPipelineSummary).not.toHaveBeenCalled();
+    expect(getQueueFormationChecklist).not.toHaveBeenCalled();
   });
 
   it('shows the loading skeleton while the project lookup is in flight', async () => {
     getProjectStrict.mockReturnValue(new Subject<Project>());
 
-    await render('child-project');
+    await render();
 
-    expect(fixture.nativeElement.querySelector('[data-testid="formation-detail-loading"]')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('[data-testid="stub-formation-checklist-section"]')).toBeNull();
+    expect(q('formation-detail-loading')).not.toBeNull();
+    expect(q('formation-detail-header')).toBeNull();
   });
 
-  // 400/404 is the expected "no such slug" path (newsletter-reader classification) — the permanent
-  // not-found branch, never the retryable error banner.
   it.each([400, 404])('shows the not-found state when the lookup fails with %s', async (status) => {
     getProjectStrict.mockReturnValue(throwError(() => ({ status })));
 
     await render('unknown-project');
 
-    expect(fixture.nativeElement.querySelector('[data-testid="formation-detail-not-found"]')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('[data-testid="formation-detail-error"]')).toBeNull();
-    expect(fixture.nativeElement.querySelector('[data-testid="stub-formation-checklist-section"]')).toBeNull();
+    expect(q('formation-detail-not-found')).not.toBeNull();
+    expect(q('formation-detail-error')).toBeNull();
   });
 
-  // A transient failure (gateway 5xx, network) must NOT masquerade as a permanent 404 (#2690
-  // review): it renders the retryable error state, and Retry re-fetches and recovers.
   it('shows a retryable error state on a transient failure, and Retry recovers', async () => {
     getProjectStrict.mockReturnValueOnce(throwError(() => ({ status: 500 }))).mockReturnValueOnce(of(buildProject()));
 
-    await render('child-project');
+    await render();
 
-    expect(fixture.nativeElement.querySelector('[data-testid="formation-detail-error"]')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('[data-testid="formation-detail-not-found"]')).toBeNull();
+    expect(q('formation-detail-error')).not.toBeNull();
+    expect(q('formation-detail-not-found')).toBeNull();
 
-    (fixture.nativeElement.querySelector('[data-testid="formation-detail-retry"]') as HTMLButtonElement).click();
+    (q('formation-detail-retry') as HTMLButtonElement).click();
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.querySelector('[data-testid="formation-detail-error"]')).toBeNull();
+    expect(q('formation-detail-error')).toBeNull();
     expect(fixture.nativeElement.querySelector('h1')?.textContent).toContain('Durable Agents');
   });
 
-  // A stale deep link to a since-activated project explains itself in place instead of bouncing
-  // (and context-switching) to that project's overview (LFXV2-3386). This gate is no longer the
-  // complement of the queue's row predicate — since GH-2584 the queue also excludes Disengaged,
-  // which still opens here (see below).
-  it.each(['Active', 'Archived'])('shows the not-in-formation state for a post-Formation (%s) project', async (stage) => {
+  it.each(['Formation - Disengaged', 'Some Unrecognized Stage'])('still opens a %s project instead of dead-ending', async (stage) => {
     getProjectStrict.mockReturnValue(of(buildProject({ stage })));
 
-    await render('child-project');
+    await render();
 
-    expect(fixture.nativeElement.querySelector('[data-testid="formation-detail-not-in-formation"]')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('[data-testid="stub-formation-checklist-section"]')).toBeNull();
-    expect(fixture.nativeElement.querySelector('h1')).toBeNull();
+    expect(q('formation-detail-header')).not.toBeNull();
+    expect(q('formation-detail-not-in-formation')).toBeNull();
   });
 
-  // Neither stage may dead-end, for different reasons. An unrecognized stage stays in the queue
-  // (GH-2366 fail-open) and so must open here. Disengaged is no longer in the queue (GH-2584) but
-  // must still open by direct link, because its checklist is frozen rather than gone (GH-2328) —
-  // this is the guard against "fixing" GH-2584 by adding Disengaged to isPostFormationStage.
-  it.each(['Formation - Disengaged', 'Some Unrecognized Stage'])('renders the checklist for a %s project', async (stage) => {
-    getProjectStrict.mockReturnValue(of(buildProject({ stage })));
-
-    await render('child-project');
-
-    expect(fixture.nativeElement.querySelector('[data-testid="stub-formation-checklist-section"]')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('[data-testid="formation-detail-not-in-formation"]')).toBeNull();
-  });
-
-  // #5541: a Draft project, or a live one formation-service has not started, has no checklist. The section
-  // owns that empty state (its read 404s), so the page must keep it mounted, with no rail, and not turn it into
-  // its own error or "no longer in formation" body.
-  it.each(['Prospect', 'Formation - Exploratory'])(
-    'keeps the checklist section mounted, without a rail, for a %s project whose checklist read is empty',
-    async (stage) => {
-      getProjectStrict.mockReturnValue(of(buildProject({ stage })));
-      await render('child-project');
-      const section = fixture.debugElement.query((node) => node.componentInstance instanceof StubFormationChecklistSectionComponent);
-      (section.componentInstance as StubFormationChecklistSectionComponent).responseLoaded.emit(null);
-      fixture.detectChanges();
-
-      expect(fixture.nativeElement.querySelector('[data-testid="stub-formation-checklist-section"]')).not.toBeNull();
-      expect(fixture.nativeElement.querySelector('[data-testid="formation-detail-sidebar"]')).toBeNull();
-      expect(fixture.nativeElement.querySelector('[data-testid="formation-detail-error"]')).toBeNull();
-      expect(fixture.nativeElement.querySelector('[data-testid="formation-detail-not-in-formation"]')).toBeNull();
-    }
-  );
-
-  // #2719: this page shipped without the rail that `/project/formation` has, so staff saw a
-  // checklist with no project info card beside it. The card is fed from the checklist response the
-  // section here already fetched — never from ProjectContextService, which on this page describes
-  // the parent foundation, not this child project.
-  describe('sidebar (#2719)', () => {
-    const emitChecklist = (response: FormationChecklistResponse | null): void => {
-      const section = fixture.debugElement.query((node) => node.componentInstance instanceof StubFormationChecklistSectionComponent);
-      (section.componentInstance as StubFormationChecklistSectionComponent).responseLoaded.emit(response);
-      fixture.detectChanges();
-    };
-
-    it('hosts the formation card in a right rail once the checklist has loaded', async () => {
+  describe('sidebar cards (unchanged by the items removal, #5134)', () => {
+    it('still renders the formation and people cards from the checklist response', async () => {
       getProjectStrict.mockReturnValue(of(buildProject()));
-      await render('child-project');
-      emitChecklist(checklistResponse());
 
-      const sidebar = fixture.nativeElement.querySelector('[data-testid="formation-detail-sidebar"]');
+      await render();
+
+      expect(getQueueFormationChecklist).toHaveBeenCalledWith('child-project');
+      const sidebar = q('formation-detail-sidebar');
       expect(sidebar?.querySelector('[data-testid="stub-formation-card"]')).not.toBeNull();
+      expect(sidebar?.querySelector('[data-testid="stub-formation-people-card"]')).not.toBeNull();
     });
 
-    it('passes can_edit_record to the card and reloads the checklist when the card reports a save (#5134)', async () => {
+    it('passes can_edit_record to the card and re-reads the checklist when the card reports a save', async () => {
       getProjectStrict.mockReturnValue(of(buildProject()));
-      await render('child-project');
-      emitChecklist({ ...checklistResponse(), can_edit_record: true });
+      getQueueFormationChecklist.mockReturnValue(of(checklistResponse(true)));
+
+      await render();
 
       const card = fixture.debugElement.query((node) => node.componentInstance instanceof StubFormationCardComponent)
         .componentInstance as StubFormationCardComponent;
       expect(card.canEditRecord()).toBe(true);
+      expect(getQueueFormationChecklist).toHaveBeenCalledTimes(1);
 
-      const section = fixture.debugElement.query((node) => node.componentInstance instanceof StubFormationChecklistSectionComponent)
-        .componentInstance as StubFormationChecklistSectionComponent;
       card.recordSaved.emit();
-      expect(section.reloadCount).toBe(1);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(getQueueFormationChecklist).toHaveBeenCalledTimes(2);
     });
 
-    it('passes the checklist formation — the CHILD project, not the foundation — down to the card', async () => {
+    it('updates the header badge and strip when a stage save reloads the checklist', async () => {
       getProjectStrict.mockReturnValue(of(buildProject()));
-      await render('child-project');
-      emitChecklist(checklistResponse());
+      const saved = checklistResponse(true);
+      saved.formation = { ...saved.formation, sub_stage_raw: 'Formation - Exploratory' } as Formation;
+      const before = checklistResponse(true);
+      before.formation = { ...before.formation, sub_stage_raw: 'Formation - Engaged' } as Formation;
+      getQueueFormationChecklist.mockReturnValueOnce(of(before)).mockReturnValueOnce(of(saved));
 
-      const card = fixture.debugElement.query((node) => node.componentInstance instanceof StubFormationCardComponent);
-      expect((card.componentInstance as StubFormationCardComponent).formation()?.parent_project_slug).toBe('child-project');
-    });
+      await render();
+      expect(q('formation-detail-stage-badge')?.textContent?.trim()).toBe('Engaged');
 
-    it('hands the people card the CHILD project’s checklist response, never anything context-derived (#2724)', async () => {
-      getProjectStrict.mockReturnValue(of(buildProject()));
-      await render('child-project');
-      emitChecklist(checklistResponse());
-
-      const people = fixture.debugElement.query((node) => node.componentInstance instanceof StubFormationPeopleCardComponent);
-      expect((people.componentInstance as StubFormationPeopleCardComponent).checklist()?.formation.parent_project_slug).toBe('child-project');
-    });
-
-    it('stacks the columns below xl: and restores the side-by-side row at xl:', async () => {
-      getProjectStrict.mockReturnValue(of(buildProject()));
-      await render('child-project');
-      emitChecklist(checklistResponse());
-
-      const columns = fixture.nativeElement.querySelector('[data-testid="formation-detail-columns"]');
-      expect(columns?.className).toContain('flex-col');
-      expect(columns?.className).toContain('xl:flex-row');
-
-      const sidebar = fixture.nativeElement.querySelector('[data-testid="formation-detail-sidebar"]');
-      expect(sidebar?.className).toContain('w-full');
-      expect(sidebar?.className).toContain('xl:w-64');
-    });
-
-    it('omits the rail until the checklist arrives, and again if a reload fails', async () => {
-      getProjectStrict.mockReturnValue(of(buildProject()));
-      await render('child-project');
-
-      expect(fixture.nativeElement.querySelector('[data-testid="formation-detail-sidebar"]')).toBeNull();
-
-      emitChecklist(checklistResponse());
-      expect(fixture.nativeElement.querySelector('[data-testid="formation-detail-sidebar"]')).not.toBeNull();
-
-      emitChecklist(null);
-      expect(fixture.nativeElement.querySelector('[data-testid="formation-detail-sidebar"]')).toBeNull();
-    });
-
-    // A route-param change tears the resolved branch — section included — out of the template, so
-    // the remounted section is a fresh instance and emits no switch-time clear. Without the slug
-    // tag on the host's copy, the rail would keep rendering the previous child's slug, date and
-    // admin-tool link beside the new project's heading and loading checklist.
-    it('drops the previous project’s card when the route slug changes', async () => {
-      const paramMap$ = new BehaviorSubject(convertToParamMap({ projectSlug: 'child-project' }));
-      getProjectStrict.mockImplementation((slug: string) => of(buildProject({ slug, name: slug })));
-
-      await TestBed.configureTestingModule({
-        imports: [FormationDetailComponent],
-        providers: [
-          provideRouter([]),
-          { provide: ActivatedRoute, useValue: { paramMap: paramMap$, snapshot: { paramMap: paramMap$.value } } },
-          { provide: ProjectService, useValue: { getProjectStrict } },
-        ],
-      })
-        .overrideComponent(FormationDetailComponent, {
-          remove: { imports: [FormationChecklistSectionComponent, FormationCardComponent, FormationPeopleCardComponent] },
-          add: { imports: [StubFormationChecklistSectionComponent, StubFormationCardComponent, StubFormationPeopleCardComponent] },
-        })
-        .compileComponents();
-
-      fixture = TestBed.createComponent(FormationDetailComponent);
+      const card = fixture.debugElement.query((node) => node.componentInstance instanceof StubFormationCardComponent)
+        .componentInstance as StubFormationCardComponent;
+      card.recordSaved.emit();
       fixture.detectChanges();
       await fixture.whenStable();
       fixture.detectChanges();
 
-      emitChecklist(checklistResponse());
-      expect(fixture.nativeElement.querySelector('[data-testid="formation-detail-sidebar"]')).not.toBeNull();
+      expect(q('formation-detail-stage-badge')?.textContent?.trim()).toBe('Exploratory');
+      expect(q('formation-stage-exploratory')?.getAttribute('aria-current')).toBe('step');
+    });
 
-      paramMap$.next(convertToParamMap({ projectSlug: 'second-project' }));
+    it('omits the rail when the checklist read fails', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
+      getQueueFormationChecklist.mockReturnValue(throwError(() => ({ status: 404 })));
+
+      await render();
+
+      expect(q('formation-detail-sidebar')).toBeNull();
+      expect(fixture.nativeElement.querySelector('h1')?.textContent).toContain('Durable Agents');
+    });
+  });
+
+  describe('transient read failures and post-save stage', () => {
+    it('offers a retry in the rail when the checklist read fails with a 5xx, and recovers', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
+      getQueueFormationChecklist.mockReturnValueOnce(throwError(() => ({ status: 503 }))).mockReturnValueOnce(of(checklistResponse()));
+
+      await render();
+      expect(q('formation-detail-sidebar-error')).not.toBeNull();
+
+      (q('formation-detail-sidebar-retry') as HTMLButtonElement).click();
+      fixture.detectChanges();
       await fixture.whenStable();
       fixture.detectChanges();
 
-      expect(fixture.nativeElement.querySelector('h1')?.textContent).toContain('second-project');
-      expect(fixture.nativeElement.querySelector('[data-testid="formation-detail-sidebar"]')).toBeNull();
+      expect(q('formation-detail-sidebar-error')).toBeNull();
+      expect(q('formation-detail-sidebar')).not.toBeNull();
+    });
 
-      // …and the rail comes back once the new project's own checklist lands.
-      emitChecklist({ ...checklistResponse(), formation: { ...checklistResponse().formation, parent_project_slug: 'second-project' } as Formation });
-      expect(fixture.nativeElement.querySelector('[data-testid="formation-detail-sidebar"]')).not.toBeNull();
+    it('does not show a retry for the 404 of a project with no checklist', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
+      getQueueFormationChecklist.mockReturnValue(throwError(() => ({ status: 404 })));
+
+      await render();
+
+      expect(q('formation-detail-sidebar-error')).toBeNull();
+    });
+
+    it('offers a retry in the header when the summary read fails with a 5xx, but not when it is refused', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
+      getFormationPipelineSummary.mockReturnValueOnce(throwError(() => ({ status: 502 }))).mockReturnValueOnce(of(summary()));
+
+      await render();
+      expect(q('formation-detail-summary-error')).not.toBeNull();
+
+      (q('formation-detail-summary-retry') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(q('formation-detail-summary-error')).toBeNull();
+      expect(q('formation-detail-lead')?.textContent).toContain('Pat Lead');
+    });
+
+    it('shows no summary retry when the read is refused (403)', async () => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
+      getFormationPipelineSummary.mockReturnValue(throwError(() => ({ status: 403 })));
+
+      await render();
+
+      expect(q('formation-detail-summary-error')).toBeNull();
     });
 
     it.each([
-      ['not-found', 404, buildProject()],
-      ['post-Formation', null, buildProject({ stage: 'Active' })],
-    ])('renders no rail on the %s branch, which hosts no checklist either', async (_label, status, resolved) => {
-      getProjectStrict.mockReturnValue(status ? throwError(() => ({ status })) : of(resolved));
+      ['Active', 'It has completed formation.'],
+      ['Archived', 'It has been archived.'],
+    ])('swaps to the not-in-formation body when a save moves the stage to %s', async (stage, subtitle) => {
+      getProjectStrict.mockReturnValue(of(buildProject()));
+      const saved = checklistResponse(true);
+      saved.formation = { ...saved.formation, sub_stage_raw: stage } as Formation;
+      getQueueFormationChecklist.mockReturnValueOnce(of(checklistResponse(true))).mockReturnValueOnce(of(saved));
 
-      await render('child-project');
+      await render();
+      const card = fixture.debugElement.query((node) => node.componentInstance instanceof StubFormationCardComponent)
+        .componentInstance as StubFormationCardComponent;
+      card.recordSaved.emit();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
 
-      expect(fixture.nativeElement.querySelector('[data-testid="formation-detail-sidebar"]')).toBeNull();
-      expect(fixture.nativeElement.querySelector('[data-testid="stub-formation-card"]')).toBeNull();
+      expect(q('formation-detail-not-in-formation')?.textContent).toContain(subtitle);
+      expect(q('formation-detail-label')).toBeNull();
     });
   });
 
   it('keeps the back link pointed at the formations queue', async () => {
     getProjectStrict.mockReturnValue(of(buildProject()));
 
-    await render('child-project');
+    await render();
 
-    const back = fixture.nativeElement.querySelector('[data-testid="formation-detail-back"]') as HTMLAnchorElement;
-    expect(back.getAttribute('href')).toBe('/foundation/formations');
+    expect((q('formation-detail-back') as HTMLAnchorElement).getAttribute('href')).toBe('/foundation/formations');
   });
 });
