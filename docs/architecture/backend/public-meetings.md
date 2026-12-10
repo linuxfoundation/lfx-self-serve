@@ -207,6 +207,19 @@ The API returns different data based on meeting visibility:
 - Limited project information (name, slug, logo)
 - Registration restricted based on configuration
 
+### Join-page fields (#6978)
+
+On the full-access tiers (public and unrestricted, invited by email or username, organizer, and the signed-in email fallback), `GET /public/api/meetings/:id` also returns what the legacy join page used to fetch on load. `resolveFullAccessExtras` reads them in parallel with the parent-project and organizer lookups. Each one fails on its own: the field is left unset, a `get_public_meeting_by_id` warning is logged, and the client falls back to its old request.
+
+| Field              | Who gets it                                                 | Source                                                                                                                                               |
+| ------------------ | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `registrant_count` | Organizers and invitees                                     | Query-service count (M2M)                                                                                                                            |
+| `roster_hosts`     | Organizers, and invitees when `isMeetingAttendeeListShared` | `getMeetingHostCandidates`: `v1_meeting_registrant` filtered on `meeting_id` and `host:true` (M2M), projected to name, username, email and avatar    |
+| `viewer_rsvps`     | Invitees with a session, when invite responses are on       | `getMeetingRsvpsForRegistrants` over the viewer's registrant rows from the invitation lookup, under the viewer's own token, as `/rsvp/me` reads them |
+| `series_timeline`  | Recurring meetings on any full-access tier                  | `buildSeriesTimeline`, the same body `GET /public/api/meetings/:id/occurrences` returns                                                              |
+
+`GET /api/meetings/:id/rsvp/me` and the RSVP save's confirmation poll also use `getMeetingRsvpsForRegistrants`: one `v1_meeting_rsvp` query tagged with the meeting, with `filters_or` on the caller's registrant ids (batched by `QUERY_SERVICE_FILTERS_OR_BATCH_SIZE`), instead of reading every RSVP on the meeting.
+
 ## 🎯 Use Cases
 
 ### Supported Scenarios

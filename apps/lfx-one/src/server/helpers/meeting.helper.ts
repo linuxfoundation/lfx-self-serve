@@ -54,13 +54,31 @@ async function getUserMeetingRegistrants(req: Request, meetingUid: string, email
  * @returns The meeting with the invited property added
  */
 export async function addInvitedStatusToMeeting(req: Request, meeting: Meeting, email: string, m2mToken?: string): Promise<Meeting> {
+  return (await resolveInvitedStatusForMeeting(req, meeting, email, m2mToken)).meeting;
+}
+
+/**
+ * Same single invitation lookup as {@link addInvitedStatusToMeeting}, but also returns the viewer's own
+ * registrant rows so a caller can answer follow-up questions (e.g. the viewer's RSVPs) without looking
+ * the invitation up again (#6978).
+ * @returns The meeting with the invited flags added, and the viewer's registrant rows ([] when not invited)
+ */
+export async function resolveInvitedStatusForMeeting(
+  req: Request,
+  meeting: Meeting,
+  email: string,
+  m2mToken?: string
+): Promise<{ meeting: Meeting; registrants: MeetingRegistrant[] }> {
   // Check invitation status for all users, including organizers (who may also be invited)
   const registrants = await getUserMeetingRegistrants(req, meeting.id, email, m2mToken);
 
   return {
-    ...meeting,
-    invited: registrants.length > 0,
-    invited_via_committee: registrants.some((registrant) => registrant.type === 'committee'),
+    meeting: {
+      ...meeting,
+      invited: registrants.length > 0,
+      invited_via_committee: registrants.some((registrant) => registrant.type === 'committee'),
+    },
+    registrants,
   };
 }
 

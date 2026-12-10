@@ -386,7 +386,7 @@
                   }
 
                   <!-- Total Invitees -->
-                  @if (totalInvitees() > 0 && !isPastMeeting()) {
+                  @if (showInviteeSummary()) {
                     @if (authenticated() && canViewGuests()) {
                       <button
                         type="button"
@@ -394,15 +394,15 @@
                         data-testid="total-invitees"
                         aria-haspopup="dialog"
                         [attr.aria-expanded]="showRegistrants()"
-                        [attr.aria-label]="totalInvitees() + ' invited, show guest list'"
+                        [attr.aria-label]="inviteeSummaryLabel() + ', show guest list'"
                         (click)="onRegistrantsToggle()">
                         <i class="fa-light fa-users" aria-hidden="true"></i>
-                        <span>{{ totalInvitees() }} invited</span>
+                        <span>{{ inviteeSummaryLabel() }}</span>
                       </button>
                     } @else {
                       <div class="inline-flex items-center gap-1 text-sm text-gray-500" data-testid="total-invitees">
                         <i class="fa-light fa-users"></i>
-                        <span>{{ totalInvitees() }} invited</span>
+                        <span>{{ inviteeSummaryLabel() }}</span>
                       </div>
                     }
                   }
@@ -509,7 +509,11 @@
                 <div class="w-full md:w-[296px] flex flex-col gap-2">
                   <!-- Invited organizers respond directly alongside their guest overview -->
                   @if (canRespondAsOrganizer()) {
-                    <lfx-rsvp-button-group [meeting]="meeting()" [occurrenceId]="currentOccurrence()?.occurrence_id" (rsvpChanged)="onRsvpChanged($event)">
+                    <lfx-rsvp-button-group
+                      [meeting]="meeting()"
+                      [occurrenceId]="currentOccurrence()?.occurrence_id"
+                      [knownRsvps]="knownViewerRsvps()"
+                      (rsvpChanged)="onRsvpChanged($event)">
                     </lfx-rsvp-button-group>
                   }
                   <lfx-meeting-rsvp-details
@@ -522,9 +526,11 @@
                     [initialRegistrants]="registrants()"
                     [initialRegistrantsLoading]="registrantsLoading()"
                     [confirmedRsvps]="overviewConfirmedRsvps()"
+                    [breakdownDeferred]="!rosterLoaded()"
+                    [deferredRegistrantCount]="meeting().registrant_count ?? null"
                     backgroundColor="bg-gray-50"
                     borderColor="border-gray-200"
-                    (addClicked)="showRegistrants.set(true)">
+                    (addClicked)="openRegistrants()">
                   </lfx-meeting-rsvp-details>
                   @if (canResendInvite()) {
                     <lfx-button
@@ -561,7 +567,8 @@
                     <div class="flex flex-col gap-2">
                       @if (inviteResponsesEnabled()) {
                         @defer (when meeting()) {
-                          <lfx-rsvp-button-group [meeting]="meeting()" [occurrenceId]="currentOccurrence()?.occurrence_id"> </lfx-rsvp-button-group>
+                          <lfx-rsvp-button-group [meeting]="meeting()" [occurrenceId]="currentOccurrence()?.occurrence_id" [knownRsvps]="knownViewerRsvps()">
+                          </lfx-rsvp-button-group>
                         }
                       }
                       @if (canResendInvite()) {
@@ -1095,12 +1102,16 @@
               } @else if (meeting().committees && meeting().committees.length) {
                 <div class="flex flex-col">
                   <h1>Meeting Members</h1>
-                  <span class="text-base text-gray-500">{{ totalInvitees() }} members</span>
+                  @if (totalInvitees() !== null) {
+                    <span class="text-base text-gray-500">{{ totalInvitees() }} members</span>
+                  }
                 </div>
               } @else {
                 <div class="flex flex-col">
                   <h1>Meeting Guests</h1>
-                  <span class="text-base text-gray-500">{{ totalInvitees() }} guests</span>
+                  @if (totalInvitees() !== null) {
+                    <span class="text-base text-gray-500">{{ totalInvitees() }} guests</span>
+                  }
                 </div>
               }
             </div>

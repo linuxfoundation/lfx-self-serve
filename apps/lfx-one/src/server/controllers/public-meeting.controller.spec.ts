@@ -35,6 +35,7 @@ const {
   meetingSvc,
   projectSvc,
   addInvitedStatusToMeetingMock,
+  viewerRegistrantsMock,
   checkPastMeetingAccessMock,
 } = vi.hoisted(() => ({
   checkSingleAccessMock: vi.fn(),
@@ -62,17 +63,25 @@ const {
     getPastMeetingById: vi.fn(),
     getPastMeetingParticipants: vi.fn(),
     getPastOccurrencesForMeeting: vi.fn(),
+    getMeetingHostCandidates: vi.fn(),
+    getMeetingRsvpsForRegistrants: vi.fn(),
     addMeetingRegistrantSelf: vi.fn(),
   },
   projectSvc: { getProjectById: vi.fn() },
   addInvitedStatusToMeetingMock: vi.fn(),
+  // The viewer's own registrant rows the invitation lookup returns alongside the invited flag (#6978).
+  viewerRegistrantsMock: vi.fn((): { uid: string }[] => []),
   checkPastMeetingAccessMock: vi.fn(),
 }));
 
 // The `@lfx-one/shared/*` path alias isn't wired into vitest; stub the one runtime shared import
 // the controller/gate use. validation.helper is mocked wholesale (see below) so its heavy
 // shared/constants + shared/utils module graph never loads.
-vi.mock('@lfx-one/shared/enums', () => ({ MeetingVisibility: { PUBLIC: 'public', PRIVATE: 'private' } }));
+vi.mock('@lfx-one/shared/enums', async () => ({
+  // The real enums: the deep-imported attendee-list gate below loads the meeting constants, which read several.
+  ...(await import('../../../../../packages/shared/src/enums/index')),
+  MeetingVisibility: { PUBLIC: 'public', PRIVATE: 'private' },
+}));
 // meeting.helper (kept real via importOriginal) imports resolveMeetingOrganizer and
 // resolveMeetingOwner from shared/utils; stub them so the real barrel (and its MeetingType enum
 // dependency) isn't pulled into the mock graph. Both null => the enrichment gate always opens,
@@ -96,6 +105,9 @@ vi.mock('@lfx-one/shared/utils', async () => ({
   // including the occurrence-aware and end-buffer cases a stub would make meaningless.
   canJoinMeeting: (await import('../../../../../packages/shared/src/utils/meeting.utils')).canJoinMeeting,
   getCurrentOrNextOccurrence: (await import('../../../../../packages/shared/src/utils/meeting.utils')).getCurrentOrNextOccurrence,
+  // Real too: they gate which join-page extras (#6978) a viewer gets, which is what those tests assert.
+  isMeetingInviteResponsesEnabled: (await import('../../../../../packages/shared/src/utils/meeting.utils')).isMeetingInviteResponsesEnabled,
+  isMeetingAttendeeListShared: (await import('../../../../../packages/shared/src/utils/meeting-attendee-lock.utils')).isMeetingAttendeeListShared,
 }));
 // The deep-imported shared meeting-privacy module reads HOST_KEY_* from this barrel; stub it so
 // the full constants module graph (which re-imports shared/enums for ArtifactVisibility etc.) doesn't load.
@@ -184,7 +196,16 @@ vi.mock('../utils/security.util', () => ({ validatePassword: validatePasswordMoc
 // stripHostKey); stub only the registrant-lookup helpers so we don't need M2M/registrant plumbing.
 vi.mock('../helpers/meeting.helper', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../helpers/meeting.helper')>();
-  return { ...actual, addInvitedStatusToMeeting: addInvitedStatusToMeetingMock, checkPastMeetingAccess: checkPastMeetingAccessMock };
+  return {
+    ...actual,
+    addInvitedStatusToMeeting: addInvitedStatusToMeetingMock,
+    // Same stubbed flag, plus the rows the controller reuses for the viewer's RSVPs.
+    resolveInvitedStatusForMeeting: async (req: unknown, meeting: Meeting, email: string, m2mToken?: string) => ({
+      meeting: await addInvitedStatusToMeetingMock(req, meeting, email, m2mToken),
+      registrants: viewerRegistrantsMock(),
+    }),
+    checkPastMeetingAccess: checkPastMeetingAccessMock,
+  };
 });
 
 import { PublicMeetingController } from './public-meeting.controller';
@@ -681,13 +702,16 @@ describe('PublicMeetingController.getMeetingById registrant count', () => {
     expect(res.json.mock.calls[0][0].meeting.registrant_count).toBe(12);
   });
 
-  it('skips the count for an organizer, who reads the roster itself', async () => {
+  // The join page no longer loads the roster on open (#6978), so organizers need the count too.
+  it('gives an organizer the registrant count, invited or not', async () => {
     checkSingleAccessMock.mockResolvedValue(true);
+    addInvitedStatusToMeetingMock.mockImplementation(async (_req: any, meeting: Meeting) => ({ ...meeting, invited: false }));
     const { req, res, next } = buildReqRes(true);
 
     await controller.getMeetingById(req, res, next);
 
-    expect(meetingSvc.getMeetingRegistrantCount).not.toHaveBeenCalled();
+    expect(meetingSvc.getMeetingRegistrantCount).toHaveBeenCalledWith(req, MEETING_ID, 'm2m-token');
+    expect(res.json.mock.calls[0][0].meeting.registrant_count).toBe(12);
   });
 
   it('skips the count for a viewer who is not invited', async () => {
@@ -751,6 +775,155 @@ describe('PublicMeetingController.getMeetingById registrant count', () => {
 
     expect(next).not.toHaveBeenCalled();
     expect(res.json.mock.calls[0][0].meeting.registrant_count).toBeUndefined();
+  });
+});
+
+// The join page reads the organizer chip, the viewer's own RSVP and the series timeline from the
+// meeting response instead of loading the guest list, /rsvp/me and /occurrences on open (#6978).
+describe('PublicMeetingController.getMeetingById join-page extras (#6978)', () => {
+  let controller: PublicMeetingController;
+  const hosts = [{ first_name: 'Ada', last_name: 'Host', username: 'ada', email: 'ada@example.com', avatar_url: null, host: true }];
+  const ownRsvps = [{ id: 'rsvp-1', registrant_id: 'reg-self', response_type: 'accepted', scope: 'all' }];
+  const past = [{ meeting_and_occurrence_id: `${MEETING_ID}-1700000000000`, scheduled_start_time: '2023-11-14T22:13:20Z' }];
+  const occurrences = [{ occurrence_id: '1800000000', start_time: '2027-01-15T08:00:00Z', duration: 60, status: 'available', title: 'secret' }];
+
+  const asInvitee = (invited: boolean) => addInvitedStatusToMeetingMock.mockImplementation(async (_req: any, meeting: Meeting) => ({ ...meeting, invited }));
+
+  async function respond(meetingOverrides: Partial<Meeting>, { authenticated = true, organizer = false, passcode = '' } = {}) {
+    meetingSvc.getMeetingById.mockResolvedValue(buildMeeting(meetingOverrides));
+    checkSingleAccessMock.mockResolvedValue(organizer);
+    const { req, res, next } = buildReqRes(authenticated);
+    if (passcode) {
+      req.headers['x-meeting-password'] = passcode;
+    }
+    await controller.getMeetingById(req, res, next);
+    expect(next).not.toHaveBeenCalled();
+    return { req, body: res.json.mock.calls[0][0] };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new PublicMeetingController();
+    generateM2MTokenMock.mockResolvedValue('m2m-token');
+    getEffectiveEmailMock.mockReturnValue('user@example.com');
+    isImpersonatingMock.mockReturnValue(false);
+    validatePasswordMock.mockReturnValue(true);
+    projectSvc.getProjectById.mockResolvedValue(buildProject());
+    meetingSvc.getMeetingHostKey.mockResolvedValue(null);
+    meetingSvc.getMeetingRegistrantCount.mockResolvedValue(3);
+    meetingSvc.getMeetingHostCandidates.mockResolvedValue(hosts);
+    meetingSvc.getMeetingRsvpsForRegistrants.mockResolvedValue(ownRsvps);
+    meetingSvc.getPastOccurrencesForMeeting.mockResolvedValue(past);
+    meetingSvc.getMeetingRegistrantsByEmail.mockResolvedValue([]);
+    meetingSvc.getMeetingRegistrantsByVerifiedEmails.mockResolvedValue({ registrants: [], lookupFailed: false });
+    viewerRegistrantsMock.mockReturnValue([{ uid: 'reg-self' }]);
+    asInvitee(true);
+  });
+
+  it('gives an organizer the hosts under the M2M token, and no RSVPs when not invited', async () => {
+    asInvitee(false);
+    viewerRegistrantsMock.mockReturnValue([]);
+    const { req, body } = await respond({ is_invite_responses_enabled: true }, { organizer: true });
+
+    expect(meetingSvc.getMeetingHostCandidates).toHaveBeenCalledWith(req, MEETING_ID, 'm2m-token');
+    expect(body.meeting.roster_hosts).toEqual(hosts);
+    expect(body.meeting.viewer_rsvps).toBeUndefined();
+  });
+
+  it('gives an invitee the hosts only when the meeting shares its guest list', async () => {
+    const shared = await respond({ show_meeting_attendees: true, meeting_type: 'Technical' } as Partial<Meeting>);
+    expect(shared.body.meeting.roster_hosts).toEqual(hosts);
+
+    vi.clearAllMocks();
+    const hidden = await respond({ show_meeting_attendees: false, meeting_type: 'Technical' } as Partial<Meeting>);
+    expect(meetingSvc.getMeetingHostCandidates).not.toHaveBeenCalled();
+    expect(hidden.body.meeting.roster_hosts).toBeUndefined();
+  });
+
+  it("reads an invitee's own RSVPs from the rows the invitation lookup returned, under the user's token", async () => {
+    const { req, body } = await respond({ is_invite_responses_enabled: true });
+
+    expect(meetingSvc.getMeetingRsvpsForRegistrants).toHaveBeenCalledWith(req, MEETING_ID, ['reg-self'], { bearerToken: 'user-token' }, true);
+    expect(body.meeting.viewer_rsvps).toEqual(ownRsvps);
+    // One invitation lookup and one meeting read per page load.
+    expect(addInvitedStatusToMeetingMock).toHaveBeenCalledTimes(1);
+    expect(meetingSvc.getMeetingById).toHaveBeenCalledTimes(1);
+    expect(meetingSvc.getMeetingRegistrantsByEmail).not.toHaveBeenCalled();
+  });
+
+  it('leaves the RSVPs unset when invite responses are off', async () => {
+    const { body } = await respond({ is_invite_responses_enabled: false });
+
+    expect(meetingSvc.getMeetingRsvpsForRegistrants).not.toHaveBeenCalled();
+    expect(body.meeting.viewer_rsvps).toBeUndefined();
+  });
+
+  it('uses the rows the email fallback found for an invitee the first lookup missed', async () => {
+    asInvitee(false);
+    viewerRegistrantsMock.mockReturnValue([]);
+    meetingSvc.getMeetingRegistrantsByEmail.mockResolvedValue([{ uid: 'reg-fallback' }]);
+    const { req, body } = await respond({ visibility: MeetingVisibility.PRIVATE, is_invite_responses_enabled: true } as Partial<Meeting>);
+
+    expect(meetingSvc.getMeetingRsvpsForRegistrants).toHaveBeenCalledWith(req, MEETING_ID, ['reg-fallback'], { bearerToken: 'user-token' }, true);
+    expect(body.meeting.viewer_rsvps).toEqual(ownRsvps);
+  });
+
+  it('carries the series timeline for a recurring meeting, timestamps only', async () => {
+    const { req, body } = await respond({ recurrence: { type: 2 }, occurrences, cancelled_occurrences: ['1700000000'] } as unknown as Partial<Meeting>);
+
+    expect(meetingSvc.getPastOccurrencesForMeeting).toHaveBeenCalledWith(req, MEETING_ID, { throwOnFailure: true });
+    expect(body.meeting.series_timeline).toEqual({
+      past,
+      future: [{ occurrence_id: '1800000000', start_time: '2027-01-15T08:00:00Z', duration: 60, status: 'available' }],
+      cancelled_occurrences: ['1700000000'],
+    });
+  });
+
+  it('gives a signed-in viewer who is neither invited nor an organizer none of the guest facts', async () => {
+    asInvitee(false);
+    viewerRegistrantsMock.mockReturnValue([]);
+    const { body } = await respond({ is_invite_responses_enabled: true, show_meeting_attendees: true, meeting_type: 'Technical' } as Partial<Meeting>);
+
+    expect(body.meeting.registrant_count).toBeUndefined();
+    expect(body.meeting.roster_hosts).toBeUndefined();
+    expect(body.meeting.viewer_rsvps).toBeUndefined();
+  });
+
+  it('gives the password-only tier none of the extras', async () => {
+    asInvitee(false);
+    viewerRegistrantsMock.mockReturnValue([]);
+    const { body } = await respond(
+      { visibility: MeetingVisibility.PRIVATE, password: 'pw', recurrence: { type: 2 }, occurrences } as unknown as Partial<Meeting>,
+      {
+        authenticated: false,
+        passcode: 'pw',
+      }
+    );
+
+    expect(body.full_access).toBe(false);
+    expect(meetingSvc.getPastOccurrencesForMeeting).not.toHaveBeenCalled();
+    expect(meetingSvc.getMeetingHostCandidates).not.toHaveBeenCalled();
+    expect(body.meeting.series_timeline).toBeUndefined();
+  });
+
+  it('leaves each field unset when its query fails, and still serves the meeting', async () => {
+    meetingSvc.getMeetingRegistrantCount.mockRejectedValue(new Error('down'));
+    meetingSvc.getMeetingHostCandidates.mockRejectedValue(new Error('down'));
+    meetingSvc.getMeetingRsvpsForRegistrants.mockRejectedValue(new Error('down'));
+    meetingSvc.getPastOccurrencesForMeeting.mockRejectedValue(new Error('down'));
+    const { body } = await respond({
+      is_invite_responses_enabled: true,
+      show_meeting_attendees: true,
+      meeting_type: 'Technical',
+      recurrence: { type: 2 },
+      occurrences,
+    } as unknown as Partial<Meeting>);
+
+    expect(body.full_access).toBe(true);
+    expect(body.meeting).not.toHaveProperty('registrant_count');
+    expect(body.meeting).not.toHaveProperty('roster_hosts');
+    expect(body.meeting).not.toHaveProperty('viewer_rsvps');
+    expect(body.meeting).not.toHaveProperty('series_timeline');
   });
 });
 

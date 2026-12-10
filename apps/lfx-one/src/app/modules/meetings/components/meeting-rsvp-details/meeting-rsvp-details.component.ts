@@ -66,13 +66,23 @@ export class MeetingRsvpDetailsComponent {
   public readonly viewAllClicked = output<void>();
   public readonly disabled: InputSignal<boolean> = input<boolean>(false);
   public readonly disabledMessage: InputSignal<string> = input<string>('RSVP not available for this meeting');
+  /**
+   * The parent has not loaded the guest list yet (join page, #6978): show only the invited count and make no fetch.
+   * The attending/maybe/declined breakdown renders once the parent sets this back to false with a roster.
+   */
+  public readonly breakdownDeferred: InputSignal<boolean> = input<boolean>(false);
+  /** The invited count to show while the breakdown is deferred; null hides the number. */
+  public readonly deferredRegistrantCount: InputSignal<number | null> = input<number | null>(null);
 
   private readonly externallyManaged: Signal<boolean> = computed(() => this.initialRegistrants() !== null);
   private readonly internalLoading: WritableSignal<boolean> = signal(true);
   private readonly acknowledgedConfirmedRegistrants = signal<MeetingRegistrant[]>([]);
-  public readonly loading: Signal<boolean> = computed(() =>
-    this.externallyManaged() && !this.pastMeeting() ? this.initialRegistrantsLoading() : this.internalLoading()
-  );
+  public readonly deferred: Signal<boolean> = computed(() => this.breakdownDeferred() && !this.pastMeeting());
+  public readonly deferredInviteeLabel: Signal<string> = this.initializeDeferredInviteeLabel();
+  public readonly loading: Signal<boolean> = computed(() => {
+    if (this.deferred()) return false;
+    return this.externallyManaged() && !this.pastMeeting() ? this.initialRegistrantsLoading() : this.internalLoading();
+  });
   private readonly resolvedOccurrenceId: Signal<string | undefined> = computed(() =>
     resolveRsvpOccurrenceId(this.meeting(), { occurrence: this.currentOccurrence() })
   );
@@ -213,14 +223,14 @@ export class MeetingRsvpDetailsComponent {
 
   private initializeUpcomingData(): Signal<{ rsvps: MeetingRsvp[]; registrants: MeetingRegistrant[] }> {
     // The roster carries one answer per guest for the requested date, so a date change must refetch it.
-    const source = computed(() => ({ meeting: this.meeting(), occurrenceId: this.resolvedOccurrenceId() }));
+    const source = computed(() => ({ meeting: this.meeting(), occurrenceId: this.resolvedOccurrenceId(), deferred: this.deferred() }));
     return toSignal(
       toObservable(source).pipe(
         tap(() => {
           if (!this.pastMeeting()) this.internalLoading.set(true);
         }),
-        switchMap(({ meeting, occurrenceId }) => {
-          if (this.pastMeeting() || this.externallyManaged()) {
+        switchMap(({ meeting, occurrenceId, deferred }) => {
+          if (this.pastMeeting() || this.externallyManaged() || deferred) {
             return of({ rsvps: [] as MeetingRsvp[], registrants: [] as MeetingRegistrant[] });
           }
           const inviteResponsesEnabled = isMeetingInviteResponsesEnabled(meeting);
@@ -313,6 +323,13 @@ export class MeetingRsvpDetailsComponent {
       const rsvps = this.rsvps();
       const occurrence = this.currentOccurrence() ?? getCurrentOrNextOccurrence(this.meeting());
       return calculateRsvpCounts(occurrence, rsvps);
+    });
+  }
+
+  private initializeDeferredInviteeLabel(): Signal<string> {
+    return computed(() => {
+      const count = this.deferredRegistrantCount();
+      return count === null ? 'Invited' : `${count + this.additionalRegistrantsCount()} invited`;
     });
   }
 

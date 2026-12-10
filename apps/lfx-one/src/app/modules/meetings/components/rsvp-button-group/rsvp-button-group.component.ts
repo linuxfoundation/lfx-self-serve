@@ -66,6 +66,11 @@ export class RsvpButtonGroupComponent {
   public suppressErrorToast: InputSignal<boolean> = input<boolean>(false);
   /** Compact rendering: no surrounding container, buttons match secondary-outlined CTA style with colored icon + label per response. */
   public compact: InputSignal<boolean> = input<boolean>(false);
+  /**
+   * The viewer's own RSVPs, already loaded by the parent (the join page reads them off the meeting response, #6978).
+   * Non-null resolves the answer locally with no request; null (default) fetches it.
+   */
+  public knownRsvps: InputSignal<MeetingRsvp[] | null> = input<MeetingRsvp[] | null>(null);
 
   // Outputs
   public readonly rsvpChanged: OutputEmitterRef<MeetingRsvp> = output<MeetingRsvp>();
@@ -230,13 +235,19 @@ export class RsvpButtonGroupComponent {
         toObservable(this.disabled),
         toObservable(this.user),
         toObservable(this.userService.viewerUsername),
+        toObservable(this.knownRsvps),
       ]).pipe(
-        switchMap(([meeting, occurrenceId, authenticated, disabled]) => {
+        switchMap(([meeting, occurrenceId, authenticated, disabled, , , knownRsvps]) => {
           if (disabled || !authenticated || !meeting?.id || !isMeetingInviteResponsesEnabled(meeting)) {
             return of(null);
           }
           const context = this.rsvpContext();
           const allDatesOnly = !!meeting.recurrence && !occurrenceId;
+          if (knownRsvps) {
+            // The same selection `/rsvp/me` makes on the server, over answers the parent already has.
+            const candidates = allDatesOnly ? knownRsvps.filter((rsvp) => rsvp.scope === 'all') : knownRsvps;
+            return of({ context, occurrenceId, rsvp: selectApplicableRsvp(occurrenceId, candidates) });
+          }
           return this.meetingService.getMeetingRsvpForCurrentUser(meeting.id, occurrenceId, allDatesOnly).pipe(
             catchError(() => of(null)),
             map((rsvp) => ({ context, occurrenceId, rsvp }))

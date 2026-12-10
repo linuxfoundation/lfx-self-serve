@@ -387,10 +387,27 @@ export interface Meeting {
    */
   invited_via_committee?: boolean;
   /**
-   * Total registrant count. `GET /public/api/meetings/:id` sets it for an invitee who is not an
-   * organizer, so they see how many are invited even when the guest list is hidden from them.
+   * Total registrant count. `GET /public/api/meetings/:id` sets it for organizers and invitees from the
+   * count-only query, so the join page can show how many are invited without loading the guest list.
+   * Unset when the count query fails.
    */
   registrant_count?: number;
+  /**
+   * The meeting's host-flagged registrants (response only). `GET /public/api/meetings/:id` sets it for
+   * viewers who may see the guest list (organizers, or invitees of a meeting that shares it), so the
+   * join page can show the organizer chip before the guest list loads. Unset when the query fails.
+   */
+  roster_hosts?: MeetingHostCandidate[];
+  /**
+   * The viewer's own RSVPs from their active registrations (response only). `GET /public/api/meetings/:id`
+   * sets it for invitees when invite responses are enabled; [] confirms no answer, undefined means unavailable.
+   */
+  viewer_rsvps?: MeetingRsvp[];
+  /**
+   * Series timeline for a recurring meeting (response only). `GET /public/api/meetings/:id` sets it on the
+   * full-access tiers with the same body `GET /public/api/meetings/:id/occurrences` returns. Unset when it fails.
+   */
+  series_timeline?: PublicMeetingOccurrencesResponse;
   /** Count fields (response only) — omitted when list endpoints skip per-meeting enrichment; callers must handle undefined. */
   individual_registrants_count?: number;
   /** Count fields (response only) — omitted when list endpoints skip per-meeting enrichment; callers must handle undefined. */

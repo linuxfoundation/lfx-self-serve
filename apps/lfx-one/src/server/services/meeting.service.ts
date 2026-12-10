@@ -34,6 +34,7 @@ import {
   ITXUpdatePastMeetingParticipantRequest,
   Meeting,
   MeetingAttachment,
+  MeetingHostCandidate,
   MeetingJoinURL,
   MeetingRecurrence,
   MeetingRegistrant,
@@ -1093,6 +1094,39 @@ export class MeetingService {
   }
 
   /**
+   * Fetches only a meeting's host-flagged registrants, projected to the fields the organizer chip reads, so the
+   * join page can attribute the meeting without loading the whole guest list (#6978). Runs under the M2M token:
+   * callers must first apply the same guest-list gate as `/my-meeting-registrants`.
+   */
+  public async getMeetingHostCandidates(req: Request, meetingUid: string, m2mToken: string): Promise<MeetingHostCandidate[]> {
+    const rows = await fetchAllQueryResources<MeetingRegistrant>(
+      req,
+      (pageToken) =>
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<MeetingRegistrant>>(
+          req,
+          'LFX_V2_SERVICE',
+          '/query/resources',
+          'GET',
+          { type: 'v1_meeting_registrant', parent: '', filters: [`meeting_id:${meetingUid}`, 'host:true'], ...(pageToken && { page_token: pageToken }) },
+          undefined,
+          undefined,
+          { bearerToken: m2mToken }
+        ),
+      { failOnPartial: true }
+    );
+    return rows
+      .filter((row) => row.host)
+      .map((row) => ({
+        first_name: row.first_name,
+        last_name: row.last_name,
+        username: row.username,
+        email: row.email,
+        avatar_url: row.avatar_url,
+        host: true,
+      }));
+  }
+
+  /**
    * Authorizes a caller to see which group each of a meeting's registrants came in through.
    *
    * The roster itself is readable on the tolerant listing, which goes through on the caller's own
@@ -1974,8 +2008,10 @@ export class MeetingService {
       req,
       operation: 'create_meeting_rsvp_poll',
       pollFn: async () => {
-        const allRsvps = await this.getMeetingRsvps(req, meetingUid);
-        return allRsvps.some((r) => r.id === rsvp.id && r.response_type === rsvp.response_type);
+        // Only this registrant's RSVPs, not the whole RSVP list and guest list (#6978). A failed read
+        // counts as "not yet propagated", as the old swallowing `getMeetingRsvps` call did.
+        const ownRsvps = await this.getMeetingRsvpsForRegistrants(req, meetingUid, [registrantId]).catch(() => [] as MeetingRsvp[]);
+        return ownRsvps.some((r) => r.id === rsvp.id && r.response_type === rsvp.response_type);
       },
       maxRetries: 5,
       retryDelayMs: 1000,
@@ -2022,11 +2058,15 @@ export class MeetingService {
       // A user can have multiple registrant rows for the same meeting (occurrence-specific
       // invites or re-registrations). Match RSVPs against any of them so all the user's
       // responses are visible.
-      const registrantIds = new Set(registrants.map((r) => r.uid));
-
-      const allRsvps = await this.getMeetingRsvps(req, meetingUid);
+      // Reads only the RSVPs of these registrant rows (#6978) — they are the caller's active
+      // registrations, so no full-roster filter is needed to drop stale answers.
+      const ownRsvps = await this.getMeetingRsvpsForRegistrants(
+        req,
+        meetingUid,
+        registrants.map((r) => r.uid)
+      );
       const requireAllDates = allDatesOnly && !occurrenceId;
-      const userRsvps = allRsvps.filter((rsvp) => registrantIds.has(rsvp.registrant_id) && (!requireAllDates || rsvp.scope === 'all'));
+      const userRsvps = ownRsvps.filter((rsvp) => !requireAllDates || rsvp.scope === 'all');
 
       // Delegate to the shared scope resolver so this endpoint and
       // `calculateRsvpCounts` stay in lockstep. It normalises seconds ↔ ms on
@@ -2081,6 +2121,61 @@ export class MeetingService {
         ),
       { failOnPartial }
     );
+  }
+
+  /**
+   * Fetches the RSVPs given by specific registrant rows of a meeting, without reading the RSVP list
+   * or the guest list (#6978). Pass the caller's own active registrant UIDs: an RSVP for an active
+   * registrant is itself active, so no roster filter is needed. No UIDs means no query.
+   * @param failOnPartial - If true, throw instead of returning a truncated result when a later page fails.
+   */
+  public async getMeetingRsvpsForRegistrants(
+    req: Request,
+    meetingUid: string,
+    registrantUids: string[],
+    options?: ApiRequestOptions,
+    failOnPartial = false
+  ): Promise<MeetingRsvp[]> {
+    const uids = [...new Set(registrantUids.filter(Boolean))];
+    if (uids.length === 0) {
+      return [];
+    }
+
+    logger.debug(req, 'get_meeting_rsvps_for_registrants', 'Fetching RSVPs for registrants', {
+      meeting_id: meetingUid,
+      registrant_count: uids.length,
+    });
+
+    const batches: string[][] = [];
+    for (let i = 0; i < uids.length; i += QUERY_SERVICE_FILTERS_OR_BATCH_SIZE) {
+      batches.push(uids.slice(i, i + QUERY_SERVICE_FILTERS_OR_BATCH_SIZE));
+    }
+
+    const results = await Promise.all(
+      batches.map((batch) =>
+        fetchAllQueryResources<MeetingRsvp>(
+          req,
+          (pageToken) =>
+            this.microserviceProxy.proxyRequest<QueryServiceResponse<MeetingRsvp>>(
+              req,
+              'LFX_V2_SERVICE',
+              '/query/resources',
+              'GET',
+              {
+                type: 'v1_meeting_rsvp',
+                tags: `meeting_id:${meetingUid}`,
+                filters_or: batch.map((uid) => `registrant_id:${uid}`),
+                ...(pageToken && { page_token: pageToken }),
+              },
+              undefined,
+              undefined,
+              options
+            ),
+          { failOnPartial }
+        )
+      )
+    );
+    return results.flat();
   }
 
   /**

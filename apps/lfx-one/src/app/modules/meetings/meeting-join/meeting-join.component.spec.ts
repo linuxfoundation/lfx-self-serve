@@ -126,6 +126,13 @@ describe('MeetingJoinComponent', () => {
     return fixture.componentInstance;
   };
 
+  // The guest list loads only once someone opens it (#6978); roster tests request it first. They set the latch
+  // `openRegistrants()` sets rather than opening the drawer, whose PrimeNG template needs animation providers.
+  const openGuestList = async (component: MeetingJoinComponent) => {
+    (component as unknown as { rosterRequested: WritableSignal<boolean> }).rosterRequested.set(true);
+    await TestBed.inject(ApplicationRef).whenStable();
+  };
+
   beforeEach(() => {
     installMatchMediaShim();
     registrantUidCounter = 0;
@@ -232,6 +239,8 @@ describe('MeetingJoinComponent', () => {
             confirmedMeetingRsvps: vi.fn(() => []),
             refreshUserMeetings: vi.fn(),
             isMeetingRsvpCurrent: vi.fn(() => true),
+            // Read by the guest drawer's organizer view once it opens (#6978 tests open it).
+            getMeetingSelfGuest: vi.fn(() => of(null)),
           },
         },
         { provide: ProjectContextService, useValue: { setFoundation: vi.fn() } },
@@ -358,6 +367,7 @@ describe('MeetingJoinComponent', () => {
   it('marks a failed roster as unconfirmed until a later fetch succeeds', async () => {
     getMyMeetingRegistrants.mockReturnValue(throwError(() => new Error('roster fetch failed')));
     const component = await createComponent();
+    await openGuestList(component);
     const failed = () => (component as unknown as { registrantsLoadFailed: () => boolean }).registrantsLoadFailed();
 
     expect(failed()).toBe(true);
@@ -437,11 +447,16 @@ describe('MeetingJoinComponent', () => {
       expect(count.tagName).not.toBe('BUTTON');
     });
 
-    it('fetches and offers the guest list when the meeting shares its attendees', async () => {
+    it('offers the guest list when the meeting shares its attendees, and fetches it only once opened (#6978)', async () => {
+      TestBed.configureTestingModule({ providers: [provideNoopAnimations()] });
       const page = await renderInvitee(true);
 
-      expect(getMyMeetingRegistrants).toHaveBeenCalled();
-      expect(page.querySelector('[data-testid="view-members-button"]')).not.toBeNull();
+      expect(getMyMeetingRegistrants).not.toHaveBeenCalled();
+      const button = page.querySelector('[data-testid="view-members-button"] button') as HTMLElement;
+      expect(button).not.toBeNull();
+      button.click();
+      await TestBed.inject(ApplicationRef).whenStable();
+      expect(getMyMeetingRegistrants).toHaveBeenCalledTimes(1);
     });
 
     it('neither fetches nor offers the guest list on a Board meeting that still carries a legacy opt-in', async () => {
@@ -555,6 +570,7 @@ describe('MeetingJoinComponent', () => {
     getMyMeetingRegistrants.mockReturnValueOnce(pendingFirstFetch.asObservable()).mockReturnValueOnce(of(buildRegistrants(10)));
 
     const component = await createComponent();
+    await openGuestList(component);
 
     component.onRegistrantsRefreshRequested(2);
     await TestBed.inject(ApplicationRef).whenStable();
@@ -567,6 +583,7 @@ describe('MeetingJoinComponent', () => {
     getMyMeetingRegistrants.mockReturnValueOnce(of(buildRegistrants(10))).mockReturnValueOnce(of(buildRegistrants(12)));
 
     const component = await createComponent();
+    await openGuestList(component);
     expect((component as unknown as { registrants: () => MeetingRegistrant[] }).registrants()).toHaveLength(10);
 
     component.onRegistrantsRefreshRequested(2);
@@ -583,6 +600,7 @@ describe('MeetingJoinComponent', () => {
       .mockReturnValueOnce(of(buildRegistrants(12)));
 
     const component = await createComponent();
+    await openGuestList(component);
 
     component.onRegistrantsRefreshRequested(2);
     await TestBed.inject(ApplicationRef).whenStable();
@@ -604,6 +622,7 @@ describe('MeetingJoinComponent', () => {
     getMyMeetingRegistrants.mockReturnValueOnce(of(buildRegistrants(3))).mockReturnValueOnce(throwError(() => new Error('roster fetch failed')));
 
     const component = await createComponent();
+    await openGuestList(component);
     expect((component as unknown as { registrants: () => MeetingRegistrant[] }).registrants()).toHaveLength(3);
 
     // The meeting-fetch pipeline debounces route-param changes via a real (non-zone-tracked) RxJS
@@ -613,7 +632,10 @@ describe('MeetingJoinComponent', () => {
     paramMap$.next(convertToParamMap({ id: MEETING_ID_2 }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     await TestBed.inject(ApplicationRef).whenStable();
+    // Navigating closes the drawer and forgets the request; reopening fetches the new meeting's list, which fails.
+    await openGuestList(component);
 
+    expect(getMyMeetingRegistrants).toHaveBeenCalledTimes(2);
     expect((component as unknown as { registrants: () => MeetingRegistrant[] }).registrants()).toEqual([]);
   });
 
@@ -624,6 +646,7 @@ describe('MeetingJoinComponent', () => {
       .mockReturnValueOnce(of(buildRegistrants(11)));
 
     const component = await createComponent();
+    await openGuestList(component);
     expect((component as unknown as { registrants: () => MeetingRegistrant[] }).registrants()).toHaveLength(10);
 
     component.onRegistrantsRefreshRequested(2);
@@ -668,6 +691,7 @@ describe('MeetingJoinComponent', () => {
     getMyMeetingRegistrants.mockReturnValue(of(buildRegistrants(10)));
 
     const component = await createComponent();
+    await openGuestList(component);
     expect((component as unknown as { registrants: () => MeetingRegistrant[] }).registrants()).toHaveLength(10);
 
     getMyMeetingRegistrants.mockReturnValueOnce(throwError(() => new Error('roster fetch failed')));
@@ -2765,6 +2789,129 @@ describe('MeetingJoinComponent', () => {
         window.dispatchEvent(new Event('focus'));
         expect(fixture.componentInstance.canJoinMeeting()).toBe(false);
       });
+    });
+  });
+  // The join page loads the guest list only when someone opens it; until then the meeting response
+  // carries the count, the organizer chip's hosts, the viewer's own RSVPs and the series timeline (#6978).
+  describe('guest list on demand (#6978)', () => {
+    const host = { first_name: 'Ada', last_name: 'Host', username: 'ada', email: 'ada@example.com', avatar_url: null, host: true };
+    const ownAnswer = {
+      id: 'synthetic-own-answer',
+      meeting_id: MEETING_ID,
+      registrant_id: 'synthetic-own-registration',
+      response_type: 'maybe',
+      scope: 'all',
+      created_at: '2026-10-12T10:00:00Z',
+    } as MeetingRsvp;
+    const timeline = { past: [{ meeting_and_occurrence_id: `${MEETING_ID}-1700000000000`, scheduled_start_time: '2023-11-14T22:13:20Z' }], future: [] };
+    const settle = () => TestBed.inject(ApplicationRef).whenStable();
+
+    // These tests open the real PrimeNG drawer, whose template needs the animation providers.
+    beforeEach(() => TestBed.configureTestingModule({ providers: [provideNoopAnimations()] }));
+
+    const renderOrganizer = async (overrides: Partial<Meeting> = {}) => {
+      getPublicMeeting.mockReturnValue(
+        of({
+          meeting: buildMeeting({
+            organizer: true,
+            invited: true,
+            is_invite_responses_enabled: true,
+            meeting_type: 'Technical',
+            recurrence: { type: 2, repeat_interval: 1 },
+            registrant_count: 5,
+            roster_hosts: [host],
+            viewer_rsvps: [ownAnswer],
+            series_timeline: timeline,
+            ...overrides,
+          } as Partial<Meeting>),
+          project: buildProject(),
+        })
+      );
+      getMyMeetingRegistrants.mockReturnValue(of(buildRegistrants(3)));
+      await TestBed.compileComponents();
+      const fixture = TestBed.createComponent(MeetingJoinComponent);
+      await settle();
+      return fixture;
+    };
+    const card = (fixture: ComponentFixture<MeetingJoinComponent>) =>
+      fixture.debugElement.query(By.directive(MeetingRsvpDetailsComponent)).componentInstance as MeetingRsvpDetailsComponent;
+
+    it('loads no guest list, RSVP or timeline on open, and reads them from the meeting response', async () => {
+      const fixture = await renderOrganizer();
+      const component = fixture.componentInstance as unknown as {
+        totalInvitees: () => number | null;
+        organizerChipHosts: () => unknown[];
+        seriesOccurrences: () => unknown;
+      };
+
+      expect(getMyMeetingRegistrants).not.toHaveBeenCalled();
+      expect(getMeetingRsvpForCurrentUser).not.toHaveBeenCalled();
+      expect(getPublicMeetingOccurrences).not.toHaveBeenCalled();
+      expect(component.totalInvitees()).toBe(5);
+      expect(component.organizerChipHosts()).toEqual([host]);
+      expect(fixture.componentInstance.currentUserRsvp()).toEqual(ownAnswer);
+      expect(component.seriesOccurrences()).toEqual(timeline);
+      expect(card(fixture).breakdownDeferred()).toBe(true);
+      expect(card(fixture).deferredRegistrantCount()).toBe(5);
+    });
+
+    it("loads the guest list once from the RSVP card's Add, then counts and attributes from it", async () => {
+      const fixture = await renderOrganizer();
+      const component = fixture.componentInstance as unknown as { totalInvitees: () => number | null; organizerChipHosts: () => unknown[] };
+
+      card(fixture).addClicked.emit();
+      await settle();
+
+      expect(getMyMeetingRegistrants).toHaveBeenCalledTimes(1);
+      expect(fixture.componentInstance.showRegistrants()).toBe(true);
+      expect(component.totalInvitees()).toBe(3);
+      expect(component.organizerChipHosts()).toHaveLength(3);
+      expect(card(fixture).breakdownDeferred()).toBe(false);
+
+      fixture.componentInstance.onDrawerHide();
+      fixture.componentInstance.onRegistrantsToggle();
+      await settle();
+      expect(getMyMeetingRegistrants).toHaveBeenCalledTimes(1);
+    });
+
+    it('falls back to its own requests when the meeting response lacks the fields', async () => {
+      const fixture = await renderOrganizer({ registrant_count: undefined, roster_hosts: undefined, viewer_rsvps: undefined, series_timeline: undefined });
+      const component = fixture.componentInstance as unknown as { totalInvitees: () => number | null; inviteeSummaryLabel: () => string };
+
+      expect(getMeetingRsvpForCurrentUser).toHaveBeenCalled();
+      expect(getPublicMeetingOccurrences).toHaveBeenCalledTimes(1);
+      expect(getMyMeetingRegistrants).not.toHaveBeenCalled();
+      // An unknown count is never shown as "0 invited"; the guest list stays one click away.
+      expect(component.totalInvitees()).toBeNull();
+      expect(component.inviteeSummaryLabel()).toBe('Show guests');
+      expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="total-invitees"]')?.textContent).toContain('Show guests');
+    });
+
+    it("prefers this session's saved answer over the response snapshot", async () => {
+      const saved = { ...ownAnswer, id: 'synthetic-saved-answer', response_type: 'declined', created_at: '2026-10-13T10:00:00Z' } as MeetingRsvp;
+      vi.mocked(TestBed.inject(UserService).confirmedMeetingRsvps).mockReturnValue([saved]);
+      const fixture = await renderOrganizer();
+
+      expect(fixture.componentInstance.currentUserRsvp()).toEqual(saved);
+      expect(getMeetingRsvpForCurrentUser).not.toHaveBeenCalled();
+    });
+
+    it('fetches the answer instead of reusing the snapshot after an in-place subject swap', async () => {
+      await renderOrganizer();
+      const userService = TestBed.inject(UserService);
+      (userService.user as WritableSignal<User | null>).set({ email: 'me@example.com', sub: 'synthetic-other' } as unknown as User);
+      (userService.meetingFeedIdentity as WritableSignal<string>).set('synthetic-other\0me');
+      await settle();
+
+      expect(getMeetingRsvpForCurrentUser).toHaveBeenCalled();
+    });
+
+    it('hands the snapshot to the button group so it makes no request either', async () => {
+      const fixture = await renderOrganizer();
+      const group = fixture.debugElement.query(By.directive(RsvpButtonGroupComponent)).componentInstance as RsvpButtonGroupComponent;
+
+      expect(group.knownRsvps()).toEqual([ownAnswer]);
+      expect(getMeetingRsvpForCurrentUser).not.toHaveBeenCalled();
     });
   });
 });
