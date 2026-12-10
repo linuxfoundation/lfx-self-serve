@@ -140,8 +140,10 @@ export class AboutMeFormComponent {
   /** Social connect is blocked while impersonating */
   protected readonly impersonating = this.userService.impersonating;
 
-  /** The applicant's primary email, then their verified alternates; only the session email until (or unless) they load */
+  /** The applicant's primary email, then their verified alternates; only the session email if they can't be read */
   protected readonly emailOptions = signal<{ label: string; value: string }[]>([]);
+  /** True while the emails load; nothing is selected meanwhile */
+  protected readonly emailsLoading = signal(true);
 
   /** The partial funding description is asked only for Partial Assistance */
   protected readonly isPartialFunding: Signal<boolean> = this.initIsPartialFunding();
@@ -174,6 +176,8 @@ export class AboutMeFormComponent {
   /** The one error the GitHub card shows, or null: a failed connect first, then the missing account */
   protected readonly githubError: Signal<string | null> = this.initGithubError();
   private initialValueApplied = false;
+  /** Offered alone when the email list can't be read, as the server then accepts only it */
+  private readonly sessionEmail = this.userService.user()?.email ?? '';
 
   public constructor() {
     const user = this.userService.user();
@@ -183,8 +187,6 @@ export class AboutMeFormComponent {
         lastName: user.family_name ?? '',
       });
     }
-    this.emailOptions.set(toEmailOptions(user?.email ? [user.email] : []));
-    this.form.controls.email.setValue(this.pickEmail(undefined));
 
     this.form.statusChanges.pipe(startWith(this.form.status), takeUntilDestroyed()).subscribe(() => {
       this.formValidityChange.emit(this.form.valid);
@@ -221,9 +223,16 @@ export class AboutMeFormComponent {
       );
     });
 
-    this.loadEmails();
+    // A restored application's email is read when the list arrives, so it wins however the two loads interleave.
+    this.loadEmails(() => this.initialValue()?.email);
     this.loadOnlinePresence();
     this.resetConnectingOnBackForwardRestore();
+  }
+
+  /** Reads the emails again, e.g. after the server refused the chosen one; the choice is kept if it is still listed. */
+  public reloadEmails(): void {
+    const chosen = this.form.controls.email.value;
+    this.loadEmails(() => chosen);
   }
 
   /** Reads the linked accounts again, e.g. after the server refused a GitHub account that is no longer linked. */
@@ -330,10 +339,14 @@ export class AboutMeFormComponent {
   }
 
   /**
-   * Lists the applicant's verified emails, as the profile page does, and selects the restored email when it's
-   * still listed, otherwise the primary. A failed read keeps the session email, which the server also accepts.
+   * Lists the applicant's verified emails, as the profile page does, and selects `preferred()` when it's listed,
+   * otherwise the primary. Nothing is selected while they load, so no placeholder can be saved or submitted as
+   * the applicant's choice. A failed read offers only the session email, which the server then also accepts.
    */
-  private loadEmails(): void {
+  private loadEmails(preferred: () => string | undefined): void {
+    this.emailsLoading.set(true);
+    this.emailOptions.set([]);
+    this.form.controls.email.setValue('');
     this.userService
       .getUserEmails()
       .pipe(
@@ -342,12 +355,13 @@ export class AboutMeFormComponent {
           console.error('Failed to load the email addresses for the travel fund application:', error);
           return of<string[]>([]);
         }),
+        finalize(() => this.emailsLoading.set(false)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((emails) => {
-        if (emails.length === 0) return;
-        this.emailOptions.set(toEmailOptions(emails));
-        this.form.controls.email.setValue(this.pickEmail(this.initialValue()?.email));
+        const listed = emails.length > 0 ? emails : [this.sessionEmail].filter(Boolean);
+        this.emailOptions.set(toEmailOptions(listed));
+        this.form.controls.email.setValue(this.pickEmail(preferred()));
       });
   }
 

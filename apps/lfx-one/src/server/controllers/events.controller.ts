@@ -5,7 +5,7 @@
 
 import { NextFunction, Request, Response } from 'express';
 
-import { AuthenticationError, ServiceValidationError } from '../errors';
+import { AuthenticationError, MicroserviceError, ServiceValidationError } from '../errors';
 import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
 import { resolveEventRegistrant } from '../helpers/event-registrant.helper';
 import { resolveVerifiedUserEmails } from '../helpers/user-emails.helper';
@@ -18,6 +18,7 @@ import {
   DEFAULT_EVENTS_PAGE_SIZE,
   MAX_EVENTS_PAGE_SIZE,
   TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS,
+  TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR,
   VALID_EVENT_SORT_ORDERS,
   VALID_EVENT_STATUS_VALUES,
   VALID_MY_EVENT_STATUS_VALUES,
@@ -572,7 +573,8 @@ export class EventsController {
 
   /**
    * The applicant's chosen email, if it is one of their verified emails (primary first, then verified
-   * alternates; only the session email when the lookup fails). Anything else is a 422 on aboutMe.email.
+   * alternates; only the session email when the lookup fails). Anything else is a 422 with its own code,
+   * so the application dialog can send the applicant back to About Me to choose again.
    */
   private async resolveTravelFundEmail(req: Request, chosenEmail: unknown): Promise<string> {
     const chosen = typeof chosenEmail === 'string' ? chosenEmail.trim().toLowerCase() : '';
@@ -580,7 +582,7 @@ export class EventsController {
     const email = verifiedEmails.find((verified) => verified === chosen);
 
     if (!email) {
-      throw ServiceValidationError.forField('aboutMe.email', 'Choose one of your verified email addresses', {
+      throw new MicroserviceError('The email is not one of your verified email addresses', 422, TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR, {
         operation: 'submit_travel_fund_application',
       });
     }

@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MAX_EVENTS_PAGE_SIZE, MAX_SNOWFLAKE_PAGINATION_PAGE } from '@lfx-one/shared/constants';
+import { MAX_EVENTS_PAGE_SIZE, MAX_SNOWFLAKE_PAGINATION_PAGE, TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR } from '@lfx-one/shared/constants';
 import type { NextFunction, Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
@@ -294,13 +294,13 @@ describe('EventsController.submitTravelFundApplication', () => {
       ['an email the applicant does not own', 'someone@example.net'],
       ['no email', undefined],
       ['a non-string email', ['user@example.com']],
-    ])('rejects %s as a validation error on aboutMe.email', async (_label, email) => {
+    ])('rejects %s with a 422 the dialog can recognise', async (_label, email) => {
       const next = vi.fn();
 
       await controller.submitTravelFundApplication(buildSubmitReq({ aboutMe: { email } }), buildRes(), next);
 
-      expect(next).toHaveBeenCalledExactlyOnceWith(expect.any(ServiceValidationError));
-      expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 400, validationErrors: [expect.objectContaining({ field: 'aboutMe.email' })] });
+      expect(next).toHaveBeenCalledOnce();
+      expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 422, code: TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR });
       expect(submitTravelFundApplication).not.toHaveBeenCalled();
     });
   });

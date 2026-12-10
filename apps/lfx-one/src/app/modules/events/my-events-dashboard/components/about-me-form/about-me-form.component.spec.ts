@@ -87,6 +87,7 @@ type OnlinePresenceState = AboutMeFormComponent & {
   onConnectGithub: () => void;
   onRetryOnlinePresence: () => void;
   emailOptions: () => { label: string; value: string }[];
+  emailsLoading: () => boolean;
   isDiversityOther: () => boolean;
 };
 
@@ -524,6 +525,45 @@ describe('AboutMeFormComponent email (state)', () => {
         .map((option) => option.value)
     ).toEqual(['session@acme-motors.example']);
     expect(form.form.controls.email.value).toBe('session@acme-motors.example');
+  });
+
+  it('selects nothing while the emails load, so the session email is never saved as a choice', async () => {
+    const emails = new Subject<EmailManagementData>();
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent, {}, { sessionEmail: ALTERNATE_EMAIL, emails });
+    const changes: TravelFundAboutMe[] = [];
+    form.formChange.subscribe((value) => changes.push(value));
+
+    expect(state(form).emailsLoading()).toBe(true);
+    expect(state(form).emailOptions()).toEqual([]);
+    expect(form.form.controls.email.value).toBe('');
+    expect(form.form.controls.email.valid).toBe(false);
+
+    emails.next(EMAILS);
+    emails.complete();
+
+    expect(state(form).emailsLoading()).toBe(false);
+    // The session email is a verified alternate here, and still loses to the primary: it was never chosen.
+    expect(form.form.controls.email.value).toBe(PRIMARY_EMAIL);
+    expect(changes.at(-1)?.email).toBe(PRIMARY_EMAIL);
+  });
+
+  it('reads the emails again when asked, keeping the choice while it is still listed', async () => {
+    const { componentInstance: form } = await mount(StateOnlyAboutMeFormComponent);
+    const userService = TestBed.inject(UserService) as unknown as { getUserEmails: ReturnType<typeof vi.fn> };
+    form.form.controls.email.setValue(ALTERNATE_EMAIL);
+
+    form.reloadEmails();
+    expect(userService.getUserEmails).toHaveBeenCalledTimes(2);
+    expect(form.form.controls.email.value).toBe(ALTERNATE_EMAIL);
+
+    userService.getUserEmails.mockReturnValueOnce(of({ primary_email: PRIMARY_EMAIL, alternate_emails: [] }));
+    form.reloadEmails();
+    expect(
+      state(form)
+        .emailOptions()
+        .map((option) => option.value)
+    ).toEqual([PRIMARY_EMAIL]);
+    expect(form.form.controls.email.value).toBe(PRIMARY_EMAIL);
   });
 
   it("puts back a restored application's email that is still listed, whether the emails load before or after", async () => {

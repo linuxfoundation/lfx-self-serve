@@ -251,6 +251,8 @@ export const TRAVEL_FUND_PENDING_OMITTED_FIELDS = [
 
 /** The error code the server returns when the GitHub account named on submit is no longer linked. */
 export const TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR = 'GITHUB_ACCOUNT_NOT_LINKED';
+/** The error code the server returns when the email named on submit isn't one of the applicant's verified emails. */
+export const TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR = 'TRAVEL_FUND_EMAIL_NOT_VERIFIED';
 
 export const TRAVEL_FUND_GITHUB_REQUIRED_MESSAGE = 'GitHub is required — please connect your GitHub account.';
 export const TRAVEL_FUND_GITHUB_CONNECT_FAILED_MESSAGE = "Couldn't connect GitHub. Please try again.";
@@ -260,6 +262,8 @@ export const TRAVEL_FUND_GITHUB_ALREADY_LINKED_MESSAGE =
 export const TRAVEL_FUND_GITHUB_IMPERSONATING_MESSAGE = 'Connecting GitHub is not available while impersonating another user';
 export const TRAVEL_FUND_GITHUB_NOT_LINKED_ON_SUBMIT_MESSAGE =
   'Your GitHub account is no longer linked to your LFX account. Connect it again in About Me, then submit.';
+export const TRAVEL_FUND_EMAIL_NOT_VERIFIED_ON_SUBMIT_MESSAGE =
+  "We couldn't confirm that email is one of your verified email addresses. Choose an email in About Me, then submit.";
 export const TRAVEL_FUND_SUBMIT_IMPERSONATING_MESSAGE = 'Submitting an application is not available while impersonating another user';
 export const TRAVEL_FUND_GITHUB_NO_USERNAME_MESSAGE = "Couldn't read your GitHub username after connecting. Please try again.";
 export const TRAVEL_FUND_LINKEDIN_INVALID_MESSAGE = 'Enter a valid LinkedIn URL or handle (letters, numbers, and hyphens only).';
