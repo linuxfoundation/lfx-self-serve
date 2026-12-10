@@ -822,15 +822,36 @@ describe('ProjectService — create picker methods', () => {
 
   describe('getChildProjects', () => {
     it('queries parent=project:<uid> and filters to writer-permitted children', async () => {
-      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'child-1', slug: 'child-1' }]));
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: true })))
+      proxyRequest.mockResolvedValueOnce(
+        pageOf([
+          { uid: 'child-1', slug: 'child-1' },
+          { uid: 'child-2', slug: 'child-2' },
+        ])
+      );
+      checkAccessStrict.mockImplementationOnce((_req: Request, resources: { id: string; access: string }[]) =>
+        Promise.resolve(new Map(resources.map((r) => [`${r.id}#${r.access}`, r.id === 'child-1'])))
       );
 
       const result = await service.getChildProjects(req, 'parent-uid');
 
       expect(result.map((p) => p.uid)).toEqual(['child-1']);
       expect(proxyRequest.mock.calls[0][4]).toMatchObject({ type: 'project', parent: 'project:parent-uid' });
+      expect(addProjectWriterToResources).not.toHaveBeenCalled();
+    });
+
+    // The picker hides the chevron of a row with no children, so an unverified answer must fail rather than come back empty.
+    it('rejects when the writer check fails, instead of returning no children', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'child-1', slug: 'child-1' }]));
+      checkAccessStrict.mockRejectedValueOnce(new Error('access check unavailable'));
+
+      await expect(service.getChildProjects(req, 'parent-uid')).rejects.toThrow('access check unavailable');
+    });
+
+    it('rejects when a later listing page fails, instead of returning the pages before it', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'child-1', slug: 'child-1' }], 'page-2')).mockRejectedValueOnce(new Error('page 2 unavailable'));
+
+      await expect(service.getChildProjects(req, 'parent-uid')).rejects.toThrow('page 2 unavailable');
+      expect(checkAccessStrict).not.toHaveBeenCalled();
     });
   });
 

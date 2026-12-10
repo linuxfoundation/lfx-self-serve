@@ -30,7 +30,7 @@ export class CreateTargetPickerService {
   }
 
   /**
-   * Lazy fan-out for one tree node. Unlike `getTree()`/`search()`, errors are NOT swallowed here —
+   * Lazy fan-out for one tree node. Like `getTree()` and unlike `search()`, errors are NOT swallowed here —
    * the caller (the tree node itself) needs to tell a real failure (worth retrying on next expand)
    * apart from a confirmed, genuinely empty result (a real leaf — must not retry indefinitely).
    */

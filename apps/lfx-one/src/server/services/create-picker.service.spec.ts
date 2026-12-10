@@ -13,10 +13,10 @@ const { getDirectGrantProjects, getChildProjects, searchCreatableProjects, getPr
   searchCreatableProjects: vi.fn(),
   getProjectsByIds: vi.fn(),
 }));
-const { getDirectGrantCommittees, searchCreatableCommittees, getCommittees } = vi.hoisted(() => ({
+const { getDirectGrantCommittees, searchCreatableCommittees, getCreatableCommittees } = vi.hoisted(() => ({
   getDirectGrantCommittees: vi.fn(),
   searchCreatableCommittees: vi.fn(),
-  getCommittees: vi.fn(),
+  getCreatableCommittees: vi.fn(),
 }));
 
 vi.mock('@lfx-one/shared/constants', () => ({ COMMITTEE_WRITE_ARTIFACT_TYPES: ['meeting', 'survey', 'vote'] }));
@@ -33,7 +33,7 @@ vi.mock('./committee.service', () => ({
   CommitteeService: class {
     public getDirectGrantCommittees = getDirectGrantCommittees;
     public searchCreatableCommittees = searchCreatableCommittees;
-    public getCommittees = getCommittees;
+    public getCreatableCommittees = getCreatableCommittees;
   },
 }));
 vi.mock('./logger.service', () => ({
@@ -64,7 +64,7 @@ describe('CreatePickerService', () => {
     getProjectsByIds.mockReset();
     getDirectGrantCommittees.mockReset();
     searchCreatableCommittees.mockReset();
-    getCommittees.mockReset();
+    getCreatableCommittees.mockReset();
 
     // Default: every requested project_uid resolves — individual tests override this to exercise
     // the "project couldn't be resolved" omission path.
@@ -160,38 +160,43 @@ describe('CreatePickerService', () => {
   describe('getChildren', () => {
     it('fans out a project node into child projects and its committees', async () => {
       getChildProjects.mockResolvedValueOnce([project('child-project')]);
-      getCommittees.mockResolvedValueOnce([committee('project-committee', 'parent-uid')]);
+      getCreatableCommittees.mockResolvedValueOnce([committee('project-committee', 'parent-uid')]);
 
       const result = await service.getChildren(req, 'project', 'parent-uid', 'meeting');
 
       expect(result.projects.map((p) => p.uid)).toEqual(['child-project']);
       expect(result.committees.map((c) => c.uid)).toEqual(['project-committee']);
-      expect(getCommittees).toHaveBeenCalledWith(req, { tags: 'project_uid:parent-uid' }, { skipMailingListEnrichment: true });
+      expect(getCreatableCommittees).toHaveBeenCalledWith(req, { tags: 'project_uid:parent-uid' });
+      expect(getProjectsByIds).toHaveBeenCalledWith(req, ['parent-uid'], undefined, { strict: true });
     });
 
     it('fans out a committee node into child committees only', async () => {
-      getCommittees.mockResolvedValueOnce([committee('sub-committee', 'some-project')]);
+      getCreatableCommittees.mockResolvedValueOnce([committee('sub-committee', 'some-project')]);
 
       const result = await service.getChildren(req, 'committee', 'parent-committee-uid', 'meeting');
 
       expect(result.projects).toEqual([]);
       expect(result.committees.map((c) => c.uid)).toEqual(['sub-committee']);
-      expect(getCommittees).toHaveBeenCalledWith(req, { parent: 'committee:parent-committee-uid' }, { skipMailingListEnrichment: true });
+      expect(getCreatableCommittees).toHaveBeenCalledWith(req, { parent: 'committee:parent-committee-uid' });
+      expect(getProjectsByIds).toHaveBeenCalledWith(req, ['some-project'], undefined, { strict: true });
       expect(getChildProjects).not.toHaveBeenCalled();
     });
 
-    it('filters out non-writer committees returned by getCommittees', async () => {
-      getChildProjects.mockResolvedValueOnce([]);
-      getCommittees.mockResolvedValueOnce([{ ...committee('not-writer', 'parent-uid'), writer: false }]);
+    // An empty answer hides the row's chevron, so a failure must reach the client as one, which keeps the chevron to retry.
+    it.each([
+      ['child projects', () => getChildProjects.mockRejectedValueOnce(new Error('load failed'))],
+      ['committees', () => getCreatableCommittees.mockRejectedValueOnce(new Error('load failed'))],
+    ])('rejects when loading the %s fails, instead of answering no children', async (_what, fail) => {
+      getChildProjects.mockResolvedValue([]);
+      getCreatableCommittees.mockResolvedValue([]);
+      fail();
 
-      const result = await service.getChildren(req, 'project', 'parent-uid', 'meeting');
-
-      expect(result.committees).toEqual([]);
+      await expect(service.getChildren(req, 'project', 'parent-uid', 'meeting')).rejects.toThrow('load failed');
     });
 
     it("excludes nested sub-committees from a project node's direct committee children when their parent is reachable there", async () => {
       getChildProjects.mockResolvedValueOnce([]);
-      getCommittees.mockResolvedValueOnce([committee('top-level', 'parent-uid'), committee('nested', 'parent-uid', 'top-level')]);
+      getCreatableCommittees.mockResolvedValueOnce([committee('top-level', 'parent-uid'), committee('nested', 'parent-uid', 'top-level')]);
 
       const result = await service.getChildren(req, 'project', 'parent-uid', 'meeting');
 
@@ -200,7 +205,7 @@ describe('CreatePickerService', () => {
 
     it('keeps a nested committee under the project directly when its parent committee is not writable/reachable there', async () => {
       getChildProjects.mockResolvedValueOnce([]);
-      getCommittees.mockResolvedValueOnce([committee('nested-orphan', 'parent-uid', 'unreachable-parent')]);
+      getCreatableCommittees.mockResolvedValueOnce([committee('nested-orphan', 'parent-uid', 'unreachable-parent')]);
 
       const result = await service.getChildren(req, 'project', 'parent-uid', 'meeting');
 
@@ -211,7 +216,7 @@ describe('CreatePickerService', () => {
       const result = await service.getChildren(req, 'committee', 'parent-uid', 'newsletter');
 
       expect(result).toEqual({ projects: [], committees: [] });
-      expect(getCommittees).not.toHaveBeenCalled();
+      expect(getCreatableCommittees).not.toHaveBeenCalled();
     });
   });
 

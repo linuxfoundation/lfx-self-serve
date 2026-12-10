@@ -695,17 +695,22 @@ export class ProjectService {
    * Child projects of a parent (foundation or project), for the create picker's lazy tree
    * fan-out. Reuses the same `parent=project:<uid>` query-service filter as
    * `getFoundationProjectUids`, but returns full access-checked `Project` rows instead of bare UIDs.
+   * Strict like `getDirectGrantProjects`: a listing page or an access check that fails rejects, so
+   * the picker shows a failed load it can retry rather than a row with no children.
    */
   public async getChildProjects(req: Request, parentUid: string, includeMeetingCoordinator: boolean = false): Promise<Project[]> {
-    const resources = await fetchAllQueryResources<Project>(req, (pageToken) =>
-      this.microserviceProxy.proxyRequest<QueryServiceResponse<Project>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-        type: 'project',
-        parent: `project:${parentUid}`,
-        ...(pageToken && { page_token: pageToken }),
-      })
+    const resources = await fetchAllQueryResources<Project>(
+      req,
+      (pageToken) =>
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<Project>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          type: 'project',
+          parent: `project:${parentUid}`,
+          ...(pageToken && { page_token: pageToken }),
+        }),
+      { failOnPartial: true }
     );
     const filtered = resources.filter((p) => p.slug !== ROOT_PROJECT_SLUG);
-    return this.filterToCreatableProjects(req, filtered, includeMeetingCoordinator);
+    return this.filterToCreatableProjects(req, filtered, includeMeetingCoordinator, true);
   }
 
   /**

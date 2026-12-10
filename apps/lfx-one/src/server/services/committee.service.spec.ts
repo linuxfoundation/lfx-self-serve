@@ -328,6 +328,30 @@ describe('CommitteeService — create picker methods', () => {
     });
   });
 
+  describe('getCreatableCommittees', () => {
+    it('lists the given scope and keeps only the committees the caller can write to', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'a' }, { uid: 'b' }]));
+      checkAccessStrict.mockResolvedValueOnce(
+        new Map([
+          ['a#writer', false],
+          ['b#writer', true],
+        ])
+      );
+
+      const result = await service.getCreatableCommittees(req, { parent: 'committee:parent-uid' });
+
+      expect(result.map((c) => c.uid)).toEqual(['b']);
+      expect(proxyRequest.mock.calls[0][4]).toMatchObject({ type: 'committee', parent: 'committee:parent-uid' });
+    });
+
+    it('rejects when the writer check fails, instead of returning no committees', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'a' }]));
+      checkAccessStrict.mockRejectedValueOnce(new Error('access check unavailable'));
+
+      await expect(service.getCreatableCommittees(req, { tags: 'project_uid:p' })).rejects.toThrow('access check unavailable');
+    });
+  });
+
   describe('searchCreatableCommittees', () => {
     it('queries name=<term> with a small page size and filters to writer-permitted matches', async () => {
       proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'match-1' }]));

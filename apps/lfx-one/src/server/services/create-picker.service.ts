@@ -76,10 +76,10 @@ export class CreatePickerService {
 
   /**
    * Lazy fan-out for one tree node: a project's child projects + its committees, or a
-   * committee's child committees. Reuses `CommitteeService.getCommittees`'s existing
-   * `tags=project_uid:` / `parent=committee:` scoped-listing support — only the writer-filter
-   * post-processing (this method's own concern, not that method's broader "public || writer ||
-   * member" semantics for its other callers) is new here.
+   * committee's child committees, through the `tags=project_uid:` / `parent=committee:` scoped
+   * listings, narrowed to what the caller can write to. Every step is strict, as in `getTree`: a
+   * failed listing page, access check or project lookup rejects, so the client shows a failed load
+   * it can retry instead of a row with no children.
    */
   public async getChildren(
     req: Request,
@@ -97,14 +97,11 @@ export class CreatePickerService {
     });
 
     if (parentType === 'project') {
-      const [childProjects, projectCommittees] = await Promise.all([
+      const [childProjects, writableCommittees] = await Promise.all([
         this.projectService.getChildProjects(req, parentUid, includeMeetingCoordinator),
-        includeCommittees
-          ? this.committeeService.getCommittees(req, { tags: `project_uid:${parentUid}` }, { skipMailingListEnrichment: true })
-          : Promise.resolve([]),
+        includeCommittees ? this.committeeService.getCreatableCommittees(req, { tags: `project_uid:${parentUid}` }) : Promise.resolve([]),
       ]);
 
-      const writableCommittees = projectCommittees.filter((c) => c.writer === true);
       const writableUids = new Set(writableCommittees.map((c) => c.uid));
       // tags=project_uid: returns every committee under the project, top-level AND nested — nest a
       // committee under its actual parent (exclude it here) only when that parent is ALSO writable
@@ -115,7 +112,7 @@ export class CreatePickerService {
 
       return {
         projects: childProjects.map((p) => this.toProjectNode(p)),
-        committees: await this.toCommitteeNodes(req, directChildCommittees),
+        committees: await this.toCommitteeNodes(req, directChildCommittees, true),
       };
     }
 
@@ -123,13 +120,10 @@ export class CreatePickerService {
       return { projects: [], committees: [] };
     }
 
-    const childCommittees = await this.committeeService.getCommittees(req, { parent: `committee:${parentUid}` }, { skipMailingListEnrichment: true });
+    const childCommittees = await this.committeeService.getCreatableCommittees(req, { parent: `committee:${parentUid}` });
     return {
       projects: [],
-      committees: await this.toCommitteeNodes(
-        req,
-        childCommittees.filter((c) => c.writer === true)
-      ),
+      committees: await this.toCommitteeNodes(req, childCommittees, true),
     };
   }
 
