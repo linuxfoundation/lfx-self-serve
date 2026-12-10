@@ -7868,10 +7868,23 @@ export const GOOGLE_COPY_URGENCY_PATTERNS: readonly RegExp[] = [
 ];
 
 /**
- * Words before a 20xx that make it a count, not a year (#6995): "Join 2000 engineers", "Over 2025 attendees". Matched
- * against the text before the number, so it ends at the number.
+ * Quantifiers before a 20xx that make it a count, not a year (#6995): "Over 2025 attendees", "Nearly 2030 sessions".
+ * Matched against the text before the number, so it ends at the number. "Join", "meet" and "with" are not cues: "Join
+ * 2026 KubeCon" names an edition.
  */
-export const GOOGLE_COPY_COUNT_CUE_BEFORE = /(?<![\p{L}\p{N}])(?:join|over|more\s+than|nearly|almost|about|around|up\s+to|meet|with)\s+$/iu;
+export const GOOGLE_COPY_COUNT_CUE_BEFORE = /(?<![\p{L}\p{N}])(?:over|more\s+than|nearly|almost|about|around|up\s+to)\s+$/iu;
+
+/**
+ * People or things counted after a 20xx, with up to two words between (#6995): "2000 engineers", "2000 Cloud Native
+ * Engineers". Only read as a count when the number is also far from the event's years
+ * ({@link GOOGLE_COPY_COUNT_MIN_YEAR_DISTANCE}), so "Meet 2026 Speakers" stays an edition year. Matched against the text
+ * after the number.
+ */
+export const GOOGLE_COPY_COUNT_NOUN_AFTER =
+  /^(?:\s+[\p{L}-]+){0,2}?\s+(?:engineers|developers|attendees|people|participants|members|speakers|sessions|talks|contributors|maintainers|companies|organizations|practitioners|leaders|technologists|experts|peers)(?![\p{L}\p{N}])/iu;
+
+/** How many years a 20xx must be from every event year before a counted noun after it makes it a count (#6995). */
+export const GOOGLE_COPY_COUNT_MIN_YEAR_DISTANCE = 10;
 
 /**
  * A CJK or Korean counter after a 20xx that makes it a count, not a year (#6995): "2000人", "2000以上", "2000명". The

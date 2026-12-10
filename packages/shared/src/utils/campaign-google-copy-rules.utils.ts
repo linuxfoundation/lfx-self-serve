@@ -4,6 +4,8 @@
 import {
   GOOGLE_COPY_COUNT_COUNTER_AFTER,
   GOOGLE_COPY_COUNT_CUE_BEFORE,
+  GOOGLE_COPY_COUNT_MIN_YEAR_DISTANCE,
+  GOOGLE_COPY_COUNT_NOUN_AFTER,
   GOOGLE_COPY_KNOWN_EVENT_CITIES,
   GOOGLE_COPY_KNOWN_EVENT_NAMES,
   GOOGLE_COPY_PROJECT_EVENT_NAMES,
@@ -32,8 +34,8 @@ const FORBIDDEN_PUNCTUATION = new RegExp(String.raw`\s*${FORBIDDEN_CHARACTER.sou
  * A year: 20 and two more digits, not inside a longer Latin word or number. A count such as "2000+ engineers", a share
  * ("2025%"), a price ("$2025") or a decimal is not a year. A comma before it is fine: a thousands group has three
  * digits, so "March 15–18,2026" is a year and no grouped number is. A CJK suffix or particle after it ("2026年") is too.
- * In copy, a count cue before it ("Join 2000 engineers") or a counter after it ("2000人") makes it a count instead:
- * see {@link isCount}.
+ * In copy, a quantifier before it ("Over 2025 attendees") or a counter after it ("2000人") makes it a count instead, as
+ * does a counted noun after a number far from the event's years ("Join 2000 engineers"): see {@link isCount}.
  */
 const YEAR = /(?<![\p{Script=Latin}\p{N}$.])20\d{2}(?![\p{Script=Latin}\p{N}+%])/gu;
 const LINUX_FOUNDATION = /(?<![\p{L}\p{N}])linux\s+foundation(?![\p{L}\p{N}])/iu;
@@ -44,9 +46,17 @@ function holdsTerm(text: string, term: string): boolean {
   return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'iu').test(text);
 }
 
-/** Whether the 20xx at `index` in `line` counts something ("Join 2000 engineers", "2000人") rather than naming a year. */
-function isCount(line: string, index: number, length: number): boolean {
-  return GOOGLE_COPY_COUNT_CUE_BEFORE.test(line.slice(0, index)) || GOOGLE_COPY_COUNT_COUNTER_AFTER.test(line.slice(index + length));
+/**
+ * Whether the 20xx `number` at `index` in `line` counts something rather than naming a year. A quantifier before it or a
+ * CJK counter after it is enough. A counted noun after it ("2000 engineers") is only enough when the number is at least
+ * {@link GOOGLE_COPY_COUNT_MIN_YEAR_DISTANCE} years from every event year, so "Meet 2026 Speakers" stays a stale edition.
+ */
+function isCount(line: string, index: number, number: string, eventYears: readonly string[]): boolean {
+  const before = line.slice(0, index);
+  const after = line.slice(index + number.length);
+  if (GOOGLE_COPY_COUNT_CUE_BEFORE.test(before) || GOOGLE_COPY_COUNT_COUNTER_AFTER.test(after)) return true;
+  const farFromEvent = eventYears.every((year) => Math.abs(Number(year) - Number(number)) >= GOOGLE_COPY_COUNT_MIN_YEAR_DISTANCE);
+  return farFromEvent && GOOGLE_COPY_COUNT_NOUN_AFTER.test(after);
 }
 
 /** Every year the event's name and dates hold, so an edition that runs over New Year owns both years; empty when none. */
@@ -90,7 +100,7 @@ export function googleCopyRuleBreaks(line: string, event: Partial<GoogleBriefEve
   const otherYear =
     eventYears.length === 0
       ? undefined
-      : [...line.matchAll(YEAR)].find((found) => !eventYears.includes(found[0]) && !isCount(line, found.index, found[0].length))?.[0];
+      : [...line.matchAll(YEAR)].find((found) => !eventYears.includes(found[0]) && !isCount(line, found.index, found[0], eventYears))?.[0];
   if (otherYear) breaks.push({ rule: 'other-year', match: otherYear });
 
   const punctuation = FORBIDDEN_CHARACTER.exec(line)?.[0];
