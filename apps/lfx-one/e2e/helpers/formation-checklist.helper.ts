@@ -286,6 +286,21 @@ export async function mockFormationChecklistApis(
   await FormationApiMockHelper.setupFormationItemMock(page);
   await FormationApiMockHelper.setupFormationItemActionMock(page);
 
+  // The per-project formation page's header read (expected launch + Formation Lead), by project uid.
+  await page.route('**/api/formations/pipeline/*/summary', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        uid: opts.project.uid,
+        slug: opts.project.slug,
+        stage: 'engaged',
+        announcement_date: '2099-10-25',
+        formation_lead: { name: 'Pat Lead', email: 'lead@example.org', username: 'plead' },
+      }),
+    })
+  );
+
   // Sidebar/other project-page widgets this page also renders — stub to empty so they don't block load
   // (or to the caller's rows, for the Me-dashboard formation-row spec).
   await page.route('**/api/user/pending-actions*', (route) =>

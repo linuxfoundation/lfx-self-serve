@@ -2,24 +2,27 @@
 // SPDX-License-Identifier: MIT
 
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { Component, computed, inject, Signal, signal } from '@angular/core';
+import { Component, computed, inject, Signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
+import { TagComponent } from '@components/tag/tag.component';
+import { FormationService } from '@services/formation.service';
 import { ProjectService } from '@services/project.service';
 import { bindLfxDocumentTitle } from '@shared/utils/document-title.util';
-import { FORMATION_ITEMS_HEADING, FORMATION_POST_FORMATION_SUBTITLES } from '@lfx-one/shared/constants';
-import type { FormationChecklistResponse, FormationDetailPageState } from '@lfx-one/shared/interfaces';
-import { isPostFormationStage } from '@lfx-one/shared/utils';
+import { ProjectStage } from '@lfx-one/shared/enums';
+import { FORMATION_PIPELINE_STAGE_SEVERITY, FORMATION_POST_FORMATION_SUBTITLES } from '@lfx-one/shared/constants';
+import type { FormationChecklistResponse, FormationDetailPageState, FormationPipelineSummary } from '@lfx-one/shared/interfaces';
+import { getFormationStageShortLabel, getPipelineFormationLead, getPipelineLaunch, getPipelineStageKey, isPostFormationStage } from '@lfx-one/shared/utils';
 import { SkeletonModule } from 'primeng/skeleton';
 import { BehaviorSubject, catchError, combineLatest, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
 
 import { FormationCardComponent } from '../../dashboards/components/formation-card/formation-card.component';
-import { FormationChecklistSectionComponent } from '../../dashboards/components/formation-checklist-section/formation-checklist-section.component';
 import { FormationPeopleCardComponent } from '../../dashboards/components/formation-people-card/formation-people-card.component';
+import { FormationStageStripComponent } from '../components/formation-stage-strip/formation-stage-strip.component';
 
 /**
  * Foundation-lens drill-down for one queue row (`/foundation/formations/:projectSlug`,
- * LFXV2-3386): renders a child project's formation checklist while the project context — sidebar,
+ * LFXV2-3386): renders a child project's formation page (header and stage strip) while the project context — sidebar,
  * `?project=` query param, cookie-persisted selections — stays on the parent foundation. The child
  * is addressed purely by the path param (the `/org/projects/:projectSlug` pattern), never via
  * `ProjectContextService`, which is exactly why this page exists instead of linking the queue rows
@@ -27,13 +30,14 @@ import { FormationPeopleCardComponent } from '../../dashboards/components/format
  */
 @Component({
   selector: 'lfx-formation-detail',
-  imports: [RouterLink, SkeletonModule, EmptyStateComponent, FormationCardComponent, FormationChecklistSectionComponent, FormationPeopleCardComponent],
+  imports: [RouterLink, SkeletonModule, EmptyStateComponent, TagComponent, FormationStageStripComponent, FormationCardComponent, FormationPeopleCardComponent],
   templateUrl: './formation-detail.component.html',
   styleUrl: './formation-detail.component.scss',
 })
 export class FormationDetailComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly projectService = inject(ProjectService);
+  private readonly formationService = inject(FormationService);
 
   /** Re-fires the project lookup after a transient failure (`loadFailed` Retry). */
   private readonly retry$ = new BehaviorSubject<void>(undefined);
@@ -41,8 +45,6 @@ export class FormationDetailComponent {
   private readonly projectSlug = toSignal(this.route.paramMap.pipe(map((params) => params.get('projectSlug'))), {
     initialValue: this.route.snapshot.paramMap.get('projectSlug'),
   });
-  /** Neutral heading for the shared section — this page is reached by the formation team, who see "items", not the ED/PM "Checklist" label (#5635). */
-  protected readonly sectionHeading = FORMATION_ITEMS_HEADING;
   private readonly state: Signal<FormationDetailPageState> = this.initState();
   protected readonly projectLoading = computed(() => this.state().loading);
   protected readonly loadFailed = computed(() => this.state().error);
@@ -74,29 +76,34 @@ export class FormationDetailComponent {
   });
 
   /**
-   * The checklist the section just fetched, which also feeds the sidebar card (#2719). The card
-   * cannot resolve itself here the way it does on the project dashboard: `ProjectContextService`
-   * describes the *parent foundation* on this page by design, so it would pair the foundation's
-   * slug with this child project's checklist. The response carries the child's own name, slug,
-   * sub-stage and announcement date, behind the same read that rendered the checklist.
-   *
-   * Tagged with the slug it was fetched for, and `activeChecklist` below only resolves on a match. The
-   * section cannot clear this itself on a project switch the way it does on `/project/formation`:
-   * a route-param change here sends `initState` back through its `startWith({ loading: true })`,
-   * which tears the whole resolved branch — section included — out of the template, so the
-   * remounted section is a fresh instance with nothing to compare against and emits no clear. An
-   * untagged copy would then pair the previous child's slug, date and admin-tool link with the new
-   * project's heading and loading checklist. The tag also covers a late emit from a section that
-   * was already showing a different slug.
+   * Expected launch and Formation Lead from the per-uid summary read — the only per-project source. Tagged with the uid it was
+   * fetched for so a late response never decorates a different project. `null` when the caller is not on the formation team or
+   * LF staff (the read is refused), the project is hidden from them, or the read fails: name and stage still render.
    */
-  protected readonly checklist = signal<{ slug: string; response: FormationChecklistResponse } | null>(null);
+  private readonly summaryState: Signal<{ uid: string; summary: FormationPipelineSummary | null } | null> = this.initSummary();
+  private readonly summary = computed(() => {
+    const loaded = this.summaryState();
+    return loaded && loaded.uid === this.project()?.uid ? loaded.summary : null;
+  });
+
+  protected readonly stageLabel = computed(() => getFormationStageShortLabel(this.project()?.stage));
+  protected readonly stageSeverity = computed(() => {
+    const key = getPipelineStageKey(this.project()?.stage);
+    return key ? FORMATION_PIPELINE_STAGE_SEVERITY[key] : 'secondary';
+  });
+  protected readonly launch = computed(() => getPipelineLaunch(this.summary()?.announcement_date));
+  protected readonly formationLead = computed(() => getPipelineFormationLead(this.summary() ?? { formation_lead: null }));
+
+  /** Re-fires the checklist read after the formation card saves (#5134), so the card re-renders the new stage. */
+  private readonly checklistReload$ = new BehaviorSubject<void>(undefined);
   /**
-   * The slug-matched checklist response, or `null` — gates the rail so no blank fixed-width column
-   * is reserved while the checklist loads, and hands both rail cards (formation, people — #2724)
-   * the CHILD project's response rather than anything context-derived.
+   * The checklist response, read only to feed the two sidebar cards — its items are never rendered on this page. Tagged with the
+   * slug it was fetched for; `activeChecklist` resolves only on a match, so a switch never pairs the previous child's card with the
+   * new project. `null` while loading and when the read fails or 404s (Draft, #5541): the rail is then omitted, as before.
    */
+  private readonly checklistState: Signal<{ slug: string; response: FormationChecklistResponse | null } | null> = this.initChecklist();
   protected readonly activeChecklist = computed(() => {
-    const loaded = this.checklist();
+    const loaded = this.checklistState();
     return loaded && loaded.slug === this.project()?.slug ? loaded.response : null;
   });
 
@@ -104,13 +111,12 @@ export class FormationDetailComponent {
     bindLfxDocumentTitle(computed(() => this.project()?.name));
   }
 
-  protected onRetry(): void {
-    this.retry$.next(undefined);
+  protected onRecordSaved(): void {
+    this.checklistReload$.next(undefined);
   }
 
-  protected onChecklistLoaded(response: FormationChecklistResponse | null): void {
-    const slug = this.project()?.slug;
-    this.checklist.set(response && slug ? { slug, response } : null);
+  protected onRetry(): void {
+    this.retry$.next(undefined);
   }
 
   private initState(): Signal<FormationDetailPageState> {
@@ -144,6 +150,51 @@ export class FormationDetailComponent {
         })
       ),
       { initialValue: { loading: true, error: false, project: null } }
+    );
+  }
+
+  /** A Draft (Prospect) project has no checklist, so the read is skipped (#5541); post-formation projects show the not-in-formation body instead. */
+  private hasChecklist(stage: string): boolean {
+    return stage !== ProjectStage.Prospect && !isPostFormationStage(stage);
+  }
+
+  private initSummary(): Signal<{ uid: string; summary: FormationPipelineSummary | null } | null> {
+    return toSignal(
+      toObservable(this.project).pipe(
+        map((project) => (project && !isPostFormationStage(project.stage) ? project.uid : null)),
+        distinctUntilChanged(),
+        switchMap((uid) => {
+          if (!uid) {
+            return of(null);
+          }
+          return this.formationService.getFormationPipelineSummary(uid).pipe(
+            map((summary) => ({ uid, summary })),
+            catchError(() => of({ uid, summary: null }))
+          );
+        })
+      ),
+      { initialValue: null }
+    );
+  }
+
+  private initChecklist(): Signal<{ slug: string; response: FormationChecklistResponse | null } | null> {
+    return toSignal(
+      combineLatest([
+        toObservable(this.project).pipe(map((project) => (project && this.hasChecklist(project.stage) ? project.slug : null))),
+        this.checklistReload$,
+      ]).pipe(
+        map(([slug]) => slug),
+        switchMap((slug) => {
+          if (!slug) {
+            return of(null);
+          }
+          return this.formationService.getQueueFormationChecklist(slug).pipe(
+            map((response) => ({ slug, response })),
+            catchError(() => of({ slug, response: null }))
+          );
+        })
+      ),
+      { initialValue: null }
     );
   }
 }
