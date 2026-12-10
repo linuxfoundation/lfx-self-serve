@@ -84,8 +84,10 @@ export class ImpersonationDialogComponent {
       return { person, label, labelParts };
     });
   });
-  // The field takes typed text as its value only while the list has nobody to pick, so Enter on a listed person picks the person.
-  protected readonly offerTyped: Signal<boolean> = computed(() => !this.searching() && this.rows().length === 0);
+  // The field takes typed text as its value while the list has nobody to pick, so Enter on a listed person picks the person. That
+  // includes a pending search, so leaving the field before the lookup returns keeps an exact email or username, and a typed value
+  // already kept, so the field goes on showing it once the results arrive.
+  protected readonly offerTyped: Signal<boolean> = computed(() => this.searching() || this.rows().length === 0 || (!!this.value() && !this.picked()));
 
   /** The combobox value: a listed person's `targetUser`, or the exact text typed when the list had nobody. */
   protected readonly value = signal<string | null>(null);

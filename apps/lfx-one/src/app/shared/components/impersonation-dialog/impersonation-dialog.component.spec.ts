@@ -373,9 +373,22 @@ describe('ImpersonationDialogComponent', () => {
       searchUsers.mockReturnValue(NEVER);
       dialog().onQueryChange('bob');
       expect(dialog().rows()).toEqual([]);
-      expect(dialog().offerTyped()).toBe(false);
       dialog().onValueChange('asmith');
       expect(dialog().picked()).toBeNull();
+    });
+
+    it('keeps an exact email typed into the field when focus leaves it before the lookup returns', () => {
+      searchUsers.mockReturnValue(NEVER);
+      const input = root().querySelector('[data-testid="ui-combobox-input"]') as HTMLInputElement;
+      input.value = 'someone@example.com';
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      input.dispatchEvent(new Event('blur'));
+      fixture.detectChanges();
+
+      expect(dialog().value()).toBe('someone@example.com');
+      expect(dialog().canSubmit()).toBe(true);
+      expect(input.value).toBe('someone@example.com');
     });
 
     it('falls back to the recents when the search fails', async () => {
