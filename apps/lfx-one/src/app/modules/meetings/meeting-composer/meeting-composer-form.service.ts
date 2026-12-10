@@ -1964,17 +1964,25 @@ export class MeetingComposerFormService {
           // Committee attribution (`type`/`committee_uid`/...) and `selfAdded` are organizer-driven,
           // unsaved-row state the source registrant fetch cannot speak to: `reconcileCommitteeMembers`
           // only re-derives a committee row's attribution when the composer's own committee selection
-          // changes, not on every guest-load retry, so a `new` row that is currently a committee member
-          // (or was added via "Add myself") must carry that forward across the retry instead of falling
-          // back to whatever attribution the freshly loaded source registrant happens to carry — which
-          // reflects the *source* meeting's own grouping, not the new draft's (#6991 review).
-          const attribution: Partial<MeetingRegistrantWithState> = local.selfAdded ? { selfAdded: true } : {};
+          // changes, not on every guest-load retry, so a `new` row's `type` must always carry forward
+          // from `local`, not just when it is `committee` — otherwise a direct or self-added row whose
+          // email happens to match a *source* committee member comes back re-typed as that group's
+          // guest, with its role and voting status, once the retry's source fetch resolves (#6991
+          // review, round 6).
+          const attribution: Partial<MeetingRegistrantWithState> = {
+            type: local.type,
+            ...(local.selfAdded ? { selfAdded: true } : {}),
+          };
           if (local.type === 'committee') {
-            attribution.type = 'committee';
             attribution.committee_uid = local.committee_uid;
             attribution.committee_name = local.committee_name;
             attribution.committee_role = local.committee_role;
             attribution.committee_voting_status = local.committee_voting_status;
+          } else {
+            attribution.committee_uid = undefined;
+            attribution.committee_name = undefined;
+            attribution.committee_role = undefined;
+            attribution.committee_voting_status = undefined;
           }
 
           if (local.hostEdited || local.attendanceEdited) {
