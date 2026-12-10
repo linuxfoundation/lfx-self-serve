@@ -46,7 +46,7 @@ On **Implement**, if a saved draft holds a Meta Instagram account ID or EU DSA d
 
 With **Microsoft Advertising** selected, **Create Campaign** waits while the page checks whether the campaign's start and end dates can be sent to Microsoft, so a campaign is not created without them before the check has answered. A note in the Microsoft section says so, or asks you to save the brief first if it is not saved yet. If the check fails, select **Retry** in the note. Once the check answers, the note says whether the flight dates are applied to the Microsoft ad group. Under the Microsoft Advertising daily budget, a line says what it comes to over the flight, with the start and end days both counted, for example **About 500 a day, 15,000 over 30 days.** When the flight dates are not applied, the line says the budget runs with no end date instead. X shows the same line under its daily budget, counting one day fewer, since X stops at the start of the end date. Both amounts are in the ad account's own currency.
 
-On **Optimize** and in **Monitor**, a paused X campaign created from LFX Self Serve can be resumed there, like a campaign on any other platform. A campaign brought in from X Ads Manager can be paused but not resumed here; resume it in X Ads Manager.
+On **Optimize** and in **Monitor**, a paused X campaign created from LFX Self Serve can be resumed there, like a campaign on any other platform. A campaign brought in from X Ads Manager can be paused here; to resume it, use X Ads Manager.
 
 If the page shows **You don't have access to campaigns for this foundation.**, your access to campaigns does not cover the foundation selected in the context picker.
 

@@ -683,7 +683,8 @@ path. Off (the default), X stays "Coming soon" in the Plan picker, and a create 
 Implement tab sends `twitterConfig` with an authored, promoted-only tweet. `twitterConfig` carries
 no location targeting, so an X campaign created here can serve everywhere X serves once it is
 enabled; it is created PAUSED. The upload route also admits the tweet image on this flag's authority.
-The Monitor tab and the pause-only treatment of adopted X rows do not change.
+The Monitor tab does not change. Adopted X rows can be paused but not resumed here; X campaigns
+created here pause and resume like any other platform's.
 
 **Video is not unlocked by this flag, or by any flag.** The Google Ads API has no call that
 creates a Video campaign, so campaign-service refuses one in the first statement of
