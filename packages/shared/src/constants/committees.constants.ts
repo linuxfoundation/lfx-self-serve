@@ -15,6 +15,7 @@ import type {
   GroupTypeOption,
   JoinMode,
 } from '../interfaces/committee.interface';
+import type { CommitteeMemberDataIssue } from '../interfaces/member.interface';
 import type { MeetingAllowedVotingStatus } from '../interfaces/meeting.interface';
 import type { UiChoiceboxIconTone, UiTone } from '../interfaces/uikit.interface';
 import { lfxColors } from './colors.constants';
@@ -497,6 +498,30 @@ export const GROUP_COMPOSER_VOTING_OPTIONS: { label: string; value: string }[] =
     CommitteeMemberVotingStatus.EMERITUS,
   ].map((status) => ({ label: status, value: status })),
 ];
+
+/** Every member data-issue code committee-service reports, in display order (ops#2098). */
+export const COMMITTEE_MEMBER_DATA_ISSUES: readonly CommitteeMemberDataIssue[] = ['organization_missing', 'organization_not_member', 'voting_status_missing'];
+
+/** Display labels for member data issues — user-facing copy says "company", never "organization". */
+export const COMMITTEE_MEMBER_DATA_ISSUE_LABELS: Record<CommitteeMemberDataIssue, string> = {
+  organization_missing: 'Member company missing',
+  organization_not_member: "Company isn't a member company",
+  voting_status_missing: 'Voting status not set',
+};
+
+/** What to do about each member data issue, shown in the member edit dialog. */
+export const COMMITTEE_MEMBER_DATA_ISSUE_FIXES: Record<CommitteeMemberDataIssue, string> = {
+  organization_missing: 'Search for and select their member company.',
+  organization_not_member: "Their saved company isn't a member company. Search for and select the correct one.",
+  voting_status_missing: 'Choose a voting status.',
+};
+
+/** Shown in the member edit dialog when a company issue is present and the right company may not be listed. */
+export const COMMITTEE_MEMBER_COMPANY_NOT_LISTED_NOTE =
+  "If their company isn't listed, you can add it with its website. The member stays flagged until the company is set up as a member company — contact LF support to arrange that.";
+
+/** Members-table filter value matching a member with any data issue. */
+export const NEEDS_ATTENTION_FILTER_VALUE = 'needs_attention';
 
 /**
  * Available appointment sources for committee members

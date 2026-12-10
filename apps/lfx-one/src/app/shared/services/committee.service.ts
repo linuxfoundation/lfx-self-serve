@@ -233,6 +233,17 @@ export class CommitteeService {
     return this.http.get<CommitteeMember[]>(`/api/committees/${committeeId}/members`, { params });
   }
 
+  /** Number of members committee-service flags with a data issue (0 for non-writers or on error). */
+  public getCommitteeMemberDataIssueCount(committeeId: string): Observable<number> {
+    return this.http.get<QueryServiceCountResponse>(`/api/committees/${encodeURIComponent(committeeId)}/members/data-issues/count`).pipe(
+      map((response) => response.count),
+      catchError((error: HttpErrorResponse) => {
+        console.error('Failed to load committee member data-issue count:', error.status, error.message);
+        return of(0);
+      })
+    );
+  }
+
   public getCommitteeMember(committeeId: string, memberId: string): Observable<CommitteeMember | null> {
     return this.http.get<CommitteeMember>(`/api/committees/${committeeId}/members/${memberId}`);
   }

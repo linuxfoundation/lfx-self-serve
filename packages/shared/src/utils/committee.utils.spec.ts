@@ -29,9 +29,12 @@ import {
   committeeRouteIdMatches,
   countVotingReps,
   getCommitteeMailingListLink,
+  getCommitteeMemberDataIssues,
   getCommitteeMemberPermissionLabel,
   getEditableCommitteeCategories,
   getGroupChannels,
+  getMemberIssuesAddedBySettings,
+  getMemberSettingsIssues,
   getGroupCommands,
   getGroupCreatedToast,
   getGroupEditLink,
@@ -40,6 +43,7 @@ import {
   getSelectableMeetingCommittees,
   getMissingStagedMemberDetails,
   getSelectableCommitteeCategories,
+  getStagedMemberDataIssues,
   groupCommitteesByFoundation,
   resolveCommitteeMemberPermission,
   resolveGroupsCardRoleSeverity,
@@ -47,6 +51,7 @@ import {
   resolveSsoGroupNameDisplay,
   resolveTypeDisplay,
   selfMemberNeedsDetails,
+  settingsChangeAddsMemberRequirement,
   sortCommitteeTableRows,
 } from './committee.utils';
 
@@ -625,6 +630,125 @@ describe('getMissingCommitteeMemberRequirements', () => {
   ])('accepts the existing member-form voting choice %s', (status) => {
     const member: CreateCommitteeMemberRequest = { email: 'self@example.com', ...complete, voting: { status } };
     expect(getMissingCommitteeMemberRequirements(member, voting)).toEqual([]);
+  });
+});
+
+describe('getCommitteeMemberDataIssues', () => {
+  it('treats a missing data_issues field as no issues', () => {
+    expect(getCommitteeMemberDataIssues({})).toEqual([]);
+  });
+
+  it('returns known issues in display order and drops unknown codes', () => {
+    const data_issues = ['voting_status_missing', 'unknown_code', 'organization_missing'] as unknown as CommitteeMember['data_issues'];
+    expect(getCommitteeMemberDataIssues({ data_issues })).toEqual(['organization_missing', 'voting_status_missing']);
+  });
+});
+
+describe('getStagedMemberDataIssues', () => {
+  const saved: Pick<CommitteeMember, 'data_issues' | 'organization' | 'voting'> = {
+    data_issues: ['organization_not_member', 'voting_status_missing'],
+    organization: { name: 'Example Company' },
+    voting: { status: CommitteeMemberVotingStatus.OBSERVER },
+  };
+
+  it('returns undefined when committee-service reported no data_issues field', () => {
+    expect(getStagedMemberDataIssues({}, { organization: { name: 'Other' } })).toBeUndefined();
+  });
+
+  it('keeps every issue while the staged company and voting status are unchanged', () => {
+    expect(getStagedMemberDataIssues(saved, { organization: { name: ' Example Company ' }, voting: saved.voting })).toEqual([
+      'organization_not_member',
+      'voting_status_missing',
+    ]);
+  });
+
+  it('drops the company issues once the staged company name changes', () => {
+    expect(getStagedMemberDataIssues(saved, { organization: { name: 'Other Company' }, voting: saved.voting })).toEqual(['voting_status_missing']);
+  });
+
+  it('drops the voting issue once the staged voting status changes', () => {
+    expect(getStagedMemberDataIssues(saved, { organization: saved.organization, voting: { status: CommitteeMemberVotingStatus.VOTING_REP } })).toEqual([
+      'organization_not_member',
+    ]);
+  });
+});
+
+describe('getMemberSettingsIssues', () => {
+  const memberCompany = { id: '0014100000AcmeAAAA', name: 'Example Company', website: 'https://company.example' };
+  const observer = { status: CommitteeMemberVotingStatus.OBSERVER };
+
+  it.each([
+    ['no requirements', {}, {}, []],
+    ['business email without a company', {}, { business_email_required: true }, ['organization_missing']],
+    [
+      'business email with only a company name and website',
+      { organization: { name: 'Example Company', website: 'https://company.example' } },
+      { business_email_required: true },
+      ['organization_missing'],
+    ],
+    ['business email with a member company', { organization: memberCompany }, { business_email_required: true }, []],
+    ['voting without company or status', {}, { enable_voting: true }, ['organization_missing', 'voting_status_missing']],
+    [
+      'voting with a legacy None status',
+      { organization: memberCompany, voting: { status: CommitteeMemberVotingStatus.NONE } },
+      { enable_voting: true },
+      ['voting_status_missing'],
+    ],
+    ['voting with a complete member', { organization: memberCompany, voting: observer }, { enable_voting: true }, []],
+    ['business email ignores voting status', { organization: memberCompany }, { business_email_required: true }, []],
+  ] as const)('reports %s', (_description, member, flags, expected) => {
+    expect(getMemberSettingsIssues(member, flags)).toEqual(expected);
+  });
+});
+
+describe('getMemberIssuesAddedBySettings', () => {
+  const memberCompany = { id: '0014100000AcmeAAAA', name: 'Example Company' };
+  const votingRep = { status: CommitteeMemberVotingStatus.VOTING_REP };
+
+  it.each([
+    [
+      'a missing company when business email turns on',
+      { organization: undefined, voting: votingRep },
+      {},
+      { business_email_required: true },
+      ['organization_missing'],
+    ],
+    [
+      'a missing company and voting status when voting turns on',
+      { organization: undefined, voting: null },
+      {},
+      { enable_voting: true },
+      ['organization_missing', 'voting_status_missing'],
+    ],
+    [
+      'only the voting status when business email was already on',
+      { organization: undefined, voting: null },
+      { business_email_required: true },
+      { business_email_required: true, enable_voting: true },
+      ['voting_status_missing'],
+    ],
+    [
+      'nothing when voting was already on and business email turns on',
+      { organization: undefined, voting: null },
+      { enable_voting: true },
+      { enable_voting: true, business_email_required: true },
+      [],
+    ],
+    ['nothing for a complete member', { organization: memberCompany, voting: votingRep }, {}, { enable_voting: true }, []],
+  ] as const)('adds %s', (_description, member, current, next, expected) => {
+    expect(getMemberIssuesAddedBySettings(member, current, next)).toEqual(expected);
+  });
+});
+
+describe('settingsChangeAddsMemberRequirement', () => {
+  it.each([
+    ['turning voting on', {}, { enable_voting: true }, true],
+    ['turning business email on', { enable_voting: true }, { enable_voting: true, business_email_required: true }, true],
+    ['turning voting off', { enable_voting: true }, {}, false],
+    ['keeping voting on', { enable_voting: true }, { enable_voting: true }, false],
+    ['no change', {}, {}, false],
+  ] as const)('%s', (_description, current, next, expected) => {
+    expect(settingsChangeAddsMemberRequirement(current, next)).toBe(expected);
   });
 });
 

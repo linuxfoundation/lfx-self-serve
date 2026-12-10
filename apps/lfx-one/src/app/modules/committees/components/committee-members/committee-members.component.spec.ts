@@ -841,4 +841,105 @@ describe('CommitteeMembersComponent add-people actions', () => {
       expect(component.effectiveSort()).toBeNull();
     });
   });
+
+  describe('member data issues (ops#2098)', () => {
+    const FLAGGED = [
+      ...MEMBERS,
+      {
+        uid: 'member-2',
+        email: 'grace@example.com',
+        first_name: 'Grace',
+        last_name: 'Example',
+        data_issues: ['organization_missing', 'voting_status_missing'],
+      },
+      { uid: 'member-3', email: 'alan@example.com', first_name: 'Alan', last_name: 'Example', data_issues: ['organization_not_member'] },
+    ] as CommitteeMember[];
+
+    it('renders no tags or data-issue filter before committee-service reports data_issues', async () => {
+      await setup(WRITER_GROUP, { dataIssuesEnabled: true });
+
+      expect(fixture.nativeElement.querySelector('[data-testid^="member-data-issue"]')).toBeNull();
+      expect(query('members-data-issue-filter')).toBeNull();
+    });
+
+    it('shows a warning tag per issue and the data-issue filter to managers', async () => {
+      await setup(WRITER_GROUP, { members: FLAGGED, dataIssuesEnabled: true });
+
+      expect(query('member-data-issue-member-2-organization_missing')?.textContent).toContain('Member company missing');
+      expect(query('member-data-issue-member-2-voting_status_missing')?.textContent).toContain('Voting status not set');
+      expect(query('member-data-issue-member-3-organization_not_member')?.textContent).toContain("Company isn't a member company");
+      expect(query('member-data-issues-member-1')).toBeNull();
+      expect(query('members-data-issue-filter')).not.toBeNull();
+    });
+
+    it('renders no tags or data-issue filter while the flag is off, even with data_issues', async () => {
+      await setup(WRITER_GROUP, { members: FLAGGED });
+
+      expect(component.memberDataIssues().size).toBe(0);
+      expect(fixture.nativeElement.querySelector('[data-testid^="member-data-issue"]')).toBeNull();
+      expect(query('members-data-issue-filter')).toBeNull();
+    });
+
+    it('ignores the banner request while the flag is off, but still acknowledges it', async () => {
+      await setup(WRITER_GROUP, { members: FLAGGED });
+      const acknowledged = vi.fn();
+      component.needsAttentionFilterApplied.subscribe(acknowledged);
+
+      fixture.componentRef.setInput('applyNeedsAttentionFilter', true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(component.filterForm.value.dataIssue).toBeNull();
+      expect(acknowledged).toHaveBeenCalledTimes(1);
+    });
+
+    it('hides data issues from viewers who cannot manage the group', async () => {
+      await setup({ ...WRITER_GROUP, writer: false }, { members: FLAGGED, dataIssuesEnabled: true });
+
+      expect(fixture.nativeElement.querySelector('[data-testid^="member-data-issue"]')).toBeNull();
+      expect(query('members-data-issue-filter')).toBeNull();
+    });
+
+    it('filters to members that need attention, or to a single issue, and hides invites', async () => {
+      await setup(WRITER_GROUP, { members: FLAGGED, dataIssuesEnabled: true });
+
+      component.filterForm.patchValue({ dataIssue: 'needs_attention' });
+      expect(component.tableRows().map((row) => row.data.uid)).toEqual(['member-2', 'member-3']);
+
+      component.filterForm.patchValue({ dataIssue: 'organization_not_member' });
+      expect(component.tableRows().map((row) => row.data.uid)).toEqual(['member-3']);
+    });
+
+    it('drops an active data-issue filter when the flag turns off, restoring the roster', async () => {
+      await setup(WRITER_GROUP, { members: FLAGGED, dataIssuesEnabled: true });
+      const unfiltered = component.tableRows().map((row) => row.data.uid);
+      component.filterForm.patchValue({ dataIssue: 'needs_attention' });
+      expect(component.tableRows().map((row) => row.data.uid)).toEqual(['member-2', 'member-3']);
+
+      fixture.componentRef.setInput('dataIssuesEnabled', false);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(component.dataIssueFilter()).toBeNull();
+      expect(component.tableRows().map((row) => row.data.uid)).toEqual(unfiltered);
+      expect(query('members-data-issue-filter')).toBeNull();
+    });
+
+    it('applies the Needs attention filter when the committee banner asks, then acknowledges', async () => {
+      await setup(WRITER_GROUP, { members: FLAGGED, dataIssuesEnabled: true });
+      const acknowledged = vi.fn();
+      component.needsAttentionFilterApplied.subscribe(acknowledged);
+      component.filterForm.patchValue({ role: 'Chair' });
+      component.onTablePage({ first: 10 });
+
+      fixture.componentRef.setInput('applyNeedsAttentionFilter', true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(component.filterForm.value).toMatchObject({ role: null, dataIssue: 'needs_attention' });
+      expect(component.tableRows().map((row) => row.data.uid)).toEqual(['member-2', 'member-3']);
+      expect(component.tableFirst()).toBe(0);
+      expect(acknowledged).toHaveBeenCalledTimes(1);
+    });
+  });
 });

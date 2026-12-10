@@ -23,7 +23,7 @@ import {
   RejectCommitteeJoinApplicationRequest,
   UploadCommitteeDocumentRequest,
 } from '@lfx-one/shared/interfaces';
-import { canViewCommitteeRoster, isFileTypeAllowed, isSafeUploadFileName, isUuid } from '@lfx-one/shared/utils';
+import { canManageCommitteeMembers, canViewCommitteeRoster, isFileTypeAllowed, isSafeUploadFileName, isUuid } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 import { Readable } from 'node:stream';
 import { ReadableStream as NodeReadableStream } from 'node:stream/web';
@@ -391,6 +391,59 @@ export class CommitteeController {
       res.json(members);
     } catch (error) {
       // Send the error to the next middleware
+      next(error);
+    }
+  }
+
+  /**
+   * GET /committees/:id/members/data-issues/count
+   * Number of members committee-service flags with a data issue. Only writers can fix members, so
+   * everyone else gets 0. Before committee-service indexes `data_issue:` tags, the count is 0.
+   */
+  public async getCommitteeMemberDataIssueCount(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { id } = req.params;
+    const startTime = logger.startOperation(req, 'get_committee_member_data_issue_count', {
+      committee_id: id,
+    });
+
+    try {
+      if (!id) {
+        next(
+          ServiceValidationError.forField('id', 'Committee ID is required', {
+            operation: 'get_committee_member_data_issue_count',
+            service: 'committee_controller',
+            path: req.path,
+          })
+        );
+        return;
+      }
+
+      const committeeUid = await this.committeeService.resolveCommitteeUid(req, id, {
+        operation: 'get_committee_member_data_issue_count',
+        service: 'committee_controller',
+        path: req.path,
+      });
+
+      const committee = await this.committeeService.getCommitteeById(req, committeeUid);
+      if (!canManageCommitteeMembers(committee)) {
+        logger.success(req, 'get_committee_member_data_issue_count', startTime, {
+          committee_id: id,
+          count: 0,
+          writer: false,
+        });
+        res.json({ count: 0 });
+        return;
+      }
+
+      const count = await this.committeeService.getCommitteeMemberDataIssueCount(req, committeeUid);
+
+      logger.success(req, 'get_committee_member_data_issue_count', startTime, {
+        committee_id: id,
+        count,
+      });
+
+      res.json({ count });
+    } catch (error) {
       next(error);
     }
   }

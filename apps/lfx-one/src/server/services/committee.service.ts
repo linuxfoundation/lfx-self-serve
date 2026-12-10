@@ -4,6 +4,7 @@
 import {
   ACCESS_CHECK_BATCH_SIZE,
   CHAT_WEBHOOK_URL_MAX_LENGTH,
+  COMMITTEE_MEMBER_DATA_ISSUES,
   DOCUMENT_DELETE_TYPES,
   DOCUMENT_UPDATE_TYPES,
   DOCUMENT_UPSTREAM_PATH_SEGMENTS,
@@ -990,6 +991,33 @@ export class CommitteeService {
         ),
       { ...fetchOptions, ...(require_complete === 'true' && { failOnPartial: true }) }
     );
+  }
+
+  /**
+   * Counts the committee's members that committee-service flags with any data issue (ops#2098).
+   * `tags_all` scopes to the committee; `tags` ORs the `data_issue:<code>` tags. Throws when the
+   * query service reports `has_more`, so the caller hides the banner instead of showing a partial count as exact.
+   */
+  public async getCommitteeMemberDataIssueCount(req: Request, committeeId: string): Promise<number> {
+    const params = {
+      type: 'committee_member',
+      tags_all: [`committee_uid:${committeeId}`],
+      tags: COMMITTEE_MEMBER_DATA_ISSUES.map((issue) => `data_issue:${issue}`),
+    };
+
+    const { count, has_more } = await this.microserviceProxy.proxyRequest<QueryServiceCountResponse>(
+      req,
+      'LFX_V2_SERVICE',
+      '/query/resources/count',
+      'GET',
+      params
+    );
+
+    if (has_more) {
+      throw new Error('Committee member data-issue count is incomplete (has_more)');
+    }
+
+    return count;
   }
 
   /**

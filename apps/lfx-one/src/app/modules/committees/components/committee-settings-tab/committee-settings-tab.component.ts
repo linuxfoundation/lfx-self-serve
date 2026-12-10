@@ -10,6 +10,9 @@ import { TagComponent } from '@components/tag/tag.component';
 import {
   Committee,
   CommitteeAssociatedMailingListRow,
+  CommitteeMember,
+  CommitteeMemberDataIssue,
+  CommitteeMemberRequirementFlags,
   CommitteeUpdateData,
   CreateMailingListRequest,
   GroupsIOMailingList,
@@ -26,7 +29,13 @@ import {
   SLACK_INCOMING_WEBHOOK_URL_PATTERN,
   WG_WEEKLY_BRIEF_SLACK_FLAG,
 } from '@lfx-one/shared/constants';
-import { buildMailingListUpdatePayload, canGroupGrantSocialListening, getMailingListCommitteeSync } from '@lfx-one/shared/utils';
+import {
+  buildMailingListUpdatePayload,
+  canGroupGrantSocialListening,
+  getMailingListCommitteeSync,
+  getMemberIssuesAddedBySettings,
+  settingsChangeAddsMemberRequirement,
+} from '@lfx-one/shared/utils';
 import { groupLinkUrl } from '@lfx-one/shared/validators';
 import { CommitteeService } from '@services/committee.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
@@ -84,6 +93,10 @@ export class CommitteeSettingsTabComponent {
   // Inputs
   public committee = input.required<Committee>();
   public canEdit = input<boolean>(false);
+  /** Loaded roster, used to warn when turning on a setting leaves existing members non-compliant (ops#2098). */
+  public members = input<CommitteeMember[]>([]);
+  /** Whether `members` is this group's complete roster; when it isn't, turning on a requirement warns that compliance couldn't be checked. */
+  public membersReady = input<boolean>(false);
 
   // Outputs
   public readonly committeeUpdated = output<void>();
@@ -718,25 +731,76 @@ export class CommitteeSettingsTabComponent {
     });
   }
 
-  /** Saves the form; a changed type is confirmed first because it re-labels the group and every member record. */
+  /**
+   * Saves the form. A changed type is confirmed first because it re-labels the group and every member
+   * record. Turning on Business Email Required or Enable Voting warns (never blocks) when loaded members
+   * would no longer meet the group's rules (ops#2098). Both prompts share one dialog.
+   */
   public saveSettings(): void {
     const currentCategory = this.committee().category;
     const nextCategory = this.form.getRawValue().category;
-    if (!nextCategory || nextCategory === currentCategory) {
+    const typeChanged = !!nextCategory && nextCategory !== currentCategory;
+    const addedIssues = this.memberIssuesAddedBySettings();
+    const nonCompliantCount = addedIssues.length;
+    const complianceUnchecked = this.addsMemberRequirement() && !this.membersReady();
+    if (!typeChanged && nonCompliantCount === 0 && !complianceUnchecked) {
       this.persistSettings();
       return;
     }
 
+    const messages: string[] = [];
+    if (typeChanged) {
+      messages.push(
+        `Change the type of "${this.committee().name}"${currentCategory ? ` from ${currentCategory}` : ''} to ${nextCategory}? This updates how the group is labeled and governed, including on its members' records.`
+      );
+    }
+    if (nonCompliantCount > 0) {
+      const members = nonCompliantCount === 1 ? '1 current member is' : `${nonCompliantCount} current members are`;
+      const added = new Set(addedIssues.flat());
+      const missing = [added.has('organization_missing') ? 'a member company' : '', added.has('voting_status_missing') ? 'a voting status' : '']
+        .filter(Boolean)
+        .join(' or ');
+      messages.push(`${members} missing ${missing} these settings require. They stay in the group; update their details from the Members tab.`);
+    }
+    if (complianceUnchecked) {
+      messages.push(
+        "The member list hasn't loaded, so current members couldn't be checked for the member company or voting status these settings require. Members who don't meet them stay in the group; review their details from the Members tab."
+      );
+    }
+
     this.confirmationService.confirm({
-      message: `Change the type of "${this.committee().name}"${currentCategory ? ` from ${currentCategory}` : ''} to ${nextCategory}? This updates how the group is labeled and governed, including on its members' records.`,
-      header: 'Change Group Type',
+      message: messages.join(' '),
+      header: typeChanged ? 'Change Group Type' : 'Members Need Updating',
       icon: 'fa-light fa-triangle-exclamation',
       acceptButtonStyleClass: 'p-button-sm',
       rejectButtonStyleClass: 'p-button-secondary p-button-outlined p-button-sm',
-      acceptLabel: 'Change Type',
+      acceptLabel: typeChanged ? 'Change Type' : 'Save Anyway',
       rejectLabel: 'Cancel',
       accept: () => this.persistSettings(),
     });
+  }
+
+  /**
+   * For each loaded member the pending save would newly leave non-compliant, the issues it adds — only
+   * when it turns a requirement on. Gaps a member already has under the current settings don't count.
+   */
+  private memberIssuesAddedBySettings(): CommitteeMemberDataIssue[][] {
+    if (!this.addsMemberRequirement() || !this.membersReady()) return [];
+    const current = this.committee();
+    const next = this.pendingMemberRequirements();
+    return this.members()
+      .map((member) => getMemberIssuesAddedBySettings(member, current, next))
+      .filter((issues) => issues.length > 0);
+  }
+
+  /** Whether the pending save turns Business Email Required or Enable Voting on. */
+  private addsMemberRequirement(): boolean {
+    return settingsChangeAddsMemberRequirement(this.committee(), this.pendingMemberRequirements());
+  }
+
+  private pendingMemberRequirements(): CommitteeMemberRequirementFlags {
+    const { enable_voting, business_email_required } = this.form.getRawValue();
+    return { enable_voting: !!enable_voting, business_email_required: !!business_email_required };
   }
 
   private persistSettings(): void {
