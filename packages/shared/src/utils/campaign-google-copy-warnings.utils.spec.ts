@@ -69,6 +69,13 @@ describe('googleCopyWarnings', () => {
     });
   });
 
+  it.each([
+    ['KubeCon Europe 2027', 'KubeCon Europe 2027', 'Register for KubeCon 2027'],
+    ['Open Source Summit India 2027', 'Open Source Summit India 2027', 'Register for Open Source Summit'],
+  ])('does not read the event-name headline beside the register headline as a swap (%s)', (eventName, name, register) => {
+    expect(rules(strongWith({ eventName, headlines: [name, register], descriptions: [] }))).not.toContain('near-duplicate');
+  });
+
   it('does not count stopwords or years as shared words', () => {
     expect(rules(strongWith({ headlines: ['The Keynotes of 2027 Are Here', 'The Workshops of 2027 Are Open'] }))).not.toContain('near-duplicate');
   });

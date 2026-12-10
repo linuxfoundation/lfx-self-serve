@@ -87,16 +87,25 @@ function sharedCount(a: Set<string>, b: Set<string>): number {
 
 /**
  * Whether two headlines say nearly the same thing (the reviewer's `is_near_duplicate`): two or more shared meaningful
- * words besides the event name's, or the same template with one word swapped ("Register for AGNTCon 2027" beside
- * "Register for MCPCon 2027"). The swap is judged on every word, the event name's included, because swapping one
- * event's name for another is exactly the template the reviewer means. The same line twice is a duplicate too.
+ * words besides the event name's, or the same template with one word swapped ({@link sameTemplate}). The swap is
+ * judged on every word, the event name's included, because swapping one event's name for another is exactly the template
+ * the reviewer means. The same line twice is a duplicate too.
  */
 function nearDuplicate(a: string, b: string, eventWords: Set<string>): boolean {
   if (a.toLowerCase() === b.toLowerCase()) return true;
-  const wordsA = contentWords(a);
-  const wordsB = contentWords(b);
-  const swapped = sharedCount(wordsA, wordsB) > 0 && wordsA.size === wordsB.size && withoutAll(wordsA, wordsB).size === 1;
-  return swapped || sharedCount(withoutAll(wordsA, eventWords), withoutAll(wordsB, eventWords)) >= 2;
+  return sameTemplate(a, b) || sharedCount(withoutAll(contentWords(a), eventWords), withoutAll(contentWords(b), eventWords)) >= 2;
+}
+
+/**
+ * Whether one headline is the other with one word swapped: the same words in the same places, stopwords and years
+ * included, but one. Judged in order, so the event-name headline beside the register headline ("KubeCon Europe 2027",
+ * "Register for KubeCon 2027") is not a swap, while "Register for AGNTCon 2027" beside "Register for MCPCon 2027" is.
+ */
+function sameTemplate(a: string, b: string): boolean {
+  const tokensA = a.toLowerCase().match(WORD) ?? [];
+  const tokensB = b.toLowerCase().match(WORD) ?? [];
+  if (tokensA.length !== tokensB.length || tokensA.length < 2) return false;
+  return tokensA.filter((token, index) => token !== tokensB[index]).length === 1;
 }
 
 /** The first pattern's match in a line, or `null`. */
