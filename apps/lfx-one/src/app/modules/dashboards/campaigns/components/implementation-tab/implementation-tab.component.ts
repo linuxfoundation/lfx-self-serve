@@ -753,6 +753,7 @@ import {
   googleGeoListWith,
   googleCreateCapabilityBlock,
   redditCreateCapabilityBlock,
+  microsoftCreateCapabilityBlock,
   redditBriefBudgetSeed,
   redditBudgetPerDayLine,
   redditNextFlightDayChangeMs,
@@ -4890,6 +4891,21 @@ export class ImplementationTabComponent implements OnInit {
   /** The always-mounted live region's text for `redditCreateCapabilityBlock`; `''` when nothing blocks. */
   protected readonly redditCreateCapabilityMessage = computed(() => this.redditCreateCapabilityBlock()?.message ?? '');
 
+  /** Why a Microsoft create waits for the create-capability read (#7003), or `null`; rule in `microsoftCreateCapabilityBlock`. */
+  protected readonly microsoftCreateCapabilityBlock = computed<CampaignBiddingCapabilityBlock | null>(() => {
+    const persistence = this.briefPersistence();
+    return microsoftCreateCapabilityBlock({
+      microsoftSelected: this.showMicrosoftSection(),
+      microsoftScheduleEnabled: this.microsoftScheduleEnabled(),
+      read: this.createCapabilityRead(),
+      briefSaved: !!persistence.briefId,
+      persistenceOff: persistence.status === 'off' && persistence.briefId === null,
+    });
+  });
+
+  /** The always-mounted live region's text for `microsoftCreateCapabilityBlock`; `''` when nothing blocks. */
+  protected readonly microsoftCreateCapabilityMessage = computed(() => this.microsoftCreateCapabilityBlock()?.message ?? '');
+
   /**
    * Why Create is blocked for an uploaded Reddit image this tab still holds but cannot send, or
    * `null`. `redditImageField` withholds the asset unless the upload capability is an explicit yes,
@@ -5429,6 +5445,8 @@ export class ImplementationTabComponent implements OnInit {
     //
     // The floor of 1 is this app's, and it is deliberately stricter than the client's `> 0` —
     // Meta, LinkedIn and Reddit all gate the same way and every budget input declares `min="1"`.
+    // The capability notice first (#7003): until the read answers, the request leaves out the flight dates.
+    if (microsoftSelected && this.microsoftCreateCapabilityBlock() !== null) return 'Microsoft Ads: resolve the flight dates notice.';
     if (microsoftSelected && (!Number.isFinite(this.microsoftBudgetUsd()) || this.microsoftBudgetUsd() < 1 || this.microsoftBudgetUsd() > MICROSOFT_MAX_BUDGET))
       return `Microsoft Ads: set a daily budget from $1 to $${MICROSOFT_MAX_BUDGET}.`;
     if (microsoftSelected && this.microsoftEffectiveKeywords().length === 0) return 'Microsoft Ads: add at least one keyword.';

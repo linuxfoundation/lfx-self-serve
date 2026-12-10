@@ -201,6 +201,8 @@ describe('ImplementationTabComponent bidding control', () => {
       f.componentRef.setInput('createCapabilityRead', read);
       // Reddit's own create capability answered, so its gate (#6877) is not what these bidding cases hold on.
       f.componentRef.setInput('redditCreativeEnabled', true);
+      // Microsoft's likewise (#7003).
+      f.componentRef.setInput('microsoftScheduleEnabled', false);
       f.componentRef.setInput('briefData', brief());
       f.detectChanges();
       await f.whenStable();

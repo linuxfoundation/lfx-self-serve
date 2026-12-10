@@ -760,6 +760,20 @@ export interface RedditCreateCapabilityFacts {
   persistenceOff: boolean;
 }
 
+/** What `microsoftCreateCapabilityBlock` reads (#7003), on the terms of `RedditCreateCapabilityFacts`. */
+export interface MicrosoftCreateCapabilityFacts {
+  /** The Microsoft section is shown: Microsoft Ads is among the selected platforms. */
+  microsoftSelected: boolean;
+  /** The Microsoft schedule capability (`microsoftScheduleEnabled`): `null` until a read has answered. */
+  microsoftScheduleEnabled: boolean | null;
+  /** Where the create-capability read stands. */
+  read: CampaignCapabilityReadState;
+  /** The brief has been saved, so a read has a brief id to run against. */
+  briefSaved: boolean;
+  /** Briefs are not persisted on this deployment, so no read can run (see `GoogleCreateCapabilityFacts.persistenceOff`). */
+  persistenceOff: boolean;
+}
+
 /** A platform whose budget the brief's total seeds (#6993). */
 export type CampaignBriefBudgetPlatform = 'google-ads' | 'linkedin-ads' | 'meta-ads' | 'reddit-ads';
 

@@ -146,6 +146,37 @@ describe('ImplementationTabComponent microsoft flight dates', () => {
       expect(request['microsoftConfig']['endDate']).toBe(request['metaConfig']['endDate']);
     });
 
+    // The rule is table-tested in campaign-microsoft-create-gate.utils.spec.ts; this pins the wiring: read state in,
+    // notice, Retry and reason out, then the dates on the request once it answers yes (#7003).
+    it('holds Create with a notice until the capability read answers, then sends the dates', async () => {
+      fixture = await mount(null);
+      const reason = (): string | null => component()['createBlockedReason']();
+      const settle = (inputs: Record<string, unknown>): void => {
+        for (const [name, value] of Object.entries(inputs)) fixture.componentRef.setInput(name, value);
+        fixture.detectChanges();
+      };
+      settle({
+        briefPersistence: { status: 'saved', briefId: '6f9619ff-8b86-d011-b42d-00c04fc964ff', message: null, approved: true },
+        createCapabilityRead: 'pending',
+      });
+      expect(query('implementation-microsoft-create-capability-pending')).not.toBeNull();
+      expect(query('implementation-microsoft-no-flight')).toBeNull();
+      expect(reason()).toBe('Microsoft Ads: resolve the flight dates notice.');
+
+      settle({ createCapabilityRead: 'failed' });
+      const retried = vi.fn();
+      component()['retryCreateCapabilities'].subscribe(retried);
+      query('implementation-microsoft-create-capability-retry')?.querySelector('button')?.click();
+      expect(retried).toHaveBeenCalledTimes(1);
+
+      settle({ microsoftScheduleEnabled: true, createCapabilityRead: 'ready' });
+      expect(query('implementation-microsoft-create-capability-failed')).toBeNull();
+      expect(query('implementation-microsoft-flight')).not.toBeNull();
+      const request = await submitted();
+      expect(request['microsoftConfig']['startDate']).toBe('2026-09-01');
+      expect(request['microsoftConfig']['endDate']).toBe('2026-09-30');
+    });
+
     it('stops sending them, and restores the warning, when the capability is withdrawn', async () => {
       fixture = await mount(true);
       fixture.componentRef.setInput('microsoftScheduleEnabled', null);
@@ -209,6 +240,8 @@ describe('ImplementationTabComponent microsoft image extension', () => {
     f.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (captured = d));
     if (draft) f.componentRef.setInput('draft', draft);
     f.componentRef.setInput('microsoftAssetUploadEnabled', upload);
+    // Answered, so the flight-dates notice (#7003) does not hold Create ahead of the image rules under test.
+    f.componentRef.setInput('microsoftScheduleEnabled', false);
     f.componentRef.setInput('briefPersistence', { status: 'saved', briefId: BRIEF_ID, message: null, approved: true });
     f.componentRef.setInput('briefData', brief());
     at(f).selectedPlatforms.set(['microsoft-ads']);

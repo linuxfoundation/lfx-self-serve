@@ -44,6 +44,8 @@ Use the two menus at the top of the page:
 
 On **Implement**, if a saved draft holds a Meta Instagram account ID or EU DSA disclosures, **Create Campaign** waits while the page checks that it can send them, so they are not dropped. Where they cannot be sent, select **Clear** in the notice to create the campaign without them.
 
+With **Microsoft Advertising** selected, **Create Campaign** waits while the page checks whether the campaign's start and end dates can be sent to Microsoft, so a campaign is not created without them before the check has answered. A note in the Microsoft section says so, or asks you to save the brief first if it is not saved yet. If the check fails, select **Retry** in the note. Once the check answers, the note says whether the flight dates are applied to the Microsoft ad group.
+
 If the page shows **You don't have access to campaigns for this foundation.**, your access to campaigns does not cover the foundation selected in the context picker.
 
 ## Related
