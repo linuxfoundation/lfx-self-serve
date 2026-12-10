@@ -1953,10 +1953,15 @@ export class MeetingComposerFormService {
         // organizer has since edited (host/attendance) via `patchGuest`, which leaves `state: 'new'`
         // either way. Only an edited row's local values win here — an untouched default is better
         // replaced by the freshly loaded source fields (name, org, job title, ...) than kept as-is
-        // (#6991 review). The row stays `new` (not `modified`): the new meeting doesn't exist yet, so
-        // there is still nothing for `setGuests`' `toUpdate` to update against.
+        // (#6991 review). Edited is judged against the group/committee default shape (`host: false`,
+        // non-optional attendance) from `newGuestDefaults`/`toGroupGuest`/`reconcileCommitteeMembers`,
+        // never against the freshly loaded source values — comparing to the source instead flagged an
+        // untouched default as "edited" whenever the source guest happened to be a host or optional,
+        // discarding the source's settings on every such retry (#6991 review, round 2). The row stays
+        // `new` (not `modified`): the new meeting doesn't exist yet, so there is still nothing for
+        // `setGuests`' `toUpdate` to update against.
         if (this.mode() === 'duplicate' && local?.state === 'new') {
-          const edited = !!local.host !== !!registrant.host || (local.attendance === 'optional') !== (registrant.attendance === 'optional');
+          const edited = !!local.host || local.attendance === 'optional';
           if (edited) {
             return { ...local, originalData };
           }
