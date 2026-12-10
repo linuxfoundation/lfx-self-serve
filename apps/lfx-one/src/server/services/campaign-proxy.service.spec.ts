@@ -48,6 +48,7 @@ vi.mock('../helpers/url-validation', () => ({
 
 import {
   CAMPAIGN_DELIVERY_TYPES,
+  GENERATED_GOOGLE_COPY_WIDTHS,
   GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES,
   GOOGLE_ADS_MAX_FINAL_URL_BYTES,
   GOOGLE_BRIEF_CALLOUT_COUNT,
@@ -67,7 +68,7 @@ import {
   filterGeneratedKeywords,
   truncateAdCopy,
 } from './campaign-proxy.service';
-import { googleSearchEventCopyJobsPrompt } from '@lfx-one/shared/utils/campaign-google-copy-jobs.utils';
+import { googleDescriptionLengthPrompt, googleSearchEventCopyJobsPrompt } from '@lfx-one/shared/utils/campaign-google-copy-jobs.utils';
 
 const req = {} as unknown as Request;
 
@@ -1227,6 +1228,7 @@ describe('CampaignProxyService Google extensions', () => {
       .find((body) => body.includes('PLATFORM SPECIFICATIONS'));
     expect(copyCall).toContain('Keys: \\"google_search\\".');
     expect(copyCall).not.toContain('GOOGLE DEMAND GEN');
+    expect(copyCall).toContain(googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.searchDescription, GENERATED_GOOGLE_COPY_WIDTHS.shortDescription));
     expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'] } });
   });
 
@@ -1250,6 +1252,7 @@ describe('CampaignProxyService Google extensions', () => {
       .find((body) => body.includes('PLATFORM SPECIFICATIONS'));
     expect(copyCall).toContain('Keys: \\"google_display\\".');
     expect(copyCall).not.toContain('GOOGLE SEARCH (RSA)');
+    expect(copyCall).toContain(googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription));
     expect(copyCall).toContain('recommended_geos (in \\"google_display\\")');
     const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, Record<string, unknown>>;
     expect(Object.keys(copy)).toEqual(['google_display']);
