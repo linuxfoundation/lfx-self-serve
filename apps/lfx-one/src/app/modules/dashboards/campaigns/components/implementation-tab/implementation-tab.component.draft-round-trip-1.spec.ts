@@ -105,6 +105,7 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     redditInterests: () => string[];
     redditKeywords: () => string[];
     redditGeoTargets: () => string[];
+    microsoftGeoTargets: () => string[];
     redditVariants: () => unknown[];
     redditConversionPixelId: () => string;
     redditImageUrl: () => string;
@@ -1125,38 +1126,42 @@ describe('ImplementationTabComponent per-platform draft round-trip', () => {
     expect(config).toEqual(submitOne(fresh.fixture, 'microsoft-ads', 'microsoftConfig'));
   });
 
-  /** #7004: Microsoft borrows Google's suggested countries, held to the venue region, and a draft's list always wins. */
-  it('seeds microsoft locations from a google brief and never overwrites an edited or older draft', async () => {
-    const euBrief = {
+  /** #7004: a brief that plans Google, at a Netherlands venue; Google suggests a country outside Europe and India. */
+  const euBrief = (): CampaignBriefOutput =>
+    ({
       ...brief(),
       eventDetails: { name: 'KubeCon EU 2027', slug: EVENT_SLUG, countryCode: 'NL', registrationUrl: 'https://example.com/kubecon' },
       selectedPlatforms: ['google-ads', 'microsoft-ads'],
       structuredCopy: { google_search: { headlines: ['Attend KubeCon'], descriptions: ['Join us'], recommended_geos: ['DE', 'US', 'IN', 'FR', 'GB'] } },
-    } as unknown as CampaignBriefOutput;
-    const mountEu = async (draft: CampaignImplementationDraft | null) => {
-      const f = TestBed.createComponent(tabComponentUnderTest());
-      let captured: CampaignImplementationDraft | null = null;
-      f.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (captured = d));
-      if (draft) f.componentRef.setInput('draft', draft);
-      f.componentRef.setInput('briefData', euBrief);
-      f.detectChanges();
-      await f.whenStable();
-      return { f, latest: () => captured, geos: () => (f.componentInstance as unknown as Record<string, () => string[]>)['microsoftGeoTargets']() };
-    };
+    }) as unknown as CampaignBriefOutput;
 
+  async function mountEu(draft: CampaignImplementationDraft | null) {
+    const f = TestBed.createComponent(tabComponentUnderTest());
+    let captured: CampaignImplementationDraft | null = null;
+    f.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (captured = d));
+    if (draft) f.componentRef.setInput('draft', draft);
+    f.componentRef.setInput('briefData', euBrief());
+    f.detectChanges();
+    await f.whenStable();
+    return { f, latest: () => captured as CampaignImplementationDraft | null };
+  }
+
+  it('seeds microsoft locations from a google brief, and a draft list, even an empty one, wins over the seed', STATE_ONLY, async () => {
     const first = await mountEu(null);
-    expect(first.geos()).toEqual(['NL', 'DE', 'FR', 'GB']);
+    expect(at(first.f).microsoftGeoTargets()).toEqual(['NL', 'DE', 'FR', 'GB']);
 
-    const remove = first.f.nativeElement.querySelector('[data-testid="implementation-microsoft-geo-remove-NL"]') as HTMLButtonElement | null;
+    const draft = first.latest() as CampaignImplementationDraft;
+    expect(at((await mountEu({ ...draft, microsoftGeoTargets: ['DE', 'FR'] })).f).microsoftGeoTargets()).toEqual(['DE', 'FR']);
+    expect(at((await mountEu({ ...draft, microsoftGeoTargets: [] })).f).microsoftGeoTargets()).toEqual([]);
+  });
+
+  it('puts a removed seeded location into the draft', async () => {
+    const mounted = await mountEu(null);
+    const remove = mounted.f.nativeElement.querySelector('[data-testid="implementation-microsoft-geo-remove-NL"]') as HTMLButtonElement | null;
     expect(remove).not.toBeNull();
     remove?.click();
-    first.f.detectChanges();
-    const edited = first.latest() as CampaignImplementationDraft;
-    expect(edited.microsoftGeoTargets).toEqual(['DE', 'FR', 'GB']);
-    expect((await mountEu(edited)).geos()).toEqual(['DE', 'FR', 'GB']);
-
-    // A draft saved before the seed existed carries an empty list: that is the operator's answer, so the event-country fallback stays.
-    expect((await mountEu({ ...edited, microsoftGeoTargets: [] })).geos()).toEqual([]);
+    mounted.f.detectChanges();
+    expect(mounted.latest()?.microsoftGeoTargets).toEqual(['DE', 'FR', 'GB']);
   });
 
   it('renders the pixel through the shared lfx-input-text wrapper, tied to its hint', async () => {

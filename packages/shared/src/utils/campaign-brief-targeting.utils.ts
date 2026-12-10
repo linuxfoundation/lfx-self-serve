@@ -177,7 +177,8 @@ const MICROSOFT_GEO_SEED_SOURCES: readonly CampaignPlatform[] = ['google-ads', '
  * that is not a country is dropped. The list is held to the venue region ({@link briefVenueRegionCodes}: host first,
  * India and China only when the event is there), stripped of codes Microsoft cannot target
  * ({@link MICROSOFT_UNTARGETABLE_COUNTRY_CODES}) and capped at {@link MICROSOFT_MAX_GEO_TARGETS}. Empty when no selected
- * platform suggests a country, so a Microsoft-only brief keeps the event-country fallback.
+ * platform suggests a country that survives those rules, so a Microsoft-only brief keeps the event-country fallback. A
+ * platform whose countries all fall out gives way to the next one.
  */
 export function microsoftBriefGeoSeed(
   suggested: Readonly<Partial<Record<CampaignPlatform, unknown>>>,
@@ -189,9 +190,10 @@ export function microsoftBriefGeoSeed(
     const list = suggested[platform];
     const codes = (Array.isArray(list) ? list : []).map((entry) => (typeof entry === 'string' ? countryCodeForName(entry) : '')).filter((code) => code !== '');
     if (codes.length === 0) continue;
-    return briefVenueRegionCodes(codes, hostCountry)
+    const seed = briefVenueRegionCodes(codes, hostCountry)
       .filter((code) => !MICROSOFT_UNTARGETABLE_COUNTRY_CODES.has(code))
       .slice(0, MICROSOFT_MAX_GEO_TARGETS);
+    if (seed.length > 0) return seed;
   }
   return [];
 }

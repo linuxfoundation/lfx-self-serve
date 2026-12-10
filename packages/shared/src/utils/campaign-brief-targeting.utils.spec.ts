@@ -3,9 +3,14 @@
 
 import { describe, expect, it } from 'vitest';
 
+import {
+  GOOGLE_ADS_GEO_TARGET_MAP,
+  GOOGLE_BRIEF_TARGETING_LIMITS,
+  GOOGLE_GEO_REGION,
+  MICROSOFT_MAX_GEO_TARGETS,
+  MICROSOFT_UNTARGETABLE_COUNTRY_CODES,
+} from '../constants/campaign.constants';
 import { COUNTRIES } from '../constants/countries.constants';
-
-import { GOOGLE_ADS_GEO_TARGET_MAP, GOOGLE_BRIEF_TARGETING_LIMITS, GOOGLE_GEO_REGION, MICROSOFT_MAX_GEO_TARGETS } from '../constants/campaign.constants';
 import type { GoogleBriefAudience, GoogleBriefTargeting } from '../interfaces/campaign.interface';
 import {
   briefVenueRegionCodes,
@@ -252,8 +257,16 @@ describe('microsoftBriefGeoSeed (#7004)', () => {
   it.each([
     ['a non-array suggestion', { 'google-ads': 'NL', 'meta-ads': ['DE'] }, ['DE']],
     ['a suggestion with no countries', { 'google-ads': ['Europe', 7, ''], 'meta-ads': ['DE'] }, ['DE']],
+    ['a suggestion the rules empty', { 'google-ads': ['IN', 'CN', 'JE'], 'meta-ads': ['DE'] }, ['DE']],
   ])('skips %s to the next selected platform', (_label, suggested, expected) => {
     expect(microsoftBriefGeoSeed(suggested, ['google-ads', 'meta-ads'], null)).toEqual(expected);
+  });
+
+  it('pins the untargetable list to COUNTRIES, so a new country re-checks it against campaign-service', () => {
+    const codes = new Set<string>(COUNTRIES.map((country) => country.value));
+    expect([...MICROSOFT_UNTARGETABLE_COUNTRY_CODES].filter((code) => !codes.has(code))).toEqual([]);
+    // 249 when the list was taken from cs geo_countries.go (a54258ccf); a change means re-diffing the two.
+    expect(codes.size).toBe(249);
   });
 
   it('drops codes Microsoft cannot target, even the host, and caps at the Microsoft limit', () => {
