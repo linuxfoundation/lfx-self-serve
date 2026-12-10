@@ -104,6 +104,7 @@ export * from './org-cla-designee.utils';
 export * from './org-cla-manager.utils';
 export * from './org-cla-approval.utils';
 export * from './org-cla-permissions';
+export * from './project-cla-permissions';
 export * from './org-cla-signatory.utils';
 export * from './org-cla-view.utils';
 export * from './committee-engagement-classifier.utils';

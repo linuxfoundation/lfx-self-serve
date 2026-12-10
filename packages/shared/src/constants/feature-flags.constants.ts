@@ -230,6 +230,15 @@ export const INSIGHTS_PUBLIC_API_TOKEN_ACCESS_FLAG = 'insights-public-api-token-
 export const EVENT_SHARE_KIT_FLAG = 'event-share-kit';
 
 /**
+ * Dark-launch gate for EasyCLA in the Project Lens (M4, #6700). Default false. Gates the sidebar entry, the
+ * `/project/easycla` route, and every `/api/projects/:projectUid/easycla` route on the server, which evaluates it
+ * by LFID username.
+ */
+export const PROJECT_LENS_CLA_M4_ENABLED_FLAG = 'project-lens-cla-m4-enabled';
+/** What {@link PROJECT_LENS_CLA_M4_ENABLED_FLAG} reads as when LaunchDarkly has not answered. */
+export const PROJECT_LENS_CLA_M4_ENABLED_DEFAULT = false;
+
+/**
  * How long the server's LaunchDarkly SDK may take to connect on first use, in seconds. The request
  * that triggers initialization waits at most this long, then falls back to the flag's default
  * (fail closed) and the SDK keeps connecting in the background.

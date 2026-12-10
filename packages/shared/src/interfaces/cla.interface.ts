@@ -1521,3 +1521,40 @@ export interface ProjectClaGroupList {
   projectUid: string;
   claGroups: ProjectClaGroup[];
 }
+
+/** Names of PCC's EasyCLA permission checks for a project (`PROJECT_CLA_PERMISSION_CHECKS`). */
+export type ProjectClaPermissionKey =
+  | 'claGroupView'
+  | 'claGroupCreate'
+  | 'claGroupsInFoundationView'
+  | 'foundationEventsView'
+  | 'foundationEventsCsvView'
+  | 'claGroupDelete'
+  | 'enrollProjectsUpdate'
+  | 'projectSignaturesView'
+  | 'signedSignatureDocumentView'
+  | 'githubOrganizationsCreate'
+  | 'githubOrganizationsView'
+  | 'githubOrganizationRemove'
+  | 'githubRepositoriesCreate'
+  | 'githubRepositoryRemove'
+  | 'gerritsCreate'
+  | 'gerritsView'
+  | 'gerritRemove'
+  | 'gitlabOrganizationsCreate'
+  | 'gitlabOrganizationsView'
+  | 'gitlabOrganizationDelete'
+  | 'gitlabOrganizationsConfigure'
+  | 'gitlabRepositoriesCreate'
+  | 'gitlabRepositoriesView'
+  | 'gitlabRepositoriesUpdate';
+
+export type ProjectClaPermissions = Record<ProjectClaPermissionKey, boolean>;
+
+/** `GET /api/projects/:projectUid/easycla/access`: what the caller may do in EasyCLA for the project. */
+export interface ProjectClaAccess {
+  projectUid: string;
+  permissions: ProjectClaPermissions;
+  /** Holds the ACS `lf-staff` role, which the LF-staff-only lens rules read. */
+  isLfStaff: boolean;
+}
