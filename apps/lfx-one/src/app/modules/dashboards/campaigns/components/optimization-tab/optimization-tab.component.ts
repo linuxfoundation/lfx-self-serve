@@ -67,6 +67,7 @@ import type {
   RedditKeywordNegativeTarget,
   RedditMonitorResponse,
   ReportBackedMonitorPlatform,
+  ReportBackedMonitorResponse,
 } from '@lfx-one/shared/interfaces';
 import {
   BID_WRITABLE_CAMPAIGN_PLATFORMS,
@@ -910,6 +911,16 @@ export class OptimizationTabComponent implements OnInit {
     microsoft: this.withManagedUnder(this.reportBackedPanels().microsoft.data),
     twitter: this.withManagedUnder(this.reportBackedPanels().twitter.data),
   }));
+  /**
+   * Whether a Microsoft/X read could not check every campaign: no report has finished yet, or some rows were unread.
+   * Such a panel never shows the all-clear, since its unread campaigns raised no action items.
+   */
+  protected readonly reportBackedUnchecked = computed<Readonly<Record<ReportBackedMonitorPlatform, boolean>>>(() => {
+    const unchecked = (data: ReportBackedMonitorResponse | null): boolean =>
+      !!data && (!data.metricsAsOf || data.campaigns.some((c) => c.fetchFailed === true));
+    const panels = this.reportBackedPanels();
+    return { microsoft: unchecked(panels.microsoft.data), twitter: unchecked(panels.twitter.data) };
+  });
   /** The two report-backed panels, in render order, with their names. */
   protected readonly reportBackedPanelList: readonly OptimizeReportBackedPanelDef[] = [
     { key: 'microsoft', label: 'Microsoft Ads', icon: 'fa-brands fa-microsoft', color: PLATFORM_BRAND_COLORS['microsoft-ads'] },

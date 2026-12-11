@@ -5526,12 +5526,42 @@ describe('OptimizationTabComponent — shared Google Ads account restriction', (
     expect(service['getLinkedInMonitorData']).toHaveBeenCalledWith('tlf', '512345678', 30, 'connection', true);
     expect(service['getMicrosoftMonitorData']).toHaveBeenCalledWith('tlf', '187654321', 30, true);
     expect(el('microsoft-account-select-opt')).not.toBeNull();
+    // No report has finished (no `metricsAsOf`): not checked yet, never the all-clear.
+    expect(el('microsoft-opt-unchecked')).not.toBeNull();
+    expect(el('microsoft-opt-empty')).toBeNull();
     const items = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="linkedin-action-item"]')).map((n) =>
       (n as HTMLElement).textContent?.replace(/\s+/g, ' ').trim()
     );
     expect(items[0]).toContain('Managed under cncf. Act on it from that project.');
     expect(items[0]).not.toContain('Raise the bid');
     expect(items[1]).toContain('→ Raise the bid');
+  });
+
+  // #7076: the Google pick is read; X's discovery list joins its picker; a shared-account refusal hides the X panel.
+  it('reads a picked Google account, lists X discovery accounts, and hides X on a shared-account refusal', () => {
+    service['getGoogleAdsAccounts'].mockReturnValue(of([{ key: '1000000001', label: 'LF Search' }]));
+    service['getMonitorConnections'].mockReturnValue(
+      of({ viaCampaignService: true, platforms: { twitter: { state: 'connected', accountId: '18ce54d4x5t', label: 'LF X' } } })
+    );
+    service['getTwitterAdsAccounts'].mockReturnValue(of({ accounts: [{ key: 'abc123', label: 'Other X' }], connection: { state: 'connected' } }));
+    const twitterRead = new Subject<unknown>();
+    service['getTwitterMonitorData'] = vi.fn().mockReturnValue(twitterRead);
+    fixture.detectChanges();
+
+    const google = el('google-account-select-opt') as HTMLSelectElement;
+    google.value = '1000000001';
+    google.dispatchEvent(new Event('change'));
+    expect(service['getMonitorData']).toHaveBeenLastCalledWith('tlf', 30, true, '1000000001');
+
+    fixture.detectChanges();
+    const x = el('twitter-account-select-opt') as HTMLSelectElement;
+    expect(Array.from(x.options).map((o) => o.value)).toEqual(['18ce54d4x5t', 'abc123']);
+    expect(service['getTwitterMonitorData']).toHaveBeenCalledWith('tlf', '18ce54d4x5t', 30, true);
+
+    twitterRead.error(new HttpErrorResponse({ status: 403, error: { code: MONITOR_SHARED_ACCOUNT_RESTRICTED_CODE } }));
+    fixture.detectChanges();
+    expect(el('twitter-optimization')).toBeNull();
+    expect(el('twitter-opt-error')).toBeNull();
   });
 
   it('replaces refused legacy keywords with a notice, clears cached rows, and recovers on retry', () => {

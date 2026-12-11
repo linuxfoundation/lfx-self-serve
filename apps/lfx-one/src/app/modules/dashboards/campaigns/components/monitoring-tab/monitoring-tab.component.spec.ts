@@ -894,6 +894,25 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       expect(el('platform-twitter')?.textContent?.trim()).toBe('X Ads');
     });
 
+    // #7076: X's discovery list joins its picker, a pick is read; a Google pick the list stops offering falls back.
+    it('reads a picked X account, and drops a Google pick the list no longer offers', async () => {
+      await setup(allConnected);
+      service['getTwitterAdsAccounts'].mockReturnValue(of({ accounts: [{ key: 'abc123', label: 'LF X' }], connection: allConnected.platforms.twitter }));
+      fixture.componentInstance['loadPickerAccountLists'](allConnected.platforms);
+      select('twitter');
+      expect(options('twitter-account-select')).toEqual(['18ce54d4x5t|18ce54d4x5t', 'abc123|LF X']);
+      const picker = el('twitter-account-select') as HTMLSelectElement;
+      picker.value = 'abc123';
+      picker.dispatchEvent(new Event('change'));
+      expect(service['getTwitterMonitorData']).toHaveBeenLastCalledWith('cncf', 'abc123', 30, true);
+
+      fixture.componentInstance['selectedGoogleAccountKey'].set('1000000001');
+      service['getGoogleAdsAccounts'].mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500, error: { error: 'boom' } })));
+      fixture.componentInstance['loadGoogleAccounts']();
+      expect(fixture.componentInstance['selectedGoogleAccountKey']()).toBe('');
+      expect(service['getMonitorData']).toHaveBeenLastCalledWith('cncf', 30, true, null);
+    });
+
     it("reads the X connection's account from the X button", async () => {
       await setup(allConnected);
       select('twitter');
