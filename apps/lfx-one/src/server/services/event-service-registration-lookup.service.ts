@@ -1,0 +1,200 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { createHash } from 'node:crypto';
+
+import {
+  WALLET_PASS_EVENT_SERVICE_OPERATION,
+  WALLET_PASS_REGISTRATION_CACHE_MAX_ENTRIES,
+  WALLET_PASS_REGISTRATION_CACHE_TTL_MS,
+  WALLET_PASS_SETTINGS_CACHE_TTL_MS,
+} from '@lfx-one/shared/constants';
+import {
+  EventServiceRegistrationResponse,
+  EventServiceSettingsResponse,
+  RegistrationLookup,
+  RegistrationLookupContext,
+  WalletPassRegistration,
+} from '@lfx-one/shared/interfaces';
+import { Request } from 'express';
+
+import { MicroserviceError } from '../errors';
+import { resolveEventTimeZone } from '../utils/wallet-pass-time.util';
+import { EventUidResolver } from './event-uid-resolver.service';
+import { logger } from './logger.service';
+import { MicroserviceProxyService } from './microservice-proxy.service';
+
+/**
+ * The real registration source: lfx-v2-event-service, called with the signed-in person's token through the shared microservice proxy.
+ *
+ * - `canServe` reads `/settings` (no personal data, never calls Cvent) and is true only when `registration_lookup` is true. Any failure or an
+ *   unknown event is "no pass" (fail closed).
+ * - `findAcceptedRegistration` reads `/registration`: 404 is "not registered" (null), 401/403 is not authorized (null, no pass), and 429, 5xx,
+ *   a timeout or an unreadable answer is unavailable (503, never "not registered"). Only an Accepted registration with a confirmation number
+ *   is returned. Accepted results are kept in server memory for a few minutes per person and event; a 404 or an error is never cached.
+ *
+ * Nothing personal is logged: only the operation, the HTTP status and flags.
+ */
+export class EventServiceRegistrationLookup implements RegistrationLookup {
+  private readonly cache = new Map<string, { expires: number; value: WalletPassRegistration }>();
+  private readonly settingsCache = new Map<string, { expires: number; serves: boolean }>();
+
+  public constructor(
+    private readonly proxy: Pick<MicroserviceProxyService, 'proxyRequest'> = new MicroserviceProxyService(),
+    private readonly resolver: Pick<EventUidResolver, 'resolve'> = new EventUidResolver(),
+    private readonly now: () => number = Date.now
+  ) {}
+
+  public async canServe(slug: string, context?: Pick<RegistrationLookupContext, 'req'>): Promise<boolean> {
+    const req = context?.req as Request | undefined;
+    if (!req) {
+      return false;
+    }
+    try {
+      const resolved = await this.resolver.resolve(req, slug);
+      if (!resolved) {
+        return false;
+      }
+      const cachedSettings = this.settingsCache.get(resolved.eventUid);
+      if (cachedSettings && cachedSettings.expires > this.now()) {
+        return cachedSettings.serves;
+      }
+      const settings = await this.proxy.proxyRequest<EventServiceSettingsResponse>(
+        req,
+        'LFX_V2_EVENT_SERVICE',
+        `/events/${encodeURIComponent(resolved.eventUid)}/settings`,
+        'GET'
+      );
+      const serves = settings?.registration_lookup === true;
+      // Only an answer the service gave is kept (it says nothing about the caller); a 404 or an error is asked again next time.
+      this.settingsCache.set(resolved.eventUid, { expires: this.now() + WALLET_PASS_SETTINGS_CACHE_TTL_MS, serves });
+      return serves;
+    } catch (error) {
+      logger.warning(req, WALLET_PASS_EVENT_SERVICE_OPERATION, 'Settings check failed; offering no pass', { status: statusOf(error) });
+      return false;
+    }
+  }
+
+  public async findAcceptedRegistration(slug: string, verifiedEmail: string, context?: RegistrationLookupContext): Promise<WalletPassRegistration | null> {
+    const req = context?.req as Request | undefined;
+    if (!req) {
+      throw unavailableError();
+    }
+
+    let resolved;
+    try {
+      resolved = await this.resolver.resolve(req, slug);
+    } catch {
+      throw unavailableError();
+    }
+    if (!resolved) {
+      return null;
+    }
+
+    const key = createHash('sha256')
+      .update(`${context?.username?.trim() ?? ''}\u0000${verifiedEmail.trim().toLowerCase()}\u0000${resolved.eventUid}`)
+      .digest('hex');
+    const cached = this.cache.get(key);
+    if (cached && cached.expires > this.now()) {
+      return { ...cached.value };
+    }
+
+    let body: EventServiceRegistrationResponse;
+    try {
+      body = await this.proxy.proxyRequest<EventServiceRegistrationResponse>(
+        req,
+        'LFX_V2_EVENT_SERVICE',
+        `/events/${encodeURIComponent(resolved.eventUid)}/registration`,
+        'GET'
+      );
+    } catch (error) {
+      const status = statusOf(error);
+      if (status === 404) {
+        logger.info(req, WALLET_PASS_EVENT_SERVICE_OPERATION, 'No accepted registration', { status });
+        return null;
+      }
+      if (status === 401 || status === 403) {
+        logger.warning(req, WALLET_PASS_EVENT_SERVICE_OPERATION, 'Not authorized to read the registration; no pass', { status });
+        return null;
+      }
+      logger.warning(req, WALLET_PASS_EVENT_SERVICE_OPERATION, 'Event service unavailable', { status });
+      throw unavailableError();
+    }
+
+    const registration = this.toRegistration(body, resolved.foundation);
+    if (registration === 'malformed') {
+      logger.warning(req, WALLET_PASS_EVENT_SERVICE_OPERATION, 'Event service answered without the fields a pass needs', {});
+      throw unavailableError();
+    }
+    if (!registration) {
+      logger.info(req, WALLET_PASS_EVENT_SERVICE_OPERATION, 'Registration is not an accepted one with a confirmation number', {});
+      return null;
+    }
+
+    this.remember(key, registration);
+    return { ...registration };
+  }
+
+  /** null: not an Accepted registration with a confirmation number. 'malformed': Accepted, but without what the pass cannot do without. */
+  private toRegistration(body: EventServiceRegistrationResponse | null | undefined, foundation?: string): WalletPassRegistration | 'malformed' | null {
+    if (typeof body !== 'object' || body === null || typeof body.status !== 'string') {
+      // An empty body, `{}` or `[]` is not an answer the service gives; it is never "not registered".
+      return 'malformed';
+    }
+    if (body.status !== 'Accepted' || typeof body.confirmation_number !== 'string' || body.confirmation_number.trim() === '') {
+      return null;
+    }
+    if (typeof body.event_name !== 'string' || !body.event_name || typeof body.start_date !== 'string' || !body.start_date) {
+      return 'malformed';
+    }
+    const timezone = resolveEventTimeZone(body.timezone);
+    return {
+      confirmationNumber: body.confirmation_number,
+      attendeeName: nonBlank(body.attendee_name) ?? 'Attendee',
+      ticketName: nonBlank(body.ticket_name) ?? 'Attendee',
+      status: 'Accepted',
+      eventName: body.event_name,
+      startDate: body.start_date,
+      endDate: nonBlank(body.end_date) ?? body.start_date,
+      venue: nonBlank(body.venue) ?? '',
+      ...(nonBlank(body.venue_city) ? { venueCity: nonBlank(body.venue_city) } : {}),
+      ...(nonBlank(body.venue_address) ? { venueAddress: nonBlank(body.venue_address) } : {}),
+      ...(timezone ? { timezone } : {}),
+      ...(foundation ? { foundation } : {}),
+    };
+  }
+
+  private remember(key: string, value: WalletPassRegistration): void {
+    const now = this.now();
+    for (const [existing, entry] of this.cache) {
+      if (entry.expires <= now) {
+        this.cache.delete(existing);
+      }
+    }
+    while (this.cache.size >= WALLET_PASS_REGISTRATION_CACHE_MAX_ENTRIES) {
+      const oldest = this.cache.keys().next().value;
+      if (oldest === undefined) {
+        break;
+      }
+      this.cache.delete(oldest);
+    }
+    this.cache.set(key, { expires: now + WALLET_PASS_REGISTRATION_CACHE_TTL_MS, value });
+  }
+}
+
+function nonBlank(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+}
+
+function statusOf(error: unknown): number | null {
+  const status = (error as { statusCode?: unknown } | null)?.statusCode;
+  return typeof status === 'number' ? status : null;
+}
+
+function unavailableError(): MicroserviceError {
+  return new MicroserviceError('Registration lookup is unavailable', 503, 'REGISTRATION_LOOKUP_UNAVAILABLE', {
+    operation: WALLET_PASS_EVENT_SERVICE_OPERATION,
+    service: 'registration_lookup',
+    clientMessage: 'Wallet passes are temporarily unavailable. Please try again later.',
+  });
+}

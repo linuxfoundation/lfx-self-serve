@@ -243,7 +243,12 @@ export class MicroserviceProxyService {
       LFX_V2_COMMITTEE_SERVICE: process.env['LFX_V2_COMMITTEE_SERVICE'] || process.env['LFX_V2_SERVICE'] || 'http://lfx-api.k8s.orb.local',
       LFX_V2_CAMPAIGN_SERVICE: process.env['LFX_V2_CAMPAIGN_SERVICE'] || process.env['LFX_V2_SERVICE'] || 'http://lfx-api.k8s.orb.local',
       LFX_V2_FORMATION_SERVICE: process.env['LFX_V2_FORMATION_SERVICE'] || process.env['LFX_V2_SERVICE'] || 'http://lfx-api.k8s.orb.local',
+      // Deliberately no fallback to the gateway: "set" is what turns the wallet pass lookup on.
+      LFX_V2_EVENT_SERVICE: (process.env['LFX_V2_EVENT_SERVICE'] ?? '').trim(),
     };
+    if (!urls[service]) {
+      throw new MicroserviceError(`${service} is not configured`, 503, 'SERVICE_NOT_CONFIGURED', { service, operation: 'resolve_base_url' });
+    }
     // Strip trailing slashes so a config value like `https://host/` can't produce `host//path`.
     return urls[service].replace(/\/+$/, '');
   }

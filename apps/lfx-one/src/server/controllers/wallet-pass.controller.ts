@@ -49,7 +49,7 @@ export class WalletPassController {
         eventName: registration.eventName,
         startDate: registration.startDate,
         endDate: registration.endDate,
-        venue: registration.venue,
+        venue: registration.venue ?? '',
         ticketName: registration.ticketName,
         passUrls: {
           apple: this.passes.isAppleConfigured() ? `/api/events/${slug}/my-pass/apple?token=${token}` : null,

@@ -14,7 +14,8 @@ export interface WalletPassRegistration {
   startDate: string;
   /** ISO 8601 */
   endDate: string;
-  venue: string;
+  /** Absent or blank for virtual events; the pass then leaves the venue out. */
+  venue?: string;
   /** Optional detail the pass design uses when the source returns it; the pass leaves the field out when absent. */
   venueCity?: string;
   venueAddress?: string;
@@ -121,4 +122,34 @@ export interface InterimCventLookupDeps extends Partial<InterimCventReads> {
 /** The one flag read the wallet pass availability rule needs; the server LaunchDarkly service satisfies it. */
 export interface WalletPassFlags {
   isFlagEnabled(req: unknown, flagKey: string, defaultValue?: boolean): Promise<boolean>;
+}
+
+/** The event service's key for an event, and the foundation slug when LFX's event data names one. */
+export interface ResolvedEventUid {
+  eventUid: string;
+  foundation?: string;
+}
+
+/** What the warehouse says about a slug: `none` (no event has it; the config may name it) or `ambiguous` (more than one does, so nothing may). */
+export type WarehouseEventUidAnswer = { kind: 'found'; value: ResolvedEventUid } | { kind: 'none' } | { kind: 'ambiguous' };
+
+/** `GET /events/{event_uid}/settings` of lfx-v2-event-service. */
+export interface EventServiceSettingsResponse {
+  native_registration?: boolean;
+  registration_lookup?: boolean;
+}
+
+/** `GET /events/{event_uid}/registration` of lfx-v2-event-service. Optional values are present only when Cvent has them. */
+export interface EventServiceRegistrationResponse {
+  status?: string;
+  confirmation_number?: string;
+  attendee_name?: string;
+  ticket_name?: string;
+  event_name?: string;
+  start_date?: string;
+  end_date?: string;
+  timezone?: string;
+  venue?: string;
+  venue_city?: string;
+  venue_address?: string;
 }
