@@ -119,6 +119,60 @@ function buildPastMeeting(overrides: Record<string, unknown> = {}): any {
   return { meeting_and_occurrence_id: PAST_MEETING_UID, ...overrides };
 }
 
+describe('PastMeetingController.getPastMeetingById — attendance counts', () => {
+  let controller: PastMeetingController;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    validateUidParameterMock.mockReturnValue(true);
+    controller = new PastMeetingController();
+    meetingSvc.getPastMeetingById.mockResolvedValue(buildPastMeeting({ participant_count: 99, attended_count: 99 }));
+    addPastMeetingSummaryAccessMock.mockResolvedValue([{ organizer: true, can_review_summary: true }]);
+  });
+
+  it('counts a complete participant read', async () => {
+    meetingSvc.getPastMeetingParticipants.mockResolvedValue([
+      { is_invited: true, is_attended: true },
+      { is_invited: false, is_attended: false },
+    ]);
+    const req = buildReq(true);
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.getPastMeetingById(req, res, next);
+
+    expect(meetingSvc.getPastMeetingParticipants).toHaveBeenCalledWith(req, PAST_MEETING_UID, true);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ participant_count: 2, attended_count: 1, individual_registrants_count: 1 }));
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('retains genuine zero counts from a successful empty read', async () => {
+    meetingSvc.getPastMeetingParticipants.mockResolvedValue([]);
+    const res = buildRes();
+
+    await controller.getPastMeetingById(buildReq(true), res, vi.fn());
+
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ participant_count: 0, attended_count: 0, individual_registrants_count: 0 }));
+  });
+
+  it('omits all count fields when the complete participant read fails', async () => {
+    meetingSvc.getPastMeetingParticipants.mockRejectedValue(new Error('participant page unavailable'));
+    const req = buildReq(true);
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.getPastMeetingById(req, res, next);
+
+    expect(meetingSvc.getPastMeetingParticipants).toHaveBeenCalledWith(req, PAST_MEETING_UID, true);
+    expect(next).not.toHaveBeenCalled();
+    const response = JSON.parse(JSON.stringify(res.json.mock.calls[0][0]));
+    for (const field of ['participant_count', 'attended_count', 'individual_registrants_count', 'committee_members_count']) {
+      expect(response).not.toHaveProperty(field);
+    }
+    expect(response.organizer).toBe(true);
+  });
+});
+
 // Reconciliation matching logic itself is tested at its source (attendance-reconciliation.service.spec.ts)
 // per the three-file pattern. This spec covers only the controller's authorization gate: a non-organizer
 // must never reach the AI-backed reconciliation call (GH-1672 item 4 organizer-only trigger).

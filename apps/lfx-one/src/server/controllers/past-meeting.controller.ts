@@ -1106,19 +1106,19 @@ export class PastMeetingController {
    * Helper method to add participant and registrant counts to a past meeting
    * @param req - Express request object
    * @param pastMeetingUid - UID of the past meeting
-   * @returns Promise with registrant and participant counts or defaults to 0 on error
+   * @returns Counts from a complete participant read, or no count fields when the read fails.
    */
   private async addParticipantsCount(
     req: Request,
     pastMeetingUid: string
-  ): Promise<{ individual_registrants_count: number; committee_members_count: number; participant_count: number; attended_count: number }> {
+  ): Promise<Partial<Pick<PastMeeting, 'individual_registrants_count' | 'committee_members_count' | 'participant_count' | 'attended_count'>>> {
     const startTime = logger.startOperation(req, 'add_participant_counts', {
       past_meeting_id: pastMeetingUid,
     });
 
     try {
       // Get all participants (contains both invited and attended information)
-      const participants = await this.meetingService.getPastMeetingParticipants(req, pastMeetingUid).catch(() => []);
+      const participants = await this.meetingService.getPastMeetingParticipants(req, pastMeetingUid, true);
 
       // Calculate counts based on participant data
       const invitedCount = participants.filter((p) => p.is_invited).length;
@@ -1141,17 +1141,9 @@ export class PastMeetingController {
 
       return result;
     } catch (error) {
-      // Log error but don't fail - default to 0 counts
-      logger.error(req, 'add_participant_counts', startTime, error, {
-        past_meeting_id: pastMeetingUid,
-      });
-
-      return {
-        individual_registrants_count: 0,
-        committee_members_count: 0,
-        participant_count: 0,
-        attended_count: 0,
-      };
+      // Unavailable or partial attendance is unknown, not a successful empty participant list.
+      logger.warning(req, 'add_participant_counts', 'Participant counts unavailable', { past_meeting_id: pastMeetingUid, err: error });
+      return {};
     }
   }
 

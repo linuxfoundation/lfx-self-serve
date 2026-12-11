@@ -179,7 +179,9 @@ export class MeetingDetailsToolsComponent {
             if (known) return of(known);
             // The server counts the participants, so the browser never loads the list for them (#6978).
             return this.meetingService.getPastMeetingById(pastMeetingId).pipe(
-              map((past): PastMeetingAttendanceSummary => ({ invited: past.participant_count ?? 0, attended: past.attended_count ?? 0 })),
+              map((past): PastMeetingAttendanceSummary | null =>
+                hasPastMeetingCounts(past) ? { invited: past.participant_count, attended: past.attended_count } : null
+              ),
               catchError((error: unknown) => {
                 console.error('Failed to load the past meeting attendance:', error);
                 return of(null);

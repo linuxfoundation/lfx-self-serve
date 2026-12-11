@@ -461,6 +461,14 @@ describe('MeetingDetailsToolsComponent', () => {
       expect(find('meeting-details-attendance-loading')).toBeNull();
     });
 
+    it.each([{}, { participant_count: 5 }, { attended_count: 2 }])('hides attendance for unavailable or incomplete counts %o', async (counts) => {
+      meetingService['getPastMeetingById'].mockReturnValue(of(counts));
+      await render({}, 'ended');
+
+      expect(find('meeting-details-attendance')).toBeNull();
+      expect(find('meeting-details-attendance-loading')).toBeNull();
+    });
+
     it('reloads the counts and avatars in place when the participants change', async () => {
       meetingService['getPastMeetingById'].mockReturnValue(of({ participant_count: 2, attended_count: 0 }));
       await render({}, 'ended');
