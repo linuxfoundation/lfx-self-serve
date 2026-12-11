@@ -695,6 +695,8 @@ describe('MeetingComposerFormService — load retry', () => {
     service.form().patchValue({
       title: 'Composer meeting',
       meeting_type: 'Technical',
+      visibility: 'private',
+      restricted: true,
       // Create mode seeds no schedule (GH-1454), so a submittable form has to state one here.
       startDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       startTime: '10:00 AM',
@@ -852,7 +854,7 @@ describe('MeetingComposerFormService — save gate', () => {
 
     service = TestBed.inject(MeetingComposerFormService);
     service.initialize({ mode: 'create', projectUid: 'project-1' });
-    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical' });
+    service.form().patchValue({ title: 'Composer meeting', meeting_type: 'Technical', visibility: 'private', restricted: true });
   });
 
   // `meeting_type` carries `Validators.required` and nothing else, and the control is never disabled,
@@ -1031,35 +1033,46 @@ describe('MeetingComposerFormService \u2014 meeting type access defaults', () =>
     expect(service.form().get('restricted')?.value).toBe(true);
   });
 
-  it('defaults a new meeting to private and restricted before any type is chosen', () => {
+  it('leaves visibility and join restriction unselected on a new meeting', () => {
     service.initialize({ mode: 'create', projectUid: 'project-1' });
 
-    expect(service.form().get('visibility')?.value).toBe(MeetingVisibility.PRIVATE);
-    expect(service.form().get('restricted')?.value).toBe(true);
+    expect(service.form().get('visibility')?.value).toBeNull();
+    expect(service.form().get('restricted')?.value).toBeNull();
   });
 
-  it('stays private and restricted when the type moves off Board', () => {
+  it('requires visibility and join restriction before Details & access is valid', () => {
+    service.initialize({ mode: 'create', projectUid: 'project-1' });
+    service.form().patchValue({ title: 'Sync', meeting_type: MeetingType.TECHNICAL });
+
+    expect(service.isSectionValid('details-access')).toBe(false);
+
+    service.form().patchValue({ visibility: MeetingVisibility.PUBLIC });
+    expect(service.isSectionValid('details-access')).toBe(false);
+
+    service.form().patchValue({ restricted: false });
+    expect(service.isSectionValid('details-access')).toBe(true);
+  });
+
+  it('clears access back to unselected when the type moves off Board', () => {
     service.initialize({ mode: 'create', projectUid: 'project-1' });
     service.form().get('meeting_type')?.setValue(MeetingType.BOARD);
 
     service.form().get('meeting_type')?.setValue(MeetingType.TECHNICAL);
 
-    // Private/restricted is the form's own baseline default now, not something unique to Board.
-    expect(service.form().get('visibility')?.value).toBe(MeetingVisibility.PRIVATE);
-    expect(service.form().get('restricted')?.value).toBe(true);
+    expect(service.form().get('visibility')?.value).toBeNull();
+    expect(service.form().get('restricted')?.value).toBeNull();
     expect(service.form().get('show_meeting_attendees')?.enabled).toBe(true);
   });
 
-  it('resets manually-loosened access back to private and restricted on leaving Board', () => {
+  it('leaves a manual access choice alone when switching between non-Board types', () => {
     service.initialize({ mode: 'create', projectUid: 'project-1' });
-    service.form().get('meeting_type')?.setValue(MeetingType.BOARD);
-    // The organizer explicitly loosens access while still on Board.
+    service.form().get('meeting_type')?.setValue(MeetingType.TECHNICAL);
     service.form().patchValue({ visibility: MeetingVisibility.PUBLIC, restricted: false });
 
-    service.form().get('meeting_type')?.setValue(MeetingType.TECHNICAL);
+    service.form().get('meeting_type')?.setValue(MeetingType.MAINTAINERS);
 
-    expect(service.form().get('visibility')?.value).toBe(MeetingVisibility.PRIVATE);
-    expect(service.form().get('restricted')?.value).toBe(true);
+    expect(service.form().get('visibility')?.value).toBe(MeetingVisibility.PUBLIC);
+    expect(service.form().get('restricted')?.value).toBe(false);
   });
 
   it('leaves the saved access settings alone in edit mode', () => {
