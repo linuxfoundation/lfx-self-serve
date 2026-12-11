@@ -4,7 +4,7 @@ description: Request travel funding to attend a Linux Foundation event that is a
 audience: [all]
 product_area: Events
 tags: [events, travel-funding, travel-fund, attendance, reimbursement]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 intercom_collection: Events
 ---
 
@@ -49,7 +49,7 @@ Fields marked `*` are required.
 - **First Name** \* and **Last Name** \*
 - **Email** \* — choose one of your verified email addresses: your primary email (selected for you) or a verified alternate. To add one, see [Identities](../../account/identities/#add-an-email-address) or [Email settings](../../account/settings/#email-settings). If the email you chose can't be confirmed as one of your verified emails when you submit, **Submit Application** takes you back to **About Me** to choose again.
 - **What country are you a citizen of?** \*
-- **Company** \* — search for your company
+- **Company** \* — search for your company by name and choose it from the list. The list comes from the Linux Foundation's records, so you can't add a company that isn't there; the info icon next to the label says the same.
 - **Can you receive funds from your organization?** \* — **No** (the default) or **Partial Assistance** <!-- company-copy-ignore -->
 - **If you checked Partial Assistance above, please explain what the company will or will not pay for** — appears only when you choose **Partial Assistance** (optional)
 - **Briefly describe your involvement in open source communities and why you'd like to attend** \*
