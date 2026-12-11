@@ -30,20 +30,19 @@ function namedInRules(entry: BrandKitPaletteEntry, rules: readonly string[]): bo
  * the rules name, in palette order, leaving out the kit's dark and the
  * strip's white ink, which a rule names for the icons themselves and which
  * would vanish on the dark strip), else the kit's spark, else the accent,
- * else the first other palette colour, else a fixed light gray: every
- * fallback leaves out the dark and the white ink too, so a kit whose spark
- * or accent equals its dark still shows the Global icon. The rule wins over
- * the spark because a kit's spark and the colour its rule reserves for the
- * active state can differ, and the samples show what the rule says.
+ * else a fixed light gray: the spark and the accent leave out the dark and
+ * the white ink too, so a kit whose spark or accent equals its dark still
+ * shows the Global icon. The rule wins over the spark because a kit's
+ * spark and the colour its rule reserves for the active state can differ,
+ * and the samples show what the rule says.
  */
 export function brandKitIconColours(kit: BrandKitRevision): BrandKitIconColours {
   const { dark, accent, spark } = kit.kit;
   const rules = kit.chapters.visual.icons.rules;
   const invisible = new Set([dark, BRAND_KIT_ICON_STRIP_INK].map((hex) => hex.toUpperCase()));
   const usable = (hex: string): boolean => BRAND_KIT_HEX_REGEX.test(hex) && !invisible.has(hex.toUpperCase());
-  const palette = kit.chapters.color.palette;
-  const named = palette.filter((entry) => usable(entry.hex) && namedInRules(entry, rules)).map((entry) => entry.hex);
-  const candidates = [...named.slice(-1), spark, accent, ...palette.map((entry) => entry.hex)];
+  const named = kit.chapters.color.palette.filter((entry) => usable(entry.hex) && namedInRules(entry, rules)).map((entry) => entry.hex);
+  const candidates = [...named.slice(-1), spark, accent];
   const highlight = candidates.find(usable) ?? BRAND_KIT_ICON_HIGHLIGHT_FALLBACK;
   return { tileInk: dark, stripGround: dark, highlight };
 }

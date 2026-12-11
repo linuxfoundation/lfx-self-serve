@@ -47,8 +47,8 @@ export const BRAND_KIT_ICON_HIGHLIGHT_INDEX = 2;
 export const BRAND_KIT_ICON_STRIP_INK = '#FFFFFF';
 
 /**
- * The highlight's last resort, a light gray: used only when the rules, the spark, the accent and every palette colour
- * are the kit's dark or the strip's white ink, so the Global icon stays visible on the dark strip and apart from the white.
+ * The highlight's last resort, a light gray: used only when the rules name no other colour and the spark and the
+ * accent are the kit's dark or the strip's white ink, so the Global icon stays visible on the dark strip and apart from the white.
  */
 export const BRAND_KIT_ICON_HIGHLIGHT_FALLBACK = '#C8CCD2';
 

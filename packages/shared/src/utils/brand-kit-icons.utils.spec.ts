@@ -114,17 +114,14 @@ describe('brandKitIconColours', () => {
     expect(brandKitIconColours(kit)).toEqual({ tileInk: '#4D4E4E', stripGround: '#4D4E4E', highlight: '#F37625' });
   });
 
-  it('never falls back to the kit’s dark either: a spark or accent equal to the dark gives way to the next usable colour', () => {
+  it('never falls back to the kit’s dark either: a spark or accent equal to the dark gives way to the next colour, then the fixed light gray', () => {
     const kit = brandKitTestRevision();
     // Only the dark and white named, and the spark is the dark (lower case): the accent.
     kit.kit.spark = '#4d4e4e';
     kit.chapters.visual.icons.rules = ['Charcoal on light, White on dark.'];
     expect(brandKitIconColours(kit)).toEqual({ tileInk: '#4D4E4E', stripGround: '#4D4E4E', highlight: '#F37625' });
-    // The accent is the dark too: the first other palette colour, Orange.
+    // The accent is the dark too: the fixed light gray, not a palette colour that could be low contrast on the strip.
     kit.kit.accent = '#4D4E4E';
-    expect(brandKitIconColours(kit).highlight).toBe('#F37625');
-    // No palette colour but the dark and white: the fixed light gray.
-    kit.chapters.color.palette = kit.chapters.color.palette.filter((entry) => ['#4D4E4E', '#FFFFFF'].includes(entry.hex));
     expect(brandKitIconColours(kit).highlight).toBe(BRAND_KIT_ICON_HIGHLIGHT_FALLBACK);
     expect(BRAND_KIT_HEX_REGEX.test(BRAND_KIT_ICON_HIGHLIGHT_FALLBACK)).toBe(true);
   });
