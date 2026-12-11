@@ -323,6 +323,40 @@ describe('MeetingDetailsContext', () => {
       expect(publicPastMeeting).toHaveBeenCalledTimes(2);
     });
 
+    it('takes the hosts and count the row carries for its own date without reading them again', () => {
+      const context = create(buildRow({ ...SHARED_PAST, roster_hosts: [HOST], participant_count: 6 } as Meeting));
+      TestBed.tick();
+
+      expect(publicPastMeeting).not.toHaveBeenCalled();
+      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 6 });
+
+      // Another date reads its own.
+      now.set(new Date('2050-02-01T09:00:00.000Z'));
+      context.occurrence.set(NEXT);
+      TestBed.tick();
+      expect(publicPastMeeting).toHaveBeenCalledWith(`mtg-1-${Date.parse(NEXT.start_time)}`);
+    });
+
+    it('reads them again when the participants change, keeping the shown ones until then', () => {
+      vi.useFakeTimers();
+      const context = create(buildRow({ ...SHARED_PAST, roster_hosts: [HOST], participant_count: 6 } as Meeting));
+      TestBed.tick();
+      const reloaded = new Subject<PublicPastMeetingResponse>();
+      publicPastMeeting.mockReturnValue(reloaded);
+
+      context.refreshParticipants();
+      TestBed.tick();
+      expect(publicPastMeeting).toHaveBeenCalledWith('past-1');
+      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 6 });
+
+      reloaded.next({
+        meeting: { roster_hosts: [HOST], participant_count: 5 } as PastMeeting,
+        project: {} as PublicPastMeetingResponse['project'],
+        full_access: true,
+      });
+      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 5 });
+    });
+
     it('has none for the anonymous copy, after a failure, or without guest access', () => {
       publicPastMeeting$ = respondWith({ roster_hosts: [HOST], participant_count: 4 }, false);
       const anonymous = create(buildRow(SHARED_PAST));

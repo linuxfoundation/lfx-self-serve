@@ -11,6 +11,7 @@ import {
   MeetingDetailsTab,
   MeetingHomeRowProject,
   MeetingHomeRowType,
+  MeetingHostCandidate,
   MeetingVisibilityInfo,
   UiTabItem,
 } from '@lfx-one/shared/interfaces';
@@ -137,7 +138,7 @@ export class MeetingDetailsBodyComponent {
       const row = this.context.shownRow();
       const pastId = this.context.pastMeetingId();
       // Hosts come from the guest list, so their emails show only to viewers who may see it; an ended date reads its participants' hosts.
-      const initialHosts = this.context.state() === 'ended' ? (this.context.pastGuestFacts()?.roster_hosts ?? []) : (meeting.roster_hosts ?? []);
+      const initialHosts = this.context.state() === 'ended' ? this.initialPastHosts() : (meeting.roster_hosts ?? []);
       const hosts = this.guestsMounted() ? this.context.hosts() : initialHosts;
       return getMeetingDetailsOrganizers(meeting, this.context.canViewGuests() ? hosts : [], this.userService.viewerUsername(), {
         meetingTitle: row.title,
@@ -145,6 +146,15 @@ export class MeetingDetailsBodyComponent {
         detailUrl: getMeetingShareUrl(environment.urls.home, pastId ?? (isPastMeetingCalendarRow(meeting) ? meeting.meeting_id : meeting.id)),
       });
     });
+  }
+
+  /** The ended date's hosts from its past detail, else, for the row's own date, the hosts the meeting already carries. */
+  private initialPastHosts(): readonly MeetingHostCandidate[] {
+    const read = this.context.pastGuestFacts()?.roster_hosts;
+    if (read !== undefined) return read;
+    // The row's hosts describe only the date it names.
+    if (this.context.pastMeetingId() !== this.context.rowPastMeetingId) return [];
+    return this.context.meeting().roster_hosts ?? [];
   }
 
   private initialGuestCount(): number | null {

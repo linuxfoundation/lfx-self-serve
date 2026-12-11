@@ -113,4 +113,15 @@ describe('MeetingAttendeeGridComponent', () => {
 
     expect(queryAll(fixture, 'meeting-attendee-grid-label').map((cell) => cell.getAttribute('aria-label'))).toEqual(['Ben C · Attended', 'Ana B · Absent']);
   });
+
+  it('marks nobody Absent on a partial page of past participants (#6978)', async () => {
+    const people = [
+      { uid: 'p-1', first_name: 'Ana', last_name: 'B', email: 'a@example.org', is_attended: false },
+      { uid: 'p-2', first_name: 'Ben', last_name: 'C', email: 'b@example.org', is_attended: true },
+    ] as PastMeetingParticipant[];
+    const fixture = await render(people, { past: true, partial: true });
+
+    expect(queryAll(fixture, 'meeting-attendee-grid-label').map((cell) => cell.getAttribute('aria-label'))).toEqual(['Ben C · Attended', 'Ana B']);
+    expect(queryAll(fixture, 'meeting-attendee-grid-dot')).toHaveLength(1);
+  });
 });

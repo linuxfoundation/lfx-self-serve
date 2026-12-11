@@ -193,6 +193,21 @@ describe('MeetingDetailsBodyComponent', () => {
       expect(fixture.nativeElement.textContent).toContain('Synthetic Host');
     });
 
+    it('shows the Meeting Hosts the row carries for its own date while its past detail is unavailable', async () => {
+      configure({ ...ROW, meeting: { ...MEETING, roster_hosts: [host] } as Meeting }, ENDED);
+      const fixture = TestBed.createComponent(MeetingDetailsBodyComponent);
+      await fixture.whenStable();
+      expect(fixture.nativeElement.textContent).toContain('Synthetic Host');
+
+      TestBed.inject(MeetingDetailsContext).occurrence.set({
+        occurrence_id: 'earlier',
+        start_time: '2049-12-25T09:00:00.000Z',
+        duration: 30,
+      } as MeetingOccurrence);
+      await fixture.whenStable();
+      expect(fixture.nativeElement.textContent).not.toContain('Synthetic Host');
+    });
+
     it('counts a past row from its feed summary for its own date only', async () => {
       const pastRow = {
         ...MEETING,

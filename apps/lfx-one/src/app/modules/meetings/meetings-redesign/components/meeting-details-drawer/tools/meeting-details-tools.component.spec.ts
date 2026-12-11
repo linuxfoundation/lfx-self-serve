@@ -439,6 +439,8 @@ describe('MeetingDetailsToolsComponent', () => {
       expect(find('meetings-home-attendance-poor')).not.toBeNull();
       expect(find('meeting-details-attendance-grid')).not.toBeNull();
       expect(text('meeting-attendee-grid-view-all')).toBe('View all 30');
+      // One page cannot prove anyone absent.
+      expect(fixture.debugElement.query(By.directive(MeetingAttendeeGridComponent)).componentInstance.partial()).toBe(true);
 
       fixture.debugElement.query(By.directive(MeetingAttendeeGridComponent)).componentInstance.viewAll.emit();
       expect(tab()).toBe('guests');

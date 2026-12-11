@@ -34,6 +34,8 @@ export class MeetingAttendeeGridComponent {
   public readonly people = input.required<readonly (MeetingRegistrant | PastMeetingParticipant)[]>();
   /** Reads attendance instead of RSVP answers. */
   public readonly past = input<boolean, unknown>(false, { transform: booleanAttribute });
+  /** `people` is one page of past participants, so nobody on it is marked Absent (#6978). */
+  public readonly partial = input<boolean, unknown>(false, { transform: booleanAttribute });
   public readonly columns = input<number>(9);
   /** Columns share the width, each avatar up to 28px; otherwise every column is 28px. */
   public readonly fluid = input<boolean, unknown>(false, { transform: booleanAttribute });
@@ -50,7 +52,7 @@ export class MeetingAttendeeGridComponent {
   protected readonly statusInfo = MEETING_ATTENDEE_STATUS_INFO;
   // A whole count of at least 1, so the CSS grid and the overflow math agree.
   protected readonly columnCount: Signal<number> = computed(() => Math.max(1, Math.floor(this.columns())));
-  protected readonly grid: Signal<MeetingAttendeeGrid> = computed(() => buildMeetingAttendeeGrid(this.people(), this.past()));
+  protected readonly grid: Signal<MeetingAttendeeGrid> = computed(() => buildMeetingAttendeeGrid(this.people(), this.past(), this.partial()));
   protected readonly totalPeople: Signal<number> = computed(() => Math.max(this.total() ?? 0, this.grid().people.length));
   protected readonly overflow: Signal<MeetingAttendeeGridOverflow> = computed(() => getMeetingAttendeeGridOverflow(this.totalPeople(), this.columnCount()));
   /** View all also shows when the page held fewer people than the total, though they fit in two rows. */
