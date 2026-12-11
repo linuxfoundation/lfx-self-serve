@@ -11,7 +11,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 // The utils barrel statically imports @angular/forms, which cannot load in a plain Node runtime.
-vi.mock('@lfx-one/shared/utils', async () => await vi.importActual('../../../../../packages/shared/src/utils/string.utils'));
+vi.mock('@lfx-one/shared/utils', async () => ({
+  ...(await vi.importActual<object>('../../../../../packages/shared/src/utils/string.utils')),
+  ...(await vi.importActual<object>('../../../../../packages/shared/src/utils/mailing-list.utils')),
+}));
 vi.mock('../services/mailing-list.service', () => ({
   MailingListService: class {
     public updateArtifactName = mocks.updateArtifactName;

@@ -195,6 +195,7 @@ import type {
 import {
   computeIsFoundation,
   getDefaultMarketingImpactMonth,
+  getMailingListDisplayName,
   isPastMeetingArtifactDeleted,
   isPubliclyDiscoverableProject,
   keywordHistoryCampaignNamePattern,
@@ -222,7 +223,7 @@ import {
 import { buildDocumentUpdateBody } from '../helpers/document-update.helper';
 import { assertMergedRecordValid, mergeFormationRecord, validateFormationRecordBody } from '../helpers/formation-record.helper';
 import { checkFormationTeamMembership } from '../helpers/formation-team.helper';
-import { getArtifactDisplayName, getMailingListDisplayName, getWritableMailingListUids, isArtifactDeleted } from '../helpers/groupsio-artifact.helper';
+import { getArtifactDisplayName, getWritableMailingListUids, isArtifactDeleted } from '../helpers/groupsio-artifact.helper';
 import { isInvalidIdentifierError } from '../helpers/snowflake-error.helper';
 import { pollEndpoint } from '../helpers/poll-endpoint.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
@@ -7863,7 +7864,7 @@ export class ProjectService {
 
     // Resolve mailing list titles for groupsio artifacts. Query by project_uid, then
     // match on the numeric group_id field (groupsio_mailing_list_uid tags hold the
-    // mailing list's UUID uid, not the numeric group_id).
+    // mailing list's uid, which is a UUID or, for lists synced from v1, the numeric group_id).
     const mailingListByGroupId = new Map<number, { title: string; uid: string }>();
     if (groupsioArtifacts && groupsioArtifacts.length > 0) {
       const mlResults = await fetchAllQueryResources<GroupsIOMailingList>(

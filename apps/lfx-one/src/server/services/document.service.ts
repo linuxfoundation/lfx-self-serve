@@ -23,11 +23,12 @@ import {
   QueryServiceCountResponse,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
+import { getMailingListDisplayName } from '@lfx-one/shared/utils/mailing-list.utils';
 import { isPastMeetingArtifactDeleted } from '@lfx-one/shared/utils/past-meeting-artifact.utils';
 import { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
-import { getArtifactDisplayName, getMailingListDisplayName, getWritableMailingListUids, isArtifactDeleted } from '../helpers/groupsio-artifact.helper';
+import { getArtifactDisplayName, getWritableMailingListUids, isArtifactDeleted } from '../helpers/groupsio-artifact.helper';
 import { fetchAllQueryResources, isUnsatisfiableFilterError } from '../helpers/query-service.helper';
 import { getEffectiveEmail } from '../utils/auth-helper';
 import { AccessCheckService } from './access-check.service';

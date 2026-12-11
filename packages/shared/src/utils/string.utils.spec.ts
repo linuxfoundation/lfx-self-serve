@@ -8,7 +8,6 @@ import {
   codePointLength,
   foldForSearch,
   formatTag,
-  isMailingListId,
   joinAsSentenceList,
   nameSearchKeys,
   sanitizePlainText,
@@ -392,20 +391,5 @@ describe('joinAsSentenceList', () => {
 
   it('returns an empty string for no labels', () => {
     expect(joinAsSentenceList([])).toBe('');
-  });
-});
-
-describe('isMailingListId', () => {
-  it.each([
-    ['a UUID', '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d', true],
-    ['a numeric group id', '145863', true],
-    ['an empty string', '', false],
-    ['a path traversal', '../145863', false],
-    ['a signed number', '-145863', false],
-    ['a decimal', '145.863', false],
-    ['a number with a suffix', '145863abc', false],
-    ['a number too long to be an id', '1'.repeat(25), false],
-  ])('treats %s as valid: %s', (_label, value, expected) => {
-    expect(isMailingListId(value)).toBe(expected);
   });
 });

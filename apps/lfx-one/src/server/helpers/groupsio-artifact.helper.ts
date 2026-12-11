@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { GroupsIOArtifactQueryResult, GroupsIOMailingList } from '@lfx-one/shared/interfaces';
+import type { GroupsIOArtifactQueryResult } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
 import type { AccessCheckService } from '../services/access-check.service';
@@ -14,14 +14,6 @@ export function isArtifactDeleted(artifact: Pick<GroupsIOArtifactQueryResult, 'd
 /** The name shown for an artifact: the name set in LFX, else the Groups.io filename, else its link, else `fallback`. */
 export function getArtifactDisplayName(artifact: Pick<GroupsIOArtifactQueryResult, 'name' | 'filename' | 'link_url'>, fallback: string): string {
   return artifact.name || artifact.filename || artifact.link_url || fallback;
-}
-
-/**
- * The name shown for a mailing list: its title, else its Groups.io group name. Lists synced from v1 carry a blank title and
- * only a group name, so a title-only check would treat every one of them as unresolved.
- */
-export function getMailingListDisplayName(list: Pick<GroupsIOMailingList, 'title' | 'group_name'>): string {
-  return list.title || list.group_name || '';
 }
 
 /**
