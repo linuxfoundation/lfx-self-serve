@@ -337,6 +337,30 @@ export interface GoogleDescriptionFitOptions {
   eventDays?: GoogleEventDayRange | null;
 }
 
+/** The span the copy prompt asks a Google description to land in, in characters and in words (#7088). */
+export interface GoogleDescriptionSpan {
+  floor: number;
+  ceiling: number;
+  floorWords: number;
+  ceilingWords: number;
+}
+
+/** One ad's Google descriptions, and the limit they are held to, for `googleDescriptionsToRewrite` (#7088). */
+export interface GoogleDescriptionRewriteList {
+  lines: readonly unknown[];
+  maxWidth: number;
+}
+
+/** A description to send back to the model: where it sits, what it says, and the limit its rewrite must fit (#7088). */
+export interface GoogleDescriptionRewriteTarget {
+  /** The copy the line is in: the Search ad's descriptions or the Demand Gen ad's. */
+  list: 'search' | 'demandGen';
+  /** Its index in that list's lines. */
+  index: number;
+  text: string;
+  maxWidth: number;
+}
+
 /** One text field of a LinkedIn, Meta or Reddit ad variant, as `checkSocialAdVariants` holds it (#6860). */
 export interface SocialAdCopyField {
   /** The field's key on the variant: `headline`, `intro_text`, `primary_text`, `body` or `description`. */
