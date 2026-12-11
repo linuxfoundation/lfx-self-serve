@@ -151,6 +151,9 @@ export class EventRegisterComponent {
   }
 
   protected clearChoice(index: number): void {
+    if (this.view() === 'submitting') {
+      return; // a plain button is not covered by disabling the form
+    }
     this.answersGroup.controls[this.qKey(index)]?.setValue(null);
   }
 

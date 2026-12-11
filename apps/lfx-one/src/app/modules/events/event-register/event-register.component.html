@@ -165,6 +165,7 @@
                         <button
                           type="button"
                           class="w-fit text-xs text-blue-600 hover:underline"
+                          [disabled]="view() === 'submitting'"
                           (click)="clearChoice(i)"
                           [attr.data-testid]="'event-register-clear-' + question.id">
                           Clear selection

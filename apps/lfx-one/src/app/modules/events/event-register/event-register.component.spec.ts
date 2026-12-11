@@ -232,6 +232,19 @@ describe('EventRegisterComponent', () => {
     await submit;
   });
 
+  it('does not let Clear selection change an answer while a submit is in flight', async () => {
+    const page = await open(baseForm({ questions: [choice('q-pick', ['A', 'B'])] }));
+    page.answersGroup.controls['q0'].setValue('B');
+
+    const submit = page.submit();
+    await settle();
+    page.clearChoice(0);
+    expect(page.answersGroup.controls['q0'].value).toBe('B');
+
+    http.expectOne(SUBMIT).flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+    await submit;
+  });
+
   it('after form_changed keeps an answer only while its choice exists and its question type is unchanged', async () => {
     const page = await open(baseForm({ questions: [choice('q1', ['A', 'B']), text('q2'), choice('q3', ['A'])] }));
 
