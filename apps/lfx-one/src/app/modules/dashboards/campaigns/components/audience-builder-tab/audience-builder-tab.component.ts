@@ -2071,7 +2071,14 @@ export class AudienceBuilderTabComponent {
     // `ready` is read for the same reason: a draft that arrives while the builder is disabled (degraded, or locked by a
     // compose) waits for it, and is applied once the builder can take it rather than behind its back.
     toObservable(
-      computed(() => ({ active: this.active(), ready: !this.selectionLocked() && !this.degraded(), stage: this.surveyStage(), text: this.surveySourceText() }))
+      computed(() => ({
+        active: this.active(),
+        // A create in flight is part of readiness too: `draftSurveyAudience` defers while one runs, and reading it here is
+        // what reconsiders the deferred draft (or its redraft prompt) once the create finishes.
+        ready: !this.selectionLocked() && !this.degraded() && !this.customCreating(),
+        stage: this.surveyStage(),
+        text: this.surveySourceText(),
+      }))
     )
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(({ active, ready, stage, text }) => this.draftSurveyAudience(active && ready, stage, text));
@@ -3138,8 +3145,11 @@ export class AudienceBuilderTabComponent {
           if (run !== this.runGeneration || seq !== this.existingSearchSeq) return;
           // A drafted search that found nothing tries the house list's next spelling. Only while the query is still the
           // one the draft put in: anything the operator typed is theirs, and its empty result stands.
+          // The CONTROL's value, not only the query this answer is for: typing changes the control at once but reaches
+          // `onExistingSearch` only after the debounce, so an answer landing in that window must not replace the typed text.
           const fallbacks = this.existingSearchFallbacks;
-          if (results.length === 0 && fallbacks !== null && fallbacks.query === query && fallbacks.rest.length > 0) {
+          const stillDrafted = this.existingSearchControl.value.trim() === query;
+          if (results.length === 0 && fallbacks !== null && fallbacks.query === query && stillDrafted && fallbacks.rest.length > 0) {
             const [next, ...rest] = fallbacks.rest;
             this.existingSearchFallbacks = rest.length > 0 ? { query: next, rest } : null;
             this.existingSearchControl.setValue(next);

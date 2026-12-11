@@ -3148,8 +3148,34 @@ export class CampaignsComponent {
       return error;
     }
     const templates = this.emailTemplates();
-    return templates !== null && templates.length === 0 ? 'This HubSpot portal has no marketing emails to clone. Add one in HubSpot, then try again.' : '';
+    if (templates !== null && templates.length === 0) {
+      return 'This HubSpot portal has no marketing emails to clone. Add one in HubSpot, then try again.';
+    }
+    // `autoSelectSurveyTemplate` never takes one of this page's own staged drafts, so a listing of nothing else leaves
+    // the selection empty: said here, or the line would read "Finding a template" for good.
+    if (templates !== null && templates.length > 0 && templates.every((template) => isAppStagedEmailDraft(template))) {
+      return 'Every marketing email in this HubSpot portal is a draft this page staged earlier, and those are never used as a template. Add a finished email in HubSpot, then try again.';
+    }
+    return '';
   });
+
+  /**
+   * What HubSpot said about the drafts of the series on screen, named by send, as one sentence; '' when nothing.
+   *
+   * Read from the rows, so warnings from an earlier staging attempt are still shown once a retry has skipped those drafts.
+   */
+  protected readonly sequenceDraftWarnings = computed<string>(() =>
+    this.surveySequenceSends()
+      .flatMap((send) => (send.warnings ?? []).map((warning) => `${send.label}: ${warning}`))
+      .join(' ')
+  );
+
+  /**
+   * Whether the hero image is fixed for the series on screen: while its drafts are being created, and once any of them
+   * exists. Every send of a series carries the same hero; changing it between a failed send and its retry would stage the
+   * remaining drafts with a different banner from the ones already created. Starting the series over releases it.
+   */
+  protected readonly surveyHeroLocked = computed(() => this.sequenceStagingState() === 'staging' || this.sequenceStagedBriefIds().length > 0);
 
   /** The survey surface's template line: its problem, or that the search is still running. */
   protected readonly surveyTemplateHint = computed<string>(() => this.surveyTemplateProblem() || 'Finding a template in this portal to clone.');
@@ -5184,6 +5210,10 @@ export class CampaignsComponent {
     if (file === null) {
       return;
     }
+    // The picker is disabled then too; a change event is not a promise it was.
+    if (this.surveyHeroLocked()) {
+      return;
+    }
 
     const refusal = campaignEmailHeroImageFileError(file);
     if (refusal !== '') {
@@ -5231,6 +5261,9 @@ export class CampaignsComponent {
    * campaign-service put it; this page cannot delete it, and a draft already staged keeps its copy.
    */
   protected onRemoveSurveyHero(): void {
+    if (this.surveyHeroLocked()) {
+      return;
+    }
     this.clearSurveyHero();
   }
 
@@ -5620,11 +5653,6 @@ export class CampaignsComponent {
     // send would let a Remove or a replacement during the loop leave the first drafts with one image and the later ones
     // with another, or none.
     const hero = this.heroConfigFields(this.surveyHeroImageUrl(), this.emailRegistrationUrl(), this.emailHeroAlt());
-    // What HubSpot said about each draft it did create -- above all that the generated copy could not be written, which
-    // leaves a draft holding its template's subject and body. Shown when the series finishes, named by send, so a draft
-    // that looks staged but is not this send's email is checked before the workflow sends it.
-    const warnings: string[] = [];
-
     for (const send of sends) {
       if (staged.includes(send.briefId)) {
         continue;
@@ -5734,10 +5762,12 @@ export class CampaignsComponent {
         }
         const draftUrl = this.hubspotDraftUrl(hubspotResult?.hubspotUrl);
         const draftId = hubspotResult?.campaignId ?? '';
-        this.surveySequenceSends.update((rows) => rows.map((row) => (row.briefId === send.briefId ? { ...row, draftUrl, draftId } : row)));
-        for (const warning of hubspotResult?.warnings ?? []) {
-          warnings.push(`${send.label}: ${warning}`);
-        }
+        // The draft's warnings stay on its row: a retry after a later send fails skips this one, and its warnings must
+        // still be shown then (`sequenceDraftWarnings`).
+        const warnings = hubspotResult?.warnings ?? [];
+        this.surveySequenceSends.update((rows) =>
+          rows.map((row) => (row.briefId === send.briefId ? { ...row, draftUrl, draftId, ...(warnings.length > 0 ? { warnings } : {}) } : row))
+        );
 
         staged.push(send.briefId);
         this.sequenceStagedBriefIds.set([...staged]);
@@ -5745,16 +5775,21 @@ export class CampaignsComponent {
         if (!isCurrent()) {
           return;
         }
-        this.sequenceStagingMessage.set(`${this.sendWorkflowErrorText(error, 'The draft could not be created.')} (${send.label})`);
+        // With the warnings of drafts already created, which a retry will skip and so never report again.
+        const earlier = this.sequenceDraftWarnings();
+        this.sequenceStagingMessage.set(
+          `${this.sendWorkflowErrorText(error, 'The draft could not be created.')} (${send.label})${earlier === '' ? '' : ` Check the drafts already created: ${earlier}`}`
+        );
         this.sequenceStagingState.set('error');
         return;
       }
     }
 
+    const warnings = this.sequenceDraftWarnings();
     this.sequenceStagingMessage.set(
-      warnings.length === 0
+      warnings === ''
         ? `All ${sends.length} drafts were created in HubSpot. The workflow can be built now.`
-        : `All ${sends.length} drafts were created in HubSpot, but check them before building the workflow. ${warnings.join(' ')}`
+        : `All ${sends.length} drafts were created in HubSpot, but check them before building the workflow. ${warnings}`
     );
     this.sequenceStagingState.set('done');
   }
@@ -9876,9 +9911,12 @@ export class CampaignsComponent {
     //
     // Never one of this app's own staged drafts: survey drafts are named after the survey, so an earlier run's drafts
     // rank FIRST, and every send of a new series cloned one -- each draft then started as that run's email, and any
-    // send whose copy write failed still read as staged. Only when the portal offers nothing else is one taken.
-    const ranked = this.rankTemplatesForSelectedType(templates);
-    const best = ranked.find((template) => !isAppStagedEmailDraft(template)) ?? ranked[0] ?? templates[0];
+    // send whose copy write failed still read as staged.
+    const best = this.rankTemplatesForSelectedType(templates).find((template) => !isAppStagedEmailDraft(template));
+    // Nothing else in the portal: no template is taken, and `surveyTemplateProblem` says why.
+    if (best === undefined) {
+      return;
+    }
     // Selected, not merely suggested as the event picker does (#2057): this surface has no picker
     // to choose from, and the Template note above Stage names the one taken.
     this.selectedEmailTemplateId.set(best.id);
@@ -10255,6 +10293,9 @@ export class CampaignsComponent {
         bodyHtml: content.bodyHtml,
         preheader: send.copy.preheader,
         ...(content.buttonText !== '' ? { buttonText: content.buttonText, buttonUrl: content.buttonUrl } : {}),
+        // The links the body was allowed to keep (`sequenceSendContent`), so the controller vouches for the same ones, as the
+        // single send's request does.
+        ...(this.emailExtractedLinks().length > 0 ? { secondaryLinkUrls: this.emailExtractedLinks() } : {}),
         // Rides with the body, like the single send's: the controller keeps a hero only beside a non-blank body.
         ...hero,
       },
@@ -10329,7 +10370,11 @@ export class CampaignsComponent {
    */
   private sequenceSendContent(brief: CampaignBriefOutput | null, send: CampaignSequenceSend): { bodyHtml: string; buttonText: string; buttonUrl: string } {
     const destination = ctaDestinationFor(send.copy.ctaUrl, brief?.eventDetails?.registrationUrl);
-    const body = stripResourceLoadingHtml(send.copy.body ?? '', destination === '' ? [] : [destination]);
+    // The same allowance the single send's body gets (`generatedDestinations`): the button's destination plus the vouched
+    // secondary links, the survey disclosure's Privacy Policy included -- judged against the destination as the relative
+    // base, as `emailBodyHtmlPreview` does. With only the destination, the disclosure link lost its href in every send of
+    // a series. `sequenceStageRequest` sends the same list as `secondaryLinkUrls`, so the controller judges it alike.
+    const body = stripResourceLoadingHtml(send.copy.body ?? '', emailLinkDestinations(destination, this.emailExtractedLinks()), destination);
     const bodyIsStageable = hasVisibleHtmlText(body);
     const label = sanitizeDisplayText(send.copy.cta ?? '');
     const buttonText = destination !== '' && bodyIsStageable ? label : '';

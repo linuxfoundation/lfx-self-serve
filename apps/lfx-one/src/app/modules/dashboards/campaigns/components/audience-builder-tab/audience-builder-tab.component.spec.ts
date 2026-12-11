@@ -5966,9 +5966,18 @@ describe('AudienceBuilderTabComponent', () => {
       await render();
 
       await draft('Report Promo', 'World of Open Source 2026');
-      existingQuery();
+      // Two real debounce windows: the first spelling is searched after one, and the fallback it sets after another.
+      // Fake timers cannot drive this -- the first debounce was scheduled on the real clock before they were installed.
+      for (let window = 0; window < 2; window++) {
+        await new Promise((resolve) => setTimeout(resolve, AUDIENCE_LIST_TYPEAHEAD_DEBOUNCE_MS + 50));
+        fixture.detectChanges();
+      }
 
-      expect(existingQuery()).toBe('Linux Foundation Research');
+      const input = host().querySelector<HTMLInputElement>('[data-testid="campaigns-audience-use-existing-search"]');
+      expect(input?.value).toBe('Linux Foundation Research');
+      const searched = searchAudienceLists.mock.calls.map((call) => call[1]);
+      expect(searched.indexOf('LF Research - Subscribers')).toBeLessThan(searched.indexOf('Linux Foundation Research'));
+      expect(searched).toContain('LF Research - Subscribers');
     });
 
     it("leaves the operator's own query alone when it finds nothing", async () => {
@@ -6095,6 +6104,25 @@ describe('AudienceBuilderTabComponent', () => {
       fixture.detectChanges();
 
       expect(customBuilder().preset()).toBeNull();
+    });
+
+    // A draft that arrives while a list is being created waits for it, and is applied once the create finishes rather than
+    // left skipped until some other input changes.
+    it('applies a draft deferred by a create in flight once the create finishes', async () => {
+      await render();
+      const tab = fixture.componentInstance as unknown as { customCreating: { set(value: boolean): void } };
+      tab.customCreating.set(true);
+      fixture.detectChanges();
+
+      await draft('Survey Promo', 'Open Data Survey 2026');
+      expect(customBuilder().preset()).toBeNull();
+
+      tab.customCreating.set(false);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect((customBuilder().preset() as { request: string } | null)?.request).toContain('"Open Data Survey 2026"');
     });
 
     it('carves out a partner that runs its own send for the study', async () => {

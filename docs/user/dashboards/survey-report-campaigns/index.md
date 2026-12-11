@@ -34,10 +34,11 @@ The draft waits while the builder is unavailable, for example while a list is be
 
 On **Implement**, under **Hero image (optional)**, choose a PNG, JPEG or GIF of up to 2 MB. It is uploaded to HubSpot and shown at the top of every email in the series, linked to the survey or report. Choose **Remove** to stage without one.
 
-Staging waits until the image has finished uploading.
+Staging waits until the image has finished uploading. Once any draft of a series has been created, the image is fixed so every send carries the same one; write the emails again to change it.
 
 ## Stage the emails
 
 - Every send must have its own subject and a body with visible text before it can be staged. A body that is empty once unsafe content (such as tracking pixels) is removed counts as empty.
 - A series of sends is written first, then staged together. When staging finishes, any send HubSpot could not fully write is named — for example when the generated copy could not be written and the draft still holds its template's subject or body. Check those drafts in HubSpot before you build the workflow.
-- The template every send is cloned from is chosen for you. Drafts this page staged earlier are never used as the template.
+- The template every send is cloned from is chosen for you. Drafts this page staged earlier are never used as the template; if the portal holds nothing else, the page says so and you add a finished email in HubSpot.
+- If a later send fails, the warnings of the drafts already created are shown with the error, and again when a retry finishes.

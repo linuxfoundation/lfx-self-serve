@@ -1163,6 +1163,12 @@ export interface CampaignSequenceSend {
   /** The HubSpot draft this send was staged as: its link, and its id for pasting into search. */
   draftUrl?: string;
   draftId?: string;
+  /**
+   * What HubSpot said about this send's draft when it was created -- above all that the generated copy could not be
+   * written. Kept on the row, not in the staging run, so a draft staged by an earlier attempt still has its warnings
+   * shown after a later send fails and the retry skips it.
+   */
+  warnings?: readonly string[];
 }
 
 /** One written send as the series panel renders it: the send, its staged body, button and state. */
