@@ -32,7 +32,20 @@ export class EventServiceNativeGate {
         `/events/${encodeURIComponent(resolved.eventUid)}/settings`,
         'GET'
       );
-      return settings?.native_registration === true;
+      if (settings?.native_registration === true) {
+        return true;
+      }
+      if (settings?.registration_lookup === true) {
+        // Registration lookup is independent of native_registration: an already-registered person still gets the Done page.
+        const registration = await this.proxy.proxyRequest<{ status?: string }>(
+          req,
+          'LFX_V2_EVENT_SERVICE',
+          `/events/${encodeURIComponent(resolved.eventUid)}/registration`,
+          'GET'
+        );
+        return registration?.status === 'Accepted';
+      }
+      return false;
     } catch (error) {
       const status = (error as { statusCode?: unknown } | null)?.statusCode;
       logger.warning(req, 'events_register_native_gate', 'Event service settings unavailable; using the existing redirect rules', {

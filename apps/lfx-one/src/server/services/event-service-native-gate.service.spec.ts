@@ -34,6 +34,20 @@ describe('EventServiceNativeGate', () => {
     expect(unknown.proxyRequest).not.toHaveBeenCalled();
   });
 
+  it('with registration_lookup on and native off, is true only for an accepted registration', async () => {
+    const lookup = (registration: unknown) => {
+      const proxyRequest = vi.fn(async (_r: unknown, _s: string, path: string) =>
+        path.endsWith('/settings') ? { native_registration: false, registration_lookup: true } : registration
+      );
+      return { gate: new EventServiceNativeGate({ proxyRequest } as never, { resolve: async () => ({ eventUid: 'uid-1' }) } as never), proxyRequest };
+    };
+    const accepted = lookup({ status: 'Accepted' });
+    expect(await accepted.gate.isNative(req, 's')).toBe(true);
+    expect(accepted.proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/uid-1/registration', 'GET');
+    expect(await lookup({ status: 'Pending' }).gate.isNative(req, 's')).toBe(false);
+    expect(await lookup(null).gate.isNative(req, 's')).toBe(false);
+  });
+
   it('is false, never throws, when the service errors', async () => {
     expect(await make(Object.assign(new Error('x'), { statusCode: 503 })).gate.isNative(req, 's')).toBe(false);
   });
