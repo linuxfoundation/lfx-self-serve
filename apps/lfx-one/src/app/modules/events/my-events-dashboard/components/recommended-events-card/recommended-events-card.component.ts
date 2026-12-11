@@ -5,9 +5,10 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { EventsService } from '@app/shared/services/events.service';
+import { LensService } from '@services/lens.service';
 import { ButtonComponent } from '@components/button/button.component';
 import { CardComponent } from '@components/card/card.component';
-import { DISCOVER_EVENTS_ROUTE, EMPTY_MY_EVENTS_RESPONSE } from '@lfx-one/shared/constants';
+import { DISCOVER_EVENTS_ROUTE, EMPTY_MY_EVENTS_RESPONSE, LINKS_CONFIG } from '@lfx-one/shared/constants';
 import { MyEvent, MyEventsResponse, RecommendedEventAction } from '@lfx-one/shared/interfaces';
 import { catchError, of } from 'rxjs';
 import { resolveRegisterTarget } from '@lfx-one/shared/utils';
@@ -25,8 +26,12 @@ import { resolveRegisterTarget } from '@lfx-one/shared/utils';
 export class RecommendedEventsCardComponent {
   private readonly eventsService = inject(EventsService);
   private readonly router = inject(Router);
+  private readonly lensService = inject(LensService);
 
   protected readonly discoverRoute = DISCOVER_EVENTS_ROUTE;
+  protected readonly discoverUrl = LINKS_CONFIG.EVENTS.DISCOVER;
+  /** The in-app Events page lives in the Foundation lens, so only a user who can open that lens gets the in-app link; everyone else gets the public events site. */
+  protected readonly canOpenFoundationLens = computed(() => this.lensService.availableLenses().some((lens) => lens.id === 'foundation'));
   protected readonly loadFailed = signal(false);
 
   private readonly response = toSignal(

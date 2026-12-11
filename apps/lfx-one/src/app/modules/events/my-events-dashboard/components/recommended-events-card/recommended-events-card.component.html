@@ -4,15 +4,29 @@
 <lfx-card styleClass="[&_.p-card-body]:p-0 [&_.p-card-content]:p-0" data-testid="recommended-events-card">
   <div class="flex items-center justify-between gap-3 px-5 py-4 border-b border-gray-200">
     <h2 class="text-base font-medium text-gray-900" data-testid="recommended-events-title">Recommended for you</h2>
-    <lfx-button
-      label="Discover events"
-      icon="fa-light fa-arrow-right"
-      iconPos="right"
-      [text]="true"
-      severity="primary"
-      size="small"
-      [routerLink]="discoverRoute"
-      data-testid="recommended-events-discover" />
+    @if (canOpenFoundationLens()) {
+      <lfx-button
+        label="Discover events"
+        icon="fa-light fa-arrow-right"
+        iconPos="right"
+        [text]="true"
+        severity="primary"
+        size="small"
+        [routerLink]="discoverRoute"
+        data-testid="recommended-events-discover" />
+    } @else {
+      <lfx-button
+        label="Discover events"
+        icon="fa-light fa-arrow-up-right-from-square"
+        iconPos="right"
+        [text]="true"
+        severity="primary"
+        size="small"
+        [href]="discoverUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+        data-testid="recommended-events-discover" />
+    }
   </div>
 
   @if (isLoading()) {

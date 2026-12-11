@@ -96,6 +96,16 @@ import { WalletPassAvailability } from './wallet-pass-availability.service';
 import { SnowflakeService } from './snowflake.service';
 import { UserService } from './user.service';
 
+/** A tester entry of `event-registration-config` that can be pinned on the Recommended card, with the display fields it may carry. */
+interface PinnedConfigEntry {
+  lfxEventId: string;
+  slug: string;
+  name?: string;
+  startDate?: string;
+  endDate?: string;
+  location?: string;
+}
+
 export class EventsService {
   private snowflakeService: SnowflakeService;
   private userService: UserService;
@@ -109,12 +119,13 @@ export class EventsService {
   /**
    * "Recommended for you" (#6536): at most RECOMMENDED_EVENTS_LIMIT upcoming events, not yet registered, that are either pinned in the
    * `event-registration-config` flag (tester entries only, by `lfxEventId`, so testers see the test event first) or belong to a project the user contributes to.
-   * Projects are matched on project id (resolved from the slugs), never on the project name. One flag read and one warehouse query.
-   * Each row's action is the #6530 resolver's `registration`; the list never decides it.
+   * Projects are matched on `PROJECT_SLUG`, never on the project name. A pinned entry that has no warehouse row is built from the entry's own display
+   * fields. One flag read and one warehouse query. Each row's action is the #6530 resolver's `registration`; the list never decides it.
    */
   public async getRecommendedEvents(req: Request, registrant: EventRegistrantIdentity, affiliatedProjectSlugs: string[] = []): Promise<MyEventsResponse> {
     const empty: MyEventsResponse = { data: [], total: 0, pageSize: RECOMMENDED_EVENTS_LIMIT, offset: 0 };
-    const pinnedIds = await this.getPinnedEventIds(req);
+    const pins = await this.getPinnedEntries(req);
+    const pinnedIds = pins.map((pin) => pin.lfxEventId);
     const slugs = affiliatedProjectSlugs.map((slug) => slug.toLowerCase());
     if (pinnedIds.length === 0 && slugs.length === 0) return empty;
 
@@ -122,14 +133,7 @@ export class EventsService {
     const pinnedList = pinnedIds.map(() => '?').join(', ');
     const sources = [
       ...(pinnedIds.length > 0 ? [`D.EVENT_ID IN (${pinnedList})`] : []),
-      ...(slugs.length > 0
-        ? [
-            `D.PROJECT_ID IN (
-              SELECT PROJECT_ID FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
-              WHERE LOWER(PROJECT_SLUG) IN (${slugs.map(() => '?').join(', ')}) AND PROJECT_ID IS NOT NULL
-            )`,
-          ]
-        : []),
+      ...(slugs.length > 0 ? [`LOWER(D.PROJECT_SLUG) IN (${slugs.map(() => '?').join(', ')})`] : []),
     ];
     const sql = `
       SELECT
@@ -140,9 +144,9 @@ export class EventsService {
         D.EVENT_LOCATION,
         D.EVENT_CITY,
         D.EVENT_COUNTRY,
-        D.PROJECT_ID,
+        NULL AS PROJECT_ID,
         D.PROJECT_NAME,
-        NULL AS PROJECT_SLUG,
+        D.PROJECT_SLUG,
         NULL AS ACCOUNT_NAME,
         NULL AS ACCOUNT_LOGO_URL,
         NULL AS EVENT_SOURCE,
@@ -178,10 +182,15 @@ export class EventsService {
     // A warehouse failure is rethrown, so the card shows "unavailable" rather than asserting there is nothing to recommend.
     const { rows } = await this.snowflakeService.execute<MyEventRow>(sql, binds);
 
-    const data = await this.withRegistration(
+    // A pinned entry with no warehouse row (the test event) falls back to the entry's own display fields.
+    const inWarehouse = new Set(rows.map((row) => row.EVENT_ID));
+    const configOnly = pins.filter((pin) => !inWarehouse.has(pin.lfxEventId)).flatMap((pin) => this.configEventFromPin(pin));
+    const pinned = await this.withConfigRegistration(req, configOnly);
+    const fromWarehouse = await this.withRegistration(
       req,
       rows.map((row) => this.mapRowToEvent(row))
     );
+    const data = [...pinned, ...fromWarehouse].slice(0, RECOMMENDED_EVENTS_LIMIT);
     return { data, total: data.length, pageSize: RECOMMENDED_EVENTS_LIMIT, offset: 0 };
   }
 
@@ -1578,19 +1587,72 @@ export class EventsService {
   }
 
   /**
-   * `lfxEventId` of the enabled `testersOnly` entries of the per-user `event-registration-config` flag, in flag order. The flag is untrusted JSON; a missing
-   * flag, LaunchDarkly being down or a malformed entry yields none, so tester entries reach testers only and nothing else leaks.
+   * The enabled `testersOnly` entries of the per-user `event-registration-config` flag that carry an `lfxEventId`, in flag order, with the entry's
+   * optional display fields. The flag is untrusted JSON; a missing flag, LaunchDarkly being down or a malformed entry yields none, so tester entries
+   * reach testers only and nothing else leaks.
    */
-  private async getPinnedEventIds(req: Request): Promise<string[]> {
+  private async getPinnedEntries(req: Request): Promise<PinnedConfigEntry[]> {
     const config = await LaunchDarklyServerService.getInstance().getJsonFlag<unknown>(req, EVENT_REGISTRATION_CONFIG_FLAG, {});
     if (!config || typeof config !== 'object' || Array.isArray(config)) return [];
-    const ids = new Set<string>();
-    for (const entry of Object.values(config as Record<string, unknown>)) {
-      const { enabled, testersOnly, lfxEventId } = (entry ?? {}) as { enabled?: unknown; testersOnly?: unknown; lfxEventId?: unknown };
+    const pins = new Map<string, PinnedConfigEntry>();
+    for (const [key, raw] of Object.entries(config as Record<string, unknown>)) {
+      const entry = (raw ?? {}) as Record<string, unknown>;
+      const lfxEventId = entry['lfxEventId'];
       // Only tester entries are pinned: an entry for a real event that LaunchDarkly serves to everyone must not take over every user's card.
-      if (enabled === true && testersOnly === true && typeof lfxEventId === 'string' && LFX_EVENT_ID_PATTERN.test(lfxEventId)) ids.add(lfxEventId);
+      if (entry['enabled'] !== true || entry['testersOnly'] !== true || typeof lfxEventId !== 'string' || !LFX_EVENT_ID_PATTERN.test(lfxEventId)) continue;
+      if (pins.has(lfxEventId)) continue;
+      const text = (value: unknown, max: number): string | undefined =>
+        typeof value === 'string' && value.trim() && value.length <= max ? value.trim() : undefined;
+      pins.set(lfxEventId, {
+        lfxEventId,
+        slug: typeof entry['slug'] === 'string' && entry['slug'] ? entry['slug'] : key,
+        name: text(entry['name'], 200),
+        startDate: text(entry['startDate'], 40),
+        endDate: text(entry['endDate'], 40),
+        location: text(entry['location'], 200),
+      });
     }
-    return [...ids];
+    return [...pins.values()];
+  }
+
+  /** A MyEvent built from a pinned entry's display fields, or none when it lacks a name or a valid start, or when it is already over. */
+  private configEventFromPin(pin: PinnedConfigEntry): { slug: string; event: MyEvent }[] {
+    if (!pin.name || !pin.startDate) return [];
+    const start = new Date(pin.startDate);
+    const end = pin.endDate ? new Date(pin.endDate) : start;
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end.getTime() < Date.now()) return [];
+    const event: MyEvent = {
+      id: pin.lfxEventId,
+      name: pin.name,
+      url: '',
+      registrationUrl: null,
+      foundation: '',
+      startDate: start.toISOString(),
+      date: this.formatDateRange(start, pin.endDate ? end : null),
+      location: pin.location ?? '',
+      role: '',
+      status: MY_EVENT_STATUS.NOT_REGISTERED,
+      isRegistered: false,
+      travelFundEnd: null,
+    };
+    return [{ slug: pin.slug, event }];
+  }
+
+  /** A config-only event has no page URL to read a slug from, so it resolves through the entry's slug. A resolver failure leaves it without an action. */
+  private async withConfigRegistration(req: Request, items: { slug: string; event: MyEvent }[]): Promise<MyEvent[]> {
+    if (items.length === 0) return [];
+    try {
+      const resolved = await getRegistrationModeResolver().resolveMany(
+        req,
+        items.map(({ slug }) => ({ slug, eventUrl: null, registrationUrl: null }))
+      );
+      return items.map(({ event }, index) => ({ ...event, registration: resolved[index] }));
+    } catch (error) {
+      logger.warning(req, 'get_recommended_events', 'Registration mode resolution failed for configured events', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return items.map(({ event }) => event);
+    }
   }
 
   /** Adds the resolved `registration` to each event; a resolver failure leaves the legacy `registrationUrl` as the only signal rather than failing the list. */

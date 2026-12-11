@@ -190,6 +190,10 @@ const eventRegistrationConfigEntrySchema = z.object({
   testersOnly: z.boolean().optional(),
   cventEventId: z.string().regex(CVENT_ID_PATTERN).optional(),
   lfxEventId: z.string().regex(LFX_EVENT_ID_PATTERN).optional(),
+  name: z.string().trim().min(1).max(200).optional(),
+  startDate: z.string().trim().min(1).max(40).optional(),
+  endDate: z.string().trim().min(1).max(40).optional(),
+  location: z.string().trim().min(1).max(200).optional(),
   registrationTypes: z.array(z.string().trim().min(1)).default([]),
   questions: z.record(recordKey, z.string().trim().min(1)).default({}),
 });

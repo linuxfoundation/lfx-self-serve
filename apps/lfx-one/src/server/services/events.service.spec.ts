@@ -1889,14 +1889,14 @@ describe('EventsService.getRecommendedEvents (#6536)', () => {
     expect(snowflakeMocks.execute).not.toHaveBeenCalled();
   });
 
-  it('joins affiliated projects on project id, never on the project name, in one capped query', async () => {
+  it('joins affiliated projects on PROJECT_SLUG, never on the project name or an id, in one capped query', async () => {
     snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ IS_REGISTERED: false })] });
 
     const result = await service.getRecommendedEvents({} as never, REGISTRANT, ['Example']);
 
     expect(snowflakeMocks.execute).toHaveBeenCalledTimes(1);
-    expect(sqlOf()).toContain('D.PROJECT_ID IN (');
-    expect(sqlOf()).toContain('LOWER(PROJECT_SLUG) IN (?)');
+    expect(sqlOf()).toContain('LOWER(D.PROJECT_SLUG) IN (?)');
+    expect(sqlOf()).not.toContain('D.PROJECT_ID');
     expect(sqlOf()).not.toMatch(/PROJECT_NAME\s*=/);
     expect(sqlOf()).toContain('LIMIT 3');
     expect(sqlOf()).toContain("D.EVENT_STATUS IN ('Planned', 'Pending', 'Active')");
@@ -1931,6 +1931,36 @@ describe('EventsService.getRecommendedEvents (#6536)', () => {
     expect(sqlOf()).toContain('D.EVENT_ID IN (?)');
     expect(sqlOf()).toContain('ORDER BY IFF(D.EVENT_ID IN (?), 0, 1)');
     expect(bindsOf()).toEqual(['lfmTestEvent01', 'example', USER_EMAIL, 'lfmTestEvent01']);
+  });
+
+  it('builds a pinned tester event with no warehouse row from the entry display fields, ahead of warehouse rows', async () => {
+    const start = new Date(Date.now() + 30 * 86400000).toISOString();
+    getJsonFlag.mockResolvedValue({
+      'test-event-2027': { enabled: true, testersOnly: true, lfxEventId: 'lfmTestEvent01', name: 'Test Event 2027', startDate: start, location: 'Test City' },
+    });
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ IS_REGISTERED: false })] });
+
+    const result = await service.getRecommendedEvents({} as never, REGISTRANT, ['example']);
+
+    expect(result.data).toHaveLength(2);
+    expect(result.data[0]).toMatchObject({ id: 'lfmTestEvent01', name: 'Test Event 2027', location: 'Test City', isRegistered: false });
+    expect(result.data[0].registration).toEqual({ mode: 'cvent', url: 'https://cvent.me/x' });
+    expect(resolveMany.mock.calls[0][1]).toEqual([{ slug: 'test-event-2027', eventUrl: null, registrationUrl: null }]);
+  });
+
+  it('prefers the warehouse row over the entry display fields and skips entries without a name, a valid start or a future date', async () => {
+    const start = new Date(Date.now() + 30 * 86400000).toISOString();
+    getJsonFlag.mockResolvedValue({
+      warehoused: { enabled: true, testersOnly: true, lfxEventId: 'EVT1', name: 'Config Name', startDate: start },
+      nameless: { enabled: true, testersOnly: true, lfxEventId: 'EVT2', startDate: start },
+      past: { enabled: true, testersOnly: true, lfxEventId: 'EVT3', name: 'Past', startDate: '2020-01-01T00:00:00Z' },
+      garbled: { enabled: true, testersOnly: true, lfxEventId: 'EVT4', name: 'Garbled', startDate: 'not a date' },
+    });
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ EVENT_ID: 'EVT1', EVENT_NAME: 'Warehouse Name', IS_REGISTERED: false })] });
+
+    const result = await service.getRecommendedEvents({} as never, REGISTRANT, []);
+
+    expect(result.data.map((e) => e.name)).toEqual(['Warehouse Name']);
   });
 
   it('reads the flag once and treats a non-object flag as no pins', async () => {

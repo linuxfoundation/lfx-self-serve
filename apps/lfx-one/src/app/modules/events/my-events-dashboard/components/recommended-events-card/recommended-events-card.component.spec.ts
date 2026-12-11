@@ -1,9 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, Router } from '@angular/router';
+import { LensService } from '@services/lens.service';
 import { EventsService } from '@app/shared/services/events.service';
 import type { MyEvent, MyEventsResponse } from '@lfx-one/shared/interfaces';
 import { of, throwError } from 'rxjs';
@@ -29,11 +31,16 @@ function event(overrides: Partial<MyEvent>): MyEvent {
   };
 }
 
-async function render(result: MyEventsResponse | Error) {
+async function render(result: MyEventsResponse | Error, lenses: string[] = ['foundation']) {
   const getRecommendedEvents = vi.fn(() => (result instanceof Error ? throwError(() => result) : of(result)));
   await TestBed.configureTestingModule({
     imports: [RecommendedEventsCardComponent],
-    providers: [provideNoopAnimations(), provideRouter([]), { provide: EventsService, useValue: { getRecommendedEvents } }],
+    providers: [
+      provideNoopAnimations(),
+      provideRouter([]),
+      { provide: EventsService, useValue: { getRecommendedEvents } },
+      { provide: LensService, useValue: { availableLenses: signal(lenses.map((id) => ({ id }))) } },
+    ],
   }).compileComponents();
   const fixture = TestBed.createComponent(RecommendedEventsCardComponent);
   fixture.detectChanges();
@@ -90,6 +97,23 @@ describe('RecommendedEventsCardComponent (#6536)', () => {
 
     expect(root.querySelector('[data-testid="recommended-events-discover"]')).not.toBeNull();
     expect(root.querySelector('[data-testid="recommended-events-empty"]')).not.toBeNull();
+  });
+
+  it('links Discover events to the Foundation lens Events page when the user can open that lens', async () => {
+    const { root } = await render(response([]), ['me', 'foundation']);
+    const link = root.querySelector('[data-testid="recommended-events-discover"]') as HTMLElement;
+
+    expect(link.getAttribute('href') ?? link.querySelector('a')?.getAttribute('href')).toBe('/foundation/events');
+  });
+
+  it('links Discover events to the public events site, in a new tab, when the user cannot open the Foundation lens', async () => {
+    const { root } = await render(response([]), ['me']);
+    const el = root.querySelector('[data-testid="recommended-events-discover"]') as HTMLElement;
+    const anchor = (el.tagName === 'A' ? el : el.querySelector('a')) as HTMLAnchorElement;
+
+    expect(anchor.getAttribute('href')).toBe('https://events.linuxfoundation.org/');
+    expect(anchor.getAttribute('target')).toBe('_blank');
+    expect(anchor.getAttribute('rel')).toContain('noopener');
   });
 
   it('says recommendations are unavailable, not that there are none, when the read fails', async () => {
