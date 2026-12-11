@@ -38,7 +38,7 @@ The test projects used for development, and anything under them, are left out of
 
 Select a column heading to sort by it. Select it again to reverse the order. The list opens sorted by **Expected launch**: upcoming dates first, then past dates, then **Not set**.
 
-Select a project name to open it. A project opens its formation page. The page is labelled **Project in formation** and shows the project's name, its stage, the expected launch date and the Formation Lead (when you can see them), above a strip that marks the current stage: Draft, Exploratory, Engaged, then Active. The page has no list of formation items. An Archived project opens its project dashboard.
+Select a project name to open it. Every project opens its own dashboard. While the project is in formation (Draft, Exploratory, Engaged, On hold or Confidential), the dashboard starts with a **Project in formation** block that shows the project's stage, the expected launch date and the Formation Lead (when you can see them), above a strip that marks the current stage: Draft, Exploratory, Engaged, then Active. The formation team also sees the companies involved in the project and can edit the stage and legal entity there. Once the project is Active or Archived, the block goes away. Old links to the separate formation page open the project dashboard.
 
 ## Stages and the stage pills
 

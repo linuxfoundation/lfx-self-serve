@@ -9,7 +9,7 @@ import type { FormationPipelineSummary } from '@lfx-one/shared/interfaces';
 import { getFormationStageShortLabel, getPipelineLaunch, getPipelineStageKey } from '@lfx-one/shared/utils';
 import { FormationService } from '@services/formation.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { catchError, distinctUntilChanged, map, of, switchMap } from 'rxjs';
+import { BehaviorSubject, catchError, combineLatest, distinctUntilChanged, map, of, retry, switchMap, throwError } from 'rxjs';
 
 import { FormationCompaniesSectionComponent } from '../../../formations/components/formation-companies-section/formation-companies-section.component';
 import { FormationStageStripComponent } from '../../../formations/components/formation-stage-strip/formation-stage-strip.component';
@@ -43,20 +43,27 @@ export class FormationStatusBlockComponent {
   });
 
   /** Tagged with the uid it was read for, so a late answer never decorates another project. */
-  private readonly summaryState: Signal<{ uid: string; summary: FormationPipelineSummary | null } | null> = toSignal(
-    toObservable(computed(() => (this.canReadSummary() ? this.projectUid() : null))).pipe(
-      distinctUntilChanged(),
-      switchMap((uid) =>
+  private readonly summaryReload$ = new BehaviorSubject<void>(undefined);
+  private readonly summaryState: Signal<{ uid: string; summary: FormationPipelineSummary | null; failed: boolean } | null> = toSignal(
+    combineLatest([toObservable(computed(() => (this.canReadSummary() ? this.projectUid() : null))).pipe(distinctUntilChanged()), this.summaryReload$]).pipe(
+      switchMap(([uid]) =>
         uid
           ? this.formationService.getFormationPipelineSummary(uid).pipe(
-              map((summary) => ({ uid, summary })),
-              catchError(() => of({ uid, summary: null }))
+              // A gateway or network failure is retried once before it is shown; a 4xx (refused, hidden) is an expected empty state.
+              retry({ count: 1, delay: (err) => (isTransientFailure(err) ? of(null) : throwError(() => err)) }),
+              map((summary) => ({ uid, summary, failed: false })),
+              catchError((err: unknown) => of({ uid, summary: null, failed: isTransientFailure(err) }))
             )
           : of(null)
       )
     ),
     { initialValue: null }
   );
+  /** True only for a transient failure of the summary read, where the block offers a retry. */
+  protected readonly summaryFailed = computed(() => {
+    const state = this.summaryState();
+    return state?.failed === true && state.uid === this.projectUid();
+  });
   private readonly summary = computed(() => {
     const state = this.summaryState();
     return state && state.uid === this.projectUid() ? state.summary : null;
@@ -64,14 +71,25 @@ export class FormationStatusBlockComponent {
 
   /** The project's announcement date as the context reads it (settings), else the summary's; `undefined` while neither is known. */
   private readonly announcementDate = computed(() => this.projectContextService.activeProjectAnnouncementDate() ?? this.summary()?.announcement_date ?? null);
-  protected readonly showLaunch = computed(
-    () =>
-      !this.projectContextService.activeProjectAnnouncementDateLoading() &&
-      (this.projectContextService.activeProjectAnnouncementDateReadable() || !!this.summary())
-  );
+  /** Never claims "Not set" for a date that could not be read: a failed settings read shows nothing unless the summary supplied the date. */
+  protected readonly showLaunch = computed(() => {
+    if (this.projectContextService.activeProjectAnnouncementDateLoading()) return false;
+    if (this.summary()) return true;
+    return this.projectContextService.activeProjectAnnouncementDateReadable() && !this.projectContextService.activeProjectAnnouncementDateHasError();
+  });
   protected readonly launch = computed(() => getPipelineLaunch(this.announcementDate()));
   protected readonly formationLead = computed(() => {
     const summary = this.summary();
     return summary ? summary.formation_lead_name || FORMATION_PIPELINE_COPY.notSet : null;
   });
+
+  protected onRetrySummary(): void {
+    this.summaryReload$.next(undefined);
+  }
+}
+
+/** A gateway or network failure worth retrying; a 4xx (refused or hidden) is an expected empty state, not an error. */
+function isTransientFailure(err: unknown): boolean {
+  const status = (err as { status?: unknown })?.status;
+  return typeof status !== 'number' || status >= 500 || status === 0;
 }

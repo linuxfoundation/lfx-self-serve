@@ -6,7 +6,7 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FORMATION_ENABLED_FLAG } from '@lfx-one/shared/constants';
 import type { ProjectApplicationAccessState } from '@lfx-one/shared/interfaces';
 import { PendingActionItem } from '@lfx-one/shared/interfaces';
-import { formatAnnouncementDateLabel } from '@lfx-one/shared/utils';
+import { formatAnnouncementDateLabel, isFormationBlockStage } from '@lfx-one/shared/utils';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { ProjectApplicationService } from '@services/project-application.service';
@@ -55,8 +55,10 @@ export class ProjectDashboardComponent {
   protected readonly formationFlagEnabled = this.featureFlagService.getBooleanFlag(FORMATION_ENABLED_FLAG, false);
   protected readonly isFormation = this.projectContextService.isActiveProjectInFormation;
   protected readonly formationSubStage = this.projectContextService.activeProjectFormationSubStage;
-  /** The status block shows while the project is in formation (#7083); Recent Progress is hidden for the same stages. */
-  protected readonly showFormationBlock = computed(() => this.formationFlagEnabled() && this.isFormation());
+  /** The status block shows for Draft, Exploratory, Engaged, On hold and Confidential (#7083), not Disengaged; Recent Progress is hidden for the same stages. */
+  protected readonly showFormationBlock = computed(
+    () => this.formationFlagEnabled() && isFormationBlockStage(this.projectContextService.activeProject()?.stage)
+  );
   /** Formation-team membership and LF staff, one shared read; everyone else sees the block without the team-only parts. */
   private readonly access: Signal<ProjectApplicationAccessState | null> = toSignal(this.projectApplicationService.getAccessState(), { initialValue: null });
   protected readonly isFormationTeam = computed(() => this.access()?.isFormationTeam === true);

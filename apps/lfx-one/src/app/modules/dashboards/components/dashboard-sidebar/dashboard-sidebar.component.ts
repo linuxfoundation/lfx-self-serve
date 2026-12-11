@@ -23,7 +23,7 @@ export class DashboardSidebarComponent {
   public readonly projectUid = input.required<string>();
   public readonly staffHeading = input.required<string>();
   /**
-   * GH-1955 — opt-in only. `FormationCardComponent` reads `ProjectContextService.activeProject`
+   * GH-1955 — opt-in only; the host decides the stages (#7083: the Dashboard passes whether its formation block shows). `FormationCardComponent` reads `ProjectContextService.activeProject`
    * (the "project" lens slot), not this component's own `projectUid` input — the executive-director
    * and board-member dashboards pass a *different* entity's uid here (`selectedProject`/
    * `selectedFoundation`, not `activeContext`), so rendering the card there would silently describe
@@ -39,5 +39,4 @@ export class DashboardSidebarComponent {
 
   /** GH-1955 — see `FORMATION_ENABLED_FLAG`'s doc comment for what this does and doesn't gate. */
   protected readonly formationFlagEnabled = this.featureFlagService.getBooleanFlag(FORMATION_ENABLED_FLAG, false);
-  protected readonly isFormation = this.projectContextService.isActiveProjectInFormation;
 }

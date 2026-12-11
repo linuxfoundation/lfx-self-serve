@@ -1,12 +1,13 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, input, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import type { FormationPipelineSummary } from '@lfx-one/shared/interfaces';
 import { FormationService } from '@services/formation.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { Observable, of, throwError } from 'rxjs';
+import { defer, Observable, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FormationCompaniesSectionComponent } from '../../../formations/components/formation-companies-section/formation-companies-section.component';
@@ -28,7 +29,13 @@ describe('FormationStatusBlockComponent (#7083)', () => {
     formation_lead_name: 'Sam Lead',
   };
 
-  const render = async (opts: { team?: boolean; summaryReadable?: boolean; date?: string | null; dateReadable?: boolean }): Promise<void> => {
+  const render = async (opts: {
+    team?: boolean;
+    summaryReadable?: boolean;
+    date?: string | null;
+    dateReadable?: boolean;
+    dateError?: boolean;
+  }): Promise<void> => {
     TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
       imports: [FormationStatusBlockComponent],
@@ -41,6 +48,7 @@ describe('FormationStatusBlockComponent (#7083)', () => {
             activeProjectAnnouncementDate: signal(opts.date ?? null),
             activeProjectAnnouncementDateLoading: signal(false),
             activeProjectAnnouncementDateReadable: signal(opts.dateReadable ?? false),
+            activeProjectAnnouncementDateHasError: signal(opts.dateError ?? false),
           },
         },
       ],
@@ -88,6 +96,44 @@ describe('FormationStatusBlockComponent (#7083)', () => {
     expect(q('formation-status-block-lead')).toBeNull();
     expect(q('formation-status-block-launch')).toBeNull();
     expect(fixture.nativeElement.textContent).not.toContain('Not set');
+  });
+
+  it('shows no launch, never "Not set", when the settings read failed', async () => {
+    await render({ dateReadable: true, dateError: true });
+
+    expect(q('formation-status-block-launch')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Not set');
+  });
+
+  it('retries a transient summary failure once, then offers Retry that re-reads it', async () => {
+    let subscriptions = 0;
+    getSummary.mockReturnValue(
+      defer(() => {
+        subscriptions += 1;
+        return throwError(() => new HttpErrorResponse({ status: 503 }));
+      })
+    );
+    await render({ summaryReadable: true });
+
+    expect(subscriptions).toBe(2);
+    expect(q('formation-status-block-summary-error')).not.toBeNull();
+
+    getSummary.mockReturnValue(of(summary));
+    q('formation-status-block-summary-retry')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(q('formation-status-block-summary-error')).toBeNull();
+    expect(q('formation-status-block-lead')?.textContent).toContain('Sam Lead');
+  });
+
+  it('shows no error for a refused summary read (4xx)', async () => {
+    getSummary.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 403 })));
+    await render({ summaryReadable: true });
+
+    expect(getSummary).toHaveBeenCalledTimes(1);
+    expect(q('formation-status-block-summary-error')).toBeNull();
   });
 
   it('mounts the companies section for the formation team only', async () => {

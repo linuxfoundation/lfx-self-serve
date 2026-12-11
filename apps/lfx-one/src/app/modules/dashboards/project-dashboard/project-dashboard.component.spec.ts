@@ -121,6 +121,7 @@ describe('ProjectDashboardComponent — Formation badge/subtitle (GH-1955)', () 
             // and these badge/subtitle assertions stay about the header only.
             activeProjectStage: signal<string | null>(null),
             canWrite: signal(false),
+            activeProject: signal({ stage: isFormation ? 'Formation - Engaged' : 'Active' }),
             isActiveProjectInFormation: signal(isFormation),
             activeProjectFormationSubStage: signal(isFormation ? subStage : null),
             isActiveProjectConfidential: signal(isFormation && subStage === 'Confidential'),
@@ -263,6 +264,7 @@ describe('ProjectDashboardComponent — formation entry card', () => {
             activeContext,
             activeProjectStage,
             canWrite: signal(false),
+            activeProject: signal({ stage: 'Active' }),
             // Not under test here — kept false/null so the GH-1955 header badge never renders and
             // these entry-card assertions stay about the teaser card only.
             isActiveProjectInFormation: signal(false),
@@ -337,7 +339,7 @@ describe('ProjectDashboardComponent — formation entry card', () => {
 describe('ProjectDashboardComponent — formation status block (#7083)', () => {
   let fixture: ComponentFixture<ProjectDashboardComponent>;
 
-  async function render(opts: { inFormation: boolean; access: { isFormationTeam: boolean; isLfStaff: boolean }; writer?: boolean }): Promise<void> {
+  async function render(opts: { stage: string; access: { isFormationTeam: boolean; isLfStaff: boolean }; writer?: boolean }): Promise<void> {
     TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
       imports: [ProjectDashboardComponent],
@@ -350,8 +352,9 @@ describe('ProjectDashboardComponent — formation status block (#7083)', () => {
           useValue: {
             activeContext: signal<ProjectContext | null>({ uid: 'proj-1', name: 'Project One', slug: 'project-one' }),
             canWrite: signal(opts.writer === true),
-            isActiveProjectInFormation: signal(opts.inFormation),
-            activeProjectFormationSubStage: signal(opts.inFormation ? 'Engaged' : null),
+            activeProject: signal({ stage: opts.stage }),
+            isActiveProjectInFormation: signal(opts.stage.startsWith('Formation')),
+            activeProjectFormationSubStage: signal(opts.stage.startsWith('Formation') ? 'Engaged' : null),
             isActiveProjectConfidential: signal(false),
             activeProjectAnnouncementDate: signal(null),
             activeProjectAnnouncementDateLoading: signal(false),
@@ -398,7 +401,7 @@ describe('ProjectDashboardComponent — formation status block (#7083)', () => {
   const sidebar = (): StubDashboardSidebarComponent => fixture.debugElement.query(By.directive(StubDashboardSidebarComponent)).componentInstance;
 
   it('formation team: the block with the team parts, the edit button, and no Recent Progress', async () => {
-    await render({ inFormation: true, access: { isFormationTeam: true, isLfStaff: false }, writer: true });
+    await render({ stage: 'Formation - Engaged', access: { isFormationTeam: true, isLfStaff: false }, writer: true });
 
     expect(el('lfx-formation-status-block')).not.toBeNull();
     expect(block().isFormationTeam()).toBe(true);
@@ -408,13 +411,13 @@ describe('ProjectDashboardComponent — formation status block (#7083)', () => {
   });
 
   it('formation team without writer access cannot edit', async () => {
-    await render({ inFormation: true, access: { isFormationTeam: true, isLfStaff: false }, writer: false });
+    await render({ stage: 'Formation - Engaged', access: { isFormationTeam: true, isLfStaff: false }, writer: false });
 
     expect(sidebar().canEditFormation()).toBe(false);
   });
 
   it('LF staff: the block and the summary read, but no companies and no edit', async () => {
-    await render({ inFormation: true, access: { isFormationTeam: false, isLfStaff: true }, writer: true });
+    await render({ stage: 'Formation - Engaged', access: { isFormationTeam: false, isLfStaff: true }, writer: true });
 
     expect(el('lfx-formation-status-block')).not.toBeNull();
     expect(block().isFormationTeam()).toBe(false);
@@ -423,7 +426,7 @@ describe('ProjectDashboardComponent — formation status block (#7083)', () => {
   });
 
   it('ED, PM or invited person: the block only', async () => {
-    await render({ inFormation: true, access: { isFormationTeam: false, isLfStaff: false }, writer: true });
+    await render({ stage: 'Formation - Engaged', access: { isFormationTeam: false, isLfStaff: false }, writer: true });
 
     expect(el('lfx-formation-status-block')).not.toBeNull();
     expect(block().isFormationTeam()).toBe(false);
@@ -431,8 +434,25 @@ describe('ProjectDashboardComponent — formation status block (#7083)', () => {
     expect(sidebar().canEditFormation()).toBe(false);
   });
 
+  it.each(['Prospect', 'Formation - Exploratory', 'Formation - On Hold', 'Formation - Confidential'])(
+    '%s: the block shows and Recent Progress is hidden',
+    async (stage) => {
+      await render({ stage, access: { isFormationTeam: false, isLfStaff: false } });
+
+      expect(el('lfx-formation-status-block')).not.toBeNull();
+      expect(el('lfx-recent-progress')).toBeNull();
+    }
+  );
+
+  it('Disengaged project: no block, and Recent Progress shows', async () => {
+    await render({ stage: 'Formation - Disengaged', access: { isFormationTeam: true, isLfStaff: false }, writer: true });
+
+    expect(el('lfx-formation-status-block')).toBeNull();
+    expect(el('lfx-recent-progress')).not.toBeNull();
+  });
+
   it('Active project: no block, and Recent Progress is back', async () => {
-    await render({ inFormation: false, access: { isFormationTeam: true, isLfStaff: false }, writer: true });
+    await render({ stage: 'Active', access: { isFormationTeam: true, isLfStaff: false }, writer: true });
 
     expect(el('lfx-formation-status-block')).toBeNull();
     expect(el('lfx-recent-progress')).not.toBeNull();

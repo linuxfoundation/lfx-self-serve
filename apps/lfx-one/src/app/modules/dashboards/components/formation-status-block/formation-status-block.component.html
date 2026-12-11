@@ -7,6 +7,14 @@
       <h2 class="m-0 text-base font-medium text-gray-900">Project in formation</h2>
       <lfx-tag [value]="stageLabel()" [severity]="stageSeverity()" data-testid="formation-status-block-stage" />
     </div>
+    @if (summaryFailed()) {
+      <div class="flex items-center gap-3 text-sm text-gray-500" data-testid="formation-status-block-summary-error">
+        <span>Couldn't load the Formation Lead.</span>
+        <button type="button" class="font-medium text-blue-600 hover:underline" (click)="onRetrySummary()" data-testid="formation-status-block-summary-retry">
+          Retry
+        </button>
+      </div>
+    }
     @if (showLaunch() || formationLead() !== null) {
       <dl class="m-0 flex flex-col sm:flex-row gap-4 sm:gap-10 text-sm" data-testid="formation-status-block-summary">
         @if (showLaunch()) {

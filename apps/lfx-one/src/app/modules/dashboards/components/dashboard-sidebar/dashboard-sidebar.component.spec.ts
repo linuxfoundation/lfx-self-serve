@@ -96,10 +96,4 @@ describe('DashboardSidebarComponent — Formation card opt-in (GH-1955)', () => 
 
     expect(fixture.nativeElement.textContent).not.toContain('formation-card-rendered');
   });
-
-  it('hides the Formation card when showFormationCard is true but the project is not in Formation', async () => {
-    await render(true, true, false);
-
-    expect(fixture.nativeElement.textContent).not.toContain('formation-card-rendered');
-  });
 });
