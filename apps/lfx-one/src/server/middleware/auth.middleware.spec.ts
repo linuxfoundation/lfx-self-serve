@@ -45,6 +45,15 @@ describe('authMiddleware route classification', () => {
     expect(next).toHaveBeenCalledWith();
   });
 
+  it('extracts the bearer token for a mixed-case register link, which the handler lowercases', async () => {
+    const req = buildReq({ path: '/events/Summit-2026/register', authenticated: true });
+    (req.oidc as unknown as { accessToken: unknown }).accessToken = { isExpired: () => false, access_token: 'tok' };
+
+    await middleware(req, buildRes(), vi.fn() as unknown as NextFunction);
+
+    expect(req.bearerToken).toBe('tok');
+  });
+
   it('leaves other SSR event paths without a bearer token', async () => {
     const req = buildReq({ path: '/events/summit-2026/register/extra', authenticated: true });
     (req.oidc as unknown as { accessToken: unknown }).accessToken = { isExpired: () => false, access_token: 'tok' };
