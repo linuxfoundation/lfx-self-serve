@@ -5529,6 +5529,41 @@ export interface GoogleAdsAccountOption {
   label: string;
 }
 
+/**
+ * One entry of a Monitor or Optimize ad-account picker (#7076): the account id sent as `accountKey` (empty for the
+ * "Default account" entry, which names none), and its label. The Meta/Reddit/Google option shape.
+ */
+export interface MonitorAccountPickerOption {
+  key: string;
+  label: string;
+}
+
+/**
+ * An Optimize action item with the project its campaign is managed under when that is another project (#7076), from
+ * `campaignMonitorActionItemManagedElsewhere`. `null` keeps the item's suggested action; a project id withholds it.
+ */
+export type OptimizeActionItemView<T> = T & { managedUnder: string | null };
+
+/** One Microsoft Ads or X panel of the Optimize tab (#7076): its ad-account picker and the action items of the picked account. */
+export interface OptimizeReportBackedPanelState {
+  options: MonitorAccountPickerOption[];
+  selected: string;
+  loading: boolean;
+  data: ReportBackedMonitorResponse | null;
+  error: string | null;
+}
+
+/** The two report-backed monitor panels (Microsoft Ads and X), which share one panel's code on Monitor and Optimize. */
+export type ReportBackedMonitorPlatform = 'microsoft' | 'twitter';
+
+/** One Microsoft/X panel of the Optimize tab, as it is rendered: its key, name and brand icon (#7076). */
+export interface OptimizeReportBackedPanelDef {
+  key: ReportBackedMonitorPlatform;
+  label: string;
+  icon: string;
+  color: string;
+}
+
 /** One X Ads account the connection's credential can reach, in the same option shape. `key` is X's alphanumeric account id verbatim. */
 export interface TwitterAdsAccountOption {
   key: string;
@@ -7817,6 +7852,11 @@ export interface CampaignMetrics {
 export interface CampaignActionItem {
   eventName: string;
   campaigns: string[];
+  /**
+   * Campaign-service path only: the platform id of the one campaign the item is about, when campaign-service named it
+   * and the read returned it. Lets Optimize tell which project manages it (#7076) where sibling campaigns share a name.
+   */
+  campaignId?: string;
   campaignUrls: Record<string, string>;
   priority: ActionPriority;
   issue: string;
@@ -8218,8 +8258,8 @@ export type AccountMonitorConflictReason = (typeof ACCOUNT_MONITOR_CONFLICT_REAS
 
 /**
  * The account-monitor scope campaign-service is asked for (linuxfoundation/lfx-v2-campaign-service#672).
- * `account` returns every campaign on the shared ad account, whoever created it, and only
- * `global_marketing_ops` on the project may ask for it; `undefined` is the project-scoped read.
+ * `account` returns every campaign on the shared ad account, whoever created it, to any campaign manager of the
+ * project (#7076, campaign-service#749); `undefined` is the project-scoped read.
  */
 export type CampaignServiceMonitorScope = 'account' | undefined;
 

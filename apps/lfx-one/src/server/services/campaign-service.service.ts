@@ -4157,8 +4157,14 @@ export class CampaignServiceClient {
    * `fetch_failed` with `metrics_pending: true`. Upstream answers 400 while its Microsoft metrics
    * are disabled.
    */
-  public async getMicrosoftAdsAccountMonitor(req: Request, projectSlug: string, accountId: string, days: number): Promise<CampaignServiceAccountMonitor> {
-    return this.getAccountMonitor(req, 'microsoft-ads', projectSlug, accountId, days);
+  public async getMicrosoftAdsAccountMonitor(
+    req: Request,
+    projectSlug: string,
+    accountId: string,
+    days: number,
+    scope?: CampaignServiceMonitorScope
+  ): Promise<CampaignServiceAccountMonitor> {
+    return this.getAccountMonitor(req, 'microsoft-ads', projectSlug, accountId, days, scope);
   }
 
   /**
@@ -4636,8 +4642,9 @@ export class CampaignServiceClient {
 
   /**
    * The shared account-monitor GET. The provider segment comes from the calling method, never the request.
-   * `scope: 'account'` asks for every campaign on the account (linuxfoundation/lfx-v2-campaign-service#672,
-   * `global_marketing_ops` only); absent, the read is project-scoped as before.
+   * `scope: 'account'` asks for every campaign on the account (linuxfoundation/lfx-v2-campaign-service#672; any
+   * campaign manager since #749); absent, the read is project-scoped as before. Microsoft's monitor declares `scope`
+   * only from campaign-service#755; before that it ignores it and reads account-wide as it always has.
    */
   private async getAccountMonitor(
     req: Request,

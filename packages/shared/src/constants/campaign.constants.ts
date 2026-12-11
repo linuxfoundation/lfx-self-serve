@@ -86,6 +86,7 @@ import type {
   MetaTargetingPickKey,
   MicrosoftKeywordsWindow,
   MicrosoftKeywordsWindowOption,
+  MonitorAccountPickerOption,
   MonitorConnectionPlatform,
   MonitorPlatformButtonColors,
   MonitorTabPlatform,
@@ -2183,6 +2184,8 @@ export const MONITOR_CONNECTION_PROVIDERS: Readonly<Record<MonitorConnectionPlat
  * shape instead — the same patterns, and the same 64-character cap the connections store.
  */
 export const LINKEDIN_ADS_MONITOR_ACCOUNT_ID_PATTERN = /^[0-9]{1,64}$/;
+/** A Google Ads customer id as the Monitor and Optimize pickers send it (#7076): ten bare digits, as account discovery lists it. */
+export const GOOGLE_ADS_MONITOR_ACCOUNT_ID_PATTERN = /^[0-9]{10}$/;
 
 /**
  * A LinkedIn ad account as `linkedInConfig.adAccountId` and the `account_id` of campaign-service's
@@ -2222,9 +2225,12 @@ export const MONITOR_KEYWORD_PAGE_SIZE = 10;
  */
 export const MONITOR_ACCOUNT_SOURCE_PARAM = 'accountSource';
 
+/** The ad-account picker entry that names no account (#7076): the server reads the account it would pick itself (#5889, #5622). */
+export const MONITOR_DEFAULT_ACCOUNT_OPTION: MonitorAccountPickerOption = { key: '', label: 'Default account' };
+
 /**
- * The monitor-read query parameter the Monitor tab sends, as `true`, to ask for every campaign on the account
- * (#6209). The Optimize tab never sends it, so its levers only ever see the project's own campaigns.
+ * The monitor-read query parameter the Monitor and Optimize tabs send, as `true`, to ask for every campaign on the
+ * account (#6209, #7076). Optimize withholds its suggestions for a campaign another project manages.
  */
 export const MONITOR_ACCOUNT_WIDE_PARAM = 'accountWide';
 export const MONITOR_ACCOUNT_SOURCE_CONNECTION = 'connection';
