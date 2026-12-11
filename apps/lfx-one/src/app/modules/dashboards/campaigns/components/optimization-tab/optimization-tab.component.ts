@@ -57,7 +57,6 @@ import type {
   MetaMonitorResponse,
   MicrosoftKeywordActionRequest,
   MonitorAccountPickerOption,
-  MonitorAccountSource,
   NegativeKeywordCampaignPlatform,
   OptimizeActionItemView,
   OptimizeReportBackedPanelDef,
@@ -954,7 +953,7 @@ export class OptimizationTabComponent implements OnInit {
   private readonly pickedByHand = new Set<'linkedin' | 'reddit' | 'meta'>();
   /**
    * Whether the connections read has answered (or failed). The LinkedIn/Reddit/Meta pickers select nothing before it,
-   * so their first read already carries the connection's account and the `accountSource` marker, whichever read is first.
+   * so their first read is already the connection's account, whichever read answers first.
    */
   private connectionsSettled = false;
 
@@ -1756,9 +1755,9 @@ export class OptimizationTabComponent implements OnInit {
         },
         error: (err) => {
           this.loading.set(false);
-          // A picked account refused by a pod with the cutover off (a rollback): drop the picker, read the default.
+          // A picked account refused by a pod with the cutover off (a mixed rollout): read the default account instead.
+          // The picker stays, so the account can be picked again once the deployment settles.
           if (this.selectedGoogleAccountKey() && (err as { error?: { code?: unknown } | null } | null)?.error?.code === MONITOR_CUTOVER_MISMATCH_CODE) {
-            this.googleAccountOptions.set([]);
             this.selectedGoogleAccountKey.set('');
             this.monitorData.set(null);
             this.fetchData();
@@ -1869,7 +1868,7 @@ export class OptimizationTabComponent implements OnInit {
     this.linkedInLoading.set(true);
     this.linkedInError.set(null);
     this.linkedInSub = this.campaignService
-      .getLinkedInMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays(), this.monitorAccountSource(), true)
+      .getLinkedInMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays(), null, true)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
@@ -1877,7 +1876,6 @@ export class OptimizationTabComponent implements OnInit {
           this.linkedInLoading.set(false);
         },
         error: (err: unknown) => {
-          if (this.recoverFromCutoverMismatch(err, 'linkedin')) return;
           const httpErr = err as { error?: { message?: string }; message?: string };
           this.linkedInError.set(extractErrorMessage(httpErr, 'Failed to load LinkedIn data'));
           this.linkedInLoading.set(false);
@@ -1908,7 +1906,7 @@ export class OptimizationTabComponent implements OnInit {
     this.redditLoading.set(true);
     this.redditError.set(null);
     this.redditSub = this.campaignService
-      .getRedditMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays(), this.monitorAccountSource(), true)
+      .getRedditMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays(), null, true)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
@@ -1916,7 +1914,6 @@ export class OptimizationTabComponent implements OnInit {
           this.redditLoading.set(false);
         },
         error: (err: unknown) => {
-          if (this.recoverFromCutoverMismatch(err, 'reddit')) return;
           const httpErr = err as { error?: { message?: string }; message?: string };
           this.redditError.set(extractErrorMessage(httpErr, 'Failed to load Reddit data'));
           this.redditLoading.set(false);
@@ -1947,7 +1944,7 @@ export class OptimizationTabComponent implements OnInit {
     this.metaLoading.set(true);
     this.metaError.set(null);
     this.metaSub = this.campaignService
-      .getMetaMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays(), this.monitorAccountSource(), true)
+      .getMetaMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays(), null, true)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
@@ -1955,7 +1952,6 @@ export class OptimizationTabComponent implements OnInit {
           this.metaLoading.set(false);
         },
         error: (err: unknown) => {
-          if (this.recoverFromCutoverMismatch(err, 'meta')) return;
           const httpErr = err as { error?: { message?: string }; message?: string };
           this.metaError.set(extractErrorMessage(httpErr, 'Failed to load Meta data'));
           this.metaLoading.set(false);
@@ -2453,34 +2449,6 @@ export class OptimizationTabComponent implements OnInit {
 
   private patchReportBackedPanel(panel: ReportBackedMonitorPlatform, patch: Partial<OptimizeReportBackedPanelState>): void {
     this.reportBackedPanels.update((all) => ({ ...all, [panel]: { ...all[panel], ...patch } }));
-  }
-
-  /**
-   * A LinkedIn/Reddit/Meta read sent as `connection` that a pod with the monitor cutover OFF refused (409
-   * `MONITOR_CUTOVER_MISMATCH`, a rollback while the tab was open). The tab drops back to the cutover-off source in
-   * place: no connection accounts (so no marker), the Microsoft/X panels hidden, the pickers rebuilt from the listed
-   * accounts, and the refused panel read again. Nothing else is reloaded, and a later refusal does the same, so a mixed
-   * rollout cannot leave a panel stuck. True when it handled the error.
-   */
-  private recoverFromCutoverMismatch(err: unknown, platform: 'linkedin' | 'reddit' | 'meta'): boolean {
-    const code = (err as { error?: { code?: unknown } | null } | null)?.error?.code;
-    if (code !== MONITOR_CUTOVER_MISMATCH_CODE) return false;
-    this.ownConnections.set(null);
-    for (const panel of ['microsoft', 'twitter'] as const) {
-      this.reportBackedSubs[panel]?.unsubscribe();
-      this.patchReportBackedPanel(panel, { options: [], selected: '', loading: false, data: null, error: null });
-    }
-    this.refreshListedPickers();
-    ({ linkedin: () => this.fetchLinkedInOptimization(), reddit: () => this.fetchRedditOptimization(), meta: () => this.fetchMetaOptimization() })[platform]();
-    return true;
-  }
-
-  /**
-   * The `accountSource` marker for a LinkedIn/Reddit/Meta read: `connection` once the connections read said the cutover
-   * is on, so a pod with it off refuses the read instead of swapping the account; nothing otherwise, as before.
-   */
-  private monitorAccountSource(): MonitorAccountSource | null {
-    return this.ownConnections() ? 'connection' : null;
   }
 
   /** A monitor read's action items, each with the project another project manages its campaign under, if any (#7076). */

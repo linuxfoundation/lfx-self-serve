@@ -5528,7 +5528,7 @@ describe('OptimizationTabComponent — shared Google Ads account restriction', (
 
     expect(service['getMonitorData']).toHaveBeenCalledWith('tlf', 30, true, null);
     expect(el('action-item-row-0')?.textContent).toContain('Managed under cncf');
-    expect(service['getLinkedInMonitorData']).toHaveBeenCalledWith('tlf', '512345678', 30, 'connection', true);
+    expect(service['getLinkedInMonitorData']).toHaveBeenCalledWith('tlf', '512345678', 30, null, true);
     expect(service['getMicrosoftMonitorData']).toHaveBeenCalledWith('tlf', '187654321', 30, true);
     expect(el('microsoft-account-select-opt')).not.toBeNull();
     // No report has finished (no `metricsAsOf`): not checked yet, never the all-clear.
