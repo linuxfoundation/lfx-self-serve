@@ -194,15 +194,6 @@ export const FORMATION_ITEM_STATUS_LABELS = {
   skipped: 'Skipped',
 } as const satisfies Record<FormationItemStatus, string>;
 
-/** `FormationChecklistRowComponent`'s status chip severities, mirroring `POLL_STATUS_SEVERITY`'s pattern. */
-export const FORMATION_ITEM_STATUS_SEVERITY = {
-  done: 'success',
-  in_progress: 'warn',
-  blocked: 'danger',
-  not_started: 'secondary',
-  skipped: 'secondary',
-} as const satisfies Record<FormationItemStatus, TagSeverity>;
-
 /** `FormationChecklistRowComponent`'s audience chip labels, keyed by the normalized {@link FormationItemAudience}. */
 export const FORMATION_ITEM_AUDIENCE_LABELS = {
   internal: 'Internal',
