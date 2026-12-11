@@ -5,7 +5,7 @@
 
 import { expect, Page, test } from '@playwright/test';
 
-import { gotoFormationsQueue, setPersonaCookie, skipWhenAuthMissing, stubFormationFlag, stubNavLensItems, stubPersona } from './helpers/formation-page.helper';
+import { gotoFormationsQueue, setPersonaCookie, skipWhenAuthMissing, stubFormationFlag, stubTlfLens, stubPersona } from './helpers/formation-page.helper';
 
 test.setTimeout(60_000);
 
@@ -44,7 +44,7 @@ test.describe('Formations queue (GH-1958, #7028)', () => {
     await stubFormationFlag(page, true);
     await stubPersona(page, true);
     await setPersonaCookie(page);
-    await stubNavLensItems(page);
+    await stubTlfLens(page);
     await stubEmptyPipeline(page);
   });
 

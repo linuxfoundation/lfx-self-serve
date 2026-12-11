@@ -276,15 +276,15 @@ test.describe('Project proposals — formation team queue (#3037)', () => {
     await expect(page.getByTestId('project-applications-empty-state')).toContainText('No project proposals yet', { timeout: DATA_LOAD_TIMEOUT });
   });
 
-  test('hides the proposals tab from a caller outside the formation team', async ({ page }) => {
+  test('sends a caller outside the formation team and LF staff to the foundation overview (#7028)', async ({ page }) => {
     await gotoLfFormations(page, false);
-    await expect(page.getByTestId('formations-queue-container')).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
-    await expect(page.getByTestId('formations-queue-page-tabs')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/foundation\/overview/, { timeout: DATA_LOAD_TIMEOUT });
+    await expect(page.getByTestId('formations-queue-container')).toHaveCount(0);
     await expect(page.getByTestId('formations-queue-proposals')).toHaveCount(0);
   });
 
   test('offers "Propose a project" on the foundation queue and carries the foundation into the form and the create body (#5187)', async ({ page }) => {
-    const state = await gotoLfFormations(page, false, buildProposal({ revision: 5 }));
+    const state = await gotoLfFormations(page, true, buildProposal({ revision: 5 }), 'tab=pipeline');
     state.applications = [];
 
     await page.getByTestId('formations-queue-propose-project').click({ timeout: DATA_LOAD_TIMEOUT });

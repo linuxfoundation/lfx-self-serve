@@ -97,10 +97,34 @@ export async function stubFoundationProject(page: Page): Promise<void> {
   });
 }
 
+/**
+ * The Pipeline is The Linux Foundation's (#7028): any other selected foundation is sent to the overview, so the queue suites seed
+ * TLF as the one foundation and its project record. Pair with `gotoFormationsQueue`, which names it in `?project=`.
+ */
+export async function stubTlfLens(page: Page): Promise<void> {
+  const tlf: LensItem = { uid: 'f0000000-0000-0000-0000-0000000000aa', slug: 'tlf', name: 'The Linux Foundation', logoUrl: null, isFoundation: true };
+  await page.route('**/api/nav/lens-items*', (route) => {
+    const requestedLens = new URL(route.request().url()).searchParams.get('lens') ?? 'foundation';
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items: requestedLens === 'foundation' ? [tlf] : [], next_page_token: null, upstream_failed: false, lens: requestedLens }),
+    });
+  });
+  await page.route('**/api/projects/tlf', (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(buildBaseProject('tlf', { name: tlf.name, stage: 'Active' })),
+    });
+  });
+}
+
 export async function gotoFormationsQueue(page: Page): Promise<void> {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   skipWhenAuthMissing(page);
-  await page.goto('/foundation/formations', { waitUntil: 'domcontentloaded' });
+  await page.goto('/foundation/formations?project=tlf', { waitUntil: 'domcontentloaded' });
   skipWhenAuthMissing(page);
 }
 

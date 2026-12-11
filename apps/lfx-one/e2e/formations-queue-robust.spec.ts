@@ -5,7 +5,7 @@
 
 import { expect, test } from '@playwright/test';
 
-import { gotoFormationsQueue, setPersonaCookie, stubFormationFlag, stubNavLensItems, stubPersona } from './helpers/formation-page.helper';
+import { gotoFormationsQueue, setPersonaCookie, stubFormationFlag, stubTlfLens, stubPersona } from './helpers/formation-page.helper';
 
 test.setTimeout(60_000);
 
@@ -17,7 +17,7 @@ test.describe('Formations queue — structural contract', () => {
     await stubFormationFlag(page, true);
     await stubPersona(page, true);
     await setPersonaCookie(page);
-    await stubNavLensItems(page);
+    await stubTlfLens(page);
     await page.route('**/api/project-applications/access*', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ is_formation_team: true, is_lf_staff: false }) })
     );
