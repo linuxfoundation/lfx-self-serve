@@ -37,7 +37,7 @@ apps/lfx-one/src/app/modules/
 │   └── components/             # Mailing list components
 ├── votes/                      # Voting system
 │   ├── votes-entry/            # Votes list route entry: picks the current page or the flag-gated redesign
-│   ├── votes-dashboard/        # Votes list (both chromes; `redesign` input switches to the redesigned header and tabs)
+│   ├── votes-dashboard/        # Votes list (both chromes; `redesign` input switches to the redesigned header, tabs and toolbar)
 │   ├── vote-manage/            # Vote create/edit
 │   └── components/             # Vote-specific components
 ├── surveys/                    # Survey management

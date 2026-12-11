@@ -56,6 +56,11 @@ import { UiTooltipDirective } from '../tooltip/tooltip.directive';
  * button and Arrow Left back. Space toggles a checkbox, Enter toggles it or presses Only. Escape closes the list and returns focus to the
  * trigger; Tab closes it and moves on from the trigger, and Shift+Tab closes it and stops on the trigger. Nothing is picked or dropped by
  * closing. A `selectAllLabel` adds a first row that picks every option that can be picked, or drops them all once they are. Use it for filters and settings with a few known values; for one value use the select, and for a long searchable list the combobox.
+ *
+ * `searchable` adds a search field above the rows: it takes focus when the list opens, hides rows whose label does not contain the typed text
+ * (bolding the match) and says so when none does. Arrow Down moves from it to the first shown row, Arrow Up from the first row back to it, and
+ * Home, End, Arrow Left and Arrow Right keep editing the text. The text clears when the list closes. `maxValues` caps how many values can be
+ * picked: once reached, the other rows' checkboxes are disabled until one is dropped, and a status line says so.
  */
 @Component({
   selector: 'lfx-ui-multi-select',
@@ -89,6 +94,12 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
   public readonly values = model<string[]>([]);
   /** Label of a "Select all" row above the options. No row without it. */
   public readonly selectAllLabel = input<string>('');
+  /** Adds a search field that filters the rows by label. */
+  public readonly searchable = input<boolean, unknown>(false, { transform: booleanAttribute });
+  /** Placeholder and accessible name of the search field. */
+  public readonly searchPlaceholder = input<string>('Search');
+  /** Most values that can be picked; no cap when null. */
+  public readonly maxValues = input<number | null>(null);
   /** Emits `true` when the list opens and `false` when it closes. */
   public readonly openChange = output<boolean>();
 
@@ -97,6 +108,8 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
   protected readonly open = signal(false);
   protected readonly panelWidth = signal(0);
   protected readonly formDisabled = signal(false);
+  /** The search field's text, trimmed and lower-cased when matched; cleared when the list closes. */
+  protected readonly query = signal('');
   protected readonly isDisabled: Signal<boolean> = computed(() => this.disabled() || this.formDisabled());
   // The panel closes when the field is disabled under it.
   protected readonly expanded: Signal<boolean> = computed(() => this.open() && !this.isDisabled());
@@ -119,6 +132,16 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
   });
   protected readonly nothingPickable: Signal<boolean> = computed(() => this.pickableValues().length === 0);
   protected readonly somePicked: Signal<boolean> = computed(() => !this.allPicked() && this.pickableValues().some((value) => this.values().includes(value)));
+  /** True once `maxValues` values are picked: the other rows cannot be picked until one is dropped. */
+  protected readonly atLimit: Signal<boolean> = computed(() => {
+    const max = this.maxValues();
+    return max !== null && this.values().length >= max;
+  });
+  private readonly needle: Signal<string> = computed(() => (this.searchable() ? this.query().trim().toLowerCase() : ''));
+  /** True while the search hides every row. */
+  protected readonly noMatches: Signal<boolean> = computed(
+    () => !!this.needle() && this.optionComponents().every((option) => !option.item.label.toLowerCase().includes(this.needle()))
+  );
   protected readonly triggerClasses: Signal<string> = this.initTriggerClasses();
   protected readonly chevronClasses: Signal<string> = this.initChevronClasses();
 
@@ -166,8 +189,24 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
     return false;
   }
 
+  public override isVisible(option: UiOption): boolean {
+    const needle = this.needle();
+    return !needle || option.label.toLowerCase().includes(needle);
+  }
+
+  public override matchRange(option: UiOption): [number, number] | null {
+    const needle = this.needle();
+    const start = needle ? option.label.toLowerCase().indexOf(needle) : -1;
+    return start < 0 ? null : [start, start + needle.length];
+  }
+
+  /** An unpicked row cannot be picked once `maxValues` is reached. */
+  public override isLocked(option: UiOption): boolean {
+    return this.atLimit() && !this.isSelected(option);
+  }
+
   public pick(option: UiOption): void {
-    if (option.disabled || this.isDisabled()) return;
+    if (option.disabled || this.isDisabled() || this.isLocked(option)) return;
     this.commit(this.isSelected(option) ? this.values().filter((value) => value !== option.value) : [...this.values(), option.value]);
   }
 
@@ -187,7 +226,13 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
     const pickable = this.pickableValues();
     if (this.isDisabled() || pickable.length === 0) return;
     const kept = this.values().filter((value) => !pickable.includes(value));
-    this.commit(this.allPicked() ? kept : [...this.values(), ...pickable.filter((value) => !this.values().includes(value))]);
+    if (this.allPicked()) {
+      this.commit(kept);
+      return;
+    }
+    const added = pickable.filter((value) => !this.values().includes(value));
+    const max = this.maxValues();
+    this.commit([...this.values(), ...(max === null ? added : added.slice(0, Math.max(0, max - this.values().length)))]);
   }
 
   // A click on the row's padding toggles too; the checkbox handles its own clicks.
@@ -223,8 +268,13 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
     if (next && !this.panel()?.contains(next)) this.leave();
   }
 
+  protected onQueryInput(event: Event): void {
+    this.query.set((event.target as HTMLInputElement).value);
+  }
+
   protected onPanelKeydown(event: KeyboardEvent): void {
     const target = event.target as HTMLElement;
+    if (target.matches(this.searchSelector()) && this.onSearchKeydown(event)) return;
     const column = target.matches(this.actionSelector()) ? this.actionSelector() : this.boxSelector();
     switch (event.key) {
       case 'Escape':
@@ -246,8 +296,9 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
         event.preventDefault();
         const rows = this.controls(column);
         const next = rows.indexOf(target) + (event.key === 'ArrowDown' ? 1 : -1);
-        // Not wrapping, as the pattern asks. From the panel itself, Arrow Down enters the first row.
+        // Not wrapping, as the pattern asks. From the panel itself, Arrow Down enters the first row; Arrow Up from the first row returns to the search.
         if (!rows.includes(target)) this.focusFirst();
+        else if (next < 0 && this.searchable()) this.searchInput()?.focus();
         else rows[next]?.focus();
         break;
       }
@@ -294,9 +345,9 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
     if (!this.trigger().contains(event.target as Node)) this.leave();
   }
 
-  // Wait for the rows to render, then move focus into the panel.
+  // Wait for the rows to render, then move focus into the panel: to the search field when there is one.
   protected onAttach(): void {
-    afterNextRender(() => this.focusFirst(), { injector: this.injector });
+    afterNextRender(() => (this.searchable() ? this.searchInput()?.focus() : this.focusFirst()), { injector: this.injector });
   }
 
   protected closePanel(returnFocus = false): void {
@@ -304,6 +355,7 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
     // Focus moves while the trigger and the panel are still in the page.
     if (wasOpen && returnFocus) this.trigger().focus();
     this.open.set(false);
+    this.query.set('');
     if (wasOpen) this.openChange.emit(false);
   }
 
@@ -357,12 +409,36 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
     (boxes.find((box) => (box as HTMLInputElement).checked) ?? boxes[0] ?? this.panel())?.focus();
   }
 
+  /**
+   * Keys in the search field edit its text, except Arrow Down (into the rows) and Enter (nothing to submit). Returns false for Escape and
+   * Tab, which then close the list exactly as from a row.
+   */
+  private onSearchKeydown(event: KeyboardEvent): boolean {
+    if (event.key === 'Escape' || event.key === 'Tab') return false;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      this.focusFirst();
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+    }
+    return true;
+  }
+
+  // Rows the search hides carry `hidden` and are skipped, like disabled ones.
   private boxSelector(): string {
-    return '[data-ui-select-all] input[type="checkbox"]:not(:disabled), lfx-ui-option input[type="checkbox"]:not(:disabled)';
+    return '[data-ui-select-all] input[type="checkbox"]:not(:disabled), lfx-ui-option:not(.hidden) input[type="checkbox"]:not(:disabled)';
   }
 
   private actionSelector(): string {
-    return 'lfx-ui-option [data-ui-option-action] button';
+    return 'lfx-ui-option:not(.hidden) [data-ui-option-action] button';
+  }
+
+  private searchSelector(): string {
+    return '[data-ui-multi-select-search]';
+  }
+
+  private searchInput(): HTMLInputElement | null {
+    return this.panel()?.querySelector<HTMLInputElement>(this.searchSelector()) ?? null;
   }
 
   private controls(selector: string): HTMLElement[] {

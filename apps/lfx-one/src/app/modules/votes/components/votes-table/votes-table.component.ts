@@ -58,6 +58,7 @@ import {
   parseVoteClosureTime,
   matchesMyVotesQuickFilter,
   matchesMyVotesResponseTab,
+  matchesVoteGroupFilter,
   matchesVotePollTypeFilter,
   toAbsoluteUrl,
   votePermalinkPath,
@@ -179,9 +180,9 @@ export class VotesTableComponent {
   // A null `statusCounts` (loading or failed) and a confirmed zero both render the plain tab (#3936).
   public readonly showStatusCounts = input<boolean>(false);
   public readonly statusCounts = input<VoteStatusCounts | null>(null);
-  /** `rows` (#6219 redesign) renders only the rows: the host renders the tabs, loading and empty states and owns the filters. Committees and the existing page keep `full`. */
+  /** `rows` (#6219 redesign) renders only the rows: the host renders the tabs, toolbar, loading and empty states. Committees and the existing page keep `full`. */
   public readonly chrome = input<VotesTableChrome>('full');
-  /** In `rows` chrome, the filters the host owns (search, Group, Voting Type, sort); they replace the table's own form. */
+  /** In `rows` chrome, the filters the host owns (search, groups, Voting Type, sort); they replace the table's own form. */
   public readonly externalFilters = input<VoteFilterState | null>(null);
 
   // === Outputs ===
@@ -281,12 +282,12 @@ export class VotesTableComponent {
   protected readonly isFiltered = computed(() => {
     if (this.lazy()) return this.serverFiltersActive();
     const f = this.effectiveFilters();
-    return this.statusTab() !== 'all' || !!f.search.trim() || !!f.group || !!f.pollType || !!this.quickFilter() || this.scopeActive();
+    return this.statusTab() !== 'all' || !!f.search.trim() || !!f.group || !!f.groups?.length || !!f.pollType || !!this.quickFilter() || this.scopeActive();
   });
   // Filters beyond the status tab. When any applies, an empty result can't claim the status itself has no votes.
   protected readonly hasAdditionalFilters = computed(() => {
     const f = this.effectiveFilters();
-    return !!f.search || !!f.group || !!f.pollType || !!this.quickFilter() || this.scopeActive();
+    return !!f.search || !!f.group || !!f.groups?.length || !!f.pollType || !!this.quickFilter() || this.scopeActive();
   });
   protected readonly emptyStateCopy: Signal<{ title: string; subtitle: string }> = this.initEmptyStateCopy();
 
@@ -812,7 +813,11 @@ export class VotesTableComponent {
         filtered = filtered.filter((v) => v.name.toLowerCase().includes(term));
       }
 
-      if (filters.group) {
+      // Several redesign groups match any of them (#6219); the existing single Group keeps its exact match.
+      const groups = filters.groups;
+      if (groups?.length) {
+        filtered = filtered.filter((v) => matchesVoteGroupFilter(v, groups));
+      } else if (filters.group) {
         filtered = filtered.filter((v) => v.committee_name === filters.group);
       }
 

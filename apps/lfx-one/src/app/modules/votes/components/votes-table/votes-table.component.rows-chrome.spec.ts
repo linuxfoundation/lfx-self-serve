@@ -16,9 +16,9 @@ import { DialogService } from 'primeng/dynamicdialog';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { VotesTableComponent } from './votes-table.component';
-import { ACTIVE_VOTES_CLOSING_SOONEST, GROUPS, NOW, VOTES } from './votes-table.spec-helper';
+import { ACTIVE_VOTES_CLOSING_SOONEST, GROUPS, NOW, vote, VOTES } from './votes-table.spec-helper';
 
-/** The redesign's `rows` chrome (#6219): the host owns tabs, loading and empty states and the filters; the table renders rows only. */
+/** The redesign's `rows` chrome (#6219): the host owns tabs, toolbar, loading and empty states; the table renders rows only. */
 describe('VotesTableComponent — rows chrome', () => {
   let fixture: ComponentFixture<VotesTableComponent>;
 
@@ -74,11 +74,18 @@ describe('VotesTableComponent — rows chrome', () => {
   const has = (testId: string): boolean => !!fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
 
   it('hides its own tabs and toolbar and follows the host filters', async () => {
-    await render({ chrome: 'rows', externalFilters: filters({ group: 'Other Group' }) });
+    await render({ chrome: 'rows', externalFilters: filters({ groups: ['Other Group'] }) });
 
     expect(has('votes-status-tabs')).toBe(false);
     expect(has('votes-search-input')).toBe(false);
     expect(rows()).toEqual(['other']);
+  });
+
+  it('matches any of several groups', async () => {
+    const votes = [...VOTES, vote('third', { committee_name: 'Third Group' })];
+    await render({ chrome: 'rows', votes, externalFilters: filters({ groups: ['Other Group', 'Third Group'] }) });
+
+    expect(rows().sort()).toEqual(['other', 'third']);
   });
 
   it('orders the rows by the host sort', async () => {
@@ -100,7 +107,7 @@ describe('VotesTableComponent — rows chrome', () => {
   });
 
   it('keeps its tabs, toolbar and form-driven filters in the default full chrome, ignoring external filters', async () => {
-    await render({ externalFilters: filters({ group: 'Other Group' }) });
+    await render({ externalFilters: filters({ groups: ['Other Group'] }) });
 
     expect(has('votes-status-tabs')).toBe(true);
     expect(has('votes-search-input')).toBe(true);

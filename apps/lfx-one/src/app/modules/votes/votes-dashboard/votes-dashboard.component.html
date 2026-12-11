@@ -20,6 +20,18 @@
         [id]="'votes-list-panel-' + redesignTab()"
         [attr.aria-labelledby]="'votes-list-tab-' + redesignTab()"
         data-testid="votes-redesign-panel">
+        <lfx-votes-toolbar
+          [search]="filters().search"
+          [groups]="filters().groups ?? []"
+          [groupOptions]="groupOptions()"
+          [pollType]="filters().pollType ?? null"
+          [sort]="filters().sort ?? defaultSort"
+          (searchChange)="onRedesignFiltersChange({ search: $event })"
+          (groupsChange)="onRedesignFiltersChange({ groups: $event })"
+          (pollTypeChange)="onRedesignFiltersChange({ pollType: $event })"
+          (sortChange)="onRedesignFiltersChange({ sort: $event })"
+          (clearAll)="clearRedesignFilters()" />
+
         @if (isMeLens() ? myVotesError() : managementListError()) {
           <div class="flex flex-col items-center gap-3 py-8" role="alert" data-testid="votes-redesign-error">
             <p>Unable to load your {{ voteLabelPlural | lowercase }}</p>
@@ -62,6 +74,17 @@
                       >Create {{ voteLabel | lowercase }}</lfx-ui-button
                     >
                   }
+                </lfx-ui-empty-state>
+              }
+              @case ('no-matches') {
+                <lfx-ui-empty-state
+                  icon="fa-light fa-filter"
+                  heading="No votes match these filters"
+                  description="Try another search, group or type, or clear the filters."
+                  data-testid="votes-empty-no-matches">
+                  <lfx-ui-button empty-state-action variant="secondary" (click)="clearRedesignFilters()" data-testid="votes-empty-clear-filters"
+                    >Clear filters</lfx-ui-button
+                  >
                 </lfx-ui-empty-state>
               }
               @case ('incomplete') {
@@ -118,6 +141,7 @@
             [sortSelection]="isMeLens() ? undefined : filters().sort"
             [isMeLens]="isMeLens()"
             [canCancelVotes]="isManagementVotesLens()"
+            [serverFiltersActive]="!isMeLens() && redesignFiltersActive()"
             [showDraftTab]="true"
             [statusTab]="redesignStatusTab()"
             [quickFilter]="tableQuickFilter()"

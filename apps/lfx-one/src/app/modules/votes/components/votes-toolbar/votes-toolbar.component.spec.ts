@@ -1,0 +1,139 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { VOTE_GROUP_FILTER_MAX } from '@lfx-one/shared/constants';
+import { PollType, VoteSort } from '@lfx-one/shared/enums';
+import { UiMultiSelectComponent } from '@shared/uikit/multi-select/multi-select.component';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { VotesToolbarComponent } from './votes-toolbar.component';
+
+const OPTIONS = [
+  { label: 'All Groups', value: null },
+  { label: 'Alpha Group', value: 'Alpha Group' },
+  { label: 'Beta Group', value: 'Beta Group' },
+];
+
+describe('VotesToolbarComponent', () => {
+  let fixture: ComponentFixture<VotesToolbarComponent>;
+  let emitted: { search: string[]; groups: string[][]; pollType: (PollType | null)[]; sort: VoteSort[]; clearAll: number };
+
+  const el = (testId: string): HTMLElement | null => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
+  const searchField = (): HTMLInputElement => el('votes-toolbar-search')?.querySelector('input') as HTMLInputElement;
+  const chips = (): string[] =>
+    Array.from(fixture.nativeElement.querySelectorAll('[data-testid="ui-chip-label"]') as NodeListOf<HTMLElement>).map((chip) =>
+      (chip.textContent ?? '').replace(/\s+/g, ' ').trim()
+    );
+  const set = async (inputs: Record<string, unknown>): Promise<void> => {
+    for (const [name, value] of Object.entries(inputs)) fixture.componentRef.setInput(name, value);
+    await fixture.whenStable();
+  };
+  const slash = (target: EventTarget = document.body): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    return event;
+  };
+
+  beforeEach(async () => {
+    // Control RxJS timers before construction schedules the initial debounce; leave Angular scheduling real.
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    await TestBed.configureTestingModule({ imports: [VotesToolbarComponent] }).compileComponents();
+    fixture = TestBed.createComponent(VotesToolbarComponent);
+    fixture.componentRef.setInput('groupOptions', OPTIONS);
+    emitted = { search: [], groups: [], pollType: [], sort: [], clearAll: 0 };
+    const instance = fixture.componentInstance;
+    instance.searchChange.subscribe((value) => emitted.search.push(value));
+    instance.groupsChange.subscribe((value) => emitted.groups.push(value));
+    instance.pollTypeChange.subscribe((value) => emitted.pollType.push(value));
+    instance.sortChange.subscribe((value) => emitted.sort.push(value));
+    instance.clearAll.subscribe(() => emitted.clearAll++);
+    await fixture.whenStable();
+  });
+
+  afterEach(() => {
+    fixture.destroy();
+    vi.useRealTimers();
+  });
+
+  it('is a labelled search region with Search, Groups, Voting type and Sort', () => {
+    expect(el('votes-toolbar')?.getAttribute('role')).toBe('search');
+    expect(searchField().getAttribute('aria-label')).toBe('Search votes');
+    expect(el('votes-toolbar-groups')).not.toBeNull();
+    expect(el('votes-toolbar-type')?.querySelector('[data-testid="ui-select-trigger"]')?.getAttribute('aria-label')).toBe('Voting type');
+    expect(el('votes-toolbar-sort')?.querySelector('[data-testid="ui-select-trigger"]')?.getAttribute('aria-label')).toBe('Sort votes');
+    expect(el('votes-toolbar-chips')).toBeNull();
+  });
+
+  it('offers the groups as a searchable multi-select capped at the filter maximum, without the All Groups row', () => {
+    const groups = fixture.debugElement.query((node) => node.componentInstance instanceof UiMultiSelectComponent).componentInstance as UiMultiSelectComponent;
+    expect(groups.searchable()).toBe(true);
+    expect(groups.maxValues()).toBe(VOTE_GROUP_FILTER_MAX);
+    expect((fixture.componentInstance as unknown as { groupChoices: () => { value: string }[] }).groupChoices().map((option) => option.value)).toEqual([
+      'Alpha Group',
+      'Beta Group',
+    ]);
+  });
+
+  it('reports the search 300ms after typing stops', async () => {
+    searchField().value = 'budget';
+    searchField().dispatchEvent(new Event('input', { bubbles: true }));
+    await fixture.whenStable();
+
+    await vi.advanceTimersByTimeAsync(299);
+    expect(emitted.search).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(emitted.search).toEqual(['budget']);
+  });
+
+  it('shows a chip per group and the voting type, each removable', async () => {
+    await set({ groups: ['Alpha Group', 'Beta Group'], pollType: PollType.MAJORITY });
+
+    expect(chips()).toEqual(['Group Alpha Group', 'Group Beta Group', 'Type Majority vote']);
+
+    const dismiss = fixture.nativeElement.querySelectorAll('[data-testid="ui-chip-dismiss"]') as NodeListOf<HTMLButtonElement>;
+    dismiss[0].click();
+    dismiss[2].click();
+
+    expect(emitted.groups).toEqual([['Beta Group']]);
+    expect(emitted.pollType).toEqual([null]);
+  });
+
+  it('clears all filters and moves focus to the search', async () => {
+    await set({ groups: ['Alpha Group'] });
+
+    (el('votes-toolbar-clear-all')?.querySelector('button') as HTMLButtonElement).click();
+
+    expect(emitted.clearAll).toBe(1);
+    expect(document.activeElement).toBe(searchField());
+  });
+
+  it('focuses the search on /, but not while typing in a field or inside a dialog', () => {
+    const event = slash();
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(searchField());
+    searchField().blur();
+
+    const field = document.createElement('input');
+    document.body.appendChild(field);
+    field.focus();
+    expect(slash(field).defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(field);
+    field.remove();
+
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    const inside = document.createElement('button');
+    dialog.appendChild(inside);
+    document.body.appendChild(dialog);
+    expect(slash(inside).defaultPrevented).toBe(false);
+    dialog.remove();
+  });
+
+  it('ignores / with a modifier key', () => {
+    const event = new KeyboardEvent('keydown', { key: '/', ctrlKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(false);
+  });
+});

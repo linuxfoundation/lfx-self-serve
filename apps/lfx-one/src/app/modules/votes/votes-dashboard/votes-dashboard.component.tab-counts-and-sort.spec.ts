@@ -149,8 +149,8 @@ describe('VotesDashboardComponent personal summary', () => {
     await settle();
     await settle();
 
-    expect(list).toHaveBeenNthCalledWith(1, 'project-a', 10, 'page-two', undefined, ['status:ended'], undefined, VoteSort.RECENTLY_CLOSED);
-    expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, ['status:ended'], undefined, VoteSort.CLOSING_LATEST);
+    expect(list).toHaveBeenNthCalledWith(1, 'project-a', 10, 'page-two', undefined, ['status:ended'], undefined, VoteSort.RECENTLY_CLOSED, undefined);
+    expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, ['status:ended'], undefined, VoteSort.CLOSING_LATEST, undefined);
     expect(list).toHaveBeenCalledTimes(2);
     expect(dashboard['currentFirst']()).toBe(0);
     expect(table.first()).toBe(0);
@@ -191,7 +191,7 @@ describe('VotesDashboardComponent personal summary', () => {
         await settle();
         expect(table['sort']()).toBe(sort);
         expect(list).toHaveBeenCalledTimes(2);
-        expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, ['status:ended'], undefined, sort);
+        expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, ['status:ended'], undefined, sort, undefined);
         expect(rows()).toEqual(['ended-first-page']);
       }
     );
@@ -230,7 +230,7 @@ describe('VotesDashboardComponent personal summary', () => {
       expect(table['sort']()).toBe(sort);
       expect(element('votes-sort-button')?.textContent).not.toContain('Closing latest');
       expect(list).toHaveBeenCalledTimes(2);
-      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, filters, undefined, sort);
+      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, filters, undefined, sort, undefined);
       expect(rows()).toEqual(['first-page']);
       expect(announce).not.toHaveBeenCalled();
     });
@@ -265,7 +265,7 @@ describe('VotesDashboardComponent personal summary', () => {
       await settle();
       await settle();
       expect(table['sort']()).toBe(VoteSort.RECENTLY_CLOSED);
-      expect(list).toHaveBeenLastCalledWith(expectedUid, 10, undefined, undefined, ['status:ended'], undefined, VoteSort.RECENTLY_CLOSED);
+      expect(list).toHaveBeenLastCalledWith(expectedUid, 10, undefined, undefined, ['status:ended'], undefined, VoteSort.RECENTLY_CLOSED, undefined);
       expect(announce).not.toHaveBeenCalled();
     });
 
@@ -296,7 +296,7 @@ describe('VotesDashboardComponent personal summary', () => {
       await settle();
       await settle();
       expect(table['sort']()).toBe(VoteSort.CLOSING_LATEST);
-      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, 'budget', ['status:ended'], undefined, VoteSort.CLOSING_LATEST);
+      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, 'budget', ['status:ended'], undefined, VoteSort.CLOSING_LATEST, undefined);
       expect(list.mock.calls.some((call) => call[3] === 'budget' && call[6] === VoteSort.RECENTLY_CLOSED)).toBe(false);
       expect(announce).toHaveBeenCalledExactlyOnceWith('Recently closed is unavailable. Votes sorted by Closing latest.', 'polite');
     });
@@ -347,8 +347,8 @@ describe('VotesDashboardComponent personal summary', () => {
       table.searchForm.controls.search.setValue(search);
       await settle();
 
-      expect(list).toHaveBeenCalledExactlyOnceWith('project-a', 10, undefined, expected, ['status:active'], undefined, VoteSort.CLOSING_SOONEST);
-      expect(count).toHaveBeenCalledExactlyOnceWith('project-a', expected, ['status:active']);
+      expect(list).toHaveBeenCalledExactlyOnceWith('project-a', 10, undefined, expected, ['status:active'], undefined, VoteSort.CLOSING_SOONEST, undefined);
+      expect(count).toHaveBeenCalledExactlyOnceWith('project-a', expected, ['status:active'], undefined);
       expect(statusCounts).toHaveBeenCalledExactlyOnceWith('project-a', expected, undefined, null);
       expect(table.searchForm.controls.search.value).toBe(search);
     });
@@ -415,8 +415,8 @@ describe('VotesDashboardComponent personal summary', () => {
         const filters = ['status:active', 'committee_name:Synthetic Board', 'poll_type:condorcet_irv'];
         expect(dashboard['currentFirst']()).toBe(0);
         expect(table.first()).toBe(0);
-        expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, filters, undefined, VoteSort.CLOSING_SOONEST);
-        expect(total).toHaveBeenLastCalledWith('project-a', undefined, filters);
+        expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, filters, undefined, VoteSort.CLOSING_SOONEST, undefined);
+        expect(total).toHaveBeenLastCalledWith('project-a', undefined, filters, undefined);
         expect(counts).toHaveBeenLastCalledWith('project-a', undefined, 'Synthetic Board', PollType.CONDORCET_IRV);
         // Summary tiles follow the Group scope only; Voting Type never changes their meaning.
         expect(summary).toHaveBeenCalledTimes(1);
@@ -425,7 +425,7 @@ describe('VotesDashboardComponent personal summary', () => {
         summary.mockClear();
         table.searchForm.controls.pollType.setValue(PollType.GENERIC);
         await settle();
-        expect(total).toHaveBeenLastCalledWith('project-a', undefined, ['status:active', 'committee_name:Synthetic Board', 'poll_type:generic']);
+        expect(total).toHaveBeenLastCalledWith('project-a', undefined, ['status:active', 'committee_name:Synthetic Board', 'poll_type:generic'], undefined);
         expect(summary).not.toHaveBeenCalled();
       }
     );
@@ -443,7 +443,7 @@ describe('VotesDashboardComponent personal summary', () => {
 
       await selectSummary('active');
       expect(dashboard['filters']()).toMatchObject({ status: PollStatus.ACTIVE, pollType: PollType.MAJORITY });
-      expect(vi.mocked(service.getVotesCountByProject)).toHaveBeenLastCalledWith('project-a', undefined, ['status:active', 'poll_type:majority']);
+      expect(vi.mocked(service.getVotesCountByProject)).toHaveBeenLastCalledWith('project-a', undefined, ['status:active', 'poll_type:majority'], undefined);
 
       table['resetFilters']();
       await settle();
@@ -797,7 +797,7 @@ describe('VotesDashboardComponent personal summary', () => {
 
       expect(dashboard['currentFirst']()).toBe(0);
       expect(table.first()).toBe(0);
-      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, ['status:active'], undefined, VoteSort.RECENTLY_CLOSED);
+      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, ['status:active'], undefined, VoteSort.RECENTLY_CLOSED, undefined);
       expect(count).not.toHaveBeenCalled();
       expect(dashboard['totalCountReady']()).toBe(true);
       expect(rows()).toEqual(['first-page']);
@@ -821,7 +821,7 @@ describe('VotesDashboardComponent personal summary', () => {
       expect(allDefault).not.toBe(VoteSort.CREATED_OLDEST);
       expect(dashboard['filters']().sort).toBe(allDefault);
       expect(table['sort']()).toBe(allDefault);
-      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, undefined, undefined, allDefault);
+      expect(list).toHaveBeenLastCalledWith('project-a', 10, undefined, undefined, undefined, undefined, allDefault, undefined);
     });
 
     it('keeps a newer sort selection when a pending search update arrives before the next render', async () => {

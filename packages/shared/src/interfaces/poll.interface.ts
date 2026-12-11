@@ -67,6 +67,8 @@ export interface VoteFilterState {
   status: PollStatus | null;
   /** Group/committee name filter */
   group: string | null;
+  /** Several group/committee names, any of which matches (#6219 redesign, at most `VOTE_GROUP_FILTER_MAX`); when non-empty it replaces `group`. */
+  groups?: readonly string[];
   /** Voting method filter; null or absent means All Voting Types. A missing stored `poll_type` matches {@link PollType.GENERIC}. */
   pollType?: PollType | null;
   /** List order (#6568); absent means the BFF's canonical recency order. */
@@ -362,9 +364,9 @@ export type VotesTableChrome = 'full' | 'rows';
 
 /**
  * Which empty state the redesigned votes list shows when it has no rows (#6219): `caught-up` (Me lens, nothing awaits a ballot),
- * `no-votes` (nothing in this scope at all), `tab-empty` (other tabs have votes) or `incomplete` (the Me lens list could not load every vote).
+ * `no-votes` (nothing in this scope at all), `no-matches` (search or filters hide every vote), `tab-empty` (other tabs have votes) or `incomplete` (the Me lens list could not load every vote).
  */
-export type VotesListEmptyState = 'caught-up' | 'no-votes' | 'tab-empty' | 'incomplete';
+export type VotesListEmptyState = 'caught-up' | 'no-votes' | 'no-matches' | 'tab-empty' | 'incomplete';
 
 /**
  * Participation summary for one votes-table row

@@ -33,16 +33,17 @@ const OPTIONS: TestOption[] = [
 class MultiSelectHostComponent {
   public readonly multiSelect = viewChild.required(UiMultiSelectComponent);
   /** Which composition the template renders. */
-  public readonly mode = input<'basic' | 'groups' | 'form' | 'all'>('basic');
+  public readonly mode = input<'basic' | 'groups' | 'form' | 'all' | 'search'>('basic');
   public readonly options = input<TestOption[]>(OPTIONS);
   public readonly values = model<string[]>([]);
   public readonly ariaLabel = input<string>('');
   public readonly size = input<UiInputSize>('medium');
   public readonly disabled = input<boolean>(false);
+  public readonly maxValues = input<number | null>(null);
   public readonly control = new FormControl<string[]>(['preview'], { nonNullable: true });
 }
 
-const create = (mode: 'basic' | 'groups' | 'form' | 'all'): ComponentFixture<MultiSelectHostComponent> => {
+const create = (mode: 'basic' | 'groups' | 'form' | 'all' | 'search'): ComponentFixture<MultiSelectHostComponent> => {
   const created = TestBed.createComponent(MultiSelectHostComponent);
   created.componentRef.setInput('mode', mode);
   return created;
@@ -664,6 +665,115 @@ describe('UiMultiSelectComponent', () => {
       expect(document.activeElement).toBe(allBox());
       await press('ArrowDown');
       expect(document.activeElement).toBe(box(0));
+    });
+  });
+
+  describe('searchable, with a cap', () => {
+    const search = (): HTMLInputElement => document.querySelector('[data-testid="ui-multi-select-search"]') as HTMLInputElement;
+    const shown = (): string[] =>
+      rows()
+        .filter((row) => !row.classList.contains('hidden'))
+        .map((row) => row.querySelector('[data-testid="ui-option-content"]')?.textContent?.trim() ?? '');
+    const type = async (text: string): Promise<void> => {
+      search().value = text;
+      search().dispatchEvent(new Event('input', { bubbles: true }));
+      await fixture.whenStable();
+    };
+
+    beforeEach(async () => {
+      fixture.destroy();
+      fixture = create('search');
+      host = fixture.nativeElement as HTMLElement;
+      await fixture.whenStable();
+      await open();
+    });
+
+    it('focuses a named search field when the list opens', () => {
+      expect(document.activeElement).toBe(search());
+      expect(search().getAttribute('aria-label')).toBe('Search environments');
+      expect(search().closest('[role="group"]')).toBe(panel());
+    });
+
+    it('hides rows whose label does not contain the text, emphasising the match', async () => {
+      await type('PRE');
+
+      expect(shown()).toEqual(['Preview']);
+      expect(rows()[1].querySelector('strong')?.textContent).toBe('Pre');
+    });
+
+    it('says when nothing matches', async () => {
+      const status = (): HTMLElement => document.querySelector('[data-testid="ui-multi-select-no-matches"]') as HTMLElement;
+      expect(status().getAttribute('role')).toBe('status');
+      expect(status().textContent?.trim()).toBe('');
+
+      await type('zzz');
+
+      expect(shown()).toEqual([]);
+      expect(status().textContent?.trim()).toBe('No matches');
+    });
+
+    it('moves from the search to the first shown row with Arrow Down, and back with Arrow Up', async () => {
+      await type('dev');
+
+      await press('ArrowDown');
+      expect(document.activeElement).toBe(box(3));
+
+      await press('ArrowUp');
+      expect(document.activeElement).toBe(search());
+    });
+
+    it('skips rows the search hides when moving between rows', async () => {
+      // "o" keeps Production and Development and hides Preview between them.
+      await type('o');
+      await press('ArrowDown');
+      expect(document.activeElement).toBe(box(0));
+
+      await press('ArrowDown');
+      expect(document.activeElement).toBe(box(3));
+    });
+
+    it('keeps Home, End and the side arrows for editing the text', async () => {
+      await type('pro');
+      for (const key of ['Home', 'End', 'ArrowLeft', 'ArrowRight']) {
+        const event = await press(key);
+        expect(event.defaultPrevented).toBe(false);
+        expect(document.activeElement).toBe(search());
+      }
+    });
+
+    it('closes on Escape from the search and clears the text', async () => {
+      await type('pro');
+      await press('Escape');
+
+      expect(panel()).toBeNull();
+      expect(document.activeElement).toBe(trigger());
+
+      await open();
+      expect(search().value).toBe('');
+      expect(shown().length).toBe(OPTIONS.length);
+    });
+
+    it('stops picking at maxValues, disabling the other rows until one is dropped', async () => {
+      await set('maxValues', 2);
+      const limit = (): string => document.querySelector('[data-testid="ui-multi-select-limit"]')?.textContent?.trim() ?? '';
+      box(0).click();
+      await fixture.whenStable();
+      expect(limit()).toBe('');
+      box(1).click();
+      await fixture.whenStable();
+
+      expect(values()).toEqual(['prod', 'preview']);
+      expect(box(3).disabled).toBe(true);
+      expect(limit()).toBe('Up to 2 can be selected');
+
+      // A click on the row's padding is ignored as well.
+      rows()[3].click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['prod', 'preview']);
+
+      box(0).click();
+      await fixture.whenStable();
+      expect(box(3).disabled).toBe(false);
     });
   });
 });

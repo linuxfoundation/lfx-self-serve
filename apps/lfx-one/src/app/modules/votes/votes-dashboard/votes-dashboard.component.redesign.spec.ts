@@ -7,7 +7,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { VOTE_STATUS_COUNT_TRACK_MAX } from '@lfx-one/shared/constants';
-import { PollStatus, VoteResponseStatus } from '@lfx-one/shared/enums';
+import { PollStatus, PollType, VoteResponseStatus } from '@lfx-one/shared/enums';
 import { Lens, ProjectContext, Vote } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
@@ -134,6 +134,24 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       }
       expect(counts['all']).toBe(feed.length);
       expect(read<{ value: string; highlightCount?: boolean }[]>('redesignTabs').find((tab) => tab.value === 'needs-vote')?.highlightCount).toBe(true);
+    });
+
+    it('narrows the Me lens rows and counts to any of several groups', () => {
+      call('onRedesignFiltersChange', { groups: ['Alpha Group', 'Beta Group'] });
+      call('onRedesignTabChange', 'all');
+
+      const names = read<Vote[]>('redesignMeRows').map((row) => row.committee_name);
+      expect(new Set(names)).toEqual(new Set(['Alpha Group', 'Beta Group']));
+      expect(tabCounts()['all']).toBe(names.length);
+      expect(read<boolean>('redesignFiltersActive')).toBe(true);
+    });
+
+    it('applies search and Voting Type to both the rows and the counts', () => {
+      call('onRedesignFiltersChange', { search: '  soon ', pollType: PollType.GENERIC });
+      call('onRedesignTabChange', 'all');
+
+      expect(read<Vote[]>('redesignMeRows').map((row) => row.uid)).toEqual(['soon']);
+      expect(tabCounts()['all']).toBe(1);
     });
 
     it('shows Drafts and allows Create only to vote managers in a project or foundation', async () => {
@@ -273,10 +291,39 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(voteService['getVoteStatusCountsByProject']).toHaveBeenLastCalledWith('project-a', undefined, undefined, null);
     });
 
+    it('sends several groups as filters_or clauses to the list, total and tab counts', async () => {
+      await management();
+      call('onRedesignFiltersChange', { groups: ['Alpha Group', 'Beta Group'] });
+      await settle();
+
+      const orClauses = ['committee_name:Alpha Group', 'committee_name:Beta Group'];
+      expect((voteService['getVotesByProjectPaginated'] as ReturnType<typeof vi.fn>).mock.lastCall?.[7]).toEqual(orClauses);
+      expect((voteService['getVotesCountByProject'] as ReturnType<typeof vi.fn>).mock.lastCall?.[3]).toEqual(orClauses);
+      expect((voteService['getVoteStatusCountsByProject'] as ReturnType<typeof vi.fn>).mock.lastCall?.[2]).toEqual(['Alpha Group', 'Beta Group']);
+    });
+
+    it('keeps one group as a single filters clause', async () => {
+      await management();
+      call('onRedesignFiltersChange', { groups: ['Alpha Group'] });
+      await settle();
+
+      const lastCall = (voteService['getVotesByProjectPaginated'] as ReturnType<typeof vi.fn>).mock.lastCall;
+      expect(lastCall?.[4]).toEqual([`status:${PollStatus.ACTIVE}`, 'committee_name:Alpha Group']);
+      expect(lastCall?.[7]).toBeUndefined();
+    });
+
     it('never asks for the summary the redesigned shell does not show', async () => {
       await management();
 
       expect(voteService['getVotesSummaryByProject']).not.toHaveBeenCalled();
+    });
+
+    it('picks the empty state from the filters, the tab and the feed', () => {
+      call('onRedesignFiltersChange', { search: 'no such vote' });
+      expect(read<string | null>('redesignEmptyState')).toBe('no-matches');
+
+      call('clearRedesignFilters');
+      expect(read<string | null>('redesignEmptyState')).toBeNull();
     });
   });
 
@@ -406,10 +453,11 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
   });
 
   describe('rendered', () => {
-    it('renders the new header and row-only table with the flag on, and no stat cards', async () => {
+    it('renders the new header, toolbar and row-only table with the flag on, and no stat cards', async () => {
       await setup();
 
       expect(element('votes-page-title')?.textContent?.trim()).toBe('Votes');
+      expect(element('votes-toolbar')).not.toBeNull();
       expect(element('votes-me-stats')).toBeNull();
       expect(element('votes-status-tabs')).toBeNull();
       const table = fixture.debugElement.query(By.directive(VotesTableComponent)).componentInstance as VotesTableComponent;
@@ -519,6 +567,20 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(element('votes-redesign-error')?.getAttribute('role')).toBe('alert');
       expect(element('votes-redesign-retry')).not.toBeNull();
       expect(element('votes-redesign-empty')).toBeNull();
+    });
+
+    it('clears the filters from the no-matches state', async () => {
+      await setup();
+      call('onRedesignFiltersChange', { search: 'no such vote' });
+      await settle();
+
+      const clear = element('votes-empty-clear-filters')?.querySelector('button') as HTMLButtonElement;
+      expect(element('votes-empty-no-matches')).not.toBeNull();
+      clear.click();
+      await settle();
+
+      expect(element('votes-empty-no-matches')).toBeNull();
+      expect(read<{ search: string }>('filters').search).toBe('');
     });
 
     it('shows skeleton rows while the feed loads', async () => {

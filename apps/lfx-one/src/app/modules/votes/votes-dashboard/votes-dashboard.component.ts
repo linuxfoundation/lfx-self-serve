@@ -38,6 +38,7 @@ import {
   VoteSummary,
 } from '@lfx-one/shared/interfaces';
 import {
+  buildVoteGroupFilterClauses,
   countVotesByMyResponse,
   countVotesByStatus,
   findCursorWalkStartIndex,
@@ -45,7 +46,9 @@ import {
   isVoteAwaitingMyBallot,
   isVoteBallotReviewable,
   matchesMyVotesQuickFilter,
+  matchesVoteGroupFilter,
   matchesVotePollTypeFilter,
+  normalizeVoteGroupNames,
   recordPageToken,
   resolveCursorWalkOutcome,
   sortVotesBySort,
@@ -80,6 +83,7 @@ import { VoteCastDrawerComponent } from '../components/vote-cast-drawer/vote-cas
 import { VoteCreateMenuComponent } from '../components/vote-create-menu/vote-create-menu.component';
 import { VotesTableComponent } from '../components/votes-table/votes-table.component';
 import { VotesPageHeaderComponent } from '../components/votes-page-header/votes-page-header.component';
+import { VotesToolbarComponent } from '../components/votes-toolbar/votes-toolbar.component';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
@@ -98,6 +102,7 @@ import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
     StatCardGridComponent,
     PageHeaderComponent,
     VotesPageHeaderComponent,
+    VotesToolbarComponent,
     UiButtonComponent,
     UiEmptyStateComponent,
     UiSkeletonComponent,
@@ -117,12 +122,13 @@ export class VotesDashboardComponent {
   private readonly liveAnnouncer = inject(LiveAnnouncer);
 
   // === Inputs ===
-  /** Renders the redesigned shell (#6219, `VOTES_REDESIGN_FLAG`): header and status tabs over the same list pipelines. */
+  /** Renders the redesigned shell (#6219, `VOTES_REDESIGN_FLAG`): header, status tabs, toolbar and chips over the same list pipelines. */
   public readonly redesign = input(false);
 
   // === Constants ===
   protected readonly voteLabel = VOTE_LABEL.singular;
   protected readonly voteLabelPlural = VOTE_LABEL.plural;
+  protected readonly defaultSort = VoteSort.CLOSING_SOONEST;
   protected readonly skeletonRows = [0, 1, 2, 3, 4];
   private readonly viewerTimezone = isPlatformBrowser(this.platformId) ? getUserTimezone() : 'UTC';
 
@@ -195,7 +201,12 @@ export class VotesDashboardComponent {
       return redesign ? this.withStatusTab(state, tab === 'needs-vote' ? PollStatus.ACTIVE : tab) : state;
     },
     equal: (a, b) =>
-      a.search === b.search && a.status === b.status && a.group === b.group && (a.pollType ?? null) === (b.pollType ?? null) && a.sort === b.sort,
+      a.search === b.search &&
+      a.status === b.status &&
+      a.group === b.group &&
+      this.groupsKey(a) === this.groupsKey(b) &&
+      (a.pollType ?? null) === (b.pollType ?? null) &&
+      a.sort === b.sort,
   });
 
   // === Page Tokens ===
@@ -253,6 +264,11 @@ export class VotesDashboardComponent {
   protected readonly redesignLoading: Signal<boolean> = computed(() => (this.isMeLens() ? this.myVotesLoading() : this.loading()));
   /** Management tab counts still loading: an empty list cannot yet tell "no votes" from "an empty tab", so the skeleton stays. */
   private readonly redesignAwaitingCounts: Signal<boolean> = computed(() => !this.isMeLens() && this.managementStatusCountsLoading());
+  /** Search, Group or Voting Type narrows the redesigned list; the status tab and sort are not filters. */
+  protected readonly redesignFiltersActive: Signal<boolean> = computed(() => {
+    const f = this.filters();
+    return !!f.search.trim() || this.groupsKey(f) !== '[]' || !!f.pollType;
+  });
   protected readonly redesignEmptyState: Signal<VotesListEmptyState | null> = this.initRedesignEmptyState();
   /** Skeleton rows only before the first rows arrive; a reload over shown rows keeps the table and its own loading state. */
   protected readonly redesignShowSkeleton: Signal<boolean> = computed(
@@ -488,20 +504,49 @@ export class VotesDashboardComponent {
     this.filters.update((state) => this.withStatusTab(state, next === 'needs-vote' ? PollStatus.ACTIVE : next));
   }
 
-  private buildFilters(): string[] {
+  /** The redesign toolbar's search, Group, Voting Type and Sort; the dashboard owns the filter state in the redesign. */
+  protected onRedesignFiltersChange(patch: Partial<Pick<VoteFilterState, 'search' | 'groups' | 'pollType' | 'sort'>>): void {
+    this.pageTokens = [];
+    this.currentFirst.set(0);
+    this.filters.update((state) => ({ ...state, ...patch, search: (patch.search ?? state.search).trim() }));
+  }
+
+  /** Clear all / Clear filters: drops search, Group and Voting Type; keeps the tab and sort. */
+  protected clearRedesignFilters(): void {
+    this.onRedesignFiltersChange({ search: '', groups: [], pollType: null });
+  }
+
+  /** Query clauses for the list and its total. Several redesign groups go out as `filtersOr` clauses (#6971); one stays a `filters` clause. */
+  private buildFilters(): { filters: string[]; filtersOr?: string[] } {
     const queryFilters: string[] = [];
-    const { status, group, pollType } = this.filters();
+    const state = this.filters();
+    const { status, group, pollType } = state;
+    let filtersOr: string[] | undefined;
     if (status) {
       queryFilters.push(`status:${status}`);
     }
-    if (group) {
+    if (state.groups?.length) {
+      const clauses = buildVoteGroupFilterClauses(state.groups);
+      queryFilters.push(...(clauses.filters ?? []));
+      filtersOr = clauses.filtersOr;
+    } else if (group) {
       queryFilters.push(`committee_name:${group}`);
     }
     // The BFF drains and normalizes this clause, so legacy votes with no stored type still match Plurality (#6361).
     if (pollType) {
       queryFilters.push(`poll_type:${pollType}`);
     }
-    return queryFilters;
+    return { filters: queryFilters, filtersOr };
+  }
+
+  /** The Group filter to match or send: the redesign's groups when any are picked, else the single Group of the existing table. */
+  private groupFilter(state: VoteFilterState): string | readonly string[] | null {
+    return state.groups?.length ? state.groups : state.group;
+  }
+
+  /** Order-insensitive identity of the redesign's group selection, for signal equality; `[]` when none is picked. */
+  private groupsKey(state: VoteFilterState): string {
+    return JSON.stringify([...normalizeVoteGroupNames(state.groups)].sort());
   }
 
   // === Private Initializers ===
@@ -557,11 +602,25 @@ export class VotesDashboardComponent {
         const lens = this.lensService.activeLens();
         const uid = this.project()?.uid;
         if ((lens !== 'project' && lens !== 'foundation') || !uid) return null;
-        const { search, group, pollType } = this.filters();
-        return { uid, lens, search: search.trim(), group, pollType: pollType ?? null };
+        const state = this.filters();
+        return {
+          uid,
+          lens,
+          search: state.search.trim(),
+          group: state.group,
+          groups: state.groups,
+          groupsKey: this.groupsKey(state),
+          pollType: state.pollType ?? null,
+        };
       },
       {
-        equal: (a, b) => a?.uid === b?.uid && a?.lens === b?.lens && a?.search === b?.search && a?.group === b?.group && a?.pollType === b?.pollType,
+        equal: (a, b) =>
+          a?.uid === b?.uid &&
+          a?.lens === b?.lens &&
+          a?.search === b?.search &&
+          a?.group === b?.group &&
+          a?.groupsKey === b?.groupsKey &&
+          a?.pollType === b?.pollType,
       }
     );
   }
@@ -588,7 +647,7 @@ export class VotesDashboardComponent {
             this.managementStatusCountsLoading.set(false);
             return of(null);
           }
-          const args = [scope.uid, scope.search || undefined, scope.group || undefined, scope.pollType] as const;
+          const args = [scope.uid, scope.search || undefined, scope.groups?.length ? scope.groups : scope.group || undefined, scope.pollType] as const;
           const request$ = closedVoteUids.length
             ? this.voteService.getVoteStatusCountsByProject(...args, closedVoteUids)
             : this.voteService.getVoteStatusCountsByProject(...args);
@@ -702,6 +761,7 @@ export class VotesDashboardComponent {
         a.filters.search === b.filters.search &&
         a.filters.status === b.filters.status &&
         a.filters.group === b.filters.group &&
+        this.groupsKey(a.filters) === this.groupsKey(b.filters) &&
         (a.filters.pollType ?? null) === (b.filters.pollType ?? null),
     });
     const scope$ = toObservable(countScope);
@@ -718,8 +778,8 @@ export class VotesDashboardComponent {
             return of(0);
           }
           const searchName = this.searchQuery();
-          const queryFilters = this.buildFilters();
-          return this.voteService.getVotesCountByProject(project.uid, searchName || undefined, queryFilters.length ? queryFilters : undefined).pipe(
+          const { filters: queryFilters, filtersOr } = this.buildFilters();
+          return this.voteService.getVotesCountByProject(project.uid, searchName || undefined, queryFilters.length ? queryFilters : undefined, filtersOr).pipe(
             // A failed foreground count still settles the footer on zero; a failed silent poll keeps the last total (GH-4078).
             catchError(() => (silent ? EMPTY : of(0))),
             tap((count) => {
@@ -812,7 +872,7 @@ export class VotesDashboardComponent {
           const rows = this.rowsPerPage();
           const pageIndex = this.currentFirst() / rows;
           const searchName = this.searchQuery();
-          const queryFilters = this.buildFilters();
+          const { filters: queryFilters, filtersOr } = this.buildFilters();
 
           return this.fetchVotePage(
             project.uid,
@@ -820,7 +880,8 @@ export class VotesDashboardComponent {
             pageIndex,
             searchName || undefined,
             queryFilters.length ? queryFilters : undefined,
-            filterState.sort
+            filterState.sort,
+            filtersOr
           ).pipe(
             tap(() => this.loading.set(false)),
             tap(() => {
@@ -861,7 +922,7 @@ export class VotesDashboardComponent {
                 closingOnly: this.managementClosingOnly(),
                 nowMs: cutoff ?? Date.now(),
                 searchName: searchName || undefined,
-                group: filterState.group || undefined,
+                group: this.groupFilter(filterState) || undefined,
                 pollType: filterState.pollType,
                 isFirstPage: pageIndex === 0,
               });
@@ -941,7 +1002,8 @@ export class VotesDashboardComponent {
     pageIndex: number,
     searchName?: string,
     filters?: string[],
-    sort?: VoteSort
+    sort?: VoteSort,
+    filtersOr?: readonly string[]
   ): Observable<VoteListResponse> {
     const closingOnly = this.managementClosingOnly();
     const startIndex = findCursorWalkStartIndex(this.pageTokens, pageIndex);
@@ -951,7 +1013,16 @@ export class VotesDashboardComponent {
 
     const fetchSingle = (index: number): Observable<VoteListResponse> =>
       this.voteService
-        .getVotesByProjectPaginated(projectUid, rows, index > 0 ? this.pageTokens[index - 1] : undefined, searchName, filters, closingOnly || undefined, sort)
+        .getVotesByProjectPaginated(
+          projectUid,
+          rows,
+          index > 0 ? this.pageTokens[index - 1] : undefined,
+          searchName,
+          filters,
+          closingOnly || undefined,
+          sort,
+          filtersOr
+        )
         .pipe(
           tap((response: VoteListResponse) => {
             fetchedIndex = index;
@@ -1060,9 +1131,10 @@ export class VotesDashboardComponent {
 
   private initMyVotesSummaryScope(): Signal<Vote[]> {
     return computed(() => {
-      const group = this.filters().group;
+      const state = this.filters();
       const votes = this.filteredMyVotes();
-      return group ? votes.filter((vote) => vote.committee_name === group) : votes;
+      if (state.groups?.length) return votes.filter((vote) => matchesVoteGroupFilter(vote, state.groups));
+      return state.group ? votes.filter((vote) => vote.committee_name === state.group) : votes;
     });
   }
 
@@ -1111,6 +1183,7 @@ export class VotesDashboardComponent {
       if (this.redesignLoading() || this.redesignAwaitingCounts() || (me ? this.myVotesError() : this.managementListError())) return null;
       if ((me ? this.redesignMeRows().length : this.votes().length) > 0) return null;
       if (me && !this.myVotesComplete()) return 'incomplete';
+      if (this.redesignFiltersActive()) return 'no-matches';
       // Without counts (failed), an empty All tab still means no votes; other tabs cannot claim the rest exist.
       let total = this.tabStatusCounts()?.all;
       if (me) total = this.myVotesSummaryScope().length;

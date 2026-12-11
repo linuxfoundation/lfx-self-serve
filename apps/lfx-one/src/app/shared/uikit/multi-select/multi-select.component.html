@@ -52,7 +52,22 @@
       [id]="panelId"
       [attr.aria-label]="name() || null"
       data-testid="ui-multi-select-group">
-      @if (selectAllLabel()) {
+      @if (searchable()) {
+        <!-- Inside the group so focus moving between it and the rows stays in the field; sticky over the scrolling rows. Exact px, 14px root. -->
+        <div class="sticky -top-[6px] z-[1] -mx-[6px] -mt-[6px] mb-[6px] shrink-0 bg-ui-background-100 p-[6px] pb-0">
+          <input
+            type="search"
+            autocomplete="off"
+            class="h-ui-small w-full rounded-[10px] bg-ui-background-100 px-[10px] label-14 text-ui-neutral-900 edge-control outline-none placeholder:text-ui-neutral-500 focus-visible:shadow-[0_0_0_1px_theme(colors.ui.accent.500),0_0_0_4px_theme(colors.ui.accent.100)] forced-colors:border forced-colors:border-[color:CanvasText]"
+            [placeholder]="searchPlaceholder()"
+            [attr.aria-label]="searchPlaceholder()"
+            [value]="query()"
+            (input)="onQueryInput($event)"
+            data-ui-multi-select-search
+            data-testid="ui-multi-select-search" />
+        </div>
+      }
+      @if (selectAllLabel() && !query().trim()) {
         <!-- Same 40px row as an option, then a full-bleed rule like lfx-ui-option-separator. -->
         <div
           class="flex min-h-[40px] shrink-0 cursor-pointer items-center gap-[8px] rounded-[10px] px-[10px] label-14 text-ui-neutral-900 hover:bg-ui-neutral-alpha-50 focus-within:bg-ui-neutral-alpha-50"
@@ -69,6 +84,16 @@
         <div class="my-[6px] -mx-[6px] h-[1px] shrink-0 bg-ui-neutral-alpha-200" aria-hidden="true"></div>
       }
       <ng-content />
+      @if (searchable()) {
+        <!-- A live region present from the start, so screen readers announce the text when it appears; empty:hidden removes it from layout until then. -->
+        <!-- prettier-ignore -->
+        <p class="px-[10px] py-[10px] label-14 text-ui-neutral-500 empty:hidden" role="status" data-testid="ui-multi-select-no-matches">@if (noMatches()) {No matches}</p>
+      }
     </div>
+    @if (maxValues() !== null) {
+      <!-- Exact px, 14px root: a 1px rule above a 12px status line, shown once the cap is reached. -->
+      <!-- prettier-ignore -->
+      <p class="shrink-0 border-t border-ui-neutral-alpha-200 px-[16px] py-[8px] label-12 text-ui-neutral-600 empty:hidden" role="status" data-testid="ui-multi-select-limit">@if (atLimit()) {Up to {{ maxValues() }} can be selected}</p>
+    }
   </div>
 </ng-template>
