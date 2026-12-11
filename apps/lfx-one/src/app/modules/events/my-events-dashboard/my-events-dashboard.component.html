@@ -73,9 +73,10 @@
     </div>
 
     <!-- Discovery lives here, not in the table (#6536) -->
-    @if (isUpcomingTab()) {
+    <!-- Kept mounted and hidden off the Upcoming tab, so switching tabs does not refetch the recommendations -->
+    <div [class.hidden]="!isUpcomingTab()" data-testid="recommended-events-section">
       <lfx-recommended-events-card />
-    }
+    </div>
 
     <!-- Events Card: tabs + search + list all in one -->
     <lfx-card styleClass="[&_.p-card-body]:p-0 [&_.p-card-content]:p-0" data-testid="events-main-card">

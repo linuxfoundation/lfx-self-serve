@@ -1578,7 +1578,7 @@ export class EventsService {
   }
 
   /**
-   * `lfxEventId` of the enabled entries of the per-user `event-registration-config` flag, in flag order. The flag is untrusted JSON; a missing
+   * `lfxEventId` of the enabled `testersOnly` entries of the per-user `event-registration-config` flag, in flag order. The flag is untrusted JSON; a missing
    * flag, LaunchDarkly being down or a malformed entry yields none, so tester entries reach testers only and nothing else leaks.
    */
   private async getPinnedEventIds(req: Request): Promise<string[]> {

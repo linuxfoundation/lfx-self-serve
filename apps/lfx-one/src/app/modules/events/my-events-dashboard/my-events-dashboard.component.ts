@@ -88,7 +88,7 @@ export class MyEventsDashboardComponent {
     this.activeTab() === 'upcoming' ? (this.eventsListRef()?.upcomingRegisteredOnly() ?? null) : false
   );
   protected readonly isPast = computed(() => this.activeTab() === 'past');
-  /** Upcoming swaps the Status dropdown for its My Registrations / All Events pills. */
+  /** Upcoming lists registrations only, so it has no Status filter. */
   protected readonly showStatusFilter = computed(() => this.activeTab() !== 'upcoming');
 
   /** True when the active tab uses request-style filters (no role, no foundation, different statuses). */
