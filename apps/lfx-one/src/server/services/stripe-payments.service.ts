@@ -524,6 +524,16 @@ export class StripePaymentsService {
       });
     }
 
+    // A cancellation refund can settle while the registrar runs: `refunded` is terminal, so re-read before writing and never overwrite it. Stripe offers
+    // no compare-and-set on metadata, so this narrows the window to the gap between this read and the write rather than closing it.
+    const latest = await client.paymentIntents.retrieve(paymentIntentId);
+    if (latest.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationState] === 'refunded') {
+      logger.info(undefined, 'stripe_checkout_completed', 'Refund settled before registration was recorded', {
+        event_code: metadata.eventCode,
+        status: 'refunded',
+      });
+      return 'processed';
+    }
     await client.paymentIntents.update(paymentIntentId, { metadata: { [EVENT_PAYMENT_METADATA_KEYS.registrationState]: state } });
     logger.info(undefined, 'stripe_checkout_completed', 'Paid checkout handled', { event_code: metadata.eventCode, status: state });
     return 'processed';

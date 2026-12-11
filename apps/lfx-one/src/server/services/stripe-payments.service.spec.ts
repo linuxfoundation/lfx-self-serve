@@ -242,6 +242,17 @@ describe('webhook', () => {
     expect(JSON.stringify(alert)).not.toMatch(/pi_1|cs_test_1|jdoe/);
   });
 
+  it('never overwrites a refunded state that settled while the registrar was running', async () => {
+    const { client } = makeClient();
+    (client.paymentIntents.retrieve as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ id: 'pi_1', metadata: {} })
+      .mockResolvedValueOnce({ id: 'pi_1', metadata: { lfx_registration_state: 'refunded' } });
+    const registrar = { register: vi.fn(async () => ({ ok: true as const })) };
+    await expect(service({ client, registrar }).handleWebhookEvent(completed)).resolves.toBe('processed');
+
+    expect(client.paymentIntents.update).not.toHaveBeenCalled();
+  });
+
   it('records the registration as registered when the event service accepts it', async () => {
     const { client } = makeClient();
     const registrar = { register: vi.fn(async () => ({ ok: true as const })) };
