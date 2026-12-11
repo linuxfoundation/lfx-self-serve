@@ -27,6 +27,7 @@
       @if (participants()?.length && context.canViewGuests()) {
         <lfx-meeting-attendee-grid
           [people]="participants() ?? []"
+          [total]="attendanceSummary()?.invited ?? null"
           past
           [columns]="8"
           fluid

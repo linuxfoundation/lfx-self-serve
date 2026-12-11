@@ -107,6 +107,10 @@ allowlist is therefore a deliberate two-sided contract change, and it is asserte
 - **Anonymous full access**: only fields named in `PUBLIC_ANONYMOUS_PAST_MEETING_KEYS` (`packages/shared/src/constants/public-past-meeting.constants.ts`) are returned. A session without a captured user bearer token, such as an optional-auth refresh failure, also uses this tier.
 - **Non-full access**: the existing basic UI projection is retained. Anonymous callers still have organizer identity stripped before this projection; authenticated callers can retain `created_by` and `owner`.
 
+Authenticated full-access responses also carry `participant_count`, `attended_count` and `individual_registrants_count`, organizers included, counted on the server from the deduped participants, so neither the join page nor the ended-meeting drawer loads the participant list for its attendance stats (#6978). Organizers and the people on the participant list (the `/api/past-meetings/:uid/participants` gate) also get the host participants as `roster_hosts` for the organizer chip. A failed or partial participant read leaves all of these out rather than understating them.
+
+`GET /api/past-meetings/:uid/participants` accepts an optional `page_size` (an integer from 1 to `PAST_MEETING_PARTICIPANTS_PAGE_SIZE_MAX`; anything else is a 400). With it the endpoint reads one query-service page instead of every page, for an avatar row, and checks a non-organizer caller against the index (`isUserPastMeetingParticipant`) because that page may not hold their own row.
+
 The anonymous full-access contract is an allowlist rather than a strip list: a new upstream field reaches anonymous callers only after it is named in the list. The server projection is typed by `PublicAnonymousPastMeeting`; absent upstream fields are omitted. Meeting display fields and the public meeting `password` remain available, while organizer identities, Zoom configuration, session data and platform meeting IDs are excluded. Past-meeting responses never expose the host key in any tier.
 
 ## 📁 Frontend Implementation

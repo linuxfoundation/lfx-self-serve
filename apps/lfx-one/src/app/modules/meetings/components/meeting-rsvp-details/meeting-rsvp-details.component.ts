@@ -25,6 +25,7 @@ import {
   filterUnindexedMeetingRegistrants,
   resolveMeetingBaseCount,
   getCurrentOrNextOccurrence,
+  hasPastMeetingCounts,
   isMeetingInviteResponsesEnabled,
   resolveRsvpOccurrenceId,
   selectApplicableRsvp,
@@ -283,7 +284,8 @@ export class MeetingRsvpDetailsComponent {
           if (this.pastMeeting()) this.internalLoading.set(true);
         }),
         switchMap((meeting) => {
-          if (!this.pastMeeting()) {
+          // The ended meeting's own counts stand in for the list, so it loads only without them (#6978).
+          if (!this.pastMeeting() || hasPastMeetingCounts(meeting)) {
             return of([] as PastMeetingParticipant[]);
           }
           return this.meetingService.getPastMeetingParticipants(meeting.id).pipe(
@@ -339,7 +341,7 @@ export class MeetingRsvpDetailsComponent {
       const additionalCount = this.additionalRegistrantsCount();
 
       if (this.pastMeeting()) {
-        return this.pastParticipants().length + additionalCount;
+        return (hasPastMeetingCounts(meeting) ? meeting.participant_count : this.pastParticipants().length) + additionalCount;
       }
 
       // Parent-owned roster is already the live count — the base/additional split below only
@@ -358,7 +360,8 @@ export class MeetingRsvpDetailsComponent {
   private initializeAttendedCount(): Signal<number> {
     return computed(() => {
       if (!this.pastMeeting()) return 0;
-      return this.pastParticipants().filter((p) => p.is_attended).length;
+      const meeting = this.meeting();
+      return hasPastMeetingCounts(meeting) ? meeting.attended_count : this.pastParticipants().filter((p) => p.is_attended).length;
     });
   }
 

@@ -154,6 +154,7 @@ describe('MeetingDetailsDrawerComponent', () => {
             removedRegistrationMeetingIds: signal(new Set<string>()),
             getMeetingRegistrants: () => of([]),
             getPublicMeeting: () => of({ meeting: {} }),
+            getPastMeetingById: () => of({ participant_count: 0, attended_count: 0 }),
             getPastMeetingParticipants: () => of([]),
             getPastMeetingRecording: () => of({ sessions: [{ total_size: 1, share_url: 'https://zoom.example/rec' }] }),
             getPastMeetingTranscript: () => of({ recording_files: [] }),

@@ -6,6 +6,7 @@ import { OverlayContainer } from '@angular/cdk/overlay';
 import { computed, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
+import { PAST_MEETING_PARTICIPANT_PREVIEW_SIZE } from '@lfx-one/shared/constants';
 import { Meeting, MeetingDetailsState, MeetingHomeRow, MeetingRegistrant, MeetingRsvp, PastMeetingSummary } from '@lfx-one/shared/interfaces';
 import { canViewMeetingGuests, hasMeetingFullAccess } from '@lfx-one/shared/utils';
 import { MeetingType } from '@lfx-one/shared/enums';
@@ -109,6 +110,7 @@ describe('MeetingDetailsToolsComponent', () => {
     meetingService = {
       getMeetingRegistrants: vi.fn().mockReturnValue(of([])),
       getMyMeetingRegistrants: vi.fn().mockReturnValue(of([])),
+      getPastMeetingById: vi.fn().mockReturnValue(of({ participant_count: 0, attended_count: 0 })),
       getPastMeetingParticipants: vi.fn().mockReturnValue(of([])),
       getPastMeetingRecording: vi.fn().mockReturnValue(of({ sessions: [{ total_size: 1, share_url: 'https://zoom.example/rec' }] })),
       getPastMeetingTranscript: vi.fn().mockReturnValue(of({ recording_files: [{ file_type: 'TRANSCRIPT', download_url: 'https://zoom.example/vtt' }] })),
@@ -423,36 +425,51 @@ describe('MeetingDetailsToolsComponent', () => {
   });
 
   describe('ended', () => {
-    it('counts attendance over every participant, with no legend under the bar', async () => {
+    // The server counts the participants and the avatar row reads one page, so the drawer never loads the whole list (#6978).
+    it('reads attendance from the server counts and one page of avatars, with no legend under the bar', async () => {
+      meetingService['getPastMeetingById'].mockReturnValue(of({ participant_count: 30, attended_count: 10 }));
       meetingService['getPastMeetingParticipants'].mockReturnValue(of([{ is_attended: true }, { is_attended: false }, { is_attended: false }]));
       await render({}, 'ended');
 
-      expect(text('meetings-home-attendance-label')).toBe('1 of 3 attended · 33%');
+      expect(meetingService['getPastMeetingById']).toHaveBeenCalledWith('synthetic-meeting-1762362000000');
+      expect(meetingService['getPastMeetingParticipants']).toHaveBeenCalledWith('synthetic-meeting-1762362000000', PAST_MEETING_PARTICIPANT_PREVIEW_SIZE);
+      expect(text('meetings-home-attendance-label')).toBe('10 of 30 attended · 33%');
       expect(find('meetings-home-attendance-legend')).toBeNull();
       expect(find('meetings-home-attendance-poor')).not.toBeNull();
       expect(find('meeting-details-attendance-grid')).not.toBeNull();
+      expect(text('meeting-attendee-grid-view-all')).toBe('View all 30');
 
       fixture.debugElement.query(By.directive(MeetingAttendeeGridComponent)).componentInstance.viewAll.emit();
       expect(tab()).toBe('guests');
     });
 
-    it('shows no participants grid when the attendee list is not shared', async () => {
-      meetingService['getPastMeetingParticipants'].mockReturnValue(of([{ is_attended: true }, { is_attended: false }]));
+    it('shows the counts without loading any participants when the attendee list is not shared', async () => {
+      meetingService['getPastMeetingById'].mockReturnValue(of({ participant_count: 2, attended_count: 1 }));
       canViewGuests.set(false);
       await render({}, 'ended');
 
       expect(text('meetings-home-attendance-label')).toBe('1 of 2 attended · 50%');
+      expect(meetingService['getPastMeetingParticipants']).not.toHaveBeenCalled();
       expect(find('meeting-details-attendance-grid')).toBeNull();
     });
 
-    it('reloads the participants in place when they change', async () => {
-      meetingService['getPastMeetingParticipants'].mockReturnValue(of([{ is_attended: false }, { is_attended: false }]));
+    it('shows no attendance when the counts fail to load', async () => {
+      meetingService['getPastMeetingById'].mockReturnValue(throwError(() => new Error('down')));
+      await render({}, 'ended');
+
+      expect(find('meeting-details-attendance')).toBeNull();
+      expect(find('meeting-details-attendance-loading')).toBeNull();
+    });
+
+    it('reloads the counts and avatars in place when the participants change', async () => {
+      meetingService['getPastMeetingById'].mockReturnValue(of({ participant_count: 2, attended_count: 0 }));
       await render({}, 'ended');
       expect(text('meetings-home-attendance-label')).toBe('0 of 2 attended · 0%');
 
-      meetingService['getPastMeetingParticipants'].mockReturnValue(of([{ is_attended: true }, { is_attended: false }]));
+      meetingService['getPastMeetingById'].mockReturnValue(of({ participant_count: 2, attended_count: 1 }));
       participantsVersion.update((version) => version + 1);
       await settle();
+      expect(meetingService['getPastMeetingById']).toHaveBeenCalledTimes(2);
       expect(meetingService['getPastMeetingParticipants']).toHaveBeenCalledTimes(2);
       expect(text('meetings-home-attendance-label')).toBe('1 of 2 attended · 50%');
     });
@@ -475,11 +492,13 @@ describe('MeetingDetailsToolsComponent', () => {
     it('falls back to the past feed’s counts on a past row', async () => {
       await render({ scheduled_start_time: '2026-11-01T18:00:00Z', attendance_summary: { invited: 5, attended: 4 } } as Partial<Meeting>, 'ended');
       expect(text('meetings-home-attendance-label')).toBe('4 of 5 attended · 80%');
+      expect(meetingService['getPastMeetingById']).not.toHaveBeenCalled();
     });
 
-    it('falls back to the meeting’s counts when the participant list is hidden', async () => {
+    it('uses the meeting’s own counts without a server read', async () => {
       await render({ participant_count: 4, attended_count: 3 }, 'ended');
       expect(text('meetings-home-attendance-label')).toBe('3 of 4 attended · 75%');
+      expect(meetingService['getPastMeetingById']).not.toHaveBeenCalled();
       expect(find('meeting-details-attendance-grid')).toBeNull();
     });
 

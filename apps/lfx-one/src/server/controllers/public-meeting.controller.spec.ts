@@ -62,6 +62,7 @@ const {
     getMeetingHostKey: vi.fn(),
     getPastMeetingById: vi.fn(),
     getPastMeetingParticipants: vi.fn(),
+    isPastMeetingParticipantViewer: vi.fn(),
     getPastOccurrencesForMeeting: vi.fn(),
     getMeetingHostCandidates: vi.fn(),
     getMeetingRsvpsForRegistrants: vi.fn(),
@@ -1464,16 +1465,46 @@ describe('PublicMeetingController.getPublicPastMeetingById participant counts (#
     expect(meeting.individual_registrants_count).toBe(2);
   });
 
-  it('skips the count for organizers, who get the participants themselves', async () => {
+  // The ended-meeting drawer and join page read organizers' counts from here too, so neither loads the list (#6978).
+  it('counts the participants and lists the hosts for organizers', async () => {
     addPastMeetingSummaryAccessMock.mockImplementation(async (_req: any, resources: any[]) =>
       resources.map((resource) => ({ ...resource, organizer: true, can_review_summary: true }))
     );
+    meetingSvc.getPastMeetingParticipants.mockResolvedValue([
+      { uid: 'p1', is_invited: true, is_attended: true, host: true, first_name: 'Host', last_name: 'One', username: 'host-one', email: 'host@acme.example' },
+      { uid: 'p2', is_invited: true, is_attended: false },
+    ]);
     const { req, res, next } = buildReqRes(true);
 
     await controller.getPublicPastMeetingById(req, res, next);
 
-    expect(meetingSvc.getPastMeetingParticipants).not.toHaveBeenCalled();
-    expect(res.json.mock.calls[0][0].meeting.participant_count).toBeUndefined();
+    expect(next).not.toHaveBeenCalled();
+    const { meeting } = res.json.mock.calls[0][0];
+    expect(meeting.participant_count).toBe(2);
+    expect(meeting.attended_count).toBe(1);
+    expect(meeting.roster_hosts).toEqual([
+      { first_name: 'Host', last_name: 'One', username: 'host-one', email: 'host@acme.example', avatar_url: undefined, host: true },
+    ]);
+    expect(meetingSvc.isPastMeetingParticipantViewer).not.toHaveBeenCalled();
+  });
+
+  it('lists the hosts only for a non-organizer who appears on the participants', async () => {
+    meetingSvc.getPastMeetingParticipants.mockResolvedValue([{ uid: 'p1', is_invited: true, is_attended: true, host: true, username: 'host-one' }]);
+    // A fresh past meeting per request, so the first response's hosts cannot carry into the second.
+    meetingSvc.getPastMeetingById.mockImplementation(async () => buildPastMeeting({ meeting_and_occurrence_id: 'occ-key' } as Partial<PastMeeting>));
+
+    meetingSvc.isPastMeetingParticipantViewer.mockResolvedValue(true);
+    const onList = buildReqRes(true);
+    await controller.getPublicPastMeetingById(onList.req, onList.res, onList.next);
+    expect(meetingSvc.isPastMeetingParticipantViewer).toHaveBeenCalledWith(onList.req, expect.any(Array));
+    expect(onList.res.json.mock.calls[0][0].meeting.roster_hosts).toEqual([expect.objectContaining({ username: 'host-one', host: true })]);
+
+    meetingSvc.isPastMeetingParticipantViewer.mockResolvedValue(false);
+    const offList = buildReqRes(true);
+    await controller.getPublicPastMeetingById(offList.req, offList.res, offList.next);
+    const hidden = offList.res.json.mock.calls[0][0].meeting;
+    expect(hidden.participant_count).toBe(1);
+    expect(hidden.roster_hosts).toBeUndefined();
   });
 
   it('skips the count without full access', async () => {

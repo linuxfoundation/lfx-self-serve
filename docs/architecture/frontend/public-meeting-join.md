@@ -129,7 +129,7 @@ Members drawer available if organizer || invited
 
 Past meeting IDs are either a plain numeric ID (fallback after upcoming returns 404) or a `{meetingId}-{timestamp}` format from the occurrence. Access is governed by `checkPastMeetingAccess` — see [backend doc](../backend/public-meetings.md) for the full `full_access` tier logic.
 
-The attendance stats (attended, absent, rate) come from the participant rows when the viewer gets them. `/api/past-meetings/:uid/participants` returns rows only to organizers and the people on them, so other full-access viewers see the `participant_count`, `attended_count`, and `individual_registrants_count` the public past-meeting response carries instead.
+The attendance stats (attended, absent, rate) come from the `participant_count`, `attended_count`, and `individual_registrants_count` the public past-meeting response carries for every signed-in full-access viewer, so the page loads the participant list only when the response lacks them, or when someone opens the participants drawer (#6978). The organizer chip reads the response's `roster_hosts` until then. `/api/past-meetings/:uid/participants` returns rows only to organizers and the people on them.
 
 ---
 
@@ -196,6 +196,8 @@ Before that visit, the Guests tab uses `registrant_count` and Organized by uses 
 `MeetingPageDataService` requests `include=join_page` for the redesigned page too. Its saved-answer source consumes `my_rsvps`, including an empty list, and falls back to `/rsvp/me` when absent or after the effective viewer changes. Session-confirmed answers still overlay the seed. Occurrence navigation consumes `series_timeline` when present and otherwise fetches `/occurrences`.
 
 List rows and `GET /api/meetings/:id` carry none of the guest facts, so for an organizer or invitee `MeetingDetailsContext.initMeeting` also reads `getPublicMeeting(id, null, true)` and merges only `registrant_count`, `roster_hosts` and `can_view_guests` from a full-access response: the drawer shows the invited total and Meeting Hosts on open without loading the guest list. It skips the read when the row already supplies any of them (the redesigned page), and keeps the row's data when the read fails. `canViewGuests` follows `can_view_guests: false` for non-organizers until they register in the drawer.
+
+On an ended date the drawer's attendance bar reads the counts the past row or meeting already carries, or else `GET /api/past-meetings/:uid`'s server-computed `participant_count` and `attended_count`, and rereads them after Reconcile Attendance. When the viewer may see the guest list, the avatar row asks `/participants` for one page (`PAST_MEETING_PARTICIPANT_PREVIEW_SIZE`) and its View all button shows the full count. **Participants** loads everyone (#6978).
 
 ---
 

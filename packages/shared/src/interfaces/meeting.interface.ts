@@ -395,7 +395,8 @@ export interface Meeting {
   /**
    * The meeting's host-flagged registrants (response only), with `include=join_page` on public meeting detail.
    * Only organizers or email/username invitees (including primary-email fallback) of a meeting that shares
-   * its guest list receive it; verified-alias-only invitees do not. Unset when the query fails.
+   * its guest list receive it; verified-alias-only invitees do not. Public past-meeting detail also sets it, from the
+   * host participants, for organizers and the people on the participant list. Unset when the query fails.
    */
   roster_hosts?: MeetingHostCandidate[];
   /**

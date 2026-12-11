@@ -366,15 +366,29 @@ export class PublicMeetingController {
         meeting.can_review_summary = canReviewSummary;
       }
 
-      // /past-meetings/:uid/participants hides the rows from viewers who are not on them, so the
-      // join page's attendance stats read these counts instead. Organizers get the rows. The read
-      // fails on a partial page walk, so a short list leaves the counts out rather than understating them.
-      if (fullAccess && !isOrganizer && isAuthenticated && originalToken !== undefined) {
+      // The join page's attendance stats and organizer chip read these instead of loading the participant
+      // list in the browser (#6978); /past-meetings/:uid/participants also hides the rows from viewers who
+      // are not on them. The read fails on a partial page walk, so a short list leaves the counts out rather
+      // than understating them.
+      if (fullAccess && isAuthenticated && originalToken !== undefined) {
         try {
           const participants = await this.meetingService.getPastMeetingParticipants(req, getPastMeetingResourceId(meeting), true);
           meeting.participant_count = participants.length;
           meeting.attended_count = participants.filter((p) => p.is_attended).length;
           meeting.individual_registrants_count = participants.filter((p) => p.is_invited).length;
+          // Hosts go only to the viewers the participants endpoint would show the rows to.
+          if (isOrganizer || (await this.meetingService.isPastMeetingParticipantViewer(req, participants))) {
+            meeting.roster_hosts = participants
+              .filter((participant) => participant.host)
+              .map((participant) => ({
+                first_name: participant.first_name,
+                last_name: participant.last_name,
+                username: participant.username,
+                email: participant.email,
+                avatar_url: participant.avatar_url,
+                host: true,
+              }));
+          }
         } catch (error) {
           logger.warning(req, 'get_public_past_meeting_by_id', 'Participant counts unavailable', { past_meeting_id: id, err: error });
         }

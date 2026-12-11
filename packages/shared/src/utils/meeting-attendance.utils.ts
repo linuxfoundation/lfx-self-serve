@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
+  Meeting,
   MeetingHomeAttendance,
   MeetingHomeAttendanceCount,
   MeetingHomeRow,
@@ -41,6 +42,15 @@ export function getMeetingRsvpAttendance(summary: MeetingRsvpSummary | null | un
     noResponse: summary.no_response,
     poor: false,
   };
+}
+
+/**
+ * Whether an ended meeting carries the server's participant and attended counts, so its views need not load the list (#6978).
+ */
+export function hasPastMeetingCounts<T extends Pick<Meeting, 'participant_count' | 'attended_count'>>(
+  meeting: T
+): meeting is T & { participant_count: number; attended_count: number } {
+  return meeting.participant_count !== undefined && meeting.attended_count !== undefined;
 }
 
 /** "X of Y attended" for a past meeting, where Y counts every participant record, as the meeting page does; null without any. */

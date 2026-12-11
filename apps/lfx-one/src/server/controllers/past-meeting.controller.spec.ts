@@ -26,6 +26,7 @@ const {
     getMeetings: vi.fn(),
     getPastMeetingById: vi.fn(),
     getPastMeetingParticipants: vi.fn(),
+    getPastMeetingParticipantsPage: vi.fn(),
     canViewPastMeetingParticipants: vi.fn(),
     deletePastMeetingRecording: vi.fn(),
     deletePastMeetingTranscript: vi.fn(),
@@ -97,6 +98,7 @@ vi.mock('../services/logger.service', () => ({
   },
 }));
 
+import { ServiceValidationError } from '../errors';
 import { PastMeetingController } from './past-meeting.controller';
 
 function buildReq(authenticated: boolean): any {
@@ -361,6 +363,35 @@ describe('PastMeetingController.getPastMeetingParticipants — visibility gate (
 
     expect(res.json).toHaveBeenCalledWith([]);
     expect(next).not.toHaveBeenCalled();
+  });
+
+  // #6978: the avatar row reads one page, and the gate then looks the caller up instead of scanning that page.
+  it('reads one page for a page_size, gated on the caller rather than the page', async () => {
+    meetingSvc.getPastMeetingParticipantsPage.mockResolvedValue(participants);
+    meetingSvc.canViewPastMeetingParticipants.mockResolvedValue(true);
+    const req = buildReq(true);
+    req.query = { page_size: '16' };
+    const res = buildRes();
+
+    await controller.getPastMeetingParticipants(req, res, vi.fn());
+
+    expect(meetingSvc.getPastMeetingParticipantsPage).toHaveBeenCalledWith(req, PAST_MEETING_UID, 16);
+    expect(meetingSvc.getPastMeetingParticipants).not.toHaveBeenCalled();
+    expect(meetingSvc.canViewPastMeetingParticipants).toHaveBeenCalledWith(req, PAST_MEETING_UID, undefined);
+    expect(res.json).toHaveBeenCalledWith(participants);
+  });
+
+  it.each(['0', '101', '2.5', 'all'])('rejects page_size %s', async (pageSize) => {
+    const req = buildReq(true);
+    req.query = { page_size: pageSize };
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.getPastMeetingParticipants(req, res, next);
+
+    expect(next.mock.calls[0][0]).toBeInstanceOf(ServiceValidationError);
+    expect(meetingSvc.getPastMeetingParticipantsPage).not.toHaveBeenCalled();
+    expect(res.json).not.toHaveBeenCalled();
   });
 });
 

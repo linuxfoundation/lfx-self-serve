@@ -40,6 +40,8 @@ export class MeetingAttendeeGridComponent {
   /** The stats line and separator above the grid. */
   public readonly showStats = input<boolean, unknown>(true, { transform: booleanAttribute });
   public readonly showViewAll = input<boolean, unknown>(true, { transform: booleanAttribute });
+  /** Everyone the grid stands for when `people` is only the first page of them; null counts `people`. */
+  public readonly total = input<number | null>(null);
   public readonly viewAllVariant = input<UiButtonVariant>('secondary');
   public readonly viewAllSize = input<UiButtonSize>('small');
 
@@ -49,9 +51,8 @@ export class MeetingAttendeeGridComponent {
   // A whole count of at least 1, so the CSS grid and the overflow math agree.
   protected readonly columnCount: Signal<number> = computed(() => Math.max(1, Math.floor(this.columns())));
   protected readonly grid: Signal<MeetingAttendeeGrid> = computed(() => buildMeetingAttendeeGrid(this.people(), this.past()));
-  protected readonly overflow: Signal<MeetingAttendeeGridOverflow> = computed(() =>
-    getMeetingAttendeeGridOverflow(this.grid().people.length, this.columnCount())
-  );
+  protected readonly totalPeople: Signal<number> = computed(() => Math.max(this.total() ?? 0, this.grid().people.length));
+  protected readonly overflow: Signal<MeetingAttendeeGridOverflow> = computed(() => getMeetingAttendeeGridOverflow(this.totalPeople(), this.columnCount()));
   protected readonly visiblePeople: Signal<MeetingAttendeeGridPerson[]> = computed(() => this.grid().people.slice(0, this.overflow().visible));
   protected readonly templateColumns: Signal<string> = computed(() => `repeat(${this.columnCount()}, ${this.fluid() ? 'minmax(0, 1fr)' : '28px'})`);
 }

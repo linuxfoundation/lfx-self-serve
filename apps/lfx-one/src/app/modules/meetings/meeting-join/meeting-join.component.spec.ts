@@ -1108,7 +1108,7 @@ describe('MeetingJoinComponent', () => {
       expect(getPastMeetingTranscript).toHaveBeenCalledTimes(1);
     });
 
-    it('shows the server attendance counts when the participants are hidden from the viewer', async () => {
+    it('shows the server attendance counts without loading the participant list', async () => {
       paramMap$.next(convertToParamMap({ id: '1-1700000000000' }));
       getPublicPastMeeting.mockReturnValue(
         of({ meeting: buildMeeting({ participant_count: 8, attended_count: 6, individual_registrants_count: 7 }), project: buildProject(), full_access: true })
@@ -1118,11 +1118,31 @@ describe('MeetingJoinComponent', () => {
       const fixture = TestBed.createComponent(MeetingJoinComponent);
       await TestBed.inject(ApplicationRef).whenStable();
 
-      expect(getPastMeetingParticipants).toHaveBeenCalledTimes(1);
+      // The counts stand in for the list, which loads only when someone opens it (#6978).
+      expect(getPastMeetingParticipants).not.toHaveBeenCalled();
       const summary = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="attendance-summary"]');
       expect(summary?.textContent).toContain('6');
       expect(summary?.textContent).toContain('2');
       expect(summary?.textContent).toContain('75%');
+    });
+
+    it('names the hosts from the past meeting response before the participant list loads', async () => {
+      const pastHost = { first_name: 'Host', last_name: 'One', username: 'host-one', email: 'host@acme.example', host: true };
+      paramMap$.next(convertToParamMap({ id: '1-1700000000000' }));
+      getPublicPastMeeting.mockReturnValue(
+        of({
+          meeting: buildMeeting({ participant_count: 8, attended_count: 6, roster_hosts: [pastHost] } as Partial<Meeting>),
+          project: buildProject(),
+          full_access: true,
+        })
+      );
+
+      await TestBed.compileComponents();
+      const fixture = TestBed.createComponent(MeetingJoinComponent);
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      expect(getPastMeetingParticipants).not.toHaveBeenCalled();
+      expect((fixture.componentInstance as unknown as { organizerChipHosts: () => unknown[] }).organizerChipHosts()).toEqual([pastHost]);
     });
 
     it('persists the resolved meeting to TransferState on the server once the fetch settles', async () => {

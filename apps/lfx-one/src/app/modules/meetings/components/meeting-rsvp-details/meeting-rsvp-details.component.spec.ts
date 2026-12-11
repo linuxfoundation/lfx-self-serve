@@ -442,6 +442,17 @@ describe('MeetingRsvpDetailsComponent', () => {
     expect(fixture.componentInstance.attendedCount()).toBe(1);
   });
 
+  it('reads a past meeting’s own counts without loading its participants (#6978)', async () => {
+    const fixture = createComponent();
+    fixture.componentRef.setInput('meeting', { id: MEETING_ID, uid: MEETING_ID, participant_count: 12, attended_count: 9 } as unknown as PastMeeting);
+    fixture.componentRef.setInput('pastMeeting', true);
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(getPastMeetingParticipants).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.meetingRegistrantCount()).toBe(12);
+    expect(fixture.componentInstance.attendedCount()).toBe(9);
+  });
+
   it('renders the attendee preview only when asked, attending people first, and forwards View all', async () => {
     const registrants = [
       buildRegistrant({ uid: 'declined', rsvp: { response_type: 'declined' } as never }),

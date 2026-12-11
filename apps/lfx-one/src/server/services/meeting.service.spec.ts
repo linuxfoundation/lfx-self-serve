@@ -1626,6 +1626,38 @@ describe('MeetingService.canViewPastMeetingParticipants', () => {
 
     await expect(service.canViewPastMeetingParticipants(req, PAST_UID, rows)).rejects.toThrow('access-check unreachable');
   });
+
+  // A one-page read may not hold the caller's row, so the gate asks the index for them directly (#6978).
+  describe('without the participant list', () => {
+    beforeEach(() => {
+      proxyRequest.mockReset();
+    });
+
+    it('lets a caller the index finds on the meeting see the participants', async () => {
+      vi.mocked(getEffectiveEmail).mockReturnValue('Ada@Example.com');
+      vi.mocked(getUsernameFromAuth).mockResolvedValue('grace');
+      proxyRequest.mockResolvedValueOnce({ resources: [{ data: rows[0] }] });
+
+      await expect(service.canViewPastMeetingParticipants(req, PAST_UID)).resolves.toBe(true);
+      expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+        type: 'v1_past_meeting_participant',
+        filters: [`meeting_and_occurrence_id:${PAST_UID}`],
+        filters_or: ['email:ada@example.com', 'username:grace'],
+      });
+    });
+
+    it('hides the participants from a caller the index does not find', async () => {
+      vi.mocked(getEffectiveEmail).mockReturnValue('mallory@example.com');
+      proxyRequest.mockResolvedValueOnce({ resources: [] });
+
+      await expect(service.canViewPastMeetingParticipants(req, PAST_UID)).resolves.toBe(false);
+    });
+
+    it('hides the participants from a caller with no identity without querying', async () => {
+      await expect(service.canViewPastMeetingParticipants(req, PAST_UID)).resolves.toBe(false);
+      expect(proxyRequest).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('MeetingService.getMeetingRegistrantCount', () => {
@@ -1972,6 +2004,36 @@ describe('MeetingService.getPastMeetingParticipants', () => {
 
     expect(result).toHaveLength(1);
     expect(result[0].email).toBe('jane@example.com');
+  });
+});
+
+describe('MeetingService.getPastMeetingParticipantsPage', () => {
+  let service: MeetingService;
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    service = new MeetingService();
+  });
+
+  it('reads one page of participants and merges duplicate records', async () => {
+    proxyRequest.mockResolvedValueOnce({
+      resources: [
+        { data: { uid: 'a', username: 'jdoe', email: 'jane@example.com', is_invited: true, is_attended: false } },
+        { data: { uid: 'b', username: 'jdoe', email: 'jane.alt@example.com', is_invited: false, is_attended: true } },
+        { data: { uid: 'c', username: 'grace', email: 'grace@example.com', is_invited: true, is_attended: true } },
+      ],
+    });
+
+    const result = await service.getPastMeetingParticipantsPage(req, 'meeting-1-occ-1', 16);
+
+    expect(proxyRequest).toHaveBeenCalledTimes(1);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+      type: 'v1_past_meeting_participant',
+      tags: 'meeting_and_occurrence_id:meeting-1-occ-1',
+      page_size: 16,
+    });
+    expect(result).toHaveLength(2);
+    expect(result.find((participant) => participant.username === 'jdoe')).toMatchObject({ is_invited: true, is_attended: true });
   });
 });
 

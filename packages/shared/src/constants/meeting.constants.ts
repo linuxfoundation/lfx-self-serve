@@ -1013,6 +1013,12 @@ export const MEETINGS_INCLUDE_VIEWER_RSVP = 'viewer_rsvp';
 /** `include` value that opts public meeting detail into the legacy join page's count, hosts, own RSVPs and timeline. */
 export const PUBLIC_MEETING_INCLUDE_JOIN_PAGE = 'join_page';
 
+/** People an ended date's avatar row reads before Participants is opened: the drawer grid's 8 columns by its 2 rows (#6978). */
+export const PAST_MEETING_PARTICIPANT_PREVIEW_SIZE = 16;
+
+/** Largest `page_size` `GET /api/past-meetings/:uid/participants` accepts for a single-page read. */
+export const PAST_MEETING_PARTICIPANTS_PAGE_SIZE_MAX = 100;
+
 /** Meetings per query-service request when loading organizer attendance summaries. */
 export const MEETING_ATTENDANCE_BATCH_SIZE = 25;
 

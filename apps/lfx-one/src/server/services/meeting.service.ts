@@ -1585,6 +1585,31 @@ export class MeetingService {
     return this.dedupePastMeetingParticipants(raw);
   }
 
+  /**
+   * The first `pageSize` participant records of a past meeting, merged per person within that page, for an avatar row (#6978).
+   * @description One upstream page, never the whole list. A person whose records span pages can appear once per page.
+   */
+  public async getPastMeetingParticipantsPage(req: Request, pastMeetingUid: string, pageSize: number): Promise<PastMeetingParticipant[]> {
+    logger.debug(req, 'get_past_meeting_participants', 'Fetching one page of past meeting participants', {
+      past_meeting_id: pastMeetingUid,
+      page_size: pageSize,
+    });
+
+    const { resources } = await this.microserviceProxy.proxyRequest<QueryServiceResponse<PastMeetingParticipant>>(
+      req,
+      'LFX_V2_SERVICE',
+      '/query/resources',
+      'GET',
+      {
+        type: 'v1_past_meeting_participant',
+        tags: `meeting_and_occurrence_id:${pastMeetingUid}`,
+        page_size: pageSize,
+      }
+    );
+
+    return this.dedupePastMeetingParticipants(resources.map((resource) => resource.data));
+  }
+
   /** Merges one past meeting's participant records into one row per person (see {@link getPastMeetingParticipants}). */
   public dedupePastMeetingParticipants(raw: PastMeetingParticipant[]): PastMeetingParticipant[] {
     // Plain union-find over connected identity-match edges (pure transitive closure, no
@@ -1639,12 +1664,22 @@ export class MeetingService {
    * attendance of every meeting already held. The organizer probe is strict, so an unresolvable
    * access check throws rather than reading as a denial; callers decide how to fail.
    */
-  public async canViewPastMeetingParticipants(req: Request, pastMeetingUid: string, participants: PastMeetingParticipant[]): Promise<boolean> {
+  public async canViewPastMeetingParticipants(req: Request, pastMeetingUid: string, participants?: PastMeetingParticipant[]): Promise<boolean> {
     const isOrganizer = await this.accessCheckService.checkSingleAccessStrict(req, { resource: 'v1_past_meeting', id: pastMeetingUid, access: 'organizer' });
     if (isOrganizer) {
       return true;
     }
+    // One page may not hold the caller, so a page read asks for them directly (#6978).
+    if (!participants) {
+      const email = getEffectiveEmail(req);
+      const username = (await getUsernameFromAuth(req)) ?? undefined;
+      return email || username ? this.isUserPastMeetingParticipant(req, pastMeetingUid, email ?? '', username) : false;
+    }
+    return this.isPastMeetingParticipantViewer(req, participants);
+  }
 
+  /** Whether the caller is on these participant rows, by email or username: the non-organizer half of {@link canViewPastMeetingParticipants}. */
+  public async isPastMeetingParticipantViewer(req: Request, participants: PastMeetingParticipant[]): Promise<boolean> {
     const email = getEffectiveEmail(req)?.toLowerCase();
     const rawUsername = await getUsernameFromAuth(req);
     const username = rawUsername ? stripAuthPrefix(rawUsername).toLowerCase() : null;

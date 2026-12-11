@@ -74,6 +74,21 @@ describe('MeetingAttendeeGridComponent', () => {
     expect(viewAll).toHaveBeenCalledTimes(1);
   });
 
+  // A one-page avatar row still counts everyone (#6978).
+  it('counts the total, not just the people it shows, for a partial page', async () => {
+    const fixture = await render(registrants(3), { columns: 8, fluid: true, showStats: false, total: 40 });
+
+    expect(queryAll(fixture, 'meeting-attendee-grid-person')).toHaveLength(3);
+    expect(queryAll(fixture, 'meeting-attendee-grid-fade')).toHaveLength(1);
+    expect(queryAll(fixture, 'meeting-attendee-grid-view-all')[0].textContent?.trim()).toBe('View all 40');
+  });
+
+  it('never counts fewer than the people it shows', async () => {
+    const fixture = await render(registrants(20), { columns: 8, fluid: true, showStats: false, total: 5 });
+
+    expect(queryAll(fixture, 'meeting-attendee-grid-view-all')[0].textContent?.trim()).toBe('View all 20');
+  });
+
   it('keeps the fade but hides View all when the parent turns it off', async () => {
     const fixture = await render(registrants(19), { showViewAll: false });
 

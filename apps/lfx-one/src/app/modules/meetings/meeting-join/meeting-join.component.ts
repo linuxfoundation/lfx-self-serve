@@ -519,9 +519,12 @@ export class MeetingJoinComponent implements OnInit {
   // Host source for the organizer chip: registrants for upcoming, participants for past (the
   // upcoming registrants signal is empty on past join pages), so the chip and the participants
   // drawer resolve organizers from the same people.
-  // Before the guest list loads, the meeting response's host rows stand in for it (#6978).
+  // Before the guest list loads, the meeting response's host rows stand in for it (#6978), on past pages too.
   protected organizerChipHosts = computed<MeetingHostCandidate[]>(() => {
-    if (this.isPastMeeting()) return this.pastMeetingParticipants();
+    if (this.isPastMeeting()) {
+      const participants = this.pastMeetingParticipants();
+      return participants.length ? participants : (this.meeting()?.roster_hosts ?? []);
+    }
     return this.rosterLoaded() ? this.registrants() : (this.meeting()?.roster_hosts ?? []);
   });
   // Past meeting attendance stats: derived from the participants when the viewer gets them, else
@@ -1894,6 +1897,9 @@ export class MeetingJoinComponent implements OnInit {
       this.pastMeetingResourceKey$(of(null)).pipe(
         switchMap(({ hasAccess, id }) => {
           if (!hasAccess || !id || !this.authenticated()) return of([] as PastMeetingParticipant[]);
+          // The response's counts and host rows stand in for the list, so it loads only when they are missing (#6978).
+          // The guest drawer loads its own list when opened.
+          if (this.meeting()?.participant_count !== undefined) return of([] as PastMeetingParticipant[]);
           return this.meetingService.getPastMeetingParticipants(id).pipe(catchError(() => of([] as PastMeetingParticipant[])));
         })
       ),
