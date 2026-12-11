@@ -4,7 +4,7 @@ description: The sections and cards on the Home, Foundation and Projects dashboa
 audience: [all]
 product_area: Dashboards
 tags: [dashboard, home, me, foundation, project, recent progress, foundation health, quick links, staff, roles, pending actions, meetings]
-last_updated: 2026-12-07
+last_updated: 2026-12-12
 intercom_collection: Dashboards
 ---
 
@@ -67,9 +67,24 @@ The Foundation lens dashboard (`/foundation/overview`) is headed with the founda
 
 The Projects lens dashboard (`/project/overview`) is headed with the project's name, such as **_Project_ Overview**. It shows:
 
-1. **Recent Progress** for the project. See [Recent Progress](#recent-progress) below.
+1. **Recent Progress** for the project. See [Recent Progress](#recent-progress) below. For a project that is still in formation, the **Project in formation** block takes its place. See [Project in formation](#project-in-formation) below.
 2. **Meetings** for the project, and **My Pending Actions**.
 3. On the right, **Quick links** and **Project Staff**.
+
+## Project in formation
+
+While a project is in formation, its Projects dashboard shows a **Project in formation** block instead of Recent Progress, and a **FORMATION** tag next to the project name. Everyone who can open the project sees it. A project that has left formation shows Recent Progress again.
+
+The block shows:
+
+- The project's formation stage, such as **Engaged**, and the stage strip beneath it.
+- **Expected launch**, when you are allowed to read the project's settings.
+- **Formation Lead**, for the formation team and Linux Foundation staff only.
+
+Some parts depend on who you are:
+
+- The formation team sees a company list under the block, and **Edit stage and legal entity** when they can also edit the project.
+- People who can read the project's settings see a people card on the right. If you can edit the project, it has an **Invite** button.
 
 ## Recent Progress
 
