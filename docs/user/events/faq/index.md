@@ -4,7 +4,7 @@ description: Frequently asked questions about LFX events.
 audience: [all]
 product_area: Events
 tags: [events, faq, attendance]
-last_updated: 2026-12-05
+last_updated: 2026-12-11
 intercom_collection: Events
 ---
 
@@ -18,7 +18,7 @@ Your own events are on the **Events** page in the **Me** lens. If you just regis
 
 ## Can I register for events from LFX Self Serve?
 
-You start from LFX Self Serve and finish on the event's own site. On the **Upcoming** tab, events from your affiliated projects that you aren't registered for show a **Register** button when the event has an online registration page. It opens that page in a new tab. A new registration can take 24 to 48 hours to appear in your list. See [Register for an event](../browse-events/#register-for-an-event).
+Usually you start from LFX Self Serve and finish on the event's own site. On the **Upcoming** tab, events from your affiliated projects that you aren't registered for show a **Register** button when the event has an online registration page. It opens that page in a new tab. A new registration can take 24 to 48 hours to appear in your list. For events where registration in LFX is turned on, free tickets are completed in LFX itself and you see a confirmation number and QR code right away; paid tickets still finish on the event's site. See [Register for an event](../browse-events/#register-for-an-event).
 
 ## Can I filter events by project or date?
 
