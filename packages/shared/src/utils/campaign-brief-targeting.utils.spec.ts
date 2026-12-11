@@ -108,6 +108,7 @@ describe('normalizeGoogleBriefAssetsNote', () => {
       'Landscape and square images and a logo.',
     ],
     ['drops a sentence about sitelinks', 'Add a square logo. Site links auto-generate from the event page.', 'Add a square logo.'],
+    ['keeps the verb "call out"', 'Call out the venue in the square image.', 'Call out the venue in the square image.'],
     ['is empty when the note is only about callouts', 'Callouts come from the page.', ''],
   ])('%s', (_label, raw, expected) => {
     expect(normalizeGoogleBriefAssetsNote(raw)).toBe(expected);

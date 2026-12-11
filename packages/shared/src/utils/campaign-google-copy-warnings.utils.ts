@@ -191,10 +191,14 @@ export function googleCopyWarnings(input: GoogleCopyWarningInput): GoogleCopyWar
   }
 
   // A save-the-date page links few attendee pages, so its brief drafts few sitelinks or none (#7084, G4).
-  if (input.sitelinkCount !== undefined && input.sitelinkCount < GOOGLE_COPY_MIN_SITELINKS) {
+  const sitelinks = input.sitelinkCount;
+  if (sitelinks !== undefined && sitelinks < GOOGLE_COPY_MIN_SITELINKS) {
+    let subject = `Only ${sitelinks} sitelinks are`;
+    if (sitelinks === 0) subject = 'No sitelinks are';
+    else if (sitelinks === 1) subject = 'Only 1 sitelink is';
     warnings.push({
       rule: 'few-sitelinks',
-      message: `${input.sitelinkCount === 0 ? 'No sitelinks are' : `Only ${input.sitelinkCount} ${input.sitelinkCount === 1 ? 'sitelink is' : 'sitelinks are'}`} set. Add at least ${GOOGLE_COPY_MIN_SITELINKS}, such as the schedule, venue, travel or FAQ page.`,
+      message: `${subject} set. Add at least ${GOOGLE_COPY_MIN_SITELINKS}, such as the schedule, venue, travel or FAQ page.`,
     });
   }
 

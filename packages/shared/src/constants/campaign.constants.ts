@@ -2650,9 +2650,10 @@ export const GOOGLE_BRIEF_RETIRED_SEGMENT_PATTERN = /\bsimilar[\s\-\u2010-\u2015
 /**
  * A clause of a brief's assets note that speaks of sitelinks or callouts (#7084, F8). The model writes the note before
  * the sitelinks are drafted from the page's links, so it cannot know whether any exist: a save-the-date page drafts none.
- * The Implement tab shows both lists as they are, so the note leaves them out.
+ * The Implement tab shows both lists as they are, so the note leaves them out. "Callout" is matched with no space, so the
+ * verb "call out" is not.
  */
-export const GOOGLE_BRIEF_ASSETS_NOTE_EXTENSION_PATTERN = /\bsite[\s-]*links?\b|\bcall[\s-]*outs?\b/iu;
+export const GOOGLE_BRIEF_ASSETS_NOTE_EXTENSION_PATTERN = /\bsite[\s-]*links?\b|\bcall-?outs?\b/iu;
 
 /**
  * Upstream's bound on the TARGETED Google Ads geo list (`geo.go`'s `maxGeoTargets`, 500 since
