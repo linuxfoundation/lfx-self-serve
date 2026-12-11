@@ -57,9 +57,3 @@ A company that joins or leaves is reflected within about 15 minutes: a signed-in
 ## Checking a change
 
 `yarn workspace lfx-one-ui test:server src/server/services/share-kit.service.spec.ts` validates every file in this folder and fails with the field and problem for anything invalid. CI runs the same check, so an invalid file fails the PR rather than production.
-
-## Registration template (native event registration, epic #6524)
-
-`registration-template.json` is one LF-wide file, not per event. It maps an LFX question key (`dietary`, `coc`, ...) to how a Cvent question is handled: the LFX profile field that pre-fills it, whether it is required, how an answer is reused (`profile`, `event-only` or `never`), and whether it is `sensitive`. `unmapped` is the rule for any Cvent question an event does not map. The schema is `registrationTemplateSchema` in `packages/shared/src/server/registration-template-schema.utils.ts`; unknown keys and keys that differ only by case are rejected.
-
-Which events are native, and how their Cvent questions map, is not in this repo. It lives in two LaunchDarkly flags: `event-registration` (Boolean, on/off) and `event-registration-config` (JSON, server-side SDKs only), keyed by event slug: `enabled`, `testersOnly`, `cventEventId`, `registrationTypes` and a `questions` map from Cvent question id to a template key. `RegistrationSetupService.getSetup` merges the flags, Cvent reads and this template. `testersOnly` is informational: the gate is LaunchDarkly targeting, which serves everyone else the flag's default (an empty object), so keep that default empty. No secrets belong in the template or the flags.

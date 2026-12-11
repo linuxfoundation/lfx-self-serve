@@ -1,9 +1,0 @@
-{
-  "questions": {
-    "dietary": { "profileField": "dietary", "required": false, "reuse": "profile" },
-    "accessibility": { "profileField": "accessibility", "required": false, "reuse": "profile", "sensitive": true },
-    "tshirt": { "profileField": "tshirtSize", "required": false, "reuse": "profile" },
-    "coc": { "profileField": null, "required": true, "reuse": "never" }
-  },
-  "unmapped": { "required": false, "reuse": "event-only" }
-}
