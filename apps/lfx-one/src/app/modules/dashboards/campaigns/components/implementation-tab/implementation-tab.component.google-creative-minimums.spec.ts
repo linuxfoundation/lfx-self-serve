@@ -487,6 +487,15 @@ describe('ImplementationTabComponent google creative minimums', () => {
       expect(demandGen['googleCreativeCopyWarnings']()['demand-gen'].map((warning: GoogleCopyWarning) => warning.rule)).toContain('near-duplicate');
     });
 
+    it("passes the search campaign's sitelink count (#7084)", STATE_ONLY, () => {
+      const c = seedChannel(fixture, { includeSearch: true });
+      const rules = (): string[] => c['googleSearchCopyWarnings']().map((warning: GoogleCopyWarning) => warning.rule);
+      expect(rules()).toContain('few-sitelinks');
+      c['googleSitelinks'].set(['Schedule', 'Venue', 'Travel', 'FAQ'].map((text) => ({ text, finalUrl: `https://example.org/${text}` })));
+      expect(rules()).not.toContain('few-sitelinks');
+      expect(c['canSubmit']()).toBe(true);
+    });
+
     it("leaves a course's copy alone", STATE_ONLY, () => {
       const c = seedChannel(fixture, { includeSearch: true, includeDemandGen: true });
       fixture.componentRef.setInput('briefData', { eventDetails: { name: 'Kubernetes Fundamentals' }, programType: 'education', keywords: [] });

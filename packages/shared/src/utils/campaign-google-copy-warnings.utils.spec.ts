@@ -153,7 +153,20 @@ describe('googleCopyWarnings', () => {
   });
 
   it("leaves a course's copy alone", () => {
-    expect(googleCopyWarnings(strongWith({ programType: 'education', headlines: ['Register for AGNTCon 2027', 'Register for MCPCon 2027'] }))).toEqual([]);
+    expect(
+      googleCopyWarnings(strongWith({ programType: 'education', sitelinkCount: 0, headlines: ['Register for AGNTCon 2027', 'Register for MCPCon 2027'] }))
+    ).toEqual([]);
+  });
+
+  it.each<[number | undefined, string | undefined]>([
+    [undefined, undefined],
+    [0, 'No sitelinks are set. Add at least 4, such as the schedule, venue, travel or FAQ page.'],
+    [1, 'Only 1 sitelink is set. Add at least 4, such as the schedule, venue, travel or FAQ page.'],
+    [3, 'Only 3 sitelinks are set. Add at least 4, such as the schedule, venue, travel or FAQ page.'],
+    [4, undefined],
+  ])('warns under 4 sitelinks, and only when the count is given (%s, #7084)', (sitelinkCount, expected) => {
+    const found = googleCopyWarnings({ ...STRONG, sitelinkCount }).find((warning) => warning.rule === 'few-sitelinks');
+    expect(found?.message).toBe(expected);
   });
 
   it('judges path 2 only beside a path 1, as Google shows it', () => {

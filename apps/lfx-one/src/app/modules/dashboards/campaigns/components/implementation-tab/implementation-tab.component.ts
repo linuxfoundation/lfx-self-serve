@@ -13318,6 +13318,8 @@ export class ImplementationTabComponent implements OnInit {
         descriptions: form.descriptions as string[],
         // The paths are sent only while the Search ads panel shows, so only then are they judged.
         paths: this.googleSearchAdsAvailable() ? [this.googleSearchPath1(), this.googleSearchPath2()] : [],
+        // Judged only while the sitelinks editor shows, so the count is the one Create sends (#7084).
+        ...(this.googleSitelinksAvailable() ? { sitelinkCount: this.googleSitelinks().length } : {}),
         widths: {
           headline: CAMPAIGN_CHAR_LIMITS.searchHeadline,
           description: CAMPAIGN_CHAR_LIMITS.searchDescription,
