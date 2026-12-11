@@ -7913,7 +7913,7 @@ export const GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_WIDTH = 60;
  * it headlines it cannot use. `shortDescription` is the width of the one description the prompt asks every brief to
  * write for Performance Max's short slot (#5494); the BFF cuts a line back to whole sentences that fit when the model
  * writes none, so a brief can still lack it (#6850). `displayLongHeadline` is the display ad's one long headline (#7041),
- * which the Demand Gen block's `long_headlines` are written for.
+ * which the Demand Gen block's `long_headlines` are written for; Performance Max's long headlines are as wide (#7086).
  */
 export const GENERATED_GOOGLE_COPY_WIDTHS = {
   searchHeadline: CAMPAIGN_CHAR_LIMITS.searchHeadline,
@@ -7925,11 +7925,25 @@ export const GENERATED_GOOGLE_COPY_WIDTHS = {
   displayLongHeadline: creativeFieldWidth('display', 'longHeadline'),
 } as const;
 
+/**
+ * How many long headlines the brief writes in its Demand Gen block (#7086, rules doc G2): the most Performance Max takes,
+ * read from its catalogue so the prompt cannot ask for more than the seed keeps. The Demand Gen image ad takes none in
+ * Google's API, so these seed Performance Max's long headlines and the display ad picks one.
+ */
+export const GOOGLE_BRIEF_LONG_HEADLINE_COUNT = creativeFieldMax('performance-max', 'longHeadlines');
+
 /** One image ad's catalogue width for one field, failing loudly if the catalogue loses it. */
 function creativeFieldWidth(channel: 'demand-gen' | 'display', control: string): number {
   const width = (GOOGLE_CREATIVE_FIELD_SPECS[channel] as readonly GoogleCreativeFieldSpec[]).find((field) => field.control === control)?.width;
   if (width === undefined) throw new Error(`GOOGLE_CREATIVE_FIELD_SPECS['${channel}'] has no width for ${control}`);
   return width;
+}
+
+/** One channel's catalogue count bound for one field, failing loudly if the catalogue loses it. */
+function creativeFieldMax(channel: 'performance-max', control: string): number {
+  const max = (GOOGLE_CREATIVE_FIELD_SPECS[channel] as readonly GoogleCreativeFieldSpec[]).find((field) => field.control === control)?.max;
+  if (max === undefined) throw new Error(`GOOGLE_CREATIVE_FIELD_SPECS['${channel}'] has no max for ${control}`);
+  return max;
 }
 
 /**
