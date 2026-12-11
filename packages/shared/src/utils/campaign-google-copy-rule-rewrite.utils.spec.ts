@@ -85,6 +85,13 @@ describe('acceptedGoogleCopyRuleRewrites (#7096)', () => {
     expect(acceptedGoogleCopyRuleRewrites(targets, [null, rewrite, null], blocks(), EVENT)).toEqual([]);
   });
 
+  it('refuses a rewrite that repeats the line another headline will be fitted to', () => {
+    const copy = blocks();
+    copy.search = { ...copy.search, headlines: ['Join KubeCon EU 2026', 'Early Bird Pricing Ends Soon', 'Learn From the Maintainers Today and Tomorrow'] };
+
+    expect(acceptedGoogleCopyRuleRewrites(targets, ['Learn From the Maintainers', null, null], copy, EVENT)).toEqual([]);
+  });
+
   it('refuses a description that does not end as a full sentence', () => {
     expect(acceptedGoogleCopyRuleRewrites(targets, [null, 'Meet the people who build cloud native', null], blocks(), EVENT)).toEqual([]);
   });

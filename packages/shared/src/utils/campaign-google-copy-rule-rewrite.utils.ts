@@ -3,6 +3,8 @@
 
 import { GENERATED_GOOGLE_COPY_WIDTHS, googleAdsToLower, googleAdsTrimSpace } from '../constants/campaign.constants';
 import { GoogleBriefEventFacts, GoogleCopyRule, GoogleCopyRuleRewriteBlocks, GoogleCopyRuleRewriteTarget } from '../interfaces/campaign.interface';
+import { fitAdCopyToWidth } from './campaign-ad-copy.utils';
+import { fitGoogleDescriptions } from './campaign-google-brief-check.utils';
 import { googleCopyRuleBreaks, repairGoogleCopyPunctuation } from './campaign-google-copy-rules.utils';
 import { endsGoogleSentence } from './campaign-google-description-rewrite.utils';
 import { googleAdsTextWeight } from './campaign-google-search-ads.utils';
@@ -113,11 +115,19 @@ export function acceptedGoogleCopyRuleRewrites(
     let seen = taken.get(key);
     if (seen === undefined) {
       const lines = blocks[target.list]?.[target.field];
+      // Keyed as truncateAdCopy will leave each line: repaired, then fitted to the field's width. An over-wide line is kept
+      // under both its whole and its fitted form, so a rewrite matching the line it will be cut to is refused too.
+      const maxWidth = WIDTHS[target.list][target.field];
+      const fit = (line: string): string =>
+        target.field === 'descriptions'
+          ? (fitGoogleDescriptions([line], { maxWidth, minLines: 1, charWidth: googleAdsTextWeight })[0] ?? '')
+          : fitAdCopyToWidth(line, maxWidth, googleAdsTextWeight);
       seen = new Set(
-        // Keyed like a rewrite: truncateAdCopy repairs every surviving line, so an existing line has to be compared repaired too.
         (Array.isArray(lines) ? lines : [])
           .filter((line): line is string => typeof line === 'string')
-          .map((line) => googleAdsToLower(repairGoogleCopyPunctuation(googleAdsTrimSpace(line))))
+          .map((line) => repairGoogleCopyPunctuation(googleAdsTrimSpace(line)))
+          .flatMap((line) => [line, fit(line)].map((form) => googleAdsToLower(googleAdsTrimSpace(form))))
+          .filter((key) => key !== '')
       );
       taken.set(key, seen);
     }
