@@ -540,6 +540,7 @@ import {
   googleGeoTargetTypeHeldMessage,
   googleImageAdHeadlineSource,
   googleDisplayLongHeadlineFallbacks,
+  googlePerformanceMaxLongHeadlineSource,
   isGoogleAdsGeoTargetType,
   isGoogleLogoSlot,
   googleObservedDemographicsRefusal,
@@ -11776,7 +11777,8 @@ export class ImplementationTabComponent implements OnInit {
    *
    * Performance Max was the one Google channel whose copy a person still had to write, although the
    * brief already holds copy of the right shape: Search headlines fit its headlines (both 30 wide),
-   * Demand Gen headlines fit its long headlines (90), Search and Demand Gen descriptions fit its
+   * the brief's long headlines, then its Demand Gen headlines, fit its long headlines (90,
+   * `googlePerformanceMaxLongHeadlineSource`, #7086), Search and Demand Gen descriptions fit its
    * descriptions (90), and Demand Gen's business name is the business name. Images are never
    * generated, so they stay the operator's.
    *
@@ -11797,7 +11799,11 @@ export class ImplementationTabComponent implements OnInit {
     const longHeadlines = this.cappedCreativeCopy(
       channel,
       'longHeadlines',
-      this.fittingCreativeCopy(channel, 'longHeadlines', this.asArray(demandGen?.['headlines']))
+      this.fittingCreativeCopy(
+        channel,
+        'longHeadlines',
+        googlePerformanceMaxLongHeadlineSource(this.asArray(demandGen?.['long_headlines']), this.asArray(demandGen?.['headlines']))
+      )
     );
     const descriptionPool = this.fittingCreativeCopy(channel, 'descriptions', [
       ...this.asArray(search?.['descriptions']),

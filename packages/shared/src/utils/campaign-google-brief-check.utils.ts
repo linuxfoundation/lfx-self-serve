@@ -659,6 +659,15 @@ export function googleImageAdHeadlineSource(demandGen: readonly unknown[], searc
 }
 
 /**
+ * The lines Performance Max's long headlines are seeded from (#7086): the brief's own long headlines first, written for
+ * the 90-wide slot, then its Demand Gen headlines, which a brief saved before it wrote long headlines offers alone.
+ * Width, repeats and the count are left to the caller, which fits and caps the list to the field.
+ */
+export function googlePerformanceMaxLongHeadlineSource(longHeadlines: readonly unknown[], demandGenHeadlines: readonly unknown[]): unknown[] {
+  return [...longHeadlines, ...demandGenHeadlines];
+}
+
+/**
  * Long headlines for a display ad built from the event's own facts (#7041), the most complete first: "Join <event> in
  * <city>, <dates>", then without the city, then without the dates, then the name alone, then "Join" with each shorter
  * form of the name ({@link googleEventNameHeadline}'s forms), so a name too wide for the field still leaves a line that

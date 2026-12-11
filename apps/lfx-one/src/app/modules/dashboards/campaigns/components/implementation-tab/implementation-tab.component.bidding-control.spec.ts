@@ -711,6 +711,14 @@ describe('ImplementationTabComponent performance max prefill', () => {
     expect(prefilled()).toBe(true);
   });
 
+  // #7086: the rule is the shared `googlePerformanceMaxLongHeadlineSource`, tested there; this checks it is wired in.
+  it("puts the brief's own long headlines first", STATE_ONLY, () => {
+    const own = ['Join KubeCon EU 2026 in Amsterdam and learn from the maintainers.'];
+    seed(brief({ ...generated, google_display: { ...generated.google_display, long_headlines: own } }));
+
+    expect(lines(pmax()['longHeadlines'])).toEqual([...own, ...generated.google_display.headlines]);
+  });
+
   it('keeps every value within its field bounds: width, count and duplicates', STATE_ONLY, () => {
     // The duplicate sits INSIDE the 15-entry cap, so it is the de-duplication that keeps it out,
     // not the cap.
