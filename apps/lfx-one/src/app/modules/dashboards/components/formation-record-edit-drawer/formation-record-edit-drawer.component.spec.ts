@@ -43,7 +43,7 @@ describe('FormationRecordEditDrawerComponent', () => {
   const state = (): DrawerState => fixture.componentInstance as unknown as DrawerState;
   const query = (selector: string): Element | null => fixture.nativeElement.querySelector(selector);
 
-  async function render(options: { project?: Project; update?: ReturnType<typeof vi.fn>; openRequiredCount?: number; load?: ReturnType<typeof vi.fn> } = {}) {
+  async function render(options: { project?: Project; update?: ReturnType<typeof vi.fn>; load?: ReturnType<typeof vi.fn> } = {}) {
     TestBed.resetTestingModule();
     const getProjectRecord = options.load ?? vi.fn(() => of(options.project ?? stored()));
     const updateFormationRecord = options.update ?? vi.fn(() => of(stored()));
@@ -59,7 +59,6 @@ describe('FormationRecordEditDrawerComponent', () => {
           provide: DIALOG_DATA,
           useValue: {
             projectUid: 'proj-1',
-            openRequiredCount: options.openRequiredCount ?? 0,
             // The card owns the write; the drawer only gets the outcome stream.
             save: (changes: UpdateFormationRecordRequest) => send('proj-1', changes).pipe(map(() => undefined)),
           },
@@ -179,15 +178,15 @@ describe('FormationRecordEditDrawerComponent', () => {
     expect(updateFormationRecord).not.toHaveBeenCalled();
   });
 
-  it('asks for confirmation before Active, naming the formation-items effect and open required count, then saves on confirm', async () => {
-    const { updateFormationRecord } = await render({ openRequiredCount: 3 });
+  it('asks for confirmation before Active, then saves on confirm', async () => {
+    const { updateFormationRecord } = await render();
     state().stage.set('Active');
 
     await save();
 
     const confirmation = query('[data-testid="formation-record-confirmation"]');
     expect(confirmation?.textContent).toContain('completes its formation.');
-    expect(confirmation?.textContent).toContain('3 required items are still open');
+    expect(confirmation?.textContent).not.toMatch(/required item|checklist|formation items/i);
     expect(updateFormationRecord).not.toHaveBeenCalled();
 
     await save();
@@ -195,15 +194,15 @@ describe('FormationRecordEditDrawerComponent', () => {
     expect(updateFormationRecord).toHaveBeenCalledWith('proj-1', { stage: 'Active' });
   });
 
-  it('describes Formation - Disengaged as freezing the formation items', async () => {
-    await render({ openRequiredCount: 1 });
+  it('describes Formation - Disengaged as a stage change, with no item wording', async () => {
+    await render();
     state().stage.set('Formation - Disengaged');
 
     await save();
 
     const text = query('[data-testid="formation-record-confirmation"]')?.textContent ?? '';
-    expect(text).toContain('freezes its formation items');
-    expect(text).toContain('1 required item is still open');
+    expect(text).toContain('changes its formation stage');
+    expect(text).not.toMatch(/required item|checklist|formation items/i);
   });
 
   it('drops a pending confirmation when the stage pick changes', async () => {

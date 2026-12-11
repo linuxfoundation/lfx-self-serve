@@ -3,7 +3,7 @@
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { LF_STAFF_EMAIL_DOMAIN } from '@lfx-one/shared/constants';
-import { Formation, FormationChecklistResponse, FormationItem, FormationPeopleResponse, FormationPerson } from '@lfx-one/shared/interfaces';
+import { FormationPeopleResponse, FormationPerson } from '@lfx-one/shared/interfaces';
 import { FormationService } from '@services/formation.service';
 import { DialogService } from 'primeng/dynamicdialog';
 import { Observable, of, Subject } from 'rxjs';
@@ -53,22 +53,7 @@ describe('FormationPeopleCardComponent', () => {
     organization: null,
   });
 
-  /** Only the slug, the writer flag and the items' owners matter — the card reads nothing else off the checklist. */
-  function checklist(overrides: Partial<FormationChecklistResponse> = {}): FormationChecklistResponse {
-    return {
-      formation: { parent_project_uid: 'proj-1', parent_project_slug: 'cascade-data-alliance' } as Formation,
-      template: null,
-      // One item each for the staff row and the accepted partner; none for the pending invitee.
-      items: [
-        { owner: { username: 'alex.rivera', name: 'Alex Rivera' } } as FormationItem,
-        { owner: { username: 'sam.chen', name: 'sam.chen' } } as FormationItem,
-      ],
-      can_write: false,
-      can_set_status: false,
-      can_edit_record: false,
-      ...overrides,
-    };
-  }
+  const PROJECT = { slug: 'cascade-data-alliance', uid: 'proj-1' };
 
   beforeEach(() => {
     getFormationPeople = vi.fn(() => of<FormationPeopleResponse>({ state: 'loaded', people: [staff, person(), pending] }));
@@ -76,7 +61,7 @@ describe('FormationPeopleCardComponent', () => {
     open = vi.fn(() => ({ onClose }));
   });
 
-  async function render(people$?: Observable<FormationPeopleResponse>, response: FormationChecklistResponse = checklist()): Promise<void> {
+  async function render(people$?: Observable<FormationPeopleResponse>, options: { canWrite?: boolean } = {}): Promise<void> {
     if (people$) {
       getFormationPeople.mockReturnValue(people$);
     }
@@ -85,7 +70,7 @@ describe('FormationPeopleCardComponent', () => {
       imports: [FormationPeopleCardComponent],
       providers: [{ provide: FormationService, useValue: { getFormationPeople } }],
     })
-      // The card provides its own DialogService (component-scoped, like the checklist section);
+      // The card provides its own DialogService (component-scoped);
       // override at the component level so the mock wins over that provider.
       .overrideComponent(FormationPeopleCardComponent, { set: { providers: [{ provide: DialogService, useValue: { open } }] } })
       .compileComponents();
@@ -93,7 +78,9 @@ describe('FormationPeopleCardComponent', () => {
     fixture = TestBed.createComponent(FormationPeopleCardComponent);
     // Set before the first change detection: `toObservable(this.projectSlug)` reads the required
     // input in an effect, which throws NG0950 if the input is still unset when it first runs.
-    fixture.componentRef.setInput('checklist', response);
+    fixture.componentRef.setInput('projectSlug', PROJECT.slug);
+    fixture.componentRef.setInput('projectUid', PROJECT.uid);
+    fixture.componentRef.setInput('canWrite', options.canWrite ?? false);
     fixture.detectChanges();
     await fixture.whenStable();
   }
@@ -107,7 +94,7 @@ describe('FormationPeopleCardComponent', () => {
     await fixture.whenStable();
   }
 
-  it('fetches the list for the checklist’s own slug, never a context-derived one', async () => {
+  it('fetches the list for the slug it is given, never a context-derived one', async () => {
     await render();
 
     expect(getFormationPeople).toHaveBeenCalledWith('cascade-data-alliance');
@@ -143,12 +130,12 @@ describe('FormationPeopleCardComponent', () => {
     expect(byTestId('formation-people-status-alex.rivera')).toBeNull();
   });
 
-  it('renders title · item count without repeating the organization, falling back to the email for a pending invitee', async () => {
+  it('renders the title without repeating the organization or any item count, falling back to the email for a pending invitee', async () => {
     await render();
 
-    expect(byTestId('formation-people-row-sam.chen')?.textContent).toContain('Partner contact · 1 item');
+    expect(byTestId('formation-people-row-sam.chen')?.textContent).toContain('Partner contact');
     expect(byTestId('formation-people-row-sam.chen')?.textContent).not.toContain('Cascade Data');
-    expect(byTestId('formation-people-row-alex.rivera')?.textContent).toContain('Program Manager · 1 item');
+    expect(byTestId('formation-people-row-alex.rivera')?.textContent).toContain('Program Manager');
     expect(byTestId('formation-people-row-jordan.lee@partner-corp.example')?.textContent).toContain('jordan.lee@partner-corp.example');
   });
 
@@ -188,19 +175,19 @@ describe('FormationPeopleCardComponent', () => {
     });
 
     it('hides the Invite action from a writer until the list has loaded', async () => {
-      await render(new Subject<FormationPeopleResponse>(), checklist({ can_write: true }));
+      await render(new Subject<FormationPeopleResponse>(), { canWrite: true });
 
       expect(byTestId('formation-people-invite-btn')).toBeNull();
     });
 
     it('hides the Invite action from a writer while the list is unavailable', async () => {
-      await render(of<FormationPeopleResponse>({ state: 'unavailable', people: [] }), checklist({ can_write: true }));
+      await render(of<FormationPeopleResponse>({ state: 'unavailable', people: [] }), { canWrite: true });
 
       expect(byTestId('formation-people-invite-btn')).toBeNull();
     });
 
     it('opens the invite dialog for a writer with the project uid and the listed addresses', async () => {
-      await render(undefined, checklist({ can_write: true }));
+      await render(undefined, { canWrite: true });
 
       (byTestId('formation-people-invite-btn') as HTMLButtonElement).click();
       fixture.detectChanges();
@@ -219,7 +206,7 @@ describe('FormationPeopleCardComponent', () => {
     it('hides the Invite action while the list re-reads after an invite, so a stale duplicate list is never used', async () => {
       const reread = new Subject<FormationPeopleResponse>();
       getFormationPeople.mockReturnValueOnce(of<FormationPeopleResponse>({ state: 'loaded', people: [staff] })).mockReturnValue(reread.asObservable());
-      await render(undefined, checklist({ can_write: true }));
+      await render(undefined, { canWrite: true });
       expect(byTestId('formation-people-invite-btn')).not.toBeNull();
 
       (byTestId('formation-people-invite-btn') as HTMLButtonElement).click();
@@ -233,10 +220,9 @@ describe('FormationPeopleCardComponent', () => {
     });
 
     it('leaves an email-less settings entry out of the addresses handed to the dialog', async () => {
-      await render(
-        of<FormationPeopleResponse>({ state: 'loaded', people: [person({ key: 'no.email', username: 'no.email', email: '' }), staff] }),
-        checklist({ can_write: true })
-      );
+      await render(of<FormationPeopleResponse>({ state: 'loaded', people: [person({ key: 'no.email', username: 'no.email', email: '' }), staff] }), {
+        canWrite: true,
+      });
 
       (byTestId('formation-people-invite-btn') as HTMLButtonElement).click();
       fixture.detectChanges();
@@ -245,7 +231,7 @@ describe('FormationPeopleCardComponent', () => {
     });
 
     it('re-reads the list when the dialog closes with an outcome, and not on a plain dismiss', async () => {
-      await render(undefined, checklist({ can_write: true }));
+      await render(undefined, { canWrite: true });
       getFormationPeople.mockClear();
 
       (byTestId('formation-people-invite-btn') as HTMLButtonElement).click();

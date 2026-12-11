@@ -8216,6 +8216,13 @@ export const GOOGLE_CREATIVE_PREFILL_NOTICES = {
 } as const satisfies Partial<Record<(typeof GOOGLE_CHANNELS_WITH_CREATIVE)[number], string>>;
 
 /**
+ * The note over the Demand Gen video ad while copy the brief filled into it is still there (#7092). The video ad is
+ * filled when the operator switches to it, never when the brief loads; YouTube videos and the logo stay theirs.
+ */
+export const GOOGLE_DEMAND_GEN_VIDEO_PREFILL_NOTICE =
+  'Headlines, long headlines, descriptions, the business name and a call to action Google accepts are filled in from the brief where it has them. Add a YouTube video and the square logo below to create this ad, or clear the copy to create the campaign without one.';
+
+/**
  * Why a Google channel's creative is worth filling in, stated per channel.
  *
  * Not decoration. campaign-service ACCEPTS a create with no creative on all three of these
@@ -8730,10 +8737,20 @@ export const GOOGLE_SEARCH_HEADLINE_JOBS: readonly GoogleHeadlineJob[] = [
 ];
 
 /**
- * How far under its limit the copy prompt asks a Google description to stop (#7031): 80 of Search's and Demand Gen's 90.
- * The margin is what keeps a line the model miscounts by a few characters from being cut mid-sentence.
+ * How far under its limit the copy prompt asks a Google description to start (#7031, #7088): 80 of Search's and Demand
+ * Gen's 90, the low end of the paid-media reviewer's "80 to 88 out of 90".
  */
-export const GOOGLE_DESCRIPTION_PROMPT_MARGIN = 10;
+export const GOOGLE_DESCRIPTION_PROMPT_FLOOR_MARGIN = 10;
+
+/**
+ * How far under its limit the copy prompt asks a Google description to stop (#7088): 88 of 90, the high end of the
+ * reviewer's span. The two characters left are what keeps a line the model miscounts slightly from being cut; a line
+ * that still runs past the limit is sent back once to be rewritten (`googleDescriptionsToRewrite`).
+ */
+export const GOOGLE_DESCRIPTION_PROMPT_CEILING_MARGIN = 2;
+
+/** The most tokens the one call that rewrites over-long Google descriptions may answer with (#7088). */
+export const GOOGLE_DESCRIPTION_REWRITE_MAX_TOKENS = 1024;
 
 /** Characters per word, space included, that turn the description ceiling into a word count for the prompt (#7031). */
 export const GOOGLE_DESCRIPTION_PROMPT_CHARS_PER_WORD = 6.5;

@@ -398,6 +398,8 @@ When you choose **Video ad (YouTube)**, the section shows the video ad's fields:
 
 In headlines, long headlines, descriptions and the business name, Chinese, Japanese, Korean and other full-width characters count as two, and a line can't repeat another in the same list, even in different capitals.
 
+When you choose **Video ad (YouTube)** and the video ad is still empty, its headlines, long headlines, descriptions, business name and call to action are filled in from the brief where it has them, and a note says so. Only a call to action from the list above is filled in. The YouTube videos and the logo are left for you to add: add both to create the video ad, or clear the copy to create the campaign without one. If you go back to **Image ad** without changing the filled-in copy, the video ad is emptied again.
+
 If the image ad has copy, including copy filled in from the brief, and you then choose the video ad, or the other way round, that ad is kept but not sent, and a note under **Ad format** says so. Choose the other format again to send it instead. If you leave every video field empty, the campaign is created without an ad, as it is with an empty image ad.
 
 ## Demand Gen ad groups

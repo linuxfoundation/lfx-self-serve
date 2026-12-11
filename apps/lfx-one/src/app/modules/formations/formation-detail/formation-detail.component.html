@@ -64,9 +64,8 @@
         </dl>
       }
     </header>
-    <!-- Same two-column shell as `/project/formation`; the header spans the page, and the main column hosts the strip and the slot for the
-         follow-up cards. The rail is fed from the checklist response (its items are never rendered here) and is omitted when
-         that read is empty (Draft) or fails. -->
+    <!-- The header spans the page; the main column hosts the strip and the slot for the follow-up cards, and the rail holds the formation
+         and people cards, fed from the project record. -->
     <div class="flex flex-col xl:flex-row xl:items-start gap-10" data-testid="formation-detail-columns">
       <div class="flex-1 min-w-0 flex flex-col gap-6">
         <lfx-formation-stage-strip [stage]="currentStage()" />
@@ -75,24 +74,10 @@
           <lfx-formation-companies-section [projectUid]="project.uid" />
         </div>
       </div>
-      @if (checklistFailed()) {
-        <aside class="flex flex-col gap-2 w-full shrink-0 xl:w-64 text-sm text-gray-500" data-testid="formation-detail-sidebar-error">
-          <span>Couldn't load the project details.</span>
-          <button
-            type="button"
-            class="self-start font-medium text-blue-600 hover:underline"
-            (click)="onRetryChecklist()"
-            data-testid="formation-detail-sidebar-retry">
-            Retry
-          </button>
-        </aside>
-      }
-      @if (activeChecklist(); as checklist) {
-        <aside class="flex flex-col gap-8 w-full shrink-0 xl:w-64" data-testid="formation-detail-sidebar">
-          <lfx-formation-card [formation]="checklist.formation" [canEditRecord]="checklist.can_edit_record === true" (recordSaved)="onRecordSaved()" />
-          <lfx-formation-people-card [checklist]="checklist" />
-        </aside>
-      }
+      <aside class="flex flex-col gap-8 w-full shrink-0 xl:w-64" data-testid="formation-detail-sidebar">
+        <lfx-formation-card [formation]="cardRecord()" [canEditRecord]="canEditRecord()" (recordSaved)="onRecordSaved()" />
+        <lfx-formation-people-card [projectSlug]="project.slug" [projectUid]="project.uid" [canWrite]="canWrite()" />
+      </aside>
     </div>
   } @else {
     <lfx-empty-state

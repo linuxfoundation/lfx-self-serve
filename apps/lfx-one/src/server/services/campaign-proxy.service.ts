@@ -10,6 +10,7 @@ import {
   GENERATED_GOOGLE_COPY_WIDTHS,
   GOOGLE_BRIEF_LONG_HEADLINE_COUNT,
   GOOGLE_ADS_GEO_TARGET_MAP,
+  GOOGLE_DESCRIPTION_REWRITE_MAX_TOKENS,
   GOOGLE_DEMAND_GEN_IMAGE_AD_LINES,
   GOOGLE_SEARCH_AD_MIN_LINES,
   GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES,
@@ -87,6 +88,11 @@ import {
   googleSearchEventCopyJobsPrompt,
 } from '@lfx-one/shared/utils/campaign-google-copy-jobs.utils';
 import {
+  acceptedGoogleDescriptionRewrites,
+  googleDescriptionRewritePrompt,
+  googleDescriptionsToRewrite,
+} from '@lfx-one/shared/utils/campaign-google-description-rewrite.utils';
+import {
   keywordHistoryLowPerformers,
   keywordHistoryPromptBlock,
   keywordHistorySeriesName,
@@ -123,6 +129,7 @@ import type {
   CampaignNewsletterSuggestionsResult,
   GoogleBriefCampaignType,
   GoogleBriefEventFacts,
+  GoogleDescriptionRewriteList,
   SocialAdCopyField,
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
@@ -2221,6 +2228,7 @@ export class CampaignProxyService {
           const structured = JSON.parse(text) as Record<string, unknown>;
 
           withoutUnplannedGoogleCopy(structured, googleTypes);
+          await rewriteGoogleDescriptions(req, structured, signal);
           truncateAdCopy(structured, eventDetails ? googleBriefEventFacts(eventDetails) : undefined, body.programType);
           // An event's countries stay in its region (#6861, B4); a course's stay global, as its LinkedIn strategy's do.
           // Without the event's details (this route's own refine mode skips extraction) the host is unknown, and the
@@ -2496,6 +2504,7 @@ export class CampaignProxyService {
           const text = stripJsonFences(fullCopy);
           const structured = JSON.parse(text) as Record<string, unknown>;
           withoutUnplannedGoogleCopy(structured, googleTypes);
+          await rewriteGoogleDescriptions(req, structured, signal);
           truncateAdCopy(structured, body.eventDetails ? googleBriefEventFacts(body.eventDetails) : undefined, body.programType);
           if (body.programType !== 'education' && body.eventDetails) {
             holdSocialBriefGeosToVenueRegion(structured, googleBriefEventFacts(body.eventDetails).countryCode);
@@ -3162,6 +3171,77 @@ function normalizeBudgetSplit(searchBudgetPct: number, campaignTypes: string[]):
 }
 
 /**
+ * The first copy block under one of `keys`, top-level before the older nesting under `platforms`, the order the
+ * Implement tab's seed reads them in. `undefined` when none is an object.
+ */
+function firstCopyBlock(obj: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> | undefined {
+  const nested = obj['platforms'] as Record<string, unknown> | undefined;
+  for (const source of [obj, nested]) {
+    for (const key of keys) {
+      const found = source?.[key];
+      if (found !== null && typeof found === 'object' && !Array.isArray(found)) return found as Record<string, unknown>;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Send the generated Google descriptions that run past their limit back to the model once, in one call, to be rewritten
+ * as one sentence of 80 to 88 characters (#7088, the paid-media reviewer's span).
+ * Runs before {@link truncateAdCopy}, so a rewrite is fitted and held to the copy rules like any other line.
+ *
+ * Only the blocks the Implement tab seeds from are read: the Search block, and the Demand Gen block (`google_display`,
+ * or the older `demand_gen`). A rewrite is kept only when it fits the limit and ends as a full sentence
+ * ({@link acceptedGoogleDescriptionRewrites}). When nothing needs it no call is made; when the call fails or its answer
+ * cannot be read, the generated lines stay as they are and the fitting handles them as before.
+ */
+async function rewriteGoogleDescriptions(req: Request, structured: Record<string, unknown>, signal: AbortSignal): Promise<void> {
+  const widths = GENERATED_GOOGLE_COPY_WIDTHS;
+  // The model's own arrays, so an accepted rewrite lands in the copy the brief returns.
+  const linesOf = (block: Record<string, unknown> | undefined): unknown[] | undefined => {
+    const lines = block?.['descriptions'];
+    return Array.isArray(lines) ? lines : undefined;
+  };
+  const lines = {
+    search: linesOf(firstCopyBlock(structured, ['google_search'])),
+    demandGen: linesOf(firstCopyBlock(structured, ['google_display', 'demand_gen'])),
+  };
+  const list = (found: unknown[] | undefined, maxWidth: number): GoogleDescriptionRewriteList | undefined => (found ? { lines: found, maxWidth } : undefined);
+  const targets = googleDescriptionsToRewrite(
+    { search: list(lines.search, widths.searchDescription), demandGen: list(lines.demandGen, widths.demandGenDescription) },
+    widths.shortDescription
+  );
+  if (targets.length === 0) return;
+
+  let reply: string;
+  try {
+    const { system, user } = googleDescriptionRewritePrompt(targets);
+    reply = await aiChat(system, user, signal, GOOGLE_DESCRIPTION_REWRITE_MAX_TOKENS);
+  } catch (error) {
+    if (signal.aborted) return;
+    logger.warning(req, 'campaign_brief_description_rewrite', 'Google description rewrite failed, keeping the generated lines', {
+      err: error,
+      lines: targets.length,
+    });
+    return;
+  }
+  // Parsed apart from the call, and logged without the error: a JSON.parse error quotes part of the answer, which is copy.
+  let answer: unknown;
+  try {
+    answer = JSON.parse(stripJsonFences(reply));
+  } catch {
+    logger.warning(req, 'campaign_brief_description_rewrite', 'Google description rewrite answer was not JSON, keeping the generated lines', {
+      lines: targets.length,
+    });
+    return;
+  }
+  for (const rewrite of acceptedGoogleDescriptionRewrites(targets, answer)) {
+    const found = lines[rewrite.list];
+    if (found) found[rewrite.index] = rewrite.text;
+  }
+}
+
+/**
  * Hold the model's ad copy to each platform's limits, in place, on the generate and refine paths.
  *
  * Every line over its limit is cut at the last whole word that fits, never mid-word, and loses any
@@ -3212,15 +3292,7 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
   };
 
   const nested = obj['platforms'] as Record<string, unknown> | undefined;
-  const pick = (...keys: string[]): Record<string, unknown> | undefined => {
-    for (const source of [obj, nested]) {
-      for (const key of keys) {
-        const found = source?.[key];
-        if (found !== null && typeof found === 'object' && !Array.isArray(found)) return found as Record<string, unknown>;
-      }
-    }
-    return undefined;
-  };
+  const pick = (...keys: string[]): Record<string, unknown> | undefined => firstCopyBlock(obj, keys);
   // Every copy object the brief can hold, top-level and nested alike; a brief holds one shape, and
   // the seed reads the same keys in the same order (`generatedCopy` in the Implement tab).
   const all = (...keys: string[]): Record<string, unknown>[] =>

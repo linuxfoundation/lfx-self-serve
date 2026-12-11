@@ -13,7 +13,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DashboardCastDrawerHostComponent } from '../components/dashboard-cast-drawer-host/dashboard-cast-drawer-host.component';
 import { DashboardSidebarComponent } from '../components/dashboard-sidebar/dashboard-sidebar.component';
-import { FormationEntryCardComponent } from '../components/formation-entry-card/formation-entry-card.component';
 import { MyMeetingsComponent } from '../components/my-meetings/my-meetings.component';
 import { PendingActionsComponent } from '../components/pending-actions/pending-actions.component';
 import { RecentProgressComponent } from '../components/recent-progress/recent-progress.component';
@@ -34,9 +33,6 @@ class StubDashboardCastDrawerHostComponent {
     // no-op: exercised only by real vote-casting flows, not these specs
   }
 }
-
-@Component({ selector: 'lfx-formation-entry-card', standalone: true, template: '<div data-testid="stub-formation-entry-card"></div>' })
-class StubFormationEntryCardComponent {}
 
 // The `@defer (on idle)` children below are stubbed out too — `await fixture.whenStable()`
 // (unlike a bare `detectChanges()`) waits for the idle callback that resolves those blocks, so
@@ -126,14 +122,7 @@ describe('ProjectDashboardComponent — Formation badge/subtitle (GH-1955)', () 
     })
       .overrideComponent(ProjectDashboardComponent, {
         remove: {
-          imports: [
-            DashboardSidebarComponent,
-            DashboardCastDrawerHostComponent,
-            RecentProgressComponent,
-            MyMeetingsComponent,
-            PendingActionsComponent,
-            FormationEntryCardComponent,
-          ],
+          imports: [DashboardSidebarComponent, DashboardCastDrawerHostComponent, RecentProgressComponent, MyMeetingsComponent, PendingActionsComponent],
         },
         add: {
           imports: [
@@ -142,7 +131,6 @@ describe('ProjectDashboardComponent — Formation badge/subtitle (GH-1955)', () 
             StubRecentProgressComponent,
             StubMyMeetingsComponent,
             StubPendingActionsComponent,
-            StubFormationEntryCardComponent,
           ],
         },
       })
@@ -271,14 +259,7 @@ describe('ProjectDashboardComponent — formation entry card', () => {
     })
       .overrideComponent(ProjectDashboardComponent, {
         remove: {
-          imports: [
-            RecentProgressComponent,
-            MyMeetingsComponent,
-            PendingActionsComponent,
-            DashboardSidebarComponent,
-            DashboardCastDrawerHostComponent,
-            FormationEntryCardComponent,
-          ],
+          imports: [RecentProgressComponent, MyMeetingsComponent, PendingActionsComponent, DashboardSidebarComponent, DashboardCastDrawerHostComponent],
         },
         add: {
           imports: [
@@ -287,7 +268,6 @@ describe('ProjectDashboardComponent — formation entry card', () => {
             StubPendingActionsComponent,
             StubDashboardSidebarComponent,
             StubDashboardCastDrawerHostComponent,
-            StubFormationEntryCardComponent,
           ],
         },
       })
@@ -302,42 +282,23 @@ describe('ProjectDashboardComponent — formation entry card', () => {
     fixture.detectChanges();
   };
 
-  const entryCard = (): HTMLElement | null => fixture.nativeElement.querySelector('[data-testid="stub-formation-entry-card"]');
-
   beforeEach(() => {
     activeContext.set({ uid: 'proj-1', name: 'Test Project', slug: 'test-project' });
     activeProjectStage.set(null);
     formationEnabled.set(false);
   });
 
-  it('never renders the formation checklist section — it moved to its own route', async () => {
-    formationEnabled.set(true);
-    activeProjectStage.set('Formation - Exploratory');
+  it.each([
+    ['the flag is off', false, 'Formation - Exploratory'],
+    ['the flag is on and the project is in a Formation stage', true, 'Formation - Exploratory'],
+    ['the flag is on and the project is Active', true, 'Active'],
+  ])('renders no formation checklist section or entry card when %s', async (_case, flag, stage) => {
+    formationEnabled.set(flag);
+    activeProjectStage.set(stage);
     await render();
 
     expect(fixture.nativeElement.querySelector('lfx-formation-checklist-section')).toBeNull();
-  });
-
-  it('hides the formation entry card when the flag is off, even in a Formation stage', async () => {
-    activeProjectStage.set('Formation - Exploratory');
-    await render();
-
-    expect(entryCard()).toBeNull();
-  });
-
-  it('hides the formation entry card when the flag is on but the project is not in a Formation stage', async () => {
-    formationEnabled.set(true);
-    activeProjectStage.set('Active');
-    await render();
-
-    expect(entryCard()).toBeNull();
-  });
-
-  it('renders the formation entry card when the flag is on and the project is in a Formation stage', async () => {
-    formationEnabled.set(true);
-    activeProjectStage.set('Formation - Exploratory');
-    await render();
-
-    expect(entryCard()).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('lfx-formation-entry-card')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toMatch(/checklist|\d+ of \d+/i);
   });
 });

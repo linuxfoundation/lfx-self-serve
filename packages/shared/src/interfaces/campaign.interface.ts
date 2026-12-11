@@ -272,6 +272,19 @@ export interface GoogleBriefEventFacts {
   countryCode: string;
 }
 
+/**
+ * The brief's lines a Demand Gen video ad is filled from (#7092), each list in the order the Implement tab tries them.
+ * Width, repeats and the count are left to the caller, which fits and caps each list to its field.
+ */
+export interface GoogleDemandGenVideoSeedSource {
+  headlines: unknown[];
+  longHeadlines: unknown[];
+  descriptions: unknown[];
+  businessName: unknown;
+  /** One of `GOOGLE_DEMAND_GEN_VIDEO_CALLS_TO_ACTION`'s values, or '' when the brief's is not on that list. */
+  callToAction: string;
+}
+
 /** A hard-fail rule of the paid-media reviewer's Google ad copy rules (#6995). */
 export type GoogleCopyRule = 'urgency' | 'scholarship' | 'other-event' | 'other-year' | 'punctuation' | 'parent-org';
 
@@ -335,6 +348,30 @@ export interface GoogleDescriptionFitOptions {
   charWidth?: (char: string) => number;
   /** The event's days, to check the dates each fitted line names; `null` or absent when unknown. */
   eventDays?: GoogleEventDayRange | null;
+}
+
+/** The span the copy prompt asks a Google description to land in, in characters and in words (#7088). */
+export interface GoogleDescriptionSpan {
+  floor: number;
+  ceiling: number;
+  floorWords: number;
+  ceilingWords: number;
+}
+
+/** One ad's Google descriptions, and the limit they are held to, for `googleDescriptionsToRewrite` (#7088). */
+export interface GoogleDescriptionRewriteList {
+  lines: readonly unknown[];
+  maxWidth: number;
+}
+
+/** A description to send back to the model: where it sits, what it says, and the limit its rewrite must fit (#7088). */
+export interface GoogleDescriptionRewriteTarget {
+  /** The copy the line is in: the Search ad's descriptions or the Demand Gen ad's. */
+  list: 'search' | 'demandGen';
+  /** Its index in that list's lines. */
+  index: number;
+  text: string;
+  maxWidth: number;
 }
 
 /** One text field of a LinkedIn, Meta or Reddit ad variant, as `checkSocialAdVariants` holds it (#6860). */
