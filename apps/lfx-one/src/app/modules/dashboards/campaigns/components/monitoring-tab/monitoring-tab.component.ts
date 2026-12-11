@@ -556,18 +556,6 @@ export class MonitoringTabComponent implements OnInit {
       });
   }
 
-  /**
-   * Keeps the Google pick only while the picker still offers it (#7076). A list that is gone or no longer names the
-   * pick falls back to "Default account" and re-reads, so the panel never reads an account the screen does not show.
-   */
-  private reconcileGoogleSelection(): void {
-    const previous = this.selectedGoogleAccountKey();
-    const next = monitorAccountPickerSelection(this.googlePickerOptions(), previous);
-    if (next === previous) return;
-    this.selectedGoogleAccountKey.set(next);
-    this.fetchData();
-  }
-
   protected fetchData(): void {
     this.monitorSub?.unsubscribe();
     this.keywordsSub?.unsubscribe();
@@ -1922,6 +1910,18 @@ export class MonitoringTabComponent implements OnInit {
     const options = this.pickerOptions(platforms[panel], listed);
     this.reportBackedAccountOptions.update((all) => ({ ...all, [panel]: options }));
     this.selectedReportBackedAccountKeys.update((keys) => ({ ...keys, [panel]: monitorAccountPickerSelection(options, keys[panel]) }));
+  }
+
+  /**
+   * Keeps the Google pick only while the picker still offers it (#7076). A list that is gone or no longer names the
+   * pick falls back to "Default account" and re-reads, so the panel never reads an account the screen does not show.
+   */
+  private reconcileGoogleSelection(): void {
+    const previous = this.selectedGoogleAccountKey();
+    const next = monitorAccountPickerSelection(this.googlePickerOptions(), previous);
+    if (next === previous) return;
+    this.selectedGoogleAccountKey.set(next);
+    this.fetchData();
   }
 
   /** Drop the Google Ads account list and cancel its read: the foundation or the picker source changed. */
