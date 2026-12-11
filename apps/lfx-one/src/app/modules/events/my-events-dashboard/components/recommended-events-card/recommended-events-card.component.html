@@ -26,8 +26,8 @@
       @for (event of events(); track event.id) {
         <li class="flex flex-col sm:flex-row sm:items-center gap-3 px-5 py-4" [attr.data-testid]="'recommended-event-' + event.id">
           <div class="flex flex-col gap-0.5 min-w-0 flex-1">
-            <p class="text-sm font-medium text-gray-900 truncate" [attr.data-testid]="'recommended-event-name-' + event.id">{{ event.name }}</p>
-            <p class="text-xs text-gray-500 truncate">
+            <p class="text-sm font-medium text-gray-900 break-words" [attr.data-testid]="'recommended-event-name-' + event.id">{{ event.name }}</p>
+            <p class="text-xs text-gray-500 break-words">
               {{ event.foundation }}
               @if (event.date) {
                 <span> · {{ event.date }}</span>

@@ -16,7 +16,7 @@ Select **Events** from the left navigation sidebar in the Me lens (`/events`). T
 
 ### What you see
 
-Three stat cards sit above the list:
+Two stat cards sit above the list:
 
 - **Registered Events** — how many upcoming events you are registered for, with a **Next:** line naming your next one
 - **Attended Events** — how many past events you registered for (the **Past** tab count)
@@ -33,7 +33,7 @@ A new registration can take 24 to 48 hours to appear in LFX. Until it does, the 
 
 - Browse your upcoming and past events, and register for upcoming events from your projects
 - Search, sort, and filter by **Foundation**, **Role**, and **Status**
-- Find more events with **Discover events** on the **Recommended for you** card, which opens the full event list in the Projects lens
+- Find more events with **Discover events** on the **Recommended for you** card, which opens the full events list
 - [Request a visa support letter](./visa-letters/) for an event you are registered for
 - [Apply for travel funding](./travel-funding/) to attend an event
 - [Download an attendance certificate](./attendance-certificates/) after you attend an event

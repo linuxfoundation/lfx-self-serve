@@ -7,19 +7,9 @@ import { Router } from '@angular/router';
 import { EventsService } from '@app/shared/services/events.service';
 import { ButtonComponent } from '@components/button/button.component';
 import { CardComponent } from '@components/card/card.component';
-import { EMPTY_MY_EVENTS_RESPONSE } from '@lfx-one/shared/constants';
-import { MyEvent, MyEventsResponse } from '@lfx-one/shared/interfaces';
+import { DISCOVER_EVENTS_ROUTE } from '@lfx-one/shared/constants';
+import { MyEvent, RecommendedEventAction } from '@lfx-one/shared/interfaces';
 import { resolveRegisterTarget } from '@lfx-one/shared/utils';
-import { catchError, of } from 'rxjs';
-
-/** Where "Discover events" goes: the full, filterable list belongs to the Projects lens. */
-const DISCOVER_EVENTS_ROUTE = '/foundation/events';
-
-interface RecommendedAction {
-  label: string;
-  icon: string;
-  target: { href: string; internal: boolean };
-}
 
 /**
  * "Recommended for you" (#6536): at most three upcoming events, pinned config events first, then events of projects the user contributes to.
@@ -36,13 +26,7 @@ export class RecommendedEventsCardComponent {
   private readonly router = inject(Router);
 
   protected readonly discoverRoute = DISCOVER_EVENTS_ROUTE;
-  private readonly response = toSignal(
-    this.eventsService.getRecommendedEvents().pipe(
-      // The card is optional: a failed read shows nothing rather than an error.
-      catchError(() => of(EMPTY_MY_EVENTS_RESPONSE as MyEventsResponse))
-    ),
-    { initialValue: null }
-  );
+  private readonly response = toSignal(this.eventsService.getRecommendedEvents(), { initialValue: null });
 
   protected readonly isLoading = computed(() => this.response() === null);
   protected readonly events = computed<MyEvent[]>(() => this.response()?.data ?? []);
@@ -67,7 +51,7 @@ export class RecommendedEventsCardComponent {
     }
   }
 
-  private actionFor(event: MyEvent): RecommendedAction | null {
+  private actionFor(event: MyEvent): RecommendedEventAction | null {
     const target = resolveRegisterTarget(event.registration, event.registrationUrl);
     if (target) {
       return { label: target.internal ? 'Register in LFX' : 'Register on Cvent', icon: 'fa-light fa-ticket', target };

@@ -119,6 +119,13 @@ export interface MyEventRow {
   TRAVEL_FUND_END_TS: Date | string | null;
 }
 
+/** The action a Recommended-for-you row offers, named from the server-resolved registration mode. */
+export interface RecommendedEventAction {
+  label: string;
+  icon: string;
+  target: { href: string; internal: boolean };
+}
+
 /**
  * Paginated API response for my events
  */

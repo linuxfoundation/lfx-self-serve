@@ -117,6 +117,12 @@ export const MY_EVENTS_TABS: (FilterPillOption & { id: EventTabId })[] = [
   { id: 'travel-funding', label: 'Travel Funding' },
 ];
 
+/** Where "Discover events" on the Me lens card goes: the full, filterable events list. */
+export const DISCOVER_EVENTS_ROUTE = '/foundation/events';
+
+/** An LFX event id read from the untrusted `event-registration-config` flag: plain id characters only, so nothing odd reaches a warehouse bind. */
+export const LFX_EVENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
 /** Upcoming events the Me lens "Recommended for you" card shows at most (#6536). */
 export const RECOMMENDED_EVENTS_LIMIT = 3;
 

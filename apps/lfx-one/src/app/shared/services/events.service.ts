@@ -34,7 +34,8 @@ import {
   VisaRequestApplicationResponse,
   VisaRequestsResponse,
 } from '@lfx-one/shared/interfaces';
-import { Observable } from 'rxjs';
+import { EMPTY_MY_EVENTS_RESPONSE } from '@lfx-one/shared/constants';
+import { catchError, Observable, of } from 'rxjs';
 
 @Injectable({
   providedIn: 'root',
@@ -57,7 +58,13 @@ export class EventsService {
 
   /** The Me lens "Recommended for you" card: at most three upcoming events, each with its resolved registration action. */
   public getRecommendedEvents(): Observable<MyEventsResponse> {
-    return this.http.get<MyEventsResponse>('/api/events/recommended');
+    return this.http.get<MyEventsResponse>('/api/events/recommended').pipe(
+      catchError((error) => {
+        // The card is optional: log the failure and show the empty message instead of an error.
+        console.error('Failed to load recommended events', error);
+        return of(EMPTY_MY_EVENTS_RESPONSE);
+      })
+    );
   }
 
   public getMyEvents(params: GetMyEventsParams = {}): Observable<MyEventsResponse> {

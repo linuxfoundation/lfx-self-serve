@@ -28,6 +28,7 @@ vi.mock('@lfx-one/shared/constants', async () => {
     DEFAULT_EVENT_SORT_FIELD: 'EVENT_START_DATE',
     DEFAULT_VISA_REQUEST_SORT_FIELD: 'APPLICATION_DATE',
     EVENT_REGISTRATION_CONFIG_FLAG: 'event-registration-config',
+    LFX_EVENT_ID_PATTERN: /^[A-Za-z0-9_-]{1,64}$/,
     RECOMMENDED_EVENTS_LIMIT: 3,
     EVENT_REQUEST_SOURCE_TABLES,
     EVENT_SOURCE_BACKFILL: 'backfill',

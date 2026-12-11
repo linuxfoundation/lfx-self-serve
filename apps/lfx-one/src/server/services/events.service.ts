@@ -7,6 +7,7 @@ import {
   COMING_SOON_SENTINEL,
   DEFAULT_EVENT_SORT_FIELD,
   EVENT_REGISTRATION_CONFIG_FLAG,
+  LFX_EVENT_ID_PATTERN,
   RECOMMENDED_EVENTS_LIMIT,
   DEFAULT_VISA_REQUEST_SORT_FIELD,
   EVENT_REQUEST_SOURCE_TABLES,
@@ -94,9 +95,6 @@ import { getRegistrationModeResolver } from './registration-mode-resolver.servic
 import { WalletPassAvailability } from './wallet-pass-availability.service';
 import { SnowflakeService } from './snowflake.service';
 import { UserService } from './user.service';
-
-/** An LFX event id taken from the untrusted flag JSON: opaque, but only plain id characters reach the warehouse bind. */
-const EVENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 export class EventsService {
   private snowflakeService: SnowflakeService;
@@ -1595,7 +1593,7 @@ export class EventsService {
     const ids = new Set<string>();
     for (const entry of Object.values(config as Record<string, unknown>)) {
       const { enabled, lfxEventId } = (entry ?? {}) as { enabled?: unknown; lfxEventId?: unknown };
-      if (enabled === true && typeof lfxEventId === 'string' && EVENT_ID_PATTERN.test(lfxEventId)) ids.add(lfxEventId);
+      if (enabled === true && typeof lfxEventId === 'string' && LFX_EVENT_ID_PATTERN.test(lfxEventId)) ids.add(lfxEventId);
     }
     return [...ids];
   }

@@ -38,7 +38,7 @@ Use the tabs to switch between **Upcoming**, **Past**, [**Visa Letters**](../vis
 
 ### Recommended for you
 
-Above the list, the card shows up to three upcoming events from projects you contribute to that you have not registered for. Events a tester has been given access to appear first. Each event shows **Register in LFX**, **Register on Cvent** or **View event**. **Discover events** opens the full list in the Projects lens.
+Above the list, the card shows up to three upcoming events from projects you contribute to that you have not registered for. Each event shows **Register in LFX**, **Register on Cvent** or **View event**. **Discover events** opens the full events list.
 
 Narrow the list with:
 
@@ -51,14 +51,13 @@ The **Foundation** and **Role** filters aren't shown on the **Visa Letters** and
 
 ## Register for an event
 
-On the **Upcoming** tab, select **Register** on an event you aren't registered for. The event's registration page opens in a new tab, and you register there. **Register** appears only when the event has an online registration page. If it's missing, select the event to open its page in a new tab and look for registration details there.
+On the **Recommended for you** card, select **Register in LFX** to register inside LFX Self Serve, or **Register on Cvent** to register on the event's own site in a new tab. **View event** opens the event's page in a new tab, where you look for registration details. An event with none of these has no online registration yet.
 
-A new registration can take 24 to 48 hours to appear in your list. To find events beyond your projects, select **Discover events** on the **Recommended for you** card, which opens the full list in the Projects lens.
+A new registration can take 24 to 48 hours to appear in your list. To find events beyond your projects, select **Discover events** on the **Recommended for you** card, which opens the full events list.
 
 ## Empty states
 
 - **No upcoming registrations** — _Events you register for will appear here._ Look in the **Recommended for you** card above the list for events to join.
-- **No upcoming events** — _Events you're registered for and available to attend will appear here._
 - **No past events** — _Events you've attended will appear here._
 - **No results found** — _Try adjusting your filter criteria_. Select **Reset filters** to clear them.
 

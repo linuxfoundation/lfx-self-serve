@@ -241,6 +241,7 @@ export interface EventRegistrationConfigEntry {
   /**
    * The event's LFX event ID (the key the event service uses) for an event that is not in the warehouse events table, such as a test event.
    * Real events take it from `ANALYTICS.SILVER_DIM.EVENTS.EVENT_ID`; this is only the fallback. Optional.
+   * The Me lens "Recommended for you" card pins an entry only when this id matches a `SILVER_DIM.EVENTS.EVENT_ID` row (upcoming, not past).
    */
   lfxEventId?: string;
   /** Per-event exceptions: registration types offered even though the template does not list them as public, matched on Cvent `code` or `name`. */

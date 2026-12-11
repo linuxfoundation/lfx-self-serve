@@ -14,7 +14,7 @@ intercom_collection: Events
 
 ## Why don't I see any events?
 
-Your own events are on the **Events** page in the **Me** lens. If you just registered, the event can take 24 to 48 hours to appear. If you have no upcoming registrations, the **Recommended for you** card above the list shows up to three upcoming events from projects you contribute to, and **Discover events** opens the full list in the Projects lens.
+Your own events are on the **Events** page in the **Me** lens. If you just registered, the event can take 24 to 48 hours to appear. If you have no upcoming registrations, the **Recommended for you** card above the list shows up to three upcoming events from projects you contribute to, and **Discover events** opens the full events list.
 
 ## Can I register for events from LFX Self Serve?
 
