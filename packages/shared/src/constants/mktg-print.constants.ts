@@ -189,6 +189,8 @@ export const FRAMEWORK_PORTRAIT_TYPE = {
   matrixProofTight: { size: 10.5, line: 1.35, weight: 400 },
   matrixBite: { size: 12.5, line: 1.3, weight: 500 },
   matrixCrosscut: { size: 11, line: 1.5, weight: 400 },
+  /** A matrix row's label in its 96 px column (`.pp-lab`): semibold tracked capitals, wrapped by word ("Value proposition" takes two lines). */
+  matrixLabel: { size: 10, line: 1.2, weight: 600 },
   /** A proof's source tag (`.fwp-matrix-source`): small, semibold, tracked capitals (`FRAMEWORK_PORTRAIT_ROOM.matrixSourceTracking`), never broken. */
   matrixSource: { size: 8, line: 1.3, weight: 600 },
   /** A page's title in the grammar's type (`.pp-title`, 34/1.1/500), fitted to one line on the goal pages. */
@@ -446,6 +448,27 @@ export const FRAMEWORK_PORTRAIT_MATRIX_BAND_NOTES = {
   goalPagesAll: 'Value propositions, sound bites and proofs are on each goal page.',
   /** A strip's proof row dropped (the floor applies to strips too): its value propositions and sound bites still print. */
   proofs: 'Proofs are on each goal page.',
+} as const;
+
+/**
+ * How much wider than the glyph table a face sets a goal matrix cell's lines, by family, where the served render set them
+ * wider than the family table (`MKTG_PORTRAIT_FAMILY_WIDTH`) reads: the matrix's own measure, in place of the table's factor.
+ * Inter 1.15, measured on the served Chrome render of the overfull record's page 2 (project cncf, Letter, 7 Nov 2026): the
+ * table's 1.05 counted four of sixteen cells a line short (keys 4, 3, 4, 5 | 4, 3, 4, 3; proofs with their tags 6, 5, 5, 5 |
+ * 5, 6, 5, 5 as printed); 1.15 counts all sixteen as printed and ends the matrix 0.5 px from the print's. The same record
+ * prints with identical glyph widths in the standalone and the family books (aaif, 7 Nov 2026), so the served face is Inter
+ * at ≈1.15; the family table's 1.05 matches a Chromium replica with Google's Inter variable at default axes (optical sizing
+ * unverified). Moving the table for every book is a follow-up (B1), so the matrix carries its own factor here (B2, the
+ * expert's ruling of 7 Nov 2026).
+ */
+export const FRAMEWORK_PORTRAIT_MATRIX_FACE_WIDTH: Readonly<Record<string, number>> = { inter: 1.15 };
+
+/** The goal matrix's row labels (`.pp-lab` in the label column), one source for the template and the row measure (frameworkPortraitMatrix). */
+export const FRAMEWORK_PORTRAIT_MATRIX_LABELS = {
+  value: 'Value proposition',
+  key: 'Key message',
+  proof: 'Proof',
+  bite: 'Sound bite',
 } as const;
 
 /** A count in words for the print's sentences, up to the anchor questions' limit (FOUNDATION_MESSAGE_CONTENT_LIMITS.anchor.max); a count past it prints as digits. */

@@ -16,6 +16,8 @@ import {
   FOUNDATION_MESSAGE_PRINT_ICPS_PER_PAGE,
   FRAMEWORK_PORTRAIT_FACT_COLUMNS,
   FRAMEWORK_PORTRAIT_MATRIX_BAND_NOTES,
+  FRAMEWORK_PORTRAIT_MATRIX_FACE_WIDTH,
+  FRAMEWORK_PORTRAIT_MATRIX_LABELS,
   FRAMEWORK_PORTRAIT_MAX_TILES,
   FRAMEWORK_PORTRAIT_NUMBER_COLUMNS,
   FRAMEWORK_PORTRAIT_NUMBER_TILE,
@@ -84,6 +86,7 @@ const TYPE = FRAMEWORK_PORTRAIT_TYPE;
 const TOPS = FRAMEWORK_PORTRAIT_TOPS;
 const PAGE = MKTG_PORTRAIT_PAGE;
 const FIT = MKTG_PORTRAIT_FIT;
+const LABELS = FRAMEWORK_PORTRAIT_MATRIX_LABELS;
 
 /**
  * The one line under a cut list, wherever the framework cuts one (the matrix's proofs, a goal's proofs, the house's
@@ -137,17 +140,28 @@ export function frameworkPortraitGlyphProofHeight(fact: string, source: string, 
 }
 
 /**
- * How much wider than the glyph table a face sets a goal matrix cell's lines, by family, where the served render set them
- * wider than the family table (`MKTG_PORTRAIT_FAMILY_WIDTH`) reads: the matrix's own measure, in place of the table's factor.
- * Inter 1.15, measured on the served Chrome render of the overfull record's page 2 (project cncf, Letter, 7 Nov 2026): the
- * table's 1.05 counted four of sixteen cells a line short (keys 4, 3, 4, 5 | 4, 3, 4, 3; proofs with their tags 6, 5, 5, 5 |
- * 5, 6, 5, 5 as printed); 1.15 counts all sixteen as printed and ends the matrix 0.5 px from the print's. The same record
- * prints with identical glyph widths in the standalone and the family books (aaif, 7 Nov 2026), so the served face is Inter
- * at ≈1.15; the family table's 1.05 matches a Chromium replica with Google's Inter variable at default axes (optical sizing
- * unverified). Moving the table for every book is a follow-up (B1), so the matrix carries its own factor here (B2, the
- * expert's ruling of 7 Nov 2026).
+ * The height a goal matrix row's label takes in the label column, px (`.pp-lab`, `TYPE.matrixLabel`): its tracked capitals wrapped
+ * word by word on the glyph measure, a word wider than the column on a line of its own (the label sets no `overflow-wrap`, so a
+ * word overflows rather than breaks). A row is as tall as its label or its tallest cell: "Value proposition" takes two lines,
+ * taller than a one-line value.
  */
-export const FRAMEWORK_PORTRAIT_MATRIX_FACE_WIDTH: Readonly<Record<string, number>> = { inter: 1.15 };
+export function frameworkPortraitMatrixLabelHeight(label: string, family?: string): number {
+  const type = TYPE.matrixLabel;
+  const scale = matrixFaceScale(family);
+  const widthOf = (text: string): number => mktgPortraitTextWidth(text, type.size, { weight: type.weight, caps: true, family }) * scale;
+  let lines = 1;
+  let line = '';
+  for (const word of label.split(/\s+/).filter((part) => part !== '')) {
+    const next = line === '' ? word : `${line} ${word}`;
+    if (line === '' || widthOf(next) <= ROOM.matrixLabelColumn) {
+      line = next;
+    } else {
+      lines += 1;
+      line = word;
+    }
+  }
+  return lines * type.size * type.line;
+}
 
 /** The matrix's width scale over the glyph table's for a face: its own factor over the family table's, 1 where it has none. */
 function matrixFaceScale(family?: string): number {
@@ -556,6 +570,8 @@ interface FrameworkPortraitMatrixBandFrame {
   measure: (cells: readonly FoundationMessagePrintMatrixCell[], printed: FoundationMessagePrintMatrixRows) => FrameworkPortraitMatrixRowHeights;
   proofRow: (proof: FoundationMessagePrintGoalProof, type: FoundationMessagePrintType) => number;
   noteIn: (cut: number) => number;
+  /** The proof row label's height, px (`frameworkPortraitMatrixLabelHeight`): the row is at least as tall. */
+  proofLabel: number;
 }
 
 /** A band's frame (`FrameworkPortraitMatrixBandFrame`): its measures and its text cells as the shape sets them, before the room is shared. */
@@ -597,12 +613,21 @@ function frameworkPortraitMatrixBandFrame(
       goals.map((goal) => (goal.proofRows.length ? proofRow(goal.proofRows[0], TYPE.matrixProofTight) + (fold ? 0 : noteIn(goal.proofRows.length - 1)) : 0))
     );
   const quoted = (bite: string): string => `“${bite}”`;
+  // Each row is as tall as its label or its tallest cell: the label column is the row's first grid cell.
+  const label = (text: string): number => frameworkPortraitMatrixLabelHeight(text, family);
   const measure = (cells: readonly FoundationMessagePrintMatrixCell[], printed: FoundationMessagePrintMatrixRows): FrameworkPortraitMatrixRowHeights => ({
-    value: printed.value ? ROOM.matrixRow + tallest(cells.map((cell) => textHeight(cell.vp.text, { ...TYPE.matrixCell, size: cell.vp.size }, column))) : 0,
-    key: ROOM.matrixRow + tallest(cells.map((cell) => textHeight(cell.key.text, { ...TYPE.matrixKey, size: cell.key.size }, column))),
+    value: printed.value
+      ? ROOM.matrixRow +
+        Math.max(label(LABELS.value), tallest(cells.map((cell) => textHeight(cell.vp.text, { ...TYPE.matrixCell, size: cell.vp.size }, column))))
+      : 0,
+    key:
+      ROOM.matrixRow + Math.max(label(LABELS.key), tallest(cells.map((cell) => textHeight(cell.key.text, { ...TYPE.matrixKey, size: cell.key.size }, column)))),
     bite: printed.bite
       ? ROOM.matrixRow +
-        tallest(cells.map((cell) => (cell.bite ? textHeight(quoted(cell.bite.text), { ...TYPE.matrixBite, size: cell.bite.size }, biteWidth) : 0)))
+        Math.max(
+          label(LABELS.bite),
+          tallest(cells.map((cell) => (cell.bite ? textHeight(quoted(cell.bite.text), { ...TYPE.matrixBite, size: cell.bite.size }, biteWidth) : 0)))
+        )
       : 0,
   });
   // The value and the key message at their type, whole: in a band the key message prints as set (the editor's W1b: never clamped, never
@@ -613,7 +638,7 @@ function frameworkPortraitMatrixBandFrame(
     key: { text: goal.key, size: TYPE.matrixKey.size },
     bite: goal.bite ? { text: goal.bite, size: TYPE.matrixBite.size } : null,
   }));
-  return { goals, titles, column, banded, head, proofsLeast, proofsMin, cells, measure, proofRow, noteIn };
+  return { goals, titles, column, banded, head, proofsLeast, proofsMin, cells, measure, proofRow, noteIn, proofLabel: label(LABELS.proof) };
 }
 
 /**
@@ -681,9 +706,12 @@ function frameworkPortraitMatrixBand(
       : goals.map((goal) => frameworkPortraitMatrixProofsAt(goal.proofRows, rowSize, proofsRoom, proofRow, noteIn, fold));
   const proofsHeight =
     ROOM.matrixRow +
-    tallest(
-      unified.map(
-        (cell) => cell.rows.reduce((sum, proof) => sum + proofRow(proof, cell.tight ? TYPE.matrixProofTight : TYPE.matrixProof), 0) + noteIn(cell.cut)
+    Math.max(
+      frame.proofLabel,
+      tallest(
+        unified.map(
+          (cell) => cell.rows.reduce((sum, proof) => sum + proofRow(proof, cell.tight ? TYPE.matrixProofTight : TYPE.matrixProof), 0) + noteIn(cell.cut)
+        )
       )
     );
   return { cells, proofs: unified, height: head + rows.value + rows.key + rows.bite + proofsHeight };

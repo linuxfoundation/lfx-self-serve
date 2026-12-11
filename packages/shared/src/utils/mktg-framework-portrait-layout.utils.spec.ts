@@ -11,6 +11,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   FRAMEWORK_PORTRAIT_MATRIX_BAND_NOTES,
+  FRAMEWORK_PORTRAIT_MATRIX_FACE_WIDTH,
+  FRAMEWORK_PORTRAIT_MATRIX_LABELS,
   FRAMEWORK_PORTRAIT_MAX_TILES,
   FRAMEWORK_PORTRAIT_NUMBER_TILE,
   FRAMEWORK_PORTRAIT_ROOM,
@@ -28,9 +30,9 @@ import {
   frameworkPortraitCutNoteHeight,
   frameworkPortraitFactRowHeight,
   frameworkPortraitFigureSize,
-  FRAMEWORK_PORTRAIT_MATRIX_FACE_WIDTH,
   frameworkPortraitGlyphProofHeight,
   frameworkPortraitGlyphTextHeight,
+  frameworkPortraitMatrixLabelHeight,
   frameworkPortraitNumberTiles,
   frameworkPortraitLfxSourced,
   frameworkPortraitNumbersPages,
@@ -1596,6 +1598,35 @@ describe('the framework portrait book’s goal matrix head row (editor FA1)', ()
     const cell = 5 * type.matrixProofTight.size * type.matrixProofTight.line + frameworkPortraitCutNoteHeightIn(3, column);
     expect(cell).toBeCloseTo(91.575, 2);
     expect(frameworkPortraitCutNoteHeightIn(3, column)).toBe(FRAMEWORK_PORTRAIT_ROOM.cutNoteGap + type.cutNote.size * type.cutNote.line);
+  });
+
+  it('measures each kept row at least as tall as its label: "Value proposition" takes two lines of the 96 px column, so short values beside longer keys and proofs do not let the matrix run into the footer gap', () => {
+    const face = "'Inter', sans-serif";
+    const label = type.matrixLabel.size * type.matrixLabel.line;
+    expect(frameworkPortraitMatrixLabelHeight(FRAMEWORK_PORTRAIT_MATRIX_LABELS.value, face)).toBe(2 * label);
+    expect(frameworkPortraitMatrixLabelHeight(FRAMEWORK_PORTRAIT_MATRIX_LABELS.proof, face)).toBe(label);
+    expect(frameworkPortraitMatrixLabelHeight(FRAMEWORK_PORTRAIT_MATRIX_LABELS.bite, face)).toBe(label);
+    // The overfull record's two bands, every row kept (a room no level needs to drop from), with one-line values (15.4 px, under the
+    // label's 24) and with two-line values (30.8 px, over it): each band's value row is the label's height in the first, the cells'
+    // in the second, so the two matrices differ by 30.8 − 24 a band, not by a whole line a band.
+    const column = frameworkPortraitMatrixColumn(FRAMEWORK_PORTRAIT_ROOM.matrixBandColumns);
+    const line = type.matrixCell.size * type.matrixCell.line;
+    const short = 'Fast.';
+    const long = 'Faster releases for everyone';
+    expect(frameworkPortraitGlyphTextHeight(short, type.matrixCell, column, face)).toBeCloseTo(line, 5);
+    expect(frameworkPortraitGlyphTextHeight(long, type.matrixCell, column, face)).toBeCloseTo(2 * line, 5);
+    const laid = (vp: string) =>
+      frameworkPortraitMatrix(
+        goals(overfull).map((goal) => ({ ...goal, vp })),
+        crosscut,
+        5000,
+        face
+      );
+    const [one, two] = [laid(short), laid(long)];
+    expect(one.rows).toEqual({ value: true, bite: true, proof: true });
+    expect(two.rows).toEqual(one.rows);
+    expect(one.bands).toHaveLength(2);
+    expect(two.height - one.height).toBeCloseTo(2 * (2 * line - 2 * label), 5);
   });
 
   it('measures a proof cell’s source tag as the sheet sets it: small tracked capitals that never break, beside the fact’s last line when they fit there, else on a line of their own (the served render, 7 Nov 2026)', () => {
