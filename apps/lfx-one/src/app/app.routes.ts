@@ -17,7 +17,7 @@ import {
 } from '@lfx-one/shared/constants';
 import { isOrgRollUpSegment, normalizeOrgSegment } from '@lfx-one/shared/utils';
 import { inject } from '@angular/core';
-import { Routes } from '@angular/router';
+import { Router, Routes } from '@angular/router';
 
 import { authGuard } from './shared/guards/auth.guard';
 import { cdpCompanyGuard, cdpCompanyMatchGuard } from './shared/guards/cdp-company.guard';
@@ -479,7 +479,13 @@ export const routes: Routes = [
       },
       // The formation checklist page is retired (#7028): nothing in LFX shows a formation checklist. The old path keeps working for
       // bookmarks and old links and lands on the project overview, with `?project=` carried over so the project context is unchanged.
-      { path: 'project/formation', redirectTo: 'project/overview', pathMatch: 'full' },
+      // A function, not a string: a relative target resolves against the parent route's segments (it landed on /project/project/overview),
+      // and an absolute string target drops the query string, so the absolute tree is built here with `?project=` and the rest carried over.
+      {
+        path: 'project/formation',
+        pathMatch: 'full',
+        redirectTo: ({ queryParams }) => inject(Router).createUrlTree(['/project/overview'], { queryParams }),
+      },
       // Participating Organizations (#2091) — companies contributing code to the project, split by parent-foundation
       // membership. Project-only (no foundation counterpart, so not in LENS_REDIRECT_RESOURCES). Executive directors
       // and LF staff only (as Health Metrics). The guard checks the role only; the sidebar entry is hidden unless the

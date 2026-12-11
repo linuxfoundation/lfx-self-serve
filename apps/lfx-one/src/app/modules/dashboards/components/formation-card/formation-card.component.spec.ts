@@ -280,6 +280,13 @@ describe('FormationCardComponent', () => {
       fixture.detectChanges();
     }
 
+    it('shows a timestamped announcement date as a calendar date, not the raw ISO string (#7028)', async () => {
+      await renderWithInput(formation({ announcement_date: '2026-06-01T00:00:00Z' }));
+
+      expect(fixture.nativeElement.textContent).toContain('Jun 1, 2026');
+      expect(fixture.nativeElement.textContent).not.toContain('T00:00:00Z');
+    });
+
     describe('edit action (#5134)', () => {
       it('offers the edit button only when the host passes canEditRecord', async () => {
         await renderWithInput(formation());
