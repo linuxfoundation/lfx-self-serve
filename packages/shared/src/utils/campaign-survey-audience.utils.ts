@@ -54,6 +54,10 @@ export function campaignSurveyAudiencePartner(campaignName: string): string {
  *
  * Creates nothing. The result is put in "Describe the audience", drafted into criteria the
  * operator reads and edits, and previewed before any list exists.
+ *
+ * Stage-blind beyond survey vs report, deliberately: the audience tab only ever sees the picker's stage (Survey Promo or
+ * Report Promo), and the later sends of a series share the FIRST send's audience (`shareAudienceAcrossSequence`), so a
+ * follow-up-only suppression written here could never reach a send.
  */
 export function buildCampaignSurveyAudiencePlan(input: CampaignSurveyAudienceInput): CampaignSurveyAudiencePlan {
   const campaignName = campaignSurveyCampaignName(input.sourceText);
@@ -70,11 +74,6 @@ export function buildCampaignSurveyAudiencePlan(input: CampaignSurveyAudienceInp
     );
     sentences.push('Combine the two with OR so the survey reaches the whole newsletter base, and do not narrow by job title, industry, seniority or location.');
   }
-  if (input.stage === 'Survey Reminder' || input.stage === 'Survey Closing') {
-    sentences.push(
-      'This is a follow-up send in the same survey series, so suppress anyone who already clicked a link in the earlier emails of this survey and does not need asking again.'
-    );
-  }
   if (partnerLabel) {
     sentences.push(`${partnerLabel} promotes this study to its own subscribers, so suppress ${partnerLabel} subscribers from this list.`);
   }
@@ -82,10 +81,13 @@ export function buildCampaignSurveyAudiencePlan(input: CampaignSurveyAudienceInp
   return {
     request: fitRequest(sentences),
     campaignName,
+    // The list each send is BUILT on, first: a report goes to the research list alone, while a survey reaches the whole
+    // newsletter base, so its search leads with the newsletter list and falls back to the research one. Every term is
+    // tried in order by the typeahead until one finds a list (`AudienceBuilderTabComponent.onExistingSearch`).
     listSearchTerms:
       input.stage === 'Report Promo'
         ? CAMPAIGN_SURVEY_AUDIENCE_RESEARCH_LIST_TERMS
-        : [...CAMPAIGN_SURVEY_AUDIENCE_RESEARCH_LIST_TERMS, ...CAMPAIGN_SURVEY_AUDIENCE_NEWSLETTER_LIST_TERMS],
+        : [...CAMPAIGN_SURVEY_AUDIENCE_NEWSLETTER_LIST_TERMS, ...CAMPAIGN_SURVEY_AUDIENCE_RESEARCH_LIST_TERMS],
     partnerLabel,
   };
 }

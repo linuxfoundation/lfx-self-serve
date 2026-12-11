@@ -11944,7 +11944,13 @@ export interface AudienceStandingExpansion {
 }
 
 /** An action that starts the Audience tab over and so waits for the operator to confirm it. */
-export type AudienceStartOverAction = 'discover' | 'draft' | 'pick';
+export type AudienceStartOverAction = 'discover' | 'draft' | 'pick' | 'survey';
+
+/** A survey or report audience redraft waiting for the operator to confirm it over the audience already drafted. */
+export interface AudienceSurveyRedraft {
+  stage: CampaignSurveyStage;
+  sourceText: string;
+}
 
 /** The suppression grid's standard-entry toggle: tick or untick these standard row keys together. */
 export interface AudienceStandardSuppressionToggle {

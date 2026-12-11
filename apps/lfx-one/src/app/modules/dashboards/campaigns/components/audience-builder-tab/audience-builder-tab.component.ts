@@ -88,6 +88,7 @@ import type {
   AudienceStartOverAction,
   AudienceStepKey,
   AudienceSuppressionList,
+  AudienceSurveyRedraft,
   AudienceWriteDispatchContext,
   CampaignAudience,
   CampaignEmailStage,
@@ -663,6 +664,15 @@ export class AudienceBuilderTabComponent {
    * wiped criteria the operator had edited by hand.
    */
   private lastSurveyAudienceKey = '';
+  /** The survey redraft `pendingStartOver === 'survey'` is asking about; applied only on confirm. */
+  protected readonly pendingSurveyRedraft = signal<AudienceSurveyRedraft | null>(null);
+  /**
+   * The list-name spellings still to try after the one in the use-existing search, and the query they follow on from.
+   *
+   * A portal names its house list one of several ways, so a draft searches each spelling in turn until one finds a list.
+   * Tied to the query it was set for: once the operator types their own, the remaining spellings are dropped.
+   */
+  private existingSearchFallbacks: { query: string; rest: readonly string[] } | null = null;
   private previewSeq = 0;
   private suppressionCountSeq = 0;
   /**
@@ -2058,9 +2068,13 @@ export class AudienceBuilderTabComponent {
     // filled-in tab rather than an empty one. `active` is read here and not in the key, because the
     // key is what decides whether a draft has already been applied -- putting a leaving-and-
     // returning signal in it would re-apply the same draft over the operator's own edits.
-    toObservable(computed(() => ({ active: this.active(), stage: this.surveyStage(), text: this.surveySourceText() })))
+    // `ready` is read for the same reason: a draft that arrives while the builder is disabled (degraded, or locked by a
+    // compose) waits for it, and is applied once the builder can take it rather than behind its back.
+    toObservable(
+      computed(() => ({ active: this.active(), ready: !this.selectionLocked() && !this.degraded(), stage: this.surveyStage(), text: this.surveySourceText() }))
+    )
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(({ active, stage, text }) => this.draftSurveyAudience(active, stage, text));
+      .subscribe(({ active, ready, stage, text }) => this.draftSurveyAudience(active && ready, stage, text));
 
     // "What this audience means": once the selection settles, describe each selected list the tab
     // has not described yet -- one request for a burst of ticks, never one per tick. Read-only, and
@@ -2777,8 +2791,10 @@ export class AudienceBuilderTabComponent {
     // leave it armed for the next Draft from event page.
     const visitorsOnly = this.pendingVisitorsOnly;
     const picked = this.pendingPick();
+    const redraft = this.pendingSurveyRedraft();
     this.pendingVisitorsOnly = false;
     this.pendingPick.set(null);
+    this.pendingSurveyRedraft.set(null);
     this.pendingStartOver.set(null);
     if (action === 'discover') {
       this.onDiscover(true);
@@ -2786,12 +2802,15 @@ export class AudienceBuilderTabComponent {
       this.onGenerateEventPlan(true, visitorsOnly);
     } else if (action === 'pick' && picked !== null) {
       this.onEventPicked(picked, true);
+    } else if (action === 'survey' && redraft !== null && !this.selectionLocked() && !this.customCreating()) {
+      this.applySurveyAudience(redraft.stage, redraft.sourceText);
     }
   }
 
   protected onCancelStartOver(): void {
     this.pendingVisitorsOnly = false;
     this.pendingPick.set(null);
+    this.pendingSurveyRedraft.set(null);
     this.pendingStartOver.set(null);
   }
 
@@ -3101,6 +3120,9 @@ export class AudienceBuilderTabComponent {
   /** The "use an existing list" typeahead; guarded like `onSearch`, on its own state. */
   protected onExistingSearch(query: string): void {
     const seq = ++this.existingSearchSeq;
+    if (this.existingSearchFallbacks !== null && this.existingSearchFallbacks.query !== query) {
+      this.existingSearchFallbacks = null;
+    }
     if (query.length === 0) {
       this.existingSearchResults.set([]);
       this.existingSearching.set(false);
@@ -3114,6 +3136,15 @@ export class AudienceBuilderTabComponent {
       .subscribe({
         next: (results) => {
           if (run !== this.runGeneration || seq !== this.existingSearchSeq) return;
+          // A drafted search that found nothing tries the house list's next spelling. Only while the query is still the
+          // one the draft put in: anything the operator typed is theirs, and its empty result stands.
+          const fallbacks = this.existingSearchFallbacks;
+          if (results.length === 0 && fallbacks !== null && fallbacks.query === query && fallbacks.rest.length > 0) {
+            const [next, ...rest] = fallbacks.rest;
+            this.existingSearchFallbacks = rest.length > 0 ? { query: next, rest } : null;
+            this.existingSearchControl.setValue(next);
+            return;
+          }
           this.existingSearchResults.set(results);
           this.existingSearching.set(false);
         },
@@ -4450,6 +4481,8 @@ export class AudienceBuilderTabComponent {
     this.pendingStartOver.set(null);
     this.pendingVisitorsOnly = false;
     this.pendingPick.set(null);
+    this.pendingSurveyRedraft.set(null);
+    this.existingSearchFallbacks = null;
     // Further editions name the previous event's co-located editions: kept, they would go out as
     // `currentRegistrantsEvents` on the next event's compose or attach.
     this.extraEditionsControl.setValue('');
@@ -4746,13 +4779,29 @@ export class AudienceBuilderTabComponent {
     if (key === this.lastSurveyAudienceKey) {
       return;
     }
+    const first = this.lastSurveyAudienceKey === '';
     this.lastSurveyAudienceKey = key;
 
-    const plan = buildCampaignSurveyAudiencePlan({ sourceText: text, stage });
+    // Only the FIRST draft is applied unasked. After that the builder may hold criteria the operator edited, which this
+    // tab cannot see (the builder reports only a create in flight), and applying a preset starts the builder over -- so a
+    // typo fixed on Planning would silently wipe them. It asks instead, as Discover and Draft from event page do.
+    if (!first) {
+      this.pendingSurveyRedraft.set({ stage, sourceText: text });
+      this.pendingStartOver.set('survey');
+      return;
+    }
+    this.applySurveyAudience(stage, text);
+  }
+
+  /** Puts the survey or report audience drafted from `sourceText` into the builder and the use-existing search. */
+  private applySurveyAudience(stage: CampaignSurveyStage, sourceText: string): void {
+    const plan = buildCampaignSurveyAudiencePlan({ sourceText, stage });
     // Both the builder and "Or use an existing list" are Build-view sections, so a draft applied
     // from Use existing lists would be invisible.
     this.mode.set('build');
-    this.existingSearchControl.setValue(plan.listSearchTerms[0] ?? '');
+    const [firstTerm = '', ...rest] = plan.listSearchTerms;
+    this.existingSearchFallbacks = rest.length > 0 ? { query: firstTerm, rest } : null;
+    this.existingSearchControl.setValue(firstTerm);
     // A report promotion goes to that one list unchanged, so it has nothing to compose and no
     // audience to describe. A survey adds the newsletter base to it, which is a list to build.
     if (stage !== 'Report Promo') {

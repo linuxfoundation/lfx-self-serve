@@ -25,10 +25,16 @@ import { hasVisibleHtmlText } from './html-utils';
  * The preheader deliberately is NOT required. A generator may legitimately omit one, and refusing
  * otherwise good copy over it would block real work. A blank preheader does leave the template's
  * preheader in place -- the one residue of this failure that this predicate does not catch.
+ *
+ * The body is judged AS IT WILL BE STAGED, not as generated: `stagedBodyHtml` is the caller's sanitised body (the single
+ * send's `emailBodyHtmlForSend`, a series send's `sequenceSendContent`). A generated body that is non-empty raw but strips
+ * to nothing -- a tracking pixel, a remote stylesheet -- ships empty, and with an empty body the hero, button and sponsors
+ * are withheld too, so campaign-service skips the rebuild and the cloned template's body survives: the very failure this
+ * guards. `emailBodyIsStageable` settled the same question one layer over, on the same grounds.
  */
-export function isStageableEmailCopy(copy: EmailBriefCopy | null | undefined): boolean {
+export function isStageableEmailCopy(copy: EmailBriefCopy | null | undefined, stagedBodyHtml: string): boolean {
   if (copy === null || copy === undefined) {
     return false;
   }
-  return (copy.subject ?? '').trim() !== '' && hasVisibleHtmlText(copy.body ?? '');
+  return (copy.subject ?? '').trim() !== '' && hasVisibleHtmlText(stagedBodyHtml);
 }

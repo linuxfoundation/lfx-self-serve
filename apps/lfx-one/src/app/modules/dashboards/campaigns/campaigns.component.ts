@@ -119,6 +119,7 @@ import {
   extractHttpLinks,
   hasVisibleHtmlText,
   isSentEmailTemplate,
+  isAppStagedEmailDraft,
   isStageableEmailCopy,
   namesEditionPlace,
   normalizeCampaignEmailHeroAlt,
@@ -2735,7 +2736,7 @@ export class CampaignsComponent {
    * which admits a copy object whose subject or body came back blank; staging one of those leaves
    * the cloned template's own words in that field (see `isStageableEmailCopy`).
    */
-  protected readonly emailCopyStageable = computed(() => isStageableEmailCopy(this.emailCopy()));
+  protected readonly emailCopyStageable = computed(() => isStageableEmailCopy(this.emailCopy(), this.emailBodyHtmlForSend()));
 
   /**
    * Whether EVERY send of the series carries its own copy.
@@ -2751,7 +2752,9 @@ export class CampaignsComponent {
    */
   protected readonly sequenceSendsHaveCopy = computed(() => {
     const sends = this.surveySequenceSends();
-    return sends.length > 0 && sends.every((send) => isStageableEmailCopy(send.copy));
+    const brief = this.emailBriefOutput();
+    // Each send judged on the body it will STAGE (`sequenceSendContent`), not the generated one: see `isStageableEmailCopy`.
+    return sends.length > 0 && sends.every((send) => isStageableEmailCopy(send.copy, this.sequenceSendContent(brief, send).bodyHtml));
   });
 
   /**
@@ -5255,6 +5258,10 @@ export class CampaignsComponent {
     // send would let a Remove or a replacement during the loop leave the first drafts with one image and the later ones
     // with another, or none.
     const hero = this.heroConfigFields(this.surveyHeroImageUrl(), this.emailRegistrationUrl(), this.emailHeroAlt());
+    // What HubSpot said about each draft it did create -- above all that the generated copy could not be written, which
+    // leaves a draft holding its template's subject and body. Shown when the series finishes, named by send, so a draft
+    // that looks staged but is not this send's email is checked before the workflow sends it.
+    const warnings: string[] = [];
 
     for (const send of sends) {
       if (staged.includes(send.briefId)) {
@@ -5366,6 +5373,9 @@ export class CampaignsComponent {
         const draftUrl = this.hubspotDraftUrl(hubspotResult?.hubspotUrl);
         const draftId = hubspotResult?.campaignId ?? '';
         this.surveySequenceSends.update((rows) => rows.map((row) => (row.briefId === send.briefId ? { ...row, draftUrl, draftId } : row)));
+        for (const warning of hubspotResult?.warnings ?? []) {
+          warnings.push(`${send.label}: ${warning}`);
+        }
 
         staged.push(send.briefId);
         this.sequenceStagedBriefIds.set([...staged]);
@@ -5379,7 +5389,11 @@ export class CampaignsComponent {
       }
     }
 
-    this.sequenceStagingMessage.set(`All ${sends.length} drafts were created in HubSpot. The workflow can be built now.`);
+    this.sequenceStagingMessage.set(
+      warnings.length === 0
+        ? `All ${sends.length} drafts were created in HubSpot. The workflow can be built now.`
+        : `All ${sends.length} drafts were created in HubSpot, but check them before building the workflow. ${warnings.join(' ')}`
+    );
     this.sequenceStagingState.set('done');
   }
 
@@ -5524,9 +5538,10 @@ export class CampaignsComponent {
       // A survey email is its generated copy: with none, the draft would keep the template's own
       // content instead of promoting the survey. Tested on the SNAPSHOT above, like the body it
       // gates, so a regeneration landing mid-stage cannot make the two disagree.
-      (this.isSurvey() && !isStageableEmailCopy(copy)) ||
+      // Judged on the body as it will SHIP (`bodyHtmlForSend`, snapshotted with `copy`), not the generated one.
+      (this.isSurvey() && !isStageableEmailCopy(copy, bodyHtmlForSend)) ||
       // Likewise a newsletter: staged without copy, the clone would carry LAST issue's content.
-      (this.isNewsletter() && !isStageableEmailCopy(copy))
+      (this.isNewsletter() && !isStageableEmailCopy(copy, bodyHtmlForSend))
     ) {
       return;
     }
@@ -9330,7 +9345,12 @@ export class CampaignsComponent {
     // The ranked order, not the raw listing: `rankTemplatesForSelectedType` puts the templates
     // whose names match this send's keywords first, so the fallback is still the best available
     // guess rather than whichever email HubSpot happened to return first.
-    const best = this.rankTemplatesForSelectedType(templates)[0] ?? templates[0];
+    //
+    // Never one of this app's own staged drafts: survey drafts are named after the survey, so an earlier run's drafts
+    // rank FIRST, and every send of a new series cloned one -- each draft then started as that run's email, and any
+    // send whose copy write failed still read as staged. Only when the portal offers nothing else is one taken.
+    const ranked = this.rankTemplatesForSelectedType(templates);
+    const best = ranked.find((template) => !isAppStagedEmailDraft(template)) ?? ranked[0] ?? templates[0];
     // Selected, not merely suggested as the event picker does (#2057): this surface has no picker
     // to choose from, and the Template note above Stage names the one taken.
     this.selectedEmailTemplateId.set(best.id);

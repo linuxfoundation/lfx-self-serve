@@ -61,13 +61,19 @@ describe('buildCampaignSurveyAudiencePlan', () => {
     expect(plan.listSearchTerms).toContain('LF Research - Subscribers');
   });
 
-  it.each(['Survey Reminder', 'Survey Closing'] as const)('suppresses earlier click-throughs on a %s', (stage) => {
-    const plan = buildCampaignSurveyAudiencePlan({ sourceText: 'Open Data Survey 2026', stage });
-    expect(plan.request).toContain('already clicked a link in the earlier emails');
+  // The survey/report distinction has to reach the FIRST term: that is the one the typeahead opens with, and both
+  // branches used to start with the research list, so the field looked the same whichever asset was promoted.
+  it('leads a survey search with the newsletter list and a report search with the research list', () => {
+    const survey = buildCampaignSurveyAudiencePlan({ sourceText: 'Open Data Survey 2026', stage: 'Survey Promo' });
+    const report = buildCampaignSurveyAudiencePlan({ sourceText: 'Open Data Report 2026', stage: 'Report Promo' });
+    expect(survey.listSearchTerms[0]).toBe('LF - Newsletter');
+    expect(report.listSearchTerms[0]).toBe('LF Research - Subscribers');
   });
 
-  it('does not suppress click-throughs on the first send of a survey', () => {
-    const plan = buildCampaignSurveyAudiencePlan({ sourceText: 'Open Data Survey 2026', stage: 'Survey Promo' });
+  // The audience tab only receives the picker's stage, and later series sends share the first send's audience, so a
+  // follow-up-only suppression could never reach a send. The plan writes none for any stage.
+  it.each(['Survey Promo', 'Survey Reminder', 'Survey Closing', 'Report Promo'] as const)('writes no follow-up suppression for a %s', (stage) => {
+    const plan = buildCampaignSurveyAudiencePlan({ sourceText: 'Open Data Survey 2026', stage });
     expect(plan.request).not.toContain('already clicked');
   });
 
