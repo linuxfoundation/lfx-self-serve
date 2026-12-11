@@ -632,7 +632,6 @@ export class MonitoringTabComponent implements OnInit {
     this.selectedGoogleAccountKey.set((event.target as HTMLSelectElement).value);
     // The previous account's figures must not stay up under the new pick while it loads.
     this.monitorData.set(null);
-    this.keywordsData.set(null);
     this.fetchData();
   }
 
@@ -1810,19 +1809,25 @@ export class MonitoringTabComponent implements OnInit {
     this.cancelLegacyAccountReads();
     this.resetAccountPanels();
     const wasViaCampaignService = this.monitorViaCampaignService();
+    const previousConnections = this.monitorConnections();
     this.monitorViaCampaignService.set(true);
     this.monitorConnections.set(platforms);
 
     // Each picker starts with the connection's account, or "Default account" on a panel read through the LF system
     // account (#5889), and gains every account its platform lists once that read answers (#7076). A listed account
     // picked before this re-read is restored when the lists answer (`pickAfterLists`).
-    // Only on the same source: a legacy pick is an allowlist entry, and the connection's account replaces it.
+    // Only on the same source (a legacy pick is an allowlist entry), and only a LISTED pick: the previous connection
+    // account is never restored over a newly bound one.
+    const previousOwn = (platform: MonitorConnectionPlatform): string | null => this.connectedAccount(previousConnections[platform])?.accountId ?? null;
+    const listedPick = (platform: MonitorConnectionPlatform, key: string): string => (key && key !== previousOwn(platform) ? key : '');
+    const reportBackedPicks = this.selectedReportBackedAccountKeys();
     this.pickAfterLists = wasViaCampaignService
       ? {
-          linkedin: this.selectedLinkedInAccountKey(),
-          reddit: this.selectedRedditAccountKey(),
-          meta: this.selectedMetaAccountKey(),
-          ...this.selectedReportBackedAccountKeys(),
+          linkedin: listedPick('linkedin', this.selectedLinkedInAccountKey()),
+          reddit: listedPick('reddit', this.selectedRedditAccountKey()),
+          meta: listedPick('meta', this.selectedMetaAccountKey()),
+          microsoft: listedPick('microsoft', reportBackedPicks.microsoft),
+          twitter: listedPick('twitter', reportBackedPicks.twitter),
         }
       : {};
     this.setLinkedInPicker(platforms, null);
@@ -1936,6 +1941,8 @@ export class MonitoringTabComponent implements OnInit {
     if (listed !== null) delete this.pickAfterLists[platform];
     if (restore && restore !== selected() && options.some((o) => o.key === restore)) {
       selected.set(restore);
+      // The connection account's figures, read meanwhile, must not show under the restored pick.
+      ({ linkedin: this.linkedInData, reddit: this.redditData, meta: this.metaData })[platform].set(null);
       if (this.selectedPlatform() === platform) read();
       return;
     }
@@ -1954,7 +1961,10 @@ export class MonitoringTabComponent implements OnInit {
     if (listed !== null) delete this.pickAfterLists[panel];
     if (restore && restore !== this.selectedReportBackedAccountKeys()[panel] && options.some((o) => o.key === restore)) {
       this.selectedReportBackedAccountKeys.update((keys) => ({ ...keys, [panel]: restore }));
-      if (this.selectedPlatform() === panel) this.fetchReportBackedData();
+      if (this.selectedPlatform() === panel) {
+        this.reportBackedData.set(null);
+        this.fetchReportBackedData();
+      }
       return;
     }
     this.selectedReportBackedAccountKeys.update((keys) => ({ ...keys, [panel]: monitorAccountPickerSelection(options, keys[panel]) }));

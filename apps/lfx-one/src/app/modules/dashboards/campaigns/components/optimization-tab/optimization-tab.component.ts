@@ -957,8 +957,6 @@ export class OptimizationTabComponent implements OnInit {
    * so their first read already carries the connection's account and the `accountSource` marker, whichever read is first.
    */
   private connectionsSettled = false;
-  /** Set once a cutover-mismatch refusal has re-read the pickers in this foundation load; see `recoverFromCutoverMismatch`. */
-  private recoveredFromMismatch = false;
 
   protected readonly actionInProgress = signal<Record<string, boolean>>({});
   protected readonly actionResults = signal<Record<string, KeywordActionOutcome>>({});
@@ -1758,6 +1756,14 @@ export class OptimizationTabComponent implements OnInit {
         },
         error: (err) => {
           this.loading.set(false);
+          // A picked account refused by a pod with the cutover off (a rollback): drop the picker, read the default.
+          if (this.selectedGoogleAccountKey() && (err as { error?: { code?: unknown } | null } | null)?.error?.code === MONITOR_CUTOVER_MISMATCH_CODE) {
+            this.googleAccountOptions.set([]);
+            this.selectedGoogleAccountKey.set('');
+            this.monitorData.set(null);
+            this.fetchData();
+            return;
+          }
           if ((err as { error?: { code?: unknown } | null } | null)?.error?.code === MONITOR_SHARED_ACCOUNT_RESTRICTED_CODE) {
             this.googleRestricted.set(true);
             this.monitorData.set(null);
@@ -1871,7 +1877,7 @@ export class OptimizationTabComponent implements OnInit {
           this.linkedInLoading.set(false);
         },
         error: (err: unknown) => {
-          if (this.recoverFromCutoverMismatch(err)) return;
+          if (this.recoverFromCutoverMismatch(err, 'linkedin')) return;
           const httpErr = err as { error?: { message?: string }; message?: string };
           this.linkedInError.set(extractErrorMessage(httpErr, 'Failed to load LinkedIn data'));
           this.linkedInLoading.set(false);
@@ -1910,7 +1916,7 @@ export class OptimizationTabComponent implements OnInit {
           this.redditLoading.set(false);
         },
         error: (err: unknown) => {
-          if (this.recoverFromCutoverMismatch(err)) return;
+          if (this.recoverFromCutoverMismatch(err, 'reddit')) return;
           const httpErr = err as { error?: { message?: string }; message?: string };
           this.redditError.set(extractErrorMessage(httpErr, 'Failed to load Reddit data'));
           this.redditLoading.set(false);
@@ -1949,7 +1955,7 @@ export class OptimizationTabComponent implements OnInit {
           this.metaLoading.set(false);
         },
         error: (err: unknown) => {
-          if (this.recoverFromCutoverMismatch(err)) return;
+          if (this.recoverFromCutoverMismatch(err, 'meta')) return;
           const httpErr = err as { error?: { message?: string }; message?: string };
           this.metaError.set(extractErrorMessage(httpErr, 'Failed to load Meta data'));
           this.metaLoading.set(false);
@@ -2248,7 +2254,6 @@ export class OptimizationTabComponent implements OnInit {
     this.googleRestricted.set(false);
     // The previous foundation's Google pick must not reach the new foundation's read below.
     this.selectedGoogleAccountKey.set('');
-    this.recoveredFromMismatch = false;
 
     this.fetchData();
 
@@ -2452,14 +2457,21 @@ export class OptimizationTabComponent implements OnInit {
 
   /**
    * A LinkedIn/Reddit/Meta read sent as `connection` that a pod with the monitor cutover OFF refused (409
-   * `MONITOR_CUTOVER_MISMATCH`, a rollback while the tab was open): the account pickers are read again, once per
-   * foundation load, so the tab settles on the source the deployment now serves. True when it handled the error.
+   * `MONITOR_CUTOVER_MISMATCH`, a rollback while the tab was open). The tab drops back to the cutover-off source in
+   * place: no connection accounts (so no marker), the Microsoft/X panels hidden, the pickers rebuilt from the listed
+   * accounts, and the refused panel read again. Nothing else is reloaded, and a later refusal does the same, so a mixed
+   * rollout cannot leave a panel stuck. True when it handled the error.
    */
-  private recoverFromCutoverMismatch(err: unknown): boolean {
+  private recoverFromCutoverMismatch(err: unknown, platform: 'linkedin' | 'reddit' | 'meta'): boolean {
     const code = (err as { error?: { code?: unknown } | null } | null)?.error?.code;
-    if (code !== MONITOR_CUTOVER_MISMATCH_CODE || this.recoveredFromMismatch) return false;
-    this.recoveredFromMismatch = true;
-    this.loadAccountPickers();
+    if (code !== MONITOR_CUTOVER_MISMATCH_CODE) return false;
+    this.ownConnections.set(null);
+    for (const panel of ['microsoft', 'twitter'] as const) {
+      this.reportBackedSubs[panel]?.unsubscribe();
+      this.patchReportBackedPanel(panel, { options: [], selected: '', loading: false, data: null, error: null });
+    }
+    this.refreshListedPickers();
+    ({ linkedin: () => this.fetchLinkedInOptimization(), reddit: () => this.fetchRedditOptimization(), meta: () => this.fetchMetaOptimization() })[platform]();
     return true;
   }
 
