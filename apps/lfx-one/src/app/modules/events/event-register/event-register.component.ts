@@ -246,7 +246,8 @@ export class EventRegisterComponent {
         this.view.set('confirmed');
         return;
       }
-      if (['rejected', 'cancelled'].includes(status.status)) {
+      // failed_needs_attention with next_action check_status is still being established by the service: keep polling.
+      if (['rejected', 'cancelled'].includes(status.status) || (status.status === 'failed_needs_attention' && status.next_action !== 'check_status')) {
         this.onRejected(status);
         return;
       }
@@ -284,10 +285,28 @@ export class EventRegisterComponent {
     if (action === 'retry_later') {
       this.errorMessage.set('Registration is busy right now. Please try again in a moment.');
       this.startCooldown(retryAfterSeconds ?? 30);
-    } else {
+    } else if (action === 'submit_again') {
       this.errorMessage.set('Your registration could not be completed. Please check your answers and try again.');
+    } else {
+      // none / check_status / unknown: the service did not mark this retryable, so the page does not invite another attempt.
+      this.errorMessage.set('Your registration could not be completed.');
+      this.view.set('error');
+      return;
     }
     this.view.set('form');
+  }
+
+  /** Retry-After is delta-seconds or an HTTP-date; anything unreadable waits 30 s. */
+  private retryAfterSeconds(header: string | null): number {
+    if (!header) {
+      return 30;
+    }
+    const seconds = Number(header);
+    if (Number.isFinite(seconds)) {
+      return seconds;
+    }
+    const at = Date.parse(header);
+    return Number.isNaN(at) ? 30 : Math.ceil((at - Date.now()) / 1000);
   }
 
   /** Register stays disabled for the upstream cooldown (Retry-After) so the person is not invited to retry into repeated 429s. */
@@ -318,7 +337,7 @@ export class EventRegisterComponent {
     }
     this.errorMessage.set(this.messageFor(error));
     if (http?.status === 429) {
-      this.startCooldown(Number(http.headers.get('Retry-After')) || 30);
+      this.startCooldown(this.retryAfterSeconds(http.headers.get('Retry-After')));
     }
     const terminal = code === 'registration_unavailable' || code === 'impersonation_not_allowed' || code === 'IMPERSONATION_READ_ONLY';
     // 503 and network errors keep the key (retry is safe); everything else returns to the form.
@@ -329,8 +348,9 @@ export class EventRegisterComponent {
     try {
       this.applyState(await firstValueFrom(this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(this.slug)}/register/setup`)));
     } catch (error) {
+      // Keep the filled form and the old revision: the person can submit again, which re-reads the form server-side.
       this.errorMessage.set(this.messageFor(error));
-      this.view.set('error');
+      this.view.set('form');
     }
   }
 
