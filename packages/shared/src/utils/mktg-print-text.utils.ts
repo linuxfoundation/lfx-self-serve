@@ -28,7 +28,7 @@ export function mktgPrintJoin(parts: readonly string[], dot: string = MKTG_PRINT
  * - `year` alone, or as the first word with `founded`, `established`, `founding` or `establishment` as the last: `Year`,
  *   `Year founded`, `Year of establishment`, `the year the foundation was founded`;
  * - one word before `year`, with or without `the`: `Founding year`, `The founding year`, `Launch year` (never `Per year`,
- *   `Every year`, `Last year` and the like, which count over a year);
+ *   `Every year`, `Last year`, `Previous year`, `Current year` and the like, which count over a year);
  * - one word, or a subject and `was`, before `founded` or `established`: `Project founded`, `The project was founded`,
  *   `Foundation established in`;
  * - one or two words before a final `since`: `Open source since`, `Member since`.
@@ -40,7 +40,7 @@ const YEAR_LABEL_FORMS: readonly RegExp[] = [
   /^(?:founded|since)(?:\s|$)/i,
   /^(?:established|est\.?)(?:\s+in)?$/i,
   /^(?:the\s+)?year(?:\s+.*\b(?:founded|established|founding|establishment))?$/i,
-  /^(?:the\s+)?(?!(?:per|every|each|a|an|this|last|next|that|one)\s)\S+\s+year$/i,
+  /^(?:the\s+)?(?!(?:per|every|each|a|an|one|this|that|last|next|previous|prior|current|following)\s)\S+\s+year$/i,
   /^(?:the\s+)?(?:\S+\s+)?(?:was\s+)?(?:founded|established)(?:\s+in)?$/i,
   /^(?:\S+\s+){1,2}since$/i,
 ];

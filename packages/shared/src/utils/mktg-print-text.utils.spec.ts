@@ -67,6 +67,8 @@ describe('the marketing prints’ joined lines', () => {
     expect(mktgPrintFigure('2000', 'Established members')).toBe('2,000');
     expect(mktgPrintFigure('2000', 'Per year')).toBe('2,000');
     expect(mktgPrintFigure('2000', 'Last year')).toBe('2,000');
+    expect(mktgPrintFigure('2000', 'Previous year')).toBe('2,000');
+    expect(mktgPrintFigure('2000', 'Current year')).toBe('2,000');
     expect(mktgPrintFigure('$2026', 'Founded')).toBe('$2,026');
     expect(mktgPrintFigure('2026+', 'Founded')).toBe('2,026+');
     expect(mktgPrintFigure('12,000')).toBe('12,000');
