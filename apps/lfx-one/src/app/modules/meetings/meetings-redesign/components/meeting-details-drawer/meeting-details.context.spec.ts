@@ -5,7 +5,15 @@ import { DialogRef } from '@angular/cdk/dialog';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Meeting, MeetingHomeRow, MeetingOccurrence, MeetingRsvp, PastMeeting, PublicMeetingResponse } from '@lfx-one/shared/interfaces';
+import {
+  Meeting,
+  MeetingHomeRow,
+  MeetingOccurrence,
+  MeetingRsvp,
+  PastMeeting,
+  PublicMeetingResponse,
+  PublicPastMeetingResponse,
+} from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
@@ -28,6 +36,8 @@ describe('MeetingDetailsContext', () => {
   let detail: ReturnType<typeof vi.fn>;
   let publicMeeting: ReturnType<typeof vi.fn>;
   let publicMeeting$: Observable<PublicMeetingResponse> = EMPTY;
+  let publicPastMeeting: ReturnType<typeof vi.fn>;
+  let publicPastMeeting$: Observable<PublicPastMeetingResponse> = EMPTY;
   let toast: ReturnType<typeof vi.fn>;
   let close: ReturnType<typeof vi.fn>;
   let refreshUserMeetings: ReturnType<typeof vi.fn>;
@@ -40,6 +50,7 @@ describe('MeetingDetailsContext', () => {
   const create = (row: MeetingHomeRow, detail$: Observable<Meeting> = of(row.meeting), hosted = true): MeetingDetailsContext => {
     detail = vi.fn().mockReturnValue(detail$);
     publicMeeting = vi.fn().mockReturnValue(publicMeeting$);
+    publicPastMeeting = vi.fn().mockReturnValue(publicPastMeeting$);
     toast = vi.fn();
     close = vi.fn();
     refreshUserMeetings = vi.fn();
@@ -55,6 +66,7 @@ describe('MeetingDetailsContext', () => {
           useValue: {
             getMeetingDetail: detail,
             getPublicMeeting: publicMeeting,
+            getPublicPastMeeting: publicPastMeeting,
             clearRemovedRegistration: vi.fn(),
             removedRegistrationMeetingIds: signal(new Set<string>()),
           },
@@ -73,6 +85,7 @@ describe('MeetingDetailsContext', () => {
     authenticated.set(true);
     sourceExtras = {};
     publicMeeting$ = EMPTY;
+    publicPastMeeting$ = EMPTY;
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
@@ -121,6 +134,15 @@ describe('MeetingDetailsContext', () => {
       TestBed.resetTestingModule();
       create(buildRow({ ...SHARED, invited: false }));
       expect(publicMeeting).not.toHaveBeenCalled();
+    });
+
+    it('still reads the hosts and guest-list flag when the row carries only a count', () => {
+      publicMeeting$ = respondWith({ ...SHARED, registrant_count: 3, roster_hosts: [HOST], can_view_guests: true });
+      const context = create(buildRow({ ...SHARED, registrant_count: 2 }));
+
+      expect(publicMeeting).toHaveBeenCalledWith('mtg-1', null, true);
+      expect(context.meeting().roster_hosts).toEqual([HOST]);
+      expect(context.meeting().can_view_guests).toBe(true);
     });
 
     it('keeps the row data when the read fails or returns the anonymous copy', () => {
@@ -266,10 +288,58 @@ describe('MeetingDetailsContext', () => {
 
     expect(detail).not.toHaveBeenCalled();
     expect(context.pastMeetingId()).toBe('past-1');
+    expect(context.rowPastMeetingId).toBe('past-1');
 
     now.set(new Date('2050-02-01T09:00:00.000Z'));
     context.occurrence.set(NEXT);
     expect(context.pastMeetingId()).toBe(`mtg-1-${Date.parse(NEXT.start_time)}`);
+    // The row keeps naming its own date.
+    expect(context.rowPastMeetingId).toBe('past-1');
+  });
+
+  describe('past guest facts for an ended date (#6978)', () => {
+    const HOST = { host: true, first_name: 'Synthetic', last_name: 'Host', username: 'synthetic-host', email: 'host@acme.example' };
+    const SHARED_PAST = { ...PAST, meeting_type: 'Technical', show_meeting_attendees: true, visibility: 'private' } as unknown as Meeting;
+    const respondWith = (meeting: Partial<PastMeeting>, fullAccess = true): Observable<PublicPastMeetingResponse> =>
+      of({ meeting: meeting as PastMeeting, project: {} as PublicPastMeetingResponse['project'], full_access: fullAccess });
+
+    it('reads the shown date hosts and count until Participants loads, and again for another date', () => {
+      publicPastMeeting$ = respondWith({ roster_hosts: [HOST], participant_count: 4 });
+      const context = create(buildRow(SHARED_PAST));
+      TestBed.tick();
+
+      expect(publicPastMeeting).toHaveBeenCalledWith('past-1');
+      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 4 });
+
+      context.tab.set('guests');
+      TestBed.tick();
+      expect(context.pastGuestFacts()).toBeUndefined();
+
+      context.tab.set('agenda');
+      now.set(new Date('2050-02-01T09:00:00.000Z'));
+      context.occurrence.set(NEXT);
+      TestBed.tick();
+      expect(publicPastMeeting).toHaveBeenLastCalledWith(`mtg-1-${Date.parse(NEXT.start_time)}`);
+      expect(publicPastMeeting).toHaveBeenCalledTimes(2);
+    });
+
+    it('has none for the anonymous copy, after a failure, or without guest access', () => {
+      publicPastMeeting$ = respondWith({ roster_hosts: [HOST], participant_count: 4 }, false);
+      const anonymous = create(buildRow(SHARED_PAST));
+      TestBed.tick();
+      expect(anonymous.pastGuestFacts()).toBeUndefined();
+
+      TestBed.resetTestingModule();
+      publicPastMeeting$ = throwError(() => new HttpErrorResponse({ status: 500 }));
+      const failed = create(buildRow(SHARED_PAST));
+      TestBed.tick();
+      expect(failed.pastGuestFacts()).toBeUndefined();
+
+      TestBed.resetTestingModule();
+      create(buildRow({ ...SHARED_PAST, show_meeting_attendees: false } as Meeting));
+      TestBed.tick();
+      expect(publicPastMeeting).not.toHaveBeenCalled();
+    });
   });
 
   it('reads its own clock every 5s and on focus when the page clock lags', () => {
@@ -292,6 +362,7 @@ describe('MeetingDetailsContext', () => {
       useValue: {
         getMeetingDetail: () => of(MEETING),
         getPublicMeeting: () => EMPTY,
+        getPublicPastMeeting: () => EMPTY,
         removedRegistrationMeetingIds: removed,
         clearRemovedRegistration: vi.fn(),
       },
@@ -310,6 +381,7 @@ describe('MeetingDetailsContext', () => {
       useValue: {
         getMeetingDetail: () => of(MEETING),
         getPublicMeeting: () => EMPTY,
+        getPublicPastMeeting: () => EMPTY,
         removedRegistrationMeetingIds: removed,
         clearRemovedRegistration: vi.fn(),
       },

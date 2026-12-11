@@ -54,7 +54,7 @@
     }
   </div>
 
-  @if (overflow().more && showViewAll()) {
+  @if (hasMore() && showViewAll()) {
     <lfx-ui-button [variant]="viewAllVariant()" [size]="viewAllSize()" fullWidth (click)="viewAll.emit()" data-testid="meeting-attendee-grid-view-all">
       View all {{ totalPeople() }}
     </lfx-ui-button>

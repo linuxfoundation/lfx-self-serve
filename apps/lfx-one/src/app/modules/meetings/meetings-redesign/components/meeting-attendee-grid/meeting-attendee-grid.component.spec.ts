@@ -83,6 +83,14 @@ describe('MeetingAttendeeGridComponent', () => {
     expect(queryAll(fixture, 'meeting-attendee-grid-view-all')[0].textContent?.trim()).toBe('View all 40');
   });
 
+  it('offers View all without a fade when the page holds fewer people than the total, though they fit in two rows', async () => {
+    const fixture = await render(registrants(10), { columns: 8, fluid: true, showStats: false, total: 14 });
+
+    expect(queryAll(fixture, 'meeting-attendee-grid-person')).toHaveLength(10);
+    expect(queryAll(fixture, 'meeting-attendee-grid-fade')).toHaveLength(0);
+    expect(queryAll(fixture, 'meeting-attendee-grid-view-all')[0].textContent?.trim()).toBe('View all 14');
+  });
+
   it('never counts fewer than the people it shows', async () => {
     const fixture = await render(registrants(20), { columns: 8, fluid: true, showStats: false, total: 5 });
 

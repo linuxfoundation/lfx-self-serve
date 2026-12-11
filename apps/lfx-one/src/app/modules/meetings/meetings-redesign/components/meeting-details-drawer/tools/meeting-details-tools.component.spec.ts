@@ -152,6 +152,7 @@ describe('MeetingDetailsToolsComponent', () => {
       signIn: vi.fn(),
       signedInAccess: computed(() => signedIn() && hasMeetingFullAccess(meeting(), { organizer: meeting().organizer === true, member: !!meeting().invited })),
       pastMeetingId,
+      rowPastMeetingId: 'synthetic-meeting-1762362000000',
       tab,
       guestsRequested: signal(true),
       canViewGuests,
@@ -501,6 +502,16 @@ describe('MeetingDetailsToolsComponent', () => {
       await render({ scheduled_start_time: '2026-11-01T18:00:00Z', attendance_summary: { invited: 5, attended: 4 } } as Partial<Meeting>, 'ended');
       expect(text('meetings-home-attendance-label')).toBe('4 of 5 attended · 80%');
       expect(meetingService['getPastMeetingById']).not.toHaveBeenCalled();
+    });
+
+    it('reads the counts of another date picked after opening, not the row’s', async () => {
+      await render({ scheduled_start_time: '2026-11-01T18:00:00Z', attendance_summary: { invited: 5, attended: 4 } } as Partial<Meeting>, 'ended');
+      meetingService['getPastMeetingById'].mockReturnValue(of({ participant_count: 8, attended_count: 2 }));
+      pastMeetingId.set('synthetic-meeting-1762966800000');
+      await settle();
+
+      expect(meetingService['getPastMeetingById']).toHaveBeenCalledWith('synthetic-meeting-1762966800000');
+      expect(text('meetings-home-attendance-label')).toBe('2 of 8 attended · 25%');
     });
 
     it('uses the meeting’s own counts without a server read', async () => {

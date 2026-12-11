@@ -4,7 +4,7 @@
 import { DOCUMENT, isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, inject, Injectable, linkedSignal, PLATFORM_ID, Signal, signal, WritableSignal } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { MEETING_CLOCK_TICK_MS } from '@lfx-one/shared/constants';
 import {
@@ -15,6 +15,7 @@ import {
   MeetingHostCandidate,
   MeetingOccurrence,
   MeetingRsvp,
+  PastMeeting,
 } from '@lfx-one/shared/interfaces';
 import {
   canViewMeetingGuests,
@@ -30,6 +31,7 @@ import { UiToastService } from '@shared/uikit/toast/toast.service';
 import {
   catchError,
   combineLatest,
+  distinctUntilChanged,
   EMPTY,
   filter,
   fromEvent,
@@ -117,6 +119,8 @@ export class MeetingDetailsContext {
       (this.organizer() || this.meeting().can_view_guests !== false || this.registered()) &&
       canViewMeetingGuests(this.meeting(), { organizer: this.organizer(), invited: this.member() })
   );
+  /** Resource id of the past meeting record for the row's own date; the row's counts describe that date only. */
+  public readonly rowPastMeetingId: string = this.initRowPastMeetingId();
   /** Resource id of the shown date's past meeting record; null until the date has ended. */
   public readonly pastMeetingId: Signal<string | null> = this.initPastMeetingId();
   public readonly tab: WritableSignal<MeetingDetailsTab> = signal(this.source.tab);
@@ -128,6 +132,11 @@ export class MeetingDetailsContext {
     }),
     computation: ({ key, tab }, previous) => this.canViewGuests() && (tab === 'guests' || (previous?.source.key === key && previous.value)),
   });
+  /**
+   * The shown ended date's host participants and participant count, from the public past-meeting detail (#6978).
+   * @description "Organized by" and the Participants count read them until the list loads; undefined while loading, after a failure, or without guest access.
+   */
+  public readonly pastGuestFacts: Signal<Pick<PastMeeting, 'roster_hosts' | 'participant_count'> | undefined> = this.initPastGuestFacts();
   /** Guests or participants flagged as host, set by the guests section once it loads them; they join "Organized by". */
   public readonly hosts: WritableSignal<readonly MeetingHostCandidate[]> = signal([]);
   /** Guests or participants count for the tab, set by the guests section once it loads them. */
@@ -276,12 +285,12 @@ export class MeetingDetailsContext {
   }
 
   /**
-   * The invited total, host rows and guest-list eligibility of a list row that carries none, from the public detail (#6978).
+   * The invited total, host rows and guest-list eligibility of a list row without them, from the public detail (#6978).
    * @description Those reads are count-only and host-only, so the drawer shows them without loading the guest list. A failure keeps the row's data.
+   * Only the opted-in detail sets `can_view_guests`, with the hosts it permits, so a row carrying just a count still reads the rest.
    */
   private guestFacts(meeting: Meeting): Observable<Partial<Meeting>> {
-    const supplied = meeting.registrant_count !== undefined || meeting.roster_hosts !== undefined || meeting.can_view_guests !== undefined;
-    if (supplied || (!meeting.organizer && !meeting.invited)) return EMPTY;
+    if (meeting.can_view_guests !== undefined || (!meeting.organizer && !meeting.invited)) return EMPTY;
     return this.meetingService.getPublicMeeting(meeting.id, null, true).pipe(
       map((response): Partial<Meeting> => {
         const facts: Partial<Meeting> = {};
@@ -337,10 +346,40 @@ export class MeetingDetailsContext {
       if (this.state() !== 'ended') return null;
       const row = this.row();
       const occurrence = this.occurrence();
-      if (!occurrence) return isPastMeetingCalendarRow(row.meeting) ? getPastMeetingResourceId(row.meeting) : `${row.meeting.id}-${Date.parse(row.startTime)}`;
+      if (!occurrence) return this.rowPastMeetingId;
       const seriesId = isPastMeetingCalendarRow(row.meeting) ? row.meeting.meeting_id : row.meeting.id;
       return `${seriesId}-${Date.parse(occurrence.start_time)}`;
     });
+  }
+
+  private initRowPastMeetingId(): string {
+    const row = this.source.row;
+    return isPastMeetingCalendarRow(row.meeting) ? getPastMeetingResourceId(row.meeting) : `${row.meeting.id}-${Date.parse(row.startTime)}`;
+  }
+
+  private initPastGuestFacts(): Signal<Pick<PastMeeting, 'roster_hosts' | 'participant_count'> | undefined> {
+    // Once Participants loads, its list supplies the hosts and count instead.
+    const id = computed(() => (this.canViewGuests() && !this.guestsRequested() ? this.pastMeetingId() : null));
+    const facts$ = toObservable(id).pipe(
+      distinctUntilChanged(),
+      switchMap((pastMeetingId) => {
+        if (!pastMeetingId) return of(undefined);
+        return this.meetingService.getPublicPastMeeting(pastMeetingId).pipe(
+          map((response): Pick<PastMeeting, 'roster_hosts' | 'participant_count'> | undefined => {
+            // Only full-access tiers return the record itself rather than its anonymous copy.
+            if (!response.full_access) return undefined;
+            const past = response.meeting as PastMeeting;
+            return { roster_hosts: past.roster_hosts, participant_count: past.participant_count };
+          }),
+          catchError((error: unknown) => {
+            console.error(`Failed to load the hosts and count of past meeting ${pastMeetingId} for its details drawer:`, error);
+            return of(undefined);
+          }),
+          startWith(undefined)
+        );
+      })
+    );
+    return toSignal(facts$, { initialValue: undefined });
   }
 
   /** The meeting was deleted or the viewer lost access: close, say so and reload the list. */

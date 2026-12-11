@@ -136,8 +136,8 @@ export class MeetingDetailsBodyComponent {
       const meeting = this.context.meeting();
       const row = this.context.shownRow();
       const pastId = this.context.pastMeetingId();
-      // Hosts come from the guest list, so their emails show only to viewers who may see it.
-      const initialHosts = this.context.state() === 'ended' ? [] : (meeting.roster_hosts ?? []);
+      // Hosts come from the guest list, so their emails show only to viewers who may see it; an ended date reads its participants' hosts.
+      const initialHosts = this.context.state() === 'ended' ? (this.context.pastGuestFacts()?.roster_hosts ?? []) : (meeting.roster_hosts ?? []);
       const hosts = this.guestsMounted() ? this.context.hosts() : initialHosts;
       return getMeetingDetailsOrganizers(meeting, this.context.canViewGuests() ? hosts : [], this.userService.viewerUsername(), {
         meetingTitle: row.title,
@@ -149,7 +149,12 @@ export class MeetingDetailsBodyComponent {
 
   private initialGuestCount(): number | null {
     const meeting = this.context.meeting();
-    return this.context.state() === 'ended' ? (meeting.participant_count ?? null) : (meeting.registrant_count ?? null);
+    if (this.context.state() !== 'ended') return meeting.registrant_count ?? null;
+    const read = this.context.pastGuestFacts()?.participant_count;
+    if (read !== undefined) return read;
+    // The row's counts describe only the date it names.
+    if (this.context.pastMeetingId() !== this.context.rowPastMeetingId) return null;
+    return meeting.participant_count ?? (isPastMeetingCalendarRow(meeting) ? meeting.attendance_summary?.invited : undefined) ?? null;
   }
 
   /** Shows the compact title once the big one has scrolled above the sticky header. */

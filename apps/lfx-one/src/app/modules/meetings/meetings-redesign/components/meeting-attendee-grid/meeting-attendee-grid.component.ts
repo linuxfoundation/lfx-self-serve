@@ -53,6 +53,8 @@ export class MeetingAttendeeGridComponent {
   protected readonly grid: Signal<MeetingAttendeeGrid> = computed(() => buildMeetingAttendeeGrid(this.people(), this.past()));
   protected readonly totalPeople: Signal<number> = computed(() => Math.max(this.total() ?? 0, this.grid().people.length));
   protected readonly overflow: Signal<MeetingAttendeeGridOverflow> = computed(() => getMeetingAttendeeGridOverflow(this.totalPeople(), this.columnCount()));
+  /** View all also shows when the page held fewer people than the total, though they fit in two rows. */
+  protected readonly hasMore: Signal<boolean> = computed(() => this.overflow().more || this.totalPeople() > this.grid().people.length);
   protected readonly visiblePeople: Signal<MeetingAttendeeGridPerson[]> = computed(() => this.grid().people.slice(0, this.overflow().visible));
   protected readonly templateColumns: Signal<string> = computed(() => `repeat(${this.columnCount()}, ${this.fluid() ? 'minmax(0, 1fr)' : '28px'})`);
 }

@@ -174,8 +174,8 @@ export class MeetingDetailsToolsComponent {
         // A reload after a change keeps the shown counts until the new ones arrive.
         return version$.pipe(
           switchMap((version) => {
-            // The feed's or the meeting's counts stand in until a change made here makes them stale.
-            const known = version === 0 ? this.knownAttendance() : undefined;
+            // The feed's or the meeting's counts stand in for the row's own date until a change made here makes them stale.
+            const known = version === 0 && pastMeetingId === this.context.rowPastMeetingId ? this.knownAttendance() : undefined;
             if (known) return of(known);
             // The server counts the participants, so the browser never loads the list for them (#6978).
             return this.meetingService.getPastMeetingById(pastMeetingId).pipe(
