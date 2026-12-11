@@ -5557,6 +5557,11 @@ describe('OptimizationTabComponent — shared Google Ads account restriction', (
     google.value = '1000000001';
     google.dispatchEvent(new Event('change'));
     expect(service['getMonitorData']).toHaveBeenLastCalledWith('tlf', 30, true, '1000000001');
+    // A pod with the cutover off refuses the pick (409 mismatch): the default account is read, the picker stays.
+    service['getMonitorData'].mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409, error: { code: 'MONITOR_CUTOVER_MISMATCH' } })));
+    google.dispatchEvent(new Event('change'));
+    expect(service['getMonitorData']).toHaveBeenLastCalledWith('tlf', 30, true, null);
+    service['getMonitorData'].mockReturnValue(of(null));
 
     fixture.detectChanges();
     const x = el('twitter-account-select-opt') as HTMLSelectElement;
