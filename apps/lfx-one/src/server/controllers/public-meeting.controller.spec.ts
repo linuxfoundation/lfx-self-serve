@@ -129,6 +129,7 @@ vi.mock('@lfx-one/shared/constants', async () => ({
   HOST_KEY_LATE_MINUTES: 40,
   MEETING_PASSWORD_HEADER: 'x-meeting-password',
   PUBLIC_MEETING_INCLUDE_JOIN_PAGE: 'join_page',
+  PUBLIC_MEETING_INCLUDE_GUEST_FACTS: 'guest_facts',
   PUBLIC_REGISTRATION_FIELD_MAX_LENGTH: 255,
   PUBLIC_REGISTRATION_FIELD_LABELS: {
     meeting_id: 'Meeting ID',
@@ -901,6 +902,33 @@ describe('PublicMeetingController.getMeetingById join-page extras (#6978)', () =
     expect(body.meeting.roster_hosts).toEqual(hosts);
     expect(body.meeting.can_view_guests).toBe(true);
     expect(body.meeting.my_rsvps).toBeUndefined();
+  });
+
+  it.each([
+    { name: 'an organizer', organizer: true, invited: false, overrides: {} },
+    { name: 'a shared-list invitee', organizer: false, invited: true, overrides: { show_meeting_attendees: true, meeting_type: 'Technical' } },
+  ])('gives $name only the count, hosts and guest-list flag with the drawer opt-in', async ({ organizer, invited, overrides }) => {
+    asInvitee(invited);
+    const { body } = await respond({ is_invite_responses_enabled: true, recurrence: { type: 2 }, ...overrides } as Partial<Meeting>, {
+      organizer,
+      include: 'guest_facts',
+    });
+    expect(body.meeting.registrant_count).toBe(3);
+    expect(body.meeting.roster_hosts).toEqual(hosts);
+    expect(body.meeting.can_view_guests).toBe(true);
+    // The drawer reads neither, so the server skips the RSVP read and the past-occurrence scan.
+    expect(meetingSvc.getMeetingRsvpsForRegistrants).not.toHaveBeenCalled();
+    expect(meetingSvc.getPastOccurrencesForMeeting).not.toHaveBeenCalled();
+    expect(body.meeting.my_rsvps).toBeUndefined();
+    expect(body.meeting.series_timeline).toBeUndefined();
+  });
+
+  it('lets join_page win when both opt-ins are sent', async () => {
+    const { body } = await respond({ is_invite_responses_enabled: true, recurrence: { type: 2 } } as Partial<Meeting>, {
+      include: 'guest_facts,join_page',
+    });
+    expect(body.meeting.my_rsvps).toEqual(ownRsvps);
+    expect(body.meeting.series_timeline.past).toEqual(past);
   });
 
   it('gives an invitee the hosts only when the meeting shares its guest list', async () => {

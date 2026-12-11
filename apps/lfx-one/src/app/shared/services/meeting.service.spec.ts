@@ -243,11 +243,11 @@ describe('MeetingService public meeting passcode transport', () => {
     expect((options.headers as HttpHeaders).get('x-meeting-password')).toBe('SUPER_SECRET');
   });
 
-  it('opts into join-page enrichment only when requested, preserving passcode header transport', () => {
-    service.getPublicMeeting(MEETING_UID, 'SUPER_SECRET', true).subscribe();
+  it.each(['join_page', 'guest_facts'] as const)('opts into %s enrichment only when requested, preserving passcode header transport', (include) => {
+    service.getPublicMeeting(MEETING_UID, 'SUPER_SECRET', include).subscribe();
     const [url, options] = get.mock.calls[0];
     expect(url).toBe(`/public/api/meetings/${MEETING_UID}`);
-    expect(options.params).toEqual({ include: 'join_page' });
+    expect(options.params).toEqual({ include });
     expect((options.headers as HttpHeaders).get('x-meeting-password')).toBe('SUPER_SECRET');
   });
 

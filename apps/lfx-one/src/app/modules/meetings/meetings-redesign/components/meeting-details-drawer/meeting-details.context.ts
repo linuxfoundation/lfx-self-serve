@@ -6,7 +6,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, inject, Injectable, linkedSignal, PLATFORM_ID, Signal, signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { MEETING_CLOCK_TICK_MS } from '@lfx-one/shared/constants';
+import { MEETING_CLOCK_TICK_MS, PUBLIC_MEETING_INCLUDE_GUEST_FACTS } from '@lfx-one/shared/constants';
 import {
   Meeting,
   MeetingDetailsState,
@@ -292,7 +292,8 @@ export class MeetingDetailsContext {
    */
   private guestFacts(meeting: Meeting): Observable<Partial<Meeting>> {
     if (meeting.can_view_guests !== undefined || (!meeting.organizer && !meeting.invited)) return EMPTY;
-    return this.meetingService.getPublicMeeting(meeting.id, null, true).pipe(
+    // The narrower opt-in skips the join page's own RSVPs and timeline, which the drawer reads elsewhere.
+    return this.meetingService.getPublicMeeting(meeting.id, null, PUBLIC_MEETING_INCLUDE_GUEST_FACTS).pipe(
       map((response): Partial<Meeting> => {
         const facts: Partial<Meeting> = {};
         // Only full-access tiers return the meeting itself rather than its anonymous copy.

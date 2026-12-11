@@ -1013,6 +1013,9 @@ export const MEETINGS_INCLUDE_VIEWER_RSVP = 'viewer_rsvp';
 /** `include` value that opts public meeting detail into the legacy join page's count, hosts, own RSVPs and timeline. */
 export const PUBLIC_MEETING_INCLUDE_JOIN_PAGE = 'join_page';
 
+/** `include` value that opts public meeting detail into only the count, hosts and guest-list eligibility, as the meetings-list drawer needs (#6978). */
+export const PUBLIC_MEETING_INCLUDE_GUEST_FACTS = 'guest_facts';
+
 /** People an ended date's avatar row reads before Participants is opened: the drawer grid's 8 columns by its 2 rows (#6978). */
 export const PAST_MEETING_PARTICIPANT_PREVIEW_SIZE = 16;
 

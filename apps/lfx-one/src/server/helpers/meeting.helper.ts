@@ -2,7 +2,15 @@
 // SPDX-License-Identifier: MIT
 
 import { MeetingVisibility } from '@lfx-one/shared/enums';
-import { Meeting, MeetingOccurrenceSummary, MeetingRegistrant, PastMeeting, PublicMeetingOccurrencesResponse } from '@lfx-one/shared/interfaces';
+import { PUBLIC_MEETING_INCLUDE_GUEST_FACTS, PUBLIC_MEETING_INCLUDE_JOIN_PAGE } from '@lfx-one/shared/constants';
+import {
+  Meeting,
+  MeetingOccurrenceSummary,
+  MeetingRegistrant,
+  PastMeeting,
+  PublicMeetingInclude,
+  PublicMeetingOccurrencesResponse,
+} from '@lfx-one/shared/interfaces';
 import {
   isMeetingAttendeeListShared,
   isMeetingInviteResponsesEnabled,
@@ -338,8 +346,19 @@ export async function checkPastMeetingAccess(req: Request, meeting: PastMeeting,
 }
 
 /**
- * Best-effort facts for full-access public meeting detail. Without join-page opt-in, preserve the
+ * The opt-in of a comma-separated public meeting `include` query; unknown values are ignored.
+ * `join_page` carries the guest facts too, so it wins when both are sent (#6978).
+ */
+export function getPublicMeetingInclude(value: string | undefined): PublicMeetingInclude | null {
+  const values = (value ?? '').split(',');
+  if (values.includes(PUBLIC_MEETING_INCLUDE_JOIN_PAGE)) return PUBLIC_MEETING_INCLUDE_JOIN_PAGE;
+  return values.includes(PUBLIC_MEETING_INCLUDE_GUEST_FACTS) ? PUBLIC_MEETING_INCLUDE_GUEST_FACTS : null;
+}
+
+/**
+ * Best-effort facts for full-access public meeting detail. Without opt-in, preserve the
  * invitee-only count. With opt-in, each failed enrichment is omitted independently for client fallback.
+ * `guest_facts` adds only the count, hosts and guest-list eligibility; `join_page` also adds own RSVPs and timeline.
  * `rosterInvited` must reflect email/username or primary-email invitation, not verified-alias-only
  * admission: only those invitees of a shared-list meeting (or organizers) pass the guest-list gate.
  * The request retains its M2M identity for timeline reads; viewer RSVP reads use only originalToken.
@@ -352,7 +371,7 @@ export async function resolveFullAccessExtras(
   m2mToken: string,
   originalToken: string | undefined,
   viewerRegistrants: MeetingRegistrant[],
-  includeJoinPage: boolean,
+  include: PublicMeetingInclude | null,
   rosterInvited: boolean
 ): Promise<Partial<Meeting>> {
   const extras: Partial<Meeting> = {};
@@ -365,13 +384,13 @@ export async function resolveFullAccessExtras(
     );
   };
 
-  if ((meeting.invited && !meeting.organizer) || (includeJoinPage && meeting.organizer)) {
+  if ((meeting.invited && !meeting.organizer) || (include !== null && meeting.organizer)) {
     attempt('Registrant count unavailable', async () => {
       extras.registrant_count = await service.getMeetingRegistrantCount(req, meetingUid, m2mToken);
     });
   }
 
-  if (includeJoinPage) {
+  if (include !== null) {
     // The same gate as /my-meeting-registrants, so the page offers the guest list only to viewers it will be shown to.
     extras.can_view_guests = !!meeting.organizer || (rosterInvited && isMeetingAttendeeListShared(meeting));
     if (extras.can_view_guests) {
@@ -379,7 +398,10 @@ export async function resolveFullAccessExtras(
         extras.roster_hosts = await service.getMeetingHostCandidates(req, meetingUid, m2mToken);
       });
     }
+  }
 
+  // The meetings-list drawer reads neither, so only the join page waits for them.
+  if (include === PUBLIC_MEETING_INCLUDE_JOIN_PAGE) {
     if (meeting.invited && originalToken !== undefined && isMeetingInviteResponsesEnabled(meeting)) {
       attempt('Viewer RSVPs unavailable', async () => {
         const registrantUids = viewerRegistrants.map((registrant) => registrant.uid);

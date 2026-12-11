@@ -3,7 +3,14 @@
 
 import type { MEETING_ALLOWED_VOTING_STATUSES } from '../constants/committees.constants';
 import type { PUBLIC_SELF_REGISTRATION_RESPONSE_KEYS } from '../constants/meeting-registrant.constants';
-import type { MEETING_COMPOSER_SECTIONS, MEETING_REMOVAL_SOURCES, PAST_MEETING_SORT, MEETING_FEATURE_BY_KEY } from '../constants/meeting.constants';
+import type {
+  MEETING_COMPOSER_SECTIONS,
+  MEETING_REMOVAL_SOURCES,
+  PAST_MEETING_SORT,
+  MEETING_FEATURE_BY_KEY,
+  PUBLIC_MEETING_INCLUDE_GUEST_FACTS,
+  PUBLIC_MEETING_INCLUDE_JOIN_PAGE,
+} from '../constants/meeting.constants';
 import type { PUBLIC_ANONYMOUS_LIVE_MEETING_KEYS } from '../constants/public-live-meeting.constants';
 import type { PUBLIC_ANONYMOUS_PAST_MEETING_KEYS } from '../constants/public-past-meeting.constants';
 import type { ArtifactVisibility, MeetingType, MeetingVisibility, RecurrenceType, CancelOnCommitteeRemoval } from '../enums';
@@ -2292,6 +2299,9 @@ export interface PublicPastMeetingResponse {
  * Fields absent upstream are omitted rather than returned as `undefined`.
  */
 export type PublicAnonymousLiveMeeting = Partial<Pick<Meeting, (typeof PUBLIC_ANONYMOUS_LIVE_MEETING_KEYS)[number]>>;
+
+/** An `include` value of public meeting detail; `join_page` carries the guest facts too (#6978). */
+export type PublicMeetingInclude = typeof PUBLIC_MEETING_INCLUDE_JOIN_PAGE | typeof PUBLIC_MEETING_INCLUDE_GUEST_FACTS;
 
 /**
  * Response from the public live/upcoming meeting endpoint.

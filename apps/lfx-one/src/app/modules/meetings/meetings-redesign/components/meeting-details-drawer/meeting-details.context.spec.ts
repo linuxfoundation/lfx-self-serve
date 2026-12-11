@@ -109,7 +109,7 @@ describe('MeetingDetailsContext', () => {
       publicMeeting$ = respondWith({ ...SHARED, title: 'Public copy', registrant_count: 6, roster_hosts: [HOST], can_view_guests: true });
       const context = create(buildRow(SHARED));
 
-      expect(publicMeeting).toHaveBeenCalledWith('mtg-1', null, true);
+      expect(publicMeeting).toHaveBeenCalledWith('mtg-1', null, 'guest_facts');
       expect(context.meeting().registrant_count).toBe(6);
       expect(context.meeting().roster_hosts).toEqual([HOST]);
       // Only the guest facts come from it; the signed-in detail keeps the rest.
@@ -140,7 +140,7 @@ describe('MeetingDetailsContext', () => {
       publicMeeting$ = respondWith({ ...SHARED, registrant_count: 3, roster_hosts: [HOST], can_view_guests: true });
       const context = create(buildRow({ ...SHARED, registrant_count: 2 }));
 
-      expect(publicMeeting).toHaveBeenCalledWith('mtg-1', null, true);
+      expect(publicMeeting).toHaveBeenCalledWith('mtg-1', null, 'guest_facts');
       expect(context.meeting().roster_hosts).toEqual([HOST]);
       expect(context.meeting().can_view_guests).toBe(true);
     });

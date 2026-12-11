@@ -32,7 +32,7 @@ import { UiNoteComponent } from '@shared/uikit/note/note.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { UiSplitButtonComponent } from '@shared/uikit/split-button/split-button.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
-import { catchError, distinctUntilChanged, map, of, startWith, switchMap, take } from 'rxjs';
+import { catchError, combineLatest, distinctUntilChanged, map, of, startWith, switchMap, take } from 'rxjs';
 
 import { MeetingArtifactDeleteService } from '../../../services/meeting-artifact-delete.service';
 import { MeetingsHomeDialogsService } from '../../../services/meetings-home-dialogs.service';
@@ -177,10 +177,13 @@ export class MeetingDetailsToolsComponent {
         if (!pastMeetingId) return of(null);
         if (shared) {
           // The same permission-gated detail supplies the hosts, tab total and attendance.
-          return facts$.pipe(
-            map((past) => {
-              if (past === undefined) return undefined;
-              return past && hasPastMeetingCounts(past) ? { invited: past.participant_count, attended: past.attended_count } : null;
+          return combineLatest([facts$, version$]).pipe(
+            map(([past, version]) => {
+              if (past && hasPastMeetingCounts(past)) return { invited: past.participant_count, attended: past.attended_count };
+              // The row's own counts stand in while that detail loads, or when it fails or omits them, until a change made here makes them stale.
+              const known = version === 0 && pastMeetingId === this.context.rowPastMeetingId ? this.knownAttendance() : undefined;
+              if (known) return known;
+              return past === undefined ? undefined : null;
             })
           );
         }

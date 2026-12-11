@@ -77,7 +77,7 @@ describe('MeetingDetailsToolsComponent', () => {
   let refreshParticipants: ReturnType<typeof vi.fn>;
   let startTime: WritableSignal<string>;
   let now: WritableSignal<Date>;
-  const pastGuestFacts = signal<Partial<Meeting> | undefined>({ participant_count: 0, attended_count: 0 });
+  const pastGuestFacts = signal<Partial<Meeting> | null | undefined>({ participant_count: 0, attended_count: 0 });
 
   const settle = async (): Promise<void> => {
     await fixture.whenStable();
@@ -555,6 +555,21 @@ describe('MeetingDetailsToolsComponent', () => {
       await render({ scheduled_start_time: '2026-11-01T18:00:00Z', attendance_summary: { invited: 5, attended: 4 } } as Partial<Meeting>, 'ended');
       expect(text('meetings-home-attendance-label')).toBe('4 of 5 attended · 80%');
       expect(meetingService['getPastMeetingById']).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { name: 'while the shared detail loads', facts: undefined },
+      { name: 'after the shared detail fails or is withheld', facts: null },
+      { name: 'when the shared detail omits the counts', facts: { roster_hosts: [] } },
+    ])('keeps the row’s own counts for a guest viewer $name, until a change makes them stale', async ({ facts }) => {
+      pastGuestFacts.set(facts);
+      await render({ scheduled_start_time: '2026-11-01T18:00:00Z', attendance_summary: { invited: 5, attended: 4 } } as Partial<Meeting>, 'ended');
+      expect(text('meetings-home-attendance-label')).toBe('4 of 5 attended · 80%');
+      expect(meetingService['getPastMeetingById']).not.toHaveBeenCalled();
+
+      participantsVersion.update((version) => version + 1);
+      await settle();
+      expect(find('meeting-details-attendance')).toBeNull();
     });
 
     it('reads the counts of another date picked after opening, not the row’s', async () => {

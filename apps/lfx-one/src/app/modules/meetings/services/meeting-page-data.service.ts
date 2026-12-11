@@ -13,6 +13,7 @@ import {
   MEETING_CLOCK_TICK_MS,
   MeetingJoinPageState,
   MeetingOccurrence,
+  PUBLIC_MEETING_INCLUDE_JOIN_PAGE,
   PublicMeetingProject,
   PublicMeetingResponse,
   PublicPastMeetingResponse,
@@ -324,7 +325,7 @@ export class MeetingPageDataService {
 
   private loadUpcomingOrPast(meetingId: string): Observable<{ meeting: Meeting; project: PublicMeetingProject }> {
     // Flags reset to "upcoming" only once that lookup succeeds, so a seeded past id re-entering here on hydration keeps its past streams.
-    return this.meetingService.getPublicMeeting(meetingId, this.password(), true).pipe(
+    return this.meetingService.getPublicMeeting(meetingId, this.password(), PUBLIC_MEETING_INCLUDE_JOIN_PAGE).pipe(
       this.retryTransientInBrowser(),
       tap((res: PublicMeetingResponse) => {
         this.loadedViaPastMeetingIdState.set(false);

@@ -6,7 +6,6 @@ import {
   ERROR_CODES,
   MEETING_PASSWORD_HEADER,
   PUBLIC_ANONYMOUS_LIVE_MEETING_KEYS,
-  PUBLIC_MEETING_INCLUDE_JOIN_PAGE,
   PUBLIC_ANONYMOUS_PAST_MEETING_KEYS,
   PUBLIC_REGISTRATION_FIELD_LABELS,
   PUBLIC_REGISTRATION_FIELD_MAX_LENGTH,
@@ -34,6 +33,7 @@ import {
   buildSeriesTimeline,
   checkPastMeetingAccess,
   enrichMeetingsWithCreatedBy,
+  getPublicMeetingInclude,
   resolveInvitedStatusForMeeting,
   resolveFullAccessExtras,
   resolveOrganizerAndHostKey,
@@ -135,22 +135,12 @@ export class PublicMeetingController {
       // no organizer, no host key.
       applyOrganizerAndHostKeyResult(meeting, organizerAndHostKey);
 
-      // Only the legacy join page opts into hosts, own RSVPs and timeline. Other callers retain
-      // the pre-existing non-organizer invitee count without waiting for join-page-only reads.
-      const includeJoinPage = (getStringQueryParam(req, 'include') ?? '').split(',').includes(PUBLIC_MEETING_INCLUDE_JOIN_PAGE);
+      // Only the join page opts into hosts, own RSVPs and timeline, and the meetings-list drawer into the hosts alone.
+      // Other callers retain the pre-existing non-organizer invitee count without waiting for opt-in reads.
+      const include = getPublicMeetingInclude(getStringQueryParam(req, 'include'));
       const fullAccess = (meeting.visibility === MeetingVisibility.PUBLIC && !meeting.restricted) || meeting.invited || !!meeting.organizer;
       const enrichment = fullAccess
-        ? resolveFullAccessExtras(
-            req,
-            this.meetingService,
-            meeting,
-            id,
-            m2mToken,
-            originalToken,
-            invitedResolution.registrants,
-            includeJoinPage,
-            !!meeting.invited
-          )
+        ? resolveFullAccessExtras(req, this.meetingService, meeting, id, m2mToken, originalToken, invitedResolution.registrants, include, !!meeting.invited)
         : Promise.resolve({} as Partial<Meeting>);
 
       // Resolves the foundation project server-side (LFXV2-3266) so anonymous visitors get
@@ -251,7 +241,7 @@ export class PublicMeetingController {
           meeting.invited = true;
           Object.assign(
             meeting,
-            await resolveFullAccessExtras(req, this.meetingService, meeting, id, m2mToken, originalToken, fallbackRegistrants, includeJoinPage, rosterInvited)
+            await resolveFullAccessExtras(req, this.meetingService, meeting, id, m2mToken, originalToken, fallbackRegistrants, include, rosterInvited)
           );
           res.json({
             meeting,
