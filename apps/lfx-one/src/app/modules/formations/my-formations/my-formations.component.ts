@@ -13,22 +13,22 @@ import { InputTextComponent } from '@components/input-text/input-text.component'
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import {
-  FORMATION_CHECKLIST_PATH,
   FORMATION_PIPELINE_PATH,
-  MY_FORMATIONS_PIPELINE_LINK_QUERY_PARAMS,
-  FORMATION_STAGE_TAB_OPTIONS,
+  LENS_DEFAULT_ROUTES,
   MY_FORMATIONS_COPY,
   MY_FORMATIONS_PAGE_TAB_OPTIONS,
+  MY_FORMATIONS_PIPELINE_LINK_QUERY_PARAMS,
+  MY_FORMATIONS_STAGE_TAB_OPTIONS,
   PROJECT_APPLICATION_TABS,
 } from '@lfx-one/shared/constants';
 import type {
-  DecoratedMyFormation,
+  DecoratedMyFormationRow,
   FilterPillOption,
-  MyFormationWorkResponse,
+  MyFormationsResponse,
   ProjectApplicationAccessState,
   ProjectApplicationTab,
 } from '@lfx-one/shared/interfaces';
-import { compareMyFormationsByNeed, decorateMyFormation } from '@lfx-one/shared/utils';
+import { compareMyFormationRows, decorateMyFormationRow } from '@lfx-one/shared/utils';
 import { FormationService } from '@services/formation.service';
 import { ProjectApplicationService } from '@services/project-application.service';
 import type { TablePageEvent } from 'primeng/table';
@@ -39,24 +39,18 @@ import { ProjectApplicationsPanelComponent } from '../components/project-applica
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
 
 /**
- * Me-lens "My Formations" page (#2753) — one row per live formation the caller is invited to (a
- * direct project grant, #2795) or has at least one formation item assigned on (see
- * `MyFormationSummary`'s doc comment). An invited-only row shows "—" under "Your items" until
- * something is assigned. Replaces the capped "My formations" dashboard card (GH-1956, GH-2331)
- * with the layout every other "My …" page in the My Engagement group uses: header, an `lfx-card`
- * with stage tabs and a search box, and an `lfx-table`. Reachable from the sidebar while
- * `formation-enabled` is on; the route's `formationMeEnabledGuard` owns the flag gate, so nothing
- * here re-checks it.
+ * Me-lens "My Formations" page (#2753, rebuilt in #7028) — one row per project in formation (Draft, Exploratory, Engaged, On hold) the
+ * caller belongs to, with its Stage, Expected launch and Next meeting. Nothing here reads a formation checklist. Membership is the
+ * caller's direct project grants and group seats (see `MyFormationsService`); a Formation Lead who holds neither is not listed.
  *
- * Rows keep the card's need-based order (`compareMyFormationsByNeed`) with no column sorting,
- * unlike the foundation queue: this is a short, self-scoped list, and "what needs me most" is the
- * one ordering a caller wants from it. A row's name lands on the project's formation checklist —
- * the same destination the Pending Actions "View item" control uses (#2732).
+ * Layout matches every other "My …" page in the My Engagement group: header, an `lfx-card` with stage tabs and a search box, and an
+ * `lfx-table`. Rows are ordered soonest launch first (`compareMyFormationRows`) with no column sorting — a short, self-scoped list.
+ * A row's name opens the project's overview in its own project context. Reachable from the sidebar while `formation-enabled` is on; the
+ * route's `formationMeEnabledGuard` owns the flag gate, so nothing here re-checks it.
  *
- * #5922 adds a callout above the page tabs that sends the formation team and LF staff to the Pipeline (`/foundation/formations?project=tlf`).
- *
- * #3037 adds a "Propose a project" header CTA and a second page tab, "Submitted proposals" (`?tab=proposals`),
- * listing the caller's own project applications.
+ * The formation team and LF staff see the Pipeline callout (#5922) and, when they have no formations of their own, only that note
+ * rather than the empty state: the Pipeline is where they work. The "Propose a project" header CTA and the "Submitted proposals" page
+ * tab (#3037, `?tab=proposals`) are unchanged.
  */
 @Component({
   selector: 'lfx-my-formations',
@@ -86,11 +80,11 @@ export class MyFormationsComponent {
   private readonly router = inject(Router);
 
   // === Template constants ===
-  protected readonly checklistPath = FORMATION_CHECKLIST_PATH;
+  protected readonly projectOverviewPath = LENS_DEFAULT_ROUTES.project;
   protected readonly pipelinePath = FORMATION_PIPELINE_PATH;
   protected readonly pipelineQueryParams = MY_FORMATIONS_PIPELINE_LINK_QUERY_PARAMS;
   protected readonly copy = MY_FORMATIONS_COPY;
-  private readonly baseStageTabOptions: FilterPillOption[] = FORMATION_STAGE_TAB_OPTIONS;
+  private readonly baseStageTabOptions: FilterPillOption[] = MY_FORMATIONS_STAGE_TAB_OPTIONS;
   protected readonly pageTabOptions: FilterPillOption[] = MY_FORMATIONS_PAGE_TAB_OPTIONS;
   protected readonly tabs = PROJECT_APPLICATION_TABS;
 
@@ -123,27 +117,24 @@ export class MyFormationsComponent {
     return access !== null && (access.isFormationTeam || access.isLfStaff);
   });
   protected readonly pageTab: Signal<ProjectApplicationTab> = this.initPageTab();
-  private readonly formationWork: Signal<MyFormationWorkResponse | null> = this.initFormationWork();
+  private readonly formationWork: Signal<MyFormationsResponse | null> = this.initFormationWork();
   /**
-   * `'unavailable'` always; `'partial'` only when it left nothing to show. A partial read that still
-   * carries rows renders them (the better failure mode than hiding all of them), but a partial read
-   * with none must not be mistaken for the genuine "No formations yet" — either the caller has
-   * assigned items and the aggregate query failed to describe their formations, or the direct-grant
-   * read failed and the caller may be invited somewhere the BFF could not see (#2795). Either way
-   * Retry is the honest offer.
+   * `'unavailable'` always; `'partial'` only when it left nothing to show. A partial read that still carries rows renders them (the
+   * better failure mode than hiding all of them), but a partial read with none must not be mistaken for the genuine "No formations
+   * yet": a membership source failed, so the caller may belong somewhere the BFF could not see. Retry is the honest offer.
    */
   protected readonly hasError: Signal<boolean> = computed(() => {
     if (this.loading()) return false;
     const work = this.formationWork();
     return work?.state === 'unavailable' || (work?.state === 'partial' && work.formations.length === 0);
   });
-  private readonly rows: Signal<DecoratedMyFormation[]> = this.initRows();
-  protected readonly filteredRows: Signal<DecoratedMyFormation[]> = this.initFilteredRows();
+  private readonly rows: Signal<DecoratedMyFormationRow[]> = this.initRows();
+  protected readonly filteredRows: Signal<DecoratedMyFormationRow[]> = this.initFilteredRows();
   protected readonly stageTabOptions: Signal<FilterPillOption[]> = this.initStageTabOptions();
   protected readonly hasActiveFilters: Signal<boolean> = computed(() => this.stageTab() !== 'all' || !!this.searchTerm().trim());
-  protected readonly showEmptyState: Signal<boolean> = computed(
-    () => !this.loading() && !this.hasError() && this.rows().length === 0 && !this.hasActiveFilters()
-  );
+  protected readonly isEmpty: Signal<boolean> = computed(() => !this.loading() && !this.hasError() && this.rows().length === 0 && !this.hasActiveFilters());
+  // Team and staff with nothing of their own get the Pipeline note alone: "No formations yet" would read as "there are none".
+  protected readonly showEmptyState: Signal<boolean> = computed(() => this.isEmpty() && !this.showPipelineCallout());
   protected readonly showNoResults: Signal<boolean> = computed(() => !this.loading() && this.filteredRows().length === 0);
 
   // === Constructor ===
@@ -186,10 +177,10 @@ export class MyFormationsComponent {
     this.stageTab.set('all');
   }
 
-  /** Re-runs the shared `getMyFormationWork()` fetch; the new response lands through the same signal. */
+  /** Re-runs the shared `getMyFormations()` fetch; the new response lands through the same signal. */
   protected onRetry(): void {
     this.loading.set(true);
-    this.formationService.invalidateMyFormationWork();
+    this.formationService.invalidateMyFormations();
   }
 
   // === Private Initializers ===
@@ -202,50 +193,49 @@ export class MyFormationsComponent {
     );
   }
 
-  // `getMyFormationWork()` re-emits on every `invalidateMyFormationWork()` rather than completing,
+  // `getMyFormations()` re-emits on every `invalidateMyFormations()` rather than completing,
   // so `finalize` would never fire — `tap` clears `loading` on each emission instead. No
   // component-level `catchError`: the service's own `catchError` already absorbs every HTTP/network
   // failure inside its shared stream and re-emits `state: 'unavailable'` rather than erroring the
-  // observable (`formation.service.ts`'s `myFormationWork$`), so a second one here would be
+  // observable (`formation.service.ts`'s `myFormations$`), so a second one here would be
   // unreachable dead code layered on top of it.
-  private initFormationWork(): Signal<MyFormationWorkResponse | null> {
-    return toSignal(this.formationService.getMyFormationWork().pipe(tap(() => this.loading.set(false))), { initialValue: null });
+  private initFormationWork(): Signal<MyFormationsResponse | null> {
+    return toSignal(this.formationService.getMyFormations().pipe(tap(() => this.loading.set(false))), { initialValue: null });
   }
 
-  private initRows(): Signal<DecoratedMyFormation[]> {
-    return computed(() => [...(this.formationWork()?.formations ?? [])].sort(compareMyFormationsByNeed).map(decorateMyFormation));
+  private initRows(): Signal<DecoratedMyFormationRow[]> {
+    return computed(() => {
+      const now = new Date();
+      return [...(this.formationWork()?.formations ?? [])].sort(compareMyFormationRows).map((row) => decorateMyFormationRow(row, now));
+    });
   }
 
-  // Counts follow the search but not the selected stage pill, so each pill shows what it would list. The
-  // pill ids are the sub-stage keys, so a new queue sub-stage picks up its count with no change here.
-  // A row with a `null` sub_stage is counted only under "All", matching the filter below.
-  // A 'partial' response can be missing whole formations (see MyFormationWorkResponse), so its rows still
-  // render but their totals would read as exact, including a false "(0)". Counts wait for 'complete'.
+  // Counts follow the search but not the selected stage pill, so each pill shows what it would list. The pill ids are the pipeline
+  // stage keys. A 'partial' response can be missing whole formations, so its rows still render but their totals would read as exact,
+  // including a false "(0)". Counts wait for 'complete'.
   private initStageTabOptions(): Signal<FilterPillOption[]> {
     return computed(() => {
       if (this.loading() || this.formationWork()?.state !== 'complete') return this.baseStageTabOptions;
       const term = this.searchTerm().trim().toLowerCase();
-      const rows = term ? this.rows().filter((row) => row.project_name.toLowerCase().includes(term)) : this.rows();
+      const rows = term ? this.rows().filter((row) => row.name.toLowerCase().includes(term)) : this.rows();
       return this.baseStageTabOptions.map((option) => {
-        const count = option.id === 'all' ? rows.length : rows.filter((row) => row.sub_stage === option.id).length;
+        const count = option.id === 'all' ? rows.length : rows.filter((row) => row.stage === option.id).length;
         return { ...option, label: `${option.label} (${count})`, fullLabel: `${option.label} — ${count} ${count === 1 ? 'formation' : 'formations'}` };
       });
     });
   }
 
-  // Both filters are client-side — the response is the caller's whole list, so there is nothing to
-  // re-fetch. A row whose `sub_stage` is `null` (an upstream stage outside the queue taxonomy, shown
-  // verbatim on its chip) matches no stage tab and only appears under "All".
-  private initFilteredRows(): Signal<DecoratedMyFormation[]> {
+  // Both filters are client-side — the response is the caller's whole list, so there is nothing to re-fetch.
+  private initFilteredRows(): Signal<DecoratedMyFormationRow[]> {
     return computed(() => {
       const term = this.searchTerm().trim().toLowerCase();
       const tab = this.stageTab();
       let rows = this.rows();
       if (tab !== 'all') {
-        rows = rows.filter((row) => row.sub_stage === tab);
+        rows = rows.filter((row) => row.stage === tab);
       }
       if (term) {
-        rows = rows.filter((row) => row.project_name.toLowerCase().includes(term));
+        rows = rows.filter((row) => row.name.toLowerCase().includes(term));
       }
       return rows;
     });

@@ -257,25 +257,24 @@ export class FormationService {
   }
 
   /**
-   * `GET /api/projects/:slug/formation/people` — the checklist sidebar's people card (#2724). A
+   * `GET /api/projects/:slug/formation/people` — the formation page's people card (#2724). A
    * formation invite is a project invite (#2147), so the list IS the project's settings roles:
    * `writers` (Manage) and `auditors` (View), each entry deduped, grouped by email domain, and
    * flagged pending while it has no username (upstream `lfx-v2-project-service` emails every
    * email-only entry and promotes it in place on acceptance — `docs/lfid-invite-flow.md`).
    *
-   * The checklist read stays first and is the masking gate (403/404 → the same not-found), exactly
-   * like {@link getProjectFormation}. The settings read is the data source and can legitimately be
-   * refused for a caller the checklist admitted: upstream gates `GET /projects/{uid}/settings` on
-   * the bare project `auditor` relation, while the checklist accepts `auditor_guard`, so LF staff
-   * whose access is a global team grant clear the first and 403 on the second. That degrades to
+   * An explicit `auditor_guard` check on the project is the masking gate (no access → the same
+   * not-found) — the relation the formation read this route used to piggyback on is gated by, so
+   * the caller set is unchanged and nothing here reads a formation record. The settings read is the
+   * data source and can legitimately be refused for a caller the gate admitted: upstream gates
+   * `GET /projects/{uid}/settings` on the bare project `auditor` relation, while the gate accepts
+   * `auditor_guard`, so LF staff whose access is a global team grant clear the first and 403 on the second. That degrades to
    * `state: 'unavailable'` rather than failing the card (the same degrade the announcement date
    * takes above) — deliberately no M2M read here; the user's own token decides what they see.
    *
    * Enrichment (title / organization / avatar fallback from the auth-service user-metadata read)
    * is best-effort, bounded, and memoised across requests: a failed lookup leaves that person's
-   * fields `null` and never fails the response. Assigned-item counts are NOT on this response —
-   * the card derives them from the checklist items its host already holds, so this read never
-   * fetches a second checklist payload for a number the client can compute.
+   * fields `null` and never fails the response.
    */
   public async getFormationPeople(req: Request, projectSlug: string): Promise<FormationPeopleResponse> {
     logger.debug(req, 'get_formation_people', 'Resolving project for the formation people list', { projectSlug });
@@ -285,11 +284,12 @@ export class FormationService {
       throw new ResourceNotFoundError('Project', projectSlug, { operation: 'get_formation_people', service: 'formation_service', path: req.path });
     }
 
-    // The masking gate only — its payload is deliberately unused here (see the class doc above).
-    await this.fetchLiveChecklistOrDenyNotFound(req, uid, projectSlug, {
-      resource: 'Formation',
-      operation: 'get_formation_people',
-    });
+    // Strict: an access-check outage fails the request rather than masquerading as "no such project".
+    const canRead = await this.accessCheckService.checkSingleAccessStrict(req, { resource: 'project', id: uid, access: 'auditor_guard' });
+    if (!canRead) {
+      logger.debug(req, 'get_formation_people', 'Denying formation people access', { projectSlug });
+      throw new ResourceNotFoundError('Formation', projectSlug, { operation: 'get_formation_people', service: 'formation_service', path: req.path });
+    }
 
     let settings: ProjectSettings;
     try {

@@ -469,6 +469,8 @@ export interface MeetingOccurrence {
   duration: number;
   /** Occurrence status ("available" or "cancel") */
   status?: string;
+  /** Cancellation flag on the query-service `v1_meeting` index, where `status` is unset */
+  is_cancelled?: boolean;
   /** Total registrant count for this occurrence */
   registrant_count?: number;
   /** "Yes" responses for this occurrence; set by the v1_meeting index only */

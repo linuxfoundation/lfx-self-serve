@@ -61,44 +61,11 @@ describe('FormationsTableComponent', () => {
     expect(fixture.nativeElement.textContent).not.toMatch(/prospect/i);
   });
 
-  const readinessHeaderButton = (): HTMLButtonElement | null => fixture.nativeElement.querySelector('[data-testid="formations-sort-readiness"] button');
   const announcementHeaderButton = (): HTMLButtonElement | null => fixture.nativeElement.querySelector('[data-testid="formations-sort-announcement"] button');
   const rowUidsInOrder = (): (string | null)[] =>
     Array.from(fixture.nativeElement.querySelectorAll('[data-row-index]')).map((el) => (el as HTMLElement).getAttribute('data-testid'));
   const cell = (testId: string): HTMLElement => fixture.nativeElement.querySelector(`[data-testid="${testId}"]`);
   const text = (testId: string): string | undefined => cell(testId)?.textContent?.trim();
-
-  it('sorts by readiness (fewest open items first) ascending, then toggles to descending on repeat click', async () => {
-    await render([
-      buildRow({ formation_uid: 'formation:more-open', progress: { not_started: 3, in_progress: 0, blocked: 0, done: 0, skipped: 0 } }),
-      buildRow({
-        formation_uid: 'formation:fewer-open',
-        progress: { not_started: 0, in_progress: 0, blocked: 0, done: 3, skipped: 0 },
-      }),
-    ]);
-
-    readinessHeaderButton()?.click();
-    fixture.detectChanges();
-    expect(rowUidsInOrder()).toEqual(['formations-table-row-formation:fewer-open', 'formations-table-row-formation:more-open']);
-    expect(fixture.nativeElement.querySelector('[data-testid="formations-sort-readiness"]').getAttribute('aria-sort')).toBe('ascending');
-
-    readinessHeaderButton()?.click();
-    fixture.detectChanges();
-    expect(rowUidsInOrder()).toEqual(['formations-table-row-formation:more-open', 'formations-table-row-formation:fewer-open']);
-    expect(fixture.nativeElement.querySelector('[data-testid="formations-sort-readiness"]').getAttribute('aria-sort')).toBe('descending');
-  });
-
-  it('counts a skipped item as resolved in the progress column and readiness sort', async () => {
-    await render([
-      buildRow({
-        formation_uid: 'formation:all-skipped',
-        progress: { not_started: 0, in_progress: 0, blocked: 0, done: 0, skipped: 3 },
-      }),
-    ]);
-
-    const progressText = fixture.nativeElement.querySelector('[data-testid="formations-table-row-formation:all-skipped"] td:nth-child(3) span').textContent;
-    expect(progressText.trim()).toBe('3 of 3');
-  });
 
   // LFXV2-3386: the row link opens the checklist drill-down in the foundation context — never
   // `/project/overview?project=<child>`, which handed the whole project context to the child.
@@ -193,27 +160,6 @@ describe('FormationsTableComponent', () => {
       expect(text('formations-table-type-formation:top')).toBe('Project');
     });
 
-    it('renders one progress segment per non-zero status bucket, resolved work first, with the breakdown as the accessible name', async () => {
-      await render([buildRow({ formation_uid: 'formation:bar', progress: { not_started: 10, in_progress: 1, blocked: 2, done: 3, skipped: 1 } })]);
-
-      const bar = cell('formations-table-progress-formation:bar').querySelector('[role="img"]') as HTMLElement;
-      expect(bar.getAttribute('aria-label')).toBe('17 items · 3 done · 1 in progress · 2 blocked · 1 skipped · 10 not started');
-      expect(bar.getAttribute('tabindex')).toBe('0');
-      const fills = Array.from(bar.children).map((segment) => Array.from(segment.classList).find((c) => c.startsWith('bg-')));
-      expect(fills).toEqual(['bg-emerald-600', 'bg-amber-500', 'bg-red-500', 'bg-gray-400', 'bg-gray-200']);
-      // Visible count still folds skipped into done (see the readiness sort test above).
-      expect(text('formations-table-progress-formation:bar')).toContain('4 of 17');
-    });
-
-    it('renders an empty track and names the empty checklist for a 0 of 0 row', async () => {
-      await render([buildRow({ formation_uid: 'formation:empty', progress: {} })]);
-
-      const bar = cell('formations-table-progress-formation:empty').querySelector('[role="img"]') as HTMLElement;
-      expect(bar.getAttribute('aria-label')).toBe('No checklist items');
-      expect(bar.children).toHaveLength(1);
-      expect(text('formations-table-progress-formation:empty')).toContain('0 of 0');
-    });
-
     it('adds an amber countdown under a passed announcement date and a plain one under an upcoming date', async () => {
       await render([
         buildRow({ formation_uid: 'formation:past', announcement_date: isoDaysFromToday(-10) }),
@@ -231,68 +177,14 @@ describe('FormationsTableComponent', () => {
       expect(soon.querySelectorAll('span')[1].classList.contains('text-gray-500')).toBe(true);
     });
 
-    // Upstream's is_activating needs a date once every gating item is done, so that one "Not set"
-    // gets a prompt; a plain "Not set" stays a single muted line.
-    it('prompts for a date once the gates are cleared, and leaves a plain "Not set" alone', async () => {
-      await render([
-        buildRow({ formation_uid: 'formation:needed', announcement_date: null, gates_cleared: true }),
-        buildRow({ formation_uid: 'formation:unset', announcement_date: null }),
-      ]);
+    it('renders only Formation, Stage and Announcement columns, with nothing from the retired checklist', async () => {
+      await render([buildRow({ formation_uid: 'formation:cols', gates_cleared: true, blocked_item_titles: ['Comms'], progress: { done: 2, blocked: 1 } })]);
 
-      const needed = cell('formations-table-announcement-formation:needed');
-      expect(needed.getAttribute('data-timing')).toBe('needed');
-      expect(needed.textContent).toContain('Not set');
-      expect(needed.textContent).toContain('Needed to activate');
-
-      const unset = cell('formations-table-announcement-formation:unset');
-      expect(unset.getAttribute('data-timing')).toBe('unset');
-      expect(unset.querySelectorAll('span')).toHaveLength(1);
-    });
-
-    it('names only the next open gate, in amber, even when other items are blocked (#3066)', async () => {
-      await render([
-        buildRow({
-          formation_uid: 'formation:gate',
-          blocked_item_titles: ['Membership tiers'],
-          next_gate_item: { item_key: 'charter_agreed', title: 'Charter agreed', status: 'in_progress' },
-        }),
-      ]);
-
-      const blocking = cell('formations-table-blocking-formation:gate');
-      expect(blocking.textContent?.trim()).toBe('Charter agreed');
-      expect(blocking.querySelector('[data-blocked="false"]')?.classList).toContain('text-amber-600');
-    });
-
-    it('styles the next gate as danger when that item is itself blocked', async () => {
-      await render([
-        buildRow({ formation_uid: 'formation:blocked-gate', next_gate_item: { item_key: 'charter_agreed', title: 'Charter agreed', status: 'blocked' } }),
-      ]);
-
-      const marker = cell('formations-table-blocking-formation:blocked-gate').querySelector('[data-blocked="true"]');
-      expect(marker?.classList).toContain('text-red-600');
-      expect(marker?.textContent).toContain('Blocked:');
-      expect(marker?.textContent).toContain('Charter agreed');
-    });
-
-    it('falls back to the first blocked title when no gate is outstanding and gates are not cleared', async () => {
-      await render([buildRow({ formation_uid: 'formation:fallback', blocked_item_titles: ['Membership tiers', 'Comms'] })]);
-
-      const blocking = cell('formations-table-blocking-formation:fallback');
-      expect(blocking.textContent).toContain('Membership tiers');
-      expect(blocking.textContent).not.toContain('Comms');
-      expect(blocking.querySelector('[data-blocked="true"]')?.classList).toContain('text-red-600');
-    });
-
-    it('reads "Formation to set Active" once gates are cleared, with the badge beside the progress count, and a dash otherwise', async () => {
-      await render([
-        buildRow({ formation_uid: 'formation:cleared', gates_cleared: true, blocked_item_titles: ['Comms'] }),
-        buildRow({ formation_uid: 'formation:plain' }),
-      ]);
-
-      expect(text('formations-table-blocking-formation:cleared')).toBe('Formation to set Active');
-      expect(text('formations-table-progress-formation:cleared')).toContain('Gates cleared');
-      expect(text('formations-table-progress-formation:plain')).not.toContain('Gates cleared');
-      expect(text('formations-table-blocking-formation:plain')).toBe('—');
+      const headers = Array.from(fixture.nativeElement.querySelectorAll('table thead th')).map((th) => (th as HTMLElement).textContent?.trim());
+      expect(headers).toEqual(['Formation', 'Stage', 'Announcement']);
+      expect(fixture.nativeElement.textContent).not.toMatch(/checklist|\d+ of \d+|blocking|gates cleared|needed to activate/i);
+      expect(fixture.nativeElement.querySelector('[role="img"]')).toBeNull();
+      expect(cell('formations-table-announcement-formation:cols').getAttribute('data-timing')).toBe('unset');
     });
 
     // LFXV2-3386 again: the row click must preserve `?project=` exactly like the name link does.
@@ -300,7 +192,7 @@ describe('FormationsTableComponent', () => {
       await render([buildRow({ formation_uid: 'formation:click', project_slug: 'click-me' })]);
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
 
-      cell('formations-table-blocking-formation:click').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      cell('formations-table-stage-formation:click').dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
       expect(navigate).toHaveBeenCalledWith(['/foundation/formations', 'click-me'], { queryParamsHandling: 'preserve' });
     });
@@ -378,7 +270,7 @@ describe('FormationsTableComponent', () => {
       fixture.detectChanges();
       expect(fixture.nativeElement.querySelectorAll('[data-row-index]')).toHaveLength(1);
 
-      readinessHeaderButton()?.click();
+      announcementHeaderButton()?.click();
       fixture.detectChanges();
       await fixture.whenStable();
       fixture.detectChanges();
@@ -417,7 +309,7 @@ describe('FormationsTableComponent', () => {
       await render([buildRow({ formation_uid: 'formation:scope' })]);
 
       const headers = Array.from(fixture.nativeElement.querySelectorAll('table thead th')) as HTMLTableCellElement[];
-      expect(headers).toHaveLength(5);
+      expect(headers).toHaveLength(3);
       expect(headers.every((th) => th.getAttribute('scope') === 'col')).toBe(true);
     });
 
