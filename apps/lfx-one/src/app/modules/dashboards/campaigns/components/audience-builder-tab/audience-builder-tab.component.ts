@@ -7,7 +7,13 @@ import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, I
 import { outputFromObservable, takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { CampaignService } from '@services/campaign.service';
-import { campaignEventPageKey, campaignUpcomingEventDates, campaignUpcomingEventLabel, findCampaignUpcomingEvent } from '@lfx-one/shared/utils';
+import {
+  buildCampaignSurveyAudiencePlan,
+  campaignEventPageKey,
+  campaignUpcomingEventDates,
+  campaignUpcomingEventLabel,
+  findCampaignUpcomingEvent,
+} from '@lfx-one/shared/utils';
 import { serverAuthoredMessage } from '@shared/utils/http-error.utils';
 import {
   catchError,
@@ -85,6 +91,7 @@ import type {
   AudienceWriteDispatchContext,
   CampaignAudience,
   CampaignEmailStage,
+  CampaignSurveyStage,
   SSEEvent,
 } from '@lfx-one/shared/interfaces';
 
@@ -160,6 +167,18 @@ export class AudienceBuilderTabComponent {
    * the current-registrants check aside (lfx-v2-campaign-service#244). Blank when none is known.
    */
   public readonly emailStage = input<CampaignEmailStage | ''>('');
+  /**
+   * SURVEY surface only: which asset the send promotes, and the text it is written from.
+   *
+   * Separate from `emailStage` rather than folded into it because the two are separate
+   * vocabularies upstream -- `audienceQaStage` deliberately passes a survey stage as no stage at
+   * all, since QA takes only the event stages -- so a survey send reaches this tab today with no
+   * stage at all. These two carry what the audience is drafted from; both empty on every event
+   * brief, which is what leaves the draft off.
+   */
+  public readonly surveyStage = input<CampaignSurveyStage | ''>('');
+  /** The survey or report text pasted on Planning. Its first line names the campaign. */
+  public readonly surveySourceText = input('');
   /**
    * The identity of the event the parent's brief is for (slug, then name, then URL), normalized.
    *
@@ -636,6 +655,14 @@ export class AudienceBuilderTabComponent {
   private readonly loadedSuppressionKeys = new Set<string>();
   /** Bumped per preset so choosing the same signal twice re-applies it. */
   private customPresetVersion = 0;
+  /**
+   * The survey stage and source text the audience draft was last applied for.
+   *
+   * Applying a draft starts the custom builder over, so it must happen once per distinct pair and
+   * not on every tick: without this, leaving the tab and coming back re-emitted the same pair and
+   * wiped criteria the operator had edited by hand.
+   */
+  private lastSurveyAudienceKey = '';
   private previewSeq = 0;
   private suppressionCountSeq = 0;
   /**
@@ -2026,6 +2053,14 @@ export class AudienceBuilderTabComponent {
     toObservable(this.emailStage)
       .pipe(distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.followStageForRegistrantsSuppression());
+
+    // SURVEY surface: draft the audience from the pasted source text, so the operator arrives at a
+    // filled-in tab rather than an empty one. `active` is read here and not in the key, because the
+    // key is what decides whether a draft has already been applied -- putting a leaving-and-
+    // returning signal in it would re-apply the same draft over the operator's own edits.
+    toObservable(computed(() => ({ active: this.active(), stage: this.surveyStage(), text: this.surveySourceText() })))
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(({ active, stage, text }) => this.draftSurveyAudience(active, stage, text));
 
     // "What this audience means": once the selection settles, describe each selected list the tab
     // has not described yet -- one request for a burst of ticks, never one per tick. Read-only, and
@@ -4685,6 +4720,43 @@ export class AudienceBuilderTabComponent {
     if (changed) {
       this.suppression.set(next);
       this.invalidatePreview();
+    }
+  }
+
+  /**
+   * Drafts a SURVEY or REPORT send's audience from the text pasted on Planning, so the operator
+   * reaches a filled-in tab instead of an empty one.
+   *
+   * Runs once per distinct stage and source text. The key is what records that, and `active` is
+   * deliberately not part of it: leaving the tab and coming back is not a new campaign, and keying
+   * on it would re-apply the draft -- which starts the builder over -- on top of criteria the
+   * operator had edited by hand.
+   *
+   * It SELECTS nothing. The house list is searched for, never picked, because `onUseExistingList`
+   * attaches, and attaching writes the audience to the brief: an automatic pick would be a write
+   * the operator never made, off a name match, in a portal where more than one list carries the
+   * same audience. What gets created, and from which list, stays the operator's call at preview.
+   */
+  private draftSurveyAudience(active: boolean, stage: CampaignSurveyStage | '', sourceText: string): void {
+    const text = sourceText.trim();
+    if (!active || stage === '' || text === '' || this.customCreating()) {
+      return;
+    }
+    const key = `${stage}\u0000${text}`;
+    if (key === this.lastSurveyAudienceKey) {
+      return;
+    }
+    this.lastSurveyAudienceKey = key;
+
+    const plan = buildCampaignSurveyAudiencePlan({ sourceText: text, stage });
+    // Both the builder and "Or use an existing list" are Build-view sections, so a draft applied
+    // from Use existing lists would be invisible.
+    this.mode.set('build');
+    this.existingSearchControl.setValue(plan.listSearchTerms[0] ?? '');
+    // A report promotion goes to that one list unchanged, so it has nothing to compose and no
+    // audience to describe. A survey adds the newsletter base to it, which is a list to build.
+    if (stage !== 'Report Promo') {
+      this.customPreset.set({ version: ++this.customPresetVersion, request: plan.request });
     }
   }
 }

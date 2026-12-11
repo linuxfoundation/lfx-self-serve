@@ -7,6 +7,7 @@ export * from './api.constants';
 export * from './browser-assets.constants';
 export * from './campaign.constants';
 export * from './campaign-email-hero-image.constants';
+export * from './campaign-survey-audience.constants';
 export * from './campaign-email-template.constants';
 export * from './campaign-optimize.constants';
 export * from './campaign-keyword-history.constants';

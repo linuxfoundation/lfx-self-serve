@@ -407,6 +407,8 @@
           [briefEventDates]="emailBriefOutput()?.eventDetails?.dates ?? ''"
           [newsletterBrand]="isNewsletter() ? (emailBriefOutput()?.eventDetails?.newsletterBrand ?? '') : ''"
           [emailStage]="audienceQaStage()"
+          [surveyStage]="audienceSurveyStage()"
+          [surveySourceText]="emailBriefOutput()?.eventDetails?.sourceText ?? ''"
           [eventKey]="emailEventKey()"
           [audienceReadFailed]="emailAudienceReadFailed()"
           [audienceReadPending]="emailAudienceReadPending() || emailBriefResolving()"
@@ -1565,9 +1567,9 @@
                           Wait for the hero image to finish uploading before staging.
                         } @else if (sequenceLocksSingleSend()) {
                           The email series below is staging or has an unconfirmed draft for this campaign &mdash; finish it first.
-                        } @else if (isSurvey() && emailCopy() === null) {
+                        } @else if (isSurvey() && !emailCopyStageable()) {
                           Generate the email content first. A survey email is written from its source text.
-                        } @else if (isNewsletter() && emailCopy() === null) {
+                        } @else if (isNewsletter() && !emailCopyStageable()) {
                           Generate the newsletter content first, or the draft keeps the previous issue&apos;s content.
                         }
                       </span>
@@ -1815,6 +1817,9 @@
                               Wait for every email to be written.
                             } @else if (!surveySequenceComplete()) {
                               Write every email first &mdash; the last write did not finish.
+                            } @else if (!sequenceSendsHaveCopy()) {
+                              Write the emails first. A send with no subject or body is staged as the template email&apos;s own words, under this
+                              campaign&apos;s name.
                             } @else if (emailAudienceWriteInFlight()) {
                               Wait for the audience to finish updating.
                             } @else if (surveyHeroUploading()) {

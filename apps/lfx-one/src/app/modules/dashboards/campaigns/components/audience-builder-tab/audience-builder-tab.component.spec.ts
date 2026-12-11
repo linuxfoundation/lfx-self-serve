@@ -5896,4 +5896,126 @@ describe('AudienceBuilderTabComponent', () => {
       expect(describeAudienceLists).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('drafting a survey or report audience from the pasted source text', () => {
+    function customBuilder(): AudienceCustomBuilderComponent {
+      return fixture.debugElement.query(By.directive(AudienceCustomBuilderComponent)).componentInstance as AudienceCustomBuilderComponent;
+    }
+
+    /** The "Or use an existing list" query the tab put in, after its debounce window closes. */
+    function existingQuery(): string {
+      const input = host().querySelector<HTMLInputElement>('[data-testid="campaigns-audience-use-existing-search"]');
+      if (input === null) {
+        throw new Error('the use-existing search input is not rendered');
+      }
+      vi.useFakeTimers();
+      try {
+        vi.advanceTimersByTime(AUDIENCE_LIST_TYPEAHEAD_DEBOUNCE_MS);
+      } finally {
+        vi.useRealTimers();
+      }
+      fixture.detectChanges();
+      return input.value;
+    }
+
+    async function draft(stage: string, sourceText: string): Promise<void> {
+      fixture.componentRef.setInput('surveyStage', stage);
+      fixture.componentRef.setInput('surveySourceText', sourceText);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    it('describes a survey promotion to the builder, naming the campaign', async () => {
+      await render();
+
+      await draft('Survey Promo', 'Open Data Survey 2026\nCloses 14 December.');
+
+      const preset = customBuilder().preset() as { request: string } | null;
+      expect(preset?.request).toContain('"Open Data Survey 2026" survey');
+      expect(preset?.request).toContain('Linux Foundation newsletter OR');
+    });
+
+    it('describes nothing for a report promotion, which goes to a list that already exists', async () => {
+      await render();
+
+      await draft('Report Promo', 'World of Open Source 2026\nThe report covers...');
+
+      expect(customBuilder().preset()).toBeNull();
+      expect(existingQuery()).toBe('LF Research - Subscribers');
+    });
+
+    it('searches for the house list on a survey promotion too', async () => {
+      await render();
+
+      await draft('Survey Promo', 'Open Data Survey 2026');
+
+      expect(existingQuery()).toBe('LF Research - Subscribers');
+    });
+
+    it('never picks the list it found: attaching is a write the operator makes', async () => {
+      searchAudienceLists.mockReturnValue(
+        of([{ listId: '4573', name: '22Q3 - LF Research - Subscribers', size: 1620, hubspotUrl: 'https://app.hubspot.com/x/4573' }])
+      );
+      await render();
+
+      await draft('Report Promo', 'World of Open Source 2026');
+      existingQuery();
+
+      expect(attachExistingAudience, 'the tab attached a list to the brief without the operator picking it').not.toHaveBeenCalled();
+    });
+
+    it('drafts nothing while this tab is not the one on screen', async () => {
+      await render({ active: false });
+
+      await draft('Survey Promo', 'Open Data Survey 2026');
+
+      expect(customBuilder().preset()).toBeNull();
+    });
+
+    it('drafts nothing on an event brief, which carries no survey stage', async () => {
+      await render();
+
+      await draft('', 'Open Data Survey 2026');
+
+      expect(customBuilder().preset()).toBeNull();
+    });
+
+    it('does not re-apply the draft when the tab is left and returned to', async () => {
+      await render();
+      await draft('Survey Promo', 'Open Data Survey 2026');
+      const first = customBuilder().preset();
+
+      fixture.componentRef.setInput('active', false);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.componentRef.setInput('active', true);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      // Re-applying starts the builder over, so an operator's edited criteria would be wiped by a
+      // tab switch. Same object, not merely an equal one: a new preset is a new application.
+      expect(customBuilder().preset()).toBe(first);
+    });
+
+    it('redrafts when the source text itself changes', async () => {
+      await render();
+      await draft('Survey Promo', 'Open Data Survey 2026');
+      const first = customBuilder().preset();
+
+      await draft('Survey Promo', 'State of Neocloud Survey 2026');
+
+      expect(customBuilder().preset()).not.toBe(first);
+      expect((customBuilder().preset() as { request: string }).request).toContain('"State of Neocloud Survey 2026"');
+    });
+
+    it('carves out a partner that runs its own send for the study', async () => {
+      await render();
+
+      await draft('Survey Promo', 'CNCF Annual Survey 2026\nBody.');
+
+      expect((customBuilder().preset() as { request: string }).request).toContain('suppress CNCF subscribers');
+    });
+  });
 });

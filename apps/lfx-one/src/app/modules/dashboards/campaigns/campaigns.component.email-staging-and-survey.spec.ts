@@ -2915,6 +2915,39 @@ describe('CampaignsComponent — email delivery channel', () => {
       expect(seq().canStageSequence()).toBe(!held);
     });
 
+    it('refuses to stage a series whose sends carry no copy, and allows the same series once written', STATE_ONLY, () => {
+      selectSurvey();
+      seq().emailBriefOutput.set(surveyBrief);
+      seq().selectedEmailTemplateId.set('hs-1');
+      seq().emailAudience.set({ id: 'aud-1', status: 'built' } as never);
+      const blank = { subject: '', preheader: '', body: '', cta: '', ctaUrl: '' } as EmailBriefCopy;
+      seq().surveySequenceSends.set([{ stage: 'Survey Promo', label: 'Survey Promotion', briefId: 'brief-1', copy: blank }]);
+
+      // Staged like this the create sends `subject` and `bodyHtml` up empty, upstream leaves the
+      // cloned template's own words in place, and the draft reads as another campaign's email.
+      expect(seq().canStageSequence(), 'stage a series with no copy').toBe(false);
+
+      // The ONLY thing changed between the two assertions is the copy, so nothing else can be
+      // what moved the guard.
+      seq().surveySequenceSends.set([{ stage: 'Survey Promo', label: 'Survey Promotion', briefId: 'brief-1', copy: copyFor('Survey Promo') }]);
+      expect(seq().canStageSequence(), 'stage the same series once written').toBe(true);
+    });
+
+    it.each([
+      ['a blank subject', { subject: '' }],
+      ['a body with no visible text', { body: '<p><span></span></p>' }],
+    ])('refuses the series when one send has %s: a blank field is staged as the template wrote it', STATE_ONLY, (_label, missing) => {
+      selectSurvey();
+      seq().emailBriefOutput.set(surveyBrief);
+      seq().selectedEmailTemplateId.set('hs-1');
+      seq().emailAudience.set({ id: 'aud-1', status: 'built' } as never);
+      seq().surveySequenceSends.set([
+        { stage: 'Survey Promo', label: 'Survey Promotion', briefId: 'brief-1', copy: { ...copyFor('Survey Promo'), ...missing } as EmailBriefCopy },
+      ]);
+
+      expect(seq().canStageSequence()).toBe(false);
+    });
+
     it('does not hold a send of a series that was reset while its create was in flight', STATE_ONLY, async () => {
       selectSurvey();
       seq().emailBriefOutput.set(surveyBrief);

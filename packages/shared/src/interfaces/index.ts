@@ -47,6 +47,7 @@ export * from './api.interface';
 // Campaign interfaces
 export * from './campaign.interface';
 export * from './campaign-email-hero-image.interface';
+export * from './campaign-survey-audience.interface';
 export * from './campaign-optimize.interface';
 export * from './campaign-keyword-history.interface';
 

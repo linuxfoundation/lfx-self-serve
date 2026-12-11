@@ -18,6 +18,7 @@ import {
   CAMPAIGN_EVENT_URL_QUERY_PARAM,
   CAMPAIGN_EMAIL_SEGMENT_LABELS,
   CAMPAIGN_EMAIL_STAGES,
+  CAMPAIGN_SURVEY_STAGES,
   CAMPAIGN_EMAIL_SEGMENTS,
   CAMPAIGN_EMAIL_TABS,
   CAMPAIGN_EMAIL_TYPES,
@@ -118,6 +119,7 @@ import {
   extractHttpLinks,
   hasVisibleHtmlText,
   isSentEmailTemplate,
+  isStageableEmailCopy,
   namesEditionPlace,
   normalizeCampaignEmailHeroAlt,
   normalizeSponsors,
@@ -1955,6 +1957,19 @@ export class CampaignsComponent {
   });
 
   /**
+   * The survey or report stage the Audience tab drafts an audience from; '' on every other surface.
+   *
+   * The mirror of `audienceQaStage` above, and needed because of it: that one keeps only the event
+   * stages, since QA takes only those, so a survey stage reaches the tab through this one rather
+   * than being dropped on the way. The tab reads this ALONE to decide whether to draft, so this is
+   * the only place the "is this a survey send" rule is written for the audience.
+   */
+  protected readonly audienceSurveyStage = computed<CampaignSurveyStage | ''>(() => {
+    const stage = this.selectedEmailStage();
+    return stage !== undefined && (CAMPAIGN_SURVEY_STAGES as readonly string[]).includes(stage) ? (stage as CampaignSurveyStage) : '';
+  });
+
+  /**
    * The chosen type's label, for the read-only line on Implement.
    *
    * Implement DISPLAYS the type; it no longer selects it. Both surfaces used to bind the same
@@ -2712,6 +2727,32 @@ export class CampaignsComponent {
   protected readonly surveySequenceError = signal<string>('');
   /** Which send is being written right now, for a progress line that says more than a spinner. */
   protected readonly surveySequenceProgress = signal<string>('');
+  /**
+   * Whether the copy on the page carries words of its own, rather than merely existing.
+   *
+   * ONE statement of the rule, read by `canStageEmail`, its hint chain, and -- per send --
+   * `sequenceSendsHaveCopy` below. The guard used to ask only whether `emailCopy()` was non-null,
+   * which admits a copy object whose subject or body came back blank; staging one of those leaves
+   * the cloned template's own words in that field (see `isStageableEmailCopy`).
+   */
+  protected readonly emailCopyStageable = computed(() => isStageableEmailCopy(this.emailCopy()));
+
+  /**
+   * Whether EVERY send of the series carries its own copy.
+   *
+   * `surveySequenceComplete` counts the sends against the stages; it never looks inside them, so
+   * a series could be staged with `subject` and `bodyHtml` empty on every send -- and upstream
+   * documents both as optional, leaving the cloned template's own words in place. The single send
+   * had carried this rule all along (`canStageEmail`); the series guard simply never got the term.
+   * No staging run is known to have hit this; the term closes a documented gap, not an incident.
+   *
+   * Empty is NOT stageable: a series with no sends written has nothing to stage. `canStageSequence`
+   * also requires `surveySequenceComplete`, so this is belt and braces rather than the only check.
+   */
+  protected readonly sequenceSendsHaveCopy = computed(() => {
+    const sends = this.surveySequenceSends();
+    return sends.length > 0 && sends.every((send) => isStageableEmailCopy(send.copy));
+  });
 
   /**
    * Whether every send can be staged right now.
@@ -2742,6 +2783,11 @@ export class CampaignsComponent {
       // The WHOLE planned series: after a write that failed partway, the sends that did land stay
       // on screen for review, but staging them would ship a series without its later emails.
       this.surveySequenceComplete() &&
+      // And every one of them written: the count above says the sends EXIST, not that any of them
+      // carries copy. Staging without it sends `subject` and `bodyHtml` up empty, and upstream
+      // documents both as optional, so each draft would keep the cloned template's own words.
+      // `canStageEmail` has always held this rule for the single send.
+      this.sequenceSendsHaveCopy() &&
       !this.sequenceHasHeldSend() &&
       this.emailBriefOutput() !== null &&
       this.activeFoundationSlug() !== '' &&
@@ -2968,7 +3014,11 @@ export class CampaignsComponent {
       // So does a newsletter: its template is the PREVIOUS ISSUE, so a draft staged without copy
       // is last issue's newsletter under this issue's name. `onStageEmailSend` already refused
       // it, but the button stayed enabled and did nothing when pressed.
-      (!(this.isSurvey() || this.isNewsletter()) || this.emailCopy() !== null)
+      //
+      // STAGEABLE, not merely present: a copy object whose subject or body came back blank leaves
+      // that field as the template wrote it, which is the same wrong-content draft one field at a
+      // time. One predicate, shared with the series' own per-send check.
+      (!(this.isSurvey() || this.isNewsletter()) || this.emailCopyStageable())
   );
 
   /**
@@ -5472,10 +5522,11 @@ export class CampaignsComponent {
       // ORIGINAL brief.
       this.surveySeriesMode() ||
       // A survey email is its generated copy: with none, the draft would keep the template's own
-      // content instead of promoting the survey.
-      (this.isSurvey() && copy === null) ||
+      // content instead of promoting the survey. Tested on the SNAPSHOT above, like the body it
+      // gates, so a regeneration landing mid-stage cannot make the two disagree.
+      (this.isSurvey() && !isStageableEmailCopy(copy)) ||
       // Likewise a newsletter: staged without copy, the clone would carry LAST issue's content.
-      (this.isNewsletter() && copy === null)
+      (this.isNewsletter() && !isStageableEmailCopy(copy))
     ) {
       return;
     }
