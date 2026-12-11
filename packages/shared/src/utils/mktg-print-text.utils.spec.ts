@@ -47,6 +47,11 @@ describe('the marketing prints’ joined lines', () => {
     expect(mktgPrintFigure('2015', 'Founding year')).toBe('2015');
     expect(mktgPrintFigure('1999', 'Open source since')).toBe('1999');
     expect(mktgPrintFigure('2019', 'Member since')).toBe('2019');
+    expect(mktgPrintFigure('2015', 'The founding year')).toBe('2015');
+    expect(mktgPrintFigure('2015', 'Launch year')).toBe('2015');
+    expect(mktgPrintFigure('2015', 'Year of establishment')).toBe('2015');
+    expect(mktgPrintFigure('2015', 'The project was founded')).toBe('2015');
+    expect(mktgPrintFigure('2015', 'Established in')).toBe('2015');
     expect(mktgPrintFigure('2026')).toBe('2,026');
     expect(mktgPrintFigure('2000', 'research groups run the toolchain')).toBe('2,000');
     expect(mktgPrintFigure('2000', 'downloads per year')).toBe('2,000');
@@ -58,6 +63,10 @@ describe('the marketing prints’ joined lines', () => {
     expect(mktgPrintFigure('2000', 'downloads per year since the project was founded')).toBe('2,000');
     expect(mktgPrintFigure('2000', 'Year-end downloads')).toBe('2,000');
     expect(mktgPrintFigure('2000', 'contributors since the project was founded')).toBe('2,000');
+    expect(mktgPrintFigure('2000', 'Est. members')).toBe('2,000');
+    expect(mktgPrintFigure('2000', 'Established members')).toBe('2,000');
+    expect(mktgPrintFigure('2000', 'Per year')).toBe('2,000');
+    expect(mktgPrintFigure('2000', 'Last year')).toBe('2,000');
     expect(mktgPrintFigure('$2026', 'Founded')).toBe('$2,026');
     expect(mktgPrintFigure('2026+', 'Founded')).toBe('2,026+');
     expect(mktgPrintFigure('12,000')).toBe('12,000');

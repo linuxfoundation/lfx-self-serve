@@ -325,7 +325,7 @@ export function foundationMessagePrintFacts(goals: FoundationMessagePrintGoal[])
  * proof point states, or that proof points source differently, carries '' and prints no pill: the record's own key numbers
  * have no source of their own, and none is invented. A figure is not stated by a different measure that contains its
  * digits: `40` is not in `40%`, `$40`, `40M`, `40k` or `v40` (a percent sign or a letter after it, a currency sign or a
- * letter before it), while a stored `96%` or `$8,000` still matches itself.
+ * letter before it), while a stored `96%` or `$8,000` still matches itself, and `$8,000` matches `US$8,000` too.
  */
 export function foundationMessagePrintNumbers(numbers: FoundationMessageNumberRow[], facts: FoundationMessagePrintFactRow[]): FoundationMessagePrintNumber[] {
   return numbers.map((row) => {
@@ -335,10 +335,12 @@ export function foundationMessagePrintNumbers(numbers: FoundationMessageNumberRo
     const bare = row.number.trim().replace(/\+$/, '');
     const plain = bare.replace(/,/g, '');
     const figures = [...new Set([bare, plain, mktgPrintFigure(plain, row.label).replace(/\+$/, '')].filter((figure) => figure !== ''))];
-    // Whole: no digit, separator-digit, percent sign or letter after it, and no digit, currency sign or letter before it.
-    const tokens = figures.map(
-      (figure) => new RegExp(`(?:^|[^\\d,.\\p{L}\\p{Sc}])${figure.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\d|[,.]\\d|%|\\p{L})`, 'u')
-    );
+    // Whole: no digit, separator-digit, percent sign or letter after it, and no digit, currency sign or letter before it. A
+    // figure that starts with its own currency sign may follow a letter: the code before the sign (`US$8,000` states `$8,000`).
+    const tokens = figures.map((figure) => {
+      const before = /^\p{Sc}/u.test(figure) ? '[^\\d,.\\p{Sc}]' : '[^\\d,.\\p{L}\\p{Sc}]';
+      return new RegExp(`(?:^|${before})${figure.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\d|[,.]\\d|%|\\p{L})`, 'u');
+    });
     const sources = new Set(facts.filter((fact) => tokens.some((token) => token.test(fact.fact))).map((fact) => fact.source));
     return { ...row, number, source: sources.size === 1 ? [...sources][0] : '' };
   });

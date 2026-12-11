@@ -23,21 +23,25 @@ export function mktgPrintJoin(parts: readonly string[], dot: string = MKTG_PRINT
 /**
  * The whole-label forms of a key number's label that names a calendar year, so the figure beside it is a date, not a count.
  * A label matches when one form matches all of it (trimmed, any case):
- * - `founded`, `established`, `since` or `est.` as the first word or the whole label: `Founded`, `Founded in`, `Since`, `Est.`;
- * - `year` alone, or as the first word with `founded`, `established` or `founding` as the last: `Year`, `Year founded`,
- *   `Year of founding`, `the year the foundation was founded`;
- * - one word before `founded` or `established`: `Project founded`, `Foundation established in`;
- * - `Founding year`;
+ * - `founded` or `since` as the first word or the whole label: `Founded`, `Founded in`, `Since`, `Since open source began`;
+ * - `established` or `est.` alone, or with `in`: `Established`, `Est.`, `Established in` (never `Est. members`, an estimate);
+ * - `year` alone, or as the first word with `founded`, `established`, `founding` or `establishment` as the last: `Year`,
+ *   `Year founded`, `Year of establishment`, `the year the foundation was founded`;
+ * - one word before `year`, with or without `the`: `Founding year`, `The founding year`, `Launch year` (never `Per year`,
+ *   `Every year`, `Last year` and the like, which count over a year);
+ * - one word, or a subject and `was`, before `founded` or `established`: `Project founded`, `The project was founded`,
+ *   `Foundation established in`;
  * - one or two words before a final `since`: `Open source since`, `Member since`.
  * A label that only mentions a year or a start inside a longer phrase (`downloads per year`, `members added since launch`,
  * `audits published every year since`, `downloads per year since the project was founded`) counts something, and its
  * figure is separated.
  */
 const YEAR_LABEL_FORMS: readonly RegExp[] = [
-  /^(?:founded|established|since|est\.?)(?:\s|$)/i,
-  /^(?:the\s+)?year(?:\s+.*\b(?:founded|established|founding))?$/i,
-  /^(?:\S+\s+)?(?:founded|established)(?:\s+in)?$/i,
-  /^founding\s+year$/i,
+  /^(?:founded|since)(?:\s|$)/i,
+  /^(?:established|est\.?)(?:\s+in)?$/i,
+  /^(?:the\s+)?year(?:\s+.*\b(?:founded|established|founding|establishment))?$/i,
+  /^(?:the\s+)?(?!(?:per|every|each|a|an|this|last|next|that|one)\s)\S+\s+year$/i,
+  /^(?:the\s+)?(?:\S+\s+)?(?:was\s+)?(?:founded|established)(?:\s+in)?$/i,
   /^(?:\S+\s+){1,2}since$/i,
 ];
 

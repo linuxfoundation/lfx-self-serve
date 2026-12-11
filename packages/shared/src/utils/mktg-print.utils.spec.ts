@@ -673,6 +673,7 @@ describe('the framework’s print', () => {
       'Survey'
     );
     expect(foundationMessagePrintNumbers([{ number: '$8,000', label: 'a fee' }], [fact('The fee is $8,000 a year', 'Website')])[0].source).toBe('Website');
+    expect(foundationMessagePrintNumbers([{ number: '$8,000', label: 'a fee' }], [fact('The fee is US$8,000 a year', 'Website')])[0].source).toBe('Website');
     // A true `40` from one source beside a `40%` from another is no disagreement: the first source's pill, not none.
     expect(
       foundationMessagePrintNumbers(
