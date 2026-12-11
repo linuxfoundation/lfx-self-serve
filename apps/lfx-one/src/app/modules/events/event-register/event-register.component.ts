@@ -55,6 +55,8 @@ export class EventRegisterComponent {
   protected readonly slug = this.route.snapshot.paramMap.get('slug') ?? '';
   protected readonly view = signal<PageView>('loading');
   protected readonly form = signal<EventServiceRegistrationForm | null>(null);
+  /** Bumped whenever the answer controls are rebuilt, so wrappers bound to the removed controls are recreated rather than reused. */
+  protected readonly formVersion = signal(0);
   protected readonly selectedTicketId = signal('');
   protected readonly cooldown = signal(false);
   /** Set when the service could not tell whether the registration went through (retry_later): the form stays visible but cannot be resubmitted. */
@@ -94,6 +96,7 @@ export class EventRegisterComponent {
   protected readonly questionViews = computed(() =>
     (this.form()?.questions ?? []).map((question, index) => ({
       question,
+      trackId: `${this.formVersion()}:${question.id}`,
       index,
       key: this.qKey(index),
       label: `${question.text}${question.required ? ' *' : ''}`,
@@ -261,6 +264,7 @@ export class EventRegisterComponent {
     const previousTicket = this.selectedTicketId();
 
     Object.keys(this.answersGroup.controls).forEach((name) => this.answersGroup.removeControl(name));
+    this.formVersion.update((v) => v + 1);
     next.questions.forEach((question, i) => {
       const old = previous.get(question.id);
       // A kept answer must still be a choice the question offers, and the question type must be the one it was typed against.

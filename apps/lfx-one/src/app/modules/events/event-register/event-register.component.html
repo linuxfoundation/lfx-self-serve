@@ -118,7 +118,7 @@
               }
             </fieldset>
 
-            @for (view of questionViews(); track view.question.id) {
+            @for (view of questionViews(); track view.trackId) {
               <div class="flex flex-col gap-1" [attr.data-testid]="'event-register-question-' + view.question.id">
                 @switch (view.question.type) {
                   @case ('OpenEndedTextOneLine') {
