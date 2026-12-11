@@ -24,6 +24,18 @@ describe('googleSitelinkDescriptionPrompt (#7093)', () => {
     expect(user).toContain('2. "Visa Letters" (page "/kubecon-eu/attend/visa-request/")');
   });
 
+  it('says course, not event, for an education brief', () => {
+    const { system, user } = googleSitelinkDescriptionPrompt(
+      [{ text: 'Course Outline', finalUrl: 'https://training.example.com/course/outline' }],
+      { name: 'Kubernetes Fundamentals' },
+      'education'
+    );
+
+    expect(system).toContain('sitelinks for a course');
+    expect(system).not.toContain('for an event');
+    expect(user).toContain('Course: "Kubernetes Fundamentals"');
+  });
+
   it('leaves out a fact the event does not have, and a path that does not parse', () => {
     const { user } = googleSitelinkDescriptionPrompt([{ text: 'Schedule', finalUrl: 'not a url' }], { name: 'KubeCon EU 2026' });
 

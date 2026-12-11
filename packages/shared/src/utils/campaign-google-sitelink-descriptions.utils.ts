@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { GOOGLE_ADS_MAX_SITELINK_DESCRIPTION_RUNES, googleAdsToLower, googleAdsTrimSpace } from '../constants/campaign.constants';
-import { CampaignSitelink, GoogleBriefEventFacts } from '../interfaces/campaign.interface';
+import { CampaignProgramType, CampaignSitelink, GoogleBriefEventFacts } from '../interfaces/campaign.interface';
 import { googleCopyRuleBreaks, repairGoogleCopyPunctuation } from './campaign-google-copy-rules.utils';
 import { googleAdsTextWeight } from './campaign-google-search-ads.utils';
 
@@ -25,23 +25,27 @@ function pagePath(finalUrl: string): string {
 /**
  * The prompt for the one call that writes two description lines for each sitelink. The model gets only the
  * sitelink's label and page path and the event's name, city and dates, and is told to add no other facts, because it has
- * not read the pages behind the links.
+ * not read the pages behind the links. An education brief's sitelinks are for a course, so its prompt says course, not
+ * event.
  */
 export function googleSitelinkDescriptionPrompt(
   sitelinks: readonly CampaignSitelink[],
-  event: Partial<GoogleBriefEventFacts>
+  event: Partial<GoogleBriefEventFacts>,
+  programType?: CampaignProgramType
 ): { system: string; user: string } {
   const max = GOOGLE_ADS_MAX_SITELINK_DESCRIPTION_RUNES;
+  const subject = programType === 'education' ? 'course' : 'event';
+  const label = programType === 'education' ? 'Course' : 'Event';
   const system = [
-    'You write the two description lines of Google Ads sitelinks for an event.',
+    `You write the two description lines of Google Ads sitelinks for a ${subject}.`,
     `For each numbered sitelink, write two lines of at most ${max} characters each. A full-width character, such as Chinese, Japanese or Korean, counts as two.`,
-    "Each line says, in plain words, what a visitor finds on that page of the event's site. The two lines say different things, and neither repeats the sitelink's label.",
-    'Use only the facts given: the event\'s name, city and dates, and the sitelink\'s label and page path. You have not read the pages, so never add numbers, prices, discounts, speaker or company names, other events, other years, or urgency such as "last chance" or "hurry".',
+    `Each line says, in plain words, what a visitor finds on that page of the ${subject}'s site. The two lines say different things, and neither repeats the sitelink's label.`,
+    `Use only the facts given: the ${subject}'s name, city and dates, and the sitelink's label and page path. You have not read the pages, so never add numbers, prices, discounts, speaker or company names, other events, other years, or urgency such as "last chance" or "hurry".`,
     'No em dashes, pipes or exclamation marks.',
     'Answer with only a JSON array holding one ["line 1", "line 2"] pair per sitelink, in the order given.',
   ].join('\n');
   const facts = [
-    `Event: ${JSON.stringify(event.name ?? '')}`,
+    `${label}: ${JSON.stringify(event.name ?? '')}`,
     event.city ? `City: ${JSON.stringify(event.city)}` : '',
     event.dates ? `Dates: ${JSON.stringify(event.dates)}` : '',
   ].filter((line) => line !== '');

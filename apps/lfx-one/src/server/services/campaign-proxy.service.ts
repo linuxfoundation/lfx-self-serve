@@ -2376,7 +2376,7 @@ export class CampaignProxyService {
       const sitelinks = buildSitelinksFromPage(eventDetails, pageLinks, pageBaseUrl, body.programType, registrationUrl, pageUrl);
       if (sitelinks.length > 0) {
         yield { type: 'status', data: 'Writing sitelink descriptions...' };
-        yield { type: 'sitelinks', data: await describeSitelinks(req, sitelinks, eventDetails, signal) };
+        yield { type: 'sitelinks', data: await describeSitelinks(req, sitelinks, eventDetails, body.programType, signal) };
       }
 
       yield { type: 'status', data: 'Generating callout extensions...' };
@@ -3254,12 +3254,13 @@ async function describeSitelinks(
   req: Request,
   sitelinks: CampaignSitelink[],
   eventDetails: Record<string, unknown> | null,
+  programType: CampaignProgramType | undefined,
   signal: AbortSignal
 ): Promise<CampaignSitelink[]> {
   const event = googleBriefEventFacts(eventDetails);
   let reply: string;
   try {
-    const { system, user } = googleSitelinkDescriptionPrompt(sitelinks, event);
+    const { system, user } = googleSitelinkDescriptionPrompt(sitelinks, event, programType);
     reply = await aiChat(system, user, signal, GOOGLE_SITELINK_DESCRIPTION_MAX_TOKENS);
   } catch (error) {
     if (!signal.aborted) {
