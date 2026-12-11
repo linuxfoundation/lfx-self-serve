@@ -6,6 +6,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { PersonaService } from '@services/persona.service';
+import { ProjectContextService } from '@services/project-context.service';
 import { describe, expect, it } from 'vitest';
 
 import { EventsTableComponent } from './events-table.component';
@@ -31,11 +32,19 @@ const GATEWAZE = 'gatewaze_0b6f2c1e-1111-2222-3333-444455556666';
 const COMMUNITY = '566_46_a092M00001JV3GBQA1';
 
 /** `withWorkspace` is what the server marked `hasWorkspace`; the table never guesses it from the id. */
-function render(options: { flag?: boolean; canView?: boolean; ids: string[]; isPast?: boolean; withWorkspace?: string[] }): HTMLElement {
+function render(options: {
+  selectedSlug?: string | null;
+  flag?: boolean;
+  canView?: boolean;
+  ids: string[];
+  isPast?: boolean;
+  withWorkspace?: string[];
+}): HTMLElement {
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
       { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(options.flag ?? true) } },
+      { provide: ProjectContextService, useValue: { selectedFoundation: () => (options.selectedSlug ? { slug: options.selectedSlug } : null) } },
       { provide: PersonaService, useValue: { canViewExecutiveDashboards: () => options.canView ?? true } },
     ],
   });
@@ -58,6 +67,12 @@ const actionButton = (el: HTMLElement, id: string) => q(el, `event-action-button
 
 describe('EventsTableComponent row links', () => {
   describe('an event with a workspace', () => {
+    it('carries the selected foundation as the project, not a stale one from the address', () => {
+      const el = render({ ids: [CVENT], selectedSlug: 'foundation-b' });
+
+      expect(nameLink(el, CVENT).getAttribute('href')).toContain('project=foundation-b');
+    });
+
     it('opens the workspace from its name, in the app, with no separate Workspace sub-link', () => {
       const el = render({ ids: [CVENT] });
 

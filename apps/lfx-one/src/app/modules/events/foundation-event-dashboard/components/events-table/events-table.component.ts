@@ -13,6 +13,7 @@ import { FoundationEventStatus } from '@lfx-one/shared/enums';
 import { EventsResponse, FoundationEventWithActions, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { PersonaService } from '@services/persona.service';
+import { ProjectContextService } from '@services/project-context.service';
 
 @Component({
   selector: 'lfx-foundation-events-table',
@@ -24,9 +25,19 @@ export class EventsTableComponent {
   private readonly featureFlagService = inject(FeatureFlagService);
   private readonly personaService = inject(PersonaService);
   private readonly route = inject(ActivatedRoute);
+  private readonly projectContextService = inject(ProjectContextService);
 
   /** The list's own query params (the selected project) ride along to the workspace, which its guard needs. */
-  protected readonly workspaceQueryParams = toSignal(this.route.queryParams, { initialValue: {} });
+  private readonly routeQueryParams = toSignal(this.route.queryParams, { initialValue: {} });
+
+  /**
+   * `project` follows the selected foundation, not the URL snapshot: switching foundations in place updates the address
+   * bar without updating `ActivatedRoute`, so the route's `project` can still name the previous foundation.
+   */
+  protected readonly workspaceQueryParams = computed(() => {
+    const slug = this.projectContextService.selectedFoundation()?.slug;
+    return slug ? { ...this.routeQueryParams(), project: slug } : this.routeQueryParams();
+  });
 
   /** The workspace link shows only for the people the page admits (EDs and LF staff) and while its flag is on; the server enforces both. */
   protected readonly workspaceFlag = this.featureFlagService.getBooleanFlag(EVENT_WORKSPACE_FLAG, false);
@@ -68,11 +79,6 @@ export class EventsTableComponent {
       };
     });
   });
-
-  /** The server says which rows have a workspace; the page's audience and flag decide whether the link shows at all. */
-  protected hasWorkspace(event: { hasWorkspace: boolean }): boolean {
-    return this.showWorkspaceLink() && event.hasWorkspace;
-  }
 
   protected onPageChange(event: { first: number; rows: number }): void {
     this.pageChange.emit({ offset: event.first, pageSize: event.rows });

@@ -55,7 +55,7 @@
     <tr [attr.data-row-index]="rowIndex" [attr.data-testid]="'event-row-' + event.id">
       <!-- Event Name -->
       <td>
-        @if (hasWorkspace(event)) {
+        @if (showWorkspaceLink() && event.hasWorkspace) {
           <a
             [routerLink]="['/foundation/events', event.id]"
             [queryParams]="workspaceQueryParams()"
@@ -120,7 +120,7 @@
       <!-- Action -->
       <td>
         <div class="flex flex-wrap items-center gap-2">
-          @if (hasWorkspace(event)) {
+          @if (showWorkspaceLink() && event.hasWorkspace) {
             <!-- The way into the workspace is a labelled button, not a cue on the name. -->
             <lfx-button
               [label]="isPastEvents() ? 'View Recap' : 'Workspace'"
