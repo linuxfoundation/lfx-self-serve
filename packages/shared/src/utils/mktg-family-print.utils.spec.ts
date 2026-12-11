@@ -699,7 +699,7 @@ describe('mktgFamilyPrintKitOpenItems', () => {
   const report = { sources_read: [], sources_failed: [], gaps: [], notes: '' };
 
   it('lists the missing-asset reasons, then the gaps no missing asset already states, once each', () => {
-    // A gap that restates a missing asset in other words (its label's or its reason's content words) prints once, in the reason's words;
+    // A gap that restates a missing asset in other words (every content word of its label) prints once, in the reason's words;
     // a gap about something else stands on its own, so a kit with gaps but no missing asset is never "nothing left open" (#5344 :179).
     const findings = {
       sources_failed: [],
@@ -717,6 +717,16 @@ describe('mktgFamilyPrintKitOpenItems', () => {
       'The symbol was not uploaded.',
     ]);
     expect(mktgFamilyPrintKitOpenItems({ ...report, gaps: ['No symbol file.', ''] })).toEqual(['No symbol file.']);
+    // #6453 :854: a word the reason shares with a gap is no restatement. `found` in the stacked logo's reason does not
+    // state the font weights' gap, and a gap that names only part of a label (`logo` of `Stacked logo`) is kept.
+    const notFound = { ...findings, missing_assets: [{ asset: 'logo_stacked' as const, reason: 'Not found on the site' }] };
+    expect(
+      mktgFamilyPrintKitOpenItems({
+        ...report,
+        findings: notFound,
+        gaps: ['No font weights were found.', 'The logo has no dark version.', 'No stacked logos.'],
+      })
+    ).toEqual(['Not found on the site', 'No font weights were found.', 'The logo has no dark version.']);
     expect(mktgFamilyPrintKitOpenItems({ ...report, findings: { ...findings, missing_assets: [] }, gaps: [] })).toEqual([]);
     expect(mktgFamilyPrintKitOpenItems(null)).toEqual([]);
   });
@@ -1053,10 +1063,11 @@ describe('mktgFamilyPrintCoverTagline', () => {
   const purpose =
     'The living documents of Synthetic project in one reference: what we say, how it looks, the approved descriptions, and the answers to common questions.';
   const cover = MKTG_FAMILY_PRINT_COVER_TEXT;
+  // The stack as the cover sets it: each block's lines measured glyph by glyph in its own face, weight, case and tracking.
+  const block = (text: string, type: { size: number; line: number; above?: number }, measure: number, family: string): number =>
+    (type.above ?? 0) + mktgFamilyPrintMeasuredLines(text, measure, type.size, { ...type, family }) * type.size * type.line;
   const stack = (tagline: string, family: string): number =>
-    mktgPortraitParaHeight({ text: tagline, ...cover.tagline, family }, width) +
-    mktgPortraitParaHeight({ text: title, ...cover.title, family }, width) +
-    mktgPortraitParaHeight({ text: purpose, size: cover.purpose.size, line: cover.purpose.line, above: cover.purpose.above, family }, cover.purpose.maxWidth);
+    block(tagline, cover.tagline, width, family) + block(title, cover.title, width, family) + block(purpose, cover.purpose, cover.purpose.maxWidth, family);
 
   it('keeps a tagline whose stack fits over the tiles, and cuts a long one at a word with an ellipsis until it does, never to nothing', () => {
     // #5344 :25: no length rule binds an approved tagline, so the three lines share one measured budget, the 300 px over the tiles.
@@ -1082,6 +1093,19 @@ describe('mktgFamilyPrintCoverTagline', () => {
     );
     // A title that fills the room on its own leaves the tagline its one word and the ellipsis, so the shortening shows.
     expect(mktgFamilyPrintCoverTagline(short, Array.from({ length: 6 }, () => title).join(' '), purpose, width)).toBe('Open…');
+  });
+
+  it('measures the three blocks in the face and the tracking they are set in, so a tagline the cover has room for prints whole', () => {
+    // #6453 :463: the flat average ignored the face and the tracking. It set `Positioning & brand` on two lines at 68 px
+    // where the Montserrat glyph measure sets it on one, and cut this four-sentence tagline, which fits.
+    const montserrat = "'Montserrat', sans-serif";
+    expect(mktgFamilyPrintMeasuredLines(title, width, cover.title.size, { ...cover.title, family: montserrat })).toBe(1);
+    expect(mktgPortraitParaHeight({ text: title, ...cover.title, family: montserrat }, width)).toBeCloseTo(
+      cover.title.above + 2 * cover.title.size * cover.title.line
+    );
+    const four = Array.from({ length: 4 }, () => 'Open standards for confidential computing.').join(' ');
+    expect(stack(four, montserrat)).toBeLessThanOrEqual(cover.bottom - cover.top + 0.01);
+    expect(mktgFamilyPrintCoverTagline(four, title, purpose, width, montserrat)).toBe(four);
   });
 });
 
@@ -1220,11 +1244,23 @@ describe('mktgFamilyPrintNumberConflicts', () => {
     expect(
       mktgFamilyPrintNumberConflicts([{ number: '3', label: 'Regional branch' }], [{ title: 'FAQ', texts: ['It runs 4 regional branches.'] }])
     ).toHaveLength(1);
-    // The same count in either form agrees; a word that only starts with the noun is still not the measure.
+    // The same count agrees; a word that only starts with the noun is still not the measure.
     expect(
       mktgFamilyPrintNumberConflicts(members, [{ title: 'FAQ', texts: ['299 member organizations.', 'Its 299 member organization count holds.'] }])
     ).toEqual([]);
     expect(mktgFamilyPrintNumberConflicts(members, [{ title: 'FAQ', texts: ['It has 5 member organizational charts.'] }])).toEqual([]);
+  });
+
+  it('reads the singular as a count of one only, so a noun that modifies another noun is not the measure', () => {
+    // #6453 :1028: `12 member companies` counts companies; `member` there modifies `companies` and is no count of members.
+    const members = [{ number: '299', label: 'Members' }];
+    expect(mktgFamilyPrintNumberConflicts(members, [{ title: 'FAQ', texts: ['The foundation has 12 member companies.'] }])).toEqual([]);
+    expect(mktgFamilyPrintNumberConflicts(members, [{ title: 'FAQ', texts: ['The foundation has 12 members.'] }])).toHaveLength(1);
+    expect(mktgFamilyPrintNumberConflicts(members, [{ title: 'FAQ', texts: ['It started with 1 member.'] }])).toHaveLength(1);
+    expect(
+      mktgFamilyPrintNumberConflicts([{ number: '3', label: 'Regional branches' }], [{ title: 'FAQ', texts: ['It runs 4 regional branch offices.'] }])
+    ).toEqual([]);
+    // A label that ends in the singular keeps its word as written for every count (`9,500 … at launch`, tested above).
   });
 
   it('reads a framework figure with a plus as a lower bound: a count at or above it agrees, only a smaller one is another count', () => {

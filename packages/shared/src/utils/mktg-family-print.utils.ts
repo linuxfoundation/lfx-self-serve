@@ -372,12 +372,18 @@ export function mktgFamilyPrintCoverStrip(left: string, right: string, width: nu
 
 /**
  * The lines a text wraps to in a column `width` px wide at `size` px, greedy
- * by words, each line measured glyph by glyph in the face it is set in
- * (mktgPortraitLineFits; a word wider than the line stands on one). The
+ * by words, each line measured glyph by glyph in the face, weight, case and
+ * tracking it is set in (mktgPortraitLineFits; a word wider than the line
+ * stands on one). The
  * paragraph model's flat average wraps safely but counts a long text a line
  * or two over, which cut a boilerplate its card had room for.
  */
-export function mktgFamilyPrintMeasuredLines(text: string, width: number, size: number, para: Pick<MktgPortraitFitPara, 'weight' | 'family'> = {}): number {
+export function mktgFamilyPrintMeasuredLines(
+  text: string,
+  width: number,
+  size: number,
+  para: Pick<MktgPortraitFitPara, 'weight' | 'caps' | 'family' | 'tracking'> = {}
+): number {
   return text.split(/\r?\n|\v/).reduce((count, hardLine) => {
     const words = hardLine.split(/\s+/).filter((word) => word !== '');
     if (words.length === 0) return count + 1;
@@ -443,24 +449,25 @@ export function mktgFamilyPrintFitBoilerplateCards(
 
 /**
  * The cover's tagline as it fits over the title and the purpose: the three
- * measured in the book's face (`family`, the look's font stack) at the cover's
- * type (MKTG_FAMILY_PRINT_COVER_TEXT) in the inset column `width` wide, the
- * purpose at its own measure; while the stack would reach the document tiles,
- * the tagline loses its last word and ends in an ellipsis, so the title and
- * the purpose, which are never cut, keep their room. A tagline that fits
- * prints whole; one word with the ellipsis is the least that prints, so a
- * reader sees it was shortened. Pure.
+ * measured glyph by glyph (mktgFamilyPrintMeasuredLines) in the book's face
+ * (`family`, the look's font stack) at the cover's full type
+ * (MKTG_FAMILY_PRINT_COVER_TEXT: size, weight, capitals and tracking) in the
+ * inset column `width` wide, the purpose at its own measure; while the stack
+ * would reach the document tiles, the tagline loses its last word and ends in
+ * an ellipsis, so the title and the purpose, which are never cut, keep their
+ * room. The paragraph model's flat average ignores the face and the tracking,
+ * and set `Positioning & brand` on two lines where Montserrat sets it on one,
+ * which cut a tagline the cover had room for. A tagline that fits prints
+ * whole; one word with the ellipsis is the least that prints, so a reader sees
+ * it was shortened. Pure.
  */
 export function mktgFamilyPrintCoverTagline(tagline: string, title: string, purpose: string, width: number, family = ''): string {
   const cover = MKTG_FAMILY_PRINT_COVER_TEXT;
   const room = cover.bottom - cover.top;
-  const fixed =
-    mktgPortraitParaHeight({ text: title, ...cover.title, family }, width) +
-    mktgPortraitParaHeight(
-      { text: purpose, size: cover.purpose.size, line: cover.purpose.line, above: cover.purpose.above, family },
-      Math.min(width, cover.purpose.maxWidth)
-    );
-  const fits = (text: string): boolean => fixed + mktgPortraitParaHeight({ text, ...cover.tagline, family }, width) <= room + 0.01;
+  const height = (text: string, type: Omit<MktgPortraitFitPara, 'text' | 'family'>, measure: number): number =>
+    (type.above ?? 0) + mktgFamilyPrintMeasuredLines(text, measure, type.size, { ...type, family }) * type.size * type.line;
+  const fixed = height(title, cover.title, width) + height(purpose, cover.purpose, Math.min(width, cover.purpose.maxWidth));
+  const fits = (text: string): boolean => fixed + height(text, cover.tagline, width) <= room + 0.01;
   const trimmed = tagline.trim();
   if (!trimmed || fits(trimmed)) return trimmed;
   const words = trimmed.split(/\s+/);
@@ -820,14 +827,14 @@ export function mktgFamilyPrintPlan(members: MktgFamilyPrintPlanMember[]): MktgF
   return { pages, chapters, faqPages, sourcesPage, total: n };
 }
 
-/** A text's content words for a restatement test: lowercase, letters only, four letters or more, `colour` and `color` one word. */
+/** A text's content words for a restatement test: lowercase, letters only, four letters or more, `colour` and `color` one word, a plural `s` dropped. */
 function mktgFamilyPrintContentWords(text: string): Set<string> {
   return new Set(
     text
       .toLocaleLowerCase()
       .split(/[^a-z]+/)
       .filter((word) => word.length >= 4)
-      .map((word) => word.replace(/our$/, 'or'))
+      .map((word) => word.replace(/our$/, 'or').replace(/(?<!s)s$/, ''))
   );
 }
 
@@ -836,20 +843,26 @@ function mktgFamilyPrintContentWords(text: string): Set<string> {
  * reasons, then every report gap that no missing asset already states. On the
  * real records the gaps restate the missing-asset reasons in other words
  * (`No stacked logo was provided.` for the stacked logo's `Not in the record`),
- * so a gap that shares a content word with a missing asset's label or reason
- * is that asset's restatement and prints once, in the reason's words; a gap
- * about something else (a kit with gaps but no missing asset, or a gap on the
- * palette when only a logo is missing) is an open item of its own, so the page
- * never says nothing is left open while the kit's chapter lists a gap. A v1
- * report has no findings: its gaps are the items. Pure.
+ * so a gap that holds every content word of a missing asset's label is that
+ * asset's restatement and prints once, in the reason's words. The reason's own
+ * words are not matched: they are generic (`Not found on the site`) and would
+ * hide a gap about something else (`No font weights were found.`). A gap that
+ * does not name a missing asset whole (a kit with gaps but no missing asset,
+ * or a gap on the palette when only a logo is missing) is an open item of its
+ * own, so the page never says nothing is left open while the kit's chapter
+ * lists a gap. A v1 report has no findings: its gaps are the items. Pure.
  */
 export function mktgFamilyPrintKitOpenItems(report: BrandKitReport | null | undefined): string[] {
   if (!report) return [];
   const missing = report.findings?.missing_assets ?? [];
-  const stated = missing.map((entry) => mktgFamilyPrintContentWords(`${BRAND_KIT_REPORT_ASSET_LABELS[entry.asset]} ${entry.reason}`));
+  const labels = missing.map((entry) => mktgFamilyPrintContentWords(BRAND_KIT_REPORT_ASSET_LABELS[entry.asset] ?? '')).filter((words) => words.size > 0);
   const gaps = report.gaps
     .map((gap) => gap.trim())
-    .filter((gap) => gap !== '' && !stated.some((words) => [...mktgFamilyPrintContentWords(gap)].some((word) => words.has(word))));
+    .filter((gap) => {
+      if (gap === '') return false;
+      const words = mktgFamilyPrintContentWords(gap);
+      return !labels.some((label) => [...label].every((word) => words.has(word)));
+    });
   return [...missing.map((entry) => entry.reason), ...gaps];
 }
 
@@ -936,23 +949,25 @@ function mktgFamilyPrintMeasurePhrase(label: string): string {
 }
 
 /**
- * The measure phrase as a pattern that meets its count noun in the singular and the plural: the last word's stem with
- * its endings (`organizations` and `organization` → `organizations?`; `company` → `compan(?:y|ies)`; `branch` →
- * `branch(?:es)?`; a bare final `s` is read as a plural),
- * the words before it as written, each gap any whitespace. The lfx-one review's case: `1 member organization` is a
- * count of `member organizations`.
+ * The measure phrase as a pattern that meets its count noun in the singular and the plural: the last word in both its
+ * forms (`organizations` and `organization`; `company` and `companies`; `branch` and `branches`; a bare final `s` is
+ * read as a plural), the plural tried first, the words before it as written, each gap any whitespace. The lfx-one
+ * review's case: `1 member organization` is a count of `member organizations`. A singular the label does not write
+ * itself (`member` of `Members`) is the named group `one`, which the caller keeps for a count of one only:
+ * `12 member companies` uses `member` as a modifier of another noun, not as a count of members. A label that ends in
+ * the singular (`Regional branch`, `MCP servers at launch`) keeps its word as written for every count.
  */
 function mktgFamilyPrintMeasurePattern(phrase: string): string {
   const words = phrase.split(' ');
   const last = words[words.length - 1];
   let forms: string;
-  if (/[^aeiou]ies$/.test(last)) forms = `${last.slice(0, -3)}(?:y|ies)`;
-  else if (/[^aeiou]y$/.test(last)) forms = `${last.slice(0, -1)}(?:y|ies)`;
-  else if (/(?:s|x|z|ch|sh)es$/.test(last)) forms = `${last.slice(0, -2)}(?:es)?`;
-  else if (/(?:ss|x|z|ch|sh)$/.test(last)) forms = `${last}(?:es)?`;
-  else if (/s$/.test(last)) forms = `${last}?`;
-  else forms = `${last}s?`;
-  return [...words.slice(0, -1), forms].join('\\s+');
+  if (/[^aeiou]ies$/.test(last)) forms = `${last}|(?<one>${last.slice(0, -3)}y)`;
+  else if (/[^aeiou]y$/.test(last)) forms = `${last.slice(0, -1)}ies|${last}`;
+  else if (/(?:s|x|z|ch|sh)es$/.test(last)) forms = `${last}|(?<one>${last.slice(0, -2)})`;
+  else if (/(?:ss|x|z|ch|sh)$/.test(last)) forms = `${last}es|${last}`;
+  else if (/s$/.test(last)) forms = `${last}|(?<one>${last.slice(0, -1)})`;
+  else forms = `${last}s|${last}`;
+  return [...words.slice(0, -1), `(?:${forms})`].join('\\s+');
 }
 
 /** `Member organizations` read on from a figure or mid-sentence: `member organizations`; an acronym (`FAQ`, `MCP servers`) keeps its case. */
@@ -999,7 +1014,9 @@ export function mktgFamilyPrintFigure(text: string): MktgFamilyPrintFigure | nul
 /**
  * The framework's key numbers read against the other documents' own text: a
  * sentence that gives the same measure (the label's whole phrase, a word
- * boundary on each side, its count noun in the singular or the plural) a different count, the figure
+ * boundary on each side, its count noun as the label writes it or in the
+ * other number, a singular the label does not write for a count of one
+ * only) a different count, the figure
  * standing right before the phrase (`308 member organizations`), is a row
  * quoting both. A figure of another kind (a price, a percentage, a year), a
  * rounded one (`over 300`, `7,000+`), a figure with words between it and the
@@ -1033,9 +1050,13 @@ export function mktgFamilyPrintNumberConflicts(numbers: FoundationMessageNumberR
         .flatMap((text) => text.split(/(?<=[.!?])\s+/))
         .map((part) => part.trim())
         .find((part) => {
+          // A singular the label does not write counts only one (`1 member organization`); after any other count it is a
+          // modifier (`12 member companies` counts companies, not members), so that match counts nothing.
           const counts = Array.from(part.matchAll(pattern))
             .filter((match) => !match[1] && !match[5] && !(/^(?:19|20)\d\d$/.test(match[2]) && !(match[3] ?? match[4])))
-            .map((match) => mktgFamilyPrintFigureValue(match[2], match[3] ?? match[4]));
+            .map((match) => ({ value: mktgFamilyPrintFigureValue(match[2], match[3] ?? match[4]), singular: match.groups?.['one'] !== undefined }))
+            .filter((count) => !count.singular || count.value === 1)
+            .map((count) => count.value);
           // A sentence that states the framework's own figure, or a count at or above a lower bound, agrees with it,
           // whatever else it counts.
           return counts.length > 0 && !counts.some(agrees);
