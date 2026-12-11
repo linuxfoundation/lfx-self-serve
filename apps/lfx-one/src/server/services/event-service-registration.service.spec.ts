@@ -59,6 +59,14 @@ describe('EventServiceRegistrationService', () => {
     expect(await make({ '/events/uid-1/settings': upstream(404) }).service.getPageState(req, 's')).toEqual({ kind: 'unavailable' });
   });
 
+  it('still shows an accepted registration when native registration is off but the lookup is on', async () => {
+    const { service } = make({
+      '/events/uid-1/settings': { native_registration: false, registration_lookup: true },
+      '/events/uid-1/registration': { status: 'Accepted', confirmation_number: 'ABC123', event_name: 'Summit' },
+    });
+    expect(await service.getPageState(req, 'summit')).toMatchObject({ kind: 'registered', confirmationNumber: 'ABC123' });
+  });
+
   it('passes the service fallback_url through on 409 registration_unavailable', async () => {
     const { service } = make({
       '/events/uid-1/settings': { native_registration: true },

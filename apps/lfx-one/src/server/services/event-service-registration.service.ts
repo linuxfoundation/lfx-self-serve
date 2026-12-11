@@ -41,10 +41,11 @@ export class EventServiceRegistrationService {
     const base = `/events/${encodeURIComponent(eventUid)}`;
 
     const settings = await this.orNull(this.call<EventServiceSettingsResponse>(req, `${base}/settings`, 'GET'));
-    if (!settings || settings.native_registration !== true) {
+    if (!settings) {
       return { kind: 'unavailable' };
     }
 
+    // The two settings are independent: a person can hold an accepted registration (and need its QR) while native registration is off.
     if (settings.registration_lookup === true) {
       const existing = await this.orNull(this.call<EventServiceRegistrationResponse>(req, `${base}/registration`, 'GET'));
       if (existing?.status === 'Accepted' && existing.confirmation_number) {
@@ -55,6 +56,10 @@ export class EventServiceRegistrationService {
           confirmationNumber: existing.confirmation_number,
         };
       }
+    }
+
+    if (settings.native_registration !== true) {
+      return { kind: 'unavailable' };
     }
 
     try {
