@@ -97,7 +97,9 @@
               }
             }
           </div>
-        } @else {
+        }
+        <!-- Keep confirmed row overrides alive while shell states hide the table. -->
+        <div [hidden]="(isMeLens() ? myVotesError() : managementListError()) || redesignShowSkeleton() || redesignEmptyState() !== null">
           <!-- Me lens total is 0: a client-side PrimeNG table keeps the first non-zero total it is given and ignores later ones, so 0 makes it count the rows of each tab. -->
           <lfx-votes-table
             chrome="rows"
@@ -128,7 +130,7 @@
             (pageChange)="onPageChange($event)"
             (sortSelected)="onSortSelected($event)"
             data-testid="votes-redesign-table" />
-        }
+        </div>
       </div>
     </div>
   </div>

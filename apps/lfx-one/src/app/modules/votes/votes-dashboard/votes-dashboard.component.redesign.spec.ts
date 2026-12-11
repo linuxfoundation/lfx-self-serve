@@ -431,6 +431,44 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       }
     });
 
+    it.each(['close', 'extend'] as const)('preserves a confirmed %s across an empty management tab', async (action) => {
+      voteService['getVotesByProjectPaginated'] = vi.fn(
+        (_uid: string, _rows: number, _token: string | undefined, _search: string | undefined, filters: string[] = []) =>
+          of({ data: filters.includes(`status:${PollStatus.ENDED}`) ? [] : [vote('managed', 1)], page_token: undefined })
+      );
+      await setup();
+      await management();
+      const table = fixture.debugElement.query(By.directive(VotesTableComponent)).componentInstance as VotesTableComponent;
+      const state = table as unknown as {
+        closedVotes: WritableSignal<Map<string, Pick<Vote, 'status' | 'early_end_time'>>>;
+        extendedDeadlines: WritableSignal<Map<string, Pick<Vote, 'end_time' | 'end_time_timezone'>>>;
+        displayedVotes: () => Vote[];
+      };
+      const confirmed = vote('managed', 4, { status: action === 'close' ? PollStatus.ENDED : PollStatus.ACTIVE });
+      // Simulate the confirmed mutation response at the table's existing overlay/output boundary.
+      if (action === 'close') {
+        state.closedVotes.set(new Map([[confirmed.uid, { status: confirmed.status }]]));
+        table.voteClosed.emit(confirmed);
+      } else {
+        state.extendedDeadlines.set(new Map([[confirmed.uid, { end_time: confirmed.end_time, end_time_timezone: confirmed.end_time_timezone }]]));
+        table.voteExtended.emit(confirmed);
+      }
+      await settle();
+      call('onRedesignTabChange', 'ended');
+      await settle();
+      expect(element('votes-empty-tab')).not.toBeNull();
+      expect(element('votes-redesign-table')?.parentElement?.hidden).toBe(true);
+      expect(fixture.debugElement.query(By.directive(VotesTableComponent)).componentInstance).toBe(table);
+
+      call('onRedesignTabChange', 'all');
+      await settle();
+      expect(element('votes-redesign-table')?.parentElement?.hidden).toBe(false);
+      expect(fixture.debugElement.query(By.directive(VotesTableComponent)).componentInstance).toBe(table);
+      const row = state.displayedVotes().find((item) => item.uid === confirmed.uid)!;
+      expect(row.status).toBe(confirmed.status);
+      expect(row.end_time).toBe(action === 'extend' ? confirmed.end_time : vote('managed', 1).end_time);
+    });
+
     it('keeps the existing page unchanged with the flag off', async () => {
       await setup({ redesign: false });
 
