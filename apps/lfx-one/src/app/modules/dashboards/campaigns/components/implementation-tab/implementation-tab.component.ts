@@ -180,6 +180,8 @@ import {
   GOOGLE_CREATIVE_FIELD_SPECS,
   GOOGLE_CREATIVE_IMAGE_MAX_BYTES,
   GOOGLE_CREATIVE_PREFILL_NOTICES,
+  GOOGLE_DEMAND_GEN_VIDEO_PREFILL_NOTICE,
+  GOOGLE_DEMAND_GEN_VIDEO_REQUEST_KEY,
   GOOGLE_MIN_DAILY_BUDGET_USD,
   GOOGLE_CREATIVE_REQUEST_KEYS,
   GOOGLE_CREATIVE_SECTION_NOTICES,
@@ -855,6 +857,9 @@ import {
   utf8ByteLength,
   googleSearchKeywordGroups,
 } from '@lfx-one/shared/utils';
+// Deep-imported and kept out of the `utils` barrel on purpose, as #7033 and #7089: two PRs adding to `utils/index.ts`
+// knock each other out of the merge queue.
+import { googleDemandGenVideoSeedSource } from '@lfx-one/shared/utils/campaign-google-demand-gen-video-seed.utils';
 
 import { CampaignBiddingControlComponent } from '../campaign-bidding-control/campaign-bidding-control.component';
 import { CampaignBudgetOverviewComponent } from '../campaign-budget-overview/campaign-budget-overview.component';
@@ -2046,6 +2051,7 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly googleCreativeNotices = GOOGLE_CREATIVE_SECTION_NOTICES;
   /** The prefill notice of each channel the brief seeds; Search's names only its business name, the one Search asset seeded (#6483). */
   protected readonly googleCreativePrefillNotices: Readonly<Partial<Record<GoogleCreativeChannel, string>>> = GOOGLE_CREATIVE_PREFILL_NOTICES;
+  protected readonly demandGenVideoPrefillNotice = GOOGLE_DEMAND_GEN_VIDEO_PREFILL_NOTICE;
   /**
    * The Google plan groups the coverage grid leaves out (#1614, #6483): every Google channel whose
    * creative section is not rendered, so an unticked type, Video, which has no section, and every type
@@ -3392,6 +3398,12 @@ export class ImplementationTabComponent implements OnInit {
    * `resetGoogleFields`.
    */
   private readonly googleCreativeSeeds = signal<Partial<Record<GoogleCreativeChannel, Record<string, string>>>>({});
+  /**
+   * The copy the brief offers the Demand Gen video ad (#7092), kept until the operator switches the single ad to video
+   * ({@link fillDemandGenVideoFromBrief}). Empty when the brief offers none. Once filled, the prefill notice compares the
+   * video ad against it, as {@link googleCreativeSeeds} does for the image creatives.
+   */
+  private readonly demandGenVideoSeed = signal<Record<string, string>>({});
   /**
    * Google's share of the brief's planning total (#4847, #6993), which the Google daily budget was divided from, shown
    * beside the field so the operator can compare it with the flight total. Null when the brief has no positive total or
@@ -5770,6 +5782,7 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly budgetSplitApplies: Signal<boolean> = this.initBudgetSplitApplies();
   /** Which Google image creatives still show copy the brief seeded, by channel; drives each section's prefill notice. */
   protected readonly googleCreativePrefillShown: Signal<Partial<Record<GoogleCreativeChannel, boolean>>> = this.initGoogleCreativePrefillShown();
+  protected readonly demandGenVideoPrefillShown: Signal<boolean> = this.initDemandGenVideoPrefillShown();
   protected readonly searchCopyApplies: Signal<boolean> = this.initSearchCopyApplies();
   protected readonly googleCreativeSections: Signal<GoogleCreativeSection[]> = this.initGoogleCreativeSections();
   /**
@@ -6537,6 +6550,17 @@ export class ImplementationTabComponent implements OnInit {
     this.campaignForm.controls.googleConversionActions.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       if (!this.seeding) this.googleEventConversionSeedPending.set(false);
     });
+
+    // The Demand Gen video ad is filled from the brief when the operator switches to it (#7092), not when the brief
+    // loads, and emptied again on the switch back while it holds only that copy, so the image ad never shows the "kept
+    // but not sent" note over copy the operator did not write. The rebuild's own writes, a draft restore among them,
+    // run with `seeding` set and change nothing.
+    this.campaignForm.controls.demandGenAdFormat.valueChanges
+      .pipe(
+        filter(() => !this.seeding),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((format) => (format === 'video' ? this.fillDemandGenVideoFromBrief() : this.clearUntouchedDemandGenVideo()));
 
     // A same-event refine restores a pending X upload while `persistBrief` has the brief id
     // cleared, so `resumeTwitterImageUpload` parks it. The save hands the same id back without a
@@ -11839,8 +11863,9 @@ export class ImplementationTabComponent implements OnInit {
    * seeded only when it is on this ad's own list (`listedCallToAction`,
    * `GOOGLE_DEMAND_GEN_IMAGE_CALLS_TO_ACTION`), which is not the Display list; anything else stays None.
    *
-   * Only the image ad is seeded: the video ad (#5226) needs a long headline and a YouTube video the
-   * brief does not hold, and the named ad groups are the operator's own split.
+   * Only the image ad is filled here. The video ad's copy (#5226) is kept by {@link seedDemandGenVideoCreative} and
+   * written by {@link fillDemandGenVideoFromBrief} when the operator switches to it; the named ad groups are the
+   * operator's own split.
    */
   private seedDemandGenCreative(brief: CampaignBriefOutput): void {
     const channel = 'demand-gen';
@@ -11851,6 +11876,68 @@ export class ImplementationTabComponent implements OnInit {
       businessName: copy.businessName,
       callToActionText: copy.callToActionText,
     });
+  }
+
+  /**
+   * Keep the brief's copy for the Demand Gen video ad (#7092), fitted and capped to the video ad's own fields
+   * (`GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS`) as the image ad's is: never truncated, de-duplicated. The lines come
+   * from {@link googleDemandGenVideoSeedSource}; a long headline that repeats a kept headline is skipped, as the display
+   * ad skips one. Nothing is written to the form here: {@link fillDemandGenVideoFromBrief} does that on the switch.
+   */
+  private seedDemandGenVideoCreative(brief: CampaignBriefOutput): void {
+    const specs: readonly GoogleCreativeFieldSpec[] = GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS;
+    const source = googleDemandGenVideoSeedSource(
+      this.generatedDemandGenCopy(brief),
+      this.generatedCopy(brief, ['google_search']),
+      googleBriefEventFacts(brief.eventDetails)
+    );
+    const list = (control: string, candidates: unknown[]): string[] =>
+      this.cappedCreativeLines(specs, control, this.fittingCreativeLines(specs, control, candidates));
+    const headlines = list('headlines', source.headlines);
+    const taken = new Set(headlines.map((line) => this.creativeRepeatKey(line)));
+    const longHeadlines = this.cappedCreativeLines(
+      specs,
+      'longHeadlines',
+      this.fittingCreativeLines(specs, 'longHeadlines', source.longHeadlines).filter((line) => !taken.has(this.creativeRepeatKey(line)))
+    );
+    const seed: Record<string, string> = {
+      headlines: headlines.join('\n'),
+      longHeadlines: longHeadlines.join('\n'),
+      descriptions: list('descriptions', source.descriptions).join('\n'),
+      businessName: this.fittingCreativeLines(specs, 'businessName', [source.businessName])[0] ?? '',
+      callToAction: source.callToAction,
+    };
+    this.demandGenVideoSeed.set(Object.values(seed).some((value) => value !== '') ? seed : {});
+  }
+
+  /**
+   * Fill the single Demand Gen video ad from {@link demandGenVideoSeed} (#7092), only while it holds no text at all, so
+   * copy the operator typed, or a draft restored, is never written over. YouTube videos and the logo stay theirs.
+   */
+  private fillDemandGenVideoFromBrief(): void {
+    const seed = this.demandGenVideoSeed();
+    if (Object.keys(seed).length === 0) return;
+    const group = this.campaignForm.controls.demandGenVideoCreative;
+    const raw = group.getRawValue() as Record<string, string | null | undefined>;
+    if (Object.values(raw).some((value) => typeof value === 'string' && value.trim() !== '')) return;
+    group.patchValue(seed);
+  }
+
+  /**
+   * Empty the single Demand Gen video ad again when the operator leaves it holding exactly the copy
+   * {@link fillDemandGenVideoFromBrief} wrote (#7092): every field equal to the seed, no YouTube video or logo typed and
+   * no stored image held. Anything the operator added or changed keeps the whole ad, and the "kept but not sent" note
+   * says so.
+   */
+  private clearUntouchedDemandGenVideo(): void {
+    const seed = this.demandGenVideoSeed();
+    if (Object.keys(seed).length === 0) return;
+    const group = this.campaignForm.controls.demandGenVideoCreative;
+    const raw = group.getRawValue() as Record<string, string | null | undefined>;
+    if (Object.entries(raw).some(([field, value]) => (value ?? '') !== (seed[field] ?? ''))) return;
+    const prefix = `${GOOGLE_DEMAND_GEN_VIDEO_REQUEST_KEY}.`;
+    if (Object.entries(this.googleHeldImages()).some(([key, images]) => key.startsWith(prefix) && images.length > 0)) return;
+    group.reset();
   }
 
   /**
@@ -11977,9 +12064,16 @@ export class ImplementationTabComponent implements OnInit {
    * Empty when the channel has no such field.
    */
   private fittingCreativeCopy(channel: GoogleCreativeChannel, control: string, values: unknown[]): string[] {
-    // Typed as the shared spec, as `initGoogleCreativeSections` reads it: not every catalogue entry
-    // declares `width` or `max`, and the literal tuple type would refuse the lookup.
-    const specs: readonly GoogleCreativeFieldSpec[] = GOOGLE_CREATIVE_FIELD_SPECS[channel];
+    return this.fittingCreativeLines(GOOGLE_CREATIVE_FIELD_SPECS[channel], control, values);
+  }
+
+  /**
+   * {@link fittingCreativeCopy} against any field catalogue, such as the Demand Gen video ad's
+   * (`GOOGLE_DEMAND_GEN_VIDEO_CREATIVE_FIELD_SPECS`), which is not a channel's. Typed as the shared
+   * spec, as `initGoogleCreativeSections` reads it: not every catalogue entry declares `width` or
+   * `max`, and the literal tuple type would refuse the lookup.
+   */
+  private fittingCreativeLines(specs: readonly GoogleCreativeFieldSpec[], control: string, values: unknown[]): string[] {
     const spec = specs.find((field) => field.control === control);
     if (spec === undefined) return [];
     // A line break inside one generated value would split it into extra entries of a one-per-line
@@ -12019,7 +12113,11 @@ export class ImplementationTabComponent implements OnInit {
 
   /** The first values up to the creative field's catalogue `max`, or all of them when it states none. */
   private cappedCreativeCopy(channel: GoogleCreativeChannel, control: string, values: string[]): string[] {
-    const specs: readonly GoogleCreativeFieldSpec[] = GOOGLE_CREATIVE_FIELD_SPECS[channel];
+    return this.cappedCreativeLines(GOOGLE_CREATIVE_FIELD_SPECS[channel], control, values);
+  }
+
+  /** {@link cappedCreativeCopy} against any field catalogue. */
+  private cappedCreativeLines(specs: readonly GoogleCreativeFieldSpec[], control: string, values: string[]): string[] {
     return values.slice(0, specs.find((field) => field.control === control)?.max ?? values.length);
   }
 
@@ -12540,6 +12638,7 @@ export class ImplementationTabComponent implements OnInit {
     // After `resetGoogleFields` emptied the creative groups, like the Search copy above; the draft
     // restore runs after these seeds, so an operator's own copy still wins (#4784, #1614).
     this.seedDemandGenCreative(brief);
+    this.seedDemandGenVideoCreative(brief);
     this.seedPerformanceMaxCreative(brief);
     this.seedDisplayCreative(brief);
     this.seedSearchCreative(brief);
@@ -12786,6 +12885,7 @@ export class ImplementationTabComponent implements OnInit {
    */
   private resetGoogleFields(): void {
     this.googleCreativeSeeds.set({});
+    this.demandGenVideoSeed.set({});
     // Another brief, even on the same foundation, starts with no shared negative keyword lists (#6837).
     this.googleSharedNegativeKeywordLists.set([]);
     this.googleChannelPctForm.reset();
@@ -13170,6 +13270,18 @@ export class ImplementationTabComponent implements OnInit {
         shown[channel] = Object.entries(seed).some(([field, value]) => value !== '' && raw[field] === value);
       }
       return shown;
+    });
+  }
+
+  /**
+   * Whether the Demand Gen video ad's prefill notice is true right now (#7092): some field still holds the copy the
+   * brief filled in. Derived, for the reasons {@link initGoogleCreativePrefillShown} gives.
+   */
+  private initDemandGenVideoPrefillShown(): Signal<boolean> {
+    return computed(() => {
+      void this.campaignFormRevision();
+      const raw = this.campaignForm.controls.demandGenVideoCreative.getRawValue() as Record<string, string>;
+      return Object.entries(this.demandGenVideoSeed()).some(([field, value]) => value !== '' && raw[field] === value);
     });
   }
 
