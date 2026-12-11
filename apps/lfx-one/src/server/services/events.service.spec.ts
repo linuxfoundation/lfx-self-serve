@@ -35,6 +35,8 @@ vi.mock('@lfx-one/shared/constants', async () => {
     TRAVEL_FUND_EVENTS_TABLE,
     // Real travel fund question rules, so the payload and validation tests check the shipped values
     TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH: actual.TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
+    TRAVEL_FUND_COMMUNITY_USER_SERVICE_EVENT_ID: actual.TRAVEL_FUND_COMMUNITY_USER_SERVICE_EVENT_ID,
+    TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH: actual.TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH,
     TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR: actual.TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR,
     TRAVEL_FUND_ORG_FUNDING_OPTIONS: actual.TRAVEL_FUND_ORG_FUNDING_OPTIONS,
     TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF: actual.TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF,
@@ -1320,19 +1322,174 @@ describe('EventsService.submitTravelFundApplication', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   }
 
-  it('submits the resolved Salesforce event ID, not the client ID', async () => {
-    const body = await submit(otherEvent, { communityEvent });
+  const communityTravelFundEvent = { userServiceEventId: 'sf-community', isCommunityEvent: true, projectId: null };
+  // 2027-01-31 late in the UTC day, so "tomorrow" crosses a month boundary
+  const NOW = new Date('2027-01-31T23:30:00Z');
 
-    expect(body['eventID']).toBe('sf-1');
-    expect(body).not.toHaveProperty('isCommunityEvent');
-    expect(body).not.toHaveProperty('communityEventName');
+  /** The body myprofile sent for baseAboutMe on an event other than the community event, plus self-serve's username. */
+  const regularEventBody = {
+    accommodationNumberOfNights: 2,
+    attendingOnBehalfOfOrg: true,
+    citizenshipCountry: 'Example Country',
+    communityEventEndDate: '2027-02-01T00:00:00Z',
+    communityEventJustificationForFunding: 'Maintainer of an example project',
+    communityEventLocationAddress: '',
+    communityEventLocationCity: '',
+    communityEventLocationCountry: '',
+    communityEventLocationName: '',
+    communityEventLocationState: '',
+    communityEventLocationZip: '',
+    communityEventName: '',
+    communityEventStartDate: '2027-02-01T00:00:00Z',
+    contributedCNCFProjectsList: '',
+    diversityGroupOtherDescription: '',
+    email: USER_EMAIL,
+    eventID: 'sf-1',
+    firstName: 'Ada',
+    fundedFromOrganization: false,
+    fundingFromOrgPartialDescription: '',
+    fundingRequestOption: 'travel_funding_plus_complimentary_registration',
+    fundingTypeFromOrganization: 'no_funding',
+    githubHandle: 'https://github.com/octocat',
+    isActiveCNCFProjectMaintainer: false,
+    isActiveKubernetesMaintainer: false,
+    isActivePytorchProjectContributorOrMaintainer: false,
+    isCNCFAmbassador: false,
+    isCNCFEvent: false,
+    isCommunityEvent: false,
+    isDiversityLGBTQIAPlus: false,
+    isDiversityOther: false,
+    isDiversityPersonWithDisability: false,
+    isDiversityPreferNotToAnswer: true,
+    isDiversityWoman: false,
+    isPyTorchEvent: false,
+    lastName: 'Example',
+    onBehalfRequest: false,
+    organizationID: 'org-1',
+    projectInvolvementDescription: 'Maintainer of an example project',
+    publicProfileLink: 'https://github.com/octocat',
+    receivedTravelFundingLast12Months: false,
+    requestingUserID: SALESFORCE_ID,
+    scholarshipReason: '',
+    travelCostEstimationUSD: 100,
+    travelingFromCountry: 'Example Country',
+    userID: SALESFORCE_ID,
+    username: USER_EMAIL,
+    willingToWriteBlogOnEvent: false,
+  };
+  const groupAnswers = { isLgbtqia: false, isWoman: false, isPersonWithDisability: false, isDiversityOther: false, preferNotToAnswer: true };
+
+  describe('request body', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(NOW);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("sends myprofile's body for any other event: every community field, '' text and tomorrow's UTC date", async () => {
+      const body = await submit(otherEvent, { communityEvent }, groupAnswers);
+
+      expect(body).toEqual(regularEventBody);
+    });
+
+    it("sends myprofile's body for the community event, with eventID 'community'", async () => {
+      const body = await submit(communityTravelFundEvent, { communityEvent }, groupAnswers);
+
+      expect(body).toEqual({
+        ...regularEventBody,
+        eventID: 'community',
+        isCommunityEvent: true,
+        communityEventName: 'Example Meetup',
+        communityEventLocationAddress: '1 Example Street',
+        communityEventLocationCity: 'Example City',
+        communityEventLocationState: 'Example State',
+        communityEventLocationZip: '00000',
+        communityEventLocationCountry: 'Example Country',
+        communityEventStartDate: '2027-03-01T00:00:00Z',
+        communityEventEndDate: '2027-03-02T00:00:00Z',
+      });
+    });
+
+    it("sends myprofile's body for a CNCF event, with no justification", async () => {
+      const body = await submit(cncfEvent, {}, { ...groupAnswers, ...cncfAnswers, canReceiveFunds: 'yes' });
+
+      expect(body).toEqual({
+        ...regularEventBody,
+        eventID: 'sf-cncf',
+        communityEventJustificationForFunding: '',
+        fundingTypeFromOrganization: 'yes',
+        scholarshipReason: 'I need help to attend this event',
+        projectInvolvementDescription: '',
+        receivedTravelFundingLast12Months: true,
+        isActiveKubernetesMaintainer: true,
+        isActiveCNCFProjectMaintainer: true,
+        contributedCNCFProjectsList: 'Example Project',
+        attendingOnBehalfOfOrg: false,
+        isCNCFEvent: true,
+      });
+    });
+  });
+
+  it('sends the chosen email as both email and username', async () => {
+    const body = await submit(otherEvent, {}, { email: 'ada.alt@example.org' });
+
+    expect(body['email']).toBe('ada.alt@example.org');
+    expect(body['username']).toBe('ada.alt@example.org');
+  });
+
+  it('applies the dev event ID override to other events but never to the community event', async () => {
+    vi.stubEnv('API_GW_DEV_EVENT_ID_OVERRIDE', 'sf-dev');
+
+    expect((await submit(otherEvent))['eventID']).toBe('sf-dev');
+    fetchMock.mockClear();
+    expect((await submit(communityTravelFundEvent, { communityEvent }))['eventID']).toBe('community');
+  });
+
+  it('refuses a community application without its event details instead of sending empty fields', async () => {
+    const error = await call(communityTravelFundEvent).catch((err: unknown) => err);
+
+    expect(error).toMatchObject({ statusCode: 422, code: 'INVALID_REQUEST_FIELDS' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  describe('"Other" group description', () => {
+    it('sends the trimmed description when Other is checked', async () => {
+      const body = await submit(otherEvent, {}, { isDiversityOther: true, diversityOtherDescription: '  Example group  ' });
+
+      expect(body['isDiversityOther']).toBe(true);
+      expect(body['diversityGroupOtherDescription']).toBe('Example group');
+    });
+
+    it("sends '' when Other isn't checked, whatever the client sends", async () => {
+      const body = await submit(otherEvent, {}, { isDiversityOther: false, diversityOtherDescription: { a: 1 } });
+
+      expect(body['diversityGroupOtherDescription']).toBe('');
+    });
+
+    it('accepts a description of exactly 255 characters', async () => {
+      const body = await submit(otherEvent, {}, { isDiversityOther: true, diversityOtherDescription: 'a'.repeat(255) });
+
+      expect(body['diversityGroupOtherDescription']).toBe('a'.repeat(255));
+    });
+
+    it.each([
+      ['missing', undefined],
+      ['blank', '   '],
+      ['over 255 characters', 'a'.repeat(256)],
+      ['not a string', ['Example group']],
+    ])('rejects a description that is %s when Other is checked', async (_label, diversityOtherDescription) => {
+      await expectValidationErrors(otherEvent, { isDiversityOther: true, diversityOtherDescription }, ['diversityGroupOtherDescription']);
+    });
   });
 
   it('sends the community event fields as openprofile does', async () => {
-    const body = await submit({ userServiceEventId: 'sf-community', isCommunityEvent: true, projectId: null }, { communityEvent });
+    const body = await submit(communityTravelFundEvent, { communityEvent });
 
     expect(body).toMatchObject({
-      eventID: 'sf-community',
+      eventID: 'community',
       isCommunityEvent: true,
       communityEventName: 'Example Meetup',
       communityEventLocationName: '',

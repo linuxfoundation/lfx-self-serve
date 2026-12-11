@@ -23,6 +23,7 @@ import {
   GOOGLE_BRIEF_AUDIENCE_APPROACHES,
   GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST,
   GOOGLE_BRIEF_TARGETING_LIMITS,
+  GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION,
   GOOGLE_SHARED_CALLS_TO_ACTION,
   googleAdsBoundExtensionText,
   googleAdsToLower,
@@ -58,7 +59,7 @@ import {
   googleShortDescriptionCut,
   parseGoogleEventDayRange,
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
-import { holdGoogleLinesToCopyRules } from '@lfx-one/shared/utils/campaign-google-copy-rules.utils';
+import { googleEventCallToAction, holdGoogleLinesToCopyRules } from '@lfx-one/shared/utils/campaign-google-copy-rules.utils';
 import { campaignRegistrationUrlOrPage } from '@lfx-one/shared/utils/campaign-event-details.utils';
 import { campaignBriefHubSpotToken } from '@lfx-one/shared/utils/campaign-hubspot-utm.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
@@ -686,7 +687,7 @@ GOOGLE DEMAND GEN (key: "google_display" — runs on YouTube, Discover, Gmail, D
 - descriptions: 5 variations, ${googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription)}
 - long_headlines: 2 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.displayLongHeadline} characters (STRICT; the Display ad's one long headline): one complete sentence that names the event and gives a reason to attend. Never a count of attendees, speakers or sessions.
 - business_name: ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.businessName} chars — use the event's parent organization (e.g. "CNCF" for KubeCon). Default to "Linux Foundation" only if no specific foundation is identifiable.
-- call_to_action: one of ${GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => `"${option.value}"`).join(', ')} (exactly as written; Google Ads refuses any other text, "Register" included; used on the Demand Gen image ad and the Display ad)
+- call_to_action: one of ${GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => `"${option.value}"`).join(', ')} (exactly as written; Google Ads refuses any other text, "Register" included; used on the Demand Gen image ad and the Display ad). For an event, a registration button: ${GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION.map((option) => `"${option}"`).join(' or ')}, never "Learn More"
 `;
 
 const COPY_GOOGLE_RULES_SECTION = `
@@ -3242,6 +3243,9 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
     }
   };
   for (const copy of eventRules ? all('google_search', 'google_display', 'demand_gen') : []) holdToCopyRules(copy);
+  // A registration-oriented button on the Demand Gen and Display ads, never a generic "Learn More", and set even when
+  // the model left it out (#7079). Search copy has no button.
+  for (const copy of eventRules ? all('google_display', 'demand_gen') : []) copy['call_to_action'] = googleEventCallToAction(copy['call_to_action']);
 
   const widths = GENERATED_GOOGLE_COPY_WIDTHS;
   for (const gs of all('google_search')) {
@@ -3526,12 +3530,12 @@ function sitelinkDestinationKey(url: string): string {
  *
  * The list stops at {@link GOOGLE_BRIEF_SITELINK_COUNT} (#6736, B7), the six Google wants for a good
  * ad strength, well under the editor's twenty (`GOOGLE_ADS_MAX_SITELINKS`); the operator can add more
- * there. A sponsorship, call-for-papers or volunteer page is left out by its path
+ * there. A sponsorship, call-for-papers, volunteer, scholarship or financial-aid page is left out by its path
  * ({@link isOffGoalSitelinkUrl}), whichever key it was extracted under.
  *
  * When the extracted keys give fewer than six, an events brief fills the rest from the page's own links to the
- * standard attendee pages (`googleBriefFillSitelinkCandidates`, #6835): the schedule, keynotes, tracks, scholarships
- * and the like, each with a fixed label, below the path of `pageUrl`, the page that was fetched. Those are links the page really carries too, put through every check below,
+ * standard attendee pages (`googleBriefFillSitelinkCandidates`, #6835): the schedule, keynotes, tracks,
+ * convince-your-boss, who-attends and visa pages, each with a fixed label, below the path of `pageUrl`, the page that was fetched. Those are links the page really carries too, put through every check below,
  * and skipped when they repeat a drafted destination or label. A save-the-date page links none of them, so it still
  * drafts fewer than six rather than any URL nobody has seen.
  *

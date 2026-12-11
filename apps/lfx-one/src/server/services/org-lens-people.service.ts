@@ -673,8 +673,10 @@ export class OrgLensPeopleService {
   }
 
   /**
-   * Lowercased LF usernames of the account's former employees (the widest former population: `TIME_RANGE = 'all'`,
-   * `PROJECT_SCOPE = 'all'`), cached per account. A warehouse error rejects, so callers decide how to degrade.
+   * Lowercased LF usernames of the account's former employees, cached per account. Read without a code gate, so
+   * someone who left without any credited code is included (lfx-self-serve#7061) — the live roster merge tags the
+   * seats and Org Lens access they still hold with this set. A warehouse error rejects, so callers decide how to
+   * degrade.
    */
   public async getFormerUsernames(accountId: string): Promise<string[]> {
     return readOrgFormerUsernames(this.snowflakeService, accountId);

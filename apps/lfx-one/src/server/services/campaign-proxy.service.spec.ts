@@ -1020,9 +1020,9 @@ describe('CampaignProxyService Google extensions', () => {
       { text: 'View the Agenda', finalUrl: AGENDA_URL },
       { text: 'Featured Speakers', finalUrl: SPEAKERS_URL },
       { text: 'View the Schedule', finalUrl: fill[0] },
-      { text: 'Scholarships & Funding', finalUrl: fill[1] },
       { text: 'Convince Your Boss', finalUrl: fill[2] },
       { text: 'Who Attends', finalUrl: fill[4] },
+      { text: 'Visa Letters', finalUrl: fill[3] },
     ]);
   });
 
@@ -3239,13 +3239,13 @@ describe('CampaignProxyService generated copy and keywords', () => {
     it("holds the Google copy to the reviewer's hard-fail rules before fitting it (#6995)", () => {
       const copy: Record<string, unknown> = {
         google_search: { headlines: ['KubeCon — Register Now', 'Early Bird Ends Soon', 'Two Days in Amsterdam', 'Learn From Maintainers'] },
-        google_display: { business_name: 'The Linux Foundation' },
+        google_display: { business_name: 'The Linux Foundation', call_to_action: 'Learn More' },
       };
 
       truncateAdCopy(copy, { name: 'KubeCon + CloudNativeCon Europe 2027', dates: 'March 15–18, 2027', city: 'Barcelona', countryCode: 'ES' });
 
       expect((copy['google_search'] as { headlines: string[] }).headlines).toEqual(['KubeCon, Register Now', 'Learn From Maintainers']);
-      expect((copy['google_display'] as { business_name: string }).business_name).toBe('');
+      expect(copy['google_display']).toMatchObject({ business_name: '', call_to_action: 'Sign Up' });
     });
 
     it('holds a Search headline the date repair leaves behind to the rules again (#6995)', () => {

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { IrvRoundsView, RankedOutcome, RankedQuestionView, RankedStanding } from '@lfx-one/shared/interfaces';
+import { IrvRoundsView, MeekStvRoundsView, RankedOutcome, RankedQuestionView, RankedStanding } from '@lfx-one/shared/interfaces';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { VoteRankedQuestionResultsComponent } from './vote-ranked-question-results.component';
@@ -35,6 +35,7 @@ function question(overrides: Partial<RankedQuestionView> = {}): RankedQuestionVi
     outcome: null,
     standings: [],
     irvRounds: null,
+    meekStvRounds: null,
     seatCount: null,
     ...overrides,
   };
@@ -67,6 +68,28 @@ const irvRounds: IrvRoundsView = {
       exhaustedFromElimination: 0,
       tieBreak: null,
       tieBreakLevel: null,
+    },
+  ],
+};
+
+/** A one-round Meek STV count: Candidate One reaches the quota of 2.67 with 3.5 votes (#6050). */
+const meekStvRounds: MeekStvRoundsView = {
+  rounds: [{ roundNumber: 1, totalVotes: 8, exhaustedVotes: 0, quota: 2.67, isFinal: true }],
+  rows: [
+    { choiceId: 'c1', choiceText: 'Candidate One', cells: [{ roundNumber: 1, votes: 3.5, status: 'elected' }] },
+    { choiceId: 'c2', choiceText: 'Candidate Two', cells: [{ roundNumber: 1, votes: 2.5, status: 'continuing' }] },
+  ],
+  steps: [
+    {
+      roundNumber: 1,
+      quota: 2.67,
+      elected: [{ choiceText: 'Candidate One', votes: 3.5, surplus: 0.83 }],
+      eliminated: [],
+      electedWithoutQuota: [],
+      surplusFrom: [],
+      surplusMoves: [],
+      transferFrom: [],
+      transferMoves: [],
     },
   ],
 };
@@ -243,6 +266,37 @@ describe('VoteRankedQuestionResultsComponent', () => {
         expect(el.querySelector('[data-testid="vote-irv-rounds"]')).toBeNull();
       });
     });
+
+    describe('Meek STV round-by-round count (#6050)', () => {
+      const meekQuestion = (): RankedQuestionView =>
+        question({
+          outcome: outcome({ kind: 'meek_stv', roundCount: 1 }),
+          standings: [standing('c1', 'Candidate One', { label: 'elected', round: 1 }), standing('c2', 'Candidate Two', { rank: 2, label: 'not_elected' })],
+          meekStvRounds,
+        });
+
+      it('renders the Meek STV round view after the standings for a final Meek STV outcome', () => {
+        const el = render(meekQuestion(), 'creator', true);
+
+        expect(el.querySelector('[data-testid="vote-meek-stv-rounds"]')?.id).toBe('vote-meek-stv-rounds-q1');
+        expect(el.querySelector('[data-testid="vote-meek-stv-rounds-cell-c1-1"]')?.textContent).toContain('3.5');
+        expect(el.querySelector('[data-testid="vote-irv-rounds"]')).toBeNull();
+        const headings = [...el.querySelectorAll('h5')].map((heading) => heading.textContent?.trim());
+        expect(headings).toEqual(['Standings', 'Round-by-round count', 'Rank distribution']);
+      });
+
+      it('hides the Meek STV round view until the outcome is shown', () => {
+        const el = render(meekQuestion(), 'creator', false);
+        expect(el.querySelector('[data-testid="vote-meek-stv-rounds"]')).toBeNull();
+        expect(el.querySelector('#vote-meek-stv-rounds-q1')).toBeNull();
+      });
+
+      it('keeps instant-runoff questions on the instant-runoff round view', () => {
+        const el = render(question({ outcome: outcome({ kind: 'irv', roundCount: 1 }), irvRounds }), 'creator', true);
+        expect(el.querySelector('[data-testid="vote-irv-rounds"]')).toBeTruthy();
+        expect(el.querySelector('[data-testid="vote-meek-stv-rounds"]')).toBeNull();
+      });
+    });
   });
 
   describe('Meek STV seats (#6669)', () => {
@@ -417,6 +471,14 @@ describe('VoteRankedQuestionResultsComponent', () => {
 
       expect(text(el)).toContain(squash('Round-by-round count'));
       expect(text(el)).toContain(squash('Round 1: Candidate One won with 3 of 4 continuing ballots (majority needed: 3).'));
+      expect(el.querySelector('[data-testid]')).toBeNull();
+    });
+
+    it('renders the Meek STV round-by-round count without test ids (#6050)', () => {
+      const el = render(question({ outcome: outcome({ kind: 'meek_stv', roundCount: 1 }), meekStvRounds }), 'voter', true);
+
+      expect(text(el)).toContain(squash('Round 1: Candidate One reached the quota of 2.67 and was elected (Candidate One with 3.5, surplus 0.83).'));
+      expect(el.querySelector('#vote-meek-stv-rounds-q1')).toBeTruthy();
       expect(el.querySelector('[data-testid]')).toBeNull();
     });
   });
