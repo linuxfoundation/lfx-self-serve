@@ -7,6 +7,7 @@ import {
   CreateGroupsIOServiceRequest,
   CreateMailingListMemberRequest,
   CreateMailingListRequest,
+  GroupsIOArtifact,
   GroupsIOMailingList,
   GroupsIOService,
   InheritedGroupsIOService,
@@ -17,6 +18,7 @@ import {
   SyncApplyRequest,
   SyncDiffJobStatus,
   SyncJobStart,
+  UpdateMailingListArtifactRequest,
   UpdateMailingListMemberRequest,
 } from '@lfx-one/shared/interfaces';
 import { MAILING_LIST_DETAIL_CACHE_TTL_MS } from '@lfx-one/shared/constants';
@@ -170,6 +172,18 @@ export class MailingListService {
       take(1),
       tap(() => this.mailingListDetailCache.delete(mailingListId))
     );
+  }
+
+  /** Sets the display name of a document shared on the list. The Groups.io filename or link is never changed. */
+  public updateArtifact(mailingListId: string, artifactId: string, data: UpdateMailingListArtifactRequest): Observable<GroupsIOArtifact> {
+    return this.http
+      .put<GroupsIOArtifact>(`${this.baseUrl}/${encodeURIComponent(mailingListId)}/artifacts/${encodeURIComponent(artifactId)}`, data)
+      .pipe(take(1));
+  }
+
+  /** Removes a document shared on the list from LFX. The message in Groups.io is untouched. */
+  public deleteArtifact(mailingListId: string, artifactId: string): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/${encodeURIComponent(mailingListId)}/artifacts/${encodeURIComponent(artifactId)}`).pipe(take(1));
   }
 
   public deleteMember(mailingListId: string, memberId: string): Observable<void> {

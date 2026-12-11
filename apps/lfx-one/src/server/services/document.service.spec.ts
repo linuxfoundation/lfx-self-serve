@@ -6,11 +6,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const COMMITTEE_UID = 'committee-1111';
 
-const { getMyCommitteesMock, getPastMeetingOccurrenceIdsMock, proxyRequestMock, fetchAllQueryResourcesMock } = vi.hoisted(() => ({
+const { getMyCommitteesMock, getPastMeetingOccurrenceIdsMock, proxyRequestMock, fetchAllQueryResourcesMock, checkAccessMock } = vi.hoisted(() => ({
   getMyCommitteesMock: vi.fn(),
   getPastMeetingOccurrenceIdsMock: vi.fn(),
   proxyRequestMock: vi.fn(),
   fetchAllQueryResourcesMock: vi.fn(),
+  checkAccessMock: vi.fn(),
+}));
+
+vi.mock('./access-check.service', () => ({
+  AccessCheckService: class {
+    public checkAccess = checkAccessMock;
+  },
 }));
 
 vi.mock('./committee.service', () => ({
@@ -138,12 +145,33 @@ describe('DocumentService.getCommitteeDocumentCount', () => {
       'groupsio_artifact',
       'v1_meeting_attachment',
       'v1_past_meeting_attachment',
+      'groupsio_artifact', // the soft-deleted count, last
     ]);
     const listed = calls.filter((call) => call.path === '/query/resources');
     expect(listed.map((call) => call.params['type'])).toEqual(ARTIFACT_TYPES);
     expect(calls[0].params['tags']).toBe(`committee_uid:${COMMITTEE_UID}`);
     expect(listed.every((call) => call.params['parent'] === `committee:${COMMITTEE_UID}`)).toBe(true);
-    expect(total).toBe(16);
+    // Soft-deleted mailing list documents stay indexed, so the total is every live source less the deleted count.
+    expect(calls.find((call) => call.params['tags_all'])?.params['tags_all']).toEqual([`committee_uid:${COMMITTEE_UID}`, 'deleted:true']);
+    expect(total).toBe(14);
+  });
+
+  it('takes soft-deleted mailing list documents off the total', async () => {
+    respond((params) => ({ count: params['tags_all'] ? 3 : 5, has_more: false }));
+
+    const total = await new DocumentService().getCommitteeDocumentCount(req, COMMITTEE_UID);
+
+    // Five counted sources at 5, three listed past meeting artifact types with two live documents each, less 3 deleted.
+    expect(total).toBe(5 * 5 + 3 * 2 - 3);
+  });
+
+  it('counts no deleted documents when the deleted filter is unsatisfiable (no soft-deleted artifact exists yet)', async () => {
+    respond((params) => {
+      if (params['tags_all']) throw unsatisfiable('tag "deleted:true" is not carried by any indexed groupsio_artifact document');
+      return { count: 2, has_more: false };
+    });
+
+    expect(await new DocumentService().getCommitteeDocumentCount(req, COMMITTEE_UID)).toBe(16);
   });
 
   it('leaves out recordings, transcripts and summaries the organizer deleted', async () => {
@@ -168,7 +196,8 @@ describe('DocumentService.getCommitteeDocumentCount', () => {
     respond(() => ({ count: 2, has_more: false }));
     fetchAllQueryResourcesMock.mockRejectedValue(new MicroserviceError('Query service pagination stopped: max_pages', 502, 'QUERY_SERVICE_PAGINATION_LIMIT'));
 
-    await expect(new DocumentService().getCommitteeDocumentCount(req, COMMITTEE_UID)).resolves.toBe(16);
+    // Eight counted sources at 2, less the 2 soft-deleted mailing list documents.
+    await expect(new DocumentService().getCommitteeDocumentCount(req, COMMITTEE_UID)).resolves.toBe(14);
     const counted = proxyRequestMock.mock.calls.filter((call) => call[2] === '/query/resources/count').map((call) => (call[4] as Params)['type']);
     expect(counted).toEqual(expect.arrayContaining(ARTIFACT_TYPES));
   });
@@ -292,6 +321,7 @@ describe('DocumentService.getMyDocuments — mailing list documents', () => {
     vi.clearAllMocks();
     getMyCommitteesMock.mockResolvedValue([]);
     getPastMeetingOccurrenceIdsMock.mockResolvedValue([]);
+    checkAccessMock.mockResolvedValue(new Map([['list-uuid-1#writer', true]]));
 
     // The fetchers run in parallel, so each page response echoes the type it was asked for.
     proxyRequestMock.mockImplementation(async (_req: Request, _service: string, _path: string, _method: string, params: Record<string, unknown>) => ({
@@ -320,6 +350,50 @@ describe('DocumentService.getMyDocuments — mailing list documents', () => {
     const unresolved = documents.find((doc) => doc.id === 'groupsio_artifact:a2');
     expect(unresolved?.groupOrMeetingName).toBe('');
     expect(unresolved?.mailingListUid).toBeUndefined();
+  });
+
+  it('shows a renamed document under its LFX name and an unrenamed one under its link', async () => {
+    fetchAllQueryResourcesMock.mockImplementation(async (_req: Request, fetchPage: (pageToken?: string) => Promise<{ type?: string }>) => {
+      const { type } = await fetchPage();
+      if (type === 'groupsio_artifact') return [{ ...artifact('a1', 154980), name: 'Q3 roadmap', filename: 'old.pdf' }, artifact('a2', 154980)];
+      if (type === 'groupsio_mailing_list') return [{ uid: 'list-uuid-1', group_id: 154980, title: 'Maintainers' }];
+      return [];
+    });
+
+    const documents = await new DocumentService().getMyDocuments(req, { committee_uid: COMMITTEE_UID });
+
+    expect(documents.find((doc) => doc.id === 'groupsio_artifact:a1')?.name).toBe('Q3 roadmap');
+    expect(documents.find((doc) => doc.id === 'groupsio_artifact:a2')?.name).toBe('https://example.com/a2');
+  });
+
+  it('leaves soft-deleted documents out of the list', async () => {
+    fetchAllQueryResourcesMock.mockImplementation(async (_req: Request, fetchPage: (pageToken?: string) => Promise<{ type?: string }>) => {
+      const { type } = await fetchPage();
+      if (type === 'groupsio_artifact') return [artifact('a1', 154980), { ...artifact('a2', 154980), deleted_at: '2026-11-01T00:00:00Z' }];
+      if (type === 'groupsio_mailing_list') return [{ uid: 'list-uuid-1', group_id: 154980, title: 'Maintainers' }];
+      return [];
+    });
+
+    const documents = await new DocumentService().getMyDocuments(req, { committee_uid: COMMITTEE_UID });
+
+    const ids = documents.filter((doc) => doc.id.startsWith('groupsio_artifact:')).map((doc) => doc.id);
+    expect(ids).toEqual(['groupsio_artifact:a1']);
+  });
+
+  it('marks a document writable only when the viewer is a writer on its list', async () => {
+    const documents = await new DocumentService().getMyDocuments(req, { committee_uid: COMMITTEE_UID });
+
+    expect(documents.find((doc) => doc.id === 'groupsio_artifact:a1')?.mailingListWritable).toBe(true);
+    // a2's list could not be resolved, so there is nothing to check access on.
+    expect(documents.find((doc) => doc.id === 'groupsio_artifact:a2')?.mailingListWritable).toBe(false);
+  });
+
+  it('marks nothing writable when the viewer has no writer access', async () => {
+    checkAccessMock.mockResolvedValue(new Map([['list-uuid-1#writer', false]]));
+
+    const documents = await new DocumentService().getMyDocuments(req, { committee_uid: COMMITTEE_UID });
+
+    expect(documents.find((doc) => doc.id === 'groupsio_artifact:a1')?.mailingListWritable).toBe(false);
   });
 
   it('lists no mailing list documents, without a warning, when the committee filter is unsatisfiable (#6184)', async () => {

@@ -36,6 +36,10 @@ router.get('/:id/sync-diff/:jobId/status', (req, res, next) => mailingListContro
 router.post('/:id/sync-apply/start', blockDuringImpersonation, (req, res, next) => mailingListController.startSyncApply(req, res, next));
 router.get('/:id/sync-apply/:jobId/status', (req, res, next) => mailingListController.getSyncApplyStatus(req, res, next));
 
+// Mailing list documents (artifacts) — rename sets an LFX display name, delete is a soft delete; Groups.io is never changed
+router.put('/:id/artifacts/:artifactId', blockDuringImpersonation, (req, res, next) => mailingListController.updateArtifact(req, res, next));
+router.delete('/:id/artifacts/:artifactId', blockDuringImpersonation, (req, res, next) => mailingListController.deleteArtifact(req, res, next));
+
 // Mailing List Member routes
 router.get('/:id/members', (req, res, next) => mailingListController.getMembers(req, res, next));
 router.get('/:id/members/count', (req, res, next) => mailingListController.getMembersCount(req, res, next));

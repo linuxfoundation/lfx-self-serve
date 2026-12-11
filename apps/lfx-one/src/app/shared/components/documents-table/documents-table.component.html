@@ -276,7 +276,7 @@
               tooltipPosition="top">
             </lfx-button>
           }
-          @if (canManage() && doc.manageableType) {
+          @if (doc.manageableType && (canManage() || doc.source === 'mailing_list')) {
             <lfx-menu
               #manageMenu
               [model]="manageMenus().get(doc.id)"
