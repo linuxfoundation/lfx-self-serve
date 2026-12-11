@@ -99,4 +99,18 @@ describe('EventUidResolver', () => {
     await failing.resolver.resolve(undefined, 'x').catch(() => undefined);
     expect(failing.execute).toHaveBeenCalledTimes(2);
   });
+
+  it('keeps the cache bounded: expired entries are swept and the oldest is evicted at the cap', async () => {
+    const { resolver, execute, advance } = setup([]);
+    for (let n = 0; n < 1001; n++) {
+      await resolver.resolve(undefined, `slug-${n}`);
+    }
+    expect((resolver as unknown as { cache: Map<string, unknown> }).cache.size).toBe(1000);
+    await resolver.resolve(undefined, 'slug-0');
+    expect(execute).toHaveBeenCalledTimes(1002);
+
+    advance(6 * 60 * 1000);
+    await resolver.resolve(undefined, 'fresh');
+    expect((resolver as unknown as { cache: Map<string, unknown> }).cache.size).toBe(1);
+  });
 });
