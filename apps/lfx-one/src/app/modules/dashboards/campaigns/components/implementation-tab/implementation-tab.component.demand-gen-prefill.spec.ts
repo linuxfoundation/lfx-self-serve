@@ -400,6 +400,13 @@ describe('ImplementationTabComponent Demand Gen and Display prefill', () => {
     component()['campaignForm'].controls.demandGenAdFormat.setValue('image');
     expect(component()['campaignForm'].controls.demandGenVideoCreative.getRawValue()['headlines']).toBe('');
     expect(component()['demandGenFormatHeldMessage']()).toBe('');
+
+    // An edited video ad is kept on the switch back, and the note says it is not sent.
+    component()['campaignForm'].controls.demandGenAdFormat.setValue('video');
+    component()['campaignForm'].controls.demandGenVideoCreative.patchValue({ businessName: 'CNCF Events' });
+    component()['campaignForm'].controls.demandGenAdFormat.setValue('image');
+    expect(component()['campaignForm'].controls.demandGenVideoCreative.getRawValue()['businessName']).toBe('CNCF Events');
+    expect(component()['demandGenFormatHeldMessage']()).toContain('The video ad is kept but not sent');
   });
 
   it('leaves a video ad that already holds text as it is when the operator switches to it (#7092)', STATE_ONLY, () => {

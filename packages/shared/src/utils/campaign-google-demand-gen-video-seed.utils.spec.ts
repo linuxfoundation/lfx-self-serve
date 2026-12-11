@@ -57,12 +57,12 @@ describe('googleDemandGenVideoSeedSource (#7092)', () => {
     expect(source.callToAction).toBe('LEARN_MORE');
   });
 
-  it('gives empty lists for a brief without generated copy, and only the event lines as long headlines', () => {
-    const source = googleDemandGenVideoSeedSource(undefined, undefined, EVENT);
+  it('gives nothing for a brief without headlines or descriptions, not even the event lines, business name or call to action', () => {
+    const source = googleDemandGenVideoSeedSource({ business_name: 'CNCF', call_to_action: 'Learn More' }, undefined, EVENT);
 
     expect(source).toEqual({
       headlines: [],
-      longHeadlines: googleDisplayLongHeadlineFallbacks(EVENT),
+      longHeadlines: [],
       descriptions: [],
       businessName: undefined,
       callToAction: '',
