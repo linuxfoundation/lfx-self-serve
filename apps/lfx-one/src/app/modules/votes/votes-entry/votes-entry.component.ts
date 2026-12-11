@@ -92,6 +92,12 @@ export class VotesEntryComponent {
   }
 
   private async resolveFlag(): Promise<void> {
+    // The flat URL keeps the existing page outside Me; no flag decision is needed after hydration.
+    if (this.isFlatVotesUrl && untracked(() => this.lensService.activeLens()) !== 'me') {
+      this.resolve(false);
+      return;
+    }
+
     const override = this.featureFlagService.getFlagOverride(VOTES_REDESIGN_FLAG);
     if (override !== undefined) {
       this.resolve(override);

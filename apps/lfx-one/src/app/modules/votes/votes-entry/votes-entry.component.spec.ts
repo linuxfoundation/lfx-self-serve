@@ -87,11 +87,26 @@ describe('VotesEntryComponent', () => {
     expect(shown(await create())).toBe('redesign');
   });
 
-  it('keeps the existing shell on the flat URL in the org lens', async () => {
+  it('renders the existing shell in the org lens without consulting a pending flag provider', async () => {
     flagValue.set(true);
     activeLens.set('org');
+    providerReady.set(false);
 
     expect(shown(await create())).toBe('v1');
+    expect(getFlagOverride).not.toHaveBeenCalled();
+    expect(waitForReady).not.toHaveBeenCalled();
+    expect(getBooleanFlag).not.toHaveBeenCalled();
+  });
+
+  it('ignores a redesign override on the flat URL in the org lens', async () => {
+    activeLens.set('org');
+    providerReady.set(false);
+    getFlagOverride.mockReturnValue(true);
+
+    expect(shown(await create())).toBe('v1');
+    expect(getFlagOverride).not.toHaveBeenCalled();
+    expect(waitForReady).not.toHaveBeenCalled();
+    expect(getBooleanFlag).not.toHaveBeenCalled();
   });
 
   for (const prefix of ['foundation', 'project']) {
@@ -189,12 +204,18 @@ describe('VotesEntryComponent', () => {
     expect(shown(await create())).toBe('v1');
   });
 
-  it('only renders the loading state on the server for the flat URL', async () => {
-    flagValue.set(true);
+  for (const lens of ['me', 'org']) {
+    it(`only renders the loading state on the server for the flat URL in the ${lens} lens`, async () => {
+      flagValue.set(true);
+      activeLens.set(lens);
+      providerReady.set(false);
 
-    const fixture = await create('server');
+      const fixture = await create('server');
 
-    expect(shown(fixture)).toBe('loading');
-    expect(getFlagOverride).not.toHaveBeenCalled();
-  });
+      expect(shown(fixture)).toBe('loading');
+      expect(getFlagOverride).not.toHaveBeenCalled();
+      expect(waitForReady).not.toHaveBeenCalled();
+      expect(getBooleanFlag).not.toHaveBeenCalled();
+    });
+  }
 });
