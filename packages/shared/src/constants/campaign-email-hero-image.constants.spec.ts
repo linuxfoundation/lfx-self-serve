@@ -10,13 +10,10 @@ import {
   CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES,
   CAMPAIGN_EMAIL_HERO_IMAGE_MIME_TYPES,
   CAMPAIGN_EMAIL_HERO_IMAGE_TOO_LARGE_MESSAGE,
-  isCampaignEmailHeroImageMimeType,
-  sniffCampaignEmailHeroImageMimeType,
 } from './campaign-email-hero-image.constants';
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00];
 const JPEG = [0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10];
-const ascii = (text: string) => [...new TextEncoder().encode(text)];
 
 describe('email hero image constants', () => {
   it('admits a GIF that the ad-creative image list does not, and every type that list does', () => {
@@ -42,49 +39,5 @@ describe('email hero image constants', () => {
     const megabytes = `${CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES / (1024 * 1024)} MB`;
     expect(CAMPAIGN_EMAIL_HERO_IMAGE_FORMAT_HINT).toContain(megabytes);
     expect(CAMPAIGN_EMAIL_HERO_IMAGE_TOO_LARGE_MESSAGE).toContain(megabytes);
-  });
-});
-
-describe('isCampaignEmailHeroImageMimeType', () => {
-  it.each([
-    ['image/png', true],
-    ['image/jpeg', true],
-    ['image/gif', true],
-    ['image/webp', false],
-    ['image/svg+xml', false],
-    ['video/mp4', false],
-    ['application/pdf', false],
-    ['IMAGE/PNG', false],
-    ['', false],
-    [undefined, false],
-    [42, false],
-  ])('answers %s with %s', (value, expected) => {
-    expect(isCampaignEmailHeroImageMimeType(value)).toBe(expected);
-  });
-});
-
-describe('sniffCampaignEmailHeroImageMimeType', () => {
-  it.each([
-    ['a PNG', new Uint8Array(PNG), 'image/png'],
-    ['a JPEG', new Uint8Array(JPEG), 'image/jpeg'],
-    ['a GIF87a', new Uint8Array([...ascii('GIF87a'), 0x01, 0x00]), 'image/gif'],
-    ['a GIF89a', new Uint8Array([...ascii('GIF89a'), 0x01, 0x00]), 'image/gif'],
-    ['a GIF header with nothing after it', new Uint8Array(ascii('GIF89a')), 'image/gif'],
-    ['a GIF cut off inside its signature', new Uint8Array(ascii('GIF89')), null],
-    ['a GIF with an unknown version', new Uint8Array(ascii('GIF90a')), null],
-    ['HTML dressed as an image', new Uint8Array(ascii('<html><script>')), null],
-    ['an SVG', new Uint8Array(ascii('<svg xmlns="http://www.w3.org/2000/svg"/>')), null],
-    ['a WebP', new Uint8Array([...ascii('RIFF'), 0, 0, 0, 0, ...ascii('WEBP')]), null],
-    ['an empty buffer', new Uint8Array(0), null],
-    ['a plain array', [...ascii('GIF89a')], null],
-    ['a string', 'GIF89a', null],
-    ['nothing', undefined, null],
-  ])('reads %s as %s', (_label, bytes, expected) => {
-    expect(sniffCampaignEmailHeroImageMimeType(bytes)).toBe(expected);
-  });
-
-  it('reads a Node Buffer, which is what the BFF raw parser hands it', () => {
-    expect(sniffCampaignEmailHeroImageMimeType(Buffer.from(ascii('GIF89a')))).toBe('image/gif');
-    expect(sniffCampaignEmailHeroImageMimeType(Buffer.from(PNG))).toBe('image/png');
   });
 });

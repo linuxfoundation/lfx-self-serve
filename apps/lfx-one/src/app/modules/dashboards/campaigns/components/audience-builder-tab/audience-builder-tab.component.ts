@@ -2803,7 +2803,7 @@ export class AudienceBuilderTabComponent {
     } else if (action === 'pick' && picked !== null) {
       this.onEventPicked(picked, true);
     } else if (action === 'survey' && redraft !== null && !this.selectionLocked() && !this.customCreating()) {
-      this.applySurveyAudience(redraft.stage, redraft.sourceText);
+      this.applySurveyAudience(redraft.stage, redraft.sourceText, true);
     }
   }
 
@@ -4483,6 +4483,12 @@ export class AudienceBuilderTabComponent {
     this.pendingPick.set(null);
     this.pendingSurveyRedraft.set(null);
     this.existingSearchFallbacks = null;
+    // Forgotten with the builder it described: the next survey draft is a FIRST draft again, applied unasked, rather
+    // than skipped as already applied (same text) or held behind a prompt over a builder that is now empty. Only when
+    // the builder is actually reset: one that keeps its criteria keeps the prompt that protects them.
+    if (resetBuilder) {
+      this.lastSurveyAudienceKey = '';
+    }
     // Further editions name the previous event's co-located editions: kept, they would go out as
     // `currentRegistrantsEvents` on the next event's compose or attach.
     this.extraEditionsControl.setValue('');
@@ -4794,7 +4800,7 @@ export class AudienceBuilderTabComponent {
   }
 
   /** Puts the survey or report audience drafted from `sourceText` into the builder and the use-existing search. */
-  private applySurveyAudience(stage: CampaignSurveyStage, sourceText: string): void {
+  private applySurveyAudience(stage: CampaignSurveyStage, sourceText: string, redraft = false): void {
     const plan = buildCampaignSurveyAudiencePlan({ sourceText, stage });
     // Both the builder and "Or use an existing list" are Build-view sections, so a draft applied
     // from Use existing lists would be invisible.
@@ -4806,6 +4812,12 @@ export class AudienceBuilderTabComponent {
     // audience to describe. A survey adds the newsletter base to it, which is a list to build.
     if (stage !== 'Report Promo') {
       this.customPreset.set({ version: ++this.customPresetVersion, request: plan.request });
+    } else if (redraft) {
+      // A confirmed redraft to a REPORT must still replace what the builder holds -- the survey's newsletter-OR-research
+      // criteria -- or the send would keep an audience a report promotion never goes to. There is nothing to put in its
+      // place, so the builder starts over empty.
+      this.customPreset.set(null);
+      this.customResetKey.update((k) => k + 1);
     }
   }
 }

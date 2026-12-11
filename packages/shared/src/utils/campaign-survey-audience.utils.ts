@@ -101,7 +101,7 @@ function campaignSurveyAssetNoun(stage: CampaignSurveyStage): string {
  * The sentences as one request, inside the cap upstream enforces.
  *
  * Drops whole sentences from the end rather than cutting mid-word, because the later sentences are
- * the refinements (the follow-up suppression, the partner carve-out) and the first two carry the
+ * the refinement (the partner carve-out) and the first two carry the
  * audience itself. The hard slice below is a floor that the capped campaign name should keep
  * unreachable, not a path this is expected to take.
  */

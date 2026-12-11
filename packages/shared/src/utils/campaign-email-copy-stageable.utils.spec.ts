@@ -56,7 +56,12 @@ describe('isStageableEmailCopy', () => {
   });
 
   it('tolerates missing fields on data that did not come from the generator', () => {
-    expect(stageable({ preheader: '', cta: '', ctaUrl: '' } as unknown as EmailBriefCopy)).toBe(false);
+    const partial = copy();
+    // @ts-expect-error -- models runtime data missing a required field
+    delete partial.subject;
+    // @ts-expect-error -- models runtime data missing a required field
+    delete partial.body;
+    expect(stageable(partial)).toBe(false);
   });
 
   // The body that SHIPS is the sanitised one. A body that is non-empty raw but strips to nothing would stage an empty

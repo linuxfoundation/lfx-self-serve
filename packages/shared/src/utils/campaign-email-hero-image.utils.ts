@@ -6,9 +6,11 @@ import {
   CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE,
   CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES,
   CAMPAIGN_EMAIL_HERO_IMAGE_TOO_LARGE_MESSAGE,
+  CAMPAIGN_EMAIL_HERO_IMAGE_MIME_TYPES,
   CAMPAIGN_EMAIL_HERO_IMAGE_WRONG_TYPE_MESSAGE,
-  isCampaignEmailHeroImageMimeType,
 } from '../constants/campaign-email-hero-image.constants';
+import { sniffCreativeAssetMimeType } from '../constants/campaign.constants';
+import type { CampaignEmailHeroImageMimeType } from '../interfaces/campaign-email-hero-image.interface';
 import { sanitizeDisplayText } from './html-utils';
 
 /**
@@ -38,4 +40,27 @@ export function campaignEmailHeroImageFileError(file: { type: string; size: numb
  */
 export function normalizeCampaignEmailHeroAlt(value: unknown): string {
   return sanitizeDisplayText(typeof value === 'string' ? value.trim() : '').slice(0, CAMPAIGN_EMAIL_HERO_IMAGE_ALT_MAX_LENGTH);
+}
+
+/** Whether a declared MIME type is one `CAMPAIGN_EMAIL_HERO_IMAGE_MIME_TYPES` admits. */
+export function isCampaignEmailHeroImageMimeType(value: unknown): value is CampaignEmailHeroImageMimeType {
+  return typeof value === 'string' && (CAMPAIGN_EMAIL_HERO_IMAGE_MIME_TYPES as readonly string[]).includes(value);
+}
+
+/**
+ * The hero image type the leading bytes actually are, or `null`.
+ *
+ * Checked by the BFF before forwarding, because a declared `Content-Type` is the caller's claim:
+ * campaign-service re-sniffs and refuses a mismatch anyway, so this turns that upstream 400 into the
+ * same readable refusal the wrong-type case gets, without a base64 round trip. PNG and JPEG are read
+ * by `sniffCreativeAssetMimeType`; GIF is its six-byte signature, `GIF87a` or `GIF89a`.
+ */
+export function sniffCampaignEmailHeroImageMimeType(bytes: unknown): CampaignEmailHeroImageMimeType | null {
+  // Only a real byte buffer is read, as in `sniffCreativeAssetMimeType`: a request body tampered into
+  // an array or a string would otherwise have its `length` and indexes read as bytes.
+  if (Array.isArray(bytes) || !(bytes instanceof Uint8Array)) return null;
+  const image = sniffCreativeAssetMimeType(bytes);
+  if (image !== null) return image;
+  const signature = String.fromCharCode(...bytes.subarray(0, 6));
+  return signature === 'GIF87a' || signature === 'GIF89a' ? 'image/gif' : null;
 }

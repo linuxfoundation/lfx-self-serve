@@ -7,7 +7,11 @@
 // Verified by switching to the barrel and watching the suite fail.
 import { emailLinkDestinations, emailLinkMatchKey, hasVisibleHtmlText, sanitizeDisplayText, stripResourceLoadingHtml } from '@lfx-one/shared/utils/html-utils';
 import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
-import { normalizeCampaignEmailHeroAlt } from '@lfx-one/shared/utils/campaign-email-hero-image.utils';
+import {
+  isCampaignEmailHeroImageMimeType,
+  normalizeCampaignEmailHeroAlt,
+  sniffCampaignEmailHeroImageMimeType,
+} from '@lfx-one/shared/utils/campaign-email-hero-image.utils';
 import { campaignSurveySourceTextTooLong, deriveNewsletterSlug, normalizeSponsors } from '@lfx-one/shared/utils/campaign.utils';
 import { campaignMonitorScope, withAccountWideSystemAccountRead, withRecordedProjects } from '@lfx-one/shared/utils/campaign-monitor-scope.utils';
 import { withRelatedMatches } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
@@ -440,8 +444,6 @@ import {
   CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES,
   CAMPAIGN_EMAIL_HERO_IMAGE_TOO_LARGE_MESSAGE,
   CAMPAIGN_EMAIL_HERO_IMAGE_WRONG_TYPE_MESSAGE,
-  isCampaignEmailHeroImageMimeType,
-  sniffCampaignEmailHeroImageMimeType,
 } from '@lfx-one/shared/constants';
 
 import { META_ACCOUNTS, REDDIT_ACCOUNTS } from '../constants';

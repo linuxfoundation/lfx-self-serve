@@ -20,7 +20,7 @@ export interface CampaignSurveyAudiencePartner {
 export interface CampaignSurveyAudienceInput {
   /** The pasted survey or report text. Its first line names the campaign. */
   sourceText: string;
-  /** Which asset is being promoted. Decides the house list and the follow-up suppression. */
+  /** Which asset is being promoted. Decides the house list, the request's wording and the list search (survey vs report). */
   stage: CampaignSurveyStage;
 }
 

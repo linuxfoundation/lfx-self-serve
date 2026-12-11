@@ -6066,6 +6066,37 @@ describe('AudienceBuilderTabComponent', () => {
       expect(host().querySelector('[data-testid="campaigns-audience-start-over-survey"]')).toBeNull();
     });
 
+    // A foundation switch resets the builder, so the drafted criteria are gone: the same survey must be drafted again,
+    // unasked, rather than skipped as already applied.
+    it('drafts the survey again after a foundation switch has reset the builder', async () => {
+      await render();
+      await draft('Survey Promo', 'Open Data Survey 2026');
+      const first = customBuilder().preset();
+
+      fixture.componentRef.setInput('projectSlug', 'another-foundation');
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.componentRef.setInput('surveySourceText', 'Open Data Survey 2026 ');
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(customBuilder().preset()).not.toBe(first);
+      expect((customBuilder().preset() as { request: string }).request).toContain('"Open Data Survey 2026"');
+      expect(host().querySelector('[data-testid="campaigns-audience-start-over-survey"]')).toBeNull();
+    });
+
+    it('clears the survey criteria when a confirmed redraft is for a report', async () => {
+      await render();
+      await draft('Survey Promo', 'Open Data Survey 2026');
+
+      await draft('Report Promo', 'World of Open Source 2026');
+      host().querySelector<HTMLButtonElement>('[data-testid="campaigns-audience-start-over-survey-confirm"]')!.click();
+      fixture.detectChanges();
+
+      expect(customBuilder().preset()).toBeNull();
+    });
+
     it('carves out a partner that runs its own send for the study', async () => {
       await render();
 

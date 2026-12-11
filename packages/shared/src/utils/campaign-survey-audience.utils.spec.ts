@@ -13,7 +13,8 @@ describe('campaignSurveyCampaignName', () => {
 
   it('is empty for text that is only blank lines, and for a non-string', () => {
     expect(campaignSurveyCampaignName('\n   \n')).toBe('');
-    expect(campaignSurveyCampaignName(undefined as unknown as string)).toBe('');
+    // @ts-expect-error -- models a non-string reaching the function at runtime
+    expect(campaignSurveyCampaignName(undefined)).toBe('');
   });
 
   it('cuts an unbroken paragraph at a word boundary inside the cap', () => {

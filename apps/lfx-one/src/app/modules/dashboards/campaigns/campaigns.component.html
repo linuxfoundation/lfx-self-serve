@@ -558,7 +558,12 @@
                       one the email has no banner.
                     </p>
                   </div>
-                  <!-- A plain file input, as the Implement tab's per-platform pickers use: one file, with its own status, error and Remove. -->
+                  <!--
+                    A plain file input, a deliberate exception to frontend-checklist §14.1 (lfx-* wrappers), as the Implement tab's
+                    per-platform pickers already are: lfx-file-upload wraps PrimeNG FileUpload, which owns its own file list, upload
+                    trigger and progress UI, while this picker needs one file whose upload, status, error and Remove are driven by the
+                    page's own signals (the stage guards wait on them). Wrapping it would mean fighting that component's state.
+                  -->
                   <input
                     id="campaigns-email-hero-file"
                     type="file"
