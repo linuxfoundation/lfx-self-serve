@@ -105,6 +105,15 @@ describe('acceptedGoogleCopyRuleRewrites (#7096)', () => {
     expect(acceptedGoogleCopyRuleRewrites(targets, [null, 'Meet the maintainers of Kubernetes in Amsterdam.', null], copy, EVENT)).toEqual([]);
   });
 
+  it('keeps a rewrite that only repeats a line breaking a rule, which never ships', () => {
+    const copy: GoogleCopyRuleRewriteBlocks = { search: { headlines: ['Learn From the Maintainers Early Bird'] } };
+    const own = googleCopyRuleRewriteTargets(copy, EVENT);
+
+    expect(acceptedGoogleCopyRuleRewrites(own, ['Learn From the Maintainers'], copy, EVENT)).toEqual([
+      { list: 'search', field: 'headlines', index: 0, text: 'Learn From the Maintainers' },
+    ]);
+  });
+
   it('refuses a description that does not end as a full sentence', () => {
     expect(acceptedGoogleCopyRuleRewrites(targets, [null, 'Meet the people who build cloud native', null], blocks(), EVENT)).toEqual([]);
   });

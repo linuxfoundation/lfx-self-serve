@@ -115,8 +115,10 @@ export function acceptedGoogleCopyRuleRewrites(
     let seen = taken.get(key);
     if (seen === undefined) {
       const lines = blocks[target.list]?.[target.field];
-      // Keyed as truncateAdCopy will leave each line: repaired, then fitted to the field's width. An over-wide line is kept
-      // under both its whole and its fitted form, so a rewrite matching the line it will be cut to is refused too.
+      // Only the lines truncateAdCopy will keep: one still breaking a rule is replaced here or dropped by its rule check, so it
+      // never ships and must not refuse a rewrite. Each is keyed as truncateAdCopy will leave it: repaired, then fitted to
+      // the field's width. An over-wide line is kept under both its whole and its fitted form, so a rewrite matching the
+      // line it will be cut to is refused too.
       const maxWidth = WIDTHS[target.list][target.field];
       const fit = (line: string): string =>
         target.field === 'descriptions'
@@ -126,6 +128,7 @@ export function acceptedGoogleCopyRuleRewrites(
         (Array.isArray(lines) ? lines : [])
           .filter((line): line is string => typeof line === 'string')
           .map((line) => repairGoogleCopyPunctuation(googleAdsTrimSpace(line)))
+          .filter((line) => googleCopyRuleBreaks(line, event).length === 0)
           .flatMap((line) => [line, fit(line)].map((form) => googleAdsToLower(googleAdsTrimSpace(form))))
           .filter((key) => key !== '')
       );
