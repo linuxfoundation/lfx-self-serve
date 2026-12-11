@@ -530,11 +530,29 @@ describe('EventsController.getEvents workspace availability', () => {
   });
 
   it.each([
-    ['no foundation is named', {}, () => undefined],
-    ['the slug is malformed', { foundationSlug: "x'; DROP" }, () => undefined],
-    ['the flag is off', { foundationSlug: 'agentic-ai-foundation' }, () => isFlagEnabled.mockResolvedValue(false)],
-    ['the caller has no dashboard access', { foundationSlug: 'agentic-ai-foundation' }, () => getDashboardAccessReason.mockResolvedValue('none')],
-    ['the flag cannot be evaluated', { foundationSlug: 'agentic-ai-foundation' }, () => isFlagEnabled.mockRejectedValue(new Error('ld down'))],
+    ['no foundation is named', {}, (): void => undefined],
+    ['the slug is malformed', { foundationSlug: "x'; DROP" }, (): void => undefined],
+    [
+      'the flag is off',
+      { foundationSlug: 'agentic-ai-foundation' },
+      (): void => {
+        isFlagEnabled.mockResolvedValue(false);
+      },
+    ],
+    [
+      'the caller has no dashboard access',
+      { foundationSlug: 'agentic-ai-foundation' },
+      (): void => {
+        getDashboardAccessReason.mockResolvedValue('none');
+      },
+    ],
+    [
+      'the flag cannot be evaluated',
+      { foundationSlug: 'agentic-ai-foundation' },
+      (): void => {
+        isFlagEnabled.mockRejectedValue(new Error('ld down'));
+      },
+    ],
   ])('marks no row, and reads no Health Metrics ids, when %s', async (_label, query, arrange) => {
     arrange();
 
