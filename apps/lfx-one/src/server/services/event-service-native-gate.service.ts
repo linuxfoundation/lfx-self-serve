@@ -1,0 +1,44 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { EventServiceSettingsResponse } from '@lfx-one/shared/interfaces';
+import { Request } from 'express';
+
+import { EventUidResolver } from './event-uid-resolver.service';
+import { logger } from './logger.service';
+import { MicroserviceProxyService } from './microservice-proxy.service';
+
+/**
+ * The register deep link's gate: does lfx-v2-event-service offer native registration for this event? `event_uid` comes only from
+ * `EventUidResolver`; `GET /events/{event_uid}/settings` reads the service's configuration (no Cvent, no personal data). It needs only
+ * `LFX_V2_EVENT_SERVICE`: no LaunchDarkly setup and no BFF Cvent read. Any miss or failure is `false`, so the caller falls back to its
+ * existing redirect rules rather than opening a page that cannot work.
+ */
+export class EventServiceNativeGate {
+  public constructor(
+    private readonly proxy: Pick<MicroserviceProxyService, 'proxyRequest'> = new MicroserviceProxyService(),
+    private readonly resolver: Pick<EventUidResolver, 'resolve'> = new EventUidResolver()
+  ) {}
+
+  public async isNative(req: Request, slug: string): Promise<boolean> {
+    try {
+      const resolved = await this.resolver.resolve(req, slug);
+      if (!resolved) {
+        return false;
+      }
+      const settings = await this.proxy.proxyRequest<EventServiceSettingsResponse>(
+        req,
+        'LFX_V2_EVENT_SERVICE',
+        `/events/${encodeURIComponent(resolved.eventUid)}/settings`,
+        'GET'
+      );
+      return settings?.native_registration === true;
+    } catch (error) {
+      const status = (error as { statusCode?: unknown } | null)?.statusCode;
+      logger.warning(req, 'events_register_native_gate', 'Event service settings unavailable; using the existing redirect rules', {
+        status: typeof status === 'number' ? status : null,
+      });
+      return false;
+    }
+  }
+}
