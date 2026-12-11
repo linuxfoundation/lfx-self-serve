@@ -43,6 +43,12 @@ export interface VoteStatusCounts {
   not_voted?: number;
 }
 
+/** Management count response; reconciliation metadata is kept separate from the numeric bucket interface. */
+export interface VoteStatusCountsResponse extends VoteStatusCounts {
+  /** Requested vote IDs' statuses from the same filtered index enumeration as these counts; null means absent or unknown. */
+  indexed_statuses?: Record<string, PollStatus | null>;
+}
+
 /** Closing-filtered lists carry their authoritative pre-pagination count. */
 export interface VoteListResponse extends PaginatedResponse<Vote> {
   total_records?: number;

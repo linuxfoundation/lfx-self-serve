@@ -189,6 +189,54 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(filters).toContain(`status:${PollStatus.ACTIVE}`);
     });
 
+    for (const lens of ['project', 'foundation'] as const) {
+      it(`omits stale close counts until every tracked vote is indexed as ended in ${lens}`, async () => {
+        let indexedStatuses: Record<string, PollStatus | null> | undefined;
+        const counts = vi.fn(() => of({ all: 9, active: 4, disabled: 2, ended: 3, indexed_statuses: indexedStatuses }));
+        voteService['getVoteStatusCountsByProject'] = counts;
+        await management(lens);
+        expect(tabCounts()['active']).toBe(4);
+
+        call('onVoteClosed', vote('closed-a', 1, { status: PollStatus.ENDED }));
+        expect(tabCounts()['active']).toBeUndefined();
+        await settle();
+        expect(counts).toHaveBeenLastCalledWith('project-a', undefined, undefined, null, ['closed-a']);
+        expect(tabCounts()['active']).toBeUndefined(); // mixed-version server, no metadata
+
+        indexedStatuses = { 'closed-a': PollStatus.ACTIVE };
+        call('refreshVotes');
+        await settle();
+        expect(tabCounts()['active']).toBeUndefined(); // stale index
+
+        call('onVoteClosed', vote('closed-b', 1, { status: PollStatus.ENDED }));
+        indexedStatuses = { 'closed-a': PollStatus.ENDED, 'closed-b': PollStatus.ACTIVE };
+        call('refreshVotes');
+        await settle();
+        expect(tabCounts()['ended']).toBeUndefined();
+
+        indexedStatuses = { 'closed-a': PollStatus.ENDED, 'closed-b': PollStatus.ENDED };
+        call('refreshVotes');
+        await settle();
+        expect(tabCounts()['active']).toBe(4);
+        expect(tabCounts()['ended']).toBe(3); // no guessed adjustments
+
+        activeContext.set({ uid: 'project-b', name: 'Synthetic Other Project', slug: 'other-project' });
+        await settle();
+        expect(counts).toHaveBeenLastCalledWith('project-b', undefined, undefined, null);
+        expect(tabCounts()['active']).toBe(4);
+      });
+    }
+
+    it('does not change the legacy close-count request or badges', async () => {
+      fixture.componentRef.setInput('redesign', false);
+      await management();
+      call('onVoteClosed', vote('closed-a', 1, { status: PollStatus.ENDED }));
+      await settle();
+
+      expect(tabCounts()['active']).toBe(4);
+      expect(voteService['getVoteStatusCountsByProject']).toHaveBeenLastCalledWith('project-a', undefined, undefined, null);
+    });
+
     it('never asks for the summary the redesigned shell does not show', async () => {
       await management();
 
@@ -203,6 +251,28 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
 
       expect(read<string | null>('redesignEmptyState')).toBe('caught-up');
       expect(read<{ value: string; highlightCount?: boolean }[]>('redesignTabs')[0].highlightCount).toBe(false);
+    });
+
+    for (const withSubmittedVote of [false, true]) {
+      it(`does not claim caught up with an unknown open response (submitted companion: ${withSubmittedVote})`, async () => {
+        myFeed = [vote('unknown', 2, { response_status: undefined })];
+        if (withSubmittedVote) myFeed.push(vote('submitted', 3, { response_status: VoteResponseStatus.RESPONDED }));
+        await setup({ stateOnly: STATE_ONLY });
+
+        expect(read<string | null>('redesignEmptyState')).toBe('tab-empty');
+        expect(read<Vote[]>('redesignMeRows')).toEqual([]);
+        expect(tabCounts()['needs-vote']).toBe(0);
+      });
+    }
+
+    it('does not let an unknown closed response prevent confirmed open ballots from being caught up', async () => {
+      myFeed = [
+        vote('submitted', 2, { response_status: VoteResponseStatus.RESPONDED }),
+        vote('closed', -2, { status: PollStatus.ENDED, response_status: undefined }),
+      ];
+      await setup({ stateOnly: STATE_ONLY });
+
+      expect(read<string | null>('redesignEmptyState')).toBe('caught-up');
     });
 
     it('has no votes yet on an empty feed', async () => {
@@ -231,6 +301,20 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
 
       expect(read<string | null>('redesignEmptyState')).toBe('incomplete');
     });
+  });
+
+  it('renders neutral unknown-response copy and opens the votes for inspection', async () => {
+    myFeed = [vote('unknown', 2, { response_status: undefined })];
+    await setup();
+
+    expect(element('votes-empty-caught-up')).toBeNull();
+    expect(element('votes-empty-tab')?.textContent).toContain("We couldn't confirm your response to every open vote");
+    element('votes-empty-view-open')!.querySelector('button')!.click();
+    await settle();
+
+    expect(read<string>('redesignTab')).toBe('active');
+    expect(read<Vote[]>('redesignMeRows').map((row) => row.uid)).toEqual(['unknown']);
+    expect(element('votes-redesign-table')).not.toBeNull();
   });
 
   describe('state, management empty list', () => {

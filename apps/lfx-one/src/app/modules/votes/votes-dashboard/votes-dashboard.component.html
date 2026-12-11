@@ -87,7 +87,13 @@
                   icon="fa-light fa-check-to-slot"
                   [heading]="tabEmptyCopy().heading"
                   [description]="tabEmptyCopy().description"
-                  data-testid="votes-empty-tab" />
+                  data-testid="votes-empty-tab">
+                  @if (redesignTab() === 'needs-vote') {
+                    <lfx-ui-button empty-state-action variant="secondary" (click)="onRedesignTabChange('active')" data-testid="votes-empty-view-open"
+                      >View open votes</lfx-ui-button
+                    >
+                  }
+                </lfx-ui-empty-state>
               }
             }
           </div>
@@ -118,7 +124,7 @@
             (viewResults)="onViewResults($event)"
             (refresh)="refreshVotes()"
             (voteExtended)="onVoteExtended()"
-            (voteClosed)="onVoteClosed()"
+            (voteClosed)="onVoteClosed($event)"
             (pageChange)="onPageChange($event)"
             (sortSelected)="onSortSelected($event)"
             data-testid="votes-redesign-table" />
@@ -246,7 +252,7 @@
           (viewResults)="onViewResults($event)"
           (refresh)="refreshVotes()"
           (voteExtended)="onVoteExtended()"
-          (voteClosed)="onVoteClosed()"
+          (voteClosed)="onVoteClosed($event)"
           (pageChange)="onPageChange($event)"
           (filtersChange)="onTableFiltersChange($event)"
           data-testid="votes-table-container">

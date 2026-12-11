@@ -189,6 +189,10 @@ describe('VoteController management reads', () => {
     { parent: 'project:a', poll_type: ' generic' },
     { parent: 'project:a', poll_type: ['generic', 'majority'] },
     { parent: 'project:a', poll_type: { value: 'generic' } },
+    ...['', ' ', 'bad:uid', 'x'.repeat(129), [], ['valid', ' '], { 0: 'valid' }, Array.from({ length: 21 }, (_, i) => `vote-${i}`)].map((closedVoteUid) => ({
+      parent: 'project:a',
+      closed_vote_uid: closedVoteUid,
+    })),
     ...['filters', 'status', 'page_token', 'page_size', 'type', 'closing_soon'].map((key) => ({ parent: 'project:a', [key]: 'anything' })),
   ])('rejects malformed or unsupported status-counts queries %j', async (query) => {
     await controller.getVoteStatusCounts(request(query), res, next);
@@ -211,6 +215,21 @@ describe('VoteController management reads', () => {
     expect(json).toHaveBeenCalledWith(counts);
     expect(next).not.toHaveBeenCalled();
   });
+
+  it.each(['closed-a', ['closed-a', 'closed-b', 'closed-a'], Array.from({ length: 20 }, (_, i) => `closed-${i}`)].map((closedVoteUid) => ({ closedVoteUid })))(
+    'forwards bounded reconciliation IDs without changing the count scope: %j',
+    async ({ closedVoteUid }) => {
+      const counts = { all: 1, active: 1, disabled: 0, ended: 0, indexed_statuses: { 'closed-a': 'active' } };
+      getVoteStatusCounts.mockResolvedValue(counts);
+      const req = request({ parent: 'project:synthetic', closed_vote_uid: closedVoteUid });
+      await controller.getVoteStatusCounts(req, res, next);
+      expect(getVoteStatusCounts).toHaveBeenCalledWith(req, 'project:synthetic', undefined, [], undefined, [
+        ...new Set(typeof closedVoteUid === 'string' ? [closedVoteUid] : closedVoteUid),
+      ]);
+      expect(json).toHaveBeenCalledWith(counts);
+      expect(next).not.toHaveBeenCalled();
+    }
+  );
 
   const twentyGroups = Array.from({ length: 20 }, (_, i) => `Synthetic Group ${i}`);
   it.each([

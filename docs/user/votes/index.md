@@ -4,7 +4,7 @@ description: Create votes, cast your ballot, and view results for project govern
 audience: [maintainer, board-member, executive-director]
 product_area: Votes
 tags: [votes, governance, decisions, elections, filter, voting-type, sort]
-last_updated: 2026-12-09
+last_updated: 2026-12-11
 intercom_collection: Votes
 ---
 
@@ -30,6 +30,12 @@ After **Ended**, the **Voted** and **Not Voted** tabs filter your votes by your 
 To manage votes for a specific context, switch to your **Project** or **Foundation** lens using the lens switcher, then select **Votes** from the left navigation sidebar. The votes dashboard (route: `/project/votes` or `/foundation/votes`) lists the votes for your active project or foundation context and opens on the **Active** tab. Use the tabs to filter: **All**, **Active**, **Draft**, **Ended**. Select **All** to see votes with every status.
 
 In the Project and Foundation lenses, selecting the current status tab again keeps your current page, unless a closing-soon shortcut is selected. Selecting a different status returns to the first page and loads matching votes.
+
+### Redesigned Votes list (when enabled)
+
+When the redesigned Votes list is enabled for your account, **Me** opens on **Needs your vote**, with **Open**, **Closed**, and **All** tabs. **Needs your vote** includes only open votes that LFX confirms are awaiting your ballot. When every open vote in the current view has a confirmed submitted response, the empty state says **Nothing needs your vote**. If an open vote's response is unknown, the page instead explains that LFX couldn't confirm every response and offers **View open votes**. Select it to inspect those votes on **Open**; an unknown response does not mean you have or haven't voted. The existing list remains unchanged when the redesign is not enabled.
+
+On the redesigned Project and Foundation lists, closing a vote refreshes the rows and status-tab counts. Count badges are omitted while the search index still reports a vote you closed as open, or cannot confirm its indexed status; the tabs and rows remain usable. A later list refresh restores the badges once the count response confirms the tracked votes as closed. Switching project or foundation does not carry that count warning into the other context. Pagination totals still come from a separate request and are not an atomic snapshot of the tab counts.
 
 ### Filter by voting type
 

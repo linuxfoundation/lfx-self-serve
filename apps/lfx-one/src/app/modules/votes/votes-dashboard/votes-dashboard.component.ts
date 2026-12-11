@@ -15,6 +15,7 @@ import {
   MY_VOTES_STATS_WINDOW_DAYS,
   VOTE_INVITATION_COUNT_REFRESH_MS,
   VOTE_SORT_DEFAULT_BY_TAB,
+  VOTE_STATUS_COUNT_TRACK_MAX,
   VOTES_MANAGEMENT_LIST_TABS,
   VOTES_ME_LIST_TABS,
   VOTES_STATS_WINDOW_DAYS,
@@ -33,6 +34,7 @@ import {
   VotesListEmptyState,
   VotesListTab,
   VoteStatusCounts,
+  VoteStatusCountsResponse,
   VoteSummary,
 } from '@lfx-one/shared/interfaces';
 import {
@@ -158,6 +160,7 @@ export class VotesDashboardComponent {
   protected readonly managementSummaryError = signal(false);
   protected readonly managementStatusCountsLoading = signal(true);
   protected readonly managementStatusCountsError = signal(false);
+  private readonly closedVotesByManagementScope = signal(new Map<string, readonly string[]>());
   // Me-lens cast drawer (#4330): opened in place for an active vote still awaiting the viewer's ballot.
   protected readonly castDrawerVisible = signal<boolean>(false);
   protected readonly castDrawerVoteId = signal<string | null>(null);
@@ -208,7 +211,7 @@ export class VotesDashboardComponent {
   protected readonly managementSummary = this.initManagementSummary();
   protected readonly managementVoteStatCards = this.initManagementVoteStatCards();
   protected readonly managementStatusCountsScope = this.initManagementStatusCountsScope();
-  protected readonly managementStatusCounts: Signal<VoteStatusCounts | null> = this.initManagementStatusCounts();
+  protected readonly managementStatusCounts: Signal<VoteStatusCountsResponse | null> = this.initManagementStatusCounts();
   private readonly voteRequestScope = this.initVoteRequestScope();
   protected readonly votes: Signal<Vote[]> = this.initVotes();
   protected readonly myVotes: Signal<Vote[]> = this.initMyVotes();
@@ -402,7 +405,16 @@ export class VotesDashboardComponent {
 
   /** votes-table's voteClosed output: the shared refresh, plus refresh$ so the status-tab counts and paginator total
    *  (which fetch$ does not drive in the project and foundation lenses) are re-read. Keeps the current page. */
-  protected onVoteClosed(): void {
+  protected onVoteClosed(vote?: Vote): void {
+    const scope = this.managementStatusCountsScope();
+    if (this.redesign() && scope && vote) {
+      const key = `${scope.lens}:${scope.uid}`;
+      this.closedVotesByManagementScope.update((scopes) => {
+        const ids = new Set(scopes.get(key));
+        if (ids.size <= VOTE_STATUS_COUNT_TRACK_MAX) ids.add(vote.uid);
+        return new Map(scopes).set(key, [...ids]);
+      });
+    }
     this.onVoteExtended();
     if (!this.isMeLens()) this.refresh$.next();
   }
@@ -558,7 +570,7 @@ export class VotesDashboardComponent {
    * `mergeRecentlyOpenedVotes` overlay can show a just-opened vote as Active while these counts
    * still read it as Draft; they converge on the next refresh once the index catches up (GH-2730).
    */
-  private initManagementStatusCounts(): Signal<VoteStatusCounts | null> {
+  private initManagementStatusCounts(): Signal<VoteStatusCountsResponse | null> {
     return toSignal(
       combineLatest([toObservable(this.managementStatusCountsScope), this.refresh$]).pipe(
         switchMap(([scope]) => {
@@ -568,7 +580,16 @@ export class VotesDashboardComponent {
             this.managementStatusCountsError.set(false);
           }
           if (!scope) return of(null);
-          const counts$ = this.voteService.getVoteStatusCountsByProject(scope.uid, scope.search || undefined, scope.group || undefined, scope.pollType).pipe(
+          const closedVoteUids = this.redesign() ? (this.closedVotesByManagementScope().get(`${scope.lens}:${scope.uid}`) ?? []) : [];
+          if (closedVoteUids.length > VOTE_STATUS_COUNT_TRACK_MAX) {
+            this.managementStatusCountsLoading.set(false);
+            return of(null);
+          }
+          const args = [scope.uid, scope.search || undefined, scope.group || undefined, scope.pollType] as const;
+          const request$ = closedVoteUids.length
+            ? this.voteService.getVoteStatusCountsByProject(...args, closedVoteUids)
+            : this.voteService.getVoteStatusCountsByProject(...args);
+          const counts$ = request$.pipe(
             // A silent poll skips the reset above, so a success clears an earlier failure itself (GH-4078).
             tap(() => {
               if (this.managementStatusCountsScope() === scope) this.managementStatusCountsError.set(false);
@@ -1091,7 +1112,12 @@ export class VotesDashboardComponent {
       if (me) total = this.myVotesSummaryScope().length;
       else if (total === undefined && this.redesignTab() === 'all') total = 0;
       if (total === 0) return 'no-votes';
-      return me && this.redesignTab() === 'needs-vote' ? 'caught-up' : 'tab-empty';
+      if (me && this.redesignTab() === 'needs-vote') {
+        const openVotes = this.filterMyVotesForTab(this.myVotesCountScope(), PollStatus.ACTIVE, this.myVotesNowMs());
+        // A complete feed confirms enumeration, not submission: unknown responses must not imply a cast ballot.
+        return openVotes.every((vote) => vote.response_status === VoteResponseStatus.RESPONDED) ? 'caught-up' : 'tab-empty';
+      }
+      return 'tab-empty';
     });
   }
 
@@ -1102,6 +1128,11 @@ export class VotesDashboardComponent {
       const lowerPlural = plural.toLowerCase();
       const seeTheRest = this.tabStatusCounts() ? ' Select All to see the rest.' : '';
       switch (this.redesignTab()) {
+        case 'needs-vote':
+          return {
+            heading: 'No confirmed votes awaiting your ballot',
+            description: "We couldn't confirm your response to every open vote in this view. Select Open to inspect those votes.",
+          };
         case 'disabled':
           return { heading: 'No drafts', description: `${plural} saved as drafts appear here before they open.` };
         case 'ended':
@@ -1125,7 +1156,13 @@ export class VotesDashboardComponent {
     return computed(() => {
       if (this.isMeLens()) return this.myVotesStatusCounts();
       if (this.managementStatusCountsLoading() || this.managementStatusCountsError()) return null;
-      return this.managementStatusCounts();
+      const counts = this.managementStatusCounts();
+      const scope = this.managementStatusCountsScope();
+      if (this.redesign() && scope) {
+        const closedVoteUids = this.closedVotesByManagementScope().get(`${scope.lens}:${scope.uid}`) ?? [];
+        if (closedVoteUids.some((uid) => counts?.indexed_statuses?.[uid] !== PollStatus.ENDED)) return null;
+      }
+      return counts;
     });
   }
 

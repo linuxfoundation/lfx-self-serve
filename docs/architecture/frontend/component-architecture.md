@@ -498,6 +498,12 @@ protected handleSelectionChange(event: SelectionChangeEvent): void {
 - [ ] **Usage Guidelines**: Update project documentation
 - [ ] **Component Hierarchy**: Verify component fits properly in app structure
 
+## Votes shell status-count reconciliation
+
+The flagged Votes shell keeps management status-tab counts server-indexed. After a successful close, it passes up to `VOTE_STATUS_COUNT_TRACK_MAX` (20) repeated `closed_vote_uid` values to the existing `/api/votes/status-counts` request. The controller validates their shape and size; these IDs do not narrow the query or modify counts. Optional `VoteStatusCountsResponse.indexed_statuses` records only the requested IDs' normalized statuses from the same authorized, fully drained and filtered index snapshot that produced the totals; absent or unknown statuses are `null`.
+
+The shell tracks close IDs by management lens and project UID and omits badges until every tracked ID is confirmed `ended`. Missing metadata from an older server, unknown statuses, count-read failure, and overflow remain unavailable rather than producing guessed arithmetic. Other contexts and the flag-off path retain their existing behavior. Count restoration uses a later existing list refresh, not a new polling loop. This does not make pagination totals, rows and status counts an atomic snapshot.
+
 ## Component Hierarchy
 
 ```text

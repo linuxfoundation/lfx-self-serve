@@ -41,6 +41,9 @@ export const VOTES_PAGE_WALK_LIMIT = 10;
  */
 export const VOTE_GROUP_FILTER_MAX = 20;
 
+/** Bound repeated status-count reconciliation IDs to Express's query array limit. */
+export const VOTE_STATUS_COUNT_TRACK_MAX = 20;
+
 /** Status tabs of the redesigned Me lens votes list (#6219), in order; the first is the default. */
 export const VOTES_ME_LIST_TABS: readonly VotesListTabDefinition[] = [
   { value: 'needs-vote', label: 'Needs your vote' },
