@@ -215,6 +215,41 @@ describe('CampaignProxyService email delivery type', () => {
     expect(generatedAdCopy()).toBe(false);
   });
 
+  // #7041: the token the Plan tab holds is used as sent, never looked up again by the scraped name.
+  it('uses the HubSpot token the request carries instead of looking the event up', async () => {
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2027', platforms: ['google-ads'], hsUtm: 'KubeCon-EU-2027' },
+        new AbortController().signal
+      ) as AsyncGenerator<{ type: string; data: unknown }>
+    );
+
+    expect(events).toContainEqual({ type: 'status', data: 'Using the HubSpot campaign you picked...' });
+    // Not echoed back either: the Plan tab may have matched another edition's token to the scraped dates meanwhile.
+    expect(events.some((e) => e.type === 'hubspot_utm')).toBe(false);
+    expect(events.some((e) => e.type === 'status' && e.data === 'Looking up HubSpot campaign...')).toBe(false);
+  });
+
+  // #7041: a page with no registration link (registration not open yet) gets the page itself, and the log says so.
+  it('uses the event page as the registration URL when the page gives none', async () => {
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-na-2027/', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    expect((events.find((e) => e.type === 'event')?.data as { registrationUrl?: string } | undefined)?.registrationUrl).toBe(
+      'https://events.example.com/kubecon-na-2027/'
+    );
+    expect(events.some((e) => e.type === 'status' && String(e.data).startsWith('No registration link was found on the event page'))).toBe(true);
+  });
+
   /**
    * LFXV2-3312. Microsoft became SELECTABLE in the Plan tab when `disabled: true` was dropped from
    * the shared constant, and the Plan tab sends `selectedPlatforms` straight to this stream — so a
@@ -985,9 +1020,9 @@ describe('CampaignProxyService Google extensions', () => {
       { text: 'View the Agenda', finalUrl: AGENDA_URL },
       { text: 'Featured Speakers', finalUrl: SPEAKERS_URL },
       { text: 'View the Schedule', finalUrl: fill[0] },
-      { text: 'Scholarships & Funding', finalUrl: fill[1] },
       { text: 'Convince Your Boss', finalUrl: fill[2] },
       { text: 'Who Attends', finalUrl: fill[4] },
+      { text: 'Visa Letters', finalUrl: fill[3] },
     ]);
   });
 
@@ -3138,6 +3173,20 @@ describe('CampaignProxyService generated copy and keywords', () => {
   const words = (count: number, word = 'cloud'): string => Array.from({ length: count }, () => word).join(' ');
 
   describe('truncateAdCopy', () => {
+    // #7041: the display ad's long headlines are held to the copy rules and fitted to its 90, like every other Google line.
+    it('holds the Demand Gen block long headlines to the copy rules and the display width', () => {
+      const long = 'Join KubeCon + CloudNativeCon Europe in Barcelona and learn from the maintainers who build cloud native';
+      const copy: Record<string, unknown> = { google_display: { long_headlines: [long, 'Meet KubeCon | Europe maintainers.', 7] } };
+
+      truncateAdCopy(copy);
+
+      const fitted = (copy['google_display'] as { long_headlines: string[] }).long_headlines;
+      expect(fitted).toEqual([
+        'Join KubeCon + CloudNativeCon Europe in Barcelona and learn from the maintainers who build',
+        'Meet KubeCon, Europe maintainers.',
+      ]);
+    });
+
     it('cuts Google descriptions over 90 back to their last whole sentence, never mid-word (#5378, #6679 B2)', () => {
       const line = 'Two days of GitOps talks and labs with the people who build it. Learn Argo CD, Rollouts & Events';
       // A short line already present, so the #5494 net below leaves the long ones as fitted.
@@ -3190,13 +3239,13 @@ describe('CampaignProxyService generated copy and keywords', () => {
     it("holds the Google copy to the reviewer's hard-fail rules before fitting it (#6995)", () => {
       const copy: Record<string, unknown> = {
         google_search: { headlines: ['KubeCon — Register Now', 'Early Bird Ends Soon', 'Two Days in Amsterdam', 'Learn From Maintainers'] },
-        google_display: { business_name: 'The Linux Foundation' },
+        google_display: { business_name: 'The Linux Foundation', call_to_action: 'Learn More' },
       };
 
       truncateAdCopy(copy, { name: 'KubeCon + CloudNativeCon Europe 2027', dates: 'March 15–18, 2027', city: 'Barcelona', countryCode: 'ES' });
 
       expect((copy['google_search'] as { headlines: string[] }).headlines).toEqual(['KubeCon, Register Now', 'Learn From Maintainers']);
-      expect((copy['google_display'] as { business_name: string }).business_name).toBe('');
+      expect(copy['google_display']).toMatchObject({ business_name: '', call_to_action: 'Sign Up' });
     });
 
     it('holds a Search headline the date repair leaves behind to the rules again (#6995)', () => {

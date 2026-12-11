@@ -42,7 +42,7 @@ tags:
     utm,
     targeting,
   ]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 intercom_collection: Dashboards
 ---
 
@@ -176,7 +176,7 @@ Ad extensions add links and details to your ads. Which ones a campaign takes dep
 - Fill in both description lines or neither. Each can be up to 35 characters.
 - The destination must be a full `http://` or `https://` address with no embedded user name or password, up to 2,084 bytes.
 
-The brief fills in up to six sitelinks from the event page's own links: the agenda, speakers, venue, why-attend, registration-fees, co-located events and FAQ pages, whichever the page links to, except one that is the same page as the ad's own link. If that gives fewer than six, it adds the event's own schedule, keynote, tracks, scholarship, convince-your-boss, who-attends and visa pages, when the event page links to them. It never adds a sponsorship, call for proposals or volunteer page, because those don't help someone decide to attend. Google wants six sitelinks for a good ad strength. An event page with few links, such as a save-the-date page, can still give fewer than six, so add more yourself in that case. The brief also fills in up to six **Google Callouts** and up to three **Google Structured Snippets**. The brief only drafts snippets under three of Google's headers that fit an event or a course (**Types**, **Courses** or **Amenities**), with three to ten values the event page supports, so the brief may suggest none. Review all three lists before you create the campaign.
+The brief fills in up to six sitelinks from the event page's own links: the agenda, speakers, venue, why-attend, registration-fees, co-located events and FAQ pages, whichever the page links to, except one that is the same page as the ad's own link. If that gives fewer than six, it adds the event's own schedule, keynote, tracks, convince-your-boss, who-attends and visa pages, when the event page links to them. It never adds a sponsorship, call for proposals or volunteer page, because those don't help someone decide to attend, or a scholarship, financial aid or travel funding page, which the ad copy rules below keep out of every sitelink. Google wants six sitelinks for a good ad strength. An event page with few links, such as a save-the-date page, can still give fewer than six, so add more yourself in that case. The brief also fills in up to six **Google Callouts** and up to three **Google Structured Snippets**. The brief only drafts snippets under three of Google's headers that fit an event or a course (**Types**, **Courses** or **Amenities**), with three to ten values the event page supports, so the brief may suggest none. Review all three lists before you create the campaign.
 
 When it creates the campaign, LFX One's campaign service adds the campaign's tracking parameters to each sitelink destination, as it does to the ad's own link, so you don't need to add them yourself.
 
@@ -274,7 +274,7 @@ The block is saved with the brief. A brief generated before this block existed s
 
 ## Registration URL
 
-Every campaign sends people to the brief's **Registration URL**, and a campaign can't be created while the saved brief has none. When the event page has no registration link yet, the brief is generated without one, and the **Plan** tab says so under the event name.
+Every campaign sends people to the brief's **Registration URL**, and a campaign can't be created while the saved brief has none. When the event page has no registration link yet, the brief uses the event page itself, and the generation log says so. Change it to the registration page once registration opens. When a brief still has none, the **Plan** tab says so under the event name.
 
 To set or correct it:
 
@@ -286,7 +286,7 @@ Typing an address into **Registration URL** on the **Implement** tab does not ch
 
 ## HubSpot UTM token
 
-Every ad's link carries the brief's **HubSpot UTM token** as its `utm_campaign`, so HubSpot can report on the traffic. This applies to every platform the brief creates campaigns on, not only Google Ads. The **Plan** tab looks the token up in HubSpot from the event name. The lookup searches the event name without its year, so it can offer the campaigns of several editions, such as `KubeCon-EU-2026` and `KubeCon-EU-2027`. When exactly one of them names the year of the edition you picked or generated, it is selected for you and the status says **Matched this edition**. The others stay listed under **Other matches**, so you can pick another one. A page opened from a link or a reload takes the year from the saved brief it offers for the event. When the lookup does not find the campaign, or finds one without a token, type the token as HubSpot shows it into the box under **HubSpot UTM token**, then select **Use this token**. You can also paste a link that carries `utm_campaign`, and its value is used. A link without one, such as the registration page, is refused. A token can't contain spaces or `|`, and it can be up to 256 characters long. Changing the event URL starts a new lookup and clears the token you entered.
+Every ad's link carries the brief's **HubSpot UTM token** as its `utm_campaign`, so HubSpot can report on the traffic. This applies to every platform the brief creates campaigns on, not only Google Ads. The **Plan** tab looks the token up in HubSpot from the event name. The lookup searches the event name without its year, so it can offer the campaigns of several editions, such as `KubeCon-EU-2026` and `KubeCon-EU-2027`. When exactly one of them names the year of the edition you picked or generated, it is selected for you and the status says **Matched this edition**. The others stay listed under **Other matches**, so you can pick another one. A page opened from a link or a reload takes the year from the saved brief it offers for the event. When the lookup does not find the campaign, or finds one without a token, type the token as HubSpot shows it into the box under **HubSpot UTM token**, then select **Use this token**. You can also paste a link that carries `utm_campaign`, and its value is used. A link without one, such as the registration page, is refused. A token can't contain spaces or `|`, and it can be up to 256 characters long. Changing the event URL starts a new lookup and clears the token you entered. Generating the brief uses the token selected here, and its log says **Using the HubSpot campaign you picked**. It looks the event up again only when no token is selected.
 
 ## Copy, dates and budget filled in from the brief
 
@@ -299,7 +299,7 @@ When you open the **Implement** tab for a brief, some fields start with values f
   When the flight spends more than the brief's share for Google, a note under the Google budget says so. Lower the daily budget or shorten the flight to stay within the plan.
 
 - **Demand Gen Creative** (image ad): headlines, descriptions and the business name. Headlines come from the brief's Demand Gen copy first, keeping only those of 30 characters or fewer, and then from its Search headlines. A longer headline is left out, not shortened. When the brief is generated, it is asked to write its Demand Gen headlines about what the event offers, such as what you learn or who you meet, because these ads reach people who aren't searching for it, and to name the city or the dates in at most one of them. When the brief is generated, a headline that gives only a place and a date, such as "Yokohama, August 25-26", is removed, and if no headline names the event, one with its name is added first. The list is then filled up to five from the Search headlines that fit. Check the headlines before you create the campaign: a brief generated before this check, or edited by hand, may not follow it.
-- **Display Creative**: headlines, descriptions and the business name, chosen the same way, plus a **Long headline**: the first Demand Gen headline the headlines did not use, or else the first Search description the descriptions did not use. A call to action from the brief is kept only if it is one Google accepts (see below).
+- **Display Creative**: headlines, descriptions and the business name, chosen the same way, plus a **Long headline**: the first of the brief's own long headlines, which a brief planned with Demand Gen is asked to write (up to 90 characters, naming the event), or else the first Demand Gen headline the headlines did not use, or else the first Search description the descriptions did not use. When none is left, it is built from the event's name, city and dates, such as "Join KubeCon + CloudNativeCon North America 2028 in Denver, December 11-14, 2028". A call to action from the brief is kept only if it is one Google accepts (see below).
 - **Performance Max Creative**: headlines, long headlines, descriptions and the business name. The descriptions include one of 60 characters or fewer when the brief has one (see [Performance Max descriptions](#performance-max-descriptions)).
 - **Search Creative**: the business name only. The images and logo are left for you to add (see [Images, logo and business name](#images-logo-and-business-name-search-only)).
 
@@ -312,7 +312,7 @@ For an event brief, before those checks, every Google headline and description, 
 - early bird, discount, urgency or scarcity wording, such as "register early", "save $200", "last chance" or "seats limited";
 - scholarships or financial aid, such as "financial aid" or "fee waiver";
 - another event's name or city, such as "Open Source Summit" in KubeCon copy, or "Amsterdam" for an event in Barcelona, or a year other than the event's (an edition that runs over New Year owns both years);
-- "Linux Foundation" in the copy of an event a project presents, such as KubeCon (CNCF), PyTorch Conference or AGNTCon.
+- "Linux Foundation" in the copy of an event a project presents, such as KubeCon (CNCF), PyTorch Conference or AGNTCon. An event the Linux Foundation presents keeps it, even when it features a project's event: Open Nexus India features KubeCon, so its business name stays "Linux Foundation".
 
 An em dash (—) or a pipe (|) is replaced with a comma. An en dash in a date range, such as "March 15–18", is kept. If an ad is left with too few headlines or descriptions, add your own before you create the campaign. A business name that breaks a rule, such as "Linux Foundation" for KubeCon, is left empty: type the presenting project's name, such as "CNCF", in the **Business name** box. Copy you type on this tab is not checked against these rules.
 
@@ -331,7 +331,7 @@ A note on each of these creative sections says the copy came from the brief, whi
 
 ### Call to action
 
-**Call to action** is a list of the button texts Google Ads accepts for that ad. Google Ads refuses any other text, such as "Register" or "Get Started", and only after the campaign has been created. Leave it on **None** and Google chooses the button.
+**Call to action** is a list of the button texts Google Ads accepts for that ad. Google Ads refuses any other text, such as "Register" or "Get Started", and only after the campaign has been created. Leave it on **None** and Google chooses the button. An event brief starts with a registration button, **Sign Up** (or **Book Now** when the brief picked it), never **Learn More**. You can still change it.
 
 - **Display ad:** Apply Now, Book Now, Call Now, Contact Us, Download, Explore, Get Offer, Get Quote, Install, Learn More, Order Now, Read More, See More, Shop Now, Sign Up, Subscribe, Try now and Visit Site.
 - **Demand Gen image ad:** Apply Now, Book Now, Call Now, Contact Us, Donate Now, Download, Get Offer, Get Quote, Learn More, See More, Shop Now, Sign Up, Subscribe and Visit Site. The list is not the Display one: Install, Explore and Read More, for example, work only on Display, and Donate Now only on Demand Gen.

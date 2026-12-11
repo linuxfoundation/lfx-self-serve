@@ -12,6 +12,8 @@ import {
   GITHUB_PRIMARY_SUB_PREFIX,
   MY_EVENT_STATUS,
   TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
+  TRAVEL_FUND_COMMUNITY_USER_SERVICE_EVENT_ID,
+  TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH,
   TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR,
   TRAVEL_FUND_EVENTS_TABLE,
   TRAVEL_FUND_ORG_FUNDING_OPTIONS,
@@ -49,6 +51,9 @@ import {
   TravelFundOnlinePresence,
   TravelFundProjectFlags,
   TravelFundRequestsResponse,
+  TravelFundUserServiceCommunityEventFields,
+  TravelFundUserServiceProjectFields,
+  TravelFundUserServiceRequest,
   OrgSearchResponse,
   RequestType,
   VisaRequest,
@@ -1068,6 +1073,8 @@ export class EventsService {
     }
     if (!Number.isFinite(estimatedTotal) || estimatedTotal <= 0) validationErrors.push('estimatedTotal');
     validationErrors.push(...this.validateTravelFundProjectQuestions(aboutMe, projectFlags));
+    const diversityOther = this.readTravelFundDiversityOther(aboutMe);
+    if (diversityOther === null) validationErrors.push('diversityGroupOtherDescription');
     const onlinePresence = this.readTravelFundOnlinePresence(aboutMe);
     validationErrors.push(...onlinePresence.errors);
     if (validationErrors.length > 0) {
@@ -1085,8 +1092,9 @@ export class EventsService {
       });
     }
 
-    let eventID = travelFundEvent.userServiceEventId;
-    if (process.env['NODE_ENV'] !== 'production' && process.env['API_GW_DEV_EVENT_ID_OVERRIDE']) {
+    // myprofile sent 'community' for the community event, not the record's ID; the dev override is for real events only.
+    let eventID = travelFundEvent.isCommunityEvent ? TRAVEL_FUND_COMMUNITY_USER_SERVICE_EVENT_ID : travelFundEvent.userServiceEventId;
+    if (!travelFundEvent.isCommunityEvent && process.env['NODE_ENV'] !== 'production' && process.env['API_GW_DEV_EVENT_ID_OVERRIDE']) {
       logger.warning(req, 'submit_travel_fund_application', 'Using API_GW_DEV_EVENT_ID_OVERRIDE (dev-only)', {
         override_event_id: process.env['API_GW_DEV_EVENT_ID_OVERRIDE'],
         original_event_id: travelFundEvent.userServiceEventId,
@@ -1094,8 +1102,8 @@ export class EventsService {
       eventID = process.env['API_GW_DEV_EVENT_ID_OVERRIDE'];
     }
 
-    const body = {
-      ...this.buildCommunityEventFields(travelFundEvent, payload),
+    const body: TravelFundUserServiceRequest = {
+      ...this.buildCommunityEventFields(travelFundEvent, payload, projectFlags),
       accommodationNumberOfNights,
       citizenshipCountry: aboutMe.citizenshipCountry,
       email: aboutMe.email,
@@ -1111,6 +1119,7 @@ export class EventsService {
       username: aboutMe.email,
       isDiversityLGBTQIAPlus: aboutMe.isLgbtqia,
       isDiversityOther: aboutMe.isDiversityOther,
+      diversityGroupOtherDescription: diversityOther ?? '',
       isDiversityPersonWithDisability: aboutMe.isPersonWithDisability,
       isDiversityPreferNotToAnswer: aboutMe.preferNotToAnswer,
       isDiversityWoman: aboutMe.isWoman,
@@ -1751,25 +1760,67 @@ export class EventsService {
   }
 
   /**
-   * User-service community event fields, as openprofile sends them: the applicant's own event replaces the
-   * picked record, and the user-service ignores eventID for it. Empty for a regular event.
+   * The "Other" group description to send: trimmed when Other is checked, '' when it isn't (an answer to a
+   * hidden question is dropped, not checked). Null when Other is checked and the description is missing,
+   * blank, not a string or longer than the limit.
    */
-  private buildCommunityEventFields(travelFundEvent: OpenTravelFundEvent, payload: TravelFundApplication): Record<string, unknown> {
-    const community = payload.communityEvent;
-    if (!travelFundEvent.isCommunityEvent || !community) return {};
+  private readTravelFundDiversityOther(aboutMe: TravelFundAboutMe): string | null {
+    if (aboutMe.isDiversityOther !== true) return '';
+    const raw: unknown = aboutMe.diversityOtherDescription;
+    const description = typeof raw === 'string' ? raw.trim() : '';
+    return description && description.length <= TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH ? description : null;
+  }
 
+  /**
+   * User-service community event fields. myprofile sends every one of them for every event: the applicant's own
+   * event for the community event, otherwise '' for the text fields and tomorrow (UTC) for both dates. The
+   * justification is the open source involvement answer, which CNCF events don't ask.
+   */
+  private buildCommunityEventFields(
+    travelFundEvent: OpenTravelFundEvent,
+    payload: TravelFundApplication,
+    projectFlags: TravelFundProjectFlags
+  ): TravelFundUserServiceCommunityEventFields {
+    const justification = projectFlags.isCNCFEvent ? '' : payload.aboutMe.openSourceInvolvement;
+    const community = payload.communityEvent;
+
+    if (travelFundEvent.isCommunityEvent) {
+      // The controller rejects a community application without its event; this keeps the body from going out without it.
+      if (!community) {
+        throw new MicroserviceError('The community event details are missing', 422, 'INVALID_REQUEST_FIELDS', {
+          operation: 'submit_travel_fund_application',
+          errorBody: { validationErrors: ['communityEvent'] },
+        });
+      }
+
+      return {
+        isCommunityEvent: true,
+        communityEventName: community.name,
+        communityEventLocationName: '',
+        communityEventLocationAddress: community.address,
+        communityEventLocationCity: community.city,
+        communityEventLocationState: community.state,
+        communityEventLocationZip: community.zip,
+        communityEventLocationCountry: community.country,
+        communityEventStartDate: `${community.startDate}T00:00:00Z`,
+        communityEventEndDate: `${community.endDate}T00:00:00Z`,
+        communityEventJustificationForFunding: justification,
+      };
+    }
+
+    const tomorrow = `${new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10)}T00:00:00Z`;
     return {
-      isCommunityEvent: true,
-      communityEventName: community.name,
+      isCommunityEvent: false,
+      communityEventName: '',
       communityEventLocationName: '',
-      communityEventLocationAddress: community.address,
-      communityEventLocationCity: community.city,
-      communityEventLocationState: community.state,
-      communityEventLocationZip: community.zip,
-      communityEventLocationCountry: community.country,
-      communityEventStartDate: `${community.startDate}T00:00:00Z`,
-      communityEventEndDate: `${community.endDate}T00:00:00Z`,
-      communityEventJustificationForFunding: payload.aboutMe.openSourceInvolvement,
+      communityEventLocationAddress: '',
+      communityEventLocationCity: '',
+      communityEventLocationState: '',
+      communityEventLocationZip: '',
+      communityEventLocationCountry: '',
+      communityEventStartDate: tomorrow,
+      communityEventEndDate: tomorrow,
+      communityEventJustificationForFunding: justification,
     };
   }
 
@@ -1821,7 +1872,7 @@ export class EventsService {
    * User-service funding and project-specific fields. Every field is always sent; an answer to a question the
    * event didn't ask is replaced with its default, so a crafted request can't set a CNCF flag on another event.
    */
-  private buildTravelFundProjectFields(aboutMe: TravelFundAboutMe, projectFlags: TravelFundProjectFlags): Record<string, unknown> {
+  private buildTravelFundProjectFields(aboutMe: TravelFundAboutMe, projectFlags: TravelFundProjectFlags): TravelFundUserServiceProjectFields {
     const { isCNCFEvent, isPyTorchEvent } = projectFlags;
     const isPartialFunding = aboutMe.canReceiveFunds === 'partial_assistance';
 

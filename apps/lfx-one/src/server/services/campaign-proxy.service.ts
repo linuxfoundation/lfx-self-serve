@@ -23,6 +23,7 @@ import {
   GOOGLE_BRIEF_AUDIENCE_APPROACHES,
   GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST,
   GOOGLE_BRIEF_TARGETING_LIMITS,
+  GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION,
   GOOGLE_SHARED_CALLS_TO_ACTION,
   googleAdsBoundExtensionText,
   googleAdsToLower,
@@ -58,7 +59,9 @@ import {
   googleShortDescriptionCut,
   parseGoogleEventDayRange,
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
-import { holdGoogleLinesToCopyRules } from '@lfx-one/shared/utils/campaign-google-copy-rules.utils';
+import { googleEventCallToAction, holdGoogleLinesToCopyRules } from '@lfx-one/shared/utils/campaign-google-copy-rules.utils';
+import { campaignRegistrationUrlOrPage } from '@lfx-one/shared/utils/campaign-event-details.utils';
+import { campaignBriefHubSpotToken } from '@lfx-one/shared/utils/campaign-hubspot-utm.utils';
 import { normalizeGoogleBriefTargetingFields } from '@lfx-one/shared/utils/campaign-brief-targeting.utils';
 import { checkSocialAdVariants, checkTwitterTweetVariants } from '@lfx-one/shared/utils/campaign-social-copy-check.utils';
 import {
@@ -682,8 +685,9 @@ GOOGLE DEMAND GEN (key: "google_display" — runs on YouTube, Discover, Gmail, D
 - headlines: 5 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline} characters (STRICT — the Demand Gen image ad takes ${GENERATED_GOOGLE_COPY_WIDTHS.demandGenHeadline})
 - Headline content: these ads reach people who are not searching for the event, so each headline must give them a reason to click: what they will learn, who they will meet at an event, or what they can do afterwards. Write about the event or program itself, not its logistics. At most ONE of the 5 headlines may name a city or dates; never write a headline that is only a place and a date (e.g. "Barcelona, March 15-18"). At least ONE headline must name the event itself (e.g. "KubeCon Europe 2027"), since people who do not know it see nothing else; one that is only a place and a date is removed.
 - descriptions: 5 variations, ${googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription)}
+- long_headlines: 2 variations, each ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.displayLongHeadline} characters (STRICT; the Display ad's one long headline): one complete sentence that names the event and gives a reason to attend. Never a count of attendees, speakers or sessions.
 - business_name: ≤ ${GENERATED_GOOGLE_COPY_WIDTHS.businessName} chars — use the event's parent organization (e.g. "CNCF" for KubeCon). Default to "Linux Foundation" only if no specific foundation is identifiable.
-- call_to_action: one of ${GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => `"${option.value}"`).join(', ')} (exactly as written; Google Ads refuses any other text, "Register" included; used on the Demand Gen image ad and the Display ad)
+- call_to_action: one of ${GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => `"${option.value}"`).join(', ')} (exactly as written; Google Ads refuses any other text, "Register" included; used on the Demand Gen image ad and the Display ad). For an event, a registration button: ${GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION.map((option) => `"${option}"`).join(' or ')}, never "Learn More"
 `;
 
 const COPY_GOOGLE_RULES_SECTION = `
@@ -2077,6 +2081,18 @@ export class CampaignProxyService {
         // rather than an `<a href>`, and verifying it would strip working CTAs from briefs that
         // work today. A RELATIVE one is verified against the page's anchors and made absolute: it
         // can only have come from an href, and `coerceCampaignEventDetails` blanks relative URLs.
+        //
+        // A page with no registration link (registration not open yet) gets the page itself, the one the
+        // operator picked, so the brief can still create campaigns (#7041). The log says so, so the operator
+        // knows to change it once registration opens. Sitelinks below keep the scraped link only.
+        const scrapedRegistrationUrl = resolveRegistrationUrl(eventDetails['registration_url'], pageLinks, pageBaseUrl);
+        const registrationUrl = campaignRegistrationUrlOrPage(scrapedRegistrationUrl, body.url);
+        if (scrapedRegistrationUrl === '' && registrationUrl !== '') {
+          yield {
+            type: 'status',
+            data: `No registration link was found on the ${isEducation ? 'course' : 'event'} page, so the page itself is used as the registration URL. Change it in Edit brief once registration opens.`,
+          };
+        }
         yield {
           type: 'event',
           data: {
@@ -2086,7 +2102,7 @@ export class CampaignProxyService {
             countryCode: eventDetails['country_code'] ?? '',
             audience: eventDetails['audience'] ?? '',
             themes: Array.isArray(eventDetails['themes']) ? eventDetails['themes'] : [],
-            registrationUrl: resolveRegistrationUrl(eventDetails['registration_url'], pageLinks, pageBaseUrl),
+            registrationUrl,
             speakers: Array.isArray(eventDetails['speakers']) ? eventDetails['speakers'] : [],
             slug: eventDetails['slug'] ?? '',
             formatNotes: eventDetails['format_notes'] ?? '',
@@ -2119,7 +2135,13 @@ export class CampaignProxyService {
       // operator can override the name, and this is only a fallback for when the scrape found
       // none -- so it degrades to a poor default rather than a wrong destination.
       const eventName = (eventDetails?.['name'] as string) || extractEventNameFromUrl(pageUrl || body.url) || extractEventNameFromUrl(body.url);
-      if (eventName) {
+      // The token the Plan tab already holds, picked, typed or matched to the edition (#7041). Looking the event up
+      // again by its scraped name could miss that campaign, or create another one, so it is not looked up. Nor is it
+      // echoed back: the Plan tab keeps its own token, and may already have matched another edition's to the dates the
+      // `event` frame above carried, which an echo of the token sent would undo.
+      if (campaignBriefHubSpotToken(body.hsUtm) !== null) {
+        yield { type: 'status', data: 'Using the HubSpot campaign you picked...' };
+      } else if (eventName) {
         yield { type: 'status', data: 'Looking up HubSpot campaign...' };
         try {
           const hsUtm = await resolveHubSpotUtm(eventName);
@@ -3212,7 +3234,7 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
   const eventRules = programType !== 'education';
   const facts = event ?? {};
   const holdToCopyRules = (copy: Record<string, unknown>): void => {
-    for (const key of ['headlines', 'descriptions']) {
+    for (const key of ['headlines', 'long_headlines', 'descriptions']) {
       if (Array.isArray(copy[key])) copy[key] = holdGoogleLinesToCopyRules(copy[key] as unknown[], facts);
     }
     if (typeof copy['business_name'] === 'string') {
@@ -3221,6 +3243,9 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
     }
   };
   for (const copy of eventRules ? all('google_search', 'google_display', 'demand_gen') : []) holdToCopyRules(copy);
+  // A registration-oriented button on the Demand Gen and Display ads, never a generic "Learn More", and set even when
+  // the model left it out (#7079). Search copy has no button.
+  for (const copy of eventRules ? all('google_display', 'demand_gen') : []) copy['call_to_action'] = googleEventCallToAction(copy['call_to_action']);
 
   const widths = GENERATED_GOOGLE_COPY_WIDTHS;
   for (const gs of all('google_search')) {
@@ -3239,6 +3264,9 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
     if (Array.isArray(gd['descriptions']))
       gd['descriptions'] = fitDescriptions(gd['descriptions'], widths.demandGenDescription, GOOGLE_DEMAND_GEN_IMAGE_AD_LINES.minDescriptions);
     fitField(gd, 'business_name', widths.businessName, googleWidth);
+    // The display ad's long headline candidates (#7041). None is required: for a brief with other generated copy the Implement tab falls back to the event's facts.
+    if (Array.isArray(gd['long_headlines'])) gd['long_headlines'] = fitLines(gd['long_headlines'], widths.displayLongHeadline, googleWidth);
+    onEventDates(gd, 'long_headlines', 0);
     onEventDates(gd, 'headlines', GOOGLE_DEMAND_GEN_IMAGE_AD_LINES.minHeadlines);
     if (event && Array.isArray(gd['headlines'])) {
       gd['headlines'] = checkDemandGenHeadlines(gd['headlines'] as string[], searchHeadlines, event, {
@@ -3262,6 +3290,7 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
     for (const gd of all('google_display', 'demand_gen')) {
       holdToCopyRules(gd);
       if (Array.isArray(gd['headlines'])) gd['headlines'] = fitLines(gd['headlines'], widths.demandGenHeadline, googleWidth);
+      if (Array.isArray(gd['long_headlines'])) gd['long_headlines'] = fitLines(gd['long_headlines'], widths.displayLongHeadline, googleWidth);
       fitField(gd, 'business_name', widths.businessName, googleWidth);
     }
   }
@@ -3501,12 +3530,12 @@ function sitelinkDestinationKey(url: string): string {
  *
  * The list stops at {@link GOOGLE_BRIEF_SITELINK_COUNT} (#6736, B7), the six Google wants for a good
  * ad strength, well under the editor's twenty (`GOOGLE_ADS_MAX_SITELINKS`); the operator can add more
- * there. A sponsorship, call-for-papers or volunteer page is left out by its path
+ * there. A sponsorship, call-for-papers, volunteer, scholarship or financial-aid page is left out by its path
  * ({@link isOffGoalSitelinkUrl}), whichever key it was extracted under.
  *
  * When the extracted keys give fewer than six, an events brief fills the rest from the page's own links to the
- * standard attendee pages (`googleBriefFillSitelinkCandidates`, #6835): the schedule, keynotes, tracks, scholarships
- * and the like, each with a fixed label, below the path of `pageUrl`, the page that was fetched. Those are links the page really carries too, put through every check below,
+ * standard attendee pages (`googleBriefFillSitelinkCandidates`, #6835): the schedule, keynotes, tracks,
+ * convince-your-boss, who-attends and visa pages, each with a fixed label, below the path of `pageUrl`, the page that was fetched. Those are links the page really carries too, put through every check below,
  * and skipped when they repeat a drafted destination or label. A save-the-date page links none of them, so it still
  * drafts fewer than six rather than any URL nobody has seen.
  *

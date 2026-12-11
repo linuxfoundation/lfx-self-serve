@@ -104,6 +104,10 @@
     @if (q.irvRounds; as irvRounds) {
       <lfx-vote-irv-rounds [rounds]="irvRounds" [testIds]="isCreator()" />
     }
+
+    @if (q.meekStvRounds; as meekStvRounds) {
+      <lfx-vote-meek-stv-rounds [rounds]="meekStvRounds" [questionId]="q.questionId" [testIds]="isCreator()" />
+    }
   }
 
   @if (q.choiceDistributions.length > 0) {

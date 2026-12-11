@@ -3,7 +3,15 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { googleCopyEventYears, googleCopyRuleBreaks, holdGoogleLinesToCopyRules, repairGoogleCopyPunctuation } from './campaign-google-copy-rules.utils';
+import { GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION, GOOGLE_SHARED_CALLS_TO_ACTION } from '../constants/campaign.constants';
+
+import {
+  googleCopyEventYears,
+  googleCopyRuleBreaks,
+  googleEventCallToAction,
+  holdGoogleLinesToCopyRules,
+  repairGoogleCopyPunctuation,
+} from './campaign-google-copy-rules.utils';
 
 const KUBECON_EU = { name: 'KubeCon + CloudNativeCon Europe 2027', dates: 'March 15-18, 2027', city: 'Barcelona', countryCode: 'ES' };
 const OSS_JAPAN = { name: 'Open Source Summit Japan', dates: 'December 8-9, 2026', city: 'Tokyo', countryCode: 'JP' };
@@ -65,6 +73,12 @@ describe('googleCopyRuleBreaks (#6995)', () => {
     expect(googleCopyRuleBreaks('Presented by the Linux Foundation', OSS_NA)).toEqual([]);
   });
 
+  it('passes the Linux Foundation for an event it presents that features a project event (#7079)', () => {
+    const openNexus = { name: 'Open Nexus India Featuring: AGNTSummit + KubeCon + CloudNativeCon + Open Source Summit', dates: 'September 9-10, 2027' };
+    expect(googleCopyRuleBreaks('Linux Foundation', openNexus)).toEqual([]);
+    expect(googleCopyRuleBreaks('Linux Foundation', KUBECON_EU)).toEqual([{ rule: 'parent-org', match: 'Linux Foundation' }]);
+  });
+
   it('judges no city when the event city is unknown, and no year when the event has none', () => {
     const noCity = { ...KUBECON_EU, city: '' };
     expect(googleCopyRuleBreaks('Meet Us in Barcelona', noCity)).toEqual([]);
@@ -105,5 +119,23 @@ describe('holdGoogleLinesToCopyRules', () => {
       'KubeCon, Barcelona',
       7,
     ]);
+  });
+});
+
+describe('googleEventCallToAction (#7079)', () => {
+  it.each([
+    ['Sign Up', 'Sign Up'],
+    ['Book Now', 'Book Now'],
+    ['Learn More', 'Sign Up'],
+    ['Register', 'Sign Up'],
+    ['', 'Sign Up'],
+    [undefined, 'Sign Up'],
+  ])('%s → %s', (value, expected) => {
+    expect(googleEventCallToAction(value)).toBe(expected);
+  });
+
+  it('offers only buttons both the Display and the Demand Gen image ad accept', () => {
+    const shared = GOOGLE_SHARED_CALLS_TO_ACTION.map((option) => option.value);
+    expect(GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION.every((option) => shared.includes(option))).toBe(true);
   });
 });

@@ -27,6 +27,7 @@ import {
   RequestType,
   TravelFundApplication,
   TravelFundApplicationResponse,
+  TravelFundEmails,
   TravelFundOnlinePresence,
   TravelFundRequestsResponse,
   VisaRequestApplication,
@@ -159,6 +160,11 @@ export class EventsService {
   /** The signed-in user's linked GitHub account and LinkedIn pre-fill for the travel fund About Me step. */
   public getTravelFundOnlinePresence(): Observable<TravelFundOnlinePresence> {
     return this.http.get<TravelFundOnlinePresence>('/api/events/travel-fund-online-presence');
+  }
+
+  /** The emails the travel fund applicant can choose from: exactly the ones the server accepts on submit. */
+  public getTravelFundEmails(): Observable<TravelFundEmails> {
+    return this.http.get<TravelFundEmails>('/api/events/travel-fund-emails');
   }
 
   public submitTravelFundApplication(payload: TravelFundApplication): Observable<TravelFundApplicationResponse> {

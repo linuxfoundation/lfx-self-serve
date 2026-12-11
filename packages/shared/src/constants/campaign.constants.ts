@@ -3817,19 +3817,20 @@ export const GOOGLE_BRIEF_SNIPPET_HEADERS: readonly string[] = ['Types', 'Course
 /**
  * Event pages a brief never drafts a sitelink to (#6736, B7), matched on the URL path or fragment: sponsorship, calls
  * for papers, proposals or speakers, talk or speaker submission and volunteering. None of them serves an attendee
- * deciding to register, and Japan's only sitelink was "Become a Sponsor". Matched on the path rather than trusted to
+ * deciding to register, and Japan's only sitelink was "Become a Sponsor". Scholarship, financial-aid, fee-waiver and
+ * travel-fund pages too (#7079): the paid-media reviewer's copy rules forbid that framing in every sitelink. Matched on the path rather than trusted to
  * the source key, so a page the extraction step files under the wrong key is still left out. `sponsor-hosted` is
  * exempt: that names an attendee page (sponsor-hosted co-located events), not a page selling sponsorship.
  */
 export const GOOGLE_BRIEF_OFF_GOAL_SITELINK_PATH =
-  /(?:^|[/_.#-])(?:sponsor(?:s|ing|ships?)?(?![-_]hosted)|cfp|call[-_]?for[-_]?(?:papers|proposals|speakers|talks)|submit[-_]?a[-_]?talk|(?:speaker|talk)[-_]?submissions?|volunteer(?:s|ing)?)(?:$|[/_.-])/i;
+  /(?:^|[/_.#-])(?:sponsor(?:s|ing|ships?)?(?![-_]hosted)|cfp|call[-_]?for[-_]?(?:papers|proposals|speakers|talks)|submit[-_]?a[-_]?talk|(?:speaker|talk)[-_]?submissions?|volunteer(?:s|ing)?|scholarships?|financial[-_]?aid|fee[-_]?waivers?|travel[-_]?fund(?:s|ing)?)(?:$|[/_.-])/i;
 
 /**
  * Attendee pages a brief fills sitelinks from when the extracted page keys give fewer than six (#6835, Google Ads
  * reviewer B7), in the order they are tried, each with the fixed label it is given. A path is matched below the event
  * page's own path, so `program/schedule` is `/kubecon-cloudnativecon-europe/program/schedule/` on a site that hosts
  * many events. The paths are the ones LF event sites use: on 8 Dec 2026 KubeCon EU linked `program/schedule-at-a-glance`,
- * `attend/scholarships-travel-funding`, `attend/convince-your-boss` and `attend/visa-request`, and KubeCon NA linked
+ * `attend/convince-your-boss` and `attend/visa-request`, and KubeCon NA linked
  * `program/keynote-speakers`, `program/explore-the-tracks` and `attend/see-whos-attending`. Only a link the page
  * really carries is ever used, so an entry a site does not have simply fills nothing. Labels are well inside
  * {@link GOOGLE_ADS_MAX_SITELINK_TEXT_RUNES}.
@@ -3841,7 +3842,6 @@ export const GOOGLE_BRIEF_FILL_SITELINK_PAGES: readonly GoogleBriefFillSitelinkP
   { path: /^attend\/venue-travel$/i, text: 'Venue & Travel' },
   { path: /^attend\/faq$/i, text: 'Event FAQ' },
   { path: /^co-located-events(?:\/about-co-located-events)?$/i, text: 'Co-located Events' },
-  { path: /^attend\/scholarships(?:-travel-funding)?$/i, text: 'Scholarships & Funding' },
   { path: /^attend\/convince-your-boss$/i, text: 'Convince Your Boss' },
   { path: /^attend\/see-whos-attending$/i, text: 'Who Attends' },
   { path: /^attend\/visa-request$/i, text: 'Visa Letters' },
@@ -7242,6 +7242,13 @@ export const GOOGLE_SHARED_CALLS_TO_ACTION: readonly GoogleCreativeFieldOption[]
 );
 
 /**
+ * The registration-oriented calls to action an event brief's Demand Gen and Display ads may carry (#7079), from
+ * {@link GOOGLE_SHARED_CALLS_TO_ACTION}. The paid-media reviewer's copy rules ask for one of these rather than a
+ * generic "Learn More"; the first is the default. Google refuses "Register" itself.
+ */
+export const GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION: readonly string[] = ['Sign Up', 'Book Now'];
+
+/**
  * What each Google channel's creative is made of — one ordered catalogue, read by the form that
  * collects a creative and by the BFF normalizer that puts one on the wire.
  *
@@ -7891,21 +7898,23 @@ export const GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_WIDTH = 60;
  * `maxHeadlineWeight`): it is the only Demand Gen ad the brief seeds, and the video ad's 40 would hand
  * it headlines it cannot use. `shortDescription` is the width of the one description the prompt asks every brief to
  * write for Performance Max's short slot (#5494); the BFF cuts a line back to whole sentences that fit when the model
- * writes none, so a brief can still lack it (#6850).
+ * writes none, so a brief can still lack it (#6850). `displayLongHeadline` is the display ad's one long headline (#7041),
+ * which the Demand Gen block's `long_headlines` are written for.
  */
 export const GENERATED_GOOGLE_COPY_WIDTHS = {
   searchHeadline: CAMPAIGN_CHAR_LIMITS.searchHeadline,
   searchDescription: CAMPAIGN_CHAR_LIMITS.searchDescription,
-  demandGenHeadline: demandGenFieldWidth('headlines'),
-  demandGenDescription: demandGenFieldWidth('descriptions'),
-  businessName: demandGenFieldWidth('businessName'),
+  demandGenHeadline: creativeFieldWidth('demand-gen', 'headlines'),
+  demandGenDescription: creativeFieldWidth('demand-gen', 'descriptions'),
+  businessName: creativeFieldWidth('demand-gen', 'businessName'),
   shortDescription: GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_WIDTH,
+  displayLongHeadline: creativeFieldWidth('display', 'longHeadline'),
 } as const;
 
-/** The Demand Gen image ad's catalogue width for one field, failing loudly if the catalogue loses it. */
-function demandGenFieldWidth(control: string): number {
-  const width = (GOOGLE_CREATIVE_FIELD_SPECS['demand-gen'] as readonly GoogleCreativeFieldSpec[]).find((field) => field.control === control)?.width;
-  if (width === undefined) throw new Error(`GOOGLE_CREATIVE_FIELD_SPECS['demand-gen'] has no width for ${control}`);
+/** One image ad's catalogue width for one field, failing loudly if the catalogue loses it. */
+function creativeFieldWidth(channel: 'demand-gen' | 'display', control: string): number {
+  const width = (GOOGLE_CREATIVE_FIELD_SPECS[channel] as readonly GoogleCreativeFieldSpec[]).find((field) => field.control === control)?.width;
+  if (width === undefined) throw new Error(`GOOGLE_CREATIVE_FIELD_SPECS['${channel}'] has no width for ${control}`);
   return width;
 }
 
@@ -8053,6 +8062,14 @@ export const GOOGLE_COPY_PROJECT_EVENT_NAMES: readonly string[] = [
   'MCP Dev Summit',
   'RISC-V',
 ];
+
+/**
+ * The events the Linux Foundation itself presents, by a word their name holds (#7079), as the paid-media reviewer's
+ * brand table lists them. Such an event can still carry a project's name: Open Nexus India features KubeCon, PyTorch
+ * Conference and Open Source Summit. Its business name and copy say "Linux Foundation", so it is not judged as a
+ * project's event ({@link GOOGLE_COPY_PROJECT_EVENT_NAMES}).
+ */
+export const GOOGLE_COPY_LINUX_FOUNDATION_EVENT_NAMES: readonly string[] = ['Open Source Summit', 'LF Member Summit', 'Open Nexus'];
 
 /**
  * The comparison shapes that mark a generated EVENT keyword as competitor intent (#5383): "KubeCon

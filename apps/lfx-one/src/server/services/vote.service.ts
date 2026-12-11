@@ -5,6 +5,7 @@ import {
   MIN_VIABLE_REQUEST_BUDGET_MS,
   VOTE_COMMENT_RESULTS_MAX_RESPONSES_PER_PROMPT,
   VOTE_FGA_TUPLE_PROPAGATION_GRACE_MS,
+  VOTE_GROUP_FILTER_MAX,
   VOTE_REMINDER_INACTIVE,
   VOTE_REMINDER_PRECHECK_FAILED,
   VOTE_REMINDER_SELECTION_STALE,
@@ -55,6 +56,7 @@ import {
   VoteVoter,
 } from '@lfx-one/shared/interfaces';
 import {
+  buildVoteGroupFilterClauses,
   compareVotesByRecency,
   sortVotesBySort,
   computeIsFoundation,
@@ -231,12 +233,18 @@ export class VoteService {
    * `includeProject` (default true) enriches the returned slice with
    * `project_name`, `project_slug`, `is_foundation` and `parent_project_uid`; opt out when the
    * caller discards them.
+   * Multi-group lists (#6971) send one `filters_or=committee_name:<name>` clause per group (up to
+   * `VOTE_GROUP_FILTER_MAX`); the query service ORs those clauses and ANDs them with every other
+   * filter, so status and Voting Type stripping still apply. `filters_or` must be one clause or a list
+   * of nonblank `field:value` clauses: Express parses 21+ repeated keys as an object, which is a 400
+   * rather than an `[object Object]` term upstream.
    */
   public async getVotes(req: Request, query: Record<string, unknown> = {}, options: { includeProject?: boolean } = {}): Promise<VoteListResponse> {
     const { includeProject = true } = options;
     logger.debug(req, 'get_votes', 'Starting vote fetch', {
       query_params: Object.keys(query),
     });
+    this.assertFilterClauseList(query, 'filters_or', 'get_votes');
 
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { page_size: rawPageSize, page_token: rawPageToken, order: _order, closing_soon: closingSoon, sort, ...upstreamParams } = query;
@@ -300,10 +308,24 @@ export class VoteService {
    * Per-status totals for the votes table's status tabs (#3687) over the complete management scope,
    * narrowed by the same `name` search, Group filter and Voting Type (#6361) the list sends. One drain replaces a count
    * request per tab, and bucketing with `countVotesByStatus` keeps each count equal to its tab's
-   * normalized list total. No project enrichment: only `status` is read.
+   * normalized list total. No project enrichment: only `status` is read. `groups` come from
+   * `buildVoteGroupFilterClauses` (#6971): one group sends the same `filters` clause as before, two or
+   * more send `filters_or` — the clauses a multi-group list/count request sends.
    */
-  public async getVoteStatusCounts(req: Request, parent: string, name?: string, group?: string, pollType?: PollType): Promise<VoteStatusCounts> {
-    const votes = await this.fetchScopedIndexedVotes(req, { parent, ...(name && { name }), ...(group && { filters: [`committee_name:${group}`] }) });
+  public async getVoteStatusCounts(
+    req: Request,
+    parent: string,
+    name?: string,
+    groups: readonly string[] = [],
+    pollType?: PollType
+  ): Promise<VoteStatusCounts> {
+    const { filters, filtersOr } = buildVoteGroupFilterClauses(groups);
+    const votes = await this.fetchScopedIndexedVotes(req, {
+      parent,
+      ...(name && { name }),
+      ...(filters && { filters }),
+      ...(filtersOr && { filters_or: filtersOr }),
+    });
     return countVotesByStatus(votes.filter((vote) => matchesVotePollTypeFilter(vote, pollType)));
   }
 
@@ -351,12 +373,14 @@ export class VoteService {
   }
 
   /**
-   * Fetches the count of votes based on query parameters
+   * Fetches the count of votes based on query parameters. Accepts the same multi-group
+   * `filters_or` clauses and shape guard as `getVotes` (#6971).
    */
   public async getVotesCount(req: Request, query: Record<string, unknown> = {}): Promise<number> {
     logger.debug(req, 'get_votes_count', 'Fetching vote count', {
       query_params: Object.keys(query),
     });
+    this.assertFilterClauseList(query, 'filters_or', 'get_votes_count');
 
     // Status filters accept legacy mixed-case statuses (as the summary and status-tab counts do) and
     // Voting Type filters count legacy missing-type votes as Plurality; an exact upstream count would miss both.
@@ -1638,6 +1662,25 @@ export class VoteService {
     if (typeof clause !== 'string' || !clause.startsWith('poll_type:')) return undefined;
     const value = clause.slice('poll_type:'.length);
     return value.trim() ? normalizeVotePollType(value) : undefined;
+  }
+
+  /**
+   * Rejects a pass-through clause list that is neither one clause nor a list of nonblank `field:value`
+   * clauses (#6971). Express parses more than `VOTE_GROUP_FILTER_MAX` repeated keys as an object, and
+   * the upstream client would serialize that as `[object Object]`, so it must fail loudly instead.
+   */
+  private assertFilterClauseList(query: Record<string, unknown>, key: 'filters_or', operation: string): void {
+    const value = query[key];
+    if (value === undefined) return;
+    const clauses: unknown[] = Array.isArray(value) ? value : [value];
+    const isClause = (clause: unknown): boolean => {
+      if (typeof clause !== 'string') return false;
+      const separator = clause.indexOf(':');
+      return separator > 0 && !!clause.slice(0, separator).trim() && !!clause.slice(separator + 1).trim();
+    };
+    if (clauses.length === 0 || !clauses.every(isClause)) {
+      throw ServiceValidationError.forField(key, `Expected 1 to ${VOTE_GROUP_FILTER_MAX} nonblank field:value clauses`, { operation, service: 'vote_service' });
+    }
   }
 
   /** Offset pages and totals must reject incomplete scans rather than silently undercount. */
