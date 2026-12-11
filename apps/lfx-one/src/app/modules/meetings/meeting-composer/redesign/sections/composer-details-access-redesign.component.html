@@ -66,7 +66,7 @@
       <span class="flex items-center gap-1.5 text-sm font-medium text-gray-900"> Visibility <span class="text-red-600" aria-hidden="true">*</span> </span>
       <lfx-ui-choicebox-group
         class="max-[640px]:[&_fieldset>div]:grid-cols-1"
-        ariaLabel="Visibility"
+        ariaLabel="Visibility, required"
         [columns]="2"
         name="composer-visibility"
         formControlName="visibility"
@@ -89,7 +89,7 @@
       <span class="flex items-center gap-1.5 text-sm font-medium text-gray-900"> Join restriction <span class="text-red-600" aria-hidden="true">*</span> </span>
       <lfx-ui-choicebox-group
         class="max-[640px]:[&_fieldset>div]:grid-cols-1"
-        ariaLabel="Join restriction"
+        ariaLabel="Join restriction, required"
         [columns]="2"
         name="composer-restricted"
         [value]="restrictedChoice()"
