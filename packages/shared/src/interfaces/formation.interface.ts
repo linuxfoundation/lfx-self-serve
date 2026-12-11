@@ -440,8 +440,7 @@ export interface FormationTemplateSection {
    * `FormationTemplateSectionKey` covers every section the seeded static template defines, but a
    * live checklist's `sections[]` (`UpstreamFormationChecklist.sections[].key`) comes from the
    * upstream template revision, not this enum — an upstream section this BFF doesn't recognize yet
-   * is a display gap (falls into `FORMATION_ORPHAN_SECTION`, see `groupFormationItemsBySection`),
-   * not a type error, so this stays the wider `string` rather than forcing an unsound
+   * is a display gap, not a type error, so this stays the wider `string` rather than forcing an unsound
    * `as unknown as` cast at either call site.
    */
   key: FormationTemplateSectionKey | string;
@@ -720,8 +719,8 @@ export interface UpstreamFormationChecklist {
    * 4th upstream enum value would violate this type without a runtime guard. Read by
    * `mapUpstreamFormationChecklist` via `normalizeFormationLifecycle` (GH-2328), which is
    * deliberately the OPPOSITE of `sections[].key`'s tolerance: that field is typed
-   * `FormationTemplateSectionKey | string` so an unrecognized section falls into
-   * `FORMATION_ORPHAN_SECTION` and is still admitted, but an unrecognized `lifecycle` must never be
+   * `FormationTemplateSectionKey | string` so an unrecognized section is still
+   * admitted, but an unrecognized `lifecycle` must never be
    * treated as `'live'` — `normalizeFormationLifecycle` maps anything it doesn't recognize to
    * `null`, and `null` renders read-only exactly like `'completed'`/`'frozen'`. Fail open here would
    * mean a future 4th upstream value silently re-opens a checklist that should stay locked.
