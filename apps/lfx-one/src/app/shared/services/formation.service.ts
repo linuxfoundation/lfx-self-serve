@@ -6,6 +6,7 @@ import { Injectable, inject } from '@angular/core';
 import type {
   FormationPeopleResponse,
   FormationSubStage,
+  FormationCompaniesResponse,
   FormationPipelineResponse,
   FormationPipelineSummary,
   FormationsQueueResponse,
@@ -99,6 +100,11 @@ export class FormationService {
    * #5475 — the project pipeline: the formation team's full view, or LF staff's read-only view without Draft and Confidential. `stage` is deliberately not sent: the response carries every
    * non-Active stage so the page filters by stage client-side and the stat strip and pills keep their counts.
    */
+  /** #5477 — companies found in the project's committees, last past meetings and mailing lists. Formation team only: a 403 means the section is not for this viewer. */
+  public getFormationCompanies(projectUid: string): Observable<FormationCompaniesResponse> {
+    return this.http.get<FormationCompaniesResponse>(`/api/formations/${encodeURIComponent(projectUid)}/companies`);
+  }
+
   public getFormationPipeline(foundationUid?: string | null, search?: string): Observable<FormationPipelineResponse> {
     let params = new HttpParams();
     if (foundationUid) params = params.set('foundation_uid', foundationUid);

@@ -1,0 +1,30 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import type { FormationCompanySource } from '../interfaces/formation-companies.interface';
+
+/** Past meetings a company's attendance is measured against (#5477). */
+export const FORMATION_COMPANIES_MEETING_WINDOW = 6;
+
+/** Concurrent past-meeting participant reads per request. */
+export const FORMATION_COMPANIES_FETCH_CONCURRENCY = 3;
+
+export const FORMATION_COMPANY_SOURCES: readonly FormationCompanySource[] = ['committee', 'meetings', 'mailing_list'];
+
+export const FORMATION_COMPANY_SOURCE_LABELS: Record<FormationCompanySource, string> = {
+  committee: 'Committee',
+  meetings: 'Meetings',
+  mailing_list: 'Mailing list',
+};
+
+/** Filter sentinel meaning "no narrowing" on the companies table. */
+export const FORMATION_COMPANIES_FILTER_ALL = 'all';
+
+/** The Account id v1 assigns to members with no real organization (committee-service `IsV1PlaceholderOrgSFID`). Never a real company. */
+export const FORMATION_V1_PLACEHOLDER_ACCOUNT_ID = '0014100001NrJWnAAN';
+
+/** Most pages of a project's past meetings one request will read; reaching it with a page still pending fails the request rather than ranking a partial list. */
+export const FORMATION_COMPANIES_MAX_MEETING_PAGES = 200;
+
+/** Mailing-list membership statuses that are not a confirmed subscription (Groups.io `pending`). */
+export const FORMATION_COMPANIES_UNCONFIRMED_LIST_STATUSES: readonly string[] = ['pending'];

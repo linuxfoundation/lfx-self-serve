@@ -70,7 +70,9 @@
       <div class="flex-1 min-w-0 flex flex-col gap-6">
         <lfx-formation-stage-strip [stage]="currentStage()" />
         <!-- Slot for the follow-up cards (collaboration folder, mailing list, meetings, companies). -->
-        <div class="flex flex-col gap-6" data-testid="formation-detail-slots"></div>
+        <div class="flex flex-col gap-6" data-testid="formation-detail-slots">
+          <lfx-formation-companies-section [projectUid]="project.uid" />
+        </div>
       </div>
       <aside class="flex flex-col gap-8 w-full shrink-0 xl:w-64" data-testid="formation-detail-sidebar">
         <lfx-formation-card [formation]="cardRecord()" [canEditRecord]="canEditRecord()" (recordSaved)="onRecordSaved()" />

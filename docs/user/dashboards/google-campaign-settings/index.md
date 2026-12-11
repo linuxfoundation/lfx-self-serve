@@ -42,7 +42,7 @@ tags:
     utm,
     targeting,
   ]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 intercom_collection: Dashboards
 ---
 
@@ -176,7 +176,7 @@ Ad extensions add links and details to your ads. Which ones a campaign takes dep
 - Fill in both description lines or neither. Each can be up to 35 characters.
 - The destination must be a full `http://` or `https://` address with no embedded user name or password, up to 2,084 bytes.
 
-The brief fills in up to six sitelinks from the event page's own links: the agenda, speakers, venue, why-attend, registration-fees, co-located events and FAQ pages, whichever the page links to, except one that is the same page as the ad's own link. If that gives fewer than six, it adds the event's own schedule, keynote, tracks, scholarship, convince-your-boss, who-attends and visa pages, when the event page links to them. It never adds a sponsorship, call for proposals or volunteer page, because those don't help someone decide to attend. Google wants six sitelinks for a good ad strength. An event page with few links, such as a save-the-date page, can still give fewer than six, so add more yourself in that case. The brief also fills in up to six **Google Callouts** and up to three **Google Structured Snippets**. The brief only drafts snippets under three of Google's headers that fit an event or a course (**Types**, **Courses** or **Amenities**), with three to ten values the event page supports, so the brief may suggest none. Review all three lists before you create the campaign.
+The brief fills in up to six sitelinks from the event page's own links: the agenda, speakers, venue, why-attend, registration-fees, co-located events and FAQ pages, whichever the page links to, except one that is the same page as the ad's own link. If that gives fewer than six, it adds the event's own schedule, keynote, tracks, convince-your-boss, who-attends and visa pages, when the event page links to them. It never adds a sponsorship, call for proposals or volunteer page, because those don't help someone decide to attend, or a scholarship, financial aid or travel funding page, which the ad copy rules below keep out of every sitelink. Google wants six sitelinks for a good ad strength. An event page with few links, such as a save-the-date page, can still give fewer than six, so add more yourself in that case. With fewer than four, the **Worth a look before Create** box below says so. The brief also fills in up to six **Google Callouts** and up to three **Google Structured Snippets**. The brief only drafts snippets under three of Google's headers that fit an event or a course (**Types**, **Courses** or **Amenities**), with three to ten values the event page supports, so the brief may suggest none. Review all three lists before you create the campaign.
 
 When it creates the campaign, LFX One's campaign service adds the campaign's tracking parameters to each sitelink destination, as it does to the ad's own link, so you don't need to add them yourself.
 
@@ -268,7 +268,7 @@ When a brief includes Google Ads, the **Plan** tab shows a **Google targeting** 
 
 - **Locations**: the countries the brief recommends. For an event in a country Google targeting supports here, they are all in the event's own region, and India and China are included only for an event held there. Refining the brief does not add a country from another region: add it on the **Implement** tab. These are the countries the **Implement** tab starts with (see [Excluded locations](#excluded-locations)).
 - **Audience**: whether to reach new people (prospecting), people you already know (target lists, such as past attendees or site visitors), or both, with a few audience segment types you can build in Google Ads and a short reason. Similar audiences (lookalikes) are never suggested, because Google retired them. Briefs with a conversions or lead generation goal lean toward target lists; awareness, traffic and engagement briefs lean toward prospecting. These are suggestions only: nothing is created or added to the campaign from them.
-- **Assets**: a short note on the creative assets the campaigns need, such as images and a logo for Demand Gen and Performance Max.
+- **Assets**: a short note on the creative assets the campaigns need, such as images and a logo for Demand Gen and Performance Max. It does not cover sitelinks or callouts: those are on the Implement tab, as the brief drafted them.
 
 The block is saved with the brief. A brief generated before this block existed shows only its locations, or no block at all.
 
@@ -312,7 +312,7 @@ For an event brief, before those checks, every Google headline and description, 
 - early bird, discount, urgency or scarcity wording, such as "register early", "save $200", "last chance" or "seats limited";
 - scholarships or financial aid, such as "financial aid" or "fee waiver";
 - another event's name or city, such as "Open Source Summit" in KubeCon copy, or "Amsterdam" for an event in Barcelona, or a year other than the event's (an edition that runs over New Year owns both years);
-- "Linux Foundation" in the copy of an event a project presents, such as KubeCon (CNCF), PyTorch Conference or AGNTCon.
+- "Linux Foundation" in the copy of an event a project presents, such as KubeCon (CNCF), PyTorch Conference or AGNTCon. An event the Linux Foundation presents keeps it, even when it features a project's event: Open Nexus India features KubeCon, so its business name stays "Linux Foundation".
 
 An em dash (—) or a pipe (|) is replaced with a comma. An en dash in a date range, such as "March 15–18", is kept. If an ad is left with too few headlines or descriptions, add your own before you create the campaign. A business name that breaks a rule, such as "Linux Foundation" for KubeCon, is left empty: type the presenting project's name, such as "CNCF", in the **Business name** box. Copy you type on this tab is not checked against these rules.
 
@@ -323,7 +323,8 @@ Some lines are worth a second look without being wrong, so the tab lists them in
 - a description that repeats a headline in ordinary words; giving the venue or the date beside the headline that names them is fine;
 - short forms to spell out, such as "NA", "Oct 22", "cert" or "2 Days" (AI, MCP and API are fine);
 - job, salary or hiring promises, such as "get hired" or "employers";
-- how many lines are well under their limit: a headline under 24 of 30 characters, a description under 80 of 90, or a display path under 12 of 15. A date headline can stay short.
+- how many lines are well under their limit: a headline under 24 of 30 characters, a description under 80 of 90, or a display path under 12 of 15. A date headline can stay short;
+- on Search, fewer than 4 sitelinks, which the ad copy rules ask every Search campaign to have. A save-the-date page often gives none, so add the schedule, venue, travel or FAQ page yourself.
 
 A course brief's copy is not checked.
 
@@ -331,7 +332,7 @@ A note on each of these creative sections says the copy came from the brief, whi
 
 ### Call to action
 
-**Call to action** is a list of the button texts Google Ads accepts for that ad. Google Ads refuses any other text, such as "Register" or "Get Started", and only after the campaign has been created. Leave it on **None** and Google chooses the button.
+**Call to action** is a list of the button texts Google Ads accepts for that ad. Google Ads refuses any other text, such as "Register" or "Get Started", and only after the campaign has been created. Leave it on **None** and Google chooses the button. An event brief starts with a registration button, **Sign Up** (or **Book Now** when the brief picked it), never **Learn More**. You can still change it.
 
 - **Display ad:** Apply Now, Book Now, Call Now, Contact Us, Download, Explore, Get Offer, Get Quote, Install, Learn More, Order Now, Read More, See More, Shop Now, Sign Up, Subscribe, Try now and Visit Site.
 - **Demand Gen image ad:** Apply Now, Book Now, Call Now, Contact Us, Donate Now, Download, Get Offer, Get Quote, Learn More, See More, Shop Now, Sign Up, Subscribe and Visit Site. The list is not the Display one: Install, Explore and Read More, for example, work only on Display, and Donate Now only on Demand Gen.

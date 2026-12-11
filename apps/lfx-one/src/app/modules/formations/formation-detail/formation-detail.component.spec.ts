@@ -12,6 +12,7 @@ import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FormationCardComponent } from '../../dashboards/components/formation-card/formation-card.component';
+import { FormationCompaniesSectionComponent } from '../components/formation-companies-section/formation-companies-section.component';
 import { FormationPeopleCardComponent } from '../../dashboards/components/formation-people-card/formation-people-card.component';
 import { FormationDetailComponent } from './formation-detail.component';
 
@@ -35,6 +36,11 @@ class StubFormationCardComponent {
   public readonly formation = input<FormationCardRecord | null>(null);
   public readonly canEditRecord = input<boolean>(false);
   public readonly recordSaved = output<void>();
+}
+
+@Component({ selector: 'lfx-formation-companies-section', standalone: true, template: '<div data-testid="stub-formation-companies-section"></div>' })
+class StubFormationCompaniesSectionComponent {
+  public readonly projectUid = input.required<string>();
 }
 
 @Component({ selector: 'lfx-formation-people-card', standalone: true, template: '<div data-testid="stub-formation-people-card"></div>' })
@@ -74,8 +80,8 @@ describe('FormationDetailComponent', () => {
       ],
     })
       .overrideComponent(FormationDetailComponent, {
-        remove: { imports: [FormationCardComponent, FormationPeopleCardComponent] },
-        add: { imports: [StubFormationCardComponent, StubFormationPeopleCardComponent] },
+        remove: { imports: [FormationCardComponent, FormationPeopleCardComponent, FormationCompaniesSectionComponent] },
+        add: { imports: [StubFormationCardComponent, StubFormationPeopleCardComponent, StubFormationCompaniesSectionComponent] },
       })
       .compileComponents();
 

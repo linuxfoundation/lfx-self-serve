@@ -282,7 +282,7 @@ export interface GoogleCopyRuleBreak {
 }
 
 /** A warning rule of the paid-media reviewer's Google ad copy rules (#7013): the copy can go to Google, but should be looked at first. */
-export type GoogleCopyWarningRule = 'near-duplicate' | 'event-name-repeated' | 'restates-headline' | 'clipped' | 'job-promise' | 'under-cap';
+export type GoogleCopyWarningRule = 'near-duplicate' | 'event-name-repeated' | 'restates-headline' | 'clipped' | 'job-promise' | 'under-cap' | 'few-sitelinks';
 
 /** One warning about a Google ad's copy (#7013), with the sentence the Implement tab shows. */
 export interface GoogleCopyWarning {
@@ -300,6 +300,8 @@ export interface GoogleCopyWarningInput {
   descriptions: readonly unknown[];
   /** The Search ad's display paths, path 1 first; empty for other ads. Path 2 is judged only beside a path 1, as Google shows it. */
   paths?: readonly unknown[];
+  /** How many sitelinks the Search campaign carries; left out for ads that take none, which are not judged on it (#7084). */
+  sitelinkCount?: number;
   widths: { headline: number; description: number; path?: number };
 }
 

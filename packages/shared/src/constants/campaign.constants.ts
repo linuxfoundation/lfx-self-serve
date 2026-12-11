@@ -2648,6 +2648,14 @@ export const BRIEF_GEO_NAME_ALIASES: Readonly<Record<string, string>> = {
 export const GOOGLE_BRIEF_RETIRED_SEGMENT_PATTERN = /\bsimilar[\s\-\u2010-\u2015]*audiences?\b|\blook[\s\-\u2010-\u2015]*alikes?\b/iu;
 
 /**
+ * A clause of a brief's assets note that speaks of sitelinks or callouts (#7084, F8). The model writes the note before
+ * the sitelinks are drafted from the page's links, so it cannot know whether any exist: a save-the-date page drafts none.
+ * The Implement tab shows both lists as they are, so the note leaves them out. "Callout" is matched with no space, so the
+ * verb "call out" is not.
+ */
+export const GOOGLE_BRIEF_ASSETS_NOTE_EXTENSION_PATTERN = /\bsite[\s-]*links?\b|\bcall-?outs?\b/iu;
+
+/**
  * Upstream's bound on the TARGETED Google Ads geo list (`geo.go`'s `maxGeoTargets`, 500 since
  * campaign-service v1.0.32).
  *
@@ -3793,6 +3801,12 @@ export const GOOGLE_ADS_MAX_SITELINKS = 20;
 export const GOOGLE_BRIEF_SITELINK_COUNT = 6;
 
 /**
+ * The fewest sitelinks an event's Search campaign should carry, per the paid-media reviewer's rules doc (#7084, G4):
+ * "every Search campaign has sitelinks: at least 4". Fewer is a warning on the Implement tab, never a block.
+ */
+export const GOOGLE_COPY_MIN_SITELINKS = 4;
+
+/**
  * How many callouts a brief drafts (#6736, C3): up to six. The callout prompt asks for more candidates than this,
  * so dropping the over-long ones still leaves five or six. Below {@link GOOGLE_ADS_MAX_CALLOUTS}, the editor's bound.
  */
@@ -3817,19 +3831,20 @@ export const GOOGLE_BRIEF_SNIPPET_HEADERS: readonly string[] = ['Types', 'Course
 /**
  * Event pages a brief never drafts a sitelink to (#6736, B7), matched on the URL path or fragment: sponsorship, calls
  * for papers, proposals or speakers, talk or speaker submission and volunteering. None of them serves an attendee
- * deciding to register, and Japan's only sitelink was "Become a Sponsor". Matched on the path rather than trusted to
+ * deciding to register, and Japan's only sitelink was "Become a Sponsor". Scholarship, financial-aid, fee-waiver and
+ * travel-fund pages too (#7079): the paid-media reviewer's copy rules forbid that framing in every sitelink. Matched on the path rather than trusted to
  * the source key, so a page the extraction step files under the wrong key is still left out. `sponsor-hosted` is
  * exempt: that names an attendee page (sponsor-hosted co-located events), not a page selling sponsorship.
  */
 export const GOOGLE_BRIEF_OFF_GOAL_SITELINK_PATH =
-  /(?:^|[/_.#-])(?:sponsor(?:s|ing|ships?)?(?![-_]hosted)|cfp|call[-_]?for[-_]?(?:papers|proposals|speakers|talks)|submit[-_]?a[-_]?talk|(?:speaker|talk)[-_]?submissions?|volunteer(?:s|ing)?)(?:$|[/_.-])/i;
+  /(?:^|[/_.#-])(?:sponsor(?:s|ing|ships?)?(?![-_]hosted)|cfp|call[-_]?for[-_]?(?:papers|proposals|speakers|talks)|submit[-_]?a[-_]?talk|(?:speaker|talk)[-_]?submissions?|volunteer(?:s|ing)?|scholarships?|financial[-_]?aid|fee[-_]?waivers?|travel[-_]?fund(?:s|ing)?)(?:$|[/_.-])/i;
 
 /**
  * Attendee pages a brief fills sitelinks from when the extracted page keys give fewer than six (#6835, Google Ads
  * reviewer B7), in the order they are tried, each with the fixed label it is given. A path is matched below the event
  * page's own path, so `program/schedule` is `/kubecon-cloudnativecon-europe/program/schedule/` on a site that hosts
  * many events. The paths are the ones LF event sites use: on 8 Dec 2026 KubeCon EU linked `program/schedule-at-a-glance`,
- * `attend/scholarships-travel-funding`, `attend/convince-your-boss` and `attend/visa-request`, and KubeCon NA linked
+ * `attend/convince-your-boss` and `attend/visa-request`, and KubeCon NA linked
  * `program/keynote-speakers`, `program/explore-the-tracks` and `attend/see-whos-attending`. Only a link the page
  * really carries is ever used, so an entry a site does not have simply fills nothing. Labels are well inside
  * {@link GOOGLE_ADS_MAX_SITELINK_TEXT_RUNES}.
@@ -3841,7 +3856,6 @@ export const GOOGLE_BRIEF_FILL_SITELINK_PAGES: readonly GoogleBriefFillSitelinkP
   { path: /^attend\/venue-travel$/i, text: 'Venue & Travel' },
   { path: /^attend\/faq$/i, text: 'Event FAQ' },
   { path: /^co-located-events(?:\/about-co-located-events)?$/i, text: 'Co-located Events' },
-  { path: /^attend\/scholarships(?:-travel-funding)?$/i, text: 'Scholarships & Funding' },
   { path: /^attend\/convince-your-boss$/i, text: 'Convince Your Boss' },
   { path: /^attend\/see-whos-attending$/i, text: 'Who Attends' },
   { path: /^attend\/visa-request$/i, text: 'Visa Letters' },
@@ -7242,6 +7256,13 @@ export const GOOGLE_SHARED_CALLS_TO_ACTION: readonly GoogleCreativeFieldOption[]
 );
 
 /**
+ * The registration-oriented calls to action an event brief's Demand Gen and Display ads may carry (#7079), from
+ * {@link GOOGLE_SHARED_CALLS_TO_ACTION}. The paid-media reviewer's copy rules ask for one of these rather than a
+ * generic "Learn More"; the first is the default. Google refuses "Register" itself.
+ */
+export const GOOGLE_EVENT_REGISTRATION_CALLS_TO_ACTION: readonly string[] = ['Sign Up', 'Book Now'];
+
+/**
  * What each Google channel's creative is made of — one ordered catalogue, read by the form that
  * collects a creative and by the BFF normalizer that puts one on the wire.
  *
@@ -8055,6 +8076,14 @@ export const GOOGLE_COPY_PROJECT_EVENT_NAMES: readonly string[] = [
   'MCP Dev Summit',
   'RISC-V',
 ];
+
+/**
+ * The events the Linux Foundation itself presents, by a word their name holds (#7079), as the paid-media reviewer's
+ * brand table lists them. Such an event can still carry a project's name: Open Nexus India features KubeCon, PyTorch
+ * Conference and Open Source Summit. Its business name and copy say "Linux Foundation", so it is not judged as a
+ * project's event ({@link GOOGLE_COPY_PROJECT_EVENT_NAMES}).
+ */
+export const GOOGLE_COPY_LINUX_FOUNDATION_EVENT_NAMES: readonly string[] = ['Open Source Summit', 'LF Member Summit', 'Open Nexus'];
 
 /**
  * The comparison shapes that mark a generated EVENT keyword as competitor intent (#5383): "KubeCon
