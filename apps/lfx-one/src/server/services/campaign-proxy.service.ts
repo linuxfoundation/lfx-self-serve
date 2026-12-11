@@ -3265,10 +3265,12 @@ export function truncateAdCopy(obj: Record<string, unknown>, event?: GoogleBrief
     if (Array.isArray(gd['descriptions']))
       gd['descriptions'] = fitDescriptions(gd['descriptions'], widths.demandGenDescription, GOOGLE_DEMAND_GEN_IMAGE_AD_LINES.minDescriptions);
     fitField(gd, 'business_name', widths.businessName, googleWidth);
-    // The display ad's long headline candidates (#7041). None is required: for a brief with other generated copy the Implement tab falls back to the event's facts.
-    if (Array.isArray(gd['long_headlines']))
-      gd['long_headlines'] = fitLines(gd['long_headlines'], widths.displayLongHeadline, googleWidth).slice(0, GOOGLE_BRIEF_LONG_HEADLINE_COUNT);
+    // The brief's long headlines (#7041, #7086): they seed Performance Max's long headlines, and the display ad takes the
+    // first. None is required: Performance Max falls back to the Demand Gen headlines, the display ad to the event's facts.
+    // Capped after the date check, so a line it drops leaves room for the next.
+    if (Array.isArray(gd['long_headlines'])) gd['long_headlines'] = fitLines(gd['long_headlines'], widths.displayLongHeadline, googleWidth);
     onEventDates(gd, 'long_headlines', 0);
+    if (Array.isArray(gd['long_headlines'])) gd['long_headlines'] = gd['long_headlines'].slice(0, GOOGLE_BRIEF_LONG_HEADLINE_COUNT);
     onEventDates(gd, 'headlines', GOOGLE_DEMAND_GEN_IMAGE_AD_LINES.minHeadlines);
     if (event && Array.isArray(gd['headlines'])) {
       gd['headlines'] = checkDemandGenHeadlines(gd['headlines'] as string[], searchHeadlines, event, {
