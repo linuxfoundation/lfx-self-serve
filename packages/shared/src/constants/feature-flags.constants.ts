@@ -184,6 +184,15 @@ export const MEETINGS_REDESIGN_FLAG = 'meetings-redesign';
  */
 export const GROUPS_REDESIGN_FLAG = 'groups-redesign';
 /**
+ * Dark-launch gate for the redesigned Votes page shell (#6219): sticky header and status tabs with counts (#7005 adds the toolbar and filter chips).
+ * Default false: a missing LaunchDarkly flag keeps everyone on the existing votes dashboard. It covers the flat `/votes` route in
+ * the Me lens and the `/project/votes` and `/foundation/votes` lists; the org lens stays on the existing page.
+ *
+ * **UI-only** — gates no endpoint. The server evaluates it for the lens lists (`resolveSsrFlags`), like {@link GROUPS_REDESIGN_FLAG};
+ * the flat `/votes` decides in the browser.
+ */
+export const VOTES_REDESIGN_FLAG = 'votes-redesign';
+/**
  * Dark-launch gate for the LFX Insights API Tokens group in Developer Settings (IN-1233). Default
  * false: the group stays hidden until LaunchDarkly targeting turns it on.
  *

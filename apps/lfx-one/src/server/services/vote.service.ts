@@ -44,7 +44,7 @@ import {
   VoteListResponse,
   VoteReminderRecipient,
   VoteResponseDetail,
-  VoteStatusCounts,
+  VoteStatusCountsResponse,
   VoteSummary,
   VoteParticipationVoter,
   VoteSummaryEmailContext,
@@ -317,8 +317,9 @@ export class VoteService {
     parent: string,
     name?: string,
     groups: readonly string[] = [],
-    pollType?: PollType
-  ): Promise<VoteStatusCounts> {
+    pollType?: PollType,
+    closedVoteUids: readonly string[] = []
+  ): Promise<VoteStatusCountsResponse> {
     const { filters, filtersOr } = buildVoteGroupFilterClauses(groups);
     const votes = await this.fetchScopedIndexedVotes(req, {
       parent,
@@ -326,7 +327,12 @@ export class VoteService {
       ...(filters && { filters }),
       ...(filtersOr && { filters_or: filtersOr }),
     });
-    return countVotesByStatus(votes.filter((vote) => matchesVotePollTypeFilter(vote, pollType)));
+    const scopedVotes = votes.filter((vote) => matchesVotePollTypeFilter(vote, pollType));
+    const counts = countVotesByStatus(scopedVotes);
+    if (closedVoteUids.length === 0) return counts;
+    // Metadata only: caller-supplied IDs never change scope or totals and cannot expose votes outside this authorized index drain.
+    const indexedStatuses = new Map(scopedVotes.map((vote) => [vote.uid, normalizePollStatus(vote.status)]));
+    return { ...counts, indexed_statuses: Object.fromEntries(closedVoteUids.map((uid) => [uid, indexedStatuses.get(uid) ?? null])) };
   }
 
   /**

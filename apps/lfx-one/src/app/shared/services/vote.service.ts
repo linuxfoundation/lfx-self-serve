@@ -44,7 +44,7 @@ import {
   VoteReminderRecipient,
   VoteResultsResponse,
   VoteListResponse,
-  VoteStatusCounts,
+  VoteStatusCountsResponse,
   VoteSummary,
   VoteSummaryPreviewResponse,
   VoteVoter,
@@ -168,14 +168,16 @@ export class VoteService {
     projectUid: string,
     searchName?: string,
     group?: string | readonly string[],
-    pollType?: PollType | null
-  ): Observable<VoteStatusCounts> {
+    pollType?: PollType | null,
+    closedVoteUids: readonly string[] = []
+  ): Observable<VoteStatusCountsResponse> {
     let params = new HttpParams().set('parent', `project:${projectUid}`);
     const name = searchName?.trim();
     if (name) params = params.set('name', name);
     for (const groupName of normalizeVoteGroupNames(group)) params = params.append('group', groupName);
     if (pollType) params = params.set('poll_type', pollType);
-    return this.http.get<VoteStatusCounts>('/api/votes/status-counts', { params }).pipe(
+    for (const uid of closedVoteUids) params = params.append('closed_vote_uid', uid);
+    return this.http.get<VoteStatusCountsResponse>('/api/votes/status-counts', { params }).pipe(
       catchError((error: unknown) => {
         console.error('Failed to load vote status counts', {
           status: error instanceof HttpErrorResponse ? error.status : undefined,
