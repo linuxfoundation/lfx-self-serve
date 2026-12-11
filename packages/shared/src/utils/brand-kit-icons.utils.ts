@@ -5,7 +5,7 @@
 // Pure, so the web card, the print sheet and the Slides export's PNGs all
 // take the same three colours from the same kit.
 
-import { BRAND_KIT_ICON_STRIP_INK } from '../constants/brand-kit-icons.constants';
+import { BRAND_KIT_ICON_HIGHLIGHT_FALLBACK, BRAND_KIT_ICON_STRIP_INK } from '../constants/brand-kit-icons.constants';
 import { BRAND_KIT_HEX_REGEX } from '../constants/brand-kit.constants';
 import { BrandKitIconColours } from '../interfaces/brand-kit-icons.interface';
 import { BrandKitPaletteEntry, BrandKitRevision } from '../interfaces/brand-kit.interface';
@@ -29,24 +29,21 @@ function namedInRules(entry: BrandKitPaletteEntry, rules: readonly string[]): bo
  * names ("Lilac only for a single active state": the last palette colour
  * the rules name, in palette order, leaving out the kit's dark and the
  * strip's white ink, which a rule names for the icons themselves and which
- * would vanish on the dark strip), else the kit's spark when it is a
- * colour, else the accent. The rule wins over the spark because a kit's
- * spark and the colour its rule reserves for the active state can differ,
- * and the samples show what the rule says.
+ * would vanish on the dark strip), else the kit's spark, else the accent,
+ * else the first other palette colour, else a fixed light gray: every
+ * fallback leaves out the dark and the white ink too, so a kit whose spark
+ * or accent equals its dark still shows the Global icon. The rule wins over
+ * the spark because a kit's spark and the colour its rule reserves for the
+ * active state can differ, and the samples show what the rule says.
  */
 export function brandKitIconColours(kit: BrandKitRevision): BrandKitIconColours {
   const { dark, accent, spark } = kit.kit;
   const rules = kit.chapters.visual.icons.rules;
   const invisible = new Set([dark, BRAND_KIT_ICON_STRIP_INK].map((hex) => hex.toUpperCase()));
-  const named = kit.chapters.color.palette.filter(
-    (entry) => BRAND_KIT_HEX_REGEX.test(entry.hex) && !invisible.has(entry.hex.toUpperCase()) && namedInRules(entry, rules)
-  );
-  const last = named.at(-1);
-  let highlight = accent;
-  if (last) {
-    highlight = last.hex;
-  } else if (BRAND_KIT_HEX_REGEX.test(spark)) {
-    highlight = spark;
-  }
+  const usable = (hex: string): boolean => BRAND_KIT_HEX_REGEX.test(hex) && !invisible.has(hex.toUpperCase());
+  const palette = kit.chapters.color.palette;
+  const named = palette.filter((entry) => usable(entry.hex) && namedInRules(entry, rules)).map((entry) => entry.hex);
+  const candidates = [...named.slice(-1), spark, accent, ...palette.map((entry) => entry.hex)];
+  const highlight = candidates.find(usable) ?? BRAND_KIT_ICON_HIGHLIGHT_FALLBACK;
   return { tileInk: dark, stripGround: dark, highlight };
 }
