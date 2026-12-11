@@ -417,7 +417,8 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
     if (event.key === 'Escape' || event.key === 'Tab') return false;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      this.focusFirst();
+      // The first shown row, picked or not, so Arrow Up from it comes straight back here.
+      this.controls(this.boxSelector())[0]?.focus();
     } else if (event.key === 'Enter') {
       event.preventDefault();
     }

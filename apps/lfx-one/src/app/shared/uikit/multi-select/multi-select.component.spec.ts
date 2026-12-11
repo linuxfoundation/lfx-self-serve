@@ -722,6 +722,19 @@ describe('UiMultiSelectComponent', () => {
       expect(document.activeElement).toBe(search());
     });
 
+    it('moves from the search to the first shown row with Arrow Down even when a later row is picked', async () => {
+      box(3).click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['dev']);
+      search().focus();
+
+      await press('ArrowDown');
+      expect(document.activeElement).toBe(box(0));
+
+      await press('ArrowUp');
+      expect(document.activeElement).toBe(search());
+    });
+
     it('skips rows the search hides when moving between rows', async () => {
       // "o" keeps Production and Development and hides Preview between them.
       await type('o');

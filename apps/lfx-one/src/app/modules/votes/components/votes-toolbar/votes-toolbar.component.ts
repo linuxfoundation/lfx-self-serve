@@ -4,7 +4,7 @@
 import { DOCUMENT } from '@angular/common';
 import { afterNextRender, Component, computed, DestroyRef, inject, input, linkedSignal, output, Signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { VOTE_GROUP_FILTER_MAX, VOTE_POLL_TYPE_FILTER_OPTIONS, VOTE_SORT_OPTIONS } from '@lfx-one/shared/constants';
+import { VOTE_GROUP_FILTER_MAX, VOTE_LABEL, VOTE_POLL_TYPE_FILTER_OPTIONS, VOTE_SORT_OPTIONS } from '@lfx-one/shared/constants';
 import { PollType, VoteSort } from '@lfx-one/shared/enums';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiChipGroupComponent } from '@shared/uikit/chip/chip-group.component';
@@ -50,9 +50,18 @@ export class VotesToolbarComponent {
   protected readonly allTypes = 'all';
   protected readonly pollTypeOptions = VOTE_POLL_TYPE_FILTER_OPTIONS;
   protected readonly sortOptions = VOTE_SORT_OPTIONS;
+  protected readonly filterLabel = `Filter ${VOTE_LABEL.plural.toLowerCase()}`;
+  protected readonly searchLabel = `Search ${VOTE_LABEL.plural.toLowerCase()}`;
+  protected readonly sortLabel = `Sort ${VOTE_LABEL.plural.toLowerCase()}`;
 
-  /** The field's text; follows the host's search when it changes there (Clear all). */
-  protected readonly searchText = linkedSignal(() => this.search());
+  /**
+   * The field's text; follows the host's search when it changes there (Clear all), but keeps what was typed while it trims to the host's
+   * search, so the host storing `"budget"` for a typed `"budget "` does not delete the space.
+   */
+  protected readonly searchText = linkedSignal<string, string>({
+    source: this.search,
+    computation: (search, previous) => (previous !== undefined && previous.value.trim() === search.trim() ? previous.value : search),
+  });
   /** The multi-select's own (mutable) copy of the picked groups. */
   protected readonly groupValues: Signal<string[]> = computed(() => [...this.groups()]);
   protected readonly groupChoices: Signal<{ label: string; value: string }[]> = computed(() =>
@@ -99,7 +108,12 @@ export class VotesToolbarComponent {
   private onDocumentKeydown(event: KeyboardEvent): void {
     if (event.key !== '/' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     const target = event.target as HTMLElement | null;
-    if (target?.isContentEditable || target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"]')) return;
+    // PrimeNG's drawer renders role="complementary", so a modal drawer is matched by its class or aria-modal rather than a dialog role.
+    if (
+      target?.isContentEditable ||
+      target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [aria-modal="true"], .p-drawer')
+    )
+      return;
     event.preventDefault();
     this.searchInput().focus();
   }

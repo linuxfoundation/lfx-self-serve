@@ -79,7 +79,7 @@
               @case ('no-matches') {
                 <lfx-ui-empty-state
                   icon="fa-light fa-filter"
-                  heading="No votes match these filters"
+                  [heading]="'No ' + (voteLabelPlural | lowercase) + ' match these filters'"
                   description="Try another search, group or type, or clear the filters."
                   data-testid="votes-empty-no-matches">
                   <lfx-ui-button empty-state-action variant="secondary" (click)="clearRedesignFilters()" data-testid="votes-empty-clear-filters"

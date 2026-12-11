@@ -86,6 +86,34 @@ describe('VotesToolbarComponent', () => {
     expect(emitted.search).toEqual(['budget']);
   });
 
+  it('keeps a typed trailing space when the host stores the trimmed search, and resets on an external change', async () => {
+    searchField().value = 'budget ';
+    searchField().dispatchEvent(new Event('input', { bubbles: true }));
+    await fixture.whenStable();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(emitted.search).toEqual(['budget ']);
+
+    // The dashboard trims what it stores and passes it back in.
+    await set({ search: 'budget' });
+    expect(searchField().value).toBe('budget ');
+
+    // Clear all / Clear filters change the host's search to something else: the field follows.
+    await set({ search: '' });
+    expect(searchField().value).toBe('');
+  });
+
+  it('reports a picked voting type, All Voting Types as null, and a picked sort', () => {
+    const toolbar = fixture.componentInstance as unknown as { onPollTypeChange(value: string | null): void; onSortChange(value: string | null): void };
+
+    toolbar.onPollTypeChange(PollType.MAJORITY);
+    toolbar.onPollTypeChange('all');
+    expect(emitted.pollType).toEqual([PollType.MAJORITY, null]);
+
+    toolbar.onSortChange(VoteSort.CREATED_NEWEST);
+    toolbar.onSortChange(null);
+    expect(emitted.sort).toEqual([VoteSort.CREATED_NEWEST]);
+  });
+
   it('shows a chip per group and the voting type, each removable', async () => {
     await set({ groups: ['Alpha Group', 'Beta Group'], pollType: PollType.MAJORITY });
 
@@ -128,6 +156,18 @@ describe('VotesToolbarComponent', () => {
     document.body.appendChild(dialog);
     expect(slash(inside).defaultPrevented).toBe(false);
     dialog.remove();
+
+    // PrimeNG's modal drawer (the vote-cast drawer) renders role="complementary", not a dialog role.
+    const drawer = document.createElement('div');
+    drawer.setAttribute('role', 'complementary');
+    drawer.className = 'p-drawer';
+    const drawerButton = document.createElement('button');
+    drawer.appendChild(drawerButton);
+    document.body.appendChild(drawer);
+    drawerButton.focus();
+    expect(slash(drawerButton).defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(drawerButton);
+    drawer.remove();
   });
 
   it('ignores / with a modifier key', () => {
