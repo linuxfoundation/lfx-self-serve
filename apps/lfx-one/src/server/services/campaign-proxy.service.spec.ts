@@ -888,6 +888,8 @@ describe('CampaignProxyService Google extensions', () => {
       failSnippets?: boolean;
       copy?: string;
       rewrite?: string;
+      sitelinkDescriptions?: string;
+      failSitelinkDescriptions?: boolean;
     } = {}
   ): void {
     const body = overrides.payload ?? payload;
@@ -920,6 +922,18 @@ describe('CampaignProxyService Google extensions', () => {
         }
         if (overrides.failNegatives && String(init?.body ?? '').includes('negative keywords for a paid search campaign')) {
           return { ok: false, status: 503, text: async () => 'upstream unavailable', json: async () => ({}), body: null };
+        }
+        const sitelinkCall = String(init?.body ?? '').includes('You write the two description lines of Google Ads sitelinks');
+        if (overrides.failSitelinkDescriptions && sitelinkCall) {
+          return { ok: false, status: 503, text: async () => 'upstream unavailable', json: async () => ({}), body: null };
+        }
+        if (overrides.sitelinkDescriptions !== undefined && sitelinkCall) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({ choices: [{ message: { content: overrides.sitelinkDescriptions } }] }),
+            body: null,
+          };
         }
         if (overrides.rewrite !== undefined && String(init?.body ?? '').includes('You shorten Google Ads descriptions')) {
           return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: overrides.rewrite } }] }), body: null };
@@ -954,8 +968,53 @@ describe('CampaignProxyService Google extensions', () => {
       }>
     );
 
-    // The fixed labels, in `SITELINK_SOURCES_EVENTS` order, with no descriptions: the pair is
-    // all-or-nothing upstream and nothing on the page supplies either line.
+    // The fixed labels, in `SITELINK_SOURCES_EVENTS` order. The stub's default answer to the description call is not
+    // one pair per sitelink, so none gets descriptions (#7093).
+    expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([
+      { text: 'View the Agenda', finalUrl: AGENDA_URL },
+      { text: 'Featured Speakers', finalUrl: SPEAKERS_URL },
+    ]);
+  });
+
+  it('adds the description lines the one sitelink call writes, keeping a sitelink whose pair is refused without (#7093)', async () => {
+    stubStream({
+      sitelinkDescriptions: JSON.stringify([
+        ['Every talk and workshop by day', 'Plan your days at the event'],
+        ['Meet the people behind the talks', 'Meet the people behind the talks'],
+      ]),
+    });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([
+      { text: 'View the Agenda', finalUrl: AGENDA_URL, description1: 'Every talk and workshop by day', description2: 'Plan your days at the event' },
+      { text: 'Featured Speakers', finalUrl: SPEAKERS_URL },
+    ]);
+  });
+
+  it('still emits the sitelinks, without descriptions, when the description call fails (#7093)', async () => {
+    stubStream({ failSitelinkDescriptions: true });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
     expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([
       { text: 'View the Agenda', finalUrl: AGENDA_URL },
       { text: 'Featured Speakers', finalUrl: SPEAKERS_URL },

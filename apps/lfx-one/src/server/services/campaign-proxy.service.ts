@@ -11,6 +11,7 @@ import {
   GOOGLE_BRIEF_LONG_HEADLINE_COUNT,
   GOOGLE_ADS_GEO_TARGET_MAP,
   GOOGLE_DESCRIPTION_REWRITE_MAX_TOKENS,
+  GOOGLE_SITELINK_DESCRIPTION_MAX_TOKENS,
   GOOGLE_DEMAND_GEN_IMAGE_AD_LINES,
   GOOGLE_SEARCH_AD_MIN_LINES,
   GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES,
@@ -92,6 +93,7 @@ import {
   googleDescriptionRewritePrompt,
   googleDescriptionsToRewrite,
 } from '@lfx-one/shared/utils/campaign-google-description-rewrite.utils';
+import { describedGoogleSitelinks, googleSitelinkDescriptionPrompt } from '@lfx-one/shared/utils/campaign-google-sitelink-descriptions.utils';
 import {
   keywordHistoryLowPerformers,
   keywordHistoryPromptBlock,
@@ -2366,14 +2368,15 @@ export class CampaignProxyService {
     // Callouts are excluded on the matching rule rather than a different one: a refinement that
     // regenerated them would discard the operator's edits the same way.
     if (!isEmailLike && !isRefinement && selectedPlatforms.includes('google-ads')) {
-      // Deterministic and free — no model call, so no try/catch and no status line of its own.
-      // An empty result is the honest answer for a page that carries none of these links.
+      // The links are deterministic and free; their description lines take one model call (#7093), whose failure keeps
+      // the links without descriptions. An empty result is the honest answer for a page that carries none of these links.
       // The ad's own destination, so no sitelink repeats it (#6512): an event's fees are often on its
       // registration page.
       const registrationUrl = eventDetails ? resolveRegistrationUrl(eventDetails['registration_url'], pageLinks, pageBaseUrl) : '';
       const sitelinks = buildSitelinksFromPage(eventDetails, pageLinks, pageBaseUrl, body.programType, registrationUrl, pageUrl);
       if (sitelinks.length > 0) {
-        yield { type: 'sitelinks', data: sitelinks };
+        yield { type: 'status', data: 'Writing sitelink descriptions...' };
+        yield { type: 'sitelinks', data: await describeSitelinks(req, sitelinks, eventDetails, signal) };
       }
 
       yield { type: 'status', data: 'Generating callout extensions...' };
@@ -3242,6 +3245,43 @@ async function rewriteGoogleDescriptions(req: Request, structured: Record<string
 }
 
 /**
+ * The drafted sitelinks with two description lines each (#7093), written in one model call from each sitelink's label
+ * and page path and the event's name, city and dates. The paid-media reviewer's ad copy rules (#6995, A6) give every sitelink two lines of up to 35.
+ * A sitelink keeps a pair only when both lines pass {@link describedGoogleSitelinks}; when the call fails or its answer
+ * cannot be read, the sitelinks are returned without descriptions, as they were drafted.
+ */
+async function describeSitelinks(
+  req: Request,
+  sitelinks: CampaignSitelink[],
+  eventDetails: Record<string, unknown> | null,
+  signal: AbortSignal
+): Promise<CampaignSitelink[]> {
+  const event = googleBriefEventFacts(eventDetails);
+  let reply: string;
+  try {
+    const { system, user } = googleSitelinkDescriptionPrompt(sitelinks, event);
+    reply = await aiChat(system, user, signal, GOOGLE_SITELINK_DESCRIPTION_MAX_TOKENS);
+  } catch (error) {
+    if (!signal.aborted) {
+      logger.warning(req, 'campaign_brief_sitelink_descriptions', 'Sitelink description generation failed, keeping the sitelinks without', {
+        err: error,
+        sitelinks: sitelinks.length,
+      });
+    }
+    return sitelinks;
+  }
+  // Parsed apart from the call, and logged without the error: a JSON.parse error quotes part of the answer, which is copy.
+  try {
+    return describedGoogleSitelinks(sitelinks, JSON.parse(stripJsonFences(reply)), event);
+  } catch {
+    logger.warning(req, 'campaign_brief_sitelink_descriptions', 'Sitelink description answer was not JSON, keeping the sitelinks without', {
+      sitelinks: sitelinks.length,
+    });
+    return sitelinks;
+  }
+}
+
+/**
  * Hold the model's ad copy to each platform's limits, in place, on the generate and refine paths.
  *
  * Every line over its limit is cut at the last whole word that fits, never mid-word, and loses any
@@ -3600,9 +3640,8 @@ function sitelinkDestinationKey(url: string): string {
  * pointing at a composed `/schedule/` that 404s — the failure the extraction prompt's URL rule
  * already exists to prevent, reproduced here rather than re-earned.
  *
- * No descriptions. The pair is all-or-nothing upstream and both lines would have to be WRITTEN —
- * nothing on the page supplies them — so every sitelink would carry two sentences asserting what
- * is behind a link this code has not read. An operator who wants them has the editor.
+ * No descriptions here: nothing on the page supplies them. {@link describeSitelinks} writes them afterwards in one
+ * model call (#7093), held to the label, the page path and the event's own facts.
  *
  * The list stops at {@link GOOGLE_BRIEF_SITELINK_COUNT} (#6736, B7), the six Google wants for a good
  * ad strength, well under the editor's twenty (`GOOGLE_ADS_MAX_SITELINKS`); the operator can add more

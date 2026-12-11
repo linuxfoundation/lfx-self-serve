@@ -8745,6 +8745,9 @@ export const GOOGLE_DESCRIPTION_PROMPT_CEILING_MARGIN = 2;
 /** The most tokens the one call that rewrites over-long Google descriptions may answer with (#7088). */
 export const GOOGLE_DESCRIPTION_REWRITE_MAX_TOKENS = 1024;
 
+/** The most tokens the one call that writes the drafted sitelinks' description lines may answer with (#7093). */
+export const GOOGLE_SITELINK_DESCRIPTION_MAX_TOKENS = 1024;
+
 /** Characters per word, space included, that turn the description ceiling into a word count for the prompt (#7031). */
 export const GOOGLE_DESCRIPTION_PROMPT_CHARS_PER_WORD = 6.5;
 
