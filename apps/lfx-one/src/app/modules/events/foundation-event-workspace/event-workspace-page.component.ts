@@ -11,9 +11,9 @@ import { EVENT_WORKSPACE_COMPANY_FLOOR_NOTE } from '@lfx-one/shared/constants';
 import { formatCalendarDateRange } from '@lfx-one/shared/utils';
 import { EventsService } from '@services/events.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { Skeleton } from 'primeng/skeleton';
 import { catchError, distinctUntilChanged, filter, map, of, switchMap, tap } from 'rxjs';
 
+import { UiSkeletonComponent } from '../../../shared/uikit/skeleton/skeleton.component';
 import { EventWorkspaceAfterEventComponent } from './components/event-workspace-after-event/event-workspace-after-event.component';
 import { EventWorkspacePacingComponent } from './components/event-workspace-pacing/event-workspace-pacing.component';
 import { EventWorkspacePanelComponent } from './components/event-workspace-panel/event-workspace-panel.component';
@@ -37,7 +37,7 @@ import type { EventWorkspace, EventWorkspaceStatus } from '@lfx-one/shared/inter
     EventWorkspacePanelComponent,
     EventWorkspaceSponsorshipComponent,
     RouterLink,
-    Skeleton,
+    UiSkeletonComponent,
   ],
   templateUrl: './event-workspace-page.component.html',
 })

@@ -14,7 +14,7 @@
         data-testid="event-workspace-unavailable" />
     }
     @case ('loading') {
-      <p-skeleton height="24rem" borderRadius="0.5rem" data-testid="event-workspace-loading" aria-hidden="true" />
+      <div data-testid="event-workspace-loading"><lfx-ui-skeleton height="24rem" /></div>
     }
     @default {
       @if (workspace(); as ws) {
