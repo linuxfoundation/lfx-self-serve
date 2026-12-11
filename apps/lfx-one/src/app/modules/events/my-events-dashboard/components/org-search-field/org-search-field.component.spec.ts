@@ -4,8 +4,12 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormControl, FormGroup } from '@angular/forms';
+import { By } from '@angular/platform-browser';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { EventsService } from '@app/shared/services/events.service';
+import { ORG_SEARCH_COMPANY_INFO_TOOLTIP } from '@lfx-one/shared/constants';
 import { MessageService } from 'primeng/api';
+import { Tooltip } from 'primeng/tooltip';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -15,20 +19,21 @@ import { OrgSearchFieldComponent } from './org-search-field.component';
 @Component({ selector: 'lfx-org-search-field-state', template: '' })
 class OrgSearchFieldStateComponent extends OrgSearchFieldComponent {}
 
-async function mount(company = '', organizationID = '') {
+async function mount(company = '', organizationID = '', component: typeof OrgSearchFieldComponent = OrgSearchFieldStateComponent) {
   await TestBed.configureTestingModule({
-    imports: [OrgSearchFieldStateComponent],
+    imports: [component],
     providers: [
+      provideNoopAnimations(),
       { provide: EventsService, useValue: { searchOrganizations: vi.fn(() => of({ data: [] })) } },
       { provide: MessageService, useValue: { add: vi.fn() } },
     ],
   }).compileComponents();
 
   const parent = new FormGroup({ company: new FormControl(company), organizationID: new FormControl(organizationID) });
-  const fixture = TestBed.createComponent(OrgSearchFieldStateComponent);
+  const fixture = TestBed.createComponent(component);
   fixture.componentRef.setInput('form', parent);
   fixture.detectChanges();
-  return { field: fixture.componentInstance, parent };
+  return { field: fixture.componentInstance, parent, fixture };
 }
 
 describe('OrgSearchFieldComponent', () => {
@@ -68,5 +73,22 @@ describe('OrgSearchFieldComponent', () => {
     parent.patchValue({ company: 'Acme Motors Example' });
 
     expect(field.orgForm.controls.company.value).toBe('Vendor');
+  });
+
+  describe('company help', () => {
+    it('explains where the company list comes from, to mouse, keyboard and screen reader users', async () => {
+      const { fixture } = await mount('', '', OrgSearchFieldComponent);
+
+      const icon = fixture.debugElement.query(By.css('[data-testid="org-search-company-info"]'));
+      const el = icon.nativeElement as HTMLElement;
+      expect(el.getAttribute('aria-label')).toBe(ORG_SEARCH_COMPANY_INFO_TOOLTIP);
+      expect(el.getAttribute('role')).toBe('img');
+      expect(el.getAttribute('tabindex')).toBe('0');
+
+      // The icon is focusable, so the tooltip must open on focus as well as hover, or keyboard users never see it.
+      const tooltip = icon.injector.get(Tooltip, null);
+      expect(tooltip?.content).toBe(ORG_SEARCH_COMPANY_INFO_TOOLTIP);
+      expect(tooltip?.tooltipEvent).toBe('both');
+    });
   });
 });
