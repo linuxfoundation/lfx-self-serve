@@ -1,10 +1,170 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<section class="mx-auto flex max-w-xl flex-col gap-4 px-4 py-8 sm:px-6" data-testid="event-register-placeholder">
-  <h1 class="text-2xl font-semibold text-gray-900">Registration is coming soon</h1>
-  <p class="text-sm text-gray-600">
-    Registering for <span class="font-medium" data-testid="event-register-slug">{{ slug }}</span> inside LFX is not available yet.
-  </p>
-  <a routerLink="/events" class="text-sm text-blue-600 hover:underline focus-visible:underline focus-visible:outline-none">Back to events</a>
+<section class="mx-auto flex max-w-xl flex-col gap-6 px-4 py-8 sm:px-6" data-testid="event-register">
+  @switch (view()) {
+    @case ('loading') {
+      <p class="text-sm text-gray-600" data-testid="event-register-loading">Loading registration…</p>
+    }
+    @case ('unavailable') {
+      <h1 class="text-2xl font-semibold text-gray-900">Registration in LFX is not available</h1>
+      @if (fallbackUrl(); as url) {
+        <a [href]="url" target="_blank" rel="noopener noreferrer" class="text-sm text-blue-600 hover:underline" data-testid="event-register-fallback"
+          >Register on the event site</a
+        >
+      }
+      <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
+    }
+    @case ('error') {
+      <h1 class="text-2xl font-semibold text-gray-900">Registration</h1>
+      <p class="text-sm text-red-700" role="alert" data-testid="event-register-error">{{ errorMessage() }}</p>
+      @if (fallbackUrl(); as url) {
+        <a [href]="url" target="_blank" rel="noopener noreferrer" class="text-sm text-blue-600 hover:underline">Register on the event site</a>
+      }
+      <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
+    }
+    @case ('registered') {
+      <h1 class="text-2xl font-semibold text-gray-900" data-testid="event-register-already">You're registered</h1>
+      @if (registeredTicketName()) {
+        <p class="text-sm text-gray-600">{{ registeredTicketName() }}</p>
+      }
+      @if (confirmationNumber(); as number) {
+        <p class="text-sm text-gray-700">
+          Confirmation number <span class="font-mono font-medium" data-testid="event-register-confirmation">{{ number }}</span>
+        </p>
+        <lfx-qr-code [value]="number" label="Registration confirmation QR code" />
+      }
+      <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
+    }
+    @case ('confirming') {
+      <h1 class="text-2xl font-semibold text-gray-900">Confirming your registration…</h1>
+      <p class="text-sm text-gray-600" data-testid="event-register-confirming">
+        This usually takes under a minute. You can leave this page; it will appear in My Events.
+      </p>
+      @if (errorMessage()) {
+        <p class="text-sm text-gray-700" role="status">{{ errorMessage() }}</p>
+      }
+    }
+    @case ('confirmed') {
+      <h1 class="text-2xl font-semibold text-gray-900" data-testid="event-register-done">You're registered</h1>
+      @if (confirmationNumber(); as number) {
+        <p class="text-sm text-gray-700">
+          Confirmation number <span class="font-mono font-medium" data-testid="event-register-confirmation">{{ number }}</span>
+        </p>
+        <lfx-qr-code [value]="number" label="Registration confirmation QR code" />
+      }
+      <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
+    }
+    @default {
+      @if (form(); as f) {
+        <h1 class="text-2xl font-semibold text-gray-900">Register</h1>
+
+        @if (f.tickets.length > 1) {
+          <fieldset class="flex flex-col gap-2" data-testid="event-register-tickets">
+            <legend class="text-sm font-medium text-gray-900">Ticket</legend>
+            @for (ticket of f.tickets; track ticket.admission_item_id) {
+              <label class="flex items-center gap-2 text-sm text-gray-700">
+                <input
+                  type="radio"
+                  name="ticket"
+                  [checked]="selectedTicketId() === ticket.admission_item_id"
+                  (change)="selectTicket(ticket.admission_item_id)" />
+                {{ ticket.name }} <span class="text-gray-500">{{ formatFee(ticket) }}</span>
+              </label>
+            }
+          </fieldset>
+        } @else if (selectedTicket(); as only) {
+          <p class="text-sm text-gray-700" data-testid="event-register-ticket">
+            {{ only.name }} <span class="text-gray-500">{{ formatFee(only) }}</span>
+          </p>
+        }
+
+        @if (isPaidTicket()) {
+          <div class="flex flex-col gap-3" data-testid="event-register-paid">
+            <p class="text-sm text-gray-700">This ticket is paid. Payment is completed on the event's registration site.</p>
+            <!-- STRIPE_PAYMENT_STEP (#7025): paid checkout inside LFX lands here in a separate PR. No payment code in this component. -->
+            @if (paidHandoffUrl(); as url) {
+              <a
+                [href]="url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex w-fit rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+                data-testid="event-register-paid-continue"
+                >Continue to registration and payment</a
+              >
+            }
+          </div>
+        } @else {
+          <form class="flex flex-col gap-4" (submit)="$event.preventDefault(); submit()" novalidate>
+            <fieldset class="flex flex-col gap-3" data-testid="event-register-contact">
+              <legend class="text-sm font-medium text-gray-900">Your details</legend>
+              @for (field of contactFields; track field.key) {
+                <label class="flex flex-col gap-1 text-sm text-gray-700">
+                  {{ field.label }}{{ field.required ? ' *' : '' }}
+                  <input
+                    type="text"
+                    class="rounded border px-2 py-1"
+                    [class.border-red-500]="hasError(field.key)"
+                    [value]="contact()[field.key] ?? ''"
+                    (input)="setContact(field.key, $any($event.target).value)"
+                    [attr.data-testid]="'event-register-contact-' + field.key" />
+                </label>
+              }
+            </fieldset>
+
+            @for (question of f.questions; track question.id) {
+              <fieldset class="flex flex-col gap-1" [attr.data-testid]="'event-register-question-' + question.id">
+                <legend class="text-sm text-gray-900" [class.text-red-700]="hasError(question.id)">
+                  {{ question.text }}{{ question.required ? ' *' : '' }}
+                </legend>
+                @if (question.link) {
+                  <a [href]="question.link" target="_blank" rel="noopener noreferrer" class="text-xs text-blue-600 hover:underline">Read more</a>
+                }
+                @switch (question.type) {
+                  @case ('OpenEndedTextOneLine') {
+                    <input
+                      type="text"
+                      class="rounded border px-2 py-1 text-sm"
+                      [value]="textValue(question)"
+                      (input)="setText(question, $any($event.target).value)" />
+                  }
+                  @case ('OpenEndedTextCommentBox') {
+                    <textarea class="rounded border px-2 py-1 text-sm" rows="3" (input)="setText(question, $any($event.target).value)">{{
+                      textValue(question)
+                    }}</textarea>
+                  }
+                  @default {
+                    @for (choice of question.choices; track choice.text) {
+                      <label class="flex items-center gap-2 text-sm text-gray-700">
+                        <input
+                          [type]="question.type === 'SingleChoice' ? 'radio' : 'checkbox'"
+                          [name]="question.id"
+                          [checked]="isChosen(question, choice.text)"
+                          (change)="setChoice(question, choice.text, $any($event.target).checked)" />
+                        {{ choice.text }}
+                      </label>
+                    }
+                  }
+                }
+              </fieldset>
+            }
+
+            @if (errorMessage()) {
+              <p class="text-sm text-red-700" role="alert" data-testid="event-register-error">{{ errorMessage() }}</p>
+            }
+            @if (fallbackUrl(); as url) {
+              <a [href]="url" target="_blank" rel="noopener noreferrer" class="text-sm text-blue-600 hover:underline">Register on the event site</a>
+            }
+            <button
+              type="submit"
+              class="w-fit rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+              [disabled]="view() === 'submitting'"
+              data-testid="event-register-submit">
+              {{ view() === 'submitting' ? 'Registering…' : 'Register' }}
+            </button>
+          </form>
+        }
+      }
+    }
+  }
 </section>
