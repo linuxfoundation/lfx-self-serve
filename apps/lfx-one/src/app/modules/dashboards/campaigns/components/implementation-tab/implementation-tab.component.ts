@@ -262,7 +262,9 @@ import { extractFieldOrEnvelopeMessage, isBffValidationError, serverAuthoredMess
 import {
   catchError,
   concatMap,
+  distinctUntilChanged,
   filter,
+  forkJoin,
   from,
   map,
   merge,
@@ -860,6 +862,12 @@ import {
 // Deep-imported and kept out of the `utils` barrel on purpose, as #7033 and #7089: two PRs adding to `utils/index.ts`
 // knock each other out of the merge queue.
 import { googleDemandGenVideoSeedSource } from '@lfx-one/shared/utils/campaign-google-demand-gen-video-seed.utils';
+import {
+  campaignExistingPlatformNotices,
+  campaignRemovedFromReadFailure,
+  campaignRemovedUpstream,
+  campaignsToCheckForUpstreamRemoval,
+} from '@lfx-one/shared/utils/campaign-upstream-removal.utils';
 
 import { CampaignBiddingControlComponent } from '../campaign-bidding-control/campaign-bidding-control.component';
 import { CampaignBudgetOverviewComponent } from '../campaign-budget-overview/campaign-budget-overview.component';
@@ -1938,6 +1946,13 @@ export class ImplementationTabComponent implements OnInit {
    * this event." (#4983).
    */
   protected readonly existingPlatformNotices: Signal<CampaignExistingPlatformNotice[]> = this.initExistingPlatformNotices();
+
+  /**
+   * The listed campaigns the platform reports removed (#7107): Google Ads says `REMOVED`, or holds no campaign with that
+   * id. The index keeps such a campaign as created, so without this the panel counted it as live. Read once per list
+   * through the live settings read; a read that fails otherwise marks nothing.
+   */
+  private readonly upstreamRemovedIds = signal<ReadonlySet<string>>(new Set());
 
   /**
    * What Create Another would really do on a platform that already has a campaign (#4983), until a
@@ -6493,6 +6508,16 @@ export class ImplementationTabComponent implements OnInit {
       // happen to be listed — so this stays regardless of what `emitDraft` reads next.
       untracked(() => this.emitDraft());
     });
+
+    // Ask Google whether each listed Google campaign still exists (#7107), once per set of listed campaigns. A new list
+    // replaces the answer, so a campaign that leaves the list never stays marked.
+    toObservable(computed(() => campaignsToCheckForUpstreamRemoval(this.briefCampaigns() ?? [])))
+      .pipe(
+        distinctUntilChanged((a, b) => a.map((c) => c.id).join('|') === b.map((c) => c.id).join('|')),
+        switchMap((campaigns) => (campaigns.length === 0 ? of([]) : forkJoin(campaigns.map((campaign) => this.readUpstreamRemoval(campaign))))),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((ids) => this.upstreamRemovedIds.set(new Set(ids.filter((id): id is string => id !== null))));
 
     // The LinkedIn events objective seed (#6881) waits for the rule read, and never runs on a document ad (LinkedIn offers
     // it no website objective); observed, like the Google seed below, so switching back from a document still seeds.
@@ -13141,6 +13166,16 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   /** A platform id as the panel names it: the picker's label, HubSpot email, or the id itself. */
+  /** One campaign's removal check (#7107): its id when Google reports it removed, `null` otherwise or when the read fails. */
+  private readUpstreamRemoval(campaign: CampaignIndexDoc): Observable<string | null> {
+    const projectSlug = this.activeFoundationSlug();
+    if (!projectSlug) return of(null);
+    return this.campaignService.getCampaignSettings(projectSlug, campaign.brief_id, campaign.id).pipe(
+      map((readback) => (campaignRemovedUpstream(readback) ? campaign.id : null)),
+      catchError((err: unknown) => of(err instanceof HttpErrorResponse && campaignRemovedFromReadFailure(err.status) ? campaign.id : null))
+    );
+  }
+
   private existingPlatformLabel(platform: string): string {
     if (platform === CAMPAIGN_EMAIL_CHANNEL_PLATFORM) {
       return CAMPAIGN_EMAIL_CHANNEL_LABEL;
@@ -13198,7 +13233,9 @@ export class ImplementationTabComponent implements OnInit {
           platform: campaign.platform,
           platformLabel: this.existingPlatformLabel(campaign.platform),
           name: campaign.campaign_name,
-          status: campaign.status.replace(/_/g, ' '),
+          status: this.upstreamRemovedIds().has(campaign.id)
+            ? `removed in ${this.existingPlatformLabel(campaign.platform)}`
+            : campaign.status.replace(/_/g, ' '),
           slot: typeof campaign.slot_version === 'number' ? String(campaign.slot_version) : CAMPAIGN_LABEL_ABSENT,
           labels: campaignLabelColumns(campaign, this.labelTimeZone),
         }))
@@ -13206,27 +13243,21 @@ export class ImplementationTabComponent implements OnInit {
   }
 
   private initExistingPlatformNotices(): Signal<CampaignExistingPlatformNotice[]> {
-    return computed(() => {
-      const counts = new Map<string, number>();
-      for (const campaign of this.briefCampaigns() ?? []) {
-        if (campaign.status !== CAMPAIGN_STATUS_DELETED) {
-          counts.set(campaign.platform, (counts.get(campaign.platform) ?? 0) + 1);
-        }
-      }
-      return [...counts.entries()].map(([platform, count]) => {
-        const label = this.existingPlatformLabel(platform);
-        const noun = count === 1 ? 'campaign' : 'campaigns';
-        return { platform, label, count, message: `You already have ${count} ${label} ${noun} for this event.` };
-      });
-    });
+    return computed(() =>
+      campaignExistingPlatformNotices(this.briefCampaigns() ?? [], this.upstreamRemovedIds(), (platform) => this.existingPlatformLabel(platform))
+    );
   }
 
   private initCreateAnotherNotice(): Signal<string | null> {
     return computed(() => {
       const platforms = new Set<string>();
       for (const campaign of this.briefCampaigns() ?? []) {
+        // A campaign removed in Google Ads is not returned: campaign-service frees its slot and creates anew (cs#739).
         const reusable =
-          !!campaign.platform_campaign_id && campaign.status !== CAMPAIGN_STATUS_DELETED && !CAMPAIGN_STATUSES_NOT_REUSED.includes(campaign.status);
+          !!campaign.platform_campaign_id &&
+          campaign.status !== CAMPAIGN_STATUS_DELETED &&
+          !CAMPAIGN_STATUSES_NOT_REUSED.includes(campaign.status) &&
+          !this.upstreamRemovedIds().has(campaign.id);
         if (reusable) {
           platforms.add(campaign.platform);
         }

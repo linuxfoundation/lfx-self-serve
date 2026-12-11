@@ -139,6 +139,16 @@ export const CAMPAIGN_PLATFORMS: readonly CampaignPlatformOption[] = [
 export const CAMPAIGN_STATUS_DELETED = 'deleted';
 
 /**
+ * The platforms whose campaigns the Implement tab's "Already created for this event" panel checks for removal on the
+ * platform itself (#7107). Google Ads only: campaign-service frees a removed Google campaign's slot at the next create
+ * (lfx-v2-campaign-service#739), so a removed one is not "already created". Other platforms still reuse the row.
+ */
+export const CAMPAIGN_UPSTREAM_REMOVAL_PLATFORMS: readonly string[] = ['google-ads'];
+
+/** The status Google Ads reports, in the live settings read, for a campaign removed in Google Ads. */
+export const GOOGLE_ADS_CAMPAIGN_STATUS_REMOVED = 'REMOVED';
+
+/**
  * The platforms campaign-service accepts `new_version` and the funnel-stage/tactic labels for: cs
  * `ProviderNamesByStage` and `ProviderSupportsSlotVersions`, pinned together upstream (Microsoft in
  * lfx-v2-campaign-service#453, Google in #456, Reddit and Meta in #465, LinkedIn and X in #467). A
