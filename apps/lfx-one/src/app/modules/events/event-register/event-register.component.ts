@@ -12,9 +12,16 @@ import { QrCodeComponent } from '@app/shared/components/qr-code/qr-code.componen
 import { RadioButtonComponent } from '@app/shared/components/radio-button/radio-button.component';
 import { TextareaComponent } from '@app/shared/components/textarea/textarea.component';
 import {
+  EVENT_REGISTER_CONTACT_FIELDS,
+  EVENT_REGISTER_POLL_FAST_MS,
+  EVENT_REGISTER_POLL_FAST_WINDOW_MS,
+  EVENT_REGISTER_POLL_SLOW_MS,
+  EVENT_REGISTER_POLL_TOTAL_MS,
+  EVENT_REGISTER_TRACKING_KEY,
+} from '@lfx-one/shared/constants';
+import {
   EventRegisterPageState,
   EventServiceAnswer,
-  EventServiceContactDetails,
   EventServiceFormQuestion,
   EventServiceFormTicket,
   EventServiceRegistrationForm,
@@ -24,13 +31,6 @@ import { firstValueFrom } from 'rxjs';
 
 type PageView = 'loading' | 'form' | 'submitting' | 'confirming' | 'confirmed' | 'registered' | 'unavailable' | 'error';
 
-const TRACKING_KEY = /^(utm_[a-z0-9_]+|ref|gclid|fbclid|msclkid|li_fat_id|twclid|ttclid|dclid)$/i;
-const CONTACT_FIELDS: { key: keyof EventServiceContactDetails; label: string; required?: boolean; max: number }[] = [
-  { key: 'first_name', label: 'First name', required: true, max: 30 },
-  { key: 'last_name', label: 'Last name', required: true, max: 50 },
-  { key: 'company', label: 'Company', max: 100 },
-  { key: 'job_title', label: 'Job title', max: 100 },
-];
 const USE_FALLBACK_MESSAGES: Record<string, string> = {
   already_registered: 'You are already registered for this event.',
   profile_incomplete: 'Your profile is missing details needed to register here. Please complete your registration on the event site.',
@@ -40,11 +40,6 @@ const SUBMIT_AGAIN_MESSAGES: Record<string, string> = {
   upstream_unavailable: 'Registration is temporarily unavailable. Please try again.',
   cvent_rejected: 'The registration was not accepted. Please check your details and try again.',
 };
-/** Status polling: every 2s for the first 30s, then every 10s up to 5 minutes (event service Frontend integration guide, step 4). */
-const POLL_FAST_MS = 2000;
-const POLL_FAST_WINDOW_MS = 30_000;
-const POLL_SLOW_MS = 10_000;
-const POLL_TOTAL_MS = 300_000;
 
 /**
  * Native registration page. Everything goes through the BFF to lfx-v2-event-service: setup (settings, "already registered", form),
@@ -74,7 +69,7 @@ export class EventRegisterComponent {
   protected readonly fallbackUrl = signal<string | null>(null);
   protected readonly confirmationNumber = signal<string | null>(null);
   protected readonly registeredTicketName = signal<string | null>(null);
-  protected readonly contactFields = CONTACT_FIELDS;
+  protected readonly contactFields = EVENT_REGISTER_CONTACT_FIELDS;
 
   /**
    * The page's form. `ticket` holds the selected ticket key, `contact` the "Your details" fields shown on screen (only these are submitted) and
@@ -82,7 +77,10 @@ export class EventRegisterComponent {
    */
   protected readonly ticketGroup = new FormGroup({ ticket: new FormControl<string>('', { nonNullable: true }) });
   protected readonly contactGroup = new FormGroup<Record<string, FormControl<string>>>(
-    Object.fromEntries(CONTACT_FIELDS.map((f) => [f.key, new FormControl<string>('', { nonNullable: true })])) as Record<string, FormControl<string>>
+    Object.fromEntries(EVENT_REGISTER_CONTACT_FIELDS.map((f) => [f.key, new FormControl<string>('', { nonNullable: true })])) as Record<
+      string,
+      FormControl<string>
+    >
   );
   protected readonly answersGroup: FormGroup = new FormGroup({});
   private readonly registration = new FormGroup({ ticketGroup: this.ticketGroup, contactGroup: this.contactGroup, answersGroup: this.answersGroup });
@@ -182,7 +180,7 @@ export class EventRegisterComponent {
       .filter((a) => a.values.length > 0);
     // Only the fields the person can see and correct are submitted; hidden prefill (address) is left to the service's profile fallback.
     const contact = Object.fromEntries(
-      CONTACT_FIELDS.map((f) => [f.key, (this.contactGroup.controls[f.key].value ?? '').trim()] as const).filter(([, value]) => value !== '')
+      EVENT_REGISTER_CONTACT_FIELDS.map((f) => [f.key, (this.contactGroup.controls[f.key].value ?? '').trim()] as const).filter(([, value]) => value !== '')
     );
     const attribution = this.attribution;
 
@@ -280,7 +278,7 @@ export class EventRegisterComponent {
 
     if (!this.contactSeeded) {
       this.contactSeeded = true;
-      for (const field of CONTACT_FIELDS) {
+      for (const field of EVENT_REGISTER_CONTACT_FIELDS) {
         this.contactGroup.controls[field.key].setValue(next.contact?.[field.key] ?? '', { emitEvent: false });
       }
     }
@@ -322,11 +320,13 @@ export class EventRegisterComponent {
         return;
       }
       const elapsed = Date.now() - started;
-      if (elapsed >= POLL_TOTAL_MS) {
-        this.errorMessage.set('We are still confirming your registration. Keep this page open or come back to it later to check.');
+      if (elapsed >= EVENT_REGISTER_POLL_TOTAL_MS) {
+        this.onPollTimeout(status);
         return;
       }
-      await new Promise((resolve) => setTimeout(resolve, elapsed < POLL_FAST_WINDOW_MS ? POLL_FAST_MS : POLL_SLOW_MS));
+      await new Promise((resolve) =>
+        setTimeout(resolve, elapsed < EVENT_REGISTER_POLL_FAST_WINDOW_MS ? EVENT_REGISTER_POLL_FAST_MS : EVENT_REGISTER_POLL_SLOW_MS)
+      );
       try {
         status = await firstValueFrom(
           this.http.get<EventServiceRegistrationStatus>(
@@ -345,6 +345,18 @@ export class EventRegisterComponent {
         }
       }
     }
+  }
+
+  /** Polling has stopped for good, so the page must not ask the person to wait: a confirmed registration is shown as it is, anything else says to reload later. */
+  private onPollTimeout(status: EventServiceRegistrationStatus): void {
+    if (status.status === 'confirmed' && status.next_action !== 'check_status') {
+      // The service says confirmed but never sent the number: show the confirmation without it rather than leaving the page on "Confirming".
+      this.confirmationNumber.set(null);
+      this.setView('confirmed');
+      return;
+    }
+    this.errorMessage.set('We could not confirm your registration yet. Reload this page or check again later.');
+    this.setView('error');
   }
 
   private isFinal(status: EventServiceRegistrationStatus): boolean {
@@ -451,10 +463,11 @@ export class EventRegisterComponent {
 
   private validate(form: EventServiceRegistrationForm): Set<string> {
     const missing = new Set<string>();
-    for (const field of CONTACT_FIELDS) {
+    for (const field of EVENT_REGISTER_CONTACT_FIELDS) {
       const value = this.contactGroup.controls[field.key].value ?? '';
       // Limits are the event service's (first name 30, last name 50, company and job title 100).
-      if ((field.required && !value.trim()) || value.length > field.max) {
+      const badCountry = field.key === 'country_code' && value !== '' && value.length !== 2;
+      if ((field.required && !value.trim()) || value.length > field.max || badCountry) {
         missing.add(field.key);
       }
     }
@@ -471,7 +484,7 @@ export class EventRegisterComponent {
     const params = this.route.snapshot.queryParamMap;
     for (const key of params.keys) {
       const value = params.get(key);
-      if (value && TRACKING_KEY.test(key)) {
+      if (value && EVENT_REGISTER_TRACKING_KEY.test(key)) {
         out[key] = value;
       }
     }

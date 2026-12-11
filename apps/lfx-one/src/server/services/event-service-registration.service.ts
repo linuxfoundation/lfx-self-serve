@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { EVENT_SERVICE_REGISTRATION_OPERATION, EVENT_SERVICE_REGISTRATION_SERVICE } from '@lfx-one/shared/constants';
 import {
   EventRegisterPageState,
   EventRegisterSubmitRequest,
@@ -16,9 +17,6 @@ import { MicroserviceError, ResourceNotFoundError } from '../errors';
 import { EventUidResolver } from './event-uid-resolver.service';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
-
-const SERVICE = 'LFX_V2_EVENT_SERVICE';
-const OPERATION = 'event_service_registration';
 
 /**
  * Native registration through lfx-v2-event-service (epic #6524, D3). Every call carries the signed-in person's token through the shared
@@ -113,16 +111,16 @@ export class EventServiceRegistrationService {
   private async eventUid(req: Request, slug: string): Promise<string> {
     const resolved = await this.resolver.resolve(req, slug);
     if (!resolved) {
-      throw new ResourceNotFoundError('Event', slug, { operation: OPERATION });
+      throw new ResourceNotFoundError('Event', slug, { operation: EVENT_SERVICE_REGISTRATION_OPERATION });
     }
     return resolved.eventUid;
   }
 
   private async call<T>(req: Request, path: string, method: 'GET' | 'POST', data?: unknown, headers?: Record<string, string>): Promise<T> {
     try {
-      return await this.proxy.proxyRequest<T>(req, SERVICE, path, method, undefined, data, headers);
+      return await this.proxy.proxyRequest<T>(req, EVENT_SERVICE_REGISTRATION_SERVICE, path, method, undefined, data, headers);
     } catch (error) {
-      logger.warning(req, OPERATION, 'Event service call failed', { method, status: statusOf(error) });
+      logger.warning(req, EVENT_SERVICE_REGISTRATION_OPERATION, 'Event service call failed', { method, status: statusOf(error) });
       throw error;
     }
   }

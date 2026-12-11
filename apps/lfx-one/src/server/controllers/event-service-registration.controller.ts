@@ -1,19 +1,20 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { SHARE_KIT_SLUG_PATTERN } from '@lfx-one/shared/constants';
+import {
+  EVENT_REGISTER_DEFAULT_ERROR_MESSAGE,
+  EVENT_REGISTER_ERROR_MESSAGES,
+  EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN,
+  EVENT_REGISTER_PASS_THROUGH_FIELDS,
+  EVENT_REGISTER_REGISTRATION_UID_PATTERN,
+  SHARE_KIT_SLUG_PATTERN,
+} from '@lfx-one/shared/constants';
 import { EventRegisterSubmitRequest } from '@lfx-one/shared/interfaces';
 import { NextFunction, Request, Response } from 'express';
 
 import { AuthenticationError, MicroserviceError, ServiceValidationError } from '../errors';
 import { logger } from '../services/logger.service';
 import { EventServiceRegistrationService } from '../services/event-service-registration.service';
-
-const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9-]{16,64}$/;
-const REGISTRATION_UID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
-
-/** Event-service error fields the page may branch on. Everything else (message, internals) stays server-side. */
-const PASS_THROUGH_FIELDS = ['code', 'reason', 'fallback_url', 'registration_uid', 'error_code', 'next_action'] as const;
 
 /**
  * Native registration endpoints of the register page. Thin: validate the shape, forward to the event service with the user's token, and hand
@@ -42,7 +43,7 @@ export class EventServiceRegistrationController {
     try {
       const slug = this.slug(req, 'event_register_submit');
       const key = req.header('Idempotency-Key') ?? '';
-      if (!IDEMPOTENCY_KEY_PATTERN.test(key)) {
+      if (!EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN.test(key)) {
         throw ServiceValidationError.forField('Idempotency-Key', 'A valid Idempotency-Key header is required', { operation: 'event_register_submit' });
       }
       const body = (req.body ?? {}) as Partial<EventRegisterSubmitRequest>;
@@ -65,7 +66,7 @@ export class EventServiceRegistrationController {
     this.noStore(res);
     try {
       const uid = String(req.params['registrationUid'] ?? '');
-      if (!REGISTRATION_UID_PATTERN.test(uid)) {
+      if (!EVENT_REGISTER_REGISTRATION_UID_PATTERN.test(uid)) {
         throw ServiceValidationError.forField('registrationUid', 'Invalid registration id', { operation: 'event_register_status' });
       }
       const status = await this.service.getStatus(req, uid);
@@ -98,7 +99,7 @@ export class EventServiceRegistrationController {
       logger.error(req, operation, startTime, error, { status: error.statusCode });
       const body: Record<string, unknown> = {};
       const upstream = (error.errorBody ?? {}) as Record<string, unknown>;
-      for (const field of PASS_THROUGH_FIELDS) {
+      for (const field of EVENT_REGISTER_PASS_THROUGH_FIELDS) {
         if (typeof upstream[field] === 'string') {
           body[field] = upstream[field];
         }
@@ -113,23 +114,6 @@ export class EventServiceRegistrationController {
   }
 
   private safeMessage(status: number): string {
-    switch (status) {
-      case 400:
-        return 'Please check your answers and try again.';
-      case 401:
-        return 'Please sign in again to register.';
-      case 403:
-        return 'You cannot register for this event here.';
-      case 404:
-        return 'Registration is not available for this event.';
-      case 409:
-        return 'This registration cannot be completed as submitted.';
-      case 422:
-        return 'Your registration could not be completed.';
-      case 429:
-        return 'Too many attempts. Please wait a moment and try again.';
-      default:
-        return 'Registration is temporarily unavailable. Please try again.';
-    }
+    return EVENT_REGISTER_ERROR_MESSAGES[status] ?? EVENT_REGISTER_DEFAULT_ERROR_MESSAGE;
   }
 }

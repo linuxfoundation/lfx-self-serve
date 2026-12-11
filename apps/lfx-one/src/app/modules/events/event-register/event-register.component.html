@@ -43,7 +43,7 @@
     @case ('confirming') {
       <h1 class="text-2xl font-semibold text-gray-900">Confirming your registration…</h1>
       <p class="text-sm text-gray-600" data-testid="event-register-confirming">
-        This usually takes under a minute. Keep this page open, or come back to it later to check.
+        This usually takes under a minute. This page checks for about five minutes; if it has not confirmed by then, reload it or come back later.
       </p>
       @if (errorMessage()) {
         <p class="text-sm text-gray-700" role="status">{{ errorMessage() }}</p>

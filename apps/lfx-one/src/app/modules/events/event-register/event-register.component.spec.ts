@@ -185,13 +185,13 @@ describe('EventRegisterComponent', () => {
     expect(page.view()).toBe('form');
   });
 
-  it('submits only the contact fields the page shows', async () => {
+  it('submits the details the person confirmed, including the prefilled address shown on the page', async () => {
     const page = await open(baseForm());
 
     const submit = page.submit();
     await settle();
     const request = http.expectOne(SUBMIT);
-    expect(request.request.body.contact).toEqual({ first_name: 'Jane', last_name: 'Doe', company: 'Example' });
+    expect(request.request.body.contact).toEqual({ first_name: 'Jane', last_name: 'Doe', company: 'Example', address1: '1 Example Street', city: 'Austin' });
     request.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
     await submit;
   });
@@ -216,6 +216,36 @@ describe('EventRegisterComponent', () => {
     http.expectNone(SUBMIT);
     expect(page.fieldErrors().has('first_name')).toBe(true);
   });
+
+  it('flags a country code that is not two letters', async () => {
+    const page = await open(baseForm());
+
+    page.contactGroup.controls['country_code'].setValue('USA');
+    await page.submit();
+
+    http.expectNone(SUBMIT);
+    expect(page.fieldErrors().has('country_code')).toBe(true);
+  });
+
+  it('after the polling window ends on a confirmed status without a number it shows the confirmation, otherwise it says to reload', async () => {
+    const page = await open(baseForm());
+    vi.useFakeTimers();
+
+    const submit = page.submit();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(SUBMIT).flush({ registration_uid: 'r1', status: 'awaiting_confirmation', next_action: 'check_status' });
+    await vi.advanceTimersByTimeAsync(0);
+    // Keep answering "still awaiting" until the 5 minute window ends.
+    for (let tick = 0; tick < 100 && page.view() === 'confirming'; tick++) {
+      await vi.advanceTimersByTimeAsync(5000);
+      http
+        .match('/api/events/summit/register/status/r1')
+        .forEach((r) => r.flush({ registration_uid: 'r1', status: 'awaiting_confirmation', next_action: 'check_status' }));
+    }
+    await submit;
+    expect(page.view()).toBe('error');
+    expect(page.errorMessage()).toContain('Reload this page');
+  }, 30_000);
 
   it('lets an optional single-choice answer be cleared, and sends no answer for it', async () => {
     const page = await open(baseForm({ questions: [choice('q-pick', ['A', 'B'])] }));

@@ -105,3 +105,12 @@ export interface EventRegisterSubmitRequest {
   contact?: EventServiceContactDetails;
   attribution?: Record<string, string>;
 }
+
+/** One "Your details" field on the register page. */
+export interface EventRegisterContactField {
+  key: keyof EventServiceContactDetails;
+  label: string;
+  required?: boolean;
+  /** Maximum length, as the event service enforces it. */
+  max: number;
+}
