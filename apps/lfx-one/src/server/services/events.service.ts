@@ -108,7 +108,7 @@ export class EventsService {
 
   /**
    * "Recommended for you" (#6536): at most RECOMMENDED_EVENTS_LIMIT upcoming events, not yet registered, that are either pinned in the
-   * `event-registration-config` flag (by `lfxEventId`, so testers see the test event first) or belong to a project the user contributes to.
+   * `event-registration-config` flag (tester entries only, by `lfxEventId`, so testers see the test event first) or belong to a project the user contributes to.
    * Projects are matched on project id (resolved from the slugs), never on the project name. One flag read and one warehouse query.
    * Each row's action is the #6530 resolver's `registration`; the list never decides it.
    */
@@ -175,14 +175,8 @@ export class EventsService {
     // Bind order follows the placeholders: pinned filter, slugs, registrant, pinned rank.
     const binds = [...pinnedIds, ...slugs, ...registrantFilter.binds, ...pinnedIds];
 
-    let rows: MyEventRow[];
-    try {
-      rows = (await this.snowflakeService.execute<MyEventRow>(sql, binds)).rows;
-    } catch (error) {
-      // A recommendation is optional: a warehouse failure hides the card instead of failing the page.
-      logger.warning(req, 'get_recommended_events', 'Recommended events query failed', { error: error instanceof Error ? error.message : String(error) });
-      return empty;
-    }
+    // A warehouse failure is rethrown, so the card shows "unavailable" rather than asserting there is nothing to recommend.
+    const { rows } = await this.snowflakeService.execute<MyEventRow>(sql, binds);
 
     const data = await this.withRegistration(
       req,
@@ -1592,8 +1586,9 @@ export class EventsService {
     if (!config || typeof config !== 'object' || Array.isArray(config)) return [];
     const ids = new Set<string>();
     for (const entry of Object.values(config as Record<string, unknown>)) {
-      const { enabled, lfxEventId } = (entry ?? {}) as { enabled?: unknown; lfxEventId?: unknown };
-      if (enabled === true && typeof lfxEventId === 'string' && LFX_EVENT_ID_PATTERN.test(lfxEventId)) ids.add(lfxEventId);
+      const { enabled, testersOnly, lfxEventId } = (entry ?? {}) as { enabled?: unknown; testersOnly?: unknown; lfxEventId?: unknown };
+      // Only tester entries are pinned: an entry for a real event that LaunchDarkly serves to everyone must not take over every user's card.
+      if (enabled === true && testersOnly === true && typeof lfxEventId === 'string' && LFX_EVENT_ID_PATTERN.test(lfxEventId)) ids.add(lfxEventId);
     }
     return [...ids];
   }

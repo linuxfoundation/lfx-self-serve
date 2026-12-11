@@ -32,7 +32,7 @@ export class RecommendedEventsCardComponent {
   private readonly response = toSignal(
     this.eventsService.getRecommendedEvents().pipe(
       catchError((error) => {
-        // The card is optional: log, hide its rows and say nothing about what was recommended.
+        // The card is optional: log, show the "unavailable" message and keep the Discover link.
         console.error('Failed to load recommended events', error);
         this.loadFailed.set(true);
         return of(EMPTY_MY_EVENTS_RESPONSE as MyEventsResponse);

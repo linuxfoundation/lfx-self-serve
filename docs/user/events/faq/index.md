@@ -18,7 +18,7 @@ Your own events are on the **Events** page in the **Me** lens. If you just regis
 
 ## Can I register for events from LFX Self Serve?
 
-You start from LFX Self Serve and finish on the event's own site. On the **Recommended for you** card, each event shows **Register on Cvent** or **View event**, depending on where the event takes registrations. Cvent and event pages open in a new tab. A new registration can take 24 to 48 hours to appear in your list. See [Register for an event](../browse-events/#register-for-an-event).
+You start from LFX Self Serve and finish on the event's own site. On the **Recommended for you** card, each event shows **Register on Cvent**, **Register** or **View event**, depending on where the event takes registrations. Cvent and event pages open in a new tab. A new registration can take 24 to 48 hours to appear in your list. See [Register for an event](../browse-events/#register-for-an-event).
 
 ## Can I filter events by project or date?
 

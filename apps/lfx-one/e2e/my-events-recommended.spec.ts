@@ -91,3 +91,16 @@ test('keeps the Discover link and shows an empty message when nothing is recomme
   await expect(page.getByTestId('recommended-events-empty')).toBeVisible();
   await expect(page.getByTestId('recommended-events-discover')).toBeVisible();
 });
+
+test('says recommendations are unavailable, not empty, when the read fails', async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: LENS_COOKIE_KEY, value: DEFAULT_LENS, domain: baseURL ? new URL(baseURL).hostname : 'localhost', path: '/' }]);
+  await page.route('**/api/events/recommended', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }));
+  await page.route('**/api/events?**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [REGISTERED], total: 1, offset: 0, pageSize: 10 }) })
+  );
+
+  await page.goto('/events', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('recommended-events-unavailable')).toBeVisible();
+  await expect(page.getByTestId('recommended-events-empty')).toHaveCount(0);
+  await expect(page.getByTestId('recommended-events-discover')).toBeVisible();
+});

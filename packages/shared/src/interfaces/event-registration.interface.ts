@@ -241,7 +241,7 @@ export interface EventRegistrationConfigEntry {
   /**
    * The event's LFX event ID (the key the event service uses) for an event that is not in the warehouse events table, such as a test event.
    * Real events take it from `ANALYTICS.SILVER_DIM.EVENTS.EVENT_ID`; for the wallet pass this is only the fallback. Optional.
-   * The Me lens "Recommended for you" card also reads it to pin an entry, but only when it matches an upcoming `SILVER_DIM.EVENTS.EVENT_ID` row;
+   * The Me lens "Recommended for you" card also reads it to pin a `testersOnly` entry, but only when it matches an upcoming `SILVER_DIM.EVENTS.EVENT_ID` row;
    * an event with no warehouse row is not pinned.
    */
   lfxEventId?: string;

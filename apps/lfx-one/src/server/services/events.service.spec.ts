@@ -1916,11 +1916,12 @@ describe('EventsService.getRecommendedEvents (#6536)', () => {
     expect(bindsOf()).toEqual(['example', SALESFORCE_ID, USER_EMAIL]);
   });
 
-  it('pins enabled config events by lfxEventId ahead of the rest, ignoring malformed entries', async () => {
+  it('pins enabled tester entries by lfxEventId ahead of the rest, ignoring malformed and non-tester entries', async () => {
     getJsonFlag.mockResolvedValue({
       'test-event-2027': { enabled: true, testersOnly: true, lfxEventId: 'lfmTestEvent01' },
-      'off-event': { enabled: false, lfxEventId: 'lfmOff' },
-      'bad-id': { enabled: true, lfxEventId: '../etc' },
+      'off-event': { enabled: false, testersOnly: true, lfxEventId: 'lfmOff' },
+      'everyone-event': { enabled: true, lfxEventId: 'lfmEveryone' },
+      'bad-id': { enabled: true, testersOnly: true, lfxEventId: '../etc' },
       'no-id': { enabled: true },
     });
     snowflakeMocks.execute.mockResolvedValue({ rows: [] });
@@ -1952,9 +1953,9 @@ describe('EventsService.getRecommendedEvents (#6536)', () => {
     expect(result.data[0].isRegistered).toBe(false);
   });
 
-  it('returns an empty card, not an error, when the warehouse fails', async () => {
+  it('rethrows a warehouse failure instead of reporting an empty recommendation', async () => {
     snowflakeMocks.execute.mockRejectedValue(new Error('snowflake down'));
 
-    await expect(service.getRecommendedEvents({} as never, REGISTRANT, ['example'])).resolves.toMatchObject({ data: [], total: 0 });
+    await expect(service.getRecommendedEvents({} as never, REGISTRANT, ['example'])).rejects.toThrow('snowflake down');
   });
 });
