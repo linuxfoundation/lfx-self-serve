@@ -62,6 +62,7 @@ import {
   PresignAttachmentRequest,
   PresignAttachmentResponse,
   PublicMeetingOccurrencesResponse,
+  PublicMeetingInclude,
   PublicMeetingResponse,
   PublicMeetingRegistrationResponse,
   PublicPastMeetingResponse,
@@ -450,11 +451,13 @@ export class MeetingService {
   /**
    * The password gates private/restricted meetings server-side; it travels in a request header so
    * it never appears in the request URL (which Datadog RUM records with trackResources).
+   * An `include` opts into the join page's or the drawer's extra fields (#6978).
    */
-  public getPublicMeeting(id: string, password: string | null): Observable<PublicMeetingResponse> {
+  public getPublicMeeting(id: string, password: string | null, include: PublicMeetingInclude | null = null): Observable<PublicMeetingResponse> {
     const headers = password ? new HttpHeaders({ [MEETING_PASSWORD_HEADER]: password }) : undefined;
+    const params = include ? { include } : undefined;
 
-    return this.http.get<PublicMeetingResponse>(`/public/api/meetings/${id}`, { headers }).pipe(
+    return this.http.get<PublicMeetingResponse>(`/public/api/meetings/${id}`, { headers, params }).pipe(
       catchError((error) => {
         console.error(`Failed to load public meeting ${id}:`, error);
         return throwError(() => error);
@@ -757,8 +760,10 @@ export class MeetingService {
     );
   }
 
-  public getPastMeetingParticipants(pastMeetingUid: string): Observable<PastMeetingParticipant[]> {
-    return this.http.get<PastMeetingParticipant[]>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/participants`);
+  /** The past meeting's participants; `pageSize` reads only that many, one page, for an avatar row (#6978). */
+  public getPastMeetingParticipants(pastMeetingUid: string, pageSize?: number): Observable<PastMeetingParticipant[]> {
+    const params = pageSize === undefined ? undefined : { page_size: pageSize };
+    return this.http.get<PastMeetingParticipant[]>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/participants`, { params });
   }
 
   // Not yet called from any component — scaffolded alongside the reconciliation drawer (GH-1672 item 5) for a future manual-add/remove-participant action.

@@ -74,6 +74,29 @@ describe('MeetingAttendeeGridComponent', () => {
     expect(viewAll).toHaveBeenCalledTimes(1);
   });
 
+  // A one-page avatar row still counts everyone (#6978).
+  it('counts the total, not just the people it shows, for a partial page', async () => {
+    const fixture = await render(registrants(3), { columns: 8, fluid: true, showStats: false, total: 40 });
+
+    expect(queryAll(fixture, 'meeting-attendee-grid-person')).toHaveLength(3);
+    expect(queryAll(fixture, 'meeting-attendee-grid-fade')).toHaveLength(1);
+    expect(queryAll(fixture, 'meeting-attendee-grid-view-all')[0].textContent?.trim()).toBe('View all 40');
+  });
+
+  it('offers View all without a fade when the page holds fewer people than the total, though they fit in two rows', async () => {
+    const fixture = await render(registrants(10), { columns: 8, fluid: true, showStats: false, total: 14 });
+
+    expect(queryAll(fixture, 'meeting-attendee-grid-person')).toHaveLength(10);
+    expect(queryAll(fixture, 'meeting-attendee-grid-fade')).toHaveLength(0);
+    expect(queryAll(fixture, 'meeting-attendee-grid-view-all')[0].textContent?.trim()).toBe('View all 14');
+  });
+
+  it('never counts fewer than the people it shows', async () => {
+    const fixture = await render(registrants(20), { columns: 8, fluid: true, showStats: false, total: 5 });
+
+    expect(queryAll(fixture, 'meeting-attendee-grid-view-all')[0].textContent?.trim()).toBe('View all 20');
+  });
+
   it('keeps the fade but hides View all when the parent turns it off', async () => {
     const fixture = await render(registrants(19), { showViewAll: false });
 
@@ -89,5 +112,16 @@ describe('MeetingAttendeeGridComponent', () => {
     const fixture = await render(people, { past: true });
 
     expect(queryAll(fixture, 'meeting-attendee-grid-label').map((cell) => cell.getAttribute('aria-label'))).toEqual(['Ben C · Attended', 'Ana B · Absent']);
+  });
+
+  it('marks nobody Absent on a partial page of past participants (#6978)', async () => {
+    const people = [
+      { uid: 'p-1', first_name: 'Ana', last_name: 'B', email: 'a@example.org', is_attended: false },
+      { uid: 'p-2', first_name: 'Ben', last_name: 'C', email: 'b@example.org', is_attended: true },
+    ] as PastMeetingParticipant[];
+    const fixture = await render(people, { past: true, partial: true });
+
+    expect(queryAll(fixture, 'meeting-attendee-grid-label').map((cell) => cell.getAttribute('aria-label'))).toEqual(['Ben C · Attended', 'Ana B']);
+    expect(queryAll(fixture, 'meeting-attendee-grid-dot')).toHaveLength(1);
   });
 });

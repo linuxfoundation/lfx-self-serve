@@ -65,6 +65,7 @@ import {
   addInvitedStatusToMeeting,
   applyOrganizerAndHostKeyResult,
   enrichMeetingsWithCreatedBy,
+  resolveInvitedStatusForMeeting,
   resolveOrganizerAndHostKey,
   stripHostKey,
 } from './meeting.helper';
@@ -397,5 +398,17 @@ describe('addInvitedStatusToMeeting', () => {
     const result = await addInvitedStatusToMeeting(req, meeting, 'user@example.com', 'm2m-token');
 
     expect(result).toMatchObject({ invited: false, invited_via_committee: false });
+  });
+
+  // The public meeting response reuses these rows for the viewer's RSVPs instead of a second lookup (#6978).
+  it('returns the viewer rows from the same single lookup', async () => {
+    const rows = [{ uid: 'r1', type: 'direct' }];
+    getMeetingRegistrantsForUser.mockResolvedValue(rows);
+
+    const result = await resolveInvitedStatusForMeeting(req, meeting, 'user@example.com', 'm2m-token');
+
+    expect(result.meeting).toMatchObject({ id: 'mtg-1', invited: true, invited_via_committee: false });
+    expect(result.registrants).toBe(rows);
+    expect(getMeetingRegistrantsForUser).toHaveBeenCalledTimes(1);
   });
 });

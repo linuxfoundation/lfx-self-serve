@@ -114,6 +114,15 @@ describe('MeetingDetailsOccurrenceNavComponent', () => {
     expect(query(fixture, 'meeting-details-occurrence-menu-button')?.textContent?.trim()).toBe('Occurrence 2 of 3');
   });
 
+  it('uses the supplied series timeline without fetching it again', async () => {
+    meeting.update((current) => ({ ...current, series_timeline: series }));
+    const fixture = await render();
+    expect(getPublicMeetingOccurrences).not.toHaveBeenCalled();
+    expect(query(fixture, 'meeting-details-occurrence-menu-button')?.textContent?.trim()).toBe('Occurrence 2 of 3');
+    await click(fixture, 'meeting-details-occurrence-next');
+    expect(occurrence()?.start_time).toBe(date(26).start_time);
+  });
+
   it('steps to the next and previous dates, and stops at the ends', async () => {
     const fixture = await render();
 

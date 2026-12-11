@@ -96,7 +96,7 @@ describe('MeetingPageDataService', () => {
     queryParamMap$.next(convertToParamMap({ password: 'secret' }));
     const host = await create();
 
-    expect(getPublicMeeting).toHaveBeenCalledWith('123', 'secret');
+    expect(getPublicMeeting).toHaveBeenCalledWith('123', 'secret', 'join_page');
     expect(host.meeting()?.title).toBe('Live');
     expect(host.data.urlPassword()).toBe('secret');
     expect(host.data.liveMeetingFullAccess()).toBe(true);
