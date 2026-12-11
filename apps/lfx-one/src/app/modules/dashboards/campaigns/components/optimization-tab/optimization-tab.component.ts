@@ -57,6 +57,7 @@ import type {
   MetaMonitorResponse,
   MicrosoftKeywordActionRequest,
   MonitorAccountPickerOption,
+  MonitorAccountSource,
   NegativeKeywordCampaignPlatform,
   OptimizeActionItemView,
   OptimizeReportBackedPanelDef,
@@ -652,7 +653,8 @@ export class OptimizationTabComponent implements OnInit {
   /** Google's action items, each with the project another project manages its campaigns under, if any (#7076). */
   protected readonly actionItems = computed(() => {
     const data = this.monitorData();
-    const rows = (data?.campaigns ?? []).map((c) => ({ name: c.name, recordedProjectId: c.recordedProjectId }));
+    // Google action items name their campaigns by `shortName` (`toGoogleMonitorResponse`), so the rows are keyed the same way.
+    const rows = (data?.campaigns ?? []).map((c) => ({ name: c.shortName, recordedProjectId: c.recordedProjectId }));
     return (data?.actionItems ?? []).map((item) => ({
       ...item,
       managedUnder: campaignMonitorActionItemManagedElsewhere(item.campaigns, rows, this.activeFoundationSlug()),
@@ -924,6 +926,16 @@ export class OptimizationTabComponent implements OnInit {
   });
   /** The account-picker reads of the current foundation; cancelled on a foundation switch. */
   private pickerSubs: Subscription[] = [];
+  /**
+   * The LinkedIn/Reddit/Meta pickers the operator has changed by hand. Until then a picker follows its first entry, so
+   * the connection's account wins whichever of the list and connections reads answers first.
+   */
+  private readonly pickedByHand = new Set<'linkedin' | 'reddit' | 'meta'>();
+  /**
+   * Whether the connections read has answered (or failed). The LinkedIn/Reddit/Meta pickers select nothing before it,
+   * so their first read already carries the connection's account and the `accountSource` marker, whichever read is first.
+   */
+  private connectionsSettled = false;
 
   protected readonly actionInProgress = signal<Record<string, boolean>>({});
   protected readonly actionResults = signal<Record<string, KeywordActionOutcome>>({});
@@ -1815,6 +1827,7 @@ export class OptimizationTabComponent implements OnInit {
   }
 
   protected onLinkedInAccountChange(event: Event): void {
+    this.pickedByHand.add('linkedin');
     this.setLinkedInAccount((event.target as HTMLSelectElement).value);
   }
 
@@ -1825,7 +1838,7 @@ export class OptimizationTabComponent implements OnInit {
     this.linkedInLoading.set(true);
     this.linkedInError.set(null);
     this.linkedInSub = this.campaignService
-      .getLinkedInMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays(), null, true)
+      .getLinkedInMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays(), this.monitorAccountSource(), true)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
@@ -1852,6 +1865,7 @@ export class OptimizationTabComponent implements OnInit {
   }
 
   protected onRedditAccountChange(event: Event): void {
+    this.pickedByHand.add('reddit');
     this.setRedditAccount((event.target as HTMLSelectElement).value);
   }
 
@@ -1862,7 +1876,7 @@ export class OptimizationTabComponent implements OnInit {
     this.redditLoading.set(true);
     this.redditError.set(null);
     this.redditSub = this.campaignService
-      .getRedditMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays(), null, true)
+      .getRedditMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays(), this.monitorAccountSource(), true)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
@@ -1889,6 +1903,7 @@ export class OptimizationTabComponent implements OnInit {
   }
 
   protected onMetaAccountChange(event: Event): void {
+    this.pickedByHand.add('meta');
     this.setMetaAccount((event.target as HTMLSelectElement).value);
   }
 
@@ -1899,7 +1914,7 @@ export class OptimizationTabComponent implements OnInit {
     this.metaLoading.set(true);
     this.metaError.set(null);
     this.metaSub = this.campaignService
-      .getMetaMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays(), null, true)
+      .getMetaMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays(), this.monitorAccountSource(), true)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
@@ -2203,6 +2218,8 @@ export class OptimizationTabComponent implements OnInit {
     // the new one until the new fetch resolves (or indefinitely if it fails).
     this.monitorData.set(null);
     this.googleRestricted.set(false);
+    // The previous foundation's Google pick must not reach the new foundation's read below.
+    this.selectedGoogleAccountKey.set('');
 
     this.fetchData();
 
@@ -2223,6 +2240,8 @@ export class OptimizationTabComponent implements OnInit {
       sub.unsubscribe();
     }
     this.pickerSubs = [];
+    this.pickedByHand.clear();
+    this.connectionsSettled = false;
     this.ownConnections.set(null);
     this.listedAccounts.set({ linkedin: null, reddit: null, meta: null });
     this.googleAccountOptions.set([]);
@@ -2238,6 +2257,12 @@ export class OptimizationTabComponent implements OnInit {
       const httpErr = err as { error?: { message?: string }; message?: string };
       const label = { linkedin: 'LinkedIn', reddit: 'Reddit', meta: 'Meta' }[platform];
       const target = { linkedin: this.linkedInError, reddit: this.redditError, meta: this.metaError }[platform];
+      const selected = { linkedin: this.selectedLinkedInAccountKey, reddit: this.selectedRedditAccountKey, meta: this.selectedMetaAccountKey }[platform];
+      // The connection's account may already be selected and read: a failed list then only means fewer entries.
+      if (selected()) {
+        console.warn(`Optimize: the ${label} account list failed; the picker keeps the connection account`, err);
+        return;
+      }
       target.set(extractErrorMessage(httpErr, `Failed to load ${label} accounts`));
     };
     this.pickerSubs.push(
@@ -2283,7 +2308,12 @@ export class OptimizationTabComponent implements OnInit {
           takeUntilDestroyed(this.destroyRef)
         )
         .subscribe((result) => {
-          if (!current() || result?.viaCampaignService !== true) return;
+          if (!current()) return;
+          this.connectionsSettled = true;
+          if (result?.viaCampaignService !== true) {
+            this.refreshListedPickers();
+            return;
+          }
           this.ownConnections.set(result.platforms ?? {});
           this.refreshListedPickers();
           this.setReportBackedPicker('microsoft', null);
@@ -2327,10 +2357,11 @@ export class OptimizationTabComponent implements OnInit {
 
   /**
    * The LinkedIn, Reddit and Meta pickers from what has answered so far: the connection's account, then the listed ones
-   * (`monitorAccountPickerOptions`). The selection is kept while still offered; a picker that gains its first entry
-   * selects and reads it, as the list's arrival always has.
+   * (`monitorAccountPickerOptions`). A picker the operator has not changed follows its first entry, the connection's
+   * account once known; a hand-picked one is kept while still offered. A new selection is read.
    */
   private refreshListedPickers(): void {
+    if (!this.connectionsSettled) return;
     const connections = this.ownConnections();
     const listed = this.listedAccounts();
     const own = (platform: 'linkedin' | 'reddit' | 'meta'): MonitorAccountPickerOption | null => {
@@ -2347,7 +2378,7 @@ export class OptimizationTabComponent implements OnInit {
       const options = monitorAccountPickerOptions(own(platform), listed[platform]);
       setOptions(options);
       const previous = selected();
-      const next = monitorAccountPickerSelection(options, previous);
+      const next = this.pickedByHand.has(platform) ? monitorAccountPickerSelection(options, previous) : (options[0]?.key ?? '');
       selected.set(next);
       if (next && next !== previous) fetch();
     };
@@ -2384,6 +2415,14 @@ export class OptimizationTabComponent implements OnInit {
 
   private patchReportBackedPanel(panel: ReportBackedMonitorPlatform, patch: Partial<OptimizeReportBackedPanelState>): void {
     this.reportBackedPanels.update((all) => ({ ...all, [panel]: { ...all[panel], ...patch } }));
+  }
+
+  /**
+   * The `accountSource` marker for a LinkedIn/Reddit/Meta read: `connection` once the connections read said the cutover
+   * is on, so a pod with it off refuses the read instead of swapping the account; nothing otherwise, as before.
+   */
+  private monitorAccountSource(): MonitorAccountSource | null {
+    return this.ownConnections() ? 'connection' : null;
   }
 
   /** A monitor read's action items, each with the project another project manages its campaign under, if any (#7076). */

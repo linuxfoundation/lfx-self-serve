@@ -5498,10 +5498,32 @@ describe('OptimizationTabComponent — shared Google Ads account restriction', (
       .fn()
       .mockReturnValue(of({ campaigns: [row('kc-other', 'cncf'), row('kc-outside', null)], actionItems: [item('kc-other'), item('kc-outside')] }));
     service['getMicrosoftMonitorData'] = vi.fn().mockReturnValue(of({ campaigns: [], actionItems: [] }));
+    // Google items name campaigns by shortName, not the full name.
+    const googleMetrics = { spend: 10, budget: 100, pacingPct: 10, impressions: 1, clicks: 0, conversions: 0 };
+    service['getMonitorData'].mockReturnValue(
+      of({
+        campaigns: [{ campaignId: 'g1', name: 'Events | KubeCon | Search', shortName: 'KubeCon', recordedProjectId: 'cncf', adFormat: 'search', ctr: 0 }],
+        accountTotals: null,
+        actionItems: [
+          {
+            eventName: 'KubeCon',
+            campaigns: ['KubeCon'],
+            campaignUrls: {},
+            priority: 'HIGH',
+            issue: 'Underpacing',
+            action: 'Raise the budget',
+            metrics: googleMetrics,
+          },
+        ],
+        dateRange: { mode: 'last_30_days' },
+        pulledAt: '2026-12-11T00:00:00Z',
+      })
+    );
     fixture.detectChanges();
 
     expect(service['getMonitorData']).toHaveBeenCalledWith('tlf', 30, true, null);
-    expect(service['getLinkedInMonitorData']).toHaveBeenCalledWith('tlf', '512345678', 30, null, true);
+    expect(el('action-item-row-0')?.textContent).toContain('Managed under cncf');
+    expect(service['getLinkedInMonitorData']).toHaveBeenCalledWith('tlf', '512345678', 30, 'connection', true);
     expect(service['getMicrosoftMonitorData']).toHaveBeenCalledWith('tlf', '187654321', 30, true);
     expect(el('microsoft-account-select-opt')).not.toBeNull();
     const items = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="linkedin-action-item"]')).map((n) =>
