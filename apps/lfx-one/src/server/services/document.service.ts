@@ -27,7 +27,7 @@ import { isPastMeetingArtifactDeleted } from '@lfx-one/shared/utils/past-meeting
 import { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
-import { getArtifactDisplayName, getWritableMailingListUids, isArtifactDeleted } from '../helpers/groupsio-artifact.helper';
+import { getArtifactDisplayName, getMailingListDisplayName, getWritableMailingListUids, isArtifactDeleted } from '../helpers/groupsio-artifact.helper';
 import { fetchAllQueryResources, isUnsatisfiableFilterError } from '../helpers/query-service.helper';
 import { getEffectiveEmail } from '../utils/auth-helper';
 import { AccessCheckService } from './access-check.service';
@@ -419,8 +419,9 @@ export class DocumentService {
     for (const [i, result] of batchResults.entries()) {
       if (result.status === 'fulfilled') {
         for (const ml of result.value) {
-          if (ml.group_id != null && ml.title) {
-            listByGroupId.set(ml.group_id, { title: ml.title, uid: ml.uid });
+          const mailingListName = getMailingListDisplayName(ml);
+          if (ml.group_id != null && mailingListName) {
+            listByGroupId.set(ml.group_id, { title: mailingListName, uid: ml.uid });
           }
         }
       } else {

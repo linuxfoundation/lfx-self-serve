@@ -11,6 +11,16 @@ export function isUuid(value: string): boolean {
 }
 
 /**
+ * Validates a mailing list id as it appears in a path: a UUID, or the numeric Groups.io group id that lists synced from v1
+ * use as their uid. Digits only, so the value is safe to interpolate into an upstream request path.
+ * @param value - The string to validate
+ * @returns true if the string is a UUID or a whole number, false otherwise
+ */
+export function isMailingListId(value: string): boolean {
+  return isUuid(value) || /^\d{1,19}$/.test(value);
+}
+
+/**
  * Converts arbitrary label text into a kebab-case, testid-safe slug (lowercase,
  * alphanumerics only, words joined by single hyphens).
  * @param text - The label text to slugify

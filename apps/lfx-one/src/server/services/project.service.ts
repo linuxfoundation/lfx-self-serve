@@ -222,7 +222,7 @@ import {
 import { buildDocumentUpdateBody } from '../helpers/document-update.helper';
 import { assertMergedRecordValid, mergeFormationRecord, validateFormationRecordBody } from '../helpers/formation-record.helper';
 import { checkFormationTeamMembership } from '../helpers/formation-team.helper';
-import { getArtifactDisplayName, getWritableMailingListUids, isArtifactDeleted } from '../helpers/groupsio-artifact.helper';
+import { getArtifactDisplayName, getMailingListDisplayName, getWritableMailingListUids, isArtifactDeleted } from '../helpers/groupsio-artifact.helper';
 import { isInvalidIdentifierError } from '../helpers/snowflake-error.helper';
 import { pollEndpoint } from '../helpers/poll-endpoint.helper';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
@@ -7883,8 +7883,9 @@ export class ProjectService {
         return [] as GroupsIOMailingList[];
       });
       for (const ml of mlResults) {
-        if (ml.group_id != null && ml.title) {
-          mailingListByGroupId.set(ml.group_id, { title: ml.title, uid: ml.uid });
+        const mailingListName = getMailingListDisplayName(ml);
+        if (ml.group_id != null && mailingListName) {
+          mailingListByGroupId.set(ml.group_id, { title: mailingListName, uid: ml.uid });
         }
       }
     }

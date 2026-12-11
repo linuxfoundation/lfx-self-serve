@@ -5,7 +5,7 @@ import type { Request } from 'express';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AccessCheckService } from '../services/access-check.service';
-import { getArtifactDisplayName, getWritableMailingListUids, isArtifactDeleted } from './groupsio-artifact.helper';
+import { getArtifactDisplayName, getMailingListDisplayName, getWritableMailingListUids, isArtifactDeleted } from './groupsio-artifact.helper';
 
 describe('isArtifactDeleted', () => {
   it.each([
@@ -14,6 +14,16 @@ describe('isArtifactDeleted', () => {
     [{}, false],
   ])('reads %j as deleted: %s', (artifact, expected) => {
     expect(isArtifactDeleted(artifact)).toBe(expected);
+  });
+});
+
+describe('getMailingListDisplayName', () => {
+  it.each([
+    [{ title: 'Maintainers', group_name: 'maintainers' }, 'Maintainers'],
+    [{ title: '', group_name: 'technical-committee' }, 'technical-committee'],
+    [{ title: '', group_name: '' }, ''],
+  ])('names %j as %j', (list, expected) => {
+    expect(getMailingListDisplayName(list)).toBe(expected);
   });
 });
 

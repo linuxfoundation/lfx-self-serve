@@ -60,6 +60,16 @@ describe('MailingListController artifact routes', () => {
       expect(mocks.updateArtifactName).not.toHaveBeenCalled();
     });
 
+    it('accepts the numeric group id a list synced from v1 uses as its uid', async () => {
+      mocks.updateArtifactName.mockResolvedValue({ artifact_id: ARTIFACT_ID, name: 'ok' });
+      const req = buildReq({ id: '145863', artifactId: ARTIFACT_ID }, { name: 'ok' });
+
+      await controller.updateArtifact(req, buildRes(), next as NextFunction);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(mocks.updateArtifactName).toHaveBeenCalledWith(req, '145863', ARTIFACT_ID, { name: 'ok' });
+    });
+
     it.each([
       ['missing name', {}],
       ['blank name', { name: '   ' }],
@@ -114,6 +124,27 @@ describe('MailingListController artifact routes', () => {
 
       expect(lastError().statusCode).toBe(400);
       expect(mocks.deleteArtifact).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a path-like id', '../145863'],
+      ['a signed number', '-145863'],
+      ['a decimal', '145.863'],
+    ])('rejects %s as the mailing list id', async (_label, id) => {
+      await controller.deleteArtifact(buildReq({ id, artifactId: ARTIFACT_ID }), buildRes(), next as NextFunction);
+
+      expect(lastError().statusCode).toBe(400);
+      expect(mocks.deleteArtifact).not.toHaveBeenCalled();
+    });
+
+    it('accepts the numeric group id a list synced from v1 uses as its uid', async () => {
+      mocks.deleteArtifact.mockResolvedValue(undefined);
+      const req = buildReq({ id: '145863', artifactId: ARTIFACT_ID });
+
+      await controller.deleteArtifact(req, buildRes(), next as NextFunction);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(mocks.deleteArtifact).toHaveBeenCalledWith(req, '145863', ARTIFACT_ID);
     });
 
     it('deletes and responds 204', async () => {
