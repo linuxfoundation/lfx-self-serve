@@ -76,7 +76,7 @@ export const VOTE_LIST_NEW_WINDOW_HOURS = 24;
 /** Deadline label of an open vote whose deadline has already passed but which has not closed yet (#6220). */
 export const VOTE_DEADLINE_CLOSING_NOW_LABEL = 'Closing now';
 
-/** Deadline label of a vote that closed less than half a day ago (#6220). */
+/** Deadline label of a vote that closed earlier on the viewer's current local day (#6220). */
 export const VOTE_DEADLINE_CLOSED_TODAY_LABEL = 'Closed today';
 
 /** Sentinel thrown by `submitMyResponse` when the user has no pre-allocated vote_response row. */

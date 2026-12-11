@@ -92,23 +92,46 @@ describe('getVoteDeadlineLabel (#6220)', () => {
     ['a deadline that just passed', NOW, 'Closing now', VOTE_DEADLINE_TONE.URGENT],
     ['a deadline an hour ago', NOW - HOUR, 'Closing now', VOTE_DEADLINE_TONE.URGENT],
   ])('labels an open vote closing in %s', (_case, endMs, text, tone) => {
-    expect(getVoteDeadlineLabel(vote({ end_time: iso(endMs) }), NOW)).toEqual({ text, tone });
+    expect(getVoteDeadlineLabel(vote({ end_time: iso(endMs) }), NOW, 'UTC')).toEqual({ text, tone });
   });
 
   it.each([
     ['2 hours ago', NOW - 2 * HOUR, 'Closed today'],
-    ['half a day - 1ms ago', NOW - DAY / 2 + 1, 'Closed today'],
-    ['half a day ago', NOW - DAY / 2, 'Closed 1 day ago'],
+    ['at the start of the local day', Date.parse('2026-06-01T00:00:00Z'), 'Closed today'],
+    ['1ms before local midnight', Date.parse('2026-06-01T00:00:00Z') - 1, 'Closed 1 day ago'],
     ['1 day ago', NOW - DAY, 'Closed 1 day ago'],
     ['3 days ago', NOW - 3 * DAY, 'Closed 3 days ago'],
   ])('labels a vote that closed %s', (_case, endMs, text) => {
-    expect(getVoteDeadlineLabel(vote({ status: PollStatus.ENDED, end_time: iso(endMs) }), NOW)).toEqual({ text, tone: VOTE_DEADLINE_TONE.PAST });
+    expect(getVoteDeadlineLabel(vote({ status: PollStatus.ENDED, end_time: iso(endMs) }), NOW, 'UTC')).toEqual({ text, tone: VOTE_DEADLINE_TONE.PAST });
+  });
+
+  // America/New_York is UTC-4 in June: 2026-06-01T23:00 local is 2026-06-02T03:00Z.
+  it.each([
+    ['late yesterday, viewed this morning', '2026-06-02T03:00:00Z', '2026-06-02T12:00:00Z', 'Closed 1 day ago'],
+    ['this morning, viewed tonight', '2026-06-02T12:00:00Z', '2026-06-03T01:00:00Z', 'Closed today'],
+  ])('reads "today" on the viewer\'s local calendar for a vote that closed %s in New York', (_case, closed, now, text) => {
+    const ended = vote({ status: PollStatus.ENDED, end_time: closed });
+    expect(getVoteDeadlineLabel(ended, Date.parse(now), 'America/New_York')?.text).toBe(text);
+  });
+
+  it('gives the same closure a different day in different time zones', () => {
+    const ended = vote({ status: PollStatus.ENDED, end_time: '2026-06-01T09:00:00Z' });
+    expect(getVoteDeadlineLabel(ended, NOW, 'Asia/Tokyo')?.text).toBe('Closed today');
+    expect(getVoteDeadlineLabel(ended, NOW, 'Pacific/Kiritimati')?.text).toBe('Closed 1 day ago');
   });
 
   it('reads an early close before the scheduled deadline', () => {
     const ended = vote({ status: PollStatus.ENDED, end_time: iso(NOW + 2 * DAY), early_end_time: iso(NOW - 3 * DAY) });
-    expect(getVoteDeadlineLabel(ended, NOW)).toEqual({ text: 'Closed 3 days ago', tone: VOTE_DEADLINE_TONE.PAST });
-    expect(getVoteDeadlineLabel({ ...ended, early_end_time: 'not-a-date', end_time: iso(NOW - DAY) }, NOW)?.text).toBe('Closed 1 day ago');
+    expect(getVoteDeadlineLabel(ended, NOW, 'UTC')).toEqual({ text: 'Closed 3 days ago', tone: VOTE_DEADLINE_TONE.PAST });
+  });
+
+  // #6939: only a trusted closure instant is labelled, the same rule as the Recently closed sort.
+  it.each([
+    ['an administrative close with a future deadline and no early end', vote({ status: PollStatus.ENDED, end_time: iso(NOW + 2 * DAY) })],
+    ['an unparseable early end, even with a past deadline', vote({ status: PollStatus.ENDED, end_time: iso(NOW - DAY), early_end_time: 'not-a-date' })],
+    ['a date-only early end', vote({ status: PollStatus.ENDED, end_time: iso(NOW - DAY), early_end_time: '2026-05-29' })],
+  ])('gives %s no closed label', (_case, row) => {
+    expect(getVoteDeadlineLabel(row, NOW, 'UTC')).toBeNull();
   });
 
   it.each([
@@ -117,11 +140,11 @@ describe('getVoteDeadlineLabel (#6220)', () => {
     ['an open vote with no deadline', vote({ end_time: '' })],
     ['a closed vote with no closure time', vote({ status: PollStatus.ENDED, end_time: 'not-a-date' })],
   ])('gives %s no label', (_case, row) => {
-    expect(getVoteDeadlineLabel(row, NOW)).toBeNull();
+    expect(getVoteDeadlineLabel(row, NOW, 'UTC')).toBeNull();
   });
 
   it('reads statuses case-insensitively', () => {
-    expect(getVoteDeadlineLabel(vote({ status: 'ACTIVE' as PollStatus, end_time: iso(NOW + 7 * HOUR) }), NOW)?.text).toBe('Closes in 7h');
+    expect(getVoteDeadlineLabel(vote({ status: 'ACTIVE' as PollStatus, end_time: iso(NOW + 7 * HOUR) }), NOW, 'UTC')?.text).toBe('Closes in 7h');
   });
 });
 

@@ -19,7 +19,7 @@ import { PollStatus, VoteResponseStatus, VoteSort } from '../enums/poll.enum';
 import type { Vote, VoteDeadlineGroupKey, VoteDeadlineLabel, VoteListGroup, VoteListGroupingContext, VoteListGroupKey } from '../interfaces/poll.interface';
 import { getStartOfNextDayInTimezone } from './date-time.utils';
 import { normalizePollStatus } from './poll.utils';
-import { isVoteAwaitingMyBallot } from './vote.utils';
+import { isVoteAwaitingMyBallot, voteActualClosureMs } from './vote.utils';
 
 const MS_IN_HOUR = MS_IN_DAY / 24;
 
@@ -60,11 +60,12 @@ export function groupVotesForList(votes: readonly Vote[], context: VoteListGroup
 /**
  * Deadline label of a vote on the redesigned votes list (#6220), or `null` when it has none (drafts, unknown statuses, unparseable times).
  * @description Open: "Closing now" once the deadline has passed, "Closes in {n}h" (at least 1h) under `VOTE_DEADLINE_URGENT_HOURS`, else
- * "Closes in {n} day(s)"; urgent under a day, soon under `VOTE_DEADLINE_SOON_DAYS`, default otherwise. Closed, at `early_end_time` when
- * parseable or else `end_time`: "Closed today" under half a day ago, else "Closed {n} day(s) ago", in the past tone. Thresholds compare
- * raw milliseconds; only the displayed number is rounded.
+ * "Closes in {n} day(s)"; urgent under a day, soon under `VOTE_DEADLINE_SOON_DAYS`, default otherwise. Closed, at the trusted closure time
+ * of `voteActualClosureMs` (#6939), or no label when there is none: "Closed today" when it falls on the viewer's current local day in
+ * `timeZone`, else "Closed {n} day(s) ago" (at least 1), in the past tone. Thresholds compare raw milliseconds; only the displayed number is
+ * rounded.
  */
-export function getVoteDeadlineLabel(vote: Vote, nowMs: number): VoteDeadlineLabel | null {
+export function getVoteDeadlineLabel(vote: Vote, nowMs: number, timeZone: string): VoteDeadlineLabel | null {
   const status = normalizePollStatus(vote.status);
 
   if (status === PollStatus.ACTIVE) {
@@ -80,12 +81,12 @@ export function getVoteDeadlineLabel(vote: Vote, nowMs: number): VoteDeadlineLab
   }
 
   if (status === PollStatus.ENDED) {
-    const earlyEndMs = Date.parse(vote.early_end_time ?? '');
-    const closedMs = Number.isFinite(earlyEndMs) ? earlyEndMs : Date.parse(vote.end_time);
-    if (!Number.isFinite(closedMs)) return null;
-    const agoMs = nowMs - closedMs;
-    if (agoMs < MS_IN_DAY / 2) return { text: VOTE_DEADLINE_CLOSED_TODAY_LABEL, tone: VOTE_DEADLINE_TONE.PAST };
-    return { text: `Closed ${formatDays(Math.round(agoMs / MS_IN_DAY))} ago`, tone: VOTE_DEADLINE_TONE.PAST };
+    const closedMs = voteActualClosureMs(vote, nowMs);
+    if (closedMs === null) return null;
+    if (closedMs >= nowMs || getStartOfNextDayInTimezone(closedMs, timeZone) === getStartOfNextDayInTimezone(nowMs, timeZone)) {
+      return { text: VOTE_DEADLINE_CLOSED_TODAY_LABEL, tone: VOTE_DEADLINE_TONE.PAST };
+    }
+    return { text: `Closed ${formatDays(Math.max(1, Math.round((nowMs - closedMs) / MS_IN_DAY)))} ago`, tone: VOTE_DEADLINE_TONE.PAST };
   }
 
   return null;

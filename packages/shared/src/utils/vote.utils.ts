@@ -1040,7 +1040,7 @@ function compareVoteRecentlyClosedKeys(a: ReturnType<typeof voteRecentlyClosedSo
  * never reached, and a future `end_time` (an administrative close) returns null rather than inventing a closure date.
  * Status is not checked here; callers only trust the result for ended votes.
  */
-function voteActualClosureMs(vote: Vote, nowMs: number): number | null {
+export function voteActualClosureMs(vote: Vote, nowMs: number): number | null {
   if (vote.early_end_time) return parseVoteClosureTime(vote.early_end_time);
   const endMs = parseVoteClosureTime(vote.end_time);
   return endMs !== null && endMs <= nowMs ? endMs : null;
