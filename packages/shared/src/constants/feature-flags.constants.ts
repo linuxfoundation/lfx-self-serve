@@ -131,20 +131,24 @@ export const FEATURE_FLAG_OVERRIDE_STORAGE_KEY = 'lfx-feature-flag-overrides';
 export const FEATURE_FLAG_READY_TIMEOUT_MS = 10_000;
 
 /**
- * Gates the Formation surfaces (GH-1955/1958/1959/1962) — the project dashboard's Formation
- * badge/subtitle, the project selector's Formation tag, the formation page and the Formations queue
- * (epic #1965). It also gates the project lens's formation-stage sidebar (Dashboard, Meetings,
- * Mailing Lists, Groups — #3059, `SidebarNavService` on `isFormationStageGate`), and "Propose a
- * project" (#3037): the My Formations CTA, the `/formations/propose` intake page, the
- * Submitted proposals tab, and the foundation queue's Project proposals tab. Staged targeting (named
- * users, then LF Staff, then all), same rule as MARKETING_OPS_FGA_ENABLED_FLAG — never "all users"
+ * Gates the Formation surfaces still being rolled out (epic #1965): the project selector's Formation tag, the Formations queue
+ * and its nav entry, My Formations (nav entry, route and Me-lens tile), the project lens's formation-stage sidebar (Dashboard,
+ * Meetings, Mailing Lists, Groups — #3059, `SidebarNavService` on `isFormationStageGate`), and "Propose a project" (#3037): the My
+ * Formations CTA, the `/formations/propose` intake page, the Submitted proposals tab, and the foundation queue's Project proposals
+ * tab. Staged targeting (named users, then LF Staff, then all), same rule as MARKETING_OPS_FGA_ENABLED_FLAG — never "all users"
  * in one step. Default false so an unflagged evaluation renders the pre-Formation UI.
+ *
+ * **No longer gates (#7121)** — the project Dashboard's own formation surfaces render on project data and access alone, for everyone
+ * who can open the project (#7083): the "Project in formation" status block and hiding Recent Progress while it shows, the header
+ * badge and subtitle, and the rail Formation and people cards. Their team-only parts keep their own checks (Edit stage: project writer
+ * and formation team; Companies: formation team; Invite: project writer; admin-tool link: the card's auditor check; Formation Lead:
+ * formation team and LF staff), and the BFF re-checks every write.
  *
  * **UI-only** — evaluated through `FeatureFlagService.getBooleanFlag`. Does not gate the BFF or any
  * endpoint: the underlying `stage`/formation fields on `/api/projects/:slugOrUid` are already
  * visible to anyone authorized to view the project regardless of this flag, and the formation
  * endpoints read/write the real `lfx-v2-formation-service` record — this flag only controls
- * whether Self Serve *renders* Formation-specific UI around already-reachable data. The same holds for
+ * whether Self Serve *renders* the flagged Formation UI around already-reachable data. The same holds for
  * `/api/project-applications` (#3037): it requires a session and refuses impersonated writes, and the
  * formation-service gateway authorizes every write, but the flag itself is not evaluated server-side.
  */

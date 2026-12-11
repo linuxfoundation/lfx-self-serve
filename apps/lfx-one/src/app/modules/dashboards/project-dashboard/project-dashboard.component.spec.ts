@@ -168,12 +168,13 @@ describe('ProjectDashboardComponent — Formation badge/subtitle (GH-1955)', () 
     return (fixture.nativeElement as HTMLElement).textContent ?? '';
   }
 
-  it('renders no badge or subtitle when the flag is off', async () => {
+  it('renders the badge and subtitle with the flag off: the flag no longer gates them (#7121)', async () => {
     await render(true);
     flagEnabled.set(false);
     await fixture.whenStable();
 
-    expect(fixture.nativeElement.querySelector('[data-testid="project-dashboard-formation-subtitle"]')).toBeNull();
+    expect(text()).toContain('FORMATION · Engaged');
+    expect(fixture.nativeElement.querySelector('[data-testid="project-dashboard-formation-subtitle"]')).not.toBeNull();
   });
 
   it('renders no badge or subtitle when the project is not in Formation', async () => {
@@ -183,7 +184,7 @@ describe('ProjectDashboardComponent — Formation badge/subtitle (GH-1955)', () 
     expect(text()).not.toContain('FORMATION');
   });
 
-  it('renders the badge and subtitle when flagged on and in Formation', async () => {
+  it('renders the badge and subtitle when the project is in Formation', async () => {
     await render(true);
 
     expect(text()).toContain('FORMATION · Engaged');
@@ -346,7 +347,7 @@ describe('ProjectDashboardComponent — formation entry card', () => {
 });
 
 /** #7083: the status block, the team-only parts and Recent Progress, by who is looking and the project's stage. */
-describe('ProjectDashboardComponent — formation status block (#7083)', () => {
+describe.each([false, true])('ProjectDashboardComponent — formation status block (#7083, #7121), flag %s', (flag) => {
   let fixture: ComponentFixture<ProjectDashboardComponent>;
 
   async function render(opts: { stage: string; access: { isFormationTeam: boolean; isLfStaff: boolean }; writer?: boolean }): Promise<void> {
@@ -354,7 +355,7 @@ describe('ProjectDashboardComponent — formation status block (#7083)', () => {
     await TestBed.configureTestingModule({
       imports: [ProjectDashboardComponent],
       providers: [
-        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(true) } },
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(flag) } },
         { provide: ProjectService, useValue: { getPendingActions: () => of([]) } },
         { provide: ProjectApplicationService, useValue: { getAccessState: () => of(opts.access) } },
         {
