@@ -149,6 +149,7 @@ export interface StripeRefundLike {
   amount: number;
   currency: string;
   status: string | null;
+  metadata?: Record<string, string> | null;
   balance_transaction?: StripeBalanceTransactionLike | string | null;
 }
 

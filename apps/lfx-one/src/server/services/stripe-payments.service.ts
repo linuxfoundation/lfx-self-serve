@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 
 import {
+  EVENT_PAYMENT_CANCELLATION_REFUND_KEY,
   EVENT_PAYMENT_METADATA_KEYS,
   EVENT_PAYMENTS_RELEASED_STATES,
   EVENT_PAYMENTS_DRAFT_ID_PATTERN,
@@ -297,7 +298,7 @@ export class StripePaymentsService {
     const refund = await this.guardStripe('refund_event_payment', async () => {
       const client = this.client();
       const created = await client.refunds.create(
-        { payment_intent: paymentIntentId, amount: decision.amountMinor },
+        { payment_intent: paymentIntentId, amount: decision.amountMinor, metadata: { [EVENT_PAYMENT_CANCELLATION_REFUND_KEY]: 'true' } },
         { idempotencyKey: this.hash(`refund:${paymentIntentId}:${decision.amountMinor}`) }
       );
       // A pending refund can still fail, so the draft is only freed for a new checkout once Stripe reports it succeeded. Stripe keeps a refunded
@@ -342,9 +343,10 @@ export class StripePaymentsService {
     if (!intent.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationDraftId] || intent.metadata[EVENT_PAYMENT_METADATA_KEYS.registrationState] === 'refunded') {
       return 'ignored';
     }
-    // A pending refund can still fail or be cancelled, so the state follows Stripe's own ledger rather than the event that announced it.
+    // A pending refund can still fail or be cancelled, and a partial adjustment is not a cancellation, so the state follows Stripe's own ledger: only a
+    // settled refund this flow issued for a cancellation frees the draft.
     const refunds = await client.refunds.list({ payment_intent: paymentIntentId, limit: 20 }).autoPagingToArray({ limit: 20 });
-    if (!refunds.some((refund) => refund.status === 'succeeded')) {
+    if (!refunds.some((refund) => refund.status === 'succeeded' && refund.metadata?.[EVENT_PAYMENT_CANCELLATION_REFUND_KEY] === 'true')) {
       return 'ignored';
     }
     await client.paymentIntents.update(paymentIntentId, {

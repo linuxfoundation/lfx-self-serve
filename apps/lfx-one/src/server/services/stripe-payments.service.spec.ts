@@ -318,7 +318,8 @@ describe('webhook', () => {
       const { client } = makeClient();
       (client.paymentIntents.retrieve as ReturnType<typeof vi.fn>).mockResolvedValue(draftIntent);
       (client.refunds.list as ReturnType<typeof vi.fn>).mockReturnValue({
-        autoPagingToArray: async () => statuses.map((status, i) => ({ id: `re_${i}`, created: 1, amount: 1, currency: 'usd', status })),
+        autoPagingToArray: async () =>
+          statuses.map((status, i) => ({ id: `re_${i}`, created: 1, amount: 1, currency: 'usd', status, metadata: { lfx_cancellation_refund: 'true' } })),
       });
       return client;
     };
@@ -337,6 +338,15 @@ describe('webhook', () => {
       const settled = withRefunds(['succeeded']);
       await expect(service({ client: settled }).handleWebhookEvent(updated)).resolves.toBe('processed');
       expect(settled.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'refunded' } });
+    });
+
+    it('keeps a partial adjustment that is not a cancellation refund from freeing the draft', async () => {
+      const client = withRefunds(['succeeded']);
+      (client.refunds.list as ReturnType<typeof vi.fn>).mockReturnValue({
+        autoPagingToArray: async () => [{ id: 're_x', created: 1, amount: 1, currency: 'usd', status: 'succeeded', metadata: {} }],
+      });
+      await expect(service({ client }).handleWebhookEvent(refunded)).resolves.toBe('ignored');
+      expect(client.paymentIntents.update).not.toHaveBeenCalled();
     });
 
     it('does not free the draft when the refund failed or was cancelled', async () => {
@@ -377,7 +387,10 @@ describe('refundPayment', () => {
       amountMinor: 9400,
       status: 'succeeded',
     });
-    expect(client.refunds.create).toHaveBeenCalledWith({ payment_intent: 'pi_1', amount: 9400 }, expect.any(Object));
+    expect(client.refunds.create).toHaveBeenCalledWith(
+      { payment_intent: 'pi_1', amount: 9400, metadata: { lfx_cancellation_refund: 'true' } },
+      expect.any(Object)
+    );
     // The draft is freed for a new checkout once its payment is marked refunded.
     expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'refunded' } });
   });

@@ -28,6 +28,9 @@ export const EVENT_PAYMENT_METADATA_KEYS = {
   registrationState: 'lfx_registration_state',
 } as const;
 
+/** Set on the refunds this flow issues for a cancellation: only a settled refund carrying it frees the draft; unrelated partial adjustments do not. */
+export const EVENT_PAYMENT_CANCELLATION_REFUND_KEY = 'lfx_cancellation_refund';
+
 /** Largest value Stripe accepts in one metadata value. */
 export const STRIPE_METADATA_VALUE_MAX_LENGTH = 500;
 
