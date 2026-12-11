@@ -6,13 +6,14 @@ import { FORMATION_ENABLED_FLAG } from '@lfx-one/shared/constants';
 import { FeatureFlagService } from '@services/feature-flag.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { DashboardQuicklinksComponent } from '../dashboard-quicklinks/dashboard-quicklinks.component';
+import { FormationPeopleCardComponent } from '../formation-people-card/formation-people-card.component';
 import { FormationCardComponent } from '../formation-card/formation-card.component';
 import { ProjectStaffCardComponent } from '../project-staff-card/project-staff-card.component';
 
 @Component({
   selector: 'lfx-dashboard-sidebar',
   host: { class: 'block w-full shrink-0 xl:w-64' },
-  imports: [DashboardQuicklinksComponent, ProjectStaffCardComponent, FormationCardComponent],
+  imports: [DashboardQuicklinksComponent, ProjectStaffCardComponent, FormationCardComponent, FormationPeopleCardComponent],
   templateUrl: './dashboard-sidebar.component.html',
 })
 export class DashboardSidebarComponent {
@@ -30,6 +31,11 @@ export class DashboardSidebarComponent {
    * guaranteed to agree, sets this `true`.
    */
   public readonly showFormationCard = input<boolean>(false);
+
+  /** Offers "Edit stage and legal entity" on the Formation card; the host passes the formation-team check (#7083). */
+  public readonly canEditFormation = input<boolean>(false);
+
+  protected readonly activeProject = this.projectContextService.activeProject;
 
   /** GH-1955 — see `FORMATION_ENABLED_FLAG`'s doc comment for what this does and doesn't gate. */
   protected readonly formationFlagEnabled = this.featureFlagService.getBooleanFlag(FORMATION_ENABLED_FLAG, false);

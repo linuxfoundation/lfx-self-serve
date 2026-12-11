@@ -581,6 +581,33 @@ describe('retired formation checklist page (#7028)', () => {
     expect(router.url).toBe('/project/overview?project=open-data-consortium&item=legal-review');
   });
 
+  it('redirects /foundation/formations/:slug to the project Dashboard for that project (#7083)', async () => {
+    const retired = findRoute(routes, 'foundation/formations/:projectSlug') as Route;
+    expect(retired).toMatchObject({ pathMatch: 'full' });
+    expect(typeof retired.redirectTo).toBe('function');
+    expect(retired.component).toBeUndefined();
+    expect(retired.loadComponent).toBeUndefined();
+
+    // Same pathless shell as production.
+    expect(retired.canMatch).toBeUndefined();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          {
+            path: '',
+            children: [retired, { path: 'project/overview', component: OverviewStubComponent }],
+          },
+          { path: '**', component: NotFoundStubComponent },
+        ]),
+      ],
+    });
+    const router = TestBed.inject(Router);
+
+    await router.navigateByUrl('/foundation/formations/open-data-consortium?project=tlf&tab=people');
+
+    expect(router.url).toBe('/project/overview?project=open-data-consortium&tab=people');
+  });
+
   it('keeps the overview itself free of any formation-checklist redirect or release guard', () => {
     const overview = findRoute(routes, 'project/overview');
     expect(overview?.canActivate).toEqual([projectQueryParamGuard]);

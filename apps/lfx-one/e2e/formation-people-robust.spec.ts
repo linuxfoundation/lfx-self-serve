@@ -35,7 +35,7 @@ test.describe('Formation people card — structural contract', () => {
   });
 
   test('sits in the page sidebar directly after the formation card', async ({ page }) => {
-    const sidebar = page.getByTestId('formation-detail-sidebar');
+    const sidebar = page.getByTestId('dashboard-sidebar');
     const children = sidebar.locator(':scope > *');
 
     await expect(children.nth(0).getByTestId('formation-card')).toBeAttached();

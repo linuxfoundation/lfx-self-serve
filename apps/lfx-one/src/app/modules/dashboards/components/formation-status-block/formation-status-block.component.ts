@@ -1,0 +1,77 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { Component, computed, inject, input, Signal } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { TagComponent } from '@components/tag/tag.component';
+import { FORMATION_PIPELINE_COPY, FORMATION_PIPELINE_STAGE_SEVERITY } from '@lfx-one/shared/constants';
+import type { FormationPipelineSummary } from '@lfx-one/shared/interfaces';
+import { getFormationStageShortLabel, getPipelineLaunch, getPipelineStageKey } from '@lfx-one/shared/utils';
+import { FormationService } from '@services/formation.service';
+import { ProjectContextService } from '@services/project-context.service';
+import { catchError, distinctUntilChanged, map, of, switchMap } from 'rxjs';
+
+import { FormationCompaniesSectionComponent } from '../../../formations/components/formation-companies-section/formation-companies-section.component';
+import { FormationStageStripComponent } from '../../../formations/components/formation-stage-strip/formation-stage-strip.component';
+
+/**
+ * The "Project in formation" block on the project Dashboard (#7083): stage, expected launch, Formation Lead and the stage strip,
+ * shown to everyone who can open the project. Stage and launch come from the project context, so they need no extra read; the
+ * Formation Lead comes from the pipeline summary read, which only the formation team and LF staff may make, so it is requested
+ * for them alone and left out (never "Not set") for anyone else. The companies section sits under it for the formation team only.
+ */
+@Component({
+  selector: 'lfx-formation-status-block',
+  imports: [TagComponent, FormationStageStripComponent, FormationCompaniesSectionComponent],
+  templateUrl: './formation-status-block.component.html',
+})
+export class FormationStatusBlockComponent {
+  private readonly projectContextService = inject(ProjectContextService);
+  private readonly formationService = inject(FormationService);
+
+  /** Formation-team membership: shows the companies section. */
+  public readonly isFormationTeam = input<boolean>(false);
+  /** Formation team or LF staff: may read the pipeline summary (Formation Lead). */
+  public readonly canReadSummary = input<boolean>(false);
+
+  protected readonly projectUid = computed(() => this.projectContextService.activeProject()?.uid ?? null);
+  protected readonly stage = computed(() => this.projectContextService.activeProject()?.stage ?? '');
+  protected readonly stageLabel = computed(() => getFormationStageShortLabel(this.stage()));
+  protected readonly stageSeverity = computed(() => {
+    const key = getPipelineStageKey(this.stage());
+    return key ? FORMATION_PIPELINE_STAGE_SEVERITY[key] : 'secondary';
+  });
+
+  /** Tagged with the uid it was read for, so a late answer never decorates another project. */
+  private readonly summaryState: Signal<{ uid: string; summary: FormationPipelineSummary | null } | null> = toSignal(
+    toObservable(computed(() => (this.canReadSummary() ? this.projectUid() : null))).pipe(
+      distinctUntilChanged(),
+      switchMap((uid) =>
+        uid
+          ? this.formationService.getFormationPipelineSummary(uid).pipe(
+              map((summary) => ({ uid, summary })),
+              catchError(() => of({ uid, summary: null }))
+            )
+          : of(null)
+      )
+    ),
+    { initialValue: null }
+  );
+  private readonly summary = computed(() => {
+    const state = this.summaryState();
+    return state && state.uid === this.projectUid() ? state.summary : null;
+  });
+
+  /** The project's announcement date as the context reads it (settings), else the summary's; `undefined` while neither is known. */
+  private readonly announcementDate = computed(() => this.projectContextService.activeProjectAnnouncementDate() ?? this.summary()?.announcement_date ?? null);
+  protected readonly showLaunch = computed(
+    () =>
+      !this.projectContextService.activeProjectAnnouncementDateLoading() &&
+      (this.projectContextService.activeProjectAnnouncementDateReadable() || !!this.summary())
+  );
+  protected readonly launch = computed(() => getPipelineLaunch(this.announcementDate()));
+  protected readonly formationLead = computed(() => {
+    const summary = this.summary();
+    return summary ? summary.formation_lead_name || FORMATION_PIPELINE_COPY.notSet : null;
+  });
+}

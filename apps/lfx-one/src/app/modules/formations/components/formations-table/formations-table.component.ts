@@ -142,13 +142,11 @@ export class FormationsTableComponent {
   }
 
   /**
-   * Whole-row click (mouse) opens the same drill-down the name link does, with the same
-   * `queryParamsHandling: 'preserve'` (LFXV2-3386): the child rides the path param and `?project=`
-   * keeps naming the foundation. The name link stays the keyboard path — `lfx-table`'s row select
-   * is a host click handler, not a focusable row.
+   * Whole-row click (mouse) opens the project's own Dashboard, as the name link does (#7083). The name link stays the keyboard
+   * path — `lfx-table`'s row select is a host click handler, not a focusable row.
    */
   protected onRowSelect(event: { data: FormationTableRow }): void {
-    this.router.navigate(['/foundation/formations', event.data.project_slug], { queryParamsHandling: 'preserve' });
+    this.router.navigate(['/project/overview'], { queryParams: { project: event.data.project_slug } });
   }
 
   /** Sorting is entirely client-side (no server sort param — `rows()` already holds every filtered row), so a repeat click on the active column toggles direction instead of round-tripping. */

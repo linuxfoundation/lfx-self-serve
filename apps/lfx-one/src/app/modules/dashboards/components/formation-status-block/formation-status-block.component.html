@@ -1,0 +1,36 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<section class="flex flex-col gap-6" data-testid="formation-status-block">
+  <div class="flex flex-col gap-4">
+    <div class="flex flex-wrap items-center gap-3">
+      <h2 class="m-0 text-base font-medium text-gray-900">Project in formation</h2>
+      <lfx-tag [value]="stageLabel()" [severity]="stageSeverity()" data-testid="formation-status-block-stage" />
+    </div>
+    @if (showLaunch() || formationLead() !== null) {
+      <dl class="m-0 flex flex-col sm:flex-row gap-4 sm:gap-10 text-sm" data-testid="formation-status-block-summary">
+        @if (showLaunch()) {
+          <div class="flex flex-col gap-1" data-testid="formation-status-block-launch">
+            <dt class="text-gray-500">Expected launch</dt>
+            <dd class="m-0 flex items-center gap-2">
+              <span>{{ launch().dateLabel }}</span>
+              @if (launch().relativeLabel) {
+                <span class="text-gray-500">{{ launch().relativeLabel }}</span>
+              }
+            </dd>
+          </div>
+        }
+        @if (formationLead(); as lead) {
+          <div class="flex flex-col gap-1" data-testid="formation-status-block-lead">
+            <dt class="text-gray-500">Formation Lead</dt>
+            <dd class="m-0">{{ lead }}</dd>
+          </div>
+        }
+      </dl>
+    }
+    <lfx-formation-stage-strip [stage]="stage()" />
+  </div>
+  @if (isFormationTeam() && projectUid(); as uid) {
+    <lfx-formation-companies-section [projectUid]="uid" />
+  }
+</section>

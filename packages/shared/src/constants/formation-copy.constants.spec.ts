@@ -9,7 +9,6 @@ import {
   FORMATION_ITEMS_HEADING,
   FORMATION_NO_CHECKLIST_COPY,
   FORMATION_NO_CHECKLIST_DISENGAGED_COPY,
-  FORMATION_POST_FORMATION_SUBTITLES,
   FORMATION_PIPELINE_PATH,
   MY_FORMATIONS_PIPELINE_LINK_QUERY_PARAMS,
   getFormationNoChecklistCopy,
@@ -40,16 +39,10 @@ describe('formation shared copy (#5635)', () => {
     ['template activity lines', [FORMATION_ACTIVITY_ACTION_LABELS.template_expanded, FORMATION_ACTIVITY_ACTION_LABELS.template_upgraded]],
     ['no-items empty state', Object.values(FORMATION_NO_CHECKLIST_COPY)],
     ['disengaged empty state', Object.values(FORMATION_NO_CHECKLIST_DISENGAGED_COPY)],
-    ['post-formation subtitles', Object.values(FORMATION_POST_FORMATION_SUBTITLES)],
   ])('has no "checklist" wording in the %s', (_name, strings) => {
     for (const text of strings) {
       expect(text).not.toMatch(/checklist/i);
     }
-  });
-
-  it('words the post-formation subtitle by stage: Active completed formation, Archived may never have launched', () => {
-    expect(FORMATION_POST_FORMATION_SUBTITLES[ProjectStage.Active]).toBe('It has completed formation.');
-    expect(FORMATION_POST_FORMATION_SUBTITLES[ProjectStage.Archived]).toBe('It has been archived.');
   });
 
   it('explains a disengaged project with nothing to track, and keeps the existing copy for Draft and any other stage', () => {

@@ -511,9 +511,3 @@ export const FORMATION_NO_CHECKLIST_DISENGAGED_COPY = {
 export function getFormationNoChecklistCopy(stage: string | null | undefined): { readonly title: string; readonly subtitle: string } {
   return stage === ProjectStage.FormationDisengaged ? FORMATION_NO_CHECKLIST_DISENGAGED_COPY : FORMATION_NO_CHECKLIST_COPY;
 }
-
-/** Subtitle of the "no longer in formation" state, by stage: an Archived project may never have launched, so it is not said to have completed formation. */
-export const FORMATION_POST_FORMATION_SUBTITLES: Record<string, string> = {
-  [ProjectStage.Active]: 'It has completed formation.',
-  [ProjectStage.Archived]: 'It has been archived.',
-};
