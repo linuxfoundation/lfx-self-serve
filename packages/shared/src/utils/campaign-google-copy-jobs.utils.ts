@@ -28,6 +28,11 @@ export function googleSearchEventCopyJobsPrompt(): string {
   ].join('\n');
 }
 
+/** A character count as the number of words the prompt states it as (#7031). */
+function words(width: number): number {
+  return Math.floor(width / GOOGLE_DESCRIPTION_PROMPT_CHARS_PER_WORD);
+}
+
 /**
  * The span a Google description under `maxWidth` should land in (#7088): the paid-media reviewer's "80 to 88 out of 90",
  * in characters and in words, since a model keeps to a word count far better than to a character count.
@@ -35,7 +40,6 @@ export function googleSearchEventCopyJobsPrompt(): string {
 export function googleDescriptionSpan(maxWidth: number): GoogleDescriptionSpan {
   const floor = maxWidth - GOOGLE_DESCRIPTION_PROMPT_FLOOR_MARGIN;
   const ceiling = maxWidth - GOOGLE_DESCRIPTION_PROMPT_CEILING_MARGIN;
-  const words = (width: number): number => Math.floor(width / GOOGLE_DESCRIPTION_PROMPT_CHARS_PER_WORD);
   return { floor, ceiling, floorWords: words(floor), ceilingWords: words(ceiling) };
 }
 
@@ -54,7 +58,6 @@ export function googleDescriptionSpan(maxWidth: number): GoogleDescriptionSpan {
  */
 export function googleDescriptionLengthPrompt(maxWidth: number, shortWidth?: number): string {
   const span = googleDescriptionSpan(maxWidth);
-  const words = (width: number): number => Math.floor(width / GOOGLE_DESCRIPTION_PROMPT_CHARS_PER_WORD);
   const short =
     shortWidth === undefined
       ? ''

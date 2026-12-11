@@ -29,11 +29,12 @@ export function googleDescriptionsToRewrite(lists: readonly GoogleDescriptionRew
 
 /**
  * The system and user prompts for the one call that rewrites {@link googleDescriptionsToRewrite}'s lines (#7088). Each line
- * is numbered with the span it should land in, and the answer is a JSON array of the rewrites in the same order.
+ * is numbered with the span it should land in, and the answer is a JSON array of the rewrites in the same order. The
+ * framing names no program type: it runs on event and course briefs alike, and a rewrite only shortens its own line.
  */
 export function googleDescriptionRewritePrompt(targets: readonly GoogleDescriptionRewriteTarget[]): { system: string; user: string } {
   const system = [
-    'You shorten Google Ads descriptions for an event ad.',
+    'You shorten Google Ads descriptions.',
     'Rewrite each numbered line as ONE complete sentence inside the character span shown for it, ending in a full stop.',
     'Keep its meaning and its facts. Add no date, price, discount, urgency or claim that the line does not already make.',
     'Count the characters of every rewrite before you answer.',
