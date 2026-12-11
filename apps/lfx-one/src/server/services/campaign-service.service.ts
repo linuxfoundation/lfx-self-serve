@@ -4612,8 +4612,9 @@ export class CampaignServiceClient {
 
   /**
    * The shared account-monitor GET. The provider segment comes from the calling method, never the request.
-   * `scope: 'account'` asks for every campaign on the account (linuxfoundation/lfx-v2-campaign-service#672,
-   * `global_marketing_ops` only); absent, the read is project-scoped as before.
+   * `scope: 'account'` asks for every campaign on the account (linuxfoundation/lfx-v2-campaign-service#672; any
+   * campaign manager since #749); absent, the read is project-scoped as before. Microsoft's monitor declares `scope`
+   * only from campaign-service#755; before that it ignores it and reads account-wide as it always has.
    */
   private async getAccountMonitor(
     req: Request,

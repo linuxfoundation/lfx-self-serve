@@ -83,6 +83,7 @@ import type {
   RedditCampaignMetrics,
   RedditMonitorResponse,
   RedditPacingLabel,
+  ReportBackedMonitorPlatform,
   ReportBackedMonitorResponse,
 } from '@lfx-one/shared/interfaces';
 
@@ -281,11 +282,11 @@ export class MonitoringTabComponent implements OnInit {
    * Each report-backed platform's picker (#7076): the connection's account, then (X only) every account X's discovery
    * lists. Microsoft has no account list to read, so its picker offers the connection's account alone.
    */
-  protected readonly reportBackedAccountOptions = signal<Readonly<Record<'microsoft' | 'twitter', MonitorAccountPickerOption[]>>>({
+  protected readonly reportBackedAccountOptions = signal<Readonly<Record<ReportBackedMonitorPlatform, MonitorAccountPickerOption[]>>>({
     microsoft: [],
     twitter: [],
   });
-  protected readonly selectedReportBackedAccountKeys = signal<Readonly<Record<'microsoft' | 'twitter', string>>>({ microsoft: '', twitter: '' });
+  protected readonly selectedReportBackedAccountKeys = signal<Readonly<Record<ReportBackedMonitorPlatform, string>>>({ microsoft: '', twitter: '' });
   /** The picker entries of the report-backed panel on screen. */
   protected readonly reportBackedPickerOptions = computed(() => this.reportBackedAccountOptions()[this.reportBackedPanel()]);
   protected readonly selectedReportBackedAccountKey = computed(() => this.selectedReportBackedAccountKeys()[this.reportBackedPanel()]);
@@ -414,7 +415,7 @@ export class MonitoringTabComponent implements OnInit {
   /** The connection's account the Microsoft/X panel reads, or null when it has none (or another panel is selected). */
   protected readonly reportBackedAccount: Signal<MonitorConnectionAccount | null> = this.initReportBackedAccount();
   /** Which of the two report-backed platforms the shared panel is showing. */
-  protected readonly reportBackedPanel = computed<'microsoft' | 'twitter'>(() => (this.selectedPlatform() === 'twitter' ? 'twitter' : 'microsoft'));
+  protected readonly reportBackedPanel = computed<ReportBackedMonitorPlatform>(() => (this.selectedPlatform() === 'twitter' ? 'twitter' : 'microsoft'));
   protected readonly reportBackedLabel = computed(() => (this.reportBackedPanel() === 'twitter' ? 'X Ads' : 'Microsoft Ads'));
   /** Each live-read paid panel's retry button's accessible name; the visible "Retry" alone does not say what it retries. */
   protected readonly paidRetryLabels: Readonly<Record<'linkedin' | 'reddit' | 'meta', string>> = {
@@ -524,6 +525,7 @@ export class MonitoringTabComponent implements OnInit {
       this.googleAccountsLoading.set(false);
       this.googleAccountsError.set(null);
       this.googleAccountOptions.set(null);
+      this.reconcileGoogleSelection();
       return;
     }
     this.googleAccountsLoading.set(true);
@@ -536,11 +538,13 @@ export class MonitoringTabComponent implements OnInit {
           if (slug !== this.activeFoundationSlug() || !this.monitorViaCampaignService()) return;
           this.googleAccountOptions.set(accounts);
           this.googleAccountsLoading.set(false);
+          this.reconcileGoogleSelection();
         },
         error: (err: unknown) => {
           if (slug !== this.activeFoundationSlug() || !this.monitorViaCampaignService()) return;
           this.googleAccountsLoading.set(false);
           this.googleAccountOptions.set(null);
+          this.reconcileGoogleSelection();
           // A non-root caller is refused the list (it can name every account the LF reaches): nothing to show, not an error.
           if (this.isSharedAccountRestricted(err)) {
             this.googleAccountsRefused = true;
@@ -550,6 +554,18 @@ export class MonitoringTabComponent implements OnInit {
           }
         },
       });
+  }
+
+  /**
+   * Keeps the Google pick only while the picker still offers it (#7076). A list that is gone or no longer names the
+   * pick falls back to "Default account" and re-reads, so the panel never reads an account the screen does not show.
+   */
+  private reconcileGoogleSelection(): void {
+    const previous = this.selectedGoogleAccountKey();
+    const next = monitorAccountPickerSelection(this.googlePickerOptions(), previous);
+    if (next === previous) return;
+    this.selectedGoogleAccountKey.set(next);
+    this.fetchData();
   }
 
   protected fetchData(): void {
@@ -1830,7 +1846,13 @@ export class MonitoringTabComponent implements OnInit {
     this.cancelPickerListReads();
     const slug = this.activeFoundationSlug();
     const stillCurrent = (): boolean => slug === this.activeFoundationSlug() && this.monitorViaCampaignService();
-    const orNull = <T>(read: Observable<T>): Observable<T | null> => read.pipe(catchError(() => of(null)));
+    const orNull = <T>(read: Observable<T>): Observable<T | null> =>
+      read.pipe(
+        catchError((err: unknown) => {
+          console.warn('Monitor: an ad-account list is unavailable; its picker keeps the connection account', err);
+          return of(null);
+        })
+      );
     this.pickerListSubs.push(
       orNull(this.campaignService.getLinkedInAccounts(slug))
         .pipe(takeUntilDestroyed(this.destroyRef))
@@ -1893,7 +1915,7 @@ export class MonitoringTabComponent implements OnInit {
   }
 
   private setReportBackedPicker(
-    panel: 'microsoft' | 'twitter',
+    panel: ReportBackedMonitorPlatform,
     platforms: CampaignMonitorConnections['platforms'],
     listed: readonly MonitorAccountPickerOption[] | null
   ): void {

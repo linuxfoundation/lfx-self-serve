@@ -5542,6 +5542,17 @@ export interface OptimizeReportBackedPanelState {
   error: string | null;
 }
 
+/** The two report-backed monitor panels (Microsoft Ads and X), which share one panel's code on Monitor and Optimize. */
+export type ReportBackedMonitorPlatform = 'microsoft' | 'twitter';
+
+/** One Microsoft/X panel of the Optimize tab, as it is rendered: its key, name and brand icon (#7076). */
+export interface OptimizeReportBackedPanelDef {
+  key: ReportBackedMonitorPlatform;
+  label: string;
+  icon: string;
+  color: string;
+}
+
 /** One X Ads account the connection's credential can reach, in the same option shape. `key` is X's alphanumeric account id verbatim. */
 export interface TwitterAdsAccountOption {
   key: string;
@@ -8203,8 +8214,8 @@ export type AccountMonitorConflictReason = (typeof ACCOUNT_MONITOR_CONFLICT_REAS
 
 /**
  * The account-monitor scope campaign-service is asked for (linuxfoundation/lfx-v2-campaign-service#672).
- * `account` returns every campaign on the shared ad account, whoever created it, and only
- * `global_marketing_ops` on the project may ask for it; `undefined` is the project-scoped read.
+ * `account` returns every campaign on the shared ad account, whoever created it, to any campaign manager of the
+ * project (#7076, campaign-service#749); `undefined` is the project-scoped read.
  */
 export type CampaignServiceMonitorScope = 'account' | undefined;
 

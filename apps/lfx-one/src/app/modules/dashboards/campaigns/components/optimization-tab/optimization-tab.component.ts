@@ -59,11 +59,13 @@ import type {
   MonitorAccountPickerOption,
   NegativeKeywordCampaignPlatform,
   OptimizeActionItemView,
+  OptimizeReportBackedPanelDef,
   OptimizeReportBackedPanelState,
   RedditAccountOption,
   RedditActionItem,
   RedditKeywordNegativeTarget,
   RedditMonitorResponse,
+  ReportBackedMonitorPlatform,
 } from '@lfx-one/shared/interfaces';
 import {
   BID_WRITABLE_CAMPAIGN_PLATFORMS,
@@ -92,6 +94,7 @@ import {
   CAMPAIGN_TOGGLE_UNCONFIRMED_MESSAGES,
   CAMPAIGN_TOGGLE_LABELS,
   CAMPAIGN_TOGGLE_PENDING_VERBS,
+  ACCOUNT_MONITOR_METRICS_DISABLED_CODE,
   CAMPAIGN_UNAVAILABLE_DEFAULT_REASON,
   CAMPAIGN_UNAVAILABLE_DEPLOYMENT_REASON,
   CAMPAIGN_UNAVAILABLE_PLATFORM_REASON,
@@ -118,6 +121,7 @@ import {
   campaignActionItemLever,
   campaignBiddingSummary,
   campaignMonitorActionItemManagedElsewhere,
+  campaignMonitorProvenance,
   campaignEtagVersion,
   campaignLabelColumns,
   keywordActionKey,
@@ -701,6 +705,8 @@ export class OptimizationTabComponent implements OnInit {
         ...c,
         displayPacingPct: c.pacingUnknown === true ? 0 : Math.min(c.pacingPct, 100),
         displayPacingText: c.pacingUnknown === true ? 'Unknown' : `${c.pacingPct}%`,
+        // Account-wide reads (#7076): which project created the campaign, or that it was created outside LFX.
+        provenance: campaignMonitorProvenance(c.recordedProjectId),
       }));
   });
 
@@ -894,20 +900,20 @@ export class OptimizationTabComponent implements OnInit {
    * The Microsoft Ads and X panels (#7076), shown only with the monitor cutover on and a connected account: each picker
    * offers the connection's account and, on X, every account X's discovery lists. Microsoft has no account list.
    */
-  protected readonly reportBackedPanels = signal<Readonly<Record<'microsoft' | 'twitter', OptimizeReportBackedPanelState>>>({
+  protected readonly reportBackedPanels = signal<Readonly<Record<ReportBackedMonitorPlatform, OptimizeReportBackedPanelState>>>({
     microsoft: { options: [], selected: '', loading: false, data: null, error: null },
     twitter: { options: [], selected: '', loading: false, data: null, error: null },
   });
-  protected readonly reportBackedActionItems = computed<Readonly<Record<'microsoft' | 'twitter', OptimizeActionItemView<RedditActionItem>[]>>>(() => ({
+  protected readonly reportBackedActionItems = computed<Readonly<Record<ReportBackedMonitorPlatform, OptimizeActionItemView<RedditActionItem>[]>>>(() => ({
     microsoft: this.withManagedUnder(this.reportBackedPanels().microsoft.data),
     twitter: this.withManagedUnder(this.reportBackedPanels().twitter.data),
   }));
   /** The two report-backed panels, in render order, with their names. */
-  protected readonly reportBackedPanelList: readonly { key: 'microsoft' | 'twitter'; label: string; icon: string; color: string }[] = [
+  protected readonly reportBackedPanelList: readonly OptimizeReportBackedPanelDef[] = [
     { key: 'microsoft', label: 'Microsoft Ads', icon: 'fa-brands fa-microsoft', color: PLATFORM_BRAND_COLORS['microsoft-ads'] },
     { key: 'twitter', label: 'X Ads', icon: 'fa-brands fa-x-twitter', color: PLATFORM_BRAND_COLORS['twitter-ads'] },
   ];
-  private readonly reportBackedSubs: Partial<Record<'microsoft' | 'twitter', Subscription>> = {};
+  private readonly reportBackedSubs: Partial<Record<ReportBackedMonitorPlatform, Subscription>> = {};
   /** The project's own connections (`/monitor/connections`), or null while unknown or with the monitor cutover off. */
   private readonly ownConnections = signal<CampaignMonitorConnections['platforms'] | null>(null);
   /** The LinkedIn, Reddit and Meta accounts this app lists, as each read answers; null until it does. */
@@ -1769,13 +1775,13 @@ export class OptimizationTabComponent implements OnInit {
   }
 
   /** The Microsoft/X picker (#7076): read the picked account's action items. */
-  protected onReportBackedAccountChange(panel: 'microsoft' | 'twitter', event: Event): void {
+  protected onReportBackedAccountChange(panel: ReportBackedMonitorPlatform, event: Event): void {
     this.patchReportBackedPanel(panel, { selected: (event.target as HTMLSelectElement).value, data: null });
     this.fetchReportBackedOptimization(panel);
   }
 
   /** Reads one Microsoft/X panel's picked account, account-wide (#7076). Nothing to read without a picked account. */
-  protected fetchReportBackedOptimization(panel: 'microsoft' | 'twitter'): void {
+  protected fetchReportBackedOptimization(panel: ReportBackedMonitorPlatform): void {
     const accountKey = this.reportBackedPanels()[panel].selected;
     if (!accountKey) return;
     this.reportBackedSubs[panel]?.unsubscribe();
@@ -1786,12 +1792,20 @@ export class OptimizationTabComponent implements OnInit {
         : this.campaignService.getTwitterMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays(), true);
     this.reportBackedSubs[panel] = read.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (data) => this.patchReportBackedPanel(panel, { data, loading: false }),
-      error: (err: unknown) =>
+      error: (err: unknown) => {
+        // A shared-account refusal (X stays root-only) or metrics switched off upstream is not a failure to retry:
+        // the panel is hidden, as Monitor shows a notice rather than an error for both.
+        const body = (err as { error?: { code?: unknown; upstreamCode?: unknown } | null } | null)?.error;
+        if (body?.code === MONITOR_SHARED_ACCOUNT_RESTRICTED_CODE || body?.upstreamCode === ACCOUNT_MONITOR_METRICS_DISABLED_CODE) {
+          this.patchReportBackedPanel(panel, { options: [], selected: '', data: null, loading: false, error: null });
+          return;
+        }
         this.patchReportBackedPanel(panel, {
           data: null,
           loading: false,
           error: extractErrorMessage(err, `Failed to load ${panel === 'microsoft' ? 'Microsoft Ads' : 'X Ads'} data`),
-        }),
+        });
+      },
     });
   }
 
@@ -2262,7 +2276,10 @@ export class OptimizationTabComponent implements OnInit {
       this.campaignService
         .getMonitorConnections(slug)
         .pipe(
-          catchError(() => of(null)),
+          catchError((err: unknown) => {
+            console.warn('Optimize: monitor connections unavailable; the pickers keep their listed accounts', err);
+            return of(null);
+          }),
           takeUntilDestroyed(this.destroyRef)
         )
         .subscribe((result) => {
@@ -2276,7 +2293,10 @@ export class OptimizationTabComponent implements OnInit {
             this.campaignService
               .getTwitterAdsAccounts(slug)
               .pipe(
-                catchError(() => of(null)),
+                catchError((err: unknown) => {
+                  console.warn('Optimize: X account list unavailable; the X picker offers the connection account only', err);
+                  return of(null);
+                }),
                 takeUntilDestroyed(this.destroyRef)
               )
               .subscribe((accounts) => {
@@ -2288,7 +2308,10 @@ export class OptimizationTabComponent implements OnInit {
       this.campaignService
         .getGoogleAdsAccounts(slug)
         .pipe(
-          catchError(() => of(null)),
+          catchError((err: unknown) => {
+            console.warn('Optimize: Google Ads account list unavailable; no Google picker', err);
+            return of(null);
+          }),
           takeUntilDestroyed(this.destroyRef)
         )
         .subscribe((accounts) => {
@@ -2349,7 +2372,7 @@ export class OptimizationTabComponent implements OnInit {
   }
 
   /** One Microsoft/X picker (#7076): only a connected panel offers accounts, its own first; it reads its first entry once it has one. */
-  private setReportBackedPicker(panel: 'microsoft' | 'twitter', listed: readonly MonitorAccountPickerOption[] | null): void {
+  private setReportBackedPicker(panel: ReportBackedMonitorPlatform, listed: readonly MonitorAccountPickerOption[] | null): void {
     const connection = this.ownConnections()?.[panel];
     if (connection?.state !== 'connected' || !connection.accountId) return;
     const options = monitorAccountPickerOptions({ key: connection.accountId, label: connection.label || connection.accountId }, listed);
@@ -2359,7 +2382,7 @@ export class OptimizationTabComponent implements OnInit {
     if (selected && selected !== previous) this.fetchReportBackedOptimization(panel);
   }
 
-  private patchReportBackedPanel(panel: 'microsoft' | 'twitter', patch: Partial<OptimizeReportBackedPanelState>): void {
+  private patchReportBackedPanel(panel: ReportBackedMonitorPlatform, patch: Partial<OptimizeReportBackedPanelState>): void {
     this.reportBackedPanels.update((all) => ({ ...all, [panel]: { ...all[panel], ...patch } }));
   }
 

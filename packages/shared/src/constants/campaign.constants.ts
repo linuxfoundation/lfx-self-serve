@@ -2183,8 +2183,8 @@ export const MONITOR_CONNECTION_PROVIDERS: Readonly<Record<MonitorConnectionPlat
  * shape instead — the same patterns, and the same 64-character cap the connections store.
  */
 export const LINKEDIN_ADS_MONITOR_ACCOUNT_ID_PATTERN = /^[0-9]{1,64}$/;
-/** A Google Ads customer id as the Monitor and Optimize pickers send it (#7076): bare digits, as account discovery lists it. */
-export const GOOGLE_ADS_MONITOR_ACCOUNT_ID_PATTERN = /^[0-9]{1,20}$/;
+/** A Google Ads customer id as the Monitor and Optimize pickers send it (#7076): ten bare digits, as account discovery lists it. */
+export const GOOGLE_ADS_MONITOR_ACCOUNT_ID_PATTERN = /^[0-9]{10}$/;
 
 /**
  * A LinkedIn ad account as `linkedInConfig.adAccountId` and the `account_id` of campaign-service's

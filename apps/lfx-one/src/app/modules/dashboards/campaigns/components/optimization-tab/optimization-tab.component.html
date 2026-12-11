@@ -836,6 +836,9 @@
                     <td class="px-4 py-2.5">
                       <p class="font-medium text-gray-900">{{ c.eventName || c.name }}</p>
                       <p class="text-xs text-gray-400">{{ c.targeting }}</p>
+                      @if (c.provenance) {
+                        <p class="text-xs text-gray-500" data-testid="optimization-display-provenance">{{ c.provenance }}</p>
+                      }
                     </td>
                     <td class="px-4 py-2.5">
                       <span class="inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-700">
