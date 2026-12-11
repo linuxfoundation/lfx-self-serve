@@ -14,7 +14,8 @@ import { FORMATION_PIPELINE_COPY, FORMATION_PIPELINE_STAGE_SEVERITY, FORMATION_P
 import type { FormationCardRecord, FormationDetailPageState, FormationPipelineSummary, ProjectApplicationAccessState } from '@lfx-one/shared/interfaces';
 import { getFormationStageShortLabel, getPipelineLaunch, getPipelineStageKey, isPostFormationStage } from '@lfx-one/shared/utils';
 import { SkeletonModule } from 'primeng/skeleton';
-import { BehaviorSubject, catchError, combineLatest, distinctUntilChanged, EMPTY, map, of, startWith, Subject, switchMap } from 'rxjs';
+import { MessageService } from 'primeng/api';
+import { BehaviorSubject, catchError, combineLatest, distinctUntilChanged, EMPTY, map, of, retry, startWith, Subject, switchMap } from 'rxjs';
 
 import { FormationCardComponent } from '../../dashboards/components/formation-card/formation-card.component';
 import { FormationCompaniesSectionComponent } from '../components/formation-companies-section/formation-companies-section.component';
@@ -49,6 +50,7 @@ export class FormationDetailComponent {
   private readonly projectService = inject(ProjectService);
   private readonly formationService = inject(FormationService);
   private readonly projectApplicationService = inject(ProjectApplicationService);
+  private readonly messageService = inject(MessageService);
 
   /** Re-fires the project lookup after a transient failure (`loadFailed` Retry). */
   private readonly retry$ = new BehaviorSubject<void>(undefined);
@@ -63,7 +65,20 @@ export class FormationDetailComponent {
     this.saved$.pipe(
       switchMap(() => {
         const slug = this.projectSlug();
-        return slug ? this.projectService.getProjectStrict(slug).pipe(catchError(() => EMPTY)) : EMPTY;
+        return slug
+          ? this.projectService.getProjectStrict(slug).pipe(
+              retry(1),
+              catchError(() => {
+                // The save itself succeeded; say the page could not re-read it instead of silently showing the old stage.
+                this.messageService.add({
+                  severity: 'warn',
+                  summary: 'Saved, but the page could not refresh',
+                  detail: 'Reload the page to see the updated stage.',
+                });
+                return EMPTY;
+              })
+            )
+          : EMPTY;
       })
     ),
     { initialValue: null }

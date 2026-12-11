@@ -173,7 +173,16 @@ export class FormationsQueueComponent {
   public constructor() {
     toObservable(this.pipelineUnavailable)
       .pipe(filter(Boolean), takeUntilDestroyed())
-      .subscribe(() => this.router.navigate(['/foundation/overview'], { queryParams: { tab: null }, queryParamsHandling: 'merge', replaceUrl: true }));
+      .subscribe(() => {
+        // `?project=` is named explicitly: a foundation switch rewrites the address bar with `Location.replaceState`, so the Router's own
+        // query params can still hold the previous foundation and a plain merge would send the user back to it.
+        const project = this.projectContextService.selectedFoundation()?.slug;
+        this.router.navigate(['/foundation/overview'], {
+          queryParams: { tab: null, ...(project && { project }) },
+          queryParamsHandling: 'merge',
+          replaceUrl: true,
+        });
+      });
 
     // The count needs the staff queue even while the Formations tab is showing. The read is shared with the
     // proposals panel (joined while in flight), and is made only for callers who can see the tab at all.
@@ -184,7 +193,11 @@ export class FormationsQueueComponent {
     // `?tab=proposals` is the formation team's. For staff it is ignored and Pipeline shows, so the address bar says so too (#5544);
     // the retired `?tab=formations` gets the same treatment. Pipeline is the default and carries no param.
     toObservable(this.ignoredTabLink)
-      .pipe(filter(Boolean), takeUntilDestroyed())
+      // Skipped while the overview redirect is required: that navigation clears `?tab=` too, and a second one here could cancel it.
+      .pipe(
+        filter((ignored) => ignored && !this.pipelineUnavailable()),
+        takeUntilDestroyed()
+      )
       .subscribe(() => this.router.navigate([], { relativeTo: this.route, queryParams: { tab: null }, queryParamsHandling: 'merge', replaceUrl: true }));
   }
 

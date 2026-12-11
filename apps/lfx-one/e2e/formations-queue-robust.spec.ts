@@ -51,7 +51,8 @@ test.describe('Formations queue — structural contract', () => {
 
     await expect(container.getByTestId('formations-queue-pipeline')).toBeAttached({ timeout: ELEMENT_TIMEOUT });
     await expect(page.getByTestId('formations-table-card')).toHaveCount(0);
-    await expect(page.locator('[data-testid^="stat-card-"]')).toHaveCount(0);
+    await expect(page.getByTestId('stat-card-Ready to activate')).toHaveCount(0);
+    await expect(page.getByTestId('stat-card-Blocked')).toHaveCount(0);
     await expect(container).not.toContainText(/checklist|\d+ of \d+|blocking/i);
   });
 

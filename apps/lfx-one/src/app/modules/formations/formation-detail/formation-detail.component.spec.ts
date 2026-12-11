@@ -5,10 +5,11 @@ import { Component, input, output } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import type { FormationCardRecord, FormationPipelineSummary, Project } from '@lfx-one/shared/interfaces';
+import { MessageService } from 'primeng/api';
 import { FormationService } from '@services/formation.service';
 import { ProjectApplicationService } from '@services/project-application.service';
 import { ProjectService } from '@services/project.service';
-import { of, Subject, throwError } from 'rxjs';
+import { defer, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FormationCardComponent } from '../../dashboards/components/formation-card/formation-card.component';
@@ -53,6 +54,7 @@ class StubFormationPeopleCardComponent {
 describe('FormationDetailComponent', () => {
   let fixture: ComponentFixture<FormationDetailComponent>;
   const getProjectStrict = vi.fn();
+  const messageService = { add: vi.fn() };
   const getFormationPipelineSummary = vi.fn();
   const getAccessState = vi.fn();
   /** Any FormationService method the page has no business calling (the checklist reads included) fails the test by name. */
@@ -77,6 +79,7 @@ describe('FormationDetailComponent', () => {
         { provide: ProjectService, useValue: { getProjectStrict } },
         { provide: FormationService, useValue: formationService },
         { provide: ProjectApplicationService, useValue: { getAccessState } },
+        { provide: MessageService, useValue: messageService },
       ],
     })
       .overrideComponent(FormationDetailComponent, {
@@ -97,6 +100,7 @@ describe('FormationDetailComponent', () => {
   beforeEach(() => {
     TestBed.resetTestingModule();
     getProjectStrict.mockReset();
+    messageService.add.mockReset();
     getFormationPipelineSummary.mockReset();
     getFormationPipelineSummary.mockReturnValue(of(summary()));
     getAccessState.mockReset();
@@ -373,6 +377,21 @@ describe('FormationDetailComponent', () => {
       expect(q('formation-detail-stage-badge')?.textContent?.trim()).toBe('Exploratory');
       expect(q('formation-stage-exploratory')?.getAttribute('aria-current')).toBe('step');
       expect(q('formation-detail-loading')).toBeNull();
+    });
+
+    it('retries the re-read once, then warns that the page could not refresh instead of silently keeping the old stage', async () => {
+      let subscriptions = 0;
+      getProjectStrict.mockReturnValueOnce(of(buildProject())).mockReturnValueOnce(defer(() => (subscriptions++, throwError(() => ({ status: 502 })))));
+
+      await render();
+      cardOf().recordSaved.emit();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(subscriptions).toBe(2);
+      expect(messageService.add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn' }));
+      expect(q('formation-detail-stage-badge')?.textContent?.trim()).toBe('Engaged');
     });
 
     it.each([

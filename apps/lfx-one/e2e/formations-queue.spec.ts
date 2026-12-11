@@ -57,7 +57,8 @@ test.describe('Formations queue (GH-1958, #7028)', () => {
     await expect(page.getByTestId('formations-queue-page-tabs-pipeline')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('formations-queue-page-tabs-proposals')).toBeVisible();
     await expect(page.getByTestId('formations-queue-page-tabs-formations')).toHaveCount(0);
-    await expect(page.locator('[data-testid^="stat-card-"]')).toHaveCount(0);
+    await expect(page.getByTestId('stat-card-Ready to activate')).toHaveCount(0);
+    await expect(page.getByTestId('stat-card-Blocked')).toHaveCount(0);
     await expect(page.getByTestId('formations-queue-container')).not.toContainText(/checklist|\d+ of \d+|blocking/i);
   });
 

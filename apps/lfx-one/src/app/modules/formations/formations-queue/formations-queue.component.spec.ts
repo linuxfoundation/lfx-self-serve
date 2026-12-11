@@ -427,6 +427,30 @@ describe('FormationsQueueComponent — Project proposals tab (#3037)', () => {
         }
       });
 
+      it('names the selected foundation in the redirect, so a stale Router ?project= cannot send the viewer back', async () => {
+        const navigate = vi.spyOn(Router.prototype, 'navigate').mockResolvedValue(true);
+        try {
+          await render({ slug: 'cncf', isFormationTeam: true });
+          expect(navigate).toHaveBeenCalledWith(
+            ['/foundation/overview'],
+            expect.objectContaining({ queryParams: expect.objectContaining({ project: 'cncf', tab: null }), replaceUrl: true })
+          );
+        } finally {
+          navigate.mockRestore();
+        }
+      });
+
+      it('makes one navigation, not a competing ?tab= cleanup, when a retired ?tab=formations link also needs the redirect', async () => {
+        const navigate = vi.spyOn(Router.prototype, 'navigate').mockResolvedValue(true);
+        try {
+          await render({ slug: 'cncf', isFormationTeam: true, tab: 'formations' });
+          expect(redirectsTo(navigate)).toBe(true);
+          expect(navigate).not.toHaveBeenCalledWith([], expect.anything());
+        } finally {
+          navigate.mockRestore();
+        }
+      });
+
       it('does not redirect the formation team or LF staff on The Linux Foundation, nor before the foundation is known', async () => {
         const navigate = vi.spyOn(Router.prototype, 'navigate').mockResolvedValue(true);
         try {
