@@ -11,6 +11,7 @@ import { FormationService } from '@services/formation.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { BehaviorSubject, catchError, combineLatest, distinctUntilChanged, map, of, retry, switchMap, throwError } from 'rxjs';
 
+import { FormationCardComponent } from '../formation-card/formation-card.component';
 import { FormationCompaniesSectionComponent } from '../../../formations/components/formation-companies-section/formation-companies-section.component';
 import { FormationStageStripComponent } from '../../../formations/components/formation-stage-strip/formation-stage-strip.component';
 
@@ -22,7 +23,7 @@ import { FormationStageStripComponent } from '../../../formations/components/for
  */
 @Component({
   selector: 'lfx-formation-status-block',
-  imports: [TagComponent, FormationStageStripComponent, FormationCompaniesSectionComponent],
+  imports: [TagComponent, FormationStageStripComponent, FormationCompaniesSectionComponent, FormationCardComponent],
   templateUrl: './formation-status-block.component.html',
 })
 export class FormationStatusBlockComponent {
@@ -33,6 +34,8 @@ export class FormationStatusBlockComponent {
   public readonly isFormationTeam = input<boolean>(false);
   /** Formation team or LF staff: may read the pipeline summary (Formation Lead). */
   public readonly canReadSummary = input<boolean>(false);
+  /** Offers "Edit stage and legal entity" to the formation team: the project's writer flag plus team membership, resolved by the host. */
+  public readonly canEdit = input<boolean>(false);
 
   protected readonly projectUid = computed(() => this.projectContextService.activeProject()?.uid ?? null);
   protected readonly stage = computed(() => this.projectContextService.activeProject()?.stage ?? '');

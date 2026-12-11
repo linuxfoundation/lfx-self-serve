@@ -101,6 +101,11 @@ export class FormationCardComponent {
    * passes it; the project dashboard sidebar leaves it `false`, so that surface keeps the read-only card.
    */
   public readonly canEditRecord = input<boolean>(false);
+  /**
+   * Renders only the actions (edit button and admin-tool link) with no heading, stage, date, slug or read-only copy. The project
+   * Dashboard's formation status block embeds the card this way, so the formation team keeps both without a second Formation card (#7083).
+   */
+  public readonly actionsOnly = input<boolean>(false);
   /** Emitted after a successful save so the host re-reads the project and the card re-renders the new stage. */
   public readonly recordSaved = output<void>();
 

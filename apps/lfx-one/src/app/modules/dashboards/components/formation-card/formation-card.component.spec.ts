@@ -297,6 +297,17 @@ describe('FormationCardComponent', () => {
         expect(fixture.nativeElement.querySelector('[data-testid="formation-card-edit-button"]')).not.toBeNull();
       });
 
+      it('renders only the edit action, with no heading, slug or read-only copy, in actionsOnly mode', async () => {
+        await renderWithInput(formation());
+        fixture.componentRef.setInput('canEditRecord', true);
+        fixture.componentRef.setInput('actionsOnly', true);
+        fixture.detectChanges();
+
+        expect(fixture.nativeElement.querySelector('[data-testid="formation-card-edit-button"]')).not.toBeNull();
+        expect(fixture.nativeElement.querySelector('h2')).toBeNull();
+        expect(fixture.nativeElement.textContent).not.toContain('Slug');
+      });
+
       it('keeps the read-only copy when editing is not allowed, and drops it when it is', async () => {
         await renderWithInput(formation());
         expect(text()).toContain('Stage and legal entity are set by the formation team');

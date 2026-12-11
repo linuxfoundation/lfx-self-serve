@@ -45,7 +45,7 @@ class StubFormationPeopleCardComponent {
 describe('DashboardSidebarComponent — Formation card opt-in (GH-1955)', () => {
   let fixture: ComponentFixture<DashboardSidebarComponent>;
 
-  async function render(showFormationCard: boolean | undefined, flagEnabled: boolean, isFormation: boolean): Promise<void> {
+  async function render(showFormationCard: boolean | undefined, flagEnabled: boolean, isFormation: boolean, blockShown = false): Promise<void> {
     TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
       imports: [DashboardSidebarComponent],
@@ -69,6 +69,7 @@ describe('DashboardSidebarComponent — Formation card opt-in (GH-1955)', () => 
     if (showFormationCard !== undefined) {
       fixture.componentRef.setInput('showFormationCard', showFormationCard);
     }
+    fixture.componentRef.setInput('formationBlockShown', blockShown);
     await fixture.whenStable();
   }
 
@@ -88,6 +89,13 @@ describe('DashboardSidebarComponent — Formation card opt-in (GH-1955)', () => 
     await render(true, true, true);
 
     expect(fixture.nativeElement.textContent).toContain('formation-card-rendered');
+    expect(fixture.nativeElement.textContent).not.toContain('formation-people-rendered');
+  });
+
+  it('swaps the Formation card for the people card while the Dashboard status block shows (#7083)', async () => {
+    await render(true, true, true, true);
+
+    expect(fixture.nativeElement.textContent).not.toContain('formation-card-rendered');
     expect(fixture.nativeElement.textContent).toContain('formation-people-rendered');
   });
 

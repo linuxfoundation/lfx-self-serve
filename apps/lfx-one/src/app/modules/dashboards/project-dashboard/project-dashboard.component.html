@@ -14,7 +14,7 @@
             isConfidential() ? '!bg-amber-100 !text-amber-700 border border-amber-200' : '!bg-violet-100 !text-violet-700 border border-violet-200'
           " />
       }
-      @if (formationFlagEnabled() && isFormation()) {
+      @if (formationFlagEnabled() && isFormation() && !showFormationBlock()) {
         <span pageHeaderDescription data-testid="project-dashboard-formation-subtitle">
           Stage Formation · {{ formationSubStage() }}
           @if (announcementDateReadable()) {
@@ -35,7 +35,7 @@
   <div class="flex flex-col xl:flex-row xl:items-start xl:gap-10 gap-10" data-testid="project-dashboard-sections-grid">
     <div class="flex flex-col gap-10 flex-1 min-w-0">
       @if (showFormationBlock()) {
-        <lfx-formation-status-block [isFormationTeam]="isFormationTeam()" [canReadSummary]="canReadSummary()" />
+        <lfx-formation-status-block [isFormationTeam]="isFormationTeam()" [canReadSummary]="canReadSummary()" [canEdit]="canEditFormation()" />
       } @else {
         @defer (on idle) {
           <lfx-recent-progress />
@@ -106,11 +106,7 @@
     </div>
 
     @if (selectedProject()?.uid; as uid) {
-      <lfx-dashboard-sidebar
-        [projectUid]="uid"
-        [staffHeading]="staffHeading"
-        [showFormationCard]="showFormationBlock()"
-        [canEditFormation]="canEditFormation()" />
+      <lfx-dashboard-sidebar [projectUid]="uid" [staffHeading]="staffHeading" [showFormationCard]="true" [formationBlockShown]="showFormationBlock()" />
     }
   </div>
 </div>

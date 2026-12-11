@@ -9,7 +9,7 @@ import { Router } from '@angular/router';
 import { MARKETING_OPS_FGA_ENABLED_FLAG, SELECTED_FOUNDATION_COOKIE_KEY, SELECTED_PROJECT_COOKIE_KEY } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
 import { Lens, MeetingWriteAccess, Project, ProjectContext, ProjectSettingsAccess } from '@lfx-one/shared/interfaces';
-import { getFormationSubStageLabel, isBoardScopedPersona, isFormationStage, isSameProjectContext } from '@lfx-one/shared/utils';
+import { getFormationSubStageLabel, isBoardScopedPersona, isFormationBlockStage, isFormationStage, isSameProjectContext } from '@lfx-one/shared/utils';
 import { SsrCookieService } from 'ngx-cookie-service-ssr';
 import { catchError, combineLatest, filter, map, Observable, of, startWith, switchMap, tap } from 'rxjs';
 
@@ -517,7 +517,7 @@ export class ProjectContextService {
     return toSignal(
       combineLatest([toObservable(this.activeProject), toObservable(this.projectSettingsAccess)]).pipe(
         switchMap(([project, access]) => {
-          if (!project?.uid || !isFormationStage(project.stage) || access?.uid !== project.uid || !access.canRead) {
+          if (!project?.uid || !(isFormationStage(project.stage) || isFormationBlockStage(project.stage)) || access?.uid !== project.uid || !access.canRead) {
             this.clearAnnouncementDate();
             return of(null);
           }

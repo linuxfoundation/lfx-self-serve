@@ -4,18 +4,26 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, input, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import type { FormationPipelineSummary } from '@lfx-one/shared/interfaces';
 import { FormationService } from '@services/formation.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { defer, Observable, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { FormationCardComponent } from '../formation-card/formation-card.component';
 import { FormationCompaniesSectionComponent } from '../../../formations/components/formation-companies-section/formation-companies-section.component';
 import { FormationStatusBlockComponent } from './formation-status-block.component';
 
 @Component({ selector: 'lfx-formation-companies-section', standalone: true, template: '' })
 class StubCompaniesComponent {
   public readonly projectUid = input<string>('');
+}
+
+@Component({ selector: 'lfx-formation-card', standalone: true, template: '' })
+class StubFormationCardComponent {
+  public readonly actionsOnly = input<boolean>(false);
+  public readonly canEditRecord = input<boolean>(false);
 }
 
 describe('FormationStatusBlockComponent (#7083)', () => {
@@ -31,6 +39,7 @@ describe('FormationStatusBlockComponent (#7083)', () => {
 
   const render = async (opts: {
     team?: boolean;
+    canEdit?: boolean;
     summaryReadable?: boolean;
     date?: string | null;
     dateReadable?: boolean;
@@ -54,13 +63,14 @@ describe('FormationStatusBlockComponent (#7083)', () => {
       ],
     })
       .overrideComponent(FormationStatusBlockComponent, {
-        remove: { imports: [FormationCompaniesSectionComponent] },
-        add: { imports: [StubCompaniesComponent] },
+        remove: { imports: [FormationCompaniesSectionComponent, FormationCardComponent] },
+        add: { imports: [StubCompaniesComponent, StubFormationCardComponent] },
       })
       .compileComponents();
     fixture = TestBed.createComponent(FormationStatusBlockComponent);
     fixture.componentRef.setInput('isFormationTeam', opts.team ?? false);
     fixture.componentRef.setInput('canReadSummary', opts.summaryReadable ?? false);
+    fixture.componentRef.setInput('canEdit', opts.canEdit ?? false);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -143,5 +153,17 @@ describe('FormationStatusBlockComponent (#7083)', () => {
 
     await render({ team: false, summaryReadable: true });
     expect(fixture.nativeElement.querySelector('lfx-formation-companies-section')).toBeNull();
+  });
+
+  it('embeds the card as actions only (edit, admin link) for the formation team, passing the edit right', async () => {
+    getSummary.mockReturnValue(of(summary));
+    await render({ team: true, canEdit: true, summaryReadable: true });
+    const card = fixture.debugElement.query(By.directive(StubFormationCardComponent)).componentInstance as StubFormationCardComponent;
+
+    expect(card.actionsOnly()).toBe(true);
+    expect(card.canEditRecord()).toBe(true);
+
+    await render({ team: false, summaryReadable: true });
+    expect(fixture.nativeElement.querySelector('lfx-formation-card')).toBeNull();
   });
 });
