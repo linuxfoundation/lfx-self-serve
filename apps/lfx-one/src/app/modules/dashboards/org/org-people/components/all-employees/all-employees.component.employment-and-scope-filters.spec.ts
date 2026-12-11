@@ -481,7 +481,9 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
       expect(formerTags()).toEqual([]);
     });
 
-    it('folds the stored activity of someone with a live seat into their current row, tiles included, under "Current employees"', async () => {
+    // lfx-self-serve#7061: a live seat is governance, not employment, so it no longer puts a former employee back
+    // under "Current employees" — the case the issue reports (CDP says former, a committee seat says otherwise).
+    it('leaves a former employee who still holds a live seat out of "Current employees", tiles included', async () => {
       // The merged row's count is checked as commits.
       await mount('browser', '/?employment=current&metric=commits');
       await answerCurrent();
@@ -499,10 +501,34 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
       former$.complete();
       await settle();
 
-      expect(rowKeys().sort()).toEqual(['org-people-all-employees-row-p-1', 'org-people-all-employees-row-p-9']);
+      expect(rowKeys()).toEqual(['org-people-all-employees-row-p-1']);
       expect(formerTags()).toEqual([]);
+      expect(el().querySelector('[data-testid="org-people-all-employees-stat-code"]')?.textContent).toContain('1');
+      expect(el().querySelector('[data-testid="org-people-all-employees-stat-governance"]')?.textContent).toContain('0');
+    });
+
+    it('lists a former employee who still holds a live seat under "Former employees", with their seat and stored activity', async () => {
+      await mount('browser', '/?employment=former&metric=commits');
+      await answerCurrent();
+      // The directory response is the merged roster: without a stored row the component treats it as the degraded
+      // live-only answer and drops it, so the seat must arrive alongside the stored rows it replaces.
+      live$.next(
+        response(
+          [
+            row('p-1', 'Ada Lovelace', { commitsCount: 1 }),
+            row('live-grace', 'Grace Hopper', { lfUsername: 'grace', sources: ['committee'], seatsCount: 1, committeeSeatsCount: 1 }),
+          ],
+          2
+        )
+      );
+      live$.complete();
+      former$.next(response([row('p-9', 'Grace Hopper', { lfUsername: 'grace', isFormer: true, commitsCount: 4 })], 1));
+      former$.complete();
+      await settle();
+
+      expect(rowKeys()).toEqual(['org-people-all-employees-row-p-9']);
+      expect(formerTags()).toEqual(['org-people-all-employees-row-p-9-former']);
       expect(el().querySelector('[data-testid="org-people-all-employees-row-p-9"]')?.textContent).toContain('4 commits');
-      expect(el().querySelector('[data-testid="org-people-all-employees-stat-code"]')?.textContent).toContain('2');
       expect(el().querySelector('[data-testid="org-people-all-employees-stat-governance"]')?.textContent).toContain('1');
     });
 
@@ -597,7 +623,9 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
       expect(el().querySelector('[data-testid="org-people-all-employees-access-p-9"]')?.textContent).toContain('Viewer');
     });
 
-    it('shows someone with a live seat as one current row that keeps their code and takes their access badge, under "All"', async () => {
+    // lfx-self-serve#7061: the seat keeps the row and its badge, but not a current employment status the CDP record
+    // does not support.
+    it('shows a former employee who still holds a live seat as one former row that keeps their code and takes their access badge, under "All"', async () => {
       await mount('browser', '/?employment=all&metric=commits');
       await answerCurrent();
       live$.next(
@@ -616,9 +644,10 @@ describe('AllEmployeesComponent — Snowflake and live merge in parallel', () =>
       await settle();
 
       expect(rowKeys().sort()).toEqual(['org-people-all-employees-row-p-1', 'org-people-all-employees-row-p-9']);
-      expect(formerTags()).toEqual([]);
+      expect(formerTags()).toEqual(['org-people-all-employees-row-p-9-former']);
       expect(el().querySelector('[data-testid="org-people-all-employees-row-p-9"]')?.textContent).toContain('4 commits');
       expect(el().querySelector('[data-testid="org-people-all-employees-access-p-9"]')?.textContent).toContain('Admin');
+      expect(el().querySelector('[data-testid="org-people-all-employees-stat-governance"]')?.textContent).toContain('1');
       expect(el().querySelector('[data-testid="org-people-all-employees-stat-code"]')?.textContent).toContain('2');
     });
 

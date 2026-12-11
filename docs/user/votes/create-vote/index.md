@@ -4,7 +4,7 @@ description: How to create a vote in LFX Self Serve with the three-step form, in
 audience: [maintainer, board-member, executive-director]
 product_area: Votes
 tags: [votes, create, questions, abstain, draft, governance, elections, condorcet, instant-runoff, meek-stv, seats, ranked, majority, quorum]
-last_updated: 2026-12-07
+last_updated: 2026-12-10
 intercom_collection: Votes
 ---
 
@@ -75,7 +75,7 @@ Editing a Majority draft keeps its method, quorum and winning threshold.
 
 ### Seats to fill
 
-When you choose **Meek STV**, a **Seats to fill** setting appears under **Voting Method**. It is how many options will be elected. A new Meek STV vote starts at **2**. Enter a whole number from 2 to 10.
+When you choose **Meek STV**, a **Seats to fill** setting appears under **Voting Method**. It is how many options will be elected. A new Meek STV vote starts at **2**. Enter a whole number from 2 to 50.
 
 - Every question needs more options than seats. If a question has too few, a warning on **Question & Options** names it and says what to change, for example **Seats to fill is 3, so every question needs at least 4 options. Add options to question 2 or lower Seats to fill.**
 - The group needs more eligible voters than seats. If it has too few, a warning shows how many it has. If **Seats to fill** is above 2, you can lower it. Otherwise, pick another group or widen **Eligible Participants**. If LFX can't check how many people are eligible, a note says so and you can continue.
@@ -118,7 +118,7 @@ If a description mixes bare unsupported placeholders such as `<username>`, `<fir
 
 ## Save a draft instead
 
-Select **Save as Draft** on any step to save your work without opening the vote. A draft needs only a **Vote Title** and a **Group**. Any comment questions you added must not be blank, and a **Custom** quorum or winning threshold on a Majority vote must be a whole number from 1 to 100. On a Meek STV vote, the seat rules don't apply to a draft. A seat count outside 2 to 10 isn't saved: a new draft gets the default of 2, and an edited draft keeps the count it had. When a question has fewer options than the seat count being saved, the draft adds placeholder options, starting with the lowest unused **Option** number (such as **Option 1**), so it can be saved. Drafts are not visible to voters, and no notifications are sent.
+Select **Save as Draft** on any step to save your work without opening the vote. A draft needs only a **Vote Title** and a **Group**. Any comment questions you added must not be blank, and a **Custom** quorum or winning threshold on a Majority vote must be a whole number from 1 to 100. On a Meek STV vote, the seat rules don't apply to a draft. A seat count outside 2 to 50 isn't saved: a new draft gets the default of 2, and an edited draft keeps the count it had. When a question has fewer options than the seat count being saved, the draft adds placeholder options, starting with the lowest unused **Option** number (such as **Option 1**), so it can be saved. Drafts are not visible to voters, and no notifications are sent.
 
 Drafts appear under the **Draft** tab on the Votes dashboard. See [Manage Votes](../manage-votes/) to edit, open, or delete a draft.
 

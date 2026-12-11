@@ -1110,7 +1110,7 @@ export class VoteManageComponent {
         const deadlineValid = !form.errors?.['futureDateTime'] && !form.errors?.['nonexistentWallTime'];
         // Group-level majorityRulesValidator (#6303): a Custom quorum or threshold must be a whole number from 1 to 100.
         const majorityRulesValid = !form.errors?.['majorityRules'];
-        // Group-level meekStvSeatsValidator (#6630): Seats to fill must be a whole number from 2 to 10.
+        // Group-level meekStvSeatsValidator (#6630): Seats to fill must be a whole number from 2 to 50.
         const seatsRangeValid = !form.errors?.['meekStvSeats']?.range;
         const minVotersValid = this.meetsVoterMinimum();
         return (

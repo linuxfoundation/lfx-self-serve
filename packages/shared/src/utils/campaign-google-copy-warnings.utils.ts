@@ -4,6 +4,7 @@
 import {
   GOOGLE_COPY_CLIPPED_FORMS,
   GOOGLE_COPY_JOB_PROMISE_PATTERNS,
+  GOOGLE_COPY_MIN_SITELINKS,
   GOOGLE_COPY_NEAR_CAP_SHARE,
   GOOGLE_COPY_WARNING_STOPWORDS,
 } from '../constants/campaign.constants';
@@ -186,6 +187,18 @@ export function googleCopyWarnings(input: GoogleCopyWarningInput): GoogleCopyWar
     warnings.push({
       rule: 'under-cap',
       message: `${short} ${short === 1 ? 'line is' : 'lines are'} well under the limit (${limits.join(', ')}). Write closer to it where the line allows; a date can stay short.`,
+    });
+  }
+
+  // A save-the-date page links few attendee pages, so its brief drafts few sitelinks or none (#7084, G4).
+  const sitelinks = input.sitelinkCount;
+  if (sitelinks !== undefined && sitelinks < GOOGLE_COPY_MIN_SITELINKS) {
+    let subject = `Only ${sitelinks} sitelinks are`;
+    if (sitelinks === 0) subject = 'No sitelinks are';
+    else if (sitelinks === 1) subject = 'Only 1 sitelink is';
+    warnings.push({
+      rule: 'few-sitelinks',
+      message: `${subject} set. Add at least ${GOOGLE_COPY_MIN_SITELINKS}, such as the schedule, venue, travel or FAQ page.`,
     });
   }
 

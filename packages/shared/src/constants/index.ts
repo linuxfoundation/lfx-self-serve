@@ -207,3 +207,4 @@ export * from './share-kit.constants';
 export * from './event-registration.constants';
 export * from './utm-log.constants';
 export * from './wallet-pass.constants';
+export * from './formation-companies.constants';

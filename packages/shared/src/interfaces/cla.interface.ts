@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { Signal, Type } from '@angular/core';
+import type { Observable } from 'rxjs';
 import type { UiBadgeTone } from './uikit.interface';
 
 import type {
@@ -1520,4 +1521,53 @@ export interface ProjectClaGroup {
 export interface ProjectClaGroupList {
   projectUid: string;
   claGroups: ProjectClaGroup[];
+}
+
+export type ProjectClaPermissionKey =
+  | 'claGroupView'
+  | 'claGroupCreate'
+  | 'claGroupsInFoundationView'
+  | 'foundationEventsView'
+  | 'foundationEventsCsvView'
+  | 'claGroupDelete'
+  | 'enrollProjectsUpdate'
+  | 'projectSignaturesView'
+  | 'signedSignatureDocumentView'
+  | 'githubOrganizationsCreate'
+  | 'githubOrganizationsView'
+  | 'githubOrganizationRemove'
+  | 'githubRepositoriesCreate'
+  | 'githubRepositoryRemove'
+  | 'gerritsCreate'
+  | 'gerritsView'
+  | 'gerritRemove'
+  | 'gitlabOrganizationsCreate'
+  | 'gitlabOrganizationsView'
+  | 'gitlabOrganizationDelete'
+  | 'gitlabOrganizationsConfigure'
+  | 'gitlabRepositoriesCreate'
+  | 'gitlabRepositoriesView'
+  | 'gitlabRepositoriesUpdate';
+
+export type ProjectClaPermissions = Record<ProjectClaPermissionKey, boolean>;
+
+export type ProjectEasyclaPageState =
+  | { kind: 'loading' }
+  | { kind: 'not-active'; detail: string }
+  | { kind: 'not-available' }
+  | { kind: 'no-access' }
+  | { kind: 'unavailable' }
+  | { kind: 'empty'; detail: string }
+  | { kind: 'ready' };
+
+export interface ProjectClaAccess {
+  projectUid: string;
+  permissions: ProjectClaPermissions;
+  isLfStaff: boolean;
+}
+
+/** A project's shared access request in the browser cache, and when it stops being reused. */
+export interface ProjectClaCachedAccess {
+  request: Observable<ProjectClaAccess>;
+  expiresAt: number;
 }
