@@ -487,3 +487,4 @@ export * from './event-registration.interface';
 export * from './rate-limiter.interface';
 export * from './event-service-registration.interface';
 export * from './wallet-pass.interface';
+export * from './formation-companies.interface';
