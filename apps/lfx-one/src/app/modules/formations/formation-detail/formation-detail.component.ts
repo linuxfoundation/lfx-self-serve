@@ -17,6 +17,7 @@ import { SkeletonModule } from 'primeng/skeleton';
 import { BehaviorSubject, catchError, combineLatest, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
 
 import { FormationCardComponent } from '../../dashboards/components/formation-card/formation-card.component';
+import { FormationCompaniesSectionComponent } from '../components/formation-companies-section/formation-companies-section.component';
 import { FormationPeopleCardComponent } from '../../dashboards/components/formation-people-card/formation-people-card.component';
 import { FormationStageStripComponent } from '../components/formation-stage-strip/formation-stage-strip.component';
 
@@ -30,7 +31,16 @@ import { FormationStageStripComponent } from '../components/formation-stage-stri
  */
 @Component({
   selector: 'lfx-formation-detail',
-  imports: [RouterLink, SkeletonModule, EmptyStateComponent, TagComponent, FormationStageStripComponent, FormationCardComponent, FormationPeopleCardComponent],
+  imports: [
+    RouterLink,
+    SkeletonModule,
+    EmptyStateComponent,
+    TagComponent,
+    FormationStageStripComponent,
+    FormationCardComponent,
+    FormationPeopleCardComponent,
+    FormationCompaniesSectionComponent,
+  ],
   templateUrl: './formation-detail.component.html',
   styleUrl: './formation-detail.component.scss',
 })

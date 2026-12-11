@@ -7,6 +7,7 @@ import { NextFunction, Request, Response } from 'express';
 
 import { parseIfMatch } from '../helpers/if-match.helper';
 import { validateFoundationUidParameter, validateItemKeyParameter, validateUidParameter } from '../helpers/validation.helper';
+import { formationCompaniesService } from '../services/formation-companies.service';
 import { formationService } from '../services/formation.service';
 import { logger } from '../services/logger.service';
 import { getUsernameFromAuth } from '../utils/auth-helper';
@@ -183,6 +184,27 @@ export const getMyFormationWork = async (req: Request, res: Response, next: Next
     const result = await formationService.getMyFormationWork(req, username);
     res.set('Cache-Control', 'private, no-cache');
     logger.success(req, 'get_my_formation_work', startTime, { formation_count: result.formations.length, item_count: result.items.length });
+    return res.json(result);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * `GET /formations/:projectUid/companies` (#5477) — companies found in the project's committees, last past meetings and mailing
+ * lists. Formation team only: the service checks `team:formation` before any upstream read and answers 403 `FORMATION_TEAM_REQUIRED`.
+ */
+export const getFormationCompanies = async (req: Request, res: Response, next: NextFunction) => {
+  const { projectUid } = req.params;
+  const startTime = logger.startOperation(req, 'get_formation_companies', { projectUid });
+
+  if (!validateUidParameter(projectUid, req, next, { operation: 'get_formation_companies' })) {
+    return;
+  }
+
+  try {
+    const result = await formationCompaniesService.getCompanies(req, projectUid);
+    logger.success(req, 'get_formation_companies', startTime, { projectUid, company_count: result.rows.length });
     return res.json(result);
   } catch (error) {
     return next(error);
