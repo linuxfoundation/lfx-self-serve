@@ -304,10 +304,11 @@ export class EventRegisterComponent {
   private async follow(initial: EventServiceRegistrationStatus): Promise<void> {
     let status = initial;
     const started = Date.now();
-    this.setView(status.status === 'confirmed' && status.next_action !== 'check_status' ? 'confirmed' : 'confirming');
+    this.setView(this.isFinal(status) ? 'confirmed' : 'confirming');
     while (!this.destroyed()) {
-      // confirmed with next_action check_status means a cancellation is still pending: keep polling before showing the confirmation.
-      if (status.status === 'confirmed' && status.next_action !== 'check_status') {
+      // confirmed with next_action check_status means a cancellation is still pending, and the POST response can omit confirmation_number
+      // (a confirmed idempotent retry too): keep polling until the status carries it.
+      if (this.isFinal(status)) {
         this.confirmationNumber.set(status.confirmation_number ?? null);
         this.setView('confirmed');
         return;
@@ -341,6 +342,10 @@ export class EventRegisterComponent {
         }
       }
     }
+  }
+
+  private isFinal(status: EventServiceRegistrationStatus): boolean {
+    return status.status === 'confirmed' && status.next_action !== 'check_status' && !!status.confirmation_number;
   }
 
   private onRejected(status: EventServiceRegistrationStatus): void {

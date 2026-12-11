@@ -118,7 +118,7 @@ describe('EventRegisterComponent', () => {
     await settle();
     const secondRequest = http.expectOne(SUBMIT);
     expect(secondRequest.request.headers.get('Idempotency-Key')).not.toBe(key);
-    secondRequest.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none' });
+    secondRequest.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
     await second;
   });
 
@@ -129,6 +129,24 @@ describe('EventRegisterComponent', () => {
     const submit = page.submit();
     await vi.advanceTimersByTimeAsync(0);
     http.expectOne(SUBMIT).flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'check_status' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page.view()).toBe('confirming');
+
+    await vi.advanceTimersByTimeAsync(2000);
+    http
+      .expectOne('/api/events/summit/register/status/r1')
+      .flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+    await submit;
+    expect(page.view()).toBe('confirmed');
+  });
+
+  it('keeps polling a confirmed POST response that omits confirmation_number until the status carries it', async () => {
+    const page = await open(baseForm());
+    vi.useFakeTimers();
+
+    const submit = page.submit();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(SUBMIT).flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none' });
     await vi.advanceTimersByTimeAsync(0);
     expect(page.view()).toBe('confirming');
 
@@ -174,7 +192,7 @@ describe('EventRegisterComponent', () => {
     await settle();
     const request = http.expectOne(SUBMIT);
     expect(request.request.body.contact).toEqual({ first_name: 'Jane', last_name: 'Doe', company: 'Example' });
-    request.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none' });
+    request.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
     await submit;
   });
 
@@ -210,7 +228,7 @@ describe('EventRegisterComponent', () => {
     await settle();
     const request = http.expectOne(SUBMIT);
     expect(request.request.body.answers).toEqual([]);
-    request.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none' });
+    request.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
     await submit;
   });
 
@@ -289,7 +307,7 @@ describe('EventRegisterComponent', () => {
 
       const again = page.submit();
       await settle();
-      http.expectOne(SUBMIT).flush({ registration_uid: 'r2', status: 'confirmed', next_action: 'none' });
+      http.expectOne(SUBMIT).flush({ registration_uid: 'r2', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
       await again;
       expect(page.view()).toBe('confirmed');
     });
