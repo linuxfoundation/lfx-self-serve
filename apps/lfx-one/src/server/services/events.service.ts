@@ -6,6 +6,8 @@
 import {
   COMING_SOON_SENTINEL,
   DEFAULT_EVENT_SORT_FIELD,
+  EVENT_REGISTRATION_CONFIG_FLAG,
+  RECOMMENDED_EVENTS_LIMIT,
   DEFAULT_VISA_REQUEST_SORT_FIELD,
   EVENT_REQUEST_SOURCE_TABLES,
   EVENT_SOURCE_BACKFILL,
@@ -87,21 +89,108 @@ import { mapGithubIdentities } from '../helpers/github-identities.helper';
 import { getEffectiveSub, isImpersonating } from '../utils/auth-helper';
 import { Auth0Service } from './auth0.service';
 import { logger } from './logger.service';
-import { ListedConfigEvent, ListedConfigEventsService } from './listed-config-events.service';
+import { LaunchDarklyServerService } from './launchdarkly-server.service';
 import { getRegistrationModeResolver } from './registration-mode-resolver.service';
 import { WalletPassAvailability } from './wallet-pass-availability.service';
 import { SnowflakeService } from './snowflake.service';
 import { UserService } from './user.service';
 
+/** An LFX event id taken from the untrusted flag JSON: opaque, but only plain id characters reach the warehouse bind. */
+const EVENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
 export class EventsService {
   private snowflakeService: SnowflakeService;
   private userService: UserService;
   private readonly auth0Service = new Auth0Service();
-  private readonly listedConfigEvents = new ListedConfigEventsService();
 
   public constructor() {
     this.snowflakeService = SnowflakeService.getInstance();
     this.userService = new UserService();
+  }
+
+  /**
+   * "Recommended for you" (#6536): at most RECOMMENDED_EVENTS_LIMIT upcoming events, not yet registered, that are either pinned in the
+   * `event-registration-config` flag (by `lfxEventId`, so testers see the test event first) or belong to a project the user contributes to.
+   * Projects are matched on project id (resolved from the slugs), never on the project name. One flag read and one warehouse query.
+   * Each row's action is the #6530 resolver's `registration`; the list never decides it.
+   */
+  public async getRecommendedEvents(req: Request, registrant: EventRegistrantIdentity, affiliatedProjectSlugs: string[] = []): Promise<MyEventsResponse> {
+    const empty: MyEventsResponse = { data: [], total: 0, pageSize: RECOMMENDED_EVENTS_LIMIT, offset: 0 };
+    const pinnedIds = await this.getPinnedEventIds(req);
+    const slugs = affiliatedProjectSlugs.map((slug) => slug.toLowerCase());
+    if (pinnedIds.length === 0 && slugs.length === 0) return empty;
+
+    const registrantFilter = registrantFilterSql(registrant);
+    const pinnedList = pinnedIds.map(() => '?').join(', ');
+    const sources = [
+      ...(pinnedIds.length > 0 ? [`D.EVENT_ID IN (${pinnedList})`] : []),
+      ...(slugs.length > 0
+        ? [
+            `D.PROJECT_ID IN (
+              SELECT PROJECT_ID FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
+              WHERE LOWER(PROJECT_SLUG) IN (${slugs.map(() => '?').join(', ')}) AND PROJECT_ID IS NOT NULL
+            )`,
+          ]
+        : []),
+    ];
+    const sql = `
+      SELECT
+        D.EVENT_ID,
+        D.EVENT_NAME,
+        D.EVENT_START_DATE,
+        D.EVENT_END_DATE,
+        D.EVENT_LOCATION,
+        D.EVENT_CITY,
+        D.EVENT_COUNTRY,
+        D.PROJECT_ID,
+        D.PROJECT_NAME,
+        NULL AS PROJECT_SLUG,
+        NULL AS ACCOUNT_NAME,
+        NULL AS ACCOUNT_LOGO_URL,
+        NULL AS EVENT_SOURCE,
+        D.EVENT_URL,
+        D.EVENT_REGISTRATION_URL,
+        NULL AS USER_ROLE,
+        NULL AS REGISTRATION_STATUS,
+        NULL AS TF_REQUEST_STATUS,
+        NULL AS VL_REQUEST_STATUS,
+        NULL AS GROSS_REVENUE,
+        NULL AS TAX_AMOUNT,
+        NULL AS NET_REVENUE,
+        NULL AS USER_ATTENDED,
+        FALSE AS IS_REGISTERED,
+        FALSE AS IS_PAST_EVENT,
+        NULL AS TRAVEL_FUND_END_TS,
+        1 AS TOTAL_RECORDS
+      FROM ANALYTICS.SILVER_DIM.EVENTS D
+      WHERE D.EVENT_STATUS IN ('Planned', 'Pending', 'Active')
+        AND D.EVENT_IS_PAST = FALSE
+        AND (${sources.join(' OR ')})
+        AND NOT EXISTS (
+          SELECT 1 FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS R
+          WHERE R.EVENT_ID = D.EVENT_ID AND (COALESCE(R.IS_COLOCATED_EVENT, FALSE) OR (${registrantFilter.sql} AND R.REGISTRATION_STATUS = 'Accepted'))
+        )
+      QUALIFY ROW_NUMBER() OVER (PARTITION BY D.EVENT_ID ORDER BY D.EVENT_START_DATE) = 1
+      ORDER BY ${pinnedIds.length > 0 ? `IFF(D.EVENT_ID IN (${pinnedList}), 0, 1),` : ''} D.EVENT_START_DATE ASC, D.EVENT_ID ASC
+      LIMIT ${RECOMMENDED_EVENTS_LIMIT}
+    `;
+    // Bind order follows the placeholders: pinned filter, slugs, registrant, pinned rank.
+    const binds = [...pinnedIds, ...slugs, ...registrantFilter.binds, ...pinnedIds];
+
+    let rows: MyEventRow[];
+    try {
+      rows = (await this.snowflakeService.execute<MyEventRow>(sql, binds)).rows;
+    } catch (error) {
+      // A recommendation is optional: a warehouse failure hides the card instead of failing the page.
+      logger.warning(req, 'get_recommended_events', 'Recommended events query failed', { error: error instanceof Error ? error.message : String(error) });
+      return empty;
+    }
+
+    const data = await this.withRegistration(
+      req,
+      rows.map((row) => this.mapRowToEvent(row))
+    );
+    return { data, total: data.length, pageSize: RECOMMENDED_EVENTS_LIMIT, offset: 0 };
   }
 
   public async getMyEvents(req: Request, registrant: EventRegistrantIdentity, options: GetMyEventsOptions): Promise<MyEventsResponse> {
@@ -142,16 +231,6 @@ export class EventsService {
       sort_order: normalizedSortOrder,
     });
 
-    // Configured events the warehouse lacks (the test event) are pinned ahead of the query rows, for the users the flag serves them to.
-    const configRows =
-      isPast === false && !isVisaRequestAccepted && !registeredOnly && !role && !status && !country
-        ? this.filterListedConfigEvents(await this.listedConfigEvents.getListedEvents(req), { eventId, projectName, searchQuery, startDateFrom, startDateTo })
-        : [];
-    const pinnedOnPage = configRows.slice(normalizedOffset, normalizedOffset + normalizedPageSize);
-    // The query still runs when the pinned rows fill the page (LIMIT 1) so the total stays exact.
-    const sqlOffset = Math.max(0, normalizedOffset - configRows.length);
-    const sqlLimit = Math.max(1, normalizedPageSize - pinnedOnPage.length);
-
     let sql: string;
     let binds: string[];
 
@@ -187,49 +266,6 @@ export class EventsService {
       const hasAffiliatedSlugs = slugs.length > 0;
       const affiliatedFilter = hasAffiliatedSlugs ? `AND LOWER(PROJECT_SLUG) IN (${slugs.map(() => '?').join(', ')})` : 'AND 1=0';
 
-      // Discovery (#6536): events of the user's affiliated projects that have no registration row yet. It reads only columns
-      // getEvents already reads from SILVER_DIM.EVENTS; project id/slug come from the registrations table by project name, and
-      // co-located events stay hidden as in affiliated_upcoming. Skipped in visa mode (its extra columns are not on SILVER_DIM)
-      // and when there are no affiliations. Priority 3: registered (1) and registration-backed affiliated (2) rows win the dedupe.
-      const discoveryActive = hasAffiliatedSlugs && !visaMode;
-      const discoveryCtes = discoveryActive
-        ? `affiliated_projects AS (
-          SELECT PROJECT_NAME, ANY_VALUE(PROJECT_ID) AS PROJECT_ID, ANY_VALUE(PROJECT_SLUG) AS PROJECT_SLUG
-          FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
-          WHERE LOWER(PROJECT_SLUG) IN (${slugs.map(() => '?').join(', ')})
-          GROUP BY PROJECT_NAME
-        ),
-        discovery_upcoming AS (
-          SELECT
-            D.EVENT_ID,
-            D.EVENT_NAME,
-            D.EVENT_START_DATE,
-            D.EVENT_END_DATE,
-            D.EVENT_LOCATION,
-            D.EVENT_CITY,
-            D.EVENT_COUNTRY,
-            P.PROJECT_ID,
-            D.PROJECT_NAME,
-            P.PROJECT_SLUG,
-            NULL AS ACCOUNT_NAME,
-            NULL AS ACCOUNT_LOGO_URL,
-            NULL AS EVENT_SOURCE,
-            D.EVENT_URL,
-            D.EVENT_REGISTRATION_URL
-          FROM ANALYTICS.SILVER_DIM.EVENTS D
-          JOIN affiliated_projects P ON D.PROJECT_NAME = P.PROJECT_NAME
-          WHERE D.EVENT_STATUS IN ('Planned', 'Pending', 'Active')
-            AND D.EVENT_IS_PAST = FALSE
-            ${eventId ? 'AND D.EVENT_ID = ?' : ''}
-            AND NOT EXISTS (
-              SELECT 1 FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS C
-              WHERE C.EVENT_ID = D.EVENT_ID AND COALESCE(C.IS_COLOCATED_EVENT, FALSE)
-            )
-          QUALIFY ROW_NUMBER() OVER (PARTITION BY D.EVENT_ID ORDER BY D.EVENT_START_DATE) = 1
-        ),`
-        : '';
-      const discoveryUnion = discoveryActive ? '\n            UNION ALL\n            SELECT *, 3 AS SOURCE_PRIORITY FROM discovery_upcoming' : '';
-
       sql = `
         WITH affiliated_upcoming AS (
           SELECT
@@ -256,7 +292,6 @@ export class EventsService {
             AND COALESCE(IS_COLOCATED_EVENT, FALSE) = FALSE
           QUALIFY ROW_NUMBER() OVER (PARTITION BY EVENT_ID ORDER BY EVENT_START_DATE) = 1
         ),
-        ${discoveryCtes}
         registered_events AS (
           SELECT
             EVENT_ID,
@@ -307,7 +342,7 @@ export class EventsService {
           SELECT * FROM (
             SELECT *, 1 AS SOURCE_PRIORITY FROM registered_events
             UNION ALL
-            SELECT *, 2 AS SOURCE_PRIORITY FROM affiliated_upcoming${discoveryUnion}
+            SELECT *, 2 AS SOURCE_PRIORITY FROM affiliated_upcoming
           )
           QUALIFY ROW_NUMBER() OVER (${combinedDedupe}) = 1
         )
@@ -355,11 +390,10 @@ export class EventsService {
           ${registeredOnlyFilter}
           ${visaRequestAcceptedFilter}
         ORDER BY ${sortField} ${normalizedSortOrder}
-        LIMIT ${sqlLimit} OFFSET ${sqlOffset}
+        LIMIT ${normalizedPageSize} OFFSET ${normalizedOffset}
       `;
 
       const affiliatedUpcomingBinds: string[] = [...eventIdFilter.binds, ...slugs];
-      const discoveryBinds: string[] = discoveryActive ? [...slugs, ...(eventId ? [eventId] : [])] : [];
       const registeredEventsBinds: string[] = [...registrantFilter.binds, ...eventIdFilter.binds];
       const userRegBinds: string[] = [...registrantFilter.binds];
       const whereBinds: string[] = [
@@ -371,7 +405,7 @@ export class EventsService {
         ...(startDateTo ? [startDateTo] : []),
         ...(country ? [country] : []),
       ];
-      binds = [...affiliatedUpcomingBinds, ...discoveryBinds, ...registeredEventsBinds, ...userRegBinds, ...whereBinds];
+      binds = [...affiliatedUpcomingBinds, ...registeredEventsBinds, ...userRegBinds, ...whereBinds];
 
       logger.debug(req, 'get_my_events', 'Upcoming events query binds', {
         affiliated_project_slugs: slugs,
@@ -461,14 +495,10 @@ export class EventsService {
       return { data: [], total: 0, pageSize: normalizedPageSize, offset: normalizedOffset };
     }
 
-    const queryTotal = result.rows.length > 0 ? result.rows[0].TOTAL_RECORDS : 0;
-    const total = queryTotal + configRows.length;
-    // The query returned at least one row only to carry the total; keep just what fits after the pinned rows.
-    const mapped = result.rows.slice(0, Math.max(0, normalizedPageSize - pinnedOnPage.length)).map((row) => this.mapRowToEvent(row));
+    const total = result.rows.length > 0 ? result.rows[0].TOTAL_RECORDS : 0;
+    const mapped = result.rows.map((row) => this.mapRowToEvent(row));
     // Past events never show Register, so they skip the (possibly Cvent-backed) resolution.
-    const resolved = isPast === true ? mapped : await this.withRegistration(req, mapped);
-    const pinned = await this.withConfigRegistration(req, pinnedOnPage);
-    const data = isPast === true ? resolved : await this.withWalletPass(req, [...pinned, ...resolved]);
+    const data = isPast === true ? mapped : await this.withWalletPass(req, await this.withRegistration(req, mapped));
 
     logger.debug(req, 'get_my_events', 'Fetched events', { count: data.length, total });
 
@@ -1555,53 +1585,22 @@ export class EventsService {
     }
   }
 
-  /** Adds the resolved `registration` to each event; a resolver failure leaves the legacy `registrationUrl` as the only signal rather than failing the list. */
-  /** Applies the list's own filters to the configured events (few, so in memory); role, status and country filters exclude them upstream. */
-  private filterListedConfigEvents(
-    events: ListedConfigEvent[],
-    filters: { eventId?: string; projectName?: string; searchQuery?: string; startDateFrom?: string; startDateTo?: string }
-  ): ListedConfigEvent[] {
-    const { eventId, projectName, searchQuery, startDateFrom, startDateTo } = filters;
-    return events
-      .filter((event) => !eventId || event.slug === eventId)
-      .filter((event) => !projectName || event.listing.foundation === projectName)
-      .filter((event) => !searchQuery || event.listing.name.toLowerCase().includes(searchQuery.toLowerCase()))
-      .filter((event) => !startDateFrom || event.listing.startDate.slice(0, 10) >= startDateFrom.slice(0, 10))
-      .filter((event) => !startDateTo || event.listing.startDate.slice(0, 10) <= startDateTo.slice(0, 10))
-      .sort((a, b) => a.listing.startDate.localeCompare(b.listing.startDate) || a.slug.localeCompare(b.slug));
-  }
-
-  /** A configured event has no warehouse row, so its row is built from the config listing and always resolves through its slug. */
-  private async withConfigRegistration(req: Request, events: ListedConfigEvent[]): Promise<MyEvent[]> {
-    if (events.length === 0) return [];
-    const rows: MyEvent[] = events.map(({ slug, listing }) => ({
-      id: slug,
-      name: listing.name,
-      url: '',
-      registrationUrl: null,
-      foundation: listing.foundation ?? '',
-      startDate: new Date(listing.startDate).toISOString(),
-      date: this.formatDateRange(listing.startDate, listing.endDate ?? null),
-      location: listing.location ?? '',
-      role: '',
-      status: MY_EVENT_STATUS.NOT_REGISTERED,
-      isRegistered: false,
-      travelFundEnd: null,
-    }));
-    try {
-      const resolved = await getRegistrationModeResolver().resolveMany(
-        req,
-        events.map(({ slug }) => ({ slug, eventUrl: null, registrationUrl: null }))
-      );
-      return rows.map((row, index) => ({ ...row, registration: resolved[index] }));
-    } catch (error) {
-      logger.warning(req, 'get_my_events', 'Registration mode resolution failed for configured events', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return rows;
+  /**
+   * `lfxEventId` of the enabled entries of the per-user `event-registration-config` flag, in flag order. The flag is untrusted JSON; a missing
+   * flag, LaunchDarkly being down or a malformed entry yields none, so tester entries reach testers only and nothing else leaks.
+   */
+  private async getPinnedEventIds(req: Request): Promise<string[]> {
+    const config = await LaunchDarklyServerService.getInstance().getJsonFlag<unknown>(req, EVENT_REGISTRATION_CONFIG_FLAG, {});
+    if (!config || typeof config !== 'object' || Array.isArray(config)) return [];
+    const ids = new Set<string>();
+    for (const entry of Object.values(config as Record<string, unknown>)) {
+      const { enabled, lfxEventId } = (entry ?? {}) as { enabled?: unknown; lfxEventId?: unknown };
+      if (enabled === true && typeof lfxEventId === 'string' && EVENT_ID_PATTERN.test(lfxEventId)) ids.add(lfxEventId);
     }
+    return [...ids];
   }
 
+  /** Adds the resolved `registration` to each event; a resolver failure leaves the legacy `registrationUrl` as the only signal rather than failing the list. */
   private async withRegistration(req: Request, events: MyEvent[]): Promise<MyEvent[]> {
     try {
       const resolved = await getRegistrationModeResolver().resolveMany(

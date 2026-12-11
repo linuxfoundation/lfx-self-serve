@@ -157,14 +157,14 @@
                 (onClick)="$event.stopPropagation(); openPass(event)"
                 [attr.data-testid]="'event-pass-button-' + event.id" />
             }
-            @if (!event.isRegistered && registerActions().get(event.id); as action) {
+            @if (!event.isRegistered && registerTargets().get(event.id)) {
               <lfx-button
-                [label]="action.label"
-                [icon]="action.icon"
+                label="Register"
+                icon="fa-light fa-ticket"
                 severity="primary"
                 [outlined]="true"
                 size="small"
-                styleClass="whitespace-nowrap min-w-[112px]"
+                styleClass="whitespace-nowrap w-[112px]"
                 (onClick)="$event.stopPropagation(); register(event)"
                 [attr.data-testid]="'event-register-button-' + event.id" />
             }

@@ -55,6 +55,11 @@ export class EventsService {
     return this.http.get<{ url: string }>(passUrl);
   }
 
+  /** The Me lens "Recommended for you" card: at most three upcoming events, each with its resolved registration action. */
+  public getRecommendedEvents(): Observable<MyEventsResponse> {
+    return this.http.get<MyEventsResponse>('/api/events/recommended');
+  }
+
   public getMyEvents(params: GetMyEventsParams = {}): Observable<MyEventsResponse> {
     let httpParams = new HttpParams();
 

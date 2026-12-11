@@ -183,19 +183,10 @@ export function validateRegistrationTemplate(raw: unknown): RegistrationTemplate
 }
 
 // Not strict: the flag may carry keys this reader does not use (`memberCodes`, parked with #6555).
-const eventRegistrationListingSchema = z.object({
-  name: z.string().trim().min(1),
-  startDate: z.iso.datetime({ offset: true }),
-  endDate: z.iso.datetime({ offset: true }).optional(),
-  location: z.string().trim().min(1).optional(),
-  foundation: z.string().trim().min(1).optional(),
-});
-
 const eventRegistrationConfigEntrySchema = z.object({
   slug: z.string().regex(SHARE_KIT_SLUG_PATTERN).optional(),
   enabled: z.boolean(),
   testersOnly: z.boolean().optional(),
-  listing: eventRegistrationListingSchema.optional(),
   cventEventId: z.string().regex(CVENT_ID_PATTERN).optional(),
   registrationTypes: z.array(z.string().trim().min(1)).default([]),
   questions: z.record(recordKey, z.string().trim().min(1)).default({}),

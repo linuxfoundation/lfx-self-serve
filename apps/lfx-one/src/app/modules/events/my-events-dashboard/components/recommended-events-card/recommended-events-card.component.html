@@ -1,0 +1,55 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<lfx-card styleClass="[&_.p-card-body]:p-0 [&_.p-card-content]:p-0" data-testid="recommended-events-card">
+  <div class="flex items-center justify-between gap-3 px-5 py-4 border-b border-gray-200">
+    <h2 class="text-base font-medium text-gray-900" data-testid="recommended-events-title">Recommended for you</h2>
+    <lfx-button
+      label="Discover events"
+      icon="fa-light fa-arrow-right"
+      iconPos="right"
+      [text]="true"
+      severity="primary"
+      size="small"
+      [routerLink]="discoverRoute"
+      data-testid="recommended-events-discover" />
+  </div>
+
+  @if (isLoading()) {
+    <div class="px-5 py-4 text-sm text-gray-400" data-testid="recommended-events-loading">Loading...</div>
+  } @else if (events().length === 0) {
+    <p class="px-5 py-4 text-sm text-gray-500" data-testid="recommended-events-empty">
+      No recommendations right now. Browse events across projects with Discover events.
+    </p>
+  } @else {
+    <ul class="divide-y divide-gray-200" data-testid="recommended-events-list">
+      @for (event of events(); track event.id) {
+        <li class="flex flex-col sm:flex-row sm:items-center gap-3 px-5 py-4" [attr.data-testid]="'recommended-event-' + event.id">
+          <div class="flex flex-col gap-0.5 min-w-0 flex-1">
+            <p class="text-sm font-medium text-gray-900 truncate" [attr.data-testid]="'recommended-event-name-' + event.id">{{ event.name }}</p>
+            <p class="text-xs text-gray-500 truncate">
+              {{ event.foundation }}
+              @if (event.date) {
+                <span> · {{ event.date }}</span>
+              }
+              @if (event.location) {
+                <span> · {{ event.location }}</span>
+              }
+            </p>
+          </div>
+          @if (actions().get(event.id); as action) {
+            <lfx-button
+              [label]="action.label"
+              [icon]="action.icon"
+              severity="primary"
+              [outlined]="true"
+              size="small"
+              styleClass="whitespace-nowrap self-start sm:self-auto"
+              (onClick)="act(event)"
+              [attr.data-testid]="'recommended-event-action-' + event.id" />
+          }
+        </li>
+      }
+    </ul>
+  }
+</lfx-card>

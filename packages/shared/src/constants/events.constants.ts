@@ -11,7 +11,6 @@ import type {
   MyEventsResponse,
   EventsResponse,
   MyEventOrganizationsResponse,
-  MyEventsUpcomingView,
   MyEventStatus,
   TagSeverity,
   TravelFundAboutMe,
@@ -118,11 +117,8 @@ export const MY_EVENTS_TABS: (FilterPillOption & { id: EventTabId })[] = [
   { id: 'travel-funding', label: 'Travel Funding' },
 ];
 
-/** Upcoming-tab registration view pills in visible order. */
-export const MY_EVENTS_UPCOMING_VIEWS: (FilterPillOption & { id: MyEventsUpcomingView })[] = [
-  { id: 'registered', label: 'My Registrations' },
-  { id: 'all', label: 'All Events' },
-];
+/** Upcoming events the Me lens "Recommended for you" card shows at most (#6536). */
+export const RECOMMENDED_EVENTS_LIMIT = 3;
 
 /** Default tab for the My Events dashboard when `?tab=` is absent or invalid. */
 export const DEFAULT_MY_EVENTS_TAB_ID: EventTabId = 'upcoming';

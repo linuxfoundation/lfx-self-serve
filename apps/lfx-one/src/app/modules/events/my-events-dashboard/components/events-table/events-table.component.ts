@@ -55,21 +55,9 @@ export class EventsTableComponent {
 
   protected readonly statusIconMap: Partial<Record<string, string>> = MY_EVENT_STATUS_ICON_MAP;
 
-  // Action label per event (#6536 D3), from the server-resolved mode: the UI only names what the resolver chose.
-  // `other` and `none` modes have no Register target, so a row with an event page offers "View event" instead.
-  protected readonly registerActions = computed(
-    () =>
-      new Map(
-        this.eventsResponse().data.map((event) => {
-          const target = resolveRegisterTarget(event.registration, event.registrationUrl);
-          if (target) {
-            const label = target.internal ? 'Register in LFX' : 'Register on Cvent';
-            return [event.id, { label, icon: 'fa-light fa-ticket', target }];
-          }
-          const viewTarget = event.registration && event.url ? { href: event.url, internal: false } : null;
-          return [event.id, viewTarget ? { label: 'View event', icon: 'fa-light fa-arrow-up-right-from-square', target: viewTarget } : null];
-        })
-      )
+  // Register destination per event, computed once so the template reads a value instead of calling a method each CD cycle.
+  protected readonly registerTargets = computed(
+    () => new Map(this.eventsResponse().data.map((event) => [event.id, resolveRegisterTarget(event.registration, event.registrationUrl)]))
   );
 
   // "Your pass" (#6561): shown when the server marked the event available (the one flag is on and the registration lookup can serve the event).
@@ -114,7 +102,7 @@ export class EventsTableComponent {
   }
 
   protected register(event: MyEvent): void {
-    const target = this.registerActions().get(event.id)?.target;
+    const target = this.registerTargets().get(event.id);
     if (!target) return;
     if (target.internal) {
       void this.router.navigateByUrl(target.href);

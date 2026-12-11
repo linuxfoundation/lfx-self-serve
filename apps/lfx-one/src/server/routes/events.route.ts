@@ -12,6 +12,7 @@ const eventsController = new EventsController();
 const walletPassController = new WalletPassController();
 
 router.get('/', (req, res, next) => eventsController.getMyEvents(req, res, next));
+router.get('/recommended', (req, res, next) => eventsController.getRecommendedEvents(req, res, next));
 router.get('/all', (req, res, next) => eventsController.getEvents(req, res, next));
 router.get('/organizations', (req, res, next) => eventsController.getEventOrganizations(req, res, next));
 router.get('/travel-fund-events', (req, res, next) => eventsController.getTravelFundEvents(req, res, next));

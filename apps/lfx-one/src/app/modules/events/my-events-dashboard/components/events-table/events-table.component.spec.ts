@@ -90,30 +90,3 @@ describe('EventsTableComponent "Your pass" action', () => {
     expect(passButton('e1')).toBeNull();
   });
 });
-
-describe('EventsTableComponent register action label (#6536)', () => {
-  const registerButton = (id: string) => document.body.querySelector(`[data-testid="event-register-button-${id}"]`);
-  const unregistered = { isRegistered: false, status: 'Not Registered', walletPassAvailable: false };
-
-  it('names the action from the resolved mode, not from the UI', async () => {
-    await render([
-      event({ ...unregistered, id: 'native', registration: { mode: 'native', url: '/events/a/register' } }),
-      event({ ...unregistered, id: 'cvent', registration: { mode: 'cvent', url: 'https://cvent.me/x' } }),
-      event({ ...unregistered, id: 'other', registration: { mode: 'other', url: 'https://lu.ma/e' } }),
-    ]);
-
-    expect(registerButton('native')?.textContent).toContain('Register in LFX');
-    expect(registerButton('cvent')?.textContent).toContain('Register on Cvent');
-    expect(registerButton('other')?.textContent).toContain('View event');
-  });
-
-  it('shows no action when the server resolved nothing, or for a registered row', async () => {
-    await render([
-      event({ ...unregistered, id: 'unresolved', registrationUrl: null }),
-      event({ id: 'registered', registration: { mode: 'cvent', url: 'https://cvent.me/x' } }),
-    ]);
-
-    expect(registerButton('unresolved')).toBeNull();
-    expect(registerButton('registered')).toBeNull();
-  });
-});

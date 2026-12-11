@@ -282,13 +282,6 @@ describe('parseEventRegistrationConfigEntry', () => {
     });
   });
 
-  it('keeps a valid listing and rejects a malformed one (#6536)', () => {
-    const listing = { name: 'Example Test Event', startDate: '2027-03-02T09:00:00.000Z', foundation: 'Example Foundation' };
-    expect(parseEventRegistrationConfigEntry({ enabled: true, cventEventId: id, listing })?.listing).toEqual(listing);
-    expect(parseEventRegistrationConfigEntry({ enabled: true, cventEventId: id, listing: { name: 'x', startDate: 'soon' } })).toBeNull();
-    expect(parseEventRegistrationConfigEntry({ enabled: true, cventEventId: id })?.listing).toBeUndefined();
-  });
-
   it('defaults registrationTypes and questions to empty', () => {
     const entry = parseEventRegistrationConfigEntry({ enabled: true, cventEventId: id });
     expect(entry?.registrationTypes).toEqual([]);
