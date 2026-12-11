@@ -5,7 +5,7 @@ import { isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, OnInit, PLATFORM_ID, Signal, signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { skip, take, type Observable, type Subscription } from 'rxjs';
+import { catchError, of, skip, take, type Observable, type Subscription } from 'rxjs';
 import { ButtonComponent } from '@components/button/button.component';
 import {
   ACCOUNT_MONITOR_METRICS_DISABLED_CODE,
@@ -31,6 +31,8 @@ import {
   campaignMonitorProvenance,
   campaignMonitorSystemAccountNote,
   formatPercent,
+  monitorAccountPickerOptions,
+  monitorAccountPickerSelection,
 } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -64,6 +66,7 @@ import type {
   MetaAccountOption,
   MetaCampaignMetrics,
   MetaMonitorResponse,
+  MonitorAccountPickerOption,
   MonitorAccountSource,
   MonitorCellView,
   MonitorConnectionAccount,
@@ -131,8 +134,8 @@ export class MonitoringTabComponent implements OnInit {
 
   // Platform switcher
   protected readonly selectedPlatform = signal<MonitorTabPlatform>('google');
-  // Only the id and label are rendered; with the monitor cutover on, the one option is the
-  // project's connection's account, which carries no org id.
+  // Only the id and label are rendered; with the monitor cutover on, the options are the project's
+  // connection's account and the listed ones (#7076), which carry no org id.
   protected readonly linkedInAccountOptions = signal<Pick<LinkedInAccount, 'accountId' | 'label'>[]>([]);
   protected readonly selectedLinkedInAccountKey = signal<string>('');
   protected readonly linkedInLoading = signal(false);
@@ -255,6 +258,15 @@ export class MonitoringTabComponent implements OnInit {
    * caller, whose read is refused; an empty array is a connection that reaches no account.
    */
   protected readonly googleAccountOptions = signal<GoogleAdsAccountOption[] | null>(null);
+  /**
+   * The Google Ads picker (#7076): "Default account" (the server picks, as before) and every listed account. The pick
+   * is sent as `accountKey`, so the panel below reads that account, account-wide.
+   */
+  protected readonly googlePickerOptions = computed(() => {
+    const listed = this.googleAccountOptions();
+    return listed && listed.length > 0 ? monitorAccountPickerOptions(null, listed, true) : [];
+  });
+  protected readonly selectedGoogleAccountKey = signal<string>('');
   protected readonly googleAccountsLoading = signal(false);
   protected readonly googleAccountsError = signal<string | null>(null);
   /**
@@ -265,6 +277,20 @@ export class MonitoringTabComponent implements OnInit {
 
   // Microsoft Ads / X: one report-backed panel, showing whichever of the two is selected.
   private reportBackedSub: Subscription | null = null;
+  /**
+   * Each report-backed platform's picker (#7076): the connection's account, then (X only) every account X's discovery
+   * lists. Microsoft has no account list to read, so its picker offers the connection's account alone.
+   */
+  protected readonly reportBackedAccountOptions = signal<Readonly<Record<'microsoft' | 'twitter', MonitorAccountPickerOption[]>>>({
+    microsoft: [],
+    twitter: [],
+  });
+  protected readonly selectedReportBackedAccountKeys = signal<Readonly<Record<'microsoft' | 'twitter', string>>>({ microsoft: '', twitter: '' });
+  /** The picker entries of the report-backed panel on screen. */
+  protected readonly reportBackedPickerOptions = computed(() => this.reportBackedAccountOptions()[this.reportBackedPanel()]);
+  protected readonly selectedReportBackedAccountKey = computed(() => this.selectedReportBackedAccountKeys()[this.reportBackedPanel()]);
+  /** The in-flight picker list reads on the campaign-service path; cancelled whenever the connections are re-read. */
+  private pickerListSubs: Subscription[] = [];
   protected readonly reportBackedLoading = signal(false);
   protected readonly reportBackedData = signal<ReportBackedMonitorResponse | null>(null);
   protected readonly reportBackedError = signal<string | null>(null);
@@ -537,7 +563,7 @@ export class MonitoringTabComponent implements OnInit {
     const days = this.selectedDays();
 
     this.monitorSub = this.campaignService
-      .getMonitorData(this.activeFoundationSlug(), days, true)
+      .getMonitorData(this.activeFoundationSlug(), days, true, this.selectedGoogleAccountKey() || null)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
@@ -590,6 +616,21 @@ export class MonitoringTabComponent implements OnInit {
           this.keywordsLoading.set(false);
         },
       });
+  }
+
+  /** The Google Ads picker (#7076): read the picked account, or the server's default for the "Default account" entry. */
+  protected onGoogleAccountChange(event: Event): void {
+    this.selectedGoogleAccountKey.set((event.target as HTMLSelectElement).value);
+    this.fetchData();
+  }
+
+  /** The Microsoft/X picker (#7076): read the picked account on the panel on screen. */
+  protected onReportBackedAccountChange(event: Event): void {
+    const panel = this.reportBackedPanel();
+    const key = (event.target as HTMLSelectElement).value;
+    this.selectedReportBackedAccountKeys.update((keys) => ({ ...keys, [panel]: key }));
+    this.reportBackedData.set(null);
+    this.fetchReportBackedData();
   }
 
   protected goToKeywordPage(page: number): void {
@@ -674,7 +715,8 @@ export class MonitoringTabComponent implements OnInit {
     // other way, the notice would otherwise hide that error and its Retry. As `fetchHubSpotData` does.
     this.setMetricsDisabled(platform, false);
     this.setRestricted(platform, false);
-    const accountId = this.reportBackedAccount()?.accountId;
+    // The picked account (#7076); a panel with no connected account of its own has none to read.
+    const accountId = this.reportBackedAccount()?.accountId ? this.selectedReportBackedAccountKeys()[platform] || this.reportBackedAccount()?.accountId : null;
     if (!accountId) {
       // No bound account: the panel shows the connection's empty state, and there is nothing to read.
       this.reportBackedLoading.set(false);
@@ -685,7 +727,7 @@ export class MonitoringTabComponent implements OnInit {
     this.reportBackedError.set(null);
     const request: Observable<ReportBackedMonitorResponse> =
       platform === 'microsoft'
-        ? this.campaignService.getMicrosoftMonitorData(this.activeFoundationSlug(), accountId, this.selectedDays())
+        ? this.campaignService.getMicrosoftMonitorData(this.activeFoundationSlug(), accountId, this.selectedDays(), true)
         : this.campaignService.getTwitterMonitorData(this.activeFoundationSlug(), accountId, this.selectedDays(), true);
     this.reportBackedSub = request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (data) => {
@@ -1672,6 +1714,9 @@ export class MonitoringTabComponent implements OnInit {
     // platform buttons flicker while the new foundation's connections load.
     this.connectionsSub?.unsubscribe();
     this.cancelLegacyAccountReads();
+    this.cancelPickerListReads();
+    this.reportBackedAccountOptions.set({ microsoft: [], twitter: [] });
+    this.selectedReportBackedAccountKeys.set({ microsoft: '', twitter: '' });
     this.reportBackedSub?.unsubscribe();
     this.hubSpotSub?.unsubscribe();
     this.reportBackedLoading.set(false);
@@ -1743,9 +1788,9 @@ export class MonitoringTabComponent implements OnInit {
   }
 
   /**
-   * Fill every connection-backed picker from the project's own connections. Each offers at most ONE
-   * account — the one its connection is bound to — because that is the only account campaign-service
-   * will read for this project; offering any other would only ever produce a refusal.
+   * Fill every connection-backed picker from the project's own connections: its connection's account (or "Default
+   * account" for a panel read through the LF system account), then every account its platform lists (#7076).
+   * campaign-service decides whether this project may read a picked account; a refusal is the panel's error.
    */
   private applyMonitorConnections(platforms: CampaignMonitorConnections['platforms']): void {
     // A late legacy account list must not replace the connection's accounts, and figures read for
@@ -1755,19 +1800,106 @@ export class MonitoringTabComponent implements OnInit {
     this.monitorViaCampaignService.set(true);
     this.monitorConnections.set(platforms);
 
-    const linkedIn = this.connectedAccount(platforms.linkedin);
-    this.linkedInAccountOptions.set(linkedIn ? [{ accountId: linkedIn.accountId, label: linkedIn.label }] : []);
-    this.selectedLinkedInAccountKey.set(linkedIn?.accountId ?? '');
-    const reddit = this.connectedAccount(platforms.reddit);
-    this.redditAccountOptions.set(reddit ? [{ key: reddit.accountId, label: reddit.label }] : []);
-    this.selectedRedditAccountKey.set(reddit?.accountId ?? '');
-    const meta = this.connectedAccount(platforms.meta);
-    this.metaAccountOptions.set(meta ? [{ key: meta.accountId, label: meta.label }] : []);
-    this.selectedMetaAccountKey.set(meta?.accountId ?? '');
+    // Each picker starts with the connection's account, or "Default account" on a panel read through the LF system
+    // account (#5889), and gains every account its platform lists once that read answers (#7076).
+    this.setLinkedInPicker(platforms, null);
+    this.selectedLinkedInAccountKey.set(this.connectedAccount(platforms.linkedin)?.accountId ?? '');
+    this.setRedditPicker(platforms, null);
+    this.selectedRedditAccountKey.set(this.connectedAccount(platforms.reddit)?.accountId ?? '');
+    this.setMetaPicker(platforms, null);
+    this.selectedMetaAccountKey.set(this.connectedAccount(platforms.meta)?.accountId ?? '');
+    this.setReportBackedPicker('microsoft', platforms, null);
+    this.setReportBackedPicker('twitter', platforms, null);
+    this.selectedReportBackedAccountKeys.set({
+      microsoft: this.connectedAccount(platforms.microsoft)?.accountId ?? '',
+      twitter: this.connectedAccount(platforms.twitter)?.accountId ?? '',
+    });
     this.loadGoogleAccounts();
+    this.loadPickerAccountLists(platforms);
 
     // Read the panel the user is on now that its account is known.
     this.fetchSelectedPanel();
+  }
+
+  /**
+   * Reads the account lists that fill the campaign-service pickers (#7076): the LinkedIn, Reddit and Meta accounts this
+   * app lists, and X's account discovery. A failed or refused list (X's is 404 while X creation is off) leaves the
+   * picker with the connection's account alone; Microsoft has no list. Stamped with the slug, as the legacy reads are.
+   */
+  private loadPickerAccountLists(platforms: CampaignMonitorConnections['platforms']): void {
+    this.cancelPickerListReads();
+    const slug = this.activeFoundationSlug();
+    const stillCurrent = (): boolean => slug === this.activeFoundationSlug() && this.monitorViaCampaignService();
+    const orNull = <T>(read: Observable<T>): Observable<T | null> => read.pipe(catchError(() => of(null)));
+    this.pickerListSubs.push(
+      orNull(this.campaignService.getLinkedInAccounts(slug))
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe((accounts) => {
+          if (stillCurrent()) this.setLinkedInPicker(platforms, accounts?.map((a) => ({ key: a.accountId, label: a.label })) ?? null);
+        }),
+      orNull(this.campaignService.getRedditAccounts(slug))
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe((accounts) => {
+          if (stillCurrent()) this.setRedditPicker(platforms, accounts);
+        }),
+      orNull(this.campaignService.getMetaAccounts(slug))
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe((accounts) => {
+          if (stillCurrent()) this.setMetaPicker(platforms, accounts);
+        }),
+      orNull(this.campaignService.getTwitterAdsAccounts(slug))
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe((result) => {
+          if (stillCurrent()) this.setReportBackedPicker('twitter', platforms, result?.accounts ?? null);
+        })
+    );
+  }
+
+  private cancelPickerListReads(): void {
+    for (const sub of this.pickerListSubs) {
+      sub.unsubscribe();
+    }
+    this.pickerListSubs = [];
+  }
+
+  /**
+   * One campaign-service picker's entries (#7076). Only a panel that reads an account gets the listed ones: a connected
+   * panel (its own account first) or one read through the LF system account ("Default account" first). A panel with a
+   * notice instead (no connection, refused, unavailable) offers nothing to pick.
+   */
+  private pickerOptions(connection: MonitorConnectionAccount | undefined, listed: readonly MonitorAccountPickerOption[] | null): MonitorAccountPickerOption[] {
+    const own = this.connectedAccount(connection);
+    const viaSystemAccount = connection?.state === 'system_account';
+    if (!own && !viaSystemAccount) return [];
+    return monitorAccountPickerOptions(own ? { key: own.accountId, label: own.label } : null, listed, viaSystemAccount);
+  }
+
+  private setLinkedInPicker(platforms: CampaignMonitorConnections['platforms'], listed: readonly MonitorAccountPickerOption[] | null): void {
+    const options = this.pickerOptions(platforms.linkedin, listed);
+    this.linkedInAccountOptions.set(options.map((o) => ({ accountId: o.key, label: o.label })));
+    this.selectedLinkedInAccountKey.set(monitorAccountPickerSelection(options, this.selectedLinkedInAccountKey()));
+  }
+
+  private setRedditPicker(platforms: CampaignMonitorConnections['platforms'], listed: readonly MonitorAccountPickerOption[] | null): void {
+    const options = this.pickerOptions(platforms.reddit, listed);
+    this.redditAccountOptions.set(options);
+    this.selectedRedditAccountKey.set(monitorAccountPickerSelection(options, this.selectedRedditAccountKey()));
+  }
+
+  private setMetaPicker(platforms: CampaignMonitorConnections['platforms'], listed: readonly MonitorAccountPickerOption[] | null): void {
+    const options = this.pickerOptions(platforms.meta, listed);
+    this.metaAccountOptions.set(options);
+    this.selectedMetaAccountKey.set(monitorAccountPickerSelection(options, this.selectedMetaAccountKey()));
+  }
+
+  private setReportBackedPicker(
+    panel: 'microsoft' | 'twitter',
+    platforms: CampaignMonitorConnections['platforms'],
+    listed: readonly MonitorAccountPickerOption[] | null
+  ): void {
+    const options = this.pickerOptions(platforms[panel], listed);
+    this.reportBackedAccountOptions.update((all) => ({ ...all, [panel]: options }));
+    this.selectedReportBackedAccountKeys.update((keys) => ({ ...keys, [panel]: monitorAccountPickerSelection(options, keys[panel]) }));
   }
 
   /** Drop the Google Ads account list and cancel its read: the foundation or the picker source changed. */
@@ -1779,12 +1911,15 @@ export class MonitoringTabComponent implements OnInit {
     this.googleAccountsLoading.set(false);
     this.googleAccountsError.set(null);
     this.googleAccountOptions.set(null);
+    this.selectedGoogleAccountKey.set('');
   }
 
   /** The cutover is off: the pickers are the legacy account lists, loaded exactly as before it existed. */
   private useLegacyAccounts(slug: string, readPanel = false): void {
     const wasViaCampaignService = this.monitorViaCampaignService();
     this.monitorViaCampaignService.set(false);
+    // The campaign-service pickers' lists must not land on the legacy pickers.
+    this.cancelPickerListReads();
     if (wasViaCampaignService) {
       // The flag went off since the last read (a rollback): the connection's accounts, their
       // figures, and any read still running for them must not stay up under the legacy pickers that

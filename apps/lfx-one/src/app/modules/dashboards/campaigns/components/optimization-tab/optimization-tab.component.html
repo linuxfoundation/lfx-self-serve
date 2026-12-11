@@ -641,6 +641,25 @@
     [briefId]="briefId()"
     data-testid="optimization-settings-drawer" />
 
+  <!-- The Google Ads account picker (#7076): the action items below are the picked account's, account-wide. -->
+  @if (googleAccountOptions().length > 0) {
+    <div class="flex items-center justify-between" data-testid="optimization-google-account-picker">
+      <h3 class="flex items-center gap-2 text-sm font-semibold text-gray-800">
+        <i class="fa-brands fa-google" [style.color]="platformColors['google-ads']" aria-hidden="true"></i>
+        Google Ads Optimization
+      </h3>
+      <select
+        [value]="selectedGoogleAccountKey()"
+        (change)="onGoogleAccountChange($event)"
+        aria-label="Google Ads account"
+        class="rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+        data-testid="google-account-select-opt">
+        @for (acct of googleAccountOptions(); track acct.key) {
+          <option [value]="acct.key">{{ acct.key && acct.label !== acct.key ? acct.label + ' (' + acct.key + ')' : acct.label }}</option>
+        }
+      </select>
+    </div>
+  }
   @if (loading() && !monitorData()) {
     <div class="flex items-center justify-center rounded-lg border border-gray-200 bg-white p-12" data-testid="optimization-loading">
       <div class="flex items-center gap-2 text-sm text-gray-500">
@@ -735,7 +754,16 @@
                       <p class="font-medium text-gray-900">{{ item.eventName || item.campaigns[0] }}</p>
                     </td>
                     <td class="px-4 py-3 text-gray-700">{{ item.issue }}</td>
-                    <td class="px-4 py-3 text-gray-700">{{ item.action }}</td>
+                    <td class="px-4 py-3 text-gray-700">
+                      @if (item.managedUnder) {
+                        <!-- Another project manages these campaigns (#7076): the action is taken there, not here. -->
+                        <span class="text-gray-500" data-testid="optimization-action-managed-elsewhere"
+                          >Managed under {{ item.managedUnder }}. Act on it from that project.</span
+                        >
+                      } @else {
+                        {{ item.action }}
+                      }
+                    </td>
                     <td class="px-4 py-3 text-right text-gray-700">{{ item.metrics.spend | adsCurrency: googleAmountsInAccountCurrency() }}</td>
                     <td class="px-4 py-3 text-right">
                       @if (item.metrics.pacingUnknown) {
@@ -915,7 +943,14 @@
               <div class="min-w-0 flex-1">
                 <p class="truncate text-xs font-medium text-gray-800" [title]="item.campaignName">{{ item.campaignName }}</p>
                 <p class="text-xs text-gray-500">{{ item.issue }}</p>
-                <p class="mt-1 text-xs text-blue-600">→ {{ item.action }}</p>
+                @if (item.managedUnder) {
+                  <!-- Another project manages this campaign (#7076): its action is taken there, not here. -->
+                  <p class="mt-1 text-xs text-gray-500" data-testid="optimization-action-managed-elsewhere">
+                    Managed under {{ item.managedUnder }}. Act on it from that project.
+                  </p>
+                } @else {
+                  <p class="mt-1 text-xs text-blue-600">→ {{ item.action }}</p>
+                }
               </div>
             </div>
           }
@@ -968,7 +1003,14 @@
               <div class="min-w-0 flex-1">
                 <p class="truncate text-xs font-medium text-gray-800" [title]="item.campaignName">{{ item.campaignName }}</p>
                 <p class="text-xs text-gray-500">{{ item.issue }}</p>
-                <p class="mt-1 text-xs text-blue-600">→ {{ item.action }}</p>
+                @if (item.managedUnder) {
+                  <!-- Another project manages this campaign (#7076): its action is taken there, not here. -->
+                  <p class="mt-1 text-xs text-gray-500" data-testid="optimization-action-managed-elsewhere">
+                    Managed under {{ item.managedUnder }}. Act on it from that project.
+                  </p>
+                } @else {
+                  <p class="mt-1 text-xs text-blue-600">→ {{ item.action }}</p>
+                }
               </div>
             </div>
           }
@@ -1021,13 +1063,86 @@
               <div class="min-w-0 flex-1">
                 <p class="truncate text-xs font-medium text-gray-800" [title]="item.campaignName">{{ item.campaignName }}</p>
                 <p class="text-xs text-gray-500">{{ item.issue }}</p>
-                <p class="mt-1 text-xs text-blue-600">→ {{ item.action }}</p>
+                @if (item.managedUnder) {
+                  <!-- Another project manages this campaign (#7076): its action is taken there, not here. -->
+                  <p class="mt-1 text-xs text-gray-500" data-testid="optimization-action-managed-elsewhere">
+                    Managed under {{ item.managedUnder }}. Act on it from that project.
+                  </p>
+                } @else {
+                  <p class="mt-1 text-xs text-blue-600">→ {{ item.action }}</p>
+                }
               </div>
             </div>
           }
         </div>
       }
     </div>
+  }
+
+  <!-- Microsoft Ads and X Optimization (#7076): only with the monitor cutover on and a connected account to pick. -->
+  @for (panel of reportBackedPanelList; track panel.key) {
+    @if (reportBackedPanels()[panel.key]; as state) {
+      @if (state.options.length > 0) {
+        <div class="mt-2 flex flex-col gap-3" [attr.data-testid]="panel.key + '-optimization'">
+          <div class="flex items-center justify-between">
+            <h3 class="flex items-center gap-2 text-sm font-semibold text-gray-800">
+              <i [class]="panel.icon" [style.color]="panel.color" aria-hidden="true"></i>
+              {{ panel.label }} Optimization
+            </h3>
+            <select
+              [value]="state.selected"
+              (change)="onReportBackedAccountChange(panel.key, $event)"
+              [attr.aria-label]="panel.label + ' ad account'"
+              class="rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              [attr.data-testid]="panel.key + '-account-select-opt'">
+              @for (acct of state.options; track acct.key) {
+                <option [value]="acct.key">{{ acct.label }}</option>
+              }
+            </select>
+          </div>
+
+          @if (state.loading) {
+            <div
+              class="flex items-center gap-2 rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-500"
+              [attr.data-testid]="panel.key + '-opt-loading'">
+              <i class="fa-light fa-spinner-third fa-spin" aria-hidden="true"></i>
+              Loading {{ panel.label }} optimization data...
+            </div>
+          } @else if (state.error) {
+            <div class="rounded-lg border border-dashed border-red-300 bg-red-50 p-4 text-xs text-red-600" [attr.data-testid]="panel.key + '-opt-error'">
+              {{ state.error }}
+            </div>
+          } @else if (reportBackedActionItems()[panel.key].length === 0) {
+            <div class="rounded-lg border border-dashed border-gray-200 bg-gray-50 p-6 text-center" [attr.data-testid]="panel.key + '-opt-empty'">
+              <i class="fa-light fa-circle-check mb-2 text-2xl text-green-400" aria-hidden="true"></i>
+              <p class="text-sm text-gray-500">No {{ panel.label }} optimization actions needed.</p>
+            </div>
+          } @else {
+            <div class="flex flex-col gap-2" [attr.data-testid]="panel.key + '-action-items'">
+              @for (item of reportBackedActionItems()[panel.key]; track item.campaignName + item.issue) {
+                <div class="flex items-start gap-3 rounded-lg border border-gray-200 bg-white p-3" [attr.data-testid]="panel.key + '-action-item'">
+                  <span [class]="'mt-0.5 rounded-full px-2 py-0.5 text-xs font-semibold ' + (item.priority | priorityClass)">
+                    {{ item.priority }}
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <p class="truncate text-xs font-medium text-gray-800" [title]="item.campaignName">{{ item.campaignName }}</p>
+                    <p class="text-xs text-gray-500">{{ item.issue }}</p>
+                    @if (item.managedUnder) {
+                      <!-- Another project manages this campaign (#7076): its action is taken there, not here. -->
+                      <p class="mt-1 text-xs text-gray-500" data-testid="optimization-action-managed-elsewhere">
+                        Managed under {{ item.managedUnder }}. Act on it from that project.
+                      </p>
+                    } @else {
+                      <p class="mt-1 text-xs text-blue-600">→ {{ item.action }}</p>
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      }
+    }
   }
 
   <!--

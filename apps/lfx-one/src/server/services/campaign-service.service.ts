@@ -4127,8 +4127,14 @@ export class CampaignServiceClient {
    * `fetch_failed` with `metrics_pending: true`. Upstream answers 400 while its Microsoft metrics
    * are disabled.
    */
-  public async getMicrosoftAdsAccountMonitor(req: Request, projectSlug: string, accountId: string, days: number): Promise<CampaignServiceAccountMonitor> {
-    return this.getAccountMonitor(req, 'microsoft-ads', projectSlug, accountId, days);
+  public async getMicrosoftAdsAccountMonitor(
+    req: Request,
+    projectSlug: string,
+    accountId: string,
+    days: number,
+    scope?: CampaignServiceMonitorScope
+  ): Promise<CampaignServiceAccountMonitor> {
+    return this.getAccountMonitor(req, 'microsoft-ads', projectSlug, accountId, days, scope);
   }
 
   /**

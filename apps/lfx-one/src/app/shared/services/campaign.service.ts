@@ -720,12 +720,14 @@ export class CampaignService {
   }
 
   /**
-   * `accountWide` asks for every campaign on the account (#6209). Only the Monitor tab sends it; the server honours it
-   * only behind its flag and for a caller holding `global_marketing_ops` on the project, and the Optimize tab, whose
-   * levers act on the project's own campaigns, never does. The same holds for the LinkedIn, Reddit, Meta and X reads.
+   * `accountWide` asks for every campaign on the account (#6209), for any campaign manager while the server's flag is
+   * on (#7076); the Monitor and Optimize tabs both send it, as they do on the LinkedIn, Reddit, Meta, Microsoft and X
+   * reads. `accountKey` is the Google Ads account picked in either tab; null lets the server choose it, as before.
    */
-  public getMonitorData(projectSlug: string, days: number = 30, accountWide = false): Observable<CampaignMonitorResponse> {
-    return this.http.get<CampaignMonitorResponse>('/api/campaigns/monitor', { params: { project: projectSlug, days, ...this.accountWideParam(accountWide) } });
+  public getMonitorData(projectSlug: string, days: number = 30, accountWide = false, accountKey: string | null = null): Observable<CampaignMonitorResponse> {
+    return this.http.get<CampaignMonitorResponse>('/api/campaigns/monitor', {
+      params: { project: projectSlug, days, ...(accountKey ? { accountKey } : {}), ...this.accountWideParam(accountWide) },
+    });
   }
 
   public getLinkedInAccounts(projectSlug: string): Observable<LinkedInAccount[]> {
@@ -1033,9 +1035,9 @@ export class CampaignService {
    * cutover flag is off. Report-backed: `metricsAsOf`, `metricsPending` and `metricsWindow*` say how
    * fresh the figures are, and on the first read every campaign is `fetchFailed` while the report builds.
    */
-  public getMicrosoftMonitorData(projectSlug: string, accountId: string, days: number = 30): Observable<ReportBackedMonitorResponse> {
+  public getMicrosoftMonitorData(projectSlug: string, accountId: string, days: number = 30, accountWide = false): Observable<ReportBackedMonitorResponse> {
     return this.http.get<ReportBackedMonitorResponse>('/api/campaigns/microsoft/monitor', {
-      params: { project: projectSlug, days, accountKey: accountId, ...this.monitorAccountSource('connection') },
+      params: { project: projectSlug, days, accountKey: accountId, ...this.monitorAccountSource('connection'), ...this.accountWideParam(accountWide) },
     });
   }
 
@@ -1675,7 +1677,7 @@ export class CampaignService {
     );
   }
 
-  /** `accountWide=true` on a monitor read (#6209), or nothing. Only the Monitor tab ever asks for it. */
+  /** `accountWide=true` on a monitor read (#6209), or nothing. The Monitor and Optimize tabs ask for it (#7076). */
   private accountWideParam(accountWide: boolean): Record<string, string> {
     return accountWide ? { [MONITOR_ACCOUNT_WIDE_PARAM]: 'true' } : {};
   }

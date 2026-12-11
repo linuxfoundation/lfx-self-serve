@@ -125,6 +125,9 @@ describe('OptimizationTabComponent — pause/resume (LFXV2-3224)', () => {
             getMicrosoftKeywords: vi.fn().mockReturnValue(of(null)),
             getRedditKeywords: vi.fn().mockReturnValue(of(null)),
             getLinkedInAccounts: vi.fn().mockReturnValue(of([])),
+            getMonitorConnections: vi.fn().mockReturnValue(of({ viaCampaignService: false, platforms: {} })),
+            getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+            getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
             getRedditAccounts: vi.fn().mockReturnValue(of([])),
             getBriefMetrics: vi.fn().mockReturnValue(of({ brief_id: 'b-1', window: 'last_30_days', rows: [], ok_count: 0, action_items: [] })),
             getMetaAccounts: vi.fn().mockReturnValue(of([])),
@@ -2144,6 +2147,9 @@ describe('OptimizationTabComponent — wasted-keyword all-clear completeness', (
             getMicrosoftKeywords: vi.fn().mockReturnValue(of(null)),
             getRedditKeywords: vi.fn().mockReturnValue(of(null)),
             getLinkedInAccounts: vi.fn().mockReturnValue(of([])),
+            getMonitorConnections: vi.fn().mockReturnValue(of({ viaCampaignService: false, platforms: {} })),
+            getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+            getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
             getRedditAccounts: vi.fn().mockReturnValue(of([])),
             getBriefMetrics: vi.fn().mockReturnValue(of({ brief_id: 'b-1', window: 'last_30_days', rows: [], ok_count: 0, action_items: [] })),
             getMetaAccounts: vi.fn().mockReturnValue(of([])),
@@ -2529,6 +2535,9 @@ describe('OptimizationTabComponent — keyword action outcome states', () => {
             getMicrosoftKeywords: vi.fn().mockReturnValue(of(null)),
             getRedditKeywords: vi.fn().mockReturnValue(of(null)),
             getLinkedInAccounts: vi.fn().mockReturnValue(of([])),
+            getMonitorConnections: vi.fn().mockReturnValue(of({ viaCampaignService: false, platforms: {} })),
+            getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+            getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
             getRedditAccounts: vi.fn().mockReturnValue(of([])),
             getBriefMetrics: vi.fn().mockReturnValue(of({ brief_id: 'b-1', window: 'last_30_days', rows: [], ok_count: 0, action_items: [] })),
           },
@@ -2879,6 +2888,9 @@ describe('OptimizationTabComponent — budget change (#3299)', () => {
             getMicrosoftKeywords: vi.fn().mockReturnValue(of(null)),
             getRedditKeywords: vi.fn().mockReturnValue(of(null)),
             getLinkedInAccounts: vi.fn().mockReturnValue(of([])),
+            getMonitorConnections: vi.fn().mockReturnValue(of({ viaCampaignService: false, platforms: {} })),
+            getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+            getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
             getRedditAccounts: vi.fn().mockReturnValue(of([])),
             getBriefMetrics: vi.fn().mockReturnValue(of({ brief_id: 'b-1', window: 'last_30_days', rows: [], ok_count: 0, action_items: [] })),
             getMetaAccounts: vi.fn().mockReturnValue(of([])),
@@ -3436,6 +3448,9 @@ describe('OptimizationTabComponent — monitor findings and their levers', () =>
             getMicrosoftKeywords: vi.fn().mockReturnValue(of(null)),
             getRedditKeywords: vi.fn().mockReturnValue(of(null)),
             getLinkedInAccounts: vi.fn().mockReturnValue(of([])),
+            getMonitorConnections: vi.fn().mockReturnValue(of({ viaCampaignService: false, platforms: {} })),
+            getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+            getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
             getRedditAccounts: vi.fn().mockReturnValue(of([])),
             getMetaAccounts: vi.fn().mockReturnValue(of([])),
             executeKeywordActions: vi.fn().mockReturnValue(of({ results: [] })),
@@ -3732,6 +3747,9 @@ describe('OptimizationTabComponent — bid, negatives and Microsoft keyword acti
             getMicrosoftKeywords: vi.fn().mockReturnValue(of(null)),
             getRedditKeywords: vi.fn().mockReturnValue(of(null)),
             getLinkedInAccounts: vi.fn().mockReturnValue(of([])),
+            getMonitorConnections: vi.fn().mockReturnValue(of({ viaCampaignService: false, platforms: {} })),
+            getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+            getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
             getRedditAccounts: vi.fn().mockReturnValue(of([])),
             getBriefMetrics: vi.fn().mockReturnValue(of({ brief_id: 'b-1', window: 'last_30_days', rows: [], ok_count: 0, action_items: [] })),
             getMetaAccounts: vi.fn().mockReturnValue(of([])),
@@ -4598,6 +4616,9 @@ describe('OptimizationTabComponent — Meta ad sets (#3299)', () => {
             getMicrosoftKeywords: vi.fn().mockReturnValue(of(null)),
             getRedditKeywords: vi.fn().mockReturnValue(of(null)),
             getLinkedInAccounts: vi.fn().mockReturnValue(of([])),
+            getMonitorConnections: vi.fn().mockReturnValue(of({ viaCampaignService: false, platforms: {} })),
+            getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+            getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
             getRedditAccounts: vi.fn().mockReturnValue(of([])),
             getBriefMetrics: vi.fn().mockReturnValue(of({ brief_id: 'b-1', window: 'last_30_days', rows: [], ok_count: 0, action_items: [] })),
             getMetaAccounts: vi.fn().mockReturnValue(of([])),
@@ -5262,6 +5283,9 @@ describe('OptimizationTabComponent — live counters (#3299)', () => {
             getMicrosoftKeywords: vi.fn().mockReturnValue(of(null)),
             getRedditKeywords: vi.fn().mockReturnValue(of(null)),
             getLinkedInAccounts: vi.fn().mockReturnValue(of([])),
+            getMonitorConnections: vi.fn().mockReturnValue(of({ viaCampaignService: false, platforms: {} })),
+            getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+            getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
             getRedditAccounts: vi.fn().mockReturnValue(of([])),
             getBriefMetrics: vi.fn().mockReturnValue(of(briefMetrics)),
             getMetaAccounts: vi.fn().mockReturnValue(of([])),
@@ -5385,6 +5409,9 @@ describe('OptimizationTabComponent — shared Google Ads account restriction', (
       getMicrosoftKeywords: vi.fn().mockReturnValue(of(null)),
       getRedditKeywords: vi.fn().mockReturnValue(of(null)),
       getLinkedInAccounts: vi.fn().mockReturnValue(of([])),
+      getMonitorConnections: vi.fn().mockReturnValue(of({ viaCampaignService: false, platforms: {} })),
+      getGoogleAdsAccounts: vi.fn().mockReturnValue(of([])),
+      getTwitterAdsAccounts: vi.fn().mockReturnValue(of({ accounts: [], connection: { state: 'no_connection', accountId: null, label: null } })),
       getRedditAccounts: vi.fn().mockReturnValue(of([])),
       getBriefMetrics: vi.fn().mockReturnValue(of({ brief_id: 'b-1', window: 'last_30_days', rows: [], ok_count: 0, action_items: [] })),
       getMetaAccounts: vi.fn().mockReturnValue(of([])),
@@ -5457,6 +5484,32 @@ describe('OptimizationTabComponent — shared Google Ads account restriction', (
     fixture.detectChanges();
     expect(el('optimization-loading')).not.toBeNull();
     expect(el('optimization-summary')).toBeNull();
+  });
+
+  // #7076: every read is account-wide, Microsoft gets a picker from the connection, and an item another project manages
+  // keeps no suggested action here.
+  it('reads account-wide, offers the Microsoft picker, and withholds actions on campaigns another project manages', () => {
+    const connected = (accountId: string, label: string) => ({ state: 'connected', accountId, label });
+    const row = (campaignName: string, recordedProjectId: string | null) => ({ campaignId: campaignName, campaignName, recordedProjectId });
+    const item = (campaignName: string) => ({ priority: 'HIGH', campaignName, issue: 'Underpacing', action: 'Raise the bid' });
+    service['getMonitorConnections'].mockReturnValue(of({ viaCampaignService: true, platforms: { microsoft: connected('187654321', 'CNCF Microsoft') } }));
+    service['getLinkedInAccounts'].mockReturnValue(of([{ accountId: '512345678', label: 'LF LinkedIn' }]));
+    service['getLinkedInMonitorData'] = vi
+      .fn()
+      .mockReturnValue(of({ campaigns: [row('kc-other', 'cncf'), row('kc-outside', null)], actionItems: [item('kc-other'), item('kc-outside')] }));
+    service['getMicrosoftMonitorData'] = vi.fn().mockReturnValue(of({ campaigns: [], actionItems: [] }));
+    fixture.detectChanges();
+
+    expect(service['getMonitorData']).toHaveBeenCalledWith('tlf', 30, true, null);
+    expect(service['getLinkedInMonitorData']).toHaveBeenCalledWith('tlf', '512345678', 30, null, true);
+    expect(service['getMicrosoftMonitorData']).toHaveBeenCalledWith('tlf', '187654321', 30, true);
+    expect(el('microsoft-account-select-opt')).not.toBeNull();
+    const items = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="linkedin-action-item"]')).map((n) =>
+      (n as HTMLElement).textContent?.replace(/\s+/g, ' ').trim()
+    );
+    expect(items[0]).toContain('Managed under cncf. Act on it from that project.');
+    expect(items[0]).not.toContain('Raise the bid');
+    expect(items[1]).toContain('→ Raise the bid');
   });
 
   it('replaces refused legacy keywords with a notice, clears cached rows, and recovers on retry', () => {

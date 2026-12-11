@@ -261,6 +261,7 @@ import {
   GOOGLE_ADS_CUSTOM_AUDIENCE_RESOURCE_PATTERN,
   GOOGLE_ADS_GEO_SEARCH_BOUNDS,
   GOOGLE_ADS_GEO_SEARCH_COUNTRY_PATTERN,
+  GOOGLE_ADS_MONITOR_ACCOUNT_ID_PATTERN,
   GOOGLE_ADS_GEO_SUGGESTION_ID_PATTERN,
   GOOGLE_ADS_CONVERSION_ACTION_ID_PATTERN,
   GOOGLE_ADS_CONVERSION_ACTION_RESOURCE_PATTERN,
@@ -6261,7 +6262,7 @@ export class CampaignController {
       operation: 'microsoft_monitor',
       platformLabel: 'Microsoft Ads',
       accountIdPattern: MICROSOFT_ADS_MONITOR_ACCOUNT_ID_PATTERN,
-      read: (projectSlug, accountId, days) => this.campaignServiceClient.getMicrosoftAdsAccountMonitor(req, projectSlug, accountId, days),
+      read: (projectSlug, accountId, days, scope) => this.campaignServiceClient.getMicrosoftAdsAccountMonitor(req, projectSlug, accountId, days, scope),
     });
   }
 
@@ -6279,7 +6280,6 @@ export class CampaignController {
       operation: 'twitter_monitor',
       platformLabel: 'X Ads',
       accountIdPattern: TWITTER_ADS_MONITOR_ACCOUNT_ID_PATTERN,
-      scoped: true,
       read: (projectSlug, accountId, days, scope) => this.campaignServiceClient.getTwitterAdsAccountMonitor(req, projectSlug, accountId, days, scope),
     });
   }
@@ -7045,7 +7045,7 @@ export class CampaignController {
     if (projectSlug === null) {
       return;
     }
-    const scope = await this.accountMonitorScope(req, projectSlug, opts.operation);
+    const scope = this.accountMonitorScope(req);
     const startTime = logger.startOperation(req, opts.operation, { days: opts.days, accountId: opts.accountId, viaCampaignService: true, scope });
 
     try {
@@ -7088,6 +7088,23 @@ export class CampaignController {
       return;
     }
     const days = this.parseMonitorDays(req);
+    // The account picked in the Monitor or Optimize tab (#7076): read as named, and campaign-service decides whether
+    // this project's connection, or the LF system row, may read it. No origin is set, so no note says where it came from.
+    if (!this.isMonitorAccountOmitted(req)) {
+      const pickedAccountId = this.requireMonitorAccountId(req, next, operation, 'Google Ads', GOOGLE_ADS_MONITOR_ACCOUNT_ID_PATTERN);
+      if (pickedAccountId === null) {
+        return;
+      }
+      await this.serveLegacyShapedMonitor(req, res, next, {
+        operation,
+        platformLabel: 'Google Ads',
+        days,
+        accountId: pickedAccountId,
+        read: (slug, scope) => this.campaignServiceClient.getGoogleAdsAccountMonitor(req, slug, pickedAccountId, days, scope),
+        toResponse: (payload) => ({ ...toGoogleMonitorResponse(payload, new Date().toISOString()), accountId: pickedAccountId }),
+      });
+      return;
+    }
     const ownAccountId = connection.state === 'connected' ? connection.accountId : null;
     if (ownAccountId !== null) {
       await this.serveLegacyShapedMonitor(req, res, next, {
@@ -7195,7 +7212,7 @@ export class CampaignController {
     return account;
   }
 
-  /** Whether a LinkedIn/Reddit/Meta monitor read named no account: absent or blank, never a malformed one. */
+  /** Whether a Google/LinkedIn/Reddit/Meta monitor read named no account: absent or blank, never a malformed one. */
   private isMonitorAccountOmitted(req: Request): boolean {
     const raw = req.query['accountKey'];
     return raw === undefined || (typeof raw === 'string' && raw.trim() === '');
@@ -7276,8 +7293,6 @@ export class CampaignController {
       operation: string;
       platformLabel: string;
       accountIdPattern: RegExp;
-      /** True on X, whose monitor takes `scope` (#672); Microsoft's is account-wide already. */
-      scoped?: boolean;
       read: (projectSlug: string, accountId: string, days: number, scope: CampaignServiceMonitorScope) => Promise<CampaignServiceAccountMonitor>;
     }
   ): Promise<void> {
@@ -7296,7 +7311,7 @@ export class CampaignController {
       return;
     }
     const days = this.parseMonitorDays(req);
-    const scope = opts.scoped ? await this.accountMonitorScope(req, projectSlug, opts.operation) : undefined;
+    const scope = this.accountMonitorScope(req);
     const startTime = logger.startOperation(req, opts.operation, { days, accountId, viaCampaignService: true, scope });
 
     try {
@@ -7465,20 +7480,14 @@ export class CampaignController {
   }
 
   /**
-   * The scope of a campaign-service account-monitor read (#6209): `account` — every campaign on the shared ad
-   * account, whoever created it (linuxfoundation/lfx-v2-campaign-service#672) — only while
-   * `LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR_ACCOUNT_SCOPE` is on, the request opts in (`accountWide=true`, sent by the
-   * Monitor tab only: the Optimize tab reads these same routes and its levers act on the project's own campaigns),
-   * and the caller holds `global_marketing_ops` on the project, the relation campaign-service admits it on. Anything
-   * else, a check that could not be made included, keeps the project-scoped read: the narrower view, never an error.
+   * The scope of a campaign-service account-monitor read (#6209): `account` — every campaign on the ad account,
+   * whoever created it (linuxfoundation/lfx-v2-campaign-service#672) — while
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR_ACCOUNT_SCOPE` is on and the request opts in (`accountWide=true`, sent by
+   * the Monitor and Optimize tabs). Open to every campaign manager the route admits (#7076, campaign-service#749): the
+   * paid-marketing owners decided on 10–11 Dec that the account-wide view is not limited to `global_marketing_ops`.
    */
-  private async accountMonitorScope(req: Request, projectSlug: string, operation: string): Promise<CampaignServiceMonitorScope> {
-    const flagOn = isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMonitorAccountScope);
-    const requested = req.query[MONITOR_ACCOUNT_WIDE_PARAM] === 'true';
-    if (!flagOn || !requested) {
-      return undefined;
-    }
-    return campaignMonitorScope(flagOn, requested, await this.googleMarketingOpsAccess(req, projectSlug, operation, 'the account-wide monitor read'));
+  private accountMonitorScope(req: Request): CampaignServiceMonitorScope {
+    return campaignMonitorScope(isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMonitorAccountScope), req.query[MONITOR_ACCOUNT_WIDE_PARAM] === 'true');
   }
 
   /**

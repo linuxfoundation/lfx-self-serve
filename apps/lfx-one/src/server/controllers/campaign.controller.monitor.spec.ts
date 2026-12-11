@@ -748,8 +748,8 @@ describe('CampaignController.getMonitorData (Google Ads, #4526)', () => {
 });
 
 describe.each([
-  // `scopeArgs`: what the read passes after `days` — X's monitor takes the account-wide scope (#6209), here none.
-  { name: 'getMicrosoftMonitor', svc: svcMicrosoft, good: '187654321', bad: '0187654321', scopeArgs: [] },
+  // `scopeArgs`: what the read passes after `days` — both take the account-wide scope (#6209, #7076), here none.
+  { name: 'getMicrosoftMonitor', svc: svcMicrosoft, good: '187654321', bad: '0187654321', scopeArgs: [undefined] },
   { name: 'getTwitterMonitor', svc: svcTwitter, good: '18ce54d4x5t', bad: '18ce-54d4', scopeArgs: [undefined] },
 ] as const)('CampaignController.$name', ({ name, svc, good, bad, scopeArgs }) => {
   it('answers 404 while the flag is off, without calling campaign-service', async () => {
@@ -1675,7 +1675,7 @@ describe('shared-account monitor access (lfx-self-serve-ops#54)', () => {
     await new CampaignController().getMicrosoftMonitor(buildReq({ accountKey: '187654321', project: 'tlf' }), msRes, vi.fn());
     await new CampaignController().getHubSpotMonitor(buildReq({ project: 'tlf' }), hsRes, vi.fn());
 
-    expect(svcMicrosoft).toHaveBeenCalledWith(expect.anything(), 'tlf', '187654321', 30);
+    expect(svcMicrosoft).toHaveBeenCalledWith(expect.anything(), 'tlf', '187654321', 30, undefined);
     expect(svcHubSpot).toHaveBeenCalledWith(expect.anything(), 'tlf', 30);
     expect(msRes.json).toHaveBeenCalledTimes(1);
     expect(hsRes.json).toHaveBeenCalledTimes(1);
@@ -1735,8 +1735,8 @@ describe.each([
   });
 });
 
-// The account-wide read (#6209, campaign-service#672): with LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR_ACCOUNT_SCOPE on,
-// a caller holding the project's global_marketing_ops reads every campaign on the account, each row labeled.
+// The account-wide read (#6209, campaign-service#672): with LFX_CUTOVER_CAMPAIGN_SERVICE_MONITOR_ACCOUNT_SCOPE on, any
+// campaign manager the route admits reads every campaign on the account, each row labeled (#7076: no global_marketing_ops check).
 describe('account-wide monitor scope', () => {
   function flags(accountScope: boolean): void {
     isServerFeatureEnabled.mockImplementation(
@@ -1754,15 +1754,14 @@ describe('account-wide monitor scope', () => {
     };
   }
 
-  it('asks for scope=account and labels each row for a global_marketing_ops caller', async () => {
+  it('asks for scope=account and labels each row, checking no marketing-ops role', async () => {
     flags(true);
-    checkProjectGlobalMarketingOpsStrict.mockResolvedValueOnce(true);
     svcMeta.mockResolvedValueOnce(labeledPayload());
     const res = buildRes();
 
     await new CampaignController().getMetaMonitor(buildReq({ accountKey: META_ACCOUNT, project: 'tlf', accountWide: 'true' }), res, vi.fn());
 
-    expect(checkProjectGlobalMarketingOpsStrict).toHaveBeenCalledWith(expect.anything(), 'tlf');
+    expect(checkProjectGlobalMarketingOpsStrict).not.toHaveBeenCalled();
     expect(svcMeta).toHaveBeenCalledWith(expect.anything(), 'tlf', META_ACCOUNT, 30, 'account');
     const rows = (vi.mocked(res.json).mock.calls[0][0] as { campaigns: { campaignId: string; recordedProjectId?: string | null }[] }).campaigns;
     expect(rows.map((r) => [r.campaignId, r.recordedProjectId])).toEqual([
@@ -1771,23 +1770,7 @@ describe('account-wide monitor scope', () => {
     ]);
   });
 
-  it.each([
-    { name: 'a denial', check: () => checkProjectGlobalMarketingOpsStrict.mockResolvedValueOnce(false) },
-    { name: 'a check that fails', check: () => checkProjectGlobalMarketingOpsStrict.mockRejectedValueOnce(new Error('fga down')) },
-  ])('keeps the project-scoped, unlabeled read on $name', async ({ check }) => {
-    flags(true);
-    check();
-    svcMeta.mockResolvedValueOnce(monitorPayload());
-    const res = buildRes();
-
-    await new CampaignController().getMetaMonitor(buildReq({ accountKey: META_ACCOUNT, project: 'tlf', accountWide: 'true' }), res, vi.fn());
-
-    expect(svcMeta).toHaveBeenCalledWith(expect.anything(), 'tlf', META_ACCOUNT, 30, undefined);
-    const rows = (vi.mocked(res.json).mock.calls[0][0] as { campaigns: Record<string, unknown>[] }).campaigns;
-    expect(rows[0]).not.toHaveProperty('recordedProjectId');
-  });
-
-  it('keeps the project-scoped read, checking no role, when the request does not opt in (the Optimize tab)', async () => {
+  it('keeps the project-scoped read when the request does not opt in', async () => {
     flags(true);
     svcMeta.mockResolvedValueOnce(monitorPayload());
 
@@ -1812,7 +1795,6 @@ describe('account-wide monitor scope', () => {
     { name: 'getRedditMonitor', svc: svcReddit, account: REDDIT_ACCOUNT },
   ] as const)('forwards scope=account from $name', async ({ name, svc, account }) => {
     flags(true);
-    checkProjectGlobalMarketingOpsStrict.mockResolvedValueOnce(true);
     svc.mockResolvedValueOnce(labeledPayload());
 
     await new CampaignController()[name](buildReq({ accountKey: account, project: 'tlf', accountWide: 'true' }), buildRes(), vi.fn());
@@ -1823,7 +1805,6 @@ describe('account-wide monitor scope', () => {
   it('forwards scope=account from the Google monitor, naming the configured LF customer when the project has no account', async () => {
     flags(true);
     vi.stubEnv('GADS_CUSTOMER_ID', '866-674-6580');
-    checkProjectGlobalMarketingOpsStrict.mockResolvedValueOnce(true);
     svcConnection.mockRejectedValueOnce(
       MicroserviceError.fromMicroserviceResponse(404, 'Not Found', { code: '404', message: 'not found' }, 'LFX_V2_CAMPAIGN_SERVICE', '/p')
     );
@@ -1841,7 +1822,6 @@ describe('account-wide monitor scope', () => {
   it('marks an account-wide Google read with no LF customer configured as account-wide, keeping its recorded origin', async () => {
     flags(true);
     vi.stubEnv('GADS_CUSTOMER_ID', '');
-    checkProjectGlobalMarketingOpsStrict.mockResolvedValueOnce(true);
     svcConnection.mockRejectedValueOnce(
       MicroserviceError.fromMicroserviceResponse(404, 'Not Found', { code: '404', message: 'not found' }, 'LFX_V2_CAMPAIGN_SERVICE', '/p')
     );
@@ -1866,7 +1846,6 @@ describe('account-wide monitor scope', () => {
       targetingProfiles: [],
       defaultAccountId: '512345678',
     });
-    checkProjectGlobalMarketingOpsStrict.mockResolvedValueOnce(true);
     svcConnection.mockRejectedValueOnce(
       MicroserviceError.fromMicroserviceResponse(404, 'Not Found', { code: '404', message: 'not found' }, 'LFX_V2_CAMPAIGN_SERVICE', '/p')
     );
@@ -1880,7 +1859,6 @@ describe('account-wide monitor scope', () => {
   it('prefers LINKEDIN_AD_ACCOUNT_ID over the configured default on an account-wide system-account read', async () => {
     flags(true);
     vi.stubEnv('LINKEDIN_AD_ACCOUNT_ID', '533333333');
-    checkProjectGlobalMarketingOpsStrict.mockResolvedValueOnce(true);
     svcConnection.mockRejectedValueOnce(
       MicroserviceError.fromMicroserviceResponse(404, 'Not Found', { code: '404', message: 'not found' }, 'LFX_V2_CAMPAIGN_SERVICE', '/p')
     );
@@ -1894,7 +1872,6 @@ describe('account-wide monitor scope', () => {
 
   it("names LinkedIn's configured LF account on an account-wide system-account read, and drops the project-only wording", async () => {
     flags(true);
-    checkProjectGlobalMarketingOpsStrict.mockResolvedValueOnce(true);
     svcConnection.mockRejectedValueOnce(
       MicroserviceError.fromMicroserviceResponse(404, 'Not Found', { code: '404', message: 'not found' }, 'LFX_V2_CAMPAIGN_SERVICE', '/p')
     );
@@ -1908,9 +1885,46 @@ describe('account-wide monitor scope', () => {
     expect(read).toMatchObject({ accountId: '512345678', accountWide: true, emptyMessage: 'No active campaigns found on this account.' });
   });
 
+  it('forwards scope=account from the Microsoft monitor too (#7076)', async () => {
+    flags(true);
+    svcMicrosoft.mockResolvedValueOnce(labeledPayload());
+
+    await new CampaignController().getMicrosoftMonitor(buildReq({ accountKey: '187654321', project: 'tlf', accountWide: 'true' }), buildRes(), vi.fn());
+
+    expect(svcMicrosoft).toHaveBeenCalledWith(expect.anything(), 'tlf', '187654321', 30, 'account');
+  });
+
+  it('reads the Google Ads account picked in the tab, account-wide, with no origin note (#7076)', async () => {
+    flags(true);
+    svcConnection.mockRejectedValueOnce(
+      MicroserviceError.fromMicroserviceResponse(404, 'Not Found', { code: '404', message: 'not found' }, 'LFX_V2_CAMPAIGN_SERVICE', '/p')
+    );
+    svcGoogle.mockResolvedValueOnce(labeledPayload());
+    const res = buildRes();
+
+    await new CampaignController().getMonitorData(buildReq({ project: 'tlf', accountWide: 'true', accountKey: '1234567890' }), res, vi.fn());
+
+    expect(svcGoogle).toHaveBeenCalledWith(expect.anything(), 'tlf', '1234567890', expect.any(Number), 'account');
+    const body = vi.mocked(res.json).mock.calls[0][0] as Record<string, unknown>;
+    expect(body).toMatchObject({ accountId: '1234567890' });
+    expect(body).not.toHaveProperty('googleAccountOrigin');
+  });
+
+  it('refuses a malformed picked Google Ads account with a 400 before any read', async () => {
+    flags(true);
+    svcConnection.mockRejectedValueOnce(
+      MicroserviceError.fromMicroserviceResponse(404, 'Not Found', { code: '404', message: 'not found' }, 'LFX_V2_CAMPAIGN_SERVICE', '/p')
+    );
+    const next = vi.fn();
+
+    await new CampaignController().getMonitorData(buildReq({ project: 'tlf', accountKey: '866-674-6580' }), buildRes(), next);
+
+    expect((nextError(next) as { statusCode?: number }).statusCode).toBe(400);
+    expect(svcGoogle).not.toHaveBeenCalled();
+  });
+
   it("labels X's report-backed rows too", async () => {
     flags(true);
-    checkProjectGlobalMarketingOpsStrict.mockResolvedValueOnce(true);
     svcTwitter.mockResolvedValueOnce(labeledPayload());
     const res = buildRes();
 

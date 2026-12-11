@@ -5518,6 +5518,30 @@ export interface GoogleAdsAccountOption {
   label: string;
 }
 
+/**
+ * One entry of a Monitor or Optimize ad-account picker (#7076): the account id sent as `accountKey` (empty for the
+ * "Default account" entry, which names none), and its label. The Meta/Reddit/Google option shape.
+ */
+export interface MonitorAccountPickerOption {
+  key: string;
+  label: string;
+}
+
+/**
+ * An Optimize action item with the project its campaign is managed under when that is another project (#7076), from
+ * `campaignMonitorActionItemManagedElsewhere`. `null` keeps the item's suggested action; a project id withholds it.
+ */
+export type OptimizeActionItemView<T> = T & { managedUnder: string | null };
+
+/** One Microsoft Ads or X panel of the Optimize tab (#7076): its ad-account picker and the action items of the picked account. */
+export interface OptimizeReportBackedPanelState {
+  options: MonitorAccountPickerOption[];
+  selected: string;
+  loading: boolean;
+  data: ReportBackedMonitorResponse | null;
+  error: string | null;
+}
+
 /** One X Ads account the connection's credential can reach, in the same option shape. `key` is X's alphanumeric account id verbatim. */
 export interface TwitterAdsAccountOption {
   key: string;
