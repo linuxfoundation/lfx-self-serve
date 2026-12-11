@@ -23,6 +23,7 @@ import {
   QueryServiceCountResponse,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
+import { getMailingListDisplayName } from '@lfx-one/shared/utils/mailing-list.utils';
 import { isPastMeetingArtifactDeleted } from '@lfx-one/shared/utils/past-meeting-artifact.utils';
 import { Request } from 'express';
 
@@ -419,8 +420,9 @@ export class DocumentService {
     for (const [i, result] of batchResults.entries()) {
       if (result.status === 'fulfilled') {
         for (const ml of result.value) {
-          if (ml.group_id != null && ml.title) {
-            listByGroupId.set(ml.group_id, { title: ml.title, uid: ml.uid });
+          const mailingListName = getMailingListDisplayName(ml);
+          if (ml.group_id != null && mailingListName) {
+            listByGroupId.set(ml.group_id, { title: mailingListName, uid: ml.uid });
           }
         }
       } else {
