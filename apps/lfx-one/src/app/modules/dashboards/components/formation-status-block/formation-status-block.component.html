@@ -15,7 +15,7 @@
         </button>
       </div>
     }
-    @if (showLaunch() || formationLead() !== null) {
+    @if (showLaunch() || formationLead() !== null || leadLoading()) {
       <dl class="m-0 flex flex-col sm:flex-row gap-4 sm:gap-10 text-sm" data-testid="formation-status-block-summary">
         @if (showLaunch()) {
           <div class="flex flex-col gap-1" data-testid="formation-status-block-launch">
@@ -26,6 +26,12 @@
                 <span class="text-gray-500">{{ launch().relativeLabel }}</span>
               }
             </dd>
+          </div>
+        }
+        @if (leadLoading()) {
+          <div class="flex flex-col gap-1" data-testid="formation-status-block-lead-loading" aria-hidden="true">
+            <p-skeleton width="6rem" height="1.25rem" />
+            <p-skeleton width="8rem" height="1.25rem" />
           </div>
         }
         @if (formationLead(); as lead) {

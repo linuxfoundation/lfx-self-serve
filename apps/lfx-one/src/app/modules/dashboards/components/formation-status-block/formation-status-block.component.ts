@@ -9,6 +9,7 @@ import type { FormationPipelineSummary } from '@lfx-one/shared/interfaces';
 import { getFormationStageShortLabel, getPipelineLaunch, getPipelineStageKey } from '@lfx-one/shared/utils';
 import { FormationService } from '@services/formation.service';
 import { ProjectContextService } from '@services/project-context.service';
+import { SkeletonModule } from 'primeng/skeleton';
 import { BehaviorSubject, catchError, combineLatest, distinctUntilChanged, map, of, retry, switchMap, throwError } from 'rxjs';
 
 import { FormationCardComponent } from '../formation-card/formation-card.component';
@@ -23,7 +24,7 @@ import { FormationStageStripComponent } from '../../../formations/components/for
  */
 @Component({
   selector: 'lfx-formation-status-block',
-  imports: [TagComponent, FormationStageStripComponent, FormationCompaniesSectionComponent, FormationCardComponent],
+  imports: [TagComponent, FormationStageStripComponent, FormationCompaniesSectionComponent, FormationCardComponent, SkeletonModule],
   templateUrl: './formation-status-block.component.html',
 })
 export class FormationStatusBlockComponent {
@@ -66,6 +67,14 @@ export class FormationStatusBlockComponent {
   protected readonly summaryFailed = computed(() => {
     const state = this.summaryState();
     return state?.failed === true && state.uid === this.projectUid();
+  });
+  /** The Formation Lead slot is reserved while the summary loads, for viewers who can read it only; anyone else never gets the slot. */
+  protected readonly leadLoading = computed(() => {
+    if (!this.canReadSummary()) return false;
+    const uid = this.projectUid();
+    if (!uid) return false;
+    const state = this.summaryState();
+    return state === null || state.uid !== uid;
   });
   private readonly summary = computed(() => {
     const state = this.summaryState();

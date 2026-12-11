@@ -8,7 +8,7 @@ import { By } from '@angular/platform-browser';
 import type { FormationPipelineSummary } from '@lfx-one/shared/interfaces';
 import { FormationService } from '@services/formation.service';
 import { ProjectContextService } from '@services/project-context.service';
-import { defer, Observable, of, throwError } from 'rxjs';
+import { defer, NEVER, Observable, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FormationCardComponent } from '../formation-card/formation-card.component';
@@ -165,5 +165,23 @@ describe('FormationStatusBlockComponent (#7083)', () => {
 
     await render({ team: false, summaryReadable: true });
     expect(fixture.nativeElement.querySelector('lfx-formation-card')).toBeNull();
+  });
+
+  it('reserves the Formation Lead slot with a skeleton while the summary loads, for viewers who can read it', async () => {
+    getSummary.mockReturnValue(NEVER);
+    await render({ summaryReadable: true });
+    expect(q('formation-status-block-lead-loading')).not.toBeNull();
+
+    getSummary.mockReturnValue(of(summary));
+    await render({ summaryReadable: true });
+    expect(q('formation-status-block-lead-loading')).toBeNull();
+    expect(q('formation-status-block-lead')?.textContent).toContain('Sam Lead');
+  });
+
+  it('never shows the slot or a skeleton to a viewer who cannot read the summary', async () => {
+    await render({ summaryReadable: false });
+
+    expect(q('formation-status-block-lead-loading')).toBeNull();
+    expect(q('formation-status-block-lead')).toBeNull();
   });
 });
