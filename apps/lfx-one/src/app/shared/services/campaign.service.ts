@@ -726,7 +726,14 @@ export class CampaignService {
    */
   public getMonitorData(projectSlug: string, days: number = 30, accountWide = false, accountKey: string | null = null): Observable<CampaignMonitorResponse> {
     return this.http.get<CampaignMonitorResponse>('/api/campaigns/monitor', {
-      params: { project: projectSlug, days, ...(accountKey ? { accountKey } : {}), ...this.accountWideParam(accountWide) },
+      // A picked account exists only with the cutover on, so it is marked as such: a flag-off pod refuses it (409)
+      // rather than answer with its own shared account under the picked one's name.
+      params: {
+        project: projectSlug,
+        days,
+        ...(accountKey ? { accountKey, ...this.monitorAccountSource('connection') } : {}),
+        ...this.accountWideParam(accountWide),
+      },
     });
   }
 

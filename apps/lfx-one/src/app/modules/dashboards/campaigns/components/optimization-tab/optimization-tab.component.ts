@@ -1806,6 +1806,8 @@ export class OptimizationTabComponent implements OnInit {
   /** The Google Ads picker (#7076): read the picked account, or the server's default for "Default account". */
   protected onGoogleAccountChange(event: Event): void {
     this.selectedGoogleAccountKey.set((event.target as HTMLSelectElement).value);
+    // The previous account's action items must not stay up under the new pick while it loads.
+    this.monitorData.set(null);
     this.fetchData();
   }
 

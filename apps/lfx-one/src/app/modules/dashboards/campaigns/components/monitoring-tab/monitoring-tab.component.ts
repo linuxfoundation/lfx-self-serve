@@ -292,6 +292,11 @@ export class MonitoringTabComponent implements OnInit {
   protected readonly selectedReportBackedAccountKey = computed(() => this.selectedReportBackedAccountKeys()[this.reportBackedPanel()]);
   /** The in-flight picker list reads on the campaign-service path; cancelled whenever the connections are re-read. */
   private pickerListSubs: Subscription[] = [];
+  /**
+   * A listed account picked before the connections were re-read on the same foundation (a Retry): restored, and read
+   * again, once the lists answer and still offer it, rather than dropped for the connection's account.
+   */
+  private pickAfterLists: Partial<Record<'linkedin' | 'reddit' | 'meta' | ReportBackedMonitorPlatform, string>> = {};
   protected readonly reportBackedLoading = signal(false);
   protected readonly reportBackedData = signal<ReportBackedMonitorResponse | null>(null);
   protected readonly reportBackedError = signal<string | null>(null);
@@ -625,6 +630,9 @@ export class MonitoringTabComponent implements OnInit {
   /** The Google Ads picker (#7076): read the picked account, or the server's default for the "Default account" entry. */
   protected onGoogleAccountChange(event: Event): void {
     this.selectedGoogleAccountKey.set((event.target as HTMLSelectElement).value);
+    // The previous account's figures must not stay up under the new pick while it loads.
+    this.monitorData.set(null);
+    this.keywordsData.set(null);
     this.fetchData();
   }
 
@@ -1801,11 +1809,22 @@ export class MonitoringTabComponent implements OnInit {
     // the previous selection must not stay up under the new one.
     this.cancelLegacyAccountReads();
     this.resetAccountPanels();
+    const wasViaCampaignService = this.monitorViaCampaignService();
     this.monitorViaCampaignService.set(true);
     this.monitorConnections.set(platforms);
 
     // Each picker starts with the connection's account, or "Default account" on a panel read through the LF system
-    // account (#5889), and gains every account its platform lists once that read answers (#7076).
+    // account (#5889), and gains every account its platform lists once that read answers (#7076). A listed account
+    // picked before this re-read is restored when the lists answer (`pickAfterLists`).
+    // Only on the same source: a legacy pick is an allowlist entry, and the connection's account replaces it.
+    this.pickAfterLists = wasViaCampaignService
+      ? {
+          linkedin: this.selectedLinkedInAccountKey(),
+          reddit: this.selectedRedditAccountKey(),
+          meta: this.selectedMetaAccountKey(),
+          ...this.selectedReportBackedAccountKeys(),
+        }
+      : {};
     this.setLinkedInPicker(platforms, null);
     this.selectedLinkedInAccountKey.set(this.connectedAccount(platforms.linkedin)?.accountId ?? '');
     this.setRedditPicker(platforms, null);
@@ -1887,19 +1906,40 @@ export class MonitoringTabComponent implements OnInit {
   private setLinkedInPicker(platforms: CampaignMonitorConnections['platforms'], listed: readonly MonitorAccountPickerOption[] | null): void {
     const options = this.pickerOptions(platforms.linkedin, listed);
     this.linkedInAccountOptions.set(options.map((o) => ({ accountId: o.key, label: o.label })));
-    this.selectedLinkedInAccountKey.set(monitorAccountPickerSelection(options, this.selectedLinkedInAccountKey()));
+    this.selectPicked('linkedin', options, listed, this.selectedLinkedInAccountKey, () => this.fetchLinkedInData());
   }
 
   private setRedditPicker(platforms: CampaignMonitorConnections['platforms'], listed: readonly MonitorAccountPickerOption[] | null): void {
     const options = this.pickerOptions(platforms.reddit, listed);
     this.redditAccountOptions.set(options);
-    this.selectedRedditAccountKey.set(monitorAccountPickerSelection(options, this.selectedRedditAccountKey()));
+    this.selectPicked('reddit', options, listed, this.selectedRedditAccountKey, () => this.fetchRedditData());
   }
 
   private setMetaPicker(platforms: CampaignMonitorConnections['platforms'], listed: readonly MonitorAccountPickerOption[] | null): void {
     const options = this.pickerOptions(platforms.meta, listed);
     this.metaAccountOptions.set(options);
-    this.selectedMetaAccountKey.set(monitorAccountPickerSelection(options, this.selectedMetaAccountKey()));
+    this.selectPicked('meta', options, listed, this.selectedMetaAccountKey, () => this.fetchMetaData());
+  }
+
+  /**
+   * A LinkedIn/Reddit/Meta picker's selection after its entries change: kept while offered, else the first entry. Once
+   * its list has answered, an account picked before a same-foundation re-read is restored and read when still offered.
+   */
+  private selectPicked(
+    platform: 'linkedin' | 'reddit' | 'meta',
+    options: readonly MonitorAccountPickerOption[],
+    listed: readonly MonitorAccountPickerOption[] | null,
+    selected: WritableSignal<string>,
+    read: () => void
+  ): void {
+    const restore = listed !== null ? this.pickAfterLists[platform] : undefined;
+    if (listed !== null) delete this.pickAfterLists[platform];
+    if (restore && restore !== selected() && options.some((o) => o.key === restore)) {
+      selected.set(restore);
+      if (this.selectedPlatform() === platform) read();
+      return;
+    }
+    selected.set(monitorAccountPickerSelection(options, selected()));
   }
 
   private setReportBackedPicker(
@@ -1909,6 +1949,14 @@ export class MonitoringTabComponent implements OnInit {
   ): void {
     const options = this.pickerOptions(platforms[panel], listed);
     this.reportBackedAccountOptions.update((all) => ({ ...all, [panel]: options }));
+    // X's list restores a pick made before a same-foundation re-read, as `selectPicked` does; Microsoft has no list.
+    const restore = listed !== null ? this.pickAfterLists[panel] : undefined;
+    if (listed !== null) delete this.pickAfterLists[panel];
+    if (restore && restore !== this.selectedReportBackedAccountKeys()[panel] && options.some((o) => o.key === restore)) {
+      this.selectedReportBackedAccountKeys.update((keys) => ({ ...keys, [panel]: restore }));
+      if (this.selectedPlatform() === panel) this.fetchReportBackedData();
+      return;
+    }
     this.selectedReportBackedAccountKeys.update((keys) => ({ ...keys, [panel]: monitorAccountPickerSelection(options, keys[panel]) }));
   }
 

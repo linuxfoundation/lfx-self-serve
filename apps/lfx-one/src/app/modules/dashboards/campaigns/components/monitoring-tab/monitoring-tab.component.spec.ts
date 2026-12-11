@@ -880,6 +880,12 @@ describe('MonitoringTabComponent — campaign-service monitor cutover', () => {
       fixture.detectChanges();
       expect(service['getLinkedInMonitorData']).toHaveBeenLastCalledWith('cncf', '512345678', 30, 'connection', true);
 
+      // A Retry re-reads the connections on the same foundation: the listed pick is restored, not dropped.
+      fixture.componentInstance['loadMonitorConnections']();
+      fixture.detectChanges();
+      expect((el('linkedin-account-select') as HTMLSelectElement).value).toBe('512345678');
+      expect(service['getLinkedInMonitorData']).toHaveBeenLastCalledWith('cncf', '512345678', 30, 'connection', true);
+
       select('meta');
       expect(options('meta-account-select')).toEqual(['act_700000001|CNCF Meta', 'act_1|LF Meta (legacy)']);
       expect(service['getMetaMonitorData']).toHaveBeenCalledWith('cncf', 'act_700000001', 30, 'connection', true);

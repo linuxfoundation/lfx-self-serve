@@ -4049,6 +4049,10 @@ export class CampaignController {
       await this.serveGoogleConnectionMonitor(req, res, next, projectSlug);
       return;
     }
+    // A picked account (#7076) comes from a pod with the cutover ON; the legacy read below ignores it, so it is refused.
+    if (this.refuseCutoverMismatch(req, next, 'campaign_monitor')) {
+      return;
+    }
     if (!(await this.requireSharedAccountMonitorAccess(req, next, 'campaign_monitor', 'Google Ads'))) {
       return;
     }

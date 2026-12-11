@@ -1910,6 +1910,16 @@ describe('account-wide monitor scope', () => {
     expect(body).not.toHaveProperty('googleAccountOrigin');
   });
 
+  it('refuses a picked Google Ads account on a pod with the cutover off, instead of reading the shared account', async () => {
+    isServerFeatureEnabled.mockReturnValue(false);
+    const next = vi.fn();
+
+    await new CampaignController().getMonitorData(buildReq({ project: 'tlf', accountKey: '1234567890', accountSource: 'connection' }), buildRes(), next);
+
+    expect((nextError(next) as MicroserviceError).statusCode).toBe(409);
+    expect(svcGoogle).not.toHaveBeenCalled();
+  });
+
   it('refuses a malformed picked Google Ads account with a 400 before any read', async () => {
     flags(true);
     svcConnection.mockRejectedValueOnce(
