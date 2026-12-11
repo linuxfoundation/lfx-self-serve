@@ -7,7 +7,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { VOTE_STATUS_COUNT_TRACK_MAX } from '@lfx-one/shared/constants';
-import { PollStatus, PollType, VoteResponseStatus } from '@lfx-one/shared/enums';
+import { PollStatus, PollType, VoteResponseStatus, VoteSort } from '@lfx-one/shared/enums';
 import { Lens, ProjectContext, Vote } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
 import { LensService } from '@services/lens.service';
@@ -582,6 +582,39 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
       expect(element('votes-empty-no-matches')).toBeNull();
       expect(read<{ search: string }>('filters').search).toBe('');
     });
+
+    it.each(['votes-toolbar-clear-all', 'votes-empty-clear-filters'])(
+      'drops pending search through %s and restores rows/counts without changing tab/sort',
+      async (action) => {
+        await setup();
+        call('onRedesignTabChange', 'all');
+        call('onRedesignFiltersChange', { sort: VoteSort.CREATED_OLDEST });
+        await settle();
+        const originalRows = read<Vote[]>('redesignMeRows').map((row) => row.uid);
+        const originalCounts = tabCounts();
+        call('onRedesignFiltersChange', { groups: ['No matching group'], pollType: PollType.MAJORITY });
+        await settle();
+        expect(read<Vote[]>('redesignMeRows')).toEqual([]);
+
+        const search = element('votes-toolbar-search')!.querySelector('input') as HTMLInputElement;
+        search.value = 'budget';
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+        fixture.detectChanges();
+        TestBed.tick();
+        await vi.advanceTimersByTimeAsync(299);
+
+        (element(action)!.querySelector('button') as HTMLButtonElement).click();
+        await settle();
+        await settle();
+
+        expect(search.value).toBe('');
+        expect(read('filters')).toMatchObject({ search: '', groups: [], pollType: null, sort: VoteSort.CREATED_OLDEST });
+        expect(read<string>('redesignTab')).toBe('all');
+        expect(read<Vote[]>('redesignMeRows').map((row) => row.uid)).toEqual(originalRows);
+        expect(tabCounts()).toEqual(originalCounts);
+        expect(element('votes-empty-no-matches')).toBeNull();
+      }
+    );
 
     it('shows skeleton rows while the feed loads', async () => {
       (voteService['getMyVotes'] as ReturnType<typeof vi.fn>).mockReturnValue(NEVER);

@@ -86,6 +86,11 @@ export class VotesToolbarComponent {
     });
   }
 
+  /** Drops pending typed text when the host clears filters, even if its applied search is already empty. */
+  public resetSearch(): void {
+    this.searchText.set('');
+  }
+
   protected onPollTypeChange(value: string | null): void {
     this.pollTypeChange.emit(!value || value === this.allTypes ? null : (value as PollType));
   }
@@ -100,6 +105,7 @@ export class VotesToolbarComponent {
 
   /** Clear all removes its own chip row, so focus goes to the search. */
   protected onClearAll(): void {
+    this.resetSearch();
     this.clearAll.emit();
     this.searchInput().focus();
   }

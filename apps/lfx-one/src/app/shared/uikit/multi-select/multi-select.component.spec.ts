@@ -766,6 +766,59 @@ describe('UiMultiSelectComponent', () => {
       expect(shown().length).toBe(OPTIONS.length);
     });
 
+    it('reaches Only when all matching checkboxes are cap-locked, replaces the selection and returns to search', async () => {
+      const selected = Array.from({ length: 20 }, (_, index) => ({ value: `group-${index}`, label: `Group ${index}` }));
+      await set('options', [...selected, { value: 'replacement', label: 'Replacement' }]);
+      await set('maxValues', 20);
+      await set(
+        'values',
+        selected.map((option) => option.value)
+      );
+      await type('Replacement');
+      expect(shown()).toEqual(['Replacement']);
+      expect(box(20).disabled).toBe(true);
+      rows()[20].click();
+      await fixture.whenStable();
+      expect(values()).toHaveLength(20);
+
+      await press('ArrowDown');
+      expect(document.activeElement).toBe(only(20));
+      await press('ArrowUp');
+      expect(document.activeElement).toBe(search());
+      await press('ArrowDown');
+      const enter = await press('Enter');
+      expect(enter.defaultPrevented).toBe(false);
+      // jsdom does not synthesize a native button's Enter click.
+      (document.activeElement as HTMLButtonElement).click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['replacement']);
+      expect(box(20).disabled).toBe(false);
+
+      await press('Escape');
+      expect(panel()).toBeNull();
+      expect(document.activeElement).toBe(trigger());
+      await open();
+      await type('Replacement');
+      await press('ArrowDown');
+      expect(document.activeElement).toBe(box(20));
+      await press('Enter');
+      expect(values()).toEqual([]);
+    });
+
+    it.each([false, true])('closes on Tab from a cap-locked Only action (shift=%s)', async (shiftKey) => {
+      await set('maxValues', 1);
+      await set('values', ['prod']);
+      await type('Preview');
+      await press('ArrowDown');
+      expect(document.activeElement).toBe(only(1));
+
+      const event = await press('Tab', { shiftKey });
+      expect(event.defaultPrevented).toBe(shiftKey);
+      expect(panel()).toBeNull();
+      expect(document.activeElement).toBe(trigger());
+      expect(values()).toEqual(['prod']);
+    });
+
     it('stops picking at maxValues, disabling the other rows until one is dropped', async () => {
       await set('maxValues', 2);
       const limit = (): string => document.querySelector('[data-testid="ui-multi-select-limit"]')?.textContent?.trim() ?? '';

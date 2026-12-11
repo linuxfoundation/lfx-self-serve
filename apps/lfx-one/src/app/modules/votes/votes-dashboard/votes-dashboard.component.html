@@ -21,6 +21,7 @@
         [attr.aria-labelledby]="'votes-list-tab-' + redesignTab()"
         data-testid="votes-redesign-panel">
         <lfx-votes-toolbar
+          #toolbar
           [search]="filters().search"
           [groups]="filters().groups ?? []"
           [groupOptions]="groupOptions()"
@@ -82,7 +83,11 @@
                   [heading]="'No ' + (voteLabelPlural | lowercase) + ' match these filters'"
                   description="Try another search, group or type, or clear the filters."
                   data-testid="votes-empty-no-matches">
-                  <lfx-ui-button empty-state-action variant="secondary" (click)="clearRedesignFilters()" data-testid="votes-empty-clear-filters"
+                  <lfx-ui-button
+                    empty-state-action
+                    variant="secondary"
+                    (click)="toolbar.resetSearch(); clearRedesignFilters()"
+                    data-testid="votes-empty-clear-filters"
                     >Clear filters</lfx-ui-button
                   >
                 </lfx-ui-empty-state>

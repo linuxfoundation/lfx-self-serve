@@ -136,6 +136,29 @@ describe('VotesToolbarComponent', () => {
     expect(document.activeElement).toBe(searchField());
   });
 
+  it.each(['', 'old search'])('drops pending search on Clear all when the applied search is %j', async (search) => {
+    await set({ search, groups: ['Alpha Group'], pollType: PollType.MAJORITY });
+    fixture.componentInstance.clearAll.subscribe(() => {
+      fixture.componentRef.setInput('search', '');
+      fixture.componentRef.setInput('groups', []);
+      fixture.componentRef.setInput('pollType', null);
+    });
+    searchField().value = 'budget';
+    searchField().dispatchEvent(new Event('input', { bubbles: true }));
+    await fixture.whenStable();
+    await vi.advanceTimersByTimeAsync(299);
+
+    (el('votes-toolbar-clear-all')?.querySelector('button') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    await vi.advanceTimersByTimeAsync(601);
+
+    expect(searchField().value).toBe('');
+    expect(chips()).toEqual([]);
+    expect(emitted.clearAll).toBe(1);
+    expect(emitted.search).toEqual([]);
+    expect(document.activeElement).toBe(searchField());
+  });
+
   it('focuses the search on /, but not while typing in a field or inside a dialog', () => {
     const event = slash();
     expect(event.defaultPrevented).toBe(true);

@@ -60,7 +60,8 @@ import { UiTooltipDirective } from '../tooltip/tooltip.directive';
  * `searchable` adds a search field above the rows: it takes focus when the list opens, hides rows whose label does not contain the typed text
  * (bolding the match) and says so when none does. Arrow Down moves from it to the first shown row, Arrow Up from the first row back to it, and
  * Home, End, Arrow Left and Arrow Right keep editing the text. The text clears when the list closes. `maxValues` caps how many values can be
- * picked: once reached, the other rows' checkboxes are disabled until one is dropped, and a status line says so.
+ * picked: once reached, the other rows' checkboxes are disabled until one is dropped, and a status line says so. If no shown checkbox can
+ * take focus, Arrow Down from search enters the first shown Only action instead.
  */
 @Component({
   selector: 'lfx-ui-multi-select',
@@ -417,8 +418,8 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
     if (event.key === 'Escape' || event.key === 'Tab') return false;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      // The first shown row, picked or not, so Arrow Up from it comes straight back here.
-      this.controls(this.boxSelector())[0]?.focus();
+      // Prefer a checkbox; at the cap every matching checkbox may be locked while Only can still replace the selection.
+      (this.controls(this.boxSelector())[0] ?? this.controls(this.actionSelector())[0])?.focus();
     } else if (event.key === 'Enter') {
       event.preventDefault();
     }
