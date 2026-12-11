@@ -264,6 +264,41 @@ describe('CdpProjectsService', () => {
     expect(storable({ rows: [] })).toBe(true);
   });
 
+  describe('before the warehouse build adds IS_LF_PROJECT', () => {
+    const missingFlag = new Error("Snowflake query execution failed: SQL compilation error: error line 5 at position 8\ninvalid identifier 'IS_LF_PROJECT'");
+
+    it('reads the LF projects without the flag, each behind project#viewer, and never stores them', async () => {
+      const fetched: unknown[] = [];
+      withCache.mockImplementation(async (_key: string, _ttl: number, fetcher: () => Promise<unknown>) => {
+        const value = await fetcher();
+        fetched.push(value);
+        return value;
+      });
+      execute
+        .mockRejectedValueOnce(missingFlag)
+        .mockResolvedValueOnce({ rows: [row({ IS_LF_PROJECT: null }), row({ PROJECT_SLUG: 'envoy', PROJECT_NAME: 'Envoy', IS_LF_PROJECT: null })] });
+      projectViewAccess.mockResolvedValue({ viewable: new Set(['kubernetes']), unresolved: new Set(['envoy']) });
+
+      const result = await service.getProjects(req, COMPANY);
+
+      expect(result.ok && result.value.projects.map((project) => project.slug)).toEqual(['kubernetes']);
+      expect(execute).toHaveBeenCalledTimes(2);
+      expect(execute.mock.calls[1][0]).toMatch(/,\s*NULL AS IS_LF_PROJECT\s+FROM \S+\.CDP_PROJECTS\s+WHERE CDP_ID = \?/);
+      const storable = withCache.mock.calls[0][4] as (value: unknown) => boolean;
+      expect(fetched).toHaveLength(1);
+      expect(storable(fetched[0])).toBe(false);
+    });
+
+    it('still fails closed when another column is missing', async () => {
+      execute.mockRejectedValue(new Error("SQL compilation error: invalid identifier 'PROJECT_RANK'"));
+
+      const result = await service.getProjects(req, COMPANY);
+
+      expect(result).toEqual({ ok: false, status: 503, code: 'SECTION_COULD_NOT_LOAD', outcome: 'could_not_load' });
+      expect(execute).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('answers SECTION_COULD_NOT_LOAD when the read fails', async () => {
     execute.mockRejectedValue(new Error('warehouse down'));
 

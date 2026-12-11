@@ -36,7 +36,7 @@ A CDP company page lives at `/company/<CDP id>`, where the CDP id is a long iden
 - **Meetings** — per project and meeting type, how many meeting attendances were credited to the company, over the last 5 years
 - **Groups** — per committee or board, how many active seats the company's people hold today
 
-On **Events** and **Training & Certification**, a number that would describe fewer than 5 people is not shown; on **Meetings** and **Groups**, fewer than 4. The **Overview** and **Projects** show every figure, however small. Until they are turned on in your environment, the **Overview** and **Projects** are greyed like any other page that is not available. Every other Company lens page, EasyCLA included, is greyed in the sidebar with the reason **Not available for CDP companies**.
+On **Events** and **Training & Certification**, a number that would describe fewer than 5 people is not shown; on **Meetings** and **Groups**, fewer than 4. The **Overview** and **Projects** show every figure, however small. Every other Company lens page, EasyCLA included, is greyed in the sidebar with the reason **Not available for CDP companies**.
 
 ## What do the messages on a CDP company address mean?
 

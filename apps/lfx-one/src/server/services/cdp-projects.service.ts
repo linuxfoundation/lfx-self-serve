@@ -6,7 +6,7 @@ import type { CdpCompanyServiceResult, CdpOverviewCompany, CdpProjectsRow, OrgLe
 import type { Request } from 'express';
 
 import { anonymousProjectPeople, latestOrgLensProjectsTimestamp, mapOrgLensProjectRow } from '../helpers/org-lens-project-row.helper';
-import { isMissingObjectError } from '../helpers/snowflake-error.helper';
+import { isInvalidIdentifierError, isMissingObjectError } from '../helpers/snowflake-error.helper';
 import { resolveLfxOnePlatinumSchema } from '../helpers/snowflake-schema.helper';
 import { CdpCompanyService } from './cdp-company.service';
 import { logger } from './logger.service';
@@ -78,37 +78,44 @@ export class CdpProjectsService {
     };
   }
 
-  /** The company's rows in rank order, unfiltered and cached; `null` when the table does not exist yet (never stored). */
+  /**
+   * The company's rows in rank order, unfiltered and cached; `null` when the table does not exist yet (never stored).
+   * Until the warehouse build adds `IS_LF_PROJECT`, the table holds LF projects only: the rows are read without the
+   * column, with an unknown flag (so each one needs `project#viewer`, as before), and never stored, so the first read
+   * after the build serves projects outside the LF.
+   */
   private async readRows(cdpId: string): Promise<CdpProjectsRow[] | null> {
+    const entry = await valkeyService.withCache<{ rows: CdpProjectsRow[] | null; withoutLfFlag?: true }>(
+      buildCdpCompanyCacheKey(cdpId, 'projects:v2'),
+      VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
+      async () => {
+        try {
+          return { rows: await this.selectRows(cdpId, 'IS_LF_PROJECT') };
+        } catch (error) {
+          if (isMissingObjectError(error, TABLE)) return { rows: null };
+          if (!isInvalidIdentifierError(error, 'IS_LF_PROJECT')) throw error;
+          logger.warning(undefined, OPERATION, 'IS_LF_PROJECT is not in the warehouse yet; reading LF projects only, uncached', { err: error });
+          return { rows: await this.selectRows(cdpId, 'NULL AS IS_LF_PROJECT'), withoutLfFlag: true };
+        }
+      },
+      (value) => typeof value === 'object' && value !== null && 'rows' in value && Array.isArray(value.rows),
+      (value) => value.rows !== null && !value.withoutLfFlag
+    );
+    return entry.rows;
+  }
+
+  private async selectRows(cdpId: string, lfFlagColumn: 'IS_LF_PROJECT' | 'NULL AS IS_LF_PROJECT'): Promise<CdpProjectsRow[]> {
     const sql = `
       SELECT${ORG_LENS_PROJECT_ROW_COLUMNS_SQL},
         CONTRIBUTORS_COUNT,
         PARTICIPANTS_COUNT,
-        IS_LF_PROJECT
+        ${lfFlagColumn}
       FROM ${resolveLfxOnePlatinumSchema()}.${TABLE}
       WHERE CDP_ID = ?
       ORDER BY PROJECT_RANK ASC, PROJECT_NAME ASC, PROJECT_SLUG ASC
       LIMIT ${DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT}
     `;
-    const entry = await valkeyService.withCache<{ rows: CdpProjectsRow[] | null }>(
-      buildCdpCompanyCacheKey(cdpId, 'projects:v2'),
-      VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
-      async () => {
-        try {
-          // A build that has not yet added IS_LF_PROJECT must not count toward the shared circuit breaker; the read still fails closed.
-          const result = await this.snowflakeService.execute<CdpProjectsRow>(sql, [cdpId], {
-            expectMissingObject: TABLE,
-            expectInvalidIdentifier: 'IS_LF_PROJECT',
-          });
-          return { rows: result.rows };
-        } catch (error) {
-          if (isMissingObjectError(error, TABLE)) return { rows: null };
-          throw error;
-        }
-      },
-      (value) => typeof value === 'object' && value !== null && 'rows' in value && Array.isArray(value.rows),
-      (value) => value.rows !== null
-    );
-    return entry.rows;
+    // A build that has not yet added IS_LF_PROJECT must not count toward the shared circuit breaker.
+    return (await this.snowflakeService.execute<CdpProjectsRow>(sql, [cdpId], { expectMissingObject: TABLE, expectInvalidIdentifier: 'IS_LF_PROJECT' })).rows;
   }
 }

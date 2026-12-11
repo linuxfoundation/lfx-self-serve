@@ -7,6 +7,7 @@
  * and never reaches the browser.
  */
 
+import type { CdpCompanySection } from '../interfaces/cdp-company.interface';
 import { ORG_LENS_URL_ROOT } from './org-lens-url.constants';
 
 /**
@@ -48,6 +49,9 @@ export const CDP_COMPANY_SEARCH_MAX_CHARS = 100;
  * Projects pages an account gets; the others are counts-only sections.
  */
 export const CDP_COMPANY_SECTION_KEYS = ['overview', 'projects', 'contributions', 'profile', 'events', 'training', 'meetings', 'groups'] as const;
+
+/** The sections a listed CDP company's page carries: every CDP section, all on. */
+export const CDP_COMPANY_PAGE_SECTIONS: CdpCompanySection[] = CDP_COMPANY_SECTION_KEYS.map((key) => ({ key, state: 'on' }));
 
 /**
  * The sections `GET /api/companies/:cdpId/sections/:section` serves: every page but the Overview and Projects, which

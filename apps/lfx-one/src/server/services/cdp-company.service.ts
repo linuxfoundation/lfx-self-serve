@@ -4,7 +4,7 @@
 import {
   CDP_COMPANY_ERROR_CODES,
   CDP_COMPANY_ID_PATTERN,
-  CDP_COMPANY_SECTION_KEYS,
+  CDP_COMPANY_PAGE_SECTIONS,
   NATS_CONFIG,
   ORG_ACCOUNT_ID_PATTERN,
   VALKEY_CACHE,
@@ -28,7 +28,6 @@ import type {
   CdpCompanyProfileRow,
   CdpCompanyRedirectRow,
   CdpCompanyResponse,
-  CdpCompanySection,
   CdpCompanySectionPayload,
   CdpDataSectionKey,
   CdpCompanyServiceResult,
@@ -480,9 +479,6 @@ function pageState(profile: CdpCompanyCachedProfile): CdpCompanyPageState {
   if (profile.isSearchable || profile.isSmallGroup) return 'ok';
   return profile.hasActivity730d ? 'not-enough-activity' : 'no-activity';
 }
-
-/** The sections a listed company's page carries: every CDP section, all on. */
-const CDP_COMPANY_PAGE_SECTIONS: CdpCompanySection[] = CDP_COMPANY_SECTION_KEYS.map((key) => ({ key, state: 'on' }));
 
 function toCachedProfile(row: CdpCompanyProfileRow): CdpCompanyCachedProfile {
   const isSearchable = row.IS_SEARCHABLE === true;
