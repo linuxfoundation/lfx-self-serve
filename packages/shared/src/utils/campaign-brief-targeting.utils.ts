@@ -3,6 +3,7 @@
 
 import {
   GOOGLE_ADS_GEO_TARGET_MAP,
+  GOOGLE_BRIEF_ASSETS_NOTE_EXTENSION_PATTERN,
   GOOGLE_BRIEF_AUDIENCE_APPROACHES,
   GOOGLE_BRIEF_GEOS_ONLY_WHEN_HOST,
   GOOGLE_BRIEF_RETIRED_SEGMENT_PATTERN,
@@ -63,9 +64,22 @@ export function normalizeGoogleBriefAudience(raw: unknown): GoogleBriefAudience 
   return { approach, segments, rationale };
 }
 
-/** The brief's note on the creative assets its Google campaigns need (#6560), cut to `assetsNoteLength`; `''` when absent. */
+/**
+ * The brief's note on the creative assets its Google campaigns need (#6560), cut to `assetsNoteLength`; `''` when absent.
+ * A sentence or `;` clause about sitelinks or callouts is left out ({@link GOOGLE_BRIEF_ASSETS_NOTE_EXTENSION_PATTERN},
+ * #7084), and a note that ends on a kept clause's `;` ends on a full stop instead.
+ */
 export function normalizeGoogleBriefAssetsNote(raw: unknown): string {
-  return briefText(raw, GOOGLE_BRIEF_TARGETING_LIMITS.assetsNoteLength);
+  if (typeof raw !== 'string') return '';
+  const clauses = raw
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(/(?<=[.;!?])\s+/u);
+  const kept = clauses
+    .filter((clause) => !GOOGLE_BRIEF_ASSETS_NOTE_EXTENSION_PATTERN.test(clause))
+    .join(' ')
+    .replace(/;$/u, '.');
+  return briefText(kept, GOOGLE_BRIEF_TARGETING_LIMITS.assetsNoteLength);
 }
 
 /**
