@@ -555,6 +555,7 @@ export class FoundationParticipatingOrgsComponent {
       {
         value: share === null || share === undefined ? '—' : `${Math.round(share * 100)}%`,
         label: 'Member Commit Share',
+        tooltip: this.commitShareTooltip,
         subLine: scope,
         subLineClass: FOUNDATION_PARTICIPATING_ORGS_STAT_SUBLINE_CLASS,
         icon: 'fa-solid fa-chart-pie',
