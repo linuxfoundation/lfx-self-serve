@@ -10,7 +10,7 @@ import { MeetingComposerFormService } from '../meeting-composer-form.service';
 import { MeetingComposerService } from '../meeting-composer.service';
 import { MeetingComposerScopeNoteComponent } from './meeting-composer-scope-note.component';
 
-/** Left rail of the composer modal: project and title, then create steps or the edit section list, then the edit scope note. */
+/** Left rail of the composer modal: project and title, then create steps or the free-nav section list (edit and duplicate, #6847), then the edit scope note. */
 @Component({
   selector: 'lfx-meeting-composer-modal-rail',
   imports: [NgClass, UiAvatarComponent, MeetingComposerScopeNoteComponent],
@@ -27,7 +27,11 @@ export class MeetingComposerModalRailComponent {
 
   public readonly editSeries = output<void>();
 
-  protected readonly isEditMode: Signal<boolean> = this.formService.isEditMode;
+  /**
+   * Edit and duplicate both hydrate from an existing meeting before the organizer sees the form (#6847),
+   * so both get the flat section list and unrestricted navigation rather than create's locked stepper.
+   */
+  protected readonly freeNavigation: Signal<boolean> = this.formService.needsHydration;
   protected readonly loadFailed: Signal<boolean> = this.formService.meetingLoadFailed;
   protected readonly rows: Signal<MeetingComposerRailRow[]> = this.initRows();
 
@@ -47,13 +51,13 @@ export class MeetingComposerModalRailComponent {
       const sections = this.formService.visibleSections();
       const activeSection = this.composer.activeSection();
       const visited = this.composer.visitedSections();
-      const isEditMode = this.isEditMode();
+      const freeNavigation = this.freeNavigation();
       // Create unlocks a section once every required section before it is valid.
       const limit = this.formService.sectionAdvanceLimit();
 
       return sections.map((section, index) => {
         const active = section.id === activeSection;
-        const reachable = active || isEditMode || index <= limit;
+        const reachable = active || freeNavigation || index <= limit;
 
         return {
           section,

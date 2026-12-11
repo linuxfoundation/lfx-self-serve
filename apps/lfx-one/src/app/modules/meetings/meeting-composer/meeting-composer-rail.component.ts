@@ -13,7 +13,9 @@ import { MeetingComposerService } from './meeting-composer.service';
  * @description Create mode is a progress stepper: a completed section shows its own icon in blue, the
  * current one is filled, and a visited-but-invalid required section carries an attention dot. Rows the
  * organizer hasn't reached yet are inert — reachable means visited, or the one section past the furthest
- * they've been, and never past a required section that still has holes in it. Edit mode is free navigation. `compact` renders either mode as a horizontal chip row,
+ * they've been, and never past a required section that still has holes in it. Edit and duplicate modes are free
+ * navigation (#6847) — both hydrate from an existing meeting before the organizer sees the form, so there is no
+ * "furthest reached" frontier to enforce. `compact` renders either mode as a horizontal chip row,
  * which is what the composer shows below `lg` where the rail column is hidden (GH-1462).
  */
 @Component({
@@ -42,8 +44,11 @@ export class MeetingComposerRailComponent {
    * mode-dependent input to a row — and because `composer.context()` is written before `initialize()` runs,
    * so a context-derived reader would lead this one by a flush. Taking mode from both would render the flat
    * edit rows while numbering them like create-mode steps.
+   * `needsHydration`, not `isEditMode`, because duplicate mode hydrates from a source meeting the same way
+   * edit hydrates from the one being edited (#6847), and both want the flat free-nav rows rather than the
+   * create-mode stepper.
    */
-  protected readonly isEditMode: Signal<boolean> = this.formService.isEditMode;
+  protected readonly freeNavigation: Signal<boolean> = this.formService.needsHydration;
 
   protected readonly rows: Signal<MeetingComposerRailRow[]> = this.initRows();
   // Both layouts can be in the DOM at once, so their test ids have to differ.
@@ -59,11 +64,11 @@ export class MeetingComposerRailComponent {
       return 'flex items-center gap-1 overflow-x-auto pb-1';
     }
 
-    return this.isEditMode() ? 'flex flex-col gap-[2px]' : '-mx-3.5 flex flex-col gap-[2px]';
+    return this.freeNavigation() ? 'flex flex-col gap-[2px]' : '-mx-3.5 flex flex-col gap-[2px]';
   });
-  // Edit mode has no ordering and no Next/Back, so announcing a step would describe a wizard that
-  // isn't there — matching what the desktop edit rows already do.
-  protected readonly activeChipAriaCurrent: Signal<'step' | 'true'> = computed(() => (this.isEditMode() ? 'true' : 'step'));
+  // Edit and duplicate have no ordering and no Next/Back, so announcing a step would describe a wizard
+  // that isn't there — matching what the desktop free-nav rows already do.
+  protected readonly activeChipAriaCurrent: Signal<'step' | 'true'> = computed(() => (this.freeNavigation() ? 'true' : 'step'));
 
   public constructor() {
     // The chip row is wider than a phone, so a section reached from the footer would otherwise
@@ -123,7 +128,7 @@ export class MeetingComposerRailComponent {
       // around the footer's disabled Next. The footer asks the same service for the same number, so
       // neither control can be a way around the other.
       const blockedAt = this.formService.sectionAdvanceLimit();
-      const isEditMode = this.isEditMode();
+      const freeNavigation = this.freeNavigation();
 
       return sections.map((section, index) => {
         const active = section.id === activeSection;
@@ -137,7 +142,7 @@ export class MeetingComposerRailComponent {
           // `active ||`: the section the organizer is standing in is reachable by definition. Without
           // it, an active section past `blockedAt` — reached before its predecessor went invalid —
           // renders as locked, which reads as "you cannot be here" about the pane on screen.
-          reachable: active || isEditMode || (index <= blockedAt && (visited.has(section.id) || index <= frontier)),
+          reachable: active || freeNavigation || (index <= blockedAt && (visited.has(section.id) || index <= frontier)),
           isLast: index === sections.length - 1,
         };
       });

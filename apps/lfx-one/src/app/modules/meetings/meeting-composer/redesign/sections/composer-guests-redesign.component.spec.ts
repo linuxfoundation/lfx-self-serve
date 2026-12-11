@@ -339,6 +339,7 @@ describe('ComposerGuestsRedesignComponent', () => {
 
   it('shows the load failure with a retry', async () => {
     const retry = vi.spyOn(formService, 'retryLoadGuests').mockImplementation(() => undefined);
+    formService.meetingId.set('meeting-1');
     formService.guestsLoadFailed.set(true);
     await render();
 
@@ -346,6 +347,17 @@ describe('ComposerGuestsRedesignComponent', () => {
 
     expect(el('composer-guests-load-error')).not.toBeNull();
     expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the load failure as unavailable with no retry when there is no meeting to retry against', async () => {
+    const retry = vi.spyOn(formService, 'retryLoadGuests').mockImplementation(() => undefined);
+    formService.guestsLoadFailed.set(true);
+    await render();
+
+    expect(el('composer-guests-load-error')).not.toBeNull();
+    expect(el('composer-guests-load-unavailable')).not.toBeNull();
+    expect(el('composer-guests-load-retry')).toBeNull();
+    expect(retry).not.toHaveBeenCalled();
   });
 
   it('shows People when Add me is pressed from the Groups tab', async () => {
