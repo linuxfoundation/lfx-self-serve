@@ -34,6 +34,27 @@ function buildRes(): Response {
 describe('authMiddleware route classification', () => {
   const middleware = createAuthMiddleware();
 
+  it('extracts the bearer token for the event register page so its gate can call the event service', async () => {
+    const req = buildReq({ path: '/events/summit-2026/register', authenticated: true });
+    (req.oidc as unknown as { accessToken: unknown }).accessToken = { isExpired: () => false, access_token: 'tok' };
+    const next = vi.fn() as unknown as NextFunction;
+
+    await middleware(req, buildRes(), next);
+
+    expect(req.bearerToken).toBe('tok');
+    expect(next).toHaveBeenCalledWith();
+  });
+
+  it('leaves other SSR event paths without a bearer token', async () => {
+    const req = buildReq({ path: '/events/summit-2026/register/extra', authenticated: true });
+    (req.oidc as unknown as { accessToken: unknown }).accessToken = { isExpired: () => false, access_token: 'tok' };
+    const next = vi.fn() as unknown as NextFunction;
+
+    await middleware(req, buildRes(), next);
+
+    expect(req.bearerToken).toBeUndefined();
+  });
+
   it('captures impersonation as immutable request state during authentication', async () => {
     const req = buildReq({ path: '/api/rewards/summary', authenticated: true });
     req.appSession = {
