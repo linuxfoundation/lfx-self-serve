@@ -4,6 +4,7 @@
 import { Router } from 'express';
 
 import {
+  getFormationCompanies,
   getFormationItem,
   getFormationPeople,
   getFormationsQueue,
@@ -45,6 +46,9 @@ router.use('/formations/:projectUid/items/:itemKey', requireLiveFormation);
 // convention (Express matches on exact path shape plus method — `/assignment`/`/status` are a
 // different segment count and a different verb, so registration order can't actually shadow them
 // here; GH-2613 review).
+// Companies involved in a formation project (#5477): formation team only, enforced in the service before any upstream read.
+router.get('/formations/:projectUid/companies', getFormationCompanies);
+
 router.get('/formations/:projectUid/items/:itemKey', getFormationItem);
 router.post('/formations/:projectUid/items/:itemKey/assignment', updateFormationItemAssignment);
 router.post('/formations/:projectUid/items/:itemKey/status', updateFormationItemStatus);
