@@ -535,8 +535,16 @@ export class EventsService {
     const searchQueryFilter = searchQuery ? 'AND EVENT_NAME ILIKE ?' : '';
     const categoryFilter = category ? 'AND EVENT_CATEGORY = ?' : '';
     // One row per event: a Gatewaze row that repeats a warehouse row (same project, dates and city) is dropped here, in the
-    // query, so page size and total stay right. The warehouse row is the one that can have a workspace. Names are not
-    // compared, since the two sources title the same event differently. A Gatewaze row with no twin stays.
+    // query, so page size and total stay right. The warehouse row is the one that can have a workspace, so the Gatewaze row
+    // is dropped only when its twin passes the same list filters (search, status, type, past/upcoming); otherwise the
+    // twin would not be shown and the event would vanish. Names are not compared, since the two sources title the same
+    // event differently. A Gatewaze row with no twin stays.
+    let twinStatusFilter = '';
+    if (status === COMING_SOON_SENTINEL) {
+      twinStatusFilter = "AND D.EVENT_STATUS IN ('Pending', 'Planned')";
+    } else if (status) {
+      twinStatusFilter = 'AND D.EVENT_STATUS = ?';
+    }
     const duplicateFilter = eventId
       ? ''
       : `AND NOT (
@@ -549,6 +557,10 @@ export class EventsService {
               AND D.EVENT_END_DATE = E.EVENT_END_DATE
               AND LOWER(D.EVENT_CITY) = LOWER(E.EVENT_CITY)
               AND D.EVENT_STATUS IN ('Planned', 'Pending', 'Completed', 'Active')
+              ${isPast !== undefined ? `AND D.EVENT_IS_PAST = ${isPast ? 'TRUE' : 'FALSE'}` : ''}
+              ${searchQuery ? 'AND D.EVENT_NAME ILIKE ?' : ''}
+              ${twinStatusFilter}
+              ${category ? 'AND D.EVENT_CATEGORY = ?' : ''}
           )
         )`;
     let statusFilter = '';
@@ -607,6 +619,12 @@ export class EventsService {
     if (searchQuery) binds.push(`%${searchQuery}%`);
     if (status && status !== COMING_SOON_SENTINEL) binds.push(status);
     if (category) binds.push(category);
+    if (!eventId) {
+      // The twin check repeats the list filters, in the order the duplicate predicate lists them.
+      if (searchQuery) binds.push(`%${searchQuery}%`);
+      if (status && status !== COMING_SOON_SENTINEL) binds.push(status);
+      if (category) binds.push(category);
+    }
 
     logger.debug(req, 'get_events', 'Executing events query', { bind_count: binds.length });
 

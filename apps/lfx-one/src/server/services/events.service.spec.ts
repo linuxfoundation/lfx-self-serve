@@ -1879,7 +1879,7 @@ describe('EventsService.getEvents Type filter', () => {
     const [sql, binds] = snowflakeMocks.execute.mock.calls[0];
     expect(sql).toContain('AND EVENT_CATEGORY = ?');
     expect(sql).not.toContain('Conference');
-    expect(binds).toEqual(['%agent%', 'Conference']);
+    expect(binds).toEqual(['%agent%', 'Conference', '%agent%', 'Conference']);
   });
 
   it('adds no category predicate when no type is chosen', async () => {
@@ -1913,6 +1913,33 @@ describe('EventsService.getEvents duplicate rows', () => {
     // The name is never compared: the two sources title the same event differently.
     expect(sql).not.toContain('D.EVENT_NAME');
     expect(binds).toEqual([]);
+  });
+
+  it('drops a gatewaze row only when its twin passes the same search, status, type and past filters', async () => {
+    await service.getEvents({} as never, {
+      isPast: false,
+      searchQuery: 'agent',
+      status: 'Active',
+      category: 'Conference',
+      pageSize: 10,
+      offset: 0,
+      sortOrder: 'ASC',
+    });
+
+    const [sql, binds] = snowflakeMocks.execute.mock.calls[0];
+    expect(sql).toContain('AND D.EVENT_IS_PAST = FALSE');
+    expect(sql).toContain('AND D.EVENT_NAME ILIKE ?');
+    expect(sql).toContain('AND D.EVENT_STATUS = ?');
+    expect(sql).toContain('AND D.EVENT_CATEGORY = ?');
+    // Main filters first (search, status, type), then the twin's copy in the same order.
+    expect(binds).toEqual(['%agent%', 'Active', 'Conference', '%agent%', 'Active', 'Conference']);
+  });
+
+  it('applies the coming-soon status to the twin without a bind', async () => {
+    await service.getEvents({} as never, { isPast: false, status: 'coming-soon', pageSize: 10, offset: 0, sortOrder: 'ASC' });
+
+    const [sql] = snowflakeMocks.execute.mock.calls[0];
+    expect(sql).toContain("AND D.EVENT_STATUS IN ('Pending', 'Planned')");
   });
 
   it('keeps a gatewaze row with no warehouse twin, because the twin is required inside the same predicate', async () => {
