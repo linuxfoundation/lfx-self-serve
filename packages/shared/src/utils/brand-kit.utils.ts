@@ -1296,7 +1296,9 @@ function brandKitSvgInk(paint: string): string {
 
 /** An element's inline `style` declarations as written, or an empty string when it has none. */
 function brandKitSvgStyle(attributes: string): string {
-  return /(?:^|\s)style\s*=\s*["']([^"']*)["']/i.exec(attributes)?.[1] ?? '';
+  // Matched to the quote that opened it, so a single-quoted value inside (`url('#c')`) does not cut it short.
+  const style = /(?:^|\s)style\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attributes);
+  return style?.[1] ?? style?.[2] ?? '';
 }
 
 /** One paint of an element: its inline style's `fill`/`stroke` (which overrides the presentation attribute, as a renderer draws it), else its attribute, else undefined (inherit). */

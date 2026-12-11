@@ -1091,6 +1091,9 @@ describe('the book', () => {
       // An inline style's paint overrides the presentation attribute, as a renderer draws it.
       ['<svg viewBox="0 0 10 10"><path fill="black" d="M0 0h5v5z"/><path fill="black" style="fill:#f00" d="M5 5h5v5z"/></svg>', false],
       ['<svg viewBox="0 0 10 10"><path fill="#f00" style="fill:#000" d="M0 0h5v5z"/><path fill="#000" d="M5 5h5v5z"/></svg>', true],
+      // A single-quoted value inside the style does not hide the declarations after it.
+      ['<svg viewBox="0 0 10 10"><path fill="#000" d="M0 0h5v5z"/><path fill="#000" style="clip-path:url(\'#c\');fill:#f00" d="M5 5h5v5z"/></svg>', false],
+      ['<svg viewBox="0 0 10 10"><path d="M0 0h5v5z"/><path style="font-family:\'Inter\';filter:url(#f)" d="M5 5h5v5z"/></svg>', false],
       // A <style> sheet inside <defs> still styles the artwork.
       ['<svg viewBox="0 0 10 10"><defs><style>path{fill:#f00}</style></defs><path d="M0 0h5v5z"/><circle cx="7" cy="7" r="2"/></svg>', false],
       // A filter, a mask or a marker set in an inline style, or a marker attribute: unresolvable.
