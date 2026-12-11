@@ -359,12 +359,15 @@ describe('DocumentService.getMyDocuments — mailing list documents', () => {
       if (type === 'groupsio_mailing_list') return [{ uid: '145863', group_id: 145863, group_name: 'technical-committee', title: '' }];
       return [];
     });
+    checkAccessMock.mockResolvedValue(new Map([['145863#writer', true]]));
 
     const documents = await new DocumentService().getMyDocuments(req, { committee_uid: COMMITTEE_UID });
 
+    expect(checkAccessMock).toHaveBeenCalledWith(req, [{ resource: 'groupsio_mailing_list', id: '145863', access: 'writer' }]);
     expect(documents.find((doc) => doc.id === 'groupsio_artifact:a1')).toMatchObject({
       groupOrMeetingName: 'technical-committee',
       mailingListUid: '145863',
+      mailingListWritable: true,
     });
   });
 
