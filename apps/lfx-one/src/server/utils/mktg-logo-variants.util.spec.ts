@@ -283,6 +283,14 @@ describe('logoVariantSources', () => {
     expect(logoVariantSources({ ...none, primary: spelled }, null)).toEqual({ reversed: reversedOfPrimary, one_color: oneColour });
   });
 
+  it('reads an inline style paint over the presentation attribute, as the rasterizer draws it, so a lockup drawn all in black is derived from', () => {
+    const styled = {
+      ref: 'logo.svg',
+      svg: `<svg ${SVG_NS} viewBox="0 0 20 10"><path d="M1 1h8v8H1z" fill="#f00" style="fill:#000"/><path d="M11 1h8v8h-8z" fill="#000"/></svg>`,
+    };
+    expect(logoVariantSources({ ...none, primary: styled }, null)).toEqual({ reversed: reversedOfPrimary, one_color: oneColour });
+  });
+
   it('reads a white rect inside a clipPath as never painted, so a black lockup clipped by it is single-colour artwork', () => {
     // AAIF’s shape: black paths under a clip whose rect is white, inside <defs>, which draws nothing; its reversed file is an upload, so only the one-colour lockup is derived.
     const clipped = {

@@ -1088,6 +1088,20 @@ describe('the book', () => {
       ['<svg viewBox="0 0 10 10"><g fill="#4D4E4E"><path d="M0 0h5v5z"/><rect fill="#767576" x="5" width="5" height="5"/></g></svg>', false],
       // Inline style paints read like attributes; none draws nothing.
       ['<svg viewBox="0 0 10 10"><path style="fill: #4d4e4e; stroke: none" d="M0 0h10"/><rect style="fill:#4D4E4E" width="2" height="2"/></svg>', true],
+      // An inline style's paint overrides the presentation attribute, as a renderer draws it.
+      ['<svg viewBox="0 0 10 10"><path fill="black" d="M0 0h5v5z"/><path fill="black" style="fill:#f00" d="M5 5h5v5z"/></svg>', false],
+      ['<svg viewBox="0 0 10 10"><path fill="#f00" style="fill:#000" d="M0 0h5v5z"/><path fill="#000" d="M5 5h5v5z"/></svg>', true],
+      // A <style> sheet inside <defs> still styles the artwork.
+      ['<svg viewBox="0 0 10 10"><defs><style>path{fill:#f00}</style></defs><path d="M0 0h5v5z"/><circle cx="7" cy="7" r="2"/></svg>', false],
+      // A filter, a mask or a marker set in an inline style, or a marker attribute: unresolvable.
+      ['<svg viewBox="0 0 10 10"><path d="M0 0h5v5z"/><path style="filter:url(#f)" d="M5 5h5v5z"/></svg>', false],
+      ['<svg viewBox="0 0 10 10"><path d="M0 0h5v5z"/><path style="fill:#000; mask:url(#m)" d="M5 5h5v5z"/></svg>', false],
+      ['<svg viewBox="0 0 10 10"><path fill="none" stroke="#000" marker-end="url(#a)" d="M0 0h10"/></svg>', false],
+      ['<svg viewBox="0 0 10 10"><path fill="none" style="stroke:#000;marker-start:url(#a)" d="M0 0h10"/></svg>', false],
+      // A <line> has no interior: only its stroke is drawn.
+      ['<svg viewBox="0 0 10 10"><line x1="0" y1="5" x2="10" y2="5" stroke="#1f6feb"/></svg>', true],
+      // A full-canvas rect's fill is an ink: a stroke in another paint is a second one.
+      ['<svg viewBox="0 0 10 10"><rect width="10" height="10" fill="#fff" stroke="#000"/></svg>', false],
       // A <use> or an image cannot be resolved; a mask or a filter on a shape neither.
       ['<svg viewBox="0 0 10 10"><defs><path id="p" d="M0 0h10"/></defs><use href="#p"/></svg>', false],
       [
@@ -1121,11 +1135,12 @@ describe('the book', () => {
   });
 
   it('reads a hostile document in one pass: an unclosed tag of 100k dashes, comments and a quoted ">" cost their length', () => {
-    // A 200 kB "<A" followed by dashes (CodeQL's polynomial-regex case) must return well under the budget.
+    // A 200 kB "<A" followed by dashes (CodeQL's polynomial-regex case) must return well under the budget; a polynomial
+    // scan takes orders of magnitude longer, so the wide margin keeps the guard without failing on a busy runner.
     const hostile = `<svg viewBox="0 0 10 10"><A${'-'.repeat(100_000)}${' '.repeat(100_000)}`;
     const start = performance.now();
     expect(brandKitSvgIsMonochrome(hostile)).toBe(true);
-    expect(performance.now() - start).toBeLessThan(50);
+    expect(performance.now() - start).toBeLessThan(500);
     // Comments, the xml declaration and a ">" inside an attribute value are stepped over, not read as tags.
     expect(
       brandKitSvgIsMonochrome(

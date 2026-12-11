@@ -1294,14 +1294,17 @@ function brandKitSvgInk(paint: string): string {
   return paint;
 }
 
-/** One paint of an element: its `fill`/`stroke` attribute, else its inline style's, else undefined (inherit). */
+/** An element's inline `style` declarations as written, or an empty string when it has none. */
+function brandKitSvgStyle(attributes: string): string {
+  return /(?:^|\s)style\s*=\s*["']([^"']*)["']/i.exec(attributes)?.[1] ?? '';
+}
+
+/** One paint of an element: its inline style's `fill`/`stroke` (which overrides the presentation attribute, as a renderer draws it), else its attribute, else undefined (inherit). */
 function brandKitSvgPaint(attributes: string, property: 'fill' | 'stroke'): string | undefined {
+  const declaration = new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*([^;]+)`, 'i').exec(brandKitSvgStyle(attributes));
+  if (declaration) return declaration[1].trim().toLowerCase();
   const attribute = new RegExp(`(?:^|\\s)${property}\\s*=\\s*["']([^"']*)["']`, 'i').exec(attributes);
-  if (attribute) return attribute[1].trim().toLowerCase();
-  const style = /(?:^|\s)style\s*=\s*["']([^"']*)["']/i.exec(attributes);
-  if (!style) return undefined;
-  const declaration = new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*([^;]+)`, 'i').exec(style[1]);
-  return declaration ? declaration[1].trim().toLowerCase() : undefined;
+  return attribute ? attribute[1].trim().toLowerCase() : undefined;
 }
 
 /** One tag of an SVG document as the detector reads it. */
@@ -1400,9 +1403,11 @@ function brandKitSvgLength(attributes: string, name: string, whole: number): num
  *   nothing is ever stripped from a copy). A lone full-canvas rect is one
  *   ink.
  * - Gradients, patterns, any `url(#…)` paint, `currentColor`, `<use>`,
- *   images, a `mask` or `filter` on a shape, a `<style>` sheet or a `class`
+ *   images, a `mask`, `filter` or marker on a shape (as an attribute or an
+ *   inline style), a `<style>` sheet (inside `<defs>` too) or a `class`
  *   attribute cannot be resolved from the markup: not derivable,
- *   conservatively.
+ *   conservatively. An inline style's paint overrides the presentation
+ *   attribute, as a renderer draws it.
  * - What stands inside `<defs>`, `<clipPath>`, `<mask>`, `<pattern>`,
  *   `<symbol>` or a gradient is not drawn where it stands (an exporter's
  *   clip rectangle the size of the viewBox is not a background): skipped.
@@ -1426,18 +1431,26 @@ export function brandKitSvgIsMonochrome(svg: string): boolean {
       if (unrendered > 0) unrendered -= 1;
       continue;
     }
+    // A <style> sheet applies to the artwork wherever it stands, <defs> included.
+    if (name === 'style') return false;
     if (unrendered > 0 || BRAND_KIT_SVG_UNRENDERED.has(name)) {
       if (!selfClosing) unrendered += 1;
       if (!selfClosing) inherited.push(inherited[inherited.length - 1]);
       continue;
     }
-    if (BRAND_KIT_SVG_UNRESOLVABLE.has(name) || /(?:^|\s)(?:class|mask|filter)\s*=/i.test(attributes)) return false;
+    if (
+      BRAND_KIT_SVG_UNRESOLVABLE.has(name) ||
+      /(?:^|\s)(?:class|mask|filter|marker-(?:start|mid|end))\s*=/i.test(attributes) ||
+      /(?:^|;)\s*(?:mask|filter|marker(?:-start|-mid|-end)?)\s*:/i.test(brandKitSvgStyle(attributes))
+    )
+      return false;
     const parent = inherited[inherited.length - 1];
     const own = { fill: brandKitSvgPaint(attributes, 'fill') ?? parent.fill, stroke: brandKitSvgPaint(attributes, 'stroke') ?? parent.stroke };
     if (BRAND_KIT_SVG_SHAPES.has(name)) {
       let painted = false;
       const paints: [string, boolean][] = [
-        [own.fill ?? 'black', true],
+        // A <line> has no interior: its fill is never drawn.
+        [name === 'line' ? 'none' : (own.fill ?? 'black'), true],
         [own.stroke ?? 'none', false],
       ];
       for (const [rawPaint, isFill] of paints) {
@@ -1452,6 +1465,8 @@ export function brandKitSvgIsMonochrome(svg: string): boolean {
             : false;
         if (coversViewBox) {
           backgrounds += 1;
+          inks.add(paint);
+          if (inks.size > 1) return false;
           continue;
         }
         inks.add(paint);
