@@ -21,6 +21,7 @@ router.get('/countries', (req, res, next) => eventsController.getUpcomingCountri
 router.get('/visa-requests', (req, res, next) => eventsController.getVisaRequests(req, res, next));
 router.get('/travel-fund-requests', (req, res, next) => eventsController.getTravelFundRequests(req, res, next));
 router.get('/travel-fund-online-presence', (req, res, next) => eventsController.getTravelFundOnlinePresence(req, res, next));
+router.get('/travel-fund-emails', (req, res, next) => eventsController.getTravelFundEmails(req, res, next));
 router.post('/visa-applications', (req, res, next) => eventsController.submitVisaRequestApplication(req, res, next));
 // The application is filed against the operator's Salesforce record while the GitHub account is the target's
 // linked identity, so impersonated submissions are refused rather than mixing the two.

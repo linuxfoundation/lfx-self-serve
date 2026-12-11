@@ -23,6 +23,7 @@ vi.mock('../controllers/events.controller', () => ({
     public getVisaLetter = eventsHandler;
     public getCertificate = eventsHandler;
     public getTravelFundOnlinePresence = eventsHandler;
+    public getTravelFundEmails = eventsHandler;
     public submitTravelFundApplication = eventsHandler;
   },
 }));
@@ -102,6 +103,13 @@ describe('events router — travel fund application while impersonating', () => 
     impersonatingStub = false;
 
     const res = await fetch(`${baseUrl}/api/events/travel-fund-applications`, { method: 'POST' });
+
+    expect(res.status).toBe(200);
+    expect(eventsHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the travel fund emails', async () => {
+    const res = await fetch(`${baseUrl}/api/events/travel-fund-emails`);
 
     expect(res.status).toBe(200);
     expect(eventsHandler).toHaveBeenCalledTimes(1);

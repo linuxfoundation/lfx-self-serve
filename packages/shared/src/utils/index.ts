@@ -51,6 +51,7 @@ export * from './vote.utils';
 export * from './vote-majority.utils';
 export * from './condorcet-results.utils';
 export * from './irv-rounds.utils';
+export * from './meek-stv-rounds.utils';
 export * from './majority-results.utils';
 export * from './vote-mailing-list-reminder.utils';
 export * from './committee.utils';

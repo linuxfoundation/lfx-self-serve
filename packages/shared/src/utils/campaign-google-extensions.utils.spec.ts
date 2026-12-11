@@ -31,6 +31,10 @@ describe('isOffGoalSitelinkUrl (B7)', () => {
     ['https://events.example/kubecon/call-for-proposals/', true],
     ['https://events.example/kubecon/submit-a-talk', true],
     ['https://events.example/kubecon/volunteer/', true],
+    ['https://events.example/kubecon/attend/scholarships-travel-funding/', true],
+    ['https://events.example/kubecon/attend/scholarship/', true],
+    ['https://events.example/kubecon/attend/financial-aid/', true],
+    ['https://events.example/kubecon/attend/travel-funding/', true],
     ['https://events.example/kubecon/program/schedule/', false],
     ['https://events.example/kubecon/attend/venue-travel/', false],
     ['https://events.example/kubecon/program/keynote-speakers/', false],
@@ -214,7 +218,6 @@ describe('googleBriefFillSitelinkCandidates (#6835, B7)', () => {
     expect(googleBriefFillSitelinkCandidates(hrefs, EVENT)).toEqual([
       { text: 'View the Schedule', finalUrl: at('program/schedule-at-a-glance/') },
       { text: 'Co-located Events', finalUrl: at('co-located-events/about-co-located-events/') },
-      { text: 'Scholarships & Funding', finalUrl: at('attend/scholarships-travel-funding/') },
       { text: 'Convince Your Boss', finalUrl: at('attend/convince-your-boss/') },
       { text: 'Visa Letters', finalUrl: at('attend/visa-request/') },
     ]);
