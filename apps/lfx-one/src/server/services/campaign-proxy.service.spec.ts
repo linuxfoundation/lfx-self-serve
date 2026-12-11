@@ -3187,6 +3187,16 @@ describe('CampaignProxyService generated copy and keywords', () => {
       ]);
     });
 
+    it('keeps at most five long headlines, the most Performance Max takes (#7086)', () => {
+      const copy: Record<string, unknown> = {
+        google_display: { long_headlines: Array.from({ length: 7 }, (_, i) => `Meet the maintainers, session ${i + 1}.`) },
+      };
+
+      truncateAdCopy(copy);
+
+      expect((copy['google_display'] as { long_headlines: string[] }).long_headlines).toHaveLength(5);
+    });
+
     it('cuts Google descriptions over 90 back to their last whole sentence, never mid-word (#5378, #6679 B2)', () => {
       const line = 'Two days of GitOps talks and labs with the people who build it. Learn Argo CD, Rollouts & Events';
       // A short line already present, so the #5494 net below leaves the long ones as fitted.
