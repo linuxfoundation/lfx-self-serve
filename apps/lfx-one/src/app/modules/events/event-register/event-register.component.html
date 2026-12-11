@@ -43,7 +43,7 @@
     @case ('confirming') {
       <h1 class="text-2xl font-semibold text-gray-900">Confirming your registration…</h1>
       <p class="text-sm text-gray-600" data-testid="event-register-confirming">
-        This usually takes under a minute. You can leave this page; it will appear in My Events.
+        This usually takes under a minute. Keep this page open, or come back to it later to check.
       </p>
       @if (errorMessage()) {
         <p class="text-sm text-gray-700" role="status">{{ errorMessage() }}</p>
@@ -110,6 +110,7 @@
                     class="rounded border px-2 py-1"
                     [class.border-red-500]="hasError(field.key)"
                     [attr.aria-required]="field.required"
+                    [attr.maxlength]="field.max"
                     [attr.aria-invalid]="hasError(field.key)"
                     [value]="contact()[field.key] ?? ''"
                     (input)="setContact(field.key, $any($event.target).value)"

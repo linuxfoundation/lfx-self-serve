@@ -19,11 +19,11 @@ import { firstValueFrom } from 'rxjs';
 type PageView = 'loading' | 'form' | 'submitting' | 'confirming' | 'confirmed' | 'registered' | 'unavailable' | 'error';
 
 const TRACKING_KEY = /^(utm_[a-z0-9_]+|ref|gclid|fbclid|msclkid|li_fat_id|twclid|ttclid|dclid)$/i;
-const CONTACT_FIELDS: { key: keyof EventServiceContactDetails; label: string; required?: boolean }[] = [
-  { key: 'first_name', label: 'First name', required: true },
-  { key: 'last_name', label: 'Last name', required: true },
-  { key: 'company', label: 'Company' },
-  { key: 'job_title', label: 'Job title' },
+const CONTACT_FIELDS: { key: keyof EventServiceContactDetails; label: string; required?: boolean; max: number }[] = [
+  { key: 'first_name', label: 'First name', required: true, max: 30 },
+  { key: 'last_name', label: 'Last name', required: true, max: 50 },
+  { key: 'company', label: 'Company', max: 100 },
+  { key: 'job_title', label: 'Job title', max: 100 },
 ];
 /** Status polling: every 2s for the first 30s, then every 10s up to 5 minutes (event service Frontend integration guide, step 4). */
 const POLL_FAST_MS = 2000;
@@ -128,7 +128,7 @@ export class EventRegisterComponent {
     if (this.view() === 'submitting') {
       return; // an edit now would be discarded by the in-flight attempt and would drop its idempotency key
     }
-    this.answers.update((a) => ({ ...a, [question.id]: value ? [value] : [] }));
+    this.answers.update((a) => ({ ...a, [question.id]: value.trim() ? [value] : [] }));
     this.idempotencyKey = null;
   }
 
@@ -172,7 +172,7 @@ export class EventRegisterComponent {
     const missing = this.validate(form);
     this.fieldErrors.set(missing);
     if (missing.size > 0) {
-      this.errorMessage.set('Please complete the highlighted fields.');
+      this.errorMessage.set('Please complete or shorten the highlighted fields.');
       return;
     }
     this.errorMessage.set(null);
@@ -280,7 +280,7 @@ export class EventRegisterComponent {
       }
       const elapsed = Date.now() - started;
       if (elapsed >= POLL_TOTAL_MS) {
-        this.errorMessage.set('We are still confirming your registration. It will appear in My Events shortly.');
+        this.errorMessage.set('We are still confirming your registration. Keep this page open or come back to it later to check.');
         return;
       }
       await new Promise((resolve) => setTimeout(resolve, elapsed < POLL_FAST_WINDOW_MS ? POLL_FAST_MS : POLL_SLOW_MS));
@@ -290,8 +290,16 @@ export class EventRegisterComponent {
             `/api/events/${encodeURIComponent(this.slug)}/register/status/${encodeURIComponent(initial.registration_uid)}`
           )
         );
-      } catch {
-        // A failed poll is not a failed registration: keep waiting on the same schedule.
+      } catch (error) {
+        // 401/403/404 will not get better by waiting (expired session, not this person's attempt): stop and say so.
+        // Anything else is transient: keep waiting on the same schedule.
+        if (error instanceof HttpErrorResponse && [401, 403, 404].includes(error.status)) {
+          this.errorMessage.set(
+            error.status === 401 ? 'Your session expired. Please sign in again to check your registration.' : 'We could not check this registration.'
+          );
+          this.view.set('error');
+          return;
+        }
       }
     }
   }
@@ -390,7 +398,9 @@ export class EventRegisterComponent {
   private validate(form: EventServiceRegistrationForm): Set<string> {
     const missing = new Set<string>();
     for (const field of CONTACT_FIELDS) {
-      if (field.required && !(this.contact()[field.key] ?? '').trim()) {
+      const value = this.contact()[field.key] ?? '';
+      // Limits are the event service's (first name 30, last name 50, company and job title 100).
+      if ((field.required && !value.trim()) || value.length > field.max) {
         missing.add(field.key);
       }
     }
