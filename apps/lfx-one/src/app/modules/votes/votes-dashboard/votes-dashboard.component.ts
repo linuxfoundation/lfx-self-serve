@@ -166,7 +166,7 @@ export class VotesDashboardComponent {
   protected readonly managementSummaryError = signal(false);
   protected readonly managementStatusCountsLoading = signal(true);
   protected readonly managementStatusCountsError = signal(false);
-  private readonly closedVotesByManagementScope = signal(new Map<string, readonly string[]>());
+  private readonly closedVotesByManagementScope = signal(new Map<string, readonly Vote[]>());
   // Me-lens cast drawer (#4330): opened in place for an active vote still awaiting the viewer's ballot.
   protected readonly castDrawerVisible = signal<boolean>(false);
   protected readonly castDrawerVoteId = signal<string | null>(null);
@@ -428,9 +428,9 @@ export class VotesDashboardComponent {
     if (this.redesign() && scope && vote?.project_uid) {
       const key = `${scope.lens}:${vote.project_uid}`;
       this.closedVotesByManagementScope.update((scopes) => {
-        const ids = new Set(scopes.get(key));
-        if (ids.size <= VOTE_STATUS_COUNT_TRACK_MAX) ids.add(vote.uid);
-        return new Map(scopes).set(key, [...ids]);
+        const votes = new Map((scopes.get(key) ?? []).map((closed) => [closed.uid, closed]));
+        if (votes.size <= VOTE_STATUS_COUNT_TRACK_MAX) votes.set(vote.uid, { ...vote });
+        return new Map(scopes).set(key, [...votes.values()]);
       });
     }
     this.onVoteExtended();
@@ -642,7 +642,7 @@ export class VotesDashboardComponent {
           }
           if (!scope) return of(null);
           const scopeKey = `${scope.lens}:${scope.uid}`;
-          const closedVoteUids = this.redesign() ? (this.closedVotesByManagementScope().get(scopeKey) ?? []) : [];
+          const closedVoteUids = this.redesign() ? this.closedVoteUidsForFilters(scopeKey, scope) : [];
           if (closedVoteUids.length > VOTE_STATUS_COUNT_TRACK_MAX) {
             this.managementStatusCountsLoading.set(false);
             return of(null);
@@ -1236,7 +1236,7 @@ export class VotesDashboardComponent {
       const counts = this.managementStatusCounts();
       const scope = this.managementStatusCountsScope();
       if (this.redesign() && scope) {
-        const closedVoteUids = this.closedVotesByManagementScope().get(`${scope.lens}:${scope.uid}`) ?? [];
+        const closedVoteUids = this.closedVoteUidsForFilters(`${scope.lens}:${scope.uid}`, scope);
         if (closedVoteUids.some((uid) => counts?.indexed_statuses?.[uid] !== PollStatus.ENDED)) return null;
       }
       return counts;
@@ -1308,14 +1308,32 @@ export class VotesDashboardComponent {
     });
   }
 
+  /** Excluded closes cannot stale these counts; retain them for reconciliation when their membership is selected again. */
+  private closedVoteUidsForFilters(scopeKey: string, filters: Pick<VoteFilterState, 'search' | 'group' | 'groups' | 'pollType'>): string[] {
+    const votes = this.closedVotesByManagementScope().get(scopeKey) ?? [];
+    // Overflow means some closes may not be retained; preserve the existing fail-closed behavior.
+    if (votes.length > VOTE_STATUS_COUNT_TRACK_MAX) return votes.map((vote) => vote.uid);
+    const groups = filters.groups?.length ? filters.groups : [filters.group ?? ''];
+    const term = filters.search.trim().toLowerCase();
+    return votes
+      .filter(
+        (vote) =>
+          // Close responses may omit optional membership fields: unknown is not proof of exclusion.
+          (!vote.committee_name || matchesVoteGroupFilter(vote, groups)) &&
+          (!vote.poll_type || matchesVotePollTypeFilter(vote, filters.pollType)) &&
+          (!term || vote.name.toLowerCase().includes(term))
+      )
+      .map((vote) => vote.uid);
+  }
+
   /** Forgets tracked closes this scope's count response confirms as ended, so sequential closes never exhaust VOTE_STATUS_COUNT_TRACK_MAX. */
   private retireIndexedClosedVotes(scopeKey: string, counts: VoteStatusCountsResponse): void {
     const statuses = counts.indexed_statuses;
     if (!statuses) return;
     this.closedVotesByManagementScope.update((scopes) => {
-      const ids = scopes.get(scopeKey);
-      if (!ids?.some((uid) => statuses[uid] === PollStatus.ENDED)) return scopes;
-      const remaining = ids.filter((uid) => statuses[uid] !== PollStatus.ENDED);
+      const votes = scopes.get(scopeKey);
+      if (!votes?.some((vote) => statuses[vote.uid] === PollStatus.ENDED)) return scopes;
+      const remaining = votes.filter((vote) => statuses[vote.uid] !== PollStatus.ENDED);
       const next = new Map(scopes);
       if (remaining.length) next.set(scopeKey, remaining);
       else next.delete(scopeKey);

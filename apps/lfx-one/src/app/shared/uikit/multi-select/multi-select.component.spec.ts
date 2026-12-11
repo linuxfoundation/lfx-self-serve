@@ -779,6 +779,21 @@ describe('UiMultiSelectComponent', () => {
       }
     });
 
+    for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
+      for (const key of ['ArrowDown', 'Enter', 'Escape']) {
+        it(`leaves ${key} to the composing search field (${JSON.stringify(composition)})`, async () => {
+          await type('pro');
+          const event = await press(key, composition);
+
+          expect(event.defaultPrevented).toBe(false);
+          expect(document.activeElement).toBe(search());
+          expect(search().value).toBe('pro');
+          expect(panel()).not.toBeNull();
+          expect(values()).toEqual([]);
+        });
+      }
+    }
+
     it('closes on Escape from the search and clears the text', async () => {
       await type('pro');
       await press('Escape');

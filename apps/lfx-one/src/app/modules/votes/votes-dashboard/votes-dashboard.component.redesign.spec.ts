@@ -244,6 +244,69 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
         expect(counts).toHaveBeenLastCalledWith('project-b', undefined, undefined, null);
         expect(tabCounts()['active']).toBe(4);
       });
+
+      for (const excludedBy of [{ groups: ['Beta Group'] }, { search: 'Beta' }, { pollType: PollType.INSTANT_RUNOFF_VOTE }]) {
+        it(`keeps unrelated filtered counts visible after a close in ${lens}: ${JSON.stringify(excludedBy)}`, async () => {
+          let indexedStatus: PollStatus | null = PollStatus.ACTIVE;
+          const counts = vi.fn(() => of({ all: 9, active: 4, disabled: 2, ended: 3, indexed_statuses: { 'closed-a': indexedStatus } }));
+          voteService['getVoteStatusCountsByProject'] = counts;
+          await management(lens);
+          call('onVoteClosed', vote('closed-a', 1, { status: PollStatus.ENDED, name: 'Alpha ballot', poll_type: PollType.GENERIC }));
+          await settle();
+          expect(tabCounts()['active']).toBeUndefined();
+
+          // A successful narrowed drain cannot provide reconciliation evidence for Alpha.
+          indexedStatus = null;
+          call('onRedesignFiltersChange', excludedBy);
+          await settle();
+          expect(tabCounts()['active']).toBe(4);
+          expect(counts.mock.lastCall).toHaveLength(4); // no unrelated closed ID requested
+          call('refreshVotes');
+          await settle();
+          expect(tabCounts()['all']).toBe(9);
+
+          // Exclusion is not retirement: returning must still reject the stale Alpha index.
+          indexedStatus = PollStatus.ACTIVE;
+          call('onRedesignFiltersChange', { groups: [], search: '', pollType: null });
+          await settle();
+          expect(tabCounts()['active']).toBeUndefined();
+          expect(counts).toHaveBeenLastCalledWith('project-a', undefined, undefined, null, ['closed-a']);
+
+          indexedStatus = PollStatus.ENDED;
+          call('refreshVotes');
+          await settle();
+          expect(tabCounts()['active']).toBe(4);
+          expect(tabCounts()['ended']).toBe(3);
+          call('refreshVotes');
+          await settle();
+          expect(counts).toHaveBeenLastCalledWith('project-a', undefined, undefined, null);
+        });
+      }
+
+      for (const filter of [{ groups: ['Alpha Group'] }, { pollType: PollType.INSTANT_RUNOFF_VOTE }]) {
+        it(`keeps counts unavailable when close membership is unknown in ${lens}: ${JSON.stringify(filter)}`, async () => {
+          let indexedStatus: PollStatus | null = null;
+          const counts = vi.fn(() => of({ all: 9, active: 4, disabled: 2, ended: 3, indexed_statuses: { 'closed-a': indexedStatus } }));
+          voteService['getVoteStatusCountsByProject'] = counts;
+          await management(lens);
+          call('onRedesignFiltersChange', filter);
+          await settle();
+          call('onVoteClosed', vote('closed-a', 1, { status: PollStatus.ENDED, committee_name: undefined, poll_type: undefined }));
+          await settle();
+
+          expect(counts.mock.lastCall?.at(-1)).toEqual(['closed-a']);
+          expect(tabCounts()['active']).toBeUndefined(); // null could mean unknown, not exclusion
+          indexedStatus = PollStatus.ACTIVE;
+          call('refreshVotes');
+          await settle();
+          expect(tabCounts()['active']).toBeUndefined();
+
+          indexedStatus = PollStatus.ENDED;
+          call('refreshVotes');
+          await settle();
+          expect(tabCounts()['active']).toBe(4);
+        });
+      }
     }
 
     it("tracks a close that finishes after a project switch under the vote's own project", async () => {

@@ -274,6 +274,8 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
   }
 
   protected onPanelKeydown(event: KeyboardEvent): void {
+    // Input-method candidate navigation belongs to the composing field, not the list.
+    if (event.isComposing || event.keyCode === 229) return;
     const target = event.target as HTMLElement;
     if (target.matches(this.searchSelector()) && this.onSearchKeydown(event)) return;
     const column = target.matches(this.actionSelector()) ? this.actionSelector() : this.boxSelector();
