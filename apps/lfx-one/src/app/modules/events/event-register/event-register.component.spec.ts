@@ -23,7 +23,7 @@ const baseForm = (overrides: Partial<EventServiceRegistrationForm> = {}): EventS
 });
 
 // The component keeps its state in protected members; the spec drives it the way the template does.
-type Page = {
+interface Page {
   view: () => string;
   answers: () => Record<string, string[]>;
   contact: () => Record<string, string>;
@@ -31,7 +31,7 @@ type Page = {
   setChoice: (question: unknown, text: string, checked: boolean) => void;
   setText: (question: unknown, value: string) => void;
   submit: () => Promise<void>;
-};
+}
 
 async function settle(): Promise<void> {
   for (let i = 0; i < 5; i++) {
@@ -104,6 +104,19 @@ describe('EventRegisterComponent', () => {
       .flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
     await submit;
     expect(page.view()).toBe('confirmed');
+  });
+
+  it('returns to the form after a cancellation completes during polling', async () => {
+    const page = await open(baseForm());
+    vi.useFakeTimers();
+
+    const submit = page.submit();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(SUBMIT).flush({ registration_uid: 'r1', status: 'awaiting_confirmation', next_action: 'check_status' });
+    await vi.advanceTimersByTimeAsync(2000);
+    http.expectOne('/api/events/summit/register/status/r1').flush({ registration_uid: 'r1', status: 'cancelled', next_action: 'none' });
+    await submit;
+    expect(page.view()).toBe('form');
   });
 
   it('submits only the contact fields the page shows', async () => {

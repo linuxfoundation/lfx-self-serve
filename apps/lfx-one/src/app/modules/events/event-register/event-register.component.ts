@@ -299,6 +299,12 @@ export class EventRegisterComponent {
   private onRejected(status: EventServiceRegistrationStatus): void {
     this.fallbackUrl.set(status.fallback_url ?? null);
     this.idempotencyKey = null;
+    if (status.status === 'cancelled') {
+      // The service allows registering again after a cancellation: restore the form with a note, not a failure.
+      this.errorMessage.set('This registration was cancelled. You can register again.');
+      this.view.set('form');
+      return;
+    }
     this.applyNextAction(status.next_action, null);
   }
 
