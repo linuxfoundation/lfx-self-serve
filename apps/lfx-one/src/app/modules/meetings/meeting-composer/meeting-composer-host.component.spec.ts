@@ -78,7 +78,7 @@ describe('MeetingComposerHostComponent', () => {
 
   /** The minimum that clears `details-access`, which create mode now requires before Next moves. */
   const fillDetailsAccess = (): void => {
-    formService.form().patchValue({ title: 'Weekly sync', meeting_type: 'Technical' });
+    formService.form().patchValue({ title: 'Weekly sync', meeting_type: 'Technical', visibility: 'private', restricted: true });
   };
 
   /** The smallest set that satisfies every required control plus the group-level future-date validator. */
@@ -86,6 +86,8 @@ describe('MeetingComposerHostComponent', () => {
     formService.form().patchValue({
       title: 'Weekly sync',
       meeting_type: 'Technical',
+      visibility: 'private',
+      restricted: true,
       startDate: new Date(2030, 0, 8),
       // `combineDateTime` parses a 12-hour string only; a 24-hour one returns '' and the validator passes
       // for the wrong reason.

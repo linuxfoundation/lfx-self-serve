@@ -3,10 +3,10 @@
 
 <div class="flex flex-col gap-7" [formGroup]="form()" data-testid="composer-details-access">
   <div class="flex flex-col gap-2">
-    <span class="flex items-center gap-1.5 text-sm font-medium text-gray-900"> Meeting title <span class="text-red-600" aria-hidden="true">*</span> </span>
+    <span class="flex items-center gap-1.5 text-sm font-medium text-gray-900"> Title <span class="text-red-600" aria-hidden="true">*</span> </span>
     <lfx-ui-input
       formControlName="title"
-      ariaLabel="Meeting title"
+      ariaLabel="Title"
       placeholder="Enter meeting title"
       [required]="true"
       [maxlength]="titleInputMaxlength()"
@@ -60,47 +60,54 @@
   }
 
   @if (showAccess()) {
-    <!-- Design: the tiles stack below 640px. -->
-    <lfx-ui-choicebox-group
-      class="max-[640px]:[&_fieldset>div]:grid-cols-1"
-      label="Visibility"
-      [columns]="2"
-      name="composer-visibility"
-      formControlName="visibility"
-      data-testid="composer-visibility-group">
-      @for (option of visibilityOptions; track option.value) {
-        <lfx-ui-choicebox
-          [value]="option.value"
-          [label]="option.label"
-          [description]="option.info.description"
-          [icon]="visibilityIcons[option.value].icon"
-          [checkedIcon]="visibilityIcons[option.value].checkedIcon"
-          [iconTone]="visibilityIcons[option.value].tone"
-          controlPosition="end"
-          [attr.data-testid]="'composer-visibility-' + option.value" />
-      }
-    </lfx-ui-choicebox-group>
+    <!-- Design: the tiles stack below 640px. The label sits outside the group, in the same style as the other
+         field labels, so the group is named through `ariaLabel` instead of its own (smaller) legend. -->
+    <div class="flex flex-col gap-2">
+      <span class="flex items-center gap-1.5 text-sm font-medium text-gray-900"> Visibility <span class="text-red-600" aria-hidden="true">*</span> </span>
+      <lfx-ui-choicebox-group
+        class="max-[640px]:[&_fieldset>div]:grid-cols-1"
+        ariaLabel="Visibility"
+        [columns]="2"
+        name="composer-visibility"
+        formControlName="visibility"
+        data-testid="composer-visibility-group">
+        @for (option of visibilityOptions; track option.value) {
+          <lfx-ui-choicebox
+            [value]="option.value"
+            [label]="option.label"
+            [description]="option.info.description"
+            [icon]="visibilityIcons[option.value].icon"
+            [checkedIcon]="visibilityIcons[option.value].checkedIcon"
+            [iconTone]="visibilityIcons[option.value].tone"
+            controlPosition="end"
+            [attr.data-testid]="'composer-visibility-' + option.value" />
+        }
+      </lfx-ui-choicebox-group>
+    </div>
 
-    <lfx-ui-choicebox-group
-      class="max-[640px]:[&_fieldset>div]:grid-cols-1"
-      label="Join restriction"
-      [columns]="2"
-      name="composer-restricted"
-      [value]="restrictedChoice()"
-      (valueChange)="setRestricted($event)"
-      data-testid="composer-restricted-group">
-      @for (option of joinRestrictionOptions; track option.value) {
-        <lfx-ui-choicebox
-          [value]="'' + option.value"
-          [label]="option.label"
-          [description]="option.info.description"
-          [icon]="joinIcons['' + option.value].icon"
-          [checkedIcon]="joinIcons['' + option.value].checkedIcon"
-          [iconTone]="joinIcons['' + option.value].tone"
-          controlPosition="end"
-          [attr.data-testid]="'composer-restricted-' + option.value" />
-      }
-    </lfx-ui-choicebox-group>
+    <div class="flex flex-col gap-2">
+      <span class="flex items-center gap-1.5 text-sm font-medium text-gray-900"> Join restriction <span class="text-red-600" aria-hidden="true">*</span> </span>
+      <lfx-ui-choicebox-group
+        class="max-[640px]:[&_fieldset>div]:grid-cols-1"
+        ariaLabel="Join restriction"
+        [columns]="2"
+        name="composer-restricted"
+        [value]="restrictedChoice()"
+        (valueChange)="setRestricted($event)"
+        data-testid="composer-restricted-group">
+        @for (option of joinRestrictionOptions; track option.value) {
+          <lfx-ui-choicebox
+            [value]="'' + option.value"
+            [label]="option.label"
+            [description]="option.info.description"
+            [icon]="joinIcons['' + option.value].icon"
+            [checkedIcon]="joinIcons['' + option.value].checkedIcon"
+            [iconTone]="joinIcons['' + option.value].tone"
+            controlPosition="end"
+            [attr.data-testid]="'composer-restricted-' + option.value" />
+        }
+      </lfx-ui-choicebox-group>
+    </div>
   }
 
   @if (showOrganizer()) {
