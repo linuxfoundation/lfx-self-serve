@@ -9,6 +9,7 @@ import { concat, distinctUntilChanged, map, of, switchMap, take } from 'rxjs';
 
 import { AccountContextService } from './account-context.service';
 import { OrgClaOnlyAccessService } from './org-cla-only-access.service';
+import { OrgLensEmployerAffiliationService } from './org-lens-employer-affiliation.service';
 import { OrgLensViewModeService } from './org-lens-view-mode.service';
 import { OrgNavigationService } from './org-navigation.service';
 import { OrgRoleGrantsService } from './org-role-grants.service';
@@ -28,13 +29,32 @@ import { PersonaService } from './persona.service';
  *   4. staff check failed                                       → `staff-check-failed`
  *   5. LF contractor refused what is in front of them           → `contractor-no-grant` (#2961)
  *   6. caller holds nothing, but works for an LF member org     → `affiliated-no-grant` (#4225)
- *   7. caller holds nothing                                     → `no-organization`
- *   8. otherwise (a selection is pending)                       → `null`
+ *   7. caller holds nothing, and their own employer holds no
+ *      active LF membership                                     → `affiliated-non-member` (#4314)
+ *   8. caller holds nothing, and the employer lookup failed      → `could-not-load` (#4314)
+ *   9. caller holds nothing                                     → `no-organization`
+ *  10. otherwise (a selection is pending)                       → `null`
  *
  * Rule 5 keys on the server's answer, never the roster: with an organization selected (persona seed,
  * cookie) it asks the read gate (`OrgRoleGrantsService.readCheck`), which also admits FGA-only readers
  * such as key-contact auditors that no list shows, and an organization it admits renders the page even
  * when the roster lists nothing; with nothing selected it is "holds nothing".
+ *
+ * Rule 6 before 7 is #4314: "add an affiliation" is only an answer for someone who has none. A caller
+ * who already has one, at a company with no active membership in any LF-hosted foundation, is told that
+ * instead — there is no Org Lens behind the CTA and no administrator to ask. It keys on a *resolved*
+ * answer from `OrgLensEmployerAffiliationService`: no employer, a member employer, or a lookup that
+ * failed are each handled below, so an unknown never renders as "not a member". CLA state does not
+ * enter into it — a CLA-only caller is already admitted by rule 1.
+ *
+ * Rule 8 is the other half of that: with the employer lookup failed, "add an affiliation" is a guess
+ * too, since the caller may well have one. The honest render is the outage state with Retry, which
+ * re-runs the employer probe alongside the grants lookup.
+ *
+ * Rule 9 is what a *successful* lookup falls to — both "no current employer", where the affiliation
+ * CTA is the right answer, and "a member employer with no grant", where it is not but #4225 owns the
+ * copy, and an `unresolved` answer, which is not a claim either way. Only a failed lookup is diverted,
+ * at rule 8.
  *
  * Rule 1 before 2/3 is the #2216 blocking fix ("direct grants must not fail when only group expansion
  * fails") — a held-but-degraded caller keeps their page and the switcher shows the FR-010 notice
@@ -55,6 +75,7 @@ export class OrgLensEmptyStateService {
   private readonly persona = inject(PersonaService);
   private readonly orgNavigation = inject(OrgNavigationService);
   private readonly claOnlyAccess = inject(OrgClaOnlyAccessService);
+  private readonly employerAffiliation = inject(OrgLensEmployerAffiliationService);
   private readonly viewMode = inject(OrgLensViewModeService);
 
   /**
@@ -120,12 +141,58 @@ export class OrgLensEmptyStateService {
   });
 
   /**
-   * Grants and persona have answered, an owed contractor read check has answered, and the selection is
-   * not waiting on a grant holder's CLA-only rows; before this, pages render a skeleton, never a state.
+   * #4314 — the employer probe is owed an answer *that the page decision will read*. Only the callers
+   * who reach rules 6–8 do; every earlier rule settles the page whatever the employer answer turns out
+   * to be, and waiting for it there is latency spent on a result that is then discarded — a skeleton
+   * held over an outage state and its Retry while CDP and Snowflake run.
+   *
+   * So this walks the same rules in the same order `pageState` does, and the two must stay in step:
+   * a rule that starts answering before rule 6 belongs here too.
    */
-  public readonly settled: Signal<boolean> = computed(
+  private readonly employerAnswerOwed: Signal<boolean> = computed(() => {
+    // #4225's verdict is being re-asked after a work-history edit, so the one in hand answers for the
+    // employer the caller has just replaced. Rules 6 and 7 both read it, so the page waits for the
+    // identity route rather than rendering from a stale verdict or guessing ahead of it from the name
+    // probe (Copilot, PR #4319 — see `OrgLensEmployerAffiliationService.memberVerdictRefreshing`).
+    const memberVerdictStale = this.employerAffiliation.memberVerdictRefreshing();
+    if (!this.employerAffiliation.pending() && !memberVerdictStale) {
+      return false;
+    }
+    // Rule 1 — the page renders.
+    if (this.selectedHeld() || this.selectedClaOnly()) {
+      return false;
+    }
+    const holdsAnything = this.accountContext.hasOrgSelectorAccess();
+    // Rules 2–4 — an outage answers first.
+    if (this.classifyLookup(holdsAnything)) {
+      return false;
+    }
+    // Rule 5 — a contractor verdict either way answers before rule 6; `null` is "not a contractor",
+    // or an answer still owed, which `settled` has already caught through `contractorProbePending`.
+    if (this.contractorVerdict(holdsAnything) !== null) {
+      return false;
+    }
+    // Checked after rules 1-5, which settle the page whatever the employer turns out to be, so an
+    // outage state and its Retry are never hidden behind the re-ask.
+    if (memberVerdictStale) {
+      return true;
+    }
+    // Rule 6 (#4225) outranks #4314's states and is already in hand, so a caller whose employer is a
+    // known member owes nothing further: waiting on a probe whose answer rule 7 will never reach
+    // would hold them on the skeleton for a CDP and warehouse round trip that changes no wording.
+    return !this.roleGrants.affiliatedToMember();
+  });
+
+  /**
+   * The shared bootstrap: both one-shot loads have answered, an owed contractor read check has
+   * answered, and the selection is not waiting on a grant holder's CLA-only rows.
+   */
+  private readonly bootstrapSettled: Signal<boolean> = computed(
     () => this.roleGrants.loaded() && this.persona.personaLoaded() && !this.contractorProbePending() && !this.selectionAwaitsClaOnlyRows()
   );
+
+  /** The bootstrap above, plus the employer answer when the page decision will actually read it; before this, pages render a skeleton, never a state. */
+  public readonly settled: Signal<boolean> = computed(() => this.bootstrapSettled() && !this.employerAnswerOwed());
 
   /**
    * The page can leave its skeleton: `settled`, and the caller's org list has loaded when they have one.
@@ -135,6 +202,20 @@ export class OrgLensEmptyStateService {
    * meetings, groups, EasyCLA) and by `/org/not-found`; the other Org pages never waited for the list and gate on `settled`.
    */
   public readonly pageReady: Signal<boolean> = computed(() => this.settled() && (!this.accountContext.hasOrgSelectorAccess() || this.orgNavigation.loaded()));
+
+  /**
+   * Readiness for `/org/not-found` (#4314). The dead end picks among the staff, outage, contractor and
+   * addressed-but-unheld states; none of them reads the employer answer, so it waits for the shared
+   * bootstrap and the caller's list, and not for a CDP/Snowflake lookup whose result it discards —
+   * which would otherwise hide an already-decided `no-access` and its support action behind it.
+   *
+   * Deliberately its own signal rather than a change to `settled`: the Org pages that gate on `settled`
+   * alone *do* reach rules 6–8, and releasing them early would render page content for a caller who
+   * holds nothing instead of a skeleton.
+   */
+  public readonly deadEndReady: Signal<boolean> = computed(
+    () => this.bootstrapSettled() && (!this.accountContext.hasOrgSelectorAccess() || this.orgNavigation.loaded())
+  );
 
   /** The selected organization is in the caller's resolved set (direct, inherited, or company-wide team entitlement). */
   public readonly selectedHeld: Signal<boolean> = computed(() => {
@@ -227,25 +308,50 @@ export class OrgLensEmptyStateService {
       return null;
     }
     if (!holdsAnything) {
-      // #4225 — rule 6 splits on the caller's own employer. Someone who works for a member company
-      // and was simply never granted access is not missing an affiliation, and must not be sent to
-      // add one: that is the one action guaranteed not to help them. False whenever the server could
-      // not establish it, so an outage or an older server keeps the wording below.
-      return this.roleGrants.affiliatedToMember() ? 'affiliated-no-grant' : 'no-organization';
+      // #4225 and #4314 split rule 6 on the caller's own employer from opposite ends. Neither may
+      // send someone to "add an affiliation" they already have: the member employee was never
+      // granted access, and the non-member employee cannot be granted any. The member answer is
+      // asked first — it rides the role-grants response the page already waits for, and a caller
+      // whose employer is a member is by definition not one of #4314's. Both are false whenever the
+      // server could not establish them, so an outage or an older server keeps today's wording.
+      // Only #4225's identity-resolved verdict may answer this: it reaches the caller's employer by
+      // crowd.dev organization id, where #4314's probe reaches a Salesforce account by reduced name.
+      // A name that matches exactly one account still need not be the caller's company, and a wrong
+      // positive here sends a non-member's employee to administrators who cannot grant them anything
+      // (Copilot, PR #4319). The readiness gap after a work-history edit — #4225's verdict re-asked
+      // separately and landing second — is closed by `employerAnswerOwed` holding the page until it
+      // lands, not by letting the name probe answer in its place.
+      if (this.roleGrants.affiliatedToMember()) {
+        return 'affiliated-no-grant';
+      }
+      if (this.employerAffiliation.affiliatedToNonMember()) {
+        return 'affiliated-non-member';
+      }
+      if (this.employerAffiliation.lookupFailed()) {
+        return 'could-not-load';
+      }
+      return 'no-organization';
     }
     return null;
   });
+
+  /**
+   * #4314 — the employer name `affiliated-non-member` interpolates, for pages to pass straight into the
+   * empty state's `values`. `null` for every other state, so a page can bind it unconditionally.
+   */
+  public readonly employerName: Signal<string | null> = computed(() =>
+    this.pageState() === 'affiliated-non-member' ? this.employerAffiliation.employerName() : null
+  );
 
   /** Convenience for templates that only need "is a page-level state replacing the page". */
   public readonly hasPageState: Signal<boolean> = computed(() => this.pageState() !== null);
 
   /**
-   * The shared Retry is in flight — bind to the state's `retrying` so the control cannot be re-fired.
-   * Covers both phases of `retry()`: the role-grants refresh and the org-list refresh it chains — but
-   * only the list refresh Retry itself started, since `orgNavigation.loading()` also covers switcher
-   * search and pagination.
+   * The roster half of a Retry is in flight: the role-grants refresh and the org-list refresh it
+   * chains — but only the list refresh Retry itself started, since `orgNavigation.loading()` also
+   * covers switcher search and pagination.
    */
-  public readonly retrying: Signal<boolean> = computed(() => {
+  private readonly rosterRetrying: Signal<boolean> = computed(() => {
     if (this.roleGrants.loading()) {
       return true;
     }
@@ -255,6 +361,22 @@ export class OrgLensEmptyStateService {
     // the first page.
     return retryGeneration !== null && retryGeneration === this.orgNavigation.generation() && this.orgNavigation.firstPageLandedGeneration() < retryGeneration;
   });
+
+  /**
+   * The shared Retry is in flight — bind to the state's `retrying` so the control cannot be re-fired.
+   * Covers both halves of `retry()`: the roster, and the employer probe, which outlives it. The
+   * control must stay busy until the answer that decides rules 6-8 has landed, not just until the
+   * roster has.
+   */
+  public readonly retrying: Signal<boolean> = computed(() => this.rosterRetrying() || this.employerAffiliation.refreshing());
+
+  /**
+   * The dead end's Retry is in flight. Deliberately not `retrying`: `/org/not-found` picks among the
+   * staff, outage, contractor and addressed-but-unheld states and reads no employer answer at all
+   * (the same reason it gates on `deadEndReady`, not `settled`). Waiting on the probe would hold its
+   * spinner up for as long as the 5 s cap after the roster it does read has already landed.
+   */
+  public readonly deadEndRetrying: Signal<boolean> = computed(() => this.rosterRetrying());
 
   /**
    * FR-016 rules 2–4 — the outage head every page-level decision shares. `holdsAnything` is the
@@ -282,8 +404,8 @@ export class OrgLensEmptyStateService {
   }
 
   /**
-   * Retry action of `could-not-load` / `staff-check-failed` (page, dead end, switcher notice): re-run
-   * the role-grants lookup past the BFF cache and, once it answers, re-fetch the org list from its
+   * Retry action of `could-not-load` / `staff-check-failed` (page, dead end, switcher notice): re-ask
+   * the caller's employer affiliation (#4314), re-run the role-grants lookup past the BFF cache and, once it answers, re-fetch the org list from its
    * first page when one was fetched or is being fetched — the list is filtered server-side by the same
    * lookup, so refreshing only one of the two would leave the other stale, and a Retry pressed while
    * the first list fetch is still in flight must not skip it. The list refresh carries no bootstrap
@@ -291,6 +413,22 @@ export class OrgLensEmptyStateService {
    * list never requested is left to the switcher's own enabled-transition bootstrap.
    */
   public retry(): void {
+    // #4314 — the employer probe is the other half of what rule 6/7 read, and it has its own failure.
+    this.employerAffiliation.refresh();
+    this.retryRoster();
+  }
+
+  /**
+   * Retry action of the `/org/not-found` dead end: the roster half alone. That page reads no employer
+   * answer, so re-asking would spend a CDP round trip and a Snowflake query on a result it discards,
+   * and would keep its own control busy until that query landed.
+   */
+  public retryDeadEnd(): void {
+    this.retryRoster();
+  }
+
+  /** The roster half of both Retry actions: the grants lookup past the BFF cache, then the list it filters. */
+  private retryRoster(): void {
     this.roleGrants
       .refresh(true)
       .pipe(take(1))

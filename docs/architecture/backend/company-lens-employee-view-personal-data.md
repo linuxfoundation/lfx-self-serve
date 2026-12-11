@@ -48,7 +48,7 @@ Also decided:
 
 ### Checked and fine
 
-ROI routes return modelled portfolio figures with no person-level rows (#6682). EasyCLA is refused by the CLA read gate. Every non-GET under `/lens` is refused in the employee view. The Projects CSV export writes counts only. Error and empty-state messages are fixed strings. Leaderboards name other companies, which is company-level data.
+ROI routes return modelled portfolio figures with no person-level rows (#6682). EasyCLA is refused by the CLA read gate. Every non-GET under `/lens` is refused in the employee view. The Projects CSV export writes counts only. Error and empty-state messages are fixed strings. Leaderboards name other companies, which is company-level data. `GET /api/profile/employer-affiliation` (#4314) is `self-only` in the controller sweep: it answers about the caller themselves — their own employer's name, taken from their own profile, and one membership enum about that company — so no third party's name or address can appear in it, and the log line carries neither the name nor the LFID.
 
 ## Register
 

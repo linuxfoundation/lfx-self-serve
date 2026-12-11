@@ -78,6 +78,23 @@ export const ORG_ROLL_UP_SET_ANCHOR_PARAM = 'anchor';
 /** Spec 053 — query flag the viewer's Retry sends on `GET /api/orgs/me/role-grants` so the BFF skips its cache read (still coalesced, still written). */
 export const ORG_ROLE_GRANTS_REFRESH_PARAM = 'refresh';
 
+/**
+ * Client-side bound on `GET /api/orgs/me/role-grants` (Copilot, PR #4319).
+ *
+ * The response gates the whole Org Lens bootstrap: `loaded` drives `settled`, and the cache-bypassed
+ * re-ask after a work-history edit additionally holds the page through `memberVerdictRefreshing`. A
+ * request that stalls rather than fails therefore strands the caller on a skeleton with no Retry in
+ * reach, since every control that could recover is inside a state the skeleton is covering. Expiry is
+ * routed through the same `catchError` as any other failure, so it reports `lookupOutcome: 'failed'`
+ * and renders `could-not-load` with its Retry — never a stale verdict released as if it were fresh.
+ *
+ * Sized well above the server's own internal budgets for this endpoint (the employer-affiliation
+ * enrichment alone is `ORG_AFFILIATION_LOOKUP_TIMEOUT_MS`, 5s, and the staff, CLA-manager and
+ * employee-view lookups run alongside it), so a slow-but-successful answer is never turned into an
+ * outage; it exists only to put a ceiling on a hang.
+ */
+export const ORG_ROLE_GRANTS_LOOKUP_TIMEOUT_MS = 15000;
+
 /** Spec 053 FR-011 — response header carrying the support reference of a failed staff check (the id logged by the computation that produced it; may repeat within the short cache window, unlike the per-request `X-Request-Id`). */
 export const ORG_ROLE_GRANTS_CORRELATION_HEADER = 'X-Correlation-Id';
 /**

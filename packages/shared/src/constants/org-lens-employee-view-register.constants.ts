@@ -767,6 +767,8 @@ export const ORG_LENS_EMPLOYEE_VIEW_INTERFACE_FILES: Readonly<Record<string, Org
   'org-lens-cache.interface.ts': 'internal',
   'org-lens-empty-state.interface.ts': 'internal',
   'org-lens-employee-view-register.interface.ts': 'internal',
+  'org-lens-employer-affiliation-probe.interface.ts': 'internal', // #4314: client-side probe plumbing; carries no person's data
+  'org-lens-employer-affiliation.internal.interface.ts': 'internal',
   'org-lens-project-detail.interface.ts': 'payload',
   'org-lens-projects.interface.ts': 'payload',
   'org-lens-roi.interface.ts': 'payload',
