@@ -5,7 +5,7 @@ import type { AbstractControl, ValidationErrors } from '@angular/forms';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PollType } from '../enums/poll.enum';
-import { majorityRulesValidator, voteDeadlineValidator, voteExtendDeadlineValidator } from './vote.validators';
+import { majorityRulesValidator, meekStvSeatsValidator, voteDeadlineValidator, voteExtendDeadlineValidator } from './vote.validators';
 
 // The validator reads close_date/close_time/timezone off a FormGroup-shaped object via
 // `.get(name)?.value` — a minimal stub covers it (same pattern as newsletter.validators.spec.ts).
@@ -173,5 +173,33 @@ describe('majorityRulesValidator (#6303)', () => {
         })
       )
     ).toBeNull();
+  });
+});
+
+describe('meekStvSeatsValidator (#6630)', () => {
+  type SeatsValue = { poll_type?: PollType; num_winners?: unknown; questions?: { question: string; response_type: 'single'; options: string[] }[] };
+  const seatsGroup = (value: SeatsValue): AbstractControl =>
+    ({ get: (name: string) => ({ value: (value as Record<string, unknown>)[name] }) }) as AbstractControl;
+  const q = (...options: string[]) => ({ question: 'Q', response_type: 'single' as const, options });
+  const validateSeats = (value: SeatsValue): ValidationErrors | null => meekStvSeatsValidator()(seatsGroup(value));
+  const meek = (overrides: SeatsValue = {}): SeatsValue => ({ poll_type: PollType.MEEK_STV, num_winners: 2, questions: [q('A', 'B', 'C')], ...overrides });
+
+  it.each([PollType.GENERIC, PollType.MAJORITY, PollType.INSTANT_RUNOFF_VOTE, PollType.CONDORCET_IRV])('ignores %s even with a bad seat value', (pollType) => {
+    expect(validateSeats(meek({ poll_type: pollType, num_winners: 51, questions: [q('A')] }))).toBeNull();
+  });
+
+  it.each([1, 51, 2.5, null, ''])('flags a seat count of %j as out of range', (numWinners) => {
+    expect(validateSeats(meek({ num_winners: numWinners }))).toEqual({ meekStvSeats: { range: true } });
+  });
+
+  it('lists every question without more options than seats', () => {
+    expect(validateSeats(meek({ num_winners: 3, questions: [q('A', 'B', 'C', 'D'), q('A', 'B', 'C'), q('A', 'B')] }))).toEqual({
+      meekStvSeats: { options: [2, 3] },
+    });
+  });
+
+  it.each([2, 50, '3'])('accepts a valid seat count of %j when every question has more options', (numWinners) => {
+    const options = Array.from({ length: 51 }, (_, index) => `Option ${index}`);
+    expect(validateSeats(meek({ num_winners: numWinners, questions: [q(...options)] }))).toBeNull();
   });
 });

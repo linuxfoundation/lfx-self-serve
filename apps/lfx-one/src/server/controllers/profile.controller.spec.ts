@@ -72,6 +72,7 @@ const {
   },
   objectStoreSvc: {
     uploadProfilePicture: vi.fn(),
+    deleteProfilePicture: vi.fn(),
     ensureBucket: vi.fn(),
     readiness: vi.fn(),
   },
@@ -176,7 +177,9 @@ vi.mock('@lfx-one/shared/constants', () => ({
   GITLAB_AUTH0_CONNECTION: 'gitlab',
   GITLAB_AUTH0_PROVIDER: 'oauth2',
   IDENTITY_ALREADY_CONNECTED_STATUS,
+  IDENTITY_LINKED_STATUS: 'identity_linked',
   PURCHASE_LINUX_URL: 'https://example.com',
+  SOCIAL_AUTH_CANCELLED_ERROR: 'social_auth_cancelled',
   VALKEY_CACHE,
   PROFILE_EMAIL_PATH: '/profile/email',
   PROFILE_EMAILS_PATH: '/profile/emails',
@@ -191,6 +194,7 @@ vi.mock('../helpers/validation.helper', () => ({
 }));
 vi.mock('@lfx-one/shared/utils', () => ({
   isIdentityAlreadyLinkedError: isIdentityAlreadyLinkedErrorMock,
+  maskIdentifierForLogs: (value: string | null | undefined) => (value ? `${value.slice(0, 2)}***` : ''),
   isMeetingInvitePrimarySentinel: (value: string | null | undefined) => (value ?? '').trim().toLowerCase() === 'primary',
   emailsEqual: (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase(),
 }));
@@ -427,6 +431,94 @@ describe('ProfileController.uploadProfilePicture', () => {
 
     expect(next).toHaveBeenCalledWith(uploadError);
     expect(res.status).not.toHaveBeenCalled();
+    expect(userSvc.updateUserMetadata).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProfileController.deleteProfilePicture', () => {
+  let controller: ProfileController;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env['M2M_AUTH_ISSUER_BASE_URL'] = 'https://auth.example.com/';
+    profileAuthSvc.isProfileAuthConfigured.mockReturnValue(false);
+    generateM2MTokenMock.mockResolvedValue('m2m-token');
+    getUsernameFromAuthMock.mockResolvedValue('testuser');
+    userSvc.updateUserMetadata.mockResolvedValue({ success: true });
+    objectStoreSvc.deleteProfilePicture.mockResolvedValue(undefined);
+    controller = new ProfileController();
+  });
+
+  it('deletes the uploaded object, then saves an empty picture, responding 204', async () => {
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.deleteProfilePicture(buildReq(), res, next);
+
+    expect(objectStoreSvc.deleteProfilePicture).toHaveBeenCalledWith(expect.anything(), 'testuser');
+    expect(userSvc.updateUserMetadata).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ username: 'testuser', user_metadata: { picture: '' } })
+    );
+    expect(objectStoreSvc.deleteProfilePicture.mock.invocationCallOrder[0]).toBeLessThan(userSvc.updateUserMetadata.mock.invocationCallOrder[0]);
+    expect(res.status).toHaveBeenCalledWith(204);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('fails without touching the picture when the object delete fails, so a removal is never reported while the photo is public', async () => {
+    const deleteError = new Error('delete denied');
+    objectStoreSvc.deleteProfilePicture.mockRejectedValue(deleteError);
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.deleteProfilePicture(buildReq(), res, next);
+
+    expect(next).toHaveBeenCalledWith(deleteError);
+    expect(userSvc.updateUserMetadata).not.toHaveBeenCalled();
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
+  it('routes a failed picture update through mapUserMetadataUpdateError, leaving a retry to finish it', async () => {
+    userSvc.updateUserMetadata.mockResolvedValue({ success: false, error: 'something broke' });
+    const next = vi.fn();
+
+    await controller.deleteProfilePicture(buildReq(), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ code: 'INTERNAL_ERROR', statusCode: 500 }));
+  });
+
+  it('fails with a config error when no M2M issuer is set and Flow C is off', async () => {
+    process.env['M2M_AUTH_ISSUER_BASE_URL'] = '';
+    const next = vi.fn();
+
+    await controller.deleteProfilePicture(buildReq(), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ code: 'M2M_ISSUER_NOT_CONFIGURED' }));
+    expect(objectStoreSvc.deleteProfilePicture).not.toHaveBeenCalled();
+  });
+
+  it('responds 403 management_token_required when Flow C is configured but no management token is in session', async () => {
+    profileAuthSvc.isProfileAuthConfigured.mockReturnValue(true);
+    profileAuthSvc.getManagementToken.mockReturnValue(undefined);
+    const res = buildRes();
+
+    await controller.deleteProfilePicture(buildReq({ headers: { referer: 'https://app.example/account/personal-information' } }), res, vi.fn());
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ error: 'management_token_required', authorize_url: '/api/profile/auth/start?returnTo=%2Faccount%2Fpersonal-information' })
+    );
+    expect(userSvc.updateUserMetadata).not.toHaveBeenCalled();
+    expect(objectStoreSvc.deleteProfilePicture).not.toHaveBeenCalled();
+  });
+
+  it('rejects unauthenticated requests without touching the profile', async () => {
+    getUsernameFromAuthMock.mockResolvedValue(undefined);
+    const next = vi.fn();
+
+    await controller.deleteProfilePicture(buildReq(), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
     expect(userSvc.updateUserMetadata).not.toHaveBeenCalled();
   });
 });
@@ -1450,7 +1542,7 @@ describe('ProfileController social connect — returnTo', () => {
     socialVerificationSvc.getConnectReturnTo.mockReturnValue('/mentorship/mentor');
     const res = buildRes();
 
-    await controller.handleSocialCallback(buildReq({ path: '/social/callback', query: { error: 'access_denied' } }), res);
+    await controller.handleSocialCallback(buildReq({ path: '/social/callback', query: { error: 'server_error' } }), res);
 
     expect(res.redirect).toHaveBeenCalledWith('/mentorship/mentor?error=social_auth_failed');
     // Cleared on the way through, so the next callback can't inherit this page.
@@ -1461,9 +1553,28 @@ describe('ProfileController social connect — returnTo', () => {
     socialVerificationSvc.getConnectReturnTo.mockReturnValue(undefined);
     const res = buildRes();
 
-    await controller.handleSocialCallback(buildReq({ path: '/social/callback', query: { error: 'access_denied' } }), res);
+    await controller.handleSocialCallback(buildReq({ path: '/social/callback', query: { error: 'server_error' } }), res);
 
     expect(res.redirect).toHaveBeenCalledWith('/profile/identities?error=social_auth_failed');
+  });
+
+  it('reports a sign-in cancelled at the provider with its own code, so the page can stay quiet', async () => {
+    socialVerificationSvc.getConnectReturnTo.mockReturnValue('/events');
+    const res = buildRes();
+
+    await controller.handleSocialCallback(buildReq({ path: '/social/callback', query: { error: 'access_denied' } }), res);
+
+    expect(res.redirect).toHaveBeenCalledExactlyOnceWith('/events?error=social_auth_cancelled');
+    expect(socialVerificationSvc.exchangeCodeForToken).not.toHaveBeenCalled();
+  });
+
+  it('lets the travel fund application on My Events start a connect and come back to it', async () => {
+    profileAuthSvc.getManagementToken.mockReturnValue('mgmt-token');
+    const res = buildRes();
+
+    await controller.startSocialConnect(buildReq({ query: { provider: 'github', returnTo: '/events' } }), res);
+
+    expect(socialVerificationSvc.storeConnectReturnTo).toHaveBeenCalledWith(expect.anything(), '/events');
   });
 
   // #4124: the Identities conflict banner keys off error=already_linked. Driven through the real
@@ -1598,6 +1709,7 @@ describe('ProfileController social callback — already-connected identity (#432
     '/profile/linux-email',
     '/profile/settings',
     '/mentorship/mentor',
+    '/events',
   ])('returns the already-connected marker to the initiating page %s', async (page) => {
     socialVerificationSvc.getConnectReturnTo.mockReturnValue(page);
 
@@ -1721,7 +1833,7 @@ describe('ProfileController social callback — already-connected identity (#432
     });
 
     it('an Auth0 error wins', async () => {
-      const res = await run(buildReq({ path: '/social/callback', query: { error: 'access_denied' }, oidc: { user: { sub: sessionSub } } }));
+      const res = await run(buildReq({ path: '/social/callback', query: { error: 'server_error' }, oidc: { user: { sub: sessionSub } } }));
 
       expect(res.redirect).toHaveBeenCalledExactlyOnceWith('/profile/identities?error=social_auth_failed');
       expect(socialVerificationSvc.exchangeCodeForToken).not.toHaveBeenCalled();

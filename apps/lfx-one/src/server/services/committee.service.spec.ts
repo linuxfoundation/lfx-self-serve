@@ -76,7 +76,7 @@ vi.mock('@lfx-one/shared/constants', async () => {
     '../../../../../packages/shared/src/constants/documents.constants'
   );
   return {
-    COMMITTEE_DOCUMENT_DELETE_TYPES: documentConstants.COMMITTEE_DOCUMENT_DELETE_TYPES,
+    DOCUMENT_DELETE_TYPES: documentConstants.DOCUMENT_DELETE_TYPES,
     DOCUMENT_UPDATE_TYPES: documentConstants.DOCUMENT_UPDATE_TYPES,
     DOCUMENT_UPSTREAM_PATH_SEGMENTS: documentConstants.DOCUMENT_UPSTREAM_PATH_SEGMENTS,
     SLACK_INCOMING_WEBHOOK_URL_PATTERN: /^https:\/\/hooks\.slack\.com\/services\/T[A-Za-z0-9]+\/B[A-Za-z0-9]+\/[A-Za-z0-9]+$/,
@@ -285,6 +285,7 @@ describe('CommitteeService — create picker methods', () => {
   beforeEach(() => {
     proxyRequest.mockReset();
     addAccessToResources.mockReset();
+    checkAccessStrict.mockReset();
     resolveAuditUserDisplayName.mockReset();
     vi.mocked(fetchAllQueryResources).mockReset();
     service = new CommitteeService();
@@ -293,14 +294,61 @@ describe('CommitteeService — create picker methods', () => {
   describe('getDirectGrantCommittees', () => {
     it('queries filter_grants=direct and returns only writer-permitted committees', async () => {
       proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'a' }, { uid: 'b' }]));
-      addAccessToResources.mockImplementationOnce((_req: Request, committees: Committee[]) =>
-        Promise.resolve(committees.map((c) => ({ ...c, writer: c.uid === 'a' })))
+      checkAccessStrict.mockResolvedValueOnce(
+        new Map([
+          ['a#writer', true],
+          ['b#writer', false],
+        ])
       );
 
       const result = await service.getDirectGrantCommittees(req);
 
       expect(result.map((c) => c.uid)).toEqual(['a']);
+      expect(result[0].writer).toBe(true);
       expect(proxyRequest.mock.calls[0][4]).toMatchObject({ type: 'committee', filter_grants: 'direct' });
+      expect(checkAccessStrict.mock.calls.at(-1)?.[1]).toEqual([
+        { resource: 'committee', id: 'a', access: 'writer' },
+        { resource: 'committee', id: 'b', access: 'writer' },
+      ]);
+    });
+
+    // The picker reads an empty tree as "maybe nowhere to create", so an unverified answer must fail rather than come back empty.
+    it('rejects when the writer check fails, instead of returning no committees', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'a' }]));
+      checkAccessStrict.mockRejectedValueOnce(new Error('access check unavailable'));
+
+      await expect(service.getDirectGrantCommittees(req)).rejects.toThrow('access check unavailable');
+    });
+
+    it('rejects when a later listing page fails, instead of returning the pages before it', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'a' }], 'page-2')).mockRejectedValueOnce(new Error('page 2 unavailable'));
+
+      await expect(service.getDirectGrantCommittees(req)).rejects.toThrow('page 2 unavailable');
+      expect(checkAccessStrict).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getCreatableCommittees', () => {
+    it('lists the given scope and keeps only the committees the caller can write to', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'a' }, { uid: 'b' }]));
+      checkAccessStrict.mockResolvedValueOnce(
+        new Map([
+          ['a#writer', false],
+          ['b#writer', true],
+        ])
+      );
+
+      const result = await service.getCreatableCommittees(req, { parent: 'committee:parent-uid' });
+
+      expect(result.map((c) => c.uid)).toEqual(['b']);
+      expect(proxyRequest.mock.calls[0][4]).toMatchObject({ type: 'committee', parent: 'committee:parent-uid' });
+    });
+
+    it('rejects when the writer check fails, instead of returning no committees', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'a' }]));
+      checkAccessStrict.mockRejectedValueOnce(new Error('access check unavailable'));
+
+      await expect(service.getCreatableCommittees(req, { tags: 'project_uid:p' })).rejects.toThrow('access check unavailable');
     });
   });
 
@@ -419,19 +467,12 @@ describe('CommitteeService — deleteCommitteeDocument', () => {
   it.each([
     ['link', '/committees/committee-1/links/doc-1'],
     ['file', '/committees/committee-1/documents/doc-1'],
+    ['folder', '/committees/committee-1/folders/doc-1'],
   ] as const)('deletes a %s through its own upstream path with the fetched ETag', async (type, path) => {
     await service.deleteCommitteeDocument(req, 'committee-1', 'doc-1', type);
 
     expect(fetchWithETag).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', path, 'delete_committee_document');
     expect(deleteWithETag).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', path, 'etag-1', 'delete_committee_document');
-    expect(proxyRequest).not.toHaveBeenCalled();
-    expect(fetchAllQueryResources).not.toHaveBeenCalled();
-  });
-
-  it('rejects a folder before any upstream call: group folder delete is not available until the upstream guard is deployed', async () => {
-    await expect(service.deleteCommitteeDocument(req, 'committee-1', 'folder-1', 'folder')).rejects.toMatchObject({ statusCode: 400 });
-    expect(fetchWithETag).not.toHaveBeenCalled();
-    expect(deleteWithETag).not.toHaveBeenCalled();
     expect(proxyRequest).not.toHaveBeenCalled();
     expect(fetchAllQueryResources).not.toHaveBeenCalled();
   });
@@ -953,6 +994,25 @@ describe('CommitteeService — chat_webhook_url (LFXV2-3080)', () => {
       updateWithETag.mockResolvedValueOnce({ uid: COMMITTEE_UID, name: 'Updated', project_uid: 'project-1' });
 
       await expect(service.updateCommittee(req, COMMITTEE_UID, { name: 'Updated' })).resolves.toMatchObject({ uid: COMMITTEE_UID });
+    });
+
+    it('sends repository and website to the core PUT as separate fields', async () => {
+      fetchWithETag.mockResolvedValueOnce({
+        data: { uid: COMMITTEE_UID, name: 'Test', project_uid: 'project-1', website: 'https://example.org', repository: null },
+        etag: 'etag-1',
+      });
+      updateWithETag.mockResolvedValueOnce({ uid: COMMITTEE_UID, name: 'Test', project_uid: 'project-1' });
+
+      await service.updateCommittee(req, COMMITTEE_UID, { repository: 'https://github.com/org/repo' });
+
+      expect(updateWithETag).toHaveBeenCalledWith(
+        req,
+        'LFX_V2_SERVICE',
+        `/committees/${COMMITTEE_UID}`,
+        'etag-1',
+        expect.objectContaining({ website: 'https://example.org', repository: 'https://github.com/org/repo' }),
+        'update_committee'
+      );
     });
 
     it('throws a typed 502 (not an untyped 500, and not a silent success) when updateWithETag returns a null body', async () => {

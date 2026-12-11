@@ -2,15 +2,19 @@
 // SPDX-License-Identifier: MIT
 
 import { Component, computed, inject, input, output } from '@angular/core';
+import { Router } from '@angular/router';
 import { EventsService } from '@app/shared/services/events.service';
 import { ButtonComponent } from '@components/button/button.component';
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { MY_EVENT_STATUS, MY_EVENT_STATUS_ICON_MAP } from '@lfx-one/shared/constants';
-import { MyEventsResponse, PageChangeEvent, SortChangeEvent, TagSeverity } from '@lfx-one/shared/interfaces';
-import { downloadFromUrl, parseContentDispositionFilename } from '@lfx-one/shared/utils';
+import { MyEvent, MyEventsResponse, PageChangeEvent, SortChangeEvent, TagSeverity, WalletPassDrawerData } from '@lfx-one/shared/interfaces';
+import { downloadFromUrl, extractEventSlugFromUrl, parseContentDispositionFilename, resolveRegisterTarget } from '@lfx-one/shared/utils';
+import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
 import { MessageService } from 'primeng/api';
 import { take } from 'rxjs/operators';
+
+import { WalletPassDrawerComponent } from '../wallet-pass-drawer/wallet-pass-drawer.component';
 
 @Component({
   selector: 'lfx-events-table',
@@ -20,6 +24,8 @@ import { take } from 'rxjs/operators';
 export class EventsTableComponent {
   private readonly eventsService = inject(EventsService);
   private readonly messageService = inject(MessageService);
+  private readonly router = inject(Router);
+  private readonly drawerService = inject(UiDrawerService);
 
   public readonly eventsResponse = input.required<MyEventsResponse>();
   public readonly isPastEvents = input<boolean>(false);
@@ -49,6 +55,15 @@ export class EventsTableComponent {
 
   protected readonly statusIconMap: Partial<Record<string, string>> = MY_EVENT_STATUS_ICON_MAP;
 
+  // Register destination per event, computed once so the template reads a value instead of calling a method each CD cycle.
+  protected readonly registerTargets = computed(
+    () => new Map(this.eventsResponse().data.map((event) => [event.id, resolveRegisterTarget(event.registration, event.registrationUrl)]))
+  );
+
+  // "Your pass" (#6561): shown when the server marked the event available (the one flag is on and the registration lookup can serve the event).
+  // The server re-checks all of it and the registration, so this only decides whether to show the action.
+  protected readonly passSlugs = computed(() => new Map(this.eventsResponse().data.map((event) => [event.id, extractEventSlugFromUrl(event.url)])));
+
   protected readonly rppOptions = computed<number[] | undefined>(() => (this.eventsResponse().total > 10 ? [10, 25, 50] : undefined));
 
   protected readonly sortIcons = computed(() => {
@@ -66,6 +81,12 @@ export class EventsTableComponent {
     };
   });
 
+  protected openPass(event: MyEvent): void {
+    const slug = this.passSlugs().get(event.id);
+    if (!slug) return;
+    this.drawerService.open<void, WalletPassDrawerData>(WalletPassDrawerComponent, { width: 480, describedBy: true, data: { slug, eventName: event.name } });
+  }
+
   protected onPageChange(event: { first: number; rows: number }): void {
     this.pageChange.emit({ offset: event.first, pageSize: event.rows });
   }
@@ -78,6 +99,16 @@ export class EventsTableComponent {
     if (event.data?.url) {
       this.openUrl(event.data.url);
     }
+  }
+
+  protected register(event: MyEvent): void {
+    const target = this.registerTargets().get(event.id);
+    if (!target) return;
+    if (target.internal) {
+      void this.router.navigateByUrl(target.href);
+      return;
+    }
+    this.openUrl(target.href);
   }
 
   protected openUrl(url: string): void {

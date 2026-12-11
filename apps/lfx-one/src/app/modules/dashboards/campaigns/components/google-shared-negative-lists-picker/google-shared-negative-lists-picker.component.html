@@ -1,0 +1,25 @@
+<!-- Copyright The Linux Foundation and each contributor to LFX. -->
+<!-- SPDX-License-Identifier: MIT -->
+
+@if (picker().status === 'loaded' && picker().options.length > 0) {
+  <div class="flex flex-col gap-1 rounded-lg border border-gray-200 bg-white p-5" data-testid="google-shared-negative-lists-picker">
+    <lfx-ui-multi-select
+      [label]="'Shared negative keyword lists (' + selected().length + '/' + max + ')'"
+      size="small"
+      [values]="selected()"
+      (valuesChange)="onPick($event)"
+      data-testid="google-shared-negative-lists-picker-select">
+      @for (option of picker().options; track option.resourceName) {
+        <lfx-ui-option [value]="option.resourceName" [label]="option.label" [disabled]="full() && !selected().includes(option.resourceName)" />
+      }
+    </lfx-ui-multi-select>
+    <p class="text-xs text-gray-500" data-testid="google-shared-negative-lists-picker-hint">
+      Lists of negative keywords kept on this Google Ads account. The ones you pick are attached to the Search campaign, up to {{ max }}.
+    </p>
+    @if (picker().truncated) {
+      <p class="text-xs text-gray-500" data-testid="google-shared-negative-lists-picker-truncated">
+        This account has more lists than are shown here. Only the first 500 by name are listed.
+      </p>
+    }
+  </div>
+}

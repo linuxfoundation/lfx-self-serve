@@ -5,7 +5,7 @@
   <!-- Page Header -->
   <lfx-page-header
     [title]="contentVisible() && companyName() ? 'Projects — ' + companyName() : 'Projects'"
-    description="The open source projects your company influences, contributes to, and depends on."
+    [description]="description()"
     titleTestId="org-projects-title"
     descriptionTestId="org-projects-subtitle"
     data-testid="org-projects-header" />
@@ -44,20 +44,62 @@
       subtitle="Select a company to view projects."
       data-testid="org-projects-no-company-empty-state" />
   } @else {
+    @if (rollUpNotices().length > 0) {
+      <div
+        class="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+        role="status"
+        data-testid="org-projects-roll-up-notice">
+        <i class="fa-light fa-circle-info mt-0.5" aria-hidden="true"></i>
+        <div class="flex flex-col gap-1">
+          @for (notice of rollUpNotices(); track notice) {
+            <p>{{ notice }}</p>
+          }
+        </div>
+      </div>
+    }
     <lfx-card styleClass="[&_.p-card-body]:p-0 [&_.p-card-content]:p-0" data-testid="org-projects-table-card">
       <div class="flex flex-col gap-3 px-5 py-4 border-b border-gray-100 lg:flex-row lg:items-center" data-testid="org-projects-toolbar">
-        <div class="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center">
-          <div class="w-full sm:w-64">
-            <button
-              type="button"
-              class="flex h-9 w-full items-center justify-between gap-2 rounded-md border border-gray-300 bg-white px-3 text-sm font-medium text-gray-900 hover:border-gray-400"
-              (click)="workspacePopover.toggle($event)"
-              [attr.aria-expanded]="workspacePopover.overlayVisible"
-              data-testid="org-projects-workspace-trigger">
-              <span class="truncate">{{ selectedWorkspaceName() }}</span>
-              <i class="fa-light fa-chevron-down text-xs text-gray-400" aria-hidden="true"></i>
-            </button>
-          </div>
+        <div class="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          @if (!isRollUp() && !isCdp()) {
+            <div class="w-full sm:w-64">
+              <button
+                type="button"
+                class="flex h-9 w-full items-center justify-between gap-2 rounded-md border border-gray-300 bg-white px-3 text-sm font-medium text-gray-900 hover:border-gray-400"
+                (click)="workspacePopover.toggle($event)"
+                [attr.aria-expanded]="workspacePopover.overlayVisible"
+                data-testid="org-projects-workspace-trigger">
+                <span class="truncate">{{ selectedWorkspaceName() }}</span>
+                <i class="fa-light fa-chevron-down text-xs text-gray-400" aria-hidden="true"></i>
+              </button>
+            </div>
+          }
+          <!-- A CDP company has the default workspace only and cannot create workspaces: the selector keeps the account page's layout, disabled.
+               aria-disabled (not disabled) keeps it focusable, and the reason is in its accessible name as well as the hover tooltip. -->
+          @if (isCdp()) {
+            <div class="w-full sm:w-64" pTooltip="Not available for CDP companies" tooltipPosition="top" data-testid="org-projects-workspace-wrapper">
+              <button
+                type="button"
+                aria-disabled="true"
+                [attr.aria-label]="cdpWorkspaceName + ' — Not available for CDP companies'"
+                class="flex h-9 w-full cursor-not-allowed items-center justify-between gap-2 rounded-md border border-gray-300 bg-gray-100 px-3 text-sm font-medium text-gray-500"
+                data-testid="org-projects-workspace-disabled">
+                <span class="truncate">{{ cdpWorkspaceName }}</span>
+                <i class="fa-light fa-chevron-down text-xs text-gray-400" aria-hidden="true"></i>
+              </button>
+            </div>
+          }
+          @if (isRollUp()) {
+            <div class="w-full sm:w-52">
+              <lfx-select
+                [form]="filterForm"
+                control="company"
+                size="small"
+                [options]="companyOptions()"
+                styleClass="w-full"
+                ariaLabel="Filter by company"
+                dataTest="org-projects-company-filter" />
+            </div>
+          }
           <div class="w-full sm:w-52">
             <lfx-select
               [form]="filterForm"
@@ -71,8 +113,13 @@
               styleClass="w-full"
               data-testid="org-projects-foundation-filter" />
           </div>
+          <!-- The Employees filter lists people, which a CDP company's Projects page never carries: the control keeps the account page's layout, disabled. -->
           @if (!isEmployeeView()) {
-            <div class="w-full sm:w-56">
+            <div
+              class="w-full sm:w-56"
+              [pTooltip]="isCdp() ? 'Not available for CDP companies' : ''"
+              tooltipPosition="top"
+              data-testid="org-projects-employee-filter-wrapper">
               <lfx-multi-select
                 [form]="filterForm"
                 control="employees"
@@ -83,13 +130,16 @@
                 data-testid="org-projects-employee-filter" />
             </div>
           }
-          <lfx-more-filters-toggle
-            [(expanded)]="moreFiltersExpanded"
-            [count]="hiddenFilterCount()"
-            controls="org-projects-more-filters"
-            dataTest="org-projects-more-filters-toggle" />
+          <!-- A CDP company has neither secondary filter: its list is the default organization scope, team members left out. -->
+          @if (!isCdp()) {
+            <lfx-more-filters-toggle
+              [(expanded)]="moreFiltersExpanded"
+              [count]="hiddenFilterCount()"
+              controls="org-projects-more-filters"
+              dataTest="org-projects-more-filters-toggle" />
+          }
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex shrink-0 items-center gap-2">
           <lfx-button
             label="Export to CSV"
             icon="fa-light fa-file-arrow-down"
@@ -100,39 +150,49 @@
             [tooltip]="totalRecords() === 0 ? 'No rows to export' : undefined"
             (onClick)="exportCsv()"
             data-testid="org-projects-export-csv" />
-          <lfx-button
-            label="Add Project"
-            icon="fa-light fa-plus"
-            severity="primary"
-            size="small"
-            [disabled]="!canAddProjects()"
-            [tooltip]="addProjectDisabledReason()"
-            (onClick)="openAddProjects()"
-            data-testid="org-projects-add-project" />
+          @if (!isRollUp() && !isCdp()) {
+            <lfx-button
+              label="Add Project"
+              icon="fa-light fa-plus"
+              severity="primary"
+              size="small"
+              [disabled]="!canAddProjects()"
+              [tooltip]="addProjectDisabledReason()"
+              (onClick)="openAddProjects()"
+              data-testid="org-projects-add-project" />
+          }
         </div>
       </div>
       <!-- Secondary filters, behind "More filters" (lfx-self-serve#4735) -->
-      <div
-        id="org-projects-more-filters"
-        class="flex flex-col gap-3 px-5 py-4 border-b border-gray-100 sm:flex-row sm:items-center"
-        [class.hidden]="!moreFiltersExpanded()"
-        data-testid="org-projects-more-filters">
-        <div class="w-full sm:w-60">
-          <lfx-org-scope-select [form]="scopeForm" control="orgScope" [note]="orgScopeNote" dataTest="org-projects-org-scope-filter" />
+      @if (!isCdp()) {
+        <div
+          id="org-projects-more-filters"
+          class="flex flex-col gap-3 px-5 py-4 border-b border-gray-100 sm:flex-row sm:items-center"
+          [class.hidden]="!moreFiltersExpanded()"
+          data-testid="org-projects-more-filters">
+          <div class="w-full sm:w-60">
+            <lfx-org-scope-select
+              [form]="scopeForm"
+              control="orgScope"
+              [scope]="orgScopeInfo()"
+              [rollUp]="isRollUpFamily()"
+              [note]="orgScopeNote()"
+              dataTest="org-projects-org-scope-filter" />
+          </div>
+          <div class="w-full sm:w-52">
+            <lfx-select
+              [form]="scopeForm"
+              control="teamMembers"
+              size="small"
+              [options]="teamMembersOptions"
+              styleClass="w-full"
+              [ariaLabel]="teamMembersLabel"
+              [tooltip]="teamMembersTooltip"
+              tooltipPosition="top"
+              dataTest="org-projects-team-members-filter" />
+          </div>
         </div>
-        <div class="w-full sm:w-52">
-          <lfx-select
-            [form]="scopeForm"
-            control="teamMembers"
-            size="small"
-            [options]="teamMembersOptions"
-            styleClass="w-full"
-            [ariaLabel]="teamMembersLabel"
-            [tooltip]="teamMembersTooltip"
-            tooltipPosition="top"
-            dataTest="org-projects-team-members-filter" />
-        </div>
-      </div>
+      }
 
       <div class="p-5">
         @if (maintainerRolesUnavailable() && !isEmployeeView()) {
@@ -154,7 +214,12 @@
           <div class="flex flex-col items-center gap-3 py-10 text-center" data-testid="org-projects-table-error">
             <i class="fa-light fa-triangle-exclamation text-2xl text-amber-500" aria-hidden="true"></i>
             <p class="text-sm font-medium text-gray-900">Something went wrong loading your projects.</p>
-            <p class="max-w-md text-sm text-gray-600">Your workspaces are still available. Retry to load the project rows.</p>
+            <p class="max-w-md text-sm text-gray-600">
+              @if (!isRollUp() && !isCdp()) {
+                Your workspaces are still available.
+              }
+              Retry to load the project rows.
+            </p>
             <lfx-button label="Retry" icon="fa-light fa-rotate-right" size="small" severity="secondary" [outlined]="true" (onClick)="retry()" />
           </div>
         } @else if (!loading() && totalRecords() === 0) {
@@ -185,12 +250,12 @@
             data-testid="org-projects-table">
             <ng-template #header>
               <tr>
-                <th class="w-[22%]" [attr.aria-sort]="ariaSortMap()['name']">
+                <th [class]="isRollUp() ? 'w-[20%]' : 'w-[22%]'" [attr.aria-sort]="ariaSortMap()['name']">
                   <button
                     type="button"
                     class="flex items-center gap-1 whitespace-nowrap font-semibold"
                     (click)="toggleSort('name')"
-                    pTooltip="The open source project — click the name to open its detail page."
+                    [pTooltip]="isCdp() ? 'The open source project.' : 'The open source project — click the name to open its detail page.'"
                     tooltipPosition="top"
                     tooltipStyleClass="lfx-tooltip-wide"
                     data-testid="org-projects-sort-name">
@@ -198,6 +263,18 @@
                     <i class="text-xs" [class]="sortIconMap()['name']" aria-hidden="true"></i>
                   </button>
                 </th>
+                @if (isRollUp()) {
+                  <th class="w-[14%]" [attr.aria-sort]="ariaSortMap()['company']" data-testid="org-projects-company-header">
+                    <button
+                      type="button"
+                      class="flex items-center gap-1 whitespace-nowrap font-semibold"
+                      (click)="toggleSort('company')"
+                      data-testid="org-projects-sort-company">
+                      Company
+                      <i class="text-xs" [class]="sortIconMap()['company']" aria-hidden="true"></i>
+                    </button>
+                  </th>
+                }
                 <th class="w-[10%]" [attr.aria-sort]="ariaSortMap()['health']">
                   <button
                     type="button"
@@ -249,7 +326,7 @@
                     <i class="text-xs" [class]="sortIconMap()['influenceTrend']" aria-hidden="true"></i>
                   </button>
                 </th>
-                <th class="w-[10%]" [attr.aria-sort]="ariaSortMap()['contributors']">
+                <th [class]="isRollUp() ? 'w-[12%]' : 'w-[10%]'" [attr.aria-sort]="ariaSortMap()['contributors']">
                   <button
                     type="button"
                     class="flex items-center gap-1 whitespace-nowrap font-semibold"
@@ -262,30 +339,36 @@
                     <i class="text-xs" [class]="sortIconMap()['contributors']" aria-hidden="true"></i>
                   </button>
                 </th>
-                <th class="w-[10%]" [attr.aria-sort]="ariaSortMap()['participants']">
-                  <button
-                    type="button"
-                    class="flex items-center gap-1 whitespace-nowrap font-semibold"
-                    (click)="toggleSort('participants')"
-                    [pTooltip]="
-                      'Our <strong>Participants</strong> are our employees who have been involved in this project in any way, including code contributions, documentation collaboration, events, training, etc.'
-                    "
-                    [escape]="false"
-                    tooltipPosition="top"
-                    tooltipStyleClass="lfx-tooltip-wide">
-                    Participants
-                    <i class="text-xs" [class]="sortIconMap()['participants']" aria-hidden="true"></i>
-                  </button>
-                </th>
-                <th class="w-[4%] text-right"><span class="sr-only">Actions</span></th>
+                @if (!isRollUp()) {
+                  <th class="w-[10%]" [attr.aria-sort]="ariaSortMap()['participants']">
+                    <button
+                      type="button"
+                      class="flex items-center gap-1 whitespace-nowrap font-semibold"
+                      (click)="toggleSort('participants')"
+                      [pTooltip]="
+                        'Our <strong>Participants</strong> are our employees who have been involved in this project in any way, including code contributions, documentation collaboration, events, training, etc.'
+                      "
+                      [escape]="false"
+                      tooltipPosition="top"
+                      tooltipEvent="both"
+                      tooltipStyleClass="lfx-tooltip-wide">
+                      Participants
+                      <i class="text-xs" [class]="sortIconMap()['participants']" aria-hidden="true"></i>
+                    </button>
+                  </th>
+                  @if (!isCdp()) {
+                    <th class="w-[4%] text-right"><span class="sr-only">Actions</span></th>
+                  }
+                }
               </tr>
             </ng-template>
             <ng-template #body let-project let-rowIndex="rowIndex">
-              <tr [attr.data-row-index]="rowIndex" [attr.data-testid]="'org-projects-row-' + project.slug">
+              <tr [attr.data-row-index]="rowIndex" [attr.data-testid]="'org-projects-row-' + project.rowKey">
                 <td>
                   <div class="flex items-center gap-2">
-                    @if (project.orgMetricsUnavailable) {
-                      <!-- No org-scoped row exists for this project, so the project-detail page would 404 — render the name as plain text. -->
+                    @if (project.orgMetricsUnavailable || isCdp()) {
+                      <!-- No org-scoped row exists for this project (the project-detail page would 404), or the company is a CDP
+                           company, which has no project detail page: render the name as plain text. -->
                       <div class="flex items-center gap-2 text-left">
                         <lfx-avatar [image]="project.logoUrl" [label]="project.name" shape="square" styleClass="w-7 h-7 text-xs" />
                         <span class="text-sm font-medium text-gray-900">{{ project.name }}</span>
@@ -295,7 +378,7 @@
                         [routerLink]="project.projectLink"
                         [queryParams]="projectDetailQueryParams()"
                         class="flex items-center gap-2 text-left"
-                        [attr.aria-label]="'View ' + project.name + ' project detail'">
+                        [attr.aria-label]="project.projectLinkAriaLabel">
                         <lfx-avatar [image]="project.logoUrl" [label]="project.name" shape="square" styleClass="w-7 h-7 text-xs" />
                         <span class="text-sm font-medium text-blue-600 hover:underline">{{ project.name }}</span>
                       </a>
@@ -303,12 +386,17 @@
                     @if (project.orgMetricsUnavailable) {
                       <span
                         class="inline-flex items-center whitespace-nowrap rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-500"
-                        [attr.data-testid]="'org-projects-no-activity-' + project.slug"
+                        [attr.data-testid]="'org-projects-no-activity-' + project.rowKey"
                         >No activity yet</span
                       >
                     }
                   </div>
                 </td>
+                @if (isRollUp()) {
+                  <td>
+                    <span class="text-sm text-gray-900" [attr.data-testid]="'org-projects-company-' + project.rowKey">{{ project.organization?.name }}</span>
+                  </td>
+                }
                 <td>
                   <button
                     type="button"
@@ -316,7 +404,7 @@
                     [attr.aria-label]="project.healthAriaLabel"
                     aria-haspopup="dialog"
                     [attr.aria-expanded]="healthPopup.isOpen()"
-                    [attr.data-testid]="'org-projects-health-' + project.slug"
+                    [attr.data-testid]="'org-projects-health-' + project.rowKey"
                     (mouseenter)="healthPopup.show($event)"
                     (mouseleave)="healthPopup.scheduleHide()"
                     (focus)="healthPopup.show($event)"
@@ -370,7 +458,7 @@
                 </td>
                 <td>
                   @if (project.orgMetricsUnavailable) {
-                    <span class="text-sm text-gray-500" [attr.data-testid]="'org-projects-trend-' + project.slug">{{ metricUnavailableLabel }}</span>
+                    <span class="text-sm text-gray-500" [attr.data-testid]="'org-projects-trend-' + project.rowKey">{{ metricUnavailableLabel }}</span>
                   } @else {
                     <div class="flex flex-col items-start gap-1.5">
                       <span
@@ -382,7 +470,7 @@
                         [escape]="false"
                         tooltipPosition="top"
                         tooltipStyleClass="lfx-tooltip-trend"
-                        [attr.data-testid]="'org-projects-trend-' + project.slug">
+                        [attr.data-testid]="'org-projects-trend-' + project.rowKey">
                         @if (project.hasTrendData) {
                           <lfx-chart type="line" [data]="project.sparklineDataset" [options]="sparklineOptions" height="32px" width="80px" />
                         } @else {
@@ -393,14 +481,14 @@
                         }
                       </span>
                       @if (project.showTrendArrow) {
-                        <span class="inline-flex items-center gap-1.5 text-xs" [attr.data-testid]="'org-projects-trend-delta-' + project.slug">
+                        <span class="inline-flex items-center gap-1.5 text-xs" [attr.data-testid]="'org-projects-trend-delta-' + project.rowKey">
                           <span class="inline-flex h-[18px] w-[18px] items-center justify-center rounded-full" [class]="project.trendArrowBadgeClass">
                             <i [class]="project.trendArrowIcon" aria-hidden="true"></i>
                           </span>
                           <span class="font-semibold" [class]="project.trendDeltaTextClass">{{ project.trendDeltaLabel }}</span>
                         </span>
                       } @else {
-                        <span class="text-xs font-semibold text-gray-500" [attr.data-testid]="'org-projects-trend-delta-' + project.slug">{{
+                        <span class="text-xs font-semibold text-gray-500" [attr.data-testid]="'org-projects-trend-delta-' + project.rowKey">{{
                           project.trendDeltaLabel
                         }}</span>
                       }
@@ -408,8 +496,8 @@
                   }
                 </td>
                 <td>
-                  @if (project.orgMetricsUnavailable) {
-                    <span class="text-sm font-medium text-gray-900" [attr.data-testid]="'org-projects-contributors-' + project.slug">{{
+                  @if (project.orgMetricsUnavailable || isCdp()) {
+                    <span class="text-sm font-medium text-gray-900" [attr.data-testid]="'org-projects-contributors-' + project.rowKey">{{
                       project.contributors.length
                     }}</span>
                   } @else {
@@ -418,40 +506,44 @@
                       [queryParams]="contributorsDrawerQueryParams()"
                       class="rounded text-sm font-medium !text-gray-900 hover:!text-gray-900 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       [attr.aria-label]="project.contributorsAriaLabel"
-                      [attr.data-testid]="'org-projects-contributors-' + project.slug"
+                      [attr.data-testid]="'org-projects-contributors-' + project.rowKey"
                       >{{ project.contributors.length }}</a
                     >
                   }
                 </td>
-                <td>
-                  @if (project.orgMetricsUnavailable) {
-                    <span class="text-sm font-medium text-gray-900" [attr.data-testid]="'org-projects-participants-' + project.slug">{{
-                      project.participants.length
-                    }}</span>
-                  } @else {
-                    <a
-                      [routerLink]="project.projectLink"
-                      [queryParams]="projectDetailQueryParams()"
-                      class="rounded text-sm font-medium !text-gray-900 hover:!text-gray-900 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                      [attr.aria-label]="project.participantsAriaLabel"
-                      [attr.data-testid]="'org-projects-participants-' + project.slug"
-                      >{{ project.participants.length }}</a
-                    >
+                @if (!isRollUp()) {
+                  <td>
+                    @if (project.orgMetricsUnavailable || isCdp()) {
+                      <span class="text-sm font-medium text-gray-900" [attr.data-testid]="'org-projects-participants-' + project.rowKey">{{
+                        project.participants.length
+                      }}</span>
+                    } @else {
+                      <a
+                        [routerLink]="project.projectLink"
+                        [queryParams]="projectDetailQueryParams()"
+                        class="rounded text-sm font-medium !text-gray-900 hover:!text-gray-900 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        [attr.aria-label]="project.participantsAriaLabel"
+                        [attr.data-testid]="'org-projects-participants-' + project.rowKey"
+                        >{{ project.participants.length }}</a
+                      >
+                    }
+                  </td>
+                  @if (!isCdp()) {
+                    <td class="text-right">
+                      @if (canManageWorkspaces()) {
+                        <lfx-button
+                          icon="fa-light fa-ellipsis-vertical"
+                          severity="secondary"
+                          [text]="true"
+                          size="small"
+                          styleClass="!px-2"
+                          ariaLabel="Row actions"
+                          (onClick)="openRowMenu(rowActionMenu, project, $event)"
+                          [attr.data-testid]="'org-projects-row-menu-' + project.rowKey" />
+                      }
+                    </td>
                   }
-                </td>
-                <td class="text-right">
-                  @if (canManageWorkspaces()) {
-                    <lfx-button
-                      icon="fa-light fa-ellipsis-vertical"
-                      severity="secondary"
-                      [text]="true"
-                      size="small"
-                      styleClass="!px-2"
-                      ariaLabel="Row actions"
-                      (onClick)="openRowMenu(rowActionMenu, project, $event)"
-                      [attr.data-testid]="'org-projects-row-menu-' + project.slug" />
-                  }
-                </td>
+                }
               </tr>
             </ng-template>
           </lfx-table>

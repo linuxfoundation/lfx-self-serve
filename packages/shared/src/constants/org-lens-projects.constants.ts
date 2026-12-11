@@ -17,6 +17,10 @@ import { lfxColors } from './colors.constants';
 export const DEFAULT_ORG_PROJECTS_WORKSPACE_ID: OrgProjectsWorkspaceId = 'all-activities';
 export const DEFAULT_ORG_PROJECTS_WORKSPACE_NAME = 'All Projects with Activities';
 export const ORG_PROJECTS_ALL_FOUNDATIONS_FILTER = 'all';
+export const ORG_PROJECTS_COMPANY_QUERY_PARAM = 'company';
+
+export const ORG_PROJECTS_PAGE_DESCRIPTION = 'The open source projects your company influences, contributes to, and depends on.';
+export const ORG_PROJECTS_ROLL_UP_PAGE_DESCRIPTION = 'The open source projects your companies influence, contribute to, and depend on.';
 
 // Every company starts with only the default workspace; users add/rename/delete their own on top.
 export const DEFAULT_ORG_PROJECTS_WORKSPACES: ReadonlyArray<OrgProjectsWorkspace> = [
@@ -158,6 +162,7 @@ export const VALID_ORG_PROJECTS_SORT_FIELDS = new Set<OrgProjectsSortField>([
   'influenceTrend',
   'contributors',
   'participants',
+  'company',
 ]);
 
 export const DEFAULT_LFX_ONE_PLATINUM_SCHEMA = 'ANALYTICS.PLATINUM_LFX_ONE';
@@ -175,3 +180,35 @@ export const ORG_PROJECTS_SEARCH_PRELOAD_LIMIT = 50;
  */
 export const ORG_PROJECTS_SEARCH_MAX_RESULTS = 500;
 export const ORG_PROJECTS_MEMBER_SERVICE_BULK_ADD_CHUNK_SIZE = 100;
+
+/**
+ * The project columns `mapOrgLensProjectRow` reads, in a Projects table's select list after its company key: the same
+ * names in `ORG_LENS_PROJECTS` (keyed by account) and `CDP_PROJECTS` (keyed by CDP id).
+ */
+export const ORG_LENS_PROJECT_ROW_COLUMNS_SQL = `
+  PROJECT_ID,
+  PROJECT_SLUG,
+  PROJECT_NAME,
+  PROJECT_LOGO_URL,
+  FOUNDATION_ID,
+  FOUNDATION_SLUG,
+  FOUNDATION_NAME,
+  FOUNDATION_LOGO_URL,
+  TECHNICAL_INFLUENCE,
+  ECOSYSTEM_INFLUENCE,
+  INFLUENCE_SCORE,
+  PRIOR_YEAR_SCORE,
+  DELTA_PCT,
+  TECHNICAL_DELTA_PCT,
+  ECOSYSTEM_DELTA_PCT,
+  TREND_DIRECTION,
+  COMBINED_SCORE_SERIES,
+  DBT_RUN_AT,
+  HEALTH_SCORE_CATEGORY_V2,
+  COVERED_CATEGORY_COUNT_V2,
+  HEALTH_MAX_SCORE_V2,
+  HEALTH_OVERALL_SCORE_V2,
+  HEALTH_MAINTAINER_V2,
+  HEALTH_SECURITY_V2,
+  HEALTH_DEVELOPMENT_V2,
+  DESCRIPTION`;

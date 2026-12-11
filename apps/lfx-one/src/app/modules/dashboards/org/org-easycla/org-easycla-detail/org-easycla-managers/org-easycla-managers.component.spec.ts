@@ -3,11 +3,13 @@
 
 import '@angular/compiler';
 
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ORG_CLA_MANAGER_REFUSAL_COPY, ORG_CLA_MANAGER_REMOVE_COPY, ORG_CLA_MANAGERS_COPY } from '@lfx-one/shared/constants';
 import type { OrgClaGroup, OrgClaManager } from '@lfx-one/shared/interfaces';
+import { OrgEditAccessService } from '@services/org-edit-access.service';
 import { OrgLensClaService } from '@services/org-lens-cla.service';
 import { OrgClaSelfRemovalsService } from '@shared/services/org-cla-self-removals.service';
 import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
@@ -27,6 +29,8 @@ describe('OrgEasyclaManagersComponent', () => {
 
   const getManagers = vi.fn();
   const addManager = vi.fn();
+  const addInitialManager = vi.fn();
+  const canEditSelected = signal(false);
   const removeManager = vi.fn();
   const checkPermission = vi.fn();
   const addMessage = vi.fn();
@@ -97,17 +101,23 @@ describe('OrgEasyclaManagersComponent', () => {
       of({ signatureId: SIGNATURE_ID, managers: [manager(), manager({ lfUsername: 'aporter', name: 'Ada Porter', isViewer: true })] })
     );
     addManager.mockReturnValue(of(manager()));
+    addInitialManager.mockReturnValue(of(manager()));
+    canEditSelected.set(false);
     removeManager.mockReturnValue(of(undefined));
     checkPermission.mockReturnValue(of(true));
 
     await TestBed.configureTestingModule({
       imports: [OrgEasyclaManagersComponent],
-      providers: [provideNoopAnimations(), { provide: MessageService, useValue: { add: addMessage } }],
+      providers: [
+        provideNoopAnimations(),
+        { provide: MessageService, useValue: { add: addMessage } },
+        { provide: OrgEditAccessService, useValue: { canEditSelected } },
+      ],
     })
       .overrideComponent(OrgEasyclaManagersComponent, {
         set: {
           providers: [
-            { provide: OrgLensClaService, useValue: { getManagers, addManager, removeManager, checkPermission } },
+            { provide: OrgLensClaService, useValue: { getManagers, addManager, addInitialManager, removeManager, checkPermission } },
             { provide: DialogService, useValue: { open: openDialog } },
             { provide: ConfirmationService, useValue: confirmationService },
           ],
@@ -695,6 +705,109 @@ describe('OrgEasyclaManagersComponent', () => {
       expect(addButton()?.disabled).toBe(false);
       expect(addTooltip()).toBeUndefined();
       expect(addAriaLabel()).toBe(ORG_CLA_MANAGERS_COPY.addAction);
+    });
+  });
+
+  describe('first CLA Manager on a CCLA with none', () => {
+    const request = { firstName: 'Ada', lastName: 'Porter', email: 'ada.porter@example.org' };
+    const managerless = (): OrgClaGroup => group({ viewerIsClaManager: false, claManagersCount: 0 });
+
+    async function renderEmpty(canEdit: boolean): Promise<void> {
+      canEditSelected.set(canEdit);
+      getManagers.mockReturnValue(of({ signatureId: SIGNATURE_ID, managers: [] }));
+      checkPermission.mockReturnValue(of(false));
+      await render(true, managerless());
+      component.loadIfNeeded();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    function openWith(answer: typeof request | undefined): void {
+      const onClose = new Subject<typeof request | undefined>();
+      openDialog.mockReturnValue({ onClose, close: vi.fn() });
+      component['openAdd']();
+      onClose.next(answer);
+    }
+
+    it('enables Add for someone who can edit the company, with no reason attached, though ACS grants nothing', async () => {
+      await renderEmpty(true);
+
+      expect(addButton()?.disabled).toBe(false);
+      expect(addTooltip()).toBeUndefined();
+      expect(addAriaLabel()).toBe(ORG_CLA_MANAGERS_COPY.addAction);
+      expect(fixture.nativeElement.querySelector('[data-testid="org-easycla-managers-empty"]')?.textContent).toContain(ORG_CLA_MANAGERS_COPY.emptyCanAdd);
+    });
+
+    it('sends the dialog answer to the first-manager write, not the manager-only one', async () => {
+      await renderEmpty(true);
+
+      openWith(request);
+      await fixture.whenStable();
+
+      expect(addInitialManager).toHaveBeenCalledWith(ORG_UID, SIGNATURE_ID, request);
+      expect(addManager).not.toHaveBeenCalled();
+      expect(addMessage).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success', summary: ORG_CLA_MANAGERS_COPY.addedTitle }));
+    });
+
+    it('keeps Add disabled, and says who can use it, for someone who cannot edit the company', async () => {
+      await renderEmpty(false);
+
+      expect(addButton()?.disabled).toBe(true);
+      expect(addTooltip()).toBe(ORG_CLA_MANAGERS_COPY.firstManagerReason);
+      expect(fixture.nativeElement.querySelector('[data-testid="org-easycla-managers-empty"]')?.textContent).not.toContain(ORG_CLA_MANAGERS_COPY.emptyCanAdd);
+      component['openAdd']();
+      expect(openDialog).not.toHaveBeenCalled();
+    });
+
+    it('does not offer the first-manager write once the CCLA has a manager', async () => {
+      canEditSelected.set(true);
+      checkPermission.mockReturnValue(of(false));
+      await render(true, group({ viewerIsClaManager: false }));
+      component.loadIfNeeded();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(addButton()?.disabled).toBe(true);
+      expect(addTooltip()).toBe(ORG_CLA_MANAGERS_COPY.offRosterReason);
+    });
+
+    it('does not offer it after the roster failed to load, since an empty list is then unknown', async () => {
+      canEditSelected.set(true);
+      getManagers.mockReturnValue(throwError(() => new Error('down')));
+      await render(true, managerless());
+      component.loadIfNeeded();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(addButton()?.disabled).toBe(true);
+    });
+
+    it('asks ACS again once the viewer is on the roster, so Add works after adding themselves', async () => {
+      await renderEmpty(true);
+      expect(checkPermission).toHaveBeenCalledTimes(2);
+
+      checkPermission.mockReturnValue(of(true));
+      getManagers.mockReturnValue(of({ signatureId: SIGNATURE_ID, managers: [manager({ isViewer: true })] }));
+      openWith(request);
+      fixture.componentRef.setInput('claGroup', group({ viewerIsClaManager: true, claManagersCount: 1 }));
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(checkPermission).toHaveBeenCalledTimes(4);
+      expect(component['canAdd']()).toBe(true);
+      expect(addButton()?.disabled).toBe(false);
+    });
+
+    it('explains a has-managers refusal and re-reads the roster', async () => {
+      await renderEmpty(true);
+      getManagers.mockClear();
+      addInitialManager.mockReturnValue(throwError(() => ({ status: 409, error: { upstreamCode: 'has-managers' } })));
+
+      openWith(request);
+      await fixture.whenStable();
+
+      expect(addMessage).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: ORG_CLA_MANAGER_REFUSAL_COPY['has-managers'] }));
+      expect(getManagers).toHaveBeenCalledTimes(1);
     });
   });
 });

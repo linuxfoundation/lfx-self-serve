@@ -214,6 +214,7 @@ describe('VoteReviewComponent — voting method (#2921)', () => {
       quorum_percentage_custom: new FormControl(rules['quorum_percentage_custom'] ?? null),
       winning_threshold_percentage: new FormControl('winning_threshold_percentage' in rules ? rules['winning_threshold_percentage'] : 50),
       winning_threshold_percentage_custom: new FormControl(rules['winning_threshold_percentage_custom'] ?? null),
+      num_winners: new FormControl('num_winners' in rules ? rules['num_winners'] : 2),
       questions: new FormArray([
         new FormGroup({
           question: new FormControl('Who should chair the board?'),
@@ -259,18 +260,18 @@ describe('VoteReviewComponent — voting method (#2921)', () => {
       await render(PollType.MAJORITY, false, { quorum_percentage: 50, winning_threshold_percentage: 75 });
 
       expect(element('vote-review-quorum')?.textContent?.trim()).toBe('50%');
-      expect(element('vote-review-threshold')?.textContent?.trim()).toBe('75%');
+      expect(element('vote-review-threshold')?.textContent?.trim()).toBe('75% or more');
     });
 
-    it('shows None as "No quorum" and "None (plurality)", and resolves Custom', async () => {
+    it('shows None as "No quorum" and "No threshold (most votes wins)", and resolves Custom', async () => {
       await render(PollType.MAJORITY, true, { quorum_percentage: 'custom', quorum_percentage_custom: 60, winning_threshold_percentage: null });
 
       expect(element('vote-review-quorum')?.textContent?.trim()).toBe('60%');
-      expect(element('vote-review-threshold')?.textContent?.trim()).toBe('None (plurality)');
+      expect(element('vote-review-threshold')?.textContent?.trim()).toBe('No threshold (most votes wins)');
 
       await render(PollType.MAJORITY, false, { quorum_percentage: null, winning_threshold_percentage: 'custom', winning_threshold_percentage_custom: 66 });
       expect(element('vote-review-quorum')?.textContent?.trim()).toBe('No quorum');
-      expect(element('vote-review-threshold')?.textContent?.trim()).toBe('66%');
+      expect(element('vote-review-threshold')?.textContent?.trim()).toBe('66% or more');
     });
 
     it('distinguishes invalid Custom rules from None when editing', async () => {
@@ -296,6 +297,23 @@ describe('VoteReviewComponent — voting method (#2921)', () => {
 
       expect(element('vote-review-quorum')).toBeNull();
       expect(element('vote-review-threshold')).toBeNull();
+    });
+  });
+
+  describe('Meek STV Seats to fill (#6630)', () => {
+    it.each([
+      [50, '50'],
+      [51, 'Invalid seat count'],
+    ])('shows a seat count of %j as "%s"', async (numWinners, label) => {
+      await render(PollType.MEEK_STV, false, { num_winners: numWinners });
+
+      expect(element('vote-review-seats')?.textContent?.trim()).toBe(label);
+    });
+
+    it.each([PollType.GENERIC, PollType.MAJORITY, PollType.CONDORCET_IRV])('hides Seats to fill for %s', async (pollType) => {
+      await render(pollType, false, { num_winners: 3 });
+
+      expect(element('vote-review-seats')).toBeNull();
     });
   });
 });

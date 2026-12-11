@@ -685,7 +685,7 @@ The following top-level paths are removed via Pino's `redact` config:
 
 Additionally, whitelist-based serializers prevent sensitive data leakage:
 
-- **Request serializer** (`reqSerializer`): Only emits `id`, `method`, `url`, `remoteAddress`, `userAgent` — no headers, cookies, or auth data
+- **Request serializer** (`reqSerializer`): Only emits `id`, `method`, `url`, `remoteAddress`, `userAgent` and `utm` — no headers, cookies, or auth data. `url` is credential-redacted, then cut to `LOGGED_URL_MAX_LENGTH`; `utm` carries up to four redacted, length-capped UTM tags
 - **Response serializer** (`resSerializer`): Only emits `statusCode` — no `set-cookie` or other response headers
 
 ### Safe Metadata Practices

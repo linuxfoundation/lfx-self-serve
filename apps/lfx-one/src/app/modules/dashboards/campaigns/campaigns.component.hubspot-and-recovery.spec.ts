@@ -388,6 +388,7 @@ describe('CampaignsComponent — Implementation edits survive a tab switch', () 
       ...briefFor(slug),
       googleCallouts: ['Generated callout'],
       googleSitelinks: [{ text: 'Register', finalUrl: 'https://example.com/register' }],
+      googleStructuredSnippets: [{ header: 'Types', values: ['Keynotes', 'Workshops', 'Labs'] }],
     }) as unknown as CampaignBriefOutput;
 
   it('keeps an edited callout list when the same event is refined and proceeded again', async () => {
@@ -417,7 +418,8 @@ describe('CampaignsComponent — Implementation edits survive a tab switch', () 
     const emitted = internals().implementationDraft();
     expect(emitted).not.toBeNull();
     expect(emitted!.eventSlug).toBe('kubecon-eu-2026');
-    internals().implementationDraft.set({ ...emitted!, googleCallouts: ['Early bird pricing'] });
+    const editedSnippets = [{ header: 'Types', values: ['Keynotes', 'Workshops', 'Demos'] }];
+    internals().implementationDraft.set({ ...emitted!, googleCallouts: ['Early bird pricing'], googleStructuredSnippets: editedSnippets });
 
     // Back to Planning, refine, proceed again — the SAME event, so a new brief object carrying the
     // generator's original list arrives while the operator's edit lives only in the draft. The
@@ -431,6 +433,8 @@ describe('CampaignsComponent — Implementation edits survive a tab switch', () 
     await fixture.whenStable();
 
     expect(internals().briefOutput()?.googleCallouts).toEqual(['Early bird pricing']);
+    // #6737: the snippets the operator edited carry on the same rule.
+    expect(internals().briefOutput()?.googleStructuredSnippets).toEqual(editedSnippets);
     // And the regenerated copy still wins for the fields refine actually produces.
     expect(headlineInput()?.value).toBe('Generated A');
 
@@ -445,6 +449,21 @@ describe('CampaignsComponent — Implementation edits survive a tab switch', () 
     expect(persisted).toBe(internals().briefOutput());
     expect(persisted.googleCallouts).toEqual(['Early bird pricing']);
     expect(persisted.googleSitelinks).toEqual(emitted!.googleSitelinks);
+  });
+
+  it('keeps the latest extension edits across Edit brief and a second Proceed (#6745)', STATE_ONLY, () => {
+    // First round: the operator's callout edit is carried onto the brief on Implement.
+    internals().onProceedToImplementation(briefWithExtensions('kubecon-eu-2026'));
+    internals().implementationDraft.set({ ...completeDraftFor('kubecon-eu-2026'), googleCallouts: ['First edit'], googleSitelinks: [] });
+    internals().onProceedToImplementation(briefWithExtensions('kubecon-eu-2026'));
+    expect(internals().briefOutput()?.googleCallouts).toEqual(['First edit']);
+
+    // Edited again, then Edit brief: Planning hands back the lists it opened on, the first edit.
+    internals().implementationDraft.set({ ...completeDraftFor('kubecon-eu-2026'), googleCallouts: ['Second edit'], googleSitelinks: [] });
+    (fixture.componentInstance as unknown as { onEditBriefFromImplement(): void }).onEditBriefFromImplement();
+    internals().onProceedToImplementation({ ...internals().briefOutput()! });
+
+    expect(internals().briefOutput()?.googleCallouts).toEqual(['Second edit']);
   });
 
   it('leaves a brief that carries no extension lists exactly as it arrived', STATE_ONLY, () => {
@@ -3679,6 +3698,8 @@ describe('CampaignsComponent — bidding capability recovery (#3299)', () => {
       microsoftAssetUploadEnabled: false,
       biddingEnabled,
       microsoftScheduleEnabled,
+      microsoftNegativeKeywordsEnabled: false,
+      twitterGeoTargetsEnabled: false,
       twitterCreateEnabled,
       metaInstagramDsaEnabled,
       googleAudienceSegmentsEnabled,
@@ -3878,6 +3899,40 @@ describe('CampaignsComponent — bidding capability recovery (#3299)', () => {
     expect(tab()['twitterImageAssetId']()).toBe('asset-x');
     expect(tab()['twitterImageAssetName']()).toBe('tweet.png');
     expect(tab()['twitterImageAssetBriefId']()).toBe('brief-1');
+  });
+
+  // The carry rule is table-tested in campaign-social-copy-check.utils.spec.ts (`twitterTypedTweet`); this pins the wiring
+  // (#7017): a same-event refine opens on its own generated tweet, not on the replaced brief's seed.
+  it("opens a same-event refine on the refined brief's generated tweet", { timeout: 15_000 }, async () => {
+    listBriefCampaigns.mockReturnValue(capability(false, false, false, false, false, true));
+    const withTweet = (text: string): CampaignBriefOutput =>
+      ({ ...withTwitter, structuredCopy: { ...withTwitter.structuredCopy, x_promoted: { variants: [{ text }] } } }) as CampaignBriefOutput;
+
+    page().onProceedToImplementation(withTweet('First generated tweet.'));
+    await settle();
+    expect(tab()['campaignForm'].controls['twitterTweetText'].value).toBe('First generated tweet.');
+    await leaveForPlanning();
+
+    page().onProceedToImplementation(withTweet('Refined generated tweet.'));
+    await settle();
+    expect(tab()['campaignForm'].controls['twitterTweetText'].value).toBe('Refined generated tweet.');
+  });
+
+  /** The X locations as edited survive a refine (#7015), an emptied list included, rather than the brief re-seeding them. */
+  it('keeps the edited X locations, even an empty list, across a same-event proceed', { timeout: 15_000 }, async () => {
+    listBriefCampaigns.mockReturnValue(capability(false, false, false, false, false, true));
+    const roundTrip = async (codes: string[]): Promise<string[]> => {
+      tab()['twitterGeoTargets'].set(codes);
+      tab()['emitDraft']();
+      await leaveForPlanning();
+      page().onProceedToImplementation({ ...withTwitter } as CampaignBriefOutput);
+      await settle();
+      return tab()['twitterGeoTargets']();
+    };
+
+    await proceedAndTypeX();
+    expect(await roundTrip(['DE', 'FR'])).toEqual(['DE', 'FR']);
+    expect(await roundTrip([])).toEqual([]);
   });
 
   /** A different event's X fields and image must not follow it onto the next one. */

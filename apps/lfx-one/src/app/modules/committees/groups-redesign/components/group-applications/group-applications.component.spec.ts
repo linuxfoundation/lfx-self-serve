@@ -125,6 +125,21 @@ describe('GroupApplicationsComponent', () => {
     await render();
 
     expect(trigger()).toBeNull();
+    expect(byTestId('groups-redesign-applications-icon-button')).toBeNull();
+  });
+
+  it('gives phones an icon button with a corner count that opens the same drawer', async () => {
+    await render();
+    const button = byTestId('groups-redesign-applications-icon-button');
+
+    expect(button?.className).toContain('min-[641px]:hidden');
+    expect(byTestId('groups-redesign-applications-button')?.className).toContain('max-[640px]:hidden');
+    expect(button?.querySelector('button')?.getAttribute('aria-label')).toBe('Pending applications (2)');
+    expect(text(byTestId('groups-redesign-applications-icon-count'))).toBe('2');
+    button?.querySelector('button')?.click();
+    await settle();
+
+    expect(openDrawer).toHaveBeenCalledWith(expect.any(TemplateRef), { width: 640, describedBy: true });
   });
 
   it('counts the applications and opens a 640px drawer with the count waiting for review', async () => {

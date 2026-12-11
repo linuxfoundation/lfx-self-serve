@@ -11,8 +11,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ComposerGroupPickerComponent } from './composer-group-picker.component';
 
-const TSC = { uid: 'committee-tsc', name: 'TSC', category: 'Technical', total_members: 12, enable_voting: true } as Committee;
-const LEGAL = { uid: 'committee-legal', name: 'Legal', category: 'Legal', total_members: 1, enable_voting: false } as Committee;
+const TSC = { uid: 'committee-tsc', name: 'TSC', category: 'Technical', total_members: 12, enable_voting: true, writer: true } as Committee;
+const LEGAL = { uid: 'committee-legal', name: 'Legal', category: 'Legal', total_members: 1, enable_voting: false, writer: true } as Committee;
+const READ_ONLY = { uid: 'committee-read-only', name: 'Read Only', category: 'Other', total_members: 3, enable_voting: false, writer: false } as Committee;
 
 describe('ComposerGroupPickerComponent', () => {
   let fixture: ComponentFixture<ComposerGroupPickerComponent>;
@@ -152,8 +153,16 @@ describe('ComposerGroupPickerComponent', () => {
     click('composer-group-voting');
     await render();
     expect(el('composer-menu')?.textContent).toContain('Only members with the selected voting statuses are invited.');
-    click('composer-group-voting-Voting Rep');
+    const statuses = Array.from(el('composer-menu')?.querySelectorAll('[data-testid^="composer-group-voting-"]') ?? []);
+    expect(statuses.map((status) => status.getAttribute('data-testid'))).toEqual([
+      'composer-group-voting-all',
+      'composer-group-voting-Voting Rep',
+      'composer-group-voting-Alternate Voting Rep',
+      'composer-group-voting-Observer',
+      'composer-group-voting-Emeritus',
+    ]);
     click('composer-group-voting-Observer');
+    click('composer-group-voting-Voting Rep');
     await render();
     expect(el('composer-menu')).not.toBeNull();
     expect(el('composer-group-voting')?.textContent).toContain('Voting status: Voting Rep, Observer');
@@ -162,6 +171,7 @@ describe('ComposerGroupPickerComponent', () => {
     ['Alternate Voting Rep', 'Emeritus'].forEach((status) => click(`composer-group-voting-${status}`));
     await render();
     expect(fixture.componentInstance['votingStatusesControl'].value).toHaveLength(4);
+    expect(el('composer-group-voting')?.textContent).toContain('Voting status: Voting Rep, Alternate Voting Rep, Observer, Emeritus');
     expect(el('composer-group-voting-all')?.getAttribute('aria-selected')).toBe('false');
 
     click('composer-group-voting-all');
@@ -287,5 +297,28 @@ describe('ComposerGroupPickerComponent', () => {
 
     expect(el('meeting-committee-options-error')).toBeNull();
     expect(fixture.componentInstance.optionRows().map((row) => row.uid)).toEqual([TSC.uid]);
+  });
+
+  it('only offers groups the caller can manage, and says so', async () => {
+    committees$ = () => of([TSC, READ_ONLY]);
+    await mount();
+
+    expect(fixture.componentInstance.optionRows().map((row) => row.uid)).toEqual([TSC.uid]);
+    expect(el('meeting-committee-unmanageable-hint')?.textContent).toContain('Only groups you can manage are listed');
+  });
+
+  it('shows no hint when every group is manageable', async () => {
+    await mount();
+
+    expect(el('meeting-committee-unmanageable-hint')).toBeNull();
+  });
+
+  it('keeps an already-picked group the caller cannot manage, so a saved meeting still renders it', async () => {
+    committees$ = () => of([TSC, READ_ONLY]);
+    await mount({ selected: [{ uid: READ_ONLY.uid, name: READ_ONLY.name }] });
+
+    expect(fixture.componentInstance.optionRows().map((row) => row.uid)).toEqual([TSC.uid, READ_ONLY.uid]);
+    expect(el(`meeting-committee-chip-${READ_ONLY.uid}`)?.textContent).toContain('Read Only');
+    expect(el('meeting-committee-unmanageable-hint')).toBeNull();
   });
 });

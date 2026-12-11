@@ -165,11 +165,11 @@
       <!-- Action -->
       @if (showAction()) {
         <td [attr.data-testid]="'org-event-action-' + event.rowKey">
-          @if (event.eventRegistrationUrl) {
+          @if (registerTargets().get(event.rowKey); as target) {
             <a
-              [href]="event.eventRegistrationUrl"
-              target="_blank"
-              rel="noopener noreferrer"
+              [href]="target.href"
+              [attr.target]="target.internal ? null : '_blank'"
+              [attr.rel]="target.internal ? null : 'noopener noreferrer'"
               class="text-sm text-blue-600 hover:underline focus-visible:underline focus-visible:outline-none">
               Register
             </a>

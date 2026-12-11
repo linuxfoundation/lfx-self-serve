@@ -15,6 +15,7 @@ import { combineLatest, distinctUntilChanged, finalize, forkJoin, of, skip, swit
 import { ButtonComponent } from '@components/button/button.component';
 import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
 import { MessageComponent } from '@components/message/message.component';
+import { OrgEditAccessService } from '@services/org-edit-access.service';
 import { OrgLensClaService } from '@services/org-lens-cla.service';
 import { OrgClaSelfRemovalsService } from '@shared/services/org-cla-self-removals.service';
 
@@ -32,6 +33,7 @@ import {
 })
 export class OrgEasyclaManagersComponent implements OnInit {
   private readonly claService = inject(OrgLensClaService);
+  private readonly orgEditAccess = inject(OrgEditAccessService);
   private readonly dialogService = inject(DialogService);
   private readonly confirmationService = inject(ConfirmationService);
   private readonly messageService = inject(MessageService);
@@ -73,10 +75,11 @@ export class OrgEasyclaManagersComponent implements OnInit {
 
   private readonly onRoster = computed(() => this.claGroup().viewerIsClaManager === true);
 
-  protected readonly canAdd = computed(() => this.onRoster() && this.addGrant() === true && !this.loadFailed());
+  protected readonly canAddInitial = computed(() => this.signed() && this.empty() && !this.loadFailed() && this.orgEditAccess.canEditSelected());
+  protected readonly canAdd = computed(() => (this.onRoster() && this.addGrant() === true && !this.loadFailed()) || this.canAddInitial());
   protected readonly canRemove = computed(() => this.onRoster() && this.removeGrant() === true);
 
-  protected readonly addBlockedReason = computed(() => (this.onRoster() ? undefined : this.copy.offRosterReason));
+  protected readonly addBlockedReason = computed(() => this.initAddBlockedReason());
   protected readonly addAriaLabel = computed(() => this.initAddAriaLabel());
 
   public constructor() {
@@ -138,6 +141,7 @@ export class OrgEasyclaManagersComponent implements OnInit {
 
     const target = this.writeTarget();
     if (!target) return;
+    const initial = this.canAddInitial();
 
     this.addDialog?.close();
     const ref = this.dialogService.open(OrgEasyclaAddManagerDialogComponent, orgClaAddManagerDialogConfig());
@@ -146,7 +150,7 @@ export class OrgEasyclaManagersComponent implements OnInit {
     this.addDialog = ref;
     ref.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe((request?: OrgClaManagerAddRequest) => {
       this.addDialog = null;
-      if (request) this.addManager(request, target);
+      if (request) this.addManager(request, target, initial);
     });
   }
 
@@ -176,13 +180,22 @@ export class OrgEasyclaManagersComponent implements OnInit {
     return manager.isViewer === true;
   }
 
+  /**
+   * Keyed on roster membership too: answers fetched before the viewer added themselves as the
+   * first manager are denials, and would keep Add disabled after the add.
+   */
   private initWriteGrantPair(): string {
     if (!this.signed()) return '';
     const orgUid = this.orgUid();
     const group = this.claGroup();
     const projectSfid = orgClaPairProjectSfid(group);
     const foundationSfid = orgClaPairFoundationSfid(group) ?? '';
-    return orgUid && projectSfid ? `${orgUid}::${projectSfid}::${foundationSfid}` : '';
+    return orgUid && projectSfid ? `${orgUid}::${projectSfid}::${foundationSfid}::${this.onRoster()}` : '';
+  }
+
+  private initAddBlockedReason(): string | undefined {
+    if (this.onRoster() || this.canAddInitial()) return undefined;
+    return this.empty() ? this.copy.firstManagerReason : this.copy.offRosterReason;
   }
 
   private initAddAriaLabel(): string {
@@ -242,12 +255,14 @@ export class OrgEasyclaManagersComponent implements OnInit {
       });
   }
 
-  private addManager(request: OrgClaManagerAddRequest, target: { orgUid: string; signatureId: string }): void {
+  private addManager(request: OrgClaManagerAddRequest, target: { orgUid: string; signatureId: string }, initial = false): void {
     if (this.writing() || !this.stillOn(target)) return;
 
     this.writing.set(true);
-    this.claService
-      .addManager(target.orgUid, target.signatureId, request)
+    const write = initial
+      ? this.claService.addInitialManager(target.orgUid, target.signatureId, request)
+      : this.claService.addManager(target.orgUid, target.signatureId, request);
+    write
       .pipe(
         finalize(() => {
           if (!this.destroyed) this.writing.set(false);
@@ -267,6 +282,7 @@ export class OrgEasyclaManagersComponent implements OnInit {
         error: (error: unknown) => {
           if (this.destroyed || !this.stillOn(target)) return;
           this.reportRefusal(error);
+          if (this.refusalFrom(error) === 'has-managers') this.fetchManagers();
         },
       });
   }

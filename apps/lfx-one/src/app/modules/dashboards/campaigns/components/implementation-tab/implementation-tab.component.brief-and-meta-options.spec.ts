@@ -68,6 +68,8 @@ describe('ImplementationTabComponent submit gate', () => {
     c.campaignForm.controls['includeDemandGen'].setValue(false);
     c.campaignForm.get('headlines')?.controls.forEach((ctrl) => ctrl.setValue('Attend KubeCon'));
     c.campaignForm.get('descriptions')?.controls.forEach((ctrl) => ctrl.setValue('Join us in September'));
+    // The create-capability read has answered, so its own gate (#6655) stays out of these tests.
+    fixture.componentRef.setInput('googleCreativeEnabled', false);
     fixture.detectChanges();
   }
 
@@ -129,8 +131,9 @@ describe('ImplementationTabComponent submit gate', () => {
   /**
    * The other half of `error`, and the reason the guard keys on the brief id rather than the
    * status. A save that simply FAILED carries no id, and its own banner tells the user "You can
-   * continue setting up the campaign" — so disabling Create here would contradict the message
-   * they are reading. With the cutover dark the legacy create needs no brief id at all.
+   * continue setting up the campaign" — so this guard leaves Create alone. With the cutover dark the
+   * legacy create needs no brief id at all. A Google create still waits for the capability read,
+   * which has no brief id to run against, so that gate names the save as the blocker (#6655).
    */
   it('does not block submit when a save failed without leaving a brief id', STATE_ONLY, async () => {
     makeOtherwiseValid();
@@ -143,6 +146,13 @@ describe('ImplementationTabComponent submit gate', () => {
     });
 
     expect(canSubmit()).toBe(true);
+
+    fixture.componentRef.setInput('googleCreativeEnabled', null);
+    fixture.detectChanges();
+    expect(canSubmit()).toBe(false);
+    expect((fixture.componentInstance as unknown as { googleCreateCapabilityBlock(): { kind: string } | null }).googleCreateCapabilityBlock()?.kind).toBe(
+      'unsaved'
+    );
   });
 
   /**
@@ -909,8 +919,9 @@ describe('ImplementationTabComponent meta ad options', () => {
     choose(f, 'optimizationGoal', 'LANDING_PAGE_VIEWS');
     objective(f, 'conversions');
 
-    expect(c(f)['metaAdOptions']()).toEqual({ callToAction: 'BOOK_NOW' });
-    expect(latest()?.metaAdOptions).toEqual({ callToAction: 'BOOK_NOW' });
+    // The goal conversions does not take is cleared; the event starts on Complete registration (#6879).
+    expect(c(f)['metaAdOptions']()).toEqual({ callToAction: 'BOOK_NOW', conversionEvent: 'COMPLETE_REGISTRATION' });
+    expect(latest()?.metaAdOptions).toEqual({ callToAction: 'BOOK_NOW', conversionEvent: 'COMPLETE_REGISTRATION' });
   });
 
   it('refuses landing page views under manual bidding, disabling the option', async () => {

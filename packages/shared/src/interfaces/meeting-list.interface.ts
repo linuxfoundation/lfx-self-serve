@@ -15,6 +15,7 @@ import type {
   MeetingRsvp,
   OccurrenceNavItem,
   PastMeeting,
+  PastMeetingArtifactKind,
   PastMeetingSummary,
   PublicCalendarMeeting,
   PublicProjectMeetingsResponse,
@@ -214,6 +215,8 @@ export interface MeetingSummaryDialogData {
   origin?: MeetingDialogOrigin;
   /** Shows a summary still awaiting approval to any reader, marked Pending Review, as the meeting page does. */
   showPending?: boolean;
+  /** Called after the organizer deleted the summary from the dialog, which then closes. */
+  onDeleted?: () => void;
 }
 
 /** What the meetings home transcript dialog opens with. */
@@ -223,6 +226,8 @@ export interface MeetingTranscriptDialogData {
   pastMeetingId: string;
   /** Defaults to `page`. */
   origin?: MeetingDialogOrigin;
+  /** Called after the organizer deleted the transcript from the dialog, which then closes. */
+  onDeleted?: () => void;
 }
 
 /** What the meetings home edit scope dialog opens with. */
@@ -236,13 +241,38 @@ export interface MeetingEditScopeDialogData {
   origin?: MeetingDialogOrigin;
 }
 
-/** What the meetings home delete dialogs open with: the recurring scope picker, and the delete or cancel confirmation. */
+/** What the meetings home delete or cancel confirmation opens with. */
 export interface MeetingDeleteDialogData {
   row: MeetingHomeRow;
-  /** Picker: the date it opens on. Confirmation: the date to cancel; null deletes the whole meeting. */
+  /** The date to cancel; null deletes the whole meeting. */
   occurrence: MeetingOccurrence | null;
   /** Defaults to `page`. */
   origin?: MeetingDialogOrigin;
+}
+
+/** What the delete or cancel confirmation closes with once the request succeeded. */
+export interface MeetingDeleteDialogResult {
+  /** A reason went out in the cancellation email to guests. */
+  withReason: boolean;
+}
+
+/** What a meetings home dialog exports. */
+export type MeetingExportKind = 'transcript' | 'summary';
+
+/** File formats a meeting transcript or summary can be downloaded as. */
+export type MeetingExportFormat = 'txt' | 'md' | 'docx' | 'pdf';
+
+/** One item of a meeting dialog's Download menu. */
+export interface MeetingExportFormatOption {
+  format: MeetingExportFormat;
+  /** Menu label, e.g. "Plain text". */
+  label: string;
+  /** Font Awesome classes of the item's icon. */
+  icon: string;
+  /** Colour class of the icon, in the format's colour. */
+  iconClass: string;
+  /** MIME type of the generated file. */
+  mimeType: string;
 }
 
 /** A past meeting artifact a meetings home row loads on click, named for its error copy. */
@@ -388,6 +418,16 @@ export interface MeetingDetailsOrganizer extends MeetingHomeRowOrganizer {
   mailto: string | null;
 }
 
+/** Data of the meetings home confirmation for deleting one past meeting artifact. */
+export interface MeetingArtifactDeleteDialogData {
+  pastMeetingId: string;
+  kind: PastMeetingArtifactKind;
+  /** Required for the AI summary, which upstream deletes by uid. */
+  summaryUid: string | null;
+  /** Runs once the delete succeeds, before the dialog closes; it does not depend on the dialog or its opener still being there. */
+  onDeleted: () => void;
+}
+
 /** The artifacts of an ended date in the meeting details drawer; each is null when it does not exist or its lookup failed. */
 export interface MeetingDetailsArtifactData {
   /** Share link of the largest recording session. */
@@ -395,6 +435,10 @@ export interface MeetingDetailsArtifactData {
   /** Download link of the transcript file; only its presence is used. */
   transcriptUrl: string | null;
   summary: PastMeetingSummary | null;
+  /** The organizer deleted the recording. */
+  recordingDeleted: boolean;
+  /** The organizer deleted the transcript. */
+  transcriptDeleted: boolean;
 }
 
 /** Join link of a meeting date; `url` and `error` are both null while it loads or outside the join window. */
@@ -524,6 +568,8 @@ export interface MeetingRegisterDialogData {
   meetingTitle: string;
   /** The signed-in user, whose profile fills the form. */
   user: User | null;
+  /** The list row it was opened from, shown as the dialog's context; absent from the drawer. */
+  row?: MeetingHomeRow;
 }
 
 /** What the Reconcile Attendance dialog opens with. */

@@ -1,8 +1,24 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { REDDIT_CALL_TO_ACTIONS, REDDIT_MAX_BUDGET_USD, REDDIT_SELECTABLE_OBJECTIVES, REDDIT_VIDEO_GOALS } from '../constants/campaign.constants';
-import type { RedditCreateRefusalInput, RedditObjective, RedditVideoGoal } from '../interfaces/campaign.interface';
+import {
+  CAMPAIGN_DAY_MS,
+  CAMPAIGN_ISO_DATE_REGEX,
+  DEFAULT_REDDIT_BUDGET_USD,
+  REDDIT_CALL_TO_ACTIONS,
+  REDDIT_MAX_BUDGET_USD,
+  REDDIT_MIN_DAILY_SPEND_USD,
+  REDDIT_SELECTABLE_OBJECTIVES,
+  REDDIT_VIDEO_GOALS,
+} from '../constants/campaign.constants';
+import type {
+  RedditBriefBudgetSeedInput,
+  RedditBudgetType,
+  RedditCreateRefusalInput,
+  RedditObjective,
+  RedditVideoGoal,
+} from '../interfaces/campaign.interface';
+import { formatBudgetUsd } from './campaign-social-budget.utils';
 
 /**
  * The Implement tab's Reddit form rules (#5980): the budget, geo, subreddits, keywords, the Video Views goal and post,
@@ -48,6 +64,88 @@ export function redditBudgetIsUsable(budgetUsd: number): boolean {
   return Number.isFinite(budgetUsd) && budgetUsd >= 1 && budgetUsd <= REDDIT_MAX_BUDGET_USD;
 }
 
+/**
+ * The warning under the Reddit budget when it is below Reddit's $5 daily minimum, else `null` (cs#703). A daily budget is
+ * the per-day amount itself. A lifetime budget is spread over the flight as campaign-service sends it: from 00:00 UTC of
+ * the start date (or now, once that has passed) to 00:00 UTC of the end date, so the end date is not a day of the flight.
+ * Unusable budgets and dates are left to their own checks. `nowMs` is passed in so the rule stays a pure function.
+ */
+export function redditBudgetFloorWarning(budgetUsd: number, budgetType: RedditBudgetType, startDate: string, endDate: string, nowMs: number): string | null {
+  if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) return null;
+  if (budgetType === 'daily') {
+    return budgetUsd < REDDIT_MIN_DAILY_SPEND_USD
+      ? `Reddit needs at least $${REDDIT_MIN_DAILY_SPEND_USD} a day. Raise the daily budget to $${REDDIT_MIN_DAILY_SPEND_USD} or more.`
+      : null;
+  }
+  const days = redditLifetimeFlightDays(startDate, endDate, nowMs);
+  if (days === null || budgetUsd + 1e-9 >= REDDIT_MIN_DAILY_SPEND_USD * days) return null;
+  const minimum = Math.ceil(REDDIT_MIN_DAILY_SPEND_USD * days * 100 - 1e-6) / 100;
+  return `Reddit needs at least $${REDDIT_MIN_DAILY_SPEND_USD} a day: over this ${flightLengthLabel(days)} flight that's $${minimum.toFixed(2)}. Raise the budget or shorten the flight.`;
+}
+
+/**
+ * The days a lifetime budget is spread over, as campaign-service sends the flight: from 00:00 UTC of the start date (or
+ * now, once that has passed) to 00:00 UTC of the end date. `null` for unusable dates or a flight that has already ended.
+ */
+function redditLifetimeFlightDays(startDate: string, endDate: string, nowMs: number): number | null {
+  if (!CAMPAIGN_ISO_DATE_REGEX.test(startDate) || !CAMPAIGN_ISO_DATE_REGEX.test(endDate)) return null;
+  const start = Date.parse(`${startDate}T00:00:00Z`);
+  const end = Date.parse(`${endDate}T00:00:00Z`);
+  if (Number.isNaN(start) || Number.isNaN(end)) return null;
+  const flightStart = Math.max(start, nowMs);
+  return end > flightStart ? (end - flightStart) / CAMPAIGN_DAY_MS : null;
+}
+
+/**
+ * The lifetime budget a brief opens the Reddit section with (#6877, #6993). Reddit's share of the brief's total
+ * (`campaignBriefBudgetSplit`) when the brief names one, capped at the most Reddit accepts and not raised to the floor:
+ * a share under $5 a day over the flight shows `redditBudgetFloorWarning` and holds Create, so the operator sees the
+ * plan does not fund Reddit. With no total, the $500 default, raised to $5 a day over the flight in whole dollars so
+ * a fresh brief never opens refused.
+ */
+export function redditBriefBudgetSeed(input: RedditBriefBudgetSeedInput): number {
+  if (input.share !== null) return Math.min(input.share, REDDIT_MAX_BUDGET_USD);
+  const days = redditLifetimeFlightDays(input.startDate, input.endDate, input.nowMs);
+  const floor = days === null ? 0 : Math.ceil(REDDIT_MIN_DAILY_SPEND_USD * days - 1e-6);
+  return Math.min(Math.max(DEFAULT_REDDIT_BUDGET_USD, floor), REDDIT_MAX_BUDGET_USD);
+}
+
+/**
+ * The line under the Reddit budget (#6993), counted over the flight as campaign-service sends it
+ * (`redditLifetimeFlightDays`): "About $3.33 a day over 30 days." for a lifetime budget ("$100 over 12 hours." under a
+ * day), "$10 a day over 30 days, about $300 in total." for a daily one. `null` for a budget that is not a positive number or a flight that cannot be counted.
+ */
+export function redditBudgetPerDayLine(budgetUsd: number, budgetType: RedditBudgetType, startDate: string, endDate: string, nowMs: number): string | null {
+  if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) return null;
+  const days = redditLifetimeFlightDays(startDate, endDate, nowMs);
+  if (days === null) return null;
+  const [count, unit] = flightLengthLabel(days).split('-');
+  const over = `over ${count} ${unit}${count === '1' ? '' : 's'}`;
+  if (budgetType === 'daily')
+    return `$${formatBudgetUsd(budgetUsd)} a day ${over}, about $${formatBudgetUsd(Math.round(budgetUsd * days * 100) / 100)} in total.`;
+  // Under a day there is no per-day rate to show: the whole budget spends over those hours.
+  if (days < 1) return `$${formatBudgetUsd(budgetUsd)} ${over}.`;
+  return `About $${formatBudgetUsd(Math.round((budgetUsd / days) * 100) / 100)} a day ${over}.`;
+}
+
+/**
+ * The next UTC midnight strictly after `nowMs` (#6998 review): campaign-service sends a Reddit flight from 00:00 UTC of the
+ * start date to 00:00 UTC of the end date, so that is where its counted days or its end can next change.
+ */
+export function redditNextFlightDayChangeMs(nowMs: number): number {
+  return (Math.floor(nowMs / CAMPAIGN_DAY_MS) + 1) * CAMPAIGN_DAY_MS;
+}
+
+/**
+ * A flight's length as the warning names it: hours under a day (a start nudged to now can leave less than one), else days
+ * to one decimal, so a fractional flight is not rounded to a length that contradicts the minimum beside it.
+ */
+function flightLengthLabel(days: number): string {
+  if (days < 1) return `${Math.max(1, Math.round(days * 24))}-hour`;
+  const tenths = Math.round(days * 10) / 10;
+  return `${Number.isInteger(tenths) ? tenths : tenths.toFixed(1)}-day`;
+}
+
 /** The video goal as the request carries it, or `null` when it is not one of `REDDIT_VIDEO_GOALS` (a restored draft is not type-checked). */
 export function redditEffectiveVideoGoal(goal: string): RedditVideoGoal | null {
   return (REDDIT_VIDEO_GOALS as readonly string[]).includes(goal) ? (goal as RedditVideoGoal) : null;
@@ -84,6 +182,9 @@ export function redditCallToActionIsUnavailable(callToAction: string): boolean {
 /** Why the Reddit section holds Create, or `null`. The first failing check wins; each message names its fix. */
 export function redditCreateRefusal(input: RedditCreateRefusalInput): string | null {
   if (!redditBudgetIsUsable(input.budgetUsd)) return 'Reddit Ads: set a budget Reddit accepts.';
+  // Below $5 a day over the flight: campaign-service refuses it (cs#703) after the job is queued, so it is held here (#6877).
+  // The warning names the amount the flight needs, so the reason does too (#6993).
+  if (input.budgetFloorWarning !== null) return `Reddit Ads: ${input.budgetFloorWarning}`;
   // No usable geo at all: the request would carry [''], which Reddit cannot target and the preview does not show.
   if (input.geoTargetCount === 0) return 'Reddit Ads: add a location, or a country code.';
   // Video Views with no usable goal: both creators refuse it before anything is created, which would arrive as a dead job.
@@ -92,6 +193,10 @@ export function redditCreateRefusal(input: RedditCreateRefusalInput): string | n
   if (input.videoPostError !== null) return 'Reddit Ads: Video Views needs a video post.';
   // A stored video post that cannot go out (`redditVideoPostCreateRefusal`, #6108 row 8): an incomplete pair, a stale pick, or an image beside it.
   if (input.videoAssetRefusal !== null) return `Reddit Ads: ${input.videoAssetRefusal}`;
+  // No post and no image: the campaign and ad group would be created with no ad, so nothing serves (#6877).
+  // An image is named only where its control is offered, as `redditNoAdWarning` names it.
+  if (input.noAdWarning !== null)
+    return input.creativeAvailable ? 'Reddit Ads: add a post or an image, or the campaign has no ad.' : 'Reddit Ads: add a post, or the campaign has no ad.';
   // A non-default conversion event this deployment has not confirmed: held, never dropped (`redditConversionEventBlock`).
   if (input.conversionEventBlock !== null) return `Reddit Ads: ${input.conversionEventBlock}`;
   // Custom audiences the deployment or the caller has not confirmed: held, never dropped (`redditCustomAudiencesBlock`).

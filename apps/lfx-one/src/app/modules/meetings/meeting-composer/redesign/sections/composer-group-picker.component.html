@@ -47,6 +47,12 @@
       </lfx-ui-note>
     }
 
+    @if (!committeeContext() && !committeeOptionsFailed() && hiddenCommitteeCount() > 0) {
+      <p class="m-0 px-[16px] pt-[12px] text-[12px] leading-[16px] text-gray-500" data-testid="meeting-committee-unmanageable-hint">
+        Only {{ committeeLabelPluralLower }} you can manage are listed.
+      </p>
+    }
+
     @if (selectedRows().length === 0) {
       <lfx-ui-empty-state
         class="flex-auto justify-center"
@@ -151,7 +157,7 @@
               }
             </button>
             <span class="mx-[6px] my-[4px] block h-px flex-none bg-gray-200" aria-hidden="true"></span>
-            @for (status of votingStatusOptions; track status.value) {
+            @for (status of orderedVotingStatuses; track status.value) {
               @let checked = selectedVotingStatuses().includes(status.value);
               <button
                 lfxComposerMenuItem

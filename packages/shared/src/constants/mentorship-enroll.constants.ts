@@ -16,10 +16,8 @@ export const MENTORSHIP_ENROLL_NAME_MAX = 100;
 export const MENTORSHIP_ENROLL_DESCRIPTION_MAX = 3000;
 /**
  * Upper bound on the raw rich-text HTML handed to `mentorshipDescriptionLength`, checked before
- * any tag stripping. `stripHtml` is quadratic on adversarial input like `<<<…>>>`, so anything
- * longer is rejected by length alone. 6× the plain-text cap fits heavily formatted or link-dense
- * Tiptap output while bounding the worst-case strip to a fraction of a second. That worst case needs
- * raw `<` characters, which the rich editor escapes to `&lt;`, so only a value set outside the editor hits it.
+ * any tag stripping, so anything longer is rejected by length alone and never stripped. 6× the
+ * plain-text cap fits heavily formatted or link-dense Tiptap output.
  */
 export const MENTORSHIP_RICH_TEXT_RAW_MAX = MENTORSHIP_ENROLL_DESCRIPTION_MAX * 6;
 /**
@@ -30,6 +28,9 @@ export const MENTORSHIP_RICH_TEXT_TOO_LARGE_MESSAGE = 'This text is too long or 
 export const MENTORSHIP_TERM_NAME_MAX = 50;
 /** Id prefix the term dialog stamps on a term the wizard has added but upstream has not saved yet. */
 export const MENTORSHIP_NEW_TERM_ID_PREFIX = 'term-new-';
+/** Warning in the term dialog when the application window runs past the term's start month. It does not block saving. */
+export const MENTORSHIP_APPLICATION_END_AFTER_START_MONTH_WARNING =
+  'The application period you have entered overlaps with the term, so mentees can apply while the term is running. We recommend choosing an Application End Date before the term starts.';
 export const MENTORSHIP_MAX_OPEN_TERMS = 4;
 export const MENTORSHIP_CUSTOM_PREREQ_NAME_MAX = 20;
 export const MENTORSHIP_CUSTOM_PREREQ_DESCRIPTION_MAX = 500;

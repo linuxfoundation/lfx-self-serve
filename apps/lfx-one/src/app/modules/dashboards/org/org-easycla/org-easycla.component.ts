@@ -32,6 +32,7 @@ import { AccountContextService } from '@services/account-context.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgLensClaService } from '@services/org-lens-cla.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
+import { OrgEditAccessService } from '@services/org-edit-access.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { OpenIntercomDirective } from '@shared/directives/open-intercom.directive';
 import { OrgClaReturnService } from '@shared/services/org-cla-return.service';
@@ -65,6 +66,7 @@ export class OrgEasyclaComponent {
   private readonly accountContext = inject(AccountContextService);
   private readonly orgLens = inject(OrgLensNavigationService);
   private readonly orgRoleGrantsService = inject(OrgRoleGrantsService);
+  private readonly orgEditAccess = inject(OrgEditAccessService);
   private readonly claService = inject(OrgLensClaService);
   private readonly claReturn = inject(OrgClaReturnService);
   private readonly selfRemovals = inject(OrgClaSelfRemovalsService);
@@ -113,6 +115,7 @@ export class OrgEasyclaComponent {
   // ── Org context ───────────────────────────────────────────────────────────
   protected readonly companyName = computed(() => this.accountContext.selectedAccount()?.accountName ?? '');
   protected readonly hasCompany = computed(() => !!this.accountContext.selectedAccount()?.uid);
+  protected readonly canEditCompany = computed(() => this.orgEditAccess.canEditSelected());
 
   /**
    * Names the reason when Sign CLA is disabled, so a screen reader hears one instead of a bare

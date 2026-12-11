@@ -352,11 +352,27 @@ environment:
   ORG_EASYCLA_RETURN_IN_PATH:
     value: "false"
 
-  # Company Lens all employee view, staff-only preview (lfx-self-serve#5845). On, the view opens ONLY
-  # for a request made under an active impersonation session, so LF staff can check it as an employee
-  # would see it; no real employee reaches it. LFX_ORG_LENS_EMPLOYEE_VIEW_ENABLED (the full release)
-  # is not set here and stays off. Remove this entry to close the view again.
-  LFX_ORG_LENS_EMPLOYEE_VIEW_IMPERSONATION_ONLY:
+  # CDP Overview switch (lfx-self-serve#6608): serves the Company Lens Overview of a CDP company to LF staff.
+  # "auto" (the default) renders "true" only for the main dev release (NODE_ENV=development in the "ui"
+  # namespace) and "false" for staging, production and PR previews. Set "true" or "false" to override it in
+  # an environment's values. Production is the environment to verify it in: dev does not hold all the data.
+  LFX_ORG_LENS_CDP_OVERVIEW:
+    value: "auto"
+  # CDP Projects switch (lfx-self-serve#6610): serves the Company Lens Projects page of a CDP company to LF staff.
+  # On by default: its warehouse tables are built in production. It takes the Overview switch's values:
+  # "auto" renders "true" only for the main dev release and "false" elsewhere; "true" and "false" are explicit.
+  LFX_ORG_LENS_CDP_PROJECTS:
+    value: "true"
+  # CDP company switch (lfx-self-serve#2092): on by default since its parity check passed (2026-12-02),
+  # it serves the CDP Meetings and Groups sections to LF staff. The CDP audience is LF staff only.
+  # See the chart README, "CDP Companies".
+  LFX_ORG_LENS_CDP_MEETINGS_GROUPS:
+    value: "true"
+
+  # Company Lens all employee view (lfx-self-serve#5845). On, the view opens for every caller who
+  # qualifies under its own rules (validated company email, current employer, no grants, not staff).
+  # Set to "false" to close it again.
+  LFX_ORG_LENS_EMPLOYEE_VIEW_ENABLED:
     value: "true"
 
   # required environment variable secrets
@@ -368,12 +384,6 @@ environment:
     value:
 
   PCC_AUTH0_SECRET:
-    value:
-
-  SUPABASE_URL:
-    value:
-
-  POSTGRES_API_KEY:
     value:
 
   M2M_AUTH_CLIENT_ID:
@@ -617,6 +627,16 @@ environment:
   LFX_CUTOVER_CAMPAIGN_SERVICE_MICROSOFT_SCHEDULE:
     value:
 
+  # Sends the Implement tab's reviewed Microsoft negative keywords at create, as
+  # microsoftConfig.negativeKeywords (#7011). A CAPABILITY flag that mirrors campaign-service's own
+  # MICROSOFT_CREATE_NEGATIVE_KEYWORDS_ENABLED: campaign-service refuses the list while its flag is
+  # off, so set both together, in the same environments. Needs the create pipeline (CREATE, BRIEFS,
+  # JOBS) on. Off (the default), the Microsoft section shows no negatives editor and the create route
+  # refuses a request carrying the list. Turning it off strands nothing. Same accepted values as the
+  # flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_MICROSOFT_NEGATIVE_KEYWORDS:
+    value:
+
   # "Create another campaign" on a platform that already has one for the event (#4983): a
   # comma-separated list of platform ids, NOT a boolean. Empty (the default) is off. Each platform is
   # added only after the campaign-service release that supports a second, labelled campaign on it is
@@ -640,11 +660,40 @@ environment:
   # needs the create pipeline (CREATE, BRIEFS, JOBS) on, because the legacy creator has no X path.
   #
   # Off (the default), X stays "Coming soon" in the picker, and the create route refuses a request
-  # that selects `twitter-ads` or carries `twitterConfig` with a 400. The Monitor tab and the
-  # pause-only treatment of adopted X rows are unaffected either way. Turning it back off strands
+  # that selects `twitter-ads` or carries `twitterConfig` with a 400. The Monitor tab is unaffected
+  # either way; adopted X rows can be paused but not resumed, and X campaigns created here pause and
+  # resume like any other platform's. Turning it back off strands
   # nothing: X campaigns already created stay listed, monitored and pausable. Same accepted values
   # as the flags above.
   LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_CREATE:
+    value:
+
+  # Sends the X section's locations at create, as twitterConfig.geoTargets (#7015), seeded from the
+  # brief's countries held to the venue region. A CAPABILITY flag that mirrors campaign-service's own
+  # TWITTER_CREATE_TARGETING_ENABLED: campaign-service refuses the list while its flag is off, so set
+  # both together, in the same environments. Only meaningful while LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_CREATE
+  # is on. Off (the default), the X section shows no locations, says the campaign has no location
+  # targeting, and the create route refuses a request carrying the list. Turning it off strands
+  # nothing. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_GEO_TARGETS:
+    value:
+
+  # Lets an events brief's X campaign default to website conversions (#7021), sent as
+  # twitterConfig.goal WEBSITE_CONVERSIONS with the web event tag below, which the BFF fills in.
+  # A CAPABILITY flag that mirrors campaign-service's own TWITTER_WEBSITE_CONVERSIONS_ENABLED:
+  # campaign-service refuses the goal while its flag is off, so set both together, in the same
+  # environments. Only meaningful while LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_CREATE is on and
+  # CAMPAIGN_TWITTER_WEB_EVENT_TAG holds a valid tag; only global_marketing_ops callers get the
+  # default. Off (the default), X event campaigns stay on website clicks and the X section says why.
+  # Turning it off strands nothing. Same accepted values as the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_WEBSITE_CONVERSIONS:
+    value:
+
+  # The LF X account's web event tag id (#7021): 1-32 letters or digits, as X's
+  # GET accounts/:account_id/web_event_tags lists it (not the tw-...-... id Events Manager shows).
+  # Read by the BFF only, which fills twitterConfig.primaryWebEventTag from it; never sent to the
+  # browser. Empty or malformed reads as no tag: X event campaigns stay on website clicks.
+  CAMPAIGN_TWITTER_WEB_EVENT_TAG:
     value:
 
   # Offers the Meta Instagram account id and the EU Digital Services Act beneficiary/payor in the
@@ -678,6 +727,19 @@ environment:
   # sent as typed ones are. Order: deploy campaign-service #411, confirm it, THEN set this. Same
   # accepted values as the flags above.
   LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_SEARCH:
+    value:
+
+  # Google location targeting mode (I8 part 2, #6557, linuxfoundation/lfx-v2-campaign-service#700): offers
+  # "Presence" (people in or regularly in the targeted locations, the default) or "Presence or interest" (also
+  # people searching for or interested in them) on the Implement tab, sent as `googleAdsConfig.geoTargetType`
+  # on every Google channel.
+  #
+  # A CAPABILITY flag, like GOOGLE_GEO_SEARCH: REQUIRES a campaign-service release with #700 DEPLOYED (none yet after v1.0.46; older
+  # releases refuse the field) and the create pipeline on. Off (the default), the tab offers no choice and the
+  # create route refuses `geoTargetType` with a 400, never dropping it. A field only, so turning it back off
+  # strands nothing. Order: deploy that campaign-service release, confirm it, THEN set this. Same accepted values as
+  # the flags above.
+  LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE:
     value:
 
   # Offers an image UPLOAD in the Reddit section of the create flow (decision D3): the operator
@@ -1253,55 +1315,6 @@ environment:
   LFX_MARKETING_OPS_FGA_ENABLED:
     value:
 
-  # Server-side kill switch for the /api/gatewaze routes. It does NOT gate the Angular routes — the
-  # client-side `gatewaze-embed-enabled` flag controls route matching and chunk loading. The pilot
-  # needs that flag, this one and LFX_GATEWAZE_HOST_SESSION below.
-  #
-  # Leave unset until GW_API_URL below is pointed at a real deployment. Once on, access is gated by
-  # `requireGwEmbedAccess`: ED persona, root writer, or a writer grant on any foundation/project.
-  # An earlier version of this note said the pilot was reachable by every authenticated caller with
-  # Gatewaze as the only boundary; that predates the BFF gate and is no longer true.
-  LFX_GATEWAZE_EMBED_ENABLED:
-    value:
-
-  # Optional per-environment tuning for the /api/gatewaze proxies. Both fall back to their compiled
-  # defaults when unset or invalid (60000ms; 104857600 bytes) rather than failing the request.
-  GW_PROXY_TIMEOUT_MS:
-    value:
-
-  GW_PROXY_MAX_BODY_BYTES:
-    value:
-
-  # Origin of the Gatewaze admin API that /api/gatewaze/api proxies to. https:// is enforced
-  # outside dev/local/test, and it must be a bare origin: no path and no trailing slash.
-  GW_API_URL:
-    value:
-
-  # Supabase project the embed authenticates against. Both reach the browser through
-  # RuntimeConfig, so GW_SUPABASE_ANON_KEY must be the publishable anon key and never the
-  # service-role key. With either unset the embed refuses to mount and shows a configuration
-  # error, so enabling the two flags above without these yields a dead page.
-  GW_SUPABASE_URL:
-    value:
-
-  GW_SUPABASE_ANON_KEY:
-    value:
-
-  # Gatewaze host-session mode (#2738), the embed's only mode: LFX One gets the Gatewaze session
-  # server-side with GoTrue's id_token grant and keeps it in Valkey, so the browser holds no
-  # Gatewaze token. Off by default; with it off the embed shows a "not configured" panel. Also needs LFX_GATEWAZE_EMBED_ENABLED, SESSION_STORE_ENABLED with VALKEY_URL, the
-  # GW_SUPABASE_* pair above and PCC_AUTH0_SECRET. See docs/architecture/backend/gw-host-session.md.
-  LFX_GATEWAZE_HOST_SESSION:
-    value:
-
-  # Where the Gatewaze deployment serves the embeddable admin, e.g.
-  # https://admin.example.org/embed (no trailing slash). @gatewaze/admin-embed is a loader that
-  # reads <url>/manifest.json and imports the current admin bundle from there, so admin changes
-  # reach the embed on the next page load with no LFX release. The server also fetches the
-  # bundle's stylesheet from here to scope it (GW_EMBED_STYLESHEET_ROUTE). Empty = embed refuses
-  # to mount with a configuration error, same as the Supabase pair.
-  GW_EMBED_URL:
-    value:
   # Serves PATCH /api/campaigns/:campaignId/status from campaign-service instead of the
   # per-platform SDK calls in campaign-proxy.service.ts (LFXV2-3226).
   #

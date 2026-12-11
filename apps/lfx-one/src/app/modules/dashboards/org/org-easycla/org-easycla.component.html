@@ -158,7 +158,7 @@
                 data-testid="org-easycla-card-link"></a>
             }
             <div class="relative z-10 pointer-events-none">
-              <lfx-org-easycla-card [claGroup]="claGroup" (coverageRequested)="openCoverage(claGroup)" />
+              <lfx-org-easycla-card [claGroup]="claGroup" [canEditCompany]="canEditCompany()" (coverageRequested)="openCoverage(claGroup)" />
             </div>
           </div>
         }

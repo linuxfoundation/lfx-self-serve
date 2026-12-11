@@ -6,6 +6,7 @@ import { afterNextRender, Component, computed, ElementRef, inject, Injector, inp
 import { FormControl } from '@angular/forms';
 import type { ComposerGroupRow } from '@lfx-one/shared/interfaces';
 import { CancelOnCommitteeRemoval } from '@lfx-one/shared/enums';
+import { votingStatusRank } from '@lfx-one/shared/constants';
 import { composerGroupIcon, composerGroupMeta, composerGroupPartialMeta, composerGroupRoster } from '@lfx-one/shared/utils';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiEmptyStateComponent } from '@shared/uikit/empty-state/empty-state.component';
@@ -60,10 +61,13 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
   protected readonly votingNote = `Select which voting statuses ${this.committeeLabelSingularLower} members must have to take part in this meeting. Only members with the selected voting statuses are invited.`;
   /** No filter; a saved list of every status still drops members without one, so it is not All. */
   protected readonly allVotingStatuses: Signal<boolean> = computed(() => this.selectedVotingStatuses().length === 0);
+  /** Strongest voting right first; the sort is stable, so unranked statuses keep their order after Emeritus. */
+  protected readonly orderedVotingStatuses = [...this.votingStatusOptions].sort((a, b) => votingStatusRank(a.value) - votingStatusRank(b.value));
   protected readonly votingLabel: Signal<string> = computed(() =>
     this.allVotingStatuses()
       ? 'All'
-      : this.selectedVotingStatuses()
+      : [...this.selectedVotingStatuses()]
+          .sort((a, b) => votingStatusRank(a) - votingStatusRank(b))
           .map((value) => this.votingStatusOptions.find((status) => status.value === value)?.label ?? value)
           .join(', ')
   );
@@ -146,7 +150,7 @@ export class ComposerGroupPickerComponent extends MeetingCommitteeManagerCompone
 
   private initOptionRows(): Signal<ComposerGroupRow[]> {
     return computed(() =>
-      this.committeeOptions().map((committee) => ({
+      this.selectableCommittees().map((committee) => ({
         uid: committee.uid,
         name: committee.name,
         meta: composerGroupMeta(committee),

@@ -18,6 +18,7 @@ const {
   updateApprovalList,
   checkPermission,
   listManagers,
+  addInitialManager,
   addManager,
   removeManager,
   getContributorAcknowledgments,
@@ -39,6 +40,7 @@ const {
   updateApprovalList: vi.fn(),
   checkPermission: vi.fn(),
   listManagers: vi.fn(),
+  addInitialManager: vi.fn(),
   addManager: vi.fn(),
   removeManager: vi.fn(),
   getContributorAcknowledgments: vi.fn(),
@@ -59,6 +61,7 @@ vi.mock('../controllers/org-clas.controller', () => ({
     public updateApprovalList = updateApprovalList;
     public checkPermission = checkPermission;
     public listManagers = listManagers;
+    public addInitialManager = addInitialManager;
     public addManager = addManager;
     public removeManager = removeManager;
     public getContributorAcknowledgments = getContributorAcknowledgments;
@@ -190,6 +193,9 @@ beforeEach(() => {
   });
   listManagers.mockImplementation((_req: express.Request, res: express.Response) => {
     res.json({ signatureId: 'signature-uuid-1', managers: [] });
+  });
+  addInitialManager.mockImplementation((_req: express.Request, res: express.Response) => {
+    res.status(201).json({ lfUsername: 'aporter' });
   });
   addManager.mockImplementation((_req: express.Request, res: express.Response) => {
     res.status(201).json({ lfUsername: 'aporter' });
@@ -757,6 +763,7 @@ const MANAGERS = 'lens/cla-groups/signature-uuid-1/managers';
 describe('org-clas router — CLA managers', () => {
   describe.each([
     ['read', 'GET', MANAGERS, () => listManagers],
+    ['add initial', 'POST', `${MANAGERS}/initial`, () => addInitialManager],
     ['add', 'POST', MANAGERS, () => addManager],
     ['remove', 'DELETE', `${MANAGERS}/aporter`, () => removeManager],
   ] as const)('%s', (_name, method, path, handler) => {
@@ -786,6 +793,7 @@ describe('org-clas router — CLA managers', () => {
     });
 
     it.each([
+      ['add initial', 'POST', `${MANAGERS}/initial`, () => addInitialManager],
       ['add', 'POST', MANAGERS, () => addManager],
       ['remove', 'DELETE', `${MANAGERS}/aporter`, () => removeManager],
     ] as const)('blocks the %s before it reaches the controller', async (_name, method, path, handler) => {
@@ -799,6 +807,7 @@ describe('org-clas router — CLA managers', () => {
     });
 
     it.each([
+      ['add initial', 'POST', `${MANAGERS}/initial`],
       ['add', 'POST', MANAGERS],
       ['remove', 'DELETE', `${MANAGERS}/aporter`],
     ] as const)('names impersonation, not a missing grant, on the %s of an org the caller cannot see', async (_name, method, path) => {
@@ -880,6 +889,7 @@ describe('org-clas router — all employee view', () => {
     ['GET', 'activity', `${base}/${SIG}/activity`],
     ['PUT', 'auto ecla', `${base}/${SIG}/ecla-auto-create`],
     ['GET', 'managers', `${base}/${SIG}/managers`],
+    ['POST', 'add initial manager', `${base}/${SIG}/managers/initial`],
     ['POST', 'add manager', `${base}/${SIG}/managers`],
     ['DELETE', 'remove manager', `${base}/${SIG}/managers/aporter`],
     ['POST', 'invalidate acknowledgment', `${base}/${SIG}/acknowledgments/ack-1/invalidate`],
@@ -900,6 +910,7 @@ describe('org-clas router — all employee view', () => {
     getActivityLog,
     updateEclaAutoCreate,
     listManagers,
+    addInitialManager,
     addManager,
     removeManager,
     invalidateAcknowledgment,

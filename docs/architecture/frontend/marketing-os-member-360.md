@@ -124,8 +124,11 @@ The intake and ranking filters use LFX wrappers with reactive FormGroups. The fi
 `POST /api/mktg-agents/member-360/tracker?project=&filename=` receives raw
 `application/octet-stream` bytes, capped at 5 MB. The BFF requires the resolved
 project's writer grant before parsing. XLSX expansion is streamed and bounded before
-ExcelJS reads XML; trackers have one sheet, unique non-empty headers, at most 2,000
-rows and 100 columns. The form accepts up to ten files with a 5 MB combined parsed
+ExcelJS reads XML, and ExcelJS then loads only cell values: it skips column spans
+and data validations, the workbook's defined names are renamed out of its reach, and
+it stops at the row and cell caps. A sheet with merged cells is refused with a request
+to unmerge them. Trackers have one sheet, unique
+non-empty headers, at most 2,000 rows and 100 columns. The form accepts up to ten files with a 5 MB combined parsed
 payload cap. Parsing stores rows privately in the same object-store purpose as run records, under `member-360-trackers/{project}/{opaqueId}.json`, bound to a hash of the creator subject. The response contains only an opaque id, row/column counts, parsed byte count and optional kind. Generate accepts `trackerIds`, not rows, resolves writer entitlement first, then reloads and validates the project/creator-bound records and aggregate size before rendering the unchanged upstream intake. Records expire for reads after six hours, allowing an interrupted intake to resume; expired or unavailable ids require re-upload. Only after `startForOneOff` durably registers the acknowledged Guild run does the controller request best-effort consumed-row deletion. A registration failure retains the receipts for retry. An expired owned read also deletes before rejection; a failed erase is retried once, then logged using an opaque receipt id/reason only. Explicit Remove reports failure after both attempts; background cleanup remains best-effort without row/provider-error data.
 
 `DELETE /api/mktg-agents/member-360/tracker/:id?project=` re-resolves writer entitlement and verifies the uploading creator hash. It returns an empty 204 for removal/already-gone, an empty 404 for another creator's receipt, and an empty 403 while impersonating. Remove waits for confirmation before dropping the row. Scope reset and component destruction issue best-effort keepalive erasures for unconsumed receipts, including partial/late upload acknowledgements. In-flight Generate receipts are reserved until its outcome: durable success transfers deletion to the server; a late failure after departure triggers erasure, so cleanup cannot race an accepted start.

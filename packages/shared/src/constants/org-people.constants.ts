@@ -51,6 +51,16 @@ export const VALID_PEOPLE_TAB_IDS: ReadonlySet<PeopleTabId> = new Set(PEOPLE_TAB
 /** Initial visible-row cap on the All Employees table before "Show All" is clicked. */
 export const ORG_ALL_EMPLOYEES_INITIAL_LIMIT = 30;
 
+export const ORG_PEOPLE_COMPANY_QUERY_PARAM = 'company';
+
+export const ORG_PEOPLE_FAMILY_READ_CONCURRENCY = 4;
+
+export const ORG_PEOPLE_ROLL_UP_COUNT_NOTE = 'A person at more than one company is counted once.';
+
+export const ORG_ALL_EMPLOYEES_EMPTY = 'No employees found for this company.';
+
+export const ORG_ALL_EMPLOYEES_ROLL_UP_EMPTY = 'No employees found for these companies.';
+
 /** Display name of a roster row whose stored name is blank or a bracketed placeholder and that carries no address. */
 export const ORG_PEOPLE_UNKNOWN_MEMBER_NAME = 'Unknown member';
 
@@ -367,3 +377,13 @@ export const EMPTY_ORG_ACCESS_LIST_RESPONSE: OrgAccessListResponse = {
   summary: { totalUsers: 0, administrators: 0, viewers: 0 },
   canManage: false,
 };
+
+/**
+ * lfx-dbt's code-free former-employees table (lfx-self-serve#7061): the account's former employees with an LF
+ * identity. The People directory and the Org Lens Access tab tag a live seat or access row from this set, so a
+ * former employee who still holds governance or access is not listed as current. Missing until lf-dbt first
+ * deploys it; the read names it as an expected missing object and falls back to the code-gated ranges table.
+ * The bare table name, so `isMissingObjectError` can match the object Snowflake blames whether it prints the
+ * name alone or qualified; the query qualifies it with `DEFAULT_LFX_ONE_PLATINUM_SCHEMA`.
+ */
+export const ORG_PEOPLE_FORMER_EMPLOYEES_TABLE = 'ORG_PEOPLE_FORMER_EMPLOYEES';

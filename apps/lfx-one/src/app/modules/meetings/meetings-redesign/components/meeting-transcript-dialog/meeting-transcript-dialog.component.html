@@ -3,6 +3,13 @@
 
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
 <lfx-ui-modal heading="Transcript" [width]="700" [height]="760" sticky closable scrollFade data-testid="meeting-transcript-dialog">
+  @if (exportCues()) {
+    <span modalHeaderActions class="flex items-center gap-[4px]" data-testid="meeting-transcript-dialog-actions">
+      <lfx-meeting-download-menu [formats]="exportFormats" (selected)="download($event)" />
+      <span class="mx-[4px] h-[20px] w-px bg-gray-200" aria-hidden="true"></span>
+    </span>
+  }
+
   <!-- The context bleeds itself by 24px, so give back the gutter the header extra already removed. -->
   <div modalHeaderExtra class="px-[24px]">
     <lfx-meeting-dialog-context [row]="row" [origin]="origin" data-testid="meeting-transcript-dialog-context" />
@@ -55,5 +62,18 @@
       <lfx-ui-spinner [size]="14" label="Loading transcript…" />
       <span aria-hidden="true">Loading transcript…</span>
     </div>
+  }
+
+  @if (canDelete) {
+    <ng-container modalActions>
+      <lfx-ui-button
+        class="mr-auto"
+        variant="danger-tertiary"
+        icon="fa-light fa-trash"
+        (click)="deleteArtifact()"
+        data-testid="meeting-transcript-dialog-delete"
+        >Delete transcript</lfx-ui-button
+      >
+    </ng-container>
   }
 </lfx-ui-modal>

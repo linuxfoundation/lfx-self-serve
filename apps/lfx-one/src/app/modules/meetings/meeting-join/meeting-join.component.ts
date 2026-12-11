@@ -3,13 +3,15 @@
 
 import { Clipboard, ClipboardModule } from '@angular/cdk/clipboard';
 import { DatePipe, isPlatformBrowser, isPlatformServer, NgClass } from '@angular/common';
-import { afterNextRender, Component, computed, DestroyRef, inject, OnInit, PLATFORM_ID, signal, Signal, WritableSignal } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, inject, linkedSignal, OnInit, PLATFORM_ID, signal, Signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MeetingOrganizerComponent } from '@app/modules/meetings/components/meeting-organizer/meeting-organizer.component';
 import { MeetingRegistrantsDisplayComponent } from '@app/modules/meetings/components/meeting-registrants-display/meeting-registrants-display.component';
+import { MeetingArtifactActionsComponent } from '@app/modules/meetings/components/meeting-artifact-actions/meeting-artifact-actions.component';
 import { MeetingSummaryModalComponent } from '@app/modules/meetings/components/meeting-summary-modal/meeting-summary-modal.component';
+import { SummaryModalComponent } from '@components/summary-modal/summary-modal.component';
 import { TranscriptModalComponent } from '@app/modules/meetings/components/transcript-modal/transcript-modal.component';
 import { MeetingJoinStickyBarComponent } from '@app/modules/meetings/components/meeting-join-sticky-bar/meeting-join-sticky-bar.component';
 import { RsvpButtonGroupComponent } from '@app/modules/meetings/components/rsvp-button-group/rsvp-button-group.component';
@@ -24,17 +26,21 @@ import {
   buildJoinUrlWithParams,
   buildOccurrenceNavTimeline,
   canJoinMeeting,
+  canMessageMeetingGuests,
   DEFAULT_EARLY_JOIN_TIME,
   DEFAULT_MEETING_TYPE_CONFIG,
   getActiveOccurrences,
   resolveRsvpOccurrenceId,
   hasMeetingEnded,
+  canReviewPastMeetingSummary,
   isPastMeetingSummaryAwaitingApproval,
   Meeting,
   MEETING_TYPE_CONFIGS,
   getLargestSessionShareUrl,
   getPastMeetingResourceId,
   getPastMeetingTranscriptUrl,
+  getPastMeetingArtifactDeletedTooltip,
+  isPastMeetingArtifactDeleted,
   MaterialsChangedEvent,
   MeetingAttachment,
   MeetingCancelOccurrenceResult,
@@ -49,10 +55,15 @@ import {
   MeetingSelfRegistrationRemovalEvent,
   OccurrenceNavItem,
   resolveOccurrenceRecurrence,
+  PastMeeting,
+  PastMeetingArtifactDeletedResult,
+  PastMeetingArtifactKind,
   PastMeetingAttachment,
   PastMeetingParticipant,
   PastMeetingRecording,
   PastMeetingSummary,
+  PastMeetingSummaryStatusBadge,
+  PastMeetingTranscript,
   PublicMeetingOccurrencesResponse,
   PublicMeetingParentProject,
   PublicMeetingProject,
@@ -87,6 +98,7 @@ import { bindLfxDocumentTitle } from '@shared/utils/document-title.util';
 import { extractErrorMessage, isBffValidationError } from '@shared/utils/http-error.utils';
 import { MeetingInviteResendService } from '@services/meeting-invite-resend.service';
 import { MeetingService } from '@services/meeting.service';
+import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifact-delete.service';
 import { OverlayStateService } from '@services/overlay-state.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UserService } from '@services/user.service';
@@ -101,6 +113,7 @@ import {
   BehaviorSubject,
   catchError,
   combineLatest,
+  concat,
   debounceTime,
   distinctUntilChanged,
   filter,
@@ -124,6 +137,8 @@ import { GuestFormComponent } from '../components/guest-form/guest-form.componen
 import { AttachmentScopeBadgeComponent } from '../components/attachment-scope-badge/attachment-scope-badge.component';
 import { HostKeyPanelComponent } from '../components/host-key-panel/host-key-panel.component';
 import { MeetingMaterialsDrawerComponent } from '../components/meeting-materials-drawer/meeting-materials-drawer.component';
+import { MeetingMessageDrawerComponent } from '../components/meeting-message-drawer/meeting-message-drawer.component';
+import { MeetingResendInvitesDialogComponent } from '../components/meeting-resend-invites-dialog/meeting-resend-invites-dialog.component';
 import { MeetingRsvpDetailsComponent } from '../components/meeting-rsvp-details/meeting-rsvp-details.component';
 import { PublicRegistrationModalComponent } from '../components/public-registration-modal/public-registration-modal.component';
 import { RescheduleOccurrenceDialogComponent } from '../components/reschedule-occurrence-dialog/reschedule-occurrence-dialog.component';
@@ -158,8 +173,11 @@ import { MeetingPageDataService } from '../services/meeting-page-data.service';
     FileTypeDisplayPipe,
     DynamicDialogModule,
     MeetingMaterialsDrawerComponent,
+    MeetingMessageDrawerComponent,
+    MeetingResendInvitesDialogComponent,
     AttachmentScopeBadgeComponent,
     ImpersonationBannerComponent,
+    MeetingArtifactActionsComponent,
   ],
   providers: [DialogService, ConfirmationService, MeetingPageDataService],
   templateUrl: './meeting-join.component.html',
@@ -183,6 +201,7 @@ export class MeetingJoinComponent implements OnInit {
   private readonly platformId = inject(PLATFORM_ID);
   // Public meeting load: SSR seed, password, not-found and error routing, occurrence and clock.
   private readonly pageData = inject(MeetingPageDataService);
+  private readonly artifactDelete = inject(PastMeetingArtifactDeleteService);
 
   // Class variables with types
   public authenticated: WritableSignal<boolean>;
@@ -254,7 +273,9 @@ export class MeetingJoinComponent implements OnInit {
   // The project whose public calendar feed Subscribe opens.
   protected readonly calendarProjectUid: Signal<string> = computed(() => this.project()?.uid || this.meeting()?.project_uid || '');
   // The bar yields to full-screen overlays (the guests drawer covers the viewport) and the materials drawer.
-  protected readonly stickyBarSuppressed: Signal<boolean> = computed(() => this.showRegistrants() || this.materialsDrawerVisible());
+  protected readonly stickyBarSuppressed: Signal<boolean> = computed(
+    () => this.showRegistrants() || this.materialsDrawerVisible() || this.messageDrawerVisible() || this.resendDialogVisible()
+  );
   // "Join opens 11:50 AM", in the viewer's zone; the date is added when the window opens on a different day. Waits for the zone
   // (resolved after first render) so server and client markup agree.
   protected readonly joinUnlockLabel: Signal<string> = this.initJoinUnlockLabel();
@@ -263,11 +284,14 @@ export class MeetingJoinComponent implements OnInit {
   // newly-added rows (see additionalRegistrantsCount computed below).
   private optimisticAdditional = signal(0);
   public materialsDrawerVisible = signal(false);
+  public messageDrawerVisible = signal(false);
+  public resendDialogVisible = signal(false);
   protected showAllFiles = signal(false);
   // Single gate for the host-key callout: BFF authorized (can_view_host_key + key sent) and inside the
   // 70-min pre / 40-min post window applied server-side. The frontend trusts the BFF's flag directly.
   protected readonly hostKeyVisible: Signal<boolean> = computed(() => isHostKeyVisible(this.meeting()));
   protected readonly canManageOccurrence: Signal<boolean> = this.initCanManageOccurrence();
+  protected readonly canMessageGuests: Signal<boolean> = this.initCanMessageGuests();
   protected visibleFiles = computed(() => (this.showAllFiles() ? this.materialFiles() : this.materialFiles().slice(0, 5)));
   protected hasMoreFiles = computed(() => this.materialFiles().length > 5);
   // Authoritative "view as past" flag derived from the hyphenated occurrence ID URL pattern —
@@ -327,13 +351,50 @@ export class MeetingJoinComponent implements OnInit {
   // Gates agenda, materials, and date/time rendering for both the past-meeting and live-meeting
   // paths — picks whichever full-access flag matches how the current meeting() was loaded.
   protected canViewMeetingDetails = computed(() => (this.loadedViaPastMeetingId() ? this.pastMeetingFullAccess() : this.liveMeetingFullAccess()));
-  protected pastMeetingSummary: Signal<PastMeetingSummary | null>;
+  protected pastMeetingSummary: WritableSignal<PastMeetingSummary | null>;
   protected hasSummaryContent: Signal<boolean>;
   protected summaryAwaitingApproval: Signal<boolean>;
   private pastMeetingRecording: Signal<PastMeetingRecording | null>;
   protected pastMeetingAttachments: Signal<PastMeetingAttachment[]>;
   protected primaryRecordingUrl: Signal<string | null>;
+  private pastMeetingTranscript: Signal<PastMeetingTranscript | null>;
   protected transcriptUrl: Signal<string | null>;
+  // Artifacts the organizer deleted on this page, keyed `kind:pastMeetingResourceId` so another meeting never inherits one.
+  private readonly deletedArtifactKeys = signal<ReadonlySet<string>>(new Set());
+  // Deleted artifacts keep a disabled button: deleted on this page, fetched as a tombstone, or flagged by the past meetings feed.
+  protected recordingDeleted = computed(
+    () =>
+      this.isArtifactDeletedHere('recording') ||
+      isPastMeetingArtifactDeleted(this.pastMeetingRecording()) ||
+      !!(this.meeting() as Partial<PastMeeting> | undefined)?.recording_deleted
+  );
+  protected summaryDeleted = computed(
+    () =>
+      this.isArtifactDeletedHere('summary') ||
+      isPastMeetingArtifactDeleted(this.pastMeetingSummary()) ||
+      !!(this.meeting() as Partial<PastMeeting> | undefined)?.ai_summary_deleted
+  );
+  protected transcriptDeleted = computed(() => this.isArtifactDeletedHere('transcript') || isPastMeetingArtifactDeleted(this.pastMeetingTranscript()));
+  // An organizer's delete of the artifact is in flight.
+  protected recordingDeleting = computed(() => this.artifactDelete.isDeleting('recording', this.artifactResourceId()));
+  protected summaryDeleting = computed(() => this.artifactDelete.isDeleting('summary', this.artifactResourceId()));
+  protected transcriptDeleting = computed(() => this.artifactDelete.isDeleting('transcript', this.artifactResourceId()));
+  // The id the artifacts were fetched by, so a delete or a local "deleted" mark addresses the same resource.
+  private artifactResourceId = computed(() => {
+    const meeting = this.meeting();
+    return meeting ? getPastMeetingResourceId(meeting) : '';
+  });
+  // Only the meeting organizer may delete a past meeting's recording, transcript or AI summary.
+  protected canDeleteArtifacts = computed(() => !!this.meeting()?.organizer && !!this.artifactResourceId());
+  // Review status on the organizer's split AI summary button, matching the plain button's Approved / Pending pill.
+  protected summaryBadge: Signal<PastMeetingSummaryStatusBadge | null> = computed(() => {
+    if (this.pastMeetingSummary()?.approved) return { label: 'Approved', severity: 'success' };
+    if (this.summaryAwaitingApproval()) return { label: 'Pending', severity: 'warn' };
+    return null;
+  });
+  protected readonly recordingDeletedTooltip = getPastMeetingArtifactDeletedTooltip('recording');
+  protected readonly summaryDeletedTooltip = getPastMeetingArtifactDeletedTooltip('summary');
+  protected readonly transcriptDeletedTooltip = getPastMeetingArtifactDeletedTooltip('transcript');
   // Past meetings badge on a real fetched recording; upcoming keep the recording_enabled config flag.
   protected showRecordingBadge = computed(() => (this.loadedViaPastMeetingId() ? !!this.primaryRecordingUrl() : !!this.meeting()?.recording_enabled));
   // Returns meeting_and_occurrence_id when set (occurrences use a composite key for attachment API calls).
@@ -484,7 +545,12 @@ export class MeetingJoinComponent implements OnInit {
     // subscribes to it immediately and must send a password-gated recurring meeting's password.
     // An in-place /meetings/:id -> /meetings/:other keeps this component alive but unmounts the
     // drawer, so close it or its overlay registration keeps the support launcher hidden.
-    this.meeting = this.pageData.load(() => this.showRegistrants.set(false));
+    // The message drawer and resend dialog close too, so their flags do not keep the mobile action bar hidden on the next meeting.
+    this.meeting = this.pageData.load(() => {
+      this.showRegistrants.set(false);
+      this.messageDrawerVisible.set(false);
+      this.resendDialogVisible.set(false);
+    });
     this.currentOccurrence = this.initializeCurrentOccurrence();
     this.displayRecurrence = computed(() => resolveOccurrenceRecurrence(this.meeting(), this.currentOccurrence()));
     this.seriesOccurrences = this.initializeSeriesOccurrences();
@@ -550,7 +616,8 @@ export class MeetingJoinComponent implements OnInit {
       });
 
     this.primaryRecordingUrl = this.initializePrimaryRecordingUrl();
-    this.transcriptUrl = this.initializeTranscriptUrl();
+    this.pastMeetingTranscript = this.initializePastMeetingTranscript();
+    this.transcriptUrl = computed(() => getPastMeetingTranscriptUrl(this.pastMeetingTranscript()));
     this.pastMeetingParticipants = this.initializePastMeetingParticipants();
 
     // Initialize invited/registration signals
@@ -925,28 +992,80 @@ export class MeetingJoinComponent implements OnInit {
     const summary = this.pastMeetingSummary();
     if (!summary) return;
 
-    this.dialogService.open(MeetingSummaryModalComponent, {
-      header: 'AI Summary',
-      width: '700px',
-      modal: true,
-      closable: true,
-      dismissableMask: true,
-      data: { summary },
-    });
+    // Summary reviewers (organizers and hosts: FGA v1_past_meeting#summary_approver) get the editable
+    // modal with Edit and Approve; everyone else gets the read-only view below.
+    const pastMeetingUid = this.pastMeetingResourceId();
+    if (canReviewPastMeetingSummary(this.meeting()) && summary.uid && pastMeetingUid) {
+      this.dialogService
+        .open(SummaryModalComponent, {
+          header: 'Meeting Summary',
+          width: '800px',
+          modal: true,
+          closable: true,
+          dismissableMask: true,
+          data: {
+            summaryContent: summary.summary_data?.edited_content || summary.summary_data?.content || '',
+            summaryUid: summary.uid,
+            pastMeetingUid,
+            meetingTitle: this.meeting()?.title,
+            approved: summary.approved,
+            readOnly: false,
+            // Reflect an edit or approval on the page's badge right away, however the dialog is dismissed.
+            // A save can finish after the dialog is dismissed and the page has moved to another meeting; only apply it
+            // while the page still shows the summary and past meeting the dialog was opened for.
+            onSummaryUpdated: (update: { content: string; approved: boolean }) => {
+              if (this.pastMeetingSummary()?.uid !== summary.uid || this.pastMeetingResourceId() !== pastMeetingUid) return;
+              this.pastMeetingSummary.set({ ...summary, approved: update.approved, summary_data: { ...summary.summary_data, edited_content: update.content } });
+            },
+            canDelete: this.canDeleteArtifacts(),
+          },
+        })
+        ?.onClose.pipe(take(1))
+        .subscribe((result?: Partial<PastMeetingArtifactDeletedResult>) => this.markArtifactDeleted(result?.deleted, pastMeetingUid));
+      return;
+    }
+
+    const resourceId = this.artifactResourceId();
+    this.dialogService
+      .open(MeetingSummaryModalComponent, {
+        header: 'AI Summary',
+        width: '700px',
+        modal: true,
+        closable: true,
+        dismissableMask: true,
+        data: { summary, pastMeetingUid: resourceId, canDelete: this.canDeleteArtifacts() },
+      })
+      ?.onClose.pipe(take(1))
+      .subscribe((result?: PastMeetingArtifactDeletedResult) => this.markArtifactDeleted(result?.deleted, resourceId));
   }
 
   public openTranscriptModal(): void {
     const meeting = this.meeting();
     if (!meeting) return;
 
-    this.dialogService.open(TranscriptModalComponent, {
-      header: 'Transcript',
-      width: '700px',
-      modal: true,
-      closable: true,
-      dismissableMask: true,
-      data: { pastMeetingUid: getPastMeetingResourceId(meeting), meetingTitle: meeting.title },
-    });
+    const pastMeetingUid = getPastMeetingResourceId(meeting);
+    this.dialogService
+      .open(TranscriptModalComponent, {
+        header: 'Transcript',
+        width: '700px',
+        modal: true,
+        closable: true,
+        dismissableMask: true,
+        data: { pastMeetingUid, meetingTitle: meeting.title, canDelete: this.canDeleteArtifacts() },
+      })
+      ?.onClose.pipe(take(1))
+      .subscribe((result?: PastMeetingArtifactDeletedResult) => this.markArtifactDeleted(result?.deleted, pastMeetingUid));
+  }
+
+  /** Confirms with the organizer, then deletes the artifact; its button stays, disabled, with a "deleted" tooltip. */
+  public confirmDeleteArtifact(kind: PastMeetingArtifactKind): void {
+    const pastMeetingUid = this.artifactResourceId();
+    if (!this.canDeleteArtifacts() || !pastMeetingUid) return;
+    const summaryUid = this.pastMeetingSummary()?.uid;
+    if (kind === 'summary' && !summaryUid) return;
+    this.artifactDelete.confirmDelete(this.confirmationService, { kind, pastMeetingUid, summaryUid }, (deleted) =>
+      this.markArtifactDeleted(deleted, pastMeetingUid)
+    );
   }
 
   private initializeAutoJoin(): void {
@@ -1104,6 +1223,16 @@ export class MeetingJoinComponent implements OnInit {
         !this.isPastMeeting() &&
         !!this.currentOccurrence()
     );
+  }
+
+  /** Organizers message or bulk-resend to the guests of an upcoming meeting whose shown date is not cancelled (#6840). */
+  private initCanMessageGuests(): Signal<boolean> {
+    return computed(() => {
+      const meeting = this.meeting();
+      return (
+        this.authenticated() && !!meeting && !this.loadedViaPastMeetingId() && canMessageMeetingGuests(meeting, this.currentOccurrence(), !this.isPastMeeting())
+      );
+    });
   }
 
   /**
@@ -1626,16 +1755,20 @@ export class MeetingJoinComponent implements OnInit {
     );
   }
 
-  private initializePastMeetingSummary(): Signal<PastMeetingSummary | null> {
-    return toSignal(
+  private initializePastMeetingSummary(): WritableSignal<PastMeetingSummary | null> {
+    const fetched = toSignal(
       this.pastMeetingResourceKey$(of(null)).pipe(
         switchMap(({ hasAccess, id }) => {
           if (!hasAccess || !id || !this.authenticated()) return of(null);
-          return this.meetingService.getPastMeetingSummary(id).pipe(catchError(() => of(null)));
+          // Emit null first so the previous meeting's summary is not offered for review while this one loads.
+          return concat(of(null), this.meetingService.getPastMeetingSummary(id).pipe(catchError(() => of(null))));
         })
       ),
       { initialValue: null }
     );
+    // Writable so the reviewer's own edit or approval shows at once. linkedSignal drops that local value as soon
+    // as the fetched summary re-emits (another occurrence or meeting), so it never outlives the meeting it was made on.
+    return linkedSignal(() => fetched());
   }
 
   private initializePastMeetingRecording(): Signal<PastMeetingRecording | null> {
@@ -1705,21 +1838,27 @@ export class MeetingJoinComponent implements OnInit {
     return computed(() => isPastMeetingSummaryAwaitingApproval(this.pastMeetingSummary()));
   }
 
-  private initializeTranscriptUrl(): Signal<string | null> {
+  private initializePastMeetingTranscript(): Signal<PastMeetingTranscript | null> {
     // Transcripts are a separate query-service resource — NOT part of the
     // recording's recording_files — so they must be fetched independently.
     return toSignal(
       this.pastMeetingResourceKey$(of(null)).pipe(
         switchMap(({ hasAccess, id }) => {
           if (!hasAccess || !id || !this.authenticated()) return of(null);
-          return this.meetingService.getPastMeetingTranscript(id).pipe(
-            map((transcript) => getPastMeetingTranscriptUrl(transcript)),
-            catchError(() => of(null))
-          );
+          return this.meetingService.getPastMeetingTranscript(id).pipe(catchError(() => of(null)));
         })
       ),
       { initialValue: null }
     );
+  }
+
+  private isArtifactDeletedHere(kind: PastMeetingArtifactKind): boolean {
+    return this.deletedArtifactKeys().has(`${kind}:${this.artifactResourceId()}`) || this.artifactDelete.isDeleted(kind, this.artifactResourceId());
+  }
+
+  private markArtifactDeleted(kind: PastMeetingArtifactKind | undefined, pastMeetingUid: string): void {
+    if (!kind) return;
+    this.deletedArtifactKeys.update((keys) => new Set(keys).add(`${kind}:${pastMeetingUid}`));
   }
 
   // The server resolves the foundation project and maps root-level projects to null (LFXV2-3266) —

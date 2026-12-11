@@ -34,7 +34,7 @@ import { MktgDocumentViewComponent } from './mktg-document-view.component';
 
 /**
  * The AEO/GEO report's print block (Download PDF): the order of its pages' content and the running head it wears.
- * Beside `mktg-document-view.component.spec.ts`, which covers the rest of the view, so the print's assertions read on their own.
+ * Beside the `mktg-document-view.component.*.spec.ts` files, which cover the rest of the view, so the print's assertions read on their own.
  */
 describe('MktgDocumentViewComponent AEO/GEO report print', () => {
   const PROJECT: ProjectContext = { uid: 'proj-1', name: 'Synthetic Audit Project', slug: 'synthetic-audit-project' };

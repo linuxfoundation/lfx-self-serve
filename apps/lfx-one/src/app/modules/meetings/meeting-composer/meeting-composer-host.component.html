@@ -77,6 +77,89 @@
           </ng-template>
         </lfx-message>
       }
+
+      <!-- LFXV2-3393: this meeting was saved by someone else while the drawer was open. The form stays
+           exactly as the organizer left it until they choose Reload -- never discarded silently. -->
+      @if (formService.saveConflict()) {
+        <lfx-message
+          severity="error"
+          size="small"
+          icon="fa-light fa-triangle-exclamation"
+          styleClass="mt-2 w-fit max-w-full"
+          data-testid="meeting-composer-save-conflict">
+          <ng-template #content>
+            <span class="text-xs">
+              This meeting was changed by someone else while you were editing it. Reload to see the latest version, then make your change again. Your current
+              edits will be lost. ·
+              <button
+                type="button"
+                class="font-medium underline hover:no-underline disabled:cursor-not-allowed disabled:opacity-50"
+                data-testid="meeting-composer-save-conflict-reload"
+                [disabled]="formService.submitting()"
+                (click)="formService.reloadAfterConflict()">
+                Reload
+              </button>
+            </span>
+          </ng-template>
+        </lfx-message>
+      }
+
+      <!-- linuxfoundation/lfx-self-serve-ops#2143: a start date inconsistent with the recurrence
+           pattern (e.g. a "2nd Monday" pattern with a start date on a 1st Monday) used to save
+           silently and resolve to two different dates across surfaces. Caught here instead of
+           surfacing the raw cross-field validation error. -->
+      @if (formService.recurrenceStartDateMismatch()) {
+        <lfx-message
+          severity="warn"
+          size="small"
+          icon="fa-light fa-triangle-exclamation"
+          styleClass="mt-2 w-fit max-w-full"
+          data-testid="meeting-composer-recurrence-start-date-mismatch">
+          <ng-template #content>
+            <span class="text-xs">
+              This start date doesn't match the recurrence pattern you've selected. ·
+              <button
+                type="button"
+                class="font-medium underline hover:no-underline"
+                data-testid="meeting-composer-recurrence-start-date-mismatch-fix"
+                (click)="onGoToDateScheduleSection()">
+                Go to Date &amp; Schedule
+              </button>
+            </span>
+          </ng-template>
+        </lfx-message>
+      }
+
+      <!-- linuxfoundation/lfx-self-serve-ops#2143: a whole-series save only clears a moved
+           occurrence (a single-occurrence override) whose date no longer fits the updated
+           schedule -- but the organizer has no visibility into which, if any, of the series'
+           moved occurrences that might affect until after they've already saved. -->
+      @if (formService.movedOccurrences(); as moved) {
+        @if (moved.length > 0) {
+          <lfx-message
+            severity="warn"
+            size="small"
+            icon="fa-light fa-triangle-exclamation"
+            styleClass="mt-2 w-fit max-w-full"
+            data-testid="meeting-composer-moved-occurrences">
+            <ng-template #content>
+              <span class="text-xs">
+                This series has {{ moved.length }} occurrence{{ moved.length === 1 ? '' : 's' }} that {{ moved.length === 1 ? 'was' : 'were' }} individually
+                moved to a different date. Saving the entire series may reset any of these whose date no longer fits the updated schedule back to their default
+                time.
+                <!-- Capped and independently scrollable: this header stays pinned above the form, so
+                     with many moved occurrences it must not grow unbounded and cover the editor
+                     (PR #6759 review -- Cursor, lfx-one). -->
+                <ul class="max-h-[120px] list-disc overflow-y-auto pl-4">
+                  @for (occurrence of moved; track occurrence.occurrenceId) {
+                    <li>{{ occurrence.originalDate }} &rarr; {{ occurrence.currentDate }}</li>
+                  }
+                </ul>
+              </span>
+            </ng-template>
+          </lfx-message>
+        }
+      }
     </div>
   </ng-template>
 

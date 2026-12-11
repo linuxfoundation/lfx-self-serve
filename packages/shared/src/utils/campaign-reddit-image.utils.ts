@@ -150,14 +150,14 @@ export function redditImageFileDescribedBy(uploadStatus: CreativeAssetUploadStat
 }
 
 /**
- * The pre-submit warning that a Reddit create would make no ad, or `null`. Judged on the payload's own
- * gates (a post URL, or the image `redditImageField` sends), so it never disagrees with the request. It
- * names only the fields the operator can see: with the authored-post controls withheld, an image URL is
- * not a remedy. "Will not change that", not "stays refused": the clause has to hold on both creators (#3451).
+ * Why a Reddit create would make no ad, or `null`. Judged on the payload's own gates (a post URL, or the
+ * image `redditImageField` sends), so it never disagrees with the request. It names only the fields the
+ * operator can see: with the authored-post controls withheld, an image URL is not a remedy. Since #6877 it
+ * holds Create (`redditCreateRefusal`) rather than only warning: a create that serves nothing reported success.
  */
 export function redditNoAdWarning(input: RedditNoAdWarningInput): string | null {
   if (!input.showRedditSection || input.postUrl) return null;
   if (Object.keys(input.image).length > 0) return null;
   const missing = input.creativeAvailable ? 'No post URL and no image URL' : 'No post URL';
-  return `${missing}, so this campaign is created with no ad: the campaign and its ad group are made and the create reports success, but nothing serves. Activating it from LFX will not change that, so either supply a post above or build and launch the campaign in Reddit Ads Manager.`;
+  return `${missing}, so this campaign would be created with no ad: the campaign and its ad group would be made, but nothing would serve. Supply a post above, or build the campaign in Reddit Ads Manager.`;
 }

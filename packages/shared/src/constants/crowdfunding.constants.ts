@@ -15,6 +15,7 @@ import type {
   OrgDonationsResponse,
   RecurringDonation,
   RecurringDonationsResponse,
+  RecurringDonationStatus,
   SponsorshipDonationMode,
   SponsorshipTier,
   SponsorshipTierName,
@@ -110,6 +111,43 @@ export const EMPTY_RECURRING_DONATIONS: RecurringDonationsResponse = {
   offset: 0,
 };
 export const EMPTY_RECURRING_DONATION_LIST: RecurringDonation[] = [];
+
+/**
+ * CF subscription status (GET /crowdfunding/me/subscriptions) to the status Self Serve shows (lfx-crowdfunding#512).
+ * A status missing here (e.g. the legacy `inactive`) is shown as `inactive`, never as Active.
+ */
+export const CF_SUBSCRIPTION_STATUS_TO_RECURRING_STATUS: Readonly<Record<string, RecurringDonationStatus>> = {
+  active: 'active',
+  past_due: 'past_due',
+  incomplete: 'pending',
+  paused: 'paused',
+  canceled: 'canceled',
+};
+
+export const RECURRING_DONATION_STATUS_LABELS: Record<RecurringDonationStatus, string> = {
+  active: 'Active',
+  past_due: 'Past due',
+  pending: 'Pending',
+  paused: 'Paused',
+  canceled: 'Canceled',
+  inactive: 'Inactive',
+};
+
+/** Badge colours per recurring donation status. Chosen at runtime, so tailwind.config.js safelists them. */
+export const RECURRING_DONATION_STATUS_BADGE_CLASSES: Record<RecurringDonationStatus, string> = {
+  active: 'bg-emerald-50 text-emerald-700',
+  past_due: 'bg-amber-50 text-amber-700',
+  pending: 'bg-gray-100 text-gray-500',
+  paused: 'bg-gray-100 text-gray-500',
+  canceled: 'bg-red-50 text-red-600',
+  inactive: 'bg-gray-100 text-gray-500',
+};
+
+/** Element id of the Payment Methods section on My Donations; a past-due recurring donation links to it (lfx-crowdfunding#512). */
+export const MY_DONATIONS_PAYMENT_METHODS_ANCHOR = 'payment-methods';
+
+/** Statuses the donor can still cancel. `canceled` is final, and `inactive` is a status CF never confirmed as live. */
+export const CANCELABLE_RECURRING_DONATION_STATUSES: readonly RecurringDonationStatus[] = ['active', 'past_due', 'pending', 'paused'];
 export const EMPTY_DONATION_STATS: DonationStats = {
   totalDonated: 0,
   initiativesSupported: 0,
@@ -135,6 +173,15 @@ export const CROWDFUNDING_ATTRIBUTION_LOGO_URL_MAX_CHARS = 2048;
 // stored HTML is capped by the upstream service, which counts runes of the raw markup.
 export const CROWDFUNDING_DESCRIPTION_MAX_CHARS = 500;
 export const CROWDFUNDING_DESCRIPTION_MAX_HTML_CHARS = 1500;
+
+// Announcement limits, checked on the raw values before any HTML processing. The upstream service
+// rejects a title over 255 bytes. It sets no limit on the description, so this cap is ours: well
+// above any rich-editor announcement (the editor has no embedded images).
+export const CROWDFUNDING_ANNOUNCEMENT_TITLE_MAX_BYTES = 255;
+export const CROWDFUNDING_ANNOUNCEMENT_DESCRIPTION_MAX_CHARS = 100_000;
+// Shown under the announcement form fields. The title cap is in bytes, which a reader knows as characters.
+export const CROWDFUNDING_ANNOUNCEMENT_TITLE_TOO_LONG_MESSAGE = `Shorten the title to ${CROWDFUNDING_ANNOUNCEMENT_TITLE_MAX_BYTES} characters or fewer. Accented letters, emoji and some other characters count as more than one.`;
+export const CROWDFUNDING_ANNOUNCEMENT_MESSAGE_TOO_LONG_MESSAGE = `Shorten the message to ${CROWDFUNDING_ANNOUNCEMENT_DESCRIPTION_MAX_CHARS.toLocaleString('en-US')} characters or fewer. Formatting counts toward the limit.`;
 
 // Choices in the Edit attribution dialog, in display order.
 export const CROWDFUNDING_ATTRIBUTION_TYPE_OPTIONS: { label: string; value: CrowdfundingAttributionType }[] = [

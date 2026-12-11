@@ -78,13 +78,28 @@ public async getVotesUpstreamPage(
 
 The `page_token` from the query service passes through unchanged.
 
-> **Exception (GH-1558):** the route-mounted `VoteService.getVotes` (`GET /api/votes`) is _not_ a
-> passthrough. The query service has no `created_at` sort, so `getVotes` drains the full filtered
-> set with `fetchAllQueryResources`, sorts it with the shared `compareVotesByRecency` (active votes
-> first, then `creation_time` descending), and slices the requested page itself — emitting its own
-> opaque `offset:<n>` page_token. The single-page passthrough above (`getVotesUpstreamPage`) survives
-> only for internal consumers that need the raw upstream cursor, like committee-activity's
-> saturation walk.
+> **Exception (GH-1558, #6568, #6939):** the route-mounted `VoteService.getVotes` (`GET /api/votes`) is _not_ a
+> passthrough. It drains the full filtered set with `fetchAllQueryResources`, normalizes and filters
+> it, sorts **before** slicing the requested page, and emits its own opaque `offset:<n>` page_token.
+> The optional BFF-only `sort` accepts exactly one of `closing_soonest`, `closing_latest`,
+> `recently_closed`, `created_newest`, or `created_oldest`; invalid values are rejected before
+> upstream work and the key is never forwarded to the query service. A supplied key uses shared
+> `compareVotesBySort`; `recently_closed` prefers `early_end_time` and trusts a past `end_time`
+> against one `now` per request, so all comparisons within that request use the same cutoff.
+> The response carries that cutoff as `sort_as_of` (epoch milliseconds). Dashboard and table
+> overlays reuse it and preserve server order on untouched pages; a legacy response without
+> a cutoff is not locally re-sorted under `recently_closed`. Closure fields must contain complete
+> timezone-qualified timestamps; date-only and timezone-free values remain undated in this mode.
+> The cutoff advances between page requests: an ended vote without `early_end_time` whose
+> `end_time` passes between page loads can shift across `offset:` pages. Omitting `sort` preserves
+> `compareVotesByRecency` (active first, then `creation_time` descending).
+> Project/Foundation dashboards supply the selected sort and reapply it after optimistic carrier
+> overlays, and the table reapplies it after its confirmed deadline-extension and close overlays,
+> without changing indexed page membership or cursors. Missing recently-created rows
+> remain first-page-only extras until convergence/expiry; they are not globally re-paginated.
+> Personal/group tables sort their loaded feeds locally, not the entire potentially larger index.
+> The single-page passthrough above (`getVotesUpstreamPage`) survives only for internal consumers
+> that need the raw upstream cursor, like committee-activity's saturation walk.
 
 ### Management vote summaries, status-tab counts, and closing-only lists
 
@@ -104,15 +119,29 @@ False/omitted flags preserve the ordinary response shape. Summary and list both 
 
 `GET /api/votes/status-counts` returns `{ all, active, disabled, ended }` for the votes table's
 status tabs (#3687). It accepts exactly one nonempty `parent=project:<uid>`, plus an optional
-nonempty `name` search, an optional nonempty `group` committee name, and an optional
-`poll_type` that must be exactly one known `PollType` value (#6361). Other keys, repeated values
-and unknown or differently cased voting types are rejected, and accepted name/group values are
-trimmed. Unlike the summary, search and Voting Type apply here, because each tab count must equal
-its tab's list total. One caller-authorized scan (`failOnPartial: true`) forwards `name` and
-`committee_name:<group>` upstream, applies the shared `matchesVotePollTypeFilter` locally, then
+nonempty `name` search, one or more `group` committee names, and an optional `poll_type` that
+must be exactly one known `PollType` value (#6361). `group` may repeat up to
+`VOTE_GROUP_FILTER_MAX` (20) times (#6971): Express's `qs` parser turns a 21st repeated key into an
+index-keyed object, so the BFF caps there and returns a 400 rather than scoping wrongly. Other keys,
+repeated values of any other key, a blank or non-string `group`, more than 20 distinct groups and
+unknown or differently cased voting types are rejected; accepted name/group values are trimmed and
+duplicate groups collapse. Unlike the summary, search and Voting Type apply here, because each tab
+count must equal its tab's list total. One caller-authorized scan (`failOnPartial: true`) forwards
+`name` and the shared `buildVoteGroupFilterClauses` output upstream (one group:
+`filters=committee_name:<group>`, byte-identical to the single-group request; two or more:
+`filters_or=committee_name:<group>` per group, which the query service ORs together and ANDs with
+the rest), applies the shared `matchesVotePollTypeFilter` locally, then
 buckets rows with the shared `countVotesByStatus`. `all` counts every row, including statuses that are
 unrecognized after normalization; those rows fall into no per-status bucket. Status, quick
 filters, and pagination never affect these counts.
+
+`GET /api/votes` and `GET /api/votes/count` narrow to several groups with the same clauses: one
+repeated `filters_or=committee_name:<group>` per group, which the BFF already forwards upstream
+verbatim, so a multi-group list total and its tab count come from the same query-service OR group.
+Recognized `status:`/`poll_type:` clauses are still stripped from `filters` and matched locally.
+Before any upstream call both endpoints require `filters_or` to be one clause or a list of nonblank
+`field:value` clauses; an object (21+ repeated keys), a non-string entry or a blank field or value
+is a 400, never an `[object Object]` upstream term.
 
 Any `filters=status:<x>` clause whose value normalizes to a known `PollStatus` (`active`,
 `disabled`, `ended`) is evaluated locally with normalized status for both `GET /api/votes` and
@@ -152,6 +181,10 @@ clients. New clients request `include_status=true` to receive `{ votes, complete
 the personal-newsletter feed's opt-in convention. Only the exact single string `true` opts in.
 Invitation enumeration retains successfully fetched pages when a later page exhausts retries,
 but marks the feed incomplete.
+An incomplete response scan keeps positive submitted-ballot evidence, but leaves awaiting-only
+responses unknown: an unread page may contain a submitted duplicate. This keeps those rows out
+of Not Voted and prevents offering Vote until a complete scan confirms the awaiting state.
+Response-scan completeness is tracked separately from subsequent vote-detail failures.
 Per-vote detail reads that explicitly return upstream 403/404 are skipped as not visible to the
 caller without marking the feed incomplete; exact counts describe the remaining readable votes.
 Other failed or empty required vote-detail reads still mark it incomplete while keeping usable

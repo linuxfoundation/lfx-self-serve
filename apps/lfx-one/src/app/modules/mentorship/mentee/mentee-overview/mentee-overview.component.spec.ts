@@ -348,6 +348,21 @@ describe('MenteeOverviewComponent', () => {
     expect(past).toContain('Jun 1, 2026');
   });
 
+  it('lists a mentorship ended without graduating by its real status, with no extra message', async () => {
+    await bootstrap({
+      applications: [
+        menteeTestApplication({ id: 'dropped', programName: 'Dropped Program', upstreamStatus: 'dropped_out' }),
+        menteeTestApplication({ id: 'removed', programName: 'Removed Program', upstreamStatus: 'removed' }),
+        menteeTestApplication({ id: 'admin', programName: 'Ended Program', upstreamStatus: 'admin_withdrawn' }),
+      ],
+    });
+    const past = text(byTestId('mentee-overview-past-applications'));
+    expect(past).toContain('Dropped out');
+    expect(past).toContain('Removed');
+    expect(past).toContain('Withdrawn by admin');
+    expect(text(element())).not.toContain('cannot apply');
+  });
+
   it('shows the submitted day in UTC so a late-evening submission keeps its calendar day', async () => {
     await bootstrap({ applications: [menteeTestApplication({ upstreamStatus: 'declined', createdOn: '2026-01-10T23:30:00Z' })] });
     expect(text(byTestId('mentee-overview-past-applications'))).toContain('Jan 10, 2026');

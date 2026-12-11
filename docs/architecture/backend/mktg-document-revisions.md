@@ -288,9 +288,10 @@ Listings provide IDs, sequence and time; bounded metadata-only HEAD requests
 provide new revision summaries. Opening a revision downloads and integrity-checks
 only that revision's body. Status metadata is capped at 200 characters (with an
 ellipsis); opening the body supplies the full status. Historical writers stored
-only origin/sequence metadata; those entries load their immutable bodies under
-the same concurrency bound to preserve date, intake mode, status, comments, and
-restoration provenance without migration. Missing intake modes render a neutral
+only origin/sequence metadata; after the HEADs, those entries load their
+immutable bodies one at a time to preserve date, intake mode, status, comments,
+and restoration provenance without migration. The listing keeps only those
+summary fields, never the body or sidecar. Missing intake modes render a neutral
 label, not an invented form run. Project listings read at most four documents
 concurrently with serial reads inside each; individual document histories also
 cap metadata/body and directory lookups at four. Dependent reads reuse one current

@@ -285,6 +285,62 @@ describe('ImplementationTabComponent linkedin round-trip across a tab switch', (
         .map((g) => g.urn)
     ).toEqual([US_GEO.urn]);
   });
+
+  // The split is table rows in `campaign-social-budget.utils.spec.ts` (`campaignBriefBudgetSplit`); this pins the wiring:
+  // each selected platform opens on its even share of the brief's total, over LinkedIn's strategy number, as a lifetime
+  // budget with the note; the budget across channels adds up to the total; turning a share into a daily budget drops the
+  // note; and a saved draft's own budget wins (#6993).
+  it("seeds each platform with its even share of the brief's total, and keeps a saved budget", STATE_ONLY, async () => {
+    const withTotal = {
+      ...brief(),
+      totalBudget: 20000,
+      selectedPlatforms: ['google-ads', 'linkedin-ads', 'meta-ads', 'reddit-ads'],
+      linkedInCopy: { ...brief().linkedInCopy, strategy: { budgetRecommendation: { dailyBudgetUsd: 250, lifetimeBudgetUsd: 7300, rationale: 'AI' } } },
+    } as unknown as CampaignBriefOutput;
+    type Budget = Record<
+      | 'linkedInBudgetUsd'
+      | 'metaBudgetUsd'
+      | 'redditBudgetUsd'
+      | 'linkedInBudgetSeedNote'
+      | 'metaBudgetSeedNote'
+      | 'redditBudgetSeedNote'
+      | 'googleBudgetSeedNote'
+      | 'metaLifetimeBudget',
+      () => unknown
+    > & { budgetOverview(): { remaining: number | null } | null; linkedInLifetimeBudget: { (): boolean; set(v: boolean): void } };
+    let saved: CampaignImplementationDraft | null = null;
+    const open = async (draft: CampaignImplementationDraft | null): Promise<Budget> => {
+      const f = TestBed.createComponent(tabComponentUnderTest());
+      f.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (saved = d));
+      if (draft) f.componentRef.setInput('draft', draft);
+      f.componentRef.setInput('briefData', withTotal);
+      f.detectChanges();
+      await f.whenStable();
+      return f.componentInstance as unknown as Budget;
+    };
+
+    const seeded = await open(null);
+    const note = 'Seeded from the brief total ($20,000), split evenly across Google Ads, LinkedIn, Meta and Reddit.';
+    expect([
+      seeded.linkedInBudgetUsd(),
+      seeded.linkedInLifetimeBudget(),
+      seeded.metaBudgetUsd(),
+      seeded.metaLifetimeBudget(),
+      seeded.redditBudgetUsd(),
+    ]).toEqual([5000, true, 5000, true, 5000]);
+    expect([seeded.linkedInBudgetSeedNote(), seeded.metaBudgetSeedNote(), seeded.redditBudgetSeedNote(), seeded.googleBudgetSeedNote()]).toEqual([
+      note,
+      note,
+      note,
+      note,
+    ]);
+    expect(Math.abs(seeded.budgetOverview()?.remaining ?? Number.NaN)).toBeLessThan(1);
+    seeded.linkedInLifetimeBudget.set(false);
+    expect(seeded.linkedInBudgetSeedNote()).toBeNull();
+
+    const restored = await open({ ...(saved as unknown as CampaignImplementationDraft), linkedInBudgetUsd: 1500 });
+    expect([restored.linkedInBudgetUsd(), restored.linkedInBudgetSeedNote()]).toEqual([1500, null]);
+  });
 });
 
 /**
@@ -1005,6 +1061,53 @@ describe('ImplementationTabComponent linkedin ad variants', () => {
       at(f).submit();
       expect((createCampaign.mock.calls[0][0]['linkedInConfig'] as { geoTargets: unknown }).geoTargets).toEqual([US, BERLIN]);
     });
+  });
+
+  // The rules are table rows in `campaign-linkedin-budget.utils.spec.ts` (#6880); this pins the wiring: the budget, its
+  // type and the form's flight in, the per-day line and the floor out, and the floor holding Create.
+  it("shows the budget per day and holds Create below LinkedIn's minimum for the flight", async () => {
+    const f = (await mount(null)).fixture;
+    const c = f.componentInstance as unknown as Internals & { linkedInBudgetUsd: { set(v: number): void }; linkedInLifetimeBudget: { set(v: boolean): void } };
+    c.campaignForm.controls['startDate'].setValue('2099-02-01');
+    c.campaignForm.controls['endDate'].setValue('2099-03-17');
+    c.linkedInLifetimeBudget.set(true);
+    c.linkedInBudgetUsd.set(300);
+    f.detectChanges();
+    expect(q(f, 'implementation-linkedin-budget-per-day')?.textContent).toContain('About $6.67 a day over 45 days.');
+    expect(q(f, 'implementation-linkedin-budget-floor')?.textContent).toContain('LinkedIn needs at least $450 for a 45-day flight.');
+    expect(c.createBlockedReason()).toContain('LinkedIn needs at least $450 for a 45-day flight.');
+
+    c.linkedInBudgetUsd.set(450);
+    f.detectChanges();
+    expect(q(f, 'implementation-linkedin-budget-floor')).toBeNull();
+    expect(q(f, 'implementation-linkedin-budget-per-day')?.textContent).toContain('About $10 a day over 45 days.');
+  });
+
+  // The clock (#6887 review): with the page left open, the minimum falls when the start buffer moves the flight's first day
+  // to tomorrow, at 23:50 UTC, without the form changing. The boundary itself is a table row in the helper's spec.
+  it('lowers the minimum when the flight loses its first day with the page left open', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      vi.setSystemTime(new Date('2099-01-01T23:45:00Z'));
+      const f = (await mount(null)).fixture;
+      const c = f.componentInstance as unknown as Internals & {
+        linkedInBudgetUsd: { set(v: number): void };
+        linkedInLifetimeBudget: { set(v: boolean): void };
+      };
+      c.campaignForm.controls['startDate'].setValue('2099-01-01');
+      c.campaignForm.controls['endDate'].setValue('2099-02-14');
+      c.linkedInLifetimeBudget.set(true);
+      c.linkedInBudgetUsd.set(440);
+      f.detectChanges();
+      expect(c.createBlockedReason()).toContain('LinkedIn needs at least $450 for a 45-day flight.');
+
+      vi.advanceTimersByTime(5 * 60 * 1000);
+      f.detectChanges();
+      expect(q(f, 'implementation-linkedin-budget-floor')).toBeNull();
+      expect(q(f, 'implementation-linkedin-budget-per-day')?.textContent).toContain('About $10 a day over 44 days.');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   describe('copy', () => {

@@ -114,8 +114,6 @@ import {
   googleAdsUrlGoParseFlaw,
   isGoogleAdsServableUrl,
   isGoSpaceCode,
-  PAUSE_ONLY_CAMPAIGN_PLATFORMS,
-  campaignResumeWithheldForPlatform,
   campaignPlatformMonitorable,
 } from './campaign.constants';
 
@@ -208,18 +206,12 @@ describe('campaignToggleAction', () => {
   it('offers pause and resume for microsoft-ads', () => {
     expect(campaignToggleAction('created', 'microsoft-ads')).toBe('pause');
     expect(campaignToggleAction('paused', 'microsoft-ads')).toBe('resume');
-    expect(campaignResumeWithheldForPlatform('paused', 'microsoft-ads')).toBe(false);
   });
 
-  // Every X row is adopted (X create is off) and upstream 409s ACTIVE on an adopted row, so X is
-  // pause-only: Resume is withheld rather than offered as a button whose every click fails.
-  it('offers pause but withholds resume for twitter-ads', () => {
-    expect([...PAUSE_ONLY_CAMPAIGN_PLATFORMS]).toEqual(['twitter-ads']);
+  // TW4: X campaigns created from LFX One resume there; an adopted one is withheld per row, not per platform.
+  it('offers pause and resume for twitter-ads', () => {
     expect(campaignToggleAction('created', 'twitter-ads')).toBe('pause');
-    expect(campaignToggleAction('paused', 'twitter-ads')).toBe('unavailable');
-    expect(campaignResumeWithheldForPlatform('paused', 'twitter-ads')).toBe(true);
-    expect(campaignResumeWithheldForPlatform('created', 'twitter-ads')).toBe(false);
-    expect(campaignResumeWithheldForPlatform('deleted', 'twitter-ads')).toBe(false);
+    expect(campaignToggleAction('paused', 'twitter-ads')).toBe('resume');
   });
 
   /** Optional so the status-only question stays askable; absence is not "unsupported". */

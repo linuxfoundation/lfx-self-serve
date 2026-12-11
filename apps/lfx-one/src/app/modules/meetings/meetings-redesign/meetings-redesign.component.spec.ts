@@ -35,6 +35,7 @@ import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 
 import { MeetingsFiltersComponent } from './components/meetings-filters/meetings-filters.component';
+import { NextMeetingCardComponent } from './components/next-meeting-card/next-meeting-card.component';
 import { PendingRsvpsComponent } from './components/pending-rsvps/pending-rsvps.component';
 import { MeetingsRedesignComponent } from './meetings-redesign.component';
 
@@ -405,9 +406,10 @@ describe('MeetingsRedesignComponent', () => {
     await typeSearch(fixture, '');
     const search = query(fixture, 'meetings-redesign-search');
     expect(search?.parentElement).toBe(tools);
-    // 280px that may shrink above 640px; a full row at 640px and below, where Filters also takes a full row.
-    expect(search?.className).toContain('max-w-full basis-full min-[641px]:w-[280px] min-[641px]:min-w-0 min-[641px]:basis-auto');
-    expect(query(fixture, 'meetings-home-filters-button')?.closest('lfx-meetings-filters')?.className).toContain('w-full min-[641px]:w-auto');
+    // 280px that may shrink above 640px; at 640px and below search fills the line and Filters ends it.
+    expect(tools?.className).toContain('flex-nowrap items-center gap-[8px] pb-[12px] min-[641px]:w-auto min-[641px]:flex-wrap');
+    expect(search?.className).toContain('!min-w-0 max-w-full flex-1 min-[641px]:w-[280px] min-[641px]:flex-initial');
+    expect(query(fixture, 'meetings-home-filters-button')?.closest('lfx-meetings-filters')?.className).toContain('ml-auto flex-none min-[641px]:ml-0');
   });
 
   it('puts search and Filters inside the tabs, on their rule', async () => {
@@ -420,16 +422,22 @@ describe('MeetingsRedesignComponent', () => {
     expect(query(fixture, 'ui-tab-upcoming')?.className).toContain('pb-[14px]');
   });
 
-  it('folds the right column into a two-column grid and hides the description at 1024px and below', async () => {
+  it('folds the right column into 3/5 and 2/5 columns and hides the description at 1024px and below', async () => {
     const fixture = render();
     await fixture.whenStable();
 
     const folded = query(fixture, 'meetings-redesign-folded-rail');
     expect(folded?.className).toContain('grid grid-cols-1');
-    expect(folded?.className).toContain('@[621px]:grid-cols-2');
+    expect(folded?.className).toContain('@[621px]:grid-cols-[3fr_2fr]');
     expect(folded?.className).toContain('min-[1025px]:hidden');
     expect(folded?.parentElement?.classList).toContain('@container');
     expect(query(fixture, 'meetings-redesign-right-column')?.className).toContain('hidden');
+    expect(query(fixture, 'meetings-redesign-right-column')?.className).toContain('min-[1025px]:overflow-x-hidden');
+    // Only the folded copy may swap the host key section for a button, at the same breakpoint as its grid.
+    const nextCard = (testId: string): NextMeetingCardComponent =>
+      fixture.debugElement.query(By.css(`[data-testid="${testId}"] lfx-next-meeting-card`)).componentInstance;
+    expect(nextCard('meetings-redesign-folded-next-meeting').folded()).toBe(true);
+    expect(nextCard('meetings-redesign-rail-next-meeting').folded()).toBe(false);
     expect(query(fixture, 'meetings-redesign-description')?.className).toContain('hidden text-[13px] text-gray-500 min-[1025px]:block');
   });
 

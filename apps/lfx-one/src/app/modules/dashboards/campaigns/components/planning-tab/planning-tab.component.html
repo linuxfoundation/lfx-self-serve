@@ -297,16 +297,67 @@
         <h3 class="mb-4 text-sm font-semibold text-gray-900">{{ isNewsletter() ? 'Saved brief' : urlCardLabel() }}</h3>
         <div class="flex flex-col gap-4">
           @if (!isNewsletter()) {
-            <div class="flex flex-col gap-1">
-              <input
-                type="url"
-                formControlName="url"
-                [placeholder]="urlCardPlaceholder()"
-                (input)="onUrlInput()"
-                class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                data-testid="planning-url-input" />
-              <p class="text-xs text-gray-500">{{ urlCardHelp() }}</p>
-            </div>
+            <!--
+              An events campaign picks its event from the upcoming events by default, so nobody has
+              to find and paste the page's address. The picker only WRITES the url control: every
+              reader below (the saved-brief lookup, generation, the deep link) is unchanged.
+            -->
+            @if (showEventPicker()) {
+              <div class="flex flex-col gap-1" data-testid="planning-event-picker">
+                <lfx-campaign-event-picker
+                  [projectSlug]="eventPickerProject()"
+                  [selectedUrl]="eventUrlValue()"
+                  (picked)="onEventPicked($event)"
+                  (unavailable)="onEventListUnavailable()"
+                  (unmatched)="onEventUnmatched()" />
+                @if (hasEventUrl()) {
+                  <p class="break-all text-xs text-gray-500" data-testid="planning-event-picker-url">Event page: {{ eventUrlValue() }}</p>
+                }
+                <p class="text-xs text-gray-500">
+                  Dates and details are read live from the event's page.
+                  <button
+                    type="button"
+                    (click)="setEventEntry('url')"
+                    class="font-medium text-blue-600 hover:text-blue-700 hover:underline"
+                    data-testid="planning-event-enter-url">
+                    Enter a URL instead
+                  </button>
+                </p>
+              </div>
+            } @else {
+              <div class="flex flex-col gap-1">
+                <input
+                  type="url"
+                  formControlName="url"
+                  [placeholder]="urlCardPlaceholder()"
+                  (input)="onUrlInput()"
+                  class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  data-testid="planning-url-input" />
+                <p class="text-xs text-gray-500">
+                  {{ urlCardHelp() }}
+                  @if (offersEventPicker()) {
+                    @if (eventListUnavailable()) {
+                      <span data-testid="planning-event-list-unavailable">The list of upcoming events could not be loaded, so paste the page's address.</span>
+                      <button
+                        type="button"
+                        (click)="retryEventList()"
+                        class="font-medium text-blue-600 hover:text-blue-700 hover:underline"
+                        data-testid="planning-event-list-retry">
+                        Try again
+                      </button>
+                    } @else {
+                      <button
+                        type="button"
+                        (click)="setEventEntry('pick')"
+                        class="font-medium text-blue-600 hover:text-blue-700 hover:underline"
+                        data-testid="planning-event-pick">
+                        Choose from upcoming events
+                      </button>
+                    }
+                  }
+                </p>
+              </div>
+            }
           } @else {
             <p class="text-xs text-gray-500" data-testid="planning-newsletter-saved-hint">A brief saved for this brand and issue is offered here.</p>
           }
@@ -488,6 +539,47 @@
                 </button>
               }
 
+              <!--
+                The lookup can miss a campaign that exists (#6552), and an inconclusive search
+                withholds Create, so the operator can type the token HubSpot shows for it. Offered
+                whenever the section shows with no token chosen and nothing in flight: after a
+                miss, a tokenless match, an unconfirmed create, or a failed lookup or create, since
+                a typed token is a way out of each.
+              -->
+              @if (!hsUtm() && !hsSearching() && !hsCreating()) {
+                <div class="flex flex-col gap-1" data-testid="planning-hubspot-manual">
+                  <label [for]="manualUtmFieldId()" class="text-xs text-gray-500">Know the token? Enter it yourself, or paste a link that carries it.</label>
+                  <div class="flex items-center gap-2">
+                    <!-- `keydown.enter` on the host: it bubbles from the wrapper's own input. -->
+                    <lfx-input-text
+                      [form]="hsManualForm"
+                      control="token"
+                      [inputId]="manualUtmFieldId()"
+                      type="text"
+                      size="small"
+                      placeholder="kubecon-eu-2027"
+                      styleClass="w-full font-mono"
+                      [invalid]="hsManualError() !== null"
+                      [describedBy]="hsManualError() ? manualUtmFieldId() + '-error' : null"
+                      (keydown.enter)="$event.preventDefault(); useManualHsToken()"
+                      class="block flex-1"
+                      data-testid="planning-hubspot-manual-input" />
+                    <button
+                      type="button"
+                      (click)="useManualHsToken()"
+                      class="whitespace-nowrap rounded-md border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 hover:border-gray-400"
+                      data-testid="planning-hubspot-manual-use-btn">
+                      Use this token
+                    </button>
+                  </div>
+                  @if (hsManualError()) {
+                    <p [id]="manualUtmFieldId() + '-error'" role="alert" class="text-xs text-red-600" data-testid="planning-hubspot-manual-error">
+                      {{ hsManualError() }}
+                    </p>
+                  }
+                </div>
+              }
+
               @if (hsHasAlternatives()) {
                 <div class="flex flex-col gap-1" data-testid="planning-hubspot-matches">
                   <p class="text-xs text-gray-500">
@@ -584,9 +676,10 @@
                   class="w-full rounded-r-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                   data-testid="planning-budget-input" />
               </div>
-              <!-- The Implement tab's seed: googleSeededFlight(total, today, defaultCampaignEndDate(...)). -->
+              <!-- The Implement tab's seed: campaignBriefBudgetSplit(total, platforms), then googleSeededFlight(share, today, defaultCampaignEndDate(...)) (#6993). -->
               <p class="text-xs text-gray-500" data-testid="planning-budget-pacing-hint">
-                Google daily budget = Total ÷ days from today through the end date (the event's first day, else 30 days out), and never under 1 a day
+                The total is split evenly across the selected Google Ads, LinkedIn, Meta and Reddit budgets. Google daily budget = its share ÷ days from today
+                through the end date (the event's first day, else 30 days out), and never under 1 a day
               </p>
             </div>
           </div>
@@ -624,6 +717,27 @@
             </button>
           }
         </div>
+        <!-- The Google campaign types the brief writes copy for (#6828). Either can be planned alone (#6901); the last
+             ticked box stays ticked, so a Google brief always plans one. -->
+        @if (isPlatformSelected('google-ads')) {
+          <fieldset class="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-4" data-testid="planning-google-types">
+            <legend class="mb-2 text-xs font-medium text-gray-700">Google campaign types</legend>
+            <!-- Read from the planned types, not the boxes' own signals: Search stays planned, and locked, where this
+                 deployment cannot create Demand Gen. -->
+            <lfx-ui-checkbox
+              label="Search"
+              [checked]="googleCampaignTypes().includes('search')"
+              (checkedChange)="planSearch.set($event)"
+              [disabled]="demandGenEnabled() === false || (googleCampaignTypes().length === 1 && googleCampaignTypes().includes('search'))"
+              data-testid="planning-google-type-search" />
+            <lfx-ui-checkbox
+              label="Demand Gen"
+              [checked]="googleCampaignTypes().includes('demand-gen')"
+              (checkedChange)="planDemandGen.set($event)"
+              [disabled]="googleCampaignTypes().length === 1 && googleCampaignTypes().includes('demand-gen')"
+              data-testid="planning-google-type-demand-gen" />
+          </fieldset>
+        }
       </div>
     }
 
@@ -803,6 +917,19 @@
           }
         </div>
       }
+      <!-- A typed URL for an edition that has already run still gives a full brief (#6819). Said here,
+           outside the paid strip, so an event email's review says it too. A warning, not a block. -->
+      @if (eventAlreadyStarted() && eventDetails(); as details) {
+        <div class="mt-1 pl-7 text-xs text-amber-800" data-testid="planning-past-edition">
+          This brief is for an edition that has already started{{ details.dates ? ' (' + details.dates + ')' : '' }}.
+          <!-- A saved brief's event can't be changed (see the note below), so it points at New Brief, not the URL. -->
+          @if (editingExistingBrief()) {
+            To plan the upcoming edition, select New Brief.
+          } @else {
+            To plan the next one, check that the event URL is for the upcoming edition.
+          }
+        </div>
+      }
       <!-- The event is fixed while an existing brief is edited (#4983), so this says so and shows the
            event read-only rather than leaving the user to find out at the URL field. Its Registration
            URL is not part of that: the editor below changes it (#5490). -->
@@ -849,8 +976,8 @@
             } @else if (isEmailLike()) {
               This one can't be saved over it as it is, so restore the saved brief instead.
             } @else {
-              This one can't be saved over it as it is. Open the saved brief to edit it, or restore it as it is. If you proceed with this one, you'll be asked
-              whether to replace the saved brief.
+              This one can't be saved over it as it is. Open the saved brief to edit it, or restore it as it is. If you proceed with this one, the Implement tab
+              asks whether to replace the saved brief, and Google Ads campaigns can't be created until it is saved.
             }
           </p>
           @if (savedBriefWarning(); as warning) {
@@ -1441,7 +1568,7 @@
               ariaLabel="Copy ad copy to clipboard"
               data-testid="planning-copy-ad-copy-btn" />
           </div>
-          <pre class="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 p-4 font-mono text-xs text-gray-800">{{ copyBuffer() }}</pre>
+          <pre class="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 p-4 font-mono text-xs text-gray-800">{{ briefCopyText() }}</pre>
         </div>
       }
 
@@ -1477,6 +1604,11 @@
             </table>
           </div>
         </div>
+      }
+
+      <!-- READ-ONLY MODE: Google targeting (#6560), the locations, audience and assets note the brief recommends. -->
+      @if (googleTargeting(); as targeting) {
+        <lfx-campaign-brief-targeting [targeting]="targeting" />
       }
 
       <!-- READ-ONLY MODE: LinkedIn Sponsored Content -->
@@ -1641,7 +1773,7 @@
           needing the same fix again for the next one.
         -->
         @if (!isEmailLike()) {
-          <!-- Not offered for an X-only brief: nothing in it is generated (see `refineApplies`). -->
+          <!-- Offered once a platform is selected (see `refineApplies`). -->
           @if (refineApplies()) {
             <lfx-button
               label="Refine Brief"
@@ -1652,9 +1784,7 @@
               ariaLabel="Provide feedback to regenerate the brief"
               data-testid="planning-refine-brief-btn" />
           } @else {
-            <span class="self-center text-xs text-gray-500" data-testid="planning-refine-x-only">
-              X-only briefs have no generated copy to refine. Write the tweet on the Implement tab.
-            </span>
+            <span class="self-center text-xs text-gray-500" data-testid="planning-refine-no-platform">Select a platform to refine the brief.</span>
           }
           <lfx-button
             label="Edit Brief"

@@ -43,6 +43,7 @@ import {
   AudienceDiscoverySSEEventType,
   AudienceLastSentEmail,
   AudienceNewsletterBrand,
+  CampaignUpcomingEventsResult,
   CampaignNewsletterSuggestionsRequest,
   CampaignNewsletterSuggestionsResult,
   AudienceListSearchResult,
@@ -94,6 +95,7 @@ import {
   CreativeAssetQueueItem,
   CreativeAssetQueueKind,
   CreativeAssetQueueRefusal,
+  CreativeAssetRole,
   CreativeAssetUploadOwner,
   CreativeAssetUploadResult,
   GenerateEmailCopyResult,
@@ -109,6 +111,7 @@ import {
   LinkedInTargetingSearchResult,
   GoogleAdsAudienceReadType,
   GoogleAdsAudiencesResult,
+  GoogleAdsSharedNegativeKeywordListsResult,
   GoogleAdsUserListsResult,
   HubSpotEmailMonitorResponse,
   HubSpotEmailSearchResult,
@@ -160,7 +163,7 @@ import type {
   RedditKeywordMetricsResponse,
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
-import { redditPixelsQueryParams } from '@lfx-one/shared/utils';
+import { libraryUploadRole, redditPixelsQueryParams } from '@lfx-one/shared/utils';
 import { extractErrorMessage, isTransientHttpError, retryTransientHttpError, serverAuthoredMessage } from '@shared/utils/http-error.utils';
 import { strictHttpParams } from '@shared/utils/http-params.utils';
 import {
@@ -183,6 +186,7 @@ import {
   take,
   takeUntil,
   takeWhile,
+  tap,
   throwError,
   timer,
 } from 'rxjs';
@@ -194,6 +198,8 @@ export class CampaignService {
   private readonly http = inject(HttpClient);
   /** Brand-newsletter reads, keyed project|brand|limit. See getAudienceBrandNewsletters. */
   private readonly brandNewsletterCache = new Map<string, { read: Observable<AudienceLastSentEmail[]>; at: number }>();
+  /** The upcoming-events listing, shared by every caller. See getUpcomingEvents. */
+  private upcomingEventsRead: Observable<CampaignUpcomingEventsResult> | null = null;
   /** Newsletter-brand listings, keyed by project. See getAudienceNewsletterBrands. */
   private readonly newsletterBrandsCache = new Map<string, { read: Observable<AudienceNewsletterBrand[]>; at: number }>();
   /** Each owner's latest creative-asset upload, kept until its answer is taken up or it is cancelled: see `uploadCreativeAsset`. */
@@ -457,9 +463,16 @@ export class CampaignService {
    * Google, Microsoft or X create names as `imageAssetId`; `owner` says which control the upload belongs to. The body is the file's raw bytes typed with its own MIME type — the BFF route
    * refuses anything but PNG/JPEG up to `CREATIVE_ASSET_MAX_BYTES` and does the base64 encoding
    * campaign-service's JSON wire needs. `project` and `brief_id` travel as query params, as for
-   * `createCampaign`, because they are path segments upstream.
+   * `createCampaign`, because they are path segments upstream. `role` (#6839) says what the image is for — a Google
+   * logo field sends `logo` — and travels as a query param too, since the body is the file; omitted, none is sent.
    */
-  public uploadCreativeAsset(file: Blob, projectSlug: string, briefId: string, owner: CreativeAssetUploadOwner): Observable<CreativeAssetUploadResult> {
+  public uploadCreativeAsset(
+    file: Blob,
+    projectSlug: string,
+    briefId: string,
+    owner: CreativeAssetUploadOwner,
+    role?: CreativeAssetRole
+  ): Observable<CreativeAssetUploadResult> {
     // A new upload replaces the same owner's previous one outright, and aborts it: two concurrent
     // uploads compete for campaign-service's upload budget, which sheds with a 503, so a discarded
     // one could fail the pick. Another owner's upload is left running — it is a different image the
@@ -470,7 +483,7 @@ export class CampaignService {
     // unsubscribing must not abort the upload or lose its answer. A remount resumes it by brief
     // (`resumeCreativeAssetUpload`) and gets the id, or the refusal, it would have seen. Only
     // `cancel` (a new pick, or Remove) aborts the request.
-    const upload$ = this.postCreativeAsset(file, projectSlug, briefId).pipe(
+    const upload$ = this.postCreativeAsset(file, projectSlug, briefId, role).pipe(
       takeUntil(cancel),
       share({ connector: () => new ReplaySubject<CreativeAssetUploadResult>(1), resetOnError: false, resetOnComplete: false, resetOnRefCountZero: false })
     );
@@ -835,6 +848,17 @@ export class CampaignService {
    */
   public getGoogleAdsUserLists(projectSlug: string): Observable<GoogleAdsUserListsResult> {
     return this.http.get<GoogleAdsUserListsResult>('/api/campaigns/google/user-lists', { params: { project: projectSlug } });
+  }
+
+  /**
+   * The shared negative keyword lists on the Google Ads account a create for this project uses, for the Implement tab's
+   * Search picker (#6837). A coded 403 for a caller without `global_marketing_ops` on the project, a coded 503 when that
+   * check cannot be made, and a 404 while the campaign-service create road is off or campaign-service has no such read.
+   */
+  public getGoogleAdsSharedNegativeKeywordLists(projectSlug: string): Observable<GoogleAdsSharedNegativeKeywordListsResult> {
+    return this.http.get<GoogleAdsSharedNegativeKeywordListsResult>('/api/campaigns/google/shared-negative-keyword-lists', {
+      params: { project: projectSlug },
+    });
   }
 
   /**
@@ -1356,6 +1380,35 @@ export class CampaignService {
     return this.http.post<CampaignNewsletterSuggestionsResult>('/api/campaigns/newsletter/suggestions', request, { params: { project: projectSlug } });
   }
 
+  /**
+   * The Linux Foundation's upcoming events, soonest first, for the event picker. The listing is
+   * the same for every project, so one read is shared for the page's life; a failed read is not
+   * kept, so the next caller tries again.
+   */
+  public getUpcomingEvents(projectSlug: string): Observable<CampaignUpcomingEventsResult> {
+    if (this.upcomingEventsRead) {
+      return this.upcomingEventsRead;
+    }
+    const params = new HttpParams().set('project', projectSlug);
+    const read = this.http.get<CampaignUpcomingEventsResult>('/api/campaigns/audience-builder/events', { params }).pipe(
+      catchError((error: unknown) => {
+        this.upcomingEventsRead = null;
+        console.error('Failed to load the upcoming events:', error);
+        return throwError(() => error);
+      }),
+      // The picker treats an empty listing as unavailable and offers Try again, so neither an empty
+      // answer nor a stale copy is kept: the retry, or the next caller, must reach the server.
+      tap((result) => {
+        if (result.events.length === 0 || result.stale) {
+          this.upcomingEventsRead = null;
+        }
+      }),
+      shareReplay({ bufferSize: 1, refCount: false })
+    );
+    this.upcomingEventsRead = read;
+    return read;
+  }
+
   /** The brands that have sent a HubSpot newsletter, most recent first. Cached per project, like the above. */
   public getAudienceNewsletterBrands(projectSlug: string): Observable<AudienceNewsletterBrand[]> {
     const cached = this.newsletterBrandsCache.get(projectSlug);
@@ -1653,9 +1706,10 @@ export class CampaignService {
   }
 
   /** The upload request both paths share: the file's raw bytes, typed with its own MIME type. */
-  private postCreativeAsset(file: Blob, projectSlug: string, briefId: string): Observable<CreativeAssetUploadResult> {
+  private postCreativeAsset(file: Blob, projectSlug: string, briefId: string, role?: CreativeAssetRole): Observable<CreativeAssetUploadResult> {
+    const params = new HttpParams().set('project', projectSlug).set('brief_id', briefId);
     return this.http.post<CreativeAssetUploadResult>('/api/campaigns/brief/creative-assets', file, {
-      params: new HttpParams().set('project', projectSlug).set('brief_id', briefId),
+      params: role ? params.set('role', role) : params,
       headers: { 'Content-Type': file.type },
     });
   }
@@ -1681,7 +1735,8 @@ export class CampaignService {
         return EMPTY;
       }
       this.patchQueuedCreativeAsset(itemId, { status: 'uploading' });
-      return this.postCreativeAsset(file, queued.projectSlug, queued.briefId).pipe(
+      // A library image is stored as a logo or an ad image by its file name (#7040), so the asset plan keeps each out of the other's slots.
+      return this.postCreativeAsset(file, queued.projectSlug, queued.briefId, libraryUploadRole(queued.name, file.type)).pipe(
         // Backed off rather than retried at a fixed beat: a per-platform picker's upload can hold
         // the admission for several seconds, and two quick re-sends would both land inside it.
         this.retryCreativeAssetTransient(CREATIVE_ASSET_QUEUE_RETRIES),

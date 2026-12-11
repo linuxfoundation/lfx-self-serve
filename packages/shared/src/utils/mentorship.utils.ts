@@ -5,6 +5,7 @@ import { MONTH_OPTIONS } from '../constants/profile.constants';
 import {
   MENTORSHIP_CII_INVALID_ID,
   MENTORSHIP_CHALLENGE_URL_REQUIRED,
+  MENTORSHIP_COVER_LETTER_PROMPTS,
   MENTORSHIP_CUSTOM_PREREQ_DESCRIPTION_MAX,
   MENTORSHIP_CUSTOM_PREREQ_NAME_MAX,
   createEmptyMentorshipEnrollForm,
@@ -63,6 +64,10 @@ import {
   MENTORSHIP_MENTOR_TASK_REVIEW_DECISIONS,
 } from '../constants/mentorship-mentor.constants';
 import {
+  MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE,
+  MENTORSHIP_ADMIN_MENTOR_CANDIDATES_UNAVAILABLE_MESSAGE,
+  MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS,
+  MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE,
   MENTORSHIP_ADMIN_GRADUATE_TASK_WARNING_SINGULAR_TEMPLATE,
   MENTORSHIP_ADMIN_GRADUATE_TASK_WARNING_TEMPLATE,
   MENTORSHIP_ADMIN_PATH,
@@ -311,6 +316,15 @@ export function lastDayOfMentorshipMonth(isoMonthStart: string): string {
 }
 
 /**
+ * Whether the application window stays open after the last day of the term's start month, so the program keeps
+ * showing as "Accepting Applications" well into the term. A warning only: the hard limit is the term's end month.
+ */
+export function isMentorshipApplicationEndAfterStartMonth(startDate: string, applicationEndDate: string): boolean {
+  if (!isMentorshipIsoDate(startDate) || !isMentorshipIsoDate(applicationEndDate)) return false;
+  return applicationEndDate > lastDayOfMentorshipMonth(startDate);
+}
+
+/**
  * The wizard form as the upstream create body. Technologies go to `industry` as one `', '`-joined string and never
  * into `skills`; terms and prerequisites carry no id (upstream generates its own). The caller sends this only once the
  * form says the terms are accepted, so `termsAccepted` is always `true`.
@@ -371,6 +385,15 @@ function toMentorshipEnrollRequestTerm(term: MentorshipProgramTerm): MentorshipE
   };
 }
 
+/**
+ * A prerequisite's description as create and update send it. The standard Cover Letter carries the prompts the wizard lists
+ * under it, one per line after a blank line, so mentees read them on the task.
+ */
+function toMentorshipPrerequisiteDescription(item: MentorshipPrerequisite): string {
+  const description = item.description.trim();
+  return item.id === 'prereq-cover' ? `${description}\n\n${MENTORSHIP_COVER_LETTER_PROMPTS.map((prompt) => `- ${prompt}`).join('\n')}` : description;
+}
+
 /** The program fields create and update share. A blank optional field is left out; the BFF sends an update's as `''`, which clears it. */
 function toMentorshipEnrollProgramFields(
   form: MentorshipEnrollValidationInput,
@@ -385,7 +408,7 @@ function toMentorshipEnrollProgramFields(
     repositoryUrl: toMentorshipHttpUrl(form.repositoryUrl),
     skills: uniqueMentorshipList(form.skills),
     prerequisites: form.prerequisites.map((item) => {
-      const description = item.description.trim();
+      const description = toMentorshipPrerequisiteDescription(item);
       const challengeUrl = item.challengeUrl?.trim();
       return {
         name: item.name.trim(),
@@ -478,10 +501,11 @@ export function formFromMentorshipEnrollEdit(data: MentorshipEnrollImport, terms
 /**
  * Lays the imported prerequisites over the standard list. An imported item selects a standard row only when it is that row
  * as create sends it: the same name (ignoring case), description and file requirement, and no due date. The Coding
- * Challenge is compared without the `Challenge:` line create appends to its description, and gets that URL back. A
- * standard row's text, file requirement and due date cannot be edited, so any other imported item, a changed standard one
- * included, becomes a custom prerequisite that keeps its stored values. The standard rows the program did not use stay in
- * the list unselected.
+ * Challenge is compared without the `Challenge:` line create appends to its description, and gets that URL back. The
+ * Cover Letter matches with the prompts create appends to its description, and also without them, as programs created
+ * before create sent the prompts stored it. A standard row's text, file requirement and due date cannot be edited, so any
+ * other imported item, a changed standard one included, becomes a custom prerequisite that keeps its stored values. The
+ * standard rows the program did not use stay in the list unselected.
  */
 function mergeImportedMentorshipPrerequisites(imported: MentorshipPrerequisite[]): MentorshipPrerequisite[] {
   const standard = createEmptyMentorshipEnrollForm().prerequisites;
@@ -491,7 +515,11 @@ function mergeImportedMentorshipPrerequisites(imported: MentorshipPrerequisite[]
     const index = standard.findIndex((entry) => !entry.required && entry.name.toLowerCase() === name);
     const entry = index === -1 ? undefined : standard[index];
     const challenge = entry?.challengeUrl !== undefined ? splitImportedChallenge(item.description) : { text: item.description.trim(), url: '' };
-    const isStandard = entry !== undefined && challenge.text === entry.description && Boolean(item.requireFile) === Boolean(entry.requireFile) && !item.dueDate;
+    const isStandard =
+      entry !== undefined &&
+      (challenge.text === entry.description || challenge.text === toMentorshipPrerequisiteDescription(entry)) &&
+      Boolean(item.requireFile) === Boolean(entry.requireFile) &&
+      !item.dueDate;
     if (!isStandard) {
       custom.push({ ...item });
       continue;
@@ -515,8 +543,8 @@ function splitImportedChallenge(description: string): { text: string; url: strin
 
 /**
  * Plain-text length of a rich-text field. Input over `MENTORSHIP_RICH_TEXT_RAW_MAX` returns its raw
- * length without stripping, so it still fails every `*_MAX` check but never reaches the quadratic
- * `stripHtml` loop (lfx-self-serve-ops#37).
+ * length without stripping, so it still fails every `*_MAX` check but never reaches `stripHtml`
+ * (lfx-self-serve-ops#37).
  */
 export function mentorshipDescriptionLength(html: string): number {
   if (isMentorshipRichTextOverRawMax(html)) return html.length;
@@ -972,6 +1000,27 @@ export function mentorshipUpstreamReasonMessage(entries: readonly MentorshipUpst
   const message = upstreamMessage?.toLowerCase() ?? '';
   if (!message) return undefined;
   return entries.find((entry) => message.includes(entry.match.toLowerCase()))?.message;
+}
+
+/**
+ * The message for a failed mentor invite, shared by the Invite a mentor dialog and the Mentors tab's Invite again: a 400
+ * is an unpublished program, a 422 an invite upstream refuses (a reason in `MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS`,
+ * else no LF account) and a 503 the account lookup being down. `null` for any other status, which each caller handles.
+ */
+export function mentorshipMentorInviteErrorMessage(status: number, upstreamMessage?: string | null): string | null {
+  switch (status) {
+    case 400:
+      return MENTORSHIP_ADMIN_MENTOR_INVITE_UNPUBLISHED_MESSAGE;
+    case 422:
+      return (
+        mentorshipUpstreamReasonMessage(MENTORSHIP_ADMIN_MENTOR_INVITE_REFUSED_REASONS, upstreamMessage) ??
+        MENTORSHIP_ADMIN_MENTOR_CANDIDATES_NO_ACCOUNT_MESSAGE
+      );
+    case 503:
+      return MENTORSHIP_ADMIN_MENTOR_CANDIDATES_UNAVAILABLE_MESSAGE;
+    default:
+      return null;
+  }
 }
 
 /**
@@ -1742,8 +1791,9 @@ export function buildMentorshipMenteeApplicationView(
 
 /**
  * Derive the mentee overview from the mentee's applications. Pending, accepted and graduated
- * applications become cards ordered active → graduated → awaiting review → in progress; declined, withdrawn
- * and held applications become Past Applications rows, newest first. `nowMs` decides which tasks are past due.
+ * applications become cards ordered active → graduated → awaiting review → in progress; declined, withdrawn,
+ * held and ended-without-graduating (`dropped_out`, `removed`, `admin_withdrawn`) applications become Past
+ * Applications rows, newest first. `nowMs` decides which tasks are past due.
  */
 export function buildMentorshipMenteeOverview(applications: readonly MentorshipMenteeApplication[], nowMs: number = Date.now()): MentorshipMenteeOverview {
   const cards: MentorshipMenteeApplicationView[] = [];

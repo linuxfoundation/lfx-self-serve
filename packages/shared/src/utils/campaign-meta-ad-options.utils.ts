@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { DEFAULT_META_OBJECTIVE, META_AD_OPTION_FIELDS } from '../constants/campaign.constants';
+import { DEFAULT_META_OBJECTIVE, META_AD_OPTION_FIELDS, META_EVENT_CONVERSION_EVENT } from '../constants/campaign.constants';
 import type {
   CampaignBiddingCapabilityBlock,
   CampaignCapabilityReadState,
@@ -173,6 +173,17 @@ export function metaAdOptionsWithChoice(options: MetaAdOptions, key: MetaAdOptio
 /** The choices the objective still takes; the rest are cleared when the objective changes or a draft is restored. */
 export function metaAdOptionsForObjective(options: MetaAdOptions, objective: string): MetaAdOptions {
   return Object.fromEntries(Object.entries(options).filter(([key]) => META_AD_OPTION_FIELDS.some((f) => f.key === key && metaAdOptionApplies(f, objective))));
+}
+
+/**
+ * The choices after the objective changes (#6879): those the new objective does not take cleared, as
+ * {@link metaAdOptionsForObjective}, and a switch to `conversions` with no event chosen started on
+ * `META_EVENT_CONVERSION_EVENT` while this deployment sends one. A chosen event is kept, and "Not set" stays choosable.
+ */
+export function metaAdOptionsAfterObjectiveChange(options: MetaAdOptions, objective: string, enabled: MetaAdOptionsEnabled): MetaAdOptions {
+  const kept = metaAdOptionsForObjective(options, objective);
+  if (objective !== 'conversions' || enabled.conversionEvent !== true || kept.conversionEvent) return kept;
+  return { ...kept, conversionEvent: META_EVENT_CONVERSION_EVENT };
 }
 
 /** The choices without those this deployment answered no to: the way past an `unsupported` {@link metaAdOptionsBlock}. */

@@ -68,7 +68,9 @@ describe('AudienceSelectionSummaryComponent', () => {
     expect(text(host, 'campaigns-audience-meaning-headline')).toBe(
       'This email goes to anyone in at least one of the 2 included lists, except anyone in any of the 4 excluded lists.'
     );
-    expect(text(host, 'campaigns-audience-meaning-registrants-pending')).toContain('Contacts who registered for an event named “Synthetic Summit 2026”');
+    expect(text(host, 'campaigns-audience-meaning-registrants-pending')).toContain(
+      'Contacts who registered for an event whose name contains “Synthetic Summit 2026”'
+    );
   });
 
   it('shows each list with its summary, size, kind and link', () => {

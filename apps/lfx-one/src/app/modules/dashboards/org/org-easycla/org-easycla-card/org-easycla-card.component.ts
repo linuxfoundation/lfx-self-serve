@@ -22,6 +22,7 @@ import { TagComponent } from '@components/tag/tag.component';
 })
 export class OrgEasyclaCardComponent {
   public readonly claGroup = input.required<OrgClaGroup>();
+  public readonly canEditCompany = input(false);
 
   /**
    * Asks the page to show what this agreement covers.
@@ -34,7 +35,7 @@ export class OrgEasyclaCardComponent {
 
   protected readonly status = computed(() => ORG_CLA_STATUS_DISPLAY[this.claGroup().status]);
 
-  protected readonly viewOnly = computed(() => orgClaIsViewOnly(this.claGroup()));
+  protected readonly viewOnly = computed(() => orgClaIsViewOnly(this.claGroup(), this.canEditCompany()));
 
   protected readonly viewOnlyLabel = ORG_CLA_VIEW_ONLY_COPY.label;
 

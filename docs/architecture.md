@@ -19,7 +19,7 @@ High-level map of LFX One's architecture. For any given topic, follow the link b
 - **Pino** structured JSON logging routed through the singleton `logger.service.ts` (never call `serverLogger` directly).
 - **OpenTelemetry** tracing bootstrapped by `otel.mjs` (exporter activates when `OTEL_EXPORTER_OTLP_ENDPOINT` is set).
 - **PM2** process management for production (`apps/lfx-one/ecosystem.config.js`).
-- **NATS**, **Snowflake**, **LiteLLM → Claude** (the model `AI_MODEL` names), **Supabase** for inter-service messaging, analytics, AI features, and profile email management.
+- **NATS**, **Snowflake**, **LiteLLM → Claude** (the model `AI_MODEL` names) for inter-service messaging, analytics, and AI features.
 
 **Shared (`packages/shared`):**
 
@@ -41,7 +41,6 @@ Each subtopic owns one file under `docs/architecture/`. Start there for patterns
 | [Drawer Pattern](architecture/frontend/drawer-pattern.md)                              | Drawer components, lazy data, chart integration                         |
 | [Lazy Loading & Preloading](architecture/frontend/lazy-loading-preloading-strategy.md) | Route splitting + custom preloading strategy                            |
 | [Feature Flags](architecture/frontend/feature-flags.md)                                | OpenFeature + LaunchDarkly wiring, signal-reactive flag reads           |
-| [Gatewaze Embed Host](architecture/frontend/gw-embed.md)                               | React embed mount, dual-router sync, style containment, session         |
 | [Performance](architecture/frontend/performance.md)                                    | Bundle management, SSR, runtime patterns                                |
 
 ### Backend

@@ -30,27 +30,66 @@
       [subtitle]="postFormationSubtitle()"
       data-testid="formation-detail-not-in-formation" />
   } @else if (project(); as project) {
-    <h1 class="font-display font-light text-2xl m-0">{{ project.name }}</h1>
-    <!-- Same two-column shell as `/project/formation` (formation-page.component.html), and the cards
-         are fed the same way: from the checklist response the section beside it just fetched, so
-         the rail's slug, stage and date need no request of their own and ride the checklist's read
-         gate (#2719). Only the formation card's admin-tool link and the people
-         card's own list read (#2724) probe separately, and both fail closed/quiet. -->
-    <div class="flex flex-col xl:flex-row xl:items-start gap-10" data-testid="formation-detail-columns">
-      <div class="flex-1 min-w-0">
-        <lfx-formation-checklist-section
-          #checklistSection
-          [projectSlug]="project.slug"
-          [heading]="sectionHeading"
-          [stage]="project.stage"
-          (responseLoaded)="onChecklistLoaded($event)" />
+    <header class="flex flex-col gap-4" data-testid="formation-detail-header">
+      <div class="flex flex-col gap-1">
+        <span class="text-xs font-medium uppercase tracking-wide text-gray-500" data-testid="formation-detail-label">Project in formation</span>
+        <div class="flex flex-wrap items-center gap-3">
+          <h1 class="font-display font-light text-2xl m-0">{{ project.name }}</h1>
+          <lfx-tag [value]="stageLabel()" [severity]="stageSeverity()" data-testid="formation-detail-stage-badge" />
+        </div>
       </div>
+      @if (summaryFailed()) {
+        <div class="flex items-center gap-3 text-sm text-gray-500" data-testid="formation-detail-summary-error">
+          <span>Couldn't load the expected launch and Formation Lead.</span>
+          <button type="button" class="font-medium text-blue-600 hover:underline" (click)="onRetrySummary()" data-testid="formation-detail-summary-retry">
+            Retry
+          </button>
+        </div>
+      }
+      @if (summaryLoaded()) {
+        <dl class="m-0 flex flex-col sm:flex-row gap-4 sm:gap-10 text-sm" data-testid="formation-detail-summary">
+          <div class="flex flex-col gap-1" data-testid="formation-detail-launch">
+            <dt class="text-gray-500">Expected launch</dt>
+            <dd class="m-0 flex items-center gap-2">
+              <span>{{ launch().dateLabel }}</span>
+              @if (launch().relativeLabel) {
+                <span class="text-gray-500">{{ launch().relativeLabel }}</span>
+              }
+            </dd>
+          </div>
+          <div class="flex flex-col gap-1" data-testid="formation-detail-lead">
+            <dt class="text-gray-500">Formation Lead</dt>
+            <dd class="m-0">{{ formationLead() }}</dd>
+          </div>
+        </dl>
+      }
+    </header>
+    <!-- Same two-column shell as `/project/formation`; the header spans the page, and the main column hosts the strip and the slot for the
+         follow-up cards. The rail is fed from the checklist response (its items are never rendered here) and is omitted when
+         that read is empty (Draft) or fails. -->
+    <div class="flex flex-col xl:flex-row xl:items-start gap-10" data-testid="formation-detail-columns">
+      <div class="flex-1 min-w-0 flex flex-col gap-6">
+        <lfx-formation-stage-strip [stage]="currentStage()" />
+        <!-- Slot for the follow-up cards (collaboration folder, mailing list, meetings, companies). -->
+        <div class="flex flex-col gap-6" data-testid="formation-detail-slots">
+          <lfx-formation-companies-section [projectUid]="project.uid" />
+        </div>
+      </div>
+      @if (checklistFailed()) {
+        <aside class="flex flex-col gap-2 w-full shrink-0 xl:w-64 text-sm text-gray-500" data-testid="formation-detail-sidebar-error">
+          <span>Couldn't load the project details.</span>
+          <button
+            type="button"
+            class="self-start font-medium text-blue-600 hover:underline"
+            (click)="onRetryChecklist()"
+            data-testid="formation-detail-sidebar-retry">
+            Retry
+          </button>
+        </aside>
+      }
       @if (activeChecklist(); as checklist) {
         <aside class="flex flex-col gap-8 w-full shrink-0 xl:w-64" data-testid="formation-detail-sidebar">
-          <lfx-formation-card
-            [formation]="checklist.formation"
-            [canEditRecord]="checklist.can_edit_record === true"
-            (recordSaved)="checklistSection.reload()" />
+          <lfx-formation-card [formation]="checklist.formation" [canEditRecord]="checklist.can_edit_record === true" (recordSaved)="onRecordSaved()" />
           <lfx-formation-people-card [checklist]="checklist" />
         </aside>
       }

@@ -4,10 +4,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
-import { MailingListSyncMode } from '../enums/mailing-list.enum';
+import { MailingListAudienceAccess, MailingListSyncMode, MailingListType } from '../enums/mailing-list.enum';
 import { MAILING_LIST_NAME_PATTERN } from '../constants/mailing-list.constants';
 import { GroupsIOMailingList } from '../interfaces/mailing-list.interface';
-import { getMailingListCommitteeSync, getMailingListGroupLinks, normalizeServicePrefix } from './mailing-list.utils';
+import { buildMailingListUpdatePayload, getMailingListCommitteeSync, getMailingListGroupLinks, normalizeServicePrefix } from './mailing-list.utils';
 
 describe('normalizeServicePrefix', () => {
   it.each([
@@ -124,5 +124,34 @@ describe('getMailingListGroupLinks', () => {
 
   it('returns nothing for a list with no linked groups', () => {
     expect(getMailingListGroupLinks({})).toEqual([]);
+  });
+});
+
+describe('buildMailingListUpdatePayload', () => {
+  const mailingList = (overrides: Partial<GroupsIOMailingList> = {}): GroupsIOMailingList => ({
+    uid: '',
+    group_name: '',
+    public: false,
+    source: '',
+    type: MailingListType.DISCUSSION_OPEN,
+    audience_access: MailingListAudienceAccess.PUBLIC,
+    description: '',
+    title: '',
+    service_uid: '',
+    project_uid: '',
+    project_name: '',
+    project_slug: '',
+    created_at: '',
+    updated_at: '',
+    subscriber_count: 0,
+    ...overrides,
+  });
+
+  it('keeps the list as it is and sets the given committee link', () => {
+    const ml = mailingList({ uid: 'ml-1', group_name: 'dev', public: true, service_uid: 'svc-1', title: 'Dev' });
+
+    expect(
+      buildMailingListUpdatePayload(ml, { committee_uid: 'c-1', sync_mode: MailingListSyncMode.MANUAL, committee_filters: [], committee_role_filters: [] })
+    ).toMatchObject({ name: 'dev', public: true, service_id: 'svc-1', title: 'Dev', committee_uid: 'c-1', sync_mode: 'manual', committee_filters: [] });
   });
 });

@@ -67,9 +67,6 @@ export const VALKEY_CACHE = {
   /** Domain + schema-version segment for the express-openid-connect session store (server-side session data keyed by opaque session id). */
   SESSION_NAMESPACE: 'session:v1',
 
-  /** Domain + schema-version segment for Gatewaze host-session records (#2738): the encrypted GoTrue session keyed by an HMAC of the LFX session id, plus the `@gatewaze/host-session` store's locks, sign-out markers and sign-out channel. A separate record rather than a field on `req.appSession`, for the same blind-overwrite reason as `AUTH_STATE_NAMESPACE`, and because GoTrue rotates refresh tokens. */
-  GATEWAZE_HOST_SESSION_NAMESPACE: 'gatewaze:v1',
-
   /** Domain + schema-version segment for Flow C's (profile Auth0 Management API) CSRF state nonce, keyed by the nonce itself rather than by user or session — see #1938. Kept out of `req.appSession` because express-openid-connect blind-overwrites the whole session on every response; a concurrent request finishing after `/auth/start` silently drops the nonce it wrote. */
   AUTH_STATE_NAMESPACE: 'auth-state:v1',
 
@@ -147,8 +144,8 @@ export const VALKEY_CACHE = {
   /** Domain + schema-version segment for the Foundation Lens → Participating Companies reads (the roster per foundation and range, and the project lines per project or company; keyed by the foundation slug, shared across callers). Its own namespace so its larger size cap does not apply to the per-project entries. */
   FOUNDATION_PARTICIPATING_ORGS_NAMESPACE: 'foundation-participating-orgs-sf:v1',
 
-  /** Domain + schema-version segment for the per-project Project Lens → Participating Organizations cache (summary + list pages; shared across callers, since the rows carry no per-caller data — Org Lens links are resolved per caller, uncached). `v2`: a foundation's own project lists every current member, contributing or not, and the Members count is the full roster — no `v1` entry may be served under the new semantics. */
-  PROJECT_PARTICIPATING_ORGS_NAMESPACE: 'project-participating-orgs-sf:v2',
+  /** Domain + schema-version segment for the per-project Project Lens → Participating Organizations cache (summary + list pages; shared across callers, since the rows carry no per-caller data — Org Lens links are resolved per caller, uncached). `v2`: a foundation's own project lists every current member, contributing or not, and the Members count is the full roster. `v3`: rows carry `organizationId` — no `v2` page may be served without it. */
+  PROJECT_PARTICIPATING_ORGS_NAMESPACE: 'project-participating-orgs-sf:v3',
 
   /** Domain + schema-version segment for the per-viewer organizer attendance summaries on the meetings home feeds. */
   MEETING_ATTENDANCE_NAMESPACE: 'meeting-attendance:v1',

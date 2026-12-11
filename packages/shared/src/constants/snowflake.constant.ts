@@ -107,6 +107,16 @@ export const SNOWFLAKE_QUERY_ERROR_CLIENT_MESSAGE = 'Data is temporarily unavail
 export const MAX_SNOWFLAKE_PAGINATION_PAGE = 100_000;
 
 /**
+ * SQLSTATEs Snowflake uses for a value the statement could not handle, which `SnowflakeService` keeps out of the
+ * circuit breaker count.
+ * @description Only these class-22 subclasses: string too long (22001), numeric overflow (22003), unrecognized or
+ * out-of-range date and time (22007, 22008), division by zero (22012), uncastable value (22018), and an out-of-range
+ * LIMIT or OFFSET row count (2201W, 2201X). The generic 22000 is left out on purpose, because Snowflake also uses it
+ * for environment faults such as stage access and a session with no current database.
+ */
+export const SNOWFLAKE_VALUE_FAULT_SQLSTATES: readonly string[] = ['22001', '22003', '22007', '22008', '22012', '22018', '2201W', '2201X'];
+
+/**
  * Row cap for the pending-surveys query in `getPendingActionSurveys`.
  * @description When the Me-lens path calls this without a `PROJECT_SLUG` predicate, Snowflake
  * would otherwise filter only by `EMAIL`, widening the micro-partition scan for users enrolled

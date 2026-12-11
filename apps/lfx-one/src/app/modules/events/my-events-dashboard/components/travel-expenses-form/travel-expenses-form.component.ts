@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { CurrencyPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, OnInit, output } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { startWith } from 'rxjs';
@@ -17,8 +17,13 @@ import { TravelFundExpenses } from '@lfx-one/shared/interfaces';
   templateUrl: './travel-expenses-form.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class TravelExpensesFormComponent {
+export class TravelExpensesFormComponent implements OnInit {
   private readonly fb = inject(NonNullableFormBuilder);
+
+  /** CNCF events list their own eligible expenses in the step description */
+  public readonly isCncfEvent = input(false);
+  /** Expenses to put back when the application reopens after the applicant left to connect GitHub */
+  public readonly initialValue = input<TravelFundExpenses | null>(null);
 
   public readonly formValidityChange = output<boolean>();
   public readonly formChange = output<TravelFundExpenses>();
@@ -39,6 +44,20 @@ export class TravelExpensesFormComponent {
     this.form.valueChanges.pipe(startWith(null), takeUntilDestroyed()).subscribe(() => {
       this.formChange.emit(this.buildExpensesValue());
       this.formValidityChange.emit(this.estimatedTotal() > 0);
+    });
+  }
+
+  public ngOnInit(): void {
+    const initial = this.initialValue();
+    if (!initial) return;
+
+    this.form.patchValue({
+      airfareCost: String(initial.airfareCost ?? 0),
+      airfareNotes: initial.airfareNotes ?? '',
+      hotelCost: String(initial.hotelCost ?? 0),
+      hotelNotes: initial.hotelNotes ?? '',
+      groundTransportCost: String(initial.groundTransportCost ?? 0),
+      groundTransportNotes: initial.groundTransportNotes ?? '',
     });
   }
 

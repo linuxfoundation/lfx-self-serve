@@ -41,7 +41,6 @@ export type AccessCheckResourceType =
   | 'v1_past_meeting'
   | 'groupsio_service'
   | 'groupsio_mailing_list'
-  | 'groupsio_member'
   | 'team'
   /** LFXV2-3029 — b2b_org, so the BFF can ask the authorizer to classify connected-component candidates instead of re-deriving the hierarchy rule locally. No access-type change needed: `writer` and `auditor` are already in the union below. */
   | 'b2b_org'
@@ -58,6 +57,8 @@ export type AccessCheckAccessType =
   | 'organizer'
   | 'meeting_coordinator'
   | 'host'
+  /** `v1_past_meeting` only: `organizer or host`. Who may review, edit and approve a past meeting's AI summary; hosts hold it without holding `organizer`. */
+  | 'summary_approver'
   | 'member'
   | 'marketing_auditor'
   | 'campaign_manager'

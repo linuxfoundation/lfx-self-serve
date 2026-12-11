@@ -5,7 +5,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS } from '@lfx-one/shared/constants';
+import { DEFAULT_GOOGLE_DAILY_BUDGET_USD, GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS } from '@lfx-one/shared/constants';
 import type { CampaignBriefOutput, CampaignImplementationDraft } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -432,6 +432,8 @@ describe('ImplementationTabComponent google request with no targeting touched', 
         headlines: ['Join us at KubeCon'],
         descriptions: ['Register today for KubeCon EU 2026.'],
         geoTargets: ['US'],
+        // English by default (#6451), the one difference from the request sent before languages existed.
+        languages: ['EN'],
         platforms: ['google-ads'],
       })
     );
@@ -511,6 +513,22 @@ describe('ImplementationTabComponent google flight and keywords', () => {
       'Search needs at least one keyword to serve, and this brief has none filled in. Choose another campaign type, or give the brief keywords first.'
     );
     expect(c['canSubmit']()).toBe(false);
+  });
+
+  /** #6872: the note says how the keywords will split into ad groups; the rule is the shared helper's. */
+  it('says how Search keywords split into ad groups', () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    c['campaignForm'].controls.eventName.setValue('KubeCon + CloudNativeCon Japan 2026');
+    c['briefKeywords'].set([
+      { ...SEED_KEYWORD, term: 'kubecon japan' },
+      { ...SEED_KEYWORD, term: 'kubernetes ai conference' },
+      { ...SEED_KEYWORD, term: 'platform engineering event' },
+    ]);
+    fixture.detectChanges();
+
+    expect(text('implementation-google-search-keyword-groups')?.replace(/\s+/g, ' ').trim()).toBe(
+      'Search keywords go out in two ad groups with the same ads: Event (1 keyword naming the event) and Topics (2 keywords).'
+    );
   });
 
   /** Only Search carries keywords upstream, so another type is not held for having none. */
@@ -609,7 +627,7 @@ describe('ImplementationTabComponent Google flight, result link and coverage gro
   // PR #5389 review: the end date is one control every platform's create reads, so the Google floor may
   // move it only when Google is the brief's only platform.
   it.each([
-    ['a Meta-only brief', ['meta-ads']],
+    // A brief without Google gives Google no share of the total (#6993), so only a brief with Google and another platform seeds its floor.
     ['a Google and Meta brief', ['google-ads', 'meta-ads']],
   ])('keeps the event end date for %s, seeding the Google floor instead of shortening', STATE_ONLY, (_label, platforms) => {
     seed('March 15-17, 2099', 1000, platforms);
@@ -618,6 +636,13 @@ describe('ImplementationTabComponent Google flight, result link and coverage gro
     expect(form.endDate).toBe('2099-03-15');
     expect(form.budgetUsd).toBe(1);
     expect(component()['googleBudgetOverPlan']()).toBe(true);
+  });
+
+  it('gives Google no share of the total on a brief without Google (#6993)', STATE_ONLY, () => {
+    seed('March 15-17, 2099', 1000, ['meta-ads']);
+
+    expect(component()['campaignForm'].getRawValue().budgetUsd).toBe(DEFAULT_GOOGLE_DAILY_BUDGET_USD);
+    expect(component()['googleBudgetOverPlan']()).toBe(false);
   });
 
   it('says the flight spends more than the brief plans beside the Google budget', () => {
@@ -677,7 +702,25 @@ describe('ImplementationTabComponent Google flight, result link and coverage gro
     expect(link?.textContent).toContain('Open in Google Ads');
   });
 
-  it('tells the coverage grid the tab sends no Video images, and every creative channel it does, Search included (#5262)', STATE_ONLY, () => {
-    expect(component()['googleSlotGroupsNotSent']).toEqual(['google-ads/VIDEO']);
+  it('leaves every Google type out of the coverage grid but the ticked ones (#6483)', STATE_ONLY, () => {
+    seed(undefined);
+    fixture.componentRef.setInput('googleCreativeEnabled', true);
+    fixture.detectChanges();
+    expect(component()['googleSlotGroupsNotShown']()).toEqual([
+      'google-ads/DEMAND_GEN',
+      'google-ads/PERFORMANCE_MAX',
+      'google-ads/VIDEO',
+      'google-ads/DISPLAY',
+    ]);
+
+    fixture.componentRef.setInput('googleChannelsEnabled', true);
+    component()['campaignForm'].patchValue({ includeDisplay: true });
+    fixture.detectChanges();
+    expect(component()['googleSlotGroupsNotShown']()).toEqual(['google-ads/DEMAND_GEN', 'google-ads/PERFORMANCE_MAX', 'google-ads/VIDEO']);
+
+    // With the creative capability off no section renders, so no ticked type keeps its slots either.
+    fixture.componentRef.setInput('googleCreativeEnabled', false);
+    fixture.detectChanges();
+    expect(component()['googleSlotGroupsNotShown']()).toHaveLength(5);
   });
 });

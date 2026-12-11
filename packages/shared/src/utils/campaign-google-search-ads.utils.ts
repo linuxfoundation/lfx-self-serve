@@ -3,18 +3,21 @@
 
 import {
   CAMPAIGN_CHAR_LIMITS,
-  CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES,
   GOOGLE_ADS_MAX_SEARCH_AD_PATH_WIDTH,
   GOOGLE_ADS_MAX_SEARCH_ADS_PER_AD_GROUP,
   GOOGLE_ADS_MAX_SEARCH_DESCRIPTIONS,
   GOOGLE_ADS_MAX_SEARCH_HEADLINES,
   GOOGLE_ADS_SEARCH_AD_PATH_REFUSED_CHARACTERS,
+  GOOGLE_CAMPAIGN_CHANNEL_LABELS,
   googleAdsEchoed,
   googleAdsTrimSpace,
-  VALID_CAMPAIGN_NEGATIVE_KEYWORD_MATCH_TYPES,
 } from '../constants/campaign.constants';
-import type { CampaignNegativeKeywordInput, CampaignNegativeKeywordMatchType, CampaignSearchAd } from '../interfaces/campaign.interface';
-import { parseNegativeKeywordInput } from './campaign.utils';
+import type { CampaignNegativeKeywordInput, CampaignNegativeKeywordMatchType, CampaignSearchAd, GoogleCampaignChannel } from '../interfaces/campaign.interface';
+import {
+  campaignCreateNegativeKeywords,
+  campaignCreateNegativeKeywordsRefusal,
+  campaignSuggestedNegativeKeywordsText,
+} from './campaign-create-negative-keywords.utils';
 
 /**
  * Google Search create settings beyond the first ad's copy (#4991) — the second and third responsive
@@ -142,62 +145,21 @@ export function googleAdditionalSearchAdsRefusal(ads: unknown): string | null {
 }
 
 /**
- * Why upstream would refuse the create-time negative keywords, or `null`. At most Google's
- * `maxKeywords`; each entry a known match type and text `parseNegativeKeywordInput` accepts under
- * Google's 80-character cap — the same rules the Optimize tab's editor sends by — and no keyword twice
- * under the same match type, compared case-insensitively (upstream would silently send it once).
+ * Why upstream would refuse the create-time negative keywords on Google Ads, or `null`: the shared
+ * `campaignCreateNegativeKeywordsRefusal` under Google's rules (at most 60, Exact, Phrase or Broad, 80 characters).
  */
 export function googleCreateNegativeKeywordsRefusal(keywords: unknown): string | null {
-  if (keywords === undefined || keywords === null) return null;
-  if (!Array.isArray(keywords) || !keywords.every((kw) => isNegativeKeywordShape(kw))) {
-    return 'Google Ads negative keywords must be a list of keywords, each with text and a match type.';
-  }
-  const rules = CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['google-ads'];
-  if (keywords.length > rules.maxKeywords) {
-    return `Google Ads takes at most ${rules.maxKeywords} negative keywords when a campaign is created, and this one has ${keywords.length}. Remove some and create again; you can add more from Optimize once the campaign is live.`;
-  }
-  const seen = new Set<string>();
-  for (const keyword of keywords as CampaignNegativeKeywordInput[]) {
-    if (!VALID_CAMPAIGN_NEGATIVE_KEYWORD_MATCH_TYPES.has(keyword.matchType)) {
-      return `Negative keyword "${googleAdsEchoed(keyword.text)}" has a match type Google Ads does not take. Use Exact, Phrase or Broad.`;
-    }
-    // One line through the editor's own parser, so a keyword is judged exactly as typed there. A line
-    // break would make it two keywords, so it is refused first.
-    const { keywords: parsed, problems } = /[\r\n]/.test(keyword.text)
-      ? { keywords: [], problems: [] }
-      : parseNegativeKeywordInput(keyword.text, rules.maxTextLength);
-    if (problems.length > 0) return `Negative keyword "${googleAdsEchoed(keyword.text)}": ${problems[0].reason}`;
-    if (parsed.length !== 1) return 'Each Google Ads negative keyword needs text on one line.';
-    const key = `${keyword.matchType}\u0000${parsed[0].toLocaleLowerCase()}`;
-    if (seen.has(key)) return `Negative keyword "${googleAdsEchoed(parsed[0])}" is listed more than once. Remove the repeat and create again.`;
-    seen.add(key);
-  }
-  return null;
+  return campaignCreateNegativeKeywordsRefusal(keywords, 'google-ads');
 }
 
-/**
- * The editor text as the request carries it: one `{ text, matchType }` per kept line, in order, each
- * text normalised as `parseNegativeKeywordInput` normalises it. Lines the parser refuses are left
- * out here; the editor's error names them and Create waits.
- */
+/** The Google editor text as the request carries it; see `campaignCreateNegativeKeywords`. */
 export function googleCreateNegativeKeywords(text: string, matchType: CampaignNegativeKeywordMatchType): CampaignNegativeKeywordInput[] {
-  const { keywords } = parseNegativeKeywordInput(text, CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['google-ads'].maxTextLength);
-  return keywords.map((keyword) => ({ text: keyword, matchType }));
+  return campaignCreateNegativeKeywords(text, matchType, 'google-ads');
 }
 
-/**
- * The brief's suggested negatives as the create-time editor's text: one per line, keeping only the
- * lines `parseNegativeKeywordInput` accepts under Google's 80-character cap — which also drops a
- * case-insensitive repeat, the key `googleCreateNegativeKeywordsRefusal` uses for one match type —
- * and only the first `maxKeywords` of those. A stored brief is runtime-arbitrary, so a suggestion
- * the judge would refuse is dropped here rather than holding Create on a create the operator never
- * touched; what the operator types is still judged in full.
- */
+/** The brief's suggested negatives as the Google editor's text; see `campaignSuggestedNegativeKeywordsText`. */
 export function googleSuggestedNegativeKeywordsText(suggestions: unknown): string {
-  if (!Array.isArray(suggestions)) return '';
-  const rules = CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['google-ads'];
-  const text = suggestions.filter((entry): entry is string => typeof entry === 'string').join('\n');
-  return parseNegativeKeywordInput(text, rules.maxTextLength).keywords.slice(0, rules.maxKeywords).join('\n');
+  return campaignSuggestedNegativeKeywordsText(suggestions, 'google-ads');
 }
 
 /** `callerCopy`'s walk over one list, returning the first line it would refuse for width, or `null`. */
@@ -223,8 +185,21 @@ function isSearchAdShape(ad: unknown): boolean {
   return isStringList(headlines) && isStringList(descriptions) && isOptionalString(path1) && isOptionalString(path2);
 }
 
-function isNegativeKeywordShape(keyword: unknown): boolean {
-  if (!keyword || typeof keyword !== 'object') return false;
-  const { text, matchType } = keyword as Record<string, unknown>;
-  return typeof text === 'string' && typeof matchType === 'string';
+/**
+ * Whether the Implement tab's shared Headlines and Descriptions are read by any ticked Google type, so whether they are
+ * shown and required (#6543). Search is the only reader, on either create path: campaign-service builds Demand Gen's
+ * ad from its own Creative section, the legacy Demand Gen create (`createDemandGenCampaign`) makes no ad at all, and
+ * Performance Max, Display and Video carry their copy in their own creative objects.
+ */
+export function googleSharedAdCopyApplies(channels: readonly GoogleCampaignChannel[]): boolean {
+  return channels.includes('search');
+}
+
+/**
+ * The ad the Implement tab's shared Headlines and Descriptions are the copy of, as their headings name it (#6541):
+ * `'Search'` while the copy applies ({@link googleSharedAdCopyApplies}), and `''` otherwise, so the heading falls back
+ * to the bare field name.
+ */
+export function googleSharedAdCopyLabel(channels: readonly GoogleCampaignChannel[]): string {
+  return googleSharedAdCopyApplies(channels) ? GOOGLE_CAMPAIGN_CHANNEL_LABELS.search : '';
 }

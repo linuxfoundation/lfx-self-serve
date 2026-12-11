@@ -29,12 +29,14 @@ import {
   GITLAB_AUTH0_CONNECTION,
   GITLAB_AUTH0_PROVIDER,
   IDENTITY_ALREADY_CONNECTED_STATUS,
+  IDENTITY_LINKED_STATUS,
   PROFILE_EMAIL_PATH,
   PROFILE_EMAILS_PATH,
   PROFILE_PASSWORD_PATH,
   PROFILE_SETTINGS_PATH,
   PROFILE_VISIBILITY_KEYS,
   PURCHASE_LINUX_URL,
+  SOCIAL_AUTH_CANCELLED_ERROR,
   VALKEY_CACHE,
 } from '@lfx-one/shared/constants';
 import {
@@ -68,7 +70,7 @@ import {
   VerifyEmailOtpNatsResponse,
   WorkExperienceCreateUpdateBody,
 } from '@lfx-one/shared/interfaces';
-import { emailsEqual, isIdentityAlreadyLinkedError, isMeetingInvitePrimarySentinel } from '@lfx-one/shared/utils';
+import { emailsEqual, isIdentityAlreadyLinkedError, isMeetingInvitePrimarySentinel, maskIdentifierForLogs } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
 import { AuthenticationError, AuthorizationError, MicroserviceError, ResourceNotFoundError, ServiceValidationError } from '../errors';
@@ -140,6 +142,8 @@ export class ProfileController {
     // Not a profile page, but it embeds the same Add-identity dialog, so a mentor who links an
     // account mid-registration has to come back to the form instead of the Identities tab.
     '/mentorship/mentor',
+    // Not a profile page either: the travel fund application connects GitHub from My Events, then reopens itself there.
+    '/events',
     // Account & Settings pages that start Flow C from their own address (the redesign flag, #6067).
     ACCOUNT_IDENTITIES_PATH,
     ACCOUNT_LINUX_EMAIL_PATH,
@@ -336,36 +340,9 @@ export class ProfileController {
         }
       }
 
-      // Determine which token to use for the auth-service:
-      // - Auth0 with Flow C configured: use user-scoped management token from session
-      // - Authelia (local dev) or Flow C not configured: fall back to M2M token
-      const issuerBaseUrl = process.env['M2M_AUTH_ISSUER_BASE_URL'] || '';
-      const isAuthelia = issuerBaseUrl.includes('auth.k8s.orb.local');
-      const isProfileAuthConfigured = this.profileAuthService.isProfileAuthConfigured();
-
-      let token: string;
-
-      if (!isAuthelia && isProfileAuthConfigured) {
-        // Auth0: Use Flow C management token from session
-        const mgmtToken = this.profileAuthService.getManagementToken(req);
-        if (!mgmtToken) {
-          logger.warning(req, 'update_user_metadata_nats', 'Management token required but not present in session', {
-            username,
-          });
-
-          res.status(403).json({
-            error: 'management_token_required',
-            message: 'Profile authorization required',
-            authorize_url: `/api/profile/auth/start?returnTo=${encodeURIComponent(this.accountPageReturnTo(req, ACCOUNT_PERSONAL_INFORMATION_PATH, ProfileController.profileDefaultReturnTo))}`,
-          });
-          return;
-        }
-        token = mgmtToken;
-      } else {
-        // Authelia (local dev) or Flow C not configured: Keep M2M token fallback
-        const authServiceAudience = new URL('api/v2/', issuerBaseUrl).toString();
-        token = await generateM2MToken(req, { audience: authServiceAudience });
-      }
+      // A Flow C management token, else (Authelia or Flow C not configured) an M2M token; null once a response has been sent.
+      const token = await this.resolveProfileAuthServiceToken(req, res, next, 'update_user_metadata_nats', username);
+      if (!token) return;
 
       // organization_domain is server-owned: strip any client-supplied value so it can only be set
       // by the CDP resolution below (and never bypass it when organization is absent or the lookup
@@ -468,39 +445,8 @@ export class ProfileController {
       }
       const buffer = rawBody;
 
-      // Determine which token to use for the auth-service — same selection as updateUserMetadata.
-      const issuerBaseUrl = process.env['M2M_AUTH_ISSUER_BASE_URL'] || '';
-      const isAuthelia = issuerBaseUrl.includes('auth.k8s.orb.local');
-      const isProfileAuthConfigured = this.profileAuthService.isProfileAuthConfigured();
-
-      let token: string;
-
-      if (!isAuthelia && isProfileAuthConfigured) {
-        const mgmtToken = this.profileAuthService.getManagementToken(req);
-        if (!mgmtToken) {
-          logger.warning(req, 'upload_profile_picture', 'Management token required but not present in session', { username });
-
-          res.status(403).json({
-            error: 'management_token_required',
-            message: 'Profile authorization required',
-            authorize_url: `/api/profile/auth/start?returnTo=${encodeURIComponent(this.accountPageReturnTo(req, ACCOUNT_PERSONAL_INFORMATION_PATH, ProfileController.profileDefaultReturnTo))}`,
-          });
-          return;
-        }
-        token = mgmtToken;
-      } else {
-        if (!issuerBaseUrl) {
-          return next(
-            new MicroserviceError('M2M_AUTH_ISSUER_BASE_URL is not configured; cannot generate an auth-service token', 500, 'M2M_ISSUER_NOT_CONFIGURED', {
-              operation: 'upload_profile_picture',
-              service: 'profile_controller',
-              path: req.path,
-            })
-          );
-        }
-        const authServiceAudience = new URL('api/v2/', issuerBaseUrl).toString();
-        token = await generateM2MToken(req, { audience: authServiceAudience });
-      }
+      const token = await this.resolveProfileAuthServiceToken(req, res, next, 'upload_profile_picture', username);
+      if (!token) return;
 
       const { url } = await this.objectStoreService.uploadProfilePicture(req, username, buffer, contentType);
 
@@ -533,6 +479,43 @@ export class ProfileController {
       } else {
         return next(this.mapUserMetadataUpdateError(response, username, 'upload_profile_picture', req.path));
       }
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * DELETE /api/profile/picture - Remove the profile picture: deletes the uploaded object, which the public profile's guessed avatar
+   * URL serves, then saves an empty user_metadata.picture, which LFX reads as "no photo" (initials, not the sign-in picture). The
+   * object goes first so a failure never reports a removal while the photo is still public; both steps are safe to retry.
+   */
+  public async deleteProfilePicture(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'delete_profile_picture');
+
+    try {
+      const username = await getUsernameFromAuth(req);
+      if (!username) {
+        return next(
+          ServiceValidationError.forField('user_id', 'User authentication required', {
+            operation: 'delete_profile_picture',
+            service: 'profile_controller',
+            path: req.path,
+          })
+        );
+      }
+
+      const token = await this.resolveProfileAuthServiceToken(req, res, next, 'delete_profile_picture', username);
+      if (!token) return;
+
+      await this.objectStoreService.deleteProfilePicture(req, username);
+
+      const response = await this.userService.updateUserMetadata(req, { token, username, user_metadata: { picture: '' } });
+      if (!response.success) {
+        return next(this.mapUserMetadataUpdateError(response, username, 'delete_profile_picture', req.path));
+      }
+
+      logger.success(req, 'delete_profile_picture', startTime, { username: maskIdentifierForLogs(username) });
+      res.status(204).send();
     } catch (error) {
       next(error);
     }
@@ -2078,6 +2061,15 @@ export class ProfileController {
     const error = req.query['error'] as string;
 
     if (error) {
+      // The user cancelling at the provider is not a failure: it gets its own code so a page can stay quiet about it.
+      if (error === 'access_denied') {
+        // Auth0 also uses access_denied when a rule or action denies the sign-in, so keep its description.
+        logger.info(req, 'social_auth_callback', 'Social sign-in cancelled at the provider', {
+          error_description: req.query['error_description'],
+        });
+        res.redirect(`${returnTo}?error=${SOCIAL_AUTH_CANCELLED_ERROR}`);
+        return;
+      }
       logger.error(req, 'social_auth_callback', startTime, new Error(`Auth0 returned error: ${error}`), {
         error_description: req.query['error_description'],
       });
@@ -2159,7 +2151,7 @@ export class ProfileController {
         link_success: true,
       });
 
-      res.redirect(`${returnTo}?success=identity_linked`);
+      res.redirect(`${returnTo}?success=${IDENTITY_LINKED_STATUS}`);
     } catch (err) {
       logger.error(req, 'social_auth_callback', startTime, err, {});
       res.redirect(`${returnTo}?error=social_verification_failed`);
@@ -2524,6 +2516,40 @@ export class ProfileController {
    * With no invite override, invitations follow the primary — pin the current primary so they stay
    * put when it changes. `blockedReason` is set when that couldn't be confirmed.
    */
+  /**
+   * The auth-service token for a Personal information write: the user's Flow C management token, or an M2M token under Authelia
+   * (local dev) or when Flow C is not configured. Returns null once it has answered instead: 403 `management_token_required`
+   * with the authorize URL back to the page, or a config error through `next`.
+   */
+  private async resolveProfileAuthServiceToken(req: Request, res: Response, next: NextFunction, operation: string, username: string): Promise<string | null> {
+    const issuerBaseUrl = process.env['M2M_AUTH_ISSUER_BASE_URL'] || '';
+    const isAuthelia = issuerBaseUrl.includes('auth.k8s.orb.local');
+
+    if (!isAuthelia && this.profileAuthService.isProfileAuthConfigured()) {
+      const mgmtToken = this.profileAuthService.getManagementToken(req);
+      if (mgmtToken) return mgmtToken;
+      logger.warning(req, operation, 'Management token required but not present in session', { username: maskIdentifierForLogs(username) });
+      res.status(403).json({
+        error: 'management_token_required',
+        message: 'Profile authorization required',
+        authorize_url: `/api/profile/auth/start?returnTo=${encodeURIComponent(this.accountPageReturnTo(req, ACCOUNT_PERSONAL_INFORMATION_PATH, ProfileController.profileDefaultReturnTo))}`,
+      });
+      return null;
+    }
+
+    if (!issuerBaseUrl) {
+      next(
+        new MicroserviceError('M2M_AUTH_ISSUER_BASE_URL is not configured; cannot generate an auth-service token', 500, 'M2M_ISSUER_NOT_CONFIGURED', {
+          operation,
+          service: 'profile_controller',
+          path: req.path,
+        })
+      );
+      return null;
+    }
+    return generateM2MToken(req, { audience: new URL('api/v2/', issuerBaseUrl).toString() });
+  }
+
   private async pinMeetingInviteToCurrentPrimary(
     req: Request,
     v1Token: string,

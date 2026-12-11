@@ -71,7 +71,7 @@ export const Sizes: Story = {
   }),
 };
 
-/** At the right edge of its container the menu falls back to the end edge, so it stays inside the window. */
+/** The menu lines up with the end edge, so at the right edge of its container it stays inside the window. */
 export const AtTheRightEdge: Story = {
   render: () => ({
     template: `<div class="flex justify-end"><lfx-ui-split-button label="Deploy" [menu]="deployMenu" /></div>${menuTemplate}`,

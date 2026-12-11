@@ -8,10 +8,9 @@ import {
   DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT,
   DEFAULT_ORG_PROJECTS_WORKSPACE_ID,
   DEFAULT_ORG_PROJECTS_WORKSPACE_NAME,
+  ORG_LENS_PROJECT_ROW_COLUMNS_SQL,
   HEALTH_SCORE_LABELS,
   ORG_PROJECTS_MEMBER_SERVICE_BULK_ADD_CHUNK_SIZE,
-  ORG_PROJECTS_OUTSIDE_LF_WAREHOUSE_SLUG,
-  ORG_PROJECTS_OUTSIDE_LF_WIRE_SLUG,
   ORG_PROJECTS_SEARCH_MAX_RESULTS,
   ORG_PROJECTS_SEARCH_MIN_LENGTH,
   ORG_PROJECTS_SEARCH_PRELOAD_LIMIT,
@@ -21,34 +20,30 @@ import {
   ORG_LENS_PROJECT_ROW_COLUMNS,
   VALKEY_CACHE,
 } from '@lfx-one/shared/constants';
-import {
-  dedupeByKey,
-  fromColumnar,
-  hasExactColumns,
-  isColumnarAbsent,
-  isColumnarTable,
-  normalizeHealthScoreCategoryV2,
-  toColumnar,
-  tupleKey,
-} from '@lfx-one/shared/utils';
+import { dedupeByKey, fromColumnar, hasExactColumns, isColumnarAbsent, isColumnarTable, toColumnar, tupleKey } from '@lfx-one/shared/utils';
 import type {
+  CacheCodec,
+  CompactOrgLensFamilyProjectsCache,
   CompactOrgLensProjectRow,
   CompactOrgLensProjectsCache,
-  InfluenceBand,
-  InfluenceTrendDirection,
+  OrgFamilyProjectMaintainerRoleRow,
+  OrgLensFamilyProjectPersonRow,
   OrgLensProject,
   OrgLensProjectPersonRow,
   OrgLensProjectRow,
-  OrgLensProjectFoundation,
   OrgLensProjectPerson,
   OrgLensProjectSearchResponse,
+  OrgLensProjectsFamilyScope,
   OrgLensProjectsResponse,
+  OrgLensRollUpScope,
+  OrgLensRowOrganization,
   OrgProjectsMemberServiceWorkspaceProject,
   OrgProjectsWorkspace,
   OrgProjectsWorkspaceProjectResource,
   OrgProjectsWorkspaceResource,
   OrgProjectsWorkspacesResponse,
   OrgProjectMaintainerRoleRow,
+  OrgRollUpSetOrg,
   OrgScopeFilter,
   OrgTeamMembersFilter,
   QueryServiceResponse,
@@ -57,9 +52,10 @@ import type { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
 import { fetchAllQueryResources } from '../helpers/query-service.helper';
+import { latestOrgLensProjectsTimestamp, mapOrgLensProjectFoundation, mapOrgLensProjectRow } from '../helpers/org-lens-project-row.helper';
 import { orgMaintainerRoleOverlap, readMaintainerRoles } from '../helpers/org-maintainer-roles-sql.helper';
-import { resolveOrgScope } from '../helpers/org-scope.helper';
-import { orgTeamMembersQueryOptions, readWithOrgTeamMembersFallback } from '../helpers/org-team-members.helper';
+import { groupAccountsByOrgScope, orgLensAccountSetSignature, readOrgLensFamilyOrgScopes, resolveOrgScope } from '../helpers/org-scope.helper';
+import { orgTeamMembersPredicate, orgTeamMembersQueryOptions, readWithOrgTeamMembersFallback } from '../helpers/org-team-members.helper';
 import { escapeSqlLikePattern } from '../helpers/validation.helper';
 import { logger } from './logger.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
@@ -68,6 +64,8 @@ import { withOrgCompactCache } from './valkey.service';
 
 export class OrgLensProjectsService {
   private static readonly memberServiceWriteHeaders = { 'X-Sync': 'true' };
+  private static readonly projectRowColumnsSql = `
+  ACCOUNT_ID,${ORG_LENS_PROJECT_ROW_COLUMNS_SQL}`;
   private readonly snowflakeService = SnowflakeService.getInstance();
   private readonly microserviceProxy = new MicroserviceProxyService();
 
@@ -115,6 +113,51 @@ export class OrgLensProjectsService {
       // Likewise a response read while the maintainer roles table or the team-member flag is missing is served, never stored.
       () => !noActivityDegraded && !rolesMissing && !teamMembersUnavailable
     );
+  }
+
+  public familyScope(rollUp: OrgLensRollUpScope, company?: string): OrgLensProjectsFamilyScope {
+    const organizations = [...rollUp.members].sort((a, b) => a.name.localeCompare(b.name) || a.accountId.localeCompare(b.accountId));
+    return {
+      rollUpKey: rollUp.rollUpKey,
+      members: company ? organizations.filter((member) => member.accountId === company) : organizations,
+      organizations,
+      coverage: { complete: rollUp.complete, excludedCount: rollUp.excludedCount },
+    };
+  }
+
+  public async getFamilyProjects(
+    req: Request,
+    scope: OrgLensProjectsFamilyScope,
+    orgName: string,
+    orgScope: OrgScopeFilter = DEFAULT_ORG_SCOPE,
+    teamMembers: OrgTeamMembersFilter = DEFAULT_ORG_TEAM_MEMBERS
+  ): Promise<OrgLensProjectsResponse> {
+    logger.debug(req, 'get_org_lens_projects', 'Reading family projects', { roll_up_key: scope.rollUpKey, members: scope.members.length });
+    const accounts = scope.members.map((member) => member.accountId);
+    const groups = groupAccountsByOrgScope(orgScope, await readOrgLensFamilyOrgScopes(this.snowflakeService, scope.rollUpKey, accounts));
+    const insightsAccounts = groups.find((group) => group.scope === 'insights')?.accounts ?? [];
+    const organizationOf = new Map(scope.members.map((member) => [member.accountId, OrgLensProjectsService.rowOrganization(member)]));
+
+    let incomplete = false;
+    const response = await withOrgCompactCache(
+      scope.rollUpKey,
+      `projects-family:v1:${teamMembers}:family:${orgLensAccountSetSignature(accounts)}:insights:${orgLensAccountSetSignature(insightsAccounts)}`,
+      VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
+      async () => {
+        const fetched = await this.fetchFamilyProjects(accounts, new Set(insightsAccounts), teamMembers, organizationOf);
+        incomplete = fetched.maintainerRolesUnavailable === true || fetched.teamMembersUnavailable === true;
+        return fetched;
+      },
+      OrgLensProjectsService.familyProjectsCodec(organizationOf),
+      () => !incomplete
+    );
+    return {
+      ...response,
+      orgSlug: this.slugify(orgName) || scope.rollUpKey,
+      orgName: orgName || 'Your companies',
+      organizations: scope.organizations.map(OrgLensProjectsService.rowOrganization),
+      rollUp: scope.coverage,
+    };
   }
 
   // NOTE: accountId is intentionally unused — this search spans the GLOBAL onboarded catalog (an admin can add any
@@ -202,7 +245,7 @@ export class OrgLensProjectsService {
         slug: row.PROJECT_SLUG,
         name: row.PROJECT_NAME,
         logoUrl: row.PROJECT_LOGO_URL ?? '',
-        foundation: this.mapFoundation(row),
+        foundation: mapOrgLensProjectFoundation(row),
       })),
       // Any returned row we dropped means the query matched a project that's already in the workspace.
       hasMatchesAlreadyInWorkspace: result.rows.length > addable.length,
@@ -215,11 +258,16 @@ export class OrgLensProjectsService {
    * no default-workspace bootstrap and no seed writes, so opening Projects never writes to a company
    * on someone else's behalf. `canEdit` comes from `OrgLensProjectsController.resolveCanEdit` (roster
    * only, deliberately); explicit workspace edits are separate calls.
+   *
+   * A read-only caller still sees the company's default list: with no workspace record, it gets the derived
+   * read-only default of {@link getEmployeeViewWorkspaces}; with a default workspace record that holds no
+   * projects, that record's slugs are derived the same way (the company's top projects by rank). Nothing is
+   * written. Custom workspaces keep their own, possibly empty, slugs.
    */
   public async getWorkspaces(req: Request, accountId: string, canEdit: boolean): Promise<OrgProjectsWorkspacesResponse> {
     let workspaces = await this.fetchWorkspaceMetadata(req, accountId);
     if (workspaces.length === 0 && !canEdit) {
-      return { workspaces: [] };
+      return this.getEmployeeViewWorkspaces(accountId);
     }
     if (workspaces.length === 0) {
       try {
@@ -242,13 +290,14 @@ export class OrgLensProjectsService {
     }
 
     const withProjects = await Promise.all(
-      workspaces.map(async (workspace) => ({
-        ...workspace,
-        projectSlugs: this.isCanonicalDefaultWorkspace(workspace)
-          ? // The retry waits for a seed write to be indexed; a read-only caller never writes one.
-            await this.fetchWorkspaceProjectSlugsWithRetry(req, workspace.id, { retryIfEmpty: canEdit })
-          : await this.fetchWorkspaceProjectSlugs(req, workspace.id),
-      }))
+      workspaces.map(async (workspace) => {
+        if (!this.isCanonicalDefaultWorkspace(workspace)) {
+          return { ...workspace, projectSlugs: await this.fetchWorkspaceProjectSlugs(req, workspace.id) };
+        }
+        // The retry waits for a seed write to be indexed; a read-only caller never writes one.
+        const projectSlugs = await this.fetchWorkspaceProjectSlugsWithRetry(req, workspace.id, { retryIfEmpty: canEdit });
+        return { ...workspace, projectSlugs: projectSlugs.length === 0 && !canEdit ? await this.fetchDefaultProjectSlugs(accountId) : projectSlugs };
+      })
     );
 
     if (!canEdit) {
@@ -321,7 +370,50 @@ export class OrgLensProjectsService {
     );
   }
 
+  /**
+   * An explicit add. On an empty default workspace it first stores the list the caller was shown
+   * ({@link resolveExplicitEditWorkspace}), so the add extends that list instead of replacing it.
+   */
   public async addProjectsToWorkspace(req: Request, accountId: string, workspaceId: string, slugs: string[]): Promise<OrgProjectsWorkspace> {
+    const { workspaceId: targetId } = await this.resolveExplicitEditWorkspace(req, accountId, workspaceId);
+    return this.bulkAddProjects(req, accountId, targetId, slugs);
+  }
+
+  /**
+   * An explicit remove. On an empty default workspace it first stores the list the caller was shown
+   * ({@link resolveExplicitEditWorkspace}), so the remove takes one project off that list.
+   */
+  public async removeProjectFromWorkspace(req: Request, accountId: string, workspaceId: string, slug: string): Promise<OrgProjectsWorkspace> {
+    const { workspaceId: targetId, projectSlugs: seededSlugs } = await this.resolveExplicitEditWorkspace(req, accountId, workspaceId);
+    const normalizedSlug = slug.trim().toLowerCase();
+    const { projectKey, memberServiceSlugs, confirmed } = await this.resolveWorkspaceProjectDeleteContext(req, accountId, targetId, normalizedSlug);
+
+    await this.microserviceProxy.proxyRequest<void>(
+      req,
+      'LFX_V2_MEMBER_SERVICE',
+      `/b2b_orgs/${encodeURIComponent(accountId)}/workspaces/${encodeURIComponent(targetId)}/projects/${encodeURIComponent(projectKey)}`,
+      'DELETE',
+      undefined,
+      undefined,
+      OrgLensProjectsService.memberServiceWriteHeaders
+    );
+
+    // Both reads can be partial: the seed's answer is complete at seed time, and the delete lookup's is complete when
+    // it had to ask member-service. Projects are indexed one at a time, so a single read can miss some of them; answer
+    // with the fuller of the two so the page never shows fewer projects than a source has reported.
+    const indexedSlugs = (await this.fetchWorkspaceProjectSlugs(req, targetId).catch(() => undefined))?.filter((item) => item !== normalizedSlug) ?? [];
+    // The probe's answer is the current membership and outranks an older seed snapshot, which may still list a project
+    // another hide removed. Without a probe both sources are index-derived, so the fuller one is the better hint.
+    const known = confirmed || seededSlugs.length < memberServiceSlugs.length ? memberServiceSlugs : seededSlugs;
+    const knownSlugs = known.filter((item) => item !== normalizedSlug);
+    return {
+      id: targetId,
+      name: '',
+      projectSlugs: knownSlugs.length > 0 ? knownSlugs : indexedSlugs,
+    };
+  }
+
+  private async bulkAddProjects(req: Request, accountId: string, workspaceId: string, slugs: string[]): Promise<OrgProjectsWorkspace> {
     const uniqueSlugs = [...new Set(slugs.map((slug) => slug.trim().toLowerCase()).filter(Boolean))];
     let latestResponse: unknown = null;
     let memberServiceSlugs: string[] = [];
@@ -417,28 +509,6 @@ export class OrgLensProjectsService {
     };
   }
 
-  public async removeProjectFromWorkspace(req: Request, accountId: string, workspaceId: string, slug: string): Promise<OrgProjectsWorkspace> {
-    const normalizedSlug = slug.trim().toLowerCase();
-    const { projectKey, memberServiceSlugs } = await this.resolveWorkspaceProjectDeleteContext(req, accountId, workspaceId, normalizedSlug);
-    await this.microserviceProxy.proxyRequest<void>(
-      req,
-      'LFX_V2_MEMBER_SERVICE',
-      `/b2b_orgs/${encodeURIComponent(accountId)}/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectKey)}`,
-      'DELETE',
-      undefined,
-      undefined,
-      OrgLensProjectsService.memberServiceWriteHeaders
-    );
-
-    const indexedSlugs = (await this.fetchWorkspaceProjectSlugs(req, workspaceId).catch(() => undefined))?.filter((item) => item !== normalizedSlug) ?? [];
-    const fallbackSlugs = memberServiceSlugs.filter((item) => item !== normalizedSlug);
-    return {
-      id: workspaceId,
-      name: '',
-      projectSlugs: fallbackSlugs.length > 0 ? fallbackSlugs : indexedSlugs,
-    };
-  }
-
   /**
    * `noActivityDegraded` reports that the optional no-activity hydration failed, so the response is
    * well-formed but silently missing projects the caller asked for. Returned alongside the response
@@ -480,7 +550,7 @@ export class OrgLensProjectsService {
       response: {
         orgSlug: this.slugify(orgName) || accountId,
         orgName: orgName || 'Your company',
-        dataUpdatedAt: this.latestTimestamp(projectRows) ?? new Date().toISOString(),
+        dataUpdatedAt: latestOrgLensProjectsTimestamp(projectRows) ?? new Date().toISOString(),
         projects: [
           ...projectRows.map((row) => this.mapProject(row, people.value, maintainerRows ?? [])),
           ...noActivityRows.map((row) => this.mapNoActivityProject(row, maintainerRows ?? [])),
@@ -550,39 +620,112 @@ export class OrgLensProjectsService {
     const limit = slugs?.length ? '' : `LIMIT ${DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT}`;
     return `
       SELECT
-        ACCOUNT_ID,
-        PROJECT_ID,
-        PROJECT_SLUG,
-        PROJECT_NAME,
-        PROJECT_LOGO_URL,
-        FOUNDATION_ID,
-        FOUNDATION_SLUG,
-        FOUNDATION_NAME,
-        FOUNDATION_LOGO_URL,
-        TECHNICAL_INFLUENCE,
-        ECOSYSTEM_INFLUENCE,
-        INFLUENCE_SCORE,
-        PRIOR_YEAR_SCORE,
-        DELTA_PCT,
-        TECHNICAL_DELTA_PCT,
-        ECOSYSTEM_DELTA_PCT,
-        TREND_DIRECTION,
-        COMBINED_SCORE_SERIES,
-        DBT_RUN_AT,
-        HEALTH_SCORE_CATEGORY_V2,
-        COVERED_CATEGORY_COUNT_V2,
-        HEALTH_MAX_SCORE_V2,
-        HEALTH_OVERALL_SCORE_V2,
-        HEALTH_MAINTAINER_V2,
-        HEALTH_SECURITY_V2,
-        HEALTH_DEVELOPMENT_V2,
-        DESCRIPTION
+        ${OrgLensProjectsService.projectRowColumnsSql}
       FROM ${this.projectsTable()}
       WHERE ACCOUNT_ID = ?
         ${slugFilter}
       ORDER BY ORG_PROJECT_RANK ASC, PROJECT_NAME ASC
       ${limit}
     `;
+  }
+
+  private buildFamilyProjectsQuery(accountCount: number): string {
+    return `
+      SELECT
+        ${OrgLensProjectsService.projectRowColumnsSql}
+      FROM ${this.projectsTable()}
+      WHERE ACCOUNT_ID IN (${Array(accountCount).fill('?').join(', ')})
+      QUALIFY ROW_NUMBER() OVER (PARTITION BY ACCOUNT_ID ORDER BY ORG_PROJECT_RANK ASC, PROJECT_NAME ASC, PROJECT_SLUG ASC) <= ${DEFAULT_ALL_ACTIVITIES_PROJECT_LIMIT}
+      ORDER BY ACCOUNT_ID ASC, ORG_PROJECT_RANK ASC, PROJECT_NAME ASC, PROJECT_SLUG ASC
+    `;
+  }
+
+  private async fetchFamilyProjects(
+    accounts: readonly string[],
+    insightsAccounts: ReadonlySet<string>,
+    teamMembers: OrgTeamMembersFilter,
+    organizationOf: ReadonlyMap<string, OrgLensRowOrganization>
+  ): Promise<OrgLensProjectsResponse> {
+    const result = await this.snowflakeService.execute<OrgLensProjectRow>(this.buildFamilyProjectsQuery(accounts.length), [...accounts]);
+    const position = new Map(accounts.map((accountId, index) => [accountId, index]));
+    const projectRows = result.rows.filter((row) => position.has(row.ACCOUNT_ID)).sort((a, b) => position.get(a.ACCOUNT_ID)! - position.get(b.ACCOUNT_ID)!);
+    const slugsByAccount = new Map<string, string[]>();
+    for (const row of projectRows) {
+      slugsByAccount.set(row.ACCOUNT_ID, [...(slugsByAccount.get(row.ACCOUNT_ID) ?? []), row.PROJECT_SLUG]);
+    }
+
+    const [contributors, maintainerRows] = await Promise.all([
+      slugsByAccount.size
+        ? readWithOrgTeamMembersFallback(teamMembers, 'get_org_lens_projects_people', (pick) =>
+            this.fetchFamilyContributorRows(slugsByAccount, insightsAccounts, pick)
+          )
+        : Promise.resolve({ value: [] as OrgLensFamilyProjectPersonRow[], teamMembersUnavailable: false }),
+      slugsByAccount.size ? this.fetchFamilyMaintainerRows(slugsByAccount) : Promise.resolve([] as OrgFamilyProjectMaintainerRoleRow[]),
+    ]);
+    const contributorsOf = OrgLensProjectsService.groupByAccount(contributors.value);
+    const maintainersOf = OrgLensProjectsService.groupByAccount(maintainerRows ?? []);
+
+    return {
+      orgSlug: '',
+      orgName: '',
+      dataUpdatedAt: latestOrgLensProjectsTimestamp(projectRows) ?? new Date().toISOString(),
+      projects: projectRows.map((row) => ({
+        ...this.mapProject(row, contributorsOf.get(row.ACCOUNT_ID) ?? [], maintainersOf.get(row.ACCOUNT_ID) ?? []),
+        organization: organizationOf.get(row.ACCOUNT_ID)!,
+      })),
+      ...(maintainerRows === null ? { maintainerRolesUnavailable: true as const } : {}),
+      ...(contributors.teamMembersUnavailable ? { teamMembersUnavailable: true as const } : {}),
+    };
+  }
+
+  private async fetchFamilyContributorRows(
+    slugsByAccount: ReadonlyMap<string, readonly string[]>,
+    insightsAccounts: ReadonlySet<string>,
+    teamMembers: OrgTeamMembersFilter
+  ): Promise<OrgLensFamilyProjectPersonRow[]> {
+    const pairs = OrgLensProjectsService.familyProjectPairs(slugsByAccount, 'ACCOUNT_ID', 'PROJECT_SLUG', (accountId) =>
+      insightsAccounts.has(accountId) ? ' AND COALESCE(IS_INSIGHTS_SCOPE, FALSE)' : ''
+    );
+    const sql = `
+      SELECT
+        ACCOUNT_ID,
+        PROJECT_SLUG,
+        PARTICIPANT_ID,
+        INVOLVEMENT_ROLE,
+        PARTICIPANT_NAME,
+        PARTICIPANT_AVATAR_URL
+      FROM ${this.projectPeopleTable()}
+      WHERE INVOLVEMENT_ROLE = 'contributor'
+        ${orgTeamMembersPredicate(teamMembers, 'IS_CDP_TEAM_MEMBER')}
+        AND (${pairs.sql})
+      ORDER BY ACCOUNT_ID ASC, PROJECT_SLUG ASC, PARTICIPANT_NAME ASC
+    `;
+    const result = await this.snowflakeService.execute<OrgLensFamilyProjectPersonRow>(sql, pairs.binds, orgTeamMembersQueryOptions(teamMembers));
+    return result.rows;
+  }
+
+  private fetchFamilyMaintainerRows(slugsByAccount: ReadonlyMap<string, readonly string[]>): Promise<OrgFamilyProjectMaintainerRoleRow[] | null> {
+    const overlap = orgMaintainerRoleOverlap(ORG_PROJECTS_MAINTAINER_ROLES_RANGE, 'r');
+    const lowercased = new Map([...slugsByAccount].map(([accountId, slugs]) => [accountId, slugs.map((slug) => slug.toLowerCase())]));
+    const pairs = OrgLensProjectsService.familyProjectPairs(lowercased, 'r.ACCOUNT_ID', 'r.INSIGHTS_PROJECT_SLUG');
+    const sql = `
+      SELECT
+        r.ACCOUNT_ID,
+        r.INSIGHTS_PROJECT_SLUG,
+        r.MEMBER_ID,
+        MAX(r.MAINTAINER_NAME) AS MAINTAINER_NAME,
+        MAX(pp.PARTICIPANT_AVATAR_URL) AS MAINTAINER_AVATAR_URL
+      FROM ${this.maintainerRolesTable()} r
+      LEFT JOIN ${this.projectPeopleTable()} pp
+        ON pp.ACCOUNT_ID = r.ACCOUNT_ID
+        AND LOWER(pp.PROJECT_SLUG) = r.INSIGHTS_PROJECT_SLUG
+        AND pp.PARTICIPANT_ID = r.MEMBER_ID
+      WHERE (${pairs.sql})
+        AND ${overlap.sql}
+      GROUP BY r.ACCOUNT_ID, r.INSIGHTS_PROJECT_SLUG, r.MEMBER_ID
+      ORDER BY r.ACCOUNT_ID ASC, r.INSIGHTS_PROJECT_SLUG ASC, MAINTAINER_NAME ASC, r.MEMBER_ID ASC
+    `;
+    return readMaintainerRoles<OrgFamilyProjectMaintainerRoleRow>(this.snowflakeService, 'ORG_MAINTAINER_ROLES', sql, [...pairs.binds, ...overlap.binds]);
   }
 
   private buildProjectsBinds(accountId: string, slugs: string[] | null): string[] {
@@ -652,44 +795,7 @@ export class OrgLensProjectsService {
   private mapProject(row: OrgLensProjectRow, peopleRows: OrgLensProjectPersonRow[], maintainerRows: OrgProjectMaintainerRoleRow[]): OrgLensProject {
     const people = peopleRows.filter((person) => person.PROJECT_SLUG === row.PROJECT_SLUG);
     const slug = row.PROJECT_SLUG.toLowerCase();
-    const category = normalizeHealthScoreCategoryV2(row.HEALTH_SCORE_CATEGORY_V2);
-    if (row.HEALTH_SCORE_CATEGORY_V2 != null && !category) {
-      logger.warning(undefined, 'map_org_project_health', 'Unrecognized warehouse health_score_category_v2; treating as unavailable', {
-        slug: row.PROJECT_SLUG,
-        category: row.HEALTH_SCORE_CATEGORY_V2,
-      });
-    }
-    // Availability rule: see OrgLensProject.health. When unavailable every health field is null so the badge,
-    // popup, accessible name and CSV can never disagree.
-    const available = category != null && row.HEALTH_OVERALL_SCORE_V2 != null;
-    return {
-      slug: row.PROJECT_SLUG,
-      name: row.PROJECT_NAME,
-      logoUrl: row.PROJECT_LOGO_URL ?? '',
-      foundation: this.mapFoundation(row),
-      health: available ? category : 'unavailable',
-      // Sourced straight from the same warehouse snapshot row as the label — never recomputed. Covered
-      // breakdowns render off their own null-ness (missing → `-/N`), matching the Insights breakdown port.
-      healthOverallScore: available ? row.HEALTH_OVERALL_SCORE_V2 : null,
-      healthMaxScore: available ? (row.HEALTH_MAX_SCORE_V2 ?? null) : null,
-      healthCoveredCategoryCount: available ? (row.COVERED_CATEGORY_COUNT_V2 ?? null) : null,
-      healthMaintainer: available ? (row.HEALTH_MAINTAINER_V2 ?? null) : null,
-      healthSecurity: available ? (row.HEALTH_SECURITY_V2 ?? null) : null,
-      healthDevelopment: available ? (row.HEALTH_DEVELOPMENT_V2 ?? null) : null,
-      // These 'silent'/'non-lf' fallbacks are only user-visible for real (activity) rows. For no-activity rows the
-      // UI shows "Unavailable" and compareInfluenceAvailability sinks them past measured rows, so the fallback band
-      // is never compared against a measured one — it only affects the (tied) ordering of two no-activity rows.
-      technicalInfluence: this.mapInfluence(row.TECHNICAL_INFLUENCE, 'silent'),
-      ecosystemInfluence: this.mapInfluence(row.ECOSYSTEM_INFLUENCE, 'non-lf'),
-      influenceScore: this.round1(row.INFLUENCE_SCORE ?? 0),
-      priorYearScore: this.round1(row.PRIOR_YEAR_SCORE ?? 0),
-      trend: {
-        deltaPct: this.round1(row.DELTA_PCT ?? 0),
-        technicalDeltaPct: this.round1(row.TECHNICAL_DELTA_PCT ?? 0),
-        ecosystemDeltaPct: this.round1(row.ECOSYSTEM_DELTA_PCT ?? 0),
-        direction: this.mapTrendDirection(row.TREND_DIRECTION),
-        series: this.parseNumberArray(row.COMBINED_SCORE_SERIES),
-      },
+    return mapOrgLensProjectRow(row, {
       maintainers: maintainerRows
         .filter((maintainer) => maintainer.INSIGHTS_PROJECT_SLUG === slug)
         .map((maintainer) => ({
@@ -699,26 +805,7 @@ export class OrgLensProjectsService {
         })),
       contributors: this.mapPeople(people, 'contributor'),
       participants: this.mapPeople(people, 'participant'),
-      // Wire-contract placeholders until warehouse supplies commits1y / changeDriver.
-      commits1y: 0,
-      changeDriver: { label: 'Not calculated yet', direction: 'flat' },
-      description: row.DESCRIPTION ?? `${row.PROJECT_NAME} is an open source project in the ${this.mapFoundation(row).name} ecosystem.`,
-      // Real org-scoped row (org-dashboard parity): every metric is genuine, including participating
-      // projects with activity_count = 0. mapNoActivityProject overrides this for its fallback rows.
-      metricsState: 'full',
-    };
-  }
-
-  private mapFoundation(
-    row: Pick<OrgLensProjectRow, 'FOUNDATION_SLUG' | 'FOUNDATION_ID' | 'FOUNDATION_NAME' | 'FOUNDATION_LOGO_URL'>
-  ): OrgLensProjectFoundation {
-    const rawSlug = row.FOUNDATION_SLUG ?? row.FOUNDATION_ID ?? ORG_PROJECTS_OUTSIDE_LF_WAREHOUSE_SLUG;
-    const slug = rawSlug === ORG_PROJECTS_OUTSIDE_LF_WAREHOUSE_SLUG ? ORG_PROJECTS_OUTSIDE_LF_WIRE_SLUG : rawSlug;
-    return {
-      slug,
-      name: row.FOUNDATION_NAME ?? 'Outside LF',
-      logoUrl: row.FOUNDATION_LOGO_URL ?? '',
-    };
+    });
   }
 
   private mapPeople(rows: OrgLensProjectPersonRow[], role: OrgLensProjectPersonRow['INVOLVEMENT_ROLE']): OrgLensProjectPerson[] {
@@ -729,23 +816,6 @@ export class OrgLensProjectsService {
         name: row.PARTICIPANT_NAME ?? row.PARTICIPANT_ID,
         avatarUrl: row.PARTICIPANT_AVATAR_URL ?? '',
       }));
-  }
-
-  private mapInfluence(value: string | null, fallback: InfluenceBand): InfluenceBand {
-    switch (value) {
-      case 'leading':
-      case 'contributing':
-      case 'participating':
-      case 'silent':
-      case 'non-lf':
-        return value;
-      default:
-        return fallback;
-    }
-  }
-
-  private mapTrendDirection(value: string | null): InfluenceTrendDirection {
-    return value === 'up' || value === 'down' || value === 'flat' ? value : 'flat';
   }
 
   private async fetchWorkspaceMetadata(req: Request, accountId: string): Promise<OrgProjectsWorkspace[]> {
@@ -816,23 +886,48 @@ export class OrgLensProjectsService {
       if (!projectSlugs.length) {
         return workspace;
       }
-      return this.addProjectsToWorkspace(req, accountId, workspace.id, projectSlugs);
+      return this.bulkAddProjects(req, accountId, workspace.id, projectSlugs);
     } catch (error: unknown) {
       logger.warning(req, 'bootstrap_org_projects_workspace', 'Workspace bootstrap write failed', {
         org_uid: accountId,
         project_count: projectSlugs.length,
         err: error,
       });
-      const existing = await this.fetchWorkspaceMetadata(req, accountId);
-      const defaultWorkspace = existing.find((workspace) => workspace.name === DEFAULT_ORG_PROJECTS_WORKSPACE_NAME);
+      const defaultWorkspace = await this.waitForDefaultWorkspace(req, accountId);
       if (defaultWorkspace) {
-        if (!projectSlugs.length) {
-          return { ...defaultWorkspace, projectSlugs: [] };
+        // The request that won the create may already have seeded, and edited, the same workspace. Seeding again
+        // appends the whole derived list, which would restore a project that edit removed.
+        const existing = await this.fetchWorkspaceProjectSlugsWithRetry(req, defaultWorkspace.id, { retryIfEmpty: true });
+        if (existing.length > 0 || !projectSlugs.length) {
+          return { ...defaultWorkspace, projectSlugs: existing };
         }
-        return this.addProjectsToWorkspace(req, accountId, defaultWorkspace.id, projectSlugs);
+        return this.bulkAddProjects(req, accountId, defaultWorkspace.id, projectSlugs);
       }
       throw error;
     }
+  }
+
+  /**
+   * Two edits that both saw no workspace bootstrap at the same time, and member-service rejects the duplicate name. The
+   * other request's workspace exists, but the query index that lists it can lag, so one read is not enough: poll it, as
+   * loading waits for a seed write to be indexed, before giving up on the original error.
+   */
+  private async waitForDefaultWorkspace(req: Request, accountId: string): Promise<OrgProjectsWorkspace | undefined> {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        const existing = await this.fetchWorkspaceMetadata(req, accountId);
+        const found = existing.find((workspace) => workspace.name === DEFAULT_ORG_PROJECTS_WORKSPACE_NAME);
+        if (found) {
+          return found;
+        }
+      } catch {
+        return undefined;
+      }
+      if (attempt < 4) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }
+    return undefined;
   }
 
   private async ensureDefaultWorkspaceProjects(req: Request, accountId: string, workspace: OrgProjectsWorkspace): Promise<OrgProjectsWorkspace> {
@@ -869,7 +964,7 @@ export class OrgLensProjectsService {
         return { ...workspace, projectSlugs: memberSlugs };
       }
 
-      const updated = await this.addProjectsToWorkspace(req, accountId, workspace.id, seedSlugs);
+      const updated = await this.bulkAddProjects(req, accountId, workspace.id, seedSlugs);
       return { ...workspace, name: updated.name || workspace.name, projectSlugs: updated.projectSlugs };
     } catch (error: unknown) {
       logger.warning(
@@ -890,6 +985,46 @@ export class OrgLensProjectsService {
         return { ...workspace, projectSlugs: [] };
       }
     }
+  }
+
+  /**
+   * A caller not on the company's admin list (`canEdit=false`) who can still write, such as a company-wide writer
+   * (`global_org_admin`, #3136), is shown the derived default list for a default workspace that holds no projects
+   * ({@link getWorkspaces}), and nothing is stored. Before that caller's explicit edit, store the list they were shown,
+   * as loading does for an editor ({@link ensureDefaultWorkspaceProjects}), and return the id of the workspace the edit
+   * applies to. A custom workspace, or a default that holds projects, is left as it is.
+   *
+   * With no workspace record at all the caller was shown the synthetic default id, which member-service does not accept
+   * (its workspace ids are UUIDs): the real default is created and seeded here, and its id is returned.
+   *
+   * Unlike loading, a failed warehouse read or seed write is not swallowed: the edit would then store only its own
+   * slugs and drop the list the caller saw, so the error reaches the caller and the edit does not run. The seed is one
+   * idempotent bulk add; there is no single-slug membership probe, whose write would outlive a failed seed.
+   */
+  private async resolveExplicitEditWorkspace(req: Request, accountId: string, workspaceId: string): Promise<{ workspaceId: string; projectSlugs: string[] }> {
+    const workspaces = await this.fetchWorkspaceMetadata(req, accountId);
+    let workspace = workspaces.find((item) => item.id === workspaceId);
+    if (!workspace && workspaceId === DEFAULT_ORG_PROJECTS_WORKSPACE_ID) {
+      workspace = workspaces.find((item) => this.isCanonicalDefaultWorkspace(item));
+      if (!workspace) {
+        const created = await this.bootstrapDefaultWorkspace(req, accountId);
+        return { workspaceId: created.id, projectSlugs: created.projectSlugs };
+      }
+    }
+    if (!workspace || !this.isCanonicalDefaultWorkspace(workspace)) {
+      return { workspaceId, projectSlugs: [] };
+    }
+    // The query index lags member-service writes, so a list materialised by the previous edit can still read empty
+    // here and re-seeding would restore a project the writer removed. Wait for the index, as loading does, before
+    // treating the default as unseeded.
+    let seededSlugs: string[] = [];
+    if ((await this.fetchWorkspaceProjectSlugsWithRetry(req, workspace.id, { retryIfEmpty: true })).length === 0) {
+      const seedSlugs = await this.fetchDefaultProjectSlugs(accountId);
+      if (seedSlugs.length > 0) {
+        seededSlugs = (await this.bulkAddProjects(req, accountId, workspace.id, seedSlugs)).projectSlugs;
+      }
+    }
+    return { workspaceId: workspace.id, projectSlugs: seededSlugs };
   }
 
   /**
@@ -996,12 +1131,12 @@ export class OrgLensProjectsService {
     accountId: string,
     workspaceId: string,
     slug: string
-  ): Promise<{ projectKey: string; memberServiceSlugs: string[] }> {
+  ): Promise<{ projectKey: string; memberServiceSlugs: string[]; confirmed: boolean }> {
     const rows = await this.fetchWorkspaceProjectRows(req, workspaceId);
     const match = rows.find((row) => this.workspaceProjectSlugMatches(row.project_slug, slug));
     if (match?.project_uid) {
       const indexedSlugs = rows.map((row) => this.normalizeWorkspaceProjectSlug(row.project_slug)).filter((item): item is string => !!item);
-      return { projectKey: match.project_uid, memberServiceSlugs: indexedSlugs };
+      return { projectKey: match.project_uid, memberServiceSlugs: indexedSlugs, confirmed: false };
     }
 
     const response = await this.microserviceProxy.proxyRequest<unknown>(
@@ -1024,6 +1159,7 @@ export class OrgLensProjectsService {
     return {
       projectKey,
       memberServiceSlugs: this.mapMemberServiceWorkspaceWithProjects(response, '', workspaceId).projectSlugs,
+      confirmed: true,
     };
   }
 
@@ -1067,41 +1203,6 @@ export class OrgLensProjectsService {
       .replace(/(^-|-$)/g, '');
   }
 
-  private round1(value: number): number {
-    return Math.round(value * 10) / 10;
-  }
-
-  private parseNumberArray(value: unknown): number[] {
-    if (Array.isArray(value)) {
-      return value
-        .map(Number)
-        .filter(Number.isFinite)
-        .map((item) => this.round1(item));
-    }
-    if (typeof value === 'string') {
-      try {
-        const parsed = JSON.parse(value);
-        return Array.isArray(parsed)
-          ? parsed
-              .map(Number)
-              .filter(Number.isFinite)
-              .map((item) => this.round1(item))
-          : [];
-      } catch {
-        return [];
-      }
-    }
-    return [];
-  }
-
-  private latestTimestamp(rows: OrgLensProjectRow[]): string | null {
-    const timestamps = rows
-      .map((row) => (row.DBT_RUN_AT instanceof Date ? row.DBT_RUN_AT.toISOString() : row.DBT_RUN_AT))
-      .filter((value): value is string => typeof value === 'string' && value.length > 0)
-      .sort();
-    return timestamps.at(-1) ?? null;
-  }
-
   private paramSignature(parts: readonly (string | number | boolean | null)[]): string {
     return parts.map((part) => encodeURIComponent(String(part))).join('|');
   }
@@ -1129,6 +1230,70 @@ export class OrgLensProjectsService {
 
   private maintainerRolesTable(): string {
     return `${this.lfxOnePlatinumSchema()}.ORG_MAINTAINER_ROLES`;
+  }
+
+  private static familyProjectsCodec(
+    organizationOf: ReadonlyMap<string, OrgLensRowOrganization>
+  ): CacheCodec<OrgLensProjectsResponse, CompactOrgLensFamilyProjectsCache> {
+    return {
+      encode: (response) => ({
+        projects: encodeProjectsResponse(response),
+        accountIds: response.projects.map((project) => project.organization?.accountId ?? ''),
+      }),
+      decode: (value) => {
+        const response = decodeProjectsResponse(value.projects);
+        const position = new Map([...organizationOf.keys()].map((accountId, index) => [accountId, index]));
+        return {
+          ...response,
+          projects: response.projects
+            .map((project, index) => ({ ...project, organization: organizationOf.get(value.accountIds[index])! }))
+            .sort((a, b) => position.get(a.organization.accountId)! - position.get(b.organization.accountId)!),
+        };
+      },
+      accept: (value) => {
+        const cache = value as Partial<CompactOrgLensFamilyProjectsCache> | null;
+        return (
+          !!cache &&
+          typeof cache === 'object' &&
+          isCompactProjectsCache(cache.projects) &&
+          Array.isArray(cache.accountIds) &&
+          cache.accountIds.length === (cache.projects as CompactOrgLensProjectsCache).projects.r.length &&
+          cache.accountIds.every((accountId) => typeof accountId === 'string' && organizationOf.has(accountId))
+        );
+      },
+    };
+  }
+
+  private static familyProjectPairs(
+    slugsByAccount: ReadonlyMap<string, readonly string[]>,
+    accountColumn: string,
+    slugColumn: string,
+    extra: (accountId: string) => string = () => ''
+  ): { sql: string; binds: string[] } {
+    const clauses: string[] = [];
+    const binds: string[] = [];
+    for (const [accountId, slugs] of slugsByAccount) {
+      clauses.push(`(${accountColumn} = ? AND ${slugColumn} IN (${slugs.map(() => '?').join(', ')})${extra(accountId)})`);
+      binds.push(accountId, ...slugs);
+    }
+    return { sql: clauses.join(' OR '), binds };
+  }
+
+  private static groupByAccount<T extends { ACCOUNT_ID: string }>(rows: readonly T[]): Map<string, T[]> {
+    const byAccount = new Map<string, T[]>();
+    for (const row of rows) {
+      const list = byAccount.get(row.ACCOUNT_ID);
+      if (list) {
+        list.push(row);
+      } else {
+        byAccount.set(row.ACCOUNT_ID, [row]);
+      }
+    }
+    return byAccount;
+  }
+
+  private static rowOrganization(organization: OrgRollUpSetOrg): OrgLensRowOrganization {
+    return { accountId: organization.accountId, name: organization.name };
   }
 }
 

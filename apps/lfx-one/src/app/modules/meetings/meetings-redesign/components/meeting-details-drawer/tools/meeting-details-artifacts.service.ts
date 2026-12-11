@@ -4,12 +4,19 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, linkedSignal, Signal, WritableSignal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { MeetingDetailsArtifactData, MeetingDetailsArtifacts, PastMeetingSummary } from '@lfx-one/shared/interfaces';
-import { getLargestSessionShareUrl, getPastMeetingSummaryContent, getPastMeetingTranscriptUrl, isPastMeetingCalendarRow } from '@lfx-one/shared/utils';
+import { MeetingDetailsArtifactData, MeetingDetailsArtifacts, PastMeetingArtifactKind, PastMeetingSummary } from '@lfx-one/shared/interfaces';
+import {
+  getLargestSessionShareUrl,
+  getPastMeetingSummaryContent,
+  getPastMeetingTranscriptUrl,
+  isPastMeetingArtifactDeleted,
+  isPastMeetingCalendarRow,
+} from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { catchError, distinctUntilChanged, forkJoin, map, Observable, of, OperatorFunction, startWith, switchMap } from 'rxjs';
 
 import { MeetingDetailsContext } from '../meeting-details.context';
+import { MeetingDetailsSource } from '../meeting-details.source';
 
 /**
  * Recording, transcript and AI summary of the date the meeting details drawer shows, once it has ended.
@@ -19,13 +26,26 @@ import { MeetingDetailsContext } from '../meeting-details.context';
 export class MeetingDetailsArtifactsService {
   private readonly context = inject(MeetingDetailsContext);
   private readonly meetingService = inject(MeetingService);
+  private readonly source = inject(MeetingDetailsSource);
 
   /** Undefined while loading, null before the date ends or without access. */
   public readonly artifacts: Signal<MeetingDetailsArtifactData | null | undefined> = this.initArtifacts();
-  /** The summary, replaced by the organizer's edits and approval in the summary dialog. */
+  /** The summary, replaced by the reviewer's (organizer or Meeting Host) edits and approval in the summary dialog. */
   public readonly summary: WritableSignal<PastMeetingSummary | null> = linkedSignal(() => this.artifacts()?.summary ?? null);
+  /** The organizer deleted the recording, as loaded, from the list behind the drawer or here, this session. */
+  public readonly recordingDeleted: WritableSignal<boolean> = linkedSignal(
+    () => (this.artifacts()?.recordingDeleted ?? false) || this.deletedInHost('recording')
+  );
+  /** The organizer deleted the transcript, as loaded, from the list behind the drawer or here, this session. */
+  public readonly transcriptDeleted: WritableSignal<boolean> = linkedSignal(
+    () => (this.artifacts()?.transcriptDeleted ?? false) || this.deletedInHost('transcript')
+  );
+  /** The organizer deleted the AI summary; its tombstone keeps the uid. */
+  public readonly summaryDeleted: Signal<boolean> = computed(() => isPastMeetingArtifactDeleted(this.summary()) || this.deletedInHost('summary'));
   /** Edited text, else generated, pending included as on the meeting page; blank counts as none. */
-  public readonly summaryContent: Signal<string | null> = computed(() => getPastMeetingSummaryContent({ organizer: true }, this.summary()));
+  public readonly summaryContent: Signal<string | null> = computed(() =>
+    this.summaryDeleted() ? null : getPastMeetingSummaryContent({ can_review_summary: true }, this.summary())
+  );
   /** What the feature badges show; null while the date has not ended. */
   public readonly flags: Signal<MeetingDetailsArtifacts | null> = computed(() => {
     if (this.context.state() !== 'ended') return null;
@@ -36,8 +56,18 @@ export class MeetingDetailsArtifactsService {
       const past = isPastMeetingCalendarRow(meeting) ? meeting : null;
       return { recording: past?.has_recording === true, transcript: false, summary: past?.has_ai_summary === true };
     }
-    return { recording: !!artifacts.recordingUrl, transcript: !!artifacts.transcriptUrl, summary: !!this.summaryContent() };
+    return {
+      recording: !!artifacts.recordingUrl && !this.recordingDeleted(),
+      transcript: !!artifacts.transcriptUrl && !this.transcriptDeleted(),
+      summary: !!this.summaryContent() && !this.summaryDeleted(),
+    };
   });
+
+  /** Deleted this session from the host's list, which the fetched artifacts miss until the index has the tombstone. */
+  private deletedInHost(kind: PastMeetingArtifactKind): boolean {
+    const pastMeetingId = this.context.pastMeetingId();
+    return !!pastMeetingId && !!this.source.deletedArtifactsOf?.(pastMeetingId)?.has(kind);
+  }
 
   private initArtifacts(): Signal<MeetingDetailsArtifactData | null | undefined> {
     const id = computed(() => (this.context.signedInAccess() ? this.context.pastMeetingId() : null));
@@ -46,16 +76,22 @@ export class MeetingDetailsArtifactsService {
       switchMap((pastMeetingId) => {
         if (!pastMeetingId) return of(null);
         return forkJoin({
-          recordingUrl: this.meetingService.getPastMeetingRecording(pastMeetingId).pipe(
-            map((recording) => getLargestSessionShareUrl(recording)),
-            this.orNull('recording')
-          ),
-          transcriptUrl: this.meetingService.getPastMeetingTranscript(pastMeetingId).pipe(
-            map((transcript) => getPastMeetingTranscriptUrl(transcript)),
-            this.orNull('transcript')
-          ),
+          recording: this.meetingService.getPastMeetingRecording(pastMeetingId).pipe(this.orNull('recording')),
+          transcript: this.meetingService.getPastMeetingTranscript(pastMeetingId).pipe(this.orNull('transcript')),
           summary: this.meetingService.getPastMeetingSummary(pastMeetingId).pipe(this.orNull('summary')),
-        }).pipe(startWith(undefined));
+        }).pipe(
+          // A deleted artifact comes back as a tombstone without links, so it reads as deleted, not missing.
+          map(
+            ({ recording, transcript, summary }): MeetingDetailsArtifactData => ({
+              recordingUrl: isPastMeetingArtifactDeleted(recording) ? null : getLargestSessionShareUrl(recording),
+              transcriptUrl: isPastMeetingArtifactDeleted(transcript) ? null : getPastMeetingTranscriptUrl(transcript),
+              summary,
+              recordingDeleted: isPastMeetingArtifactDeleted(recording),
+              transcriptDeleted: isPastMeetingArtifactDeleted(transcript),
+            })
+          ),
+          startWith(undefined)
+        );
       })
     );
     return toSignal(artifacts$, { initialValue: undefined });

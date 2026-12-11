@@ -7,7 +7,7 @@ import type { MEETING_COMPOSER_SECTIONS, MEETING_REMOVAL_SOURCES, PAST_MEETING_S
 import type { PUBLIC_ANONYMOUS_LIVE_MEETING_KEYS } from '../constants/public-live-meeting.constants';
 import type { PUBLIC_ANONYMOUS_PAST_MEETING_KEYS } from '../constants/public-past-meeting.constants';
 import type { ArtifactVisibility, MeetingType, MeetingVisibility, RecurrenceType, CancelOnCommitteeRemoval } from '../enums';
-import type { TagSeverity } from './components.interface';
+import type { BadgeSeverity, TagSeverity } from './components.interface';
 import type { MeetingAttachment, PresignAttachmentResponse } from './meeting-attachment.interface';
 import type { UiChoiceboxIconTone } from './uikit.interface';
 
@@ -264,6 +264,14 @@ export interface Meeting {
   /** Write access permission for current user (response only) */
   organizer?: boolean;
   /**
+   * Whether the current user may review, edit and approve this past meeting's AI summary (response only).
+   * Maps to the FGA relation `v1_past_meeting#summary_approver` (`organizer or host`), which the meeting
+   * service's summary PUT rule also checks. Wider than `organizer`: a Meeting Host holds it without being
+   * able to update or delete the meeting. Only set on past-meeting responses; readers go through
+   * `canReviewPastMeetingSummary`, which also accepts `organizer`.
+   */
+  can_review_summary?: boolean;
+  /**
    * The meeting creator, used to display the organizer's name (response only).
    * Present on the indexed `v1_meeting` list projection; the ITX detail payload and
    * webhook-created past meetings omit it, so the BFF enriches those paths by joining
@@ -480,6 +488,24 @@ export interface MeetingOccurrence {
   recurrence?: MeetingRecurrence | null;
   /** Guest responses for this date; organizers only, with `include=attendance`. */
   rsvp_summary?: MeetingRsvpSummary;
+  /**
+   * Set only when this occurrence's effective time comes from a single-occurrence override (a
+   * moved occurrence) rather than the series' base recurrence pattern. Absent for every other
+   * occurrence, including the first occurrence of a new all-following schedule — that's a visible
+   * schedule change, not a silent one. Present on the live ITX detail payload this app's meeting
+   * GET actually hydrates from (linuxfoundation/lfx-v2-meeting-service#386); not yet populated on
+   * the indexed query-service payload (linuxfoundation/lfx-v2-meeting-service#385 is the list-view
+   * half of the same feature). See linuxfoundation/lfx-self-serve-ops#2143.
+   */
+  overridden?: OccurrenceOverrideInfo;
+}
+
+/** A single-occurrence override's original (pre-move) time — see {@link MeetingOccurrence.overridden}. */
+export interface OccurrenceOverrideInfo {
+  /** The occurrence ID (unix timestamp as string) this override replaced */
+  original_occurrence_id: string;
+  /** original_occurrence_id resolved to RFC3339 */
+  original_start_time: string;
 }
 
 /**
@@ -624,6 +650,9 @@ export interface RegistrantEmailExtraction {
   skippedNoEmail: number;
 }
 
+/** Whether a guest's attendance is required or optional */
+export type MeetingGuestAttendance = 'required' | 'optional';
+
 /**
  * Meeting registrant information from microproxy service
  * @description Individual registrant/guest for a meeting
@@ -641,6 +670,8 @@ export interface MeetingRegistrant {
   last_name: string;
   /** Whether this registrant has host access */
   host: boolean;
+  /** `optional` for an optional guest; absent means required */
+  attendance?: MeetingGuestAttendance;
   /** Registrant's job title */
   job_title: string | null;
   /** Registrant's organization name */
@@ -798,6 +829,8 @@ export interface CreateMeetingRegistrantRequest {
   last_name: string;
   /** Whether user should have host access */
   host?: boolean;
+  /** `optional` for an optional guest; omitted means required */
+  attendance?: MeetingGuestAttendance;
   /** User's job title */
   job_title?: string;
   /** User's organization */
@@ -857,6 +890,8 @@ export interface UpdateMeetingRegistrantRequest {
   last_name: string;
   /** Whether user should have host access */
   host?: boolean;
+  /** `optional` for an optional guest; omitted on update keeps the stored value */
+  attendance?: MeetingGuestAttendance;
   /** User's job title */
   job_title?: string | null;
   /** User's organization */
@@ -1245,6 +1280,10 @@ export interface PastMeeting extends Meeting {
   ai_summary_awaiting_approval?: boolean;
   /** Uid of the summary those flags describe — /api/user/past-meetings?include=artifacts only, set with `has_ai_summary` */
   ai_summary_uid?: string;
+  /** Whether the organizer deleted the recording — /api/user/past-meetings?include=artifacts only */
+  recording_deleted?: boolean;
+  /** Whether the organizer deleted the AI summary — /api/user/past-meetings?include=artifacts only */
+  ai_summary_deleted?: boolean;
 }
 
 /** Angular router target for navigating to a specific meeting occurrence. */
@@ -1655,7 +1694,7 @@ export interface MeetingCancelOccurrenceResult {
   error?: string;
 }
 
-/** Request body for canceling a single occurrence of a recurring meeting */
+/** Request body for canceling a single occurrence of a recurring meeting, or deleting a whole meeting */
 export interface CancelMeetingOccurrenceRequest {
   /** Note included in the cancellation emails sent to guests */
   note?: string;
@@ -1767,11 +1806,67 @@ export interface RecordingFile {
   platform_meeting_id: string;
 }
 
+/** A past meeting artifact an organizer can delete. */
+export type PastMeetingArtifactKind = 'recording' | 'transcript' | 'summary';
+
+/** How a past meeting artifact is named in buttons, tooltips and confirmations. */
+export interface PastMeetingArtifactCopy {
+  /** Sentence-start name, e.g. "AI summary". */
+  title: string;
+  /** Mid-sentence name, e.g. "AI summary" or "recording". */
+  noun: string;
+}
+
+/** Confirmation copy for deleting one past meeting artifact. */
+export interface PastMeetingArtifactDeleteConfirmation {
+  header: string;
+  message: string;
+  acceptLabel: string;
+}
+
+/**
+ * Deletion marker on a past meeting artifact. lfx-v2-meeting-service keeps the indexed record after an
+ * organizer deletes the artifact, with its links and content stripped, so the UI can say it was deleted.
+ */
+export interface PastMeetingArtifactTombstone {
+  /** When the organizer deleted the artifact; absent while it exists. */
+  deleted_at?: string;
+  /** The organizer who deleted it; the index keeps only these fields, never the email or profile picture. */
+  deleted_by?: PastMeetingArtifactDeletedBy;
+}
+
+/** User reference of the organizer who deleted a past meeting artifact, as lfx-v2-meeting-service indexes it. */
+export interface PastMeetingArtifactDeletedBy {
+  user_id?: string;
+  username?: string;
+  name?: string;
+}
+
+/** One past meeting artifact an organizer asked to delete. */
+export interface PastMeetingArtifactDeleteRequest {
+  kind: PastMeetingArtifactKind;
+  /** Past meeting resource id (`meeting_and_occurrence_id` when set). */
+  pastMeetingUid: string;
+  /** Uid of the summary; required when `kind` is `summary`. */
+  summaryUid?: string;
+}
+
+/** Review status badge on a past meeting's AI summary button, e.g. "Approved" or "Pending". */
+export interface PastMeetingSummaryStatusBadge {
+  label: string;
+  severity: BadgeSeverity;
+}
+
+/** What an artifact dialog closes with once the organizer deleted its artifact. */
+export interface PastMeetingArtifactDeletedResult {
+  deleted: PastMeetingArtifactKind;
+}
+
 /**
  * Past meeting recording information
  * @description Recording data for a completed past meeting
  */
-export interface PastMeetingRecording {
+export interface PastMeetingRecording extends PastMeetingArtifactTombstone {
   /** Unique identifier for the recording */
   uid: string;
   /** Past meeting UID this recording belongs to */
@@ -1800,7 +1895,7 @@ export interface PastMeetingRecording {
  * separate query-service resource (v1_past_meeting_transcript) from recordings —
  * they are NOT part of PastMeetingRecording.recording_files.
  */
-export interface PastMeetingTranscript {
+export interface PastMeetingTranscript extends PastMeetingArtifactTombstone {
   /** Resource id (equals meeting_and_occurrence_id for transcripts) */
   id?: string;
   /** Original meeting UID */
@@ -1882,7 +1977,7 @@ export interface ZoomSummaryConfig {
  * Past meeting summary information
  * @description AI-generated summary data for a completed past meeting
  */
-export interface PastMeetingSummary {
+export interface PastMeetingSummary extends PastMeetingArtifactTombstone {
   /** Unique identifier for the summary */
   uid: string;
   /** Original meeting UID */

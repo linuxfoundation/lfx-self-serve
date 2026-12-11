@@ -4,7 +4,7 @@ description: How to view your donation history, stats, and recurring donations i
 audience: [all]
 product_area: Crowdfunding
 tags: [crowdfunding, donations, view, history, recurring, one-time, anonymous]
-last_updated: 2026-11-10
+last_updated: 2026-12-10
 intercom_collection: Crowdfunding
 ---
 
@@ -23,13 +23,13 @@ At the top of the page, a stats bar summarizes your contribution activity:
 Below the stats bar, the **Recurring Donations** section lists all your recurring donation subscriptions, including canceled ones. It appears only when you have at least one recurring donation. Each entry shows:
 
 - Initiative name and logo
-- Status: **Active** (green), **Paused** (gray), or **Canceled** (red)
+- Status: **Active** (green), **Past due** (amber), **Pending** (gray), **Paused** (gray), **Canceled** (red), or **Inactive** (gray). See [Manage Recurring Donations](../manage-recurring-donations/) for what each one means
 - Start date and billing description
 - Monthly amount
 - **Next charge** date for an active subscription, or **Paused since** for a paused one
 - An **Anonymous** tag when you have hidden your name on the subscription
 
-Select a recurring donation to open its detail page, where you can review the full charge history. The **More options** menu (⋯) on each entry offers **Hide my name** or **Show my name** (see [Hide or show your name](#hide-or-show-your-name)) and, unless the subscription is already canceled, **Cancel**. See [Manage Recurring Donations](../manage-recurring-donations/).
+Select a recurring donation to open its detail page, where you can review the full charge history. The **More options** menu (⋯) on each entry offers **Hide my name** or **Show my name** (see [Hide or show your name](#hide-or-show-your-name)) and, unless the subscription is Canceled or Inactive, **Cancel**. See [Manage Recurring Donations](../manage-recurring-donations/).
 
 ## Donation history
 
@@ -68,7 +68,7 @@ You can browse the catalog without having made a previous donation. Choose an in
 
 ## Before you begin
 
-- Sign in to LFX Self Serve at [app.lfx.dev](https://app.lfx.dev) with your Linux Foundation account.
+- Sign in to LFX Self Serve at [app.lfx.dev](https://app.lfx.dev) with your LF account.
 - No previous donation is required to open this page or use **Explore Initiatives**. Your stats and history reflect your contributions once you have donated.
 
 ## Steps

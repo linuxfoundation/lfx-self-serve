@@ -33,6 +33,16 @@ trackStateOnlyTests();
 describe('ImplementationTabComponent google languages', () => {
   let fixture: ComponentFixture<ImplementationTabComponent>;
 
+  /**
+   * The tests below exercise adding, removing and restoring chips, so they start from an empty list rather than
+   * the English default (#6451); the default itself is asserted on its own.
+   */
+  function seedEmpty(...args: Parameters<typeof seedChannel>): ReturnType<typeof seedChannel> {
+    const c = seedChannel(...args);
+    c['googleLanguages'].set([]);
+    return c;
+  }
+
   beforeEach(async () => {
     await configureGoogleTab();
     fixture = TestBed.createComponent(tabComponentUnderTest());
@@ -40,8 +50,15 @@ describe('ImplementationTabComponent google languages', () => {
     await fixture.whenStable();
   });
 
-  it('adds a code once and refuses a duplicate or a blank', STATE_ONLY, () => {
+  it('starts a Google campaign in English and sends it untouched (#6451)', STATE_ONLY, () => {
     const c = seedChannel(fixture, { includeSearch: true });
+
+    expect(c['googleLanguages']()).toEqual(['EN']);
+    expect(c['googleLanguagesPayload']()).toEqual({ languages: ['EN'] });
+  });
+
+  it('adds a code once and refuses a duplicate or a blank', STATE_ONLY, () => {
+    const c = seedEmpty(fixture, { includeSearch: true });
     const { code } = c['googleLanguageOptions'][0];
 
     c['addGoogleLanguage'](code);
@@ -52,7 +69,7 @@ describe('ImplementationTabComponent google languages', () => {
   });
 
   it('refuses an add at the cap', STATE_ONLY, () => {
-    const c = seedChannel(fixture, { includeSearch: true });
+    const c = seedEmpty(fixture, { includeSearch: true });
     // The curated table holds 39 codes and the cap is 40, so the cap cannot be reached from the
     // select alone — the list is seeded past it to exercise the guard the select cannot express.
     c['googleLanguages'].set(Array.from({ length: GOOGLE_ADS_MAX_LANGUAGES }, (_, i) => `X${i}`));
@@ -63,7 +80,7 @@ describe('ImplementationTabComponent google languages', () => {
   });
 
   it('removes a chip by index', STATE_ONLY, () => {
-    const c = seedChannel(fixture, { includeSearch: true });
+    const c = seedEmpty(fixture, { includeSearch: true });
     const [first, second] = c['googleLanguageOptions'];
     c['addGoogleLanguage'](first.code);
     c['addGoogleLanguage'](second.code);
@@ -79,7 +96,7 @@ describe('ImplementationTabComponent google languages', () => {
    * locale runs the suite.
    */
   it('offers the languages in name order', STATE_ONLY, () => {
-    const c = seedChannel(fixture, { includeSearch: true });
+    const c = seedEmpty(fixture, { includeSearch: true });
     const labels = c['googleLanguageOptions'].map((o: { label: string }) => o.label);
 
     expect(labels).toEqual([...labels].sort((a: string, b: string) => a.localeCompare(b, 'en')));
@@ -97,7 +114,7 @@ describe('ImplementationTabComponent google languages', () => {
     ['ZZ', 'ZZ'],
     ['constructor', 'constructor'],
   ])('names the chip for %s as %s', (code, name) => {
-    const c = seedChannel(fixture, { includeSearch: true });
+    const c = seedEmpty(fixture, { includeSearch: true });
     c['googleLanguages'].set([code]);
     fixture.detectChanges();
 
@@ -112,7 +129,7 @@ describe('ImplementationTabComponent google languages', () => {
     ['performance-max', { includePerformanceMax: true }],
     ['display', { includeDisplay: true }],
   ])('opens the section on %s, which upstream accepts campaign languages on', STATE_ONLY, (channel, patch) => {
-    const c = seedChannel(fixture, patch);
+    const c = seedEmpty(fixture, patch);
 
     expect(c['googleLanguagesChannel']()).toBe(channel);
   });
@@ -124,7 +141,7 @@ describe('ImplementationTabComponent google languages', () => {
    * constant stays right about upstream; this asserts the narrower thing the UI can do.
    */
   it('closes the section on video, which has no create to attach a language to', STATE_ONLY, () => {
-    const c = seedChannel(fixture, { includeVideo: true });
+    const c = seedEmpty(fixture, { includeVideo: true });
 
     expect(c['googleLanguagesChannel']()).toBeNull();
   });
@@ -134,7 +151,7 @@ describe('ImplementationTabComponent google languages', () => {
    * group), so a list picked on Search survives a switch to Demand Gen and is sent there.
    */
   it('keeps sending a list picked under one channel once the selection moves to demand-gen', () => {
-    const c = seedChannel(fixture, { includeSearch: true });
+    const c = seedEmpty(fixture, { includeSearch: true });
     c['addGoogleLanguage']('DE');
 
     c['campaignForm'].patchValue({ includeSearch: false, includeDemandGen: true });
@@ -151,7 +168,7 @@ describe('ImplementationTabComponent google languages', () => {
    */
   it('submits a picked language on a channel that accepts languages', STATE_ONLY, async () => {
     const createCampaign = vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(of({ jobId: 'job-1' }) as never);
-    const c = seedChannel(fixture, { includeSearch: true });
+    const c = seedEmpty(fixture, { includeSearch: true });
     c['addGoogleLanguage']('DE');
     fixture.detectChanges();
     expect(c['canSubmit']()).toBe(true);
@@ -165,7 +182,7 @@ describe('ImplementationTabComponent google languages', () => {
 
   it('submits a picked language on demand-gen', STATE_ONLY, async () => {
     const createCampaign = vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(of({ jobId: 'job-1' }) as never);
-    const c = seedChannel(fixture, { includeDemandGen: true });
+    const c = seedEmpty(fixture, { includeDemandGen: true });
     c['addGoogleLanguage']('EN');
     fixture.detectChanges();
     expect(c['canSubmit']()).toBe(true);
@@ -181,7 +198,7 @@ describe('ImplementationTabComponent google languages', () => {
    * every language, so sending an empty array would be a narrowing nobody asked for.
    */
   it('sends nothing when no language was picked', STATE_ONLY, () => {
-    const c = seedChannel(fixture, { includeSearch: true });
+    const c = seedEmpty(fixture, { includeSearch: true });
 
     expect(c['googleLanguagesPayload']()).toEqual({});
   });
@@ -193,7 +210,7 @@ describe('ImplementationTabComponent google languages', () => {
    * the same way.
    */
   it.each([[null], [false]])('withholds the section and the payload while googleCreativeEnabled is %s', (capability) => {
-    const c = seedChannel(fixture, { includeSearch: true });
+    const c = seedEmpty(fixture, { includeSearch: true });
     c['addGoogleLanguage']('DE');
     fixture.componentRef.setInput('googleCreativeEnabled', capability);
     fixture.detectChanges();
@@ -205,14 +222,14 @@ describe('ImplementationTabComponent google languages', () => {
   });
 
   it('renders the section once the capability is on', () => {
-    seedChannel(fixture, { includeSearch: true });
+    seedEmpty(fixture, { includeSearch: true });
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('[data-testid="implementation-google-languages-section"]')).not.toBeNull();
   });
 
   it('round-trips the chips through a draft', STATE_ONLY, () => {
-    const c = seedChannel(fixture, { includeSearch: true });
+    const c = seedEmpty(fixture, { includeSearch: true });
     let emitted: CampaignImplementationDraft | undefined;
     fixture.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (emitted = d));
     const { code } = c['googleLanguageOptions'][1];
@@ -228,7 +245,7 @@ describe('ImplementationTabComponent google languages', () => {
 
   /** The chips are COPIED out of the draft, so the parent's array cannot be mutated through them. */
   it('does not share the restored array with the draft', STATE_ONLY, () => {
-    const c = seedChannel(fixture, { includeSearch: true });
+    const c = seedEmpty(fixture, { includeSearch: true });
     const saved = [c['googleLanguageOptions'][1].code];
 
     restoreGoogleDraft(fixture, c, { googleLanguages: saved });
@@ -239,7 +256,7 @@ describe('ImplementationTabComponent google languages', () => {
 
   /** A draft saved before this section shipped carries no key, and must not clear the chips. */
   it('leaves the chips alone when the draft carries no language key', STATE_ONLY, () => {
-    const c = seedChannel(fixture, { includeSearch: true });
+    const c = seedEmpty(fixture, { includeSearch: true });
     const { code } = c['googleLanguageOptions'][1];
     c['addGoogleLanguage'](code);
 

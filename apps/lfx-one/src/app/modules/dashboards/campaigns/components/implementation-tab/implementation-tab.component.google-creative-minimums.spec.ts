@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { FormControl } from '@angular/forms';
 import {
   GOOGLE_CREATIVE_EITHER_OR_RULES,
   GOOGLE_CREATIVE_FIELD_SPECS,
@@ -9,7 +10,7 @@ import {
   GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_REFUSAL,
   GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_SHORTFALL,
 } from '@lfx-one/shared/constants';
-import type { GoogleCreativeChannel, GoogleCreativeFieldSpec } from '@lfx-one/shared/interfaces';
+import type { GoogleCopyWarning, GoogleCreativeChannel, GoogleCreativeFieldSpec } from '@lfx-one/shared/interfaces';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
 import {
@@ -460,5 +461,48 @@ describe('ImplementationTabComponent google creative minimums', () => {
     c['campaignForm'].controls.displayCreative.patchValue({ businessName: 'Acme' });
     fixture.detectChanges();
     expect(find('implementation-google-creative-error')?.getAttribute('role')).toBe('alert');
+  });
+
+  /**
+   * The reviewer's copy warnings (#7013): the rules are the shared `googleCopyWarnings`, tested there; this checks
+   * only that the Search ad's form copy and the Demand Gen creative reach it, and that a warning never holds Create.
+   */
+  describe('copy warnings', () => {
+    const swapped = ['Register for KubeCon 2026', 'Register for OSSCon 2026'];
+
+    function typeSearchHeadlines(c: Record<string, any>, headlines: string[]): void {
+      const array = c['campaignForm'].controls.headlines;
+      array.clear();
+      for (const headline of headlines) array.push(new FormControl(headline));
+    }
+
+    it('judges the search headlines and the demand gen creative, without holding Create', STATE_ONLY, () => {
+      const search = seedChannel(fixture, { includeSearch: true });
+      typeSearchHeadlines(search, swapped);
+      expect(search['googleSearchCopyWarnings']().map((warning: GoogleCopyWarning) => warning.rule)).toContain('near-duplicate');
+      expect(search['canSubmit']()).toBe(true);
+
+      const demandGen = seedChannel(fixture, { includeSearch: false, includeDemandGen: true });
+      demandGen['campaignForm'].controls.demandGenCreative.patchValue({ headlines: swapped.join('\n'), descriptions: 'A description' });
+      expect(demandGen['googleCreativeCopyWarnings']()['demand-gen'].map((warning: GoogleCopyWarning) => warning.rule)).toContain('near-duplicate');
+    });
+
+    it("passes the search campaign's sitelink count (#7084)", STATE_ONLY, () => {
+      const c = seedChannel(fixture, { includeSearch: true });
+      const rules = (): string[] => c['googleSearchCopyWarnings']().map((warning: GoogleCopyWarning) => warning.rule);
+      expect(rules()).toContain('few-sitelinks');
+      c['googleSitelinks'].set(['Schedule', 'Venue', 'Travel', 'FAQ'].map((text) => ({ text, finalUrl: `https://example.org/${text}` })));
+      expect(rules()).not.toContain('few-sitelinks');
+      expect(c['canSubmit']()).toBe(true);
+    });
+
+    it("leaves a course's copy alone", STATE_ONLY, () => {
+      const c = seedChannel(fixture, { includeSearch: true, includeDemandGen: true });
+      fixture.componentRef.setInput('briefData', { eventDetails: { name: 'Kubernetes Fundamentals' }, programType: 'education', keywords: [] });
+      typeSearchHeadlines(c, swapped);
+      c['campaignForm'].controls.demandGenCreative.patchValue({ headlines: swapped.join('\n') });
+      expect(c['googleSearchCopyWarnings']()).toEqual([]);
+      expect(c['googleCreativeCopyWarnings']()).toEqual({});
+    });
   });
 });

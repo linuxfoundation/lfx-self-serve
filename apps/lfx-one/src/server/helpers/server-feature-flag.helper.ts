@@ -232,6 +232,18 @@ export enum ServerFeatureFlag {
   CampaignServiceMicrosoftSchedule = 'LFX_CUTOVER_CAMPAIGN_SERVICE_MICROSOFT_SCHEDULE',
 
   /**
+   * Sends the Implement tab's Microsoft negative keywords at create, as `microsoftConfig.negativeKeywords` (#7011).
+   *
+   * A CAPABILITY flag that mirrors campaign-service's own `MICROSOFT_CREATE_NEGATIVE_KEYWORDS_ENABLED`: campaign-service
+   * refuses a create carrying the list while its flag is off, so the two are set together, in the same environments.
+   * Only meaningful while the create cutover is on (`cutoverOwnsCreate`): the legacy creator never reads the list, so
+   * the capability the client sees (`CampaignListResult.microsoftNegativeKeywordsEnabled`) needs both. With it off the
+   * Microsoft section shows no negatives editor and the create route refuses a request carrying the list. Turning it
+   * back off strands nothing: campaigns already created keep their negatives. OFF by default.
+   */
+  CampaignServiceMicrosoftNegativeKeywords = 'LFX_CUTOVER_CAMPAIGN_SERVICE_MICROSOFT_NEGATIVE_KEYWORDS',
+
+  /**
    * Offers X (`twitter-ads`) in the create flow: the Plan picker lets it be chosen and the
    * Implement tab builds a `twitterConfig` (budget, flight dates, an authored promoted-only tweet,
    * an optional tweet image and, with `CampaignServiceBidding`, a bidding choice).
@@ -252,6 +264,29 @@ export enum ServerFeatureFlag {
    * the flags above.
    */
   CampaignServiceTwitterCreate = 'LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_CREATE',
+
+  /**
+   * Sends the X section's locations at create, as `twitterConfig.geoTargets` (#7015).
+   *
+   * A CAPABILITY flag that mirrors campaign-service's own `TWITTER_CREATE_TARGETING_ENABLED`: campaign-service refuses
+   * a create carrying the list while its flag is off, so the two are set together, in the same environments. Only
+   * meaningful while X create is open (`CampaignServiceTwitterCreate` and the create cutover); the capability the
+   * client sees (`CampaignListResult.twitterGeoTargetsEnabled`) needs all three. With it off the X section shows no
+   * location chips, says the campaign has no location targeting, and the create route refuses a request carrying the
+   * list. Turning it back off strands nothing: campaigns already created keep their targeting. OFF by default.
+   */
+  CampaignServiceTwitterGeoTargets = 'LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_GEO_TARGETS',
+
+  /**
+   * Lets an X create ask for website conversions, as `twitterConfig.goal` WEBSITE_CONVERSIONS (#7021), with the BFF
+   * filling `primaryWebEventTag` from `CAMPAIGN_TWITTER_WEB_EVENT_TAG`.
+   *
+   * A CAPABILITY flag that mirrors campaign-service's own `TWITTER_WEBSITE_CONVERSIONS_ENABLED`: campaign-service
+   * refuses a create carrying the goal while its flag is off, so the two are set together, in the same environments.
+   * Only meaningful while X create is open (`CampaignServiceTwitterCreate`) and a valid tag is configured. With it off,
+   * an events brief's X campaign stays on website clicks and the X section says why. OFF by default.
+   */
+  CampaignServiceTwitterWebsiteConversions = 'LFX_CUTOVER_CAMPAIGN_SERVICE_TWITTER_WEBSITE_CONVERSIONS',
 
   /**
    * Offers the Meta Instagram account id and the EU Digital Services Act beneficiary/payor in the
@@ -290,6 +325,22 @@ export enum ServerFeatureFlag {
    * ones do. OFF by default. Same accepted values as the flags above.
    */
   CampaignServiceGoogleGeoSearch = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_SEARCH',
+
+  /**
+   * Google location targeting mode (I8 part 2, #6557, linuxfoundation/lfx-v2-campaign-service#700): accept
+   * `geoTargetType`, sent as `googleAdsConfig.geoTargetType` — `presence` (people in or regularly in the
+   * targeted locations, the default) or `presence-or-interest` (also people searching for or interested in
+   * them), on every Google channel.
+   *
+   * A CAPABILITY flag, like `CampaignServiceGoogleGeoSearch`: it says the DEPLOYED campaign-service is
+   * a release that includes linuxfoundation/lfx-v2-campaign-service#700 (none yet after v1.0.46). An older one refuses it, so every create that
+   * carries it would fail. Only meaningful on the campaign-service create path (`cutoverOwnsCreate`): the
+   * legacy creator ignores it. Off (the default), the Implement tab offers no choice and the create route
+   * refuses the field with a 400, never dropping it, since dropping it would quietly narrow the campaign to
+   * `presence`. A request field only, so flipping it back strands nothing. Same accepted values as the flags
+   * above.
+   */
+  CampaignServiceGoogleGeoTargetType = 'LFX_CUTOVER_CAMPAIGN_SERVICE_GOOGLE_GEO_TARGET_TYPE',
 
   /**
    * Offers an image UPLOAD in the Reddit section of the create flow, sent as
@@ -1173,62 +1224,6 @@ export enum ServerFeatureFlag {
   MarketingOpsFga = 'LFX_MARKETING_OPS_FGA_ENABLED',
 
   /**
-   * The master kill switch for the embedded Gatewaze admin pilot (`GwModuleOutletComponent`,
-   * mounted under every prefix in `GW_EMBED_ROUTE_PREFIXES`) on the server. OFF answers every
-   * `/api/gatewaze/*` request (`gatewaze.route.ts`) with an identical neutral 404 `not_found`,
-   * whether or not the caller is authenticated — the point is that an unauthenticated probe cannot
-   * distinguish "flag off" from "no such route" from "not authenticated". The embed needs this AND
-   * `GatewazeHostSession`; see that flag for why the two stay separate.
-   *
-   * Deliberately paired with, and independent of, the client-side `gatewaze-embed-enabled`
-   * OpenFeature flag (`gatewaze-embed-enabled.guard.ts`). The Web SDK never runs server-side, so
-   * the client flag hides the route and nav but leaves the BFF reachable by direct call — this
-   * flag is what makes the dark launch a real kill switch.
-   *
-   * This is a boolean, all-or-nothing gate — it carries no cohort of its own. Tenant scoping is
-   * a separate control, and it is **client-side only**: `GW_EMBED_ALLOWED_PROJECT_SLUGS` plus
-   * `gwEmbedTenantGuard` keep the embed out of the wrong foundation's chrome, which is a
-   * UI-correctness concern rather than a rollout cohort. It deliberately is not a flag.
-   *
-   * Do not read that allowlist as a boundary on the BFF. It runs in the browser; anyone who can
-   * reach `/api/gatewaze/*` bypasses it entirely, and `requireGwEmbedAccess` admits a writer grant
-   * on ANY foundation or project by design, because a proxied request names a Gatewaze path rather
-   * than an LFX project. What actually bounds the data is `requireGwEmbedAccess` for reachability
-   * plus the upstream's own Supabase auth and RLS for authorization — the Gatewaze session is the
-   * caller's own, so LFX confers no data access it did not already have.
-   *
-   * OFF by default. No overlap hazard during a rolling update: every route this gates is
-   * read/write-through to the upstream Gatewaze service, so a request either reaches a flag-on pod
-   * and proxies, or a flag-off pod and 404s — never a partial write.
-   */
-  GatewazeEmbedEnabled = 'LFX_GATEWAZE_EMBED_ENABLED',
-
-  /**
-   * Gatewaze host-session mode (#2738): LFX One gets the Gatewaze (GoTrue) session server-to-server
-   * with GoTrue's `id_token` grant and keeps it in Valkey, so the browser never holds a Gatewaze
-   * token. It is the embed's only mode: with it off, `/api/gatewaze` answers the uniform 404 and the
-   * outlet shows its not-configured panel.
-   *
-   * Requires `GatewazeEmbedEnabled`, the session store (`SESSION_STORE_ENABLED` with `VALKEY_URL`),
-   * `GW_SUPABASE_URL`, a publishable `GW_SUPABASE_ANON_KEY` and `PCC_AUTH0_SECRET`.
-   * `resolveGatewazeHostSessionConfig` (`gatewaze-session.service.ts`) checks them all together; with
-   * any missing, host-session mode is off however this flag is set.
-   *
-   * Kept separate from `GatewazeEmbedEnabled` rather than folded into it plus config presence. Folding
-   * it would turn the embed on in any environment that already has the embed flag and the Supabase
-   * config but has never run host-session mode, and it would take away the switch that turns off
-   * only the server-held sessions. Two flags cost one extra env var.
-   *
-   * Rolling-update overlap is harmless. A page served by a flag-on pod whose calls land on a
-   * flag-off pod gets the uniform 404, which the embed reads as `unavailable` and retries. Nothing
-   * is half-written: a stored session is only ever read by a flag-on pod, and it expires on its own
-   * TTL if the flag goes off.
-   *
-   * OFF by default.
-   */
-  GatewazeHostSession = 'LFX_GATEWAZE_HOST_SESSION',
-
-  /**
    * Mint the EasyCLA corporate-signing `return_url` as `/org/{orgUid}/easycla/{claGroupId}?signed=1`
    * (`orgEasyclaReturnPath`, spec 050 address scheme, lfx-self-serve#2743) instead of the leftover
    * `/org/easycla/{claGroupId}?org={orgUid}&signed=1` (`legacyOrgEasyclaReturnPath`).
@@ -1248,6 +1243,36 @@ export enum ServerFeatureFlag {
   OrgEasyclaReturnInPath = 'ORG_EASYCLA_RETURN_IN_PATH',
 
   /**
+   * Serves the CDP company Meetings and Groups sections to the CDP audience (LF staff only). OFF reports both sections `off-by-design` in the page payload and
+   * refuses their data with 403 `SECTION_OFF_BY_DESIGN`, so the browser needs no flag of its own.
+   *
+   * Unset in code means OFF; the chart default is ON since the parity check passed (2026-12-02), and setting it to
+   * `false` greys both sections again. The flag is a rollout switch, not the audience gate: the CDP audience
+   * gate in front of every CDP route already limits these sections to LF staff. It does not cover the Overview's meeting
+   * and governance figures, which read the invitation credits (DR-065). Rolling-update overlap is harmless: a page loaded
+   * from a flag-on pod whose section read lands on a flag-off pod shows the off state.
+   */
+  OrgLensCdpMeetingsGroups = 'LFX_ORG_LENS_CDP_MEETINGS_GROUPS',
+
+  /**
+   * Serves the Company Lens Overview of a CDP company (lfx-self-serve#6608). OFF reports the `overview` section
+   * `off-by-design` in the page payload, so the page renders "off by design" in its place and the navigation greys it,
+   * and every Overview data request made with a CDP id is refused with 403 `SECTION_OFF_BY_DESIGN` after the audience
+   * check. Requests made with an account id never read it. Unset in code means OFF. The chart default is "auto": on for
+   * the main dev release (NODE_ENV=development in namespace ui), off elsewhere; set "true" or "false" per environment.
+   */
+  OrgLensCdpOverview = 'LFX_ORG_LENS_CDP_OVERVIEW',
+
+  /**
+   * Serves the Company Lens Projects page of a CDP company (lfx-self-serve#6610). OFF reports the `projects` section
+   * `off-by-design` in the page payload, and `GET /api/orgs/{CDP id}/lens/projects` is refused with 403
+   * `SECTION_OFF_BY_DESIGN` after the audience check. Requests made with an account id never read it. Unset in code
+   * means OFF. The chart default is "false" until the warehouse tables are built in production; the chart also accepts
+   * "auto" (on for the main dev release only) and "true" or "false" per environment.
+   */
+  OrgLensCdpProjects = 'LFX_ORG_LENS_CDP_PROJECTS',
+
+  /**
    * Opens the Company Lens "all employee view" (epic #5845): the `employee-view` qualification of
    * `assertOrgLensRead` and the `employeeView` verdict on `GET /api/orgs/me/role-grants`.
    *
@@ -1257,18 +1282,6 @@ export enum ServerFeatureFlag {
    * has shipped. OFF is a complete no-op: no extra lookup runs and the lens behaves exactly as before.
    */
   OrgLensEmployeeView = 'LFX_ORG_LENS_EMPLOYEE_VIEW_ENABLED',
-
-  /**
-   * A staff-only preview of the all employee view (epic #5845): the view opens ONLY for a request made under an active
-   * impersonation session, so LF staff can impersonate an employee and see exactly what that employee would see in
-   * production, while no real employee is ever let in. Real, non-impersonating callers are answered as if the view did
-   * not exist (the ordinary 403 or no row).
-   *
-   * Independent of `OrgLensEmployeeView`, and ignored when that flag is on (it already opens the view for everyone).
-   * Use {@link isOrgLensEmployeeViewEnabled} (`org-lens-employee-view-flag.helper.ts`) rather than reading either flag
-   * directly. OFF by default; same accepted values as the flags above.
-   */
-  OrgLensEmployeeViewImpersonationOnly = 'LFX_ORG_LENS_EMPLOYEE_VIEW_IMPERSONATION_ONLY',
 }
 
 /**

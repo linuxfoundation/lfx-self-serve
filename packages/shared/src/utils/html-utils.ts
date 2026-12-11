@@ -274,22 +274,40 @@ export function plainTextToHtml(value: string | null | undefined): string {
 }
 
 /**
- * Strips HTML-like tag sequences until the string is stable. The inner
- * `[^<>]*` class is load-bearing: it disallows nested `<` inside a tag body,
- * which prevents the engine from trying every `<` position on adversarial
- * inputs like `<<<<<<<>` (the polynomial-regex pattern CodeQL flags). Looping
- * handles the residual case where one pass leaves a partial tag — each pass
- * runs in linear time, and the loop converges in a small constant number of
- * passes for any realistic input.
+ * Strips HTML-like tag sequences until none is left, in one linear pass. Each `>` closes the
+ * nearest still-open `<` before it, and that span is removed along with any tags nested in it,
+ * so `<a<b>c>` strips to '' and no tag is left behind. A `<` that is never closed and a `>` with
+ * no open `<` stay as text.
+ *
+ * This yields the same result as repeating `replace(/<[^<>]*>/g, '')` until the string stops
+ * changing, without the repeat: that loop needs one full pass per nesting level, which makes a
+ * long run of nested brackets quadratic.
  */
 function stripTagsToStable(s: string): string {
-  let prev: string;
-  let current = s;
-  do {
-    prev = current;
-    current = current.replace(/<[^<>]*>/g, '');
-  } while (current !== prev);
-  return current;
+  const open: number[] = [];
+  // Removed [start, end) spans, in order. A span closed later that starts earlier encloses the
+  // spans after its start, so they are dropped from the list.
+  const removed: [number, number][] = [];
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '<') {
+      open.push(i);
+    } else if (ch === '>') {
+      const start = open.pop();
+      if (start === undefined) continue;
+      while (removed.length > 0 && removed[removed.length - 1][0] > start) removed.pop();
+      removed.push([start, i + 1]);
+    }
+  }
+  if (removed.length === 0) return s;
+  const parts: string[] = [];
+  let pos = 0;
+  for (const [start, end] of removed) {
+    parts.push(s.slice(pos, start));
+    pos = end;
+  }
+  parts.push(s.slice(pos));
+  return parts.join('');
 }
 
 /**
@@ -372,7 +390,7 @@ export function firstHtmlImageUrl(html: string | null | undefined): string | nul
  * Pipeline order matters:
  *   1. Carry anchor href/text through encoded — the `text === href` bare-URL
  *      collapse stays correct under entity equivalence.
- *   2. Strip remaining tags in a stable loop.
+ *   2. Strip remaining tags.
  *   3. Decode entities exactly once at the end, so no character is
  *      double-unescaped.
  *
@@ -408,7 +426,7 @@ export function htmlClipboardToText(html: string | null | undefined): string {
   result = result.replace(/<br\s*\/?>/gi, '\n');
   result = result.replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n');
 
-  // Strip remaining tags in a stable loop.
+  // Strip remaining tags.
   result = stripTagsToStable(result);
 
   // Decode entities exactly once.

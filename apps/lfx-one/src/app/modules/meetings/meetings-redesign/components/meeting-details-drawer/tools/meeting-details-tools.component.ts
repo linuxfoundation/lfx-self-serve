@@ -3,24 +3,41 @@
 
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { MeetingHomeAttendance, MeetingReconcileDialogData, PastMeetingParticipant, PastMeetingSummary } from '@lfx-one/shared/interfaces';
-import { getPastMeetingAttendance, isHostKeyVisible, isMeetingInviteResponsesEnabled, isPastMeetingCalendarRow } from '@lfx-one/shared/utils';
+import {
+  MeetingHomeAttendance,
+  MeetingReconcileDialogData,
+  PastMeetingArtifactKind,
+  PastMeetingParticipant,
+  PastMeetingSummary,
+} from '@lfx-one/shared/interfaces';
+import {
+  getPastMeetingArtifactDeletedTooltip,
+  getPastMeetingAttendance,
+  hasMeetingHomeRowEnded,
+  isHostKeyVisible,
+  isMeetingInviteResponsesEnabled,
+  isPastMeetingCalendarRow,
+} from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiDrawerContext } from '@shared/uikit/drawer/drawer.context';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
+import { UiMenuItemComponent } from '@shared/uikit/menu/menu-item.component';
+import { UiMenuSeparatorComponent } from '@shared/uikit/menu/menu-separator.component';
+import { UiMenuComponent } from '@shared/uikit/menu/menu.component';
 import { UiNoteComponent } from '@shared/uikit/note/note.component';
 import { UiSkeletonComponent } from '@shared/uikit/skeleton/skeleton.component';
 import { UiSplitButtonComponent } from '@shared/uikit/split-button/split-button.component';
 import { UiTooltipDirective } from '@shared/uikit/tooltip/tooltip.directive';
 import { catchError, distinctUntilChanged, of, startWith, switchMap, take } from 'rxjs';
 
+import { MeetingArtifactDeleteService } from '../../../services/meeting-artifact-delete.service';
 import { MeetingsHomeDialogsService } from '../../../services/meetings-home-dialogs.service';
 import { MeetingAttendeeGridComponent } from '../../meeting-attendee-grid/meeting-attendee-grid.component';
 import { MeetingHomeAttendanceComponent } from '../../meeting-home-attendance/meeting-home-attendance.component';
+import { MeetingHostKeyComponent } from '../../meeting-host-key/meeting-host-key.component';
 import { MeetingDetailsContext } from '../meeting-details.context';
 import { MeetingDetailsSource } from '../meeting-details.source';
-import { MeetingDetailsHostKeyComponent } from './host-key/meeting-details-host-key.component';
 import { MeetingDetailsReconcileDialogComponent } from '../reconcile/meeting-details-reconcile-dialog.component';
 import { MeetingDetailsArtifactsService } from './meeting-details-artifacts.service';
 import { MeetingDetailsRsvpComponent } from './rsvp/meeting-details-rsvp.component';
@@ -34,13 +51,16 @@ import { MeetingDetailsRsvpComponent } from './rsvp/meeting-details-rsvp.compone
 @Component({
   selector: 'lfx-meeting-details-tools',
   imports: [
-    MeetingDetailsHostKeyComponent,
     MeetingDetailsRsvpComponent,
     MeetingAttendeeGridComponent,
     MeetingHomeAttendanceComponent,
+    MeetingHostKeyComponent,
     UiButtonComponent,
     UiNoteComponent,
     UiSkeletonComponent,
+    UiMenuComponent,
+    UiMenuItemComponent,
+    UiMenuSeparatorComponent,
     UiSplitButtonComponent,
     UiTooltipDirective,
   ],
@@ -51,6 +71,7 @@ import { MeetingDetailsRsvpComponent } from './rsvp/meeting-details-rsvp.compone
 export class MeetingDetailsToolsComponent {
   private readonly meetingService = inject(MeetingService);
   private readonly dialogs = inject(MeetingsHomeDialogsService);
+  private readonly artifactDelete = inject(MeetingArtifactDeleteService);
   private readonly modal = inject(UiModalService);
   private readonly source = inject(MeetingDetailsSource);
   private readonly destroyRef = inject(DestroyRef);
@@ -59,15 +80,26 @@ export class MeetingDetailsToolsComponent {
   /** Outside a drawer, where the agenda slot carries the private notice. */
   protected readonly page = !inject(UiDrawerContext, { optional: true });
 
+  /** Disabled-button tooltip of each artifact the organizer deleted. */
+  protected readonly deletedTooltip: Record<PastMeetingArtifactKind, string> = {
+    recording: getPastMeetingArtifactDeletedTooltip('recording'),
+    transcript: getPastMeetingArtifactDeletedTooltip('transcript'),
+    summary: getPastMeetingArtifactDeletedTooltip('summary'),
+  };
+
   protected readonly ended: Signal<boolean> = computed(() => this.context.state() === 'ended');
   /** Organizers always; guests read-only when the meeting shares its guest list and takes RSVPs. */
   protected readonly showRsvp: Signal<boolean> = computed(
     () => !this.ended() && (this.context.organizer() || (this.context.canViewGuests() && isMeetingInviteResponsesEnabled(this.context.meeting())))
   );
-  /** The BFF sends the key only to its audience inside its window, so nothing else gates it. */
+  /** While Join shows and before the scheduled end; the BFF sends the key only to organizers and meeting hosts, inside its own window. */
   protected readonly hostKey: Signal<string | null> = computed(() => {
     const meeting = this.context.meeting();
-    return isHostKeyVisible(meeting) ? (meeting.host_key ?? null) : null;
+    const joinable = this.context.state() === 'soon' || this.context.state() === 'live';
+    // Join stays open after the scheduled end; the host key does not.
+    const over = hasMeetingHomeRowEnded(this.context.shownRow(), this.context.now());
+    if (!joinable || over || !this.context.signedIn() || !isHostKeyVisible(meeting)) return null;
+    return meeting.host_key ?? null;
   });
   /** The ended date's participants; undefined while loading, null before the end or without access. */
   protected readonly participants: Signal<PastMeetingParticipant[] | null | undefined> = this.initParticipants();
@@ -91,7 +123,17 @@ export class MeetingDetailsToolsComponent {
       // The home list behind the drawer shows the same summary.
       this.source.applySummaryChange(pastMeetingId, change);
     };
-    this.dialogs.openSummary(row, summary, onChange, { origin: 'drawer', showPending: true });
+    this.dialogs.openSummary(row, summary, onChange, { origin: 'drawer', showPending: true, onDeleted: () => this.markDeleted('summary') });
+  }
+
+  /** Organizer only: confirms, deletes, then shows the artifact as deleted here and in the list behind the drawer. */
+  protected deleteArtifact(kind: PastMeetingArtifactKind): void {
+    const pastMeetingId = this.context.pastMeetingId();
+    if (!pastMeetingId || !this.context.organizer()) return;
+    const summary = this.artifactsService.summary();
+    if (kind === 'summary' && !summary) return;
+    // Also mirrors the deletion into the host's list, which outlives the drawer.
+    this.artifactDelete.delete(pastMeetingId, kind, summary?.uid ?? null, () => this.markDeleted(kind));
   }
 
   protected openReconcile(): void {
@@ -107,7 +149,11 @@ export class MeetingDetailsToolsComponent {
   protected openTranscript(): void {
     const pastMeetingId = this.context.pastMeetingId();
     if (!pastMeetingId) return;
-    this.dialogs.openTranscript(pastMeetingId, { ...this.context.shownRow(), meeting: this.context.meeting() }, { origin: 'drawer' });
+    this.dialogs.openTranscript(
+      pastMeetingId,
+      { ...this.context.shownRow(), meeting: this.context.meeting() },
+      { origin: 'drawer', onDeleted: () => this.markDeleted('transcript') }
+    );
   }
 
   private initParticipants(): Signal<PastMeetingParticipant[] | null | undefined> {
@@ -148,5 +194,15 @@ export class MeetingDetailsToolsComponent {
         : (feed ?? { invited: meeting.participant_count ?? 0, attended: meeting.attended_count ?? 0 });
       return getPastMeetingAttendance(summary);
     });
+  }
+
+  /** Shows the artifact as deleted here and in the list behind the drawer, until the feed reports it. */
+  private markDeleted(kind: PastMeetingArtifactKind): void {
+    const pastMeetingId = this.context.pastMeetingId();
+    const summary = this.artifactsService.summary();
+    if (kind === 'recording') this.artifactsService.recordingDeleted.set(true);
+    if (kind === 'transcript') this.artifactsService.transcriptDeleted.set(true);
+    if (kind === 'summary' && summary) this.artifactsService.summary.set({ ...summary, deleted_at: new Date().toISOString() });
+    if (pastMeetingId) this.source.applyArtifactDeleted?.(pastMeetingId, kind);
   }
 }

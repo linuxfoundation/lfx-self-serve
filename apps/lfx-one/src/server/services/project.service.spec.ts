@@ -18,6 +18,8 @@ const {
   checkAccess,
   checkSingleAccessStrict,
   checkSingleAccess,
+  checkAccessStrict,
+  resolveRootProjectUid,
   execute,
   warning,
   startOperation,
@@ -34,6 +36,8 @@ const {
   checkAccess: vi.fn(),
   checkSingleAccessStrict: vi.fn(),
   checkSingleAccess: vi.fn(),
+  checkAccessStrict: vi.fn(),
+  resolveRootProjectUid: vi.fn(),
   execute: vi.fn(),
   warning: vi.fn(),
   // Typed rather than a bare `vi.fn(() => 0)` so the metadata-masking suite below can index
@@ -73,8 +77,18 @@ vi.mock('@lfx-one/shared/constants', async () => {
   const permissionConstants = await vi.importActual<typeof import('../../../../../packages/shared/src/constants/project-permissions.constants')>(
     '../../../../../packages/shared/src/constants/project-permissions.constants'
   );
+  // Real writer-summary bounds and cache timings (#6419): the getCompleteWriterSummary tests assert them.
+  const writerGrantsConstants = await vi.importActual<typeof import('../../../../../packages/shared/src/constants/writer-grants.constants')>(
+    '../../../../../packages/shared/src/constants/writer-grants.constants'
+  );
+  // Real keyword history deadline and row cap (#6559): the read passes the first as its timeout and interpolates the second.
+  const keywordHistoryConstants = await vi.importActual<typeof import('../../../../../packages/shared/src/constants/campaign-keyword-history.constants')>(
+    '../../../../../packages/shared/src/constants/campaign-keyword-history.constants'
+  );
   return {
     ...formationRecordConstants,
+    ...writerGrantsConstants,
+    ...keywordHistoryConstants,
     PROJECT_USER_ALREADY_ON_PROJECT_CODE: permissionConstants.PROJECT_USER_ALREADY_ON_PROJECT_CODE,
     DOCUMENT_DELETE_TYPES: documentConstants.DOCUMENT_DELETE_TYPES,
     DOCUMENT_UPDATE_TYPES: documentConstants.DOCUMENT_UPDATE_TYPES,
@@ -141,13 +155,10 @@ vi.mock('@lfx-one/shared/enums', async () => {
     },
   };
 });
-// computeIsFoundation and summarizeWriterGrants are pulled in from the REAL implementation
-// (not hand-copied) so foundation-classification drift — e.g. a change to computeIsFoundation's
-// Membership/stage rules — fails these tests too. summarizeWriterGrants's own `writer === true`
-// filter can't be exercised from here (getDirectGrantProjects has already applied it before
-// getWriterSummary ever calls summarizeWriterGrants); that's covered by
-// packages/shared/src/utils/project.utils.spec.ts. Other `@lfx-one/shared/utils` exports this
-// file doesn't touch stay stubbed.
+// computeIsFoundation is pulled in from the REAL implementation (not hand-copied) so
+// foundation-classification drift — e.g. a change to computeIsFoundation's Membership/stage
+// rules — fails these tests too. Other `@lfx-one/shared/utils` exports this file doesn't touch
+// stay stubbed.
 //
 // Deep-imports the single pure file rather than `vi.importActual('@lfx-one/shared/utils')`:
 // the barrel re-exports Angular-dependent utils that pull in `@angular/common`'s `PlatformLocation`,
@@ -186,10 +197,20 @@ vi.mock('@lfx-one/shared/utils', async () => {
   const projectStageUtils = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/project-stage.utils')>(
     '../../../../../packages/shared/src/utils/project-stage.utils'
   );
+  // The real isPastMeetingArtifactDeleted, so the documents listing test exercises the tombstone check itself.
+  const pastMeetingArtifactUtils = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/past-meeting-artifact.utils')>(
+    '../../../../../packages/shared/src/utils/past-meeting-artifact.utils'
+  );
+  // The real keyword history bind helpers (#6559); the utils file imports only a constants file and types.
+  const keywordHistoryUtils = await vi.importActual<typeof import('../../../../../packages/shared/src/utils/campaign-keyword-history.utils')>(
+    '../../../../../packages/shared/src/utils/campaign-keyword-history.utils'
+  );
   return {
     computeIsFoundation: actual.computeIsFoundation,
+    keywordHistoryCampaignNamePattern: keywordHistoryUtils.keywordHistoryCampaignNamePattern,
+    keywordHistoryStartDate: keywordHistoryUtils.keywordHistoryStartDate,
+    isPastMeetingArtifactDeleted: pastMeetingArtifactUtils.isPastMeetingArtifactDeleted,
     isPubliclyDiscoverableProject: projectStageUtils.isPubliclyDiscoverableProject,
-    summarizeWriterGrants: actual.summarizeWriterGrants,
     maskEmailForLogs: emailUtils.maskEmailForLogs,
     maskIdentifierForLogs: emailUtils.maskIdentifierForLogs,
     normalizeToUrl: urlUtils.normalizeToUrl,
@@ -211,7 +232,13 @@ vi.mock('./access-check.service', () => ({
     public checkAccess = checkAccess;
     public checkSingleAccessStrict = checkSingleAccessStrict;
     public checkSingleAccess = checkSingleAccess;
+    public checkAccessStrict = checkAccessStrict;
   },
+}));
+// Only the ROOT uid lookup is stubbed; the rest of the helper stays real.
+vi.mock('../helpers/root-project.helper', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../helpers/root-project.helper')>()),
+  resolveRootProjectUid,
 }));
 vi.mock('./nats.service', () => ({
   NatsService: class {
@@ -235,10 +262,16 @@ vi.mock('./logger.service', () => ({
 
 import type { Request } from 'express';
 
-import { PROJECT_SETTINGS_NOT_FOUND_CODE } from '@lfx-one/shared/constants';
+import {
+  ACCESS_CHECK_BATCH_SIZE,
+  PROJECT_SETTINGS_NOT_FOUND_CODE,
+  WRITER_SUMMARY_CACHE_TTL_MS,
+  WRITER_SUMMARY_MAX_CHILD_CHECKS,
+  WRITER_SUMMARY_MAX_EXPANSION_PARENTS,
+} from '@lfx-one/shared/constants';
 
 import { ResourceNotFoundError } from '../errors';
-import { ProjectService } from './project.service';
+import { ProjectService, resetCompleteWriterSummaryCacheForTests } from './project.service';
 
 const req = {} as unknown as Request;
 
@@ -258,6 +291,7 @@ describe('ProjectService — create picker methods', () => {
     proxyRequest.mockReset();
     addProjectWriterToResources.mockReset();
     checkAccess.mockReset();
+    checkAccessStrict.mockReset();
     service = new ProjectService();
   });
 
@@ -318,6 +352,10 @@ describe('ProjectService — create picker methods', () => {
   });
 
   describe('getDirectGrantProjects', () => {
+    /** A strict access check answering each request from the given `id#access` grants. */
+    const grants = (granted: string[]) => (_req: Request, resources: { id: string; access: string }[]) =>
+      Promise.resolve(new Map(resources.map((r) => [`${r.id}#${r.access}`, granted.includes(`${r.id}#${r.access}`)])));
+
     it('queries filter_grants=direct and returns only writer-permitted projects', async () => {
       proxyRequest.mockResolvedValueOnce(
         pageOf([
@@ -325,27 +363,23 @@ describe('ProjectService — create picker methods', () => {
           { uid: 'b', slug: 'b' },
         ])
       );
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: p.uid === 'a' })))
-      );
+      checkAccessStrict.mockImplementationOnce(grants(['a#writer_guard']));
 
       const result = await service.getDirectGrantProjects(req);
 
       expect(result.map((p) => p.uid)).toEqual(['a']);
       expect(proxyRequest).toHaveBeenCalledTimes(1);
       expect(proxyRequest.mock.calls[0][4]).toMatchObject({ type: 'project', filter_grants: 'direct' });
+      expect(addProjectWriterToResources).not.toHaveBeenCalled();
     });
 
     it('excludes the ROOT pseudo-project', async () => {
       proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'root', slug: 'root' }]));
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: true })))
-      );
 
       const result = await service.getDirectGrantProjects(req);
 
       expect(result).toEqual([]);
-      expect(addProjectWriterToResources).not.toHaveBeenCalled();
+      expect(checkAccessStrict).not.toHaveBeenCalled();
     });
 
     it('OR-includes meeting_coordinator when requested, without re-checking existing writers', async () => {
@@ -355,17 +389,34 @@ describe('ProjectService — create picker methods', () => {
           { uid: 'b', slug: 'b' },
         ])
       );
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: p.uid === 'a' })))
-      );
-      checkAccess.mockResolvedValueOnce(new Map([['b#meeting_coordinator', true]]));
+      checkAccessStrict.mockImplementationOnce(grants(['a#writer_guard'])).mockImplementationOnce(grants(['b#meeting_coordinator']));
 
       const result = await service.getDirectGrantProjects(req, true);
 
       expect(result.map((p) => p.uid).sort()).toEqual(['a', 'b']);
       // Only the non-writer ('b') needed the extra round trip.
-      expect(checkAccess).toHaveBeenCalledTimes(1);
-      expect(checkAccess.mock.calls[0][1]).toEqual([{ resource: 'project', id: 'b', access: 'meeting_coordinator' }]);
+      expect(checkAccessStrict).toHaveBeenCalledTimes(2);
+      expect(checkAccessStrict.mock.calls[1][1]).toEqual([{ resource: 'project', id: 'b', access: 'meeting_coordinator' }]);
+      expect(checkAccess).not.toHaveBeenCalled();
+    });
+
+    // The picker reads an empty tree as "maybe nowhere to create", so an unverified answer must fail rather than come back empty.
+    it.each([
+      ['writer', false],
+      ['meeting coordinator', true],
+    ])('rejects when the %s check fails, instead of returning no projects', async (_check, includeMeetingCoordinator) => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'b', slug: 'b' }]));
+      if (includeMeetingCoordinator) checkAccessStrict.mockImplementationOnce(grants([]));
+      checkAccessStrict.mockRejectedValueOnce(new Error('access check unavailable'));
+
+      await expect(service.getDirectGrantProjects(req, includeMeetingCoordinator)).rejects.toThrow('access check unavailable');
+    });
+
+    it('rejects when a later listing page fails, instead of returning the pages before it', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'a', slug: 'a' }], 'page-2')).mockRejectedValueOnce(new Error('page 2 unavailable'));
+
+      await expect(service.getDirectGrantProjects(req, true)).rejects.toThrow('page 2 unavailable');
+      expect(checkAccessStrict).not.toHaveBeenCalled();
     });
   });
 
@@ -378,55 +429,308 @@ describe('ProjectService — create picker methods', () => {
     return { uid, slug: uid, stage: 'Active', legal_entity_type: '', funding: 'Funded' as ProjectFunding, funding_model: [] };
   }
 
-  describe('getWriterSummary', () => {
-    it('returns {true, false} when the only direct-writer project is a foundation', async () => {
-      proxyRequest.mockResolvedValueOnce(pageOf([foundation('fdn')]));
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: true })))
-      );
+  describe('getCompleteWriterSummary (#6419)', () => {
+    const USERNAME_CLAIM = 'https://sso.linuxfoundation.org/claims/username';
+    const userReq = (username: string): Request => ({ oidc: { user: { [USERNAME_CLAIM]: username } } }) as unknown as Request;
+    const NONE = { hasWriterFoundation: false, hasWriterProject: false };
+    const BOTH = { hasWriterFoundation: true, hasWriterProject: true };
 
-      const result = await service.getWriterSummary(req);
+    /** Serves the direct-grant read and per-parent child pages from fixtures. */
+    function serveQueries(direct: Partial<Project>[], children: Record<string, Partial<Project>[]> = {}): void {
+      proxyRequest.mockImplementation((_req: Request, _svc: string, _path: string, _method: string, params: Record<string, unknown>) => {
+        if (params?.['filter_grants'] === 'direct') return Promise.resolve(pageOf(direct));
+        const parentUid = String(params?.['parent'] ?? '').replace('project:', '');
+        return Promise.resolve(pageOf(children[parentUid] ?? []));
+      });
+    }
+
+    /** Grants `writer_guard` on exactly the given uids in every strict batch check. */
+    function grantWriter(uids: string[]): void {
+      checkAccessStrict.mockImplementation((_req: Request, resources: { id: string; access: string }[]) =>
+        Promise.resolve(new Map(resources.map((r) => [`${r.id}#${r.access}`, uids.includes(r.id)])))
+      );
+    }
+
+    /** Every permission check issued: the ROOT probe plus every resource in every strict batch. */
+    function checksIssued(): number {
+      return checkSingleAccessStrict.mock.calls.length + checkAccessStrict.mock.calls.reduce((sum, call) => sum + (call[1] as unknown[]).length, 0);
+    }
+
+    const directReads = (): number => proxyRequest.mock.calls.filter((call) => call[4]?.filter_grants === 'direct').length;
+    const childReads = (): Record<string, any>[] => proxyRequest.mock.calls.filter((call) => call[4]?.parent).map((call) => call[4]);
+
+    beforeEach(() => {
+      resetCompleteWriterSummaryCacheForTests();
+      checkAccessStrict.mockReset();
+      checkSingleAccessStrict.mockReset();
+      resolveRootProjectUid.mockReset();
+      warning.mockClear();
+      resolveRootProjectUid.mockResolvedValue('root-uid');
+      checkSingleAccessStrict.mockResolvedValue(false);
+      serveQueries([]);
+      grantWriter([]);
+    });
+
+    it('answers both booleans from one ROOT check, without reading direct grants, for a ROOT writer', async () => {
+      checkSingleAccessStrict.mockResolvedValue(true);
+
+      const result = await service.getCompleteWriterSummary(userReq('root-writer'));
+
+      expect(result).toEqual(BOTH);
+      expect(checkSingleAccessStrict).toHaveBeenCalledWith(expect.anything(), { resource: 'project', id: 'root-uid', access: 'writer_guard' });
+      expect(checksIssued()).toBe(1);
+      expect(proxyRequest).not.toHaveBeenCalled();
+    });
+
+    it('costs one ROOT check and one direct-grant read, with no expansion, for a user with no grants', async () => {
+      const result = await service.getCompleteWriterSummary(userReq('no-grants'));
+
+      expect(result).toEqual(NONE);
+      expect(checksIssued()).toBe(1);
+      expect(directReads()).toBe(1);
+      expect(childReads()).toEqual([]);
+    });
+
+    it('finds a non-foundation child a direct foundation writer inherits, checking at most the child cap', async () => {
+      const children = [foundation('sub-fdn'), ...Array.from({ length: WRITER_SUMMARY_MAX_CHILD_CHECKS + 5 }, (_, i) => nonFoundation(`child-${i}`))];
+      serveQueries([foundation('fdn')], { fdn: children });
+      grantWriter(['fdn', 'child-3']);
+
+      const result = await service.getCompleteWriterSummary(userReq('fdn-writer'));
+
+      expect(result).toEqual(BOTH);
+      expect(childReads()).toEqual([expect.objectContaining({ type: 'project', parent: 'project:fdn', page_size: 50 })]);
+      const childBatch = checkAccessStrict.mock.calls[1][1] as { id: string }[];
+      expect(childBatch).toHaveLength(WRITER_SUMMARY_MAX_CHILD_CHECKS);
+      // Only children of the missing kind are checked; the sub-foundation is skipped.
+      expect(childBatch.map((r) => r.id)).not.toContain('sub-fdn');
+    });
+
+    it('reads children of at most the expansion-parent cap of writer-held direct grants', async () => {
+      const parents = Array.from({ length: WRITER_SUMMARY_MAX_EXPANSION_PARENTS + 2 }, (_, i) => foundation(`fdn-${i}`));
+      serveQueries(parents);
+      grantWriter(parents.map((p) => p.uid as string));
+
+      const result = await service.getCompleteWriterSummary(userReq('many-fdn-writer'));
 
       expect(result).toEqual({ hasWriterFoundation: true, hasWriterProject: false });
+      expect(childReads()).toHaveLength(WRITER_SUMMARY_MAX_EXPANSION_PARENTS);
+      expect(childReads().map((params) => params['parent'])).not.toContain(`project:fdn-${WRITER_SUMMARY_MAX_EXPANSION_PARENTS}`);
     });
 
-    it('returns {false, true} when the only direct-writer project is non-foundation', async () => {
-      proxyRequest.mockResolvedValueOnce(pageOf([nonFoundation('proj')]));
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: true })))
+    it('does not look below one level: a project reachable only through a sub-foundation is not found (accepted limit)', async () => {
+      serveQueries([foundation('fdn')], { fdn: [foundation('sub-fdn')], 'sub-fdn': [nonFoundation('grandchild')] });
+      grantWriter(['fdn', 'sub-fdn', 'grandchild']);
+
+      const result = await service.getCompleteWriterSummary(userReq('deep-writer'));
+
+      expect(result).toEqual({ hasWriterFoundation: true, hasWriterProject: false });
+      expect(childReads()).toEqual([expect.objectContaining({ parent: 'project:fdn' })]);
+      // No child of the missing kind at one level, so no inherited check is issued.
+      expect(checksIssued()).toBe(2);
+    });
+
+    it('stops checking direct grants once both booleans are known', async () => {
+      const rows = [foundation('fdn'), nonFoundation('proj'), ...Array.from({ length: ACCESS_CHECK_BATCH_SIZE + 20 }, (_, i) => nonFoundation(`extra-${i}`))];
+      serveQueries(rows);
+      grantWriter(['fdn', 'proj']);
+
+      const result = await service.getCompleteWriterSummary(userReq('both-direct'));
+
+      expect(result).toEqual(BOTH);
+      expect(checkAccessStrict).toHaveBeenCalledTimes(1);
+      expect(checkAccessStrict.mock.calls[0][1]).toHaveLength(ACCESS_CHECK_BATCH_SIZE);
+      expect(childReads()).toEqual([]);
+    });
+
+    it('shares one lookup between concurrent calls from the same user, but not with another user', async () => {
+      const results = await Promise.all([
+        service.getCompleteWriterSummary(userReq('user-a')),
+        service.getCompleteWriterSummary(userReq('user-a')),
+        service.getCompleteWriterSummary(userReq('user-b')),
+      ]);
+
+      expect(results).toEqual([NONE, NONE, NONE]);
+      expect(resolveRootProjectUid).toHaveBeenCalledTimes(2);
+      expect(directReads()).toBe(2);
+    });
+
+    it('caches email-only callers separately from matching usernames and other emails', async () => {
+      const emailReq = (email: string): Request => ({ oidc: { user: { email, email_verified: true } } }) as unknown as Request;
+      serveQueries([foundation('fdn')]);
+      grantWriter(['fdn']);
+      const emailSummary = await service.getCompleteWriterSummary(emailReq('writer@example.com'));
+
+      serveQueries([]);
+      expect(await service.getCompleteWriterSummary(userReq('writer@example.com'))).toEqual(NONE);
+      expect(await service.getCompleteWriterSummary(emailReq('other@example.com'))).toEqual(NONE);
+      expect(await service.getCompleteWriterSummary(emailReq('writer@example.com'))).toEqual(emailSummary);
+      expect(emailSummary).toEqual({ hasWriterFoundation: true, hasWriterProject: false });
+      expect(resolveRootProjectUid).toHaveBeenCalledTimes(3);
+    });
+
+    it('shares an impersonated target cache entry without sharing the impersonator entry', async () => {
+      serveQueries([foundation('fdn')]);
+      grantWriter(['fdn']);
+      const targetSummary = await service.getCompleteWriterSummary(userReq('target-user'));
+
+      serveQueries([]);
+      expect(await service.getCompleteWriterSummary(userReq('admin-user'))).toEqual(NONE);
+      const impersonatedReq = {
+        ...userReq('admin-user'),
+        impersonationActive: true,
+        appSession: { impersonationUser: { username: 'target-user' } },
+      } as unknown as Request;
+      expect(await service.getCompleteWriterSummary(impersonatedReq)).toEqual(targetSummary);
+      expect(targetSummary).toEqual({ hasWriterFoundation: true, hasWriterProject: false });
+      expect(resolveRootProjectUid).toHaveBeenCalledTimes(2);
+    });
+
+    it('serves a cached answer within the TTL and resolves again after it', async () => {
+      vi.useFakeTimers();
+      try {
+        await service.getCompleteWriterSummary(userReq('cached-user'));
+        await service.getCompleteWriterSummary(userReq('cached-user'));
+        expect(resolveRootProjectUid).toHaveBeenCalledTimes(1);
+        expect(checksIssued()).toBe(1);
+
+        vi.advanceTimersByTime(WRITER_SUMMARY_CACHE_TTL_MS + 1);
+        await service.getCompleteWriterSummary(userReq('cached-user'));
+        expect(resolveRootProjectUid).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('rejects when a direct-grant check fails, and does not cache the failure', async () => {
+      serveQueries([foundation('fdn')]);
+      checkAccessStrict.mockRejectedValueOnce(new Error('fga unavailable'));
+
+      await expect(service.getCompleteWriterSummary(userReq('flaky-user'))).rejects.toThrow('fga unavailable');
+
+      grantWriter(['fdn']);
+      const result = await service.getCompleteWriterSummary(userReq('flaky-user'));
+      expect(result).toEqual({ hasWriterFoundation: true, hasWriterProject: false });
+      expect(resolveRootProjectUid).toHaveBeenCalledTimes(2);
+    });
+
+    it('returns the direct-grant answer when expansion fails, and resolves again on the next call', async () => {
+      serveQueries([foundation('fdn')], { fdn: [nonFoundation('child')] });
+      grantWriter(['fdn', 'child']);
+      proxyRequest
+        .mockImplementationOnce(() => Promise.resolve(pageOf([foundation('fdn')])))
+        .mockImplementationOnce(() => Promise.reject(new Error('query down')));
+
+      const degraded = await service.getCompleteWriterSummary(userReq('expansion-user'));
+      expect(degraded).toEqual({ hasWriterFoundation: true, hasWriterProject: false, incomplete: true });
+      expect(warning).toHaveBeenCalledWith(expect.anything(), 'get_complete_writer_summary', expect.stringContaining('expansion failed'), expect.anything());
+
+      const recovered = await service.getCompleteWriterSummary(userReq('expansion-user'));
+      expect(recovered).toEqual(BOTH);
+      expect(resolveRootProjectUid).toHaveBeenCalledTimes(2);
+    });
+
+    it('skips the ROOT probe when the ROOT uid cannot be resolved, and still checks direct grants', async () => {
+      resolveRootProjectUid.mockResolvedValueOnce(null);
+      serveQueries([nonFoundation('proj')]);
+      grantWriter(['proj']);
+
+      const result = await service.getCompleteWriterSummary(userReq('no-root'));
+
+      expect(result).toEqual({ hasWriterFoundation: false, hasWriterProject: true, incomplete: true });
+      expect(checkSingleAccessStrict).not.toHaveBeenCalled();
+      expect(directReads()).toBe(1);
+
+      checkSingleAccessStrict.mockResolvedValueOnce(true);
+      expect(await service.getCompleteWriterSummary(userReq('no-root'))).toEqual(BOTH);
+      expect(resolveRootProjectUid).toHaveBeenCalledTimes(2);
+    });
+
+    it('treats a failed ROOT probe as "not a ROOT writer" and continues', async () => {
+      checkSingleAccessStrict.mockRejectedValueOnce(new Error('probe failed'));
+      serveQueries([nonFoundation('proj')]);
+      grantWriter(['proj']);
+
+      const result = await service.getCompleteWriterSummary(userReq('probe-fail'));
+
+      expect(result).toEqual({ hasWriterFoundation: false, hasWriterProject: true, incomplete: true });
+      expect(warning).toHaveBeenCalledWith(
+        expect.anything(),
+        'get_complete_writer_summary',
+        expect.stringContaining('Root-writer probe failed'),
+        expect.anything()
       );
 
-      const result = await service.getWriterSummary(req);
-
-      expect(result).toEqual({ hasWriterFoundation: false, hasWriterProject: true });
+      checkSingleAccessStrict.mockResolvedValueOnce(true);
+      expect(await service.getCompleteWriterSummary(userReq('probe-fail'))).toEqual(BOTH);
+      expect(resolveRootProjectUid).toHaveBeenCalledTimes(2);
     });
 
-    it('returns {true, true} when direct-writer grants span both a foundation and a non-foundation project', async () => {
-      proxyRequest.mockResolvedValueOnce(pageOf([foundation('fdn'), nonFoundation('proj')]));
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: true })))
+    it.each(['missing-root', 'failed-probe'])('does not cache an empty direct-grant answer after %s', async (failure) => {
+      if (failure === 'missing-root') {
+        resolveRootProjectUid.mockResolvedValueOnce(null);
+      } else {
+        checkSingleAccessStrict.mockRejectedValueOnce(new Error('probe failed'));
+      }
+
+      expect(await service.getCompleteWriterSummary(userReq('transient-root'))).toEqual({ ...NONE, incomplete: true });
+      checkSingleAccessStrict.mockResolvedValueOnce(true);
+      expect(await service.getCompleteWriterSummary(userReq('transient-root'))).toEqual(BOTH);
+      expect(resolveRootProjectUid).toHaveBeenCalledTimes(2);
+    });
+
+    it("stops listing parents once one parent's children answer the missing grant", async () => {
+      serveQueries([foundation('fdn-a'), foundation('fdn-b')], { 'fdn-a': [nonFoundation('child-a')], 'fdn-b': [nonFoundation('child-b')] });
+      grantWriter(['fdn-a', 'fdn-b', 'child-a']);
+
+      const result = await service.getCompleteWriterSummary(userReq('first-parent-answers'));
+
+      expect(result).toEqual(BOTH);
+      expect(childReads()).toEqual([expect.objectContaining({ parent: 'project:fdn-a' })]);
+    });
+
+    it('shares the child-check budget across parents and stops listing once it is spent', async () => {
+      const kids = (prefix: string): Partial<Project>[] => Array.from({ length: 20 }, (_, i) => nonFoundation(`${prefix}-${i}`));
+      serveQueries([foundation('fdn-a'), foundation('fdn-b'), foundation('fdn-c')], { 'fdn-a': kids('a'), 'fdn-b': kids('b'), 'fdn-c': kids('c') });
+      grantWriter(['fdn-a', 'fdn-b', 'fdn-c']);
+
+      const result = await service.getCompleteWriterSummary(userReq('budget-user'));
+
+      expect(result).toEqual({ hasWriterFoundation: true, hasWriterProject: false });
+      expect(childReads().map((params) => params['parent'])).toEqual(['project:fdn-a', 'project:fdn-b']);
+      const childBatches = checkAccessStrict.mock.calls.slice(1).map((call) => (call[1] as unknown[]).length);
+      expect(childBatches).toEqual([20, WRITER_SUMMARY_MAX_CHILD_CHECKS - 20]);
+    });
+
+    it('moves on to the next parent when one listing fails, without caching the answer', async () => {
+      serveQueries([foundation('fdn-a'), foundation('fdn-b')], { 'fdn-b': [nonFoundation('child-b')] });
+      grantWriter(['fdn-a', 'fdn-b', 'child-b']);
+      const served = proxyRequest.getMockImplementation()!;
+      proxyRequest.mockImplementation((...args: Parameters<typeof served>) =>
+        args[4]?.['parent'] === 'project:fdn-a' ? Promise.reject(new Error('query down')) : served(...args)
       );
 
-      const result = await service.getWriterSummary(req);
+      const result = await service.getCompleteWriterSummary(userReq('one-parent-fails'));
 
-      expect(result).toEqual({ hasWriterFoundation: true, hasWriterProject: true });
+      // Both booleans confirmed, so the answer is complete, but a failed step still keeps it out of the cache.
+      expect(result).toEqual(BOTH);
+      expect(result).not.toHaveProperty('incomplete');
+      expect(childReads().map((params) => params['parent'])).toEqual(['project:fdn-a', 'project:fdn-b']);
+      await service.getCompleteWriterSummary(userReq('one-parent-fails'));
+      expect(resolveRootProjectUid).toHaveBeenCalledTimes(2);
     });
 
-    it('returns {false, false} when the caller holds no direct writer grants', async () => {
-      proxyRequest.mockResolvedValueOnce(pageOf([foundation('visible-only')]));
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: false })))
-      );
+    it('marks an uncached degraded answer incomplete too', async () => {
+      checkSingleAccessStrict.mockRejectedValueOnce(new Error('probe failed'));
 
-      const result = await service.getWriterSummary(req);
-
-      expect(result).toEqual({ hasWriterFoundation: false, hasWriterProject: false });
+      expect(await service.getCompleteWriterSummary(req)).toEqual({ ...NONE, incomplete: true });
     });
 
-    it('propagates upstream errors rather than resolving a fail-closed summary', async () => {
-      proxyRequest.mockRejectedValueOnce(new Error('upstream unavailable'));
+    it('runs uncached when the request carries no identity', async () => {
+      await service.getCompleteWriterSummary(req);
+      await service.getCompleteWriterSummary(req);
 
-      await expect(service.getWriterSummary(req)).rejects.toThrow('upstream unavailable');
+      expect(resolveRootProjectUid).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -518,15 +822,36 @@ describe('ProjectService — create picker methods', () => {
 
   describe('getChildProjects', () => {
     it('queries parent=project:<uid> and filters to writer-permitted children', async () => {
-      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'child-1', slug: 'child-1' }]));
-      addProjectWriterToResources.mockImplementationOnce((_req: Request, projects: Project[]) =>
-        Promise.resolve(projects.map((p) => ({ ...p, writer: true })))
+      proxyRequest.mockResolvedValueOnce(
+        pageOf([
+          { uid: 'child-1', slug: 'child-1' },
+          { uid: 'child-2', slug: 'child-2' },
+        ])
+      );
+      checkAccessStrict.mockImplementationOnce((_req: Request, resources: { id: string; access: string }[]) =>
+        Promise.resolve(new Map(resources.map((r) => [`${r.id}#${r.access}`, r.id === 'child-1'])))
       );
 
       const result = await service.getChildProjects(req, 'parent-uid');
 
       expect(result.map((p) => p.uid)).toEqual(['child-1']);
       expect(proxyRequest.mock.calls[0][4]).toMatchObject({ type: 'project', parent: 'project:parent-uid' });
+      expect(addProjectWriterToResources).not.toHaveBeenCalled();
+    });
+
+    // The picker hides the chevron of a row with no children, so an unverified answer must fail rather than come back empty.
+    it('rejects when the writer check fails, instead of returning no children', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'child-1', slug: 'child-1' }]));
+      checkAccessStrict.mockRejectedValueOnce(new Error('access check unavailable'));
+
+      await expect(service.getChildProjects(req, 'parent-uid')).rejects.toThrow('access check unavailable');
+    });
+
+    it('rejects when a later listing page fails, instead of returning the pages before it', async () => {
+      proxyRequest.mockResolvedValueOnce(pageOf([{ uid: 'child-1', slug: 'child-1' }], 'page-2')).mockRejectedValueOnce(new Error('page 2 unavailable'));
+
+      await expect(service.getChildProjects(req, 'parent-uid')).rejects.toThrow('page 2 unavailable');
+      expect(checkAccessStrict).not.toHaveBeenCalled();
     });
   });
 
@@ -1339,6 +1664,50 @@ describe('ProjectService — paid ads compatibility', () => {
     });
   });
 
+  it.each(['cncf', 'tlf'])(
+    'reads the series keyword history scoped to FOUNDATION_SLUG = %s, bound and escaped, outside the breaker (#6559)',
+    async (foundationSlug) => {
+      execute.mockResolvedValue({ rows: [{ KEYWORD_TEXT: 'kubecon', CLICKS: 1, IMPRESSIONS: 2, SPEND: 3 }], metadata: [] });
+
+      const rows = await new ProjectService().getKeywordHistoryForSeries({} as never, foundationSlug, 'AI_dev');
+
+      expect(rows).toEqual([{ KEYWORD_TEXT: 'kubecon', CLICKS: 1, IMPRESSIONS: 2, SPEND: 3 }]);
+      const [sql, binds, options] = execute.mock.calls[0];
+      expect(sql).toContain("CAMPAIGN_NAME ILIKE ? ESCAPE '!'");
+      expect(sql).toContain("CHANNEL = 'google_ads'");
+      // Two pools, so a keyword with many clicks on fewer impressions is not cut by an impressions-only cap.
+      expect(sql).toContain('QUALIFY ROW_NUMBER() OVER (ORDER BY SUM(CLICKS) DESC, MAX_BY(VARIANT, IMPRESSIONS)) <= 500');
+      expect(sql).toContain('OR ROW_NUMBER() OVER (ORDER BY SUM(IMPRESSIONS) DESC, MAX_BY(VARIANT, IMPRESSIONS)) <= 500');
+      expect(sql).not.toContain('LIMIT');
+      // Case-blind grouping, and only rows that can qualify for either list use up the cap.
+      // Grouped on the helpers' own key (case, spacing, edition year) before the floors, not per raw variant.
+      expect(sql).toContain("LOWER(REGEXP_REPLACE(TRIM(KEYWORD_TEXT), '[[:space:]]+', ' ')) AS VARIANT");
+      expect(sql).toContain("GROUP BY REGEXP_REPLACE(VARIANT, '(19|20)[0-9]{2}', '{year}')");
+      expect(sql.indexOf('GROUP BY')).toBeLessThan(sql.indexOf('HAVING'));
+      expect(sql).toContain('HAVING SUM(IMPRESSIONS) >= 100');
+      expect(sql).toContain('AND (SUM(CLICKS) >= 5 OR SUM(IMPRESSIONS) >= 1000)');
+      expect(sql).toContain('AND FOUNDATION_SLUG = ?');
+      expect((sql as string).match(/\?/g)).toHaveLength(3);
+      expect(binds).toEqual([expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), '%AI!_dev%', foundationSlug]);
+      expect(options).toMatchObject({ timeout: 4000, expectTimeout: true, expectMissingObject: 'PAID_ADS_KEYWORD_PERFORMANCE' });
+      expect((options as { expectInvalidIdentifier: string[] }).expectInvalidIdentifier).toEqual(
+        expect.arrayContaining(['KEYWORD_TEXT', 'CLICKS', 'IMPRESSIONS', 'FOUNDATION_SLUG'])
+      );
+    }
+  );
+
+  it('answers no keyword history when the read fails or misses its deadline (#6559)', async () => {
+    execute.mockRejectedValue(new Error('query timed out after 4000ms'));
+
+    await expect(new ProjectService().getKeywordHistoryForSeries({} as never, 'cncf', 'KubeCon')).resolves.toEqual([]);
+    expect(warning).toHaveBeenCalledWith(
+      expect.anything(),
+      'get_keyword_history_for_series',
+      expect.any(String),
+      expect.objectContaining({ series: 'KubeCon' })
+    );
+  });
+
   it('retries only the missing last-touch conversion column with the legacy query', async () => {
     execute.mockImplementation((sql: string) => {
       if (sql.includes('PROJECT_NAME, CAMPAIGN_NAME') && sql.includes('LAST_TOUCH_CONVERSIONS')) {
@@ -2010,6 +2379,16 @@ describe('ProjectService — getProjectsByIds', () => {
     expect(result.size).toBe(0);
     expect(warning).toHaveBeenCalledOnce();
     expect(warning).toHaveBeenCalledWith(req, 'get_projects_by_ids', 'Batched project fetch failed for batch, skipping', {
+      batch_size: 2,
+      error: 'query failed',
+    });
+  });
+
+  it('rejects on a failed batch when the lookup is strict, instead of reading the failure as "no such project"', async () => {
+    proxyRequest.mockRejectedValueOnce(new Error('query failed'));
+
+    await expect(service.getProjectsByIds(req, ['one', 'two'], undefined, { strict: true })).rejects.toThrow('query failed');
+    expect(warning).toHaveBeenCalledWith(req, 'get_projects_by_ids', 'Batched project fetch failed for batch, rethrowing', {
       batch_size: 2,
       error: 'query failed',
     });
@@ -3413,5 +3792,48 @@ describe('ProjectService.updateProjectDocument', () => {
     await expect(service.updateProjectDocument(req, 'project-1', 'doc-1', 'meeting' as never, { name: 'New' })).rejects.toMatchObject({ statusCode: 400 });
     expect(fetchWithETag).not.toHaveBeenCalled();
     expect(updateWithETag).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProjectService.getProjectDocuments — deleted meeting artifacts', () => {
+  const req = { bearerToken: 'user-token' } as unknown as Request;
+  const base = {
+    meeting_id: 'meeting-1',
+    meeting_and_occurrence_id: 'meeting-1-occ-1',
+    title: 'Weekly sync',
+    start_time: '2026-11-01T10:00:00Z',
+    created_at: '2026-11-01T10:00:00Z',
+  };
+  const tombstone = { deleted_at: '2026-12-09T12:00:00Z', deleted_by: { username: 'organizer' } };
+  const byType: Record<string, Record<string, unknown>[]> = {
+    v1_past_meeting_recording: [
+      { ...base, id: 'rec-live', sessions: [{ share_url: 'https://zoom.example/rec' }] },
+      { ...base, id: 'rec-deleted', recording_files: [], ...tombstone },
+    ],
+    v1_past_meeting_transcript: [
+      { ...base, id: 'tr-live', recording_files: [{ download_url: 'https://zoom.example/tr' }] },
+      { ...base, id: 'tr-deleted', ...tombstone },
+    ],
+    v1_past_meeting_summary: [
+      { ...base, id: 'sum-live', content: '# Notes', edited_content: '' },
+      { ...base, id: 'sum-deleted', content: '', edited_content: '', ...tombstone },
+    ],
+  };
+
+  beforeEach(() => {
+    proxyRequest.mockReset();
+    proxyRequest.mockImplementation((_req: unknown, _svc: string, _path: string, _method: string, params?: Record<string, unknown>) =>
+      Promise.resolve({ resources: (byType[params?.['type'] as string] ?? []).map((data) => ({ type: params?.['type'], id: data['id'], data })) })
+    );
+  });
+
+  it('lists only the recordings, transcripts and summaries the organizer has not deleted', async () => {
+    const documents = await new ProjectService().getProjectDocuments(req, 'project-1');
+
+    expect(documents.map((document) => document.uid).filter((uid) => uid.startsWith('past_meeting_'))).toEqual([
+      'past_meeting_recording:rec-live',
+      'past_meeting_transcript:tr-live',
+      'past_meeting_summary:sum-live',
+    ]);
   });
 });

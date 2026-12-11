@@ -262,4 +262,28 @@ describe('the Implement tab carousel', () => {
     expect(second.imageOptions.map((o) => o.value)).toEqual(['', 'gone', 'img-1']);
     expect(metaCarouselCardViews([draft('card-1')], { status: 'loading', assets: [] }, 'b1')[0].imageOptions).toEqual([]);
   });
+
+  it('marks a stored logo in the picker and warns when a card picks it, without holding Create', () => {
+    const withLogo: CreativeAssetLibraryState = {
+      status: 'ready',
+      assets: [
+        { ...library.assets[0], role: 'image' },
+        { id: 'logo-1', projectId: 'p', briefId: 'b1', mimeType: 'image/png', byteSize: 1, checksum: 'c', width: 512, height: 512, role: 'logo' },
+      ],
+    };
+    const cards = [ready[0], draft('card-2', { imageAssetId: 'logo-1', imageAssetBriefId: 'b1', headline: 'Workshops' })];
+    const [first, second] = metaCarouselCardViews(cards, withLogo, 'b1');
+    expect(first.imageWarning).toBe('');
+    expect(second.imageWarning).toContain('stored as a logo');
+    expect(second.imageOptions.map((o) => o.label)).toEqual([
+      'No image (choose again)',
+      expect.not.stringContaining('logo'),
+      expect.stringMatching(/ · logo$/),
+    ]);
+    expect(metaCarouselCreateRefusal(cards, 'Join us', withLogo, ctx, null)).toBeNull();
+  });
+
+  it('gives no warning for an image stored without a role', () => {
+    expect(metaCarouselCardViews(ready, library, 'b1').map((view) => view.imageWarning)).toEqual(['', '']);
+  });
 });

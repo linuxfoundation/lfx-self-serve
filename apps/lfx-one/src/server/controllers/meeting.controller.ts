@@ -51,6 +51,7 @@ import { resolveCommitteeV2UidMappings, resolveCommitteeV2UidsToV1Ids } from '..
 import { MicroserviceError, ServiceValidationError } from '../errors';
 import { addInvitedStatusToMeeting, applyOrganizerAndHostKeyResult, enrichMeetingsWithCreatedBy, stripHostKey } from '../helpers/meeting.helper';
 import { attachMeetingRsvpSummaries } from '../helpers/meeting-attendance.helper';
+import { parseResendMeetingInvitesRequest, parseSendMeetingMessageRequest } from '../helpers/meeting-message.helper';
 import { parseRollupProjectsPreference, readRollupProjectsPreferenceRequest, setRollupProjectsPreference } from '../helpers/meeting-rollup-preference.helper';
 import { readRollupRootUid } from '../helpers/meeting-rollup.helper';
 import { settleInBatches } from '../helpers/settle-in-batches.helper';
@@ -58,6 +59,7 @@ import { getStringQueryParam, validateUidParameter } from '../helpers/validation
 import { AiService } from '../services/ai.service';
 import { CommitteeService } from '../services/committee.service';
 import { logger } from '../services/logger.service';
+import { MeetingMessageService } from '../services/meeting-message.service';
 import { MeetingService } from '../services/meeting.service';
 import { NatsService } from '../services/nats.service';
 import { UserPreferenceService } from '../services/user-preference.service';
@@ -73,6 +75,7 @@ export class MeetingController {
   private aiService: AiService = new AiService();
   private committeeService: CommitteeService = new CommitteeService();
   private natsService: NatsService = new NatsService();
+  private meetingMessageService: MeetingMessageService = new MeetingMessageService(this.meetingService, this.natsService);
   private userService: UserService = new UserService();
   private userPreferenceService: UserPreferenceService = new UserPreferenceService();
 
@@ -406,6 +409,8 @@ export class MeetingController {
 
   /**
    * DELETE /meetings/:uid
+   *
+   * Accepts an optional `{ note }` body; upstream forwards the note with the cancellation.
    */
   public async deleteMeeting(req: Request, res: Response, next: NextFunction): Promise<void> {
     const { uid } = req.params;
@@ -424,12 +429,15 @@ export class MeetingController {
         return;
       }
 
+      const note = MeetingController.readCancelNote(req.body, 'delete_meeting');
+
       // Delete the meeting
-      await this.meetingService.deleteMeeting(req, uid);
+      await this.meetingService.deleteMeeting(req, uid, note);
 
       // Log the success
       logger.success(req, 'delete_meeting', startTime, {
         meeting_id: uid,
+        has_note: !!note,
         status_code: 204,
       });
 
@@ -448,7 +456,6 @@ export class MeetingController {
    */
   public async cancelOccurrence(req: Request, res: Response, next: NextFunction): Promise<void> {
     const { uid, occurrenceId } = req.params;
-    const body = (req.body ?? {}) as Partial<CancelMeetingOccurrenceRequest>;
     const startTime = logger.startOperation(req, 'cancel_occurrence', {
       meeting_id: uid,
       occurrence_id: occurrenceId,
@@ -475,28 +482,10 @@ export class MeetingController {
         return next(validationError);
       }
 
-      // Upstream rejects a non-object body; reading `note` off an array would cancel with the reason silently lost.
-      if (req.body != null && (typeof req.body !== 'object' || Array.isArray(req.body))) {
-        return next(
-          ServiceValidationError.forField('body', 'Request body must be a JSON object', {
-            operation: 'cancel_occurrence',
-            service: 'meeting_controller',
-          })
-        );
-      }
-
-      const note = typeof body.note === 'string' ? body.note.trim() : body.note;
-      if (note != null && (typeof note !== 'string' || codePointLength(note) > MEETING_OCCURRENCE_CANCEL_NOTE_MAX_LENGTH)) {
-        return next(
-          ServiceValidationError.forField('note', `Note must be text of at most ${MEETING_OCCURRENCE_CANCEL_NOTE_MAX_LENGTH} characters`, {
-            operation: 'cancel_occurrence',
-            service: 'meeting_controller',
-          })
-        );
-      }
+      const note = MeetingController.readCancelNote(req.body, 'cancel_occurrence');
 
       // Cancel the occurrence
-      await this.meetingService.cancelOccurrence(req, uid, occurrenceId, note || undefined);
+      await this.meetingService.cancelOccurrence(req, uid, occurrenceId, note);
 
       // Log the success
       logger.success(req, 'cancel_occurrence', startTime, {
@@ -1492,6 +1481,72 @@ export class MeetingController {
       });
     } catch (error) {
       // Send the error to the next middleware
+      next(error);
+    }
+  }
+
+  /**
+   * POST /meetings/:uid/messages
+   *
+   * An organizer emails the meeting's guests (#6840): the audience the body selects, or with
+   * `test` one copy to the organizer. Organizer-only; see `MeetingMessageService.sendMeetingMessage`.
+   */
+  public async sendMeetingMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'send_meeting_message', { meeting_id: uid });
+
+    if (!validateUidParameter(uid, req, next, { operation: 'send_meeting_message', service: 'meeting_controller' })) {
+      return;
+    }
+
+    try {
+      const request = parseSendMeetingMessageRequest(req.body, { operation: 'send_meeting_message', path: req.path });
+      const result = await this.meetingMessageService.sendMeetingMessage(req, uid, request);
+
+      logger.success(req, 'send_meeting_message', startTime, {
+        meeting_id: uid,
+        test: !!request.test,
+        total: result.total,
+        sent: result.sent,
+        failed: result.failed,
+        uncertain: result.uncertain,
+        skipped: result.skipped,
+      });
+
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /meetings/:uid/registrants/resend
+   *
+   * An organizer resends the meeting invitation to the guests the body's audience selects (#6840).
+   * Organizer-only; see `MeetingMessageService.resendMeetingInvites`. The single-registrant
+   * `/:uid/registrants/:registrantId/resend` route is unchanged.
+   */
+  public async resendMeetingInvites(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const { uid } = req.params;
+    const startTime = logger.startOperation(req, 'resend_meeting_invites', { meeting_id: uid });
+
+    if (!validateUidParameter(uid, req, next, { operation: 'resend_meeting_invites', service: 'meeting_controller' })) {
+      return;
+    }
+
+    try {
+      const request = parseResendMeetingInvitesRequest(req.body, { operation: 'resend_meeting_invites', path: req.path });
+      const result = await this.meetingMessageService.resendMeetingInvites(req, uid, request);
+
+      logger.success(req, 'resend_meeting_invites', startTime, {
+        meeting_id: uid,
+        total: result.total,
+        sent: result.sent,
+        failed: result.failed,
+      });
+
+      res.json(result);
+    } catch (error) {
       next(error);
     }
   }
@@ -2693,6 +2748,27 @@ export class MeetingController {
     }
 
     return truncateToUtf16Units(trimmed, MEETING_AGENDA_PROMPT_MAX_LENGTH);
+  }
+
+  /**
+   * Reads the optional cancellation `{ note }` off a DELETE body: trimmed, blank as none; throws on a bad body or note.
+   * @description Upstream rejects a non-object body; reading `note` off an array would cancel with the reason silently lost.
+   */
+  private static readCancelNote(rawBody: unknown, operation: string): string | undefined {
+    if (rawBody != null && (typeof rawBody !== 'object' || Array.isArray(rawBody))) {
+      throw ServiceValidationError.forField('body', 'Request body must be a JSON object', { operation, service: 'meeting_controller' });
+    }
+
+    const { note: rawNote } = (rawBody ?? {}) as Partial<CancelMeetingOccurrenceRequest>;
+    const note = typeof rawNote === 'string' ? rawNote.trim() : rawNote;
+    if (note != null && (typeof note !== 'string' || codePointLength(note) > MEETING_OCCURRENCE_CANCEL_NOTE_MAX_LENGTH)) {
+      throw ServiceValidationError.forField('note', `Note must be text of at most ${MEETING_OCCURRENCE_CANCEL_NOTE_MAX_LENGTH} characters`, {
+        operation,
+        service: 'meeting_controller',
+      });
+    }
+
+    return note || undefined;
   }
 
   /**

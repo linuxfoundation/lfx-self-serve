@@ -4,7 +4,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { RecurrenceType } from '@lfx-one/shared/enums';
-import { Meeting, MeetingDeleteTypeResult, MeetingHomeRow, MeetingOccurrence } from '@lfx-one/shared/interfaces';
+import { Meeting, MeetingDeleteDialogResult, MeetingHomeRow, MeetingOccurrence } from '@lfx-one/shared/interfaces';
 import { UserService } from '@services/user.service';
 import { UiModalService } from '@shared/uikit/modal/modal.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
@@ -12,7 +12,6 @@ import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingDeleteModalComponent } from '../components/meeting-delete-modal/meeting-delete-modal.component';
-import { MeetingDeleteScopeModalComponent } from '../components/meeting-delete-scope-modal/meeting-delete-scope-modal.component';
 import { MeetingsHomeDeleteService } from './meetings-home-delete.service';
 import { MeetingsHomeStore } from './meetings-home.store';
 
@@ -32,18 +31,16 @@ describe('MeetingsHomeDeleteService', () => {
   let toastShow: ReturnType<typeof vi.fn>;
   let store: { removeMeeting: ReturnType<typeof vi.fn>; removeOccurrence: ReturnType<typeof vi.fn> };
   let userService: { refreshUserMeetings: ReturnType<typeof vi.fn>; refreshUserPastMeetings: ReturnType<typeof vi.fn> };
-  let scopeResult: Subject<MeetingDeleteTypeResult | undefined>;
-  let confirmResult: Subject<boolean | undefined>;
+  let confirmResult: Subject<MeetingDeleteDialogResult | undefined>;
   let dialogClose: ReturnType<typeof vi.fn>;
 
   const openedWith = (component: unknown): unknown[] | undefined => modalOpen.mock.calls.find(([content]) => content === component);
 
   beforeEach(() => {
     TestBed.resetTestingModule();
-    scopeResult = new Subject();
     confirmResult = new Subject();
     dialogClose = vi.fn();
-    modalOpen = vi.fn((component: unknown) => ({ close: dialogClose, closed: component === MeetingDeleteScopeModalComponent ? scopeResult : confirmResult }));
+    modalOpen = vi.fn(() => ({ close: dialogClose, closed: confirmResult }));
     toastShow = vi.fn();
     store = { removeMeeting: vi.fn(), removeOccurrence: vi.fn() };
     userService = { refreshUserMeetings: vi.fn(), refreshUserPastMeetings: vi.fn() };
@@ -59,10 +56,9 @@ describe('MeetingsHomeDeleteService', () => {
     service = TestBed.inject(MeetingsHomeDeleteService);
   });
 
-  it('asks to confirm a one-time meeting straight away, in an alertdialog that cannot close while busy', () => {
+  it('asks to confirm a one-time meeting, in an alertdialog that cannot close while busy', () => {
     service.delete(row(ONE_OFF));
 
-    expect(openedWith(MeetingDeleteScopeModalComponent)).toBeUndefined();
     const [, config, overrides] = openedWith(MeetingDeleteModalComponent) as [
       unknown,
       { data: unknown; role: string },
@@ -76,12 +72,23 @@ describe('MeetingsHomeDeleteService', () => {
 
   it('removes a deleted meeting at once, confirms with a dark toast and reloads the feeds', () => {
     service.delete(row(ONE_OFF));
-    confirmResult.next(true);
+    confirmResult.next({ withReason: false });
 
     expect(store.removeMeeting).toHaveBeenCalledWith('synthetic-meeting');
-    expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Meeting deleted' });
+    expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Meeting deleted', description: undefined });
     expect(userService.refreshUserMeetings).toHaveBeenCalledWith();
     expect(userService.refreshUserPastMeetings).toHaveBeenCalledWith();
+  });
+
+  it('says the reason went to guests when one was sent', () => {
+    service.delete(row(ONE_OFF));
+    confirmResult.next({ withReason: true });
+
+    expect(toastShow).toHaveBeenCalledWith({
+      variant: 'dark',
+      message: 'Meeting deleted',
+      description: 'Your reason was included in the cancellation email to guests.',
+    });
   });
 
   it('changes nothing when the confirmation is dismissed', () => {
@@ -100,41 +107,32 @@ describe('MeetingsHomeDeleteService', () => {
   });
 
   describe('recurring', () => {
-    it("asks for the scope on the row's date, then confirms the series delete", () => {
+    it('confirms the series delete straight away, with no scope step', () => {
       service.delete(row(SERIES, SECOND));
 
-      expect(openedWith(MeetingDeleteScopeModalComponent)?.[1]).toEqual({ data: { row: row(SERIES, SECOND), occurrence: SECOND } });
-      scopeResult.next({ deleteType: 'series' });
-
+      expect(modalOpen).toHaveBeenCalledTimes(1);
       expect((openedWith(MeetingDeleteModalComponent)?.[1] as { data: unknown }).data).toEqual({ row: row(SERIES, SECOND), occurrence: null });
+      confirmResult.next({ withReason: false });
+
+      expect(store.removeMeeting).toHaveBeenCalledWith('synthetic-meeting');
+      expect(store.removeOccurrence).not.toHaveBeenCalled();
     });
 
-    it('cancels the picked date and removes only its row', () => {
-      service.delete(row(SERIES, SECOND));
-      scopeResult.next({ deleteType: 'occurrence', occurrenceId: FIRST.occurrence_id });
-
-      expect((openedWith(MeetingDeleteModalComponent)?.[1] as { data: unknown }).data).toEqual({ row: row(SERIES, SECOND), occurrence: FIRST });
-      confirmResult.next(true);
-
-      expect(store.removeOccurrence).toHaveBeenCalledWith('synthetic-meeting', FIRST.occurrence_id);
-      expect(store.removeMeeting).not.toHaveBeenCalled();
-      expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Meeting occurrence cancelled' });
-    });
-
-    it('cancels a given date without asking for the scope and reports whether it was cancelled', () => {
+    it('cancels a given date, removes only its row and reports whether it was cancelled', () => {
       const results: boolean[] = [];
       service.cancelOccurrence(row(SERIES, SECOND), SECOND, 'drawer').subscribe((cancelled) => results.push(cancelled));
 
-      expect(openedWith(MeetingDeleteScopeModalComponent)).toBeUndefined();
       expect((openedWith(MeetingDeleteModalComponent)?.[1] as { data: unknown }).data).toEqual({
         row: row(SERIES, SECOND),
         occurrence: SECOND,
         origin: 'drawer',
       });
-      confirmResult.next(true);
+      confirmResult.next({ withReason: false });
 
       expect(results).toEqual([true]);
       expect(store.removeOccurrence).toHaveBeenCalledWith('synthetic-meeting', SECOND.occurrence_id);
+      expect(store.removeMeeting).not.toHaveBeenCalled();
+      expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Meeting occurrence cancelled' });
     });
 
     it('cancels a date without a meetings list behind it, as on the meeting page', () => {
@@ -151,7 +149,7 @@ describe('MeetingsHomeDeleteService', () => {
       TestBed.inject(MeetingsHomeDeleteService)
         .cancelOccurrence(row(SERIES, SECOND), SECOND)
         .subscribe((cancelled) => results.push(cancelled));
-      confirmResult.next(true);
+      confirmResult.next({ withReason: false });
 
       expect(results).toEqual([true]);
       expect(toastShow).toHaveBeenCalledWith({ variant: 'dark', message: 'Meeting occurrence cancelled' });
@@ -165,17 +163,6 @@ describe('MeetingsHomeDeleteService', () => {
 
       expect(results).toEqual([false]);
       expect(store.removeOccurrence).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      ['a picked date that no longer resolves, instead of cancelling another one', SERIES, '2599999999'],
-      ['that no upcoming date is left to cancel', { ...SERIES, occurrences: [] }, undefined],
-    ])('reports %s', (_case, meeting, occurrenceId) => {
-      service.delete(row(meeting as Meeting, occurrenceId ? SECOND : null));
-      scopeResult.next({ deleteType: 'occurrence', occurrenceId });
-
-      expect(openedWith(MeetingDeleteModalComponent)).toBeUndefined();
-      expect(toastShow).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error', description: 'No upcoming occurrence found to cancel.' }));
     });
   });
 });

@@ -3,48 +3,72 @@
 
 import { isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { afterNextRender, computed, inject, Injectable, linkedSignal, PLATFORM_ID, signal, Signal, WritableSignal } from '@angular/core';
+import { afterNextRender, computed, DestroyRef, inject, Injectable, linkedSignal, PLATFORM_ID, signal, Signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute } from '@angular/router';
 import {
   BEHAVIORAL_CLASS_CONFIG,
   GROUPS_HOME_DEFAULT_FILTERS,
   GROUPS_HOME_PAGE_SIZE,
+  GROUPS_JOIN_MODE_FILTER_ORDER,
   GROUPS_VIEW_MODE_STORAGE_KEY,
+  JOIN_MODE_LABELS,
   MEMBER_IMPORT_RECONCILE_INTERVAL_MS,
   MEMBER_IMPORT_RECONCILE_MAX_ATTEMPTS,
-  WG_ENGAGEMENT_METRICS_FLAG,
 } from '@lfx-one/shared/constants';
 import {
   FilterOption,
   GroupBehavioralClass,
   GroupsHomeFilterChip,
   GroupsHomeFilters,
-  GroupsHomeMetric,
   GroupsHomeTab,
   GroupsHomeVotingCounts,
+  GroupsPageGroup,
   GroupsViewMode,
-  MyCommittee,
+  JoinMode,
   MemberImportRunSummary,
-  StatCardItem,
 } from '@lfx-one/shared/interfaces';
-import { buildEngagementStatCards, getGroupBehavioralClass } from '@lfx-one/shared/utils';
+import { getGroupBehavioralClass } from '@lfx-one/shared/utils';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
 import { CommitteeService } from '@services/committee.service';
-import { FeatureFlagService } from '@services/feature-flag.service';
-import { catchError, EMPTY, exhaustMap, filter, finalize, first, map, merge, Observable, of, switchMap, take, tap, timer } from 'rxjs';
+import { ProjectContextService } from '@services/project-context.service';
+import {
+  catchError,
+  combineLatest,
+  defaultIfEmpty,
+  EMPTY,
+  exhaustMap,
+  filter,
+  finalize,
+  first,
+  forkJoin,
+  map,
+  merge,
+  Observable,
+  of,
+  switchMap,
+  take,
+  tap,
+  timer,
+} from 'rxjs';
 
 /**
- * State of the Me lens groups page, provided by the page component.
- * @description Loads the viewer's groups once, sorted A–Z with their type resolved, then narrows them by foundation or
- * project, search, type tab and voting, in that order, and shows {@link GROUPS_HOME_PAGE_SIZE} groups at a time.
- * Metrics and tab counts cover every group. The card or list view is kept in local storage, like the existing groups page.
+ * State of the redesigned groups page, provided by the page component.
+ * @description Loads the groups once, sorted A–Z with their type resolved, then narrows them by foundation or project, search,
+ * type tab, voting and join mode, in that order, and shows {@link GROUPS_HOME_PAGE_SIZE} groups at a time. The Me lens loads the
+ * viewer's groups; the project and foundation lenses load every group of the active context, with the viewer's role on the
+ * ones they belong to. Tab counts cover every group. The card or list view is kept in local storage, like the existing groups page.
  */
 @Injectable()
 export class GroupsHomeStore {
   private readonly committeeService = inject(CommitteeService);
-  private readonly featureFlagService = inject(FeatureFlagService);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly importService = inject(CommitteeMemberImportService);
+  private readonly projectContext = inject(ProjectContextService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  /** `project` on the project and foundation lens routes, which list every group of the active context. */
+  public readonly scope: 'me' | 'project' = this.readScope();
 
   private readonly loadingState: WritableSignal<boolean> = signal(true);
   private readonly failedState: WritableSignal<boolean> = signal(false);
@@ -54,8 +78,14 @@ export class GroupsHomeStore {
   private readonly searchState: WritableSignal<string> = signal('');
   private readonly filtersState: WritableSignal<GroupsHomeFilters> = signal(GROUPS_HOME_DEFAULT_FILTERS);
   private readonly viewState: WritableSignal<GroupsViewMode> = signal('card');
-  /** Groups the viewer has left here; they stay hidden while the membership index catches up. */
+  /** Groups the viewer has left here; they stay hidden (or roleless on a project page) while the membership index catches up. */
   private readonly leftUidsState: WritableSignal<ReadonlySet<string>> = signal(new Set());
+  /** Member counts of groups left on a project page, as loaded before leaving. */
+  private readonly leftTotalsState: WritableSignal<ReadonlyMap<string, number>> = signal(new Map());
+  /** Groups deleted here; they stay hidden while the index catches up. */
+  private readonly deletedUidsState: WritableSignal<ReadonlySet<string>> = signal(new Set());
+  /** The context the groups were last requested for; `null` before the first request. */
+  private contextUid: string | null = null;
   private readonly visibleCountState: WritableSignal<number> = linkedSignal({
     source: () => ({ tab: this.tabState(), search: this.searchState(), filters: this.filtersState(), view: this.viewState() }),
     computation: () => GROUPS_HOME_PAGE_SIZE,
@@ -68,30 +98,42 @@ export class GroupsHomeStore {
   public readonly search: Signal<string> = this.searchState.asReadonly();
   public readonly filters: Signal<GroupsHomeFilters> = this.filtersState.asReadonly();
   public readonly view: Signal<GroupsViewMode> = this.viewState.asReadonly();
-  private readonly loadedGroups: Signal<MyCommittee[]> = this.initGroups();
-  /** Every group the viewer belongs to, A–Z, with `behavioralClass` and `classDisplay` set. */
-  public readonly groups: Signal<MyCommittee[]> = computed(() => {
+  private readonly loadedGroups: Signal<GroupsPageGroup[]> = this.initGroups();
+  /** Every group on the page, A–Z, with `behavioralClass` and `classDisplay` set. */
+  public readonly groups: Signal<GroupsPageGroup[]> = computed(() => {
     const left = this.leftUidsState();
-    return left.size ? this.loadedGroups().filter((group) => !left.has(group.uid)) : this.loadedGroups();
+    const deleted = this.deletedUidsState();
+    const loaded = deleted.size ? this.loadedGroups().filter((group) => !deleted.has(group.uid)) : this.loadedGroups();
+    if (!left.size) return loaded;
+    // A project page keeps a group the viewer left, without their role or their member-only mailing lists.
+    if (this.scope === 'project') {
+      const totals = this.leftTotalsState();
+      return loaded.map((group) => {
+        if (!left.has(group.uid)) return group;
+        // Count the viewer out until a fetch returns a changed count.
+        const before = totals.get(group.uid);
+        const totalMembers = before !== undefined && group.total_members === before ? Math.max(0, before - 1) : group.total_members;
+        return { ...group, total_members: totalMembers, my_role: undefined, my_member_uid: undefined, mailing_lists: undefined };
+      });
+    }
+    return loaded.filter((group) => !left.has(group.uid));
   });
   /** Groups per behavioral class, over every group. */
   public readonly classCounts: Signal<Record<GroupBehavioralClass, number>> = this.initClassCounts();
-  private readonly engagementEnabled: Signal<boolean> = this.featureFlagService.getBooleanFlag(WG_ENGAGEMENT_METRICS_FLAG, false);
-  /** Unique people active across the viewer's groups, with its freshness, sample-data or coverage note; `null` while the flag is off or the stats load. */
-  private readonly activeMembers: Signal<StatCardItem | null> = this.initActiveMembers();
-  public readonly metrics: Signal<GroupsHomeMetric[]> = this.initMetrics();
   /** Foundations A–Z, then projects A–Z, from every group. */
   public readonly scopeOptions: Signal<FilterOption<string>[]> = this.initScopeOptions();
   /** Groups matching the foundation or project and the search, before the tab and voting. */
-  private readonly searchedGroups: Signal<MyCommittee[]> = this.initSearchedGroups();
+  private readonly searchedGroups: Signal<GroupsPageGroup[]> = this.initSearchedGroups();
   /** Voting enabled and disabled counts for the Voting capability options, before the tab. */
   public readonly votingCounts: Signal<GroupsHomeVotingCounts> = computed(() => {
     const enabled = this.searchedGroups().filter((group) => !!group.enable_voting).length;
     return { enabled, disabled: this.searchedGroups().length - enabled };
   });
+  /** Join mode options with their counts, before the tab; only modes some group has. */
+  public readonly joinModeOptions: Signal<FilterOption<string>[]> = this.initJoinModeOptions();
   /** Groups matching every filter and the tab. */
-  public readonly filteredGroups: Signal<MyCommittee[]> = this.initFilteredGroups();
-  public readonly visibleGroups: Signal<MyCommittee[]> = computed(() => this.filteredGroups().slice(0, this.visibleCountState()));
+  public readonly filteredGroups: Signal<GroupsPageGroup[]> = this.initFilteredGroups();
+  public readonly visibleGroups: Signal<GroupsPageGroup[]> = computed(() => this.filteredGroups().slice(0, this.visibleCountState()));
   public readonly hasMore: Signal<boolean> = computed(() => this.visibleCountState() < this.filteredGroups().length);
   public readonly filterChips: Signal<GroupsHomeFilterChip[]> = this.initFilterChips();
 
@@ -123,14 +165,43 @@ export class GroupsHomeStore {
     }
   }
 
-  /** Drops a group the viewer has just left from the list, tabs and metrics. */
+  /** Drops a group the viewer has just left from the list and tabs; a project page only drops their role. */
   public removeGroup(uid: string): void {
+    if (this.scope === 'project' && !this.leftUidsState().has(uid)) {
+      const total = this.loadedGroups().find((group) => group.uid === uid)?.total_members ?? 0;
+      this.leftTotalsState.update((totals) => new Map(totals).set(uid, total));
+    }
     this.leftUidsState.update((left) => new Set(left).add(uid));
-    // A tab or scope with no groups left disappears, so the list falls back to every group.
-    const tab = this.tabState();
-    if (tab !== 'all' && this.classCounts()[tab] === 0) this.tabState.set('all');
-    const scope = this.filtersState().scope;
-    if (scope && !this.groups().some((group) => group.project_uid === scope)) this.clearFilter('scope');
+    if (this.scope !== 'project') this.dropEmptyTabAndScope();
+  }
+
+  /** Drops a group deleted here from the list, tabs and counts, on every page. */
+  public deleteGroup(uid: string): void {
+    this.deletedUidsState.update((deleted) => new Set(deleted).add(uid));
+    this.dropEmptyTabAndScope();
+  }
+
+  /** The membership index lags a join, so polls until the group is listed as the viewer's, then refreshes the groups in place. */
+  public refreshAfterJoin(uid: string): void {
+    this.restoreGroup(uid);
+    timer(400, 400)
+      .pipe(
+        take(6),
+        exhaustMap(() => this.committeeService.getMyCommitteeUids()),
+        filter((uids) => uids.includes(uid)),
+        take(1),
+        defaultIfEmpty(null),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(() => this.refresh());
+  }
+
+  /** Refreshes the groups until the group's server-side member count includes `added` new members. */
+  public refreshAfterAdd(uid: string, added: number): void {
+    const total = this.loadedGroups().find((group) => group.uid === uid)?.total_members ?? 0;
+    this.reconcileImportedTotals(new Map([[uid, total + added]]))
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe();
   }
 
   /** Shows a group left earlier in this visit again, once the viewer rejoins it. */
@@ -138,6 +209,11 @@ export class GroupsHomeStore {
     if (!this.leftUidsState().has(uid)) return;
     this.leftUidsState.update((left) => {
       const next = new Set(left);
+      next.delete(uid);
+      return next;
+    });
+    this.leftTotalsState.update((totals) => {
+      const next = new Map(totals);
       next.delete(uid);
       return next;
     });
@@ -178,15 +254,65 @@ export class GroupsHomeStore {
     }
   }
 
-  private initGroups(): Signal<MyCommittee[]> {
+  private readScope(): 'me' | 'project' {
+    const lens = inject(ActivatedRoute)
+      .snapshot.pathFromRoot.map((route) => route.data?.['lens'])
+      .find(Boolean);
+    return lens === 'project' || lens === 'foundation' ? 'project' : 'me';
+  }
+
+  /** The Me lens's groups, or the active context's groups with the viewer's role on their own; errors when the groups fail. */
+  private fetchGroups(): Observable<GroupsPageGroup[]> {
+    if (this.scope === 'me') return this.committeeService.getMyCommitteesOrError();
+    const uid = this.projectContext.activeContextUid();
+    if (!uid) return of([]);
+    const context = this.projectContext.activeContext();
+    const isFoundation = this.projectContext.isFoundationContext();
+    // A foundation's memberships carry its projects' uids, so they are fetched by foundation; a failed read lists no roles.
+    const mine$ = isFoundation ? this.committeeService.getMyCommittees(undefined, uid) : this.committeeService.getMyCommittees(uid);
+    return forkJoin([this.committeeService.getCommitteesByProjectOrThrow(uid), mine$]).pipe(
+      map(([groups, mine]) => {
+        const roles = new Map(mine.map((group) => [group.uid, group]));
+        return groups.map((group) => {
+          const own = roles.get(group.uid);
+          // Indexed rows lack `is_foundation` and may lack project metadata; every row belongs to the requested context.
+          const scoped: GroupsPageGroup = {
+            ...group,
+            is_foundation: group.is_foundation ?? isFoundation,
+            project_slug: group.project_slug ?? context?.slug,
+            project_name: group.project_name || context?.name,
+          };
+          // Only the viewer's own memberships carry mailing list refs; the scoped listing has the flag alone.
+          return own ? { ...scoped, my_role: own.my_role, my_member_uid: own.my_member_uid, mailing_lists: own.mailing_lists } : scoped;
+        });
+      })
+    );
+  }
+
+  private initGroups(): Signal<GroupsPageGroup[]> {
+    // A project page loads again, from the top, when the active context changes.
+    const context$ = this.scope === 'project' ? toObservable(this.projectContext.activeContextUid) : of('');
     return toSignal(
-      toObservable(this.reloadState).pipe(
-        switchMap(({ silent }) => {
+      combineLatest([context$, toObservable(this.reloadState)]).pipe(
+        map(([uid, { silent }]) => {
+          // Another project or foundation starts with no search, tab or filters, and loads as a normal load.
+          const changed = this.contextUid !== null && uid !== this.contextUid;
+          if (changed) {
+            this.leftUidsState.set(new Set());
+            this.leftTotalsState.set(new Map());
+            this.deletedUidsState.set(new Set());
+            this.resetFilters();
+            this.visibleCountState.set(GROUPS_HOME_PAGE_SIZE);
+          }
+          this.contextUid = uid;
+          return silent && !changed;
+        }),
+        switchMap((silent) => {
           if (!silent) {
             this.loadingState.set(true);
             this.failedState.set(false);
           }
-          return this.committeeService.getMyCommitteesOrError().pipe(
+          return this.fetchGroups().pipe(
             map((groups) =>
               groups
                 .map((group) => {
@@ -195,9 +321,12 @@ export class GroupsHomeStore {
                 })
                 .sort((a, b) => a.name.localeCompare(b.name))
             ),
-            tap(() => this.failedState.set(false)),
+            tap((groups) => {
+              this.failedState.set(false);
+              this.dropChangedLeftTotals(groups);
+            }),
             catchError((error: HttpErrorResponse) => {
-              console.error('Failed to load my groups:', error.status, error.message);
+              console.error('Failed to load groups:', error.status, error.message);
               if (silent) return EMPTY;
               this.failedState.set(true);
               return of([]);
@@ -208,6 +337,23 @@ export class GroupsHomeStore {
       ),
       { initialValue: [] }
     );
+  }
+
+  /** A tab or scope with no groups left disappears, so the list falls back to every group. */
+  private dropEmptyTabAndScope(): void {
+    const tab = this.tabState();
+    if (tab !== 'all' && this.classCounts()[tab] === 0) this.tabState.set('all');
+    const scope = this.filtersState().scope;
+    if (scope && !this.groups().some((group) => group.project_uid === scope)) this.clearFilter('scope');
+  }
+
+  /** A fetch with a new count for a left group already counts the viewer out, so its saved count is dropped for good. */
+  private dropChangedLeftTotals(groups: readonly GroupsPageGroup[]): void {
+    const totals = this.leftTotalsState();
+    if (!totals.size) return;
+    const next = new Map(totals);
+    for (const group of groups) if (next.has(group.uid) && next.get(group.uid) !== group.total_members) next.delete(group.uid);
+    if (next.size !== totals.size) this.leftTotalsState.set(next);
   }
 
   /** Retained reports cover settlements before the page loads; refreshes never replay notifications or restart an attempt. */
@@ -253,7 +399,7 @@ export class GroupsHomeStore {
   }
 
   private reconcileImportedTotals(targets: Map<string, number>): Observable<unknown> {
-    const reached = (groups: readonly MyCommittee[]): boolean =>
+    const reached = (groups: readonly GroupsPageGroup[]): boolean =>
       [...targets].every(([uid, target]) => (groups.find((group) => group.uid === uid)?.total_members ?? -1) >= target);
     const alreadyReached = reached(this.groups());
     this.refresh();
@@ -263,7 +409,7 @@ export class GroupsHomeStore {
     }
     return timer(MEMBER_IMPORT_RECONCILE_INTERVAL_MS, MEMBER_IMPORT_RECONCILE_INTERVAL_MS).pipe(
       exhaustMap(() =>
-        this.committeeService.getMyCommitteesOrError().pipe(
+        this.fetchGroups().pipe(
           catchError((error: unknown) => {
             console.error('Failed to refetch groups after CSV import', { status: error instanceof HttpErrorResponse ? error.status : 0 });
             return of(null);
@@ -287,39 +433,6 @@ export class GroupsHomeStore {
     });
   }
 
-  /** Fetched once the engagement metrics flag first turns on; shown only while it stays on. */
-  private initActiveMembers(): Signal<StatCardItem | null> {
-    const stats = toSignal(
-      toObservable(this.engagementEnabled).pipe(
-        filter((enabled) => enabled),
-        take(1),
-        switchMap(() => this.committeeService.getGroupsEngagementStats()),
-        map((value) => buildEngagementStatCards(value, false)[0])
-      ),
-      { initialValue: null }
-    );
-    return computed(() => (this.engagementEnabled() ? stats() : null));
-  }
-
-  private initMetrics(): Signal<GroupsHomeMetric[]> {
-    return computed(() => {
-      const groups = this.groups();
-      const activeMembers = this.activeMembers();
-      const format = (value: number): string => value.toLocaleString('en-US');
-      return [
-        { label: 'Total Groups', icon: 'fa-light fa-users-rectangle', value: format(groups.length) },
-        { label: 'Public Groups', icon: 'fa-light fa-globe', value: format(groups.filter((group) => group.public).length) },
-        { label: 'Voting Enabled Groups', icon: 'fa-light fa-check-to-slot', value: format(groups.filter((group) => group.enable_voting === true).length) },
-        {
-          label: 'Active Members',
-          icon: 'fa-light fa-user-group',
-          value: typeof activeMembers?.value === 'number' ? format(activeMembers.value) : '—',
-          subLine: activeMembers?.subLine,
-        },
-      ];
-    });
-  }
-
   private initScopeOptions(): Signal<FilterOption<string>[]> {
     return computed(() => {
       const foundations = new Map<string, string>();
@@ -333,7 +446,7 @@ export class GroupsHomeStore {
     });
   }
 
-  private initSearchedGroups(): Signal<MyCommittee[]> {
+  private initSearchedGroups(): Signal<GroupsPageGroup[]> {
     return computed(() => {
       const scope = this.filters().scope;
       const isFoundation = !!scope && this.groups().some((group) => group.is_foundation && group.project_uid === scope);
@@ -346,25 +459,43 @@ export class GroupsHomeStore {
     });
   }
 
-  private initFilteredGroups(): Signal<MyCommittee[]> {
+  private initJoinModeOptions(): Signal<FilterOption<string>[]> {
+    return computed(() => {
+      const counts = new Map<JoinMode, number>();
+      for (const group of this.searchedGroups()) {
+        const mode = group.join_mode ?? 'invite_only';
+        counts.set(mode, (counts.get(mode) ?? 0) + 1);
+      }
+      return GROUPS_JOIN_MODE_FILTER_ORDER.filter((mode) => counts.has(mode)).map((mode) => ({
+        value: mode,
+        label: `${JOIN_MODE_LABELS[mode]} (${counts.get(mode)})`,
+      }));
+    });
+  }
+
+  private initFilteredGroups(): Signal<GroupsPageGroup[]> {
     return computed(() => {
       const tab = this.tab();
-      const voting = this.filters().voting;
+      const { voting, joinMode } = this.filters();
       return this.searchedGroups().filter(
-        (group) => (tab === 'all' || group.behavioralClass === tab) && (!voting || !!group.enable_voting === (voting === 'enabled'))
+        (group) =>
+          (tab === 'all' || group.behavioralClass === tab) &&
+          (!voting || !!group.enable_voting === (voting === 'enabled')) &&
+          (!joinMode || (group.join_mode ?? 'invite_only') === joinMode)
       );
     });
   }
 
   private initFilterChips(): Signal<GroupsHomeFilterChip[]> {
     return computed(() => {
-      const { scope, voting } = this.filters();
+      const { scope, voting, joinMode } = this.filters();
       const chips: GroupsHomeFilterChip[] = [];
       if (scope) {
         const scopeGroup = this.groups().find((group) => group.project_uid === scope);
         chips.push({ key: 'scope', prefix: scopeGroup?.is_foundation ? 'Foundation:' : 'Project:', label: scopeGroup?.project_name || scope });
       }
       if (voting) chips.push({ key: 'voting', prefix: 'Voting:', label: voting === 'enabled' ? 'Enabled' : 'Disabled' });
+      if (joinMode) chips.push({ key: 'joinMode', prefix: 'Join mode:', label: JOIN_MODE_LABELS[joinMode] });
       return chips;
     });
   }

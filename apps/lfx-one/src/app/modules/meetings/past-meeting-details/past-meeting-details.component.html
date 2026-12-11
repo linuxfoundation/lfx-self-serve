@@ -153,7 +153,23 @@
         </div>
       }
       <div class="flex flex-wrap gap-3">
-        @if (hasRecording()) {
+        @if (recordingDeleted()) {
+          <!-- Deleted by the organizer: the tile stays, disabled, and says why on hover and keyboard focus. -->
+          <span
+            class="bg-white border border-gray-200 rounded-lg px-4 py-3 flex items-center gap-3 cursor-not-allowed"
+            tabindex="0"
+            role="group"
+            aria-disabled="true"
+            [attr.aria-label]="recordingDeletedTooltip"
+            [pTooltip]="recordingDeletedTooltip"
+            tooltipPosition="top"
+            tooltipEvent="both"
+            tooltipStyleClass="!max-w-none [&_.p-tooltip-text]:whitespace-nowrap"
+            data-testid="watch-recording-deleted">
+            <i class="fa-light fa-play text-gray-300 text-sm"></i>
+            <span class="text-sm font-medium text-gray-400">Watch Recording</span>
+          </span>
+        } @else if (hasRecording()) {
           <div
             class="bg-white border border-gray-200 rounded-lg px-4 py-3 flex items-center gap-3 cursor-pointer hover:border-gray-300 transition-colors"
             (click)="openRecording()"
@@ -161,9 +177,38 @@
             <i class="fa-light fa-play text-blue-500 text-sm"></i>
             <span class="text-sm font-medium text-gray-700">Watch Recording</span>
             <i class="fa-light fa-arrow-up-right-from-square text-xs text-gray-400"></i>
+            @if (meeting.organizer) {
+              <lfx-button
+                class="-my-2 -mr-2"
+                icon="fa-light fa-ellipsis"
+                [text]="true"
+                [rounded]="true"
+                size="small"
+                severity="secondary"
+                ariaLabel="More recording actions"
+                ariaHaspopup="menu"
+                data-testid="past-meeting-details-recording-more"
+                (onClick)="toggleArtifactMenu($event, 'recording', artifactMenu)">
+              </lfx-button>
+            }
           </div>
         }
-        @if (hasSummary()) {
+        @if (summaryDeleted()) {
+          <span
+            class="bg-white border border-gray-200 rounded-lg px-4 py-3 flex items-center gap-3 cursor-not-allowed"
+            tabindex="0"
+            role="group"
+            aria-disabled="true"
+            [attr.aria-label]="summaryDeletedTooltip"
+            [pTooltip]="summaryDeletedTooltip"
+            tooltipPosition="top"
+            tooltipEvent="both"
+            tooltipStyleClass="!max-w-none [&_.p-tooltip-text]:whitespace-nowrap"
+            data-testid="view-summary-deleted">
+            <i class="fa-light fa-sparkles text-gray-300 text-sm"></i>
+            <span class="text-sm font-medium text-gray-400">AI Summary</span>
+          </span>
+        } @else if (hasSummary()) {
           <div
             class="bg-white border border-gray-200 rounded-lg px-4 py-3 flex items-center gap-3 cursor-pointer hover:border-gray-300 transition-colors"
             (click)="openSummaryModal()"
@@ -174,6 +219,20 @@
               <span class="text-xs font-medium text-emerald-600 bg-emerald-100 px-1.5 py-0.5 rounded-full">Approved</span>
             } @else if (summaryAwaitingApproval()) {
               <span class="text-xs font-medium text-amber-600 bg-amber-100 px-1.5 py-0.5 rounded-full">Pending</span>
+            }
+            @if (meeting.organizer && summary()?.uid) {
+              <lfx-button
+                class="-my-2 -mr-2"
+                icon="fa-light fa-ellipsis"
+                [text]="true"
+                [rounded]="true"
+                size="small"
+                severity="secondary"
+                ariaLabel="More AI summary actions"
+                ariaHaspopup="menu"
+                data-testid="past-meeting-details-summary-more"
+                (onClick)="toggleArtifactMenu($event, 'summary', artifactMenu)">
+              </lfx-button>
             }
           </div>
         }
@@ -486,3 +545,7 @@
     }
   </div>
 }
+
+<!-- Organizer actions on the recording and AI summary tiles -->
+<lfx-menu #artifactMenu [model]="artifactMenuItems()" [popup]="true" appendTo="body" ariaLabel="Artifact actions" (onShow)="alignArtifactMenu()"></lfx-menu>
+<p-confirmDialog></p-confirmDialog>

@@ -6,6 +6,7 @@ import { inject, Injectable, signal, WritableSignal } from '@angular/core';
 import {
   ActivityEvent,
   Committee,
+  CommitteeCreateRequest,
   CommitteeDocument,
   CommitteeDocumentType,
   CommitteeEngagementResponse,
@@ -34,6 +35,7 @@ import {
 } from '@lfx-one/shared/interfaces';
 import { COMMITTEE_DETAIL_CACHE_TTL_MS } from '@lfx-one/shared/constants';
 import { catchError, map, Observable, of, shareReplay, take, tap, throwError } from 'rxjs';
+import { UploadQueueService } from './upload-queue.service';
 
 @Injectable({
   providedIn: 'root',
@@ -42,6 +44,7 @@ export class CommitteeService {
   public committee: WritableSignal<Committee | null> = signal(null);
 
   private readonly http = inject(HttpClient);
+  private readonly uploadQueue = inject(UploadQueueService);
   private readonly committeeDetailCache = new Map<string, { observable: Observable<Committee>; cachedAt: number }>();
 
   public getCommittees(params?: HttpParams): Observable<Committee[]> {
@@ -187,7 +190,7 @@ export class CommitteeService {
     );
   }
 
-  public createCommittee(committee: Partial<Committee>): Observable<Committee> {
+  public createCommittee(committee: Partial<Committee> | CommitteeCreateRequest): Observable<Committee> {
     return this.http.post<Committee>('/api/committees', committee).pipe(take(1));
   }
 
@@ -439,12 +442,14 @@ export class CommitteeService {
       params = params.set('folder_uid', metadata.folder_uid);
     }
 
-    return this.http
-      .post<CommitteeDocument>(`/api/committees/${committeeId}/documents/upload`, file, {
-        headers: new HttpHeaders({ 'Content-Type': file.type || 'application/octet-stream' }),
-        params,
-      })
-      .pipe(take(1));
+    return this.uploadQueue.schedule(file.size, () =>
+      this.http
+        .post<CommitteeDocument>(`/api/committees/${committeeId}/documents/upload`, file, {
+          headers: new HttpHeaders({ 'Content-Type': file.type || 'application/octet-stream' }),
+          params,
+        })
+        .pipe(take(1))
+    );
   }
 
   public deleteCommitteeDocument(committeeId: string, documentId: string, documentType: CommitteeDocumentType): Observable<void> {

@@ -388,13 +388,18 @@ export class MailingListService {
    * Updates an existing mailing list
    */
   public async updateMailingList(req: Request, mailingListId: string, data: Partial<CreateMailingListRequest>): Promise<GroupsIOMailingList> {
+    // Upstream keeps the committee of an update that omits committee_uid, and JSON null reads as omitted there.
+    // A caller that sends committee_uid: null means no committee, so unlink it with the empty string upstream
+    // accepts for that.
+    const body = data.committee_uid === null ? { ...data, committee_uid: '' } : data;
+
     const updatedMailingList = await this.microserviceProxy.proxyRequest<GroupsIOMailingList>(
       req,
       'LFX_V2_SERVICE',
       `/groupsio/mailing-lists/${mailingListId}`,
       'PUT',
       undefined,
-      data
+      body
     );
 
     logger.debug(req, 'update_mailing_list', 'Mailing list updated successfully', {
@@ -722,8 +727,10 @@ export class MailingListService {
       page_size: QUERY_SERVICE_MAX_PAGE_SIZE,
     };
 
-    // The members UI treats this array as the complete, locally searchable roster.
-    const members = await fetchAllQueryResources<MailingListMember>(
+    // The members UI treats this array as the complete, locally searchable roster. No per-member
+    // access check: member edit rights are the list's writer relation, enforced once per mutation
+    // by assertMemberWriteAccess, so reads stay free of permission calls at any roster size (#6420).
+    return await fetchAllQueryResources<MailingListMember>(
       req,
       (pageToken) =>
         this.microserviceProxy.proxyRequest<QueryServiceResponse<MailingListMember>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
@@ -732,9 +739,6 @@ export class MailingListService {
         }),
       { failOnPartial: true }
     );
-
-    // Add writer access field to all members
-    return await this.accessCheckService.addAccessToResources(req, members, 'groupsio_member');
   }
 
   /**
@@ -756,15 +760,12 @@ export class MailingListService {
    * Fetches a single member by ID
    */
   public async getMemberById(req: Request, mailingListId: string, memberId: string): Promise<MailingListMember> {
-    const member = await this.microserviceProxy.proxyRequest<MailingListMember>(
+    return await this.microserviceProxy.proxyRequest<MailingListMember>(
       req,
       'LFX_V2_SERVICE',
       `/groupsio/mailing-lists/${mailingListId}/members/${memberId}`,
       'GET'
     );
-
-    // Add writer access field to the member
-    return await this.accessCheckService.addAccessToResource(req, member, 'groupsio_member');
   }
 
   /**
@@ -808,9 +809,8 @@ export class MailingListService {
     });
 
     // Return the POST response immediately rather than blocking on query-service indexing
-    // (up to 8s of poll wait) — the frontend doesn't consume the enriched fields on the
-    // create success path, it just navigates away. See LFXV2-2712.
-    return await this.accessCheckService.addAccessToResource(req, newMember, 'groupsio_member');
+    // (up to 8s of poll wait) — the frontend just navigates away on success. See LFXV2-2712.
+    return newMember;
   }
 
   /**

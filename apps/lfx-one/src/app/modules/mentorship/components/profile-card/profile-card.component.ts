@@ -77,9 +77,11 @@ import { ProfileEditDrawerService } from '../../../profile/components/profile-ed
  * endpoints.
  *
  * **Known limitation — Flow C redirect:** The drawer's Flow C redirect (management-token
- * authorization) sends the mentor to `/profile`, not back to the mentorship page. The PATCH and
- * picture-upload 403 responses derive `returnTo` from the referer, but honour only Account & Settings
- * › Personal information and otherwise return to `/profile`. `/mentorship/mentor` is already in
+ * authorization) doesn't bring the mentor back to the mentorship page. The 403 responses derive
+ * `returnTo` from the referer, but honour only Account & Settings › Personal information and
+ * otherwise fall back: the PATCH and picture-upload paths to `/profile`, and the primary-email
+ * path to `/profile/emails`, which redirects to Settings › Email Settings. Choosing a primary email
+ * in the drawer therefore also leaves the registration form. `/mentorship/mentor` is already in
  * `allowedProfileReturnPaths`, so the follow-up is to let that helper accept it too. Flow C only
  * triggers on the first profile edit or after token expiry, so most mentors will already hold the
  * management token from a prior session. See #2619.

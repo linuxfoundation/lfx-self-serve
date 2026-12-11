@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { LOGGED_URL_MAX_LENGTH } from '@lfx-one/shared/constants';
 import express from 'express';
 import { ReplyError } from 'ioredis';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -183,5 +184,57 @@ describe('reqSerializer', () => {
     expect(reqSerializer(req('/public/api/meetings/m-1?passcode=SUPER_SECRET')).url).toBe('/public/api/meetings/m-1?passcode=redacted');
     expect(reqSerializer(req('/invite?token=SUPER_SECRET')).url).toBe('/invite?token=redacted');
     expect(reqSerializer(req('/meetings/m-1?tab=a')).url).toBe('/meetings/m-1?tab=a');
+  });
+
+  it('emits the UTM tags of a landing URL as plain fields', () => {
+    const req = (originalUrl: string) => ({ method: 'GET', originalUrl, headers: {}, socket: {} }) as unknown as Parameters<typeof reqSerializer>[0];
+
+    const tagged = reqSerializer(
+      req('/company/0014100000AcmeAAAA/overview?utm_source=myorg-banner&utm_content=home&utm_medium=referral&utm_campaign=myorg-to-lens-2026q4')
+    );
+    expect(tagged.utm).toEqual({
+      source: 'myorg-banner',
+      medium: 'referral',
+      campaign: 'myorg-to-lens-2026q4',
+      content: 'home',
+    });
+
+    expect(reqSerializer(req('/company/0014100000AcmeAAAA/overview')).utm).toBeUndefined();
+    expect(reqSerializer(req('/company/0014100000AcmeAAAA/overview?utm_source=myorg-banner')).utm).toEqual({ source: 'myorg-banner' });
+  });
+
+  it('redacts a credential carried inside a UTM tag, as it does for the logged URL', () => {
+    const req = (originalUrl: string) => ({ method: 'GET', originalUrl, headers: {}, socket: {} }) as unknown as Parameters<typeof reqSerializer>[0];
+
+    const passcode = reqSerializer(req('/company/0014100000AcmeAAAA/overview?utm_source=myorg-banner&utm_content=%2Fmeetings%2Fm-1%3Fpassword%3DSUPER_SECRET'));
+    expect(passcode.utm).toEqual({ source: 'myorg-banner', content: '/meetings/m-1?password=redacted' });
+    expect(JSON.stringify(passcode)).not.toContain('SUPER_SECRET');
+
+    const invite = reqSerializer(req('/company/0014100000AcmeAAAA/overview?utm_campaign=%2Finvite%3Ftoken%3DSUPER_SECRET'));
+    expect(invite.utm).toEqual({ campaign: '/invite?token=redacted' });
+
+    // A credential param the shared redaction does not cover drops the value rather than logging it.
+    const uncovered = reqSerializer(req('/company/0014100000AcmeAAAA/overview?utm_content=%2Ffoo%3Fsecret%3DSUPER_SECRET'));
+    expect(uncovered.utm).toBeUndefined();
+
+    // So does one hidden behind another round of percent encoding.
+    expect(reqSerializer(req('/company/0014100000AcmeAAAA/overview?utm_content=%2Ffoo%253Fsecret%253DSUPER_SECRET')).utm).toBeUndefined();
+
+    // A huge tag is capped, so it cannot flood a log line.
+    const long = reqSerializer(req(`/company/0014100000AcmeAAAA/overview?utm_source=${'a'.repeat(400)}`));
+    expect(long.utm?.['source']).toHaveLength(256);
+  });
+
+  it('caps the logged URL after redaction, still reading UTM tags from the whole URL', () => {
+    const req = (originalUrl: string) => ({ method: 'GET', originalUrl, headers: {}, socket: {} }) as unknown as Parameters<typeof reqSerializer>[0];
+
+    const long = reqSerializer(req(`/meetings/m-1?password=SUPER_SECRET&q=${'a'.repeat(5_000)}&utm_source=myorg-banner`));
+    expect(long.url).toHaveLength(LOGGED_URL_MAX_LENGTH);
+    expect(long.url.startsWith('/meetings/m-1?password=redacted&q=aaa')).toBe(true);
+    expect(long.utm).toEqual({ source: 'myorg-banner' });
+
+    const nested = reqSerializer(req(`${'/a?r='.repeat(3_270)}/m?passcode=SUPER_SECRET`));
+    expect(nested.url.length).toBeLessThanOrEqual(LOGGED_URL_MAX_LENGTH);
+    expect(JSON.stringify(nested)).not.toContain('SUPER_SECRET');
   });
 });

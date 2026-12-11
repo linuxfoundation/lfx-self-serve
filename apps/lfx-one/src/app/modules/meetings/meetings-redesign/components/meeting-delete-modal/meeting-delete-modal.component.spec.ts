@@ -74,8 +74,8 @@ describe('MeetingDeleteModalComponent', () => {
       expect(query('meetings-home-delete-note')?.textContent).toContain('This will permanently delete this meeting.');
       await confirm();
 
-      expect(deleteMeeting).toHaveBeenCalledWith('synthetic-meeting', undefined);
-      expect(close).toHaveBeenCalledWith(true);
+      expect(deleteMeeting).toHaveBeenCalledWith('synthetic-meeting', undefined, undefined);
+      expect(close).toHaveBeenCalledWith({ withReason: false });
     });
 
     it("counts the guests from the row's invited total when the feed has no registrant counts", async () => {
@@ -84,10 +84,10 @@ describe('MeetingDeleteModalComponent', () => {
       expect(query('meetings-home-delete-guests')?.textContent?.trim()).toBe('Guests: 1 guest');
     });
 
-    it("counts a series row's guests from its date's invited total", async () => {
+    it('shows no guests line when deleting a whole series', async () => {
       await render(buildData({ ...SERIES, registrant_count: undefined } as Meeting, null, { ...OCCURRENCE, rsvp_summary: { ...RSVP_SUMMARY, invited: 4 } }));
 
-      expect(query('meetings-home-delete-guests')?.textContent?.trim()).toBe('Guests: 4 guests');
+      expect(query('meetings-home-delete-guests')).toBeNull();
     });
 
     it('hides the guests line rather than show 0 when no count is known', async () => {
@@ -104,7 +104,25 @@ describe('MeetingDeleteModalComponent', () => {
       expect(query('meetings-home-delete-note')?.textContent).toContain('all meetings in this series');
       await confirm();
 
-      expect(deleteMeeting).toHaveBeenCalledWith('synthetic-meeting', 'series');
+      expect(deleteMeeting).toHaveBeenCalledWith('synthetic-meeting', 'series', undefined);
+    });
+
+    it('sends the trimmed reason with the series delete', async () => {
+      await render(buildData(SERIES));
+
+      expect(query('meetings-home-delete-reason')?.textContent).toContain('Reason (optional)');
+      await type('  Series ended  ');
+      await confirm();
+
+      expect(deleteMeeting).toHaveBeenCalledWith('synthetic-meeting', 'series', 'Series ended');
+    });
+
+    it('blocks a delete reason over the limit', async () => {
+      await render(buildData(ONE_OFF));
+      await type('a'.repeat(4001));
+
+      expect(query('meetings-home-delete-reason')?.textContent).toContain('Reason must be 4000 characters or fewer.');
+      expect(query('meetings-home-delete-confirm')?.querySelector('button')?.disabled).toBe(true);
     });
 
     it.each([
@@ -137,7 +155,7 @@ describe('MeetingDeleteModalComponent', () => {
       await confirm();
 
       expect(cancelOccurrence).toHaveBeenCalledWith('synthetic-meeting', OCCURRENCE.occurrence_id, 'Holiday');
-      expect(close).toHaveBeenCalledWith(true);
+      expect(close).toHaveBeenCalledWith({ withReason: true });
     });
 
     it('reads Canceling... while the cancel runs', async () => {

@@ -52,6 +52,11 @@ export class ComposerGuestsInputComponent {
   public readonly invitedEmails = input<ReadonlySet<string>>(new Set());
   public readonly ariaLabel = input<string>('Search and add guests');
   public readonly inputId = input<string>('composer-guest-search');
+  public readonly addLabel = input<string>('Add guests');
+  /** Shown on people already on the list. */
+  public readonly addedLabel = input<string>('Invited');
+  public readonly placeholderText = input<string>('Search and add people...');
+  public readonly manualLabel = input<string>('Add guest manually');
 
   /** The valid chips, plus any valid addresses still in the text, when Add guests is pressed. */
   public readonly guestsAdd = output<ComposerGuestChip[]>();
@@ -94,7 +99,7 @@ export class ComposerGuestsInputComponent {
   protected readonly canAdd: Signal<boolean> = computed(
     () => this.chips().some((chip) => chip.kind !== 'invalid') || this.typedEntries().some((entry) => isValidEmail(entry.email) && this.isNew(entry.email))
   );
-  protected readonly placeholder: Signal<string> = computed(() => (this.chips().length ? '' : 'Search and add people...'));
+  protected readonly placeholder: Signal<string> = computed(() => (this.chips().length ? '' : this.placeholderText()));
   protected readonly hint: Signal<string> = computed(() =>
     this.hasInvalid() ? 'Fix or remove the emails marked in red. Click one to edit it.' : 'Select people, or type/paste emails separated by commas.'
   );

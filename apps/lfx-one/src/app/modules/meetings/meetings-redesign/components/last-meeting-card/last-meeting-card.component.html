@@ -140,31 +140,77 @@
       <lfx-meeting-home-attendance class="mb-[14px] mt-[4px]" [attendance]="attendance" data-testid="meetings-home-last-card-attendance" />
     }
 
-    @if (recordingUrl() || summaryContent()) {
+    @if (shownRecordingUrl() || shownSummary() || deletedNote()) {
       <div class="flex flex-col gap-[8px]">
-        @if (recordingUrl(); as recordingUrl) {
-          <!-- Full width: the main half grows and the copy half stays square. -->
+        @if (shownRecordingUrl(); as recordingUrl) {
+          <!-- Full width: the main half grows and the menu half stays square. -->
           <lfx-ui-split-button
             class="w-full [&>lfx-ui-button>button]:w-full [&>lfx-ui-button]:flex-auto"
             label="Recording"
             variant="recording"
             icon="fa-light fa-play"
-            secondaryIcon="fa-light fa-link"
-            secondaryTooltip="Copy recording link"
+            menuIcon="fa-light fa-ellipsis"
+            menuLabel="More recording actions"
+            [menu]="recordingMenu"
             (click)="$event.stopPropagation()"
             (triggered)="openRecording(recordingUrl)"
-            (secondaryTriggered)="copyRecordingLink(recordingUrl)"
             data-testid="meetings-home-last-card-recording" />
+          <ng-template #recordingMenu>
+            <lfx-ui-menu ariaLabel="Recording actions">
+              <lfx-ui-menu-item icon="fa-light fa-link" (triggered)="copyRecordingLink(recordingUrl)" data-testid="meetings-home-last-card-recording-copy"
+                >Copy recording link</lfx-ui-menu-item
+              >
+              @if (organizer()) {
+                <lfx-ui-menu-separator />
+                <lfx-ui-menu-item
+                  variant="danger"
+                  icon="fa-light fa-trash"
+                  (triggered)="deleteArtifact('recording')"
+                  data-testid="meetings-home-last-card-recording-delete"
+                  >Delete recording</lfx-ui-menu-item
+                >
+              }
+            </lfx-ui-menu>
+          </ng-template>
         }
-        @if (summaryContent()) {
-          <lfx-ui-button
-            [variant]="summaryAwaitingReview() ? 'secondary-accent' : 'secondary'"
-            [icon]="summaryAwaitingReview() ? '' : 'fa-light fa-sparkles'"
-            fullWidth
-            (click)="openSummary($event)"
-            data-testid="meetings-home-last-card-summary">
-            {{ summaryAwaitingReview() ? 'Review summary' : 'AI Summary' }}
-          </lfx-ui-button>
+        @if (shownSummary()) {
+          <!-- A summary awaiting review keeps its accent "Review summary" button; its dialog offers the delete. -->
+          @if (organizer() && !summaryAwaitingReview()) {
+            <lfx-ui-split-button
+              class="w-full [&>lfx-ui-button>button]:w-full [&>lfx-ui-button]:flex-auto"
+              label="AI Summary"
+              variant="secondary"
+              icon="fa-light fa-sparkles"
+              menuIcon="fa-light fa-ellipsis"
+              menuLabel="More AI summary actions"
+              [menu]="summaryMenu"
+              (click)="$event.stopPropagation()"
+              (triggered)="openSummary()"
+              data-testid="meetings-home-last-card-summary" />
+            <ng-template #summaryMenu>
+              <lfx-ui-menu ariaLabel="AI summary actions">
+                <lfx-ui-menu-item
+                  variant="danger"
+                  icon="fa-light fa-trash"
+                  (triggered)="deleteArtifact('summary')"
+                  data-testid="meetings-home-last-card-summary-delete"
+                  >Delete AI summary</lfx-ui-menu-item
+                >
+              </lfx-ui-menu>
+            </ng-template>
+          } @else {
+            <lfx-ui-button
+              [variant]="summaryAwaitingReview() ? 'secondary-accent' : 'secondary'"
+              [icon]="summaryAwaitingReview() ? '' : 'fa-light fa-sparkles'"
+              fullWidth
+              (click)="openSummary($event)"
+              data-testid="meetings-home-last-card-summary">
+              {{ summaryAwaitingReview() ? 'Review summary' : 'AI Summary' }}
+            </lfx-ui-button>
+          }
+        }
+        @if (deletedNote(); as note) {
+          <span class="text-[12px] italic leading-[16px] text-gray-500" data-testid="meetings-home-last-card-artifacts-deleted">{{ note }}</span>
         }
       </div>
     }

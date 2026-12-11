@@ -11,7 +11,9 @@ import { personaDetectionService } from '../utils/persona-helper';
  * Who the executive-dashboard policy admits for `requestedSlug`: EDs and LF Staff, from server-verified
  * personas (never the spoofable cookie). ED scope is per-foundation, and a root writer passes it only
  * when it also holds `writer_guard` on the named foundation. A request without a slug has nothing to
- * scope against — the handler is responsible for rejecting a missing required parameter.
+ * scope against — the handler is responsible for rejecting a missing required parameter. Callers read the
+ * slug with `getRequestedFoundationSlug`, which rejects a slug that is present but not a string, so an
+ * empty `requestedSlug` here means none was sent.
  */
 export async function getDashboardAccessReason(req: Request, result: PersonaApiResponse, requestedSlug: string): Promise<SocialListeningAccessReason> {
   const isED = result.personas.includes(ED);

@@ -22,6 +22,7 @@ import {
   requireGoogleAudiencesAccess,
   requireGoogleConversionActionsAccess,
   requireGoogleMonitorAccess,
+  requireGoogleSharedNegativeKeywordListsAccess,
   requireGoogleUserListsAccess,
   requireMetaCustomAudiencesAccess,
   requireLinkedInAudiencesAccess,
@@ -34,9 +35,9 @@ import {
 import { canSetLinkedInDocument, canSetLinkedInVideoAds, canSetMetaVideo, canSetRedditVideo } from '../services/campaign-service.service';
 
 /**
- * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 before it
- * reaches the global error handler, which keeps the real status only for BaseApiError instances
- * and would otherwise flatten it into a 500. Mirrors `mentorship-mentee.route.ts`.
+ * Converts the raw body parser's size-limit error (`entity.too.large`) into a 413 that names this
+ * route's limit; the global error handler would answer it with a generic 413. Mirrors
+ * `mentorship-mentee.route.ts`.
  */
 function handleCreativeAssetParseError(err: unknown, req: Request, _res: Response, next: NextFunction): void {
   if (err && typeof err === 'object' && (err as { type?: string }).type === 'entity.too.large') {
@@ -102,6 +103,14 @@ router.get('/google/conversion-actions', requireGoogleConversionActionsAccess, (
 // for the same reason as the conversion-action list above: an access-check outage must reach the
 // controller's coded 503, not that guard's uncoded 403.
 router.get('/google/user-lists', requireGoogleUserListsAccess, (req, res, next) => campaignController.getGoogleAdsUserLists(req, res, next));
+
+// The shared negative keyword lists on the Google Ads account a create uses, for the Implement tab's Search picker
+// (#6837). The account is shared, so the read names every foundation's lists: answered only to `global_marketing_ops`
+// on the project, as campaign-service answers (lfx-v2-campaign-service#715). 404 while the campaign-service create road
+// is off. Registered ahead of `router.use(requireCampaignManager)` for the same reason as the lists above.
+router.get('/google/shared-negative-keyword-lists', requireGoogleSharedNegativeKeywordListsAccess, (req, res, next) =>
+  campaignController.getGoogleAdsSharedNegativeKeywordLists(req, res, next)
+);
 
 // The Audiences on the Google Ads account a create uses, for the Implement tab's Demand Gen audience
 // picker (#5244) and Performance Max audience signal picker (#5262). The account is shared, so the list names every foundation's Audiences: answered only to
@@ -341,6 +350,7 @@ router.post('/:campaignId/keyword-targeting/removals', (req, res, next) => optim
 // `compose-master` creates real contact lists in the production HubSpot portal, and nothing here
 // gates that beyond the campaign-manager check — the caller's authorization IS the control.
 router.get('/audience-builder/capabilities', (req, res, next) => audienceBuilderController.getCapabilities(req, res, next));
+router.get('/audience-builder/events', (req, res, next) => audienceBuilderController.getUpcomingEvents(req, res, next));
 router.post('/audience-builder/discover', (req, res, next) => audienceBuilderController.discover(req, res, next));
 router.get('/audience-builder/lists/search', (req, res, next) => audienceBuilderController.searchLists(req, res, next));
 router.get('/audience-builder/suppression-lists', (req, res, next) => audienceBuilderController.getSuppressionLists(req, res, next));

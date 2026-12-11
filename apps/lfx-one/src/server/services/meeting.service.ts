@@ -12,6 +12,12 @@ import {
   VALKEY_CACHE,
 } from '@lfx-one/shared/constants';
 import { QueryServiceMeetingType } from '@lfx-one/shared/enums';
+// Deep import, not the '@lfx-one/shared/validators' barrel: that barrel re-exports Angular
+// ValidatorFns (e.g. meeting.validators.ts) that import '@angular/forms' at the top level. This
+// server bundle's own build doesn't choke on that (unlike a standalone Node/tsx runtime — see
+// development-rules.md's utils-barrel-avoidance rule), but there's no reason to pull Angular form
+// machinery into the BFF for one pure function, so this file only takes the deep path.
+import { recurrenceMatchesStartDate } from '@lfx-one/shared/validators/recurrence.validators';
 import {
   ApiRequestOptions,
   ApiResponse,
@@ -614,6 +620,10 @@ export class MeetingService {
    * Creates a new meeting with automatic organizer assignment
    */
   public async createMeeting(req: Request, meetingData: CreateMeetingRequest): Promise<Meeting> {
+    if (meetingData.recurrence?.type) {
+      this.validateRecurrenceMatchesStartDate(req, 'create_meeting', meetingData.start_time, meetingData.timezone, meetingData.recurrence);
+    }
+
     // Get the logged-in user's username to set as organizer
     const username = await getUsernameFromAuth(req);
 
@@ -693,6 +703,23 @@ export class MeetingService {
       organizersSet.add(username);
     }
 
+    // `recurrence` omitted from the body (as opposed to explicitly nulled, which means "clear it")
+    // leaves the stored recurrence in place upstream — the request body is unvalidated, so a direct
+    // API caller changing only start_time this way must still be checked against what will actually
+    // end up stored, not just whatever this one request happened to resend.
+    const effectiveRecurrence = meetingData.recurrence === undefined ? existingMeeting.recurrence : meetingData.recurrence;
+    const effectiveStartTime = meetingData.start_time ?? existingMeeting.start_time;
+    const effectiveTimezone = meetingData.timezone ?? existingMeeting.timezone;
+    // The composer resends the series' own stored start_time whenever the organizer hasn't touched
+    // the date (see meeting-composer-form.service.ts), including on a meeting whose stored start_time
+    // already predates this check (e.g. linuxfoundation/lfx-self-serve-ops#2143's own incident
+    // meetings) — this save isn't making that inconsistency any worse, so only a save that actually
+    // changes the date, the timezone, or the pattern needs to pass the check, not one that merely
+    // resends what's already live.
+    if (effectiveRecurrence?.type && !this.isRecurrencePatternUnchanged(existingMeeting, effectiveStartTime, effectiveTimezone, effectiveRecurrence)) {
+      this.validateRecurrenceMatchesStartDate(req, 'update_meeting', effectiveStartTime, effectiveTimezone, effectiveRecurrence);
+    }
+
     // Include organizers in the update payload
     const updatePayload = {
       ...meetingData,
@@ -737,13 +764,23 @@ export class MeetingService {
 
   /**
    * Deletes a meeting directly via microservice proxy
+   * @description An optional note is sent as the DELETE body and forwarded upstream with the cancellation.
+   * Without one no body is sent, so the request is unchanged from before.
    */
-  public async deleteMeeting(req: Request, meetingUid: string): Promise<void> {
+  public async deleteMeeting(req: Request, meetingUid: string, note?: string): Promise<void> {
     logger.debug(req, 'delete_meeting', 'Deleting meeting', {
       meeting_id: meetingUid,
+      has_note: !!note,
     });
 
-    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', `/itx/meetings/${encodePathSegment(meetingUid)}`, 'DELETE');
+    await this.microserviceProxy.proxyRequest<void>(
+      req,
+      'LFX_V2_SERVICE',
+      `/itx/meetings/${encodePathSegment(meetingUid)}`,
+      'DELETE',
+      undefined,
+      note ? { note } : undefined
+    );
 
     // After deleting, poll the query service until the meeting no longer appears.
     // The upstream service uses eventual consistency, so the resource may still be indexed briefly.
@@ -2231,7 +2268,8 @@ export class MeetingService {
 
     const s3Response = await fetch(presignResponse.file_url, {
       method: 'PUT',
-      body: new Uint8Array(fileBuffer),
+      // Wraps the received bytes instead of copying them first; fetch still copies the body it sends.
+      body: new Uint8Array(fileBuffer.buffer as ArrayBuffer, fileBuffer.byteOffset, fileBuffer.byteLength),
       headers: {
         'Content-Type': presignData.file_type,
         'Content-Length': String(presignData.file_size),
@@ -2377,7 +2415,8 @@ export class MeetingService {
 
     const s3Response = await fetch(presignResponse.file_url, {
       method: 'PUT',
-      body: new Uint8Array(fileBuffer),
+      // Wraps the received bytes instead of copying them first; fetch still copies the body it sends.
+      body: new Uint8Array(fileBuffer.buffer as ArrayBuffer, fileBuffer.byteOffset, fileBuffer.byteLength),
       headers: {
         'Content-Type': presignData.file_type,
         'Content-Length': String(presignData.file_size),
@@ -2397,6 +2436,39 @@ export class MeetingService {
     });
 
     return presignResponse;
+  }
+
+  /**
+   * Deletes a past meeting's recording via ITX proxy. Upstream removes the asset and keeps a
+   * tombstone (`deleted_at` / `deleted_by`) on the indexed record.
+   */
+  public async deletePastMeetingRecording(req: Request, pastMeetingUid: string): Promise<void> {
+    logger.debug(req, 'delete_past_meeting_recording', 'Deleting past meeting recording', { past_meeting_id: pastMeetingUid });
+
+    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/recording`, 'DELETE');
+  }
+
+  /**
+   * Deletes a past meeting's transcript via ITX proxy
+   */
+  public async deletePastMeetingTranscript(req: Request, pastMeetingUid: string): Promise<void> {
+    logger.debug(req, 'delete_past_meeting_transcript', 'Deleting past meeting transcript', { past_meeting_id: pastMeetingUid });
+
+    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_SERVICE', `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/transcript`, 'DELETE');
+  }
+
+  /**
+   * Deletes a past meeting's AI summary via ITX proxy
+   */
+  public async deletePastMeetingSummary(req: Request, pastMeetingUid: string, summaryUid: string): Promise<void> {
+    logger.debug(req, 'delete_past_meeting_summary', 'Deleting past meeting summary', { past_meeting_id: pastMeetingUid, summary_uid: summaryUid });
+
+    await this.microserviceProxy.proxyRequest<void>(
+      req,
+      'LFX_V2_SERVICE',
+      `/itx/past_meetings/${encodePathSegment(pastMeetingUid)}/summaries/${encodePathSegment(summaryUid)}`,
+      'DELETE'
+    );
   }
 
   /**
@@ -2824,6 +2896,54 @@ export class MeetingService {
   }
 
   /**
+   * Whether `startTime`/`timezone`/`recurrence`'s pattern-relevant fields are identical to what's
+   * already stored on `existingMeeting` — i.e. this save isn't changing the date/pattern
+   * relationship at all, just resending it (see the `updateMeeting` call site for why that
+   * matters). `timezone` is included because {@link recurrenceMatchesStartDate} zones `startTime`
+   * into it to decide the effective local date -- an unchanged UTC instant under a changed
+   * timezone can still be a different wall-clock day, so skipping the check on `startTime` and
+   * pattern fields alone would let a timezone-only change bypass it. Compares only the fields
+   * {@link recurrenceMatchesStartDate} itself reads, not the whole recurrence object (an
+   * end-condition change, say, doesn't affect whether the date is consistent).
+   */
+  private isRecurrencePatternUnchanged(existingMeeting: Meeting, startTime: string, timezone: string, recurrence: MeetingRecurrence): boolean {
+    const existing = existingMeeting.recurrence;
+    if (!existing || startTime !== existingMeeting.start_time || timezone !== existingMeeting.timezone) {
+      return false;
+    }
+    return (
+      recurrence.type === existing.type &&
+      recurrence.weekly_days === existing.weekly_days &&
+      recurrence.monthly_day === existing.monthly_day &&
+      recurrence.monthly_week === existing.monthly_week &&
+      recurrence.monthly_week_day === existing.monthly_week_day
+    );
+  }
+
+  /**
+   * Rejects a `start_time` inconsistent with the recurrence pattern (e.g. a `monthly_week`/
+   * `monthly_week_day` pattern that doesn't land on this date) — the BFF-side half of the shared
+   * validator also enforced client-side in the meeting composer (linuxfoundation/lfx-self-serve-ops#2143).
+   * A direct API caller (not just the composer form) must not be able to save this inconsistent state,
+   * which previously caused a meeting to resolve to two different dates across surfaces.
+   * @throws ServiceValidationError when `start_time` doesn't match `recurrence`.
+   */
+  private validateRecurrenceMatchesStartDate(req: Request, operation: string, startTime: string, timezone: string, recurrence: MeetingRecurrence): void {
+    if (recurrenceMatchesStartDate(new Date(startTime), timezone, recurrence)) {
+      return;
+    }
+
+    // No logger.warning() here: apiErrorHandler already logs every ServiceValidationError at WARN
+    // via getSeverity() (see .claude/rules/logging-patterns.md), so an explicit call here would log
+    // the same rejection twice.
+    throw ServiceValidationError.forField(
+      'recurrence',
+      "This meeting's start date doesn't match its recurrence pattern (e.g. a different week of the month).",
+      { operation, service: 'meeting_service' }
+    );
+  }
+
+  /**
    * Ensures a recurrence object always has an end condition.
    * Zoom's recurrence API (via the itx adapter) requires either end_date_time or
    * end_times; the Goa schema marks both optional but Zoom rejects payloads where
@@ -3202,6 +3322,7 @@ export class MeetingService {
       updated_at: '',
       type: registrantData.committee_uid ? 'committee' : 'direct',
       ...(registrantData.committee_uid === undefined ? {} : { committee_uid: registrantData.committee_uid }),
+      ...(registrantData.attendance === undefined ? {} : { attendance: registrantData.attendance }),
     };
   }
 }

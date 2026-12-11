@@ -84,6 +84,16 @@ describe('VoteBallotFormComponent (#4363)', () => {
     expect(emitted).toEqual([{ abstain: false, userVoteContent: [{ question_id: 'q1', choice_ids: ['c-a'] }], commentResponses: undefined }]);
   });
 
+  it.each([
+    ['meek_stv', 3, '3 seats are being filled. Rank the options you want elected.'],
+    ['meek_stv', undefined, null],
+    ['instant_runoff_vote', 3, null],
+  ])('shows the seat line for a %s ballot with num_winners %j (#6669)', async (pollType, numWinners, expected) => {
+    await render(baseBallot({ poll_type: pollType, num_winners: numWinners }));
+
+    expect(byId('vote-link-seats')?.textContent?.trim() ?? null).toBe(expected);
+  });
+
   it('treats ITX majority as a single-choice ballot, not ranked', async () => {
     await render(baseBallot({ poll_type: 'majority' }));
 
