@@ -207,18 +207,6 @@ export interface FormationTableRow extends FormationQueueRow {
 }
 
 /**
- * `FormationDetailComponent`'s project-load state (LFXV2-3386). `error` is a transient failure
- * (gateway 5xx, network) with a Retry affordance; a 400/404 lands as `{ error: false,
- * project: null }` — the permanent not-found branch — following `newsletter-reader.component.ts`'s
- * classification so an outage never masquerades as a missing project.
- */
-export interface FormationDetailPageState {
-  loading: boolean;
-  error: boolean;
-  project: Project | null;
-}
-
-/**
  * `FormationChecklistRowComponent`'s status-menu output payload for the two transitions upstream
  * never requires a `reason` for (`in_progress`/`done`) — every other target
  * (`blocked`/`skipped`/`not_started`) always requires one and rides on `reasonedStatusRequested`
