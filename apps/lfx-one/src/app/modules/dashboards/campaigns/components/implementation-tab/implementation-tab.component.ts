@@ -181,6 +181,7 @@ import {
   GOOGLE_CREATIVE_IMAGE_MAX_BYTES,
   GOOGLE_CREATIVE_PREFILL_NOTICES,
   GOOGLE_DEMAND_GEN_VIDEO_PREFILL_NOTICE,
+  GOOGLE_DEMAND_GEN_VIDEO_REQUEST_KEY,
   GOOGLE_MIN_DAILY_BUDGET_USD,
   GOOGLE_CREATIVE_REQUEST_KEYS,
   GOOGLE_CREATIVE_SECTION_NOTICES,
@@ -856,6 +857,8 @@ import {
   utf8ByteLength,
   googleSearchKeywordGroups,
 } from '@lfx-one/shared/utils';
+// Deep-imported and kept out of the `utils` barrel on purpose, as #7033 and #7089: two PRs adding to `utils/index.ts`
+// knock each other out of the merge queue.
 import { googleDemandGenVideoSeedSource } from '@lfx-one/shared/utils/campaign-google-demand-gen-video-seed.utils';
 
 import { CampaignBiddingControlComponent } from '../campaign-bidding-control/campaign-bidding-control.component';
@@ -6549,14 +6552,15 @@ export class ImplementationTabComponent implements OnInit {
     });
 
     // The Demand Gen video ad is filled from the brief when the operator switches to it (#7092), not when the brief
-    // loads, so a default image ad never shows the "kept but not sent" note. The rebuild's own writes, a draft restore
-    // among them, run with `seeding` set and fill nothing.
+    // loads, and emptied again on the switch back while it holds only that copy, so the image ad never shows the "kept
+    // but not sent" note over copy the operator did not write. The rebuild's own writes, a draft restore among them,
+    // run with `seeding` set and change nothing.
     this.campaignForm.controls.demandGenAdFormat.valueChanges
       .pipe(
-        filter((format) => format === 'video' && !this.seeding),
+        filter(() => !this.seeding),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(() => this.fillDemandGenVideoFromBrief());
+      .subscribe((format) => (format === 'video' ? this.fillDemandGenVideoFromBrief() : this.clearUntouchedDemandGenVideo()));
 
     // A same-event refine restores a pending X upload while `persistBrief` has the brief id
     // cleared, so `resumeTwitterImageUpload` parks it. The save hands the same id back without a
@@ -11859,8 +11863,9 @@ export class ImplementationTabComponent implements OnInit {
    * seeded only when it is on this ad's own list (`listedCallToAction`,
    * `GOOGLE_DEMAND_GEN_IMAGE_CALLS_TO_ACTION`), which is not the Display list; anything else stays None.
    *
-   * Only the image ad is filled here. The video ad (#5226) is filled when the operator switches to it
-   * ({@link seedDemandGenVideoCreative}), and the named ad groups are the operator's own split.
+   * Only the image ad is filled here. The video ad's copy (#5226) is kept by {@link seedDemandGenVideoCreative} and
+   * written by {@link fillDemandGenVideoFromBrief} when the operator switches to it; the named ad groups are the
+   * operator's own split.
    */
   private seedDemandGenCreative(brief: CampaignBriefOutput): void {
     const channel = 'demand-gen';
@@ -11916,6 +11921,23 @@ export class ImplementationTabComponent implements OnInit {
     const raw = group.getRawValue() as Record<string, string | null | undefined>;
     if (Object.values(raw).some((value) => typeof value === 'string' && value.trim() !== '')) return;
     group.patchValue(seed);
+  }
+
+  /**
+   * Empty the single Demand Gen video ad again when the operator leaves it holding exactly the copy
+   * {@link fillDemandGenVideoFromBrief} wrote (#7092): every field equal to the seed, no YouTube video or logo typed and
+   * no stored image held. Anything the operator added or changed keeps the whole ad, and the "kept but not sent" note
+   * says so.
+   */
+  private clearUntouchedDemandGenVideo(): void {
+    const seed = this.demandGenVideoSeed();
+    if (Object.keys(seed).length === 0) return;
+    const group = this.campaignForm.controls.demandGenVideoCreative;
+    const raw = group.getRawValue() as Record<string, string | null | undefined>;
+    if (Object.entries(raw).some(([field, value]) => (value ?? '') !== (seed[field] ?? ''))) return;
+    const prefix = `${GOOGLE_DEMAND_GEN_VIDEO_REQUEST_KEY}.`;
+    if (Object.entries(this.googleHeldImages()).some(([key, images]) => key.startsWith(prefix) && images.length > 0)) return;
+    group.reset();
   }
 
   /**

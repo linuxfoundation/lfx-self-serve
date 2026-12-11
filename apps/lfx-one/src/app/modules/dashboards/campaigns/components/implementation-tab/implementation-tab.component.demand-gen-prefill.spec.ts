@@ -389,11 +389,17 @@ describe('ImplementationTabComponent Demand Gen and Display prefill', () => {
     const video = component()['campaignForm'].controls.demandGenVideoCreative.getRawValue();
     // 40 wide: the 39-wide headline the image ad left out fits here.
     expect(lines(video['headlines'])).toEqual(['KubeCon EU 2026 in Amsterdam', wide, 'Where cloud native meets', 'Join KubeCon EU', 'Register for KubeCon']);
-    expect(lines(video['longHeadlines'])[0]).toBe(longHeadline);
+    // The brief's own long headline, then the event's line: the Demand Gen headlines are skipped, already kept as headlines.
+    expect(lines(video['longHeadlines'])).toEqual([longHeadline, 'Join KubeCon EU 2026']);
     expect(video['businessName']).toBe('CNCF');
     expect(video['callToAction']).toBe('LEARN_MORE');
     expect(video['youtubeVideoIds']).toBe('');
     expect(notice('demand-gen-video')).toContain('filled in from the brief');
+
+    // Back to image with the copy untouched: the video ad is emptied, so no "kept but not sent" note.
+    component()['campaignForm'].controls.demandGenAdFormat.setValue('image');
+    expect(component()['campaignForm'].controls.demandGenVideoCreative.getRawValue()['headlines']).toBe('');
+    expect(component()['demandGenFormatHeldMessage']()).toBe('');
   });
 
   it('leaves a video ad that already holds text as it is when the operator switches to it (#7092)', STATE_ONLY, () => {
