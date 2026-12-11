@@ -190,10 +190,11 @@ const eventRegistrationConfigEntrySchema = z.object({
   testersOnly: z.boolean().optional(),
   cventEventId: z.string().regex(CVENT_ID_PATTERN).optional(),
   lfxEventId: z.string().regex(LFX_EVENT_ID_PATTERN).optional(),
-  name: z.string().trim().min(1).max(200).optional(),
-  startDate: z.string().trim().min(1).max(40).optional(),
-  endDate: z.string().trim().min(1).max(40).optional(),
-  location: z.string().trim().min(1).max(200).optional(),
+  // Cosmetic fields for the Me lens card: a bad value is dropped, never allowed to disable the event's registration.
+  name: z.string().trim().min(1).max(200).optional().catch(undefined),
+  startDate: z.string().trim().min(1).max(40).optional().catch(undefined),
+  endDate: z.string().trim().min(1).max(40).optional().catch(undefined),
+  location: z.string().trim().min(1).max(200).optional().catch(undefined),
   registrationTypes: z.array(z.string().trim().min(1)).default([]),
   questions: z.record(recordKey, z.string().trim().min(1)).default({}),
 });

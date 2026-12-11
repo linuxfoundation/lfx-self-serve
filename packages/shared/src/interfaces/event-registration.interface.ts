@@ -370,3 +370,8 @@ export interface RegisterTarget {
 export interface RegistrationSetupReader {
   getSetup(req: unknown, slug: string): Promise<RegistrationSetupResult>;
 }
+
+/** A `testersOnly` entry of `event-registration-config` pinned on the Me lens "Recommended for you" card: its `lfxEventId` is set and `slug` is the entry's validated slug. */
+export interface PinnedEventRegistrationEntry extends EventRegistrationConfigEntry {
+  lfxEventId: string;
+}

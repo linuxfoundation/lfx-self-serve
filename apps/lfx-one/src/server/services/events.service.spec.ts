@@ -29,6 +29,7 @@ vi.mock('@lfx-one/shared/constants', async () => {
     DEFAULT_VISA_REQUEST_SORT_FIELD: 'APPLICATION_DATE',
     EVENT_REGISTRATION_CONFIG_FLAG: 'event-registration-config',
     LFX_EVENT_ID_PATTERN: /^[A-Za-z0-9_-]{1,64}$/,
+    SHARE_KIT_SLUG_PATTERN: /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
     RECOMMENDED_EVENTS_LIMIT: 3,
     EVENT_REQUEST_SOURCE_TABLES,
     EVENT_SOURCE_BACKFILL: 'backfill',
@@ -1889,14 +1890,14 @@ describe('EventsService.getRecommendedEvents (#6536)', () => {
     expect(snowflakeMocks.execute).not.toHaveBeenCalled();
   });
 
-  it('joins affiliated projects on PROJECT_SLUG, never on the project name or an id, in one capped query', async () => {
+  it('joins affiliated projects on project id resolved from the slug, never on the project name, in one capped query', async () => {
     snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ IS_REGISTERED: false })] });
 
     const result = await service.getRecommendedEvents({} as never, REGISTRANT, ['Example']);
 
     expect(snowflakeMocks.execute).toHaveBeenCalledTimes(1);
-    expect(sqlOf()).toContain('LOWER(D.PROJECT_SLUG) IN (?)');
-    expect(sqlOf()).not.toContain('D.PROJECT_ID');
+    expect(sqlOf()).toContain('D.PROJECT_ID IN (');
+    expect(sqlOf()).toContain('LOWER(PROJECT_SLUG) IN (?)');
     expect(sqlOf()).not.toMatch(/PROJECT_NAME\s*=/);
     expect(sqlOf()).toContain('LIMIT 3');
     expect(sqlOf()).toContain("D.EVENT_STATUS IN ('Planned', 'Pending', 'Active')");
@@ -1946,6 +1947,21 @@ describe('EventsService.getRecommendedEvents (#6536)', () => {
     expect(result.data[0]).toMatchObject({ id: 'lfmTestEvent01', name: 'Test Event 2027', location: 'Test City', isRegistered: false });
     expect(result.data[0].registration).toEqual({ mode: 'cvent', url: 'https://cvent.me/x' });
     expect(resolveMany.mock.calls[0][1]).toEqual([{ slug: 'test-event-2027', eventUrl: null, registrationUrl: null }]);
+  });
+
+  it('does not rebuild a pinned event from config when its warehouse row exists but the main query filtered it out (registered, past)', async () => {
+    const start = new Date(Date.now() + 30 * 86400000).toISOString();
+    getJsonFlag.mockResolvedValue({
+      'test-event-2027': { enabled: true, testersOnly: true, lfxEventId: 'lfmTestEvent01', name: 'Test Event 2027', startDate: start },
+    });
+    snowflakeMocks.execute.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ EVENT_ID: 'lfmTestEvent01' }] });
+
+    const result = await service.getRecommendedEvents({} as never, REGISTRANT, []);
+
+    expect(result.data).toEqual([]);
+    const existenceSql = snowflakeMocks.execute.mock.calls[1][0] as string;
+    expect(existenceSql).toContain('FROM ANALYTICS.SILVER_DIM.EVENTS D WHERE D.EVENT_ID IN (?)');
+    expect(existenceSql).toContain("R.REGISTRATION_STATUS = 'Accepted'");
   });
 
   it('prefers the warehouse row over the entry display fields and skips entries without a name, a valid start or a future date', async () => {

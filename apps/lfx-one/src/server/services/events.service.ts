@@ -27,6 +27,7 @@ import {
   VALID_VISA_REQUEST_SORT_FIELDS,
   WHOLE_NUMBER_PATTERN,
   YES_NO_OPTIONS,
+  SHARE_KIT_SLUG_PATTERN,
 } from '@lfx-one/shared/constants';
 import {
   EventRegistrantIdentity,
@@ -42,6 +43,7 @@ import {
   GetTravelFundEventsOptions,
   GetUpcomingCountriesResponse,
   MyEvent,
+  PinnedEventRegistrationEntry,
   MyEventOrganizationsResponse,
   MyEventRow,
   MyEventsResponse,
@@ -85,6 +87,7 @@ import {
 import { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
+import { parseEventRegistrationConfigEntry } from '@lfx-one/shared/server';
 import { registrantFilterSql } from '../helpers/event-registrant.helper';
 import { mapGithubIdentities } from '../helpers/github-identities.helper';
 import { getEffectiveSub, isImpersonating } from '../utils/auth-helper';
@@ -95,16 +98,6 @@ import { getRegistrationModeResolver } from './registration-mode-resolver.servic
 import { WalletPassAvailability } from './wallet-pass-availability.service';
 import { SnowflakeService } from './snowflake.service';
 import { UserService } from './user.service';
-
-/** A tester entry of `event-registration-config` that can be pinned on the Recommended card, with the display fields it may carry. */
-interface PinnedConfigEntry {
-  lfxEventId: string;
-  slug: string;
-  name?: string;
-  startDate?: string;
-  endDate?: string;
-  location?: string;
-}
 
 export class EventsService {
   private snowflakeService: SnowflakeService;
@@ -119,7 +112,7 @@ export class EventsService {
   /**
    * "Recommended for you" (#6536): at most RECOMMENDED_EVENTS_LIMIT upcoming events, not yet registered, that are either pinned in the
    * `event-registration-config` flag (tester entries only, by `lfxEventId`, so testers see the test event first) or belong to a project the user contributes to.
-   * Projects are matched on `PROJECT_SLUG`, never on the project name. A pinned entry that has no warehouse row is built from the entry's own display
+   * Projects are matched on project id (the slug is resolved to `PROJECT_ID` through `EVENT_REGISTRATIONS`; `SILVER_DIM.EVENTS` carries no slug column), never on the project name. A pinned entry that has no warehouse row is built from the entry's own display
    * fields. One flag read and one warehouse query. Each row's action is the #6530 resolver's `registration`; the list never decides it.
    */
   public async getRecommendedEvents(req: Request, registrant: EventRegistrantIdentity, affiliatedProjectSlugs: string[] = []): Promise<MyEventsResponse> {
@@ -133,7 +126,14 @@ export class EventsService {
     const pinnedList = pinnedIds.map(() => '?').join(', ');
     const sources = [
       ...(pinnedIds.length > 0 ? [`D.EVENT_ID IN (${pinnedList})`] : []),
-      ...(slugs.length > 0 ? [`LOWER(D.PROJECT_SLUG) IN (${slugs.map(() => '?').join(', ')})`] : []),
+      ...(slugs.length > 0
+        ? [
+            `D.PROJECT_ID IN (
+              SELECT PROJECT_ID FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
+              WHERE LOWER(PROJECT_SLUG) IN (${slugs.map(() => '?').join(', ')}) AND PROJECT_ID IS NOT NULL
+            )`,
+          ]
+        : []),
     ];
     const sql = `
       SELECT
@@ -144,9 +144,9 @@ export class EventsService {
         D.EVENT_LOCATION,
         D.EVENT_CITY,
         D.EVENT_COUNTRY,
-        NULL AS PROJECT_ID,
+        D.PROJECT_ID,
         D.PROJECT_NAME,
-        D.PROJECT_SLUG,
+        NULL AS PROJECT_SLUG,
         NULL AS ACCOUNT_NAME,
         NULL AS ACCOUNT_LOGO_URL,
         NULL AS EVENT_SOURCE,
@@ -183,8 +183,7 @@ export class EventsService {
     const { rows } = await this.snowflakeService.execute<MyEventRow>(sql, binds);
 
     // A pinned entry with no warehouse row (the test event) falls back to the entry's own display fields.
-    const inWarehouse = new Set(rows.map((row) => row.EVENT_ID));
-    const configOnly = pins.filter((pin) => !inWarehouse.has(pin.lfxEventId)).flatMap((pin) => this.configEventFromPin(pin));
+    const configOnly = (await this.configOnlyPins(req, pins, registrantFilter)).flatMap((pin) => this.configEventFromPin(pin));
     const pinned = await this.withConfigRegistration(req, configOnly);
     const fromWarehouse = await this.withRegistration(
       req,
@@ -1587,37 +1586,51 @@ export class EventsService {
   }
 
   /**
-   * The enabled `testersOnly` entries of the per-user `event-registration-config` flag that carry an `lfxEventId`, in flag order, with the entry's
-   * optional display fields. The flag is untrusted JSON; a missing flag, LaunchDarkly being down or a malformed entry yields none, so tester entries
-   * reach testers only and nothing else leaks.
+   * The enabled `testersOnly` entries of the per-user `event-registration-config` flag that carry an `lfxEventId`, in flag order, parsed with the shared
+   * entry validator. The flag is untrusted JSON; a missing flag, LaunchDarkly being down or a malformed entry yields none, so tester entries reach testers
+   * only and nothing else leaks.
    */
-  private async getPinnedEntries(req: Request): Promise<PinnedConfigEntry[]> {
+  private async getPinnedEntries(req: Request): Promise<PinnedEventRegistrationEntry[]> {
     const config = await LaunchDarklyServerService.getInstance().getJsonFlag<unknown>(req, EVENT_REGISTRATION_CONFIG_FLAG, {});
     if (!config || typeof config !== 'object' || Array.isArray(config)) return [];
-    const pins = new Map<string, PinnedConfigEntry>();
+    const pins = new Map<string, PinnedEventRegistrationEntry>();
     for (const [key, raw] of Object.entries(config as Record<string, unknown>)) {
-      const entry = (raw ?? {}) as Record<string, unknown>;
-      const lfxEventId = entry['lfxEventId'];
+      const entry = parseEventRegistrationConfigEntry(raw);
       // Only tester entries are pinned: an entry for a real event that LaunchDarkly serves to everyone must not take over every user's card.
-      if (entry['enabled'] !== true || entry['testersOnly'] !== true || typeof lfxEventId !== 'string' || !LFX_EVENT_ID_PATTERN.test(lfxEventId)) continue;
-      if (pins.has(lfxEventId)) continue;
-      const text = (value: unknown, max: number): string | undefined =>
-        typeof value === 'string' && value.trim() && value.length <= max ? value.trim() : undefined;
-      pins.set(lfxEventId, {
-        lfxEventId,
-        slug: typeof entry['slug'] === 'string' && entry['slug'] ? entry['slug'] : key,
-        name: text(entry['name'], 200),
-        startDate: text(entry['startDate'], 40),
-        endDate: text(entry['endDate'], 40),
-        location: text(entry['location'], 200),
-      });
+      if (!entry || entry.enabled !== true || entry.testersOnly !== true || !entry.lfxEventId || pins.has(entry.lfxEventId)) continue;
+      const slug = entry.slug ?? (SHARE_KIT_SLUG_PATTERN.test(key) ? key : undefined);
+      pins.set(entry.lfxEventId, { ...entry, lfxEventId: entry.lfxEventId, slug });
     }
     return [...pins.values()];
   }
 
+  /**
+   * Pinned entries that may be built from their own display fields: they have a name and a start, no `SILVER_DIM.EVENTS` row at all (a row the main query
+   * filtered out, for example a registered or past event, is not a missing row) and no registration by this user. One extra query, only when a candidate exists.
+   */
+  private async configOnlyPins(
+    req: Request,
+    pins: PinnedEventRegistrationEntry[],
+    registrantFilter: { sql: string; binds: string[] }
+  ): Promise<PinnedEventRegistrationEntry[]> {
+    const candidates = pins.filter((pin) => pin.name && pin.startDate);
+    if (candidates.length === 0) return [];
+    const ids = candidates.map((pin) => pin.lfxEventId);
+    const list = ids.map(() => '?').join(', ');
+    const sql = `
+      SELECT D.EVENT_ID FROM ANALYTICS.SILVER_DIM.EVENTS D WHERE D.EVENT_ID IN (${list})
+      UNION
+      SELECT R.EVENT_ID FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS R
+      WHERE R.EVENT_ID IN (${list}) AND (COALESCE(R.IS_COLOCATED_EVENT, FALSE) OR (${registrantFilter.sql} AND R.REGISTRATION_STATUS = 'Accepted'))
+    `;
+    const { rows } = await this.snowflakeService.execute<{ EVENT_ID: string }>(sql, [...ids, ...ids, ...registrantFilter.binds]);
+    const excluded = new Set(rows.map((row) => row.EVENT_ID));
+    return candidates.filter((pin) => !excluded.has(pin.lfxEventId));
+  }
+
   /** A MyEvent built from a pinned entry's display fields, or none when it lacks a name or a valid start, or when it is already over. */
-  private configEventFromPin(pin: PinnedConfigEntry): { slug: string; event: MyEvent }[] {
-    if (!pin.name || !pin.startDate) return [];
+  private configEventFromPin(pin: PinnedEventRegistrationEntry): { slug: string; event: MyEvent }[] {
+    if (!pin.name || !pin.startDate || !pin.slug) return [];
     const start = new Date(pin.startDate);
     const end = pin.endDate ? new Date(pin.endDate) : start;
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end.getTime() < Date.now()) return [];
