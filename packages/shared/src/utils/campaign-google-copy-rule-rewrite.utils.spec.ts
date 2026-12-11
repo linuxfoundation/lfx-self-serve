@@ -79,6 +79,12 @@ describe('acceptedGoogleCopyRuleRewrites (#7096)', () => {
     expect(accepted).toEqual([]);
   });
 
+  it('refuses a rewrite that repeats another line once that line is repaired too', () => {
+    const rewrite = 'Hear from maintainers in Amsterdam, then meet them in the hallway.';
+
+    expect(acceptedGoogleCopyRuleRewrites(targets, [null, rewrite, null], blocks(), EVENT)).toEqual([]);
+  });
+
   it('refuses a description that does not end as a full sentence', () => {
     expect(acceptedGoogleCopyRuleRewrites(targets, [null, 'Meet the people who build cloud native', null], blocks(), EVENT)).toEqual([]);
   });

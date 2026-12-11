@@ -114,7 +114,10 @@ export function acceptedGoogleCopyRuleRewrites(
     if (seen === undefined) {
       const lines = blocks[target.list]?.[target.field];
       seen = new Set(
-        (Array.isArray(lines) ? lines : []).filter((line): line is string => typeof line === 'string').map((line) => googleAdsToLower(googleAdsTrimSpace(line)))
+        // Keyed like a rewrite: truncateAdCopy repairs every surviving line, so an existing line has to be compared repaired too.
+        (Array.isArray(lines) ? lines : [])
+          .filter((line): line is string => typeof line === 'string')
+          .map((line) => googleAdsToLower(repairGoogleCopyPunctuation(googleAdsTrimSpace(line))))
       );
       taken.set(key, seen);
     }
