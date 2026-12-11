@@ -74,6 +74,10 @@ describe('EventsListComponent upcoming list (#6536)', () => {
     registeredStats.complete();
     await fixture.whenStable();
 
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('No upcoming registrations');
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect((fixture.nativeElement as HTMLElement).textContent).toContain('No upcoming registrations');
+    });
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('All Events');
   });
 });
