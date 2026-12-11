@@ -4,7 +4,7 @@ description: Find and open a CDP company — a company seen in open source activ
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, cdp, search, switcher, lf-staff, participating-companies]
-last_updated: 2026-12-04
+last_updated: 2026-12-11
 intercom_collection: Company
 ---
 
