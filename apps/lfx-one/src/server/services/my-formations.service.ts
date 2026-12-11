@@ -182,22 +182,23 @@ export class MyFormationsService {
 
   /**
    * The next future start of one meeting. `next_occurrence_start_time` can name an occurrence that is already under way, which would
-   * drop the whole series, so the series' own non-cancelled occurrences are searched first; the reported time and a one-off's
-   * `start_time` are the fallback when the occurrence list is absent.
+   * drop the whole series, so the series' own non-cancelled occurrences are searched first. The reported time and a one-off's
+   * `start_time` are the fallback only when there is no occurrence list at all: with a list, nothing left in it means nothing is upcoming.
    */
   private nextUpcomingStart(meeting: Meeting, nowMs: number): { ms: number; iso: string } | null {
     const cancelled = new Set(meeting.cancelled_occurrences ?? []);
+    const occurrences = meeting.occurrences ?? [];
     let best: { ms: number; iso: string } | null = null;
-    for (const occurrence of meeting.occurrences ?? []) {
+    for (const occurrence of occurrences) {
       const ms = Date.parse(occurrence.start_time);
-      if (Number.isNaN(ms) || ms <= nowMs || occurrence.status === 'cancel' || cancelled.has(occurrence.occurrence_id)) {
+      if (Number.isNaN(ms) || ms <= nowMs || occurrence.status === 'cancel' || occurrence.is_cancelled || cancelled.has(occurrence.occurrence_id)) {
         continue;
       }
       if (!best || ms < best.ms) {
         best = { ms, iso: occurrence.start_time };
       }
     }
-    if (best) {
+    if (best || occurrences.length > 0) {
       return best;
     }
     const iso = meeting.next_occurrence_start_time || meeting.start_time;

@@ -131,6 +131,36 @@ describe('MyFormationsService (#7028)', () => {
     expect(result.formations[0]).toMatchObject({ next_meeting_start: '2026-12-17T10:00:00Z' });
   });
 
+  it('honours the indexed is_cancelled flag, and never falls back to the reported time once an occurrence list leaves nothing upcoming', async () => {
+    getDirectGrantProjectRows.mockResolvedValue([project('p-explore', 'Formation - Exploratory'), project('p-draft', 'Prospect')]);
+    fetchSettings.mockResolvedValue(new Map());
+    routeQueries({
+      v1_meeting: () =>
+        page([
+          {
+            project_uid: 'p-explore',
+            start_time: '2026-11-01T10:00:00Z',
+            next_occurrence_start_time: '2026-12-15T10:00:00Z',
+            occurrences: [
+              { occurrence_id: 'a', start_time: '2026-12-15T10:00:00Z', duration: 60, is_cancelled: true },
+              { occurrence_id: 'b', start_time: '2026-12-22T10:00:00Z', duration: 60, is_cancelled: false },
+            ],
+          },
+          {
+            project_uid: 'p-draft',
+            start_time: '2026-11-01T10:00:00Z',
+            next_occurrence_start_time: '2026-12-15T10:00:00Z',
+            occurrences: [{ occurrence_id: 'c', start_time: '2026-12-15T10:00:00Z', duration: 60, is_cancelled: true }],
+          },
+        ]),
+    });
+
+    const result = await service.getMyFormations(req, 'auth0|someone', NOW);
+
+    expect(result.formations.find((row) => row.uid === 'p-explore')).toMatchObject({ next_meeting_start: '2026-12-22T10:00:00Z' });
+    expect(result.formations.find((row) => row.uid === 'p-draft')).toMatchObject({ next_meeting_start: null });
+  });
+
   it('adds projects reached through an active group seat, skips inactive seats, and does not duplicate a project that is also granted', async () => {
     getDirectGrantProjectRows.mockResolvedValue([project('p-both', 'Formation - Engaged')]);
     routeQueries({
