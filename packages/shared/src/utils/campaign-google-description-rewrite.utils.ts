@@ -13,6 +13,11 @@ import { googleAdsTextWeight } from './campaign-google-search-ads.utils';
  */
 const ENDS_SENTENCE = /[.!?。！？]["')\]”’」』）]?$/u;
 
+/** Whether `text` ends as a full sentence ({@link ENDS_SENTENCE}); shared with the copy rule rewrite (#7096). */
+export function endsGoogleSentence(text: string): boolean {
+  return ENDS_SENTENCE.test(text);
+}
+
 /**
  * The generated Google descriptions to send back to the model once (#7088): each line over its ad's limit.
  *
@@ -79,7 +84,7 @@ export function acceptedGoogleDescriptionRewrites(targets: readonly GoogleDescri
     const rewrite = answer[index];
     if (typeof rewrite !== 'string') return [];
     const text = googleAdsTrimSpace(rewrite);
-    if (text === '' || googleAdsTextWeight(text) > target.maxWidth || !ENDS_SENTENCE.test(text)) return [];
+    if (text === '' || googleAdsTextWeight(text) > target.maxWidth || !endsGoogleSentence(text)) return [];
     return [{ ...target, text }];
   });
 }

@@ -8,6 +8,7 @@ import {
   CAMPAIGN_DELIVERY_TYPES,
   COMPETITOR_KEYWORD_PATTERN,
   GENERATED_GOOGLE_COPY_WIDTHS,
+  GOOGLE_COPY_RULE_REWRITE_MAX_TOKENS,
   GOOGLE_BRIEF_LONG_HEADLINE_COUNT,
   GOOGLE_ADS_GEO_TARGET_MAP,
   GOOGLE_DESCRIPTION_REWRITE_MAX_TOKENS,
@@ -61,6 +62,11 @@ import {
   googleShortDescriptionCut,
   parseGoogleEventDayRange,
 } from '@lfx-one/shared/utils/campaign-google-brief-check.utils';
+import {
+  acceptedGoogleCopyRuleRewrites,
+  googleCopyRuleRewritePrompt,
+  googleCopyRuleRewriteTargets,
+} from '@lfx-one/shared/utils/campaign-google-copy-rule-rewrite.utils';
 import { googleEventCallToAction, holdGoogleLinesToCopyRules } from '@lfx-one/shared/utils/campaign-google-copy-rules.utils';
 import { campaignRegistrationUrlOrPage } from '@lfx-one/shared/utils/campaign-event-details.utils';
 import { campaignBriefHubSpotToken } from '@lfx-one/shared/utils/campaign-hubspot-utm.utils';
@@ -2229,6 +2235,7 @@ export class CampaignProxyService {
 
           withoutUnplannedGoogleCopy(structured, googleTypes);
           await rewriteGoogleDescriptions(req, structured, signal);
+          await rewriteGoogleCopyRuleBreaks(req, structured, eventDetails ? googleBriefEventFacts(eventDetails) : undefined, body.programType, signal);
           truncateAdCopy(structured, eventDetails ? googleBriefEventFacts(eventDetails) : undefined, body.programType);
           // An event's countries stay in its region (#6861, B4); a course's stay global, as its LinkedIn strategy's do.
           // Without the event's details (this route's own refine mode skips extraction) the host is unknown, and the
@@ -2505,6 +2512,13 @@ export class CampaignProxyService {
           const structured = JSON.parse(text) as Record<string, unknown>;
           withoutUnplannedGoogleCopy(structured, googleTypes);
           await rewriteGoogleDescriptions(req, structured, signal);
+          await rewriteGoogleCopyRuleBreaks(
+            req,
+            structured,
+            body.eventDetails ? googleBriefEventFacts(body.eventDetails) : undefined,
+            body.programType,
+            signal
+          );
           truncateAdCopy(structured, body.eventDetails ? googleBriefEventFacts(body.eventDetails) : undefined, body.programType);
           if (body.programType !== 'education' && body.eventDetails) {
             holdSocialBriefGeosToVenueRegion(structured, googleBriefEventFacts(body.eventDetails).countryCode);
@@ -3183,6 +3197,59 @@ function firstCopyBlock(obj: Record<string, unknown>, keys: readonly string[]): 
     }
   }
   return undefined;
+}
+
+/**
+ * Send the generated Google lines that break the paid-media reviewer's ad copy rules (#6995, A6) back to the model once,
+ * in one call, to be rewritten (#7096), instead of only being dropped by {@link truncateAdCopy}'s rule check. Runs after
+ * {@link rewriteGoogleDescriptions}, so a shortened description is checked too, and before the fitting.
+ *
+ * Event briefs only, as the rule check is: a course's copy may offer a bundle discount. Only the blocks the Implement tab
+ * seeds from are read: the Search block, and the Demand Gen block (`google_display`, or the older `demand_gen`). A rewrite
+ * is kept only when {@link acceptedGoogleCopyRuleRewrites} keeps it; any other line is dropped by the rule check as
+ * before. When nothing breaks a rule no call is made; when the call fails or its answer cannot be read, the copy stays as
+ * it was.
+ */
+async function rewriteGoogleCopyRuleBreaks(
+  req: Request,
+  structured: Record<string, unknown>,
+  event: GoogleBriefEventFacts | undefined,
+  programType: CampaignProgramType | undefined,
+  signal: AbortSignal
+): Promise<void> {
+  if (programType === 'education') return;
+  const facts = event ?? {};
+  // The model's own blocks, so an accepted rewrite lands in the copy the brief returns.
+  const blocks = { search: firstCopyBlock(structured, ['google_search']), demandGen: firstCopyBlock(structured, ['google_display', 'demand_gen']) };
+  const targets = googleCopyRuleRewriteTargets(blocks, facts);
+  if (targets.length === 0) return;
+
+  let reply: string;
+  try {
+    const { system, user } = googleCopyRuleRewritePrompt(targets, facts);
+    reply = await aiChat(system, user, signal, GOOGLE_COPY_RULE_REWRITE_MAX_TOKENS);
+  } catch (error) {
+    if (signal.aborted) return;
+    logger.warning(req, 'campaign_brief_copy_rule_rewrite', 'Google copy rule rewrite failed, leaving the rule check to drop the lines', {
+      err: error,
+      lines: targets.length,
+    });
+    return;
+  }
+  // Parsed apart from the call, and logged without the error: a JSON.parse error quotes part of the answer, which is copy.
+  let answer: unknown;
+  try {
+    answer = JSON.parse(stripJsonFences(reply));
+  } catch {
+    logger.warning(req, 'campaign_brief_copy_rule_rewrite', 'Google copy rule rewrite answer was not JSON, leaving the rule check to drop the lines', {
+      lines: targets.length,
+    });
+    return;
+  }
+  for (const rewrite of acceptedGoogleCopyRuleRewrites(targets, answer, blocks, facts)) {
+    const lines = blocks[rewrite.list]?.[rewrite.field];
+    if (Array.isArray(lines)) lines[rewrite.index] = rewrite.text;
+  }
 }
 
 /**

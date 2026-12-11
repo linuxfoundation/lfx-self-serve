@@ -887,6 +887,7 @@ describe('CampaignProxyService Google extensions', () => {
       failNegatives?: boolean;
       failSnippets?: boolean;
       copy?: string;
+      ruleRewrite?: string;
       rewrite?: string;
     } = {}
   ): void {
@@ -917,6 +918,9 @@ describe('CampaignProxyService Google extensions', () => {
         }
         if (overrides.failSnippets && String(init?.body ?? '').includes('Google Ads structured snippets for this')) {
           return { ok: false, status: 503, text: async () => 'upstream unavailable', json: async () => ({}), body: null };
+        }
+        if (overrides.ruleRewrite !== undefined && String(init?.body ?? '').includes('You rewrite Google Ads lines for an event')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: overrides.ruleRewrite } }] }), body: null };
         }
         if (overrides.failNegatives && String(init?.body ?? '').includes('negative keywords for a paid search campaign')) {
           return { ok: false, status: 503, text: async () => 'upstream unavailable', json: async () => ({}), body: null };
@@ -1339,6 +1343,30 @@ describe('CampaignProxyService Google extensions', () => {
       expect(rewriteCall()).toBeDefined();
       // One long sentence has no whole sentence to cut back to, so the fitting drops it: the ad keeps its minimum without it.
       expect(kept).toEqual(descriptions.slice(1));
+    });
+  });
+
+  describe('rewriting Google lines that break the ad copy rules (#7096)', () => {
+    const headlines = ['KubeCon EU 2026', 'Early Bird Pricing Ends Soon', 'Meet the Maintainers'];
+    const brief = async (ruleRewrite: string): Promise<string[]> => {
+      stubStream({ copy: JSON.stringify({ google_search: { headlines } }), ruleRewrite });
+      const events = await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'], googleCampaignTypes: ['search'] },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+      const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, Record<string, unknown>>;
+      return copy['google_search']['headlines'] as string[];
+    };
+
+    it('keeps a rewrite of the line that breaks a rule, in its place', async () => {
+      expect(await brief(JSON.stringify(['Learn From the Maintainers']))).toEqual(['KubeCon EU 2026', 'Learn From the Maintainers', 'Meet the Maintainers']);
+    });
+
+    it('leaves the line to the rule check, which drops it, when the answer cannot be read', async () => {
+      expect(await brief('not a list')).toEqual(['KubeCon EU 2026', 'Meet the Maintainers']);
     });
   });
 
