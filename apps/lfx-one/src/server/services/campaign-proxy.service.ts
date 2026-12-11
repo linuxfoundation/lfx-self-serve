@@ -129,6 +129,7 @@ import type {
   CampaignNewsletterSuggestionsResult,
   GoogleBriefCampaignType,
   GoogleBriefEventFacts,
+  GoogleDescriptionRewriteList,
   SocialAdCopyField,
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
@@ -3196,26 +3197,47 @@ function firstCopyBlock(obj: Record<string, unknown>, keys: readonly string[]): 
  */
 async function rewriteGoogleDescriptions(req: Request, structured: Record<string, unknown>, signal: AbortSignal): Promise<void> {
   const widths = GENERATED_GOOGLE_COPY_WIDTHS;
-  const blocks = [
-    { block: firstCopyBlock(structured, ['google_search']), maxWidth: widths.searchDescription },
-    { block: firstCopyBlock(structured, ['google_display', 'demand_gen']), maxWidth: widths.demandGenDescription },
-  ].flatMap(({ block, maxWidth }) => {
+  // The model's own arrays, so an accepted rewrite lands in the copy the brief returns.
+  const linesOf = (block: Record<string, unknown> | undefined): unknown[] | undefined => {
     const lines = block?.['descriptions'];
-    return Array.isArray(lines) ? [{ lines: lines as unknown[], maxWidth }] : [];
-  });
-  const targets = googleDescriptionsToRewrite(blocks);
+    return Array.isArray(lines) ? lines : undefined;
+  };
+  const lines = {
+    search: linesOf(firstCopyBlock(structured, ['google_search'])),
+    demandGen: linesOf(firstCopyBlock(structured, ['google_display', 'demand_gen'])),
+  };
+  const list = (found: unknown[] | undefined, maxWidth: number): GoogleDescriptionRewriteList | undefined => (found ? { lines: found, maxWidth } : undefined);
+  const targets = googleDescriptionsToRewrite(
+    { search: list(lines.search, widths.searchDescription), demandGen: list(lines.demandGen, widths.demandGenDescription) },
+    widths.shortDescription
+  );
   if (targets.length === 0) return;
 
+  let reply: string;
   try {
     const { system, user } = googleDescriptionRewritePrompt(targets);
-    const answer: unknown = JSON.parse(stripJsonFences(await aiChat(system, user, signal, GOOGLE_DESCRIPTION_REWRITE_MAX_TOKENS)));
-    for (const rewrite of acceptedGoogleDescriptionRewrites(targets, answer)) blocks[rewrite.list].lines[rewrite.index] = rewrite.text;
+    reply = await aiChat(system, user, signal, GOOGLE_DESCRIPTION_REWRITE_MAX_TOKENS);
   } catch (error) {
     if (signal.aborted) return;
     logger.warning(req, 'campaign_brief_description_rewrite', 'Google description rewrite failed, keeping the generated lines', {
       err: error,
       lines: targets.length,
     });
+    return;
+  }
+  // Parsed apart from the call, and logged without the error: a JSON.parse error quotes part of the answer, which is copy.
+  let answer: unknown;
+  try {
+    answer = JSON.parse(stripJsonFences(reply));
+  } catch {
+    logger.warning(req, 'campaign_brief_description_rewrite', 'Google description rewrite answer was not JSON, keeping the generated lines', {
+      lines: targets.length,
+    });
+    return;
+  }
+  for (const rewrite of acceptedGoogleDescriptionRewrites(targets, answer)) {
+    const found = lines[rewrite.list];
+    if (found) found[rewrite.index] = rewrite.text;
   }
 }
 

@@ -345,7 +345,7 @@ export interface GoogleDescriptionSpan {
   ceilingWords: number;
 }
 
-/** One block's Google descriptions, and the limit they are held to, for `googleDescriptionsToRewrite` (#7088). */
+/** One ad's Google descriptions, and the limit they are held to, for `googleDescriptionsToRewrite` (#7088). */
 export interface GoogleDescriptionRewriteList {
   lines: readonly unknown[];
   maxWidth: number;
@@ -353,8 +353,8 @@ export interface GoogleDescriptionRewriteList {
 
 /** A description to send back to the model: where it sits, what it says, and the limit its rewrite must fit (#7088). */
 export interface GoogleDescriptionRewriteTarget {
-  /** The index of its list in the lists `googleDescriptionsToRewrite` was given. */
-  list: number;
+  /** The copy the line is in: the Search ad's descriptions or the Demand Gen ad's. */
+  list: 'search' | 'demandGen';
   /** Its index in that list's lines. */
   index: number;
   text: string;

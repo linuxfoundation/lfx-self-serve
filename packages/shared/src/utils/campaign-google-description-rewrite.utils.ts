@@ -3,28 +3,42 @@
 
 import { googleAdsTrimSpace } from '../constants/campaign.constants';
 import { GoogleDescriptionRewriteList, GoogleDescriptionRewriteTarget } from '../interfaces/campaign.interface';
+import { googleShortDescriptionCut } from './campaign-google-brief-check.utils';
 import { googleDescriptionSpan } from './campaign-google-copy-jobs.utils';
 import { googleAdsTextWeight } from './campaign-google-search-ads.utils';
 
-/** A full sentence's end: a full stop, question mark or exclamation mark, then at most a closing quote or bracket. */
-const ENDS_SENTENCE = /[.!?]["')\]”’]?$/u;
+/**
+ * A full sentence's end: a full stop, question mark or exclamation mark, ASCII or the CJK `。！？` the description fitter
+ * also ends a sentence on, then at most one closing quote or bracket.
+ */
+const ENDS_SENTENCE = /[.!?。！？]["')\]”’」』）]?$/u;
 
 /**
- * The generated Google descriptions to send back to the model once (#7088): each line over its list's limit.
+ * The generated Google descriptions to send back to the model once (#7088): each line over its ad's limit.
  *
  * The copy prompt asks for 80 to 88 of 90 characters, the paid-media reviewer's span, which leaves little room for the
  * model's miscounts. A line past the limit would otherwise be cut back to its last whole sentence, or dropped, by
  * `fitGoogleDescriptions`. A blank line, or one that is not a string, is skipped. Widths are Google's display widths
  * ({@link googleAdsTextWeight}), measured on the trimmed line.
+ *
+ * When no line is `shortWidth` or shorter, the line {@link googleShortDescriptionCut} would cut back to a whole sentence
+ * that short is not sent: it is how a brief gets the short description Performance Max needs (#5494, #6850), and a
+ * rewrite to 80 characters would take it away.
  */
-export function googleDescriptionsToRewrite(lists: readonly GoogleDescriptionRewriteList[]): GoogleDescriptionRewriteTarget[] {
-  return lists.flatMap(({ lines, maxWidth }, list) =>
-    lines.flatMap((line, index) => {
-      if (typeof line !== 'string') return [];
+export function googleDescriptionsToRewrite(
+  ads: { search?: GoogleDescriptionRewriteList; demandGen?: GoogleDescriptionRewriteList },
+  shortWidth: number
+): GoogleDescriptionRewriteTarget[] {
+  const shortSource = googleShortDescriptionCut(ads.search?.lines ?? [], ads.demandGen?.lines ?? [], shortWidth, googleAdsTextWeight);
+  return (['search', 'demandGen'] as const).flatMap((list) => {
+    const ad = ads[list];
+    if (!ad) return [];
+    return ad.lines.flatMap((line, index) => {
+      if (typeof line !== 'string' || (shortSource?.list === list && shortSource.index === index)) return [];
       const text = googleAdsTrimSpace(line);
-      return text !== '' && googleAdsTextWeight(text) > maxWidth ? [{ list, index, text, maxWidth }] : [];
-    })
-  );
+      return text !== '' && googleAdsTextWeight(text) > ad.maxWidth ? [{ list, index, text, maxWidth: ad.maxWidth }] : [];
+    });
+  });
 }
 
 /**
@@ -37,7 +51,7 @@ export function googleDescriptionRewritePrompt(targets: readonly GoogleDescripti
     'You shorten Google Ads descriptions.',
     'Rewrite each numbered line as ONE complete sentence inside the character span shown for it, ending in a full stop.',
     'Keep its meaning and its facts. Add no date, price, discount, urgency or claim that the line does not already make.',
-    'Count the characters of every rewrite before you answer.',
+    'Count the characters of every rewrite before you answer, as Google counts them: a full-width character (Chinese, Japanese or Korean) counts as two.',
     'Answer with only a JSON array of strings, one rewrite per line, in the same order, with no other text.',
   ].join(' ');
   const user = targets
