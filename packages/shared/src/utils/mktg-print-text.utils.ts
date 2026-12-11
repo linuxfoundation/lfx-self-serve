@@ -21,20 +21,32 @@ export function mktgPrintJoin(parts: readonly string[], dot: string = MKTG_PRINT
 }
 
 /**
- * A key number's label that names a calendar year, so the figure beside it is a date, not a count: `founded`, `established`,
- * `since` or `est.` as the label's first word or the whole label (`Founded`, `Founded in`, `Since`, `Est.`), or a phrase
- * with `year` before `founded` or `established` (`Year founded`, `the year the foundation was founded`). A label that only
- * mentions a year or a start elsewhere (`downloads per year`, `members added since launch`) counts something, and its
+ * The whole-label forms of a key number's label that names a calendar year, so the figure beside it is a date, not a count.
+ * A label matches when one form matches all of it (trimmed, any case):
+ * - `founded`, `established`, `since` or `est.` as the first word or the whole label: `Founded`, `Founded in`, `Since`, `Est.`;
+ * - `year` alone, or as the first word with `founded`, `established` or `founding` as the last: `Year`, `Year founded`,
+ *   `Year of founding`, `the year the foundation was founded`;
+ * - one word before `founded` or `established`: `Project founded`, `Foundation established in`;
+ * - `Founding year`;
+ * - one or two words before a final `since`: `Open source since`, `Member since`.
+ * A label that only mentions a year or a start inside a longer phrase (`downloads per year`, `members added since launch`,
+ * `audits published every year since`, `downloads per year since the project was founded`) counts something, and its
  * figure is separated.
  */
-const YEAR_LABEL_REGEX = /^(?:founded|established|since|est\.?)(?:\s|$)|\byear\b.*\b(?:founded|established)\b/i;
+const YEAR_LABEL_FORMS: readonly RegExp[] = [
+  /^(?:founded|established|since|est\.?)(?:\s|$)/i,
+  /^(?:the\s+)?year(?:\s+.*\b(?:founded|established|founding))?$/i,
+  /^(?:\S+\s+)?(?:founded|established)(?:\s+in)?$/i,
+  /^founding\s+year$/i,
+  /^(?:\S+\s+){1,2}since$/i,
+];
 
 /**
  * A key number's figure as it prints: a purely numeric one gets thousands separators ("1000" → "1,000", "$8000" → "$8,000",
  * "10000+" → "10,000+", "1234.5" → "1,234.5"); one already separated, a percentage, and anything that is not a plain number
  * print as stored (the editor's rule, 7 Nov 2026: separators on figures, the rest untouched). A year prints as stored only
  * when it is one: a bare four-digit 1900–2099 integer as the whole value AND a label that names a calendar year
- * (`YEAR_LABEL_REGEX`: `Founded`, `Since`, `Year established`, never a label that merely mentions a year, such as
+ * (`YEAR_LABEL_FORMS`: `Founded`, `Since`, `Year established`, never a label that merely mentions a year, such as
  * `downloads per year`); a count of 2,000 under any other label is separated (the editor's S1 read of 33584d0ea, where the
  * year rule took the overfull record's "2000" for a date). US grouping: the printed strings are US English (the editor's spelling
  * rule), and `Intl` is not reached for, so the server and the browser print the same string.
@@ -46,7 +58,8 @@ export function mktgPrintFigure(figure: string, label = ''): string {
   const [, currency, integer, fraction = '', suffix] = match;
   if (suffix === '%' || integer.length < 4) return trimmed;
   const bareYear = currency === '' && fraction === '' && suffix === '' && /^(19|20)\d\d$/.test(integer);
-  if (bareYear && YEAR_LABEL_REGEX.test(label.trim())) return trimmed;
+  const trimmedLabel = label.trim();
+  if (bareYear && YEAR_LABEL_FORMS.some((form) => form.test(trimmedLabel))) return trimmed;
   const grouped: string[] = [];
   for (let end = integer.length; end > 0; end -= 3) grouped.unshift(integer.slice(Math.max(0, end - 3), end));
   return `${currency}${grouped.join(',')}${fraction}${suffix}`;

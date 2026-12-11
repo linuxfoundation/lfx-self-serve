@@ -1777,16 +1777,14 @@ export class MktgDocumentViewComponent {
       isPlatformBrowser(this.platformId) && (this.asset() !== null || !!this.view()?.aeoGeoReport) ? this.projectContext.activeContextUid() : ''
     );
     const pending: MktgPrintKitRead = MKTG_PRINT_KIT_READ_PENDING;
+    // With no kit project, the browser settles none; the server keeps the pending read its HTML hands the client.
+    const noProjectRead: MktgPrintKitRead = isPlatformBrowser(this.platformId) ? MKTG_PRINT_KIT_READ_NONE : pending;
     return toSignal(
       toObservable(projectUid).pipe(
         distinctUntilChanged(),
         // A project switch drops the previous project's kit at once: until the new project's kit resolves, the print
         // takes the LF look, never another project's brand, and a Download PDF press waits. No kit project is settled.
-        switchMap((uid) =>
-          uid
-            ? this.dependencyService.readBrandKit(uid).pipe(startWith(pending))
-            : of<MktgPrintKitRead>(isPlatformBrowser(this.platformId) ? MKTG_PRINT_KIT_READ_NONE : pending)
-        )
+        switchMap((uid) => (uid ? this.dependencyService.readBrandKit(uid).pipe(startWith(pending)) : of<MktgPrintKitRead>(noProjectRead)))
       ),
       { initialValue: pending }
     );
