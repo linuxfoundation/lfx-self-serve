@@ -378,6 +378,16 @@ describe('MeetingDetailsToolsComponent', () => {
       expect(meetingService['getMyMeetingRegistrants']).not.toHaveBeenCalled();
     });
 
+    it('keeps the divider above the invited summary before the guest list is opened (#6978)', async () => {
+      (TestBed.inject(MeetingDetailsContext).guestsRequested as WritableSignal<boolean>).set(false);
+      await renderGuest({ show_meeting_attendees: true, registrant_count: 4 });
+
+      const summary = find('meeting-details-guests-summary');
+      expect(summary?.textContent).toContain('4 invited');
+      expect(summary?.previousElementSibling?.classList).toContain('h-px');
+      expect(meetingService['getMyMeetingRegistrants']).not.toHaveBeenCalled();
+    });
+
     it('shows no lone divider when the shared roster is empty', async () => {
       await renderGuest({ show_meeting_attendees: true });
 

@@ -887,6 +887,8 @@ describe('PublicMeetingController.getMeetingById join-page extras (#6978)', () =
     expect(meetingSvc.getMeetingRsvpsForRegistrants).toHaveBeenCalledWith(req, MEETING_ID, ['reg-alias'], { bearerToken: 'user-token' }, true);
     expect(meetingSvc.getMeetingHostCandidates).not.toHaveBeenCalled();
     expect(body.meeting.roster_hosts).toBeUndefined();
+    // /my-meeting-registrants returns them an empty list, so the page must not offer one.
+    expect(body.meeting.can_view_guests).toBe(false);
   });
 
   it('gives an organizer the hosts under the M2M token, and no RSVPs when not invited', async () => {
@@ -896,17 +898,30 @@ describe('PublicMeetingController.getMeetingById join-page extras (#6978)', () =
 
     expect(meetingSvc.getMeetingHostCandidates).toHaveBeenCalledWith(req, MEETING_ID, 'm2m-token');
     expect(body.meeting.roster_hosts).toEqual(hosts);
+    expect(body.meeting.can_view_guests).toBe(true);
     expect(body.meeting.my_rsvps).toBeUndefined();
   });
 
   it('gives an invitee the hosts only when the meeting shares its guest list', async () => {
     const shared = await respond({ show_meeting_attendees: true, meeting_type: 'Technical' } as Partial<Meeting>);
     expect(shared.body.meeting.roster_hosts).toEqual(hosts);
+    expect(shared.body.meeting.can_view_guests).toBe(true);
 
     vi.clearAllMocks();
     const hidden = await respond({ show_meeting_attendees: false, meeting_type: 'Technical' } as Partial<Meeting>);
     expect(meetingSvc.getMeetingHostCandidates).not.toHaveBeenCalled();
     expect(hidden.body.meeting.roster_hosts).toBeUndefined();
+    expect(hidden.body.meeting.can_view_guests).toBe(false);
+  });
+
+  it('keeps the guest-list flag when the host read fails, and omits it without the opt-in', async () => {
+    meetingSvc.getMeetingHostCandidates.mockRejectedValue(new Error('down'));
+    const failed = await respond({ show_meeting_attendees: true, meeting_type: 'Technical' } as Partial<Meeting>);
+    expect(failed.body.meeting.roster_hosts).toBeUndefined();
+    expect(failed.body.meeting.can_view_guests).toBe(true);
+
+    const plain = await respond({ show_meeting_attendees: true, meeting_type: 'Technical' } as Partial<Meeting>, { include: '' });
+    expect(plain.body.meeting).not.toHaveProperty('can_view_guests');
   });
 
   it("reads an invitee's own RSVPs from the rows the invitation lookup returned, under the user's token", async () => {

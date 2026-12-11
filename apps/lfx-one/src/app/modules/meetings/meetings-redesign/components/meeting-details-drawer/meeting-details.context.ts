@@ -27,7 +27,25 @@ import {
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
-import { catchError, EMPTY, filter, fromEvent, interval, map, merge, of, startWith, Subject, Subscription, switchMap, take, tap, timer } from 'rxjs';
+import {
+  catchError,
+  combineLatest,
+  EMPTY,
+  filter,
+  fromEvent,
+  interval,
+  map,
+  merge,
+  Observable,
+  of,
+  startWith,
+  Subject,
+  Subscription,
+  switchMap,
+  take,
+  tap,
+  timer,
+} from 'rxjs';
 
 import { MeetingDetailsSource } from './meeting-details.source';
 
@@ -93,7 +111,11 @@ export class MeetingDetailsContext {
   /** Full access with a session, which the materials, recordings, summaries and participants reads need. */
   public readonly signedInAccess: Signal<boolean> = computed(() => this.signedIn() && this.fullAccess());
   public readonly canViewGuests: Signal<boolean> = computed(
-    () => this.signedInAccess() && canViewMeetingGuests(this.meeting(), { organizer: this.organizer(), invited: this.member() })
+    () =>
+      this.signedInAccess() &&
+      // The server withholds the guest list from a verified-alias-only invitee until they register here (#6978).
+      (this.organizer() || this.meeting().can_view_guests !== false || this.registered()) &&
+      canViewMeetingGuests(this.meeting(), { organizer: this.organizer(), invited: this.member() })
   );
   /** Resource id of the shown date's past meeting record; null until the date has ended. */
   public readonly pastMeetingId: Signal<string | null> = this.initPastMeetingId();
@@ -222,7 +244,7 @@ export class MeetingDetailsContext {
     const row = this.source.row;
     // The signed-in read serves only viewers with full access; anyone else keeps the host's public copy.
     if (isPastMeetingCalendarRow(row.meeting) || !this.userService.authenticated() || this.source.fullAccess === false) return signal(row.meeting).asReadonly();
-    const fresh$ = this.reload$.pipe(
+    const detail$ = this.reload$.pipe(
       startWith(undefined),
       switchMap(() =>
         this.meetingService.getMeetingDetail(row.meeting.id, { skipCache: row.meeting.organizer === true }).pipe(
@@ -246,7 +268,36 @@ export class MeetingDetailsContext {
         )
       )
     );
+    const fresh$ = combineLatest([detail$.pipe(startWith(row.meeting)), this.guestFacts(row.meeting).pipe(startWith({}))]).pipe(
+      // Keeps the same object when there is nothing to merge, so readers of the meeting do not re-run.
+      map(([meeting, facts]): Meeting => (Object.keys(facts).length ? { ...meeting, ...facts } : meeting))
+    );
     return toSignal(fresh$, { initialValue: row.meeting });
+  }
+
+  /**
+   * The invited total, host rows and guest-list eligibility of a list row that carries none, from the public detail (#6978).
+   * @description Those reads are count-only and host-only, so the drawer shows them without loading the guest list. A failure keeps the row's data.
+   */
+  private guestFacts(meeting: Meeting): Observable<Partial<Meeting>> {
+    const supplied = meeting.registrant_count !== undefined || meeting.roster_hosts !== undefined || meeting.can_view_guests !== undefined;
+    if (supplied || (!meeting.organizer && !meeting.invited)) return EMPTY;
+    return this.meetingService.getPublicMeeting(meeting.id, null, true).pipe(
+      map((response): Partial<Meeting> => {
+        const facts: Partial<Meeting> = {};
+        // Only full-access tiers return the meeting itself rather than its anonymous copy.
+        if (!response.full_access) return facts;
+        const detail = response.meeting as Meeting;
+        if (detail.registrant_count !== undefined) facts.registrant_count = detail.registrant_count;
+        if (detail.roster_hosts !== undefined) facts.roster_hosts = detail.roster_hosts;
+        if (detail.can_view_guests !== undefined) facts.can_view_guests = detail.can_view_guests;
+        return facts;
+      }),
+      catchError((error: unknown) => {
+        console.error(`Failed to load the guest facts of meeting ${meeting.id} for its details drawer:`, error);
+        return EMPTY;
+      })
+    );
   }
 
   private initShownRow(): Signal<MeetingHomeRow> {

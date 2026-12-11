@@ -372,7 +372,9 @@ export async function resolveFullAccessExtras(
   }
 
   if (includeJoinPage) {
-    if (meeting.organizer || (rosterInvited && isMeetingAttendeeListShared(meeting))) {
+    // The same gate as /my-meeting-registrants, so the page offers the guest list only to viewers it will be shown to.
+    extras.can_view_guests = !!meeting.organizer || (rosterInvited && isMeetingAttendeeListShared(meeting));
+    if (extras.can_view_guests) {
       attempt('Meeting hosts unavailable', async () => {
         extras.roster_hosts = await service.getMeetingHostCandidates(req, meetingUid, m2mToken);
       });

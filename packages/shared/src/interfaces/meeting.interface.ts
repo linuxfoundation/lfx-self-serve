@@ -399,6 +399,12 @@ export interface Meeting {
    */
   roster_hosts?: MeetingHostCandidate[];
   /**
+   * Whether the viewer may open the guest list (response only), with `include=join_page` on public meeting detail's
+   * full-access tiers: organizers, or email/username invitees (including primary-email fallback) of a meeting that shares
+   * its guest list. False for a verified-alias-only invitee, whom `/my-meeting-registrants` gives an empty list. Unset elsewhere.
+   */
+  can_view_guests?: boolean;
+  /**
    * Series timeline for a recurring meeting (response only). Public meeting detail with `include=join_page`
    * sets it on full-access tiers with the same body as `/occurrences`. Unset when the query fails.
    */

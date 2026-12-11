@@ -8,11 +8,11 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { RecurrenceType } from '@lfx-one/shared/enums';
-import { Meeting, MeetingHomeRow, MeetingOccurrence } from '@lfx-one/shared/interfaces';
+import { Meeting, MeetingHomeRow, MeetingOccurrence, PublicMeetingResponse } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
-import { of } from 'rxjs';
+import { EMPTY, Observable, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MeetingsHomeDeleteService } from '../../../services/meetings-home-delete.service';
@@ -56,7 +56,12 @@ const ROW: MeetingHomeRow = {
   durationMinutes: 30,
 };
 
-const configure = (row: MeetingHomeRow, extra: Partial<MeetingDetailsSource> = {}, cancelOccurrence = vi.fn()): void => {
+const configure = (
+  row: MeetingHomeRow,
+  extra: Partial<MeetingDetailsSource> = {},
+  cancelOccurrence = vi.fn(),
+  publicDetail$: Observable<PublicMeetingResponse> = EMPTY
+): void => {
   const source: MeetingDetailsSource = {
     row,
     tab: 'agenda',
@@ -72,7 +77,10 @@ const configure = (row: MeetingHomeRow, extra: Partial<MeetingDetailsSource> = {
       MeetingDetailsContext,
       { provide: MeetingDetailsSource, useValue: source },
       { provide: MeetingDetailsArtifactsService, useValue: { flags: signal(null) } },
-      { provide: MeetingService, useValue: { getMeetingDetail: () => of(row.meeting), removedRegistrationMeetingIds: signal(new Set<string>()) } },
+      {
+        provide: MeetingService,
+        useValue: { getMeetingDetail: () => of(row.meeting), getPublicMeeting: () => publicDetail$, removedRegistrationMeetingIds: signal(new Set<string>()) },
+      },
       { provide: UserService, useValue: { authenticated: signal(true), viewerUsername: signal('synthetic-viewer'), confirmedMeetingRsvps: () => [] } },
       { provide: UiToastService, useValue: { show: vi.fn() } },
       { provide: MeetingsHomeEditService, useValue: { edit: vi.fn() } },
@@ -123,6 +131,18 @@ describe('MeetingDetailsBodyComponent', () => {
     const link = fixture.nativeElement.querySelector('[data-testid="meeting-details-header"] [data-testid="meeting-details-project"]') as HTMLElement;
     link.click();
     expect(navigate).toHaveBeenCalled();
+  });
+
+  it('shows the invited total and Meeting Hosts of a list row before Guests is visited, from the public detail (#6978)', async () => {
+    const host = { host: true, first_name: 'Synthetic', last_name: 'Host', username: 'synthetic-host' };
+    const detail = { ...MEETING, registrant_count: 7, roster_hosts: [host], can_view_guests: true } as Meeting;
+    configure(ROW, {}, vi.fn(), of({ meeting: detail, project: {} as PublicMeetingResponse['project'], full_access: true, can_join: false }));
+    const fixture = TestBed.createComponent(MeetingDetailsBodyComponent);
+    await fixture.whenStable();
+
+    expect(fixture.nativeElement.querySelector('lfx-meeting-details-guests')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="ui-tab-count-guests"]')?.textContent.trim()).toBe('7');
+    expect(fixture.nativeElement.textContent).toContain('Synthetic Host');
   });
 
   it('mounts guests only on first visit, keeps them across tabs, and resets for another date', async () => {

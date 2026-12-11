@@ -549,7 +549,12 @@ export class MeetingJoinComponent implements OnInit {
   public canResendInvite: Signal<boolean>;
   // Matches the BFF roster gate: an invitee sees the other guests only when the organizer shares them.
   protected attendeeListShared = computed(() => isMeetingAttendeeListShared(this.meeting()));
-  protected canViewGuests = computed(() => !!this.meeting()?.organizer || (this.effectivelyInvited() && this.attendeeListShared()));
+  // The server withholds the guest list from a verified-alias-only invitee until they register on this page (#6978).
+  protected canViewGuests = computed(
+    () =>
+      !!this.meeting()?.organizer ||
+      ((this.meeting()?.can_view_guests !== false || this.optimisticInvited()) && this.effectivelyInvited() && this.attendeeListShared())
+  );
   public canRegisterForMeeting: Signal<boolean>;
   // Invited organizers respond directly alongside their guest overview.
   public canRespondAsOrganizer: Signal<boolean>;
@@ -1249,7 +1254,7 @@ export class MeetingJoinComponent implements OnInit {
     }
     return toSignal(
       toObservable(this.meeting).pipe(
-        // Recurring meetings always fetch. Past payloads (composite id ≠ series uid) fetch even
+        // Recurring meetings always load a timeline (seeded or fetched). Past payloads (composite id ≠ series uid) fetch even
         // without a recurrence rule — the ITX past_meetings payload omits `recurrence` entirely,
         // and the timeline itself reveals whether there is anywhere to navigate.
         filter((meeting) => !!meeting && (!!meeting.recurrence || getMeetingSeriesUid(meeting) !== meeting.id)),
@@ -1958,7 +1963,8 @@ export class MeetingJoinComponent implements OnInit {
         toObservable(this.rosterRequested),
       ]).pipe(
         switchMap(([meeting, occurrence, authenticated, , optimisticInvited, rosterRequested]) => {
-          const canViewGuests = meeting?.organizer || ((meeting?.invited || optimisticInvited) && isMeetingAttendeeListShared(meeting));
+          const rosterEligible = meeting?.can_view_guests !== false || optimisticInvited;
+          const canViewGuests = meeting?.organizer || (rosterEligible && (meeting?.invited || optimisticInvited) && isMeetingAttendeeListShared(meeting));
           if (!meeting?.id || !authenticated || !canViewGuests || !rosterRequested || this.isPastMeeting()) {
             // No fetch will happen on this branch (unauthenticated, not allowed to see the guests, the
             // guest list not opened yet (#6978), or a past meeting) — clear the loading flag so the RSVP

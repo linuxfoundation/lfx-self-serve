@@ -447,6 +447,16 @@ describe('MeetingJoinComponent', () => {
       expect(count.tagName).not.toBe('BUTTON');
     });
 
+    it('shows a verified-alias-only invitee the count as plain text, as the server withholds the guest list (#6978)', async () => {
+      const page = await renderInvitee(true, { registrant_count: 5, can_view_guests: false });
+
+      const count = page.querySelector('[data-testid="total-invitees"]') as HTMLElement;
+      expect(count.textContent).toContain('5 invited');
+      expect(count.tagName).not.toBe('BUTTON');
+      expect(page.querySelector('[data-testid="view-members-button"]')).toBeNull();
+      expect(getMyMeetingRegistrants).not.toHaveBeenCalled();
+    });
+
     it('offers the guest list when the meeting shares its attendees, and fetches it only once opened (#6978)', async () => {
       TestBed.configureTestingModule({ providers: [provideNoopAnimations()] });
       const page = await renderInvitee(true);

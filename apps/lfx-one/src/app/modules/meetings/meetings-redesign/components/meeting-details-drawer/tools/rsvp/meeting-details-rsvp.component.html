@@ -3,7 +3,7 @@
 
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
 <!-- Bleeds over the card's 20px padding. -->
-@if (context.organizer() || roster() === undefined || rsvpAttendance()) {
+@if (context.organizer() || !context.guestsRequested() || roster() === undefined || rsvpAttendance()) {
   <div class="-mx-[20px] h-px bg-gray-200" aria-hidden="true"></div>
 }
 @if (!context.guestsRequested()) {
