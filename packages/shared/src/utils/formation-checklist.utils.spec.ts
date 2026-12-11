@@ -3,11 +3,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { FORMATION_ORPHAN_SECTION } from '../constants/formation.constants';
-import type { FormationItem, FormationItemStatus, FormationSubItem, FormationTemplateSection } from '../interfaces/formation.interface';
+import type { FormationItem, FormationItemStatus, FormationSubItem } from '../interfaces/formation.interface';
 import {
   buildFormationProgressSegments,
-  collectFormationOrphanItems,
   deriveFormationReadinessSummary,
   formatFormationAnnouncementCountdown,
   formatFormationAnnouncementLabel,
@@ -16,7 +14,6 @@ import {
   formatFormationSubItemsDoneLabel,
   getFormationAnnouncementTiming,
   getFormationCalendarDayOffset,
-  groupFormationItemsBySection,
   isFormationTemplateItemKey,
   resolveFormationBlockingItem,
   selectNextFormationGateItem,
@@ -54,15 +51,6 @@ function item(partial: Partial<FormationItem> & { status: FormationItemStatus })
     updated_at: partial.updated_at ?? '',
     version: partial.version ?? 1,
   };
-}
-
-/**
- * Builds a FormationTemplateSection fixture with no items — `groupFormationItemsBySection`/
- * `collectFormationOrphanItems` only read `key`, so these tests use arbitrary string keys rather
- * than real `FormationTemplateSectionKey` members (hence the cast).
- */
-function section(key: string, title = key): FormationTemplateSection {
-  return { key, title, items: [] } as FormationTemplateSection;
 }
 
 describe('deriveFormationReadinessSummary', () => {
@@ -150,55 +138,6 @@ describe('formatFormationSubItemsDoneLabel (#2774)', () => {
     ] as FormationSubItem[]);
 
     expect(formatFormationSubItemsDoneLabel(summary)).toBe('2 of 3 sub-items done');
-  });
-});
-
-describe('collectFormationOrphanItems', () => {
-  it('returns items whose section_key matches no known section', () => {
-    const known = item({ status: 'not_started', section_key: 'legal-and-entity' });
-    const orphan = item({ status: 'not_started', section_key: 'renamed-section' });
-
-    const orphans = collectFormationOrphanItems([known, orphan], [section('legal-and-entity')]);
-
-    expect(orphans).toEqual([orphan]);
-  });
-
-  it('returns an empty array when every item matches a known section', () => {
-    const items = [item({ status: 'not_started', section_key: 'legal-and-entity' })];
-
-    expect(collectFormationOrphanItems(items, [section('legal-and-entity')])).toEqual([]);
-  });
-});
-
-describe('groupFormationItemsBySection', () => {
-  it('buckets items under their matching section, in template order', () => {
-    const legalItem = item({ status: 'done', section_key: 'legal-and-entity' });
-    const launchItem = item({ status: 'not_started', section_key: 'community-and-launch' });
-
-    const rendered = groupFormationItemsBySection(
-      [launchItem, legalItem],
-      [section('legal-and-entity', 'Legal and entity'), section('community-and-launch', 'Community and launch')]
-    );
-
-    expect(rendered.map((entry) => entry.section.key)).toEqual(['legal-and-entity', 'community-and-launch']);
-    expect(rendered[0].items).toEqual([legalItem]);
-    expect(rendered[1].items).toEqual([launchItem]);
-  });
-
-  it('buckets an orphaned item into a synthetic fallback section instead of dropping it', () => {
-    const orphan = item({ status: 'not_started', section_key: 'renamed-section' });
-
-    const rendered = groupFormationItemsBySection([orphan], [section('legal-and-entity')]);
-
-    expect(rendered).toHaveLength(2);
-    expect(rendered[1].section.key).toBe(FORMATION_ORPHAN_SECTION.key);
-    expect(rendered[1].items).toEqual([orphan]);
-  });
-
-  it('omits the fallback section entirely when there are no orphaned items', () => {
-    const rendered = groupFormationItemsBySection([], [section('legal-and-entity')]);
-
-    expect(rendered).toHaveLength(1);
   });
 });
 
