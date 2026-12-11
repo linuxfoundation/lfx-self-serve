@@ -6,6 +6,7 @@ import { Component, NO_ERRORS_SCHEMA, PLATFORM_ID, signal, WritableSignal } from
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
+import { VOTE_STATUS_COUNT_TRACK_MAX } from '@lfx-one/shared/constants';
 import { PollStatus, VoteResponseStatus } from '@lfx-one/shared/enums';
 import { Lens, ProjectContext, Vote } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
@@ -226,6 +227,41 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
         expect(tabCounts()['active']).toBe(4);
       });
     }
+
+    it("tracks a close that finishes after a project switch under the vote's own project", async () => {
+      const counts = vi.fn((_uid: string, _search?: string, _group?: string, _pollType?: unknown, closed?: string[]) =>
+        of({ all: 9, active: 4, disabled: 2, ended: 3, ...(closed && { indexed_statuses: Object.fromEntries(closed.map((uid) => [uid, PollStatus.ACTIVE])) }) })
+      );
+      voteService['getVoteStatusCountsByProject'] = counts;
+      await management();
+      activeContext.set({ uid: 'project-b', name: 'Synthetic Other Project', slug: 'other-project' });
+      await settle();
+
+      call('onVoteClosed', vote('closed-a', 1, { status: PollStatus.ENDED })); // started in project-a
+      await settle();
+      expect(counts).toHaveBeenLastCalledWith('project-b', undefined, undefined, null);
+      expect(tabCounts()['active']).toBe(4);
+
+      activeContext.set({ uid: 'project-a', name: 'Synthetic Project', slug: 'synthetic-project' });
+      await settle();
+      expect(counts).toHaveBeenLastCalledWith('project-a', undefined, undefined, null, ['closed-a']);
+      expect(tabCounts()['active']).toBeUndefined(); // project-a's index still reports it open
+    });
+
+    it('retires confirmed closes so sequential closes past the tracking limit keep their badges', async () => {
+      const counts = vi.fn((_uid: string, _search?: string, _group?: string, _pollType?: unknown, closed?: string[]) =>
+        of({ all: 9, active: 4, disabled: 2, ended: 3, ...(closed && { indexed_statuses: Object.fromEntries(closed.map((uid) => [uid, PollStatus.ENDED])) }) })
+      );
+      voteService['getVoteStatusCountsByProject'] = counts;
+      await management();
+
+      for (let index = 0; index <= VOTE_STATUS_COUNT_TRACK_MAX; index++) {
+        call('onVoteClosed', vote(`closed-${index}`, 1, { status: PollStatus.ENDED }));
+        await settle();
+        expect(counts).toHaveBeenLastCalledWith('project-a', undefined, undefined, null, [`closed-${index}`]);
+        expect(tabCounts()['active']).toBe(4);
+      }
+    });
 
     it('does not change the legacy close-count request or badges', async () => {
       fixture.componentRef.setInput('redesign', false);

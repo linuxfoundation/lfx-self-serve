@@ -407,8 +407,10 @@ export class VotesDashboardComponent {
    *  (which fetch$ does not drive in the project and foundation lenses) are re-read. Keeps the current page. */
   protected onVoteClosed(vote?: Vote): void {
     const scope = this.managementStatusCountsScope();
-    if (this.redesign() && scope && vote) {
-      const key = `${scope.lens}:${scope.uid}`;
+    // Keyed by the closed vote's own project, not the current selection: a close that finishes after an in-place
+    // project switch belongs to the project it started in, whose count drain is the only one that can confirm it.
+    if (this.redesign() && scope && vote?.project_uid) {
+      const key = `${scope.lens}:${vote.project_uid}`;
       this.closedVotesByManagementScope.update((scopes) => {
         const ids = new Set(scopes.get(key));
         if (ids.size <= VOTE_STATUS_COUNT_TRACK_MAX) ids.add(vote.uid);
@@ -580,7 +582,8 @@ export class VotesDashboardComponent {
             this.managementStatusCountsError.set(false);
           }
           if (!scope) return of(null);
-          const closedVoteUids = this.redesign() ? (this.closedVotesByManagementScope().get(`${scope.lens}:${scope.uid}`) ?? []) : [];
+          const scopeKey = `${scope.lens}:${scope.uid}`;
+          const closedVoteUids = this.redesign() ? (this.closedVotesByManagementScope().get(scopeKey) ?? []) : [];
           if (closedVoteUids.length > VOTE_STATUS_COUNT_TRACK_MAX) {
             this.managementStatusCountsLoading.set(false);
             return of(null);
@@ -591,8 +594,9 @@ export class VotesDashboardComponent {
             : this.voteService.getVoteStatusCountsByProject(...args);
           const counts$ = request$.pipe(
             // A silent poll skips the reset above, so a success clears an earlier failure itself (GH-4078).
-            tap(() => {
+            tap((counts) => {
               if (this.managementStatusCountsScope() === scope) this.managementStatusCountsError.set(false);
+              this.retireIndexedClosedVotes(scopeKey, counts);
             }),
             catchError(() => {
               if (silent) return EMPTY;
@@ -1228,6 +1232,21 @@ export class VotesDashboardComponent {
       }
 
       return filtered;
+    });
+  }
+
+  /** Forgets tracked closes this scope's count response confirms as ended, so sequential closes never exhaust VOTE_STATUS_COUNT_TRACK_MAX. */
+  private retireIndexedClosedVotes(scopeKey: string, counts: VoteStatusCountsResponse): void {
+    const statuses = counts.indexed_statuses;
+    if (!statuses) return;
+    this.closedVotesByManagementScope.update((scopes) => {
+      const ids = scopes.get(scopeKey);
+      if (!ids?.some((uid) => statuses[uid] === PollStatus.ENDED)) return scopes;
+      const remaining = ids.filter((uid) => statuses[uid] !== PollStatus.ENDED);
+      const next = new Map(scopes);
+      if (remaining.length) next.set(scopeKey, remaining);
+      else next.delete(scopeKey);
+      return next;
     });
   }
 }
