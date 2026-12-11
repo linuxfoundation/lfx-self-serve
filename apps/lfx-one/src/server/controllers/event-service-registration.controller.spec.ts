@@ -1,0 +1,79 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const service = vi.hoisted(() => ({ getPageState: vi.fn(), register: vi.fn(), getStatus: vi.fn() }));
+vi.mock('../services/event-service-registration.service', () => ({
+  EventServiceRegistrationService: class {
+    public getPageState = service.getPageState;
+    public register = service.register;
+    public getStatus = service.getStatus;
+  },
+}));
+vi.mock('../services/logger.service', () => ({
+  logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+}));
+
+import { MicroserviceError } from '../errors';
+import { EventServiceRegistrationController } from './event-service-registration.controller';
+
+const KEY = '0b9f6a1e-4c1d-4e0a-9d7e-111111111111';
+
+function call(overrides: { params?: Record<string, string>; headers?: Record<string, string>; body?: unknown } = {}) {
+  const req = {
+    oidc: { user: { sub: 'auth0|u' } },
+    params: { slug: 'summit', ...(overrides.params ?? {}) },
+    body: overrides.body ?? { registrationTypeId: 't', admissionItemId: 'a', formRevision: 'r', answers: [] },
+    header: (name: string) => (overrides.headers ?? { 'Idempotency-Key': KEY })[name],
+  } as never;
+  const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis(), setHeader: vi.fn() };
+  const next = vi.fn();
+  return { req, res, next };
+}
+
+describe('EventServiceRegistrationController', () => {
+  const controller = new EventServiceRegistrationController();
+  beforeEach(() => vi.clearAllMocks());
+
+  it('requires a well-formed Idempotency-Key', async () => {
+    const { req, res, next } = call({ headers: {} });
+    await controller.register(req, res as never, next);
+    expect(service.register).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalled();
+  });
+
+  it('answers 200 for confirmed and 202 for pending', async () => {
+    service.register.mockResolvedValueOnce({ registration_uid: 'r', status: 'confirmed', next_action: 'none' });
+    let c = call();
+    await controller.register(c.req, c.res as never, c.next);
+    expect(c.res.status).toHaveBeenCalledWith(200);
+
+    service.register.mockResolvedValueOnce({ registration_uid: 'r', status: 'awaiting_confirmation', next_action: 'check_status' });
+    c = call();
+    await controller.register(c.req, c.res as never, c.next);
+    expect(c.res.status).toHaveBeenCalledWith(202);
+  });
+
+  it('keeps the service code, reason and Retry-After, and drops its message', async () => {
+    const error = new MicroserviceError('secret upstream text', 429, 'RATE_LIMITED', {
+      errorBody: { code: 'rate_limited', message: 'secret upstream text' },
+      retryAfter: '12',
+    });
+    service.register.mockRejectedValueOnce(error);
+    const c = call();
+    await controller.register(c.req, c.res as never, c.next);
+    expect(c.res.status).toHaveBeenCalledWith(429);
+    expect(c.res.setHeader).toHaveBeenCalledWith('Retry-After', '12');
+    const sent = c.res.json.mock.calls[0][0];
+    expect(sent.code).toBe('rate_limited');
+    expect(JSON.stringify(sent)).not.toContain('secret upstream text');
+  });
+
+  it('rejects a malformed registration id before calling the service', async () => {
+    const c = call({ params: { registrationUid: '../x' } });
+    await controller.getStatus(c.req, c.res as never, c.next);
+    expect(service.getStatus).not.toHaveBeenCalled();
+    expect(c.next).toHaveBeenCalled();
+  });
+});
