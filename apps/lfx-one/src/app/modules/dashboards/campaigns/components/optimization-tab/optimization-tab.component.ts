@@ -109,6 +109,7 @@ import {
   META_AD_SET_UNCONFIRMED_MESSAGE,
   META_AD_SETS_CAMPAIGN_PLATFORM,
   META_AD_SETS_UNAVAILABLE_UNPROVISIONED_REASON,
+  MONITOR_CUTOVER_MISMATCH_CODE,
   MONITOR_SHARED_ACCOUNT_RESTRICTED_CODE,
   KEYWORD_TARGETING_CAMPAIGN_PLATFORMS,
   KEYWORD_TARGETING_UNAVAILABLE_UNPROVISIONED_REASON,
@@ -123,6 +124,7 @@ import {
   campaignActionItemLever,
   campaignBiddingSummary,
   campaignMonitorActionItemManagedElsewhere,
+  campaignMonitorManagedElsewhere,
   campaignMonitorProvenance,
   campaignEtagVersion,
   campaignLabelColumns,
@@ -654,12 +656,20 @@ export class OptimizationTabComponent implements OnInit {
   /** Google's action items, each with the project another project manages its campaigns under, if any (#7076). */
   protected readonly actionItems = computed(() => {
     const data = this.monitorData();
-    // Google action items name their campaigns by `shortName` (`toGoogleMonitorResponse`), so the rows are keyed the same way.
+    // An item campaign-service tied to one campaign carries its id, which settles the owner even when sibling campaigns
+    // share its name. Otherwise the item names campaigns by `shortName` (`toGoogleMonitorResponse`), joined the same way.
+    const slug = this.activeFoundationSlug();
+    const byId = new Map((data?.campaigns ?? []).map((c) => [c.campaignId, c]));
     const rows = (data?.campaigns ?? []).map((c) => ({ name: c.shortName, recordedProjectId: c.recordedProjectId }));
-    return (data?.actionItems ?? []).map((item) => ({
-      ...item,
-      managedUnder: campaignMonitorActionItemManagedElsewhere(item.campaigns, rows, this.activeFoundationSlug()),
-    }));
+    return (data?.actionItems ?? []).map((item) => {
+      const own = item.campaignId ? byId.get(item.campaignId) : undefined;
+      return {
+        ...item,
+        managedUnder: own
+          ? campaignMonitorManagedElsewhere(own.recordedProjectId, slug)
+          : campaignMonitorActionItemManagedElsewhere(item.campaigns, rows, slug),
+      };
+    });
   });
   /**
    * The Google Ads picker (#7076): "Default account" (the server picks, as before) and every account campaign-service's
@@ -947,6 +957,8 @@ export class OptimizationTabComponent implements OnInit {
    * so their first read already carries the connection's account and the `accountSource` marker, whichever read is first.
    */
   private connectionsSettled = false;
+  /** Set once a cutover-mismatch refusal has re-read the pickers in this foundation load; see `recoverFromCutoverMismatch`. */
+  private recoveredFromMismatch = false;
 
   protected readonly actionInProgress = signal<Record<string, boolean>>({});
   protected readonly actionResults = signal<Record<string, KeywordActionOutcome>>({});
@@ -1857,6 +1869,7 @@ export class OptimizationTabComponent implements OnInit {
           this.linkedInLoading.set(false);
         },
         error: (err: unknown) => {
+          if (this.recoverFromCutoverMismatch(err)) return;
           const httpErr = err as { error?: { message?: string }; message?: string };
           this.linkedInError.set(extractErrorMessage(httpErr, 'Failed to load LinkedIn data'));
           this.linkedInLoading.set(false);
@@ -1895,6 +1908,7 @@ export class OptimizationTabComponent implements OnInit {
           this.redditLoading.set(false);
         },
         error: (err: unknown) => {
+          if (this.recoverFromCutoverMismatch(err)) return;
           const httpErr = err as { error?: { message?: string }; message?: string };
           this.redditError.set(extractErrorMessage(httpErr, 'Failed to load Reddit data'));
           this.redditLoading.set(false);
@@ -1933,6 +1947,7 @@ export class OptimizationTabComponent implements OnInit {
           this.metaLoading.set(false);
         },
         error: (err: unknown) => {
+          if (this.recoverFromCutoverMismatch(err)) return;
           const httpErr = err as { error?: { message?: string }; message?: string };
           this.metaError.set(extractErrorMessage(httpErr, 'Failed to load Meta data'));
           this.metaLoading.set(false);
@@ -2231,6 +2246,7 @@ export class OptimizationTabComponent implements OnInit {
     this.googleRestricted.set(false);
     // The previous foundation's Google pick must not reach the new foundation's read below.
     this.selectedGoogleAccountKey.set('');
+    this.recoveredFromMismatch = false;
 
     this.fetchData();
 
@@ -2253,6 +2269,10 @@ export class OptimizationTabComponent implements OnInit {
     this.pickerSubs = [];
     this.pickedByHand.clear();
     this.connectionsSettled = false;
+    // Re-chosen once the reads answer, and read again then, even when the same account comes back first.
+    this.selectedLinkedInAccountKey.set('');
+    this.selectedRedditAccountKey.set('');
+    this.selectedMetaAccountKey.set('');
     this.ownConnections.set(null);
     this.listedAccounts.set({ linkedin: null, reddit: null, meta: null });
     this.googleAccountOptions.set([]);
@@ -2426,6 +2446,19 @@ export class OptimizationTabComponent implements OnInit {
 
   private patchReportBackedPanel(panel: ReportBackedMonitorPlatform, patch: Partial<OptimizeReportBackedPanelState>): void {
     this.reportBackedPanels.update((all) => ({ ...all, [panel]: { ...all[panel], ...patch } }));
+  }
+
+  /**
+   * A LinkedIn/Reddit/Meta read sent as `connection` that a pod with the monitor cutover OFF refused (409
+   * `MONITOR_CUTOVER_MISMATCH`, a rollback while the tab was open): the account pickers are read again, once per
+   * foundation load, so the tab settles on the source the deployment now serves. True when it handled the error.
+   */
+  private recoverFromCutoverMismatch(err: unknown): boolean {
+    const code = (err as { error?: { code?: unknown } | null } | null)?.error?.code;
+    if (code !== MONITOR_CUTOVER_MISMATCH_CODE || this.recoveredFromMismatch) return false;
+    this.recoveredFromMismatch = true;
+    this.loadAccountPickers();
+    return true;
   }
 
   /**

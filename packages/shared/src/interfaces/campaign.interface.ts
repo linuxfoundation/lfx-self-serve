@@ -7813,6 +7813,11 @@ export interface CampaignMetrics {
 export interface CampaignActionItem {
   eventName: string;
   campaigns: string[];
+  /**
+   * Campaign-service path only: the platform id of the one campaign the item is about, when campaign-service named it
+   * and the read returned it. Lets Optimize tell which project manages it (#7076) where sibling campaigns share a name.
+   */
+  campaignId?: string;
   campaignUrls: Record<string, string>;
   priority: ActionPriority;
   issue: string;

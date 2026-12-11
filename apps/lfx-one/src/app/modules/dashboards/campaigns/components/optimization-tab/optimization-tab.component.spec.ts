@@ -5502,12 +5502,17 @@ describe('OptimizationTabComponent — shared Google Ads account restriction', (
     const googleMetrics = { spend: 10, budget: 100, pacingPct: 10, impressions: 1, clicks: 0, conversions: 0 };
     service['getMonitorData'].mockReturnValue(
       of({
-        campaigns: [{ campaignId: 'g1', name: 'Events | KubeCon | Search', shortName: 'KubeCon', recordedProjectId: 'cncf', adFormat: 'search', ctr: 0 }],
+        campaigns: [
+          { campaignId: 'g1', name: 'Events | KubeCon | Search', shortName: 'KubeCon', recordedProjectId: 'cncf', adFormat: 'search', ctr: 0 },
+          // A sibling of the same event created outside LFX: the item's campaignId still settles the owner.
+          { campaignId: 'g2', name: 'Events | KubeCon | Display', shortName: 'KubeCon', recordedProjectId: null, adFormat: 'search', ctr: 0 },
+        ],
         accountTotals: null,
         actionItems: [
           {
             eventName: 'KubeCon',
             campaigns: ['KubeCon'],
+            campaignId: 'g1',
             campaignUrls: {},
             priority: 'HIGH',
             issue: 'Underpacing',

@@ -246,6 +246,7 @@ export function toGoogleMonitorResponse(payload: CampaignServiceAccountMonitor, 
       return {
         eventName: campaign.eventName,
         campaigns: [campaign.shortName],
+        campaignId: campaign.campaignId,
         campaignUrls: campaign.googleAdsUrl ? { [campaign.shortName]: campaign.googleAdsUrl } : {},
         priority: item.priority,
         issue: item.issue,
