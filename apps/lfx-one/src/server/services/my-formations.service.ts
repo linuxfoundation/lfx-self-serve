@@ -167,8 +167,10 @@ export class MyFormationsService {
       const settings = await formationPipelineService.fetchSettings(req, uids);
       const launches = new Map<string, string>();
       for (const [uid, value] of settings) {
-        if (value.announcement_date) {
-          launches.set(uid, value.announcement_date);
+        // The indexed settings carry a timestamp ("2026-06-01T00:00:00Z"); the page and dashboard label take the calendar date only.
+        const calendarDate = value.announcement_date?.slice(0, 10);
+        if (calendarDate) {
+          launches.set(uid, calendarDate);
         }
       }
       return launches;
@@ -176,6 +178,31 @@ export class MyFormationsService {
       logger.warning(req, operation, 'Settings read failed; expected launch dates will be missing', { err: error });
       return new Map();
     }
+  }
+
+  /**
+   * The next future start of one meeting. `next_occurrence_start_time` can name an occurrence that is already under way, which would
+   * drop the whole series, so the series' own non-cancelled occurrences are searched first; the reported time and a one-off's
+   * `start_time` are the fallback when the occurrence list is absent.
+   */
+  private nextUpcomingStart(meeting: Meeting, nowMs: number): { ms: number; iso: string } | null {
+    const cancelled = new Set(meeting.cancelled_occurrences ?? []);
+    let best: { ms: number; iso: string } | null = null;
+    for (const occurrence of meeting.occurrences ?? []) {
+      const ms = Date.parse(occurrence.start_time);
+      if (Number.isNaN(ms) || ms <= nowMs || occurrence.status === 'cancel' || cancelled.has(occurrence.occurrence_id)) {
+        continue;
+      }
+      if (!best || ms < best.ms) {
+        best = { ms, iso: occurrence.start_time };
+      }
+    }
+    if (best) {
+      return best;
+    }
+    const iso = meeting.next_occurrence_start_time || meeting.start_time;
+    const ms = Date.parse(iso);
+    return Number.isNaN(ms) || ms <= nowMs ? null : { ms, iso };
   }
 
   /**
@@ -202,14 +229,13 @@ export class MyFormationsService {
             { failOnPartial: true }
           );
           for (const meeting of meetings) {
-            const iso = meeting.next_occurrence_start_time || meeting.start_time;
-            const ms = Date.parse(iso);
-            if (!meeting.project_uid || Number.isNaN(ms) || ms <= nowMs) {
+            const next = this.nextUpcomingStart(meeting, nowMs);
+            if (!meeting.project_uid || !next) {
               continue;
             }
             const current = soonest.get(meeting.project_uid);
-            if (!current || ms < current.ms) {
-              soonest.set(meeting.project_uid, { ms, iso });
+            if (!current || next.ms < current.ms) {
+              soonest.set(meeting.project_uid, next);
             }
           }
         })

@@ -8,7 +8,14 @@
 
 import { expect, test } from '@playwright/test';
 
-import { DATA_LOAD_TIMEOUT, FORMATION_PROJECT_SLUG, gotoMyFormations, MY_FORMATIONS_ROWS } from './helpers/formation-page.helper';
+import {
+  buildBaseProject,
+  DATA_LOAD_TIMEOUT,
+  FORMATION_PROJECT_SLUG,
+  gotoMyFormations,
+  MY_FORMATIONS_ROWS,
+  stubProjectLensItems,
+} from './helpers/formation-page.helper';
 
 test.setTimeout(120_000);
 
@@ -52,6 +59,12 @@ test.describe('Me-lens My Formations page (#7028)', () => {
   });
 
   test("a formation name is a real link to the project's overview and following it lands there", async ({ page }) => {
+    // The destination is part of the mocked surface: without it `projectQueryParamGuard` would query the live backend.
+    const project = buildBaseProject(FORMATION_PROJECT_SLUG, { name: 'Cascade Data Alliance', stage: 'Formation - Engaged' });
+    await stubProjectLensItems(page, project);
+    await page.route(`**/api/projects/${FORMATION_PROJECT_SLUG}`, (route) =>
+      route.request().method() === 'GET' ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(project) }) : route.fallback()
+    );
     await gotoMyFormations(page);
 
     const open = page.getByTestId(`my-formations-open-${CASCADE}`);
@@ -60,6 +73,9 @@ test.describe('Me-lens My Formations page (#7028)', () => {
 
     await open.click();
     await expect(page).toHaveURL(new RegExp(`/project/overview\\?project=${FORMATION_PROJECT_SLUG}$`), { timeout: DATA_LOAD_TIMEOUT });
+    // The project's own overview rendered, not the not-found page the guard falls back to for an unresolved project.
+    await expect(page.getByText('Cascade Data Alliance').first()).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
+    await expect(page.getByText(/page not found/i)).toHaveCount(0);
   });
 
   test('filters by stage tab and by search, and Reset restores every row', async ({ page }) => {
