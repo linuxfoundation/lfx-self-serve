@@ -303,17 +303,18 @@ describe('MeetingDetailsContext', () => {
     const respondWith = (meeting: Partial<PastMeeting>, fullAccess = true): Observable<PublicPastMeetingResponse> =>
       of({ meeting: meeting as PastMeeting, project: {} as PublicPastMeetingResponse['project'], full_access: fullAccess });
 
-    it('reads the shown date hosts and count until Participants loads, and again for another date', () => {
-      publicPastMeeting$ = respondWith({ roster_hosts: [HOST], participant_count: 4 });
+    it('shares the shown date facts across tab changes, and reads again for another date', () => {
+      publicPastMeeting$ = respondWith({ roster_hosts: [HOST], participant_count: 4, attended_count: 2 });
       const context = create(buildRow(SHARED_PAST));
       TestBed.tick();
 
       expect(publicPastMeeting).toHaveBeenCalledWith('past-1');
-      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 4 });
+      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 4, attended_count: 2 });
 
       context.tab.set('guests');
       TestBed.tick();
-      expect(context.pastGuestFacts()).toBeUndefined();
+      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 4, attended_count: 2 });
+      expect(publicPastMeeting).toHaveBeenCalledTimes(1);
 
       context.tab.set('agenda');
       now.set(new Date('2050-02-01T09:00:00.000Z'));
@@ -324,11 +325,11 @@ describe('MeetingDetailsContext', () => {
     });
 
     it('takes the hosts and count the row carries for its own date without reading them again', () => {
-      const context = create(buildRow({ ...SHARED_PAST, roster_hosts: [HOST], participant_count: 6 } as Meeting));
+      const context = create(buildRow({ ...SHARED_PAST, roster_hosts: [HOST], participant_count: 6, attended_count: 3 } as Meeting));
       TestBed.tick();
 
       expect(publicPastMeeting).not.toHaveBeenCalled();
-      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 6 });
+      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 6, attended_count: 3 });
 
       // Another date reads its own.
       now.set(new Date('2050-02-01T09:00:00.000Z'));
@@ -339,7 +340,7 @@ describe('MeetingDetailsContext', () => {
 
     it('reads them again when the participants change, keeping the shown ones until then', () => {
       vi.useFakeTimers();
-      const context = create(buildRow({ ...SHARED_PAST, roster_hosts: [HOST], participant_count: 6 } as Meeting));
+      const context = create(buildRow({ ...SHARED_PAST, roster_hosts: [HOST], participant_count: 6, attended_count: 3 } as Meeting));
       TestBed.tick();
       const reloaded = new Subject<PublicPastMeetingResponse>();
       publicPastMeeting.mockReturnValue(reloaded);
@@ -347,27 +348,27 @@ describe('MeetingDetailsContext', () => {
       context.refreshParticipants();
       TestBed.tick();
       expect(publicPastMeeting).toHaveBeenCalledWith('past-1');
-      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 6 });
+      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 6, attended_count: 3 });
 
       reloaded.next({
-        meeting: { roster_hosts: [HOST], participant_count: 5 } as PastMeeting,
+        meeting: { roster_hosts: [HOST], participant_count: 5, attended_count: 4 } as PastMeeting,
         project: {} as PublicPastMeetingResponse['project'],
         full_access: true,
       });
-      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 5 });
+      expect(context.pastGuestFacts()).toEqual({ roster_hosts: [HOST], participant_count: 5, attended_count: 4 });
     });
 
     it('has none for the anonymous copy, after a failure, or without guest access', () => {
-      publicPastMeeting$ = respondWith({ roster_hosts: [HOST], participant_count: 4 }, false);
+      publicPastMeeting$ = respondWith({ roster_hosts: [HOST], participant_count: 4, attended_count: 2 }, false);
       const anonymous = create(buildRow(SHARED_PAST));
       TestBed.tick();
-      expect(anonymous.pastGuestFacts()).toBeUndefined();
+      expect(anonymous.pastGuestFacts()).toBeNull();
 
       TestBed.resetTestingModule();
       publicPastMeeting$ = throwError(() => new HttpErrorResponse({ status: 500 }));
       const failed = create(buildRow(SHARED_PAST));
       TestBed.tick();
-      expect(failed.pastGuestFacts()).toBeUndefined();
+      expect(failed.pastGuestFacts()).toBeNull();
 
       TestBed.resetTestingModule();
       create(buildRow({ ...SHARED_PAST, show_meeting_attendees: false } as Meeting));

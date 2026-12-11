@@ -77,6 +77,7 @@ describe('MeetingDetailsToolsComponent', () => {
   let refreshParticipants: ReturnType<typeof vi.fn>;
   let startTime: WritableSignal<string>;
   let now: WritableSignal<Date>;
+  const pastGuestFacts = signal<Partial<Meeting> | undefined>({ participant_count: 0, attended_count: 0 });
 
   const settle = async (): Promise<void> => {
     await fixture.whenStable();
@@ -98,6 +99,7 @@ describe('MeetingDetailsToolsComponent', () => {
   };
 
   beforeEach(() => {
+    pastGuestFacts.set({ participant_count: 0, attended_count: 0 });
     meeting = signal(MEETING);
     state = signal<MeetingDetailsState>('far');
     signedIn = signal(true);
@@ -152,6 +154,7 @@ describe('MeetingDetailsToolsComponent', () => {
       signIn: vi.fn(),
       signedInAccess: computed(() => signedIn() && hasMeetingFullAccess(meeting(), { organizer: meeting().organizer === true, member: !!meeting().invited })),
       pastMeetingId,
+      pastGuestFacts,
       rowPastMeetingId: 'synthetic-meeting-1762362000000',
       tab,
       guestsRequested: signal(true),
@@ -174,6 +177,7 @@ describe('MeetingDetailsToolsComponent', () => {
             viewerUsername: signal('synthetic-viewer'),
             user: signal({ email: 'viewer@acme.example' }),
             confirmedMeetingRsvps: () => confirmed(),
+            refreshUserPastMeetings: vi.fn(),
           },
         },
         { provide: Clipboard, useValue: { copy } },
@@ -426,13 +430,58 @@ describe('MeetingDetailsToolsComponent', () => {
   });
 
   describe('ended', () => {
+    it('shares one real context detail read across hosts, attendance, date changes and reconciliation', async () => {
+      const past = {
+        ...MEETING,
+        meeting_id: MEETING.id,
+        scheduled_start_time: '2026-11-05T18:00:00Z',
+        show_meeting_attendees: true,
+      } as Meeting;
+      const row = {
+        key: past.id,
+        meeting: past,
+        occurrence: null,
+        title: past.title,
+        occurrenceId: null,
+        startTime: '2026-11-05T18:00:00Z',
+        durationMinutes: 60,
+      } as MeetingHomeRow;
+      const publicDetail = vi.fn().mockReturnValue(
+        of({
+          meeting: { roster_hosts: [], participant_count: 8, attended_count: 2 },
+          full_access: true,
+        })
+      );
+      TestBed.overrideProvider(MeetingDetailsContext, { useFactory: () => new MeetingDetailsContext() });
+      TestBed.overrideProvider(MeetingDetailsSource, { useValue: { row, tab: 'agenda', now: signal(new Date('2026-12-01T00:00:00Z')), hostRef: null } });
+      TestBed.overrideProvider(MeetingService, {
+        useValue: { ...meetingService, getPublicPastMeeting: publicDetail, removedRegistrationMeetingIds: removedIds },
+      });
+      fixture = TestBed.createComponent(MeetingDetailsToolsComponent);
+      await settle();
+      const context = TestBed.inject(MeetingDetailsContext);
+      expect(context.pastGuestFacts()?.participant_count).toBe(8);
+      expect(text('meetings-home-attendance-label')).toBe('2 of 8 attended · 25%');
+      expect(publicDetail).toHaveBeenCalledTimes(1);
+      context.occurrence.set({ occurrence_id: 'next', start_time: '2026-11-12T18:00:00Z', duration: 60 });
+      await settle();
+      expect(publicDetail).toHaveBeenCalledTimes(2);
+      context.refreshParticipants();
+      await settle();
+      expect(publicDetail).toHaveBeenCalledTimes(3);
+      context.tab.set('guests');
+      await settle();
+      expect(publicDetail).toHaveBeenCalledTimes(3);
+      expect(meetingService['getPastMeetingById']).not.toHaveBeenCalled();
+    });
+
     // The server counts the participants and the avatar row reads one page, so the drawer never loads the whole list (#6978).
     it('reads attendance from the server counts and one page of avatars, with no legend under the bar', async () => {
-      meetingService['getPastMeetingById'].mockReturnValue(of({ participant_count: 30, attended_count: 10 }));
+      pastGuestFacts.set({ participant_count: 30, attended_count: 10 });
       meetingService['getPastMeetingParticipants'].mockReturnValue(of([{ is_attended: true }, { is_attended: false }, { is_attended: false }]));
       await render({}, 'ended');
 
-      expect(meetingService['getPastMeetingById']).toHaveBeenCalledWith('synthetic-meeting-1762362000000');
+      expect(meetingService['getPastMeetingById']).not.toHaveBeenCalled();
       expect(meetingService['getPastMeetingParticipants']).toHaveBeenCalledWith('synthetic-meeting-1762362000000', PAST_MEETING_PARTICIPANT_PREVIEW_SIZE);
       expect(text('meetings-home-attendance-label')).toBe('10 of 30 attended · 33%');
       expect(find('meetings-home-attendance-legend')).toBeNull();
@@ -457,6 +506,7 @@ describe('MeetingDetailsToolsComponent', () => {
     });
 
     it('shows no attendance when the counts fail to load', async () => {
+      canViewGuests.set(false);
       meetingService['getPastMeetingById'].mockReturnValue(throwError(() => new Error('down')));
       await render({}, 'ended');
 
@@ -465,7 +515,7 @@ describe('MeetingDetailsToolsComponent', () => {
     });
 
     it.each([{}, { participant_count: 5 }, { attended_count: 2 }])('hides attendance for unavailable or incomplete counts %o', async (counts) => {
-      meetingService['getPastMeetingById'].mockReturnValue(of(counts));
+      pastGuestFacts.set(counts);
       await render({}, 'ended');
 
       expect(find('meeting-details-attendance')).toBeNull();
@@ -473,14 +523,14 @@ describe('MeetingDetailsToolsComponent', () => {
     });
 
     it('reloads the counts and avatars in place when the participants change', async () => {
-      meetingService['getPastMeetingById'].mockReturnValue(of({ participant_count: 2, attended_count: 0 }));
+      pastGuestFacts.set({ participant_count: 2, attended_count: 0 });
       await render({}, 'ended');
       expect(text('meetings-home-attendance-label')).toBe('0 of 2 attended · 0%');
 
-      meetingService['getPastMeetingById'].mockReturnValue(of({ participant_count: 2, attended_count: 1 }));
+      pastGuestFacts.set({ participant_count: 2, attended_count: 1 });
       participantsVersion.update((version) => version + 1);
       await settle();
-      expect(meetingService['getPastMeetingById']).toHaveBeenCalledTimes(2);
+      expect(meetingService['getPastMeetingById']).not.toHaveBeenCalled();
       expect(meetingService['getPastMeetingParticipants']).toHaveBeenCalledTimes(2);
       expect(text('meetings-home-attendance-label')).toBe('1 of 2 attended · 50%');
     });
@@ -501,12 +551,14 @@ describe('MeetingDetailsToolsComponent', () => {
     });
 
     it('falls back to the past feed’s counts on a past row', async () => {
+      canViewGuests.set(false);
       await render({ scheduled_start_time: '2026-11-01T18:00:00Z', attendance_summary: { invited: 5, attended: 4 } } as Partial<Meeting>, 'ended');
       expect(text('meetings-home-attendance-label')).toBe('4 of 5 attended · 80%');
       expect(meetingService['getPastMeetingById']).not.toHaveBeenCalled();
     });
 
     it('reads the counts of another date picked after opening, not the row’s', async () => {
+      canViewGuests.set(false);
       await render({ scheduled_start_time: '2026-11-01T18:00:00Z', attendance_summary: { invited: 5, attended: 4 } } as Partial<Meeting>, 'ended');
       meetingService['getPastMeetingById'].mockReturnValue(of({ participant_count: 8, attended_count: 2 }));
       pastMeetingId.set('synthetic-meeting-1762966800000');
@@ -517,6 +569,7 @@ describe('MeetingDetailsToolsComponent', () => {
     });
 
     it('uses the meeting’s own counts without a server read', async () => {
+      canViewGuests.set(false);
       await render({ participant_count: 4, attended_count: 3 }, 'ended');
       expect(text('meetings-home-attendance-label')).toBe('3 of 4 attended · 75%');
       expect(meetingService['getPastMeetingById']).not.toHaveBeenCalled();

@@ -136,9 +136,10 @@ export class MeetingDetailsContext {
   public readonly participantsVersion: WritableSignal<number> = signal(0);
   /**
    * The shown ended date's host participants and participant count, from the public past-meeting detail (#6978).
-   * @description "Organized by" and the Participants count read them until the list loads; undefined while loading, after a failure, or without guest access.
+   * @description Shared with the attendance card for this date; undefined while loading or without guest access, null after a failed or restricted read.
    */
-  public readonly pastGuestFacts: Signal<Pick<PastMeeting, 'roster_hosts' | 'participant_count'> | undefined> = this.initPastGuestFacts();
+  public readonly pastGuestFacts: Signal<Pick<PastMeeting, 'roster_hosts' | 'participant_count' | 'attended_count'> | null | undefined> =
+    this.initPastGuestFacts();
   /** Guests or participants flagged as host, set by the guests section once it loads them; they join "Organized by". */
   public readonly hosts: WritableSignal<readonly MeetingHostCandidate[]> = signal([]);
   /** Guests or participants count for the tab, set by the guests section once it loads them. */
@@ -357,9 +358,9 @@ export class MeetingDetailsContext {
     return isPastMeetingCalendarRow(row.meeting) ? getPastMeetingResourceId(row.meeting) : `${row.meeting.id}-${Date.parse(row.startTime)}`;
   }
 
-  private initPastGuestFacts(): Signal<Pick<PastMeeting, 'roster_hosts' | 'participant_count'> | undefined> {
-    // Once Participants loads, its list supplies the hosts and count instead.
-    const id = computed(() => (this.canViewGuests() && !this.guestsRequested() ? this.pastMeetingId() : null));
+  private initPastGuestFacts(): Signal<Pick<PastMeeting, 'roster_hosts' | 'participant_count' | 'attended_count'> | null | undefined> {
+    // The attendance card shares this detail even after Participants opens.
+    const id = computed(() => (this.canViewGuests() ? this.pastMeetingId() : null));
     const version$ = toObservable(this.participantsVersion);
     const facts$ = toObservable(id).pipe(
       distinctUntilChanged(),
@@ -372,15 +373,15 @@ export class MeetingDetailsContext {
             const supplied = version === 0 && pastMeetingId === this.rowPastMeetingId ? this.suppliedPastGuestFacts() : undefined;
             if (supplied) return of(supplied);
             return this.meetingService.getPublicPastMeeting(pastMeetingId).pipe(
-              map((response): Pick<PastMeeting, 'roster_hosts' | 'participant_count'> | undefined => {
+              map((response): Pick<PastMeeting, 'roster_hosts' | 'participant_count' | 'attended_count'> | null => {
                 // Only full-access tiers return the record itself rather than its anonymous copy.
-                if (!response.full_access) return undefined;
+                if (!response.full_access) return null;
                 const past = response.meeting as PastMeeting;
-                return { roster_hosts: past.roster_hosts, participant_count: past.participant_count };
+                return { roster_hosts: past.roster_hosts, participant_count: past.participant_count, attended_count: past.attended_count };
               }),
               catchError((error: unknown) => {
                 console.error(`Failed to load the hosts and count of past meeting ${pastMeetingId} for its details drawer:`, error);
-                return of(undefined);
+                return of(null);
               })
             );
           }),
@@ -391,10 +392,16 @@ export class MeetingDetailsContext {
     return toSignal(facts$, { initialValue: undefined });
   }
 
-  /** The hosts and count the meeting already carries for the row's own date, when it has both; the server sends hosts only to viewers of the list. */
-  private suppliedPastGuestFacts(): Pick<PastMeeting, 'roster_hosts' | 'participant_count'> | undefined {
-    const { roster_hosts, participant_count } = this.meeting();
-    return roster_hosts !== undefined && participant_count !== undefined ? { roster_hosts, participant_count } : undefined;
+  /** Only a past row can seed participant hosts and both counts for its own date; live registrant hosts are not past facts. */
+  private suppliedPastGuestFacts(): Pick<PastMeeting, 'roster_hosts' | 'participant_count' | 'attended_count'> | undefined {
+    const meeting = this.meeting();
+    if (!isPastMeetingCalendarRow(meeting)) return undefined;
+    const { roster_hosts } = meeting;
+    const participantCount = meeting.participant_count ?? meeting.attendance_summary?.invited;
+    const attendedCount = meeting.attended_count ?? meeting.attendance_summary?.attended;
+    return roster_hosts !== undefined && participantCount !== undefined && attendedCount !== undefined
+      ? { roster_hosts, participant_count: participantCount, attended_count: attendedCount }
+      : undefined;
   }
 
   /** The meeting was deleted or the viewer lost access: close, say so and reload the list. */

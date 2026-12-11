@@ -153,8 +153,9 @@ export class MeetingDetailsBodyComponent {
     const read = this.context.pastGuestFacts()?.roster_hosts;
     if (read !== undefined) return read;
     // The row's hosts describe only the date it names.
-    if (this.context.pastMeetingId() !== this.context.rowPastMeetingId) return [];
-    return this.context.meeting().roster_hosts ?? [];
+    const meeting = this.context.meeting();
+    if (!isPastMeetingCalendarRow(meeting) || this.context.pastMeetingId() !== this.context.rowPastMeetingId) return [];
+    return meeting.roster_hosts ?? [];
   }
 
   private initialGuestCount(): number | null {

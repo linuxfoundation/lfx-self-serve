@@ -165,12 +165,25 @@ export class MeetingDetailsToolsComponent {
   }
 
   private initAttendanceSummary(): Signal<PastMeetingAttendanceSummary | null | undefined> {
-    const id = computed(() => (this.context.signedInAccess() ? this.context.pastMeetingId() : null));
+    const request = computed(() => ({
+      id: this.context.signedInAccess() ? this.context.pastMeetingId() : null,
+      shared: this.context.canViewGuests(),
+    }));
     const version$ = toObservable(this.context.participantsVersion);
-    const summary$ = toObservable(id).pipe(
-      distinctUntilChanged(),
-      switchMap((pastMeetingId) => {
+    const facts$ = toObservable(this.context.pastGuestFacts);
+    const summary$ = toObservable(request).pipe(
+      distinctUntilChanged((a, b) => a.id === b.id && a.shared === b.shared),
+      switchMap(({ id: pastMeetingId, shared }) => {
         if (!pastMeetingId) return of(null);
+        if (shared) {
+          // The same permission-gated detail supplies the hosts, tab total and attendance.
+          return facts$.pipe(
+            map((past) => {
+              if (past === undefined) return undefined;
+              return past && hasPastMeetingCounts(past) ? { invited: past.participant_count, attended: past.attended_count } : null;
+            })
+          );
+        }
         // A reload after a change keeps the shown counts until the new ones arrive.
         return version$.pipe(
           switchMap((version) => {

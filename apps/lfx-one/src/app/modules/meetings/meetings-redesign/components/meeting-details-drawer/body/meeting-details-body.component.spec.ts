@@ -12,7 +12,7 @@ import { Meeting, MeetingHomeRow, MeetingOccurrence, PastMeeting, PublicMeetingR
 import { MeetingService } from '@services/meeting.service';
 import { UserService } from '@services/user.service';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
-import { EMPTY, Observable, of } from 'rxjs';
+import { EMPTY, Observable, of, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MeetingsHomeDeleteService } from '../../../services/meetings-home-delete.service';
@@ -194,7 +194,7 @@ describe('MeetingDetailsBodyComponent', () => {
     });
 
     it('shows the Meeting Hosts the row carries for its own date while its past detail is unavailable', async () => {
-      configure({ ...ROW, meeting: { ...MEETING, roster_hosts: [host] } as Meeting }, ENDED);
+      configure({ ...ROW, meeting: { ...MEETING, meeting_id: MEETING.id, scheduled_start_time: ROW.startTime, roster_hosts: [host] } as Meeting }, ENDED);
       const fixture = TestBed.createComponent(MeetingDetailsBodyComponent);
       await fixture.whenStable();
       expect(fixture.nativeElement.textContent).toContain('Synthetic Host');
@@ -204,6 +204,30 @@ describe('MeetingDetailsBodyComponent', () => {
         start_time: '2049-12-25T09:00:00.000Z',
         duration: 30,
       } as MeetingOccurrence);
+      await fixture.whenStable();
+      expect(fixture.nativeElement.textContent).not.toContain('Synthetic Host');
+    });
+
+    it.each(['pending', 'failed', 'withheld'] as const)('does not reuse live hosts when the past detail is %s', async (result) => {
+      const response$ = new Subject<PublicPastMeetingResponse>();
+      configure(
+        { ...ROW, meeting: { ...MEETING, roster_hosts: [host], participant_count: 7, attended_count: 3 } as Meeting },
+        ENDED,
+        vi.fn(),
+        EMPTY,
+        response$
+      );
+      const fixture = TestBed.createComponent(MeetingDetailsBodyComponent);
+      await fixture.whenStable();
+      expect(fixture.nativeElement.textContent).not.toContain('Synthetic Host');
+      if (result === 'failed') response$.error(new Error('unavailable'));
+      if (result === 'withheld') {
+        response$.next({
+          meeting: { participant_count: 7, attended_count: 3 } as PastMeeting,
+          project: {} as PublicPastMeetingResponse['project'],
+          full_access: true,
+        });
+      }
       await fixture.whenStable();
       expect(fixture.nativeElement.textContent).not.toContain('Synthetic Host');
     });
