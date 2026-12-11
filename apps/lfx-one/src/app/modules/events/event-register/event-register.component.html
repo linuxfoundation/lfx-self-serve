@@ -64,7 +64,7 @@
         <h1 class="text-2xl font-semibold text-gray-900">Register</h1>
 
         @if (f.tickets.length > 1) {
-          <fieldset class="flex flex-col gap-2" data-testid="event-register-tickets">
+          <fieldset class="flex flex-col gap-2" data-testid="event-register-tickets" [disabled]="view() === 'submitting'">
             <legend class="text-sm font-medium text-gray-900">Ticket</legend>
             @for (ticket of f.tickets; track ticketKey(ticket)) {
               <label class="flex items-center gap-2 text-sm text-gray-700">
@@ -100,7 +100,7 @@
           </div>
         } @else {
           <form class="flex flex-col gap-4" (submit)="$event.preventDefault(); submit()" novalidate>
-            <fieldset class="flex flex-col gap-3" data-testid="event-register-contact">
+            <fieldset class="flex flex-col gap-3" data-testid="event-register-contact" [disabled]="view() === 'submitting'">
               <legend class="text-sm font-medium text-gray-900">Your details</legend>
               @for (field of contactFields; track field.key) {
                 <label class="flex flex-col gap-1 text-sm text-gray-700">
@@ -119,7 +119,7 @@
             </fieldset>
 
             @for (question of f.questions; track question.id) {
-              <fieldset class="flex flex-col gap-1" [attr.data-testid]="'event-register-question-' + question.id">
+              <fieldset class="flex flex-col gap-1" [disabled]="view() === 'submitting'" [attr.data-testid]="'event-register-question-' + question.id">
                 <legend class="text-sm text-gray-900" [class.text-red-700]="hasError(question.id)">
                   {{ question.text }}{{ question.required ? ' *' : '' }}
                 </legend>

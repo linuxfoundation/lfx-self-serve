@@ -109,21 +109,33 @@ export class EventRegisterComponent {
   }
 
   protected selectTicket(id: string): void {
+    if (this.view() === 'submitting') {
+      return; // an edit now would be discarded by the in-flight attempt and would drop its idempotency key
+    }
     this.selectedTicketId.set(id);
     this.idempotencyKey = null;
   }
 
   protected setContact(key: keyof EventServiceContactDetails, value: string): void {
+    if (this.view() === 'submitting') {
+      return; // an edit now would be discarded by the in-flight attempt and would drop its idempotency key
+    }
     this.contact.update((c) => ({ ...c, [key]: value }));
     this.idempotencyKey = null;
   }
 
   protected setText(question: EventServiceFormQuestion, value: string): void {
+    if (this.view() === 'submitting') {
+      return; // an edit now would be discarded by the in-flight attempt and would drop its idempotency key
+    }
     this.answers.update((a) => ({ ...a, [question.id]: value ? [value] : [] }));
     this.idempotencyKey = null;
   }
 
   protected setChoice(question: EventServiceFormQuestion, choiceText: string, checked: boolean): void {
+    if (this.view() === 'submitting') {
+      return; // an edit now would be discarded by the in-flight attempt and would drop its idempotency key
+    }
     this.answers.update((current) => {
       const existing = current[question.id] || [];
       let next: string[];
@@ -170,7 +182,9 @@ export class EventRegisterComponent {
     const answers: EventServiceAnswer[] = form.questions
       .map((q) => ({ question_id: q.id, values: this.answers()[q.id] ?? [] }))
       .filter((a) => a.values.length > 0);
-    const contact = Object.fromEntries(Object.entries(this.contact()).filter(([, v]) => typeof v === 'string' && v.trim() !== ''));
+    // Only the fields the person can see and correct are submitted; hidden prefill (address) is left to the service's profile fallback.
+    const shown = new Set<string>(CONTACT_FIELDS.map((f) => f.key));
+    const contact = Object.fromEntries(Object.entries(this.contact()).filter(([k, v]) => shown.has(k) && typeof v === 'string' && v.trim() !== ''));
     const attribution = this.readAttribution();
 
     try {
@@ -220,8 +234,20 @@ export class EventRegisterComponent {
         const previous = this.selectedTicketId();
         const keep = state.form.tickets.some((t) => this.ticketKey(t) === previous);
         const preferred = state.form.tickets.find((t) => t.registration === 'native') ?? state.form.tickets[0];
-        const ids = new Set(state.form.questions.map((q) => q.id));
-        this.answers.update((a) => Object.fromEntries(Object.entries(a).filter(([id]) => ids.has(id))));
+        const before = new Map((this.form()?.questions ?? []).map((q) => [q.id, q]));
+        this.answers.update((a) => {
+          const kept: Record<string, string[]> = {};
+          for (const q of state.form.questions) {
+            const values = a[q.id];
+            const old = before.get(q.id);
+            if (!values || !old || old.type !== q.type) {
+              continue;
+            }
+            // Choice answers survive only while the choice is still offered; text answers survive as typed.
+            kept[q.id] = q.choices.length > 0 ? values.filter((v) => q.choices.some((c) => c.text === v)) : values;
+          }
+          return kept;
+        });
         this.form.set(state.form);
         if (Object.keys(this.contact()).length === 0) {
           this.contact.set({ ...(state.form.contact ?? {}) });
@@ -239,9 +265,10 @@ export class EventRegisterComponent {
   private async follow(initial: EventServiceRegistrationStatus): Promise<void> {
     let status = initial;
     const started = Date.now();
-    this.view.set(status.status === 'confirmed' ? 'confirmed' : 'confirming');
+    this.view.set(status.status === 'confirmed' && status.next_action !== 'check_status' ? 'confirmed' : 'confirming');
     while (!this.destroyed()) {
-      if (status.status === 'confirmed') {
+      // confirmed with next_action check_status means a cancellation is still pending: keep polling before showing the confirmation.
+      if (status.status === 'confirmed' && status.next_action !== 'check_status') {
         this.confirmationNumber.set(status.confirmation_number ?? null);
         this.view.set('confirmed');
         return;
