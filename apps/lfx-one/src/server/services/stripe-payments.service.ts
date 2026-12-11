@@ -345,7 +345,8 @@ export class StripePaymentsService {
     }
     // A pending refund can still fail or be cancelled, and a partial adjustment is not a cancellation, so the state follows Stripe's own ledger: only a
     // settled refund this flow issued for a cancellation frees the draft.
-    const refunds = await client.refunds.list({ payment_intent: paymentIntentId, limit: 20 }).autoPagingToArray({ limit: 20 });
+    // 100 is Stripe's page maximum and far above the handful of refunds one payment can carry (refundPayment is idempotent per amount).
+    const refunds = await client.refunds.list({ payment_intent: paymentIntentId, limit: 100 }).autoPagingToArray({ limit: 100 });
     if (!refunds.some((refund) => refund.status === 'succeeded' && refund.metadata?.[EVENT_PAYMENT_CANCELLATION_REFUND_KEY] === 'true')) {
       return 'ignored';
     }
