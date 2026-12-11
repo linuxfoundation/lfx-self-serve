@@ -7,6 +7,7 @@ import type { MailingListSyncMode } from '../enums/mailing-list.enum';
 import type { BadgeSeverity, TagSeverity } from './components.interface';
 import type { GroupsIOMailingList } from './mailing-list.interface';
 import type { MeetingAttachment } from './meeting-attachment.interface';
+import type { StagedCommitteeMemberRequest } from './member.interface';
 import type { UserSearchResult } from './search.interface';
 import type { UiChoiceboxIconTone, UiTone } from './uikit.interface';
 
@@ -854,8 +855,8 @@ export interface CommitteeCreateData {
   category: string;
   /** Optional committee description */
   description?: string;
-  /** Parent committee UID for hierarchical structure */
-  parent_uid?: string;
+  /** Parent committee UID for hierarchical structure; `null` for a top-level group */
+  parent_uid?: string | null;
   /** Require business email for membership */
   business_email_required?: boolean;
   /** Enable voting functionality */
@@ -886,6 +887,11 @@ export interface CommitteeCreateData {
   show_meeting_attendees?: boolean;
   /** Whether the group's members can view the foundation's Social Listening */
   members_can_view_social_listening?: boolean;
+}
+
+/** Create request body: the create data plus the calendar visibility the app sends with it. */
+export interface CommitteeCreateRequest extends CommitteeCreateData {
+  calendar?: { public: boolean };
 }
 
 /**
@@ -1160,7 +1166,26 @@ export type CreateCommitteeDocumentType = 'link' | 'folder';
 export type DocumentFormMode = CreateCommitteeDocumentType | 'file';
 
 /** Which resource type the shared document form dialog operates against. Drives service dispatch + copy. */
-export type DocumentFormEntityType = 'committee' | 'project';
+export type DocumentFormEntityType = 'committee' | 'project' | 'mailing_list';
+
+/** What the update dialog does to a document: change its name, or change its folder. */
+export type DocumentUpdateMode = 'rename' | 'move';
+
+/** What a page hands the update dialog (through the dialog config's `data`) to rename or move one document. */
+export interface DocumentUpdateDialogData {
+  mode: DocumentUpdateMode;
+  entityType: DocumentFormEntityType;
+  /** UID of the committee or project the document belongs to. */
+  entityId: string;
+  documentUid: string;
+  documentType: 'file' | 'link' | 'folder';
+  /** The name it has now. */
+  name: string;
+  /** The folder it is in now, or null at the root. */
+  parentUid: string | null;
+  /** Every folder it could be moved into. */
+  folders: { label: string; value: string }[];
+}
 
 /**
  * Upload status of a single file staged in the document form dialog's multi-file file-mode flow.
@@ -1557,4 +1582,18 @@ export interface GroupFeatureRow {
 export interface GroupLinkHint {
   icon: string;
   hint: string;
+}
+
+/** Row of the Create Group composer's members list. */
+export interface GroupMemberRow {
+  member: StagedCommitteeMemberRequest;
+  email: string;
+  name: string;
+  initials: string;
+  subline: string;
+  isSelf: boolean;
+  /** What the group's settings still need from this member, such as a company. */
+  missing: string[];
+  /** Missing a name or a company, which only the member form can add. */
+  needsDetails: boolean;
 }

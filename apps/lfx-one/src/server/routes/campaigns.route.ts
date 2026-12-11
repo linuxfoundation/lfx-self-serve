@@ -25,6 +25,7 @@ import {
   requireGoogleAudiencesAccess,
   requireGoogleConversionActionsAccess,
   requireGoogleMonitorAccess,
+  requireGoogleSharedNegativeKeywordListsAccess,
   requireGoogleUserListsAccess,
   requireMetaCustomAudiencesAccess,
   requireLinkedInAudiencesAccess,
@@ -40,10 +41,10 @@ import { canSetLinkedInDocument, canSetLinkedInVideoAds, canSetMetaVideo, canSet
  * The error an upload route's raw body parser failed with, as the MicroserviceError the global error handler keeps the
  * status of, or `null` when the failure is not the parser's and must go to the handler as it is.
  *
- * The size-limit error (`entity.too.large`) becomes a 413 before it reaches the global error handler, which keeps the real
- * status only for BaseApiError instances and would otherwise flatten it into a 500. Mirrors `mentorship-mentee.route.ts`.
- * `tooLargeMessage` is a function because the creative-asset route names the limit of the type that was exceeded, and that
- * is only worked out when the limit is in fact the problem.
+ * The size-limit error (`entity.too.large`) becomes a 413 that names this route's limit; the global error handler would
+ * answer it with a generic 413. Mirrors `mentorship-mentee.route.ts`. `tooLargeMessage` is a function because the
+ * creative-asset route names the limit of the type that was exceeded, and that is only worked out when the limit is in
+ * fact the problem.
  */
 function uploadParseError(err: unknown, req: Request, operation: string, tooLargeMessage: () => string): MicroserviceError | null {
   const context = { operation, service: 'campaign_controller', path: req.path };
@@ -113,6 +114,14 @@ router.get('/google/conversion-actions', requireGoogleConversionActionsAccess, (
 // for the same reason as the conversion-action list above: an access-check outage must reach the
 // controller's coded 503, not that guard's uncoded 403.
 router.get('/google/user-lists', requireGoogleUserListsAccess, (req, res, next) => campaignController.getGoogleAdsUserLists(req, res, next));
+
+// The shared negative keyword lists on the Google Ads account a create uses, for the Implement tab's Search picker
+// (#6837). The account is shared, so the read names every foundation's lists: answered only to `global_marketing_ops`
+// on the project, as campaign-service answers (lfx-v2-campaign-service#715). 404 while the campaign-service create road
+// is off. Registered ahead of `router.use(requireCampaignManager)` for the same reason as the lists above.
+router.get('/google/shared-negative-keyword-lists', requireGoogleSharedNegativeKeywordListsAccess, (req, res, next) =>
+  campaignController.getGoogleAdsSharedNegativeKeywordLists(req, res, next)
+);
 
 // The Audiences on the Google Ads account a create uses, for the Implement tab's Demand Gen audience
 // picker (#5244) and Performance Max audience signal picker (#5262). The account is shared, so the list names every foundation's Audiences: answered only to

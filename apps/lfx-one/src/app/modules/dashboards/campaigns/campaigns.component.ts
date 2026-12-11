@@ -4,7 +4,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { DecimalPipe, Location, NgTemplateOutlet, isPlatformBrowser } from '@angular/common';
 import { MetricLowPercentPipe, MetricPercentPipe } from '@app/shared/pipes/format-metric.pipe';
-import { Component, computed, DestroyRef, inject, PLATFORM_ID, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, PLATFORM_ID, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, FormRecord, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -51,8 +51,17 @@ import {
   EMAIL_HERO_PREVIEW_IMAGE_PATH,
   HUBSPOT_APP_HOST_PATTERN,
   SURVEY_DISCLOSURE_LINKS,
+  CAMPAIGN_NEWSLETTER_PROGRESS_LABELS,
+  NEWSLETTER_BRIEF_UNCONFIRMED_CODE,
+  NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE,
+  NEWSLETTER_HEADER_KEEP_CHOICE,
+  NEWSLETTER_IMAGES_LATEST_ONLY_NOTE,
+  NEWSLETTER_OLDER_ISSUE_HEADER_CAPTION,
+  NEWSLETTER_OLDER_ISSUE_HEADER_CAPTION_UNNAMED,
+  NEWSLETTER_IMAGES_UNNAMED_TEMPLATE,
 } from '@lfx-one/shared/constants';
 import type {
+  TwitterWebsiteConversionsState,
   AudienceBriefState,
   AudienceComposedList,
   AudienceComposeUnattachedEvent,
@@ -107,6 +116,12 @@ import type {
   EmailBriefCopy,
   EventTemplateTerms,
   HubSpotMarketingEmail,
+  AudienceContentImage,
+  AudienceHeaderImage,
+  NewsletterBodyImageChoice,
+  NewsletterBodyImagePreview,
+  NewsletterHeaderImageChoice,
+  NewsletterProgressStep,
 } from '@lfx-one/shared/interfaces';
 import {
   campaignEmailHeroImageFileError,
@@ -123,10 +138,18 @@ import {
   isStageableEmailCopy,
   namesEditionPlace,
   normalizeCampaignEmailHeroAlt,
+  carriesBriefExtensionEdits,
+  newsletterBodyImagesStagingConfig,
+  newsletterHeaderStagingConfig,
+  newsletterImageSlotCount,
+  noteImageLinks,
+  withImageSlotLines,
   normalizeSponsors,
+  sameGoogleStructuredSnippets,
   sanitizeDisplayText,
   stripDiacritics,
   stripResourceLoadingHtml,
+  twitterTypedTweet,
 } from '@lfx-one/shared/utils';
 import { ButtonComponent } from '@components/button/button.component';
 import { CheckboxComponent } from '@components/checkbox/checkbox.component';
@@ -151,6 +174,9 @@ import { AudienceSelectionSummaryComponent } from './components/audience-selecti
 import { ImplementationTabComponent } from './components/implementation-tab/implementation-tab.component';
 import { MonitoringTabComponent } from './components/monitoring-tab/monitoring-tab.component';
 import { OptimizationTabComponent } from './components/optimization-tab/optimization-tab.component';
+import { NewsletterBodyImagesComponent } from './components/newsletter-body-images/newsletter-body-images.component';
+import { NewsletterHeaderImageComponent } from './components/newsletter-header-image/newsletter-header-image.component';
+import { NewsletterProgressComponent } from './components/newsletter-progress/newsletter-progress.component';
 import { PlanningTabComponent } from './components/planning-tab/planning-tab.component';
 
 /**
@@ -274,6 +300,9 @@ function noteLinkDestination(ctaUrl: string | undefined, noteLinks: readonly str
     InputTextComponent,
     RichEditorComponent,
     SelectComponent,
+    NewsletterBodyImagesComponent,
+    NewsletterHeaderImageComponent,
+    NewsletterProgressComponent,
     PlanningTabComponent,
     ImplementationTabComponent,
     MonitoringTabComponent,
@@ -449,8 +478,10 @@ export class CampaignsComponent {
   private twitterCarryDiscarded = false;
 
   /**
-   * The extension lists of the brief last handed to Implementation, exactly as the GENERATOR
-   * produced them — before {@link briefWithCarriedExtensions} substituted anything into them.
+   * The extension lists the operator's current edits were typed over: at a Proceed, the incoming
+   * brief's lists exactly as Planning handed them over — before {@link briefWithCarriedExtensions}
+   * substituted anything into them; after Edit brief, the lists of the Implement brief it reopened,
+   * which may already hold a carried edit (`reopenImplementBrief`, #6745).
    *
    * This is the key the carry is decided on, and it exists because the event slug cannot answer
    * the question the carry actually asks. The invariant is: *the operator's extension edits may be
@@ -468,16 +499,19 @@ export class CampaignsComponent {
    * handed-over ones is what lets a SECOND refine carry: after the first carry the brief on screen
    * holds the operator's edits while Planning still holds the generator's originals, so a baseline
    * taken post-carry would never match again and the edits would be dropped on the next Proceed.
+   * Edit brief is the one exception, and for the same reason: Planning then opens on the carried
+   * lists and hands those back, so they become the baseline. A different saved brief (Open to edit,
+   * a re-read row) never does, since the edits were not typed over it.
    *
    * A re-generation that happens to produce byte-identical lists compares equal and carries. That
    * is the right outcome, not a hole: the edits were typed over exactly that text, so replaying
    * them loses nothing. Where the comparison is in any doubt it fails closed — no carry, and the
    * freshly generated lists are what the operator sees.
    *
-   * Not a signal: nothing reactive reads it. It is written at handover and cleared by
-   * {@link resetToPlanning}, alongside the draft whose validity it qualifies.
+   * Not a signal: nothing reactive reads it. It is written at handover and on Edit brief, and
+   * cleared by {@link resetToPlanning}, alongside the draft whose validity it qualifies.
    */
-  private generatorExtensions: Pick<CampaignBriefOutput, 'googleCallouts' | 'googleSitelinks'> | null = null;
+  private generatorExtensions: Pick<CampaignBriefOutput, 'googleCallouts' | 'googleSitelinks' | 'googleStructuredSnippets'> | null = null;
 
   /**
    * What each conflict means to the user. A map rather than nested ternaries, which the lint
@@ -1226,8 +1260,14 @@ export class CampaignsComponent {
   protected readonly briefCampaignsBiddingEnabled = signal<boolean | null>(null);
   /** Whether a Microsoft create carries the flight dates — `CampaignListResult.microsoftScheduleEnabled`, read and cleared like the capabilities above. */
   protected readonly briefCampaignsMicrosoftScheduleEnabled = signal<boolean | null>(null);
+  /** Whether a Microsoft create carries the reviewed negatives (#7011) — `CampaignListResult.microsoftNegativeKeywordsEnabled`, read and cleared like the schedule. */
+  protected readonly briefCampaignsMicrosoftNegativeKeywordsEnabled = signal<boolean | null>(null);
   /** Whether the create flow may offer X at all — `CampaignListResult.twitterCreateEnabled`, read and cleared like the capabilities above. */
   protected readonly briefCampaignsTwitterCreateEnabled = signal<boolean | null>(null);
+  /** Whether an X create carries its locations (#7015) — `CampaignListResult.twitterGeoTargetsEnabled`, read and cleared with `twitterCreateEnabled`. */
+  protected readonly briefCampaignsTwitterGeoTargetsEnabled = signal<boolean | null>(null);
+  /** Whether THIS caller can send X website conversions (#7021) — `CampaignListResult.twitterWebsiteConversions`, read and cleared with `twitterCreateEnabled`. */
+  protected readonly briefCampaignsTwitterWebsiteConversions = signal<TwitterWebsiteConversionsState | null>(null);
   /** Whether a Meta create carries the Instagram id and EU DSA disclosures — `CampaignListResult.metaInstagramDsaEnabled`, read and cleared like the capabilities above. */
   protected readonly briefCampaignsMetaInstagramDsaEnabled = signal<boolean | null>(null);
   /** Meta audience targeting (#5905) — `CampaignListResult.metaAudienceTargetingEnabled`, and whether THIS caller may pick custom audiences (`metaCustomAudiencesEnabled`), read and cleared like the capabilities above. */
@@ -1502,6 +1542,13 @@ export class CampaignsComponent {
    * Implement again does not redraft over the operator's review. See `generateEmailCopyOnArrival`.
    */
   private emailCopyAutoGeneratedFor = '';
+
+  /**
+   * The foundation, brand and template the previous issue's images were last read for, as a
+   * comparable key. A read for the same key (a retry) keeps what is on screen while it runs; any
+   * other clears it first. Reset with the brief. See `prepareNewsletterAudience`.
+   */
+  private newsletterImagesReadFor = '';
 
   /**
    * What a screen reader announces about the template search.
@@ -2184,7 +2231,11 @@ export class CampaignsComponent {
     // vouched for. See `emailNoteLinks`.
     const noteLinks = this.emailNoteLinks();
     if (noteLinks !== null) {
-      return stripResourceLoadingHtml(this.emailCopy()?.body ?? '', [], '', noteLinks);
+      // With an image slot line for each of the previous issue's content images, where that issue
+      // had them: the staged draft keeps each image at its line (`withImageSlotLines`). Derived
+      // here rather than written into the copy, so the lines appear whichever of the copy and the
+      // brand-newsletters read answers first, and a regenerated copy gets them again.
+      return stripResourceLoadingHtml(withImageSlotLines(this.emailCopy()?.body ?? '', this.newsletterPreviousBodyImages()), [], '', noteLinks);
     }
     return stripResourceLoadingHtml(this.emailCopy()?.body ?? '', this.generatedDestinations(), this.emailCtaDestination());
   });
@@ -2257,7 +2308,9 @@ export class CampaignsComponent {
     // The PRE-fold body, deliberately. `abTestBodyHtmlBForSend` can carry a refused CTA label
     // that the operator never wrote, and `hasVisibleHtmlText` counts it as visible -- so gating
     // on the folded value would stage a variant B whose entire body IS that label.
-    () => sanitizeDisplayText(this.abTestSubjectB()) !== '' && hasVisibleHtmlText(this.abTestBodyHtmlBPreview())
+    // A newsletter's test varies the subject line alone (its body is the issue's, under the
+    // previous issue's header and footer), so its variant is stageable on the subject.
+    () => sanitizeDisplayText(this.abTestSubjectB()) !== '' && (this.isNewsletter() || hasVisibleHtmlText(this.abTestBodyHtmlBPreview()))
   );
 
   /**
@@ -3021,7 +3074,12 @@ export class CampaignsComponent {
       // STAGEABLE, not merely present: a copy object whose subject or body came back blank leaves
       // that field as the template wrote it, which is the same wrong-content draft one field at a
       // time. One predicate, shared with the series' own per-send check.
-      (!(this.isSurvey() || this.isNewsletter()) || this.emailCopyStageable())
+      (!(this.isSurvey() || this.isNewsletter()) || this.emailCopyStageable()) &&
+      // A newsletter's header choice must be complete: an upload still running, or a link that
+      // is not a usable URL, would stage the issue under the previous header while the operator
+      // believes they replaced it.
+      // So must each image slot's, for the same reason.
+      this.newsletterImagesReady()
   );
 
   /**
@@ -3032,6 +3090,15 @@ export class CampaignsComponent {
    * response can settle it, and rendering either answer before one arrives would be a guess.
    */
   protected readonly emailChannelEnabled = signal<boolean | null>(null);
+  /**
+   * Whether a newsletter's brand-newsletters read answered for the current foundation: the
+   * issues come from the brand's HubSpot portal, so an answer proves the channel is connected.
+   * Kept apart from `emailChannelEnabled`, which `loadEmailTemplatesIfNeverAnswered` reads as
+   * "the template search has never answered": setting that flag from this read made a later
+   * switch to the Email surface skip the search and leave the picker blank. Cleared on a
+   * foundation switch, like the flag.
+   */
+  protected readonly newsletterChannelProven = signal(false);
 
   /**
    * The project slug the CURRENT template search was issued against.
@@ -3172,6 +3239,260 @@ export class CampaignsComponent {
    */
   protected readonly newsletterTemplateName = signal('');
   /**
+   * The previous issue's header image, from the same brand-newsletters read that names the issue
+   * being cloned: what "Keep" keeps, shown beside the header control; null until read or when the
+   * previous issue opens with text.
+   */
+  protected readonly newsletterPreviousHeader = signal<AudienceHeaderImage | null>(null);
+  /**
+   * The previous issue's content images, from the same read: the issue's image slots, which the
+   * staged draft keeps in place unless a slot is given its own image. Empty until read or when the
+   * previous issue's content has no images.
+   */
+  protected readonly newsletterPreviousBodyImages = signal<AudienceContentImage[]>([]);
+  /**
+   * NEWSLETTER only: the image links in the issue's notes, in order, each offered to the image
+   * slot of the same number (product feedback, Dec 7: fill the slots from the notes).
+   */
+  protected readonly newsletterNoteImageLinks = computed<string[]>(() =>
+    this.isNewsletter() ? noteImageLinks(this.emailBriefOutput()?.eventDetails?.sourceText) : []
+  );
+  /**
+   * Whether the issue is cloned from the brand's latest newsletter, as the brand-newsletters read
+   * says: null until it answers (or when no previous issue is ticked). campaign-service reports the
+   * header and content images of the latest issue only (`header_image` / `body_images`), so for an
+   * older one there is nothing to show or replace: the image controls give way to a note and the
+   * draft keeps that issue's images where they were.
+   */
+  protected readonly newsletterTemplateIsLatest = signal<boolean | null>(null);
+  /** Whether the header and image controls are offered: on a newsletter, unless it is cloned from an older issue. */
+  protected readonly newsletterImagesEditable = computed<boolean>(() => this.isNewsletter() && this.newsletterTemplateIsLatest() !== false);
+  /**
+   * What the Implement step says in place of the image controls for an issue cloned from an older
+   * newsletter. The issue's name comes from HubSpot, so it is put in with `split`/`join`: through
+   * `String.replace` a `$&` or `$'` in it would be read as a replacement pattern.
+   */
+  protected readonly newsletterImagesLatestOnlyNote = computed<string>(() =>
+    NEWSLETTER_IMAGES_LATEST_ONLY_NOTE.split('{name}').join(this.newsletterTemplateName() || NEWSLETTER_IMAGES_UNNAMED_TEMPLATE)
+  );
+  /** How many image slots the issue has: one per previous content image and per notes link past them, capped. */
+  private readonly newsletterImageSlotCount = computed<number>(() =>
+    newsletterImageSlotCount(this.newsletterPreviousBodyImages().length, this.newsletterNoteImageLinks().length)
+  );
+  /**
+   * The image slots' choices, by slot, as the slot controls report them. Merged slot by slot and
+   * never emptied by a slot going away: a slot unmounts while the previous issue is read again, and
+   * its choice must be there when it mounts again. Cleared only when the issue changes (see
+   * `newsletterImageScope`).
+   */
+  private readonly newsletterBodyImageChoiceStore = signal<ReadonlyMap<number, NewsletterBodyImageChoice>>(new Map());
+  /**
+   * The image slots' choices the issue stages with, in slot order: only those of slots the issue
+   * still has, and none when the issue is cloned from an older newsletter or the choices were made
+   * for another issue.
+   */
+  protected readonly newsletterBodyImageChoices = computed<NewsletterBodyImageChoice[]>(() => {
+    if (!this.newsletterImagesEditable() || !this.newsletterImageChoicesCurrent()) return [];
+    const count = this.newsletterImageSlotCount();
+    return [...this.newsletterBodyImageChoiceStore().values()].filter((choice) => choice.slot <= count).sort((a, b) => a.slot - b.slot);
+  });
+  /** The header image the issue is staged with, as the header control reports it. Keep, until the operator chooses otherwise. */
+  private readonly newsletterHeaderChoiceStore = signal<NewsletterHeaderImageChoice>(NEWSLETTER_HEADER_KEEP_CHOICE);
+  /** The header choice the issue stages with: the reported one, or keep for an older issue or another issue's choice. */
+  protected readonly newsletterHeaderChoice = computed<NewsletterHeaderImageChoice>(() =>
+    this.newsletterImagesEditable() && this.newsletterImageChoicesCurrent() ? this.newsletterHeaderChoiceStore() : NEWSLETTER_HEADER_KEEP_CHOICE
+  );
+  /**
+   * The issue the image choices above were made for: the brief handed over from Plan, by identity.
+   * The header and image controls live inside the Implement step and are destroyed on a trip to
+   * Plan or Monitor; when they mount again they are handed these choices back
+   * (`newsletterHeaderRestore` / `newsletterBodyImagesRestore`) rather than starting over at
+   * "keep" and overwriting them, but only for the same issue.
+   *
+   * Keyed on the hand-over, not on `emailBriefId`: the id lands after Implement is shown, so a
+   * choice reported before the save finished would be stamped '' and dropped later, and two
+   * unsaved issues would both be ''. The hand-over object is set once per Plan hand-over and is
+   * the same object through the save.
+   */
+  private readonly newsletterImageChoicesBrief = signal<CampaignBriefOutput | null>(null);
+  private readonly newsletterImageChoicesCurrent = computed<boolean>(() => this.newsletterImageChoicesBrief() === this.emailBriefOutput());
+  /**
+   * Bumped whenever the issue's image choices are discarded: a new hand-over from Plan, a
+   * foundation switch, a discarded brief (all through `resetEmailBriefDerivedState`). The header
+   * and image controls are drawn inside `@for` over `newsletterImageScopes`, so a bump replaces any
+   * mounted control with a fresh one rather than leaving it showing the discarded choices.
+   */
+  private readonly newsletterImageScope = signal(0);
+  protected readonly newsletterImageScopes = computed<number[]>(() => [this.newsletterImageScope()]);
+  /** The header choice to restore into a re-mounted header control; null for another issue or none yet. */
+  protected readonly newsletterHeaderRestore = computed<NewsletterHeaderImageChoice | null>(() =>
+    this.newsletterImageChoicesCurrent() ? this.newsletterHeaderChoiceStore() : null
+  );
+  /**
+   * The slot choices to restore into the images control, read by each slot when IT mounts, so a
+   * slot that comes back (after a re-read of the previous issue, or a trip to another tab) gets
+   * its latest choice. Empty for another issue.
+   */
+  protected readonly newsletterBodyImagesRestore = computed<NewsletterBodyImageChoice[]>(() =>
+    this.newsletterImageChoicesCurrent() ? [...this.newsletterBodyImageChoiceStore().values()] : []
+  );
+  /** The mounted header control, for the preview's `Change image` to bring into view and focus. */
+  private readonly newsletterHeaderControl = viewChild(NewsletterHeaderImageComponent);
+  /** The mounted images control, for the preview's `Change images` to bring into view and focus. */
+  private readonly newsletterBodyImagesControl = viewChild(NewsletterBodyImagesComponent);
+  /**
+   * The preview's strip of content images, one entry per image slot: the picture the draft will
+   * carry at the slot's `[Image N]` line, with what the preview says about it. The body frame loads
+   * nothing on purpose, so the slot lines in it are text; this is where each slot's picture is
+   * SEEN, outside the frame, loaded only from the URL the slot control vouches for (`previewUrl`:
+   * a HubSpot host, a local `blob:` of the picked file, a trusted link host) and named otherwise.
+   */
+  protected readonly newsletterBodyImagePreviews = computed<NewsletterBodyImagePreview[]>(() =>
+    this.newsletterBodyImageChoices().map((choice) => ({
+      slot: choice.slot,
+      src: choice.previewUrl,
+      alt: choice.alt || choice.previous?.alt || `Image ${choice.slot}`,
+      caption: newsletterBodyImagePreviewCaption(choice),
+    }))
+  );
+  /**
+   * What the preview says above the body about the issue's header image: which header the draft
+   * opens with and, for an upload, whether it has arrived. Beside the picture when one is loaded,
+   * in its place when the image is named rather than fetched (see `NewsletterHeaderImageChoice`).
+   */
+  protected readonly newsletterHeaderPreviewCaption = computed<string>(() => {
+    // Cloned from an older newsletter: no header choice applies, and the header kept is THAT
+    // issue's, which "the previous issue" would misname. See `newsletterTemplateIsLatest`.
+    if (this.isNewsletter() && !this.newsletterImagesEditable()) {
+      const name = this.newsletterTemplateName();
+      return name === '' ? NEWSLETTER_OLDER_ISSUE_HEADER_CAPTION_UNNAMED : NEWSLETTER_OLDER_ISSUE_HEADER_CAPTION.split('{name}').join(name);
+    }
+    const choice = this.newsletterHeaderChoice();
+    const name = choice.previewName;
+    switch (choice.mode) {
+      case 'upload':
+        if (name === '') return 'Upload an image to replace the previous issue’s header';
+        return choice.ready ? `${name} replaces the previous issue’s header` : `Uploading ${name}…`;
+      case 'link':
+        if (name === '') return 'Enter an image link to replace the previous issue’s header';
+        return `Image from ${name} replaces the previous issue’s header; it is copied into HubSpot when the draft is staged`;
+      default:
+        return name === '' ? 'The previous issue’s header is kept' : `The previous issue’s header is kept: ${name}`;
+    }
+  });
+  /**
+   * Whether the header control may offer an upload. The BFF admits a creative-asset upload when
+   * ANY platform's asset capability is on, which the email surface has no read of; a connected
+   * HubSpot channel is the signal this page does have, and a refused upload still comes back as
+   * the BFF's own sentence in the control. null (unknown) keeps the picker held, as the control says.
+   */
+  protected readonly newsletterHeaderUploadAvailable = computed<boolean | null>(() =>
+    this.isNewsletter() ? (this.emailChannelEnabled() ?? (this.newsletterChannelProven() || null)) : null
+  );
+  /** When each of the Implement step's runs began (epoch ms), for the progress panel's elapsed time. */
+  protected readonly newsletterAudienceStartedAt = signal<number | null>(null);
+  protected readonly emailCopyStartedAt = signal<number | null>(null);
+  protected readonly emailStagingStartedAt = signal<number | null>(null);
+  /**
+   * The progress panel on a newsletter's Implement step (product feedback, 2026-12-03): the
+   * recipients attach and the draft are written on arrival, and the HubSpot draft is created on
+   * Stage, each behind a portal read of tens of seconds. null while nothing is running, so the
+   * panel appears only when there is a wait to explain. Optimistic steps, not a progress channel:
+   * see `NewsletterProgressComponent`.
+   */
+  protected readonly newsletterImplementProgress = computed<NewsletterProgressStep[] | null>(() => {
+    if (!this.isNewsletter()) return null;
+    const audienceState = this.newsletterAudienceState();
+    const copyState = this.emailCopyState();
+    const staging = this.emailStaging();
+    if (audienceState !== 'loading' && copyState !== 'generating' && staging !== 'staging') return null;
+    const labels = CAMPAIGN_NEWSLETTER_PROGRESS_LABELS;
+    const recipients: NewsletterProgressStep = { key: 'recipients', label: labels.recipients, state: 'pending' };
+    if (audienceState === 'loading') recipients.state = 'active';
+    else if (audienceState === 'attached' || this.emailAudience()?.status === 'built') recipients.state = 'done';
+    else if (audienceState === 'suggested') Object.assign(recipients, { state: 'skipped', hint: 'Confirm the suggested recipients under Send audience.' });
+    else if (audienceState === 'failed') Object.assign(recipients, { state: 'failed', hint: 'See Send audience to set them again.' });
+    const draft: NewsletterProgressStep = { key: 'draft', label: labels.draft, state: 'pending' };
+    if (copyState === 'generating') draft.state = 'active';
+    else if (this.emailCopy() !== null) draft.state = 'done';
+    else if (copyState === 'error') Object.assign(draft, { state: 'failed', hint: 'See the message under Email content.' });
+    const stage: NewsletterProgressStep = { key: 'staging', label: labels.staging, state: 'pending' };
+    if (staging === 'staging') stage.state = 'active';
+    else if (staging === 'done') stage.state = 'done';
+    else if (staging === 'error') Object.assign(stage, { state: 'failed', hint: 'See the message under Stage Email Draft.' });
+    return [recipients, draft, stage];
+  });
+  /** When the running Implement step began, for the panel's elapsed time; null when nothing runs. */
+  protected readonly newsletterImplementProgressStartedAt = computed<number | null>(() => {
+    if (this.newsletterAudienceState() === 'loading') return this.newsletterAudienceStartedAt();
+    if (this.emailCopyState() === 'generating') return this.emailCopyStartedAt();
+    if (this.emailStaging() === 'staging') return this.emailStagingStartedAt();
+    return null;
+  });
+  /**
+   * Why Stage is disabled, in one sentence, or '' when it is not. Shown as text beside the
+   * button, not as a hover tooltip, which keyboard and screen-reader users could not reach. The
+   * ladder is the same order `canStageEmail` checks in, so the first unmet condition is named.
+   * A newsletter's common case is the recipients attach still running on arrival, which used to
+   * read as "an audience write on the Audience tab", a tab the surface does not have.
+   */
+  protected readonly emailStageBlockedReason = computed<string>(() => {
+    if (this.emailBriefOutput() === null) return this.briefRequiredHint;
+    if (this.selectedEmailTemplateId() === '') {
+      // Branches on the SURFACE, because the survey one hides the picker: "choose a template"
+      // would send the operator looking for a control that is not there.
+      if (this.isSurvey()) return this.surveyTemplateHint();
+      if (this.isNewsletter()) return 'Tick a previous newsletter on the Plan tab: it is the template this issue is cloned from.';
+      return 'Choose a template to clone.';
+    }
+    if (this.activeFoundationSlug() === '') return 'Select a foundation to stage this send under.';
+    // Must not depend on `emailStagingMessage`: `cancelStagingPoll` clears that while the
+    // unresolved hold stays, which left Stage disabled with no reason.
+    if (this.emailStagingUnresolved()) return 'The last stage ended without an answer — check HubSpot, then confirm below.';
+    const newsletterWait = 'Waiting for the recipients to attach. Staging opens as soon as that finishes.';
+    // Before the audience-state branches: on a first compose the audience is still null, and
+    // "compose it first" told the operator to do what was running.
+    if (this.emailAudienceWriteInFlight()) {
+      return this.isNewsletter()
+        ? newsletterWait
+        : 'An audience write is still running on the Audience tab (possibly started for another email or project) — wait for it to finish before staging.';
+    }
+    const audience = this.emailAudience();
+    if (audience === null) {
+      if (!this.isNewsletter()) return 'Compose the send audience on the Audience tab first.';
+      // A newsletter has no Audience tab: its recipients are set in the Send audience block.
+      switch (this.newsletterAudienceState()) {
+        case 'loading':
+          return newsletterWait;
+        case 'suggested':
+          return 'Confirm the recipients with Use these recipients above.';
+        case 'failed':
+          return 'The recipients could not be attached. See Send audience above to set them again.';
+        default:
+          return 'The recipients are not set yet. See Send audience above.';
+      }
+    }
+    if (audience.status === 'building') return 'The audience is unconfirmed — reconcile the lists it created before staging.';
+    if (audience.status !== 'built') {
+      return this.isNewsletter()
+        ? 'The recipients could not be attached. See Send audience above to set them again.'
+        : 'The audience failed — compose it again on the Audience tab before staging.';
+    }
+    if (this.emailCopyState() === 'generating' || this.abTestCopyState() === 'generating') return 'Wait for the copy to finish generating before staging.';
+    if (this.surveyHeroUploading()) return 'Wait for the hero image to finish uploading before staging.';
+    if (this.sequenceLocksSingleSend()) return 'The email series below is staging or has an unconfirmed draft for this campaign — finish it first.';
+    // STAGEABLE, not merely present, as `canStageEmail` checks it: a blank subject or body is named here too.
+    if (this.isSurvey() && !this.emailCopyStageable()) return 'Generate the email content first. A survey email is written from its source text.';
+    if (this.isNewsletter() && !this.emailCopyStageable()) return "Generate the newsletter content first, or the draft keeps the previous issue's content.";
+    if (this.isNewsletter() && !this.newsletterHeaderChoice().ready) {
+      return "Finish the header image above: wait for the upload, enter a full image link, or keep the previous issue's header.";
+    }
+    if (this.isNewsletter() && this.newsletterBodyImageChoices().some((choice) => !choice.ready)) {
+      return "Finish the images above: wait for each upload, enter a full image link, or keep the previous issue's image.";
+    }
+    return '';
+  });
+  /**
    * Who the newsletter issue goes to, and who is kept off it: each attached list by name, size and
    * its own HubSpot rules. A newsletter has no Audience tab, and its recipients are attached for
    * the operator rather than by them, so without this the only thing on screen before staging to
@@ -3288,6 +3609,33 @@ export class CampaignsComponent {
    * integration. It is neither, and it gets its own row treatment.
    */
   protected readonly emailMetricsPendingRows = computed<BriefMetricsRow[]>(() => this.emailMetricsRows().filter((row) => row.status === 'not_ready'));
+
+  /**
+   * The pending panel's heading, pluralised here rather than in the template: the noun and the
+   * verb change together, and expressing that inline is the nested ternary the rules forbid.
+   */
+  protected readonly emailMetricsPendingTitle = computed<string>(() => {
+    const count = this.emailMetricsPendingRows().length;
+    return count === 1 ? `${count} draft has no numbers yet` : `${count} drafts have no numbers yet`;
+  });
+
+  /**
+   * One line per pending row: the campaign's name, then campaign-service's reason.
+   *
+   * The metrics row carries only `campaign_id` (upstream's `BriefMetricsRow` has no name), so the
+   * name is looked up in the campaign list this page holds and the id is shown when no row names
+   * it. That list (`briefCampaigns`) is read for the PAID brief, not the email one, so on this
+   * channel the id is what usually shows today; the lookup costs nothing and starts paying the
+   * moment a list for the email brief is loaded, or upstream adds the name to the row.
+   */
+  protected readonly emailMetricsPendingItems = computed<{ id: string; label: string; reason: string }[]>(() => {
+    const names = new Map((this.briefCampaigns() ?? []).map((campaign) => [campaign.id, campaign.campaign_name]));
+    return this.emailMetricsPendingRows().map((row) => ({
+      id: row.campaign_id,
+      label: names.get(row.campaign_id) || row.campaign_id,
+      reason: row.reason || 'No detail was reported for this campaign.',
+    }));
+  });
 
   /**
    * Rows whose read could not be completed — surfaced apart from the measured totals.
@@ -3527,6 +3875,7 @@ export class CampaignsComponent {
         this.emailTemplateSubmittedQuery.set('');
         this.emailTemplatesTruncated.set(false);
         this.emailChannelEnabled.set(null);
+        this.newsletterChannelProven.set(false);
         this.emailTemplatesError.set(null);
         // The brand scope is per-search, and "Show all" was a choice about the previous portal.
         this.emailTemplatesScoped.set(false);
@@ -3594,7 +3943,10 @@ export class CampaignsComponent {
         this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
         this.briefCampaignsBiddingEnabled.set(null);
         this.briefCampaignsMicrosoftScheduleEnabled.set(null);
+        this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(null);
         this.briefCampaignsTwitterCreateEnabled.set(null);
+        this.briefCampaignsTwitterGeoTargetsEnabled.set(null);
+        this.briefCampaignsTwitterWebsiteConversions.set(null);
         this.briefCampaignsMetaInstagramDsaEnabled.set(null);
         this.briefCampaignsMetaAudienceTargetingEnabled.set(null);
         this.briefCampaignsMetaCallToActionEnabled.set(null);
@@ -3809,7 +4161,9 @@ export class CampaignsComponent {
       // discarded a chosen stage's brief, audience and copy.
       if ((value === 'survey' || value === 'email' || value === 'newsletter') && value !== this.sendSurface()) {
         this.sendSurface.set(value);
-        // Survey and newsletter have no A/B control, so a variant B left armed on Email would stage invisibly.
+        // A survey has no A/B control, so a variant B left armed on Email would stage invisibly. A
+        // newsletter has a subject-line one, but a variant B written for an event email is not
+        // this issue's: either switch disarms it, and the operator opts in again for the issue.
         if ((value === 'survey' || value === 'newsletter') && this.abTestForm.controls.enabled.value) {
           this.abTestForm.controls.enabled.setValue(false);
         }
@@ -4032,7 +4386,7 @@ export class CampaignsComponent {
         brief,
         (status) => {
           if (status === 'none') {
-            this.openInPlanningEditor(brief);
+            this.reopenImplementBrief(brief);
             return;
           }
           this.editBriefError.set('The saved brief could not be opened here, so nothing was opened. Reload the page and open it from the Plan tab.');
@@ -4041,7 +4395,7 @@ export class CampaignsComponent {
       );
       return;
     }
-    this.openInPlanningEditor(brief);
+    this.reopenImplementBrief(brief);
   }
 
   /**
@@ -4131,10 +4485,7 @@ export class CampaignsComponent {
     // restore path included — a restored brief's lists are equally the ones the editor opens on,
     // and leaving a previous generation's baseline standing behind it would let edits typed over
     // the restored brief carry onto a later, unrelated generation.
-    this.generatorExtensions = {
-      googleCallouts: brief.googleCallouts ? [...brief.googleCallouts] : undefined,
-      googleSitelinks: brief.googleSitelinks?.map((sitelink) => ({ ...sitelink })),
-    };
+    this.generatorExtensions = this.extensionBaselineOf(brief);
     // The X fields survive a same-event proceed (see `carriedTwitterDraft`); read BEFORE the clear.
     this.carriedTwitterDraft.set(this.twitterCarryDiscarded ? null : this.twitterDraftToCarry(brief));
     this.twitterCarryDiscarded = false;
@@ -4290,8 +4641,14 @@ export class CampaignsComponent {
     const newsletterTemplateId = this.isNewsletter() ? (brief.eventDetails?.referenceEmailIds?.[0] ?? '') : '';
     if (newsletterTemplateId !== '') {
       this.selectedEmailTemplateId.set(newsletterTemplateId);
-    }
-    if (!unfilteredSearchPending) {
+      // And NO portal walk at all. The newsletter UI never shows the picker, so the unfiltered
+      // search that still ran here listed nothing anyone could see -- but its `possiblyTruncated`
+      // answer set the flag behind "This may be a partial list. Search to narrow it.", and the
+      // live region that sentence feeds is mounted outside the tab switch, so operators met it
+      // on every tab of a newsletter (product feedback, 2026-12-03). Cleared explicitly as well:
+      // a walk an event email started earlier in the session can have left it set.
+      this.emailTemplatesTruncated.set(false);
+    } else if (!unfilteredSearchPending) {
       this.searchEmailTemplates('');
     }
     // A newsletter lands on Implement directly (above), not through `selectTab`, so the draft
@@ -4471,6 +4828,7 @@ export class CampaignsComponent {
       return;
     }
     this.newsletterAudienceState.set('loading');
+    this.newsletterAudienceStartedAt.set(Date.now());
     // The attach is awaited, and the operator can plan another issue meanwhile: what it answers
     // is written to the page only while this brief is still the one on it.
     const isCurrent = (): boolean => this.emailBriefOutput() === brief && this.activeFoundationSlug() === projectSlug;
@@ -4904,6 +5262,7 @@ export class CampaignsComponent {
     const isCurrent = (): boolean => generation === this.emailCopyGeneration;
 
     this.emailCopyState.set('generating');
+    this.emailCopyStartedAt.set(Date.now());
     this.emailCopyError.set('');
     // Drop the PREVIOUS copy before regenerating. Leaving it would put stale copy on screen beside
     // a "could not be generated" error, and `onStageEmailSend` reads `emailCopy()` unconditionally
@@ -5041,7 +5400,10 @@ export class CampaignsComponent {
       if (this.abTestForm.controls.subjectB.value === clearedSubjectB) {
         this.abTestForm.controls.subjectB.setValue(result.copy.subject ?? '');
       }
-      if (this.abTestForm.controls.bodyHtmlB.value === clearedBodyHtmlB) {
+      // Not for a newsletter: its variant differs by subject and preheader only, and the body the
+      // generator wrote with them is a second issue nobody reviews. The control stays empty and
+      // `onStageEmailSend` sends no body B for the surface anyway.
+      if (!this.isNewsletter() && this.abTestForm.controls.bodyHtmlB.value === clearedBodyHtmlB) {
         this.abTestForm.controls.bodyHtmlB.setValue(result.copy.body ?? '');
       }
       // Guarded like the others: this field HAS its own input, so an operator can type into it
@@ -5541,12 +5903,16 @@ export class CampaignsComponent {
       // Judged on the body as it will SHIP (`bodyHtmlForSend`, snapshotted with `copy`), not the generated one.
       (this.isSurvey() && !isStageableEmailCopy(copy, bodyHtmlForSend)) ||
       // Likewise a newsletter: staged without copy, the clone would carry LAST issue's content.
-      (this.isNewsletter() && !isStageableEmailCopy(copy, bodyHtmlForSend))
+      (this.isNewsletter() && !isStageableEmailCopy(copy, bodyHtmlForSend)) ||
+      // And with an unfinished image choice: an upload still running or an unusable link would be
+      // sent as "keep", staging the previous issue's picture the operator believes they replaced.
+      !this.newsletterImagesReady()
     ) {
       return;
     }
 
     this.emailStaging.set('staging');
+    this.emailStagingStartedAt.set(Date.now());
     this.emailStagingMessage.set('');
     this.emailStagingDraftUrl.set('');
     this.emailStagingWarnings.set([]);
@@ -5581,6 +5947,13 @@ export class CampaignsComponent {
         this.emailStagingMessage.set('The send audience changed while staging. Stage again once it has finished updating.');
         return;
       }
+      // The image choices are read below, after that await, so they are re-checked here too: an
+      // upload removed or re-picked while the brief id resolved would otherwise be sent as "keep".
+      if (!this.newsletterImagesReady()) {
+        this.emailStaging.set('error');
+        this.emailStagingMessage.set('An image changed while staging. Stage again once the header and images are finished.');
+        return;
+      }
 
       // A persist that reports success without an id cannot be followed by a create — the id is
       // a PATH segment upstream. Reported as a failure rather than retried, because a retry
@@ -5612,6 +5985,9 @@ export class CampaignsComponent {
         descriptions: [],
         geoTargets: [],
         platforms: ['hubspot'],
+        // The BFF gates a newsletter's A/B test on the subject alone (no body B), and nothing else
+        // in the request says which surface staged it.
+        ...(this.isNewsletter() ? { deliveryType: 'newsletter' as const } : {}),
         // Generated copy rides along when it exists (LFXV2-2775). Spread conditionally rather
         // than sent as empty strings: upstream treats a blank subject as "leave the template's
         // own", and sending '' would be indistinguishable from an operator who generated nothing
@@ -5655,11 +6031,22 @@ export class CampaignsComponent {
           // heroLinkUrl is conditional for the same reason, but the hero IMAGE is not: the
           // controller pairs heroLinkUrl inside the heroImageUrl gate, so an image with no
           // registration URL still renders -- just unlinked, which is the correct degrade.
+          // Not on a newsletter: its header is the previous issue's unless the operator's header
+          // choice (spread below) replaces it, so the brief's scraped hero must not stand in for it.
           // `registrationUrl` is already canonical http(s) (`emailRegistrationUrl`), the same predicate the CTA
           // uses, so a raw non-empty check is not sending a link the server then drops. On a survey or report it
           // is the link being promoted, so the uploaded hero opens the survey or report.
-          ...this.heroConfigFields(heroImageUrl, registrationUrl, heroImageAlt),
+          ...(this.isNewsletter() ? {} : this.heroConfigFields(heroImageUrl, registrationUrl, heroImageAlt)),
           ...(sponsors.length > 0 ? { sponsors } : {}),
+          // A newsletter's header image (product feedback, 2026-12-03): the operator's own file (a
+          // stored asset) or a link, which campaign-service writes INTO the previous issue's header
+          // module. Keep sends nothing. Spread after the event hero so it is the one that counts
+          // on this surface; `newsletterHeaderStagingConfig` is the pure mapping and is tested as
+          // table rows in the shared package.
+          ...(this.isNewsletter() ? newsletterHeaderStagingConfig(this.newsletterHeaderChoice()) : {}),
+          // The image slots (Dec 5 / Dec 7): slot N at index N-1, an empty entry where the
+          // previous issue's image is kept. Nothing at all when every slot keeps.
+          ...(this.isNewsletter() ? newsletterBodyImagesStagingConfig(this.newsletterBodyImageChoices()) : {}),
           // A/B fields ride along only when the operator opted in AND variant B has content —
           // `hubspot.go`'s STEP 3B is best-effort but still requires non-empty subject/body to
           // write onto the variant, so an enabled toggle with nothing typed sends a single-variant
@@ -5685,7 +6072,10 @@ export class CampaignsComponent {
             ? {
                 abTestEnabled: true,
                 subjectB: abTestSubjectB,
-                bodyHtmlB: abTestBodyHtmlB,
+                // A newsletter's variant carries no body: both halves hold the issue's content,
+                // and campaign-service gives the variant its own subject and preview text under
+                // the kept header and footer. Same live read as the header image spread below.
+                ...(this.isNewsletter() ? {} : { bodyHtmlB: abTestBodyHtmlB }),
                 // Local name, renamed to `previewTextB` by the controller exactly as `preheader`
                 // becomes `previewText`. Omitted when blank: upstream preserves the parent's
                 // preview text for an absent value, so '' would blank B's preheader instead.
@@ -5754,7 +6144,20 @@ export class CampaignsComponent {
       }
 
       this.pollStagingJob(outcome.jobId, projectSlug, briefId);
-    } catch {
+    } catch (error) {
+      // The one rejection that is NOT indeterminate: the BFF refused a newsletter it could not
+      // confirm as one before creating anything (`NEWSLETTER_BRIEF_UNCONFIRMED_CODE`), so nothing
+      // is held and the operator is told to try again rather than to check HubSpot for a draft.
+      if (dispatched !== null && this.isNewsletterBriefUnconfirmed(error)) {
+        this.releaseStageHold(dispatched.projectSlug, dispatched.briefId);
+        this.settleDispatch(dispatched);
+        if (!isCurrent()) {
+          return;
+        }
+        this.emailStaging.set('error');
+        this.emailStagingMessage.set(NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE);
+        return;
+      }
       // A failure AFTER the create left is indeterminate: it may have reached the BFF and started.
       // Fail closed and hold its scope; a failure before dispatch (the persist) has nothing to hold.
       // ITS OWN dispatch, from the local: a stale rejection must not settle a newer stage's state.
@@ -6341,6 +6744,40 @@ export class CampaignsComponent {
       });
   }
 
+  /** The header control's latest choice: see `NewsletterHeaderImageComponent`. */
+  protected onNewsletterHeaderChoice(choice: NewsletterHeaderImageChoice): void {
+    this.adoptNewsletterImageChoicesBrief();
+    this.newsletterHeaderChoiceStore.set(choice);
+  }
+
+  /**
+   * The images control's latest report: the choices of the slots it has mounted. Merged into the
+   * page's choices slot by slot, so a slot that is not in the report (it is unmounted while the
+   * previous issue is read again, say) keeps its choice. See `newsletterBodyImageChoiceStore`.
+   */
+  protected onNewsletterBodyImageChoices(choices: NewsletterBodyImageChoice[]): void {
+    this.adoptNewsletterImageChoicesBrief();
+    this.newsletterBodyImageChoiceStore.update((current) => {
+      const next = new Map(current);
+      for (const choice of choices) next.set(choice.slot, choice);
+      return next;
+    });
+  }
+
+  /**
+   * The preview's `Change image`: the header is changed in the one mounted control, a little way
+   * above the preview, so this brings it into view and focuses it rather than opening a second
+   * picker whose state the page could not keep in step.
+   */
+  protected onChangeNewsletterHeader(): void {
+    this.newsletterHeaderControl()?.focus();
+  }
+
+  /** The preview's `Change images`: the slots are filled in the one mounted images control, as the header is. */
+  protected onChangeNewsletterBodyImages(): void {
+    this.newsletterBodyImagesControl()?.focus();
+  }
+
   /**
    * The Implementation tab's Retry for a failed bidding-capability read (#3299).
    *
@@ -6355,6 +6792,34 @@ export class CampaignsComponent {
       return;
     }
     this.loadCreateCapabilities();
+  }
+
+  /**
+   * Whether every newsletter image choice can be staged as chosen: true off the newsletter
+   * surface. An upload still running or a link that is not a usable URL is not ready, and is never
+   * sent as "keep" in its place. Read by `canStageEmail` and re-read by `onStageEmailSend`.
+   */
+  private newsletterImagesReady(): boolean {
+    if (!this.isNewsletter()) return true;
+    return this.newsletterHeaderChoice().ready && this.newsletterBodyImageChoices().every((choice) => choice.ready);
+  }
+
+  /** Whether a create was refused because its newsletter brief could not be confirmed, which creates nothing. */
+  private isNewsletterBriefUnconfirmed(error: unknown): boolean {
+    return error instanceof HttpErrorResponse && (error.error as { code?: unknown } | null)?.code === NEWSLETTER_BRIEF_UNCONFIRMED_CODE;
+  }
+
+  /**
+   * Make the issue on screen the one the image choices belong to: when the controls report for an
+   * issue other than the one the stored choices were made for, those are dropped first, so a
+   * choice can never carry from one issue onto another.
+   */
+  private adoptNewsletterImageChoicesBrief(): void {
+    const brief = this.emailBriefOutput();
+    if (this.newsletterImageChoicesBrief() === brief) return;
+    this.newsletterImageChoicesBrief.set(brief);
+    this.newsletterHeaderChoiceStore.set(NEWSLETTER_HEADER_KEEP_CHOICE);
+    this.newsletterBodyImageChoiceStore.set(new Map());
   }
 
   /**
@@ -6799,7 +7264,10 @@ export class CampaignsComponent {
           this.briefCampaignsMicrosoftAssetUploadEnabled.set(result.microsoftAssetUploadEnabled);
           this.briefCampaignsBiddingEnabled.set(result.biddingEnabled);
           this.briefCampaignsMicrosoftScheduleEnabled.set(result.microsoftScheduleEnabled);
+          this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(result.microsoftNegativeKeywordsEnabled);
           this.briefCampaignsTwitterCreateEnabled.set(result.twitterCreateEnabled);
+          this.briefCampaignsTwitterGeoTargetsEnabled.set(result.twitterGeoTargetsEnabled);
+          this.briefCampaignsTwitterWebsiteConversions.set(result.twitterWebsiteConversions ?? null);
           this.briefCampaignsMetaInstagramDsaEnabled.set(result.metaInstagramDsaEnabled);
           this.briefCampaignsMetaAudienceTargetingEnabled.set(result.metaAudienceTargetingEnabled ?? null);
           this.briefCampaignsMetaCallToActionEnabled.set(result.metaCallToActionEnabled ?? null);
@@ -6878,7 +7346,10 @@ export class CampaignsComponent {
           this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
           this.briefCampaignsBiddingEnabled.set(null);
           this.briefCampaignsMicrosoftScheduleEnabled.set(null);
+          this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(null);
           this.briefCampaignsTwitterCreateEnabled.set(null);
+          this.briefCampaignsTwitterGeoTargetsEnabled.set(null);
+          this.briefCampaignsTwitterWebsiteConversions.set(null);
           this.briefCampaignsMetaInstagramDsaEnabled.set(null);
           this.briefCampaignsMetaAudienceTargetingEnabled.set(null);
           this.briefCampaignsMetaCallToActionEnabled.set(null);
@@ -7002,7 +7473,10 @@ export class CampaignsComponent {
       this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
       this.briefCampaignsBiddingEnabled.set(null);
       this.briefCampaignsMicrosoftScheduleEnabled.set(null);
+      this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(null);
       this.briefCampaignsTwitterCreateEnabled.set(null);
+      this.briefCampaignsTwitterGeoTargetsEnabled.set(null);
+      this.briefCampaignsTwitterWebsiteConversions.set(null);
       this.briefCampaignsMetaInstagramDsaEnabled.set(null);
       this.briefCampaignsMetaAudienceTargetingEnabled.set(null);
       this.briefCampaignsMetaCallToActionEnabled.set(null);
@@ -7096,7 +7570,10 @@ export class CampaignsComponent {
             this.briefCampaignsMicrosoftAssetUploadEnabled.set(result.microsoftAssetUploadEnabled);
             this.briefCampaignsBiddingEnabled.set(result.biddingEnabled);
             this.briefCampaignsMicrosoftScheduleEnabled.set(result.microsoftScheduleEnabled);
+            this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(result.microsoftNegativeKeywordsEnabled);
             this.briefCampaignsTwitterCreateEnabled.set(result.twitterCreateEnabled);
+            this.briefCampaignsTwitterGeoTargetsEnabled.set(result.twitterGeoTargetsEnabled);
+            this.briefCampaignsTwitterWebsiteConversions.set(result.twitterWebsiteConversions ?? null);
             this.briefCampaignsMetaInstagramDsaEnabled.set(result.metaInstagramDsaEnabled);
             this.briefCampaignsMetaAudienceTargetingEnabled.set(result.metaAudienceTargetingEnabled ?? null);
             this.briefCampaignsMetaCallToActionEnabled.set(result.metaCallToActionEnabled ?? null);
@@ -7173,7 +7650,10 @@ export class CampaignsComponent {
             this.briefCampaignsMicrosoftAssetUploadEnabled.set(null);
             this.briefCampaignsBiddingEnabled.set(null);
             this.briefCampaignsMicrosoftScheduleEnabled.set(null);
+            this.briefCampaignsMicrosoftNegativeKeywordsEnabled.set(null);
             this.briefCampaignsTwitterCreateEnabled.set(null);
+            this.briefCampaignsTwitterGeoTargetsEnabled.set(null);
+            this.briefCampaignsTwitterWebsiteConversions.set(null);
             this.briefCampaignsMetaInstagramDsaEnabled.set(null);
             this.briefCampaignsMetaAudienceTargetingEnabled.set(null);
             this.briefCampaignsMetaCallToActionEnabled.set(null);
@@ -7296,6 +7776,14 @@ export class CampaignsComponent {
   }
 
   private loadEmailTemplatesIfNeverAnswered(): void {
+    // A newsletter cloned from a known previous issue never searched and must not start now: the
+    // same rule as its arrival branch in `onEmailProceedFromPlanning`, for the same reason. The
+    // "never answered" predicate below cannot tell that newsletter from a picker nobody has used,
+    // so without this the first Monitor -> Implement round trip ran the walk the arrival skipped
+    // and "This may be a partial list" came straight back.
+    if (this.isNewsletter() && this.selectedEmailTemplateId() !== '') {
+      return;
+    }
     if (this.emailTemplates() === null && !this.emailTemplatesLoading() && this.emailChannelEnabled() === null && this.emailTemplatesError() === null) {
       this.searchEmailTemplates(this.emailTemplateQuery());
     }
@@ -8168,10 +8656,10 @@ export class CampaignsComponent {
   }
 
   /**
-   * The incoming brief with the operator's current callouts and sitelinks in place of the ones it
-   * was generated with — the narrow exception to the draft clear in {@link onProceedToImplementation}.
+   * The incoming brief with the operator's current callouts, sitelinks and structured snippets
+   * (#6737) in place of the ones it was generated with — the narrow exception to the draft clear in {@link onProceedToImplementation}.
    *
-   * Only these two fields are carried, and only when the incoming brief still holds the lists the
+   * Only these three fields are carried, and only when the incoming brief still holds the lists the
    * edits were typed over: every other field the draft holds IS reproduced by the brief that
    * replaces it, so carrying those would be the stale-edit bug the clear exists to prevent. Refine
    * for the same event hands back the same extension lists the operator has since edited, so
@@ -8184,8 +8672,9 @@ export class CampaignsComponent {
    * the slug cannot: New Brief re-arms Generate without leaving the event, and the Planning tab's
    * own template reaches `reset()` from both its Cancel and its New Brief controls. Without the
    * second guard a re-generated brief opened on the previous generation's extensions and
-   * `persistBrief` stored them. Each field is gated independently, so a brief that regenerates one
-   * list and preserves the other keeps the carry wherever it is still valid.
+   * `persistBrief` stored them. Each field is gated independently (the shared
+   * `carriesBriefExtensionEdits`), so a brief that regenerates one list and preserves another keeps
+   * the carry wherever it is still valid.
    *
    * It rides on the brief rather than on a surviving partial draft because
    * {@link CampaignImplementationDraft} declares most of its members REQUIRED, so an
@@ -8200,7 +8689,7 @@ export class CampaignsComponent {
    * An empty list is carried as `[]`, not dropped. On {@link CampaignBriefOutput} `[]` CLEARS the
    * editor while absent leaves it untouched, so `[]` is the only value that preserves "the operator
    * removed every entry" — and the polarity is safe to rely on here because this draft was built by
-   * `buildDraft` in this same session, which always emits both fields as arrays. (The opposite rule
+   * `buildDraft` in this same session, which always emits all three fields as arrays. (The opposite rule
    * on the draft itself — absent and empty agree — is about drafts persisted before the fields
    * existed, which this in-memory signal can never hold.)
    *
@@ -8224,20 +8713,25 @@ export class CampaignsComponent {
 
     const callouts = draft.googleCallouts;
     const sitelinks = draft.googleSitelinks;
-    const carryCallouts =
-      callouts !== undefined &&
-      this.sameCallouts(brief.googleCallouts, generated.googleCallouts) &&
-      !(brief.googleCallouts === undefined && callouts.length === 0);
-    const carrySitelinks =
-      sitelinks !== undefined &&
-      this.sameSitelinks(brief.googleSitelinks, generated.googleSitelinks) &&
-      !(brief.googleSitelinks === undefined && sitelinks.length === 0);
-    if (!carryCallouts && !carrySitelinks) return brief;
+    const snippets = draft.googleStructuredSnippets;
+    const carryCallouts = carriesBriefExtensionEdits(brief.googleCallouts, generated.googleCallouts, callouts, (a, b) => this.sameCallouts(a, b));
+    const carrySitelinks = carriesBriefExtensionEdits(brief.googleSitelinks, generated.googleSitelinks, sitelinks, (a, b) => this.sameSitelinks(a, b));
+    // Snippets (#6737) on the same rule. A brief often drafts none, and then absent matches absent: snippets the
+    // operator typed by hand carry onto a later brief that drafted none either, where before #6737 the clear dropped
+    // them — the rule callouts and sitelinks already followed for a brief without either list.
+    const carrySnippets = carriesBriefExtensionEdits(
+      brief.googleStructuredSnippets,
+      generated.googleStructuredSnippets,
+      snippets,
+      sameGoogleStructuredSnippets
+    );
+    if (!carryCallouts && !carrySitelinks && !carrySnippets) return brief;
 
     return {
       ...brief,
-      ...(carryCallouts ? { googleCallouts: [...callouts] } : {}),
-      ...(carrySitelinks ? { googleSitelinks: sitelinks.map((s) => ({ ...s })) } : {}),
+      ...(carryCallouts && callouts ? { googleCallouts: [...callouts] } : {}),
+      ...(carrySitelinks && sitelinks ? { googleSitelinks: sitelinks.map((s) => ({ ...s })) } : {}),
+      ...(carrySnippets && snippets ? { googleStructuredSnippets: snippets.map((s) => ({ ...s, values: [...s.values] })) } : {}),
     };
   }
 
@@ -9119,6 +9613,28 @@ export class CampaignsComponent {
       });
   }
 
+  /**
+   * Reopen the brief on the Implement tab in Planning's editor, with the extension baseline moved to its lists (#6745).
+   *
+   * Planning hands back the lists it opened on, and those are this brief's, which may already hold an earlier carried
+   * edit. Against the generator's baseline that earlier edit reads as a regeneration, so the next Proceed dropped the
+   * edits typed since. Only for Implement's own copy: a different saved brief (Open to edit, a re-read row) was never
+   * what the draft was typed over, so its lists must not become the baseline.
+   */
+  private reopenImplementBrief(brief: CampaignBriefOutput): void {
+    this.generatorExtensions = this.extensionBaselineOf(brief);
+    this.openInPlanningEditor(brief);
+  }
+
+  /** A copy of a brief's extension lists, the baseline {@link briefWithCarriedExtensions} compares against. */
+  private extensionBaselineOf(brief: CampaignBriefOutput): Pick<CampaignBriefOutput, 'googleCallouts' | 'googleSitelinks' | 'googleStructuredSnippets'> {
+    return {
+      googleCallouts: brief.googleCallouts ? [...brief.googleCallouts] : undefined,
+      googleSitelinks: brief.googleSitelinks?.map((sitelink) => ({ ...sitelink })),
+      googleStructuredSnippets: brief.googleStructuredSnippets?.map((snippet) => ({ ...snippet, values: [...snippet.values] })),
+    };
+  }
+
   /** Hand a brief to the paid planner's editor and show the Plan tab (#4983). */
   private openInPlanningEditor(brief: CampaignBriefOutput): void {
     this.planningOpenGeneration++;
@@ -9250,6 +9766,18 @@ export class CampaignsComponent {
     this.emailBriefSaveMessage.set('');
     this.emailAudienceReadBriefId = '';
     this.emailAudienceScope.update((n) => n + 1);
+    // The newsletter's image choices and what the previous issue was read to hold belong to this
+    // brief too. Bumping the scope replaces any mounted header or image control with a fresh one,
+    // so a control still on screen (a foundation switch leaves Implement open) cannot keep showing,
+    // or report again, the discarded choices.
+    this.newsletterImageScope.update((scope) => scope + 1);
+    this.newsletterImageChoicesBrief.set(null);
+    this.newsletterHeaderChoiceStore.set(NEWSLETTER_HEADER_KEEP_CHOICE);
+    this.newsletterBodyImageChoiceStore.set(new Map());
+    this.newsletterPreviousHeader.set(null);
+    this.newsletterPreviousBodyImages.set([]);
+    this.newsletterTemplateIsLatest.set(null);
+    this.newsletterImagesReadFor = '';
     this.emailCopy.set(null);
     this.emailCopyState.set('idle');
     // The copy is gone, so the once-per-stage auto-draft latch goes with it: left set, the next
@@ -9389,11 +9917,23 @@ export class CampaignsComponent {
     this.newsletterAudienceError.set('');
     this.newsletterAudiencePrecedent.set('');
     this.newsletterTemplateName.set('');
+    // What the previous issue holds is cleared only when the read is for something else: a retry
+    // for the same issue keeps the slots on screen while it reads again, rather than unmounting
+    // them (and, with them, an upload or a link the operator had already given a slot).
+    const templateRef = brief.eventDetails?.referenceEmailIds?.[0] ?? '';
+    const readFor = `${projectSlug}|${brand}|${templateRef}`;
+    if (readFor !== this.newsletterImagesReadFor) {
+      this.newsletterImagesReadFor = readFor;
+      this.newsletterPreviousHeader.set(null);
+      this.newsletterPreviousBodyImages.set([]);
+      this.newsletterTemplateIsLatest.set(null);
+    }
     if (projectSlug === '' || brand === '') {
       this.newsletterAudienceState.set('idle');
       return;
     }
     this.newsletterAudienceState.set('loading');
+    this.newsletterAudienceStartedAt.set(Date.now());
     const isCurrent = (): boolean => this.emailBriefOutput() === brief && this.activeFoundationSlug() === projectSlug;
     try {
       const briefId = await this.ensureEmailBriefId(brief, projectSlug);
@@ -9407,7 +9947,22 @@ export class CampaignsComponent {
         return;
       }
       const templateId = brief.eventDetails?.referenceEmailIds?.[0];
-      this.newsletterTemplateName.set(issues.find((email) => email.emailId === templateId)?.emailName ?? '');
+      const cloned = issues.find((email) => email.emailId === templateId);
+      // The issues come from the brand's HubSpot portal, so this read answering is the proof that
+      // the channel is connected which the image controls wait for (`newsletterHeaderUploadAvailable`).
+      // The template search is what usually answers that, and a newsletter cloned from a known
+      // issue never runs it (its arrival branch), so without this the header's and the slots'
+      // upload pickers stayed locked behind "once this deployment's image capabilities have
+      // loaded" for the whole flow. Recorded in its own signal, not `emailChannelEnabled`, so the
+      // Email surface still runs its template search on arrival.
+      this.newsletterChannelProven.set(true);
+      this.newsletterTemplateName.set(cloned?.emailName ?? '');
+      // The images are read from the latest issue only, so an issue cloned from an older one (or
+      // from one not among those read) has none to show or replace. See `newsletterTemplateIsLatest`.
+      const latest = cloned !== undefined && cloned === issues[0];
+      this.newsletterTemplateIsLatest.set(templateRef === '' ? null : latest);
+      this.newsletterPreviousHeader.set(latest ? (cloned.headerImage ?? null) : null);
+      this.newsletterPreviousBodyImages.set(latest ? (cloned.bodyImages ?? []) : []);
       if (this.emailAudience()?.status === 'built') {
         this.newsletterAudienceState.set('attached');
         return;
@@ -10059,7 +10614,8 @@ export class CampaignsComponent {
     return {
       eventSlug: previous.eventSlug,
       twitterBudget: previous.twitterBudget,
-      twitterTweetText: previous.twitterTweetText,
+      // A typed tweet only (#7017): the replaced brief's generated seed must not cover the new brief's.
+      twitterTweetText: twitterTypedTweet(previous.twitterTweetText, this.briefOutput()?.structuredCopy),
       twitterImageAssetId: previous.twitterImageAssetId,
       twitterImageAssetName: previous.twitterImageAssetName,
       twitterImageAssetBriefId: previous.twitterImageAssetBriefId,
@@ -10067,6 +10623,11 @@ export class CampaignsComponent {
       twitterImageUploadPendingBriefId: previous.twitterImageUploadPendingBriefId,
       twitterImageUploadFailedMessage: previous.twitterImageUploadFailedMessage,
       twitterImageUploadFailedBriefId: previous.twitterImageUploadFailedBriefId,
+      // The X locations as edited (#7015), an empty list included: the brief would otherwise re-seed over them.
+      ...(previous.twitterGeoTargets === undefined ? {} : { twitterGeoTargets: [...previous.twitterGeoTargets] }),
+      // The X goal and whether its events seed still decides (#7021), so a refine neither drops a choice nor re-seeds over it.
+      ...(previous.twitterGoal === undefined ? {} : { twitterGoal: previous.twitterGoal }),
+      ...(previous.twitterEventGoalSeedPending === undefined ? {} : { twitterEventGoalSeedPending: previous.twitterEventGoalSeedPending }),
     };
   }
 }
@@ -10077,4 +10638,28 @@ function defaultSendTypeId(surface: 'email' | 'survey' | 'newsletter'): string {
     return DEFAULT_CAMPAIGN_SURVEY_TYPE_ID;
   }
   return surface === 'newsletter' ? DEFAULT_CAMPAIGN_NEWSLETTER_TYPE_ID : DEFAULT_CAMPAIGN_EMAIL_TYPE_ID;
+}
+
+/**
+ * What the preview says about one image slot: which image the draft carries at its `[Image N]`
+ * line and, for an upload, whether it has arrived. The counterpart of the header's
+ * `newsletterHeaderPreviewCaption`, with one more case: a slot the notes added beyond the previous
+ * issue's images has nothing to replace, so its image is said to be added after the content.
+ */
+function newsletterBodyImagePreviewCaption(choice: NewsletterBodyImageChoice): string {
+  const name = choice.previewName;
+  const placed = choice.previous ? 'replaces the previous issue’s image' : 'is added after the content';
+  switch (choice.mode) {
+    case 'upload':
+      if (name === '') return 'Upload an image for this place';
+      return choice.ready ? `${name} ${placed}` : `Uploading ${name}…`;
+    case 'link':
+      if (name === '') return 'Enter an image link for this place';
+      return `Image from ${name} ${placed}; it is copied into HubSpot when the draft is staged`;
+    case 'notes':
+      if (name === '') return 'Pick an image for this place';
+      return `Image from ${name}, in the notes, ${placed}; it is copied into HubSpot when the draft is staged`;
+    default:
+      return name === '' ? 'The previous issue’s image is kept' : `The previous issue’s image is kept: ${name}`;
+  }
 }

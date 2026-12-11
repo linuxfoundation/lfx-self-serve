@@ -347,11 +347,11 @@ describe('redditBriefSeed', () => {
     expect(redditBriefSeed(input)).toBeNull();
   });
 
-  it('seeds the variants and the four lists from the Reddit copy', () => {
+  it('seeds the variants and the lists other than interests from the Reddit copy', () => {
     expect(redditBriefSeed(brief({ redditCopy: copy }))).toEqual({
       variants: copy.variants,
       subreddits: ['briefsub'],
-      interests: ['brief-interest'],
+      interests: [],
       keywords: ['brief-keyword'],
       geoTargets: ['US'],
     });
@@ -361,7 +361,7 @@ describe('redditBriefSeed', () => {
     expect(redditBriefSeed(brief({ structuredCopy: { reddit_promoted: legacy } }))).toEqual({
       variants: legacy.variants,
       subreddits: ['legacysub'],
-      interests: ['legacy-interest'],
+      interests: [],
       keywords: ['legacy-keyword'],
       geoTargets: ['GB'],
     });
@@ -375,6 +375,15 @@ describe('redditBriefSeed', () => {
       keywords: [],
       geoTargets: [],
     });
+  });
+
+  // #6977: campaign-service refuses the whole create on an interest Reddit does not know, so a brief's names never seed.
+  it.each<[string, Pick<CampaignBriefOutput, 'structuredCopy' | 'redditCopy'>]>([
+    ['the Reddit copy naming interests', brief({ redditCopy: { ...copy, recommendedInterests: ['Cloud Computing', 'Technology'] } })],
+    ['the legacy block naming interests', brief({ structuredCopy: { reddit_promoted: legacy } })],
+    ['the legacy block with a non-list field', brief({ structuredCopy: { reddit_promoted: { ...legacy, recommended_interests: 'Technology' } } })],
+  ])('seeds no interests from %s', (_name, input) => {
+    expect(redditBriefSeed(input)?.interests).toEqual([]);
   });
 
   it('prefers the Reddit copy over the legacy block', () => {

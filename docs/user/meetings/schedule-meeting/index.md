@@ -4,7 +4,7 @@ description: How to create a project meeting in LFX Self Serve, from a quick sta
 audience: [all]
 product_area: Meetings
 tags: [meetings, schedule, create, recurring, zoom, recording, ai summary, agenda]
-last_updated: 2026-11-08
+last_updated: 2026-12-11
 intercom_collection: Meetings
 ---
 
@@ -41,17 +41,17 @@ Select **Create meeting** when you're done. If you need guests, recordings, or r
 
 ### Details & Access
 
-- **Meeting title** (required).
+- **Title** (required).
 - **Meeting type** (required): Technical, Maintainers, Board, Marketing, Legal, or Other.
-- **Visibility**:
+- **Visibility** (required):
   - **Public**: listed on the public project calendar and discoverable in the app.
-  - **Private** (default): hidden from the public calendar. Only guests with the meeting link can find it.
-- **Join Restriction**:
+  - **Private**: hidden from the public calendar. Only guests with the meeting link can find it.
+- **Join restriction** (required):
   - **Anyone with the link**: anyone who has the meeting link can join.
-  - **Invited guests only** (default): only invited guests can join. This makes the meeting **Restricted**.
+  - **Invited guests only**: only invited guests can join. This makes the meeting **Restricted**.
 - **Organizer**: defaults to the meeting's creator. You can choose someone else, or enter a name and email.
 
-A new meeting starts **Private** and **Invited guests only** by default. Choosing the **Board** type reaffirms that default, and switching away from Board reaffirms it again — so if you loosen **Visibility** or **Join Restriction** while on Board, changing the type resets them back to Private and Invited guests only. You can still change either setting yourself any time after that.
+A new meeting starts with nothing chosen for **Visibility** or **Join restriction**. You have to pick one option in each before you can move on with **Next** or save. Choosing the **Board** type picks **Private** and **Invited guests only** for you. Switching away from Board clears both again, so you choose them for the new type. You can still change either setting yourself any time.
 
 ### Date & schedule
 
@@ -70,11 +70,13 @@ To make the meeting recurring, turn on the repeat option ("This meeting repeats 
 - **Monthly on** the first, second, third, fourth, or last day of the week matching your start date, such as "Monthly on the 2nd Tuesday"
 - **Custom**: repeat every N days, weeks, or months. For weekly meetings, choose specific days of the week. For monthly meetings, choose either a fixed day of the month or a pattern like "the second Tuesday". The series ends **Never**, **On date**, or **After number of occurrences**.
 
+If the start date and the cadence pattern don't match — for example a "Monthly on the 2nd Tuesday" series whose start date falls on a 1st Tuesday, which can happen on a meeting created or last edited elsewhere — you'll see a warning and won't be able to save until you fix one or the other.
+
 ### Platform & features
 
 - **Platform**: Zoom.
 - **Recording**: record the meeting for people who can't attend live.
-- **AI meeting summary**: generate key takeaways and action items automatically. When this is on, you can also select **Requires host approval before sharing with guests**, so a summary stays hidden until an organizer approves it. See [Past Meetings](../past-meetings/).
+- **AI meeting summary**: generate key takeaways and action items automatically. When this is on, you can also select **Requires host approval before sharing with guests**, so a summary stays hidden until an organizer or Meeting Host approves it. See [Past Meetings](../past-meetings/).
 - **Transcript**: automatically create searchable text transcripts. This needs **Recording** to be on.
 - **Auto-upload to YouTube**: automatically publish recordings to your project's YouTube channel. This needs **Recording** to be on. The meeting date is added to the video's title when it uploads, so the title can be at most 87 characters. If it's longer, you'll see a "Meeting title too long for YouTube" warning with a link back to **Details & Access** to shorten it.
 - **Reminder email**: automatically send a reminder email to all participants before the meeting starts. Set how long before the start it goes out, from 2 to 24 hours (plus 0 to 59 minutes). It defaults to 24 hours.

@@ -96,6 +96,7 @@ import {
   CreativeAssetQueueItem,
   CreativeAssetQueueKind,
   CreativeAssetQueueRefusal,
+  CreativeAssetRole,
   CreativeAssetUploadOwner,
   CreativeAssetUploadResult,
   GenerateEmailCopyResult,
@@ -111,6 +112,7 @@ import {
   LinkedInTargetingSearchResult,
   GoogleAdsAudienceReadType,
   GoogleAdsAudiencesResult,
+  GoogleAdsSharedNegativeKeywordListsResult,
   GoogleAdsUserListsResult,
   HubSpotEmailMonitorResponse,
   HubSpotEmailSearchResult,
@@ -162,7 +164,7 @@ import type {
   RedditKeywordMetricsResponse,
   RedditKeywordsWindow,
 } from '@lfx-one/shared/interfaces';
-import { redditPixelsQueryParams } from '@lfx-one/shared/utils';
+import { libraryUploadRole, redditPixelsQueryParams } from '@lfx-one/shared/utils';
 import { extractErrorMessage, isTransientHttpError, retryTransientHttpError, serverAuthoredMessage } from '@shared/utils/http-error.utils';
 import { strictHttpParams } from '@shared/utils/http-params.utils';
 import {
@@ -477,9 +479,16 @@ export class CampaignService {
    * Google, Microsoft or X create names as `imageAssetId`; `owner` says which control the upload belongs to. The body is the file's raw bytes typed with its own MIME type — the BFF route
    * refuses anything but PNG/JPEG up to `CREATIVE_ASSET_MAX_BYTES` and does the base64 encoding
    * campaign-service's JSON wire needs. `project` and `brief_id` travel as query params, as for
-   * `createCampaign`, because they are path segments upstream.
+   * `createCampaign`, because they are path segments upstream. `role` (#6839) says what the image is for — a Google
+   * logo field sends `logo` — and travels as a query param too, since the body is the file; omitted, none is sent.
    */
-  public uploadCreativeAsset(file: Blob, projectSlug: string, briefId: string, owner: CreativeAssetUploadOwner): Observable<CreativeAssetUploadResult> {
+  public uploadCreativeAsset(
+    file: Blob,
+    projectSlug: string,
+    briefId: string,
+    owner: CreativeAssetUploadOwner,
+    role?: CreativeAssetRole
+  ): Observable<CreativeAssetUploadResult> {
     // A new upload replaces the same owner's previous one outright, and aborts it: two concurrent
     // uploads compete for campaign-service's upload budget, which sheds with a 503, so a discarded
     // one could fail the pick. Another owner's upload is left running — it is a different image the
@@ -490,7 +499,7 @@ export class CampaignService {
     // unsubscribing must not abort the upload or lose its answer. A remount resumes it by brief
     // (`resumeCreativeAssetUpload`) and gets the id, or the refusal, it would have seen. Only
     // `cancel` (a new pick, or Remove) aborts the request.
-    const upload$ = this.postCreativeAsset(file, projectSlug, briefId).pipe(
+    const upload$ = this.postCreativeAsset(file, projectSlug, briefId, role).pipe(
       takeUntil(cancel),
       share({ connector: () => new ReplaySubject<CreativeAssetUploadResult>(1), resetOnError: false, resetOnComplete: false, resetOnRefCountZero: false })
     );
@@ -727,12 +736,21 @@ export class CampaignService {
   }
 
   /**
-   * `accountWide` asks for every campaign on the account (#6209). Only the Monitor tab sends it; the server honours it
-   * only behind its flag and for a caller holding `global_marketing_ops` on the project, and the Optimize tab, whose
-   * levers act on the project's own campaigns, never does. The same holds for the LinkedIn, Reddit, Meta and X reads.
+   * `accountWide` asks for every campaign on the account (#6209), for any campaign manager while the server's flag is
+   * on (#7076); the Monitor and Optimize tabs both send it, as they do on the LinkedIn, Reddit, Meta, Microsoft and X
+   * reads. `accountKey` is the Google Ads account picked in either tab; null lets the server choose it, as before.
    */
-  public getMonitorData(projectSlug: string, days: number = 30, accountWide = false): Observable<CampaignMonitorResponse> {
-    return this.http.get<CampaignMonitorResponse>('/api/campaigns/monitor', { params: { project: projectSlug, days, ...this.accountWideParam(accountWide) } });
+  public getMonitorData(projectSlug: string, days: number = 30, accountWide = false, accountKey: string | null = null): Observable<CampaignMonitorResponse> {
+    return this.http.get<CampaignMonitorResponse>('/api/campaigns/monitor', {
+      // A picked account exists only with the cutover on, so it is marked as such: a flag-off pod refuses it (409)
+      // rather than answer with its own shared account under the picked one's name.
+      params: {
+        project: projectSlug,
+        days,
+        ...(accountKey ? { accountKey, ...this.monitorAccountSource('connection') } : {}),
+        ...this.accountWideParam(accountWide),
+      },
+    });
   }
 
   public getLinkedInAccounts(projectSlug: string): Observable<LinkedInAccount[]> {
@@ -855,6 +873,17 @@ export class CampaignService {
    */
   public getGoogleAdsUserLists(projectSlug: string): Observable<GoogleAdsUserListsResult> {
     return this.http.get<GoogleAdsUserListsResult>('/api/campaigns/google/user-lists', { params: { project: projectSlug } });
+  }
+
+  /**
+   * The shared negative keyword lists on the Google Ads account a create for this project uses, for the Implement tab's
+   * Search picker (#6837). A coded 403 for a caller without `global_marketing_ops` on the project, a coded 503 when that
+   * check cannot be made, and a 404 while the campaign-service create road is off or campaign-service has no such read.
+   */
+  public getGoogleAdsSharedNegativeKeywordLists(projectSlug: string): Observable<GoogleAdsSharedNegativeKeywordListsResult> {
+    return this.http.get<GoogleAdsSharedNegativeKeywordListsResult>('/api/campaigns/google/shared-negative-keyword-lists', {
+      params: { project: projectSlug },
+    });
   }
 
   /**
@@ -1029,9 +1058,9 @@ export class CampaignService {
    * cutover flag is off. Report-backed: `metricsAsOf`, `metricsPending` and `metricsWindow*` say how
    * fresh the figures are, and on the first read every campaign is `fetchFailed` while the report builds.
    */
-  public getMicrosoftMonitorData(projectSlug: string, accountId: string, days: number = 30): Observable<ReportBackedMonitorResponse> {
+  public getMicrosoftMonitorData(projectSlug: string, accountId: string, days: number = 30, accountWide = false): Observable<ReportBackedMonitorResponse> {
     return this.http.get<ReportBackedMonitorResponse>('/api/campaigns/microsoft/monitor', {
-      params: { project: projectSlug, days, accountKey: accountId, ...this.monitorAccountSource('connection') },
+      params: { project: projectSlug, days, accountKey: accountId, ...this.monitorAccountSource('connection'), ...this.accountWideParam(accountWide) },
     });
   }
 
@@ -1671,7 +1700,7 @@ export class CampaignService {
     );
   }
 
-  /** `accountWide=true` on a monitor read (#6209), or nothing. Only the Monitor tab ever asks for it. */
+  /** `accountWide=true` on a monitor read (#6209), or nothing. The Monitor and Optimize tabs ask for it (#7076). */
   private accountWideParam(accountWide: boolean): Record<string, string> {
     return accountWide ? { [MONITOR_ACCOUNT_WIDE_PARAM]: 'true' } : {};
   }
@@ -1702,9 +1731,10 @@ export class CampaignService {
   }
 
   /** The upload request both paths share: the file's raw bytes, typed with its own MIME type. */
-  private postCreativeAsset(file: Blob, projectSlug: string, briefId: string): Observable<CreativeAssetUploadResult> {
+  private postCreativeAsset(file: Blob, projectSlug: string, briefId: string, role?: CreativeAssetRole): Observable<CreativeAssetUploadResult> {
+    const params = new HttpParams().set('project', projectSlug).set('brief_id', briefId);
     return this.http.post<CreativeAssetUploadResult>('/api/campaigns/brief/creative-assets', file, {
-      params: new HttpParams().set('project', projectSlug).set('brief_id', briefId),
+      params: role ? params.set('role', role) : params,
       headers: { 'Content-Type': file.type },
     });
   }
@@ -1730,7 +1760,8 @@ export class CampaignService {
         return EMPTY;
       }
       this.patchQueuedCreativeAsset(itemId, { status: 'uploading' });
-      return this.postCreativeAsset(file, queued.projectSlug, queued.briefId).pipe(
+      // A library image is stored as a logo or an ad image by its file name (#7040), so the asset plan keeps each out of the other's slots.
+      return this.postCreativeAsset(file, queued.projectSlug, queued.briefId, libraryUploadRole(queued.name, file.type)).pipe(
         // Backed off rather than retried at a fixed beat: a per-platform picker's upload can hold
         // the admission for several seconds, and two quick re-sends would both land inside it.
         this.retryCreativeAssetTransient(CREATIVE_ASSET_QUEUE_RETRIES),

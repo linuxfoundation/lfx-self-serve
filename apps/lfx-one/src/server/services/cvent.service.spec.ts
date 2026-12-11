@@ -201,14 +201,47 @@ describe('CventService', () => {
     const { service } = setup();
     fetchMock.mockResolvedValueOnce(tokenResponse());
     fetchMock.mockResolvedValueOnce(
-      json({ id: EVENT_ID, title: 'Test Event', code: 'TEST1', status: 'Active', start: '2027-01-01', end: '2027-01-02', createdBy: 'staff@example.test' })
+      json({
+        id: EVENT_ID,
+        title: 'Test Event',
+        code: 'TEST1',
+        status: 'Active',
+        start: '2027-01-01',
+        end: '2027-01-02',
+        timezone: 'America/Los_Angeles',
+        createdBy: 'staff@example.test',
+      })
     );
     const result = await service.getEvent(undefined, EVENT_ID);
     expect(result).toEqual({
       status: 'ok',
-      data: { id: EVENT_ID, name: 'Test Event', code: 'TEST1', startDate: '2027-01-01', endDate: '2027-01-02', status: 'Active' },
+      data: {
+        id: EVENT_ID,
+        name: 'Test Event',
+        code: 'TEST1',
+        startDate: '2027-01-01',
+        endDate: '2027-01-02',
+        status: 'Active',
+        timezone: 'America/Los_Angeles',
+        venueName: null,
+        venueCity: null,
+      },
     });
     expect(JSON.stringify(result)).not.toContain('staff@example.test');
+  });
+
+  it.each([
+    ['a venues array, city on the venue', { venues: [{ name: 'Moscone Center', city: 'San Francisco' }] }, 'Moscone Center', 'San Francisco'],
+    ['a single venue object, city in its address', { venue: { name: 'Hall A', address: { city: 'Tokyo' } } }, 'Hall A', 'Tokyo'],
+    ['a venue with a name and no city', { venues: [{ name: 'Online Hub' }] }, 'Online Hub', null],
+    ['a venue without a name', { venues: [{ city: 'Berlin' }] }, null, null],
+    ['no venue at all', {}, null, null],
+  ])('maps the venue from %s', async (_label, venueFields, venueName, venueCity) => {
+    const { service } = setup();
+    fetchMock.mockResolvedValueOnce(tokenResponse());
+    fetchMock.mockResolvedValueOnce(json({ id: EVENT_ID, title: 'Test Event', ...venueFields }));
+    const result = await service.getEvent(undefined, EVENT_ID);
+    expect(result).toMatchObject({ status: 'ok', data: { venueName, venueCity } });
   });
 
   it('reads questions with an optional code and choices, including a choice without an id', async () => {
@@ -547,5 +580,108 @@ describe('CventService', () => {
     expect(logged).not.toContain(TOKEN);
     expect(logged.toLowerCase()).not.toContain('authorization');
     expect(logged.toLowerCase()).not.toContain('bearer');
+  });
+
+  describe('contacts and attendees (write pair, GET only)', () => {
+    const CONTACT = '33333333-cccc-4ccc-8ccc-333333333333';
+    const write = () => {
+      const { sleep, now } = { sleep: async () => undefined, now: () => 1_000_000 };
+      return new CventService({ credentials: 'write', sleep, now, limiter: new SlidingWindowRateLimiter({ limit: 1000, now, sleep }) });
+    };
+
+    it('uses the write pair for the token request, and the read pair stays the default', async () => {
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockResolvedValueOnce(json({ data: [] }));
+      await write().listContactsByEmail(undefined, 'jane@acme.example');
+
+      const tokenCall = fetchMock.mock.calls[0];
+      expect(String(tokenCall[0])).toBe('https://cvent.example.test/token');
+      const basic = Buffer.from(
+        String((tokenCall[1] as { headers: Record<string, string> }).headers['Authorization']).replace('Basic ', ''),
+        'base64'
+      ).toString();
+      expect(basic).toBe('write-client-id-must-not-be-used:write-client-secret-must-not-be-used');
+    });
+
+    it('lists contacts that share the email, compared case-insensitively, and escapes the filter literal', async () => {
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockResolvedValueOnce(
+        json({
+          data: [
+            { id: 'c1', email: 'Jane@Acme.example', firstName: 'Jane', lastName: 'Doe', sourceId: 'jdoe', lastModified: '2027-01-01T00:00:00Z' },
+            { id: 'c2', email: 'someone.else@acme.example', firstName: 'No', lastName: 'Match' },
+            { email: 'jane@acme.example' },
+          ],
+        })
+      );
+
+      const service = write();
+      const result = await service.listContactsByEmail(undefined, 'jane@acme.example');
+      expect(result).toEqual({
+        status: 'ok',
+        data: [{ id: 'c1', firstName: 'Jane', lastName: 'Doe', sourceId: 'jdoe', lastModified: '2027-01-01T00:00:00Z' }],
+      });
+      expect(apiCalls().every(([, init]) => (init as { method?: string }).method === undefined || (init as { method?: string }).method === 'GET')).toBe(true);
+
+      fetchMock.mockResolvedValueOnce(json({ data: [] }));
+      await service.listContactsByEmail(undefined, "o'neil@acme.example");
+      expect(String(apiCalls().at(-1)?.[0])).toContain(encodeURIComponent("email eq 'o''neil@acme.example'"));
+    });
+
+    it('lists contacts by Source ID, matching it case-insensitively here', async () => {
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockResolvedValueOnce(
+        json({
+          data: [
+            { id: 'c1', sourceId: 'JDoe' },
+            { id: 'c2', sourceId: 'someone-else' },
+          ],
+        })
+      );
+      const result = await write().listContactsBySourceId(undefined, 'jdoe');
+      expect(result).toMatchObject({ status: 'ok', data: [{ id: 'c1', sourceId: 'JDoe' }] });
+    });
+
+    it("lists the contact's attendees for the event with status, confirmation number and item ids, and drops other contacts' rows", async () => {
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockResolvedValueOnce(
+        json({
+          data: [
+            {
+              id: 'a1',
+              status: 'Accepted',
+              confirmationNumber: 'CONF-1',
+              contact: { id: CONTACT },
+              admissionItem: { id: 'item-1' },
+              registrationType: { id: 'type-1' },
+            },
+            { id: 'a2', status: 'Accepted', confirmationNumber: 'OTHER', contact: { id: '44444444-dddd-4ddd-8ddd-444444444444' } },
+          ],
+        })
+      );
+
+      const result = await write().listAttendeesForContact(undefined, EVENT_ID, CONTACT);
+      expect(result).toEqual({
+        status: 'ok',
+        data: [{ id: 'a1', status: 'Accepted', confirmationNumber: 'CONF-1', contactId: CONTACT, admissionItemId: 'item-1', registrationTypeId: 'type-1' }],
+      });
+      expect(decodeURIComponent(String(apiCalls()[0][0]))).toContain(`event.id eq '${EVENT_ID}' and contact.id eq '${CONTACT}'`);
+    });
+
+    it('refuses ids that are not Cvent ids, without calling Cvent', async () => {
+      expect(await write().listAttendeesForContact(undefined, "x' or '1'='1", CONTACT)).toEqual({ status: 'unavailable', reason: 'bad_response' });
+      expect(await write().listAttendeesForContact(undefined, EVENT_ID, 'not-an-id')).toEqual({ status: 'unavailable', reason: 'bad_response' });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('reports unavailable when Cvent rejects the read, and never logs the email or the secret', async () => {
+      fetchMock.mockResolvedValueOnce(tokenResponse());
+      fetchMock.mockResolvedValue(empty(403));
+      const result = await write().listContactsByEmail(undefined, 'jane@acme.example');
+      expect(result.status).toBe('unavailable');
+      const logged = JSON.stringify(Object.values(logger).flatMap((fn) => vi.mocked(fn as () => unknown).mock.calls));
+      expect(logged).not.toContain('jane@acme.example');
+      expect(logged).not.toContain('write-client-secret-must-not-be-used');
+    });
   });
 });

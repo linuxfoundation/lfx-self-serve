@@ -15,6 +15,8 @@ export interface UiTabItem {
   selectLabel?: string;
   /** Spoken form of the count, announced as "label, countLabel" (for example `102 meetings`). Use it when the bare number is not enough. */
   countLabel?: string;
+  /** Shows the count in an accent pill, for a count that asks for attention (such as votes awaiting the viewer's ballot). Also shown in the collapsed select. */
+  highlightCount?: boolean;
   /** Font Awesome class string for an icon before the label, 14px (13px in small default tabs), for example `fa-brands fa-github`. */
   icon?: string;
   /** Colour role of a 7px dot before the label, such as a group type's colour. Also shown in the collapsed select. */
@@ -350,6 +352,8 @@ export interface UiToastConfig {
   actions?: UiToastAction[];
   /** Milliseconds before the toast dismisses itself. Defaults to 5000, 3000 for `dark`, 8000 with actions, and never for `error`. */
   duration?: number;
+  /** Keeps the toast out of Datadog Session Replay (`data-dd-privacy="mask"`). Set it when the text names people. */
+  mask?: boolean;
 }
 
 /** A toast in the stack, as `UiToastService` holds it. */

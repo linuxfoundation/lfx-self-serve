@@ -4,6 +4,7 @@
 import { Router } from 'express';
 
 import {
+  getFormationCompanies,
   getFormationItem,
   getFormationPeople,
   getFormationsQueue,
@@ -23,12 +24,11 @@ const router = Router();
 // controller (GH-2576 Phase 2).
 router.get('/projects/:slug/formation', getProjectFormation);
 
-// People on this formation (#2724) — the checklist sidebar's people card, served from the project's
-// settings roles. Same ungated per-project audience as the checklist read above: the service's own
-// masking checklist read is the access gate, and the settings read behind it degrades to an
+// People on this formation (#2724) — the formation page's people card, served from the project's
+// settings roles. The service's own strict `auditor_guard` access check is the gate (a deny is masked
+// as not-found, an access-check outage fails loudly), and the settings read behind it degrades to an
 // `unavailable` state for a caller upstream 403s (global-grant staff) instead of failing the card.
-// The foundation drill-down only mounts the card after its auditor-gated checklist call succeeded,
-// so this path needs no `requireAuditor` twin.
+// The drill-down mounts the card unconditionally (#7028), so this path needs no `requireAuditor` twin.
 router.get('/projects/:slug/formation/people', getFormationPeople);
 
 // Shared fail-closed gate (GH-2328): every item mutation below is denied (409 CHECKLIST_READ_ONLY)
@@ -45,6 +45,9 @@ router.use('/formations/:projectUid/items/:itemKey', requireLiveFormation);
 // convention (Express matches on exact path shape plus method — `/assignment`/`/status` are a
 // different segment count and a different verb, so registration order can't actually shadow them
 // here; GH-2613 review).
+// Companies involved in a formation project (#5477): formation team only, enforced in the service before any upstream read.
+router.get('/formations/:projectUid/companies', getFormationCompanies);
+
 router.get('/formations/:projectUid/items/:itemKey', getFormationItem);
 router.post('/formations/:projectUid/items/:itemKey/assignment', updateFormationItemAssignment);
 router.post('/formations/:projectUid/items/:itemKey/status', updateFormationItemStatus);

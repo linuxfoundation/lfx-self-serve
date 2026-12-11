@@ -1,6 +1,6 @@
 ---
 title: Google campaign settings
-description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display bidding, conversion actions, audience segments, Search partners, display paths, more ads, negative keywords, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes and audience signals, Search ad images, business logo and business name, ad extensions and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
+description: Set an ad schedule, device bid adjustments, Demand Gen bidding and languages, sitelinks, demographic exclusions, observation and targeting, who to reach in your locations, excluded locations, Display placement exclusions, Display bidding, conversion actions, audience segments, Search partners, display paths, more ads, event and topic keyword ad groups, negative keywords, shared negative keyword lists, a Demand Gen video ad, several Demand Gen ads, named Demand Gen and Display ad groups, Demand Gen audiences and demographics, Display audiences, Performance Max search themes and audience signals, Search ad images, business logo and business name, ad extensions and device exclusions for a Google Ads campaign on the Campaigns page's Implement tab, review the brief's Google targeting, and set the brief's registration URL and HubSpot UTM token.
 audience: [executive-director]
 product_area: Dashboards
 tags:
@@ -18,6 +18,7 @@ tags:
     display path,
     responsive search ads,
     negative keywords,
+    shared negative keyword lists,
     search partners,
     conversion actions,
     audience segments,
@@ -41,7 +42,7 @@ tags:
     utm,
     targeting,
   ]
-last_updated: 2026-12-03
+last_updated: 2026-12-11
 intercom_collection: Dashboards
 ---
 
@@ -51,7 +52,9 @@ When you create a Google Ads campaign from the **Campaigns** page in the Foundat
 
 1. Open **Campaigns** in the Foundation lens and choose **Paid Marketing**.
 2. Open the **Implement** tab for a brief that includes Google Ads.
-3. Tick a campaign type, such as **Search Campaign**. You can tick more than one: each ticked type is created as its own Google campaign when you select **Create Campaign**, and a **Daily budget split** appears where you set each type's whole-percent share of the daily budget. It starts even and must add up to 100%. The types are created one after another, and if one is refused before it starts, the types after it are not sent; fix the reason and select **Create Campaign** again, and a type already created is returned rather than created twice. **Campaign Details** previews the name each campaign gets in Google Ads, one per ticked type, in the team's naming convention: `Events | <event> | <region> | Conversions | <targeting> | <ad format> | <CNCF or LF Events> | <funnel>`, such as `Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | Search | CNCF | BoFU`. The region comes from the event's country, and a short id is added at the end to keep each name unique. The settings below are shown for the first ticked type; each type is sent only the settings it supports. The **Ad schedule** and **Devices** sections appear below the language settings when the type supports them, followed by **Demographic exclusions**, **Excluded locations** and **More demographics**. On Search, **Networks**, **Display path**, **More ads** and **Negative keywords** appear below **Search ad headlines** and **Search ad descriptions**. Those two headings name the ad their copy is for: only the Search ad uses it. Demand Gen takes its copy from its own **Demand Gen Creative** section.
+3. Tick a campaign type, such as **Search Campaign**. The tab opens with the types the brief planned ticked: **Search Campaign** for a brief with Search copy, and Demand Gen as well when it has Demand Gen copy. To plan Search alone, untick **Demand Gen** under **Google campaign types** on the **Plan** tab before generating the brief; to plan Demand Gen alone, untick **Search** there instead, and the tab opens with only Demand Gen ticked and the brief's countries. You can tick more than one: each ticked type is created as its own Google campaign when you select **Create Campaign**, and a **Daily budget split** appears where you set each type's whole-percent share of the daily budget. It starts even and must add up to 100%. Beside each share are its amount a day and, once the start and end dates are set, about how much it spends over the whole flight, so you can see how the total divides between the types. The types are created one after another, and if one is refused before it starts, the types after it are not sent; fix the reason and select **Create Campaign** again, and a type already created is returned rather than created twice. **Campaign Details** previews the name each campaign gets in Google Ads, one per ticked type, in the team's naming convention: `Events | <event> | <region> | Conversions | <targeting> | <ad format> | <CNCF or LF Events> | <funnel>`, such as `Events | KubeCon + CloudNativeCon Europe 2027 | EMEA | Conversions | Prospecting | Search | CNCF | BoFU`. The region comes from the event's country, and a short id is added at the end to keep each name unique. The settings below are shown for the first ticked type; each type is sent only the settings it supports. The **Ad schedule** and **Devices** sections appear below the language settings when the type supports them, followed by **Demographic exclusions**, **Excluded locations** and **More demographics**. On Search, **Networks**, **Display path**, **More ads** and **Negative keywords** appear below **Search ad headlines** and **Search ad descriptions**. Those two headings name the ad their copy is for: only the Search ad uses it. Demand Gen takes its copy from its own **Demand Gen Creative** section.
+
+Before a Google campaign can be created, LFX One checks which campaign types and settings your deployment can send. While it checks, a notice above the campaign types says so. If the brief is not saved yet, the notice asks you to save it first, because the check is made against the saved brief. If the check fails, select **Retry**. **Create Campaign** stays unavailable for Google Ads until the check has answered, so a campaign is never created as Search only, without its bidding, languages or negative keywords, because the check had not finished.
 
 | Campaign type   | Ad schedule                                    | Devices                       | Demographic exclusions | Excluded locations | More demographics                                             |
 | --------------- | ---------------------------------------------- | ----------------------------- | ---------------------- | ------------------ | ------------------------------------------------------------- |
@@ -96,6 +99,15 @@ If you set an adjustment under Manual CPC and then switch to another strategy, t
 
 Tick an age range (18 to 24, 25 to 34, 35 to 44, 45 to 54, 55 to 64, 65 or more) or a gender (Male, Female) to stop the campaign serving to it. **Unknown**, in both lists, is the people Google could not classify. With nothing ticked, the campaign serves to everyone. Unknown is often most of the audience, so if you tick it here or in **More demographics** a warning names the list and says it can cost most of the campaign's reach. The exclusion is still sent if you keep it.
 
+## Different countries for Demand Gen
+
+When **Search Campaign** and **Demand Gen** are both ticked, **Google Geo Targets** shows **Use different countries for Demand Gen**, on deployments where each Google campaign type is created as its own campaign through the campaign service. Elsewhere every type targets the same countries. It is off by default, and every campaign then targets the same countries.
+
+- Tick it to give Demand Gen its own countries. Its list starts as a copy of the countries above, which then apply to every other campaign type.
+- Add and remove Demand Gen countries the same way. If you remove them all and add no postal code, Demand Gen targets the event country.
+- Untick it to go back to one list for both campaigns.
+- Postal codes and excluded locations still apply to every campaign, and a place cannot be excluded if any campaign targets it. Radius targets are not sent on Demand Gen, as before. Each campaign's countries and postal codes together must stay within Google's limit.
+
 ## Who to reach in your locations
 
 Once this option is turned on for your deployment, **Who to reach in these locations** appears at the bottom of **Google Geo Targets**. It applies to every campaign type.
@@ -112,7 +124,7 @@ The campaign does not serve in the places listed here.
 - To exclude a city, region, metro or postal code, search for it by name or postal code in **Place or postal code** and pick it from the results. A place already excluded is listed but can't be picked again. Where the search isn't available, type the place's numeric Google geo target id in **Geo target id** and choose **Exclude**.
 - Each excluded place shows as a chip, with Google's name for a place you picked from the search. Select its **×** to remove it.
 - You can exclude up to 500 places. This limit is separate from the 500 places you can target.
-- A place cannot be both targeted and excluded, even when the two are written differently, such as `US` and its id `2840`. A new brief fills in the target countries it recommends for the event: the host country first, then nearby high-intent countries, or the US and Canada (plus Mexico for an event there) for an event in North America. If you remove them all and add no postal code or radius, the campaign targets the event country, so you cannot exclude that country either.
+- A place cannot be both targeted and excluded, even when the two are written differently, such as `US` and its id `2840`. A new brief fills in the target countries it recommends for the event: the host country first, then only countries in the event's own region, or the US and Canada (plus Mexico for an event there) for an event in North America. India and China are suggested only for an event held there, because clicks in India cost so much less that they would take the whole budget; you can still add either by hand. If you remove them all and add no postal code or radius, the campaign targets the event country, so you cannot exclude that country either.
 
 ## More demographics
 
@@ -164,7 +176,7 @@ Ad extensions add links and details to your ads. Which ones a campaign takes dep
 - Fill in both description lines or neither. Each can be up to 35 characters.
 - The destination must be a full `http://` or `https://` address with no embedded user name or password, up to 2,084 bytes.
 
-The brief fills in sitelinks from the event page's own links: the agenda, call for proposals, venue, sponsorship, speakers, why-attend and registration-fees pages, whichever the page links to, except one that is the same page as the ad's own link. Google can show up to six sitelinks with an ad, so add more if the page gives fewer.
+The brief fills in up to six sitelinks from the event page's own links: the agenda, speakers, venue, why-attend, registration-fees, co-located events and FAQ pages, whichever the page links to, except one that is the same page as the ad's own link. If that gives fewer than six, it adds the event's own schedule, keynote, tracks, convince-your-boss, who-attends and visa pages, when the event page links to them. Each drafted sitelink also gets its two description lines, written from its link text, its page and the event's name, city and dates. The brief hasn't read the pages behind the links, so check that each line is true of its page. A sitelink whose lines would break the limits or the ad copy rules below is left without them. It never adds a sponsorship, call for proposals or volunteer page, because those don't help someone decide to attend, or a scholarship, financial aid or travel funding page, which the ad copy rules below keep out of every sitelink. Google wants six sitelinks for a good ad strength. An event page with few links, such as a save-the-date page, can still give fewer than six, so add more yourself in that case. With fewer than four, the **Worth a look before Create** box below says so. The brief also fills in up to six **Google Callouts** and up to three **Google Structured Snippets**. The brief only drafts snippets under three of Google's headers that fit an event or a course (**Types**, **Courses** or **Amenities**), with three to ten values the event page supports, so the brief may suggest none. Review all three lists before you create the campaign.
 
 When it creates the campaign, LFX One's campaign service adds the campaign's tracking parameters to each sitelink destination, as it does to the ad's own link, so you don't need to add them yourself.
 
@@ -220,12 +232,20 @@ The lists apply to the whole campaign, including any ad group added later, for e
 - If a headline or description on ad 1 is too wide, a message appears under **Search ad headlines** or **Search ad descriptions**. Google Ads uses only the first 15 different headlines and 4 different descriptions of an ad, so lines after those are not checked and are not sent.
 - **Remove ad** deletes an ad.
 
+**Keyword ad groups.** When some of the brief's keywords name the event, such as "kubecon japan", and others are about its topics, such as "kubernetes ai conference japan", the Search campaign is created with two ad groups: **Event**, with the keywords that name the event, and **Topics**, with the rest. Each ad group gets every ad, so the copy and the bid are the same in both. Each theme is reported separately in Google Ads, where you can also bid on each separately. Before you select **Create Campaign**, a line under the campaign types says how the keywords will be split. A keyword names the event when it contains the event's name without its year or region, such as "kubecon", "cloudnativecon" or "open source summit". When every keyword names the event, or none does, the campaign has one ad group, as before.
+
 **Negative keywords** are searches the campaign never pays for. They are added when the campaign is created.
 
 - The box starts with the negative keywords suggested by the brief, up to 60, leaving out any that Google Ads would not accept. They are sent with the campaign unless you edit them or empty the box.
 - Enter one keyword per line, up to 60 keywords of up to 80 characters each. Use only letters, digits, spaces and & ' - .
 - **Match type** (Exact, Phrase or Broad) applies to every keyword in the box. Exact is the default.
 - You can add more negative keywords from **Optimize** once the campaign is live.
+
+**Shared negative keyword lists** are lists of negative keywords kept once in the Google Ads account and attached to many campaigns. On a Search campaign, a **Shared negative keyword lists** picker below the negative keywords lets you attach lists the account already has. The lists themselves are built and edited in Google Ads.
+
+- The picker appears only for the LF marketing team, because every foundation shares one Google Ads account. For everyone else, or when the lists cannot be read, nothing is shown and the campaign is created without them.
+- Each list shows its name and how many keywords it holds.
+- You can attach up to 20 lists. They are attached when the campaign is created, and only to a Search campaign.
 
 ## Images, logo and business name (Search only)
 
@@ -238,21 +258,23 @@ A Search campaign can show images, a business logo and a business name beside it
 
 Paste one `https://` image link per line, or pick or upload images from the brief's image library where it is offered. Each image can be up to 5 MB. If you add more ad images or logos than Google Ads takes, a message says so and **Create Campaign** stays unavailable until you remove some.
 
+An image you upload into a logo field, such as **Business logo** here or a logo field on a Performance Max, Demand Gen or Display ad, is kept in the brief's image library as a logo. An image you upload into any other image field is kept as an ad image. An image you upload in the **Upload images** box is kept as a logo when its file name contains "logo" (for example `cncf-logo.png`), and as an ad image otherwise, so name your logo files that way. An image keeps the first of these it was stored as: uploading the same image again into the other kind of field does not change it. **Use suggested images** suggests a logo only for logo fields, never for an ad image field on any platform, and never suggests an ad image as a logo. It fills a Google logo field only with an image kept as a logo: if the library has none, the field stays empty for you to add or upload a logo there yourself. This is rolling out: until it reaches your LFX One, uploads are not yet kept as logos and a logo can still be suggested for an ad image field. Until then, and for an image added to the library some other way or uploaded before logos were kept apart, a message tells you when your logo went into an ad image field.
+
 Each image's size and shape are checked before anything is created. The images, logo and business name are then added to the campaign after it is created, all together or not at all. They are added before the campaign's ads, so if Google Ads refuses them, the campaign has already been created without them and without its ads and keywords. Finish it in Google Ads, or create it again here with images, a logo and a business name Google Ads accepts. That is why the images and logo are never filled in from the brief: they are sent only when you add them. The business name is filled in from the brief, as on the other campaign types, when it fits in 25 characters (see [Copy, dates and budget filled in from the brief](#copy-dates-and-budget-filled-in-from-the-brief)).
 
 ## Google targeting in the brief
 
 When a brief includes Google Ads, the **Plan** tab shows a **Google targeting** block under the suggested keywords, so you can check who the campaign will reach before you select **Proceed to Implement**:
 
-- **Locations**: the countries the brief recommends. These are the countries the **Implement** tab starts with (see [Excluded locations](#excluded-locations)).
-- **Audience**: whether to reach new people (prospecting), people you already know (target lists, such as past attendees or site visitors), or both, with a few audience segment types you can build in Google Ads and a short reason. Briefs with a conversions or lead generation goal lean toward target lists; awareness, traffic and engagement briefs lean toward prospecting. These are suggestions only: nothing is created or added to the campaign from them.
-- **Assets**: a short note on the creative assets the campaigns need, such as images and a logo for Demand Gen and Performance Max.
+- **Locations**: the countries the brief recommends. For an event in a country Google targeting supports here, they are all in the event's own region, and India and China are included only for an event held there. Refining the brief does not add a country from another region: add it on the **Implement** tab. These are the countries the **Implement** tab starts with (see [Excluded locations](#excluded-locations)).
+- **Audience**: whether to reach new people (prospecting), people you already know (target lists, such as past attendees or site visitors), or both, with a few audience segment types you can build in Google Ads and a short reason. Similar audiences (lookalikes) are never suggested, because Google retired them. Briefs with a conversions or lead generation goal lean toward target lists; awareness, traffic and engagement briefs lean toward prospecting. These are suggestions only: nothing is created or added to the campaign from them.
+- **Assets**: a short note on the creative assets the campaigns need, such as images and a logo for Demand Gen and Performance Max. It does not cover sitelinks or callouts: those are on the Implement tab, as the brief drafted them.
 
 The block is saved with the brief. A brief generated before this block existed shows only its locations, or no block at all.
 
 ## Registration URL
 
-Every campaign sends people to the brief's **Registration URL**, and a campaign can't be created while the saved brief has none. When the event page has no registration link yet, the brief is generated without one, and the **Plan** tab says so under the event name.
+Every campaign sends people to the brief's **Registration URL**, and a campaign can't be created while the saved brief has none. When the event page has no registration link yet, the brief uses the event page itself, and the generation log says so. Change it to the registration page once registration opens. When a brief still has none, the **Plan** tab says so under the event name.
 
 To set or correct it:
 
@@ -264,28 +286,53 @@ Typing an address into **Registration URL** on the **Implement** tab does not ch
 
 ## HubSpot UTM token
 
-Every ad's link carries the brief's **HubSpot UTM token** as its `utm_campaign`, so HubSpot can report on the traffic. This applies to every platform the brief creates campaigns on, not only Google Ads. The **Plan** tab looks the token up in HubSpot from the event name. When the lookup does not find the campaign, or finds one without a token, type the token as HubSpot shows it into the box under **HubSpot UTM token**, then select **Use this token**. You can also paste a link that carries `utm_campaign`, and its value is used. A link without one, such as the registration page, is refused. A token can't contain spaces or `|`, and it can be up to 256 characters long. Changing the event URL starts a new lookup and clears the token you entered.
+Every ad's link carries the brief's **HubSpot UTM token** as its `utm_campaign`, so HubSpot can report on the traffic. This applies to every platform the brief creates campaigns on, not only Google Ads. The **Plan** tab looks the token up in HubSpot from the event name. The lookup searches the event name without its year, so it can offer the campaigns of several editions, such as `KubeCon-EU-2026` and `KubeCon-EU-2027`. When exactly one of them names the year of the edition you picked or generated, it is selected for you and the status says **Matched this edition**. The others stay listed under **Other matches**, so you can pick another one. A page opened from a link or a reload takes the year from the saved brief it offers for the event. When the lookup does not find the campaign, or finds one without a token, type the token as HubSpot shows it into the box under **HubSpot UTM token**, then select **Use this token**. You can also paste a link that carries `utm_campaign`, and its value is used. A link without one, such as the registration page, is refused. A token can't contain spaces or `|`, and it can be up to 256 characters long. Changing the event URL starts a new lookup and clears the token you entered. Generating the brief uses the token selected here, and its log says **Using the HubSpot campaign you picked**. It looks the event up again only when no token is selected.
 
 ## Copy, dates and budget filled in from the brief
 
 When you open the **Implement** tab for a brief, some fields start with values from the brief. You can change any of them.
 
-- **Flight dates**: the **Start Date** is today. The **End Date** is the event's first day when the brief gives an event date after today, and otherwise 30 days from today. The Google daily budget starts at the brief's total budget divided by the days from today through the end date, both days counted. The budget never starts below 1 a day. If the total would give less than that:
+- **Flight dates**: the **Start Date** is today. The **End Date** is the event's first day when the brief gives an event date after today, and otherwise 30 days from today. The Google daily budget starts at Google's share of the brief's total budget, divided by the days from today through the end date, both days counted. The total is split evenly across the brief's selected Google Ads, LinkedIn, Meta and Reddit platforms, so Google alone takes all of it, and a note under the budget says so until you change it. The budget never starts below 1 a day. If the total would give less than that:
   - When Google Ads is the brief's only platform, the **End Date** is brought forward to the last day the total covers at 1 a day, so the flight stays within the brief's total. A total too small to cover two days gets a two-day flight at 1 a day.
   - When the brief has other platforms too, the **End Date** is kept, because their campaigns share it, and the Google budget starts at 1 a day.
 
-  When the flight spends more than the brief plans, a note under the Google budget says so. Lower the daily budget or shorten the flight to stay within the plan.
+  When the flight spends more than the brief's share for Google, a note under the Google budget says so. Lower the daily budget or shorten the flight to stay within the plan.
 
-- **Demand Gen Creative** (image ad): headlines, descriptions and the business name. Headlines come from the brief's Demand Gen copy first, keeping only those of 30 characters or fewer, and then from its Search headlines. A longer headline is left out, not shortened. When the brief is generated, it is asked to write its Demand Gen headlines about what the event offers, such as what you learn or who you meet, because these ads reach people who aren't searching for it, and to name the city or the dates in at most one of them. Check the headlines before you create the campaign: nothing enforces this, and a brief generated earlier or edited by hand may not follow it.
-- **Display Creative**: headlines, descriptions and the business name, chosen the same way, plus a **Long headline**: the first Demand Gen headline the headlines did not use, or else the first Search description the descriptions did not use. A call to action from the brief is kept only if it is one Google accepts (see below).
-- **Performance Max Creative**: headlines, long headlines, descriptions and the business name. The descriptions include one of 60 characters or fewer when the brief has one (see [Performance Max descriptions](#performance-max-descriptions)).
+- **Demand Gen Creative** (image ad): headlines, descriptions and the business name. Headlines come from the brief's Demand Gen copy first, keeping only those of 30 characters or fewer, and then from its Search headlines. A longer headline is left out, not shortened. When the brief is generated, it is asked to write its Demand Gen headlines about what the event offers, such as what you learn or who you meet, because these ads reach people who aren't searching for it, and to name the city or the dates in at most one of them. When the brief is generated, a headline that gives only a place and a date, such as "Yokohama, August 25-26", is removed, and if no headline names the event, one with its name is added first. The list is then filled up to five from the Search headlines that fit. Check the headlines before you create the campaign: a brief generated before this check, or edited by hand, may not follow it.
+- **Display Creative**: headlines, descriptions and the business name, chosen the same way, plus a **Long headline**: the first of the brief's own long headlines, which a brief planned with Demand Gen is asked to write (up to 90 characters, naming the event), or else the first Demand Gen headline the headlines did not use, or else the first Search description the descriptions did not use. When none is left, it is built from the event's name, city and dates, such as "Join KubeCon + CloudNativeCon North America 2028 in Denver, December 11-14, 2028". A call to action from the brief is kept only if it is one Google accepts (see below).
+- **Performance Max Creative**: headlines, long headlines, descriptions and the business name. The long headlines are the brief's own (a brief planned with Demand Gen is asked to write five, up to 90 characters, each naming the event), then its Demand Gen headlines. The Demand Gen image ad takes no long headlines, so the brief's five are used here and on the Display ad. The descriptions include one of 60 characters or fewer when the brief has one (see [Performance Max descriptions](#performance-max-descriptions)).
 - **Search Creative**: the business name only. The images and logo are left for you to add (see [Images, logo and business name](#images-logo-and-business-name-search-only)).
+
+When the brief is generated, its Google copy is also checked in two more ways. A description too long for its limit is cut back to its last complete sentence, so it never ends on the first word of the next one. A description that is one long sentence, with no complete sentence to cut back to, is removed instead, as long as Google Ads still has the descriptions it needs. A headline or description that names a day the event doesn't run on, such as "Aug 27" for an event on August 25–26, is removed; if removing it would leave fewer lines than Google Ads needs, only the date is taken out.
+
+For an event brief, the Google copy is asked for by job, because Google can show any two headlines side by side. Each of the 15 Search headlines does one job: the event name, a register call to action, the date, the venue or city, the format, the speakers, the topics, what sets the event apart, what it is, its community and its host. Only the event-name and register headlines name the event. The four Search descriptions give four different reasons, in order: who it is for, what you will learn and from whom, the date and place with a call to action, and the value for your team and community. The Demand Gen headlines also take one job each, with the event named in one of them. This shapes what the brief writes; nothing removes a headline for doing the same job as another.
+
+For an event brief, before those checks, every Google headline and description, and the business name, is held to the Linux Foundation's ad copy rules for events. A course brief is not, so its copy can still offer a bundle discount. A headline, long headline or description that breaks one of these rules is first sent back once to be rewritten, and a rewrite that keeps to the rules and fits takes its place. A line is removed, even if that leaves fewer lines than Google Ads needs, when it, or its rewrite, has:
+
+- early bird, discount, urgency or scarcity wording, such as "register early", "save $200", "last chance" or "seats limited";
+- scholarships or financial aid, such as "financial aid" or "fee waiver";
+- another event's name or city, such as "Open Source Summit" in KubeCon copy, or "Amsterdam" for an event in Barcelona, or a year other than the event's (an edition that runs over New Year owns both years);
+- "Linux Foundation" in the copy of an event a project presents, such as KubeCon (CNCF), PyTorch Conference or AGNTCon. An event the Linux Foundation presents keeps it, even when it features a project's event: Open Nexus India features KubeCon, so its business name stays "Linux Foundation".
+
+An em dash (—) or a pipe (|) is replaced with a comma. An en dash in a date range, such as "March 15–18", is kept. If an ad is left with too few headlines or descriptions, add your own before you create the campaign. A business name that breaks a rule, such as "Linux Foundation" for KubeCon, is left empty: type the presenting project's name, such as "CNCF", in the **Business name** box. Copy you type on this tab is not checked against these rules.
+
+Some lines are worth a second look without being wrong, so the tab lists them in a **Worth a look before Create** box under the Search ad's descriptions and in the **Demand Gen Creative** section. The box judges what is on the tab, whether the brief wrote it or you typed it, and never stops you creating the campaign. It names:
+
+- two headlines that say nearly the same thing: they share two or more words besides the event name, or one headline is another with one word swapped, such as "Register for AGNTCon 2027" and "Register for MCPCon 2027";
+- the event name in more than one headline, besides the register headline;
+- a description that repeats a headline in ordinary words; giving the venue or the date beside the headline that names them is fine;
+- short forms to spell out, such as "NA", "Oct 22", "cert" or "2 Days" (AI, MCP and API are fine);
+- job, salary or hiring promises, such as "get hired" or "employers";
+- how many lines are well under their limit: a headline under 24 of 30 characters, a description under 80 of 90, or a display path under 12 of 15. A date headline can stay short;
+- on Search, fewer than 4 sitelinks, which the ad copy rules ask every Search campaign to have. A save-the-date page often gives none, so add the schedule, venue, travel or FAQ page yourself.
+
+A course brief's copy is not checked.
 
 A note on each of these creative sections says the copy came from the brief, while it still does. Copy from the brief makes the ad a started one, so add the required images below it to create the ad, or clear the copy to create the campaign without one. Copy you typed before you left the tab is kept when you come back.
 
 ### Call to action
 
-**Call to action** is a list of the button texts Google Ads accepts for that ad. Google Ads refuses any other text, such as "Register" or "Get Started", and only after the campaign has been created. Leave it on **None** and Google chooses the button.
+**Call to action** is a list of the button texts Google Ads accepts for that ad. Google Ads refuses any other text, such as "Register" or "Get Started", and only after the campaign has been created. Leave it on **None** and Google chooses the button. An event brief starts with a registration button, **Sign Up** (or **Book Now** when the brief picked it), never **Learn More**. You can still change it.
 
 - **Display ad:** Apply Now, Book Now, Call Now, Contact Us, Download, Explore, Get Offer, Get Quote, Install, Learn More, Order Now, Read More, See More, Shop Now, Sign Up, Subscribe, Try now and Visit Site.
 - **Demand Gen image ad:** Apply Now, Book Now, Call Now, Contact Us, Donate Now, Download, Get Offer, Get Quote, Learn More, See More, Shop Now, Sign Up, Subscribe and Visit Site. The list is not the Display one: Install, Explore and Read More, for example, work only on Display, and Donate Now only on Demand Gen.
@@ -297,13 +344,17 @@ If a saved ad holds a call to action outside its list, a message under **Call to
 
 Each Google Ads campaign in the results has an **Open in Google Ads** link. It opens the campaign in the Google Ads account you are signed in to; if that is a different account, switch to the campaign's account in Google Ads.
 
+If a campaign already existed for this brief and campaign type, it is returned instead of a new one being created, and the result says **Existing campaign returned; nothing new was created.** Under that line it says when the campaign was first created, whether it is paused or running, and its budget, each when the brief's campaign list has it. The budget is shown in the ad account's currency. The existing campaign keeps the budget, copy and settings it was created with; nothing set on the **Implement** tab is applied to it. Open it in Google Ads to check it.
+
+Each edition of an event gets its own brief, saved under the event name and year, for example `kubecon-cloudnativecon-europe-2027`, even when the event page address is the same every year. So the brief of an edition that has already started, and its campaigns, is not offered or reused for the next one. A brief saved before briefs carried the year is still used for the same edition. If such a brief names no date or year at all, it is offered only when no brief is saved for a specific edition, so this year's brief is not hidden behind an old undated one.
+
 For Google Ads, **Image slot coverage** lists the image slots of each ticked campaign type whose creative section is shown: Demand Gen, Display, Performance Max and Search. A type you did not tick is not listed, and neither is one whose creative section is not shown, because no images are sent for it. Video image slots are never listed, because the tab sends no Video images.
 
 ## Performance Max descriptions
 
 Google Ads shows a short description on small placements, so a Performance Max campaign needs at least one description of **60 characters or fewer**. Chinese, Japanese, Korean and full-width characters count double.
 
-A newly generated brief includes a description that short, and the **Performance Max Creative** section is filled in with it. An older brief may have none. If none of yours is short enough, a message appears under **Descriptions** and **Create Campaign** stays unavailable. Shorten one description, or add a short one, to continue.
+A newly generated brief usually includes a description that short, and the **Performance Max Creative** section is filled in with it. When the brief's descriptions are all longer, one is shortened back to the complete sentences that fit within 60 characters, if it has any; a description is never cut mid-sentence for this, because the same line is also used in your Search or Demand Gen ad. So a brief, new or old, may have none. If none of yours is short enough, a message appears under **Descriptions** and **Create Campaign** stays unavailable. Shorten one description, or add a short one, to continue.
 
 ## Performance Max search themes
 
@@ -346,6 +397,8 @@ When you choose **Video ad (YouTube)**, the section shows the video ad's fields:
 - **Logo image (1:1)**: exactly one square logo of at least 128 x 128 pixels, as an `https://` link or from the brief's image library.
 
 In headlines, long headlines, descriptions and the business name, Chinese, Japanese, Korean and other full-width characters count as two, and a line can't repeat another in the same list, even in different capitals.
+
+When you choose **Video ad (YouTube)** and the video ad is still empty, its headlines, long headlines, descriptions, business name and call to action are filled in from the brief where it has them, and a note says so. Only a call to action from the list above is filled in. The YouTube videos and the logo are left for you to add: add both to create the video ad, or clear the copy to create the campaign without one. If you go back to **Image ad** without changing the filled-in copy, the video ad is emptied again.
 
 If the image ad has copy, including copy filled in from the brief, and you then choose the video ad, or the other way round, that ad is kept but not sent, and a note under **Ad format** says so. Choose the other format again to send it instead. If you leave every video field empty, the campaign is created without an ad, as it is with an empty image ad.
 

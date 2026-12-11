@@ -3,7 +3,7 @@
 
 import { computed, inject, signal, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import type { CdpCompanySectionResult, CdpSectionKey, OrgLensEmptyStateName } from '@lfx-one/shared/interfaces';
+import type { CdpCompanySectionResult, CdpDataSectionKey, OrgLensEmptyStateName } from '@lfx-one/shared/interfaces';
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 import { CdpCompanyService } from '@services/cdp-company.service';
 import { catchError, map, Observable, of, startWith, switchMap } from 'rxjs';
@@ -15,7 +15,7 @@ import { cdpCompanySectionEmptyState, classifyCdpSectionError, isCdpSectionEmpty
  * initializer (it injects). The section is requested only when the page the shell holds marks it `on`: an off section,
  * or one the page does not list, renders "off by design" without a request; a refusal renders by its code.
  */
-export class CdpCompanySectionLoader<K extends CdpSectionKey> {
+export class CdpCompanySectionLoader<K extends CdpDataSectionKey> {
   private readonly context = inject(CdpCompanyContextService);
   private readonly cdpCompanyService = inject(CdpCompanyService);
   private readonly attempt = signal(0);

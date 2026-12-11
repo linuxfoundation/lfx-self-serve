@@ -969,6 +969,12 @@ describe('AudienceBuilderProxyService newsletter brands and issues', () => {
           source_url: 'https://example.org/newsletter/october',
           included_lists: [{ list_id: '11', name: 'Synthetic Subscribers', size: 120 }],
           suppression_lists: [{ list_id: '12', name: 'Synthetic Unsubscribed', size: 7 }],
+          header_image: { src: 'https://f.hubspotusercontent10.net/hubfs/1/header.png', alt: ' Synthetic Foundation ', link: 'https://example.org/' },
+          body_images: [
+            { src: 'https://f.hubspotusercontent10.net/hubfs/1/keynote.png', alt: ' Keynote ', link: 'https://example.org/keynote', position: 0.25 },
+            { src: 'javascript:alert(1)', position: 0.5 },
+            { src: 'https://f.hubspotusercontent10.net/hubfs/1/team.png', position: 7 },
+          ],
         },
       ],
     });
@@ -988,6 +994,16 @@ describe('AudienceBuilderProxyService newsletter brands and issues', () => {
       hubspotUrl: 'https://app.hubspot.com/email/1/details/9001',
       sourceUrl: 'https://example.org/newsletter/october',
     });
+    expect(emails[0].headerImage, "the newest issue's header image is what the next issue keeps or replaces").toEqual({
+      src: 'https://f.hubspotusercontent10.net/hubfs/1/header.png',
+      alt: 'Synthetic Foundation',
+      link: 'https://example.org/',
+    });
+    expect(emails[0].bodyImages, "the newest issue's content images, slot N at index N-1: an unusable src keeps its slot, not its address").toEqual([
+      { src: 'https://f.hubspotusercontent10.net/hubfs/1/keynote.png', alt: 'Keynote', link: 'https://example.org/keynote', position: 0.25 },
+      { src: '', position: 0.5 },
+      { src: 'https://f.hubspotusercontent10.net/hubfs/1/team.png', position: 1 },
+    ]);
     expect(emails[0].includedLists.map((list) => list.listId)).toEqual(['11']);
     expect(emails[0].suppressionLists.map((list) => list.listId)).toEqual(['12']);
     expect(emails[0].listsUnavailable).toBeUndefined();
@@ -1001,6 +1017,7 @@ describe('AudienceBuilderProxyService newsletter brands and issues', () => {
           email_name: 'Synthetic Foundation Newsletter - September 2026',
           hubspot_url: 'javascript:alert(1)',
           source_url: 'ftp://example.org/x',
+          header_image: { src: 'javascript:alert(1)', alt: 'x' },
           lists_unavailable: true,
         },
       ],
@@ -1010,6 +1027,8 @@ describe('AudienceBuilderProxyService newsletter brands and issues', () => {
 
     expect(email.hubspotUrl, 'a non-http link reached an [href]').toBe('');
     expect(email.sourceUrl).toBeUndefined();
+    expect(email.headerImage, 'a non-http header src would reach an <img src>').toBeUndefined();
+    expect(email.bodyImages, 'an issue with no content images has no slots').toBeUndefined();
     expect(email.sentAt).toBe('');
     expect(email.subject).toBeUndefined();
     expect(email.includedLists).toEqual([]);

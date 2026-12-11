@@ -57,6 +57,8 @@ export * from './permissions.interface';
 // Meeting interfaces
 export * from './meeting.interface';
 export * from './meeting-list.interface';
+export * from './meeting-message.interface';
+export * from './meeting-message-drawer.interface';
 
 // Calendar interfaces
 export * from './calendar.interface';
@@ -105,6 +107,7 @@ export * from './account.interface';
 
 // Org Lens (per-account TLF membership tier + cdev org mapping) interfaces
 export * from './org-lens.interface';
+export * from './company-overview-foundations.internal.interface';
 
 // Org Lens Projects page (influence + health) interfaces
 export * from './org-lens-projects.interface';
@@ -247,9 +250,6 @@ export * from './rewards.interface';
 
 // Transaction interfaces
 export * from './transaction.interface';
-
-// Supabase interfaces
-export * from './supabase.interface';
 
 // Stat card interfaces
 export * from './stat-card.interface';
@@ -444,12 +444,6 @@ export * from './icp.interface';
 // Social Listening interfaces (LFXV2-3002)
 export * from './social-listening.interface';
 
-// Gatewaze admin embed host-context contract (embedded React-in-Angular pilot)
-export * from './gw-embed.interface';
-
-// Gatewaze host-session mode: the server-held Gatewaze session (#2738)
-export * from './gw-host-session.interface';
-
 // Per-user preference store + BFF wire contracts (LFXV2-3002 Block 0)
 export * from './user-preference.interface';
 
@@ -485,6 +479,7 @@ export * from './uikit.interface';
 export * from './social-share.interface';
 export * from './org-training-view.interface';
 export * from './formation-pipeline.interface';
+export * from './my-formations.interface';
 export * from './share-kit.interface';
 
 // Company Lens — CDP companies (lfx-self-serve#2092)
@@ -493,3 +488,5 @@ export * from './cdp-company.internal.interface';
 export * from './cdp-company-view.interface';
 export * from './event-registration.interface';
 export * from './rate-limiter.interface';
+export * from './wallet-pass.interface';
+export * from './formation-companies.interface';

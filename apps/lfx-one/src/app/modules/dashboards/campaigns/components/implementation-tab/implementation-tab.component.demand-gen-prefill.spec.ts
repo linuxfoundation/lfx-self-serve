@@ -117,6 +117,28 @@ describe('ImplementationTabComponent Demand Gen and Display prefill', () => {
     expect(prefilled('demand-gen')).toBe(true);
   });
 
+  it('leaves a place-and-date Search headline out of the Demand Gen seed (B3)', STATE_ONLY, () => {
+    const b = brief({
+      google_search: { headlines: ['Join KubeCon EU', 'Amsterdam, March 23-26'], descriptions: [] },
+      google_display: { headlines: ['KubeCon EU'] },
+    });
+    (b.eventDetails as unknown as Record<string, unknown>)['city'] = 'Amsterdam';
+    seed(b);
+
+    expect(lines(group('demandGenCreative')['headlines'])).toEqual(['KubeCon EU', 'Join KubeCon EU']);
+  });
+
+  it('does not seed a place-and-date Demand Gen headline as the display long headline (#6732)', STATE_ONLY, () => {
+    const b = brief({
+      google_search: { headlines: [], descriptions: ['D1', 'D2', 'D3', 'D4', 'D5', 'D6'] },
+      google_display: { headlines: ['KubeCon EU', 'Amsterdam, March 23-26'] },
+    });
+    (b.eventDetails as unknown as Record<string, unknown>)['city'] = 'Amsterdam';
+    seed(b);
+
+    expect(group('displayCreative')['longHeadline']).toBe('D6');
+  });
+
   /** campaign-service refuses two lines equal after trim and lower-casing (`validateCreativeText`). */
   it('drops lines that differ only in case or spacing, keeping the first spelling, in every seeded list (PR #5387 review)', STATE_ONLY, () => {
     seed(
@@ -228,7 +250,8 @@ describe('ImplementationTabComponent Demand Gen and Display prefill', () => {
     fixture.componentRef.setInput('demandGenEnabled', true);
     fixture.componentRef.setInput('googleChannelsEnabled', true);
     fixture.componentRef.setInput('googleCreativeEnabled', true);
-    component()['campaignForm'].patchValue({ includeSearch: true });
+    // The brief plans Demand Gen too, so it opens with both channels (#6655); this test is about Search alone.
+    component()['campaignForm'].patchValue({ includeSearch: true, includeDemandGen: false });
     fixture.detectChanges();
     const sections: { channel: string }[] = component()['googleCreativeSections']();
     expect(sections.map((section) => section.channel)).toEqual(['search']);
@@ -276,11 +299,18 @@ describe('ImplementationTabComponent Demand Gen and Display prefill', () => {
     expect(group('displayCreative')['longHeadline']).toBe('Search description 6');
   });
 
-  it('leaves the long headline empty when every candidate is already seeded elsewhere', STATE_ONLY, () => {
+  // #7041: a display ad cannot be created without its long headline, so the event's own facts fill it last.
+  it('builds the long headline from the event when every other candidate is already seeded elsewhere', STATE_ONLY, () => {
     seed(brief({ google_search: { headlines: [], descriptions: ['Only description'] }, google_display: { headlines: ['Only headline'] } }));
 
-    expect(group('displayCreative')['longHeadline']).toBe('');
+    expect(group('displayCreative')['longHeadline']).toBe('Join KubeCon EU 2026');
     expect(lines(group('displayCreative')['headlines'])).toEqual(['Only headline']);
+  });
+
+  it("seeds the long headline from the brief's own long headlines first", STATE_ONLY, () => {
+    seed(brief({ google_display: { headlines: ['Only headline'], long_headlines: ['Meet the maintainers who build Kubernetes at KubeCon EU 2026.'] } }));
+
+    expect(group('displayCreative')['longHeadline']).toBe('Meet the maintainers who build Kubernetes at KubeCon EU 2026.');
   });
 
   it('leaves both creatives empty, with no notice, when the brief has no generated copy', STATE_ONLY, () => {
@@ -344,6 +374,50 @@ describe('ImplementationTabComponent Demand Gen and Display prefill', () => {
     component()['campaignForm'].controls.demandGenAdFormat.setValue('video');
     fixture.detectChanges();
     expect(notice('demand-gen')).toBeUndefined();
+  });
+
+  it('fills the video ad from the brief when the operator switches to it, with its own notice (#7092)', () => {
+    const longHeadline = 'Meet the maintainers of the cloud native projects you run in production';
+    seed(brief({ ...generated, google_display: { ...generated.google_display, long_headlines: [longHeadline], call_to_action: 'Learn More' } }));
+    show('includeDemandGen');
+
+    // Nothing is filled while the default image ad is chosen, so no "kept but not sent" note shows.
+    expect(component()['campaignForm'].controls.demandGenVideoCreative.getRawValue()['headlines']).toBe('');
+    component()['campaignForm'].controls.demandGenAdFormat.setValue('video');
+    fixture.detectChanges();
+
+    const video = component()['campaignForm'].controls.demandGenVideoCreative.getRawValue();
+    // 40 wide: the 39-wide headline the image ad left out fits here.
+    expect(lines(video['headlines'])).toEqual(['KubeCon EU 2026 in Amsterdam', wide, 'Where cloud native meets', 'Join KubeCon EU', 'Register for KubeCon']);
+    // The brief's own long headline, then the event's line: the Demand Gen headlines are skipped, already kept as headlines.
+    expect(lines(video['longHeadlines'])).toEqual([longHeadline, 'Join KubeCon EU 2026']);
+    expect(video['businessName']).toBe('CNCF');
+    expect(video['callToAction']).toBe('LEARN_MORE');
+    expect(video['youtubeVideoIds']).toBe('');
+    expect(notice('demand-gen-video')).toContain('filled in from the brief');
+
+    // Back to image with the copy untouched: the video ad is emptied, so no "kept but not sent" note.
+    component()['campaignForm'].controls.demandGenAdFormat.setValue('image');
+    expect(component()['campaignForm'].controls.demandGenVideoCreative.getRawValue()['headlines']).toBe('');
+    expect(component()['demandGenFormatHeldMessage']()).toBe('');
+
+    // An edited video ad is kept on the switch back, and the note says it is not sent.
+    component()['campaignForm'].controls.demandGenAdFormat.setValue('video');
+    component()['campaignForm'].controls.demandGenVideoCreative.patchValue({ businessName: 'CNCF Events' });
+    component()['campaignForm'].controls.demandGenAdFormat.setValue('image');
+    expect(component()['campaignForm'].controls.demandGenVideoCreative.getRawValue()['businessName']).toBe('CNCF Events');
+    expect(component()['demandGenFormatHeldMessage']()).toContain('The video ad is kept but not sent');
+  });
+
+  it('leaves a video ad that already holds text as it is when the operator switches to it (#7092)', STATE_ONLY, () => {
+    seed(brief(generated));
+    const video = component()['campaignForm'].controls.demandGenVideoCreative;
+    video.patchValue({ youtubeVideoIds: 'dQw4w9WgXcQ' });
+
+    component()['campaignForm'].controls.demandGenAdFormat.setValue('video');
+
+    expect(video.getRawValue()['headlines']).toBe('');
+    expect(component()['demandGenVideoPrefillShown']()).toBe(false);
   });
 
   it('hides the Demand Gen notice while the campaign is split into ad groups', () => {

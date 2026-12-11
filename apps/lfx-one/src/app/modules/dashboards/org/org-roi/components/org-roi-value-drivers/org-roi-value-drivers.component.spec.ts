@@ -104,17 +104,20 @@ describe('OrgRoiValueDriversComponent', () => {
     expect(q('org-roi-value-drivers-summary')?.textContent?.trim()).toBe('Based on your 12 projects.');
   });
 
-  it('explains what the bars mean without the term markup', async () => {
+  it('explains what the bars mean in plain language, without the term markup', async () => {
     await render(of(REFERENCE));
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(q('org-roi-value-drivers-how-to-read')?.textContent).toContain('relative to the typical company-project pair');
-    expect(q('org-roi-value-drivers-typical')?.textContent).toContain('not that the driver provides no value');
-    expect(q('org-roi-value-drivers-association')?.textContent).toContain('associations, not proven causes');
+    expect(q('org-roi-value-drivers-how-to-read')?.textContent).toContain('next to what a typical company and project get');
+    expect(q('org-roi-value-drivers-typical')?.textContent).toContain('not that it is worth nothing');
+    expect(q('org-roi-value-drivers-association')?.textContent).toContain('patterns, not proven causes');
     expect(q('org-roi-value-drivers-directional')?.textContent).toContain(
-      'Value driver decomposition can be sensitive to small portfolios. Treat these results as directional.'
+      'With only a few projects these figures move around. Read them as a direction, not an exact number.'
     );
     expect(q('org-roi-value-drivers-coverage')).toBeNull();
     expect(text.toLowerCase()).not.toContain('markup');
+    // #6682: the specialist vocabulary the reviewer flagged stays out of the view.
+    expect(text.toLowerCase()).not.toContain('decomposition');
+    expect(text.toLowerCase()).not.toContain('directional');
     expect(text).not.toContain('8 of the 17');
   });
 
@@ -122,6 +125,27 @@ describe('OrgRoiValueDriversComponent', () => {
     await render(of(REFERENCE));
     expect(q('org-roi-value-drivers-chart')?.getAttribute('aria-label')).toContain('Revenue Boosters +14.2%');
     expect(q('org-roi-value-drivers-table')?.querySelectorAll('tbody tr').length).toBe(5);
+    expect(q('org-roi-value-drivers-table')?.querySelector('th')?.textContent?.trim()).toBe('Kind of value');
+  });
+
+  // #6682: the axis follows the data, so a portfolio of small deviations still fills the plot.
+  it('scales the plot to the longest bar and labels the axis with the real figures', async () => {
+    await render(
+      of({
+        ...REFERENCE,
+        rows: [
+          { category: 'Revenue Boosters', pctDeviation: 2.4 },
+          { category: 'Strategic', pctDeviation: 1.2 },
+          { category: 'Direct Cost Savings', pctDeviation: -0.6 },
+        ],
+      })
+    );
+    // The longest bar reaches the plot edge: half the width, measured from the centre line.
+    expect((q('org-roi-value-drivers-bar-0') as HTMLElement).style.width).toBe('50%');
+    expect((q('org-roi-value-drivers-bar-1') as HTMLElement).style.width).toBe('25%');
+    const chart = q('org-roi-value-drivers-chart') as HTMLElement;
+    expect(chart.textContent).toContain('+2.4%');
+    expect(chart.textContent).toContain('-2.4%');
   });
 
   it('shows the empty state, not zero bars, when there are no rows', async () => {

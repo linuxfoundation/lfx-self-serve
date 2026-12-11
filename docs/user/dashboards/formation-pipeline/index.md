@@ -4,7 +4,7 @@ description: See every project the formation team is bringing into The Linux Fou
 audience: [all]
 product_area: Dashboards
 tags: [formation, pipeline, formations, stages, draft, exploratory, engaged, on hold, archived, formation lead, foundation, csv, export]
-last_updated: 2026-11-12
+last_updated: 2026-12-10
 intercom_collection: Dashboards
 ---
 
@@ -12,13 +12,11 @@ The **Pipeline** tab lists every project the formation team is bringing into The
 
 ## Who can see it
 
-Formation team members see the **Pipeline** tab on the **Formations** page when The Linux Foundation is the selected foundation. It is the first tab and the one that opens by default. Linux Foundation staff outside the formation team see a read-only version (below). Everyone else sees the Formations page without it, and the page behind it refuses the request. The Formations feature must also be enabled for your account.
+Formation team members see the **Pipeline** tab on the **Formations** page when The Linux Foundation is the selected foundation. It is the first tab and the one that opens by default; **Project proposals** is the other. Linux Foundation staff outside the formation team see a read-only version (below). Everyone else does not see the Formations entry in the sidebar, and opening the page sends them to the foundation overview. The Formations feature must also be enabled for your account.
 
 ### Linux Foundation staff
 
-Linux Foundation staff who are not on the formation team also see the **Pipeline** tab, with the **Formations** tab beside it. They do not see the **Project proposals** tab. Their view is read-only and leaves out **Draft** and **Confidential** projects entirely: those projects do not appear in the rows, the stage pills, the stat cards or the CSV export, and a line above the table says "Draft projects are visible to the formation team only." The view opens on Exploratory, Engaged and On hold. Contractors are not Linux Foundation staff and do not see the tab.
-
-To go back to the original list, select the **Formations** tab. Select **Pipeline** again to return.
+Linux Foundation staff who are not on the formation team also see the **Pipeline** tab. They do not see the **Project proposals** tab. Their view is read-only and leaves out **Draft** and **Confidential** projects entirely: those projects do not appear in the rows, the stage pills, the stat cards or the CSV export, and a line above the table says "Draft projects are visible to the formation team only." The view opens on Exploratory, Engaged and On hold. Contractors are not Linux Foundation staff and do not see the tab.
 
 ## What you see
 
@@ -40,7 +38,7 @@ The test projects used for development, and anything under them, are left out of
 
 Select a column heading to sort by it. Select it again to reverse the order. The list opens sorted by **Expected launch**: upcoming dates first, then past dates, then **Not set**.
 
-Select a project name to open it. A project opens its formation page. If the project has nothing to track yet, the page says so, and formation items start when the project moves into a formation stage. An Archived project opens its project dashboard.
+Select a project name to open it. A project opens its formation page. The page is labelled **Project in formation** and shows the project's name, its stage, the expected launch date and the Formation Lead (when you can see them), above a strip that marks the current stage: Draft, Exploratory, Engaged, then Active. The page has no list of formation items. An Archived project opens its project dashboard.
 
 ## Stages and the stage pills
 
@@ -50,7 +48,7 @@ The pills above the list choose which stages you see:
 - **All** shows every stage, including **Disengaged** and **Archived**.
 - **Draft**, **Exploratory**, **Engaged**, **On hold**, **Disengaged** and **Archived** each show one stage. The number in brackets is how many projects are in it. **Disengaged** and **Confidential** appear only when they have projects. (Linux Foundation staff see the same stages without Draft and Confidential; see [Linux Foundation staff](#linux-foundation-staff).)
 
-**Draft** is the name the formation team uses for a project that has been created but not yet explored. The **Formations** tab and the formation record use the same name. The **Archived** card reads **No longer active**: many archived projects launched before they were archived.
+**Draft** is the name the formation team uses for a project that has been created but not yet explored. The formation record and **My Formations** use the same name. The **Archived** card reads **No longer active**: many archived projects launched before they were archived.
 
 The cards above the pills show the same stages. Select a card to filter by that stage, and select it again to return to **In pipeline**. The **Engaged** card also tells you how many launch in the next 30 days.
 
@@ -69,6 +67,26 @@ Your stage, foundation, foundation type, classification filters, search and sort
 
 Select **Export CSV** to download the projects you are looking at, across all pages, with the same columns in the same order. The file is named `formation-pipeline-` followed by today's date. **Formation lead** is one column, and **ED** and **PM** are separate columns in the file. Three columns at the end, **Technical activity type**, **Technology** and **Industry**, list each project's values separated by a semicolon. It opens in Excel with names in any language.
 
+## Companies involved in a project
+
+Open a project from the pipeline and, below its items, formation team members see **Companies involved in this project**. It lists every company found in the project's committees, its last six past meetings and its mailing lists, one row per company, with four counts above the table: companies involved, on the mailing list, attending meetings and LF members.
+
+Each row shows the company, where it was found (**Committee**, **Meetings**, **Mailing list**), how many of its people are subscribed to the project's lists, how many of the last six meetings someone from the company attended, and its LF membership. Companies are matched by their account when one is known and otherwise by name, ignoring case, punctuation and endings such as Inc or LLC, so two differently spelled names show as two rows.
+
+LF membership shows **Member** when it is known and a dash otherwise. A dash means unknown, not "not a member". The section reads every committee and mailing list of the project, and it is read-only.
+
+Search by company, filter by where a company was found or by LF membership, and use **Export CSV** to download the rows you are looking at (company names and counts only). Only formation team members see this section; everyone else sees the page without it.
+
 ## On a phone
 
 Below 600 pixels wide the table becomes a list of cards, with the stage pills scrolling sideways. Each card shows the stage, expected launch, formation lead and ED / PM. Select **Load more** to see further projects. **Export CSV** is an icon button.
+
+## My Formations
+
+**My Formations** (under **Me**) lists the projects in formation that you are part of, across all foundations and projects. A project is listed while it is in **Draft**, **Exploratory**, **Engaged** or **On hold**, and when you hold a direct role on it (for example as its executive director or program manager) or sit on one of its groups.
+
+Each row shows the project, its stage, its expected launch date and the date of its next meeting, or **No meeting scheduled**. The soonest launch is first. Select a project name to open the project. Use the stage tabs and the search box to narrow the list.
+
+The formation team and Linux Foundation staff also see a link to the **Pipeline**, which lists every project in formation. If you are on the formation team or staff and hold no formations yourself, that link is all the page shows.
+
+A project whose formation lead is the only link to you is not listed yet; ask the formation team to add you to the project or one of its groups.

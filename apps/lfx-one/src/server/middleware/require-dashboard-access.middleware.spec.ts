@@ -251,6 +251,25 @@ describe('requireDashboardAccess', () => {
     expect(verdict(next)).toBe(allowed ? 'allow' : 'deny');
     expect(checkProjectWriter).toHaveBeenCalledWith(req, 'synthetic-foreign');
   });
+
+  it.each([
+    { method: 'GET', query: { foundationSlug: ['synthetic-owned'] }, body: undefined },
+    { method: 'GET', query: { foundationSlug: { key: 'synthetic-owned' } }, body: undefined },
+    { method: 'POST', query: {}, body: { foundationSlug: ['synthetic-owned'] } },
+    { method: 'POST', query: {}, body: { foundationSlug: { key: 'synthetic-owned' } } },
+    { method: 'POST', query: {}, body: { foundationSlug: null } },
+  ])('rejects a non-string $method foundationSlug with a 400 before any persona lookup', async ({ method, query, body }) => {
+    getPersonas.mockResolvedValue(edFor(['synthetic-other']));
+    const next = vi.fn();
+    const req = { ...buildReq(), method, query, body } as unknown as Request;
+
+    await requireDashboardAccess(req, {} as Response, next as unknown as NextFunction);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(next.mock.calls[0][0]).toBeInstanceOf(ServiceValidationError);
+    expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 400 });
+    expect(getPersonas).not.toHaveBeenCalled();
+  });
 });
 
 describe('requireExecutiveOrLFStaff', () => {

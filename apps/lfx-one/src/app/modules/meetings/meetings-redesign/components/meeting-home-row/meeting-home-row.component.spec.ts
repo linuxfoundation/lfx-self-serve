@@ -132,6 +132,7 @@ describe('MeetingHomeRowComponent', () => {
           useValue: {
             lastMeeting: signal(null),
             approvedSummaries: signal(new Map()),
+            isArtifactDeleted: () => false,
             now: signal(new Date()),
             selfInviteOf: () => undefined,
             markSelfInvited,
@@ -589,11 +590,17 @@ describe('MeetingHomeRowComponent', () => {
       expect(openDetails).not.toHaveBeenCalled();
     });
 
-    it('fetches no host key for anyone but the organizer, nor outside the join window', async () => {
-      const guest = await render(buildRow(buildMeeting(), { startTime: soon() }));
-      await render(buildRow(buildMeeting({ organizer: true })));
+    it('shows a meeting host the key the BFF sends, and a guest none', async () => {
+      const host = await render(buildRow(buildMeeting(), { startTime: soon() }));
+      expect(query(host, 'meetings-home-row-host-key')).not.toBeNull();
 
+      getMeetingDetail.mockReturnValue(of({ id: '123', organizer: false, can_view_host_key: false }));
+      const guest = await render(buildRow(buildMeeting(), { startTime: soon() }));
       expect(query(guest, 'meetings-home-row-host-key')).toBeNull();
+    });
+
+    it('fetches no host key outside the join window', async () => {
+      await render(buildRow(buildMeeting({ organizer: true })));
       expect(getMeetingDetail).not.toHaveBeenCalled();
     });
 

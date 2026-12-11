@@ -3,6 +3,7 @@
 
 import {
   CAMPAIGN_BID_OUTCOME_UNCONFIRMED,
+  CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV,
   CAMPAIGN_BUDGET_OUTCOME_UNCONFIRMED,
   CAMPAIGN_CREATE_STALE_BRIEF_MESSAGE,
   CAMPAIGN_DELIVERY_TYPES,
@@ -49,12 +50,16 @@ import {
   LINKEDIN_AD_ACCOUNT_ID_PATTERN,
 } from '@lfx-one/shared/constants';
 import { encodePathSegment } from '../helpers/url-validation';
+import { normalizeTwitterWebEventTag, twitterWebsiteConversionsDeployment } from '@lfx-one/shared/utils/campaign-twitter-event-goal.utils';
 import { parseNegativeKeywordInput } from '@lfx-one/shared/utils/campaign.utils';
 import { coerceCampaignEventDetails } from '@lfx-one/shared/utils/campaign-event-details.utils';
 import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils';
+import { campaignReusedCampaignFacts } from '@lfx-one/shared/utils/campaign-reused-campaign.utils';
 import { hubspotEventSearchTerm, relatedEventCampaigns } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import { metaTargetingSearchAllowed } from '@lfx-one/shared/utils/campaign-meta-detailed-targeting.utils';
 import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
+import { restoreGoogleStructuredSnippets } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
+import { isCreativeAssetRole } from '@lfx-one/shared/utils/campaign-creative-asset-role.utils';
 import {
   emailLinkDestinations,
   escapeHtml,
@@ -64,6 +69,7 @@ import {
   stripResourceLoadingHtml,
 } from '@lfx-one/shared/utils/html-utils';
 import type {
+  TwitterWebsiteConversionsDeployment,
   ApiResponse,
   BriefMetrics,
   CampaignAudience,
@@ -100,6 +106,7 @@ import type {
   CampaignServiceGoogleAdsConversionActions,
   CampaignServiceGoogleAdsGeoTargetSuggestions,
   CampaignServiceGoogleAdsAudiences,
+  CampaignServiceGoogleAdsSharedNegativeKeywordLists,
   CampaignServiceGoogleAdsUserLists,
   CampaignServiceMetaCustomAudiences,
   CampaignServiceRedditCustomAudiences,
@@ -137,6 +144,7 @@ import type {
   CampaignEmailHeroImageMimeType,
   CreativeAssetLibrary,
   CreativeAssetMimeType,
+  CreativeAssetRole,
   CreativeAssetUploadMimeType,
   CreativeAssetPlan,
   CreativeAssetUploadResult,
@@ -163,6 +171,7 @@ import type {
   CampaignServiceLinkedInTargetingEntities,
   CampaignServiceMetaTargetingSearch,
   MetaTargetingSearchType,
+  NewsletterBriefNoteLinks,
 } from '@lfx-one/shared/interfaces';
 import { MULTI_CAMPAIGN_PLATFORMS_ENV } from '../constants/campaign-multi.constants';
 import { HUBSPOT_EMAIL_SEARCH_TIMEOUT_MS } from '../constants/campaign-newsletter.constants';
@@ -211,6 +220,8 @@ interface CampaignServiceJobPollResponse {
     error?: string;
     /** lfx-v2-campaign-service#453: an existing campaign came back instead of a new one. */
     reused?: boolean;
+    /** lfx-v2-campaign-service#722: with `reused`, what the platform reported about a campaign it found by name and kept. */
+    reused_campaign?: { status?: string; budget_amount?: number; budget_type?: string; created_at?: string };
     slot_version?: number;
     variant?: string;
     funnel_stage?: CampaignFunnelStage;
@@ -677,6 +688,16 @@ export function createAnotherRefusal(platforms: readonly string[], another: Camp
  */
 export function canCreateMicrosoftSchedule(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMicrosoftSchedule);
+}
+
+/**
+ * Whether a Microsoft create may carry `microsoftConfig.negativeKeywords` (#7011): the campaign-service create path
+ * serves it AND the Microsoft negative-keywords flag says the deployed campaign-service has
+ * `MICROSOFT_CREATE_NEGATIVE_KEYWORDS_ENABLED` on. The legacy creator never reads the list, and campaign-service
+ * refuses it with its own flag off.
+ */
+export function canSetMicrosoftNegativeKeywords(): boolean {
+  return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMicrosoftNegativeKeywords);
 }
 
 /**
@@ -1231,6 +1252,35 @@ export function canCreateTwitter(): boolean {
 }
 
 /**
+ * Whether an X create may carry `twitterConfig.geoTargets` (#7015): X create is open (`canCreateTwitter`) AND the X
+ * locations flag says the deployed campaign-service has `TWITTER_CREATE_TARGETING_ENABLED` on, which refuses the list
+ * while it is off.
+ */
+export function canSetTwitterGeoTargets(): boolean {
+  return canCreateTwitter() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceTwitterGeoTargets);
+}
+
+/**
+ * The LF X account's web event tag (#7021): `CAMPAIGN_TWITTER_WEB_EVENT_TAG`, normalised as campaign-service takes it,
+ * or `null` when unset or malformed. Read per call, so an argocd change needs no restart. Never sent to the browser.
+ */
+export function twitterWebEventTag(): string | null {
+  return normalizeTwitterWebEventTag(process.env[CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV]);
+}
+
+/**
+ * Whether this deployment can send X website conversions (#7021): X create is open (`canCreateTwitter`), the flag says
+ * the deployed campaign-service has `TWITTER_WEBSITE_CONVERSIONS_ENABLED` on, and a valid web event tag is configured.
+ * The caller's `global_marketing_ops` is the controller's question (`twitterWebsiteConversionsForCaller`).
+ */
+export function canSetTwitterWebsiteConversions(): TwitterWebsiteConversionsDeployment {
+  return twitterWebsiteConversionsDeployment(
+    canCreateTwitter() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceTwitterWebsiteConversions),
+    twitterWebEventTag()
+  );
+}
+
+/**
  * Whether a Microsoft create may reference an uploaded image by `microsoftConfig.imageAssetId`.
  *
  * Needs the campaign-service create path to serve the create AND the Microsoft-assets flag. Like
@@ -1241,6 +1291,22 @@ export function canCreateTwitter(): boolean {
  */
 export function canUseMicrosoftCreativeAssets(): boolean {
   return cutoverOwnsCreate() && isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceMicrosoftAssets);
+}
+
+/**
+ * Whether an email stage may reference an uploaded image by `hubspotConfig.heroAssetId` (the header) or
+ * `hubspotConfig.bodyImages[].assetId` (a newsletter's content images).
+ *
+ * Needs only the campaign-service create path: the email channel has no asset flag of its own, because
+ * campaign-service's HubSpot dispatcher copies the stored bytes into the portal's file manager with no
+ * URL signing and binds the asset store whenever its database is, so nothing else is there to assert. The
+ * legacy creator has no HubSpot path at all, hence the cutover half. Admits an upload into the brief's
+ * library alongside the paid-platform asset flags: without it, a deployment with every paid platform's
+ * uploads off (a newsletter-only one, or a local environment) refused the newsletter header and content
+ * image uploads the stage path would have honoured.
+ */
+export function canUseHubSpotCreativeAssets(): boolean {
+  return cutoverOwnsCreate();
 }
 
 /**
@@ -1260,15 +1326,36 @@ export function canUseMicrosoftCreativeAssets(): boolean {
 const UPLOAD_BASE64_CHUNK_BYTES = 3 * 256 * 1024;
 
 /**
- * The `upload-creative-asset` JSON body, `{"content_type":…,"bytes":"<base64>"}`, written straight into one buffer of its
- * final size. A 30 MiB video (#5764 row 18) would otherwise sit in memory four times over (the bytes, the base64 string,
- * the JSON string and its UTF-8 buffer); this holds the bytes and the body, and one chunk's string at a time.
- *
- * The email hero upload (`uploadEmailHeroImage`) sends the same two-field body to its own route, so it takes this builder
- * too: that is why a hero image type, which can be a GIF, is accepted beside a creative-asset type.
+ * The upload body's `"role":…,` member, written from fixed text: only `logo` and `image` exist, and anything else writes
+ * nothing, so the body's size never depends on a caller's string.
  */
-export function creativeAssetUploadBody(contentType: CreativeAssetUploadMimeType | CampaignEmailHeroImageMimeType, bytes: Buffer): Buffer {
-  const head = Buffer.from(`{"content_type":${JSON.stringify(contentType)},"bytes":"`, 'utf8');
+function creativeAssetUploadRoleField(role: CreativeAssetRole | undefined): string {
+  switch (role) {
+    case 'logo':
+      return '"role":"logo",';
+    case 'image':
+      return '"role":"image",';
+    default:
+      return '';
+  }
+}
+
+/**
+ * The `upload-creative-asset` JSON body, `{"content_type":…,"role":…,"bytes":"<base64>"}`, written straight into one buffer
+ * of its final size. A 30 MiB video (#5764 row 18) would otherwise sit in memory four times over (the bytes, the base64
+ * string, the JSON string and its UTF-8 buffer); this holds the bytes and the body, and one chunk's string at a time.
+ * `role` (lfx-v2-campaign-service#717) is written only when given.
+ *
+ * The email hero upload (`uploadEmailHeroImage`) sends the same body to its own route, without a role, so it takes this
+ * builder too: that is why a hero image type, which can be a GIF, is accepted beside a creative-asset type.
+ */
+export function creativeAssetUploadBody(
+  contentType: CreativeAssetUploadMimeType | CampaignEmailHeroImageMimeType,
+  bytes: Buffer,
+  role?: CreativeAssetRole
+): Buffer {
+  const roleField = creativeAssetUploadRoleField(role);
+  const head = Buffer.from(`{"content_type":${JSON.stringify(contentType)},${roleField}"bytes":"`, 'utf8');
   const tail = Buffer.from('"}', 'utf8');
   const encodedLength = Math.ceil(bytes.byteLength / 3) * 4;
   const body = Buffer.allocUnsafe(head.byteLength + encodedLength + tail.byteLength);
@@ -1328,6 +1415,10 @@ function toStoredCreativeAsset(asset: CampaignServiceCreativeAsset | undefined, 
   }
   if (typeof asset.height === 'number' && Number.isFinite(asset.height) && asset.height >= 1) {
     stored.height = asset.height;
+  }
+  // OPTIONAL upstream (#717): absent is unset, and a value this app does not know is treated the same.
+  if (isCreativeAssetRole(asset.role)) {
+    stored.role = asset.role;
   }
   return stored;
 }
@@ -1511,7 +1602,9 @@ export class CampaignServiceClient {
         microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
         biddingEnabled: canCreateWithBidding(),
         microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
+        microsoftNegativeKeywordsEnabled: canSetMicrosoftNegativeKeywords(),
         twitterCreateEnabled: canCreateTwitter(),
+        twitterGeoTargetsEnabled: canSetTwitterGeoTargets(),
         metaInstagramDsaEnabled: canCreateMetaInstagramDsa(),
         metaAudienceTargetingEnabled: canSetMetaAudienceTargeting(),
         metaCallToActionEnabled: canSetMetaCallToAction(),
@@ -1623,7 +1716,9 @@ export class CampaignServiceClient {
       microsoftAssetUploadEnabled: canUseMicrosoftCreativeAssets(),
       biddingEnabled: canCreateWithBidding(),
       microsoftScheduleEnabled: canCreateMicrosoftSchedule(),
+      microsoftNegativeKeywordsEnabled: canSetMicrosoftNegativeKeywords(),
       twitterCreateEnabled: canCreateTwitter(),
+      twitterGeoTargetsEnabled: canSetTwitterGeoTargets(),
       metaInstagramDsaEnabled: canCreateMetaInstagramDsa(),
       metaAudienceTargetingEnabled: canSetMetaAudienceTargeting(),
       metaCallToActionEnabled: canSetMetaCallToAction(),
@@ -2006,18 +2101,31 @@ export class CampaignServiceClient {
    * callers are a copy generation and a draft staging that are still correct with fewer links.
    */
   public async newsletterNoteLinks(req: Request, projectSlug: string, briefId: string): Promise<string[] | null> {
+    const read = await this.newsletterBriefNoteLinks(req, projectSlug, briefId);
+    return read === null ? null : read.links;
+  }
+
+  /**
+   * `newsletterNoteLinks`, also saying whether the stored brief was READ as a newsletter's
+   * (`NewsletterBriefNoteLinks.newsletter`): `null` for a brief read as another delivery type, the
+   * notes' links with `newsletter: true` for a newsletter's, and no links with `newsletter: false`
+   * and `unconfirmed: true` for a read that failed. A create gates what only a newsletter may send (its image slots, its
+   * subject-only A/B test) on `newsletter`, the stored delivery type, never on the request's own
+   * claim: a direct request naming `deliveryType: 'newsletter'` for an event brief must not get them.
+   */
+  public async newsletterBriefNoteLinks(req: Request, projectSlug: string, briefId: string): Promise<NewsletterBriefNoteLinks | null> {
     try {
       const loaded = await this.loadBriefById(req, projectSlug, briefId);
       if (loaded.status !== 'loaded' || loaded.brief === null) {
-        return [];
+        return { links: [], newsletter: false, unconfirmed: true };
       }
       if (loaded.brief.deliveryType !== 'newsletter') {
         return null;
       }
-      return extractHttpLinks(loaded.brief.eventDetails?.sourceText);
+      return { links: extractHttpLinks(loaded.brief.eventDetails?.sourceText), newsletter: true, unconfirmed: false };
     } catch (error) {
       logger.warning(req, 'newsletter_note_links', 'Could not read the brief for its notes; no link is vouched for', { err: error });
-      return [];
+      return { links: [], newsletter: false, unconfirmed: true };
     }
   }
 
@@ -3071,15 +3179,17 @@ export class CampaignServiceClient {
     projectSlug: string,
     briefId: string,
     contentType: CreativeAssetUploadMimeType,
-    image: Buffer
+    image: Buffer,
+    role?: CreativeAssetRole
   ): Promise<CreativeAssetUploadResult> {
     const path = `/projects/${encodePathSegment(projectSlug)}/briefs/${encodePathSegment(briefId)}/creative-assets`;
-    const body = creativeAssetUploadBody(contentType, image);
+    const body = creativeAssetUploadBody(contentType, image, role);
 
     logger.debug(req, 'upload_creative_asset', 'Uploading creative asset to campaign-service', {
       brief_id: briefId,
       content_type: contentType,
       byte_size: image.byteLength,
+      role,
     });
 
     const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceCreativeAsset>(
@@ -3126,6 +3236,8 @@ export class CampaignServiceClient {
       checksum: asset.checksum,
       // The STATUS is authoritative upstream (201 stored, 200 already existed); `created` mirrors it.
       created: response.status === 201,
+      // The role stored, which a re-upload of the same bytes does not change once set (#717).
+      ...(isCreativeAssetRole(asset.role) ? { role: asset.role } : {}),
     };
   }
 
@@ -4130,8 +4242,14 @@ export class CampaignServiceClient {
    * `fetch_failed` with `metrics_pending: true`. Upstream answers 400 while its Microsoft metrics
    * are disabled.
    */
-  public async getMicrosoftAdsAccountMonitor(req: Request, projectSlug: string, accountId: string, days: number): Promise<CampaignServiceAccountMonitor> {
-    return this.getAccountMonitor(req, 'microsoft-ads', projectSlug, accountId, days);
+  public async getMicrosoftAdsAccountMonitor(
+    req: Request,
+    projectSlug: string,
+    accountId: string,
+    days: number,
+    scope?: CampaignServiceMonitorScope
+  ): Promise<CampaignServiceAccountMonitor> {
+    return this.getAccountMonitor(req, 'microsoft-ads', projectSlug, accountId, days, scope);
   }
 
   /**
@@ -4284,6 +4402,28 @@ export class CampaignServiceClient {
       req,
       'LFX_V2_CAMPAIGN_SERVICE',
       `/projects/${encodePathSegment(projectSlug)}/google-ads/user-lists`,
+      'GET'
+    );
+  }
+
+  /**
+   * The ENABLED shared negative keyword lists on the Google Ads account a create for this project uses
+   * (`list-google-ads-shared-negative-keyword-lists`, linuxfoundation/lfx-v2-campaign-service#715), for the Implement
+   * tab's Search picker (#6837). Upstream answers it on `global_marketing_ops` of the path project, the relation the BFF
+   * checks first; at most 500 sorted by name, `truncated` when the account holds more. Failures are left to the caller,
+   * which then shows no picker.
+   */
+  public async listGoogleAdsSharedNegativeKeywordLists(req: Request, projectSlug: string): Promise<CampaignServiceGoogleAdsSharedNegativeKeywordLists> {
+    if (projectSlug === '') {
+      throw ServiceValidationError.forField('project', 'A shared negative keyword list read requires the project it belongs to.', {
+        operation: 'list_google_ads_shared_negative_keyword_lists',
+        service: 'campaign_service_client',
+      });
+    }
+    return this.microserviceProxy.proxyRequest<CampaignServiceGoogleAdsSharedNegativeKeywordLists>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      `/projects/${encodePathSegment(projectSlug)}/google-ads/shared-negative-keyword-lists`,
       'GET'
     );
   }
@@ -4587,8 +4727,9 @@ export class CampaignServiceClient {
 
   /**
    * The shared account-monitor GET. The provider segment comes from the calling method, never the request.
-   * `scope: 'account'` asks for every campaign on the account (linuxfoundation/lfx-v2-campaign-service#672,
-   * `global_marketing_ops` only); absent, the read is project-scoped as before.
+   * `scope: 'account'` asks for every campaign on the account (linuxfoundation/lfx-v2-campaign-service#672; any
+   * campaign manager since #749); absent, the read is project-scoped as before. Microsoft's monitor declares `scope`
+   * only from campaign-service#755; before that it ignores it and reads account-wide as it always has.
    */
   private async getAccountMonitor(
     req: Request,
@@ -5547,7 +5688,7 @@ function toBriefInput(brief: CampaignBriefOutput, eventSlug: string): CampaignSe
       reddit: brief.redditCopy ?? null,
       meta: brief.metaCopy ?? null,
       // Written as `null` when the brief has no list, NOT as `[]`, and the difference is load-bearing
-      // on the way back: `populateFromBrief` seeds these two on `!== undefined`. `null` restores as
+      // on the way back: `populateFromBrief` seeds these three on `!== undefined`. `null` restores as
       // absent — the generator produced nothing, or ran before these fields existed — and leaves an
       // editor the operator may have typed into alone. `[]` says something narrower and reaches here
       // from one producer only: `briefWithCarriedExtensions`, which carries the operator's own
@@ -5559,6 +5700,7 @@ function toBriefInput(brief: CampaignBriefOutput, eventSlug: string): CampaignSe
       // these fit; the same reasoning `targeting` carries for the planning fields.
       googleCallouts: brief.googleCallouts ?? null,
       googleSitelinks: brief.googleSitelinks ?? null,
+      googleStructuredSnippets: brief.googleStructuredSnippets ?? null,
       // Stored beside them, and read back on the same `null`-is-absent rule, though nothing here
       // CLEARS an editor: the Optimize tab's negative-keyword editor opens pre-filled from this
       // list, and an absent or empty one simply leaves it blank, as it was before this field.
@@ -5716,6 +5858,7 @@ export function fromBriefResponse(found: CampaignServiceBrief): CampaignBriefOut
     // see the write side for why the Implementation tab needs those to stay distinguishable.
     googleCallouts: asCallouts(copy['googleCallouts']),
     googleSitelinks: asSitelinks(copy['googleSitelinks']),
+    googleStructuredSnippets: restoreGoogleStructuredSnippets(copy['googleStructuredSnippets']),
     negativeKeywords: asNegativeKeywords(copy['negativeKeywords']),
     campaignGoal: CAMPAIGN_GOALS.some((o) => o.id === targeting['campaignGoal']) ? (targeting['campaignGoal'] as CampaignGoal) : null,
     totalBudget: typeof targeting['totalBudget'] === 'number' && Number.isFinite(targeting['totalBudget']) ? targeting['totalBudget'] : null,
@@ -6045,7 +6188,7 @@ function asNegativeKeywords(value: unknown): string[] | undefined {
  *
  * Bounded and de-duplicated by the editor's own rules, so a row written by an older or foreign
  * client cannot open the editor holding a list it would refuse the operator for typing. Where the
- * generator's `shapeCallouts` DROPS an over-long entry, this one TRUNCATES it: there the entry is
+ * generator's `shapeGoogleCallouts` (shared `campaign-google-extensions.utils`) DROPS an over-long entry, this one TRUNCATES it: there the entry is
  * one the model just produced and the next candidate can take its place, here it is one the
  * operator typed and the only alternative is losing it.
  */
@@ -6229,6 +6372,8 @@ export function adaptJobPollResponse(response: CampaignServiceJobPollResponse): 
   // coalesces to `[]` at the point of rendering, where the distinction no longer matters.
   const platformResults: CampaignPlatformResult[] | undefined = response.result?.map((r) => {
     const warnings = cleanWarnings(r.warnings);
+    // lfx-v2-campaign-service#722: read only beside `reused`, so a stray field on a created campaign is never shown.
+    const reusedCampaign = r.reused === true ? campaignReusedCampaignFacts(r.reused_campaign) : undefined;
     return {
       platform: r.platform,
       ok: r.ok,
@@ -6238,6 +6383,7 @@ export function adaptJobPollResponse(response: CampaignServiceJobPollResponse): 
       error: r.error,
       // lfx-v2-campaign-service#453. Copied only when sent, so an older service's result is unchanged.
       ...(r.reused === true ? { reused: true } : {}),
+      ...(reusedCampaign ? { reusedCampaign } : {}),
       ...(typeof r.slot_version === 'number' ? { slotVersion: r.slot_version } : {}),
       ...(typeof r.variant === 'string' && r.variant !== '' ? { variant: r.variant } : {}),
       ...(r.funnel_stage ? { funnelStage: r.funnel_stage } : {}),

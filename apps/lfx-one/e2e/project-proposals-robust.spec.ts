@@ -8,7 +8,7 @@
 
 import { expect, test } from '@playwright/test';
 
-import { DATA_LOAD_TIMEOUT, gotoMyFormations } from './helpers/formation-checklist.helper';
+import { DATA_LOAD_TIMEOUT, gotoMyFormations } from './helpers/formation-page.helper';
 import { waitForHydration } from './helpers/meeting-composer-guests.helper';
 import { buildProposal, mockProjectApplicationApis, PROPOSAL_UID } from './helpers/project-application.helper';
 

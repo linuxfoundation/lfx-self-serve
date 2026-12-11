@@ -74,9 +74,9 @@ Controllers still validate request shape and use `try`/`next(error)`. The bridge
 
 #### JSON Parser Failures
 
-The strict `express.json()` parser rejects primitive JSON bodies and malformed JSON before route validation. `apiErrorHandler` converts parser errors with `type: 'entity.parse.failed'` and `status: 400` into a `ServiceValidationError` for the `body` field, preserving a structured 400 response and WARN logging. Neither the parser's original message nor its submitted body is retained in the response or log. Unrecognized errors still receive the generic 500 response; arbitrary `status` properties do not override that fallback.
+The strict `express.json()` parser rejects primitive JSON bodies and malformed JSON before route validation. `apiErrorHandler` converts parser errors with `type: 'entity.parse.failed'` and `status: 400` into a `ServiceValidationError` for the `body` field, preserving a structured 400 response and WARN logging. Neither the parser's original message nor its submitted body is retained in the response or log. The parser's other refusals keep a 4xx status: `entity.too.large` and `parameters.too.many` become 413 `PAYLOAD_TOO_LARGE`, `encoding.unsupported` and `charset.unsupported` become 415 `UNSUPPORTED_MEDIA_TYPE`, and `request.aborted` and `request.size.invalid` become 400 `BAD_REQUEST`, again without the parser's message. Unrecognized errors still receive the generic 500 response; arbitrary `status` properties do not override that fallback.
 
-The parser runs before `pino-http`, so these errors have no `req.log`. The handler uses `LoggerService`'s infrastructure mode when the request logger is absent, retaining path, method, and error metadata without changing middleware order. Requests that reached `pino-http` keep request-scoped logging and operation deduplication.
+The body parsers run after `pino-http` (see `body-parser.middleware.ts`), so their errors log with the request logger. For any error raised before `pino-http`, which leaves no `req.log`, the handler uses `LoggerService`'s infrastructure mode, retaining path, method, and error metadata. Requests that reached `pino-http` keep request-scoped logging and operation deduplication.
 
 ### 3. Logging Integration Architecture
 

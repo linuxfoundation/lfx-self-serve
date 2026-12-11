@@ -4,6 +4,9 @@
 <!-- Touch targets use an exact [44px] and question prompts an exact [18px]: the 14px html root makes Tailwind's rem scale (min-h-11, text-lg) render ~38px and ~16px. -->
 <div class="flex flex-1 flex-col gap-6" data-testid="vote-link-ballot-form">
   <form [formGroup]="form" class="flex flex-col gap-6">
+    @if (seatNote(); as note) {
+      <p class="text-sm text-slate-600" data-testid="vote-link-seats">{{ note }}</p>
+    }
     @for (question of questions(); track question.question_id) {
       <div
         class="flex flex-col gap-3"

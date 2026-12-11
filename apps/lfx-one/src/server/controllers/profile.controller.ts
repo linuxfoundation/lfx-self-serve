@@ -29,12 +29,14 @@ import {
   GITLAB_AUTH0_CONNECTION,
   GITLAB_AUTH0_PROVIDER,
   IDENTITY_ALREADY_CONNECTED_STATUS,
+  IDENTITY_LINKED_STATUS,
   PROFILE_EMAIL_PATH,
   PROFILE_EMAILS_PATH,
   PROFILE_PASSWORD_PATH,
   PROFILE_SETTINGS_PATH,
   PROFILE_VISIBILITY_KEYS,
   PURCHASE_LINUX_URL,
+  SOCIAL_AUTH_CANCELLED_ERROR,
   VALKEY_CACHE,
 } from '@lfx-one/shared/constants';
 import {
@@ -140,6 +142,8 @@ export class ProfileController {
     // Not a profile page, but it embeds the same Add-identity dialog, so a mentor who links an
     // account mid-registration has to come back to the form instead of the Identities tab.
     '/mentorship/mentor',
+    // Not a profile page either: the travel fund application connects GitHub from My Events, then reopens itself there.
+    '/events',
     // Account & Settings pages that start Flow C from their own address (the redesign flag, #6067).
     ACCOUNT_IDENTITIES_PATH,
     ACCOUNT_LINUX_EMAIL_PATH,
@@ -2057,6 +2061,15 @@ export class ProfileController {
     const error = req.query['error'] as string;
 
     if (error) {
+      // The user cancelling at the provider is not a failure: it gets its own code so a page can stay quiet about it.
+      if (error === 'access_denied') {
+        // Auth0 also uses access_denied when a rule or action denies the sign-in, so keep its description.
+        logger.info(req, 'social_auth_callback', 'Social sign-in cancelled at the provider', {
+          error_description: req.query['error_description'],
+        });
+        res.redirect(`${returnTo}?error=${SOCIAL_AUTH_CANCELLED_ERROR}`);
+        return;
+      }
       logger.error(req, 'social_auth_callback', startTime, new Error(`Auth0 returned error: ${error}`), {
         error_description: req.query['error_description'],
       });
@@ -2138,7 +2151,7 @@ export class ProfileController {
         link_success: true,
       });
 
-      res.redirect(`${returnTo}?success=identity_linked`);
+      res.redirect(`${returnTo}?success=${IDENTITY_LINKED_STATUS}`);
     } catch (err) {
       logger.error(req, 'social_auth_callback', startTime, err, {});
       res.redirect(`${returnTo}?error=social_verification_failed`);

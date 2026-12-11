@@ -51,6 +51,7 @@ import {
   MeetingRsvp,
   PaginatedResponse,
   PastMeeting,
+  PastMeetingArtifactDeleteRequest,
   PastMeetingAttachment,
   PastMeetingParticipant,
   PastMeetingRecording,
@@ -67,6 +68,10 @@ import {
   PublicProjectMeetingsResponse,
   QueryServiceCountResponse,
   ReconcilePastMeetingParticipantsResponse,
+  ResendMeetingInvitesRequest,
+  ResendMeetingInvitesResponse,
+  SendMeetingMessageRequest,
+  SendMeetingMessageResponse,
   UpdateMeetingAttachmentRequest,
   UpdateMeetingOccurrenceRequest,
   UpdateMeetingRegistrantRequest,
@@ -77,6 +82,7 @@ import { isBatchRegistrantOperationResponse, mergeBatchRegistrantResponses } fro
 import { catchError, concatMap, EMPTY, expand, from, identity, map, Observable, of, reduce, shareReplay, take, tap, throwError, toArray } from 'rxjs';
 
 import { extractErrorMessage, retryPropagationLag } from '@shared/utils/http-error.utils';
+import { UploadQueueService } from './upload-queue.service';
 
 @Injectable({
   providedIn: 'root',
@@ -119,6 +125,7 @@ export class MeetingService {
   public readonly attachmentChanges: Signal<MeetingAttachmentChangesByMeeting> = this.attachmentChangesState.asReadonly();
 
   private readonly http = inject(HttpClient);
+  private readonly uploadQueue = inject(UploadQueueService);
   private readonly pastMeetingRecordingCache = new Map<string, { observable: Observable<PastMeetingRecording>; cachedAt: number }>();
   private readonly meetingDetailCache = new Map<string, { observable: Observable<Meeting>; cachedAt: number }>();
   /**
@@ -179,10 +186,12 @@ export class MeetingService {
 
   /**
    * Fetches past meetings scoped to a committee via `tags=committee_uid:{id}` query parameter.
-   * Uses `sort` (not `order`) because `/api/past-meetings` proxies to the query service
-   * (`/query/resources?type=v1_past_meeting`), which uses underscore-separated sort values
-   * (e.g. `updated_desc`). The `order` param with dot-notation is only for `/api/meetings`
-   * which proxies to the meeting service.
+   * Uses `sort` with underscore-separated values (e.g. `updated_desc`) — the only sort param
+   * query-service's `/query/resources` actually reads (see lfx-v2-query-service's `Sortable` design
+   * type), regardless of `type` (`v1_meeting` or `v1_past_meeting`). `/api/meetings` and `/api/past-meetings`
+   * both proxy to this same endpoint via the server's `MeetingService.getMeetings()`, just with a different
+   * `type`. The dot-notation `order` param used elsewhere in this service (e.g. `getMeetingsByProject`) is
+   * not a param query-service recognizes at all and is silently ignored upstream (linuxfoundation/lfx-self-serve#6770).
    */
   public getPastMeetingsByCommittee(committeeId: string, sort?: PastMeetingSort): Observable<PastMeeting[]> {
     let params = new HttpParams().set('tags', `committee_uid:${committeeId}`);
@@ -345,7 +354,7 @@ export class MeetingService {
   ): Observable<PaginatedResponse<Meeting>> {
     let params = this.projectScopeParams(uid, options);
     if (orderBy) {
-      params = params.set('order', orderBy);
+      params = params.set('sort', orderBy);
     }
     if (pageToken) {
       params = params.set('page_token', pageToken);
@@ -638,12 +647,14 @@ export class MeetingService {
       params = params.set('occurrence_id', presignData.occurrence_id);
     }
 
-    return this.http
-      .post<PresignAttachmentResponse>(`/api/meetings/${meetingId}/attachments/upload`, file, {
-        headers: new HttpHeaders({ 'Content-Type': file.type || 'application/octet-stream' }),
-        params,
-      })
-      .pipe(take(1));
+    return this.uploadQueue.schedule(file.size, () =>
+      this.http
+        .post<PresignAttachmentResponse>(`/api/meetings/${meetingId}/attachments/upload`, file, {
+          headers: new HttpHeaders({ 'Content-Type': file.type || 'application/octet-stream' }),
+          params,
+        })
+        .pipe(take(1))
+    );
   }
 
   // ─── Past Meeting Attachment Methods ─────────────────────────────────────
@@ -841,12 +852,14 @@ export class MeetingService {
       params = params.set('description', presignData.description);
     }
 
-    return this.http
-      .post<PresignAttachmentResponse>(`/api/past-meetings/${encodeURIComponent(pastMeetingId)}/attachments/upload`, file, {
-        headers: new HttpHeaders({ 'Content-Type': file.type || 'application/octet-stream' }),
-        params,
-      })
-      .pipe(take(1));
+    return this.uploadQueue.schedule(file.size, () =>
+      this.http
+        .post<PresignAttachmentResponse>(`/api/past-meetings/${encodeURIComponent(pastMeetingId)}/attachments/upload`, file, {
+          headers: new HttpHeaders({ 'Content-Type': file.type || 'application/octet-stream' }),
+          params,
+        })
+        .pipe(take(1))
+    );
   }
 
   public updatePastMeetingSummary(pastMeetingUid: string, summaryUid: string, updateData: UpdatePastMeetingSummaryRequest): Observable<PastMeetingSummary> {
@@ -855,6 +868,41 @@ export class MeetingService {
 
   public approvePastMeetingSummary(pastMeetingUid: string, summaryUid: string): Observable<PastMeetingSummary> {
     return this.updatePastMeetingSummary(pastMeetingUid, summaryUid, { approved: true });
+  }
+
+  /** Deletes a past meeting's recording; organizer only. Drops the cached recording so the next read shows the deletion. */
+  public deletePastMeetingRecording(pastMeetingUid: string): Observable<void> {
+    return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/recording`).pipe(
+      take(1),
+      tap(() => this.pastMeetingRecordingCache.delete(pastMeetingUid))
+    );
+  }
+
+  /** Deletes a past meeting's transcript; organizer only. */
+  public deletePastMeetingTranscript(pastMeetingUid: string): Observable<void> {
+    return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/transcript`).pipe(take(1));
+  }
+
+  /** Deletes a past meeting's AI summary; organizer only. */
+  public deletePastMeetingSummary(pastMeetingUid: string, summaryUid: string): Observable<void> {
+    return this.http.delete<void>(`/api/past-meetings/${encodeURIComponent(pastMeetingUid)}/summary/${encodeURIComponent(summaryUid)}`).pipe(take(1));
+  }
+
+  /**
+   * Deletes a past meeting's recording, transcript or AI summary; organizer only.
+   * @description Fails without a request when an AI summary has no uid, rather than calling `…/summary/` with an empty segment.
+   */
+  public deletePastMeetingArtifact(request: PastMeetingArtifactDeleteRequest): Observable<void> {
+    switch (request.kind) {
+      case 'recording':
+        return this.deletePastMeetingRecording(request.pastMeetingUid);
+      case 'transcript':
+        return this.deletePastMeetingTranscript(request.pastMeetingUid);
+      case 'summary':
+        return request.summaryUid
+          ? this.deletePastMeetingSummary(request.pastMeetingUid, request.summaryUid)
+          : throwError(() => new Error('Missing summary uid'));
+    }
   }
 
   public addMeetingRegistrants(
@@ -1026,6 +1074,23 @@ export class MeetingService {
     return new FormGroup(controls);
   }
 
+  /**
+   * Emails the meeting's guests selected by `request.audience`, or with `request.test` one copy to the
+   * signed-in organizer (#6840). Organizer-only; resolves with per-recipient counts. A 502
+   * `MEETING_MESSAGE_SEND_FAILED` means nothing was sent (counts in `details`).
+   */
+  public sendMeetingMessage(meetingUid: string, request: SendMeetingMessageRequest): Observable<SendMeetingMessageResponse> {
+    return this.http.post<SendMeetingMessageResponse>(`/api/meetings/${encodeURIComponent(meetingUid)}/messages`, request).pipe(take(1));
+  }
+
+  /**
+   * Resends the meeting invitation to the guests selected by `request.audience` (#6840).
+   * Organizer-only; resolves with sent/failed counts.
+   */
+  public resendMeetingInvites(meetingUid: string, request: ResendMeetingInvitesRequest): Observable<ResendMeetingInvitesResponse> {
+    return this.http.post<ResendMeetingInvitesResponse>(`/api/meetings/${encodeURIComponent(meetingUid)}/registrants/resend`, request).pipe(take(1));
+  }
+
   public resendMeetingInvitation(meetingUid: string, registrantId: string): Observable<{ message: string }> {
     return this.http.post<{ message: string }>(`/api/meetings/${meetingUid}/registrants/${registrantId}/resend`, {}).pipe(
       take(1),
@@ -1129,10 +1194,11 @@ export class MeetingService {
   }
 
   /**
-   * date_field/date_from are query-service's own `/query/resources/count` params (passed through
-   * verbatim by the server), used here to exclude meetings that have already started from an
-   * "upcoming" count — otherwise the count includes every meeting ever tagged to the project/committee,
-   * regardless of how far in the past it started (see linuxfoundation/lfx-self-serve-ops#1313).
+   * date_field/date_from are query-service's own `/query/resources` and `/query/resources/count` params
+   * (passed through verbatim by the server), used here to exclude meetings that have already started from
+   * an "upcoming" count or list — otherwise the response includes every meeting ever tagged to the
+   * project/committee, regardless of how far in the past it started (see linuxfoundation/lfx-self-serve-ops#1313
+   * and linuxfoundation/lfx-self-serve#6770).
    *
    * date_field must be the bare field name — query-service's applyCommonFields (cmd/service/converters.go)
    * always prepends "data." itself, so sending an already-prefixed name double-prefixes and matches nothing.

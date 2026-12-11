@@ -487,6 +487,19 @@ export interface FormationCardView {
   announcementLabel: string;
 }
 
+/**
+ * What the formation card renders when a host hands it a record instead of the project context: the project's identity,
+ * raw stage and expected launch. The foundation formation page builds it from the project record and its summary read.
+ */
+export interface FormationCardRecord {
+  parent_project_uid: string;
+  parent_project_slug: string;
+  /** The project's raw `ProjectStage` string. */
+  sub_stage_raw: string;
+  /** Expected launch (`project_settings.announcement_date`); `null` or absent when unset or not readable by the caller. */
+  announcement_date?: string | null;
+}
+
 /** Response body for `GET /api/projects/:slug/formation`. */
 export interface FormationChecklistResponse {
   formation: Formation;
@@ -926,28 +939,10 @@ export interface MyFormationWorkResponse {
   state: MyFormationWorkState;
 }
 
-/**
- * `MyFormationSummary` decorated with pre-derived display fields for the My Formations page
- * (`my-formations.component.ts`, built by `decorateMyFormation` in `formation-me.utils.ts`) —
- * mirrors `DecoratedPendingAction` in `components.interface.ts`. Templates may only read
- * signals/computed values, never call a method, so `subtitle`/`progressPercent`/`announcementLabel`
- * must be computed once per row up front rather than via template-called functions.
- */
-export interface DecoratedMyFormation extends MyFormationSummary {
-  subtitle: string;
-  progressPercent: number;
-  announcementLabel: string | null;
-  /** `getFormationQueueStageDisplay(sub_stage, sub_stage_raw)`'s label — mirrors `FormationTableRow.stageLabel` (GH-1956, same #2370/#2373 gap fixed here). */
-  stageLabel: string;
-  stageSeverity: TagSeverity;
-}
-
 /** Data handed to the formation record edit drawer through `UiDrawerService` (#5134). */
 export interface FormationRecordEditDrawerData {
   /** The project whose stage and legal entity are edited. */
   projectUid: string;
-  /** Gating ("required for Active") items still open on the checklist — named in the confirmation step. */
-  openRequiredCount: number;
   /**
    * Sends the changes. The card owns the write — the request, cache eviction, toasts and host refreshes all run
    * to completion even if the drawer is dismissed or destroyed mid-PUT — and the returned stream only reports

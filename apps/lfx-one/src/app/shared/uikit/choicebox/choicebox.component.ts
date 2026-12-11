@@ -125,7 +125,8 @@ export class UiChoiceboxComponent {
     return computed(() => {
       // Exact px, not rem: 14px root. 12px gap and 12px/16px padding are library spacing-3 and spacing-4.
       // Stacked tiles use 14px top and bottom padding.
-      const align = this.stacked() ? 'flex-col items-start py-[14px]' : `${this.controlAtEnd() ? 'items-center' : 'items-start'} py-[12px]`;
+      const cross = this.controlAtEnd() ? 'items-center' : 'items-start';
+      const align = this.stacked() ? 'flex-col items-start py-[14px]' : `${cross} py-[12px]`;
       // Full height, so tiles sharing a row match the tallest, as the library's grid items do.
       const base = `relative flex h-full ${align} gap-[12px] rounded-ui-md px-[16px] ring-1 transition-[box-shadow,background-color] duration-ui-base ease-ui-standard motion-reduce:transition-none`;
       const ring = this.isChecked() ? 'ring-ui-accent-500' : 'ring-ui-neutral-alpha-300';

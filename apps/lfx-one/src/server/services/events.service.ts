@@ -9,11 +9,21 @@ import {
   DEFAULT_VISA_REQUEST_SORT_FIELD,
   EVENT_REQUEST_SOURCE_TABLES,
   EVENT_SOURCE_BACKFILL,
+  GITHUB_PRIMARY_SUB_PREFIX,
   MY_EVENT_STATUS,
+  TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH,
+  TRAVEL_FUND_COMMUNITY_USER_SERVICE_EVENT_ID,
+  TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH,
+  TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR,
   TRAVEL_FUND_EVENTS_TABLE,
+  TRAVEL_FUND_ORG_FUNDING_OPTIONS,
+  TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF,
+  TRAVEL_FUND_PROJECT_IDS,
+  TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH,
   VALID_EVENT_SORT_FIELDS,
   VALID_VISA_REQUEST_SORT_FIELDS,
   WHOLE_NUMBER_PATTERN,
+  YES_NO_OPTIONS,
 } from '@lfx-one/shared/constants';
 import {
   EventRegistrantIdentity,
@@ -34,9 +44,16 @@ import {
   MyEventsResponse,
   MyEventStatus,
   OpenTravelFundEvent,
+  TravelFundAboutMe,
   TravelFundApplication,
   TravelFundApplicationResponse,
+  TravelFundGithubAccount,
+  TravelFundOnlinePresence,
+  TravelFundProjectFlags,
   TravelFundRequestsResponse,
+  TravelFundUserServiceCommunityEventFields,
+  TravelFundUserServiceProjectFields,
+  TravelFundUserServiceRequest,
   OrgSearchResponse,
   RequestType,
   VisaRequest,
@@ -46,12 +63,19 @@ import {
   VisaRequestsResponse,
 } from '@lfx-one/shared/interfaces';
 import {
+  buildTravelFundGithubHandle,
+  buildTravelFundPublicProfileLink,
   canonicalEventPageIdentity,
   dateOnlyToUtcMidnightIso,
   extractEventSlugFromUrl,
   formatDateToUTC,
   isBackfillEventSource,
   isLocalDateOnlyString,
+  isValidGithubHandle,
+  isValidLinkedinHandle,
+  isValidWebsiteUrl,
+  isWebsiteUrlWithinMaxLength,
+  normalizeLinkedinHandle,
   normalizeToUrl,
   toSafeHttpsUrl,
 } from '@lfx-one/shared/utils';
@@ -59,14 +83,19 @@ import { Request } from 'express';
 
 import { MicroserviceError } from '../errors';
 import { registrantFilterSql } from '../helpers/event-registrant.helper';
+import { mapGithubIdentities } from '../helpers/github-identities.helper';
+import { getEffectiveSub, isImpersonating } from '../utils/auth-helper';
+import { Auth0Service } from './auth0.service';
 import { logger } from './logger.service';
 import { getRegistrationModeResolver } from './registration-mode-resolver.service';
+import { WalletPassAvailability } from './wallet-pass-availability.service';
 import { SnowflakeService } from './snowflake.service';
 import { UserService } from './user.service';
 
 export class EventsService {
   private snowflakeService: SnowflakeService;
   private userService: UserService;
+  private readonly auth0Service = new Auth0Service();
 
   public constructor() {
     this.snowflakeService = SnowflakeService.getInstance();
@@ -378,7 +407,7 @@ export class EventsService {
     const total = result.rows.length > 0 ? result.rows[0].TOTAL_RECORDS : 0;
     const mapped = result.rows.map((row) => this.mapRowToEvent(row));
     // Past events never show Register, so they skip the (possibly Cvent-backed) resolution.
-    const data = isPast === true ? mapped : await this.withRegistration(req, mapped);
+    const data = isPast === true ? mapped : await this.withWalletPass(req, await this.withRegistration(req, mapped));
 
     logger.debug(req, 'get_my_events', 'Fetched events', { count: data.length, total });
 
@@ -473,7 +502,8 @@ export class EventsService {
     }
 
     const total = result.rows.length > 0 ? result.rows[0].TOTAL_RECORDS : 0;
-    const data = result.rows.map((row) => this.mapRowToEvent(row));
+    // projectId decides the project-specific questions (CNCF, PyTorch); only the travel fund picker carries it.
+    const data = result.rows.map((row) => ({ ...this.mapRowToEvent(row), ...(row.PROJECT_ID ? { projectId: row.PROJECT_ID } : {}) }));
 
     logger.debug(req, 'get_travel_fund_events', 'Fetched travel fund events', { count: data.length, total });
 
@@ -710,62 +740,81 @@ export class EventsService {
   }
 
   /**
-   * Whether the user may apply for a visa letter / travel funding for an event, using the same rules as the step 1 event picker.
-   * Travel funding is event-level (no registration needed); visa letters need the user's accepted registration.
+   * The event ID to send user-service for a visa letter the user may apply for, using the same rules as the step 1 event picker
+   * (the user's accepted registration for an upcoming visa-eligible event), or null when they may not apply.
+   * The picker keys events on the Salesforce event ID, but user-service looks events up by `platform.event_view.sfid`,
+   * which is the platform EVENT_ID for a platform event; sending the Salesforce ID returns a 404. So this returns EVENT_ID.
    * Unlike the list queries, a Snowflake failure throws so a submit is never accepted or rejected on missing data.
    */
-  public async isEligibleForEventRequest(req: Request, registrant: EventRegistrantIdentity, eventId: string, requestType: RequestType): Promise<boolean> {
-    if (requestType === 'travel-fund') {
-      return (await this.getOpenTravelFundEvent(req, eventId)) !== null;
-    }
-
+  public async getVisaRequestEventId(req: Request, registrant: EventRegistrantIdentity, eventId: string): Promise<string | null> {
     const registrantFilter = registrantFilterSql(registrant);
 
+    // Two platform events can share a Salesforce event ID; order by EVENT_ID so the pick is stable.
     const sql = `
-      SELECT 1 AS ELIGIBLE
+      SELECT EVENT_ID
       FROM ANALYTICS.PLATINUM_LFX_ONE.EVENT_REGISTRATIONS
       WHERE ${registrantFilter.sql}
         AND ${this.visaEventIdSql()} = ?
         AND NOT (${this.isPastEventSql()})
         AND REGISTRATION_STATUS = 'Accepted' AND IS_VISA_REQUEST_ACCEPTED = TRUE
+      ORDER BY EVENT_ID
       LIMIT 1
     `;
 
-    const result = await this.snowflakeService.execute<{ ELIGIBLE: number }>(sql, [...registrantFilter.binds, eventId]);
-    const eligible = result.rows.length > 0;
+    const result = await this.snowflakeService.execute<{ EVENT_ID: string }>(sql, [...registrantFilter.binds, eventId]);
+    const userServiceEventId = result.rows[0]?.EVENT_ID ?? null;
 
-    logger.debug(req, 'check_event_request_eligibility', 'Checked event request eligibility', { event_id: eventId, request_type: requestType, eligible });
+    logger.debug(req, 'check_event_request_eligibility', 'Checked visa letter eligibility', {
+      event_id: eventId,
+      user_service_event_id: userServiceEventId,
+      eligible: userServiceEventId !== null,
+    });
 
-    return eligible;
+    return userServiceEventId;
   }
 
   /**
-   * The open travel fund event a platform or Salesforce event ID points to, or null. The user-service validates
-   * against Salesforce event IDs, so submits use the returned ID. Throws on a Snowflake failure, like the eligibility check.
+   * The open travel fund event a platform or Salesforce event ID points to, or null. Its `userServiceEventId` is the ID
+   * user-service looks the event up by (`platform.event_view.sfid`): the platform event ID when there is one, else the
+   * Salesforce event ID. Throws on a Snowflake failure, so a submit is never accepted or rejected on missing data.
    */
   public async getOpenTravelFundEvent(req: Request, eventId: string): Promise<OpenTravelFundEvent | null> {
     const sql = `
-      SELECT SALESFORCE_EVENT_ID, IS_COMMUNITY_EVENT
+      SELECT COALESCE(PLATFORM_EVENT_ID, SALESFORCE_EVENT_ID) AS USER_SERVICE_EVENT_ID, IS_COMMUNITY_EVENT, PROJECT_ID
       FROM ${TRAVEL_FUND_EVENTS_TABLE}
       WHERE ${this.travelFundEventIdMatchSql()}
         AND ${this.travelFundOpenEventSql()}
+      ORDER BY USER_SERVICE_EVENT_ID
       LIMIT 1
     `;
 
-    const result = await this.snowflakeService.execute<{ SALESFORCE_EVENT_ID: string; IS_COMMUNITY_EVENT: boolean }>(sql, [eventId, eventId]);
+    const result = await this.snowflakeService.execute<{ USER_SERVICE_EVENT_ID: string; IS_COMMUNITY_EVENT: boolean; PROJECT_ID: string | null }>(sql, [
+      eventId,
+      eventId,
+    ]);
     const row = result.rows[0];
 
-    logger.debug(req, 'get_open_travel_fund_event', 'Resolved travel fund event', { event_id: eventId, found: !!row });
+    logger.debug(req, 'get_open_travel_fund_event', 'Resolved travel fund event', {
+      event_id: eventId,
+      user_service_event_id: row?.USER_SERVICE_EVENT_ID,
+      found: !!row,
+    });
 
-    return row ? { salesforceEventId: row.SALESFORCE_EVENT_ID, isCommunityEvent: !!row.IS_COMMUNITY_EVENT } : null;
+    return row ? { userServiceEventId: row.USER_SERVICE_EVENT_ID, isCommunityEvent: !!row.IS_COMMUNITY_EVENT, projectId: row.PROJECT_ID ?? null } : null;
   }
 
   /**
    * Submit a visa letter application to the API Gateway user-service.
+   * `userServiceEventId` is the server-resolved event ID from `getVisaRequestEventId`, never the client's.
    */
-  public async submitVisaRequestApplication(req: Request, payload: VisaRequestApplication): Promise<VisaRequestApplicationResponse> {
+  public async submitVisaRequestApplication(
+    req: Request,
+    payload: VisaRequestApplication,
+    userServiceEventId: string
+  ): Promise<VisaRequestApplicationResponse> {
     logger.debug(req, 'submit_visa_request_application', 'Submitting visa letter application', {
       event_id: payload.eventId,
+      user_service_event_id: userServiceEventId,
       event_name: payload.eventName,
     });
 
@@ -817,12 +866,12 @@ export class EventsService {
       });
     }
 
-    // The visa picker's event ID: the Salesforce event ID user-service validates, or EVENT_ID when the event has none.
-    let eventID = payload.eventId;
+    // The server-resolved platform EVENT_ID user-service looks the event up by, not the picker's Salesforce event ID.
+    let eventID = userServiceEventId;
     if (process.env['NODE_ENV'] !== 'production' && process.env['API_GW_DEV_EVENT_ID_OVERRIDE']) {
       logger.warning(req, 'submit_visa_request_application', 'Using API_GW_DEV_EVENT_ID_OVERRIDE (dev-only)', {
         override_event_id: process.env['API_GW_DEV_EVENT_ID_OVERRIDE'],
-        original_event_id: payload.eventId,
+        original_event_id: userServiceEventId,
       });
       eventID = process.env['API_GW_DEV_EVENT_ID_OVERRIDE'];
     }
@@ -852,7 +901,7 @@ export class EventsService {
     logger.info(req, 'submit_visa_request_application', 'Calling API Gateway visa endpoint', {
       target_url: targetUrl,
       server_user_id: serverUserId,
-      event_id: payload.eventId,
+      event_id: eventID,
     });
 
     const upstream = await fetch(targetUrl, {
@@ -874,15 +923,39 @@ export class EventsService {
     }
 
     logger.debug(req, 'submit_visa_request_application', 'Visa letter application submitted successfully', {
-      event_id: payload.eventId,
+      event_id: eventID,
     });
 
     return { success: true, message: 'Your visa letter application has been submitted successfully.' };
   }
 
   /**
+   * What the travel fund About Me step's Online presence cards start from: the GitHub account an
+   * application is made with, and a LinkedIn slug to pre-fill.
+   *
+   * The GitHub account comes from the identities linked to the account right now, never from a
+   * GitHub value stored on the profile, which can outlive an unlinked identity. A failed identity
+   * lookup throws: an empty answer would send an applicant who has an account into linking another.
+   *
+   * LinkedIn comes from the profile's `LinkedInID`: the identity list carries no LinkedIn vanity name.
+   */
+  public async getTravelFundOnlinePresence(req: Request): Promise<TravelFundOnlinePresence> {
+    const auth0Sub = this.requireAuth0Sub(req, 'get_travel_fund_online_presence');
+
+    const [identities, linkedinHandle] = await Promise.all([this.auth0Service.getUserIdentities(req, auth0Sub), this.getProfileLinkedinHandle(req)]);
+
+    const githubAccount = this.firstTravelFundGithubAccount(this.withPrimaryGithubUsername(req, mapGithubIdentities(identities)));
+    logger.debug(req, 'get_travel_fund_online_presence', 'Resolved online presence', {
+      has_github_account: !!githubAccount,
+      has_linkedin_handle: !!linkedinHandle,
+    });
+
+    return { githubAccount, linkedinHandle };
+  }
+
+  /**
    * Submit a travel fund application.
-   * `travelFundEvent` is the server-resolved event; its Salesforce ID is what the user-service validates.
+   * `travelFundEvent` is the server-resolved event; its `userServiceEventId` is the ID user-service looks the event up by.
    */
   public async submitTravelFundApplication(
     req: Request,
@@ -927,6 +1000,8 @@ export class EventsService {
     const rawNights = String(aboutMe.accommodationNumberOfNights).trim();
     const accommodationNumberOfNights = WHOLE_NUMBER_PATTERN.test(rawNights) ? Number(rawNights) : Number.NaN;
     const estimatedTotal = Number(expenses.estimatedTotal);
+    // Derived from the server-resolved event, never from the client
+    const projectFlags = this.getTravelFundProjectFlags(travelFundEvent);
 
     const validationErrors: string[] = [];
     if (!aboutMe.citizenshipCountry) validationErrors.push('citizenshipCountry');
@@ -936,6 +1011,11 @@ export class EventsService {
       validationErrors.push('accommodationNumberOfNights');
     }
     if (!Number.isFinite(estimatedTotal) || estimatedTotal <= 0) validationErrors.push('estimatedTotal');
+    validationErrors.push(...this.validateTravelFundProjectQuestions(aboutMe, projectFlags));
+    const diversityOther = this.readTravelFundDiversityOther(aboutMe);
+    if (diversityOther === null) validationErrors.push('diversityGroupOtherDescription');
+    const onlinePresence = this.readTravelFundOnlinePresence(aboutMe);
+    validationErrors.push(...onlinePresence.errors);
     if (validationErrors.length > 0) {
       throw new MicroserviceError(`Invalid travel fund request fields: ${validationErrors.join(', ')}`, 422, 'INVALID_REQUEST_FIELDS', {
         operation: 'submit_travel_fund_application',
@@ -943,17 +1023,26 @@ export class EventsService {
       });
     }
 
-    let eventID = travelFundEvent.salesforceEventId;
-    if (process.env['NODE_ENV'] !== 'production' && process.env['API_GW_DEV_EVENT_ID_OVERRIDE']) {
+    // The client names the account; the handle sent upstream is re-read from the identity provider, never taken from the request.
+    const githubAccount = await this.getLinkedTravelFundGithubAccount(req);
+    if (!githubAccount || githubAccount.githubId !== onlinePresence.githubId || !isValidGithubHandle(githubAccount.githubUsername)) {
+      throw new MicroserviceError('The GitHub account is not linked to this account', 422, TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR, {
+        operation: 'submit_travel_fund_application',
+      });
+    }
+
+    // myprofile sent 'community' for the community event, not the record's ID; the dev override is for real events only.
+    let eventID = travelFundEvent.isCommunityEvent ? TRAVEL_FUND_COMMUNITY_USER_SERVICE_EVENT_ID : travelFundEvent.userServiceEventId;
+    if (!travelFundEvent.isCommunityEvent && process.env['NODE_ENV'] !== 'production' && process.env['API_GW_DEV_EVENT_ID_OVERRIDE']) {
       logger.warning(req, 'submit_travel_fund_application', 'Using API_GW_DEV_EVENT_ID_OVERRIDE (dev-only)', {
         override_event_id: process.env['API_GW_DEV_EVENT_ID_OVERRIDE'],
-        original_event_id: travelFundEvent.salesforceEventId,
+        original_event_id: travelFundEvent.userServiceEventId,
       });
       eventID = process.env['API_GW_DEV_EVENT_ID_OVERRIDE'];
     }
 
-    const body = {
-      ...this.buildCommunityEventFields(travelFundEvent, payload),
+    const body: TravelFundUserServiceRequest = {
+      ...this.buildCommunityEventFields(travelFundEvent, payload, projectFlags),
       accommodationNumberOfNights,
       citizenshipCountry: aboutMe.citizenshipCountry,
       email: aboutMe.email,
@@ -967,16 +1056,16 @@ export class EventsService {
       travelingFromCountry: aboutMe.travelFromCountry,
       userID: serverUserId,
       username: aboutMe.email,
-      attendingOnBehalfOfOrg: aboutMe.attendingForCompany === 'yes',
       isDiversityLGBTQIAPlus: aboutMe.isLgbtqia,
       isDiversityOther: aboutMe.isDiversityOther,
+      diversityGroupOtherDescription: diversityOther ?? '',
       isDiversityPersonWithDisability: aboutMe.isPersonWithDisability,
       isDiversityPreferNotToAnswer: aboutMe.preferNotToAnswer,
       isDiversityWoman: aboutMe.isWoman,
-      projectInvolvementDescription: aboutMe.openSourceInvolvement,
-      publicProfileLink: aboutMe.profileLink,
-      receivedTravelFundingLast12Months: aboutMe.canReceiveFunds === 'yes',
+      githubHandle: buildTravelFundGithubHandle(githubAccount.githubUsername),
+      publicProfileLink: buildTravelFundPublicProfileLink(onlinePresence.websiteUrl, onlinePresence.linkedinHandle, githubAccount.githubUsername),
       willingToWriteBlogOnEvent: aboutMe.willingToBlog === 'yes',
+      ...this.buildTravelFundProjectFields(aboutMe, projectFlags),
     };
 
     logger.info(req, 'submit_travel_fund_application', 'Calling API Gateway travel fund endpoint', {
@@ -984,6 +1073,8 @@ export class EventsService {
       server_user_id: serverUserId,
       event_id: eventID,
       is_community_event: travelFundEvent.isCommunityEvent,
+      is_cncf_event: projectFlags.isCNCFEvent,
+      is_pytorch_event: projectFlags.isPyTorchEvent,
     });
 
     let upstream: Response;
@@ -1258,7 +1349,8 @@ export class EventsService {
 
   /**
    * The ID the visa letter flow keys an event on: its Salesforce event ID, or EVENT_ID when the event has none
-   * (Bevy, Gatewaze and unmatched events). The picker returns it, eligibility checks it and user-service receives it.
+   * (Bevy, Gatewaze and unmatched events). The picker returns it and eligibility matches on it. Submits instead send the
+   * platform EVENT_ID that `getVisaRequestEventId` resolves, because user-service looks events up by `platform.event_view.sfid`.
    */
   private visaEventIdSql(alias?: string): string {
     const prefix = alias ? `${alias}.` : '';
@@ -1380,6 +1472,28 @@ export class EventsService {
     };
   }
 
+  /** Marks the registered events that offer a wallet pass: the one flag is on and the registration lookup can serve the event. Evaluated on the server; any failure hides the action. */
+  private async withWalletPass(req: Request, events: MyEvent[]): Promise<MyEvent[]> {
+    if (!events.some((event) => event.isRegistered)) {
+      return events;
+    }
+    try {
+      const registered = events.filter((event) => event.isRegistered);
+      const available = await new WalletPassAvailability().availableSlugs(
+        req,
+        registered.map((event) => extractEventSlugFromUrl(event.url))
+      );
+      return events.map((event) => {
+        const slug = extractEventSlugFromUrl(event.url);
+        return { ...event, walletPassAvailable: event.isRegistered && slug !== null && available.has(slug) };
+      });
+    } catch (error) {
+      // Hiding the action is the safe fallback, but a systematic failure must be visible. The error carries no identity or pass data.
+      logger.warning(req, 'get_my_events', 'Wallet pass availability failed; hiding the action', { err: error });
+      return events;
+    }
+  }
+
   /** Adds the resolved `registration` to each event; a resolver failure leaves the legacy `registrationUrl` as the only signal rather than failing the list. */
   private async withRegistration(req: Request, events: MyEvent[]): Promise<MyEvent[]> {
     try {
@@ -1457,26 +1571,220 @@ export class EventsService {
     return `${startStr} – ${endStr}`;
   }
 
+  /** The session's identity subject; reading or checking linked accounts needs one. */
+  private requireAuth0Sub(req: Request, operation: string): string {
+    const auth0Sub = getEffectiveSub(req);
+    if (!auth0Sub) {
+      throw new MicroserviceError('No identity subject on the session', 401, 'IDENTITY_UNAVAILABLE', { operation });
+    }
+    return auth0Sub;
+  }
+
+  /** The first linked GitHub account with a username (myprofile uses the first and offers no picker), or null. */
+  private firstTravelFundGithubAccount(accounts: TravelFundGithubAccount[]): TravelFundGithubAccount | null {
+    return accounts.find((account) => !!account.githubUsername) ?? null;
+  }
+
+  private async getLinkedTravelFundGithubAccount(req: Request): Promise<TravelFundGithubAccount | null> {
+    const auth0Sub = this.requireAuth0Sub(req, 'submit_travel_fund_application');
+    const identities = await this.auth0Service.getUserIdentities(req, auth0Sub);
+    return this.firstTravelFundGithubAccount(this.withPrimaryGithubUsername(req, mapGithubIdentities(identities)));
+  }
+
   /**
-   * User-service community event fields, as openprofile sends them: the applicant's own event replaces the
-   * picked record, and the user-service ignores eventID for it. Empty for a regular event.
+   * Fills in the username of an applicant whose primary login is GitHub. The identity list carries no
+   * profile data for the primary identity, so that account comes back without a username, and connecting it
+   * again can't change that. The session's own `nickname` claim is that GitHub login, so it's used for the
+   * account whose subject (`github|<id>`, built from the identity) equals the session's. The `sub` itself is
+   * only compared, never parsed (docs/architecture/backend/authentication.md). Never while impersonating: the
+   * session's claims are then the operator's, not the applicant's.
    */
-  private buildCommunityEventFields(travelFundEvent: OpenTravelFundEvent, payload: TravelFundApplication): Record<string, unknown> {
+  private withPrimaryGithubUsername(req: Request, accounts: TravelFundGithubAccount[]): TravelFundGithubAccount[] {
+    if (isImpersonating(req)) return accounts;
+
+    const sessionSub = req.oidc?.user?.['sub'];
+    const nickname = req.oidc?.user?.['nickname'];
+    if (typeof sessionSub !== 'string' || typeof nickname !== 'string' || !nickname.trim()) return accounts;
+
+    return accounts.map((account) =>
+      !account.githubUsername && `${GITHUB_PRIMARY_SUB_PREFIX}${account.githubId}` === sessionSub ? { ...account, githubUsername: nickname.trim() } : account
+    );
+  }
+
+  /**
+   * The profile's LinkedIn as a bare slug, or '' — only a pre-fill, so a failed profile read degrades to none.
+   * While impersonating, `req.apiGatewayToken` is the operator's, so the target's own token reads the profile
+   * (as `UserService.getProfileVisibility` does), matching the target's GitHub account beside it.
+   */
+  private async getProfileLinkedinHandle(req: Request): Promise<string> {
+    try {
+      const profile = await this.userService.getApiGatewayProfile(req, isImpersonating(req) ? req.bearerToken : undefined);
+      const linkedinId = profile.LinkedInID;
+      return typeof linkedinId === 'string' ? normalizeLinkedinHandle(linkedinId) : '';
+    } catch (error) {
+      logger.warning(req, 'get_travel_fund_online_presence', 'Profile read failed; no LinkedIn pre-fill', {
+        err: error instanceof Error ? error.message : String(error),
+      });
+      return '';
+    }
+  }
+
+  /**
+   * The Online presence answers from an untrusted request body, normalized, with the fields that
+   * fail the rules the About Me step applies. Values the client sends for the user-service fields
+   * themselves (`githubHandle`, `publicProfileLink`) are never read.
+   */
+  private readTravelFundOnlinePresence(aboutMe: TravelFundAboutMe): { githubId: string; linkedinHandle: string; websiteUrl: string; errors: string[] } {
+    const errors: string[] = [];
+    const isOptionalString = (value: unknown): value is string | null | undefined => value === undefined || value === null || typeof value === 'string';
+
+    const githubId = typeof aboutMe.githubId === 'string' ? aboutMe.githubId.trim() : '';
+    if (!githubId) errors.push('githubAccount');
+
+    const rawLinkedin: unknown = aboutMe.linkedinHandle;
+    const linkedinHandle = isOptionalString(rawLinkedin) ? normalizeLinkedinHandle(rawLinkedin) : '';
+    if (!isOptionalString(rawLinkedin) || !isValidLinkedinHandle(linkedinHandle)) errors.push('linkedinHandle');
+
+    const rawWebsite: unknown = aboutMe.websiteUrl;
+    const websiteUrl = isOptionalString(rawWebsite) ? (rawWebsite ?? '').trim() : '';
+    if (!isOptionalString(rawWebsite) || !isValidWebsiteUrl(websiteUrl) || !isWebsiteUrlWithinMaxLength(rawWebsite)) errors.push('websiteUrl');
+
+    return { githubId, linkedinHandle, websiteUrl, errors };
+  }
+
+  /**
+   * The "Other" group description to send: trimmed when Other is checked, '' when it isn't (an answer to a
+   * hidden question is dropped, not checked). Null when Other is checked and the description is missing,
+   * blank, not a string or longer than the limit.
+   */
+  private readTravelFundDiversityOther(aboutMe: TravelFundAboutMe): string | null {
+    if (aboutMe.isDiversityOther !== true) return '';
+    const raw: unknown = aboutMe.diversityOtherDescription;
+    const description = typeof raw === 'string' ? raw.trim() : '';
+    return description && description.length <= TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH ? description : null;
+  }
+
+  /**
+   * User-service community event fields. myprofile sends every one of them for every event: the applicant's own
+   * event for the community event, otherwise '' for the text fields and tomorrow (UTC) for both dates. The
+   * justification is the open source involvement answer, which CNCF events don't ask.
+   */
+  private buildCommunityEventFields(
+    travelFundEvent: OpenTravelFundEvent,
+    payload: TravelFundApplication,
+    projectFlags: TravelFundProjectFlags
+  ): TravelFundUserServiceCommunityEventFields {
+    const justification = projectFlags.isCNCFEvent ? '' : payload.aboutMe.openSourceInvolvement;
     const community = payload.communityEvent;
-    if (!travelFundEvent.isCommunityEvent || !community) return {};
+
+    if (travelFundEvent.isCommunityEvent) {
+      // The controller rejects a community application without its event; this keeps the body from going out without it.
+      if (!community) {
+        throw new MicroserviceError('The community event details are missing', 422, 'INVALID_REQUEST_FIELDS', {
+          operation: 'submit_travel_fund_application',
+          errorBody: { validationErrors: ['communityEvent'] },
+        });
+      }
+
+      return {
+        isCommunityEvent: true,
+        communityEventName: community.name,
+        communityEventLocationName: '',
+        communityEventLocationAddress: community.address,
+        communityEventLocationCity: community.city,
+        communityEventLocationState: community.state,
+        communityEventLocationZip: community.zip,
+        communityEventLocationCountry: community.country,
+        communityEventStartDate: `${community.startDate}T00:00:00Z`,
+        communityEventEndDate: `${community.endDate}T00:00:00Z`,
+        communityEventJustificationForFunding: justification,
+      };
+    }
+
+    const tomorrow = `${new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10)}T00:00:00Z`;
+    return {
+      isCommunityEvent: false,
+      communityEventName: '',
+      communityEventLocationName: '',
+      communityEventLocationAddress: '',
+      communityEventLocationCity: '',
+      communityEventLocationState: '',
+      communityEventLocationZip: '',
+      communityEventLocationCountry: '',
+      communityEventStartDate: tomorrow,
+      communityEventEndDate: tomorrow,
+      communityEventJustificationForFunding: justification,
+    };
+  }
+
+  /** CNCF and PyTorch events ask their own questions; the community event has no project and matches neither. */
+  private getTravelFundProjectFlags(travelFundEvent: OpenTravelFundEvent): TravelFundProjectFlags {
+    return {
+      isCNCFEvent: travelFundEvent.projectId === TRAVEL_FUND_PROJECT_IDS.CNCF,
+      isPyTorchEvent: travelFundEvent.projectId === TRAVEL_FUND_PROJECT_IDS.PYTORCH,
+    };
+  }
+
+  /** Fields that fail the event's funding, CNCF, PyTorch or generic question rules. Answers to questions the event didn't ask are not checked. */
+  private validateTravelFundProjectQuestions(aboutMe: TravelFundAboutMe, { isCNCFEvent, isPyTorchEvent }: TravelFundProjectFlags): string[] {
+    const errors: string[] = [];
+    const isYesNo = (value: string | undefined): boolean => YES_NO_OPTIONS.some((option) => option.value === value);
+    // The request body is untrusted JSON: a non-string would throw on trim() or slip past a length check as an array.
+    const isOptionalString = (value: unknown): boolean => value === undefined || typeof value === 'string';
+    const isFilledString = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+    const fundingOptions = isCNCFEvent ? TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF : TRAVEL_FUND_ORG_FUNDING_OPTIONS;
+
+    if (!fundingOptions.some((option) => option.value === aboutMe.canReceiveFunds)) errors.push('fundingTypeFromOrganization');
+
+    // Asked only for Partial Assistance; otherwise it is replaced with '' rather than checked.
+    if (aboutMe.canReceiveFunds === 'partial_assistance' && !isOptionalString(aboutMe.companyPayDescription)) {
+      errors.push('fundingFromOrgPartialDescription');
+    }
+
+    if (isCNCFEvent) {
+      const { scholarshipReason, contributedCncfProjectsList } = aboutMe;
+      if (!isFilledString(scholarshipReason) || scholarshipReason.length > TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH) errors.push('scholarshipReason');
+      if (!isYesNo(aboutMe.receivedTravelFundingLast12Months)) errors.push('receivedTravelFundingLast12Months');
+      if (!isYesNo(aboutMe.isActiveKubernetesMaintainer)) errors.push('isActiveKubernetesMaintainer');
+      if (!isYesNo(aboutMe.isCncfAmbassador)) errors.push('isCNCFAmbassador');
+      if (!isYesNo(aboutMe.isActiveCncfProjectMaintainer)) errors.push('isActiveCNCFProjectMaintainer');
+      if (!isOptionalString(contributedCncfProjectsList) || (contributedCncfProjectsList ?? '').length > TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH) {
+        errors.push('contributedCNCFProjectsList');
+      }
+    } else {
+      if (!isFilledString(aboutMe.openSourceInvolvement)) errors.push('projectInvolvementDescription');
+      if (!isYesNo(aboutMe.attendingForCompany)) errors.push('attendingOnBehalfOfOrg');
+    }
+
+    if (isPyTorchEvent && !isYesNo(aboutMe.isActivePytorchContributorOrMaintainer)) errors.push('isActivePytorchProjectContributorOrMaintainer');
+
+    return errors;
+  }
+
+  /**
+   * User-service funding and project-specific fields. Every field is always sent; an answer to a question the
+   * event didn't ask is replaced with its default, so a crafted request can't set a CNCF flag on another event.
+   */
+  private buildTravelFundProjectFields(aboutMe: TravelFundAboutMe, projectFlags: TravelFundProjectFlags): TravelFundUserServiceProjectFields {
+    const { isCNCFEvent, isPyTorchEvent } = projectFlags;
+    const isPartialFunding = aboutMe.canReceiveFunds === 'partial_assistance';
 
     return {
-      isCommunityEvent: true,
-      communityEventName: community.name,
-      communityEventLocationName: '',
-      communityEventLocationAddress: community.address,
-      communityEventLocationCity: community.city,
-      communityEventLocationState: community.state,
-      communityEventLocationZip: community.zip,
-      communityEventLocationCountry: community.country,
-      communityEventStartDate: `${community.startDate}T00:00:00Z`,
-      communityEventEndDate: `${community.endDate}T00:00:00Z`,
-      communityEventJustificationForFunding: payload.aboutMe.openSourceInvolvement,
+      fundingRequestOption: 'travel_funding_plus_complimentary_registration',
+      fundingTypeFromOrganization: aboutMe.canReceiveFunds,
+      fundedFromOrganization: isPartialFunding,
+      fundingFromOrgPartialDescription: isPartialFunding ? (aboutMe.companyPayDescription ?? '') : '',
+      scholarshipReason: isCNCFEvent ? (aboutMe.scholarshipReason ?? '') : '',
+      projectInvolvementDescription: isCNCFEvent ? '' : aboutMe.openSourceInvolvement,
+      receivedTravelFundingLast12Months: isCNCFEvent && aboutMe.receivedTravelFundingLast12Months === 'yes',
+      isActiveKubernetesMaintainer: isCNCFEvent && aboutMe.isActiveKubernetesMaintainer === 'yes',
+      isCNCFAmbassador: isCNCFEvent && aboutMe.isCncfAmbassador === 'yes',
+      isActiveCNCFProjectMaintainer: isCNCFEvent && aboutMe.isActiveCncfProjectMaintainer === 'yes',
+      isActivePytorchProjectContributorOrMaintainer: isPyTorchEvent && aboutMe.isActivePytorchContributorOrMaintainer === 'yes',
+      contributedCNCFProjectsList: isCNCFEvent ? (aboutMe.contributedCncfProjectsList ?? '') : '',
+      attendingOnBehalfOfOrg: !isCNCFEvent && aboutMe.attendingForCompany === 'yes',
+      isCNCFEvent,
+      isPyTorchEvent,
     };
   }
 

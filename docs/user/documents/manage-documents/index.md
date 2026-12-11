@@ -1,10 +1,10 @@
 ---
 title: Manage Documents
-description: How to browse, upload, delete, and organize project documents in LFX Self Serve.
+description: How to browse, upload, rename, move, delete, and organize project documents in LFX Self Serve.
 audience: [maintainer, board-member, executive-director]
 product_area: Documents
-tags: [documents, manage, browse, upload, delete, folders, links]
-last_updated: 2026-11-11
+tags: [documents, manage, browse, upload, rename, move, delete, folders, links]
+last_updated: 2026-12-09
 intercom_collection: Documents
 ---
 
@@ -41,13 +41,13 @@ The Documents page gathers documents from several parts of LFX in one list. It o
 | **Groups**                                        | Files and links added to a group (committee)                  | On the group's own page. Open **Groups** in the left navigation, select the group, and open its **Documents** tab. See [Group documents](#group-documents) below.                                              |
 | **Meetings** (attachments)                        | Files and links attached to an upcoming or past meeting       | In the Meetings section, on the meeting itself. See [Meeting Materials](../../meetings/meeting-materials/). A past meeting's materials are managed separately from the upcoming meeting's.                     |
 | **Meetings** (recordings, transcripts, summaries) | Created after a meeting runs, if the organizer turned them on | They aren't added or edited here. Find them on the meeting's [Past Meetings](../../meetings/past-meetings/) page. The organizer's **Who can access recordings & summaries** setting controls who can see them. |
-| **Mailing Lists**                                 | Files and links shared through the project's mailing lists    | They aren't added or edited in LFX. They come from the mailing list itself. See [Mailing Lists](../../mailing-lists/).                                                                                         |
+| **Mailing Lists**                                 | Files and links shared through the project's mailing lists    | They aren't added in LFX. They come from the mailing list itself. If you have write access to the list, you can rename or delete them here. See [Mailing list documents](#mailing-list-documents) below.       |
 
 Because of this, the **Upload Files**, **New Folder**, and **Add Link** buttons on this page only ever add to the **Project** source, whichever tab you have selected. To add a document to a group, a meeting, or a mailing list, go to that group, meeting, or mailing list.
 
 ### Group documents
 
-Every group has its own **Documents** tab on its details page. Anyone who can view the group can see the tab, and its badge shows how many documents it holds. If you have write access to the group, you also get **Upload Files**, **New Folder**, and **Add Link** there, and they work the same way as on the project Documents page, and you can [delete](#delete-documents) the group's own files and links. See [Manage Committees](../../committees/manage-committees/).
+Every group has its own **Documents** tab on its details page. Anyone who can view the group can see the tab, and its badge shows how many documents it holds. If you have write access to the group, you also get **Upload Files**, **New Folder**, and **Add Link** there, and they work the same way as on the project Documents page, and you can [rename, move, or delete](#rename-move-or-delete-documents) the group's own files, links, and folders. See [Manage Committees](../../committees/manage-committees/).
 
 Documents you add to a group also appear on the project Documents page, in the **Groups** tab, with the group's name in the **Group / Meeting** column. Folders you create in a group stay on that group's page. The project page lists the group's files and links on their own, without the folders.
 
@@ -104,18 +104,43 @@ The **Upload Files**, **New Folder**, and **Add Link** buttons appear above the 
 
 If you open a folder first, the upload and link forms start with that folder selected.
 
-## Delete documents
+## Rename, move, or delete documents
 
-If you have write access, files, links, and folders that belong to the project, and files and links that belong to a group on its own **Documents** tab, have a **More actions** button (three dots) at the end of the row. A group's folders don't have it yet. Meeting, recording, transcript, summary, and mailing-list documents don't have it, because they are managed where they come from. On the project Documents page, the same goes for group documents: delete those from the group's own **Documents** tab.
+If you have write access, files, links, and folders that belong to the project, and those that belong to a group on its own **Documents** tab, have a **More actions** button (three dots) at the end of the row. Meeting, recording, transcript, and summary documents don't have it, because they are managed where they come from. On the project Documents page, the same goes for group documents: change those from the group's own **Documents** tab. Mailing-list documents have it only if you have write access to that mailing list, as described in [Mailing list documents](#mailing-list-documents).
+
+### Rename a document
+
+1. Select **More actions** on the row, then **Rename**.
+2. Enter the new name. The name is required, and the **Rename** button stays disabled until it differs from the current one.
+3. Select **Rename**.
+
+If another document or folder already uses that name, LFX shows the reason in the dialog and keeps it open so you can pick a different name.
+
+### Move a file or link into a folder
+
+1. Select **More actions** on the row, then **Move to…**. It appears on files and links, and only when there is a folder to move to.
+2. Choose a folder, or **Documents (root)** to take the file or link out of its folder.
+3. Select **Move**.
+
+Folders can be renamed but not moved.
+
+### Delete a document
 
 1. Select **More actions** on the row, then **Delete**.
 2. Confirm in the dialog. Deleting can't be undone.
 
-A project folder can only be deleted when it's empty. If it still has files or links in it, LFX shows a message instead of deleting it, and nothing changes. Delete what's inside the folder first, then delete the folder.
+A folder can only be deleted when it's empty. If it still has files or links in it, LFX shows a message instead of deleting it, and nothing changes. Delete or move what's inside the folder first, then delete the folder.
+
+### Mailing list documents
+
+Files and links shared on a mailing list show **Rename** and **Delete** under **More actions** only if you have write access to that mailing list. Having write access to the project or group isn't enough. They appear on the project Documents page and on a group's **Documents** tab.
+
+- **Rename** changes only the name shown in LFX. The file name or link in the Groups.io message isn't changed, and a mailing list document can't be moved into a folder.
+- **Delete** removes the document from LFX. The message in Groups.io isn't changed, so the file or link stays on the message there. Deleting can't be undone in LFX.
 
 ## Switch project context
 
-Documents are scoped to a specific project or foundation. Use the lens switcher in the top navigation to change your active project or foundation. The documents list updates automatically.
+Documents are scoped to a specific project or foundation. Use the context picker at the top of the left sidebar to change your active project or foundation. The documents list updates automatically.
 
 ## Related
 

@@ -48,9 +48,10 @@ vi.mock('../helpers/url-validation', () => ({
 
 import {
   CAMPAIGN_DELIVERY_TYPES,
+  GENERATED_GOOGLE_COPY_WIDTHS,
   GOOGLE_ADS_MAX_CALLOUT_TEXT_RUNES,
-  GOOGLE_ADS_MAX_CALLOUTS,
   GOOGLE_ADS_MAX_FINAL_URL_BYTES,
+  GOOGLE_BRIEF_CALLOUT_COUNT,
   MAX_GOOGLE_NEGATIVE_KEYWORD_TEXT_LENGTH,
   MAX_NEGATIVE_KEYWORDS_PER_REQUEST,
   META_CHAR_LIMITS,
@@ -67,6 +68,7 @@ import {
   filterGeneratedKeywords,
   truncateAdCopy,
 } from './campaign-proxy.service';
+import { googleDescriptionLengthPrompt, googleSearchEventCopyJobsPrompt } from '@lfx-one/shared/utils/campaign-google-copy-jobs.utils';
 
 const req = {} as unknown as Request;
 
@@ -211,6 +213,41 @@ describe('CampaignProxyService email delivery type', () => {
     // NOT a quiet `done`: the whole point is that the caller is not told the refinement happened.
     expect(events.some((e) => e.type === 'done')).toBe(false);
     expect(generatedAdCopy()).toBe(false);
+  });
+
+  // #7041: the token the Plan tab holds is used as sent, never looked up again by the scraped name.
+  it('uses the HubSpot token the request carries instead of looking the event up', async () => {
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2027', platforms: ['google-ads'], hsUtm: 'KubeCon-EU-2027' },
+        new AbortController().signal
+      ) as AsyncGenerator<{ type: string; data: unknown }>
+    );
+
+    expect(events).toContainEqual({ type: 'status', data: 'Using the HubSpot campaign you picked...' });
+    // Not echoed back either: the Plan tab may have matched another edition's token to the scraped dates meanwhile.
+    expect(events.some((e) => e.type === 'hubspot_utm')).toBe(false);
+    expect(events.some((e) => e.type === 'status' && e.data === 'Looking up HubSpot campaign...')).toBe(false);
+  });
+
+  // #7041: a page with no registration link (registration not open yet) gets the page itself, and the log says so.
+  it('uses the event page as the registration URL when the page gives none', async () => {
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-na-2027/', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    expect((events.find((e) => e.type === 'event')?.data as { registrationUrl?: string } | undefined)?.registrationUrl).toBe(
+      'https://events.example.com/kubecon-na-2027/'
+    );
+    expect(events.some((e) => e.type === 'status' && String(e.data).startsWith('No registration link was found on the event page'))).toBe(true);
   });
 
   /**
@@ -362,11 +399,11 @@ describe('CampaignProxyService email delivery type', () => {
   });
 
   /**
-   * X, selectable in the Plan tab behind `twitterCreateEnabled`, is served like Microsoft with no
-   * copy key, and needs no keywords either: an X-only brief skips both stages rather than paying
-   * for the Google default.
+   * X, selectable in the Plan tab behind `twitterCreateEnabled`, gets its tweets from the copy stage
+   * (#7017) and needs no keywords: an X-only brief skips the keyword stage rather than paying for
+   * the Google default.
    */
-  it('accepts an X-only brief, skipping the ad-copy and keyword stages', async () => {
+  it('accepts an X-only brief, generating its copy and skipping the keyword stage', async () => {
     const events = await drain(
       service.streamBrief(
         req,
@@ -377,9 +414,8 @@ describe('CampaignProxyService email delivery type', () => {
 
     expect(events.some((e) => e.type === 'error')).toBe(false);
     expect(events.some((e) => e.type === 'done')).toBe(true);
-    expect(generatedAdCopy()).toBe(false);
+    expect(generatedAdCopy()).toBe(true);
     expect(generatedKeywords()).toBe(false);
-    expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({});
   });
 
   /** The contrast: a platform this service genuinely cannot serve is still refused by name. */
@@ -797,11 +833,12 @@ describe('CampaignProxyService Google extensions', () => {
 
   const AGENDA_URL = 'https://events.example.com/agenda';
   const CFP_URL = 'https://events.example.com/cfp';
+  const SPEAKERS_URL = 'https://events.example.com/speakers';
 
   /**
    * One payload answers every AI call in the stream, which is what makes this block short: the
    * extraction stage reads the event fields off it and the callout stage reads `callouts` off the
-   * same object, since `shapeCallouts` accepts the wrapped form the model intermittently returns.
+   * same object, since `shapeGoogleCallouts` accepts the wrapped form the model intermittently returns.
    *
    * The callout list is deliberately dirty — a case variant, surrounding spaces, a non-string, an
    * entry exactly at the rune cap and one a single rune past it — so the assertion pins the shaping
@@ -811,7 +848,7 @@ describe('CampaignProxyService Google extensions', () => {
     name: 'KubeCon EU 2026',
     slug: 'kubecon-eu-2026',
     agenda_url: AGENDA_URL,
-    cfp_url: CFP_URL,
+    speakers_url: SPEAKERS_URL,
     callouts: [
       'Free To Attend',
       'free to attend',
@@ -837,9 +874,27 @@ describe('CampaignProxyService Google extensions', () => {
    * `KEYWORD_SYSTEM_PROMPT` differ by two words, so a marker taken from it would fail the positive
    * keyword call as well and the negative catch would never be the thing under test. The user
    * prompt's opening line is unique to this one call.
+   *
+   * `copy` is what the streamed copy call answers, `{}` when not given. `rewrite` is what the Google description rewrite
+   * call answers (#7088); without it that call gets `payload`, which is not a list of rewrites, so every line is kept.
    */
-  function stubStream(overrides: { payload?: string; html?: string; scrape?: boolean; failCallouts?: boolean; failNegatives?: boolean } = {}): void {
+  function stubStream(
+    overrides: {
+      payload?: string;
+      html?: string;
+      scrape?: boolean;
+      failCallouts?: boolean;
+      failNegatives?: boolean;
+      failSnippets?: boolean;
+      copy?: string;
+      ruleRewrite?: string;
+      rewrite?: string;
+      sitelinkDescriptions?: string;
+      failSitelinkDescriptions?: boolean;
+    } = {}
+  ): void {
     const body = overrides.payload ?? payload;
+    const streamed = JSON.stringify({ choices: [{ delta: { content: overrides.copy ?? '{}' } }] });
     process.env['AI_PROXY_URL'] = 'https://ai.example.test/v1/chat';
     process.env['AI_API_KEY'] = 'test-key';
     // Queued per test rather than set for the block: an unconsumed `mockImplementation` would
@@ -848,7 +903,7 @@ describe('CampaignProxyService Google extensions', () => {
     // consume — a left-over `…Once` is handed to whichever test fetches next.
     if (overrides.scrape !== false) {
       vi.mocked(fetchSafeUrl).mockResolvedValueOnce({
-        html: overrides.html ?? `<html><body><a href="${AGENDA_URL}">Agenda</a><a href="${CFP_URL}">CFP</a></body></html>`,
+        html: overrides.html ?? `<html><body><a href="${AGENDA_URL}">Agenda</a><a href="${SPEAKERS_URL}">Speakers</a></body></html>`,
         ok: true,
         status: 200,
         finalUrl: 'https://events.example.com/kubecon-eu-2026',
@@ -863,8 +918,29 @@ describe('CampaignProxyService Google extensions', () => {
         if (overrides.failCallouts && String(init?.body ?? '').includes('Google Ads extensions strategist')) {
           return { ok: false, status: 503, text: async () => 'upstream unavailable', json: async () => ({}), body: null };
         }
+        if (overrides.failSnippets && String(init?.body ?? '').includes('Google Ads structured snippets for this')) {
+          return { ok: false, status: 503, text: async () => 'upstream unavailable', json: async () => ({}), body: null };
+        }
+        if (overrides.ruleRewrite !== undefined && String(init?.body ?? '').includes('You rewrite Google Ads lines for an event')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: overrides.ruleRewrite } }] }), body: null };
+        }
         if (overrides.failNegatives && String(init?.body ?? '').includes('negative keywords for a paid search campaign')) {
           return { ok: false, status: 503, text: async () => 'upstream unavailable', json: async () => ({}), body: null };
+        }
+        const sitelinkCall = String(init?.body ?? '').includes('You write the two description lines of Google Ads sitelinks');
+        if (overrides.failSitelinkDescriptions && sitelinkCall) {
+          return { ok: false, status: 503, text: async () => 'upstream unavailable', json: async () => ({}), body: null };
+        }
+        if (overrides.sitelinkDescriptions !== undefined && sitelinkCall) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({ choices: [{ message: { content: overrides.sitelinkDescriptions } }] }),
+            body: null,
+          };
+        }
+        if (overrides.rewrite !== undefined && String(init?.body ?? '').includes('You shorten Google Ads descriptions')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: overrides.rewrite } }] }), body: null };
         }
         return {
           ok: true,
@@ -872,7 +948,7 @@ describe('CampaignProxyService Google extensions', () => {
           text: async () => JSON.stringify({ choices: [{ message: { content: body } }] }),
           body: new ReadableStream<Uint8Array>({
             start(controller) {
-              controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"{}"}}]}\n\ndata: [DONE]\n\n'));
+              controller.enqueue(new TextEncoder().encode(`data: ${streamed}\n\ndata: [DONE]\n\n`));
               controller.close();
             },
           }),
@@ -896,23 +972,70 @@ describe('CampaignProxyService Google extensions', () => {
       }>
     );
 
-    // The fixed labels, in `SITELINK_SOURCES_EVENTS` order, with no descriptions: the pair is
-    // all-or-nothing upstream and nothing on the page supplies either line.
+    // The fixed labels, in `SITELINK_SOURCES_EVENTS` order. The stub's default answer to the description call is not
+    // one pair per sitelink, so none gets descriptions (#7093).
     expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([
       { text: 'View the Agenda', finalUrl: AGENDA_URL },
-      { text: 'Submit a Talk', finalUrl: CFP_URL },
+      { text: 'Featured Speakers', finalUrl: SPEAKERS_URL },
     ]);
   });
 
-  it('emits up to seven sitelinks when the page links every source (#6512)', async () => {
+  it('adds the description lines the one sitelink call writes, keeping a sitelink whose pair is refused without (#7093)', async () => {
+    stubStream({
+      sitelinkDescriptions: JSON.stringify([
+        ['Every talk and workshop by day', 'Plan your days at the event'],
+        ['Meet the people behind the talks', 'Meet the people behind the talks'],
+      ]),
+    });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([
+      { text: 'View the Agenda', finalUrl: AGENDA_URL, description1: 'Every talk and workshop by day', description2: 'Plan your days at the event' },
+      { text: 'Featured Speakers', finalUrl: SPEAKERS_URL },
+    ]);
+  });
+
+  it('still emits the sitelinks, without descriptions, when the description call fails (#7093)', async () => {
+    stubStream({ failSitelinkDescriptions: true });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([
+      { text: 'View the Agenda', finalUrl: AGENDA_URL },
+      { text: 'Featured Speakers', finalUrl: SPEAKERS_URL },
+    ]);
+  });
+
+  it('drafts six on-goal sitelinks, never the call for papers or sponsorship, when the page links every source (#6736 B7)', async () => {
     const links = {
       agenda_url: AGENDA_URL,
       cfp_url: CFP_URL,
       venue_url: 'https://events.example.com/venue',
       sponsorship_url: 'https://events.example.com/sponsor',
-      speakers_url: 'https://events.example.com/speakers',
+      speakers_url: SPEAKERS_URL,
       attend_url: 'https://events.example.com/why-attend',
       pricing_url: 'https://events.example.com/register/fees',
+      colocated_url: 'https://events.example.com/co-located',
+      faq_url: 'https://events.example.com/faq',
     };
     const html = `<html><body>${Object.values(links)
       .map((href) => `<a href="${href}">link</a>`)
@@ -932,19 +1055,90 @@ describe('CampaignProxyService Google extensions', () => {
 
     expect((events.find((e) => e.type === 'sitelinks')?.data as { text: string }[]).map((s) => s.text)).toEqual([
       'View the Agenda',
-      'Submit a Talk',
-      'Venue & Travel',
-      'Become a Sponsor',
       'Featured Speakers',
+      'Venue & Travel',
       'Why Attend',
       'Registration Fees',
+      'Co-located Events',
     ]);
   });
 
-  it('drops a sitelink that is the ad’s own registration page, and one the page does not link (#6512)', async () => {
+  it('fills up to six from the page’s own links to the standard attendee pages when the extracted keys give fewer (#6835 B7)', async () => {
+    const event = 'https://events.example.com/kubecon-eu-2026';
+    const fill = [
+      `${event}/program/schedule-at-a-glance/`,
+      `${event}/attend/scholarships-travel-funding/`,
+      `${event}/attend/convince-your-boss/`,
+      `${event}/attend/visa-request/`,
+      `${event}/attend/see-whos-attending/`,
+      'https://events.example.com/kubecon-na-2026/program/keynote-speakers/',
+    ];
+    const html = `<html><body>${[AGENDA_URL, SPEAKERS_URL, ...fill].map((href) => `<a href="${href}">link</a>`).join('')}</body></html>`;
+    stubStream({ html });
+
+    const events = await drain(
+      service.streamBrief(req, { url: event, platforms: ['google-ads'] }, new AbortController().signal) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    // The two extracted keys first, then four of the page's own attendee pages; never another event's page.
+    expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([
+      { text: 'View the Agenda', finalUrl: AGENDA_URL },
+      { text: 'Featured Speakers', finalUrl: SPEAKERS_URL },
+      { text: 'View the Schedule', finalUrl: fill[0] },
+      { text: 'Convince Your Boss', finalUrl: fill[2] },
+      { text: 'Who Attends', finalUrl: fill[4] },
+      { text: 'Visa Letters', finalUrl: fill[3] },
+    ]);
+  });
+
+  it('skips a filled page that repeats a drafted destination or label, and never fills an education brief (#6835 B7)', async () => {
+    const event = 'https://events.example.com/kubecon-eu-2026';
+    // Each guard has a case only it catches. The keyed agenda is a fragment of the schedule page the fill table also
+    // matches: a different href and label, the same destination. The keyed co-located page is one the fill table does
+    // not match, and the overview it does match is a different destination with the same label.
+    const links = { agenda_url: `${event}/program/schedule#day-one`, colocated_url: `${event}/co-located-events/schedule/` };
+    const linked = [links.agenda_url, `${event}/program/schedule/`, links.colocated_url, `${event}/co-located-events/`, `${event}/attend/visa-request/`];
+    const html = `<html><body>${linked.map((href) => `<a href="${href}">link</a>`).join('')}</body></html>`;
+    const answer = JSON.stringify({
+      ...JSON.parse(payload),
+      speakers_url: null,
+      venue_url: null,
+      attend_url: null,
+      pricing_url: null,
+      faq_url: null,
+      ...links,
+    });
+    const texts = async (programType?: 'education'): Promise<string[]> => {
+      stubStream({ payload: answer, html });
+      const events = await drain(
+        service.streamBrief(
+          req,
+          { url: event, platforms: ['google-ads'], ...(programType && { programType }) },
+          new AbortController().signal
+        ) as AsyncGenerator<{
+          type: string;
+          data: unknown;
+        }>
+      );
+      return ((events.find((e) => e.type === 'sitelinks')?.data ?? []) as { text: string }[]).map((s) => s.text);
+    };
+
+    expect(await texts()).toEqual(['View the Agenda', 'Co-located Events', 'Visa Letters']);
+    expect(await texts('education')).toEqual(['Course Outline']);
+  });
+
+  it('drops a sitelink that is the ad’s own registration page, one the page does not link, and a call for papers under another key (#6512, #6736)', async () => {
     const registration = 'https://events.example.com/register/';
-    const links = { agenda_url: AGENDA_URL, cfp_url: CFP_URL, pricing_url: 'https://events.example.com/register#fees' };
-    const html = `<html><body><a href="${AGENDA_URL}">a</a><a href="${CFP_URL}">c</a><a href="${registration}">r</a><a href="${links.pricing_url}">f</a></body></html>`;
+    const links = {
+      agenda_url: AGENDA_URL,
+      attend_url: CFP_URL,
+      venue_url: 'https://events.example.com/venue',
+      pricing_url: 'https://events.example.com/register#fees',
+    };
+    const html = `<html><body><a href="${AGENDA_URL}">a</a><a href="${CFP_URL}">c</a><a href="${links.venue_url}">v</a><a href="${registration}">r</a><a href="${links.pricing_url}">f</a></body></html>`;
     const answer = { ...JSON.parse(payload), ...links, registration_url: registration, speakers_url: 'https://events.example.com/not-on-the-page' };
     stubStream({ payload: JSON.stringify(answer), html });
 
@@ -959,7 +1153,7 @@ describe('CampaignProxyService Google extensions', () => {
       }>
     );
 
-    expect((events.find((e) => e.type === 'sitelinks')?.data as { text: string }[]).map((s) => s.text)).toEqual(['View the Agenda', 'Submit a Talk']);
+    expect((events.find((e) => e.type === 'sitelinks')?.data as { text: string }[]).map((s) => s.text)).toEqual(['View the Agenda', 'Venue & Travel']);
   });
 
   /**
@@ -1040,15 +1234,15 @@ describe('CampaignProxyService Google extensions', () => {
    */
   it('drops a verified page link whose destination runs past the final-url byte cap', async () => {
     const overBase = 'https://events.example.com/agenda?q=';
-    const atBase = 'https://events.example.com/cfp?q=';
+    const atBase = 'https://events.example.com/speakers?q=';
     const overCapUrl = overBase + 'a'.repeat(GOOGLE_ADS_MAX_FINAL_URL_BYTES + 1 - overBase.length);
     const atCapUrl = atBase + 'a'.repeat(GOOGLE_ADS_MAX_FINAL_URL_BYTES - atBase.length);
     expect(new TextEncoder().encode(overCapUrl).length).toBe(GOOGLE_ADS_MAX_FINAL_URL_BYTES + 1);
     expect(new TextEncoder().encode(atCapUrl).length).toBe(GOOGLE_ADS_MAX_FINAL_URL_BYTES);
 
     stubStream({
-      payload: JSON.stringify({ name: 'KubeCon EU 2026', slug: 'kubecon-eu-2026', agenda_url: overCapUrl, cfp_url: atCapUrl, callouts: [] }),
-      html: `<html><body><a href="${overCapUrl}">Agenda</a><a href="${atCapUrl}">CFP</a></body></html>`,
+      payload: JSON.stringify({ name: 'KubeCon EU 2026', slug: 'kubecon-eu-2026', agenda_url: overCapUrl, speakers_url: atCapUrl, callouts: [] }),
+      html: `<html><body><a href="${overCapUrl}">Agenda</a><a href="${atCapUrl}">Speakers</a></body></html>`,
     });
 
     const events = await drain(
@@ -1064,7 +1258,7 @@ describe('CampaignProxyService Google extensions', () => {
 
     // Asserted as the whole list, not with a `not.toContain`: the at-cap entry has to still be
     // there, or a guard that dropped everything would pass this test.
-    expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([{ text: 'Submit a Talk', finalUrl: atCapUrl }]);
+    expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([{ text: 'Featured Speakers', finalUrl: atCapUrl }]);
   });
 
   /**
@@ -1079,11 +1273,11 @@ describe('CampaignProxyService Google extensions', () => {
    */
   it('drops a verified page link whose query uses a `;` separator Go refuses', async () => {
     const semicolonUrl = 'https://events.example.com/agenda?track=platform;day=2';
-    const cleanUrl = 'https://events.example.com/cfp?track=platform&day=2';
+    const cleanUrl = 'https://events.example.com/speakers?track=platform&day=2';
 
     stubStream({
-      payload: JSON.stringify({ name: 'KubeCon EU 2026', slug: 'kubecon-eu-2026', agenda_url: semicolonUrl, cfp_url: cleanUrl, callouts: [] }),
-      html: `<html><body><a href="${semicolonUrl}">Agenda</a><a href="${cleanUrl}">CFP</a></body></html>`,
+      payload: JSON.stringify({ name: 'KubeCon EU 2026', slug: 'kubecon-eu-2026', agenda_url: semicolonUrl, speakers_url: cleanUrl, callouts: [] }),
+      html: `<html><body><a href="${semicolonUrl}">Agenda</a><a href="${cleanUrl}">Speakers</a></body></html>`,
     });
 
     const events = await drain(
@@ -1098,7 +1292,7 @@ describe('CampaignProxyService Google extensions', () => {
     );
 
     // The whole list, so a guard that dropped both would not pass.
-    expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([{ text: 'Submit a Talk', finalUrl: cleanUrl }]);
+    expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([{ text: 'Featured Speakers', finalUrl: cleanUrl }]);
   });
 
   // The whole block is gated on Google being selected: every other platform ignores these two
@@ -1117,6 +1311,167 @@ describe('CampaignProxyService Google extensions', () => {
     // absence alone would pass against a brief that never got as far as the gate.
     expect(events.some((e) => e.type === 'done')).toBe(true);
     expect(events.some((e) => e.type === 'sitelinks' || e.type === 'callouts')).toBe(false);
+  });
+
+  // The Plan step's Google campaign types (#6828): Search alone asks for no Demand Gen copy, and drops one the model returns anyway.
+  it('asks for and keeps only the Search block when Demand Gen is not planned', async () => {
+    stubStream({ copy: JSON.stringify({ google_search: { headlines: ['KubeCon EU 2026'] }, google_display: { headlines: ['KubeCon EU 2026'] } }) });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'], googleCampaignTypes: ['search'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{ type: string; data: unknown }>
+    );
+
+    const copyCall = vi
+      .mocked(fetch)
+      .mock.calls.map(([, init]) => String((init as { body?: string } | undefined)?.body ?? ''))
+      .find((body) => body.includes('PLATFORM SPECIFICATIONS'));
+    expect(copyCall).toContain('Keys: \\"google_search\\".');
+    expect(copyCall).not.toContain('GOOGLE DEMAND GEN');
+    expect(copyCall).toContain(googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.searchDescription, GENERATED_GOOGLE_COPY_WIDTHS.shortDescription));
+    expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'] } });
+  });
+
+  // Demand Gen alone (#6901): no Search spec or block, and the targeting is asked for in the Demand Gen block.
+  it('asks for and keeps only the Demand Gen block, with the targeting in it, when Demand Gen is planned alone', async () => {
+    stubStream({
+      copy: JSON.stringify({ google_search: { headlines: ['KubeCon EU 2026'] }, google_display: { headlines: ['KubeCon EU 2026'], recommended_geos: ['ES'] } }),
+    });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'], googleCampaignTypes: ['demand-gen'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{ type: string; data: unknown }>
+    );
+
+    const copyCall = vi
+      .mocked(fetch)
+      .mock.calls.map(([, init]) => String((init as { body?: string } | undefined)?.body ?? ''))
+      .find((body) => body.includes('PLATFORM SPECIFICATIONS'));
+    expect(copyCall).toContain('Keys: \\"google_display\\".');
+    expect(copyCall).not.toContain('GOOGLE SEARCH (RSA)');
+    expect(copyCall).toContain(googleDescriptionLengthPrompt(GENERATED_GOOGLE_COPY_WIDTHS.demandGenDescription));
+    expect(copyCall).toContain('recommended_geos (in \\"google_display\\")');
+    const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, Record<string, unknown>>;
+    expect(Object.keys(copy)).toEqual(['google_display']);
+    expect(copy['google_display']['recommended_geos']).toEqual(['ES']);
+  });
+
+  // A description past 90 is sent back once to be rewritten (#7088); a rewrite that fits replaces it, and one that does not
+  // leaves the line to the fitting, as before.
+  describe('rewriting over-long Google descriptions (#7088)', () => {
+    const over = 'Learn to build, secure and scale cloud native platforms from the maintainers who run them every day in production.';
+    const rewritten = 'Learn to build, secure and scale cloud native platforms from the maintainers who run them.';
+    const descriptions = [
+      over,
+      'Built for platform engineers and teams running Kubernetes and cloud native systems.',
+      'Bring your team to compare notes with peers who solve the same platform problems you do.',
+      'Two days of talks in Amsterdam.',
+    ];
+    const brief = async (rewrite: string): Promise<string[]> => {
+      stubStream({ copy: JSON.stringify({ google_search: { headlines: ['KubeCon EU 2026'], descriptions } }), rewrite });
+      const events = await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'], googleCampaignTypes: ['search'] },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+      const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, Record<string, unknown>>;
+      return copy['google_search']['descriptions'] as string[];
+    };
+    const rewriteCall = (): string | undefined =>
+      vi
+        .mocked(fetch)
+        .mock.calls.map(([, init]) => String((init as { body?: string } | undefined)?.body ?? ''))
+        .find((body) => body.includes('You shorten Google Ads descriptions'));
+
+    it('sends only the over-long line and keeps a rewrite that fits', async () => {
+      const kept = await brief(JSON.stringify([rewritten]));
+      expect(rewriteCall()).toContain(JSON.stringify(`1. (80 to 88 characters) ${JSON.stringify(over)}`).slice(1, -1));
+      expect(kept).toEqual([rewritten, ...descriptions.slice(1)]);
+    });
+
+    it('leaves the line to the fitting when the answer cannot be read', async () => {
+      const kept = await brief('not a list');
+      expect(rewriteCall()).toBeDefined();
+      // One long sentence has no whole sentence to cut back to, so the fitting drops it: the ad keeps its minimum without it.
+      expect(kept).toEqual(descriptions.slice(1));
+    });
+  });
+
+  describe('rewriting Google lines that break the ad copy rules (#7096)', () => {
+    const headlines = ['KubeCon EU 2026', 'Early Bird Pricing Ends Soon', 'Meet the Maintainers'];
+    const brief = async (ruleRewrite: string): Promise<string[]> => {
+      stubStream({ copy: JSON.stringify({ google_search: { headlines } }), ruleRewrite });
+      const events = await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'], googleCampaignTypes: ['search'] },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+      const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, Record<string, unknown>>;
+      return copy['google_search']['headlines'] as string[];
+    };
+
+    it('keeps a rewrite of the line that breaks a rule, in its place', async () => {
+      expect(await brief(JSON.stringify(['Learn From the Maintainers']))).toEqual(['KubeCon EU 2026', 'Learn From the Maintainers', 'Meet the Maintainers']);
+    });
+
+    it('leaves the line to the rule check, which drops it, when the answer cannot be read', async () => {
+      expect(await brief('not a list')).toEqual(['KubeCon EU 2026', 'Meet the Maintainers']);
+    });
+  });
+
+  // A refinement through streamBrief keeps the types of the copy it revises, as the dedicated refine endpoint does.
+  it('keeps a Search-only brief Search-only when refining it through streamBrief', async () => {
+    stubStream({
+      scrape: false,
+      copy: JSON.stringify({ google_search: { headlines: ['KubeCon EU 2026'] }, google_display: { headlines: ['KubeCon EU 2026'] } }),
+    });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        {
+          url: 'https://events.example.com/kubecon-eu-2026',
+          platforms: ['google-ads'],
+          refineFeedback: 'more technical',
+          previousCopy: { google_search: { headlines: ['KubeCon EU 2026'] } },
+        },
+        new AbortController().signal
+      ) as AsyncGenerator<{ type: string; data: unknown }>
+    );
+
+    expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'] } });
+  });
+
+  it('keeps a Search-only brief Search-only on the refine endpoint', async () => {
+    stubStream({
+      scrape: false,
+      copy: JSON.stringify({ google_search: { headlines: ['KubeCon EU 2026'] }, google_display: { headlines: ['KubeCon EU 2026'] } }),
+    });
+
+    const events = await drain(
+      service.streamRefinedBrief(
+        req,
+        { currentCopy: { google_search: { headlines: ['KubeCon EU 2026'] } }, currentKeywords: [], feedback: 'more technical', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{ type: string; data: unknown }>
+    );
+
+    const copyCall = vi
+      .mocked(fetch)
+      .mock.calls.map(([, init]) => String((init as { body?: string } | undefined)?.body ?? ''))
+      .find((body) => body.includes('PLATFORM SPECIFICATIONS'));
+    expect(copyCall).not.toContain('GOOGLE DEMAND GEN');
+    expect(events.find((e) => e.type === 'copy_structured')?.data).toEqual({ google_search: { headlines: ['KubeCon EU 2026'] } });
   });
 
   // Refinement reworks copy the operator is already looking at and never re-scrapes, so it has no
@@ -1173,13 +1528,12 @@ describe('CampaignProxyService Google extensions', () => {
   });
 
   /**
-   * The cap, which is a create-time refusal moved earlier rather than a cosmetic limit:
-   * `campaign.controller.ts` refuses a create carrying more than `GOOGLE_ADS_MAX_CALLOUTS`, so a
-   * generator that seeded 25 would fill the editor with a list the operator cannot submit and
-   * cannot see the reason for.
+   * The brief drafts six callouts (`GOOGLE_BRIEF_CALLOUT_COUNT`), well under the twenty
+   * `campaign.controller.ts` accepts (`GOOGLE_ADS_MAX_CALLOUTS`); the prompt asks for more
+   * candidates so over-long ones can be dropped and six still remain.
    */
-  it('stops at the callout cap the create path will accept', async () => {
-    const overCap = Array.from({ length: GOOGLE_ADS_MAX_CALLOUTS + 5 }, (_, i) => `Callout ${i + 1}`);
+  it('stops at the six callouts a brief drafts (#6736 C3)', async () => {
+    const overCap = Array.from({ length: GOOGLE_BRIEF_CALLOUT_COUNT + 4 }, (_, i) => `Callout ${i + 1}`);
     stubStream({ payload: JSON.stringify({ name: 'KubeCon EU 2026', slug: 'kubecon-eu-2026', callouts: overCap }) });
 
     const events = await drain(
@@ -1193,9 +1547,9 @@ describe('CampaignProxyService Google extensions', () => {
       }>
     );
 
-    // The first twenty, asserted whole rather than by length alone: a cap that kept an arbitrary
-    // twenty, or the tail, is a different behaviour the operator would read as reordered copy.
-    expect(events.find((e) => e.type === 'callouts')?.data).toEqual(overCap.slice(0, GOOGLE_ADS_MAX_CALLOUTS));
+    // The first six, asserted whole rather than by length alone: a cap that kept an arbitrary
+    // six, or the tail, is a different behaviour the operator would read as reordered copy.
+    expect(events.find((e) => e.type === 'callouts')?.data).toEqual(overCap.slice(0, GOOGLE_BRIEF_CALLOUT_COUNT));
   });
 
   /**
@@ -1203,7 +1557,7 @@ describe('CampaignProxyService Google extensions', () => {
    *
    * `CALLOUT_SYSTEM_PROMPT` asks for "a valid JSON array of strings"; the wrapped
    * `{ callouts: [...] }` form every other case here uses is the one the model returns
-   * intermittently and `shapeCallouts` tolerates. With only the wrapped form covered, a
+   * intermittently and `shapeGoogleCallouts` tolerates. With only the wrapped form covered, a
    * regression in the PRIMARY branch would drop every callout on every brief and no test would
    * notice.
    */
@@ -1232,6 +1586,54 @@ describe('CampaignProxyService Google extensions', () => {
    * have already been produced, and the client — which commits the brief on `done` — throws all
    * of it away over one optional extension list.
    */
+  it('emits the structured snippets the model drafts under a Google header, shaped (#6737)', async () => {
+    const snippets = [
+      { header: 'types', values: ['Keynotes', 'Workshops', 'Lightning Talks'] },
+      { header: 'Speakers', values: ['A', 'B', 'C'] },
+    ];
+    stubStream({ payload: JSON.stringify({ structured_snippets: snippets }) });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    expect(events.find((e) => e.type === 'structuredSnippets')?.data).toEqual([{ header: 'Types', values: ['Keynotes', 'Workshops', 'Lightning Talks'] }]);
+    // The page's description and format notes reach the snippet prompt, where formats and amenities are often named.
+    const snippetBody = vi
+      .mocked(fetch)
+      .mock.calls.map(([, init]) => String((init as { body?: string } | undefined)?.body ?? ''))
+      .find((body) => body.includes('Google Ads structured snippets for this'));
+    expect(snippetBody).toContain('Format:');
+    expect(snippetBody).toContain('Description:');
+  });
+
+  it('keeps the callouts when only the structured snippet call fails (#6737)', async () => {
+    stubStream({ payload: JSON.stringify(['Free To Attend', 'Hands-On Labs']), failSnippets: true });
+
+    const events = await drain(
+      service.streamBrief(
+        req,
+        { url: 'https://events.example.com/kubecon-eu-2026', platforms: ['google-ads'] },
+        new AbortController().signal
+      ) as AsyncGenerator<{
+        type: string;
+        data: unknown;
+      }>
+    );
+
+    expect(events.find((e) => e.type === 'callouts')?.data).toEqual(['Free To Attend', 'Hands-On Labs']);
+    expect(events.some((e) => e.type === 'structuredSnippets')).toBe(false);
+    expect(events.filter((e) => e.type === 'status').map((e) => e.data)).toContain('Structured snippet generation failed, skipping...');
+    expect(events.some((e) => e.type === 'done')).toBe(true);
+  });
+
   it('degrades to a status line when the callout call fails, and still reaches done', async () => {
     stubStream({ failCallouts: true });
 
@@ -1253,7 +1655,7 @@ describe('CampaignProxyService Google extensions', () => {
     // what says the catch wraps the callout call rather than the whole gate.
     expect(events.find((e) => e.type === 'sitelinks')?.data).toEqual([
       { text: 'View the Agenda', finalUrl: AGENDA_URL },
-      { text: 'Submit a Talk', finalUrl: CFP_URL },
+      { text: 'Featured Speakers', finalUrl: SPEAKERS_URL },
     ]);
   });
 
@@ -2322,6 +2724,79 @@ describe('extractableHtml', () => {
     });
   });
 
+  // Each unit is exactly one inert lookahead step (4096 - 8 chars), so every window the walk takes
+  // starts just before an attribute value packed with candidates. Deciding whether each candidate
+  // sat inside the value by rescanning the window from its start cost about a second on this
+  // page; one forward pass costs a few milliseconds. The bound sits far from both and below the
+  // scan's own 500 ms time budget, so it catches the rescan even with the budget removed; `Tokyo`
+  // catches it with the budget in place, since the scan then stops before reaching it.
+  describe.each([
+    ['comment', '<!--'],
+    ['style', '<style '],
+    ['script', '<script '],
+  ])('an svg whose attribute values are packed with %s openings', (_label, token) => {
+    it('is searched in one pass per window', () => {
+      const room = 4088 - '<g a=""/>'.length;
+      const unit = `<g a="${token.repeat(Math.floor(room / token.length))}${'z'.repeat(room % token.length)}"/>`;
+      const html = `<svg>${unit.repeat(250)}</svg><p>Tokyo</p>`;
+
+      const started = Date.now();
+      const out = extractableHtml(html);
+      const elapsed = Date.now() - started;
+
+      expect(elapsed, `extractableHtml took ${elapsed}ms on quoted ${token} candidates`).toBeLessThan(400);
+      expect(out).toContain('Tokyo');
+    });
+  });
+
+  // The scan's time budget, driven by a fake clock: the first reading sets the deadline and every
+  // reading after `tripAfter` is past it.
+  describe('when the scan runs out of time', () => {
+    const tripClockAfter = (tripAfter: number) => {
+      let readings = 0;
+      return vi.spyOn(performance, 'now').mockImplementation(() => (readings++ < tripAfter ? 0 : Number.MAX_SAFE_INTEGER));
+    };
+
+    beforeEach(() => {
+      logger.debug.mockClear();
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const expectTimeoutLogged = () =>
+      expect(logger.debug).toHaveBeenCalledWith(undefined, 'campaign_page_scan', expect.any(String), expect.objectContaining({ budget_ms: 500 }));
+
+    it('keeps the prose read so far and stops', () => {
+      tripClockAfter(10);
+
+      const out = extractableHtml(`<p>early</p>${'<i>'.repeat(100)}<p>late</p>`);
+
+      expect(out).toContain('early');
+      expect(out).not.toContain('late');
+      expectTimeoutLogged();
+    });
+
+    it('logs nothing when the scan finishes in time', () => {
+      extractableHtml('<p>before</p><svg><style>a</style></svg><p>after</p>');
+
+      expect(logger.debug).not.toHaveBeenCalledWith(undefined, 'campaign_page_scan', expect.anything(), expect.anything());
+    });
+
+    it('drops an svg it could not finish walking, with everything after it', () => {
+      tripClockAfter(20);
+
+      const nested = '<svg><style>INSIDE</style></svg>'.repeat(50);
+      const out = extractableHtml(`<p>before</p><svg>${nested}</svg><p>after</p>`);
+
+      expect(out).toContain('before');
+      expect(out).not.toContain('INSIDE');
+      expect(out).not.toContain('after');
+      expectTimeoutLogged();
+    });
+  });
+
   it('returns an empty string for input that is entirely strippable', () => {
     expect(extractableHtml('<style>.a{color:red}</style>').trim()).toBe('');
   });
@@ -2833,7 +3308,31 @@ describe('CampaignProxyService generated copy and keywords', () => {
   const words = (count: number, word = 'cloud'): string => Array.from({ length: count }, () => word).join(' ');
 
   describe('truncateAdCopy', () => {
-    it('cuts Google descriptions over 90 on a word boundary, never mid-word (#5378)', () => {
+    // #7041: the display ad's long headlines are held to the copy rules and fitted to its 90, like every other Google line.
+    it('holds the Demand Gen block long headlines to the copy rules and the display width', () => {
+      const long = 'Join KubeCon + CloudNativeCon Europe in Barcelona and learn from the maintainers who build cloud native';
+      const copy: Record<string, unknown> = { google_display: { long_headlines: [long, 'Meet KubeCon | Europe maintainers.', 7] } };
+
+      truncateAdCopy(copy);
+
+      const fitted = (copy['google_display'] as { long_headlines: string[] }).long_headlines;
+      expect(fitted).toEqual([
+        'Join KubeCon + CloudNativeCon Europe in Barcelona and learn from the maintainers who build',
+        'Meet KubeCon, Europe maintainers.',
+      ]);
+    });
+
+    it('keeps at most five long headlines, the most Performance Max takes (#7086)', () => {
+      const copy: Record<string, unknown> = {
+        google_display: { long_headlines: Array.from({ length: 7 }, (_, i) => `Meet the maintainers, session ${i + 1}.`) },
+      };
+
+      truncateAdCopy(copy);
+
+      expect((copy['google_display'] as { long_headlines: string[] }).long_headlines).toHaveLength(5);
+    });
+
+    it('cuts Google descriptions over 90 back to their last whole sentence, never mid-word (#5378, #6679 B2)', () => {
       const line = 'Two days of GitOps talks and labs with the people who build it. Learn Argo CD, Rollouts & Events';
       // A short line already present, so the #5494 net below leaves the long ones as fitted.
       const copy: Record<string, unknown> = { google_search: { descriptions: [line] }, google_display: { descriptions: [line, 'Register today.'] } };
@@ -2842,8 +3341,119 @@ describe('CampaignProxyService generated copy and keywords', () => {
 
       for (const key of ['google_search', 'google_display']) {
         const [fitted] = (copy[key] as { descriptions: string[] }).descriptions;
-        expect(fitted).toBe('Two days of GitOps talks and labs with the people who build it. Learn Argo CD, Rollouts');
+        expect(fitted).toBe('Two days of GitOps talks and labs with the people who build it.');
       }
+    });
+
+    // #6794 (B2): one long sentence has no whole sentence to cut back to, so its word cut would reach Google mid-phrase.
+    it('drops a Google description that could only be cut mid-sentence while its ad keeps its minimum', () => {
+      const cutOnly = 'Explore Kubernetes, AI infrastructure, and CNCF projects with hands-on sessions and expert speakers';
+      const copy: Record<string, unknown> = {
+        google_search: { descriptions: [cutOnly, 'Register today for KubeCon.', 'Meet the maintainers who build Kubernetes.'] },
+        google_display: { descriptions: [cutOnly, 'Register today.', 'Meet the maintainers.'] },
+      };
+
+      truncateAdCopy(copy);
+
+      expect((copy['google_search'] as { descriptions: string[] }).descriptions).toEqual([
+        'Register today for KubeCon.',
+        'Meet the maintainers who build Kubernetes.',
+      ]);
+      expect((copy['google_display'] as { descriptions: string[] }).descriptions).toEqual(['Register today.', 'Meet the maintainers.']);
+    });
+
+    it('runs the event-date check before the description fit, so neither takes an ad under its minimum', () => {
+      const cutOnly = 'Explore Kubernetes, AI infrastructure, and CNCF projects with hands-on sessions and expert speakers';
+      const offDate = 'Early bird ends Jul 15.';
+      const copy: Record<string, unknown> = {
+        google_search: { descriptions: [cutOnly, offDate, 'Register now.'] },
+        google_display: { descriptions: ['Meet maintainers on Aug 27 and explore cloud native, AI and platform engineering talks'] },
+      };
+
+      truncateAdCopy(copy, { name: 'KubeCon + CloudNativeCon Japan 2026', dates: 'August 25–26, 2026', city: 'Yokohama', countryCode: 'JP' });
+
+      const search = (copy['google_search'] as { descriptions: string[] }).descriptions;
+      const display = (copy['google_display'] as { descriptions: string[] }).descriptions;
+      expect(search).toHaveLength(2);
+      expect(search[0]).toMatch(/^Explore Kubernetes/);
+      expect(search[1]).toBe('Register now.');
+      expect(display).toHaveLength(1);
+      expect(display[0]).not.toMatch(/Aug 27/);
+    });
+
+    it("holds the Google copy to the reviewer's hard-fail rules before fitting it (#6995)", () => {
+      const copy: Record<string, unknown> = {
+        google_search: { headlines: ['KubeCon — Register Now', 'Early Bird Ends Soon', 'Two Days in Amsterdam', 'Learn From Maintainers'] },
+        google_display: { business_name: 'The Linux Foundation', call_to_action: 'Learn More' },
+      };
+
+      truncateAdCopy(copy, { name: 'KubeCon + CloudNativeCon Europe 2027', dates: 'March 15–18, 2027', city: 'Barcelona', countryCode: 'ES' });
+
+      expect((copy['google_search'] as { headlines: string[] }).headlines).toEqual(['KubeCon, Register Now', 'Learn From Maintainers']);
+      expect(copy['google_display']).toMatchObject({ business_name: '', call_to_action: 'Sign Up' });
+    });
+
+    it('holds a Search headline the date repair leaves behind to the rules again (#6995)', () => {
+      const copy: Record<string, unknown> = { google_search: { headlines: ['Register Aug 27 Early', 'Cloud Native in Japan', 'Learn From Maintainers'] } };
+
+      truncateAdCopy(copy, { name: 'KubeCon + CloudNativeCon Japan 2026', dates: 'August 25–26, 2026', city: 'Yokohama', countryCode: 'JP' });
+
+      expect((copy['google_search'] as { headlines: string[] }).headlines).toEqual(['Cloud Native in Japan', 'Learn From Maintainers']);
+    });
+
+    it('repairs the punctuation of an event name the Demand Gen check adds (#6995)', () => {
+      const copy: Record<string, unknown> = { demand_gen: { headlines: ['Cloud Native in Japan', 'Learn From Maintainers'] } };
+
+      truncateAdCopy(copy, { name: 'OSS Japan — Tokyo', dates: 'December 8–9, 2026', city: 'Tokyo', countryCode: 'JP' });
+
+      const headlines = (copy['demand_gen'] as { headlines: string[] }).headlines;
+      expect(headlines).toContain('OSS Japan, Tokyo');
+      expect(headlines.join(' ')).not.toMatch(/—/);
+    });
+
+    it('leaves a course brief to its own copy rules, so a bundle discount stays (#6995)', () => {
+      const copy: Record<string, unknown> = { google_search: { headlines: ['Save 20% on Bundles', 'Learn Kubernetes Online', 'Get Certified'] } };
+
+      truncateAdCopy(copy, undefined, 'education');
+
+      expect((copy['google_search'] as { headlines: string[] }).headlines).toEqual(['Save 20% on Bundles', 'Learn Kubernetes Online', 'Get Certified']);
+    });
+
+    it("checks the Google copy against the event's name and dates when it has them (#6679 B3, B10)", () => {
+      const copy: Record<string, unknown> = {
+        google_search: { headlines: ['Register for KubeCon Japan', 'Meet Kubernetes Experts Aug 27', 'Cloud native in Japan', 'Learn from maintainers'] },
+        google_display: { headlines: ['AI Infrastructure Insights', 'Yokohama, August 25-26'] },
+      };
+
+      truncateAdCopy(copy, { name: 'KubeCon + CloudNativeCon Japan 2026', dates: 'August 25–26, 2026', city: 'Yokohama', countryCode: 'JP' });
+
+      expect((copy['google_search'] as { headlines: string[] }).headlines).toEqual([
+        'Register for KubeCon Japan',
+        'Cloud native in Japan',
+        'Learn from maintainers',
+      ]);
+      expect((copy['google_display'] as { headlines: string[] }).headlines).toEqual([
+        'KubeCon + CloudNativeCon Japan',
+        'AI Infrastructure Insights',
+        'Register for KubeCon Japan',
+        'Cloud native in Japan',
+        'Learn from maintainers',
+      ]);
+    });
+
+    it("holds the Google geos to the event's region and drops retired segments (#6734 B4, B8)", () => {
+      const copy: Record<string, unknown> = {
+        google_search: {
+          recommended_geos: ['JP', 'KR', 'IN', 'US'],
+          recommended_audience: { approach: 'prospecting', segments: ['Similar audiences: past attendees', 'In-market: Cloud'] },
+        },
+      };
+
+      truncateAdCopy(copy, { name: 'KubeCon + CloudNativeCon Japan 2026', dates: 'August 25–26, 2026', city: 'Yokohama', countryCode: 'JP' });
+
+      const search = copy['google_search'] as { recommended_geos: string[]; recommended_audience: { segments: string[] } };
+      expect(search.recommended_geos).toEqual(['JP', 'KR']);
+      expect(search.recommended_audience.segments).toEqual(['In-market: Cloud']);
     });
 
     it('cuts Search headlines to 30 on a word boundary and drops a line nothing survives', () => {
@@ -2910,10 +3520,29 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect(ma.endsWith('cloud')).toBe(true);
     });
 
+    it('holds LinkedIn, Reddit and Meta variants to the event: whole sentences, its dates, its name (#6860)', () => {
+      const event = { name: 'KubeCon Japan 2026', dates: 'August 25-26, 2026', city: 'Yokohama', countryCode: 'JP' };
+      const copy: Record<string, unknown> = {
+        linkedin_sponsored: { variants: [{ headline: 'Register Now', intro_text: 'Meet the maintainers on Aug 27 in Yokohama.' }] },
+        reddit_promoted: { variants: [{ headline: 'Who else is going to Yokohama this August?', body: '' }] },
+        meta_ads: { variants: [{ headline: 'Save Your Spot', primary_text: `Two days of cloud native talks. ${words(30)}` }] },
+      };
+
+      truncateAdCopy(copy, event);
+
+      const li = (copy['linkedin_sponsored'] as { variants: Record<string, string>[] }).variants[0];
+      const rd = (copy['reddit_promoted'] as { variants: Record<string, string>[] }).variants[0];
+      const ma = (copy['meta_ads'] as { variants: Record<string, string>[] }).variants[0];
+      expect(li).toEqual({ headline: 'KubeCon Japan 2026: Register Now', intro_text: 'Meet the maintainers in Yokohama.' });
+      expect(rd['headline']).toBe('KubeCon Japan 2026: Who else is going to Yokohama this August?');
+      expect(ma['primary_text']).toBe('Two days of cloud native talks.');
+      expect(ma['headline']).toBe('KubeCon Japan 2026: Save Your Spot');
+    });
+
     it('gives the Google copy a description of 60 or fewer when the model wrote none (#5494)', () => {
       const long = (n: number): string => `${words(13)} ${n}`.padEnd(85, '!');
       const copy: Record<string, unknown> = {
-        google_search: { descriptions: [long(1), long(2), words(13), long(3)] },
+        google_search: { descriptions: [long(1), long(2), 'Meet the maintainers in Barcelona. Learn from the engineers who build it.', long(3)] },
         google_display: { descriptions: [long(4)] },
       };
 
@@ -2921,60 +3550,47 @@ describe('CampaignProxyService generated copy and keywords', () => {
 
       const search = (copy['google_search'] as { descriptions: string[] }).descriptions;
       expect(search).toHaveLength(4);
-      expect(search.filter((line) => weight(line) <= 60)).toEqual([words(10)]);
+      expect(search.filter((line) => weight(line) <= 60)).toEqual(['Meet the maintainers in Barcelona.']);
     });
   });
 
   describe('ensureShortGoogleDescription', () => {
     const over = (n: number): string => `${words(14)} number ${n}`;
+    const sentenced = 'Meet the maintainers in Barcelona. Learn from the engineers who build Kubernetes.';
 
-    it('shortens the shortest Search description in place, keeping the count', () => {
-      const search = { descriptions: [over(1), words(13), over(2)] };
+    it('cuts a Search line back to the whole sentences that fit, in place, keeping the count', () => {
+      const search = { descriptions: [over(1), sentenced] };
 
-      ensureShortGoogleDescription(search, { descriptions: [over(3)] });
+      ensureShortGoogleDescription(search, { descriptions: [over(2)] });
 
-      expect(search.descriptions).toEqual([over(1), words(10), over(2)]);
+      expect(search.descriptions).toEqual([over(1), 'Meet the maintainers in Barcelona.']);
     });
 
-    it('changes nothing when either list already holds a short line', () => {
+    it('cuts a Demand Gen line when no Search line has a sentence that fits', () => {
       const search = { descriptions: [over(1)] };
+      const demandGen = { descriptions: [sentenced] };
 
-      ensureShortGoogleDescription(search, { descriptions: [over(2), 'Register today.'] });
+      ensureShortGoogleDescription(search, demandGen);
 
-      expect(search.descriptions).toEqual([over(1)]);
+      expect([search.descriptions, demandGen.descriptions]).toEqual([[over(1)], ['Meet the maintainers in Barcelona.']]);
     });
 
-    it('does not take a blank line as the short one', () => {
-      const search = { descriptions: ['   ', over(1)] };
+    // #6850: a cut at a word ("…community in Barcelona, March") would also reach the Search ad.
+    it('leaves the copy as written when every line could only be cut at a word', () => {
+      const search = { descriptions: [over(1), words(13)] };
 
       ensureShortGoogleDescription(search, undefined);
 
-      expect(search.descriptions).toEqual(['   ', words(10)]);
+      expect(search.descriptions).toEqual([over(1), words(13)]);
     });
 
-    it('shortens a Demand Gen description when there are no Search descriptions', () => {
-      const demandGen = { descriptions: [over(1)] };
-
-      ensureShortGoogleDescription({ headlines: ['Join us'] }, demandGen);
-
-      expect(demandGen.descriptions).toEqual([words(10)]);
-    });
-
-    /** 31 ideographs are 31 characters but 62 wide, so they do not count as short. */
-    it('counts a CJK description by display width', () => {
-      const search = { descriptions: ['会'.repeat(31)] };
+    /** 31 ideographs are 31 characters but 62 wide by Google's count, so they are not short and have no sentence to keep. */
+    it('measures by Google display width', () => {
+      const search = { descriptions: [`${'会'.repeat(25)}。${'会'.repeat(10)}`, '会'.repeat(31)] };
 
       ensureShortGoogleDescription(search, undefined);
 
-      expect(search.descriptions).toEqual(['会'.repeat(30)]);
-    });
-
-    it('leaves a line alone when nothing would survive the cut', () => {
-      const search = { descriptions: ['&'.repeat(70)] };
-
-      ensureShortGoogleDescription(search, undefined);
-
-      expect(search.descriptions).toEqual(['&'.repeat(70)]);
+      expect(search.descriptions).toEqual([`${'会'.repeat(25)}。`, '会'.repeat(31)]);
     });
   });
 
@@ -3074,7 +3690,10 @@ describe('CampaignProxyService generated copy and keywords', () => {
 
     it('asks for Demand Gen headlines within 30 and one description within 60, and fits what comes back', async () => {
       const service = stub(event, {
-        google_search: { headlines: ['Register for ArgoCon Europe today'], descriptions: [`${words(17)} innovation`] },
+        google_search: {
+          headlines: ['Register for ArgoCon Europe today'],
+          descriptions: [`Meet the maintainers in Barcelona, Spain. ${words(10)} innovation.`],
+        },
         google_display: { headlines: ['Register now for ArgoCon in Barcelona'], descriptions: [words(16)] },
       });
 
@@ -3087,13 +3706,14 @@ describe('CampaignProxyService generated copy and keywords', () => {
 
       const copyPrompt = systemPrompts.find((p) => p.includes('GOOGLE DEMAND GEN')) ?? '';
       expect(copyPrompt).toContain('headlines: 5 variations, each ≤ 30 characters (STRICT — the Demand Gen image ad takes 30)');
-      expect(copyPrompt).toContain('At least ONE description must be ≤ 60 characters');
+      expect(copyPrompt).toContain('at least ONE description must be ≤ 60 characters');
       expect(copyPrompt).toContain('5. Demand Gen headlines are 30 chars max');
       expect(copyPrompt).not.toContain('40');
 
       const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, { headlines: string[]; descriptions: string[] }>;
-      expect(copy['google_display'].headlines).toEqual(['Register now for ArgoCon']);
-      expect(copy['google_search'].descriptions).toEqual([words(10)]);
+      // The fitted Search headline fills the Demand Gen list too (#6679), ahead of the Implement tab's own padding.
+      expect(copy['google_display'].headlines).toEqual(['Register now for ArgoCon', 'Register for ArgoCon Europe']);
+      expect(copy['google_search'].descriptions).toEqual(['Meet the maintainers in Barcelona, Spain.']);
     });
 
     it('asks for the Google audience and assets note and bounds what comes back (#6560)', async () => {
@@ -3131,6 +3751,28 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect((search['assets_note'] as string).length).toBeLessThanOrEqual(200);
     });
 
+    it("gives an event brief's Google copy its jobs, and leaves a course's prompt alone (#7002)", async () => {
+      const service = stub(event, { google_search: { headlines: ['Register today'], descriptions: ['Join us.'] } });
+
+      await drain(
+        service.streamBrief(req, { url: 'https://events.example.com/argocon', platforms: ['google-ads'] }, new AbortController().signal) as AsyncGenerator<{
+          type: string;
+          data: unknown;
+        }>
+      );
+      await drain(
+        service.streamBrief(
+          req,
+          { url: 'https://training.example.com/cka', platforms: ['google-ads'], programType: 'education' },
+          new AbortController().signal
+        ) as AsyncGenerator<{ type: string; data: unknown }>
+      );
+
+      const [eventPrompt, coursePrompt] = systemPrompts.filter((p) => p.includes('GOOGLE SEARCH (RSA)'));
+      expect(eventPrompt).toContain(googleSearchEventCopyJobsPrompt());
+      expect(coursePrompt).not.toContain(googleSearchEventCopyJobsPrompt());
+    });
+
     it('gives the refine copy prompt the campaign goal the audience approach depends on (#6560)', async () => {
       const service = stub({}, { google_search: { headlines: ['Register today'], descriptions: ['Join us.'] } });
 
@@ -3165,7 +3807,7 @@ describe('CampaignProxyService generated copy and keywords', () => {
       ]);
     });
 
-    it('keeps a conversions brief to High-intent keywords, drops negatives that name a year, and asks for 5-6 callouts (#6447)', async () => {
+    it('keeps a conversions brief to High-intent keywords, drops negatives that name a year, and asks for 8-10 callouts (#6447, #6736)', async () => {
       const high = ['argocon', 'argocon 2027', 'argocon europe', 'gitops conference', 'gitops summit barcelona'].map((term) => ({
         term,
         match_type: 'Exact',
@@ -3198,7 +3840,7 @@ describe('CampaignProxyService generated copy and keywords', () => {
       expect(negativesPrompt).toContain("Never exclude a year or a past edition's name");
       expect(negativesPrompt).toContain('(for example "argocon europe 2026")');
       expect(negativesPrompt).not.toContain('tutorials');
-      expect(userPrompts.some((p) => p.startsWith('Generate 5-6 Google Ads callout extensions'))).toBe(true);
+      expect(userPrompts.some((p) => p.startsWith('Generate 8-10 Google Ads callout extensions'))).toBe(true);
     });
 
     it('feeds the series keyword history into the keyword prompt of a Google event brief (#6559)', async () => {
@@ -3387,6 +4029,31 @@ describe('CampaignProxyService generated copy and keywords', () => {
       const keywordPrompt = userPrompts.find((p) => p.includes('paid search keywords for this training/certification program')) ?? '';
       expect(keywordPrompt).not.toBe('');
       expect(keywordPrompt).not.toContain('Never target another event.');
+    });
+
+    // The checks are table-tested in campaign-social-copy-check.utils.spec.ts; this pins the wiring (#7017): both copy
+    // prompts ask for `x_promoted`, and what comes back loses the tweet X would refuse.
+    it.each(['generate', 'refine'])('asks for X tweets on %s and drops one X would refuse', async (path) => {
+      const tweet = 'ArgoCon Europe 2027 comes to Barcelona on March 22. Meet the GitOps maintainers.';
+      const service = stub(event, { x_promoted: { variants: [{ text: `ArgoCon ${'日'.repeat(200)}。` }, { text: tweet }] } });
+      const stream =
+        path === 'generate'
+          ? service.streamBrief(req, { url: 'https://events.example.com/argocon', platforms: ['twitter-ads'] }, new AbortController().signal)
+          : service.streamRefinedBrief(
+              req,
+              { currentCopy: {}, currentKeywords: [], feedback: 'shorter', platforms: ['twitter-ads'], eventDetails: event as never },
+              new AbortController().signal
+            );
+
+      const events = await drain(stream as AsyncGenerator<{ type: string; data: unknown }>);
+
+      const copyPrompt = systemPrompts.find((p) => p.includes('PLATFORM SPECIFICATIONS')) ?? '';
+      expect(copyPrompt).toContain('X PROMOTED TWEET (key: "x_promoted")');
+      expect(copyPrompt).toContain('text: ≤ 256 characters');
+      expect(copyPrompt).toContain('Keys: "x_promoted".');
+      expect(userPrompts.some((p) => p.includes('"x_promoted"'))).toBe(true);
+      const copy = events.find((e) => e.type === 'copy_structured')?.data as Record<string, { variants: unknown[] }>;
+      expect(copy['x_promoted'].variants).toEqual([{ text: tweet }]);
     });
   });
 });

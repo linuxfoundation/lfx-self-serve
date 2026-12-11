@@ -5,7 +5,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS } from '@lfx-one/shared/constants';
+import { DEFAULT_GOOGLE_DAILY_BUDGET_USD, GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS } from '@lfx-one/shared/constants';
 import type { CampaignBriefOutput, CampaignImplementationDraft } from '@lfx-one/shared/interfaces';
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -515,6 +515,22 @@ describe('ImplementationTabComponent google flight and keywords', () => {
     expect(c['canSubmit']()).toBe(false);
   });
 
+  /** #6872: the note says how the keywords will split into ad groups; the rule is the shared helper's. */
+  it('says how Search keywords split into ad groups', () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    c['campaignForm'].controls.eventName.setValue('KubeCon + CloudNativeCon Japan 2026');
+    c['briefKeywords'].set([
+      { ...SEED_KEYWORD, term: 'kubecon japan' },
+      { ...SEED_KEYWORD, term: 'kubernetes ai conference' },
+      { ...SEED_KEYWORD, term: 'platform engineering event' },
+    ]);
+    fixture.detectChanges();
+
+    expect(text('implementation-google-search-keyword-groups')?.replace(/\s+/g, ' ').trim()).toBe(
+      'Search keywords go out in two ad groups with the same ads: Event (1 keyword naming the event) and Topics (2 keywords).'
+    );
+  });
+
   /** Only Search carries keywords upstream, so another type is not held for having none. */
   it('does not hold a non-Search create for having no keywords', STATE_ONLY, () => {
     const c = seedChannel(fixture, { includeDisplay: true });
@@ -611,7 +627,7 @@ describe('ImplementationTabComponent Google flight, result link and coverage gro
   // PR #5389 review: the end date is one control every platform's create reads, so the Google floor may
   // move it only when Google is the brief's only platform.
   it.each([
-    ['a Meta-only brief', ['meta-ads']],
+    // A brief without Google gives Google no share of the total (#6993), so only a brief with Google and another platform seeds its floor.
     ['a Google and Meta brief', ['google-ads', 'meta-ads']],
   ])('keeps the event end date for %s, seeding the Google floor instead of shortening', STATE_ONLY, (_label, platforms) => {
     seed('March 15-17, 2099', 1000, platforms);
@@ -620,6 +636,13 @@ describe('ImplementationTabComponent Google flight, result link and coverage gro
     expect(form.endDate).toBe('2099-03-15');
     expect(form.budgetUsd).toBe(1);
     expect(component()['googleBudgetOverPlan']()).toBe(true);
+  });
+
+  it('gives Google no share of the total on a brief without Google (#6993)', STATE_ONLY, () => {
+    seed('March 15-17, 2099', 1000, ['meta-ads']);
+
+    expect(component()['campaignForm'].getRawValue().budgetUsd).toBe(DEFAULT_GOOGLE_DAILY_BUDGET_USD);
+    expect(component()['googleBudgetOverPlan']()).toBe(false);
   });
 
   it('says the flight spends more than the brief plans beside the Google budget', () => {

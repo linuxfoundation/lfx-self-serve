@@ -184,6 +184,11 @@ describe('VotePresenterComponent', () => {
     const endedMajority = (overrides: Partial<Vote> = {}) =>
       baseVote({ status: PollStatus.ENDED, poll_type: PollType.MAJORITY, quorum_percentage: 50, winning_threshold_percentage: 50, ...overrides });
     const bar = (choiceId: string): Element | null => fixture.nativeElement.querySelector(`[data-testid="vote-presenter-option-${choiceId}"] .h-full`);
+    /** The label and figures of a tally or Abstain row, whose spans sit side by side with no text between them. */
+    const spans = (testId: string): string[] =>
+      Array.from(fixture.nativeElement.querySelectorAll(`[data-testid="${testId}"] > div:first-child > span`) as NodeListOf<HTMLElement>).map((span) =>
+        (span.textContent ?? '').replace(/\s+/g, ' ').trim()
+      );
 
     it('shows the winner in the ended banner with its share and the threshold', async () => {
       fetchVote.mockReturnValue(of(endedMajority()));
@@ -191,7 +196,7 @@ describe('VotePresenterComponent', () => {
       await mount();
 
       expect(text('vote-presenter-banner-title')).toBe('Winner: Approve');
-      expect(text('vote-presenter-verdict')).toBe('Approve won with 4 votes (67% of votes cast for an option), meeting the 50% threshold.');
+      expect(text('vote-presenter-verdict')).toBe('4 votes · 67% of votes cast for an option (needs 50% or more)');
       expect(bar('c-approve')?.classList.contains('bg-emerald-500')).toBe(true);
     });
 
@@ -201,7 +206,7 @@ describe('VotePresenterComponent', () => {
       await mount();
 
       expect(text('vote-presenter-banner-title')).toBe('Winner: Reject');
-      expect(text('vote-presenter-verdict')).toBe('Reject won with 4 votes (67% of votes cast for an option), meeting the 50% threshold.');
+      expect(text('vote-presenter-verdict')).toBe('4 votes · 67% of votes cast for an option (needs 50% or more)');
       expect(bar('c-reject')?.classList.contains('bg-emerald-500')).toBe(true);
     });
 
@@ -221,7 +226,16 @@ describe('VotePresenterComponent', () => {
       await mount();
 
       expect(text('vote-presenter-banner-title')).toBe('No winner');
-      expect(text('vote-presenter-verdict')).toBe('Threshold not met');
+      expect(text('vote-presenter-verdict')).toBe('Approve led with 67%, below the 75% threshold');
+    });
+
+    it('names the tied options in the ended banner of a tie (#6487)', async () => {
+      fetchVote.mockReturnValue(of(endedMajority()));
+      getVoteResults.mockReturnValue(of(majorityResults(3, 3)));
+      await mount();
+
+      expect(text('vote-presenter-banner-title')).toBe('Tied');
+      expect(text('vote-presenter-verdict')).toBe('Approve and Reject tied with 3 votes each · 50% of votes cast for an option (needs 50% or more)');
     });
 
     it('keeps the banner neutral and judges each question of a multi-question vote', async () => {
@@ -231,7 +245,7 @@ describe('VotePresenterComponent', () => {
 
       expect(text('vote-presenter-banner-title')).toBe('Vote ended');
       expect(has('vote-presenter-verdict')).toBe(false);
-      expect(text('vote-presenter-verdict-q2')).toBe('Approve won with 4 votes (67% of votes cast for an option), meeting the 50% threshold.');
+      expect(text('vote-presenter-verdict-q2')).toBe('Approve won with 4 votes · 67% of votes cast for an option (needs 50% or more)');
     });
 
     it('keeps the plurality banner neutral with the same tallies', async () => {
@@ -242,10 +256,50 @@ describe('VotePresenterComponent', () => {
       expect(text('vote-presenter-banner-title')).toBe('Vote ended');
       expect(has('vote-presenter-verdict')).toBe(false);
       expect(bar('c-approve')?.classList.contains('bg-emerald-500')).toBe(true);
+      // #6485: plurality keeps the all-responses base (4 of 7) and draws no threshold tick.
+      expect(spans('vote-presenter-option-c-approve')).toEqual(['Approve', '4 · 57%']);
+      expect(has('vote-presenter-option-c-approve-threshold')).toBe(false);
+    });
+
+    it('keeps the bar below the threshold when its label rounds up', async () => {
+      fetchVote.mockReturnValue(of(endedMajority({ quorum_percentage: undefined, winning_threshold_percentage: 75 })));
+      getVoteResults.mockReturnValue(of(majorityResults(149, 51, 201)));
+      await mount();
+      const width = parseFloat((bar('c-approve') as HTMLElement).style.width);
+      expect(width).toBe(74.5);
+      expect(width).toBeLessThan(75);
+      expect(spans('vote-presenter-option-c-approve')).toEqual(['Approve', '149 · 75%']);
+      expect(text('vote-presenter-banner-title')).toContain('No winner');
+    });
+
+    it('rebases the bars onto the votes cast for an option, marks the threshold and shows Abstain as a count (#6485)', async () => {
+      fetchVote.mockReturnValue(of(endedMajority({ allow_abstain: true })));
+      getVoteResults.mockReturnValue(of(majorityResults()));
+      await mount();
+      const threshold = fixture.nativeElement.querySelector('[data-testid="vote-presenter-option-c-approve-threshold"]') as HTMLElement | null;
+      const abstain = fixture.nativeElement.querySelector('[data-testid="vote-presenter-abstain"]') as HTMLElement | null;
+
+      expect(spans('vote-presenter-option-c-approve')).toEqual(['Approve', '4 · 67%']);
+      expect(parseFloat((bar('c-approve') as HTMLElement).style.width)).toBeCloseTo((4 / 6) * 100, 10);
+      expect(threshold?.style.left).toBe('50%');
+      expect(threshold?.getAttribute('aria-hidden')).toBe('true');
+      expect(text('vote-presenter-threshold-q1')).toBe('Winning threshold: 50% or more');
+      expect(spans('vote-presenter-abstain')).toEqual(['Abstain', '1']);
+      expect(abstain?.querySelector('.h-full')).toBeNull();
+    });
+
+    it('draws no threshold tick or legend when the vote has no winning threshold (#6485)', async () => {
+      fetchVote.mockReturnValue(of(endedMajority({ winning_threshold_percentage: undefined })));
+      getVoteResults.mockReturnValue(of(majorityResults()));
+      await mount();
+
+      expect(has('vote-presenter-option-c-approve-threshold')).toBe(false);
+      expect(has('vote-presenter-threshold-q1')).toBe(false);
     });
 
     it.each([
-      [3, 'Quorum 50% · 30% so far · Not reached yet'],
+      [3, 'Quorum 50% · 30% so far · Not reached yet · 2 more voters needed to reach quorum'],
+      [4, 'Quorum 50% · 40% so far · Not reached yet · 1 more voter needed to reach quorum'],
       [5, 'Quorum 50% · 50% so far · Reached'],
     ])('shows live turnout against the quorum with %s of 10 cast', async (responded, expected) => {
       fetchVote.mockReturnValue(of(baseVote({ poll_type: PollType.MAJORITY, quorum_percentage: 50, num_response_received: responded })));
@@ -443,6 +497,28 @@ describe('VotePresenterComponent', () => {
   describe('held results on an ended pseudo-anonymous vote', () => {
     const held = (): VoteResultsResponse =>
       ({ num_recipients: 10, num_votes_cast: 0, poll_results: [], comment_results: [], results_held: true }) as unknown as VoteResultsResponse;
+
+    it.each([
+      ['multiple seats', PollType.MEEK_STV, 3, 'Filling 3 seats'],
+      ['one seat', PollType.MEEK_STV, 1, 'Filling 1 seat'],
+      ['no stored count', PollType.MEEK_STV, undefined, null],
+      ['zero seats', PollType.MEEK_STV, 0, null],
+      ['another ranked method', PollType.INSTANT_RUNOFF_VOTE, 3, null],
+    ])('keeps only safe seat metadata for %s while results are held (#6669)', async (_label, pollType, numWinners, expected) => {
+      fetchVote.mockReturnValue(
+        of(baseVote({ status: PollStatus.ENDED, pseudo_anonymity: true, poll_type: pollType, num_winners: numWinners, allow_abstain: true }))
+      );
+      getVoteResults.mockReturnValue(of(held()));
+      await mount();
+
+      expect(has('vote-presenter-results-held')).toBe(true);
+      expect(has('vote-presenter-seats') ? text('vote-presenter-seats') : null).toBe(expected);
+      expect(has('vote-presenter-results')).toBe(false);
+      expect(has('vote-presenter-abstain')).toBe(false);
+      expect(has('vote-presenter-turnout')).toBe(false);
+      expect(has('vote-presenter-count')).toBe(false);
+      expect(fixture.nativeElement.querySelector('lfx-vote-ranked-question-results')).toBeNull();
+    });
 
     it('shows the finalizing state, not blank tallies or a zero abstain row, then the released results', async () => {
       getVoteResults.mockReturnValueOnce(of(held())).mockReturnValue(of(results()));
@@ -686,6 +762,53 @@ describe('VotePresenterComponent', () => {
     fetchVote.mockReturnValue(of(baseVote({ status: PollStatus.ENDED, poll_type: PollType.MEEK_STV, allow_abstain: true })));
     await mount();
     expect(has('vote-presenter-abstain')).toBe(true);
+  });
+
+  it.each([
+    [3, 'Filling 3 seats'],
+    [undefined, null],
+  ])('passes the Meek STV seat count %j to the ranked results (#6669)', async (numWinners, expected) => {
+    const choices = [
+      { choice_id: 'a', choice_text: 'Candidate A' },
+      { choice_id: 'b', choice_text: 'Candidate B' },
+      { choice_id: 'c', choice_text: 'Candidate C' },
+    ];
+    getVoteResults.mockReturnValue(
+      of({
+        num_recipients: 4,
+        num_votes_cast: 4,
+        num_abstained: 0,
+        comment_results: [],
+        poll_end_time: '2026-12-01T17:00:00Z',
+        poll_results: [
+          {
+            question: { question_id: 'q1', prompt: 'Elect the synthetic board', type: 'single_choice', choices },
+            ranked_choice_votes: choices.map(({ choice_id: choiceId }) => ({ choice_id: choiceId, rank_counts: [{ rank: 1, count: 1 }] })),
+            ranked_choice_winner_info: { poll_choices: choices.slice(0, 2) },
+          },
+        ],
+      } satisfies VoteResultsResponse)
+    );
+    fetchVote.mockReturnValue(of(baseVote({ status: PollStatus.ENDED, poll_type: PollType.MEEK_STV, num_winners: numWinners })));
+    await mount();
+    const seats: HTMLElement | null = fixture.nativeElement.querySelector('[data-testid="vote-results-ranked-seats-q1"]');
+    expect(has('vote-results-ranked-outcome-q1')).toBe(true);
+    expect(seats?.textContent?.trim() ?? null).toBe(expected);
+  });
+
+  it.each([
+    ['a Meek STV vote with 3 seats', { poll_type: PollType.MEEK_STV, num_winners: 3 }, 'Filling 3 seats'],
+    ['a Meek STV vote with 1 seat', { poll_type: PollType.MEEK_STV, num_winners: 1 }, 'Filling 1 seat'],
+    ['a Meek STV vote with no stored count', { poll_type: PollType.MEEK_STV }, null],
+    ['a Meek STV vote with a zero count', { poll_type: PollType.MEEK_STV, num_winners: 0 }, null],
+    ['an Instant Runoff vote', { poll_type: PollType.INSTANT_RUNOFF_VOTE, num_winners: 3 }, null],
+  ])('shows the open seat line for %s while voting is open (#6669)', async (_label, overrides, expected) => {
+    fetchVote.mockReturnValue(of(baseVote(overrides as Partial<Vote>)));
+    await mount();
+
+    expect(has('vote-presenter-count')).toBe(true);
+    expect(has('vote-presenter-seats') ? text('vote-presenter-seats') : null).toBe(expected);
+    expect(getVoteResults).not.toHaveBeenCalled();
   });
 
   it('drops the previous vote when :id changes instead of showing it under the new link', async () => {

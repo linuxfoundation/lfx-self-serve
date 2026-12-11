@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { PLATFORM_ID, signal, WritableSignal } from '@angular/core';
+import { Component, PLATFORM_ID, signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { ERROR_CODES, ORGANIZATION_INFO_TOOLTIP } from '@lfx-one/shared/constants';
+import { ERROR_CODES, ORGANIZATION_INFO_TOOLTIP, PENDING_PROFILE_SAVE_KEY } from '@lfx-one/shared/constants';
 import { CombinedProfile, EmailManagementData, ProfilePictureUploadResponse, WorkExperienceEntry } from '@lfx-one/shared/interfaces';
 import { UserService } from '@services/user.service';
 import { MessageService } from 'primeng/api';
@@ -17,12 +17,15 @@ import { afterEach, beforeEach, describe, expect, it, Mock, vi } from 'vitest';
 import { ProfileEditDrawerComponent } from './profile-edit-drawer.component';
 import { ProfileEditDrawerService } from './profile-edit-drawer.service';
 
+@Component({ selector: 'lfx-profile-edit-drawer-state-only', template: '' })
+class StateOnlyProfileEditDrawer extends ProfileEditDrawerComponent {}
+
 /**
  * Guards the impersonation read-only behavior of the profile edit drawer (#2399): the form must stay
  * genuinely disabled — including the organization control, which is re-synced independently of the
  * impersonation subscription on every drawer open (the bug a prior version of this fix missed) — and
- * every mutation handler must no-op while impersonating. Template is overridden empty so the class
- * logic runs without the PrimeNG/lfx wrapper children.
+ * every mutation handler must no-op while impersonating. The empty-template subclass exercises class
+ * logic without the PrimeNG/lfx wrapper children.
  */
 describe('ProfileEditDrawerComponent — impersonation read-only (#2399)', () => {
   const PROFILE: CombinedProfile = {
@@ -66,7 +69,7 @@ describe('ProfileEditDrawerComponent — impersonation read-only (#2399)', () =>
     const drawer = new ProfileEditDrawerService();
 
     TestBed.configureTestingModule({
-      imports: [ProfileEditDrawerComponent],
+      imports: [StateOnlyProfileEditDrawer],
       providers: [
         { provide: PLATFORM_ID, useValue: 'browser' },
         {
@@ -85,10 +88,8 @@ describe('ProfileEditDrawerComponent — impersonation read-only (#2399)', () =>
         { provide: ProfileEditDrawerService, useValue: drawer },
       ],
     });
-    // Empty template: exercise the class without rendering the PrimeNG/lfx wrapper children.
-    TestBed.overrideComponent(ProfileEditDrawerComponent, { set: { template: '', imports: [] } });
 
-    fixture = TestBed.createComponent(ProfileEditDrawerComponent);
+    fixture = TestBed.createComponent(StateOnlyProfileEditDrawer);
     comp = fixture.componentInstance;
     // Opening the drawer with a profile drives the seed + email/work-history reload pipelines.
     drawer.open(PROFILE);
@@ -194,6 +195,158 @@ describe('ProfileEditDrawerComponent — impersonation read-only (#2399)', () =>
     expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: guidance }));
     expect(comp.selectedPrimaryEmail()).toBe(EMAILS.primary_email);
   });
+
+  // linuxfoundation/lfx-self-serve-ops#2353: a primary change without a management token leaves for Flow C.
+  describe('primary email change that needs profile authorization', () => {
+    const managementTokenRequired = (authorizeUrl?: string) =>
+      throwError(
+        () => new HttpErrorResponse({ status: 403, error: { error: 'management_token_required', ...(authorizeUrl ? { authorize_url: authorizeUrl } : {}) } })
+      );
+    const stashed = () => JSON.parse(sessionStorage.getItem(PENDING_PROFILE_SAVE_KEY) ?? 'null');
+
+    afterEach(() => {
+      sessionStorage.removeItem(PENDING_PROFILE_SAVE_KEY);
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    });
+
+    it('leaves for authorization with a re-select marker, restoring the selection without a toast', async () => {
+      await setup({ impersonating: false });
+      setPrimaryEmail.mockReturnValue(managementTokenRequired('#authorize'));
+
+      comp.onPrimaryEmailChange('alt@example.com');
+      await fixture.whenStable();
+
+      expect(stashed()).toEqual({ savedAt: expect.any(Number), primaryEmailPending: true });
+      expect(window.location.hash).toBe('#authorize');
+      expect(messageAdd).not.toHaveBeenCalled();
+      expect(comp.selectedPrimaryEmail()).toBe(EMAILS.primary_email);
+    });
+
+    it('keeps unsaved text edits in the stash so they are saved after authorization', async () => {
+      await setup({ impersonating: false });
+      setPrimaryEmail.mockReturnValue(managementTokenRequired('#authorize'));
+      comp.profileForm.get('given_name')!.setValue('Grace');
+      comp.profileForm.markAsDirty();
+
+      comp.onPrimaryEmailChange('alt@example.com');
+      await fixture.whenStable();
+
+      expect(stashed()).toEqual(expect.objectContaining({ primaryEmailPending: true, userMetadata: expect.objectContaining({ given_name: 'Grace' }) }));
+    });
+
+    // B1: onSubmit refuses an invalid form, and the return replays the stash unvalidated, so the
+    // redirect must not carry invalid edits — the user stays in the drawer to correct them.
+    it('stays in the drawer and keeps the edits when unsaved changes fail validation', async () => {
+      await setup({ impersonating: false });
+      setPrimaryEmail.mockReturnValue(managementTokenRequired('#authorize'));
+      comp.profileForm.get('given_name')!.setValue('G'.repeat(51));
+      comp.profileForm.markAsDirty();
+
+      comp.onPrimaryEmailChange('alt@example.com');
+      await fixture.whenStable();
+
+      expect(stashed()).toBeNull();
+      expect(window.location.hash).toBe('');
+      expect(comp.profileForm.get('given_name')!.touched).toBe(true);
+      expect(comp.profileForm.get('given_name')!.value).toBe('G'.repeat(51));
+      expect(comp.selectedPrimaryEmail()).toBe(EMAILS.primary_email);
+      expect(messageAdd).toHaveBeenCalledWith(
+        expect.objectContaining({
+          severity: 'error',
+          detail: 'Some of your unsaved changes are invalid. Correct the highlighted fields, then select your primary email again.',
+        })
+      );
+    });
+
+    it('does not leave for avatar-upload authorization with unsaved changes that fail validation', async () => {
+      await setup({ impersonating: false });
+      uploadProfilePicture.mockReturnValue(managementTokenRequired('#authorize'));
+      comp.profileForm.get('job_title')!.setValue('J'.repeat(101));
+      comp.profileForm.markAsDirty();
+
+      comp.onAvatarFileSelected(fileSelectEvent());
+      await fixture.whenStable();
+
+      expect(stashed()).toBeNull();
+      expect(window.location.hash).toBe('');
+      expect(messageAdd).toHaveBeenCalledWith(
+        expect.objectContaining({
+          severity: 'error',
+          detail: 'Some of your unsaved changes are invalid. Correct the highlighted fields, then upload your image again.',
+        })
+      );
+    });
+
+    describe.each(['primary email', 'avatar upload'])('%s authorization format guard', (action) => {
+      it.each([
+        ['phone_number', '555-1234 ext 9'],
+        ['postal_code', '123@45'],
+      ])('keeps invalid %s and accompanying edits in the drawer', async (field, value) => {
+        await setup({ impersonating: false });
+        setPrimaryEmail.mockReturnValue(managementTokenRequired('#authorize'));
+        uploadProfilePicture.mockReturnValue(managementTokenRequired('#authorize'));
+        comp.profileForm.patchValue({ given_name: 'Grace', [field]: value });
+        comp.profileForm.markAsDirty();
+
+        if (action === 'primary email') {
+          comp.onPrimaryEmailChange('alt@example.com');
+        } else {
+          comp.onAvatarFileSelected(fileSelectEvent());
+        }
+        await fixture.whenStable();
+
+        expect(stashed()).toBeNull();
+        expect(window.location.hash).toBe('');
+        expect(comp.profileForm.get(field)!.hasError('pattern')).toBe(true);
+        expect(comp.profileForm.get(field)!.touched).toBe(true);
+        expect(comp.profileForm.get(field)!.value).toBe(value);
+        expect(comp.profileForm.get('given_name')!.value).toBe('Grace');
+      });
+    });
+
+    it.each([
+      ['+1 (555) 123-4567', 'SW1A 1AA'],
+      ['', ''],
+    ])('allows supported phone/postal formats and optional clears (%s, %s)', async (phone, postal) => {
+      await setup({ impersonating: false });
+      setPrimaryEmail.mockReturnValue(managementTokenRequired('#authorize'));
+      comp.profileForm.patchValue({ phone_number: phone, postal_code: postal });
+      comp.profileForm.markAsDirty();
+
+      comp.onPrimaryEmailChange('alt@example.com');
+      await fixture.whenStable();
+
+      expect(comp.profileForm.valid).toBe(true);
+      expect(stashed()).toEqual(expect.objectContaining({ primaryEmailPending: true }));
+      expect(window.location.hash).toBe('#authorize');
+    });
+
+    it('keeps valid unsaved edits in the avatar-upload stash', async () => {
+      await setup({ impersonating: false });
+      uploadProfilePicture.mockReturnValue(managementTokenRequired('#authorize'));
+      comp.profileForm.get('job_title')!.setValue('Maintainer');
+      comp.profileForm.markAsDirty();
+
+      comp.onAvatarFileSelected(fileSelectEvent());
+      await fixture.whenStable();
+
+      expect(stashed()).toEqual(expect.objectContaining({ avatarPending: true, userMetadata: expect.objectContaining({ job_title: 'Maintainer' }) }));
+      expect(window.location.hash).toBe('#authorize');
+    });
+
+    it('falls back to the error toast when the response carries no authorize_url', async () => {
+      await setup({ impersonating: false });
+      setPrimaryEmail.mockReturnValue(managementTokenRequired());
+
+      comp.onPrimaryEmailChange('alt@example.com');
+      await fixture.whenStable();
+
+      expect(stashed()).toBeNull();
+      expect(window.location.hash).toBe('');
+      expect(messageAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
+      expect(comp.selectedPrimaryEmail()).toBe(EMAILS.primary_email);
+    });
+  });
 });
 
 /**
@@ -292,6 +445,63 @@ describe('ProfileEditDrawerComponent — impersonation read-only rendering (#239
 
     const emailRadio = document.querySelector<HTMLInputElement>('[data-testid="profile-edit-drawer-email-radio-ada@example.com"]');
     expect(emailRadio?.disabled).toBe(false);
+  });
+
+  it('shows accessible format feedback and clears it after correction', async () => {
+    await setup(false);
+    const form = fixture.componentInstance.profileForm;
+    form.patchValue({ phone_number: '123 ext 4', postal_code: '123@45' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(document.querySelector('[data-testid="profile-edit-drawer-phone-format-error"]')).toBeNull();
+    expect(document.querySelector('[data-testid="profile-edit-drawer-postal-format-error"]')).toBeNull();
+
+    form.markAllAsTouched();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    for (const field of ['phone', 'postal']) {
+      const error = document.querySelector(`[data-testid="profile-edit-drawer-${field}-format-error"]`);
+      expect(error?.textContent?.trim()).toBeTruthy();
+      const input = document.querySelector(`input[aria-describedby="drawer-${field}-format-error"]`);
+      expect(input?.getAttribute('aria-invalid')).toBe('true');
+    }
+
+    form.patchValue({ phone_number: '+1 (555) 123-4567', postal_code: 'SW1A 1AA' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(document.querySelector('[data-testid="profile-edit-drawer-phone-format-error"]')).toBeNull();
+    expect(document.querySelector('[data-testid="profile-edit-drawer-postal-format-error"]')).toBeNull();
+    for (const id of ['drawer-edit-phone', 'drawer-edit-zipcode']) {
+      const input = document.getElementById(id);
+      expect(input?.getAttribute('aria-invalid')).not.toBe('true');
+      expect(input?.getAttribute('aria-describedby')).toBeNull();
+    }
+  });
+
+  it('updates each format error on touch alone and clears stale errors on reopen', async () => {
+    await setup(false);
+    const form = fixture.componentInstance.profileForm;
+    form.patchValue({ phone_number: '123 ext 4', postal_code: '123@45' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    form.controls['phone_number'].markAsTouched();
+    await fixture.whenStable();
+    expect(document.querySelector('[data-testid="profile-edit-drawer-phone-format-error"]')).toBeTruthy();
+    expect(document.querySelector('[data-testid="profile-edit-drawer-postal-format-error"]')).toBeNull();
+
+    form.controls['postal_code'].markAsTouched();
+    await fixture.whenStable();
+    expect(document.querySelector('[data-testid="profile-edit-drawer-postal-format-error"]')).toBeTruthy();
+
+    const drawer = TestBed.inject(ProfileEditDrawerService);
+    drawer.close();
+    await fixture.whenStable();
+    drawer.open({ ...PROFILE });
+    await fixture.whenStable();
+    expect(document.querySelector('[data-testid="profile-edit-drawer-phone-format-error"]')).toBeNull();
+    expect(document.querySelector('[data-testid="profile-edit-drawer-postal-format-error"]')).toBeNull();
   });
 
   describe('Organization field help', () => {

@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { GROUPS_REDESIGN_FLAG, MEETINGS_REDESIGN_FLAG, PROFILE_REDESIGN_FLAG } from '@lfx-one/shared/constants';
+import { GROUPS_REDESIGN_FLAG, MEETINGS_REDESIGN_FLAG, PROFILE_REDESIGN_FLAG, VOTES_REDESIGN_FLAG } from '@lfx-one/shared/constants';
 import { ServerRequestFlags, User } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
@@ -14,7 +14,7 @@ const ANONYMOUS_FLAG_CONTEXT = { key: 'anonymous-meeting-visitor', anonymous: tr
  * Evaluates the flags an SSR render needs before Angular picks a route.
  * @description `/meetings/:id` (and `/meetings/not-found`), the `/project/meetings` and `/foundation/meetings` lists and the
  * public `/projects/:slug/calendar` ask for the meetings redesign; the `/project/groups` and `/foundation/groups` lists ask for the
- * groups redesign, for signed-in viewers only; `/profile` and `/account` pages ask for the profile
+ * groups redesign and the `/project/votes` and `/foundation/votes` lists ask for the votes redesign (#6219), for signed-in viewers only; `/profile` and `/account` pages ask for the profile
  * redesign (#6067), for signed-in viewers only, since the flag needs a session. The public `/u/:username` page needs no
  * flag (#6423). Every other render gets none. A signed-out meetings visitor is evaluated as an anonymous context. `user` must already carry the impersonation override, so the context matches the one
  * `FeatureFlagService` builds in the browser from the same user.
@@ -25,12 +25,16 @@ export async function resolveSsrFlags(req: Request, user: User | null): Promise<
   const meetingPage = segments.length === 2 && segments[0] === 'meetings' && segments[1] !== 'create';
   const lensMeetingsList = segments.length === 2 && (segments[0] === 'project' || segments[0] === 'foundation') && segments[1] === 'meetings';
   const lensGroupsList = segments.length === 2 && (segments[0] === 'project' || segments[0] === 'foundation') && segments[1] === 'groups';
+  const lensVotesList = segments.length === 2 && (segments[0] === 'project' || segments[0] === 'foundation') && segments[1] === 'votes';
   const publicCalendar = segments.length === 3 && segments[0] === 'projects' && segments[2] === 'calendar';
   if (segments[0] === 'profile' || segments[0] === 'account') {
     return { profileRedesign: user ? await evaluateForUser(req, user, PROFILE_REDESIGN_FLAG) : false };
   }
   if (lensGroupsList) {
     return { groupsRedesign: user ? await evaluateForUser(req, user, GROUPS_REDESIGN_FLAG) : false };
+  }
+  if (lensVotesList) {
+    return { votesRedesign: user ? await evaluateForUser(req, user, VOTES_REDESIGN_FLAG) : false };
   }
   if (!meetingPage && !lensMeetingsList && !publicCalendar) {
     return {};

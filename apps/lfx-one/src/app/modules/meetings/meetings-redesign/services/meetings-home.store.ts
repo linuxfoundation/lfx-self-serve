@@ -23,7 +23,9 @@ import {
   MeetingsHomeFilters,
   MeetingsHomePastFilters,
   PastMeeting,
+  PastMeetingArtifactKind,
   PastMeetingAttendanceSummary,
+  PastMeetingRecording,
   PastMeetingSummary,
   UiToastRef,
 } from '@lfx-one/shared/interfaces';
@@ -43,6 +45,7 @@ import {
   groupMeetingsByDayBucket,
   hasMeetingHomeRowEnded,
   isMeetingHomeRowPendingRsvp,
+  isPastMeetingArtifactDeleted,
   isPastMeetingSummaryAwaitingApproval,
   mergeEndedMeetingHomeRows,
   selectApplicableRsvp,
@@ -308,7 +311,7 @@ export class MeetingsHomeStore {
   public readonly nextRowJoinable: Signal<boolean> = this.joinService.joinable(this.nextCardRow, this.now);
   /** Join link for the card's date, built for the real viewer while impersonating; null until joinable or when unavailable. */
   public readonly nextRowJoinUrl: Signal<string | null> = this.joinService.joinUrl(this.nextCardRow, this.nextRowJoinable);
-  /** The organizer's host key for the card's date while it is joinable and not over; null otherwise. */
+  /** The viewer's host key for the card's date while it is joinable and not over; null otherwise. */
   public readonly nextRowHostKey: Signal<string | null> = this.joinService.hostKey(this.nextCardRow, this.nextRowJoinable, this.now);
   /** The list's rows: the active tab's rows that match the search and filters, the Next meeting card's date included. */
   public readonly filteredRows: Signal<MeetingHomeRow[]> = computed(() =>
@@ -359,6 +362,9 @@ export class MeetingsHomeStore {
   );
   private readonly lastMeetingSummaryState: WritableSignal<PastMeetingSummary | null | undefined> = linkedSignal(() => this.fetchedLastMeetingSummary());
   private readonly approvedSummariesState: WritableSignal<ReadonlyMap<string, string>> = signal(new Map());
+  private readonly deletedArtifactsState: WritableSignal<ReadonlyMap<string, ReadonlySet<PastMeetingArtifactKind>>> = signal(new Map());
+  /** Artifacts an organizer deleted this session, by row key; the feed lags until re-indexed. */
+  public readonly deletedArtifacts: Signal<ReadonlyMap<string, ReadonlySet<PastMeetingArtifactKind>>> = this.deletedArtifactsState.asReadonly();
   /** Summary uid an organizer approved this session, by row key; the feed and index lag until re-indexed. */
   public readonly approvedSummaries: Signal<ReadonlyMap<string, string>> = this.approvedSummariesState.asReadonly();
   /** Last meeting's AI summary: undefined while loading, null when there is none or the lookup failed. */
@@ -370,10 +376,16 @@ export class MeetingsHomeStore {
       return { ...summary, approved: true };
     return summary;
   });
-  /** Share URL of the last meeting's recording: undefined while loading, null when there is none or the lookup failed. */
-  public readonly lastMeetingRecordingUrl: Signal<string | null | undefined> = this.initLastMeetingArtifact((id) =>
-    this.meetingService.getPastMeetingRecording(id).pipe(map((recording) => getLargestSessionShareUrl(recording)))
+  private readonly fetchedLastMeetingRecording: Signal<PastMeetingRecording | null | undefined> = this.initLastMeetingArtifact((id) =>
+    this.meetingService.getPastMeetingRecording(id)
   );
+  /** Share URL of the last meeting's recording: undefined while loading, null when there is none or the lookup failed. */
+  public readonly lastMeetingRecordingUrl: Signal<string | null | undefined> = computed(() => {
+    const recording = this.fetchedLastMeetingRecording();
+    return recording ? getLargestSessionShareUrl(recording) : recording;
+  });
+  /** The organizer deleted the last meeting's recording: its record comes back as a tombstone, whatever the feed row says. */
+  public readonly lastMeetingRecordingDeleted: Signal<boolean> = computed(() => isPastMeetingArtifactDeleted(this.fetchedLastMeetingRecording()));
   /** A paged past search changed and its first page has not loaded yet, so the rows shown are the old query's. */
   public readonly pastQueryPending: Signal<boolean> = computed(
     () => this.pagedPast && this.search().trim() !== this.pastQuery() && this.search().trim() !== this.pastFailedQuery()
@@ -512,6 +524,20 @@ export class MeetingsHomeStore {
       else next.delete(meetingId);
       return next;
     });
+  }
+
+  /** Records an organizer's deletion of a past meeting artifact this session, until the feed reports it. */
+  public applyArtifactDeleted(key: string, kind: PastMeetingArtifactKind): void {
+    this.deletedArtifactsState.update((deleted) => new Map(deleted).set(key, new Set([...(deleted.get(key) ?? []), kind])));
+  }
+
+  /** Whether the artifact was deleted: this session, else as the past feed reports it. */
+  public isArtifactDeleted(row: MeetingHomeRow, kind: PastMeetingArtifactKind): boolean {
+    if (this.deletedArtifacts().get(row.key)?.has(kind)) return true;
+    const meeting: Partial<PastMeeting> = row.meeting;
+    if (kind === 'recording') return meeting.recording_deleted === true;
+    if (kind === 'summary') return meeting.ai_summary_deleted === true;
+    return false;
   }
 
   /** Records an organizer's edit or approval of the summary opened from row `key`; the Last card takes it only while that row is last. */

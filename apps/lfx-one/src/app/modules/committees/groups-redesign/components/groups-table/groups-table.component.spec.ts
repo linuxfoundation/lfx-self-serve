@@ -7,8 +7,10 @@ import { provideRouter, Router } from '@angular/router';
 import { CommitteeMemberRole } from '@lfx-one/shared/enums';
 import { MemberImportAccessState, MemberImportRunSummary, MyCommittee } from '@lfx-one/shared/interfaces';
 import { CommitteeService } from '@services/committee.service';
+import { ProjectContextService } from '@services/project-context.service';
 import { CommitteeMemberImportDialogService } from '@services/committee-member-import-dialog.service';
 import { CommitteeMemberImportService } from '@services/committee-member-import.service';
+import { DialogService } from 'primeng/dynamicdialog';
 import { EMPTY } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -57,9 +59,11 @@ describe('GroupsTableComponent', () => {
     openRun = vi.fn();
     TestBed.configureTestingModule({
       providers: [
+        DialogService,
         provideRouter([]),
         { provide: CommitteeService, useValue: {} },
         { provide: GroupsHomeStore, useValue: {} },
+        { provide: ProjectContextService, useValue: { canWrite: () => false } },
         { provide: CommitteeMemberImportService, useValue: { getSummary: (uid: string) => summaries().get(uid) } },
         { provide: CommitteeMemberImportDialogService, useValue: { accessByUid: access, probeAccess, openRun } },
       ],

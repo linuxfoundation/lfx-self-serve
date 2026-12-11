@@ -11,8 +11,8 @@ import { assertOrgUid } from '../helpers/org-uid.helper';
 import { logger } from '../services/logger.service';
 import { OrgLensRoiService } from '../services/org-lens-roi.service';
 
-// `assertOrgLensRead` must run before any cache or Snowflake access in every handler.
-// The LF-staff gate (`requireOrgLensRoiAudience`) runs ahead of these handlers as route middleware.
+// `assertOrgLensRead` must run before any cache or Snowflake access in every handler: it is the
+// page's only authorization barrier (#6682).
 export class OrgLensRoiController {
   private readonly service: OrgLensRoiService;
 

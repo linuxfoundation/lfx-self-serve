@@ -4018,23 +4018,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@gatewaze/admin-embed@npm:1.2.0":
-  version: 1.2.0
-  resolution: "@gatewaze/admin-embed@npm:1.2.0"
-  checksum: 10c0/6d7c110a774cf32a240168e58f7dd55a3deca4ea5e238bdd0210cf3bdfcd4fa72c3961394859665b94cc9f598aaa46dd5fa1a743aa696d0e176f51f58f4df9ce
-  languageName: node
-  linkType: hard
-
-"@gatewaze/host-session@npm:1.2.0":
-  version: 1.2.0
-  resolution: "@gatewaze/host-session@npm:1.2.0"
-  dependencies:
-    ioredis: "npm:^5.10.1"
-    ws: "npm:^8.21.1"
-  checksum: 10c0/7f39564cf8c593a346834d6eedfe9132faaa8a297e5599eb72d1ebf1cb6351cc6d91b227104f48b2abedba593c9987529c0dff164f0be8cad2ba1848bfec5e9a
-  languageName: node
-  linkType: hard
-
 "@grpc/grpc-js@npm:^1.12.6, @grpc/grpc-js@npm:^1.14.3":
   version: 1.14.6
   resolution: "@grpc/grpc-js@npm:1.14.6"
@@ -4819,6 +4802,7 @@ __metadata:
     "@types/sanitize-html": "npm:^2.16.0"
     date-fns: "npm:^4.1.0"
     date-fns-tz: "npm:^3.2.0"
+    entities: "npm:^7.0.1"
     sanitize-html: "npm:^2.17.4"
     tldts: "npm:^7.0.5"
     typescript: "npm:5.8.3"
@@ -8317,6 +8301,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@types/node-forge@npm:^1":
+  version: 1.3.14
+  resolution: "@types/node-forge@npm:1.3.14"
+  dependencies:
+    "@types/node": "npm:*"
+  checksum: 10c0/da6158fd34fa7652aa7f8164508f97a76b558724ab292f13c257e39d54d95d4d77604e8fb14dc454a867f1aeec7af70118294889195ec4400cecbb8a5c77a212
+  languageName: node
+  linkType: hard
+
 "@types/node@npm:*":
   version: 24.0.14
   resolution: "@types/node@npm:24.0.14"
@@ -8489,7 +8482,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/ws@npm:8.18.1, @types/ws@npm:^8.5.10":
+"@types/ws@npm:^8.5.10":
   version: 8.18.1
   resolution: "@types/ws@npm:8.18.1"
   dependencies:
@@ -11616,6 +11609,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"do-not-zip@npm:^1.0.0":
+  version: 1.0.0
+  resolution: "do-not-zip@npm:1.0.0"
+  checksum: 10c0/5f5483acc9c6eb4dc37ec0160e6dfb61a95d680ef5c863d12f2a7a7360967224bd3313be980872127367f998d3991db4f69c9f82055b4552e496a562706f16c3
+  languageName: node
+  linkType: hard
+
 "dom-accessibility-api@npm:^0.5.9":
   version: 0.5.16
   resolution: "dom-accessibility-api@npm:0.5.16"
@@ -14376,7 +14376,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"ioredis@npm:^5.10.1, ioredis@npm:^5.11.1":
+"ioredis@npm:^5.11.1":
   version: 5.11.1
   resolution: "ioredis@npm:5.11.1"
   dependencies:
@@ -14977,6 +14977,19 @@ __metadata:
   languageName: node
   linkType: hard
 
+"joi@npm:17.13.4":
+  version: 17.13.4
+  resolution: "joi@npm:17.13.4"
+  dependencies:
+    "@hapi/hoek": "npm:^9.3.0"
+    "@hapi/topo": "npm:^5.1.0"
+    "@sideway/address": "npm:^4.1.5"
+    "@sideway/formula": "npm:^3.0.1"
+    "@sideway/pinpoint": "npm:^2.0.0"
+  checksum: 10c0/5addfef638e90eb6a45a72e3884128d8d9a80c487cb8bfcb949be179b875ad1095af347fa1bd05c4ebec2b2ccbc3f3db5f34501c8672ecd16100de2b77087122
+  languageName: node
+  linkType: hard
+
 "joi@npm:^17.13.3":
   version: 17.13.9
   resolution: "joi@npm:17.13.9"
@@ -15470,8 +15483,6 @@ __metadata:
     "@fullcalendar/core": "npm:6.1.20"
     "@fullcalendar/daygrid": "npm:6.1.20"
     "@fullcalendar/timegrid": "npm:6.1.20"
-    "@gatewaze/admin-embed": "npm:1.2.0"
-    "@gatewaze/host-session": "npm:1.2.0"
     "@launchdarkly/node-server-sdk": "npm:^9.14.0"
     "@lfx-one/shared": "workspace:*"
     "@linuxfoundation/lfx-ui-core": "npm:^0.3.1"
@@ -15500,9 +15511,9 @@ __metadata:
     "@types/express": "npm:^4.17.17"
     "@types/jsdom": "npm:^30"
     "@types/node": "npm:^18.18.0"
+    "@types/node-forge": "npm:^1"
     "@types/pdfkit": "npm:^0.13.9"
     "@types/sanitize-html": "npm:^2.16.0"
-    "@types/ws": "npm:8.18.1"
     ajv: "npm:^8.17.1"
     ajv-formats: "npm:^3.0.1"
     angular-eslint: "npm:21.0.1"
@@ -15534,6 +15545,8 @@ __metadata:
     minisearch: "npm:^7.1.2"
     nats: "npm:^2.29.3"
     ngx-cookie-service-ssr: "npm:20.0.0"
+    node-forge: "npm:^1.4.0"
+    passkit-generator: "npm:3.7.0"
     pdfkit: "npm:^0.15.0"
     pino-http: "npm:11.0.0"
     pino-pretty: "npm:^13.1.1"
@@ -15557,7 +15570,6 @@ __metadata:
     unpdf: "npm:^1.8.1"
     uqr: "npm:0.1.3"
     vitest: "npm:^4.1.12"
-    ws: "npm:^8.21.1"
   languageName: unknown
   linkType: soft
 
@@ -17123,6 +17135,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"node-forge@npm:^1.4.0":
+  version: 1.4.4
+  resolution: "node-forge@npm:1.4.4"
+  checksum: 10c0/91916e521451b6d4b469213a8f17900d42cb13d49063a8401b6cf5456a4aec973917d8f41ee84edcf55b8f7f0ad77ba1852c01e3de59e023a2e1318f3973531f
+  languageName: node
+  linkType: hard
+
 "node-gyp-build-optional-packages@npm:5.2.2":
   version: 5.2.2
   resolution: "node-gyp-build-optional-packages@npm:5.2.2"
@@ -17999,6 +18018,18 @@ __metadata:
     no-case: "npm:^3.0.4"
     tslib: "npm:^2.0.3"
   checksum: 10c0/05ff7c344809fd272fc5030ae0ee3da8e4e63f36d47a1e0a4855ca59736254192c5a27b5822ed4bae96e54048eec5f6907713cfcfff7cdf7a464eaf7490786d8
+  languageName: node
+  linkType: hard
+
+"passkit-generator@npm:3.7.0":
+  version: 3.7.0
+  resolution: "passkit-generator@npm:3.7.0"
+  dependencies:
+    do-not-zip: "npm:^1.0.0"
+    joi: "npm:17.13.4"
+    node-forge: "npm:^1.4.0"
+    tslib: "npm:^2.7.0"
+  checksum: 10c0/31850fd5d361f2edbee246d8865d15e1305dd9a0bd5cabcb3632f49f8e7433c4bd5601cf84ce1cb58a9627c559cde62ccc710fb5e2278189b6c55a5457ae3ecb
   languageName: node
   linkType: hard
 
@@ -21519,6 +21550,13 @@ __metadata:
   version: 1.14.1
   resolution: "tslib@npm:1.14.1"
   checksum: 10c0/69ae09c49eea644bc5ebe1bca4fa4cc2c82b7b3e02f43b84bd891504edf66dbc6b2ec0eef31a957042de2269139e4acff911e6d186a258fb14069cd7f6febce2
+  languageName: node
+  linkType: hard
+
+"tslib@npm:^2.7.0":
+  version: 2.9.1
+  resolution: "tslib@npm:2.9.1"
+  checksum: 10c0/8ff46e7a4d19fa62c23483c89cf5ccc3906e742ef6e6d60bd3826b686143b300b4f6f04161cc1cf31a6b11fe70e1058ae4d4e4a108b5c68326d469684736a83c
   languageName: node
   linkType: hard
 

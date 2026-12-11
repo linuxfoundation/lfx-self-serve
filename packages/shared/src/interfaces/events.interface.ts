@@ -37,6 +37,8 @@ export interface MyEvent {
   registrationUrl: string | null;
   /** Resolved registration mode and URL (#6530). `registrationUrl` is kept for compatibility. */
   registration?: EventRegistration;
+  /** Server-evaluated rollout (#6561): the wallet pass is on for this user and this event. Absent or false hides "Your pass". */
+  walletPassAvailable?: boolean;
   /** Foundation short name (e.g. "CNCF", "OpenSSF") */
   foundation: string;
   /** ISO 8601 event start date string (e.g. "2026-11-10T00:00:00.000Z"); null for the undated travel fund community event */
@@ -60,6 +62,8 @@ export interface MyEvent {
   platformEventId?: string;
   /** Travel fund picker only: the standing community event, which needs the applicant's own event details */
   isCommunityEvent?: boolean;
+  /** Travel fund picker only: the event's Salesforce project ID, which decides the project-specific questions (CNCF, PyTorch) */
+  projectId?: string;
 }
 
 /**
@@ -624,7 +628,12 @@ export interface TravelFundAboutMe {
   lastName: string;
   email: string;
   citizenshipCountry: string;
-  profileLink: string;
+  /** Immutable id of the linked GitHub account the applicant connected; the server re-reads the handle from the identity provider */
+  githubId: string;
+  /** Bare LinkedIn vanity slug (optional) */
+  linkedinHandle?: string;
+  /** Personal website URL (optional) */
+  websiteUrl?: string;
   company: string;
   organizationID: string;
   canReceiveFunds: string;
@@ -635,10 +644,77 @@ export interface TravelFundAboutMe {
   isWoman: boolean;
   isPersonWithDisability: boolean;
   isDiversityOther: boolean;
+  /** The applicant's own group, asked only when isDiversityOther is checked */
+  diversityOtherDescription?: string;
   preferNotToAnswer: boolean;
   attendingForCompany: string;
   willingToBlog: string;
+  /** Partial funding description, asked only when canReceiveFunds is 'partial_assistance' */
+  companyPayDescription?: string;
+  /** CNCF events only */
+  scholarshipReason?: string;
+  /** CNCF events only: 'yes' | 'no' */
+  receivedTravelFundingLast12Months?: string;
+  /** CNCF events only: 'yes' | 'no' */
+  isActiveKubernetesMaintainer?: string;
+  /** CNCF events only: 'yes' | 'no' */
+  isCncfAmbassador?: string;
+  /** CNCF events only: 'yes' | 'no' */
+  isActiveCncfProjectMaintainer?: string;
+  /** CNCF events only */
+  contributedCncfProjectsList?: string;
+  /** PyTorch events only: 'yes' | 'no' */
+  isActivePytorchContributorOrMaintainer?: string;
 }
+
+/** The linked GitHub account a travel fund application is made with. */
+export interface TravelFundGithubAccount {
+  /** Immutable GitHub account number */
+  githubId: string;
+  /** GitHub username (Auth0 nickname) */
+  githubUsername: string;
+}
+
+/** The emails a travel fund applicant can choose from: exactly the ones the server accepts on submit. */
+export interface TravelFundEmails {
+  /** Lowercased, primary first, then verified alternates; only the session email when the lookup fails */
+  emails: string[];
+}
+
+/** What the About Me step's Online presence cards start from. */
+export interface TravelFundOnlinePresence {
+  /** First linked GitHub identity with a username; null when none is linked */
+  githubAccount: TravelFundGithubAccount | null;
+  /** LinkedIn slug to pre-fill from the profile's LinkedIn; '' when there is none */
+  linkedinHandle: string;
+}
+
+/** An in-progress travel fund application saved to sessionStorage while the applicant leaves to connect GitHub. */
+export interface TravelFundPendingApplication {
+  /** Epoch ms when saved; older than the TTL is discarded */
+  savedAt: number;
+  /** Session subject of the applicant who saved it; anyone else signed in to the tab never gets it back */
+  ownerSub: string;
+  eventId: string;
+  step: TravelFundStep;
+  /** About Me answers, without the underrepresented-group answers (see TRAVEL_FUND_PENDING_OMITTED_FIELDS) */
+  aboutMe: Partial<TravelFundAboutMe>;
+  communityEvent?: TravelFundCommunityEvent;
+  expenses?: TravelFundExpenses;
+}
+
+/** What the My Events page hands the travel fund dialog to reopen a saved application. */
+export interface TravelFundRestoredApplication {
+  application: TravelFundPendingApplication;
+  /** The GitHub connect outcome the return carried */
+  connectOutcome: TravelFundGithubConnectOutcome;
+}
+
+/** How a GitHub connect round trip ended, as the About Me step reports it. */
+export type TravelFundGithubConnectOutcome = 'none' | 'failed' | 'already-linked' | 'linked';
+
+/** How the applicant's company will fund the trip — maps to fundingTypeFromOrganization in the user-service API. 'yes' is CNCF only. */
+export type TravelFundOrgFundingType = 'yes' | 'partial_assistance' | 'no_funding';
 
 export interface TravelFundExpenses {
   airfareCost: number;
@@ -674,10 +750,94 @@ export interface TravelFundApplication {
   expenses: TravelFundExpenses;
 }
 
+/**
+ * The community-event fields of a user-service travel fund request. myprofile sends every one of them for every
+ * event: for an event other than the community event, the text fields are '' and the dates are tomorrow's.
+ */
+export interface TravelFundUserServiceCommunityEventFields {
+  isCommunityEvent: boolean;
+  communityEventName: string;
+  communityEventLocationName: string;
+  communityEventLocationAddress: string;
+  communityEventLocationCity: string;
+  communityEventLocationState: string;
+  communityEventLocationZip: string;
+  communityEventLocationCountry: string;
+  /** YYYY-MM-DDT00:00:00Z */
+  communityEventStartDate: string;
+  /** YYYY-MM-DDT00:00:00Z */
+  communityEventEndDate: string;
+  /** The open source involvement answer; '' for CNCF events, which don't ask it */
+  communityEventJustificationForFunding: string;
+}
+
+/** The funding and project-specific fields of a user-service travel fund request; each is always sent. */
+export interface TravelFundUserServiceProjectFields {
+  fundingRequestOption: string;
+  fundingTypeFromOrganization: string;
+  fundedFromOrganization: boolean;
+  fundingFromOrgPartialDescription: string;
+  scholarshipReason: string;
+  projectInvolvementDescription: string;
+  receivedTravelFundingLast12Months: boolean;
+  isActiveKubernetesMaintainer: boolean;
+  isCNCFAmbassador: boolean;
+  isActiveCNCFProjectMaintainer: boolean;
+  isActivePytorchProjectContributorOrMaintainer: boolean;
+  contributedCNCFProjectsList: string;
+  attendingOnBehalfOfOrg: boolean;
+  isCNCFEvent: boolean;
+  isPyTorchEvent: boolean;
+}
+
+/**
+ * The body of `POST /user-service/v1/users/{id}/travelfundrequests`: the keys and values myprofile sent,
+ * plus `username`, which only self-serve sends.
+ */
+export interface TravelFundUserServiceRequest extends TravelFundUserServiceCommunityEventFields, TravelFundUserServiceProjectFields {
+  accommodationNumberOfNights: number;
+  citizenshipCountry: string;
+  email: string;
+  /** The event's user-service ID; 'community' for the community event */
+  eventID: string;
+  firstName: string;
+  lastName: string;
+  onBehalfRequest: boolean;
+  organizationID: string;
+  requestingUserID: string;
+  travelCostEstimationUSD: number;
+  travelingFromCountry: string;
+  userID: string;
+  /** Self-serve only: the applicant's chosen email */
+  username: string;
+  isDiversityLGBTQIAPlus: boolean;
+  isDiversityOther: boolean;
+  /** The "Other" group description; '' when Other isn't checked */
+  diversityGroupOtherDescription: string;
+  isDiversityPersonWithDisability: boolean;
+  isDiversityPreferNotToAnswer: boolean;
+  isDiversityWoman: boolean;
+  githubHandle: string;
+  publicProfileLink: string;
+  willingToWriteBlogOnEvent: boolean;
+}
+
 /** Server-side result of resolving a submitted travel fund event ID against the open travel fund events */
 export interface OpenTravelFundEvent {
-  salesforceEventId: string;
+  /**
+   * The event ID user-service accepts: its `platform.event_view.sfid`, which is the platform event ID when the event has one
+   * and the Salesforce event ID otherwise. Sending the Salesforce ID for a platform event fails with a 404.
+   */
+  userServiceEventId: string;
   isCommunityEvent: boolean;
+  /** Salesforce project ID; null for the community event */
+  projectId: string | null;
+}
+
+/** Server-derived project flags for a travel fund event; sent to user-service as isCNCFEvent / isPyTorchEvent */
+export interface TravelFundProjectFlags {
+  isCNCFEvent: boolean;
+  isPyTorchEvent: boolean;
 }
 
 export interface TravelFundApplicationResponse {

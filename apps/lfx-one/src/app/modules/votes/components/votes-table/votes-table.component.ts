@@ -20,6 +20,7 @@ import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { PollStatus, VOTE_LABEL, VoteResponseStatus } from '@lfx-one/shared';
 import {
+  MY_VOTES_RESPONSE_TAB,
   VOTE_CANCEL_CONFIRMATION,
   VOTE_CLOSE_CONFIRMATION,
   VOTE_DELETE_ENDED,
@@ -39,12 +40,13 @@ import {
   VoteMailingListReminderDialogData,
   VoteSortMenuRow,
   VoteStatusCounts,
+  VotesTableChrome,
   VoteTableRow,
 } from '@lfx-one/shared/interfaces';
 import {
   buildMailtoHref,
   buildVoteMailingListReminder,
-  compareVotesBySort,
+  sortVotesBySort,
   computeVoteRowParticipation,
   escapeHtml,
   getEntityCommands,
@@ -52,8 +54,10 @@ import {
   getUserTimezone,
   getVoteEndedEarlyDetailTooltip,
   isMailtoSafeEmail,
-  isVoteEndedEarly,
+  isMyVotesResponseTab,
+  parseVoteClosureTime,
   matchesMyVotesQuickFilter,
+  matchesMyVotesResponseTab,
   matchesVotePollTypeFilter,
   toAbsoluteUrl,
   votePermalinkPath,
@@ -145,6 +149,10 @@ export class VotesTableComponent {
   public readonly rowsPerPage = input<number>(10);
   public readonly first = input<number>(0);
   public readonly lazy = input<boolean>(false);
+  /** Server cutoff for page-local Recently closed overlays; absent on locally sorted feeds. */
+  public readonly sortNowMs = input<number | null>(null);
+  /** Host-selected order, including a server compatibility fallback; local-only tables use tab defaults. */
+  public readonly sortSelection = input<VoteSort>();
   public readonly serverFiltersActive = input<boolean>(false);
   public readonly groupOptions = input<{ label: string; value: string | null }[]>([{ label: 'All Groups', value: null }]);
   public readonly foundationOptions = input<{ label: string; value: string | null }[]>([]);
@@ -153,6 +161,8 @@ export class VotesTableComponent {
   public readonly showProjectFilter = input<boolean>(false);
   // Draft tab is only meaningful in management contexts (project/committee lens); hide it in the Me lens.
   public readonly showDraftTab = input<boolean>(true);
+  // Voted / Not Voted personal-response tabs after Ended (#6940). Only the Me lens opts in; its feed carries each row's response_status.
+  public readonly showResponseTabs = input<boolean>(false);
   // Management contexts (project/foundation lens, committee tab) show "N of M responded" progress; the Me lens shows the user's voting status.
   public readonly showParticipationProgress = input<boolean>(false);
   // Merged UNDER each row's own derived params — the committee tab passes its committee_uid here so a
@@ -169,6 +179,10 @@ export class VotesTableComponent {
   // A null `statusCounts` (loading or failed) and a confirmed zero both render the plain tab (#3936).
   public readonly showStatusCounts = input<boolean>(false);
   public readonly statusCounts = input<VoteStatusCounts | null>(null);
+  /** `rows` (#6219 redesign) renders only the rows: the host renders the tabs, loading and empty states and owns the filters. Committees and the existing page keep `full`. */
+  public readonly chrome = input<VotesTableChrome>('full');
+  /** In `rows` chrome, the filters the host owns (search, Group, Voting Type, sort); they replace the table's own form. */
+  public readonly externalFilters = input<VoteFilterState | null>(null);
 
   // === Outputs ===
   public readonly viewVote = output<string>();
@@ -179,6 +193,8 @@ export class VotesTableComponent {
   public readonly foundationFilterChange = output<string | null>();
   public readonly projectFilterChange = output<string | null>();
   public readonly statusTabSelected = output<string>();
+  /** Delivers user intent before the signal-to-observable filter subscription runs. */
+  public readonly sortSelected = output<VoteSort>();
   public readonly filtersReset = output<void>();
   /**
    * Fires immediately with the confirmed vote once extendVote() succeeds (GH-3823 review, @greptile-apps) —
@@ -203,7 +219,15 @@ export class VotesTableComponent {
 
   // === Writable Signals ===
   /** Selected list order (#6568). Resets to the tab's default whenever `statusTab` changes, including a host write. */
-  protected readonly sort = linkedSignal<VoteSort>(() => VOTE_SORT_DEFAULT_BY_TAB[this.statusTab()] ?? VoteSort.CLOSING_SOONEST);
+  protected readonly sort = linkedSignal({
+    source: () => ({ tab: this.statusTab(), selection: this.sortSelection() }),
+    computation: ({ tab, selection }, previous): VoteSort => {
+      const tabDefault = VOTE_SORT_DEFAULT_BY_TAB[tab] ?? VoteSort.CLOSING_SOONEST;
+      // A tab click must not inherit the previous tab's host selection before filtersChange emits.
+      if (previous && tab !== previous.source.tab) return tabDefault;
+      return selection ?? tabDefault;
+    },
+  });
   protected readonly sortMenuOpen = signal(false);
   protected readonly isDeleting = signal(false);
   /** Items for the shared row "More" (⋮) menu, rebuilt for the clicked row before it opens. */
@@ -239,6 +263,11 @@ export class VotesTableComponent {
   private readonly extendedDeadlines = signal<Map<string, Pick<Vote, 'end_time' | 'end_time_timezone'>>>(new Map());
 
   // === Computed Signals ===
+  protected readonly rowsChrome: Signal<boolean> = computed(() => this.chrome() === 'rows');
+  /** The filters the rows follow: the host's in `rows` chrome, else the table's own form. */
+  private readonly effectiveFilters: Signal<VoteFilterState> = computed(() => (this.rowsChrome() ? this.externalFilters() : null) ?? this.filterState());
+  /** The order the rows follow: the host's sort in `rows` chrome, else the table's Sort menu. */
+  private readonly effectiveSort: Signal<VoteSort> = computed(() => (this.rowsChrome() ? this.externalFilters()?.sort : undefined) ?? this.sort());
   protected readonly sortLabel: Signal<string> = computed(() => this.sortOptionLabel(this.sort()));
   protected readonly sortMenuItems: Signal<(MenuItem & VoteSortMenuRow)[]> = this.initSortMenuItems();
   protected readonly statusTabOptions: Signal<FilterPillOption[]> = this.initStatusTabOptions();
@@ -251,12 +280,12 @@ export class VotesTableComponent {
   protected readonly moreButtonClass: Signal<string> = computed(() => (this.isMobile() ? 'min-w-[44px] min-h-[44px]' : ''));
   protected readonly isFiltered = computed(() => {
     if (this.lazy()) return this.serverFiltersActive();
-    const f = this.filterState();
+    const f = this.effectiveFilters();
     return this.statusTab() !== 'all' || !!f.search.trim() || !!f.group || !!f.pollType || !!this.quickFilter() || this.scopeActive();
   });
   // Filters beyond the status tab. When any applies, an empty result can't claim the status itself has no votes.
   protected readonly hasAdditionalFilters = computed(() => {
-    const f = this.filterState();
+    const f = this.effectiveFilters();
     return !!f.search || !!f.group || !!f.pollType || !!this.quickFilter() || this.scopeActive();
   });
   protected readonly emptyStateCopy: Signal<{ title: string; subtitle: string }> = this.initEmptyStateCopy();
@@ -297,6 +326,12 @@ export class VotesTableComponent {
         untracked(() => this.statusTab.set('all'));
       }
     });
+    const hiddenResponseTabSelected = computed(() => !this.showResponseTabs() && isMyVotesResponseTab(this.statusTab()));
+    toObservable(hiddenResponseTabSelected)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((hidden) => {
+        if (hidden) this.statusTab.set('all');
+      });
     // toObservable().subscribe() rather than effect() — effect() side-effect writes are disallowed in this
     // codebase (per @cursor), matching the drawer's initVote() fix.
     toObservable(this.votes)
@@ -349,6 +384,7 @@ export class VotesTableComponent {
 
   protected onSortSelect(value: VoteSort): void {
     this.sort.set(value);
+    this.sortSelected.emit(value);
     // The menu closes on select, so the trigger's updated label alone may never be read out.
     void this.liveAnnouncer.announce(`Votes sorted by ${this.sortOptionLabel(value)}`, 'polite');
   }
@@ -646,12 +682,16 @@ export class VotesTableComponent {
         base.push({ id: PollStatus.DISABLED, label: 'Draft' });
       }
       base.push({ id: PollStatus.ENDED, label: 'Ended' });
+      if (this.showResponseTabs()) {
+        base.push({ id: MY_VOTES_RESPONSE_TAB.VOTED, label: 'Voted' }, { id: MY_VOTES_RESPONSE_TAB.NOT_VOTED, label: 'Not Voted' });
+      }
       if (!this.showStatusCounts()) return base;
 
       const counts = this.statusCounts();
       if (!counts) return base;
       return base.map((option) => {
-        const count = counts[option.id as keyof VoteStatusCounts];
+        // Response counts are optional (Me lens only), so an absent count renders the plain tab like a zero.
+        const count = counts[option.id as keyof VoteStatusCounts] ?? 0;
         if (count > 0) {
           const noun = count === 1 ? 'vote' : 'votes';
           return { ...option, count, ariaLabel: `${option.label}, ${count} ${noun}` };
@@ -693,7 +733,8 @@ export class VotesTableComponent {
         map(
           ([formValue, { statusTab, sort }]): VoteFilterState => ({
             search: (formValue.search ?? '').trim(),
-            status: statusTab !== 'all' ? (statusTab as PollStatus) : null,
+            // Response tabs are not lifecycle statuses (#6940), so they never reach a status filter.
+            status: statusTab === 'all' || isMyVotesResponseTab(statusTab) ? null : (statusTab as PollStatus),
             group: formValue.group ?? null,
             pollType: formValue.pollType ?? null,
             sort,
@@ -722,6 +763,10 @@ export class VotesTableComponent {
             return { title: 'No draft votes', subtitle: 'Votes saved as drafts will appear here before they are opened for voting.' };
           case PollStatus.ENDED:
             return { title: 'No ended votes yet', subtitle: 'Votes will appear here after voting ends.' };
+          case MY_VOTES_RESPONSE_TAB.VOTED:
+            return { title: "No votes you've voted on", subtitle: 'Votes you have voted on, including abstentions, will appear here.' };
+          case MY_VOTES_RESPONSE_TAB.NOT_VOTED:
+            return { title: 'No votes without your vote', subtitle: "Votes you haven't voted on will appear here." };
         }
       }
       return { title: 'No votes match your filters', subtitle: 'Try changing your search or filters, or reset filters to see all votes.' };
@@ -730,28 +775,35 @@ export class VotesTableComponent {
 
   private initDisplayedVotes(): Signal<VoteTableRow[]> {
     return computed(() => {
+      // One clock read per evaluation so Recently closed trusts the same past end_times throughout a sort (#6939).
+      const nowMs = Date.now();
       const overrides = this.extendedDeadlines();
       const closed = this.closedVotes();
-      const allVotes =
-        overrides.size === 0 && closed.size === 0
-          ? this.votes()
-          : this.votes().map((vote) => ({ ...vote, ...overrides.get(vote.uid), ...closed.get(vote.uid) }));
+      const page = this.votes();
+      const hasPageOverlay = page.some((vote) => overrides.has(vote.uid) || closed.has(vote.uid));
+      const allVotes = hasPageOverlay ? page.map((vote) => ({ ...vote, ...overrides.get(vote.uid), ...closed.get(vote.uid) })) : page;
 
       // For lazy (server-side paginated) mode, the server handles all filtering and ordering via filtersChange
       if (this.lazy()) {
         // A confirmed extension or close can move a row's closing-sort position before the index catches up (#6568).
         // Re-sort only this page with the BFF's comparator so Due/Status match the selected order; membership and cursors stay put.
-        if (allVotes === this.votes()) return allVotes.map((vote) => this.toVoteTableRow(vote));
-        const sort = this.sort();
-        return allVotes.sort((a, b) => compareVotesBySort(a, b, sort)).map((vote) => this.toVoteTableRow(vote));
+        if (!hasPageOverlay) return allVotes.map((vote) => this.toVoteTableRow(vote));
+        const sort = this.effectiveSort();
+        const cutoff = this.sortNowMs();
+        // Older responses without a cutoff cannot safely be re-ranked using the browser's clock.
+        if (sort === VoteSort.RECENTLY_CLOSED && cutoff === null) return allVotes.map((vote) => this.toVoteTableRow(vote));
+        return sortVotesBySort(allVotes, sort, cutoff ?? nowMs).map((vote) => this.toVoteTableRow(vote));
       }
 
       // For client-side mode (Me lens), apply all filters locally
-      const filters = this.filterState();
+      const filters = this.effectiveFilters();
       let filtered = allVotes;
 
       const tab = this.statusTab();
-      if (tab !== 'all') {
+      if (isMyVotesResponseTab(tab)) {
+        // Personal-response tabs keep every lifecycle status; each row still shows its own Active/Ended status (#6940).
+        filtered = filtered.filter((v) => matchesMyVotesResponseTab(v, tab));
+      } else if (tab !== 'all') {
         filtered = filtered.filter((v) => (v.status as string).toLowerCase() === tab);
       }
 
@@ -771,13 +823,13 @@ export class VotesTableComponent {
 
       const quickFilter = this.quickFilter();
       if (quickFilter) {
-        const nowMs = this.quickFilterNowMs();
-        filtered = filtered.filter((vote) => matchesMyVotesQuickFilter(vote, quickFilter, nowMs));
+        const quickFilterNowMs = this.quickFilterNowMs();
+        filtered = filtered.filter((vote) => matchesMyVotesQuickFilter(vote, quickFilter, quickFilterNowMs));
       }
 
       // Same comparator as the BFF's paged list, so local and server-paged lists agree (#6568). Copy first: `filtered` may still be the input array.
-      const sort = this.sort();
-      return [...filtered].sort((a, b) => compareVotesBySort(a, b, sort)).map((vote) => this.toVoteTableRow(vote));
+      const sort = this.effectiveSort();
+      return sortVotesBySort(filtered, sort, nowMs).map((vote) => this.toVoteTableRow(vote));
     });
   }
 
@@ -942,8 +994,9 @@ export class VotesTableComponent {
   private toVoteTableRow(vote: Vote): VoteTableRow {
     let endedEarlyTooltip: string | null = null;
 
-    if (isVoteEndedEarly(vote)) {
-      const formattedEarlyClose = formatDate(vote.early_end_time!, 'MMM d, y', 'en-US');
+    const earlyCloseMs = parseVoteClosureTime(vote.early_end_time);
+    if (earlyCloseMs !== null) {
+      const formattedEarlyClose = formatDate(earlyCloseMs, 'MMM d, y', 'en-US');
       endedEarlyTooltip = getVoteEndedEarlyDetailTooltip(formattedEarlyClose);
     }
 

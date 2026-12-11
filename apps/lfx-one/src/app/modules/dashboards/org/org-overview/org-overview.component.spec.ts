@@ -6,6 +6,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import type { Account, OrgLensEmptyStateName } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
+import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
 import { OrgNavigationService } from '@services/org-navigation.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
@@ -51,7 +52,7 @@ describe('OrgOverviewComponent page gate', () => {
       providers: [
         provideRouter([]),
         MessageService,
-        { provide: AccountContextService, useValue: { selectedAccount } },
+        { provide: AccountContextService, useValue: { selectedAccount, isRollUp: signal(false) } },
         // The org list has not answered: an admitted contractor without switcher access never gets one.
         { provide: OrgNavigationService, useValue: { loaded: signal(false), items: signal([]) } },
         { provide: OrgRoleGrantsService, useValue: { isStaff: signal(false), correlationId: signal(null) } },
@@ -107,5 +108,125 @@ describe('OrgOverviewComponent page gate', () => {
     await fixture.whenStable();
     expect(navigate).not.toHaveBeenCalled();
     expect(router.url).toBe('/?keep=2');
+  });
+});
+
+describe('OrgOverviewComponent for a CDP company', () => {
+  const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+  const pageState = signal<OrgLensEmptyStateName | null>('no-organization');
+
+  async function renderCdp(): Promise<ComponentFixture<OrgOverviewComponent>> {
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        public observe(): void {}
+        public unobserve(): void {}
+        public disconnect(): void {}
+      }
+    );
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [OrgOverviewComponent],
+      providers: [
+        provideRouter([]),
+        MessageService,
+        // The caller has no company selected: the company-selection states must not apply to a CDP address.
+        {
+          provide: AccountContextService,
+          useValue: { selectedAccount: signal<Account>({ accountId: '', accountName: '', membershipTier: '', uid: null }), isRollUp: signal(false) },
+        },
+        { provide: OrgNavigationService, useValue: { loaded: signal(true), items: signal([]) } },
+        { provide: OrgRoleGrantsService, useValue: { isStaff: signal(true), correlationId: signal(null) } },
+        {
+          provide: OrgLensEmptyStateService,
+          useValue: {
+            pageState,
+            hasPageState: computed(() => pageState() !== null),
+            pageReady: signal(false),
+            settled: signal(false),
+            retrying: signal(false),
+            retry: vi.fn(),
+          },
+        },
+      ],
+    }).compileComponents();
+    const cdpContext = TestBed.inject(CdpCompanyContextService);
+    cdpContext.enter(CDP_ID);
+    cdpContext.settle(CDP_ID, { state: 'ok', company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11' }, sections: [] });
+    const fixture = TestBed.createComponent(OrgOverviewComponent);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('renders the non-member page: the company name, no tier badge, no CDP tag, and no company-selection state', async () => {
+    const fixture = await renderCdp();
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(el.querySelector('[data-testid="org-overview-title"]')?.textContent?.trim()).toBe('Solo Co Overview');
+    expect(el.querySelector('[data-testid="org-overview-tier-badge"]')).toBeNull();
+    expect(el.textContent).not.toContain('CDP');
+    expect(el.querySelector('[data-testid="org-overview-no-access"]')).toBeNull();
+    expect(el.querySelector('[data-testid="org-overview-empty-state"]')).toBeNull();
+    expect(el.querySelector('[data-testid="organization-involvement-placeholder"]')).not.toBeNull();
+  });
+});
+
+describe('OrgOverviewComponent in a family roll-up', () => {
+  const ROLL_UP_KEY = 'family-001000000000001AAA';
+
+  beforeEach(async () => {
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        public observe(): void {}
+        public unobserve(): void {}
+        public disconnect(): void {}
+      }
+    );
+    const selectedAccount = signal<Account>({
+      accountId: ROLL_UP_KEY,
+      accountName: 'All Alpha Companies',
+      membershipTier: 'Gold',
+      uid: ROLL_UP_KEY,
+      slug: null,
+    });
+
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [OrgOverviewComponent],
+      providers: [
+        provideRouter([]),
+        MessageService,
+        { provide: AccountContextService, useValue: { selectedAccount, isRollUp: signal(true) } },
+        { provide: OrgNavigationService, useValue: { loaded: signal(true), items: signal([]) } },
+        { provide: OrgRoleGrantsService, useValue: { isStaff: signal(false), correlationId: signal(null) } },
+        {
+          provide: OrgLensEmptyStateService,
+          useValue: {
+            pageState: signal(null),
+            hasPageState: signal(false),
+            pageReady: signal(true),
+            settled: signal(true),
+            retrying: signal(false),
+            retry: vi.fn(),
+          },
+        },
+      ],
+    }).compileComponents();
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('titles the page as Memberships does and shows no membership tier badge', async () => {
+    const fixture = TestBed.createComponent(OrgOverviewComponent);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(el.querySelector('[data-testid="org-overview-title"]')?.textContent?.trim()).toBe('Overview — All Alpha Companies');
+    expect(el.querySelector('[data-testid="org-overview-tier-badge"]')).toBeNull();
   });
 });

@@ -6,13 +6,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
 import type { IsActiveMatchOptions, Params } from '@angular/router';
 import { environment } from '@environments/environment';
-import {
-  FORMATION_CHECKLIST_PATH,
-  LENS_DEFAULT_ROUTES,
-  ORG_LENS_TIME_RANGE_QUERY_PARAM,
-  ORG_SCOPE_QUERY_PARAM,
-  ORG_TEAM_MEMBERS_QUERY_PARAM,
-} from '@lfx-one/shared/constants';
+import { LENS_DEFAULT_ROUTES, ORG_LENS_TIME_RANGE_QUERY_PARAM, ORG_SCOPE_QUERY_PARAM, ORG_TEAM_MEMBERS_QUERY_PARAM } from '@lfx-one/shared/constants';
 import { LensItem, NavLens, ProjectContext, SidebarMenuItem } from '@lfx-one/shared/interfaces';
 import {
   lensItemToProjectContext,
@@ -25,7 +19,6 @@ import {
   parseOrgTeamMembersFilter,
 } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
-import { GwEmbedWarmupService } from '@services/gw-embed-warmup.service';
 import { LensService } from '@services/lens.service';
 import { NavigationService } from '@services/navigation.service';
 import { PersonaService } from '@services/persona.service';
@@ -56,7 +49,6 @@ export abstract class NavMenuBase {
   protected readonly router = inject(Router);
   protected readonly userService = inject(UserService);
   private readonly accountContextService = inject(AccountContextService);
-  private readonly gwEmbedWarmup = inject(GwEmbedWarmupService);
   protected readonly elementRef = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly destroyRef = inject(DestroyRef);
 
@@ -165,9 +157,6 @@ export abstract class NavMenuBase {
     // the client-resolved lens menu once hydration is safely past the SSR/CSR reconciliation boundary.
     afterNextRender(() => {
       this.hydrated.set(true);
-      // Hovering or focusing the Newsletters link that opens the Gatewaze embed starts its session
-      // mint and its connection early (GwEmbedWarmupService). Browser-only, like this callback.
-      this.gwEmbedWarmup.watchNavIntent(this.elementRef.nativeElement, this.destroyRef);
     });
   }
 
@@ -233,14 +222,10 @@ export abstract class NavMenuBase {
     }
     const lensTypeChanged = currentPrefix !== targetLens;
     const onEntityPage = segments.length === 3;
-    // The Project lens landing page is decided per project by `formationOverviewRedirectGuard`
-    // (#2754): a formation-stage project lands on its checklist, anything else on the dashboard. A
-    // same-lens switch otherwise keeps the page and only rewrites `?project=` (`Location.replaceState`,
-    // which never re-runs guards), so on the two pages that decision owns, re-enter the lens through
-    // a real navigation and let the guard choose again for the new project.
-    const currentPath = `/${segments.join('/')}`;
-    const onLandingDecisionPage = targetLens === 'project' && (currentPath === LENS_DEFAULT_ROUTES.project || currentPath === FORMATION_CHECKLIST_PATH);
-    return lensTypeChanged || onEntityPage || onLandingDecisionPage ? targetLens : null;
+    // A same-lens switch otherwise keeps the page and only rewrites `?project=` (`Location.replaceState`, which never re-runs
+    // guards), so on the Project lens landing page re-enter the lens through a real navigation and let its guards run for the new project.
+    const onLandingPage = targetLens === 'project' && `/${segments.join('/')}` === LENS_DEFAULT_ROUTES.project;
+    return lensTypeChanged || onEntityPage || onLandingPage ? targetLens : null;
   }
 
   /**

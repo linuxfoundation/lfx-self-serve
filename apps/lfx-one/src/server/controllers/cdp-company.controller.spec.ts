@@ -22,31 +22,27 @@ vi.mock('../services/logger.service', () => ({
 vi.mock('../helpers/cdp-audience.helper', () => ({ resolveCdpAudience: vi.fn() }));
 vi.mock('../helpers/cdp-company-view-log.helper', () => ({ logCdpCompanyViewOnFinish: vi.fn() }));
 
-import { CDP_AUDIENCE_LOCALS_KEY } from '@lfx-one/shared/constants';
-
 import { CdpCompanyController } from './cdp-company.controller';
 
-import type { CdpAudienceAnswer } from '@lfx-one/shared/interfaces';
 import type { NextFunction, Request, Response } from 'express';
 
 const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const next = vi.fn() as unknown as NextFunction;
 
 function makeReq(extra: Partial<Request> = {}): Request {
-  return { query: { name: 'acme' }, params: { cdpId: CDP_ID, section: 'dashboard' }, ...extra } as unknown as Request;
+  return { query: { name: 'acme' }, params: { cdpId: CDP_ID, section: 'contributions' }, ...extra } as unknown as Request;
 }
 
-/** A response whose `res.locals` holds what `requireCdpAudience` would have stored; none when the gate did not run. */
-function makeRes(audience?: CdpAudienceAnswer): Response {
+function makeRes(): Response {
   return {
-    locals: audience ? { [CDP_AUDIENCE_LOCALS_KEY]: audience } : {},
+    locals: {},
     setHeader: vi.fn(),
     status: vi.fn().mockReturnThis(),
     json: vi.fn(),
   } as unknown as Response;
 }
 
-describe('CdpCompanyController hands the gate answer, not a guess, to every small-group read', () => {
+describe('CdpCompanyController reads for the audience the gate admitted, with no per-caller variant', () => {
   const controller = new CdpCompanyController();
 
   beforeEach(() => {
@@ -56,30 +52,25 @@ describe('CdpCompanyController hands the gate answer, not a guess, to every smal
     getSection.mockResolvedValue({ ok: true, value: {}, outcome: 'ok' });
   });
 
-  it.each([
-    [{ status: 'in', lfStaff: true } as CdpAudienceAnswer, true],
-    [{ status: 'in', lfStaff: false } as CdpAudienceAnswer, false],
-    [undefined, false],
-  ])('search: the audience %j reaches the service as lfStaff=%s', async (audience, expected) => {
-    await controller.search(makeReq(), makeRes(audience), next);
+  it('search: the term alone reaches the service', async () => {
+    await controller.search(makeReq(), makeRes(), next);
 
-    expect(search).toHaveBeenCalledWith(expect.anything(), 'acme', expected);
+    expect(search).toHaveBeenCalledWith(expect.anything(), 'acme');
   });
 
-  it.each([[{ status: 'in', lfStaff: true } as CdpAudienceAnswer], [{ status: 'in', lfStaff: false } as CdpAudienceAnswer]])(
-    'page and section: the gate answer %j is the audience the service reads',
-    async (audience) => {
-      await controller.getCompany(makeReq(), makeRes(audience), next);
-      await controller.getSection(makeReq(), makeRes(audience), next);
-
-      expect(getPage).toHaveBeenCalledWith(expect.anything(), audience, CDP_ID);
-      expect(getSection).toHaveBeenCalledWith(expect.anything(), audience, CDP_ID, 'dashboard');
-    }
-  );
-
-  it('page: a request the gate did not stamp is read as outside the audience, never as staff', async () => {
+  it('page and section: the id alone reaches the service', async () => {
     await controller.getCompany(makeReq(), makeRes(), next);
+    await controller.getSection(makeReq(), makeRes(), next);
 
-    expect(getPage).toHaveBeenCalledWith(expect.anything(), { status: 'out', lfStaff: false }, CDP_ID);
+    expect(getPage).toHaveBeenCalledWith(expect.anything(), CDP_ID);
+    expect(getSection).toHaveBeenCalledWith(expect.anything(), CDP_ID, 'contributions');
+  });
+
+  it.each(['overview', 'projects'])('section: %s is not a data section and answers 404', async (section) => {
+    const res = makeRes();
+    await controller.getSection(makeReq({ params: { cdpId: CDP_ID, section } as never }), res, next);
+
+    expect(getSection).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(404);
   });
 });

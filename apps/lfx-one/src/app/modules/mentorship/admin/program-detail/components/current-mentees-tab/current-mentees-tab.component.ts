@@ -5,11 +5,11 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { SelectComponent } from '@components/select/select.component';
 import { TableComponent } from '@components/table/table.component';
+import { environment } from '@environments/environment';
 import {
   MENTORSHIP_ACTIVE_APPLICATION_STATUSES,
   MENTORSHIP_ADD_NOTE_LABEL,
@@ -69,6 +69,7 @@ import {
 } from '@lfx-one/shared/interfaces';
 import {
   buildMentorshipGraduateTaskWarning,
+  buildMentorshipProgramsUrl,
   escapeHtml,
   formatIsoDateLabel,
   mentorshipApplicantDisplayStatus,
@@ -126,7 +127,6 @@ import { RowActionsComponent } from '../../../../components/row-actions/row-acti
   selector: 'lfx-mentorship-current-mentees-tab',
   imports: [
     ReactiveFormsModule,
-    RouterLink,
     ApplicantTasksPanelComponent,
     ButtonComponent,
     ConfirmDialogModule,
@@ -804,6 +804,8 @@ export class CurrentMenteesTabComponent {
         .map((application) => ({
           ...application,
           statusLabel: MENTORSHIP_APPLICANT_STATUS_LABELS[mentorshipApplicantDisplayStatus(application)],
+          // The program's public page on the mentorship site. The BFF already drops other applications without a UUID program id.
+          programUrl: buildMentorshipProgramsUrl(environment.urls.mentorship, application.programId),
         })),
       ...mentorshipNoteDisplay({}, person, MENTORSHIP_ADD_NOTE_LABEL),
       actions: this.rowActions(person),

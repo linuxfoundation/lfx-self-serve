@@ -1,7 +1,15 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import type { OrgClaDesigneeRefusal, OrgClaDetailTab, OrgClaGroup, OrgClaManagerRefusal, OrgClaStatusDisplay } from '../interfaces/cla.interface';
+import type {
+  OrgClaDesigneeRefusal,
+  OrgClaDetailTab,
+  OrgClaGroup,
+  OrgClaManagerRefusal,
+  OrgClaStatusDisplay,
+  ProjectClaPermissionKey,
+  ProjectEasyclaPageState,
+} from '../interfaces/cla.interface';
 import { ORG_LENS_URL_ROOT } from './org-lens-url.constants';
 
 /** Long enough to not query on every keystroke, short enough that the CLA-group list feels live. */
@@ -276,6 +284,8 @@ export const ORG_CLA_ACCESS_REFUSED_COPY = {
  * release after this deploy.
  */
 export const ORG_EASYCLA_PATH = `/${ORG_LENS_URL_ROOT}/easycla`;
+
+export const PROJECT_EASYCLA_PATH = '/project/easycla';
 
 /**
  * Query parameter naming which corporate agreement an `/org/{org}/easycla/{claGroupId}` address is about,
@@ -713,7 +723,15 @@ export const ORG_CLA_APPROVAL_RECEIPT = {
   removed: { summary: 'Entry removed', detail: () => 'The entry was removed. Acknowledgments it covered now show as Not Authorized.' },
 } as const;
 
-export const ORG_CLA_MANAGER_REFUSALS = ['no-lf-login', 'lf-username-required', 'not-authorized', 'last-manager', 'already-manager', 'unknown'] as const;
+export const ORG_CLA_MANAGER_REFUSALS = [
+  'no-lf-login',
+  'lf-username-required',
+  'not-authorized',
+  'last-manager',
+  'already-manager',
+  'has-managers',
+  'unknown',
+] as const;
 
 export const ORG_CLA_MANAGER_REFUSAL_COPY: Record<OrgClaManagerRefusal, string> = {
   'no-lf-login': 'This person needs an LF Login account before they can be added as a CLA Manager. Ask them to create one, then try again.',
@@ -722,6 +740,7 @@ export const ORG_CLA_MANAGER_REFUSAL_COPY: Record<OrgClaManagerRefusal, string> 
   'not-authorized': 'You do not have permission to change the CLA Managers for this CLA.',
   'last-manager': 'A CLA must always have at least one CLA Manager, so this person cannot be removed. Add another CLA Manager first.',
   'already-manager': 'This person is already a CLA Manager for this CLA.',
+  'has-managers': 'This CLA already has a CLA Manager on record, so only that CLA Manager can add others. Reload the list to see who it is.',
   unknown: 'Something went wrong. Please try again.',
 };
 
@@ -735,6 +754,7 @@ export const ORG_CLA_MANAGERS_COPY = {
   loadFailed: 'Could not load the CLA Managers for this CLA.',
   retry: 'Try again',
   empty: 'This CLA has no CLA Managers yet.',
+  emptyCanAdd: 'Use Add CLA Manager to add the first one.',
   lastManagerHint: 'A CLA must always have at least one CLA Manager.',
   addDialogTitle: 'Add CLA Manager',
   addDialogIntro: "Add someone as a CLA Manager for this CLA. They'll be able to maintain its approval list and manage contributor approvals.",
@@ -742,6 +762,7 @@ export const ORG_CLA_MANAGERS_COPY = {
   removeAction: 'Remove',
   removeBlockedLabel: 'Remove. A CLA must always have at least one CLA Manager.',
   offRosterReason: 'Only a CLA Manager named on this CCLA can add or remove CLA Managers',
+  firstManagerReason: 'Only someone who can edit this company can add the first CLA Manager',
 } as const;
 
 export const ORG_CLA_MANAGER_REMOVE_COPY = {
@@ -1064,3 +1085,72 @@ export const ORG_CLA_ONLY_ORGS_MAX = 25;
  * is safe: the BFF refuses every non-CLA page's data to a CLA-only caller regardless.
  */
 export const ORG_CLA_ONLY_GRANTS_WAIT_MS = 10_000;
+
+export const PROJECT_CLA_ERROR_CODES = {
+  lensDisabled: 'EASYCLA_PROJECT_LENS_DISABLED',
+  projectUnavailable: 'EASYCLA_PROJECT_UNAVAILABLE',
+  claGroupNotInProject: 'EASYCLA_CLA_GROUP_NOT_IN_PROJECT',
+  forbidden: 'EASYCLA_FORBIDDEN',
+  notFound: 'EASYCLA_NOT_FOUND',
+  rejected: 'EASYCLA_REJECTED',
+  unavailable: 'EASYCLA_UNAVAILABLE',
+} as const;
+
+export const PROJECT_CLA_ERROR_MESSAGES = {
+  forbidden: "You don't have permission to do this in EasyCLA for this project.",
+  notFound: 'EasyCLA could not find what was requested.',
+  unavailable: 'EasyCLA is not responding right now. Please try again.',
+} as const;
+
+export const ACS_PROJECT_OBJECT_TYPE = 'project';
+
+export const PROJECT_CLA_PERMISSION_CHECKS: Readonly<Record<ProjectClaPermissionKey, { resource: string; action: string }>> = {
+  claGroupView: { resource: 'cla_group', action: 'view' },
+  claGroupCreate: { resource: 'cla_group_create', action: 'create' },
+  claGroupsInFoundationView: { resource: 'cla_groups_in_foundation', action: 'view_all' },
+  foundationEventsView: { resource: 'foundation_events', action: 'view_all' },
+  foundationEventsCsvView: { resource: 'foundation_events_csv', action: 'view_all' },
+  claGroupDelete: { resource: 'delete_cla_group', action: 'remove' },
+  enrollProjectsUpdate: { resource: 'enroll_projects', action: 'update' },
+  projectSignaturesView: { resource: 'project_signatures', action: 'view_all' },
+  signedSignatureDocumentView: { resource: 'signed_signature_document', action: 'view_all' },
+  githubOrganizationsCreate: { resource: 'github_organizations', action: 'create' },
+  githubOrganizationsView: { resource: 'github_organizations', action: 'view_all' },
+  githubOrganizationRemove: { resource: 'github_organization', action: 'remove' },
+  githubRepositoriesCreate: { resource: 'github_repositories', action: 'create' },
+  githubRepositoryRemove: { resource: 'github_repository', action: 'remove' },
+  gerritsCreate: { resource: 'gerrits', action: 'create' },
+  gerritsView: { resource: 'gerrits', action: 'view_all' },
+  gerritRemove: { resource: 'gerrit', action: 'remove' },
+  gitlabOrganizationsCreate: { resource: 'gitlab_organizations', action: 'create' },
+  gitlabOrganizationsView: { resource: 'gitlab_organizations', action: 'view_all' },
+  gitlabOrganizationDelete: { resource: 'gitlab_organization_delete', action: 'remove' },
+  gitlabOrganizationsConfigure: { resource: 'gitlab_organizations_configure', action: 'update' },
+  gitlabRepositoriesCreate: { resource: 'gitlab_repositories', action: 'create' },
+  gitlabRepositoriesView: { resource: 'gitlab_repositories', action: 'view_all' },
+  gitlabRepositoriesUpdate: { resource: 'gitlab_repositories', action: 'update' },
+};
+
+export const ACS_LF_STAFF_ROLE = 'lf-staff';
+
+/** How long the browser reuses a project's EasyCLA access answer before asking again. */
+export const PROJECT_CLA_ACCESS_CACHE_MS = 5 * 60 * 1000;
+
+export const PROJECT_EASYCLA_LOADING_STATE: ProjectEasyclaPageState = { kind: 'loading' };
+
+export const PROJECT_CLA_PAGE_COPY = {
+  title: 'EasyCLA',
+  description: 'CLA Groups are separate groups of Individual and Corporate CLAs required for contribution to a project repository.',
+  learnMoreLabel: 'Learn more about EasyCLA',
+  learnMoreUrl: 'https://docs.linuxfoundation.org/lfx/easycla',
+  notActiveTitle: 'EasyCLA is only available for active projects.',
+  notAvailableTitle: 'EasyCLA is not available',
+  notAvailableSubtitle: 'This project could not be matched to EasyCLA.',
+  noAccessTitle: "You don't have access to EasyCLA for this project",
+  noAccessSubtitle: "EasyCLA uses your project role in LFX. Ask your project's program manager for access.",
+  unavailableTitle: 'EasyCLA is not responding',
+  retryLabel: 'Try again',
+  emptyTitle: 'No CLA Groups Available',
+  emptySubtitleSuffix:
+    "doesn't require a CLA yet. Create a CLA Group to choose the CLA types and template, pick the projects it covers, and connect repositories.",
+} as const;

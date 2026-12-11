@@ -619,7 +619,7 @@ describe('ImplementationTabComponent google performance max search themes', () =
     expect(c['googleExtensionsCapabilityBlock']()?.kind).toBe('pending');
     const notice = find('implementation-google-extensions-capability-pending')?.textContent ?? '';
     expect(notice).toContain('Checking whether Google search themes can be sent');
-    expect(notice).toContain('sends it without the 2 search themes on this brief');
+    expect(notice).toContain('decides whether the 2 search themes on this brief go out');
     expect(find('implementation-google-extensions-capability-live')?.textContent?.trim()).toBe(c['googleExtensionsCapabilityMessage']());
     expect(find('implementation-google-extensions-capability-retry')).toBeNull();
   });

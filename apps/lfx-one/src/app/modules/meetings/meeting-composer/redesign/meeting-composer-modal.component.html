@@ -171,6 +171,36 @@
           </div>
         }
 
+        <!-- linuxfoundation/lfx-self-serve-ops#2143: a whole-series save only clears a moved
+             occurrence (a single-occurrence override) whose date no longer fits the updated
+             schedule -- but the organizer has no visibility into which, if any, of the series'
+             moved occurrences that might affect until after they've already saved. Mirrors the
+             drawer's own banner (meeting-composer-host.component.html), since the redesigned
+             modal renders instead of the drawer, not alongside it, when meetings-redesign is on. -->
+        @if (formService.movedOccurrences(); as moved) {
+          @if (moved.length > 0) {
+            <div
+              role="alert"
+              class="flex flex-col gap-[6px] border-t border-amber-200 bg-amber-50 px-[max(40px,calc((100%-760px)/2))] py-[10px] max-[972px]:px-[24px] max-[640px]:px-[20px]"
+              data-testid="meeting-composer-moved-occurrences">
+              <span class="text-[13px] text-amber-800">
+                This series has {{ moved.length }} occurrence{{ moved.length === 1 ? '' : 's' }} that {{ moved.length === 1 ? 'was' : 'were' }} individually
+                moved to a different date. Saving the entire series may reset any of these whose date no longer fits the updated schedule back to their default
+                time.
+              </span>
+              <!-- Capped and independently scrollable: this list sits in the modal's fixed column
+                   (outside #scroll, the form's own scrollable body), so with many moved occurrences
+                   it must not grow unbounded and push Save below the clipped dialog (PR #6759 review
+                   -- Greptile, Cursor, Copilot, lfx-one). -->
+              <ul class="max-h-[120px] list-disc overflow-y-auto pl-4 text-[13px] text-amber-800">
+                @for (occurrence of moved; track occurrence.occurrenceId) {
+                  <li>{{ occurrence.originalDate }} &rarr; {{ occurrence.currentDate }}</li>
+                }
+              </ul>
+            </div>
+          }
+        }
+
         <!-- Side padding keeps the buttons on the 760px content column. -->
         <div
           class="flex flex-wrap items-center justify-between gap-[12px] border-t border-gray-200 bg-white px-[max(40px,calc((100%-760px)/2))] py-[14px] max-[972px]:px-[24px] max-[640px]:px-[20px] max-[640px]:py-[12px]"

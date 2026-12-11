@@ -3,7 +3,7 @@
 
 import { PollStatus, VoteResponseStatus } from '../enums/poll.enum';
 import type { TagSeverity } from '../interfaces/components.interface';
-import type { CreatePollQuestion, PollQuestion } from '../interfaces/poll.interface';
+import type { CreatePollQuestion, PollQuestion, VotesListTabDefinition } from '../interfaces/poll.interface';
 
 import { PHONE_MEDIA_QUERY } from './viewport.constants';
 
@@ -32,6 +32,33 @@ export const VOTE_LABEL = {
  * overflow the paginator clamps to the last reached page. Matches the meetings-dashboard cursor-walk bound.
  */
 export const VOTES_PAGE_WALK_LIMIT = 10;
+
+/**
+ * Most distinct groups one votes list, count or status-counts request may filter by (#6971)
+ * @description Express parses query strings with `qs`, whose default `arrayLimit` is 20: up to 20
+ * repeated `group` (or `filters_or`) keys parse to an array, but a 21st turns the value into an
+ * index-keyed object. Capping at 20 makes that silent shape change a clear 400 instead of a wrong scope.
+ */
+export const VOTE_GROUP_FILTER_MAX = 20;
+
+/** Bound repeated status-count reconciliation IDs to Express's query array limit. */
+export const VOTE_STATUS_COUNT_TRACK_MAX = 20;
+
+/** Status tabs of the redesigned Me lens votes list (#6219), in order; the first is the default. */
+export const VOTES_ME_LIST_TABS: readonly VotesListTabDefinition[] = [
+  { value: 'needs-vote', label: 'Needs your vote' },
+  { value: 'active', label: 'Open' },
+  { value: 'ended', label: 'Closed' },
+  { value: 'all', label: 'All' },
+];
+
+/** Status tabs of the redesigned project and foundation votes list (#6219), in order; the first is the default. Drafts is for vote managers only. */
+export const VOTES_MANAGEMENT_LIST_TABS: readonly VotesListTabDefinition[] = [
+  { value: 'active', label: 'Open' },
+  { value: 'disabled', label: 'Drafts' },
+  { value: 'ended', label: 'Closed' },
+  { value: 'all', label: 'All' },
+];
 
 /**
  * Poll status display labels

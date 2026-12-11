@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  hubspotEditionMatch,
   hubspotEventSearchTerm,
   hubspotNameMatchesEvent,
   hubspotNameYear,
@@ -89,5 +90,19 @@ describe('withRelatedMatches', () => {
 
   it('returns the answer itself when there is nothing to add', () => {
     expect(withRelatedMatches(result, [])).toBe(result);
+  });
+});
+
+describe('hubspotEditionMatch', () => {
+  const eu = (year: number): { name: string; hs_utm: string } => ({ name: `KubeCon-EU-${year}`, hs_utm: `kubecon-eu-${year}` });
+
+  it.each([
+    ['the one match naming the year', [eu(2026), eu(2027), eu(2028)], 2027, eu(2027)],
+    ['nothing when the year is unknown', [eu(2027)], null, null],
+    ['nothing when no match names the year', [eu(2026), eu(2028)], 2027, null],
+    ['nothing when two matches name the year', [eu(2027), { name: 'KubeCon EU 2027 Retargeting', hs_utm: 'r' }], 2027, null],
+    ['a year inside a longer word does not count', [{ name: 'KubeCon-EU-20270', hs_utm: 'x' }], 2027, null],
+  ])('picks %s', (_label, matches, year, expected) => {
+    expect(hubspotEditionMatch(matches, year)).toEqual(expected);
   });
 });

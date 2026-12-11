@@ -219,13 +219,13 @@ export class ProjectParticipatingOrgsService {
     return accountIds.filter((id) => indexed.has(id));
   }
 
-  /** The given CDP ids that are addressable CDP companies (a small group for LF staff only), for a caller in the CDP audience only; `[]` otherwise or on failure. */
+  /** The given CDP ids that are addressable CDP companies, for a caller in the CDP audience only; `[]` otherwise or on failure. */
   private async getAddressableCdpIds(req: Request, cdpIds: string[]): Promise<string[]> {
     if (cdpIds.length === 0) return [];
     try {
       const audience = await resolveCdpAudience(req);
       if (audience.status !== 'in') return [];
-      return await this.cdpCompanyService.filterAddressableCdpIds(cdpIds, audience.lfStaff);
+      return await this.cdpCompanyService.filterAddressableCdpIds(cdpIds);
     } catch (error) {
       logger.warning(req, 'get_project_participating_orgs_org_lens_links', 'CDP company read failed; CDP links disabled for this page', {
         cdp_count: cdpIds.length,

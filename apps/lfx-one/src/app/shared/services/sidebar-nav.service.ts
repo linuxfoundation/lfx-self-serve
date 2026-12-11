@@ -12,11 +12,8 @@ import {
   CDP_COMPANY_SECTION_META,
   COMMITTEE_LABEL,
   DOCUMENT_LABEL,
-  FORMATION_CHECKLIST_PATH,
   FORMATION_ENABLED_FLAG,
-  GATEWAZE_EMBED_ENABLED_FLAG,
-  GW_EMBED_FOUNDATION_NEWSLETTERS_LINK,
-  GW_EMBED_PROJECT_NEWSLETTERS_LINK,
+  LF_FOUNDATION_ROOT_SLUG,
   MAILING_LIST_LABEL,
   MARKETING_OPS_FGA_ENABLED_FLAG,
   MENTORSHIP_ENABLED_FLAG,
@@ -31,11 +28,12 @@ import {
   ORG_LENS_TIME_RANGE_QUERY_PARAM,
   ORG_SCOPE_QUERY_PARAM,
   ORG_TEAM_MEMBERS_QUERY_PARAM,
+  PROJECT_EASYCLA_PATH,
   SURVEY_LABEL,
   VOTE_LABEL,
 } from '@lfx-one/shared/constants';
 import { CdpCompanyOffNavItem, CdpSectionKey, PersonaApiResponse, SidebarMenuItem } from '@lfx-one/shared/interfaces';
-import { isFormationStageGate, isGwEmbedAllowedForSlug } from '@lfx-one/shared/utils';
+import { isFormationStageGate } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
 import { AnalyticsService } from '@services/analytics.service';
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
@@ -47,7 +45,9 @@ import { withoutEmployeeViewHiddenPages } from '../utils/org-lens-employee-nav.u
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { PersonaService } from '@services/persona.service';
+import { ProjectApplicationService } from '@services/project-application.service';
 import { ProjectContextService } from '@services/project-context.service';
+import { ProjectEasyclaService } from '@services/project-easycla.service';
 import { SocialListeningService } from '@services/social-listening.service';
 import { UserService } from '@services/user.service';
 import { WriterGrantsService } from '@services/writer-grants.service';
@@ -68,6 +68,7 @@ export class SidebarNavService {
   private readonly analyticsService = inject(AnalyticsService);
   private readonly featureFlagService = inject(FeatureFlagService);
   private readonly userService = inject(UserService);
+  private readonly projectApplicationService = inject(ProjectApplicationService);
   private readonly writerGrantsService = inject(WriterGrantsService);
   private readonly orgLensNavigation = inject(OrgLensNavigationService);
   private readonly accountContext = inject(AccountContextService);
@@ -76,6 +77,7 @@ export class SidebarNavService {
   private readonly orgLensViewMode = inject(OrgLensViewModeService);
   private readonly socialListeningService = inject(SocialListeningService);
   private readonly cdpCompanyContext = inject(CdpCompanyContextService);
+  private readonly projectEasycla = inject(ProjectEasyclaService);
 
   /** The Me lens section Formations (#2753) is appended to; matched by label because the tree is built inline. */
   private readonly meEngagementSectionLabel = 'Engagement';
@@ -85,8 +87,6 @@ export class SidebarNavService {
   private readonly isAkritesEnabled = this.featureFlagService.getBooleanFlag(AKRITES_ENABLED_FLAG, false);
   /** Dark-launch gate for the Marketing OS marketplace; hides the nav item on project and foundation lenses when off. */
   private readonly isMktgOsAgentsEnabled = this.featureFlagService.getBooleanFlag(MKTG_OS_AGENTS_ENABLED_FLAG, false);
-  /** Pilot gate: decides whether the Newsletters links point at the embed or at LFX's own pages. */
-  private readonly isGatewazeEmbedEnabled = this.featureFlagService.getBooleanFlag(GATEWAZE_EMBED_ENABLED_FLAG, false);
   /** Dark-launch gate for the Org Lens Donations entry (#415), matching `cfOrgDonationsGuard`. */
   private readonly isCfOrgDonationsEnabled = this.featureFlagService.getBooleanFlag(CF_ORG_DONATIONS_FLAG, false);
   /** Dark-launch gate for the Projects and Foundation lens Mentorship Programs entries (lfx-mentorship#398); sidebar only. */
@@ -119,19 +119,6 @@ export class SidebarNavService {
    * here shapes the menu only, so it follows the menu lens and leaves the page's lens alone.
    */
   private readonly menuLens = this.lensService.menuLens;
-
-  /**
-   * True while `formationOverviewRedirectGuard` has let the selected project's `/project/overview`
-   * stand — flag off, or LaunchDarkly not ready within its budget (#2754). The nav then keeps its full
-   * shape in step with the dashboard the guard admitted, rather than collapsing to the formation-stage
-   * set under it once the provider catches up. Cleared when navigation leaves the overview
-   * (`formationOverviewReleaseGuard`) and before every run of the redirect guard, so it never
-   * applies on a page where the formation experience hides the nav.
-   */
-  private readonly formationOverviewAllowed = computed((): boolean => {
-    const slug = this.projectContextService.formationOverviewAllowedSlug();
-    return slug !== null && slug === this.projectContextService.selectedProject()?.slug;
-  });
 
   // Newsletter nav visibility: ED persona always sees it; non-ED users see it
   // when they have writer (or owner-equivalent) permission on the currently
@@ -218,15 +205,12 @@ export class SidebarNavService {
     if (this.menuRetryPending()) return true;
     // A scoped marketing grant can be the only thing that fills the menu; wait for its probe too.
     if (this.marketingPersonaSlug() !== this.marketingScopeSlug()) return true;
-    // A foundation writer grant can be what unlocks the foundation menu: wait for the fast path only.
-    // The idle-deferred sweep (inherited access) is too slow to hold the menu for; if it widens later,
-    // the menu simply fills in.
+    // A foundation writer grant can be what unlocks the foundation menu: wait for the writer-summary
+    // lookup, which already includes inherited and global-team grants (#6419).
     if (this.menuLens() === 'foundation' && !this.writerGrantsService.summaryResolved()) return true;
     // The auditor / root-writer probe can surface the Formations item on its own.
     if (this.menuLens() === 'foundation' && this.foundationAuditorProbePending()) return true;
-    return (
-      this.menuLens() === 'project' && this.isFormationEnabled() && !this.formationOverviewAllowed() && !this.projectContextService.menuProjectStageResolved()
-    );
+    return this.menuLens() === 'project' && this.isFormationEnabled() && !this.projectContextService.menuProjectStageResolved();
   });
 
   // Lens-aware sidebar items
@@ -235,21 +219,16 @@ export class SidebarNavService {
       case 'foundation':
         return this.foundationLensItems();
       case 'project': {
-        // A project in a Formation stage (GH-1958, #2754) gets a reduced sidebar: the checklist, plus
-        // the Meetings, Mailing Lists and Groups a forming project already collaborates through
-        // (#3059). The dashboard, documents, governance, newsletters and Mktg OS entries stay
-        // hidden while it forms — for every persona, hybrid marketing-grant users included: the
-        // Marketing section they regained in this lens under LFXV2-2235 (see the end of this case) is
-        // knowingly withheld while the project is forming, a product decision on #2754. Dark-launched
-        // behind the formation flag plus `isFormationStageGate` on the active project: the same conjunction
-        // `formationOverviewRedirectGuard` uses to send `/project/overview` to the checklist, so the
-        // nav and the landing route never disagree. With the flag on, the nav's shape depends on the
-        // stage, so while that fetch is still in flight nothing is rendered rather than the full nav
-        // that the resolved stage may then collapse (a click in that window would reach a route the
-        // formation experience hides). Flag off never waits: the full nav is the answer regardless —
-        // as it is for a dashboard the redirect guard let stand (`formationOverviewAllowed`): the nav
-        // stays in step with that page rather than collapsing under it once the flag arrives late.
-        if (this.isFormationEnabled() && !this.formationOverviewAllowed()) {
+        // A project in a Formation stage (GH-1958, #2754) gets a reduced sidebar: the Dashboard it lands on, plus the
+        // Meetings, Mailing Lists and Groups a forming project already collaborates through (#3059). The documents,
+        // governance, newsletters and Mktg OS entries stay hidden while it forms — for every persona, hybrid marketing-grant
+        // users included: the Marketing section they regained in this lens under LFXV2-2235 (see the end of this case) is
+        // knowingly withheld while the project is forming, a product decision on #2754. Dark-launched behind the formation
+        // flag plus `isFormationStageGate` on the active project. With the flag on, the nav's shape depends on the stage, so
+        // while that fetch is still in flight nothing is rendered rather than the full nav that the resolved stage may then
+        // collapse (a click in that window would reach a route the formation experience hides). Flag off never waits: the
+        // full nav is the answer regardless.
+        if (this.isFormationEnabled()) {
           if (!this.projectContextService.menuProjectStageResolved()) {
             return [];
           }
@@ -274,7 +253,8 @@ export class SidebarNavService {
         // Participating companies (#2091) is shown only to callers the BFF will serve: LF staff, or an executive
         // director whose scoped foundations cover the active project (see `canSeeParticipatingOrgs`).
         const participatingOrgsItems = this.canSeeParticipatingOrgs() ? [this.projectParticipatingOrgsNavItem] : [];
-        const items = [...coreItems, ...participatingOrgsItems, ...writerItems, ...mktgOsItems, this.projectGovernanceSection];
+        const easyclaItems = this.projectEasycla.menuEntryVisible() ? [this.projectEasyclaNavItem] : [];
+        const items = [...coreItems, ...participatingOrgsItems, ...easyclaItems, ...writerItems, ...mktgOsItems, this.projectGovernanceSection];
         // Marketing-only FGA users who are also hybrid personas (e.g. a project role plus a
         // marketing_auditor/campaign_manager grant) land here via getAllowedLensIds()/isHybridPersona
         // rather than the foundation lens — they must still reach Campaign Impact/Campaigns
@@ -289,12 +269,6 @@ export class SidebarNavService {
         return this.visibleMeLensItems();
     }
   });
-
-  /**
-   * The LF Staff Only section (ROI Metrics) is for LF staff alone, and never for a session acting as another user,
-   * matching the route guard and the server gate (`requireOrgLensRoiAudience`).
-   */
-  private readonly showsOrgLfStaffOnlySection = computed(() => this.personaService.isLFStaff() && !this.userService.impersonating());
 
   /**
    * The Company Lens navigation of the CDP company on screen: the sections its page marks `on` as
@@ -332,17 +306,17 @@ export class SidebarNavService {
       ...(this.isCfOrgDonationsEnabled() ? [off(CDP_COMPANY_OFF_NAV_ITEMS.donations)] : []),
     ];
     const items: SidebarMenuItem[] = [
-      sectionItem('dashboard'),
+      sectionItem('overview'),
       off(CDP_COMPANY_OFF_NAV_ITEMS.memberships),
       sectionItem('projects'),
       { label: this.orgEngagementSectionLabel, isSection: true, expanded: true, items: engagement },
+      // ROI Metrics keeps its B2B place — after Company Engagement, above the org-admin divider — but
+      // greyed: a CDP company has no modelled portfolio to show.
+      off(CDP_COMPANY_OFF_NAV_ITEMS.roi),
       { ...off(CDP_COMPANY_OFF_NAV_ITEMS.easycla), dividerBefore: true },
       sectionItem('profile'),
     ];
-    // ROI Metrics is greyed in the LF Staff Only section, which only LF staff see on any Company Lens page.
-    return this.showsOrgLfStaffOnlySection()
-      ? [...items, { label: 'LF Staff Only', isSection: true, expanded: true, items: [off(CDP_COMPANY_OFF_NAV_ITEMS.roi)] }]
-      : items;
+    return items;
   });
 
   private readonly visibleOrgLensItems = computed((): SidebarMenuItem[] => {
@@ -366,9 +340,7 @@ export class SidebarNavService {
     const crowdfundingItems = (hasInitiatives || hasDonations) && !this.accountContext.isRollUp() && !crowdfundingHidden ? [this.orgCrowdfundingNavItem()] : [];
     // The link closes the Company Engagement section, right below Groups.
     const withCrowdfunding = this.placeAfterOrgGroups(items, crowdfundingItems);
-    // ROI Metrics sits in the LF Staff Only section, which closes the menu.
-    const withStaffSection = this.showsOrgLfStaffOnlySection() ? [...withCrowdfunding, this.orgLfStaffOnlySection()] : withCrowdfunding;
-    return withoutEmployeeViewHiddenPages(withStaffSection, this.orgLensViewMode.hiddenPages());
+    return withoutEmployeeViewHiddenPages(withCrowdfunding, this.orgLensViewMode.hiddenPages());
   });
 
   // Me Lens nav with feature-flagged sections stripped (Security/Akrites is dark-launched),
@@ -629,7 +601,24 @@ export class SidebarNavService {
    */
   private readonly canSeeFormationsQueue = computed(() => {
     this.foundationAuditorBootstrap();
-    return this.personaService.isRootWriter() || this.personaService.isAuditor();
+    return (this.personaService.isRootWriter() || this.personaService.isAuditor()) && this.canSeeFormationsPipeline();
+  });
+
+  /**
+   * The queue is the Pipeline (formation team, LF staff) on The Linux Foundation only (#7028), so the entry is hidden for
+   * everyone else. The access read fires only on the foundation lens with the flag on, and fails closed to hidden.
+   */
+  private readonly formationsPipelineAccess: Signal<{ isFormationTeam: boolean; isLfStaff: boolean } | null> = toSignal(
+    toObservable(computed(() => this.userService.authenticated() && this.menuLens() === 'foundation' && this.isFormationEnabled())).pipe(
+      switchMap((enabled) => (enabled ? this.projectApplicationService.getAccessState() : of(null)))
+    ),
+    { initialValue: null }
+  );
+  private readonly canSeeFormationsPipeline = computed(() => {
+    const access = this.formationsPipelineAccess();
+    return (
+      this.projectContextService.selectedFoundation()?.slug === LF_FOUNDATION_ROOT_SLUG && (access?.isFormationTeam === true || access?.isLfStaff === true)
+    );
   });
 
   // --- Foundation Lens Items ---
@@ -727,12 +716,6 @@ export class SidebarNavService {
       });
 
       if (this.canSeeNewsletters()) {
-        // Same gate as the project lens: the flag decides the surface, the tenant allowlist decides
-        // whether the embed is offered at all. AAIF is a foundation, so this is the mount it
-        // actually uses — without this the foundation sidebar kept pointing at LFX's own page even
-        // where the embed was live.
-        const embedEnabled = this.isGatewazeEmbedEnabled() && isGwEmbedAllowedForSlug(this.projectContextService.selectedFoundation()?.slug);
-
         items.push({
           label: 'Communications',
           isSection: true,
@@ -741,7 +724,7 @@ export class SidebarNavService {
             {
               label: 'Newsletters',
               icon: 'fa-light fa-paper-plane',
-              routerLink: embedEnabled ? GW_EMBED_FOUNDATION_NEWSLETTERS_LINK : '/foundation/newsletters',
+              routerLink: '/foundation/newsletters',
               testId: 'sidebar-foundation-newsletters',
             },
           ],
@@ -892,12 +875,14 @@ export class SidebarNavService {
   };
 
   // --- Project Lens Items (base) ---
+  private readonly projectDashboardNavItem: SidebarMenuItem = {
+    label: 'Dashboard',
+    icon: 'fa-light fa-grid-2',
+    routerLink: '/project/overview',
+  };
+
   private readonly projectLensItems: SidebarMenuItem[] = [
-    {
-      label: 'Dashboard',
-      icon: 'fa-light fa-grid-2',
-      routerLink: '/project/overview',
-    },
+    this.projectDashboardNavItem,
     this.projectMeetingsNavItem,
     this.projectMailingListsNavItem,
     this.projectGroupsNavItem,
@@ -940,6 +925,14 @@ export class SidebarNavService {
     testId: 'sidebar-project-participating-orgs',
   };
 
+  private readonly projectEasyclaNavItem: SidebarMenuItem = {
+    label: 'EasyCLA',
+    icon: 'fa-light fa-file-signature',
+    routerLink: PROJECT_EASYCLA_PATH,
+    activeOnSubpaths: true,
+    testId: 'sidebar-project-easycla',
+  };
+
   private readonly foundationInitiativesNavItem: SidebarMenuItem = {
     label: 'Crowdfunding Initiatives',
     icon: 'fa-light fa-box-dollar',
@@ -947,18 +940,10 @@ export class SidebarNavService {
     testId: 'sidebar-foundation-initiatives',
   };
 
-  // --- Project — Formation checklist (GH-1958; dark-launched, heads a Formation-stage project's sidebar — #2754) ---
-  private readonly formationNavItem: SidebarMenuItem = {
-    label: 'Formation',
-    icon: 'fa-light fa-list-check',
-    routerLink: FORMATION_CHECKLIST_PATH,
-    testId: 'sidebar-project-formation',
-  };
-
-  // The whole Project lens sidebar for a Formation-stage project (#2754, widened by #3059): the checklist
-  // first, as the lens's landing page, then the three collaboration surfaces a forming project already uses.
+  // The whole Project lens sidebar for a Formation-stage project (#2754, widened by #3059, #7028): the Dashboard it lands on,
+  // then the three collaboration surfaces a forming project already uses. The checklist entry is gone with the checklist.
   private readonly formationStageNavItems: SidebarMenuItem[] = [
-    this.formationNavItem,
+    this.projectDashboardNavItem,
     this.projectMeetingsNavItem,
     this.projectMailingListsNavItem,
     this.projectGroupsNavItem,
@@ -1026,14 +1011,6 @@ export class SidebarNavService {
     testId: 'sidebar-org-roi',
   }));
 
-  // LF Staff Only closes the Org Lens menu. ROI Metrics is its only item today.
-  private readonly orgLfStaffOnlySection: Signal<SidebarMenuItem> = computed(() => ({
-    label: 'LF Staff Only',
-    isSection: true,
-    expanded: true,
-    items: [this.orgRoiNavItem()],
-  }));
-
   private readonly orgCrowdfundingNavItem: Signal<SidebarMenuItem> = computed(() => ({
     label: 'Crowdfunding',
     icon: 'fa-light fa-box-dollar',
@@ -1060,6 +1037,7 @@ export class SidebarNavService {
    */
   private readonly orgLensItems: Signal<SidebarMenuItem[]> = computed((): SidebarMenuItem[] => {
     const org = (page: string): string => this.orgLensNavigation.orgLensPath(page);
+    const isRollUp = this.accountContext.isRollUp();
     return [
       // The organization scope carries between the pages with a scope picker — Projects, People, Code Contributions, and
       // Project Detail through Projects (lfx-self-serve-ops#1219) — so a pick of All related organizations survives the
@@ -1114,10 +1092,15 @@ export class SidebarNavService {
             icon: 'fa-light fa-graduation-cap',
             routerLink: org('training'),
           },
-          { label: 'Meetings', icon: 'fa-light fa-calendar', routerLink: org('meetings') },
-          { label: COMMITTEE_LABEL.plural, icon: 'fa-light fa-users-between-lines', routerLink: org('groups') },
+          ...(isRollUp
+            ? []
+            : [
+                { label: 'Meetings', icon: 'fa-light fa-calendar', routerLink: org('meetings') },
+                { label: COMMITTEE_LABEL.plural, icon: 'fa-light fa-users-between-lines', routerLink: org('groups') },
+              ]),
         ],
       },
+      ...(isRollUp ? [] : [this.orgRoiNavItem()]),
       // Org admin — divider only (no section label); Profile sits under it, with EasyCLA above it.
       //
       // Profile is dropped in roll-up mode. It is single-org by definition (#4125) and will never
@@ -1125,7 +1108,7 @@ export class SidebarNavService {
       // — so the link read `/company/family-{id}/profile`, where the page asks for
       // `/api/orgs/uid/family-{id}`, the SFID validator refuses the roll-up key and the caller lands on an error page (#4415, Copilot).
       // `withEasyclaNavItem` already handles Profile being absent.
-      ...(this.accountContext.isRollUp()
+      ...(isRollUp
         ? []
         : [
             {
@@ -1248,40 +1231,12 @@ export class SidebarNavService {
     return [...items.slice(0, afterMailingLists), this.buildProjectNewslettersNavItem(), ...items.slice(afterMailingLists)];
   }
 
-  /**
-   * Project-lens Newsletters item; inserted dynamically in sidebarItems().
-   *
-   * Visibility is `canSeeNewsletters()` — ED persona or writer — matching the route guards on both
-   * embed mounts. Only the link TARGET depends on the pilot flag, for the reason below.
-   *
-   * Built per-call rather than held as a constant because the embed's routes only *match* while
-   * `gatewaze-embed-enabled` is on — `gatewazeEmbedEnabledGuard` is a CanMatch that redirects to
-   * `/` otherwise. A fixed link to the embed would therefore bounce every ED and writer to the
-   * dashboard whenever the flag is off (its default), and take LFX's own newsletters page out of
-   * the sidebar with it. The visibility of this item and the target of its link have to be
-   * gated on the same thing.
-   */
+  /** Project-lens Newsletters item, shown when `canSeeNewsletters()` (ED persona or writer); inserted dynamically in sidebarItems(). */
   private buildProjectNewslettersNavItem(): SidebarMenuItem {
-    // Flag AND tenant. Gatewaze serves one tenant's content, so offering the embed from another
-    // foundation would open THAT foundation's chrome around AAIF's newsletters. The slug check is
-    // the data-isolation half; the flag is only the rollout half.
-    // The PROJECT slot only, even though AAIF is a foundation. It occupies the project selection
-    // on this mount, so this still shows the embed for the tenant it is meant for — which is what
-    // an earlier version was reaching for when it accepted either slot.
-    //
-    // Accepting either was wrong here. `selectedFoundation` persists across lens switches, so a
-    // user who had visited AAIF in the Foundation Lens and then opened an unrelated project got
-    // Newsletters retargeted at the embed for that other tenant —
-    // the same class of stale-context bug as the route guard, reached from the sidebar instead.
-    const embedEnabled = this.isGatewazeEmbedEnabled() && isGwEmbedAllowedForSlug(this.projectContextService.selectedProject()?.slug);
-
     return {
       label: 'Newsletters',
       icon: 'fa-light fa-paper-plane',
-      // With the flag on this points at the embedded Gatewaze newsletters module instead of
-      // LFX's own page. Both are gated identically, so this chooses the surface, not the
-      // audience — keep the conditional: the embed's routes only match while the flag is on.
-      routerLink: embedEnabled ? GW_EMBED_PROJECT_NEWSLETTERS_LINK : '/project/newsletters',
+      routerLink: '/project/newsletters',
       testId: 'sidebar-project-newsletters',
     };
   }

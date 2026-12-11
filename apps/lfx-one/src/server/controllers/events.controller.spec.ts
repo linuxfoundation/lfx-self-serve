@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { MAX_EVENTS_PAGE_SIZE, MAX_SNOWFLAKE_PAGINATION_PAGE } from '@lfx-one/shared/constants';
+import { MAX_EVENTS_PAGE_SIZE, MAX_SNOWFLAKE_PAGINATION_PAGE, TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR } from '@lfx-one/shared/constants';
 import type { NextFunction, Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
@@ -10,8 +10,11 @@ import { ServiceValidationError } from '../errors';
 const {
   getEffectiveEmail,
   getTravelFundEvents,
+  getTravelFundOnlinePresence,
   getOpenTravelFundEvent,
   submitTravelFundApplication,
+  getVisaRequestEventId,
+  submitVisaRequestApplication,
   getMyEvents,
   getEvents,
   getVisaRequests,
@@ -20,12 +23,16 @@ const {
   getAffiliatedProjectSlugs,
   generateVisaLetter,
   resolveEventRegistrant,
+  resolveVerifiedUserEmails,
   logger,
 } = vi.hoisted(() => ({
   getEffectiveEmail: vi.fn(() => 'user@example.com'),
   getTravelFundEvents: vi.fn(),
+  getTravelFundOnlinePresence: vi.fn(),
   getOpenTravelFundEvent: vi.fn(),
   submitTravelFundApplication: vi.fn(),
+  getVisaRequestEventId: vi.fn(),
+  submitVisaRequestApplication: vi.fn(),
   getMyEvents: vi.fn(),
   getEvents: vi.fn(),
   getVisaRequests: vi.fn(),
@@ -34,6 +41,7 @@ const {
   getAffiliatedProjectSlugs: vi.fn(),
   generateVisaLetter: vi.fn(),
   resolveEventRegistrant: vi.fn(async (_req: unknown, _userService: unknown, email: string) => ({ email, userId: 'sfid-1' })),
+  resolveVerifiedUserEmails: vi.fn(async () => ['user@example.com', 'alt@example.org']),
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
 
@@ -49,8 +57,11 @@ vi.mock('../services/events.service', () => ({
   EventsService: class {
     public getMyEvents = getMyEvents;
     public getTravelFundEvents = getTravelFundEvents;
+    public getTravelFundOnlinePresence = getTravelFundOnlinePresence;
     public getOpenTravelFundEvent = getOpenTravelFundEvent;
     public submitTravelFundApplication = submitTravelFundApplication;
+    public getVisaRequestEventId = getVisaRequestEventId;
+    public submitVisaRequestApplication = submitVisaRequestApplication;
     public getEvents = getEvents;
     public getVisaRequests = getVisaRequests;
     public getTravelFundRequests = getTravelFundRequests;
@@ -71,6 +82,8 @@ vi.mock('../services/persona-detection.service', () => ({
 vi.mock('../services/logger.service', () => ({ logger }));
 vi.mock('../services/user.service', () => ({ UserService: class {} }));
 vi.mock('../helpers/event-registrant.helper', () => ({ resolveEventRegistrant }));
+vi.mock('../helpers/user-emails.helper', () => ({ resolveVerifiedUserEmails }));
+vi.mock('../services/email-verification.service', () => ({ EmailVerificationService: class {} }));
 vi.mock('../utils/auth-helper', () => ({ getEffectiveEmail, getEffectiveName: () => 'User' }));
 
 import { EventsController } from './events.controller';
@@ -157,6 +170,74 @@ describe('EventsController.getTravelFundEvents', () => {
   });
 });
 
+describe('EventsController.getTravelFundOnlinePresence', () => {
+  const controller = new EventsController();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getEffectiveEmail.mockReturnValue('user@example.com');
+  });
+
+  it('returns the online presence for the signed-in user', async () => {
+    const presence = { githubAccount: { githubId: '11', githubUsername: 'octocat' }, linkedinHandle: 'jane-doe' };
+    getTravelFundOnlinePresence.mockResolvedValue(presence);
+    const res = buildRes();
+
+    await controller.getTravelFundOnlinePresence(buildReq({}), res, vi.fn());
+
+    expect(res.json).toHaveBeenCalledWith(presence);
+  });
+
+  it('refuses an unauthenticated request without reading identities', async () => {
+    getEffectiveEmail.mockReturnValueOnce(null as never);
+    const next = vi.fn();
+
+    await controller.getTravelFundOnlinePresence(buildReq({}), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 401 }));
+    expect(getTravelFundOnlinePresence).not.toHaveBeenCalled();
+  });
+
+  it('passes a failed lookup to the error handler', async () => {
+    const failure = new Error('auth-service down');
+    getTravelFundOnlinePresence.mockRejectedValue(failure);
+    const next = vi.fn();
+
+    await controller.getTravelFundOnlinePresence(buildReq({}), buildRes(), next);
+
+    expect(next).toHaveBeenCalledWith(failure);
+  });
+});
+
+describe('EventsController.getTravelFundEmails', () => {
+  const controller = new EventsController();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('lists exactly the emails the submit check accepts, from the same non-strict resolver', async () => {
+    const res = buildRes();
+    const next = vi.fn();
+
+    await controller.getTravelFundEmails(buildReq({}), res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledExactlyOnceWith({ emails: ['user@example.com', 'alt@example.org'] });
+    expect(resolveVerifiedUserEmails).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything());
+  });
+
+  it('requires a signed-in user', async () => {
+    getEffectiveEmail.mockReturnValueOnce(null as never);
+    const next = vi.fn();
+
+    await controller.getTravelFundEmails(buildReq({}), buildRes(), next);
+
+    expect(next).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ statusCode: 401 }));
+    expect(resolveVerifiedUserEmails).not.toHaveBeenCalled();
+  });
+});
+
 describe('EventsController.submitTravelFundApplication', () => {
   const controller = new EventsController();
   const communityEvent = {
@@ -175,7 +256,7 @@ describe('EventsController.submitTravelFundApplication', () => {
       params: {},
       query: {},
       path: '/test',
-      body: { eventId: 'platform-1', aboutMe: {}, termsAccepted: true, expenses: {}, ...body },
+      body: { eventId: 'platform-1', aboutMe: { email: 'user@example.com' }, termsAccepted: true, expenses: {}, ...body },
     } as unknown as Request;
   }
 
@@ -194,8 +275,8 @@ describe('EventsController.submitTravelFundApplication', () => {
     expect(submitTravelFundApplication).not.toHaveBeenCalled();
   });
 
-  it('submits with the resolved Salesforce event', async () => {
-    const resolved = { salesforceEventId: 'sf-1', isCommunityEvent: false };
+  it('submits with the resolved event', async () => {
+    const resolved = { userServiceEventId: 'platform-1', isCommunityEvent: false, projectId: 'proj-1' };
     getOpenTravelFundEvent.mockResolvedValue(resolved);
     const next = vi.fn();
 
@@ -213,7 +294,7 @@ describe('EventsController.submitTravelFundApplication', () => {
     ['a start in the past', { ...communityEvent, startDate: '2020-01-01', endDate: '2020-01-02' }],
     ['an end before the start', { ...communityEvent, endDate: '2099-02-28' }],
   ])('rejects a community event application with %s', async (_label, community) => {
-    getOpenTravelFundEvent.mockResolvedValue({ salesforceEventId: 'sf-community', isCommunityEvent: true });
+    getOpenTravelFundEvent.mockResolvedValue({ userServiceEventId: 'sf-community', isCommunityEvent: true, projectId: null });
     const next = vi.fn();
 
     await controller.submitTravelFundApplication(buildSubmitReq({ communityEvent: community }), buildRes(), next);
@@ -222,14 +303,85 @@ describe('EventsController.submitTravelFundApplication', () => {
     expect(submitTravelFundApplication).not.toHaveBeenCalled();
   });
 
+  describe('email', () => {
+    beforeEach(() => {
+      getOpenTravelFundEvent.mockResolvedValue({ userServiceEventId: 'platform-1', isCommunityEvent: false, projectId: 'proj-1' });
+    });
+
+    it("submits a verified alternate email the applicant chose, as the server's copy of it", async () => {
+      const next = vi.fn();
+
+      await controller.submitTravelFundApplication(buildSubmitReq({ aboutMe: { email: '  Alt@Example.org ' } }), buildRes(), next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(submitTravelFundApplication.mock.calls[0][1].aboutMe.email).toBe('alt@example.org');
+      // Not strict: a failed lookup falls back to the session email instead of blocking the application.
+      expect(resolveVerifiedUserEmails).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything());
+    });
+
+    it.each([
+      ['an email the applicant does not own', 'someone@example.net'],
+      ['no email', undefined],
+      ['a non-string email', ['user@example.com']],
+    ])('rejects %s with a 422 the dialog can recognise', async (_label, email) => {
+      const next = vi.fn();
+
+      await controller.submitTravelFundApplication(buildSubmitReq({ aboutMe: { email } }), buildRes(), next);
+
+      expect(next).toHaveBeenCalledOnce();
+      expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 422, code: TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR });
+      expect(submitTravelFundApplication).not.toHaveBeenCalled();
+    });
+  });
+
   it('accepts a complete community event application', async () => {
-    getOpenTravelFundEvent.mockResolvedValue({ salesforceEventId: 'sf-community', isCommunityEvent: true });
+    getOpenTravelFundEvent.mockResolvedValue({ userServiceEventId: 'sf-community', isCommunityEvent: true, projectId: null });
     const next = vi.fn();
 
     await controller.submitTravelFundApplication(buildSubmitReq({ communityEvent }), buildRes(), next);
 
     expect(next).not.toHaveBeenCalled();
     expect(submitTravelFundApplication).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('EventsController.submitVisaRequestApplication', () => {
+  const controller = new EventsController();
+
+  function buildSubmitReq(): Request {
+    return {
+      params: {},
+      query: {},
+      path: '/test',
+      body: { eventId: 'sf-1', applicantInfo: { email: 'client@example.com' }, termsAccepted: true },
+    } as unknown as Request;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    submitVisaRequestApplication.mockResolvedValue({ success: true, message: 'ok' });
+  });
+
+  it('rejects an event the user may not apply for', async () => {
+    getVisaRequestEventId.mockResolvedValue(null);
+    const next = vi.fn();
+
+    await controller.submitVisaRequestApplication(buildSubmitReq(), buildRes(), next);
+
+    expect(next).toHaveBeenCalledExactlyOnceWith(expect.any(ServiceValidationError));
+    expect(submitVisaRequestApplication).not.toHaveBeenCalled();
+  });
+
+  it('submits with the server-resolved event ID and the session email', async () => {
+    getVisaRequestEventId.mockResolvedValue('platform-1');
+    const next = vi.fn();
+
+    await controller.submitVisaRequestApplication(buildSubmitReq(), buildRes(), next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(getVisaRequestEventId.mock.calls[0][2]).toBe('sf-1');
+    expect(submitVisaRequestApplication.mock.calls[0][1].applicantInfo.email).toBe('user@example.com');
+    expect(submitVisaRequestApplication.mock.calls[0][2]).toBe('platform-1');
   });
 });
 

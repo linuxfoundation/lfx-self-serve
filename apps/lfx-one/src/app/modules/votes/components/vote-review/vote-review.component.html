@@ -60,6 +60,12 @@
               <span class="text-gray-900 text-right" data-testid="vote-review-threshold">{{ thresholdLabel() }}</span>
             </div>
           }
+          @if (isMeekStv()) {
+            <div class="flex justify-between gap-4">
+              <span class="text-gray-500">Seats to fill:</span>
+              <span class="text-gray-900 text-right" data-testid="vote-review-seats">{{ seatsLabel() }}</span>
+            </div>
+          }
           <div class="flex justify-between gap-4">
             <span class="text-gray-500">Close Date & Time:</span>
             <span class="text-gray-900 text-right">

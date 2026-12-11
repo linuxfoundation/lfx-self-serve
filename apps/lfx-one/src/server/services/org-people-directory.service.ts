@@ -24,6 +24,7 @@ import type {
   OrgAllEmployeesResponse,
   OrgCommitFilters,
   OrgLensTimeRange,
+  OrgPeopleLiveDirectoryRead,
   OrgPersonSource,
   OrgProjectScope,
   OrgScopeFilter,
@@ -264,6 +265,17 @@ export class OrgPeopleDirectoryService {
     teamMembers: OrgTeamMembersFilter = DEFAULT_ORG_TEAM_MEMBERS,
     orgScope: OrgScopeFilter = DEFAULT_ORG_SCOPE
   ): Promise<OrgAllEmployeesResponse> {
+    return (await this.readLive(req, accountId, range, requestedFilters, teamMembers, orgScope)).response;
+  }
+
+  public async readLive(
+    req: Request,
+    accountId: string,
+    range: OrgLensTimeRange | null,
+    requestedFilters: OrgCommitFilters,
+    teamMembers: OrgTeamMembersFilter = DEFAULT_ORG_TEAM_MEMBERS,
+    orgScope: OrgScopeFilter = DEFAULT_ORG_SCOPE
+  ): Promise<OrgPeopleLiveDirectoryRead> {
     const filters = range ? requestedFilters : ORG_UNRANGED_ROSTER_FILTERS;
     const username = getEffectiveUsername(req) ?? '';
     // The organization scope picks which code counts the stored rows carry and who is listed for code alone
@@ -277,9 +289,9 @@ export class OrgPeopleDirectoryService {
           return null;
         })
       : 'all';
-    const [directory, teamMemberKeys] = await Promise.all([
+    const [live, teamMemberKeys] = await Promise.all([
       scope === null
-        ? this.computeLive(req, accountId, range, filters.projectScope, null).then((live) => live.directory)
+        ? this.computeLive(req, accountId, range, filters.projectScope, null)
         : this.getCachedLive(req, accountId, username, range, filters.projectScope, scope),
       // A failed team-member read never takes the live roster down with it (the merge itself degrades source by
       // source): it serves everyone, says so, and the client does not keep the answer.
@@ -288,7 +300,7 @@ export class OrgPeopleDirectoryService {
         return { excluded: null, unavailable: true };
       }),
     ]);
-    return toWireResponse(directory, filters, teamMemberKeys);
+    return { response: toWireResponse(live.directory, filters, teamMemberKeys), complete: live.complete };
   }
 
   private async getCachedLive(
@@ -298,7 +310,7 @@ export class OrgPeopleDirectoryService {
     range: OrgLensTimeRange | null,
     projectScope: OrgProjectScope,
     orgScope: OrgScopeFilter
-  ): Promise<OrgAllEmployeesCountedResponse> {
+  ): Promise<{ directory: OrgAllEmployeesCountedResponse; complete: boolean }> {
     const namespace = orgPeopleDirectoryNamespace(range, projectScope, orgScope);
     // Same effective principal (impersonation honoured) + org the cache key is built from, and
     // fail-closed on the same terms: an unsafe/blank username is never coalesced, because one
@@ -306,23 +318,24 @@ export class OrgPeopleDirectoryService {
     // other caller that arrived without a resolvable identity. The Team members filter removes team
     // members' code after the cached merge, so one directory entry serves both picks; the unranged roster (the
     // assignment pickers' read) lists everyone, like the commit filters it is not scoped by.
-    const entry = await coalescePerUserOrgFetch(namespace, username, accountId, (isCurrent) => {
-      let complete = true;
-      return withPerUserCache<CompactOrgPeopleDirectoryEntry>(
+    const { entry, complete } = await coalescePerUserOrgFetch(namespace, username, accountId, async (isCurrent) => {
+      let computedComplete = true;
+      const stored = await withPerUserCache<CompactOrgPeopleDirectoryEntry>(
         namespace,
         username,
         accountId,
         VALKEY_CACHE.ORG_LENS_PERUSER_TTL_SECONDS,
         async () => {
           const live = await this.computeLive(req, accountId, range, projectScope, orgScope);
-          complete = live.complete;
+          computedComplete = live.complete;
           return toCompactDirectory(live.directory);
         },
         isCompactDirectoryEntry,
-        () => complete && isCurrent()
+        () => computedComplete && isCurrent()
       );
+      return { entry: stored, complete: computedComplete };
     });
-    return fromCompactDirectory(entry);
+    return { directory: fromCompactDirectory(entry), complete };
   }
 
   /** `orgScope` `null`: the scope could not be resolved, so the stored roster is not read and the result is incomplete. */
@@ -339,12 +352,12 @@ export class OrgPeopleDirectoryService {
     // Board/committee seats are LF engagement, so `non_lf` reads none, and there the live sources only enrich
     // stored rows: no row exists only because of a live seat, key contact or access.
     const lfEngagement = projectScope !== 'non_lf';
-    // Whether someone left is not a property of the view: the range's former rows need code in that range and scope,
-    // so a former employee whose code is older or outside the scope would read as current. The account's former
-    // employees with credited code, in any range and scope, decide instead, read as usernames only: the full all-time
-    // former roster outgrows its cache on the largest accounts. The warehouse lists only people with code as former,
-    // so someone who left without credited code and still holds Org Lens access stays listed as current (a known gap).
-    // The unranged picker roster is classified the same way, so the assignment pickers do not offer them.
+    // Whether someone left is not a property of the view, nor a question about credited code: the account's former
+    // employees are read once as usernames, without a range or code gate (ORG_PEOPLE_FORMER_EMPLOYEES,
+    // lfx-self-serve#7061), and the merge tags the live rows a former employee still holds — a board/committee seat
+    // or Org Lens access — as former. A key-contact role on a currently active membership still asserts employment.
+    // Usernames only: the full all-time former roster outgrows its cache on the largest accounts. The unranged
+    // picker roster is classified the same way, so the assignment pickers do not offer them.
     const [snowflake, seats, keyContacts, access, former] = await Promise.allSettled([
       orgScope === null ? null : this.peopleService.getAllEmployeesInternal(accountId, range, projectScope, orgScope),
       lfEngagement ? this.boardCommitteeService.fetchAllOrgSeats(req, accountId) : Promise.resolve([]),
@@ -381,8 +394,9 @@ export class OrgPeopleDirectoryService {
 
   /**
    * Seed the snowflake rows by merge key (unkeyable rows pass through), then fold each live source in; `addLiveOnlyRows` false only enriches stored rows.
-   * `formerUsernames` are the account's former employees, whose access-only live rows are tagged former; `null` when
-   * they could not be read, and then no access-only row is tagged but none carries an address or title.
+   * `formerUsernames` are the account's former employees: a live-only row whose username is in the set and that
+   * carries no key-contact role (a seat or Org Lens access) is tagged former. `null` when they could not be read, and
+   * then no live row is tagged, but access-only ones still carry no address or title.
    */
   private merge(
     req: Request,
@@ -487,7 +501,7 @@ export class OrgPeopleDirectoryService {
     this.absorbIdentitylessRows(byKey);
     this.enrichStoredOwnersFromKeyContacts(byKey, unmatchedKeyContacts);
     if (formerUsernames) {
-      this.tagFormerAccessPrincipals(byKey, formerUsernames);
+      this.tagFormerLivePrincipals(byKey, formerUsernames);
     } else {
       this.redactAccessOnlyPrincipals(byKey);
     }
@@ -610,18 +624,23 @@ export class OrgPeopleDirectoryService {
   }
 
   /**
-   * Org Lens access alone does not make a former employee current again — only a live seat or key-contact
-   * role does — so a live row held up by access alone, whose username is one of the account's former
-   * employees, is tagged `isFormer` and the current view does not list it. It stays in the directory so the
-   * former row shown under "All" and "Former employees" can take its access badge. A stored current row is
-   * never tagged, and a pending invite has no username to match.
+   * A live row that only ties someone to the org — Org Lens access, or a board/committee seat — does not make a
+   * former employee current again (lfx-self-serve#7061): employment is CDP's to state, not the governance record's,
+   * so a seat held past the end of someone's employment must not put them back under "Current employees". Only a
+   * key-contact role on a currently active membership still asserts it. Such a row, whose username is one of the
+   * account's former employees, is tagged `isFormer` and the current view does not list it. It stays in the
+   * directory so the row shown under "All" and "Former employees" can keep its seats, roles and access badge. A
+   * stored current row is never tagged (the warehouse roster already applied the employment rule), and a pending
+   * invite has no username to match.
    *
    * A tagged row is shaped like the former roster's own rows ({@link redactPrincipal}).
    */
-  private tagFormerAccessPrincipals(byKey: Map<string, OrgAllEmployeeRowInternal>, formerUsernames: ReadonlySet<string>): void {
+  private tagFormerLivePrincipals(byKey: Map<string, OrgAllEmployeeRowInternal>, formerUsernames: ReadonlySet<string>): void {
     if (formerUsernames.size === 0) return;
     for (const row of byKey.values()) {
-      if (row.lfUsername && row.sources.every((source) => source === 'access') && formerUsernames.has(row.lfUsername)) {
+      const liveOnly = !row.sources.includes('snowflake');
+      const assertsEmployment = row.sources.includes('keyContact');
+      if (row.lfUsername && liveOnly && !assertsEmployment && formerUsernames.has(row.lfUsername)) {
         row.isFormer = true;
         this.redactPrincipal(row, row.lfUsername);
       }

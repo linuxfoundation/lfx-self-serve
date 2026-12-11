@@ -5,17 +5,20 @@
 
 import { NextFunction, Request, Response } from 'express';
 
-import { AuthenticationError, ServiceValidationError } from '../errors';
+import { AuthenticationError, MicroserviceError, ServiceValidationError } from '../errors';
 import { contentDispositionAttachment } from '../helpers/content-disposition.helper';
 import { resolveEventRegistrant } from '../helpers/event-registrant.helper';
+import { resolveVerifiedUserEmails } from '../helpers/user-emails.helper';
 import { getValidatedIsoDateQueryParam, parseOffsetPagination } from '../helpers/validation.helper';
 import { logger } from '../services/logger.service';
 import { CertificateService } from '../services/certificate.service';
+import { EmailVerificationService } from '../services/email-verification.service';
 import { VisaLetterService } from '../services/visa-letter.service';
 import {
   DEFAULT_EVENTS_PAGE_SIZE,
   MAX_EVENTS_PAGE_SIZE,
   TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS,
+  TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR,
   VALID_EVENT_SORT_ORDERS,
   VALID_EVENT_STATUS_VALUES,
   VALID_MY_EVENT_STATUS_VALUES,
@@ -31,6 +34,7 @@ import {
   OrgSearchResponse,
   TravelFundApplication,
   TravelFundCommunityEvent,
+  TravelFundEmails,
   TravelFundRequestsResponse,
   VisaRequestApplication,
   VisaRequestsResponse,
@@ -47,6 +51,7 @@ export class EventsController {
   private readonly visaLetterService = new VisaLetterService();
   private readonly personaDetectionService = new PersonaDetectionService();
   private readonly userService = new UserService();
+  private readonly emailVerificationService = new EmailVerificationService();
 
   /**
    * GET /api/events
@@ -442,6 +447,46 @@ export class EventsController {
   }
 
   /**
+   * GET /api/events/travel-fund-online-presence
+   * The signed-in user's linked GitHub account and LinkedIn pre-fill for the travel fund About Me step
+   */
+  public async getTravelFundOnlinePresence(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'get_travel_fund_online_presence', {});
+
+    try {
+      if (!getEffectiveEmail(req)) {
+        throw new AuthenticationError('User authentication required', { operation: 'get_travel_fund_online_presence' });
+      }
+
+      const response = await this.eventsService.getTravelFundOnlinePresence(req);
+      logger.success(req, 'get_travel_fund_online_presence', startTime, { has_github_account: !!response.githubAccount });
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET /api/events/travel-fund-emails
+   * The emails a travel fund applicant can choose from: the same list submitTravelFundApplication accepts.
+   */
+  public async getTravelFundEmails(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'get_travel_fund_emails', {});
+
+    try {
+      if (!getEffectiveEmail(req)) {
+        throw new AuthenticationError('User authentication required', { operation: 'get_travel_fund_emails' });
+      }
+
+      const response: TravelFundEmails = { emails: await resolveVerifiedUserEmails(req, this.emailVerificationService) };
+      logger.success(req, 'get_travel_fund_emails', startTime, { email_count: response.emails.length });
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * POST /api/events/visa-applications
    * Submit a visa letter application
    */
@@ -469,9 +514,10 @@ export class EventsController {
         throw ServiceValidationError.forField('termsAccepted', 'termsAccepted must be true', { operation: 'submit_visa_request_application' });
       }
 
-      // Enforce the step 1 event picker rules server-side; the client-supplied eventId is not trusted.
+      // Enforce the step 1 event picker rules server-side and resolve the client ID to the one user-service looks events up by.
       const registrant = await resolveEventRegistrant(req, this.userService, userEmail);
-      if (!(await this.eventsService.isEligibleForEventRequest(req, registrant, payload.eventId, 'visa'))) {
+      const userServiceEventId = await this.eventsService.getVisaRequestEventId(req, registrant, payload.eventId);
+      if (!userServiceEventId) {
         throw ServiceValidationError.forField('eventId', 'You are not eligible to apply for a visa letter for this event', {
           operation: 'submit_visa_request_application',
         });
@@ -480,8 +526,8 @@ export class EventsController {
       // Overwrite client-provided email with session email for data integrity
       payload.applicantInfo.email = userEmail;
 
-      const result = await this.eventsService.submitVisaRequestApplication(req, payload);
-      logger.success(req, 'submit_visa_request_application', startTime, { event_id: payload.eventId });
+      const result = await this.eventsService.submitVisaRequestApplication(req, payload, userServiceEventId);
+      logger.success(req, 'submit_visa_request_application', startTime, { event_id: userServiceEventId });
       res.json(result);
     } catch (error) {
       next(error);
@@ -520,7 +566,7 @@ export class EventsController {
         throw ServiceValidationError.forField('expenses', 'expenses is required', { operation: 'submit_travel_fund_application' });
       }
 
-      // Enforce the step 1 event picker rules server-side and resolve the client ID (platform or Salesforce) to the Salesforce ID.
+      // Enforce the step 1 event picker rules server-side and resolve the client ID (platform or Salesforce) to the one user-service looks events up by.
       const travelFundEvent = await this.eventsService.getOpenTravelFundEvent(req, payload.eventId);
       if (!travelFundEvent) {
         throw ServiceValidationError.forField('eventId', 'You are not eligible to apply for travel funding for this event', {
@@ -532,18 +578,37 @@ export class EventsController {
         validateCommunityEvent(payload.communityEvent);
       }
 
-      // Overwrite client-provided email with session email for data integrity
-      payload.aboutMe.email = userEmail;
+      // The applicant picks one of their own verified emails; the address sent upstream is the server's copy of it.
+      payload.aboutMe.email = await this.resolveTravelFundEmail(req, payload.aboutMe.email);
 
       const result = await this.eventsService.submitTravelFundApplication(req, payload, travelFundEvent);
       logger.success(req, 'submit_travel_fund_application', startTime, {
-        event_id: travelFundEvent.salesforceEventId,
+        event_id: travelFundEvent.userServiceEventId,
         is_community_event: travelFundEvent.isCommunityEvent,
       });
       res.json(result);
     } catch (error) {
       next(error);
     }
+  }
+
+  /**
+   * The applicant's chosen email, if it is one of their verified emails (primary first, then verified
+   * alternates; only the session email when the lookup fails), as getTravelFundEmails lists them. Anything else is a 422 with its own code,
+   * so the application dialog can send the applicant back to About Me to choose again.
+   */
+  private async resolveTravelFundEmail(req: Request, chosenEmail: unknown): Promise<string> {
+    const chosen = typeof chosenEmail === 'string' ? chosenEmail.trim().toLowerCase() : '';
+    const verifiedEmails = chosen ? await resolveVerifiedUserEmails(req, this.emailVerificationService) : [];
+    const email = verifiedEmails.find((verified) => verified === chosen);
+
+    if (!email) {
+      throw new MicroserviceError('The email is not one of your verified email addresses', 422, TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR, {
+        operation: 'submit_travel_fund_application',
+      });
+    }
+
+    return email;
   }
 
   private async handleEventRequestsEndpoint(

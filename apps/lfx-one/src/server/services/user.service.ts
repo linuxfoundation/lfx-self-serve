@@ -8,6 +8,8 @@ import {
   PAST_MEETING_ARTIFACT_LOOKUP_CONCURRENCY,
   PENDING_ACTION_BUTTON_ICON,
   PENDING_ACTION_SEVERITY,
+  PERSONAL_INFORMATION_FIELD_LIMITS,
+  PERSONAL_INFORMATION_FIELD_PATTERNS,
   PROFILE_BIO_MAX_LENGTH,
   PROFILE_VISIBILITY_DEFAULTS,
   PROFILE_VISIBILITY_KEYS,
@@ -27,7 +29,6 @@ import {
   Meeting,
   MeetingRegistrant,
   MeetingRsvp,
-  MyFormationItemRow,
   PastMeeting,
   PastMeetingParticipant,
   PastMeetingRecording,
@@ -52,7 +53,6 @@ import {
   Vote,
 } from '@lfx-one/shared/interfaces';
 import {
-  buildFormationItemActions,
   buildInvitationActions,
   codePointLength,
   getCurrentOrNextOccurrence,
@@ -61,6 +61,7 @@ import {
   getSurveyDisplayStatus,
   hasMeetingEnded,
   isMeetingInviteResponsesEnabled,
+  isPastMeetingArtifactDeleted,
   isPastMeetingSummaryAwaitingApproval,
   normalizeIndexedMeetingAiSummary,
   normalizeIndexedMeetingInviteResponses,
@@ -85,7 +86,6 @@ import { fetchCurrentUserVoteResponses, getParentVoteId } from '../helpers/vote-
 import { getEffectiveEmail, getUsernameFromAuth, isImpersonating, stripAuthPrefix } from '../utils/auth-helper';
 import { AccessCheckService } from './access-check.service';
 import { CommitteeService } from './committee.service';
-import { formationService } from './formation.service';
 import { logger } from './logger.service';
 import { MeetingService } from './meeting.service';
 import { MicroserviceProxyService } from './microservice-proxy.service';
@@ -226,6 +226,15 @@ export class UserService {
    * @returns true if valid, throws error if invalid
    */
   public validateUserMetadata(metadata: UserMetadata): boolean {
+    // Requests arrive from a typed cast, so reject arrays and other non-string values before
+    // format coercion or length checks can let them bypass the editors' text-field constraints.
+    for (const field of Object.keys(PERSONAL_INFORMATION_FIELD_LIMITS) as (keyof typeof PERSONAL_INFORMATION_FIELD_LIMITS)[]) {
+      const value = metadata?.[field];
+      if (value !== undefined && value !== null && typeof value !== 'string') {
+        throw new Error('Profile text fields must be strings');
+      }
+    }
+
     // Validate t-shirt size if provided
     if (metadata?.t_shirt_size && !VALID_TSHIRT_SIZES.has(metadata.t_shirt_size)) {
       throw new Error(`Invalid t-shirt size. Must be one of: ${VALID_TSHIRT_SIZES_LABEL}`);
@@ -233,18 +242,14 @@ export class UserService {
 
     // Validate phone number format if provided
     if (metadata?.phone_number) {
-      // Basic phone number validation (can be enhanced based on requirements)
-      const phoneRegex = /^[+]?[\d\s-().]+$/;
-      if (!phoneRegex.test(metadata.phone_number)) {
+      if (!PERSONAL_INFORMATION_FIELD_PATTERNS.phone_number.test(metadata.phone_number)) {
         throw new Error('Invalid phone number format');
       }
     }
 
     // Validate postal code if provided
     if (metadata?.postal_code) {
-      // Basic postal code validation (alphanumeric with spaces and hyphens)
-      const postalRegex = /^[A-Za-z0-9\s-]+$/;
-      if (!postalRegex.test(metadata.postal_code)) {
+      if (!PERSONAL_INFORMATION_FIELD_PATTERNS.postal_code.test(metadata.postal_code)) {
         throw new Error('Invalid postal code format');
       }
     }
@@ -258,33 +263,47 @@ export class UserService {
       }
     }
 
-    // Validate country if provided (basic length check)
-    if (metadata?.country && metadata.country.length > 100) {
+    // Length caps mirror the limits both profile editors enforce (the Edit Profile drawer and Account &
+    // Settings › Personal information), so a client that skips those validators can't save more than they allow.
+    const limits = PERSONAL_INFORMATION_FIELD_LIMITS;
+
+    if (metadata?.given_name && metadata.given_name.length > limits.given_name) {
+      throw new Error('First name is too long');
+    }
+
+    if (metadata?.family_name && metadata.family_name.length > limits.family_name) {
+      throw new Error('Last name is too long');
+    }
+
+    if (metadata?.country && metadata.country.length > limits.country) {
       throw new Error('Country name is too long');
     }
 
-    // Validate state/province if provided (basic length check)
-    if (metadata?.state_province && metadata.state_province.length > 100) {
+    if (metadata?.state_province && metadata.state_province.length > limits.state_province) {
       throw new Error('State/Province name is too long');
     }
 
-    // Validate city if provided (basic length check)
-    if (metadata?.city && metadata.city.length > 100) {
+    if (metadata?.city && metadata.city.length > limits.city) {
       throw new Error('City name is too long');
     }
 
-    // Validate address if provided (basic length check)
-    if (metadata?.address && metadata.address.length > 500) {
+    if (metadata?.address && metadata.address.length > limits.address) {
       throw new Error('Address is too long');
     }
 
-    // Validate organization if provided (basic length check)
-    if (metadata?.organization && metadata.organization.length > 200) {
+    if (metadata?.postal_code && metadata.postal_code.length > limits.postal_code) {
+      throw new Error('Postal code is too long');
+    }
+
+    if (metadata?.phone_number && metadata.phone_number.length > limits.phone_number) {
+      throw new Error('Phone number is too long');
+    }
+
+    if (metadata?.organization && metadata.organization.length > limits.organization) {
       throw new Error('Company name is too long');
     }
 
-    // Validate job title if provided (basic length check)
-    if (metadata?.job_title && metadata.job_title.length > 200) {
+    if (metadata?.job_title && metadata.job_title.length > limits.job_title) {
       throw new Error('Job title is too long');
     }
 
@@ -744,7 +763,7 @@ export class UserService {
     // v1_meeting index so the organizer chip resolves on Me-lens past cards.
     const withCreatedBy = await enrichMeetingsWithCreatedBy(req, enriched, (m) => m.meeting_id);
 
-    const accessed = await this.accessCheckService.addAccessToResources(req, withCreatedBy, 'v1_past_meeting', 'organizer');
+    const accessed = await this.accessCheckService.addPastMeetingSummaryAccessToResources(req, withCreatedBy);
     const withAccess = options?.includeAttendance ? await attachPastMeetingAttendanceSummaries(req, accessed) : accessed;
     if (options?.includeArtifacts) this.applyPastMeetingArtifacts(withAccess, recordingUrls, primarySummaries);
     return withAccess;
@@ -928,7 +947,7 @@ export class UserService {
     // Webhook-created past meetings carry a service-account created_by — join back to the live
     // v1_meeting index so the organizer chip resolves on Me-lens latest-past cards.
     const withCreatedBy = await enrichMeetingsWithCreatedBy(req, enriched, (m) => m.meeting_id);
-    return this.accessCheckService.addAccessToResources(req, withCreatedBy, 'v1_past_meeting', 'organizer');
+    return this.accessCheckService.addPastMeetingSummaryAccessToResources(req, withCreatedBy);
   }
 
   /**
@@ -1274,15 +1293,19 @@ export class UserService {
       });
   }
 
-  /** Looks up the recording share URL and primary AI summary of each past meeting occurrence; no ids issues no requests. */
+  /** Looks up the recording and primary AI summary of each past meeting occurrence; no ids issues no requests. */
   private fetchPastMeetingArtifactMaps(
     req: Request,
     operation: string,
     pastMeetingIds: string[]
-  ): Promise<[Map<string, string | null>, Map<string, PastMeetingSummary | null>]> {
+  ): Promise<[Map<string, PastMeetingRecording | null>, Map<string, PastMeetingSummary | null>]> {
     return Promise.all([
-      this.fetchPastMeetingArtifacts<PastMeetingRecording, string | null>(req, operation, 'v1_past_meeting_recording', pastMeetingIds, ([recording]) =>
-        getLargestSessionShareUrl(recording ?? null)
+      this.fetchPastMeetingArtifacts<PastMeetingRecording, PastMeetingRecording | null>(
+        req,
+        operation,
+        'v1_past_meeting_recording',
+        pastMeetingIds,
+        ([recording]) => recording ?? null
       ),
       // selectPrimaryPastMeetingSummary reads only `data` from each item.
       this.fetchPastMeetingArtifacts<PastMeetingSummary, PastMeetingSummary | null>(req, operation, 'v1_past_meeting_summary', pastMeetingIds, (summaries) =>
@@ -1294,16 +1317,24 @@ export class UserService {
   /** Writes looked-up artifacts onto past meetings by `meeting_and_occurrence_id`; ids missing from a map stay undefined. */
   private applyPastMeetingArtifacts(
     meetings: PastMeeting[],
-    recordingUrls: Map<string, string | null>,
+    recordings: Map<string, PastMeetingRecording | null>,
     primarySummaries: Map<string, PastMeetingSummary | null>
   ): void {
     for (const meeting of meetings) {
       const key = meeting.meeting_and_occurrence_id ?? meeting.id;
-      const recordingUrl = recordingUrls.get(key);
-      meeting.has_recording = recordingUrl === undefined ? undefined : recordingUrl !== null;
+      const recording = recordings.get(key);
+      // An organizer's deletion leaves a tombstone record, so the home list can say so instead of dropping the button.
+      const recordingDeleted = isPastMeetingArtifactDeleted(recording);
+      if (recordingDeleted) meeting.recording_deleted = true;
+      const recordingUrl = recording === undefined || recordingDeleted ? undefined : getLargestSessionShareUrl(recording);
+      meeting.has_recording = recording === undefined ? undefined : !!recordingUrl;
       // Sent with the feed so the home page copies it within the click (Safari drops clipboard access after an await).
       if (recordingUrl) meeting.recording_share_url = recordingUrl;
-      meeting.has_ai_summary = primarySummaries.has(key) ? getPastMeetingSummaryContent(meeting, primarySummaries.get(key)) !== null : undefined;
+      const summaryDeleted = isPastMeetingArtifactDeleted(primarySummaries.get(key));
+      if (summaryDeleted) meeting.ai_summary_deleted = true;
+      meeting.has_ai_summary = primarySummaries.has(key)
+        ? !summaryDeleted && getPastMeetingSummaryContent(meeting, primarySummaries.get(key)) !== null
+        : undefined;
       // Only an organizer gets a summary that awaits approval, so the flag never reaches an invitee.
       const summary = meeting.has_ai_summary ? primarySummaries.get(key) : null;
       if (summary) {
@@ -1570,7 +1601,7 @@ export class UserService {
     // Phase 1: surveys, meetings, pending votes, and Me-only review/assigned sources are independent —
     // issue them in parallel. Each source has its own `.catch` returning [] so one flaky source
     // can't wipe the whole list.
-    const [surveyRows, meetings, pendingVotes, pendingInvitations, formationItems, pendingApplications] = await Promise.all([
+    const [surveyRows, meetings, pendingVotes, pendingInvitations, pendingApplications] = await Promise.all([
       this.fetchPendingSurveyResponses(req, projectUid).catch((error) => {
         logger.warning(req, 'get_user_pending_actions', 'Failed to fetch surveys for pending actions', { err: error });
         return [] as SurveyResponseRecord[];
@@ -1593,23 +1624,6 @@ export class UserService {
           })
         : Promise.resolve([] as PendingInvitation[]),
 
-      // Formation checklist work assigned to the caller only belongs on the unscoped Me-lens path
-      // (GH-1956) — same rationale as pending invitations above. `username` may be null when the
-      // auth context can't resolve one; formation work has nothing to key off of in that case.
-      // `includeFormations: false` (PR #2444 review): this call only ever reads `.items` below —
-      // the My Formations page (#2753) issues its own separate request for `.formations` — so skip the
-      // formation-aggregate query and its join loop entirely rather than doing that work twice on
-      // every Me-lens page load.
-      isMeLens && username
-        ? formationService
-            .getMyFormationWork(req, username, { includeFormations: false })
-            .then((result) => result.items)
-            .catch((error) => {
-              logger.warning(req, 'get_user_pending_actions', 'Failed to fetch formation work for pending actions', { err: error });
-              return [] as MyFormationItemRow[];
-            })
-        : Promise.resolve([] as MyFormationItemRow[]),
-
       // Review authority comes from being on the group's own writer roster (not inherited writer access), not the caller's email identity.
       isMeLens
         ? this.committeeService.getManagedPendingApplications(req).catch((error) => {
@@ -1623,7 +1637,6 @@ export class UserService {
     const voteActions = this.transformVotesToActions(pendingVotes);
     const surveyActions = this.transformSurveysToActions(req, surveyRows);
     const invitationActions = this.transformInvitationsToActions(pendingInvitations);
-    const formationItemActions = this.transformFormationItemsToActions(formationItems);
     const applicationActions = this.transformApplicationsToActions(pendingApplications);
 
     // Phase 2: RSVP + registrant lookups only pay off when at least one in-window meeting
@@ -1644,10 +1657,9 @@ export class UserService {
     }
 
     // Order by actionability: pending invitations are the most actionable (someone is waiting on
-    // the user to join) and only ever appear on the Me lens, so they lead. Formation checklist
-    // items come next — assigned work with a due date is more actionable than an RSVP (GH-1956).
-    // Join applications follow assigned work. RSVPs and votes have closing windows next. Surveys are time-bounded by their cutoff.
-    return [...invitationActions, ...formationItemActions, ...applicationActions, ...rsvpActions, ...voteActions, ...surveyActions];
+    // the user to join) and only ever appear on the Me lens, so they lead. Formation checklist items are no longer a source (#7028).
+    // Join applications follow. RSVPs and votes have closing windows next. Surveys are time-bounded by their cutoff.
+    return [...invitationActions, ...applicationActions, ...rsvpActions, ...voteActions, ...surveyActions];
   }
 
   /**
@@ -2000,18 +2012,6 @@ export class UserService {
       applicationMessage: application.message,
       applicationSubmittedAt: application.created_at,
     }));
-  }
-
-  /**
-   * Transform formation checklist items assigned to the caller into pending action rows (GH-1956,
-   * Me lens only). `formationService.getMyFormationWork` already filters to open items
-   * (`isAssignedItemOpen` — never `done`/`skipped`) and to the calling username, so this is a
-   * straight structural mapping; the row shape itself lives in the shared package
-   * (`buildFormationItemActions`) so it's unit-testable without standing up Express, mirroring
-   * `transformInvitationsToActions` above.
-   */
-  private transformFormationItemsToActions(items: MyFormationItemRow[]): PendingActionItem[] {
-    return buildFormationItemActions(items);
   }
 
   /**

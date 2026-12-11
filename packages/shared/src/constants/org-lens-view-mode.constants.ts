@@ -42,6 +42,12 @@ export const ORG_LENS_EMPLOYEE_VIEW_ALLOWED_PATHS_BY_PAGE: Readonly<Record<strin
   training: [/^\/training\/(stats|filter-options|groups)\/?$/i],
   // meetings
   meetings: [/^\/meetings\/(kpi|spend|influence)\/?$/i],
+  // roi — #6682. The ROI Metrics page is open to every caller the lens admits, employees included:
+  // its payloads are modelled, company-level money figures (investment, return, ROI, BCR, per-project
+  // rows, value-driver percentages) with no person-level rows, so nothing here needs redaction. The
+  // per-company scoping is the lens gate's, not this list's: `assertOrgLensRead` answers for the
+  // `:orgUid` in the address, so an employee of one company still cannot read another's figures.
+  roi: [/^\/roi\/(summary|coverage|annual|investment-breakdown|value-drivers|projects)\/?$/i, /^\/roi\/projects\/[^/]+(\/annual)?\/?$/i],
 };
 
 /** Every approved path across all pages. */

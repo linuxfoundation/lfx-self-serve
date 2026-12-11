@@ -142,8 +142,10 @@
                     <div class="text-sm w-full flex items-center flex-wrap">
                       <a
                         class="max-w-full block truncate text-blue-600 transition-colors hover:text-blue-700 hover:underline"
-                        [routerLink]="['/mentorship/admin', application.programId]"
+                        [href]="application.programUrl"
                         [title]="application.programName + ' — ' + application.statusLabel"
+                        target="_blank"
+                        rel="noopener noreferrer"
                         [attr.data-testid]="'mentorship-current-mentee-other-application-' + application.programId">
                         {{ application.programName }}
                       </a>

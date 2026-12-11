@@ -210,28 +210,32 @@
           [paginator]="true"
           [rows]="10"
           [rowsPerPageOptions]="[10, 25, 50]"
+          [first]="tableFirst()"
           [showCurrentPageReport]="true"
           currentPageReportTemplate="Showing {first} to {last} of {totalRecords} entries"
-          styleClass="p-datatable-sm">
+          styleClass="p-datatable-sm"
+          (onPage)="onTablePage($event)">
           <ng-template #header>
+            @let sortIcons = sortIconMap();
+            @let ariaSort = ariaSortMap();
             <tr>
-              <th>
-                <span class="text-sm font-inter text-gray-500">Name</span>
+              <th [attr.aria-sort]="ariaSort.name">
+                <ng-container *ngTemplateOutlet="sortButton; context: { $implicit: 'name', label: 'Name', icon: sortIcons.name }" />
               </th>
               @if (!isVisitor()) {
-                <th>
-                  <span class="text-sm font-inter text-gray-500">Email</span>
+                <th [attr.aria-sort]="ariaSort.email">
+                  <ng-container *ngTemplateOutlet="sortButton; context: { $implicit: 'email', label: 'Email', icon: sortIcons.email }" />
                 </th>
               }
-              <th>
-                <span class="text-sm font-inter text-gray-500">Company</span>
+              <th [attr.aria-sort]="ariaSort.organization">
+                <ng-container *ngTemplateOutlet="sortButton; context: { $implicit: 'organization', label: 'Company', icon: sortIcons.organization }" />
               </th>
               @if (committee()?.enable_voting) {
-                <th>
-                  <span class="text-sm font-inter text-gray-500">Role</span>
+                <th [attr.aria-sort]="ariaSort.role">
+                  <ng-container *ngTemplateOutlet="sortButton; context: { $implicit: 'role', label: 'Role', icon: sortIcons.role }" />
                 </th>
-                <th>
-                  <span class="text-sm font-inter text-gray-500">Voting Status</span>
+                <th [attr.aria-sort]="ariaSort.votingStatus">
+                  <ng-container *ngTemplateOutlet="sortButton; context: { $implicit: 'votingStatus', label: 'Voting Status', icon: sortIcons.votingStatus }" />
                 </th>
               }
               @if (engagementEnabled() && engagementAccessible()) {
@@ -242,8 +246,8 @@
                   <span class="text-sm font-inter text-gray-500">Engagement</span>
                 </th>
               }
-              <th>
-                <span class="text-sm font-inter text-gray-500">Permission</span>
+              <th [attr.aria-sort]="ariaSort.permission">
+                <ng-container *ngTemplateOutlet="sortButton; context: { $implicit: 'permission', label: 'Permission', icon: sortIcons.permission }" />
               </th>
               <th style="width: 80px">
                 <div class="flex justify-center">
@@ -520,3 +524,13 @@
     </lfx-card>
   }
 </div>
+
+<ng-template #sortButton let-field let-label="label" let-icon="icon">
+  <button
+    type="button"
+    class="flex cursor-pointer select-none items-center gap-1 whitespace-nowrap text-sm font-inter text-gray-500 hover:text-gray-700"
+    [attr.data-testid]="'members-sort-' + field"
+    (click)="toggleSort(field)">
+    {{ label }} <i class="text-xs" [class]="icon" aria-hidden="true"></i>
+  </button>
+</ng-template>

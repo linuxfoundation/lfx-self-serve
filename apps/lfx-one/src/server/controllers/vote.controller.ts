@@ -13,9 +13,15 @@ import {
   UpdateMyVoteResponseRequest,
   UpdateVoteRequest,
 } from '@lfx-one/shared/interfaces';
-import { VOTE_COMMENT_PROMPT_MAX_COUNT, VOTE_COMMENT_PROMPT_MAX_LENGTH, VOTE_CREATE_COMPLETED_AT_HEADER } from '@lfx-one/shared/constants';
+import {
+  VOTE_COMMENT_PROMPT_MAX_COUNT,
+  VOTE_COMMENT_PROMPT_MAX_LENGTH,
+  VOTE_CREATE_COMPLETED_AT_HEADER,
+  VOTE_GROUP_FILTER_MAX,
+  VOTE_STATUS_COUNT_TRACK_MAX,
+} from '@lfx-one/shared/constants';
 import { PollType } from '@lfx-one/shared/enums';
-import { codePointLength } from '@lfx-one/shared/utils';
+import { codePointLength, normalizeVoteGroupNames } from '@lfx-one/shared/utils';
 import { NextFunction, Request, Response } from 'express';
 
 import { ResourceNotFoundError, ServiceValidationError } from '../errors';
@@ -40,14 +46,14 @@ export class VoteController {
     });
 
     try {
-      const { data: votes, page_token, total_records } = await this.voteService.getVotes(req, req.query);
+      const { data: votes, page_token, total_records, sort_as_of } = await this.voteService.getVotes(req, req.query);
 
       logger.success(req, 'get_votes', startTime, {
         vote_count: votes.length,
         has_more_pages: !!page_token,
       });
 
-      res.json({ data: votes, page_token, ...(total_records !== undefined && { total_records }) });
+      res.json({ data: votes, page_token, ...(total_records !== undefined && { total_records }), ...(sort_as_of !== undefined && { sort_as_of }) });
     } catch (error) {
       next(error);
     }
@@ -75,28 +81,52 @@ export class VoteController {
     }
   }
 
-  /** GET /votes/status-counts — per-status tab totals; only project parent, name search, committee name and Voting Type affect them. */
+  /**
+   * GET /votes/status-counts — per-status tab totals; only project parent, name search, committee names and Voting Type affect them.
+   * `group` is one name or up to `VOTE_GROUP_FILTER_MAX` repeated names (#6971); 21+ repeated keys reach here as an object and are rejected.
+   */
   public async getVoteStatusCounts(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'get_vote_status_counts');
     try {
       const context = { operation: 'get_vote_status_counts', service: 'vote_controller' };
-      const unsupported = Object.keys(req.query).find((key) => key !== 'parent' && key !== 'name' && key !== 'group' && key !== 'poll_type');
+      const unsupported = Object.keys(req.query).find(
+        (key) => key !== 'parent' && key !== 'name' && key !== 'group' && key !== 'poll_type' && key !== 'closed_vote_uid'
+      );
       if (unsupported) throw ServiceValidationError.forField(unsupported, 'Unsupported status-counts parameter', context);
-      const { parent, name, group, poll_type: pollType } = req.query;
+      const { parent, name, group, poll_type: pollType, closed_vote_uid: closedVoteUid } = req.query;
       if (typeof parent !== 'string' || !/^project:[^\s:]+$/.test(parent)) {
         throw ServiceValidationError.forField('parent', 'Expected one nonempty project:<uid> parent', context);
       }
       if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
         throw ServiceValidationError.forField('name', 'Expected one nonempty search term', context);
       }
-      if (group !== undefined && (typeof group !== 'string' || !group.trim())) {
-        throw ServiceValidationError.forField('group', 'Expected one nonempty group name', context);
+      const groupValues = typeof group === 'string' ? [group] : group;
+      const groupMessage = `Expected 1 to ${VOTE_GROUP_FILTER_MAX} nonempty group names`;
+      if (
+        groupValues !== undefined &&
+        (!Array.isArray(groupValues) || groupValues.length === 0 || groupValues.some((value) => typeof value !== 'string' || !value.trim()))
+      ) {
+        throw ServiceValidationError.forField('group', groupMessage, context);
       }
+      const groups = normalizeVoteGroupNames(groupValues as string[] | undefined);
+      if (groups.length > VOTE_GROUP_FILTER_MAX) throw ServiceValidationError.forField('group', groupMessage, context);
       if (pollType !== undefined && (typeof pollType !== 'string' || !(Object.values(PollType) as string[]).includes(pollType))) {
         throw ServiceValidationError.forField('poll_type', 'Expected one known voting type', context);
       }
-      const counts = await this.voteService.getVoteStatusCounts(req, parent, name?.trim(), group?.trim(), pollType as PollType | undefined);
-      logger.success(req, 'get_vote_status_counts', startTime, { ...counts });
+      const closedValues = typeof closedVoteUid === 'string' ? [closedVoteUid] : closedVoteUid;
+      if (
+        closedValues !== undefined &&
+        (!Array.isArray(closedValues) ||
+          closedValues.length === 0 ||
+          closedValues.length > VOTE_STATUS_COUNT_TRACK_MAX ||
+          closedValues.some((value) => typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value)))
+      ) {
+        throw ServiceValidationError.forField('closed_vote_uid', `Expected up to ${VOTE_STATUS_COUNT_TRACK_MAX} vote IDs`, context);
+      }
+      const closedVoteUids = closedValues === undefined ? undefined : [...new Set(closedValues as string[])];
+      const args = [req, parent, name?.trim(), groups, pollType as PollType | undefined] as const;
+      const counts = closedVoteUids ? await this.voteService.getVoteStatusCounts(...args, closedVoteUids) : await this.voteService.getVoteStatusCounts(...args);
+      logger.success(req, 'get_vote_status_counts', startTime, { all: counts.all, active: counts.active, disabled: counts.disabled, ended: counts.ended });
       res.json(counts);
     } catch (error) {
       return next(error);

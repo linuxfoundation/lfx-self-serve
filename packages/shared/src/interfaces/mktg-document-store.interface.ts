@@ -404,8 +404,17 @@ export interface MktgListedRevision extends ParsedMktgRevisionKey {
   key: string;
   lastModified?: Date;
   metadata?: Record<string, string>;
-  /** Historical bodies loaded only when summary metadata is incomplete. */
-  record?: MktgRevisionRecord;
+  /** Summary fields read from a historical body only when summary metadata is incomplete. */
+  fields?: MktgListedRevisionFields;
+}
+
+/** The summary a listing keeps from a historical body; never the bundle content or sidecar. */
+export interface MktgListedRevisionFields extends Pick<MktgRevisionRecord, 'createdAt' | 'origin' | 'restoredFromId' | 'basedOnId' | 'source'> {
+  contentSha256: string;
+  format?: MktgRevisionFormat;
+  status: string;
+  commentCount: number;
+  upstreamFramework: MktgRevisionRef | null;
 }
 
 /** A listed pre-revision artifact of a living document. */

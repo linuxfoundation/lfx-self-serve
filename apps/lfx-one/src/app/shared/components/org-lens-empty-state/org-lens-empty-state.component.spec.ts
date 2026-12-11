@@ -247,7 +247,7 @@ describe('OrgLensEmptyStateComponent', () => {
       'The "Company" section of LFX Self-Serve shows how your company is involved with LF projects'
     );
     const others = (Object.keys(ORG_LENS_EMPTY_STATE_COPY) as OrgLensEmptyStateName[]).filter((name) => !firstVisit.includes(name));
-    expect(others).toHaveLength(14);
+    expect(others).toHaveLength(13);
     for (const name of others) {
       const fixture = render(name, { orgList: ORG_LIST, filterActive: true });
       expect(byTestId(fixture, 'description')?.textContent, name).not.toContain('Company Lens shows');

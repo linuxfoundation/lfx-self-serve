@@ -60,6 +60,7 @@
       [prefixIcon]="chat().icon"
       [hint]="chat().hint"
       [error]="chatError()"
+      [maxlength]="chatMaxLength"
       formControlName="chat_channel"
       (focusout)="trimLink('chat_channel')"
       data-testid="group-composer-chat" />
@@ -89,6 +90,7 @@
             menuAlign="end"
             [menu]="listMenu"
             [disabled]="!mailingLists().length"
+            #addListButton
             data-testid="group-composer-mailing-list-add">
             Add list
           </lfx-ui-button>
@@ -117,9 +119,12 @@
             icon="fa-light fa-xmark"
             iconOnly
             [ariaLabel]="'Remove ' + list.title"
+            #removeListButton
             data-testid="group-composer-mailing-list-remove"
             (click)="setMailingList(null)" />
         </div>
+      } @else if (mailingListsLoading()) {
+        <p class="m-0 text-[12px] leading-[16px] text-gray-400" aria-live="polite" data-testid="group-composer-mailing-list-loading">Loading mailing lists…</p>
       } @else if (mailingListsLoadFailed()) {
         <div class="flex flex-wrap items-center gap-[8px]">
           <p class="m-0 text-[12px] leading-[16px] text-red-600" data-testid="group-composer-mailing-list-error">Couldn’t load this project’s mailing lists.</p>

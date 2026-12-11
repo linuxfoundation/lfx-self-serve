@@ -29,6 +29,7 @@ vi.mock('./logger.service', () => {
 
 const { CdpService } = await import('./cdp.service');
 const { CDP_CONFIG } = await import('@lfx-one/shared/constants');
+const { ServiceValidationError } = await import('../errors');
 
 const LFID = 'e2e-employee';
 const MEMBER_ID = 'cdp-member-1';
@@ -283,5 +284,48 @@ describe('CdpService.getMemberIdentitiesForUser', () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ message: 'Member not found' }, 404)).mockResolvedValueOnce(jsonResponse({ message: 'Not found' }, 404));
 
     await expect(new CdpService().getMemberIdentitiesForUser(undefined, LFID)).resolves.toEqual({ memberId: null, identities: [] });
+  });
+});
+
+/**
+ * linuxfoundation/lfx-self-serve-ops#1873 — ids from `req.params` arrive percent-decoded, so a
+ * `%2F` or `%2e%2e` in the request path becomes a real `/` or `..` here, and `fetch()` collapses
+ * dot segments before sending. Every request-supplied id must stay one literal path segment, or
+ * the server's CDP credential is aimed at a different endpoint.
+ */
+describe('CdpService request-supplied path segments', () => {
+  const affiliationBody = { id: 'proj-1', projectSlug: 'proj', verified: true, verifiedBy: LFID, affiliations: [] };
+
+  const leafCalls: [string, (service: InstanceType<typeof CdpService>, id: string) => Promise<void>][] = [
+    ['rejectIdentity', (service, id) => service.rejectIdentity(undefined, MEMBER_ID, id, LFID)],
+    ['verifyIdentity', (service, id) => service.verifyIdentity(undefined, MEMBER_ID, id, LFID)],
+    ['confirmWorkExperience', (service, id) => service.confirmWorkExperience(undefined, MEMBER_ID, id, LFID)],
+    ['deleteWorkExperience', (service, id) => service.deleteWorkExperience(undefined, MEMBER_ID, id, LFID)],
+    ['updateWorkExperience', (service, id) => service.updateWorkExperience(undefined, MEMBER_ID, id, {} as never)],
+    ['patchProjectAffiliation', (service, id) => service.patchProjectAffiliation(undefined, MEMBER_ID, id, affiliationBody)],
+  ];
+
+  // `encodeURIComponent('..')` is `..`, so encoding alone would let `.../work-experiences/..` reach the member record.
+  it.each(leafCalls)('%s rejects a dot-only id before any upstream call', async (_name, call) => {
+    await expect(call(new CdpService(), '..')).rejects.toBeInstanceOf(ServiceValidationError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps a traversal in the project id inside the project-affiliations path', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({}));
+
+    await new CdpService().patchProjectAffiliation(undefined, MEMBER_ID, '../identities/identity-1', affiliationBody);
+
+    expect(new URL(requestedUrls(fetchMock)[0]).pathname).toBe(
+      `/api${CDP_CONFIG.ENDPOINTS.MEMBER_PROJECT_AFFILIATIONS(MEMBER_ID)}/..%2Fidentities%2Fidentity-1`
+    );
+  });
+
+  it('sends a well-formed project id unchanged', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({}));
+
+    await new CdpService().patchProjectAffiliation(undefined, MEMBER_ID, 'proj-1', affiliationBody);
+
+    expect(new URL(requestedUrls(fetchMock)[0]).pathname).toBe(`/api${CDP_CONFIG.ENDPOINTS.MEMBER_PROJECT_AFFILIATION(MEMBER_ID, 'proj-1')}`);
   });
 });

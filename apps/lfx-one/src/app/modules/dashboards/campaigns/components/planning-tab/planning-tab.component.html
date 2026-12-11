@@ -96,9 +96,15 @@
             </div>
             @switch (newsletterBrandsState()) {
               @case ('loading') {
-                <p class="text-xs text-gray-500" role="status" data-testid="planning-newsletter-brands-loading">
-                  Loading the brands that have sent a newsletter. The first load reads the portal and can take up to a minute.
-                </p>
+                <!-- The first load walks the portal (tens of seconds): the panel names the step and counts
+                     the seconds, in place of one line of text (product feedback, 2026-12-03). -->
+                @if (newsletterPlanProgress(); as steps) {
+                  <lfx-newsletter-progress
+                    [steps]="steps"
+                    [startedAt]="newsletterPlanProgressStartedAt()"
+                    heading="Reading the portal"
+                    data-testid="planning-newsletter-brands-loading" />
+                }
               }
               @case ('failed') {
                 <p class="text-xs text-red-700" role="alert" data-testid="planning-newsletter-brands-failed">
@@ -114,9 +120,14 @@
               <span class="text-xs font-medium text-gray-700">Previous newsletters</span>
               @switch (newsletterReferencesState()) {
                 @case ('loading') {
-                  <p class="text-xs text-gray-500" role="status" data-testid="planning-newsletter-references-loading">
-                    Finding the brand&apos;s previous newsletters. This reads the portal&apos;s sent emails and can take up to a minute.
-                  </p>
+                  <!-- One panel at a time: while the brands walk runs, the panel above already lists this step. -->
+                  @if (newsletterBrandsState() !== 'loading' && newsletterPlanProgress(); as steps) {
+                    <lfx-newsletter-progress
+                      [steps]="steps"
+                      [startedAt]="newsletterPlanProgressStartedAt()"
+                      heading="Reading the portal"
+                      data-testid="planning-newsletter-references-loading" />
+                  }
                 }
                 @case ('failed') {
                   <p class="text-xs text-amber-700" role="alert" data-testid="planning-newsletter-references-failed">
@@ -676,9 +687,10 @@
                   class="w-full rounded-r-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                   data-testid="planning-budget-input" />
               </div>
-              <!-- The Implement tab's seed: googleSeededFlight(total, today, defaultCampaignEndDate(...)). -->
+              <!-- The Implement tab's seed: campaignBriefBudgetSplit(total, platforms), then googleSeededFlight(share, today, defaultCampaignEndDate(...)) (#6993). -->
               <p class="text-xs text-gray-500" data-testid="planning-budget-pacing-hint">
-                Google daily budget = Total ÷ days from today through the end date (the event's first day, else 30 days out), and never under 1 a day
+                The total is split evenly across the selected Google Ads, LinkedIn, Meta and Reddit budgets. Google daily budget = its share ÷ days from today
+                through the end date (the event's first day, else 30 days out), and never under 1 a day
               </p>
             </div>
           </div>
@@ -716,6 +728,27 @@
             </button>
           }
         </div>
+        <!-- The Google campaign types the brief writes copy for (#6828). Either can be planned alone (#6901); the last
+             ticked box stays ticked, so a Google brief always plans one. -->
+        @if (isPlatformSelected('google-ads')) {
+          <fieldset class="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-4" data-testid="planning-google-types">
+            <legend class="mb-2 text-xs font-medium text-gray-700">Google campaign types</legend>
+            <!-- Read from the planned types, not the boxes' own signals: Search stays planned, and locked, where this
+                 deployment cannot create Demand Gen. -->
+            <lfx-ui-checkbox
+              label="Search"
+              [checked]="googleCampaignTypes().includes('search')"
+              (checkedChange)="planSearch.set($event)"
+              [disabled]="demandGenEnabled() === false || (googleCampaignTypes().length === 1 && googleCampaignTypes().includes('search'))"
+              data-testid="planning-google-type-search" />
+            <lfx-ui-checkbox
+              label="Demand Gen"
+              [checked]="googleCampaignTypes().includes('demand-gen')"
+              (checkedChange)="planDemandGen.set($event)"
+              [disabled]="googleCampaignTypes().length === 1 && googleCampaignTypes().includes('demand-gen')"
+              data-testid="planning-google-type-demand-gen" />
+          </fieldset>
+        }
       </div>
     }
 
@@ -895,6 +928,19 @@
           }
         </div>
       }
+      <!-- A typed URL for an edition that has already run still gives a full brief (#6819). Said here,
+           outside the paid strip, so an event email's review says it too. A warning, not a block. -->
+      @if (eventAlreadyStarted() && eventDetails(); as details) {
+        <div class="mt-1 pl-7 text-xs text-amber-800" data-testid="planning-past-edition">
+          This brief is for an edition that has already started{{ details.dates ? ' (' + details.dates + ')' : '' }}.
+          <!-- A saved brief's event can't be changed (see the note below), so it points at New Brief, not the URL. -->
+          @if (editingExistingBrief()) {
+            To plan the upcoming edition, select New Brief.
+          } @else {
+            To plan the next one, check that the event URL is for the upcoming edition.
+          }
+        </div>
+      }
       <!-- The event is fixed while an existing brief is edited (#4983), so this says so and shows the
            event read-only rather than leaving the user to find out at the URL field. Its Registration
            URL is not part of that: the editor below changes it (#5490). -->
@@ -941,8 +987,8 @@
             } @else if (isEmailLike()) {
               This one can't be saved over it as it is, so restore the saved brief instead.
             } @else {
-              This one can't be saved over it as it is. Open the saved brief to edit it, or restore it as it is. If you proceed with this one, you'll be asked
-              whether to replace the saved brief.
+              This one can't be saved over it as it is. Open the saved brief to edit it, or restore it as it is. If you proceed with this one, the Implement tab
+              asks whether to replace the saved brief, and Google Ads campaigns can't be created until it is saved.
             }
           </p>
           @if (savedBriefWarning(); as warning) {
@@ -1533,7 +1579,7 @@
               ariaLabel="Copy ad copy to clipboard"
               data-testid="planning-copy-ad-copy-btn" />
           </div>
-          <pre class="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 p-4 font-mono text-xs text-gray-800">{{ copyBuffer() }}</pre>
+          <pre class="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 p-4 font-mono text-xs text-gray-800">{{ briefCopyText() }}</pre>
         </div>
       }
 
@@ -1738,7 +1784,7 @@
           needing the same fix again for the next one.
         -->
         @if (!isEmailLike()) {
-          <!-- Not offered for an X-only brief: nothing in it is generated (see `refineApplies`). -->
+          <!-- Offered once a platform is selected (see `refineApplies`). -->
           @if (refineApplies()) {
             <lfx-button
               label="Refine Brief"
@@ -1749,9 +1795,7 @@
               ariaLabel="Provide feedback to regenerate the brief"
               data-testid="planning-refine-brief-btn" />
           } @else {
-            <span class="self-center text-xs text-gray-500" data-testid="planning-refine-x-only">
-              X-only briefs have no generated copy to refine. Write the tweet on the Implement tab.
-            </span>
+            <span class="self-center text-xs text-gray-500" data-testid="planning-refine-no-platform">Select a platform to refine the brief.</span>
           }
           <lfx-button
             label="Edit Brief"

@@ -17,6 +17,7 @@ import {
 import { BehaviorSubject, catchError, map, Observable, of, shareReplay, take, tap, throwError, timeout } from 'rxjs';
 
 import { retryTransientHttpError } from '@shared/utils/http-error.utils';
+import { UploadQueueService } from './upload-queue.service';
 
 @Injectable({
   providedIn: 'root',
@@ -26,6 +27,7 @@ export class ProjectService {
   public project$: BehaviorSubject<Project | null> = new BehaviorSubject<Project | null>(null);
 
   private readonly http = inject(HttpClient);
+  private readonly uploadQueue = inject(UploadQueueService);
   private readonly projectCache = new Map<string, Observable<Project | null>>();
   private readonly strictProjectCache = new Map<string, Observable<Project>>();
   private readonly projectsCache = new Map<string, Observable<Project[]>>();
@@ -106,16 +108,15 @@ export class ProjectService {
   /**
    * Fail-closed on error: emits `null` (grants nothing), which `WriterGrantsService` surfaces as a
    * failed lookup the menu can offer to retry, rather than as "no writer grants". One retry, transient errors only — this is the
-   * bootstrap-critical fast path (LFXV2-2857), so a bare blip shouldn't leave the caller's lens
-   * set narrowed until the (much slower) deferred sweep eventually resolves it instead.
+   * only writer-grant lookup on bootstrap (LFXV2-2857, #6419): the server returns the complete answer,
+   * inherited grants included, so a bare blip shouldn't leave the caller's lens set narrowed.
    *
    * `timeout()` sits downstream of `retryTransientHttpError()` in the pipe, so the attempt, the
    * retry delay, and the retried attempt all share one `WRITER_SUMMARY_TIMEOUT_MS` budget rather
    * than each attempt getting its own — a transient failure followed by a stalled retry still
-   * fails closed at that one bound, instead of running up to roughly twice it. `WriterGrantsService`
-   * only schedules its deferred sweep once this call settles, so that bound matters: an unbounded
-   * hang here would silently starve the sweep — the recovery path for a stalled fast path — for
-   * the whole session.
+   * fails closed at that one bound, instead of running up to roughly twice it. That bound matters:
+   * `WriterGrantsService.summaryResolved` waits for this call to settle, so an unbounded hang here
+   * would leave consumers that decide "no access" pending for the whole session.
    */
   public getWriterSummary(): Observable<WriterSummary | null> {
     return this.http.get<WriterSummary>('/api/projects/writer-summary').pipe(
@@ -320,12 +321,14 @@ export class ProjectService {
       params = params.set('folder_uid', metadata.folder_uid);
     }
 
-    return this.http
-      .post<ProjectDocument>(`/api/projects/${projectUid}/documents/upload`, file, {
-        headers: new HttpHeaders({ 'Content-Type': file.type || 'application/octet-stream' }),
-        params,
-      })
-      .pipe(take(1));
+    return this.uploadQueue.schedule(file.size, () =>
+      this.http
+        .post<ProjectDocument>(`/api/projects/${projectUid}/documents/upload`, file, {
+          headers: new HttpHeaders({ 'Content-Type': file.type || 'application/octet-stream' }),
+          params,
+        })
+        .pipe(take(1))
+    );
   }
 
   /**

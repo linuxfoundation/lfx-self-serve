@@ -415,6 +415,16 @@ describe('UiToastService', () => {
     expect(pane.style.marginRight).toBe('16px');
   });
 
+  it('masks a toast from Session Replay only when asked, for text that names people', async () => {
+    service.show({ message: 'Resent to 1 of 2 guests', description: "1 couldn't be resent: Ada.", mask: true });
+    service.show({ message: 'Saved.' });
+    await flush();
+
+    const toast = (message: string) => toasts().find((item) => item.textContent?.includes(message));
+    expect(toast('Resent to 1 of 2 guests')?.getAttribute('data-dd-privacy')).toBe('mask');
+    expect(toast('Saved.')?.hasAttribute('data-dd-privacy')).toBe(false);
+  });
+
   it('stacks dark toasts bottom-centre and the rest bottom-right, unless a position is given', async () => {
     const pane = (message: string) =>
       toasts()

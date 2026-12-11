@@ -55,6 +55,7 @@ vi.mock('../middleware/require-marketing-access.middleware', () => ({
   requireGoogleMonitorAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireGoogleConversionActionsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireGoogleUserListsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
+  requireGoogleSharedNegativeKeywordListsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireGoogleAudiencesAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireMetaCustomAudiencesAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
   requireMetaLeadFormsAccess: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
@@ -150,6 +151,17 @@ describe('POST /api/campaigns/brief/creative-assets', () => {
     const [, project, brief, contentType, bytes] = uploadCreativeAsset.mock.calls[0];
     expect([project, brief, contentType]).toEqual(['tlf', BRIEF, 'image/png']);
     expect(Buffer.compare(bytes as Buffer, PNG)).toBe(0);
+  });
+
+  // #6839: `role` is optional; a known one is forwarded, anything else is refused before the upstream call.
+  it('forwards role=logo to campaign-service and refuses an unknown role with a 400', async () => {
+    uploadCreativeAsset.mockResolvedValue({ ...ASSET, role: 'logo' });
+
+    expect((await upload(PNG, 'image/png', `project=tlf&brief_id=${BRIEF}&role=logo`)).status).toBe(201);
+    expect(uploadCreativeAsset.mock.calls[0][5]).toBe('logo');
+
+    expect((await upload(PNG, 'image/png', `project=tlf&brief_id=${BRIEF}&role=banner`)).status).toBe(400);
+    expect(uploadCreativeAsset).toHaveBeenCalledTimes(1);
   });
 
   it('answers 200 when campaign-service already held the identical image', async () => {
@@ -338,6 +350,19 @@ describe('POST /api/campaigns/brief/creative-assets', () => {
     expect(uploadCreativeAsset).not.toHaveBeenCalled();
   });
 
+  // Every asset flag on but the create cutover dark: no stage path reads a stored asset, the email
+  // channel's included, so the upload is still refused rather than admitted on the email channel's
+  // flag-free capability.
+  it('refuses an upload while the create cutover is dark, whatever the asset flags say', async () => {
+    const cutover: unknown[] = [ServerFeatureFlag.CampaignServiceCreate, ServerFeatureFlag.CampaignServiceBriefs, ServerFeatureFlag.CampaignServiceJobs];
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => !cutover.includes(flag));
+
+    const response = await upload(PNG, 'image/png');
+
+    expect(response.status).toBe(400);
+    expect(uploadCreativeAsset).not.toHaveBeenCalled();
+  });
+
   /**
    * The stored library is ONE library, so any capability alone is reason enough to let an image
    * into it. Pinned in both directions: a Google-only deployment must not be left able to read and
@@ -403,6 +428,20 @@ describe('POST /api/campaigns/brief/creative-assets', () => {
         ServerFeatureFlag.CampaignServiceMetaAssets,
         ServerFeatureFlag.CampaignServiceLinkedInAssets,
         ServerFeatureFlag.CampaignServiceMicrosoftAssets,
+      ],
+    ],
+    // The email channel (a header or a newsletter's content images) has no asset flag of its own: the
+    // create cutover alone admits it, so a deployment with every paid platform's uploads off still takes
+    // a newsletter image.
+    [
+      'only the email channel',
+      [
+        ServerFeatureFlag.CampaignServiceRedditAssets,
+        ServerFeatureFlag.CampaignServiceGoogleAssets,
+        ServerFeatureFlag.CampaignServiceMetaAssets,
+        ServerFeatureFlag.CampaignServiceLinkedInAssets,
+        ServerFeatureFlag.CampaignServiceMicrosoftAssets,
+        ServerFeatureFlag.CampaignServiceTwitterCreate,
       ],
     ],
   ])('admits an upload when %s can consume the asset', async (_label, offFlags) => {

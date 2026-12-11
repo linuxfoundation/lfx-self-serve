@@ -392,6 +392,58 @@ describe('MailingListService member authorization', () => {
   });
 });
 
+describe('MailingListService mailing list documents', () => {
+  const LIST_UID = '11111111-1111-4111-8111-111111111111';
+  const ARTIFACT_UID = '22222222-2222-4222-8222-222222222222';
+  let service: MailingListService;
+
+  beforeEach(() => {
+    checkSingleAccessStrict.mockReset();
+    proxyRequest.mockReset();
+    service = new MailingListService();
+  });
+
+  describe('updateArtifactName', () => {
+    it('renames through the mailing list artifact route when the caller is a writer', async () => {
+      checkSingleAccessStrict.mockResolvedValue(true);
+      proxyRequest.mockResolvedValue({ artifact_id: ARTIFACT_UID, name: 'Q3 roadmap' });
+
+      const result = await service.updateArtifactName(req, LIST_UID, ARTIFACT_UID, { name: 'Q3 roadmap' });
+
+      expect(result).toEqual({ artifact_id: ARTIFACT_UID, name: 'Q3 roadmap' });
+      expect(checkSingleAccessStrict).toHaveBeenCalledWith(req, { resource: 'groupsio_mailing_list', id: LIST_UID, access: 'writer' });
+      expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', `/groupsio/mailing-lists/${LIST_UID}/artifacts/${ARTIFACT_UID}`, 'PUT', undefined, {
+        name: 'Q3 roadmap',
+      });
+    });
+
+    it('refuses a caller who is not a writer, without calling upstream', async () => {
+      checkSingleAccessStrict.mockResolvedValue(false);
+
+      await expect(service.updateArtifactName(req, LIST_UID, ARTIFACT_UID, { name: 'x' })).rejects.toMatchObject({ statusCode: 403 });
+      expect(proxyRequest).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('deleteArtifact', () => {
+    it('deletes through the mailing list artifact route when the caller is a writer', async () => {
+      checkSingleAccessStrict.mockResolvedValue(true);
+      proxyRequest.mockResolvedValue(undefined);
+
+      await expect(service.deleteArtifact(req, LIST_UID, ARTIFACT_UID)).resolves.toBeUndefined();
+
+      expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_SERVICE', `/groupsio/mailing-lists/${LIST_UID}/artifacts/${ARTIFACT_UID}`, 'DELETE');
+    });
+
+    it('refuses a caller who is not a writer, without calling upstream', async () => {
+      checkSingleAccessStrict.mockResolvedValue(false);
+
+      await expect(service.deleteArtifact(req, LIST_UID, ARTIFACT_UID)).rejects.toMatchObject({ statusCode: 403 });
+      expect(proxyRequest).not.toHaveBeenCalled();
+    });
+  });
+});
+
 describe('MailingListService.updateMailingList index wait', () => {
   const service = new MailingListService();
 
@@ -433,6 +485,34 @@ describe('MailingListService.updateMailingList index wait', () => {
 
     expect(result.uid).toBe('list-1');
     expect(proxyRequest.mock.calls.filter((call) => call[2] === '/query/resources')).toHaveLength(1);
+  });
+
+  it('sends an empty committee_uid upstream when the caller sends null, so the group is unlinked', async () => {
+    routeUpdate([[]]);
+
+    await service.updateMailingList(req, 'list-1', { committee_uid: null, description: 'Kept' });
+
+    const put = proxyRequest.mock.calls.find((call) => call[3] === 'PUT');
+    expect(put?.[5]).toEqual({ committee_uid: '', description: 'Kept' });
+  });
+
+  it('leaves committee_uid out of the upstream body when the caller omits it, so the linked group is kept', async () => {
+    routeUpdate([[]]);
+
+    await service.updateMailingList(req, 'list-1', { description: 'Kept' });
+
+    const put = proxyRequest.mock.calls.find((call) => call[3] === 'PUT');
+    expect(put?.[5]).toEqual({ description: 'Kept' });
+    expect(put?.[5]).not.toHaveProperty('committee_uid');
+  });
+
+  it('forwards a committee_uid the caller sends as it is', async () => {
+    routeUpdate([[{ uid: 'committee-1' }]]);
+
+    await service.updateMailingList(req, 'list-1', { committee_uid: 'committee-1' });
+
+    const put = proxyRequest.mock.calls.find((call) => call[3] === 'PUT');
+    expect(put?.[5]).toEqual({ committee_uid: 'committee-1' });
   });
 });
 

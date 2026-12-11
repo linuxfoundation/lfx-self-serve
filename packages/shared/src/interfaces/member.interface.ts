@@ -57,6 +57,8 @@ export interface CommitteeMember {
   country?: string;
   /** Member's organization information */
   organization?: {
+    /** b2b Salesforce account id (SFID) when the committee service has one for the organization */
+    id?: string | null;
     /** Organization name */
     name: string;
     /** Organization website URL */
@@ -193,6 +195,12 @@ export interface StagedCommitteeMemberRequest extends CreateCommitteeMemberReque
   importSource?: StagedMemberImportSource;
 }
 
+/** One bulk member create request built from staged members, all with one notification choice. */
+export interface StagedMemberBatch {
+  skipNotification: boolean;
+  rows: CreateCommitteeMemberRequest[];
+}
+
 /**
  * Voting-status option for the member form select
  * @description Legacy values excluded from MEMBER_FORM_VOTING_STATUSES (e.g. None) are
@@ -323,3 +331,18 @@ export interface SucceededMemberOperations {
  * The `rowType` discriminant drives conditional template rendering without nested ternaries.
  */
 export type CommitteeTableRow = { rowType: 'member'; data: CommitteeMember } | { rowType: 'invite'; data: CommitteeInvite };
+
+/** Column the committee Members table can be sorted by. */
+export type CommitteeMemberSortField = 'name' | 'email' | 'organization' | 'role' | 'votingStatus' | 'permission';
+
+/** Direction the committee Members table is sorted in. */
+export type CommitteeMemberSortDirection = 'asc' | 'desc';
+
+/** `aria-sort` value for a committee Members table header. */
+export type CommitteeMemberAriaSort = 'ascending' | 'descending' | 'none';
+
+/** Column and direction the committee Members table is sorted by. */
+export interface CommitteeMemberSort {
+  field: CommitteeMemberSortField;
+  direction: CommitteeMemberSortDirection;
+}

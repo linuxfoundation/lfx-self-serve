@@ -141,6 +141,49 @@ describe('ImplementationTabComponent google geo targets', () => {
 
     expect(c['googleGeoTargets']()).toEqual([code]);
   });
+
+  /** The rule is `googleChannelCountryTargets`; this checks each channel's build reads it (#6899). */
+  it('sends Demand Gen its own countries and Search the main list once the option is on (#6899)', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true, includeDemandGen: true });
+    const [main, own] = c['googleGeoOptions'];
+    c['addGoogleGeoTarget'](main);
+    expect(c['googleDemandGenOwnCountriesOffered']()).toBe(true);
+
+    c['onGoogleDemandGenOwnCountriesToggle'](true);
+    c['removeGoogleDemandGenGeoTarget'](0);
+    c['onGoogleDemandGenGeoTargetAdd'](own);
+
+    expect(c['withGoogleChannel']('search', () => c['googleEffectiveGeoTargets']())).toEqual([main]);
+    expect(c['withGoogleChannel']('demand-gen', () => c['googleEffectiveGeoTargets']())).toEqual([own]);
+  });
+
+  it("refuses an exclusion that clashes with Demand Gen's own countries only (#6899)", STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true, includeDemandGen: true });
+    const [main, own] = c['googleGeoOptions'];
+    c['addGoogleGeoTarget'](main);
+    c['onGoogleDemandGenOwnCountriesToggle'](true);
+    c['removeGoogleDemandGenGeoTarget'](0);
+    c['onGoogleDemandGenGeoTargetAdd'](own);
+
+    c['googleExcludedGeoTargets'].set([own]);
+
+    expect(c['googleExcludedGeoTargetsError']()).not.toBeNull();
+  });
+
+  it("round-trips Demand Gen's own countries through a draft (#6899)", STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true, includeDemandGen: true });
+    let emitted: CampaignImplementationDraft | undefined;
+    fixture.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (emitted = d));
+    c['onGoogleDemandGenOwnCountriesToggle'](true);
+    c['onGoogleDemandGenGeoTargetAdd'](c['googleGeoOptions'][2]);
+    const saved = emitted?.googleDemandGenGeoTargets;
+    expect(saved).toEqual([c['googleGeoOptions'][2]]);
+
+    c['googleDemandGenGeoTargets'].set(null);
+    restoreGoogleDraft(fixture, c, { googleDemandGenGeoTargets: saved });
+
+    expect(c['googleDemandGenGeoTargets']()).toEqual(saved);
+  });
 });
 
 /**

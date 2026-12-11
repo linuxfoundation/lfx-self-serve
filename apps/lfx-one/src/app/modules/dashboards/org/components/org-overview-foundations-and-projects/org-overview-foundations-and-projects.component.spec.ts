@@ -7,11 +7,13 @@ import { provideRouter, Router } from '@angular/router';
 import { ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE } from '@lfx-one/shared/constants';
 import type { Account, OrgLensFoundationProject, OrgLensFoundationsAndProjectsResponse } from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
+import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 import { OrgLensFoundationsService } from '@services/org-lens-foundations.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
+import { OrgOverviewRollUpService } from '@services/org-overview-roll-up.service';
 import { PlausibleService } from '@services/plausible.service';
-import { of } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FoundationRowComponent } from './components/foundation-row.component';
@@ -71,6 +73,7 @@ async function render(projects: OrgLensFoundationProject[]): Promise<ComponentFi
       { provide: OrgLensFoundationsService, useValue: { getFoundationsAndProjects: () => of(response(projects)) } },
       { provide: OrgLensNavigationService, useValue: { orgLensLink: (...segments: string[]) => ['/company', ...segments] } },
       { provide: OrgLensViewModeService, useValue: { isEmployeeView: employeeView } },
+      { provide: OrgOverviewRollUpService, useValue: { reportSection: vi.fn() } },
       { provide: PlausibleService, useValue: { trackEvent: vi.fn() } },
     ],
   }).compileComponents();
@@ -170,5 +173,166 @@ describe('OrgOverviewFoundationsAndProjectsComponent all employee view columns',
     const fixture = await render([project('k8s')]);
 
     expect(headers(fixture)).toEqual(['Foundation', 'Company Role', 'Voting Status', 'Governance Participation']);
+  });
+});
+
+describe('OrgOverviewFoundationsAndProjectsComponent for a company with no linked account', () => {
+  const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+
+  async function renderCdp(): Promise<HTMLElement> {
+    const unknownRow = {
+      ...response([project('k8s')]).rows[0],
+      rowKind: 'lf_membership_unknown' as const,
+      badges: { orgRole: null, votingStatus: null, governanceParticipation: 'Partial' as const, governanceAttendancePct: 0.5 },
+    };
+    const cdpResponse: OrgLensFoundationsAndProjectsResponse = {
+      ...ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE,
+      accountId: CDP_ID,
+      accountName: 'Solo Co',
+      membership: { available: false, reason: 'no-linked-account' },
+      statStrip: { ...ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE.statStrip, foundations: { total: null, breakdown: {} } },
+      rows: [unknownRow],
+    };
+    const getFoundationsAndProjects = vi.fn(() => of(cdpResponse));
+    const trackEvent = vi.fn();
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [OrgOverviewFoundationsAndProjectsComponent],
+      providers: [
+        provideRouter([]),
+        {
+          provide: AccountContextService,
+          useValue: { selectedAccount: signal<Account>({ accountId: 'acc-1', accountName: 'Acme Motors', membershipTier: '', uid: 'org-uid-1' }) },
+        },
+        { provide: OrgLensFoundationsService, useValue: { getFoundationsAndProjects } },
+        { provide: OrgLensNavigationService, useValue: { orgLensLink: (...segments: string[]) => ['/company', ...segments] } },
+        { provide: OrgLensViewModeService, useValue: { isEmployeeView: signal(false) } },
+        { provide: OrgOverviewRollUpService, useValue: { reportSection: vi.fn() } },
+        { provide: PlausibleService, useValue: { trackEvent } },
+      ],
+    }).compileComponents();
+    const cdpContext = TestBed.inject(CdpCompanyContextService);
+    cdpContext.enter(CDP_ID);
+    cdpContext.settle(CDP_ID, { state: 'ok', company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11' }, sections: [] });
+    const fixture = TestBed.createComponent(OrgOverviewFoundationsAndProjectsComponent);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    cdpTrack = trackEvent;
+    return fixture.nativeElement as HTMLElement;
+  }
+  let cdpTrack: ReturnType<typeof vi.fn>;
+
+  it('shows the default 0 with a "Not available" tag on the Foundations tile and on the Company Role and Voting Status headers', async () => {
+    const el = await renderCdp();
+    const tile = el.querySelector('[data-testid="org-overview-foundations-and-projects-stat-strip-tile-foundations"]');
+
+    expect(tile?.querySelector('[data-testid$="-foundations-total"]')?.textContent?.trim()).toBe('0');
+    expect(tile?.textContent).toContain('Not available');
+    expect(el.querySelector('[data-testid="org-overview-foundations-and-projects-company-role-header"]')?.textContent).toContain('Not available');
+    expect(el.querySelector('[data-testid="org-overview-foundations-and-projects-voting-status-header"]')?.textContent).toContain('Not available');
+    expect(el.textContent).not.toMatch(/non-member/i);
+  });
+
+  it('hides "View all on Memberships page", and sends no company id to product analytics', async () => {
+    const el = await renderCdp();
+
+    expect(el.querySelector('[data-testid="org-overview-foundations-and-projects-view-all-link"]')).toBeNull();
+    (el.querySelector('[data-testid$="-caret"]') as HTMLButtonElement).click();
+    expect(cdpTrack).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrgOverviewFoundationsAndProjectsComponent for one company of a family roll-up', () => {
+  const ZETA = { kind: 'account' as const, key: '001000000000003AAA', lensKey: '001000000000003AAA', name: 'Zeta Corp', membershipTier: null };
+
+  const reportSection = vi.fn();
+
+  async function renderSection(
+    getFoundationsAndProjects: () => Observable<OrgLensFoundationsAndProjectsResponse>
+  ): Promise<ComponentFixture<OrgOverviewFoundationsAndProjectsComponent>> {
+    reportSection.mockClear();
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [OrgOverviewFoundationsAndProjectsComponent],
+      providers: [
+        provideRouter([]),
+        {
+          provide: AccountContextService,
+          useValue: {
+            selectedAccount: signal<Account>({
+              accountId: 'family-001000000000001AAA',
+              accountName: 'All Alpha Companies',
+              membershipTier: '',
+              uid: 'family-001000000000001AAA',
+              slug: null,
+            }),
+          },
+        },
+        { provide: OrgLensFoundationsService, useValue: { getFoundationsAndProjects } },
+        {
+          provide: OrgLensNavigationService,
+          useValue: {
+            orgLensLink: (...segments: string[]) => ['/company', 'family-001000000000001AAA', ...segments],
+            companyLink: (segment: string, ...segments: string[]) => ['/company', segment, ...segments],
+          },
+        },
+        { provide: OrgLensViewModeService, useValue: { isEmployeeView: signal(false) } },
+        { provide: OrgOverviewRollUpService, useValue: { reportSection } },
+        { provide: PlausibleService, useValue: { trackEvent: vi.fn() } },
+      ],
+    }).compileComponents();
+    TestBed.overrideComponent(OrgOverviewFoundationsAndProjectsComponent, {
+      remove: { imports: [FoundationRowComponent, FoundationsStatStripComponent] },
+      add: { schemas: [NO_ERRORS_SCHEMA] },
+    });
+
+    const fixture = TestBed.createComponent(OrgOverviewFoundationsAndProjectsComponent);
+    fixture.componentRef.setInput('company', ZETA);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  it("reads, names and links the section by its own company, not the roll-up's", async () => {
+    const getFoundationsAndProjects = vi.fn(() => of(response([project('k8s')])));
+    const fixture = await renderSection(getFoundationsAndProjects);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(getFoundationsAndProjects).toHaveBeenCalledWith(ZETA.lensKey);
+    expect(el.querySelector('[data-testid="org-overview-foundations-and-projects-title"]')?.textContent?.trim()).toBe("Zeta Corp's Foundations and Projects");
+    expect(el.querySelector('[data-testid="org-overview-foundations-and-projects-view-all-link"]')?.getAttribute('href')).toBe(
+      `/company/${ZETA.key}/memberships`
+    );
+
+    (fixture.componentInstance as unknown as { onProjectRowClick: (row: OrgLensFoundationProject) => void }).onProjectRowClick(project('k8s'));
+    expect(navigate).toHaveBeenCalledWith(['/company', ZETA.key, 'projects', 'k8s']);
+  });
+
+  it('reports its foundations and projects, so the page can order the sections', async () => {
+    const data = response([project('k8s')]);
+    const strip = ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE.statStrip;
+    await renderSection(() =>
+      of({ ...data, statStrip: { ...strip, foundations: { ...strip.foundations, total: 3 }, projects: { ...strip.projects, total: 12 } } })
+    );
+
+    expect(reportSection).toHaveBeenCalledExactlyOnceWith(ZETA.key, { foundations: 3, projects: 12 });
+  });
+
+  it('reports an unknown foundation count as no foundations', async () => {
+    const data = response([]);
+    const strip = ORG_LENS_FOUNDATIONS_EMPTY_RESPONSE.statStrip;
+    await renderSection(() =>
+      of({ ...data, statStrip: { ...strip, foundations: { ...strip.foundations, total: null }, projects: { ...strip.projects, total: 4 } } })
+    );
+
+    expect(reportSection).toHaveBeenCalledExactlyOnceWith(ZETA.key, { foundations: 0, projects: 4 });
+  });
+
+  it('reports a failed read as no answer, so it does not hold up the order', async () => {
+    await renderSection(() => throwError(() => new Error('boom')));
+
+    expect(reportSection).toHaveBeenCalledExactlyOnceWith(ZETA.key, null);
   });
 });
