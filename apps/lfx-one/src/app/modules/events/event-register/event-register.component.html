@@ -63,20 +63,21 @@
       @if (form(); as f) {
         <h1 class="text-2xl font-semibold text-gray-900">Register</h1>
 
-        @if (f.tickets.length > 1) {
-          <fieldset class="flex flex-col gap-2" data-testid="event-register-tickets" [disabled]="view() === 'submitting'">
+        @if (ticketOptions().length > 1) {
+          <fieldset class="flex flex-col gap-2" data-testid="event-register-tickets">
             <legend class="text-sm font-medium text-gray-900">Ticket</legend>
-            @for (ticket of f.tickets; track ticketKey(ticket)) {
-              <label class="flex items-center gap-2 text-sm text-gray-700">
-                <input type="radio" name="ticket" [checked]="selectedTicketId() === ticketKey(ticket)" (change)="selectTicket(ticketKey(ticket))" />
-                {{ ticket.name }} <span class="text-gray-500">{{ formatFee(ticket) }}</span>
-              </label>
+            @for (option of ticketOptions(); track option.key) {
+              <lfx-radio-button
+                [form]="ticketGroup"
+                control="ticket"
+                name="ticket"
+                [value]="option.key"
+                [label]="option.label"
+                [inputId]="'ticket-' + $index" />
             }
           </fieldset>
-        } @else if (selectedTicket(); as only) {
-          <p class="text-sm text-gray-700" data-testid="event-register-ticket">
-            {{ only.name }} <span class="text-gray-500">{{ formatFee(only) }}</span>
-          </p>
+        } @else if (singleTicket(); as only) {
+          <p class="text-sm text-gray-700" data-testid="event-register-ticket">{{ only.label }}</p>
         }
 
         @if (isPaidTicket()) {
@@ -100,69 +101,82 @@
           </div>
         } @else {
           <form class="flex flex-col gap-4" (submit)="$event.preventDefault(); submit()" novalidate>
-            <fieldset class="flex flex-col gap-3" data-testid="event-register-contact" [disabled]="view() === 'submitting'">
+            <fieldset class="flex flex-col gap-3" data-testid="event-register-contact">
               <legend class="text-sm font-medium text-gray-900">Your details</legend>
               @for (field of contactFields; track field.key) {
-                <label class="flex flex-col gap-1 text-sm text-gray-700">
-                  {{ field.label }}{{ field.required ? ' *' : '' }}
-                  <input
-                    type="text"
-                    class="rounded border px-2 py-1"
-                    [class.border-red-500]="hasError(field.key)"
-                    [attr.aria-required]="field.required"
-                    [attr.maxlength]="field.max"
-                    [attr.aria-invalid]="hasError(field.key)"
-                    [value]="contact()[field.key] ?? ''"
-                    (input)="setContact(field.key, $any($event.target).value)"
-                    [attr.data-testid]="'event-register-contact-' + field.key" />
-                </label>
+                <div class="flex flex-col gap-1">
+                  <label class="text-sm text-gray-700" [for]="'contact-' + field.key">{{ field.label }}{{ field.required ? ' *' : '' }}</label>
+                  <lfx-input-text
+                    [form]="contactGroup"
+                    [control]="field.key"
+                    [inputId]="'contact-' + field.key"
+                    [maxlength]="field.max"
+                    [required]="!!field.required"
+                    [invalid]="hasError(field.key)"
+                    [dataTest]="'event-register-contact-' + field.key" />
+                </div>
               }
             </fieldset>
 
-            @for (question of f.questions; track question.id) {
-              <fieldset class="flex flex-col gap-1" [disabled]="view() === 'submitting'" [attr.data-testid]="'event-register-question-' + question.id">
-                <legend class="text-sm text-gray-900" [class.text-red-700]="hasError(question.id)">
-                  {{ question.text }}{{ question.required ? ' *' : '' }}
-                </legend>
+            @for (question of f.questions; track question.id; let i = $index) {
+              <div class="flex flex-col gap-1" [attr.data-testid]="'event-register-question-' + question.id">
+                @switch (question.type) {
+                  @case ('OpenEndedTextOneLine') {
+                    <label class="text-sm text-gray-900" [class.text-red-700]="hasError(question.id)" [for]="qKey(i)"
+                      >{{ question.text }}{{ question.required ? ' *' : '' }}</label
+                    >
+                    <lfx-input-text
+                      [form]="answersGroup"
+                      [control]="qKey(i)"
+                      [inputId]="qKey(i)"
+                      [required]="question.required"
+                      [invalid]="hasError(question.id)" />
+                  }
+                  @case ('OpenEndedTextCommentBox') {
+                    <label class="text-sm text-gray-900" [class.text-red-700]="hasError(question.id)" [for]="qKey(i)"
+                      >{{ question.text }}{{ question.required ? ' *' : '' }}</label
+                    >
+                    <lfx-textarea
+                      [form]="answersGroup"
+                      [control]="qKey(i)"
+                      [inputId]="qKey(i)"
+                      [required]="question.required"
+                      [invalid]="hasError(question.id)" />
+                  }
+                  @default {
+                    <fieldset class="flex flex-col gap-1">
+                      <legend class="text-sm text-gray-900" [class.text-red-700]="hasError(question.id)">
+                        {{ question.text }}{{ question.required ? ' *' : '' }}
+                      </legend>
+                      @for (choice of question.choices; track choice.text; let j = $index) {
+                        @if (question.type === 'SingleChoice') {
+                          <lfx-radio-button
+                            [form]="answersGroup"
+                            [control]="qKey(i)"
+                            [name]="qKey(i)"
+                            [value]="choice.text"
+                            [label]="choice.text"
+                            [inputId]="qKey(i) + '-' + j" />
+                        } @else {
+                          <lfx-checkbox [form]="answersGroup" [control]="choiceKey(i, j)" [label]="choice.text" [inputId]="choiceKey(i, j)" />
+                        }
+                      }
+                      @if (question.type === 'SingleChoice' && !question.required) {
+                        <button
+                          type="button"
+                          class="w-fit text-xs text-blue-600 hover:underline"
+                          (click)="clearChoice(i)"
+                          [attr.data-testid]="'event-register-clear-' + question.id">
+                          Clear selection
+                        </button>
+                      }
+                    </fieldset>
+                  }
+                }
                 @if (question.link) {
                   <a [href]="question.link" target="_blank" rel="noopener noreferrer" class="text-xs text-blue-600 hover:underline">Read more</a>
                 }
-                @switch (question.type) {
-                  @case ('OpenEndedTextOneLine') {
-                    <input
-                      type="text"
-                      class="rounded border px-2 py-1 text-sm"
-                      [value]="textValue(question)"
-                      [attr.aria-label]="question.text"
-                      [attr.aria-required]="question.required"
-                      [attr.aria-invalid]="hasError(question.id)"
-                      (input)="setText(question, $any($event.target).value)" />
-                  }
-                  @case ('OpenEndedTextCommentBox') {
-                    <textarea
-                      class="rounded border px-2 py-1 text-sm"
-                      rows="3"
-                      [attr.aria-label]="question.text"
-                      [attr.aria-required]="question.required"
-                      [attr.aria-invalid]="hasError(question.id)"
-                      (input)="setText(question, $any($event.target).value)"
-                      >{{ textValue(question) }}</textarea
-                    >
-                  }
-                  @default {
-                    @for (choice of question.choices; track choice.text) {
-                      <label class="flex items-center gap-2 text-sm text-gray-700">
-                        <input
-                          [type]="question.type === 'SingleChoice' ? 'radio' : 'checkbox'"
-                          [name]="question.id"
-                          [checked]="isChosen(question, choice.text)"
-                          (change)="setChoice(question, choice.text, $any($event.target).checked)" />
-                        {{ choice.text }}
-                      </label>
-                    }
-                  }
-                }
-              </fieldset>
+              </div>
             }
 
             @if (errorMessage()) {
@@ -174,7 +188,7 @@
             <button
               type="submit"
               class="w-fit rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-              [disabled]="view() === 'submitting' || cooldown()"
+              [disabled]="view() === 'submitting' || cooldown() || locked()"
               data-testid="event-register-submit">
               {{ view() === 'submitting' ? 'Registering…' : 'Register' }}
             </button>
