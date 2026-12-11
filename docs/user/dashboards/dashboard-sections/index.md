@@ -73,7 +73,7 @@ The Projects lens dashboard (`/project/overview`) is headed with the project's n
 
 ## Project in formation
 
-While a project is in formation, its Projects dashboard shows a **Project in formation** block instead of Recent Progress, and a **FORMATION** tag next to the project name. Everyone who can open the project sees it. A project that has left formation shows Recent Progress again.
+While a project is in formation, its Projects dashboard shows a **Project in formation** block instead of Recent Progress, and a **FORMATION** tag next to the project name. Everyone who can open the project sees it. A project that has left formation (Disengaged) shows Recent Progress again, keeps the **FORMATION** tag, and has a **Formation** card on the right.
 
 The block shows:
 
