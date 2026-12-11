@@ -122,7 +122,10 @@ test.describe('Documentation Tab — testid resolution (SC-008, FR-028)', () => 
       const rowTestId = (await row.getAttribute('data-testid')) ?? '';
       const id = rowTestId.replace('membership-detail-docs-agreement-', '');
       await expect(listContainer.getByTestId(`membership-detail-docs-agreement-name-${id}`)).toBeVisible();
-      await expect(listContainer.getByTestId(`membership-detail-docs-agreement-meta-${id}`)).toBeVisible();
+      // The current agreement's row carries no meta line; only past agreements do.
+      if ((await listContainer.getByTestId(`membership-detail-docs-agreement-current-badge-${id}`).count()) === 0) {
+        await expect(listContainer.getByTestId(`membership-detail-docs-agreement-meta-${id}`)).toBeVisible();
+      }
       await expect(listContainer.getByTestId(`membership-detail-docs-agreement-view-${id}`)).toBeVisible();
     }
   });

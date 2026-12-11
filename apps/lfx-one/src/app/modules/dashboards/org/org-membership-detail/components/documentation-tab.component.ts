@@ -62,18 +62,9 @@ export class DocumentationTabComponent {
   protected readonly currentAgreement = computed(() => this.displayAgreements().find((a) => a.isCurrent) ?? null);
 
   /** Everything that is not the current agreement, newest first (server order); shown collapsed. */
-  protected readonly pastAgreements = computed(() => this.displayAgreements().filter((a) => !a.isCurrent));
-
-  /** "Mon YYYY" of the oldest agreement on file, the one that was actually signed; null when the date is unknown. */
-  protected readonly originallySignedLabel = computed<string | null>(() => {
-    const dated = this.agreements().filter((a) => !!a.signedDate);
-    if (dated.length === 0) return null;
-    const oldest = dated.reduce((min, a) => (parseLocalDateString(a.signedDate) < parseLocalDateString(min.signedDate) ? a : min));
-    try {
-      return parseLocalDateString(oldest.signedDate).toLocaleDateString('en-US', { year: 'numeric', month: 'short' });
-    } catch {
-      return null;
-    }
+  protected readonly pastAgreements = computed(() => {
+    const currentId = this.currentAgreement()?.id;
+    return this.displayAgreements().filter((a) => a.id !== currentId);
   });
 
   protected readonly docsData: Signal<OrgMembershipDocumentsResponse | null> = this.initDocsData();

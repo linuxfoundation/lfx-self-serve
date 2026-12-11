@@ -243,7 +243,7 @@ A seat you cannot change has no pencil. It has **Why can't I edit?** That dialog
 The **Membership Agreements** tab shows the agreement currently in force for this foundation, with past agreements tucked away below it.
 
 1. Select **Membership Agreements**.
-2. The agreement marked **Current** is shown first. When a date is on file, it also shows **Originally signed** followed by the month and year of the oldest agreement.
+2. The agreement marked **Current** is shown first.
 3. Select **View** to open the agreement in a new tab. A **View** that cannot open the file is gray, and its hover text is **Document not available**.
 4. To see earlier agreements, select **Past agreements** followed by the number in brackets. Each past agreement shows its name, a date, and **View**. Select **Hide past agreements** to collapse the list.
 5. Select the download button beside **View** to download every agreement, current and past, as a CSV file. Its hover text is **Download all agreements as CSV**. When there are no agreements, the button is unavailable and its hover text is **No agreements to download**.
