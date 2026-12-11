@@ -37,7 +37,8 @@
           @if (!ws.event.isPastEvent) {
             <lfx-event-workspace-pacing [block]="ws.pacing" />
           }
-          @if (!ws.event.isPastEvent) {
+          <!-- A past event shows sponsorship inside After the event; when that block has no data, the card keeps a known amount visible. -->
+          @if (!ws.event.isPastEvent || !ws.afterEvent.data) {
             <lfx-event-workspace-sponsorship [block]="ws.sponsorship" />
           }
           @if (ws.event.isPastEvent) {

@@ -164,6 +164,12 @@ describe('EventWorkspacePageComponent', () => {
     expect(has('event-workspace-sponsorship')).toBe(false);
   });
 
+  it('keeps the sponsorship card for a past event whose after-event block has no data', async () => {
+    await render({ ...past(), afterEvent: { data: null, reason: 'source-unavailable' } }, { slug: 'acme' }, 'evt-26');
+
+    expect(has('event-workspace-sponsorship')).toBe(true);
+  });
+
   it('renders the unfilled panels as empty states with their reasons, never as an error', async () => {
     await render(upcoming());
 
