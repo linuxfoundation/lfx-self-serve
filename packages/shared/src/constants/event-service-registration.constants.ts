@@ -48,3 +48,21 @@ export const EVENT_REGISTER_CONTACT_FIELDS: EventRegisterContactField[] = [
   { key: 'postal_code', label: 'Postal code', max: 25 },
   { key: 'country_code', label: 'Country code (2 letters, e.g. US)', max: 2 },
 ];
+
+/** Text for a use_fallback outcome, by the service's error_code. */
+export const EVENT_REGISTER_USE_FALLBACK_MESSAGES: Record<string, string> = {
+  already_registered: 'You are already registered for this event.',
+  profile_incomplete: 'Your profile is missing details needed to register here. Please complete your registration on the event site.',
+  contact_incomplete: 'Your contact details are incomplete. Please complete your registration on the event site.',
+};
+
+/** Text for a submit_again outcome, by the service's error_code. */
+export const EVENT_REGISTER_SUBMIT_AGAIN_MESSAGES: Record<string, string> = {
+  upstream_unavailable: 'Registration is temporarily unavailable. Please try again.',
+  cvent_rejected: 'The registration was not accepted. Please check your details and try again.',
+};
+
+/** The service's attribution limits (design.go): at most 20 entries, 40-character keys, 200-character values. */
+export const EVENT_REGISTER_ATTRIBUTION_MAX_ENTRIES = 20;
+export const EVENT_REGISTER_ATTRIBUTION_MAX_KEY_LENGTH = 40;
+export const EVENT_REGISTER_ATTRIBUTION_MAX_VALUE_LENGTH = 200;

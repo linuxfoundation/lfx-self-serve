@@ -112,70 +112,70 @@
                     [inputId]="'contact-' + field.key"
                     [maxlength]="field.max"
                     [required]="!!field.required"
-                    [invalid]="hasError(field.key)"
+                    [invalid]="fieldErrors().has(field.key)"
                     [dataTest]="'event-register-contact-' + field.key" />
                 </div>
               }
             </fieldset>
 
-            @for (question of f.questions; track question.id; let i = $index) {
-              <div class="flex flex-col gap-1" [attr.data-testid]="'event-register-question-' + question.id">
-                @switch (question.type) {
+            @for (view of questionViews(); track view.question.id) {
+              <div class="flex flex-col gap-1" [attr.data-testid]="'event-register-question-' + view.question.id">
+                @switch (view.question.type) {
                   @case ('OpenEndedTextOneLine') {
-                    <label class="text-sm text-gray-900" [class.text-red-700]="hasError(question.id)" [for]="qKey(i)"
-                      >{{ question.text }}{{ question.required ? ' *' : '' }}</label
-                    >
+                    <label class="text-sm text-gray-900" [class.text-red-700]="view.invalid" [for]="view.key">{{ view.label }}</label>
                     <lfx-input-text
                       [form]="answersGroup"
-                      [control]="qKey(i)"
-                      [inputId]="qKey(i)"
-                      [required]="question.required"
-                      [invalid]="hasError(question.id)" />
+                      [control]="view.key"
+                      [inputId]="view.key"
+                      [required]="view.question.required"
+                      [invalid]="view.invalid" />
                   }
                   @case ('OpenEndedTextCommentBox') {
-                    <label class="text-sm text-gray-900" [class.text-red-700]="hasError(question.id)" [for]="qKey(i)"
-                      >{{ question.text }}{{ question.required ? ' *' : '' }}</label
-                    >
+                    <label class="text-sm text-gray-900" [class.text-red-700]="view.invalid" [for]="view.key">{{ view.label }}</label>
                     <lfx-textarea
                       [form]="answersGroup"
-                      [control]="qKey(i)"
-                      [inputId]="qKey(i)"
-                      [required]="question.required"
-                      [invalid]="hasError(question.id)" />
+                      [control]="view.key"
+                      [inputId]="view.key"
+                      [required]="view.question.required"
+                      [invalid]="view.invalid" />
                   }
                   @default {
-                    <fieldset class="flex flex-col gap-1">
-                      <legend class="text-sm text-gray-900" [class.text-red-700]="hasError(question.id)">
-                        {{ question.text }}{{ question.required ? ' *' : '' }}
-                      </legend>
-                      @for (choice of question.choices; track choice.text; let j = $index) {
-                        @if (question.type === 'SingleChoice') {
+                    <fieldset
+                      class="flex flex-col gap-1"
+                      [attr.aria-describedby]="view.invalid ? view.errorId : null"
+                      [attr.aria-required]="view.question.required">
+                      <legend class="text-sm text-gray-900" [class.text-red-700]="view.invalid">{{ view.label }}</legend>
+                      @for (choice of view.choices; track choice.text) {
+                        @if (view.question.type === 'SingleChoice') {
                           <lfx-radio-button
                             [form]="answersGroup"
-                            [control]="qKey(i)"
-                            [name]="qKey(i)"
+                            [control]="view.key"
+                            [name]="view.key"
                             [value]="choice.text"
                             [label]="choice.text"
-                            [inputId]="qKey(i) + '-' + j" />
+                            [inputId]="choice.key" />
                         } @else {
-                          <lfx-checkbox [form]="answersGroup" [control]="choiceKey(i, j)" [label]="choice.text" [inputId]="choiceKey(i, j)" />
+                          <lfx-checkbox [form]="answersGroup" [control]="choice.key" [label]="choice.text" [inputId]="choice.key" />
                         }
                       }
-                      @if (question.type === 'SingleChoice' && !question.required) {
+                      @if (view.question.type === 'SingleChoice' && !view.question.required) {
                         <button
                           type="button"
                           class="w-fit text-xs text-blue-600 hover:underline"
-                          [disabled]="view() === 'submitting'"
-                          (click)="clearChoice(i)"
-                          [attr.data-testid]="'event-register-clear-' + question.id">
+                          [disabled]="view.submitting"
+                          (click)="clearChoice(view.index)"
+                          [attr.data-testid]="'event-register-clear-' + view.question.id">
                           Clear selection
                         </button>
                       }
                     </fieldset>
                   }
                 }
-                @if (question.link) {
-                  <a [href]="question.link" target="_blank" rel="noopener noreferrer" class="text-xs text-blue-600 hover:underline">Read more</a>
+                @if (view.invalid) {
+                  <p class="text-xs text-red-700" [id]="view.errorId" role="alert">{{ view.errorText }}</p>
+                }
+                @if (view.question.link) {
+                  <a [href]="view.question.link" target="_blank" rel="noopener noreferrer" class="text-xs text-blue-600 hover:underline">Read more</a>
                 }
               </div>
             }

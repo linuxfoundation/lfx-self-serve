@@ -12,12 +12,17 @@ import { QrCodeComponent } from '@app/shared/components/qr-code/qr-code.componen
 import { RadioButtonComponent } from '@app/shared/components/radio-button/radio-button.component';
 import { TextareaComponent } from '@app/shared/components/textarea/textarea.component';
 import {
+  EVENT_REGISTER_ATTRIBUTION_MAX_ENTRIES,
+  EVENT_REGISTER_ATTRIBUTION_MAX_KEY_LENGTH,
+  EVENT_REGISTER_ATTRIBUTION_MAX_VALUE_LENGTH,
   EVENT_REGISTER_CONTACT_FIELDS,
   EVENT_REGISTER_POLL_FAST_MS,
   EVENT_REGISTER_POLL_FAST_WINDOW_MS,
   EVENT_REGISTER_POLL_SLOW_MS,
   EVENT_REGISTER_POLL_TOTAL_MS,
+  EVENT_REGISTER_SUBMIT_AGAIN_MESSAGES,
   EVENT_REGISTER_TRACKING_KEY,
+  EVENT_REGISTER_USE_FALLBACK_MESSAGES,
 } from '@lfx-one/shared/constants';
 import {
   EventRegisterPageState,
@@ -30,16 +35,6 @@ import {
 import { firstValueFrom } from 'rxjs';
 
 type PageView = 'loading' | 'form' | 'submitting' | 'confirming' | 'confirmed' | 'registered' | 'unavailable' | 'error';
-
-const USE_FALLBACK_MESSAGES: Record<string, string> = {
-  already_registered: 'You are already registered for this event.',
-  profile_incomplete: 'Your profile is missing details needed to register here. Please complete your registration on the event site.',
-  contact_incomplete: 'Your contact details are incomplete. Please complete your registration on the event site.',
-};
-const SUBMIT_AGAIN_MESSAGES: Record<string, string> = {
-  upstream_unavailable: 'Registration is temporarily unavailable. Please try again.',
-  cvent_rejected: 'The registration was not accepted. Please check your details and try again.',
-};
 
 /**
  * Native registration page. Everything goes through the BFF to lfx-v2-event-service: setup (settings, "already registered", form),
@@ -95,6 +90,20 @@ export class EventRegisterComponent {
   });
   protected readonly isPaidTicket = computed(() => this.selectedTicket()?.registration === 'cvent');
   protected readonly singleTicket = computed(() => (this.ticketOptions().length === 1 ? this.ticketOptions()[0] : null));
+  /** Everything the question markup reads, built once per form or validation pass instead of calling methods during change detection. */
+  protected readonly questionViews = computed(() =>
+    (this.form()?.questions ?? []).map((question, index) => ({
+      question,
+      index,
+      key: this.qKey(index),
+      label: `${question.text}${question.required ? ' *' : ''}`,
+      choices: question.choices.map((choice, j) => ({ text: choice.text, key: this.choiceKey(index, j) })),
+      invalid: this.fieldErrors().has(question.id),
+      errorId: `event-register-error-${index}`,
+      errorText: question.required ? 'This question is required.' : 'Please check this answer.',
+      submitting: this.view() === 'submitting',
+    }))
+  );
   /** Link for a paid ticket: the service's Cvent page with the campaign parameters kept. The sign-in hop is Cvent's / LFX's own. */
   protected readonly paidHandoffUrl = computed<string | null>(() => {
     const raw = this.selectedTicket()?.registration_url;
@@ -135,14 +144,6 @@ export class EventRegisterComponent {
     void this.load();
   }
 
-  protected qKey(index: number): string {
-    return `q${index}`;
-  }
-
-  protected choiceKey(index: number, choice: number): string {
-    return `q${index}_c${choice}`;
-  }
-
   /** The service keys a ticket by the registration type AND admission item pair; an admission item alone is not unique. */
   protected ticketKey(ticket: EventServiceFormTicket): string {
     return `${ticket.registration_type_id}:${ticket.admission_item_id}`;
@@ -153,10 +154,6 @@ export class EventRegisterComponent {
       return; // a plain button is not covered by disabling the form
     }
     this.answersGroup.controls[this.qKey(index)]?.setValue(null);
-  }
-
-  protected hasError(id: string): boolean {
-    return this.fieldErrors().has(id);
   }
 
   protected async submit(): Promise<void> {
@@ -178,9 +175,11 @@ export class EventRegisterComponent {
     const answers: EventServiceAnswer[] = form.questions
       .map((q, i) => ({ question_id: q.id, values: this.answerValues(q, i) }))
       .filter((a) => a.values.length > 0);
-    // Only the fields the person can see and correct are submitted; hidden prefill (address) is left to the service's profile fallback.
+    // Every contact field is on screen and prefilled. The service uses a submitted contact as is (it does not merge the profile back in), so a field the person cleared stays cleared.
     const contact = Object.fromEntries(
-      EVENT_REGISTER_CONTACT_FIELDS.map((f) => [f.key, (this.contactGroup.controls[f.key].value ?? '').trim()] as const).filter(([, value]) => value !== '')
+      EVENT_REGISTER_CONTACT_FIELDS.filter((f) => f.key !== 'region_code' || this.isUs())
+        .map((f) => [f.key, (this.contactGroup.controls[f.key].value ?? '').trim()] as const)
+        .filter(([, value]) => value !== '')
     );
     const attribution = this.attribution;
 
@@ -292,6 +291,14 @@ export class EventRegisterComponent {
     this.selectedTicketId.set(key);
   }
 
+  private qKey(index: number): string {
+    return `q${index}`;
+  }
+
+  private choiceKey(index: number, choice: number): string {
+    return `q${index}_c${choice}`;
+  }
+
   /** What the person answered, as the service wants it: text as typed (blank is no answer), the chosen text, or every ticked choice text. */
   private answerValues(question: EventServiceFormQuestion, index: number): string[] {
     if (question.type === 'MultiChoice') {
@@ -315,7 +322,11 @@ export class EventRegisterComponent {
         return;
       }
       // failed_needs_attention with next_action check_status is still being established by the service: keep polling.
-      if (['rejected', 'cancelled'].includes(status.status) || (status.status === 'failed_needs_attention' && status.next_action !== 'check_status')) {
+      if (
+        status.next_action === 'retry_later' ||
+        ['rejected', 'cancelled'].includes(status.status) ||
+        (status.status === 'failed_needs_attention' && status.next_action !== 'check_status')
+      ) {
         this.onRejected(status);
         return;
       }
@@ -382,7 +393,7 @@ export class EventRegisterComponent {
    */
   private applyNextAction(action: string | undefined, errorCode: string | undefined): void {
     if (action === 'use_fallback') {
-      this.errorMessage.set(USE_FALLBACK_MESSAGES[errorCode ?? ''] ?? 'Registration for this event continues on the event site.');
+      this.errorMessage.set(EVENT_REGISTER_USE_FALLBACK_MESSAGES[errorCode ?? ''] ?? 'Registration for this event continues on the event site.');
       this.setView('error');
       return;
     }
@@ -390,7 +401,9 @@ export class EventRegisterComponent {
       this.errorMessage.set('We could not confirm whether your registration went through. Please try again later.');
       this.locked.set(true);
     } else if (action === 'submit_again') {
-      this.errorMessage.set(SUBMIT_AGAIN_MESSAGES[errorCode ?? ''] ?? 'Your registration could not be completed. Please check your answers and try again.');
+      this.errorMessage.set(
+        EVENT_REGISTER_SUBMIT_AGAIN_MESSAGES[errorCode ?? ''] ?? 'Your registration could not be completed. Please check your answers and try again.'
+      );
     } else {
       // none / check_status / unknown: the service did not mark this retryable, so the page does not invite another attempt.
       this.errorMessage.set('Your registration could not be completed.');
@@ -461,13 +474,21 @@ export class EventRegisterComponent {
     }
   }
 
+  /** A blank country counts as the US (the profile default), so a prefilled state stays valid until the person picks another country. */
+  private isUs(): boolean {
+    const country = (this.contactGroup.controls['country_code']?.value ?? '').trim().toUpperCase();
+    return country === '' || country === 'US';
+  }
+
   private validate(form: EventServiceRegistrationForm): Set<string> {
     const missing = new Set<string>();
     for (const field of EVENT_REGISTER_CONTACT_FIELDS) {
       const value = this.contactGroup.controls[field.key].value ?? '';
       // Limits are the event service's (first name 30, last name 50, company and job title 100).
       const badCountry = field.key === 'country_code' && value !== '' && value.length !== 2;
-      if ((field.required && !value.trim()) || value.length > field.max || badCountry) {
+      // The service accepts a region only as a US state with country US; anything else would fail the whole submission.
+      const badRegion = field.key === 'region_code' && value.trim() !== '' && (!/^[A-Za-z]{2}$/.test(value.trim()) || !this.isUs());
+      if ((field.required && !value.trim()) || value.length > field.max || badCountry || badRegion) {
         missing.add(field.key);
       }
     }
@@ -484,7 +505,16 @@ export class EventRegisterComponent {
     const params = this.route.snapshot.queryParamMap;
     for (const key of params.keys) {
       const value = params.get(key);
-      if (value && EVENT_REGISTER_TRACKING_KEY.test(key)) {
+      if (Object.keys(out).length >= EVENT_REGISTER_ATTRIBUTION_MAX_ENTRIES) {
+        break;
+      }
+      // Oversized campaign data would fail the whole submission (400), so it is dropped here.
+      if (
+        value &&
+        key.length <= EVENT_REGISTER_ATTRIBUTION_MAX_KEY_LENGTH &&
+        value.length <= EVENT_REGISTER_ATTRIBUTION_MAX_VALUE_LENGTH &&
+        EVENT_REGISTER_TRACKING_KEY.test(key)
+      ) {
         out[key] = value;
       }
     }

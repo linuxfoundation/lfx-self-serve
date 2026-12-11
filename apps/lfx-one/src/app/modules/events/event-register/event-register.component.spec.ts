@@ -247,6 +247,38 @@ describe('EventRegisterComponent', () => {
     expect(page.errorMessage()).toContain('Reload this page');
   }, 30_000);
 
+  it('flags a region outside the US and omits a prefilled state once the country is not the US', async () => {
+    const page = await open(baseForm());
+
+    page.contactGroup.controls['country_code'].setValue('CA');
+    page.contactGroup.controls['region_code'].setValue('ON');
+    await page.submit();
+
+    http.expectNone(SUBMIT);
+    expect(page.fieldErrors().has('region_code')).toBe(true);
+
+    page.contactGroup.controls['region_code'].setValue('');
+    const submit = page.submit();
+    await settle();
+    const request = http.expectOne(SUBMIT);
+    expect(request.request.body.contact.region_code).toBeUndefined();
+    request.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+    await submit;
+  });
+
+  it('stops polling and locks the form on an outcome_unknown status with retry_later', async () => {
+    const page = await open(baseForm());
+    vi.useFakeTimers();
+
+    const submit = page.submit();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(SUBMIT).flush({ registration_uid: 'r1', status: 'awaiting_confirmation', next_action: 'check_status' });
+    await vi.advanceTimersByTimeAsync(2000);
+    http.expectOne('/api/events/summit/register/status/r1').flush({ registration_uid: 'r1', status: 'outcome_unknown', next_action: 'retry_later' });
+    await submit;
+    expect(page.locked()).toBe(true);
+  });
+
   it('lets an optional single-choice answer be cleared, and sends no answer for it', async () => {
     const page = await open(baseForm({ questions: [choice('q-pick', ['A', 'B'])] }));
 
