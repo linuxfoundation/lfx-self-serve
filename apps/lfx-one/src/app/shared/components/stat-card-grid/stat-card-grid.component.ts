@@ -13,10 +13,11 @@ import {
   INVERTED_DELTA_DIRECTION_TEXT_CLASS,
 } from '@lfx-one/shared/constants';
 import { StatCardGridColumns, StatCardItem } from '@lfx-one/shared/interfaces';
+import { TooltipModule } from 'primeng/tooltip';
 
 @Component({
   selector: 'lfx-stat-card-grid',
-  imports: [ButtonComponent, CardComponent, NgTemplateOutlet],
+  imports: [ButtonComponent, CardComponent, NgTemplateOutlet, TooltipModule],
   templateUrl: './stat-card-grid.component.html',
   styleUrl: './stat-card-grid.component.scss',
 })
