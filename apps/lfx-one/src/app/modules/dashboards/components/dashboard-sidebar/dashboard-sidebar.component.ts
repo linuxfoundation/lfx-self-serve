@@ -38,6 +38,9 @@ export class DashboardSidebarComponent {
    */
   public readonly formationBlockShown = input<boolean>(false);
 
+  /** Offers "Edit stage and legal entity" on the rail Formation card (the Disengaged case, where the status block is not shown); the host passes the team and writer check. */
+  public readonly canEditFormation = input<boolean>(false);
+
   protected readonly activeProject = this.projectContextService.activeProject;
 
   /** GH-1955 — see `FORMATION_ENABLED_FLAG`'s doc comment for what this does and doesn't gate. */

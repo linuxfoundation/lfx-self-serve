@@ -27,6 +27,7 @@ class StubDashboardSidebarComponent {
   public readonly staffHeading = input<string>('');
   public readonly showFormationCard = input<boolean>(false);
   public readonly formationBlockShown = input<boolean>(false);
+  public readonly canEditFormation = input<boolean>(false);
 }
 
 @Component({ selector: 'lfx-formation-status-block', standalone: true, template: '<div data-testid="stub-status-block"></div>' })
@@ -460,6 +461,8 @@ describe('ProjectDashboardComponent — formation status block (#7083)', () => {
     expect(el('lfx-recent-progress')).not.toBeNull();
     expect(sidebar().formationBlockShown()).toBe(false);
     expect(sidebar().showFormationCard()).toBe(true);
+    // The status block is not shown, so the rail card carries the edit for the formation team (writer).
+    expect(sidebar().canEditFormation()).toBe(true);
     expect(el('[data-testid="project-dashboard-formation-subtitle"]')).not.toBeNull();
   });
 

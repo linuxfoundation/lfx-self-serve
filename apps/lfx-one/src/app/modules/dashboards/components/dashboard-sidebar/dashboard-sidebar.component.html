@@ -5,7 +5,7 @@
   <lfx-dashboard-quicklinks class="empty:hidden" />
   <lfx-project-staff-card [projectUid]="projectUid()" [heading]="staffHeading()" class="empty:hidden" />
   @if (showFormationCard() && formationFlagEnabled() && isFormation() && !formationBlockShown()) {
-    <lfx-formation-card class="empty:hidden" />
+    <lfx-formation-card class="empty:hidden" [canEditRecord]="canEditFormation()" />
   }
   @if (formationBlockShown() && formationFlagEnabled()) {
     @if (activeProject(); as project) {

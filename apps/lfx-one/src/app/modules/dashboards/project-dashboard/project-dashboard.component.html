@@ -106,7 +106,12 @@
     </div>
 
     @if (selectedProject()?.uid; as uid) {
-      <lfx-dashboard-sidebar [projectUid]="uid" [staffHeading]="staffHeading" [showFormationCard]="true" [formationBlockShown]="showFormationBlock()" />
+      <lfx-dashboard-sidebar
+        [projectUid]="uid"
+        [staffHeading]="staffHeading"
+        [showFormationCard]="true"
+        [formationBlockShown]="showFormationBlock()"
+        [canEditFormation]="canEditFormation()" />
     }
   </div>
 </div>
