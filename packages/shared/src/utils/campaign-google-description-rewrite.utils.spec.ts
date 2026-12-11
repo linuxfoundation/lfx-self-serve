@@ -33,9 +33,12 @@ describe('googleDescriptionsToRewrite (#7088)', () => {
     expect(googleDescriptionsToRewrite({ search: { lines: [japanese, SHORT], maxWidth: 90 } }, 60)).toHaveLength(1);
   });
 
-  it('keeps back the line Performance Max takes its short description from when no line is short', () => {
+  it.each<[string, string[]]>([
+    ['when no line is short', []],
+    ['even beside a short line, which a later check can still drop', [SHORT]],
+  ])('keeps back the line Performance Max takes its short description from %s', (_label, extra) => {
     const withShortSentence = `Meet the maintainers in Amsterdam. ${OVER}`;
-    expect(googleDescriptionsToRewrite({ search: { lines: [OVER, withShortSentence], maxWidth: 90 } }, 60)).toEqual([
+    expect(googleDescriptionsToRewrite({ search: { lines: [OVER, withShortSentence, ...extra], maxWidth: 90 } }, 60)).toEqual([
       { list: 'search', index: 0, text: OVER, maxWidth: 90 },
     ]);
   });

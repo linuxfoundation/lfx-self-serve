@@ -21,15 +21,19 @@ const ENDS_SENTENCE = /[.!?。！？]["')\]”’」』）]?$/u;
  * `fitGoogleDescriptions`. A blank line, or one that is not a string, is skipped. Widths are Google's display widths
  * ({@link googleAdsTextWeight}), measured on the trimmed line.
  *
- * When no line is `shortWidth` or shorter, the line {@link googleShortDescriptionCut} would cut back to a whole sentence
- * that short is not sent: it is how a brief gets the short description Performance Max needs (#5494, #6850), and a
- * rewrite to 80 characters would take it away.
+ * The line {@link googleShortDescriptionCut} would cut back to a whole sentence of `shortWidth` or fewer is never sent,
+ * judged as if no line were short yet: it is how a brief gets the short description Performance Max needs (#5494,
+ * #6850), and a rewrite to 80 characters would take it away. It is kept back even beside a short line, because that
+ * line can still be dropped later by the copy rules or the date check, after which this one is the fallback.
  */
 export function googleDescriptionsToRewrite(
   ads: { search?: GoogleDescriptionRewriteList; demandGen?: GoogleDescriptionRewriteList },
   shortWidth: number
 ): GoogleDescriptionRewriteTarget[] {
-  const shortSource = googleShortDescriptionCut(ads.search?.lines ?? [], ads.demandGen?.lines ?? [], shortWidth, googleAdsTextWeight);
+  // Short lines blanked, index kept, so the cut names the line it would use even when a short one is already there.
+  const withoutShort = (ad: GoogleDescriptionRewriteList | undefined): unknown[] =>
+    (ad?.lines ?? []).map((line) => (typeof line === 'string' && googleAdsTextWeight(googleAdsTrimSpace(line)) <= shortWidth ? '' : line));
+  const shortSource = googleShortDescriptionCut(withoutShort(ads.search), withoutShort(ads.demandGen), shortWidth, googleAdsTextWeight);
   return (['search', 'demandGen'] as const).flatMap((list) => {
     const ad = ads[list];
     if (!ad) return [];
