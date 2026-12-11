@@ -2648,6 +2648,14 @@ export const BRIEF_GEO_NAME_ALIASES: Readonly<Record<string, string>> = {
 export const GOOGLE_BRIEF_RETIRED_SEGMENT_PATTERN = /\bsimilar[\s\-\u2010-\u2015]*audiences?\b|\blook[\s\-\u2010-\u2015]*alikes?\b/iu;
 
 /**
+ * A clause of a brief's assets note that speaks of sitelinks or callouts (#7084, F8). The model writes the note before
+ * the sitelinks are drafted from the page's links, so it cannot know whether any exist: a save-the-date page drafts none.
+ * The Implement tab shows both lists as they are, so the note leaves them out. "Callout" is matched with no space, so the
+ * verb "call out" is not.
+ */
+export const GOOGLE_BRIEF_ASSETS_NOTE_EXTENSION_PATTERN = /\bsite[\s-]*links?\b|\bcall-?outs?\b/iu;
+
+/**
  * Upstream's bound on the TARGETED Google Ads geo list (`geo.go`'s `maxGeoTargets`, 500 since
  * campaign-service v1.0.32).
  *
@@ -3791,6 +3799,12 @@ export const GOOGLE_ADS_MAX_SITELINKS = 20;
  * strength. Below {@link GOOGLE_ADS_MAX_SITELINKS}, which stays the editor's and upstream's bound.
  */
 export const GOOGLE_BRIEF_SITELINK_COUNT = 6;
+
+/**
+ * The fewest sitelinks an event's Search campaign should carry, per the paid-media reviewer's rules doc (#7084, G4):
+ * "every Search campaign has sitelinks: at least 4". Fewer is a warning on the Implement tab, never a block.
+ */
+export const GOOGLE_COPY_MIN_SITELINKS = 4;
 
 /**
  * How many callouts a brief drafts (#6736, C3): up to six. The callout prompt asks for more candidates than this,
