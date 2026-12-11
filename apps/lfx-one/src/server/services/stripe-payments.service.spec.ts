@@ -310,14 +310,41 @@ describe('webhook', () => {
     await expect(svc.handleWebhookEvent({ id: 'e', type: 'charge.refunded', data: { object: {} } })).resolves.toBe('ignored');
   });
 
-  describe('charge.refunded', () => {
+  describe('charge.refunded / refund.updated', () => {
     const refunded = { id: 'e', type: 'charge.refunded', data: { object: { payment_intent: 'pi_1', amount_refunded: 9400 } } };
-
-    it('marks the payment refunded so a refund that settled later frees its draft', async () => {
+    const updated = { id: 'e', type: 'refund.updated', data: { object: { id: 're_1', payment_intent: 'pi_1', status: 'succeeded' } } };
+    const draftIntent = { id: 'pi_1', metadata: { lfx_registration_draft_id: 'draft-1' } };
+    const withRefunds = (statuses: string[]) => {
       const { client } = makeClient();
-      (client.paymentIntents.retrieve as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'pi_1', metadata: { lfx_registration_draft_id: 'draft-1' } });
+      (client.paymentIntents.retrieve as ReturnType<typeof vi.fn>).mockResolvedValue(draftIntent);
+      (client.refunds.list as ReturnType<typeof vi.fn>).mockReturnValue({
+        autoPagingToArray: async () => statuses.map((status, i) => ({ id: `re_${i}`, created: 1, amount: 1, currency: 'usd', status })),
+      });
+      return client;
+    };
+
+    it('marks the payment refunded once a refund has succeeded', async () => {
+      const client = withRefunds(['succeeded']);
       await expect(service({ client }).handleWebhookEvent(refunded)).resolves.toBe('processed');
       expect(client.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'refunded' } });
+    });
+
+    it('keeps a pending refund from freeing the draft, then frees it when refund.updated reports success', async () => {
+      const pending = withRefunds(['pending']);
+      await expect(service({ client: pending }).handleWebhookEvent(refunded)).resolves.toBe('ignored');
+      expect(pending.paymentIntents.update).not.toHaveBeenCalled();
+
+      const settled = withRefunds(['succeeded']);
+      await expect(service({ client: settled }).handleWebhookEvent(updated)).resolves.toBe('processed');
+      expect(settled.paymentIntents.update).toHaveBeenCalledWith('pi_1', { metadata: { lfx_registration_state: 'refunded' } });
+    });
+
+    it('does not free the draft when the refund failed or was cancelled', async () => {
+      for (const status of ['failed', 'canceled']) {
+        const client = withRefunds([status]);
+        await expect(service({ client }).handleWebhookEvent({ ...updated, data: { object: { ...updated.data.object, status } } })).resolves.toBe('ignored');
+        expect(client.paymentIntents.update).not.toHaveBeenCalled();
+      }
     });
 
     it('leaves charges this flow did not create, and already refunded ones, alone', async () => {
@@ -328,6 +355,7 @@ describe('webhook', () => {
       retrieve.mockResolvedValueOnce({ id: 'pi_1', metadata: { lfx_registration_draft_id: 'draft-1', lfx_registration_state: 'refunded' } });
       await expect(service({ client }).handleWebhookEvent(refunded)).resolves.toBe('ignored');
       expect(client.paymentIntents.update).not.toHaveBeenCalled();
+      expect(client.refunds.list).not.toHaveBeenCalled();
     });
   });
 });

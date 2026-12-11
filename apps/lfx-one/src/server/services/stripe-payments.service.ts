@@ -252,8 +252,10 @@ export class StripePaymentsService {
       case 'checkout.session.completed':
         return this.guardStripe('stripe_webhook', () => this.handleCheckoutCompleted(event.data.object));
       case 'charge.refunded':
-        // A refund that was still pending when created succeeds later: this is what frees its draft for a new checkout.
-        return this.guardStripe('stripe_webhook', () => this.handleChargeRefunded(event.data.object));
+      case 'refund.updated':
+        // `charge.refunded` fires when a refund is created, even while it is still pending, and `refund.updated` when it settles. A draft is only freed
+        // once a refund has actually succeeded, so both paths check the refund status before recording the state.
+        return this.guardStripe('stripe_webhook', () => this.handleRefundSignal(event.data.object));
       case 'charge.dispute.created':
       case 'charge.dispute.closed':
         logger.info(undefined, 'stripe_webhook_ledger_event', 'Payment ledger event received', { type: event.type, status: 'recorded_in_stripe' });
@@ -328,15 +330,21 @@ export class StripePaymentsService {
     return this.guardStripe('get_event_payments_reconciliation', () => this.readReconciliation(eventCode, month, inMonth));
   }
 
-  private async handleChargeRefunded(charge: Record<string, unknown>): Promise<'processed' | 'ignored'> {
-    const paymentIntentId = charge['payment_intent'];
-    if (typeof paymentIntentId !== 'string' || !(Number(charge['amount_refunded']) > 0)) {
+  /** Handles a `charge.refunded` charge or a `refund.updated` refund: both carry `payment_intent`; the refund status decides whether the draft is freed. */
+  private async handleRefundSignal(object: Record<string, unknown>): Promise<'processed' | 'ignored'> {
+    const paymentIntentId = object['payment_intent'];
+    if (typeof paymentIntentId !== 'string') {
       return 'ignored';
     }
     const client = this.client();
     const intent = await client.paymentIntents.retrieve(paymentIntentId);
     // Only payments this flow created carry its draft id; any other charge on the account is left alone.
     if (!intent.metadata?.[EVENT_PAYMENT_METADATA_KEYS.registrationDraftId] || intent.metadata[EVENT_PAYMENT_METADATA_KEYS.registrationState] === 'refunded') {
+      return 'ignored';
+    }
+    // A pending refund can still fail or be cancelled, so the state follows Stripe's own ledger rather than the event that announced it.
+    const refunds = await client.refunds.list({ payment_intent: paymentIntentId, limit: 20 }).autoPagingToArray({ limit: 20 });
+    if (!refunds.some((refund) => refund.status === 'succeeded')) {
       return 'ignored';
     }
     await client.paymentIntents.update(paymentIntentId, {
