@@ -401,6 +401,53 @@ describe('CommitteeManageComponent', () => {
     });
   });
 
+  describe('repository', () => {
+    let updateCommittee: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      updateCommittee = vi.fn().mockReturnValue(of(enrichedCommittee()));
+      TestBed.overrideProvider(CommitteeService, {
+        useValue: { getCommittee, updateCommittee },
+      });
+    });
+
+    const createStateOnly = async () => {
+      const fixture = TestBed.createComponent(StateOnlyCommitteeManageComponent);
+      await TestBed.inject(ApplicationRef).whenStable();
+      return fixture;
+    };
+
+    it('loads and saves the repository separately from the website', async () => {
+      getCommittee.mockReturnValue(of({ ...enrichedCommittee(), website: 'https://example.org', repository: 'https://github.com/org/repo' }));
+      const fixture = await createStateOnly();
+      const component = fixture.componentInstance;
+      vi.spyOn(component, 'memberSaveDisabled').mockReturnValue(false);
+      expect(component.form.get('website')?.value).toBe('https://example.org');
+      expect(component.form.get('repository')?.value).toBe('https://github.com/org/repo');
+
+      component.form.get('repository')?.setValue(' https://gitlab.com/org/repo ');
+      component.onSubmit();
+
+      expect(updateCommittee).toHaveBeenCalledExactlyOnceWith(
+        COMMITTEE_UID,
+        expect.objectContaining({ website: 'https://example.org', repository: 'https://gitlab.com/org/repo' })
+      );
+    });
+
+    it('does not save an invalid repository URL', async () => {
+      getCommittee.mockReturnValue(of(enrichedCommittee()));
+      const fixture = await createStateOnly();
+      const component = fixture.componentInstance;
+      vi.spyOn(component, 'memberSaveDisabled').mockReturnValue(false);
+
+      component.form.get('repository')?.setValue('not a url');
+      component.onSubmit();
+
+      expect(component.form.get('repository')?.hasError('pattern')).toBe(true);
+      expect(updateCommittee).not.toHaveBeenCalled();
+    });
+  });
+
   describe('deferred CSV member save', () => {
     let updateCommittee: ReturnType<typeof vi.fn>;
     let createCommitteeMember: ReturnType<typeof vi.fn>;

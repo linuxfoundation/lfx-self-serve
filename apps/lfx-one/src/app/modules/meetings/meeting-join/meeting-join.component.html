@@ -115,8 +115,32 @@
                 }
               </div>
 
-              <!-- Right: Occurrence actions (organizers only) + Copy Link Button -->
+              <!-- Right: Guest messages + occurrence actions (organizers only) + Copy Link Button -->
               <div class="flex items-center gap-1">
+                @if (canMessageGuests()) {
+                  <button
+                    type="button"
+                    class="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700"
+                    aria-label="Message guests"
+                    pTooltip="Message guests"
+                    tooltipPosition="top"
+                    tooltipEvent="both"
+                    data-testid="meeting-message-guests-button"
+                    (click)="messageDrawerVisible.set(true)">
+                    <i class="fa-light fa-envelope" aria-hidden="true"></i>
+                  </button>
+                  <button
+                    type="button"
+                    class="flex h-8 w-8 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700"
+                    aria-label="Resend invites"
+                    pTooltip="Resend invites"
+                    tooltipPosition="top"
+                    tooltipEvent="both"
+                    data-testid="meeting-resend-invites-button"
+                    (click)="resendDialogVisible.set(true)">
+                    <i class="fa-light fa-paper-plane" aria-hidden="true"></i>
+                  </button>
+                }
                 @if (canManageOccurrence()) {
                   <lfx-button
                     icon="fa-light fa-calendar-pen"
@@ -592,16 +616,53 @@
 
                     <div class="flex flex-col gap-2">
                       <!-- See Recording -->
-                      @if (primaryRecordingUrl()) {
-                        <a
-                          [href]="primaryRecordingUrl()"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="flex items-center justify-center gap-2 border border-gray-200 rounded-lg py-2.5 px-4 text-sm font-medium text-gray-900 hover:bg-gray-100 hover:border-gray-400 hover:shadow-sm transition-all cursor-pointer"
-                          data-testid="view-recording-link">
-                          <i class="fa-light fa-play text-sm"></i>
-                          <span>See Recording</span>
-                        </a>
+                      @if (recordingDeleted()) {
+                        <!-- A disabled button gets no pointer events, so the tooltip sits on a focusable wrapper. -->
+                        <span
+                          class="block"
+                          tabindex="0"
+                          role="group"
+                          [attr.aria-label]="recordingDeletedTooltip"
+                          [pTooltip]="recordingDeletedTooltip"
+                          tooltipPosition="top"
+                          tooltipEvent="both"
+                          tooltipStyleClass="!max-w-none [&_.p-tooltip-text]:whitespace-nowrap"
+                          data-testid="recording-deleted">
+                          <button
+                            type="button"
+                            disabled
+                            class="flex items-center justify-center gap-2 border border-gray-200 rounded-lg py-2.5 px-4 text-sm font-medium text-gray-300 w-full cursor-not-allowed">
+                            <i class="fa-light fa-play text-sm"></i>
+                            <span>See Recording</span>
+                          </button>
+                        </span>
+                      } @else if (primaryRecordingUrl()) {
+                        @if (canDeleteArtifacts()) {
+                          <lfx-meeting-artifact-actions
+                            kind="recording"
+                            label="See Recording"
+                            icon="fa-light fa-play"
+                            severity="secondary"
+                            [size]="undefined"
+                            [outlined]="true"
+                            [fluid]="true"
+                            [canDelete]="true"
+                            [href]="primaryRecordingUrl() ?? undefined"
+                            [deleting]="recordingDeleting()"
+                            testId="view-recording-link"
+                            (deleteRequested)="confirmDeleteArtifact($event)">
+                          </lfx-meeting-artifact-actions>
+                        } @else {
+                          <a
+                            [href]="primaryRecordingUrl()"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="flex items-center justify-center gap-2 border border-gray-200 rounded-lg py-2.5 px-4 text-sm font-medium text-gray-900 hover:bg-gray-100 hover:border-gray-400 hover:shadow-sm transition-all cursor-pointer"
+                            data-testid="view-recording-link">
+                            <i class="fa-light fa-play text-sm"></i>
+                            <span>See Recording</span>
+                          </a>
+                        }
                       } @else {
                         <div
                           class="flex items-center justify-center gap-2 border border-gray-200 rounded-lg py-2.5 px-4 text-sm font-medium text-gray-300"
@@ -612,20 +673,59 @@
                       }
 
                       <!-- AI Summary -->
-                      @if (hasSummaryContent()) {
-                        <button
-                          type="button"
-                          (click)="openSummaryModal()"
-                          class="flex items-center justify-center gap-2 border border-gray-200 rounded-lg py-2.5 px-4 text-sm font-medium text-gray-900 hover:bg-gray-100 hover:border-gray-400 hover:shadow-sm transition-all cursor-pointer w-full"
-                          data-testid="past-meeting-summary">
-                          <i class="fa-light fa-sparkles text-sm"></i>
-                          <span>AI Summary</span>
-                          @if (pastMeetingSummary()?.approved) {
-                            <span class="text-xs font-medium text-emerald-600 bg-emerald-100 px-1.5 py-0.5 rounded-full">Approved</span>
-                          } @else if (summaryAwaitingApproval()) {
-                            <span class="text-xs font-medium text-amber-600 bg-amber-100 px-1.5 py-0.5 rounded-full">Pending</span>
-                          }
-                        </button>
+                      @if (summaryDeleted()) {
+                        <!-- A disabled button gets no pointer events, so the tooltip sits on a focusable wrapper. -->
+                        <span
+                          class="block"
+                          tabindex="0"
+                          role="group"
+                          [attr.aria-label]="summaryDeletedTooltip"
+                          [pTooltip]="summaryDeletedTooltip"
+                          tooltipPosition="top"
+                          tooltipEvent="both"
+                          tooltipStyleClass="!max-w-none [&_.p-tooltip-text]:whitespace-nowrap"
+                          data-testid="summary-deleted">
+                          <button
+                            type="button"
+                            disabled
+                            class="flex items-center justify-center gap-2 border border-gray-200 rounded-lg py-2.5 px-4 text-sm font-medium text-gray-300 w-full cursor-not-allowed">
+                            <i class="fa-light fa-sparkles text-sm"></i>
+                            <span>AI Summary</span>
+                          </button>
+                        </span>
+                      } @else if (hasSummaryContent()) {
+                        @if (canDeleteArtifacts() && pastMeetingSummary()?.uid) {
+                          <lfx-meeting-artifact-actions
+                            kind="summary"
+                            label="AI Summary"
+                            icon="fa-light fa-sparkles"
+                            severity="secondary"
+                            [size]="undefined"
+                            [outlined]="true"
+                            [fluid]="true"
+                            [canDelete]="true"
+                            [badge]="summaryBadge()?.label"
+                            [badgeSeverity]="summaryBadge()?.severity ?? 'secondary'"
+                            (primaryClick)="openSummaryModal()"
+                            [deleting]="summaryDeleting()"
+                            testId="past-meeting-summary"
+                            (deleteRequested)="confirmDeleteArtifact($event)">
+                          </lfx-meeting-artifact-actions>
+                        } @else {
+                          <button
+                            type="button"
+                            (click)="openSummaryModal()"
+                            class="flex items-center justify-center gap-2 border border-gray-200 rounded-lg py-2.5 px-4 text-sm font-medium text-gray-900 hover:bg-gray-100 hover:border-gray-400 hover:shadow-sm transition-all cursor-pointer w-full"
+                            data-testid="past-meeting-summary">
+                            <i class="fa-light fa-sparkles text-sm"></i>
+                            <span>AI Summary</span>
+                            @if (pastMeetingSummary()?.approved) {
+                              <span class="text-xs font-medium text-emerald-600 bg-emerald-100 px-1.5 py-0.5 rounded-full">Approved</span>
+                            } @else if (summaryAwaitingApproval()) {
+                              <span class="text-xs font-medium text-amber-600 bg-amber-100 px-1.5 py-0.5 rounded-full">Pending</span>
+                            }
+                          </button>
+                        }
                       } @else {
                         <div
                           class="flex items-center justify-center gap-2 border border-gray-200 rounded-lg py-2.5 px-4 text-sm font-medium text-gray-300"
@@ -636,15 +736,52 @@
                       }
 
                       <!-- Transcript -->
-                      @if (transcriptUrl()) {
-                        <button
-                          type="button"
-                          (click)="openTranscriptModal()"
-                          class="flex items-center justify-center gap-2 border border-gray-200 rounded-lg py-2.5 px-4 text-sm font-medium text-gray-900 hover:bg-gray-100 hover:border-gray-400 hover:shadow-sm transition-all cursor-pointer w-full"
-                          data-testid="view-transcript-button">
-                          <i class="fa-light fa-file-lines text-sm"></i>
-                          <span>View Transcript</span>
-                        </button>
+                      @if (transcriptDeleted()) {
+                        <!-- A disabled button gets no pointer events, so the tooltip sits on a focusable wrapper. -->
+                        <span
+                          class="block"
+                          tabindex="0"
+                          role="group"
+                          [attr.aria-label]="transcriptDeletedTooltip"
+                          [pTooltip]="transcriptDeletedTooltip"
+                          tooltipPosition="top"
+                          tooltipEvent="both"
+                          tooltipStyleClass="!max-w-none [&_.p-tooltip-text]:whitespace-nowrap"
+                          data-testid="transcript-deleted">
+                          <button
+                            type="button"
+                            disabled
+                            class="flex items-center justify-center gap-2 border border-gray-200 rounded-lg py-2.5 px-4 text-sm font-medium text-gray-300 w-full cursor-not-allowed">
+                            <i class="fa-light fa-file-lines text-sm"></i>
+                            <span>View Transcript</span>
+                          </button>
+                        </span>
+                      } @else if (transcriptUrl()) {
+                        @if (canDeleteArtifacts()) {
+                          <lfx-meeting-artifact-actions
+                            kind="transcript"
+                            label="View Transcript"
+                            icon="fa-light fa-file-lines"
+                            severity="secondary"
+                            [size]="undefined"
+                            [outlined]="true"
+                            [fluid]="true"
+                            [canDelete]="true"
+                            (primaryClick)="openTranscriptModal()"
+                            [deleting]="transcriptDeleting()"
+                            testId="view-transcript-button"
+                            (deleteRequested)="confirmDeleteArtifact($event)">
+                          </lfx-meeting-artifact-actions>
+                        } @else {
+                          <button
+                            type="button"
+                            (click)="openTranscriptModal()"
+                            class="flex items-center justify-center gap-2 border border-gray-200 rounded-lg py-2.5 px-4 text-sm font-medium text-gray-900 hover:bg-gray-100 hover:border-gray-400 hover:shadow-sm transition-all cursor-pointer w-full"
+                            data-testid="view-transcript-button">
+                            <i class="fa-light fa-file-lines text-sm"></i>
+                            <span>View Transcript</span>
+                          </button>
+                        }
                       } @else {
                         <div
                           class="flex items-center justify-center gap-2 border border-gray-200 rounded-lg py-2.5 px-4 text-sm font-medium text-gray-300"
@@ -987,6 +1124,13 @@
           (refreshRequested)="onRegistrantsRefreshRequested($event)">
         </lfx-meeting-registrants-display>
       </p-drawer>
+
+      <!-- Message Guests drawer and Resend Invites dialog (#6840) -->
+      <!-- Mounted while either is open too: the page clock can end the meeting's eligibility mid-draft, and that must not discard it. -->
+      @if (canMessageGuests() || messageDrawerVisible() || resendDialogVisible()) {
+        <lfx-meeting-message-drawer [(visible)]="messageDrawerVisible" [meeting]="meeting()" [occurrence]="currentOccurrence()" />
+        <lfx-meeting-resend-invites-dialog [(visible)]="resendDialogVisible" [meeting]="meeting()" [occurrence]="currentOccurrence()" />
+      }
 
       <!-- Meeting Materials Drawer -->
       @if (meeting().organizer && (!isPastMeeting() || loadedViaPastMeetingId())) {

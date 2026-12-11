@@ -6,7 +6,7 @@
   <lfx-page-header
     class="mb-6"
     title="Formations"
-    description="Formations you're invited to, and any with checklist items assigned to you, across all foundations and projects."
+    [description]="copy.description"
     titleTestId="my-formations-title"
     descriptionTestId="my-formations-description">
     <lfx-button
@@ -19,6 +19,22 @@
       styleClass="shrink-0"
       data-testid="my-formations-propose-project" />
   </lfx-page-header>
+
+  @if (showPipelineCallout()) {
+    <!-- #5922: the Pipeline lives on the foundation-lens Formations page; this is the formation team's and LF staff's way to it from here. -->
+    <div
+      class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between mb-6 px-4 py-3 rounded-xl border border-blue-200 bg-blue-50"
+      data-testid="my-formations-pipeline-callout">
+      <span class="text-sm text-gray-900">{{ copy.pipelineCallout }}</span>
+      <a
+        [routerLink]="[pipelinePath]"
+        [queryParams]="pipelineQueryParams"
+        class="text-sm font-medium text-blue-600 hover:underline shrink-0"
+        data-testid="my-formations-pipeline-link">
+        {{ copy.pipelineLink }}
+      </a>
+    </div>
+  }
 
   <lfx-formation-page-tabs
     class="block mb-6"
@@ -38,11 +54,7 @@
       </div>
     } @else if (showEmptyState()) {
       <!-- Page-level empty state: only when there are genuinely no formations (no active filter). -->
-      <lfx-empty-state
-        icon="fa-light fa-list-check"
-        title="No formations yet"
-        subtitle="Formations you're invited to, or with checklist items assigned to you, will appear here."
-        data-testid="my-formations-empty-state">
+      <lfx-empty-state icon="fa-light fa-list-check" title="No formations yet" [subtitle]="copy.emptySubtitle" data-testid="my-formations-empty-state">
       </lfx-empty-state>
     } @else {
       <lfx-card styleClass="[&_.p-card-body]:p-0 [&_.p-card-content]:p-0" data-testid="my-formations-card">
@@ -112,7 +124,7 @@
                       [routerLink]="[checklistPath]"
                       [queryParams]="{ project: row.project_slug }"
                       class="lfx-table-name-link text-sm text-gray-900 font-medium no-underline hover:underline"
-                      [attr.aria-label]="'Open the ' + row.project_name + ' formation checklist'"
+                      [attr.aria-label]="row.openAriaLabel"
                       [attr.data-testid]="'my-formations-open-' + row.formation_uid">
                       {{ row.project_name }}
                     </a>
@@ -129,7 +141,7 @@
                           class="h-full bg-blue-600 rounded-full"
                           [style.width.%]="row.progressPercent"
                           role="progressbar"
-                          [attr.aria-label]="row.project_name + ' checklist progress: ' + row.items_done + ' of ' + row.items_total + ' done'"
+                          [attr.aria-label]="row.progressAriaLabel"
                           [attr.aria-valuenow]="row.progressPercent"
                           aria-valuemin="0"
                           aria-valuemax="100"></div>

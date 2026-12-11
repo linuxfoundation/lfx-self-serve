@@ -22,8 +22,7 @@ export type OrgLensEmptyStateName =
   | 'off-by-design'
   | 'low-activity-none'
   | 'low-activity-not-enough'
-  | 'no-company'
-  | 'section-staff-only';
+  | 'no-company';
 
 /** #2961 — the Org Lens read gate's answer for the organization a contractor has selected; `admitted` is `undefined` until it lands. */
 export interface OrgLensContractorProbe {

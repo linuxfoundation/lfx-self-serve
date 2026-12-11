@@ -77,7 +77,7 @@
         [disabled]="!canAdd()"
         (click)="onAdd()"
         data-testid="composer-guests-input-add">
-        Add guests
+        {{ addLabel() }}
       </lfx-ui-button>
     </div>
 
@@ -126,7 +126,7 @@
                   <span class="truncate text-[12px] leading-[16px] text-gray-500" [attr.title]="option.subline">{{ option.subline }}</span>
                 </span>
                 @if (option.invited) {
-                  <span class="flex-none text-[12px] leading-[16px] text-gray-500">Invited</span>
+                  <span class="flex-none text-[12px] leading-[16px] text-gray-500">{{ addedLabel() }}</span>
                 }
               </div>
             }
@@ -145,7 +145,7 @@
               icon="fa-light fa-user-plus"
               (click)="onManualEntry()"
               data-testid="composer-guests-input-manual">
-              Add guest manually
+              {{ manualLabel() }}
             </lfx-ui-button>
           </div>
         }

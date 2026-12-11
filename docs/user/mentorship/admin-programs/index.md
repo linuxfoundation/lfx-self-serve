@@ -5,7 +5,7 @@ audience: [all]
 product_area: Mentorship
 tags: [mentorship, program-admin, programs, status, admin, logo, public-page]
 last_generated: 2026-10-26
-last_updated: 2026-11-17
+last_updated: 2026-12-05
 intercom_collection: Mentorship
 ---
 
@@ -15,6 +15,7 @@ The Admin area lists every mentorship program you administer, whatever state it 
 
 - Sign in at [app.lfx.dev](https://app.lfx.dev).
 - You must be a Program Admin on at least one program. If you administer none, the list is empty and you can enroll one.
+- Program Admins can't add other Program Admins in LFX Self Serve. The **Mentors** tab on a program invites mentors only.
 
 ## Steps
 
@@ -36,7 +37,7 @@ You see **Logo added.** and the list reloads.
 
 ## Program page header
 
-Under the program's name and status, the header shows the date the program was **Created** and the **Program admin** who submitted it, with their email.
+Under the program's name and status, the header shows the date the program was **Created** and the **Program admin** who submitted it, with their email. Only Program Admins can open this page, so mentees and mentors can't see the Program admin's contact details in LFX Self Serve.
 
 ## Program page actions
 
@@ -70,7 +71,7 @@ An approved program takes its status from its terms. When more than one fits, th
 
 | What you see                                               | What it means                                                                      |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| "No access to this program"                                | You are not a Program Admin on it. Ask an existing admin to add you.               |
+| "No access to this program"                                | You are not a Program Admin on this program, so you can't manage it.               |
 | "We could not load this program. Try again."               | A transient failure reading the program.                                           |
 | "You don't have permission to change this program's logo." | Your account can't change this program. Ask another Program Admin to add the logo. |
 

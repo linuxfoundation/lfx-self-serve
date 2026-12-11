@@ -1,11 +1,18 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import express, { Router } from 'express';
+import { Router } from 'express';
 
 import { MeetingController } from '../controllers/meeting.controller';
 import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
-import { aiRateLimiter, selfResendInviteRateLimiter } from '../middleware/rate-limit.middleware';
+import {
+  aiRateLimiter,
+  meetingInviteResendRateLimiter,
+  meetingMessageRateLimiter,
+  meetingMessageTestRateLimiter,
+  selfResendInviteRateLimiter,
+} from '../middleware/rate-limit.middleware';
+import { uploadBodyParser } from '../middleware/upload-body.middleware';
 
 const router = Router();
 
@@ -62,6 +69,13 @@ router.delete('/:uid/registrants/self', (req, res, next) => meetingController.re
 // Every call emails the caller, so it carries a per-user limiter on top of the global /api one.
 router.post('/:uid/registrants/self/resend', selfResendInviteRateLimiter, (req, res, next) => meetingController.resendMyMeetingInvitation(req, res, next));
 
+// POST /meetings/:uid/registrants/resend - an organizer resends the invitation to the guests the body's audience selects (#6840).
+// Three segments, so it never matches the four-segment `:registrantId/resend` route below; kept above it for readability.
+// Re-emails every selected guest under the caller's identity, so like messages it is blocked during impersonation.
+router.post('/:uid/registrants/resend', blockDuringImpersonation, meetingInviteResendRateLimiter, (req, res, next) =>
+  meetingController.resendMeetingInvites(req, res, next)
+);
+
 // DELETE /meetings/:uid/registrants - delete registrants (handles single or multiple)
 router.delete('/:uid/registrants', (req, res, next) => meetingController.deleteMeetingRegistrants(req, res, next));
 
@@ -73,15 +87,19 @@ router.post('/:uid/rsvp', (req, res, next) => meetingController.createMeetingRsv
 router.get('/:uid/rsvp', (req, res, next) => meetingController.getMeetingRsvps(req, res, next));
 router.get('/:uid/rsvp/me', (req, res, next) => meetingController.getMeetingRsvpForCurrentUser(req, res, next));
 
+// POST /meetings/:uid/messages - an organizer emails the meeting's guests, or with `test` one copy to themselves (#6840).
+// Sent in the organizer's name, so it is blocked during impersonation; per-user limiters cap real and test sends separately.
+router.post('/:uid/messages', blockDuringImpersonation, meetingMessageRateLimiter, meetingMessageTestRateLimiter, (req, res, next) =>
+  meetingController.sendMeetingMessage(req, res, next)
+);
+
 // Meeting attachment routes
 router.get('/:uid/attachments', (req, res, next) => meetingController.getMeetingAttachments(req, res, next));
 
 router.post('/:uid/attachments', (req, res, next) => meetingController.createMeetingAttachment(req, res, next));
 
 // Upload a file attachment: presigns internally then streams directly to S3 (server-side upload)
-router.post('/:uid/attachments/upload', express.raw({ type: '*/*', limit: '100mb' }), (req, res, next) =>
-  meetingController.uploadMeetingAttachment(req, res, next)
-);
+router.post('/:uid/attachments/upload', uploadBodyParser, (req, res, next) => meetingController.uploadMeetingAttachment(req, res, next));
 
 router.post('/:uid/attachments/presign', (req, res, next) => meetingController.presignMeetingAttachment(req, res, next));
 

@@ -1,0 +1,115 @@
+---
+title: What's on each dashboard
+description: The sections and cards on the Home, Foundation and Projects dashboards — Meetings, My Pending Actions, Recent Progress, Foundation Health, My Foundations and Projects, Marketing Overview, company involvement, Quick links and the staff card.
+audience: [all]
+product_area: Dashboards
+tags: [dashboard, home, me, foundation, project, recent progress, foundation health, quick links, staff, roles, pending actions, meetings]
+last_updated: 2026-12-07
+intercom_collection: Dashboards
+---
+
+Each lens opens on a **Dashboard**, and what it shows depends on the lens and your roles. This article lists the sections on each one. For the lenses themselves, see [Dashboard overview](../).
+
+## Home dashboard (Me lens)
+
+The Me lens is labelled **Home** in the sidebar. Its dashboard opens at `/` and looks different depending on whether LFX detects one role for you or more than one.
+
+### If you have one role
+
+1. **Meetings**: your **Next Meeting** and **Last Meeting**, with **View all** links to the Meetings page. See [Navigate Your Dashboard](../navigate-dashboards/#me-lens) for paging through upcoming meetings.
+2. **My Pending Actions**: things waiting for you, such as votes, surveys, meeting RSVPs and join requests. Select **View all** to open them in a drawer.
+3. One of:
+   - **Foundation Health**, if you are a board member or executive director. It shows the foundation you last selected in the Foundation lens. See [Foundation Health Metrics](../foundation-health-metrics/).
+   - **Recent Progress**, if you are a contributor or maintainer. See [Recent Progress](#recent-progress) below.
+
+The line under the title names your role and projects, for example "Your contributor activity on _project_" or "Your maintainer activity across 3 projects."
+
+### If you have more than one role
+
+If you hold several kinds of role, for example a board seat and a maintainer role, the dashboard reads "This is a collection of your activities across all roles, foundations, and projects." It shows:
+
+1. **Meetings**
+2. **My Pending Actions**
+3. **My Foundations and Projects** (or **My Foundations** or **My Projects** if you only have one kind). It starts with summary tiles:
+   - **Foundations** and **Projects**: how many you are involved in, with a breakdown by role, such as "Executive Director (1), Board Member (2)"
+   - **Surveys Open**: your surveys that are still open
+   - **Meetings This Week**: meetings from the start of this week (Sunday) to its end
+
+   Then a table of each foundation and project you are involved in:
+
+   | Column        | What it shows                                                                                                                                                  |
+   | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | **Name**      | The foundation or project. Foundations show their number of projects and members; projects show their foundation                                               |
+   | **Type**      | **Foundation** or **Project**. Shown only when you have both                                                                                                   |
+   | **Your Role** | Your highest role there, such as **Executive Director**, **Chair**, **Director**, **Maintainer** or **Contributor**. Hover it to see the activity LFX detected |
+   | **Voting**    | Your board voting status, such as **Voting Rep**, **Alternate Voting Rep** or **Observer**                                                                     |
+
+   Foundations are listed first. Select a row to open that foundation in the Foundation lens or that project in the Projects lens.
+
+This view does not include Recent Progress or Foundation Health. Open a foundation or project from the table to see them.
+
+## Foundation dashboard
+
+The Foundation lens dashboard (`/foundation/overview`) is headed with the foundation's name, such as **_Foundation_ Overview**.
+
+**Board members**, and anyone else in the Foundation lens who is not an executive director or Linux Foundation staff, see:
+
+1. **Foundation Health**: the foundation's health cards. See [Foundation Health Metrics](../foundation-health-metrics/).
+2. **Meetings** for the foundation, and **My Pending Actions**.
+3. **_Company_'s Involvement**: how your company takes part in the foundation. See [Company involvement in a foundation](../company-involvement/).
+4. On the right, **Quick links** and **Foundation Staff**.
+
+**Executive directors** see the same sections, with **Marketing Overview** after Foundation Health. Marketing Overview is a row of marketing cards for the foundation. Filter them with **All**, **North Star** and **Brand**, and select a card to open its detail panel when it has one. For a fuller view, see [Campaign Impact](../campaign-impact/).
+
+**Linux Foundation staff** see **Foundation Health** and **Marketing Overview** only.
+
+## Projects dashboard
+
+The Projects lens dashboard (`/project/overview`) is headed with the project's name, such as **_Project_ Overview**. It shows:
+
+1. **Recent Progress** for the project. See [Recent Progress](#recent-progress) below.
+2. **Meetings** for the project, and **My Pending Actions**.
+3. On the right, **Quick links** and **Project Staff**.
+
+## Recent Progress
+
+**Recent Progress** is a row of metric cards. Use the arrows to scroll through them. The cards are for reading only and do not open a panel.
+
+On the Home dashboard, contributors see their own activity:
+
+| Card                     | What it shows                                 |
+| ------------------------ | --------------------------------------------- |
+| **Active Weeks Streak**  | Your current streak of weeks with activity    |
+| **Pull Requests Merged** | Your pull requests merged in the last 30 days |
+| **Code Commits**         | Your commits in the last 30 days              |
+
+On the Projects dashboard, and on the Home dashboard for maintainers, the cards show the selected project. Filter them with **All**, **Code** and **Project Health**:
+
+| Card                             | Group          | What it shows                                                                                      |
+| -------------------------------- | -------------- | -------------------------------------------------------------------------------------------------- |
+| **Open vs Closed Issues Trend**  | Code           | The issue resolution rate. Hover for opened, closed and median time to close                       |
+| **PR Review & Merge Velocity**   | Code           | Average days to merge. Hover for pull requests merged, average reviewers and pending pull requests |
+| **Code Commits**                 | Code           | Total commits                                                                                      |
+| **Contributors Mentored**        | Project Health | Total contributors mentored                                                                        |
+| **Unique Contributors per Week** | Project Health | Active contributors. Hover for new and returning contributors                                      |
+| **Health Score**                 | Project Health | The average health score                                                                           |
+
+## Quick links
+
+**Quick links** on the Foundation and Projects dashboards offers shortcuts to create things for the foundation or project you are viewing:
+
+- **Create meeting**, if you can create meetings there
+- **Create group** and **Create mailing list**, if you can edit the foundation or project
+
+You see only the links you are allowed to use. If you can use none of them, the section is hidden.
+
+## Foundation Staff and Project Staff
+
+The staff card lists the Linux Foundation staff who support the foundation or project, each with a role such as **Executive Director** or **Program Manager** and a **Send email** button. A role with nobody assigned shows **Not Set**. If you can edit the project, select a name or **Not Set** to change it. Some roles show **Managed in PCC/Salesforce** and can only be changed there.
+
+## Related
+
+- [Dashboard overview](../) — lenses and who can see each one
+- [Navigate Your Dashboard](../navigate-dashboards/) — switch lenses and change project or foundation
+- [Foundation Health Metrics](../foundation-health-metrics/) — the Foundation Health cards
+- [Company involvement in a foundation](../company-involvement/) — the company involvement cards

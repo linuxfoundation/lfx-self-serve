@@ -141,6 +141,49 @@ describe('ImplementationTabComponent google geo targets', () => {
 
     expect(c['googleGeoTargets']()).toEqual([code]);
   });
+
+  /** The rule is `googleChannelCountryTargets`; this checks each channel's build reads it (#6899). */
+  it('sends Demand Gen its own countries and Search the main list once the option is on (#6899)', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true, includeDemandGen: true });
+    const [main, own] = c['googleGeoOptions'];
+    c['addGoogleGeoTarget'](main);
+    expect(c['googleDemandGenOwnCountriesOffered']()).toBe(true);
+
+    c['onGoogleDemandGenOwnCountriesToggle'](true);
+    c['removeGoogleDemandGenGeoTarget'](0);
+    c['onGoogleDemandGenGeoTargetAdd'](own);
+
+    expect(c['withGoogleChannel']('search', () => c['googleEffectiveGeoTargets']())).toEqual([main]);
+    expect(c['withGoogleChannel']('demand-gen', () => c['googleEffectiveGeoTargets']())).toEqual([own]);
+  });
+
+  it("refuses an exclusion that clashes with Demand Gen's own countries only (#6899)", STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true, includeDemandGen: true });
+    const [main, own] = c['googleGeoOptions'];
+    c['addGoogleGeoTarget'](main);
+    c['onGoogleDemandGenOwnCountriesToggle'](true);
+    c['removeGoogleDemandGenGeoTarget'](0);
+    c['onGoogleDemandGenGeoTargetAdd'](own);
+
+    c['googleExcludedGeoTargets'].set([own]);
+
+    expect(c['googleExcludedGeoTargetsError']()).not.toBeNull();
+  });
+
+  it("round-trips Demand Gen's own countries through a draft (#6899)", STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true, includeDemandGen: true });
+    let emitted: CampaignImplementationDraft | undefined;
+    fixture.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (emitted = d));
+    c['onGoogleDemandGenOwnCountriesToggle'](true);
+    c['onGoogleDemandGenGeoTargetAdd'](c['googleGeoOptions'][2]);
+    const saved = emitted?.googleDemandGenGeoTargets;
+    expect(saved).toEqual([c['googleGeoOptions'][2]]);
+
+    c['googleDemandGenGeoTargets'].set(null);
+    restoreGoogleDraft(fixture, c, { googleDemandGenGeoTargets: saved });
+
+    expect(c['googleDemandGenGeoTargets']()).toEqual(saved);
+  });
 });
 
 /**
@@ -589,5 +632,70 @@ describe('ImplementationTabComponent google postal-code and radius targets', () 
 
       expect(c['googleProximityTargets']()).toEqual([SYDNEY]);
     });
+  });
+});
+
+/**
+ * Who the locations reach (#6557). The values and what each sends are table rows in
+ * `campaign-google-geo-target-type.utils.spec.ts`, and the radios are tested in the child's own spec; these
+ * test the wiring, driven through the child's binding so a handler that never emits fails here.
+ */
+describe('ImplementationTabComponent google location targeting mode', () => {
+  let fixture: ComponentFixture<ImplementationTabComponent>;
+  const control = () => fixture.nativeElement.querySelector('lfx-campaign-google-geo-target-type');
+
+  beforeEach(async () => {
+    await configureGoogleTab();
+    fixture = TestBed.createComponent(tabComponentUnderTest());
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  it('offers the choice only while the deployment sends it, and a pick reaches the draft and the request', () => {
+    let emitted: CampaignImplementationDraft | undefined;
+    fixture.componentRef.instance.draftChange.subscribe((d: CampaignImplementationDraft) => (emitted = d));
+    const c = seedChannel(fixture, { includeSearch: true });
+    expect(control()).toBeNull();
+
+    fixture.componentRef.setInput('googleGeoTargetTypeEnabled', true);
+    fixture.detectChanges();
+    expect(c['googleTargetingPayload']()).not.toHaveProperty('geoTargetType');
+    fixture.debugElement.query((el) => el.name === 'lfx-campaign-google-geo-target-type').triggerEventHandler('valueChange', 'presence-or-interest');
+    expect(emitted?.googleGeoTargetType).toBe('presence-or-interest');
+    expect(c['googleTargetingPayload']()).toMatchObject({ geoTargetType: 'presence-or-interest' });
+
+    fixture.componentRef.setInput('googleGeoTargetTypeEnabled', false);
+    fixture.detectChanges();
+    expect(control()).toBeNull();
+    expect(c['googleTargetingPayload']()).not.toHaveProperty('geoTargetType');
+  });
+
+  it('restores a saved mode, ignores one campaign-service would refuse, and resets to presence', STATE_ONLY, () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    restoreGoogleDraft(fixture, c, { googleGeoTargetType: 'presence-or-interest' });
+    expect(c['googleGeoTargetType']()).toBe('presence-or-interest');
+
+    c['resetGoogleFields']();
+    expect(c['googleGeoTargetType']()).toBe('presence');
+    restoreGoogleDraft(fixture, c, { googleGeoTargetType: 'interest' });
+    expect(c['googleGeoTargetType']()).toBe('presence');
+  });
+
+  it('holds Create on a restored Presence or interest it cannot send, until the operator uses Presence', () => {
+    const c = seedChannel(fixture, { includeSearch: true });
+    restoreGoogleDraft(fixture, c, { googleGeoTargetType: 'presence-or-interest' });
+    // The base draft ticks no campaign type: with no Google channel there is nothing to hold yet.
+    expect(c['googleGeoTargetTypeHeldWarning']()).toBe('');
+    c['campaignForm'].patchValue({ includeSearch: true });
+    fixture.detectChanges();
+    const notice = () => fixture.nativeElement.querySelector('[data-testid="implementation-google-geo-target-type-held"]');
+
+    expect(notice()?.textContent).toContain('Could not confirm');
+    expect(c['createBlockedReason']()).toBe('Google Ads: resolve the "Presence or interest" notice.');
+
+    fixture.debugElement.query((el) => el.attributes['data-testid'] === 'implementation-google-geo-target-type-use-presence').triggerEventHandler('onClick');
+    fixture.detectChanges();
+    expect(notice()).toBeNull();
+    expect(c['createBlockedReason']() ?? '').not.toContain('Presence or interest');
   });
 });

@@ -167,6 +167,8 @@ export const GITLAB_AUTH0_CONNECTION = 'gitlab';
  * connection name.
  */
 export const GITLAB_AUTH0_PROVIDER = 'oauth2';
+/** Session subject prefix of an account whose primary login is GitHub (`github|<GitHub account number>`). */
+export const GITHUB_PRIMARY_SUB_PREFIX = 'github|';
 
 /**
  * Default mapping from CDP platform → identity type, used when LFX One POSTs
@@ -271,6 +273,14 @@ export const EMAIL_ALREADY_CONNECTED_MESSAGE = 'This email is already connected 
  * A UI notice only — never proof of verification or ownership.
  */
 export const IDENTITY_ALREADY_CONNECTED_STATUS = 'identity_already_connected';
+/** Social-connect callback marker for an identity that was just linked to this account. */
+export const IDENTITY_LINKED_STATUS = 'identity_linked';
+/** Social-connect callback markers that mean the identity is now linked to this account. */
+export const SOCIAL_CONNECT_LINKED_STATUSES: ReadonlySet<string> = new Set([IDENTITY_LINKED_STATUS, IDENTITY_ALREADY_CONNECTED_STATUS]);
+/** Social-connect callback code for an identity that already belongs to another account. */
+export const SOCIAL_CONNECT_ALREADY_LINKED_ERROR = 'already_linked';
+/** Social-connect callback code for a sign-in the user cancelled at the provider. */
+export const SOCIAL_AUTH_CANCELLED_ERROR = 'social_auth_cancelled';
 
 /** Shared toast heading for a social identity already connected to the caller's account. */
 export const IDENTITY_ALREADY_CONNECTED_SUMMARY = 'Already connected';
@@ -572,6 +582,23 @@ export const ACCOUNT_WORK_HISTORY_COPY = {
   startYear: 'Start date year',
   endMonth: 'End date month',
   endYear: 'End date year',
+  affiliationTitle: 'Edit project affiliation(s)',
+  affiliationIntro: 'Your contributions may only be affiliated with one company at a time. Toggle companies on or off and set affiliation period dates below.',
+  affiliationPending:
+    'Your work history is pending verification. Once your work experience has been verified, your companies will appear here for affiliation.',
+  affiliationNoWork:
+    'To affiliate your contributions with a company, first add your work history in the Work Experience section. Companies from your verified work history will appear here for affiliation.',
+  affiliationOverlap: 'Affiliation periods overlap. Contributions can only be affiliated with one company at a time.',
+  affiliationPeriods: 'Affiliation period(s):',
+  affiliationIndependent: 'Time periods without a company are treated as independent contributions.',
+  affiliateWith: 'Affiliate with',
+  addPeriod: 'Add affiliation period',
+  periodStart: 'Start',
+  periodEnd: 'End',
+  periodEndPresent: 'End: Present',
+  startAfterEnd: 'Start date must be before end date',
+  outsideWorkHistory: 'Dates must fall within your work history at',
+  incompleteEnd: 'Select an end date or mark as Present',
 } as const;
 
 /** Copy for the Account & Settings Identities page and its dialogs (#6074). */
@@ -679,6 +706,12 @@ export const ACCOUNT_LINUX_EMAIL_COPY = {
   emptyText:
     'Show your support for Linux and open source with a personal @{domain} address that forwards to any inbox. It’s a one-time purchase for Individual Supporters.',
   noVerifiedEmail: 'You don’t have a verified email address to forward to yet. Add and verify an email address first, then return here to set up forwarding.',
+} as const;
+
+/** Existing profile API format constraints; keep drawer validation aligned before authorization. */
+export const PERSONAL_INFORMATION_FIELD_PATTERNS = {
+  phone_number: /^[+]?[\d\s-().]+$/,
+  postal_code: /^[A-Za-z0-9\s-]+$/,
 } as const;
 
 /** Length limits of the Personal information fields; the server rejects longer values. */
@@ -808,6 +841,8 @@ export const PROFILE_AUTH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
  */
 export const IDENTITY_LINK_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   social_auth_failed: 'Social authentication failed. Please try again.',
+  // A cancelled sign-in has its own code so the travel fund application can stay quiet about it; these pages keep today's message.
+  social_auth_cancelled: 'Social authentication failed. Please try again.',
   link_failed: 'Failed to link identity. Please try again.',
   social_verification_failed: 'Identity verification failed. Please try again.',
   invalid_provider: 'Invalid identity provider specified.',

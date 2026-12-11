@@ -27,7 +27,7 @@ const { stripPersonalFields } = await import('./org-lens-employee-view.helper');
  *    route spec proves every route 403s); `counts-only` controllers return aggregates, reviewed by hand (see the doc).
  */
 
-type Disposition = 'redacts' | 'blocked' | 'counts-only' | 'staff-only';
+type Disposition = 'redacts' | 'blocked' | 'counts-only';
 
 const CONTROLLER_DISPOSITION: Record<string, Disposition> = {
   'org-lens-access.controller.ts': 'blocked', // People page, Access tab
@@ -43,7 +43,7 @@ const CONTROLLER_DISPOSITION: Record<string, Disposition> = {
   'org-lens-people.controller.ts': 'blocked',
   'org-lens-project-detail.controller.ts': 'redacts',
   'org-lens-projects.controller.ts': 'redacts',
-  'org-lens-roi.controller.ts': 'staff-only', // requireOrgLensRoiAudience: LF staff only, never the employee view
+  'org-lens-roi.controller.ts': 'counts-only', // modelled portfolio figures; no person-level rows
   'org-lens-training.controller.ts': 'counts-only', // stats, filters and group tables are counts; the roster panel is blocked
 };
 

@@ -8,6 +8,7 @@ import type {
   CommitteeFoundationGroup,
   CommitteeMailingListLink,
   CommitteeMemberPermissionInfo,
+  CommitteePermissionLevel,
   CommitteeSsoGroupNameDisplay,
   GroupBehavioralClass,
   GroupChannel,
@@ -17,7 +18,16 @@ import type {
 } from '../interfaces/committee.interface';
 import type { GroupsEngagementStats } from '../interfaces/groups-engagement-stats.interface';
 import type { User } from '../interfaces/auth.interface';
-import type { CommitteeMember, CreateCommitteeMemberRequest } from '../interfaces/member.interface';
+import type {
+  CommitteeMember,
+  CommitteeMemberSort,
+  CommitteeMemberSortField,
+  CommitteeTableRow,
+  CreateCommitteeMemberRequest,
+  StagedCommitteeMemberRequest,
+  StagedMemberBatch,
+} from '../interfaces/member.interface';
+import type { UiToastConfig } from '../interfaces/uikit.interface';
 import type { BadgeSeverity, TagSeverity } from '../interfaces/components.interface';
 import type { PersonaType } from '../interfaces/persona.interface';
 import type { StatCardItem } from '../interfaces/stat-card.interface';
@@ -35,6 +45,7 @@ import { SOCIAL_LISTENING_GROUP_CATEGORIES } from '../constants/social-listening
 import { formatRelativeTime } from './date-time.utils';
 import { getMailingListCommands } from './mailing-list.utils';
 import { getEntityCommands } from './entity-route.utils';
+import { composeFullName } from './identity.utils';
 import { slugify } from './string.utils';
 import { isMailtoSafeEmail } from './email.utils';
 import { normalizeToUrl, toAppUrl } from './url.utils';
@@ -406,6 +417,78 @@ export function countVotingReps(members: CommitteeMember[]): number {
   return members.filter(isVotingRep).length;
 }
 
+/** Members table label for a roster permission; only Manager and Reviewer carry the "(inherited)" suffix. */
+export function getCommitteeMemberPermissionLabel(permission: CommitteePermissionLevel, inherited = false): string {
+  const suffix = inherited ? ' (inherited)' : '';
+  if (permission === 'manage') return `Manager${suffix}`;
+  if (permission === 'review') return `Reviewer${suffix}`;
+  return 'Member';
+}
+
+// ── Members table sorting (#6987) ───────────────────────────────────────────
+
+/**
+ * Sort the committee Members table rows by a column. Member rows are sorted among themselves and
+ * pending-invite rows stay grouped after them, sorted within their group. Text compares
+ * case-insensitively, rows with no value for the column always sort last whatever the direction,
+ * and ties keep their incoming order. A `null` sort returns the rows unchanged.
+ */
+export function sortCommitteeTableRows(
+  rows: CommitteeTableRow[],
+  sort: CommitteeMemberSort | null,
+  committee: Committee | null | undefined
+): CommitteeTableRow[] {
+  if (!sort) return rows;
+
+  const direction = sort.direction === 'asc' ? 1 : -1;
+  const collator = new Intl.Collator('en', { sensitivity: 'base' });
+  const sortGroup = (group: CommitteeTableRow[]): CommitteeTableRow[] =>
+    group
+      .map((row) => ({ row, value: getCommitteeTableRowSortValue(row, sort.field, committee) }))
+      .sort((a, b) => {
+        if (!a.value || !b.value) return Number(!a.value) - Number(!b.value);
+        return collator.compare(a.value, b.value) * direction;
+      })
+      .map(({ row }) => row);
+
+  return [...sortGroup(rows.filter((row) => row.rowType === 'member')), ...sortGroup(rows.filter((row) => row.rowType === 'invite'))];
+}
+
+/** The text a Members table row shows for a sortable column, or `''` when the cell is empty. */
+function getCommitteeTableRowSortValue(row: CommitteeTableRow, field: CommitteeMemberSortField, committee: Committee | null | undefined): string {
+  if (row.rowType === 'invite') {
+    const invite = row.data;
+    switch (field) {
+      case 'email':
+        return invite.invitee_email?.trim() ?? '';
+      case 'organization':
+        return invite.organization?.name?.trim() ?? '';
+      case 'role':
+        return invite.role && invite.role !== CommitteeMemberRole.NONE ? invite.role.trim() : '';
+      default:
+        return '';
+    }
+  }
+
+  const member = row.data;
+  switch (field) {
+    case 'name':
+      return composeFullName(member.first_name, member.last_name);
+    case 'email':
+      return member.email?.trim() ?? '';
+    case 'organization':
+      return member.organization?.name?.trim() ?? '';
+    case 'role':
+      return member.role?.name && member.role.name !== CommitteeMemberRole.NONE ? member.role.name.trim() : '';
+    case 'votingStatus':
+      return member.voting?.status && member.voting.status !== CommitteeMemberVotingStatus.NONE ? member.voting.status.trim() : '';
+    case 'permission': {
+      const permission = resolveCommitteeMemberPermission(committee, member);
+      return getCommitteeMemberPermissionLabel(permission.level, permission.inherited);
+    }
+  }
+}
+
 // ── Add myself (#6117) ──────────────────────────────────────────────────────
 
 /**
@@ -454,6 +537,47 @@ export function getMissingCommitteeMemberRequirements(
     if (!MEMBER_FORM_VOTING_STATUSES.some(({ value }) => value === member.voting?.status)) missing.push('voting status');
   }
   return missing;
+}
+
+/** What a member staged before the group exists still needs: a first and last name, then what the group requires. */
+export function getMissingStagedMemberDetails(
+  member: Pick<CreateCommitteeMemberRequest, 'first_name' | 'last_name' | 'organization' | 'role' | 'voting'>,
+  requirements: Pick<Committee, 'business_email_required' | 'enable_voting'>
+): string[] {
+  const names = member.first_name?.trim() && member.last_name?.trim() ? [] : ['first and last name'];
+  return [...names, ...getMissingCommitteeMemberRequirements(member, requirements)];
+}
+
+/** Splits staged members into bulk-create batches: one notification choice and at most `size` rows each, staging fields removed. */
+export function buildStagedMemberBatches(members: StagedCommitteeMemberRequest[], size: number): StagedMemberBatch[] {
+  const batches: StagedMemberBatch[] = [];
+  for (const skipNotification of [false, true]) {
+    const rows = members
+      .filter((member) => !!member.createOptions?.skipNotification === skipNotification)
+      .map((member) => {
+        const request: StagedCommitteeMemberRequest = { ...member };
+        delete request.createOptions;
+        delete request.isSelfAddition;
+        delete request.importSource;
+        delete request.pendingInviteUids;
+        return request as CreateCommitteeMemberRequest;
+      });
+    for (let start = 0; start < rows.length; start += size) {
+      batches.push({ skipNotification, rows: rows.slice(start, start + size) });
+    }
+  }
+  return batches;
+}
+
+/** Toast after a group is created: a warning naming what failed, otherwise how many members were added. */
+export function getGroupCreatedToast(name: string, total: number, linked: boolean, failed: number): UiToastConfig {
+  const plural = (count: number): string => `${count} member${count === 1 ? '' : 's'}`;
+  const problems = [...(linked ? [] : ['the mailing list couldn’t be linked']), ...(failed ? [`${plural(failed)} couldn’t be added`] : [])];
+  if (problems.length) {
+    return { variant: 'warning', message: 'Group created with problems', description: `“${name}” · ${problems.join(' · ')}` };
+  }
+  const added = total - failed;
+  return { variant: 'dark', message: 'Group created', description: `“${name}” · ${added ? `${plural(added)} added` : 'no members yet'}` };
 }
 
 // ── My Groups card grid (LFXV2-1715) ────────────────────────────────────────
@@ -752,4 +876,24 @@ function resolveActiveMembersSubLine(stats: GroupsEngagementStats | null, baseSu
 /** Whether a group of this category can grant its members Social Listening (Board only for now). */
 export function canGroupGrantSocialListening(category: string | null | undefined): boolean {
   return !!category && SOCIAL_LISTENING_GROUP_CATEGORIES.includes(category);
+}
+
+/** The viewer's role label on the groups page: `Member` when they have no role, empty when they are not a member. */
+export function getGroupRoleLabel(role: CommitteeMemberRole | 'Member' | undefined): string {
+  if (!role) return '';
+  return role === CommitteeMemberRole.NONE ? 'Member' : role;
+}
+
+/**
+ * The groups a meeting picker may offer: those the caller can manage, plus any in `keptUids`.
+ * @description The meeting service refuses to attach a group the caller lacks `writer` on (inherited
+ * project `writer` counts, which is what the list's `writer` flag resolves), so offering one only ends
+ * in a 403 on save. A missing flag counts as not manageable. `keptUids` are the groups already on the
+ * meeting — the live selection and the saved ones — which stay offered so a saved meeting keeps
+ * rendering and a group the caller cannot manage can be put back after it is unticked, since the service
+ * only checks groups added on update.
+ */
+export function getSelectableMeetingCommittees<T extends Pick<Committee, 'uid' | 'writer'>>(options: readonly T[], keptUids: Iterable<string>): T[] {
+  const kept = new Set(keptUids);
+  return options.filter((committee) => committee.writer === true || kept.has(committee.uid));
 }

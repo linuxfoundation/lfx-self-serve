@@ -4,7 +4,7 @@
 import { isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, output, PLATFORM_ID, Signal, signal, viewChild } from '@angular/core';
-import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
 import { InputTextComponent } from '@components/input-text/input-text.component';
@@ -17,11 +17,13 @@ import {
   normalizeTShirtSize,
   ORGANIZATION_INFO_TOOLTIP,
   PENDING_PROFILE_SAVE_KEY,
+  PERSONAL_INFORMATION_FIELD_LIMITS,
+  PERSONAL_INFORMATION_FIELD_PATTERNS,
   PROFILE_BIO_MAX_LENGTH,
   TSHIRT_SIZES,
   US_STATES,
 } from '@lfx-one/shared/constants';
-import { CombinedProfile, ProfileUpdateRequest, UserEmail, UserMetadata, WorkExperienceEntry } from '@lfx-one/shared/interfaces';
+import { CombinedProfile, PendingProfileSave, ProfileUpdateRequest, UserEmail, UserMetadata, WorkExperienceEntry } from '@lfx-one/shared/interfaces';
 import { capCodePointEdit, codePointLength, markFormControlsAsTouched } from '@lfx-one/shared/utils';
 import { maxCodePointsValidator } from '@lfx-one/shared/validators';
 import { UserService } from '@services/user.service';
@@ -76,23 +78,29 @@ export class ProfileEditDrawerComponent {
 
   // Profile edit form
   public profileForm: FormGroup = this.fb.group({
-    given_name: ['', [Validators.maxLength(50)]],
-    family_name: ['', [Validators.maxLength(50)]],
+    given_name: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.given_name)]],
+    family_name: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.family_name)]],
     username: [{ value: '', disabled: true }],
-    country: ['', [Validators.maxLength(50)]],
-    state_province: ['', [Validators.maxLength(50)]],
-    city: ['', [Validators.maxLength(50)]],
-    address: ['', [Validators.maxLength(200)]],
-    postal_code: ['', [Validators.maxLength(20)]],
-    phone_number: ['', [Validators.maxLength(20)]],
+    country: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.country)]],
+    state_province: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.state_province)]],
+    city: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.city)]],
+    address: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.address)]],
+    postal_code: [
+      '',
+      [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.postal_code), Validators.pattern(PERSONAL_INFORMATION_FIELD_PATTERNS.postal_code)],
+    ],
+    phone_number: [
+      '',
+      [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.phone_number), Validators.pattern(PERSONAL_INFORMATION_FIELD_PATTERNS.phone_number)],
+    ],
     t_shirt_size: [''],
     // Code-point cap (not Validators.maxLength, which counts UTF-16 units) to match the
     // auth-service 2000-rune limit; the native maxlength attribute is intentionally dropped.
     bio: ['', [maxCodePointsValidator(PROFILE_BIO_MAX_LENGTH)]],
-    job_title: ['', [Validators.maxLength(100)]],
+    job_title: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.job_title)]],
     // Organization is selected from work-history orgs (a constrained list); the only remaining
-    // guard mirrors the backend limit (user.service.ts rejects organization > 200 chars).
-    organization: ['', [Validators.maxLength(200)]],
+    // guard mirrors the shared backend limit.
+    organization: ['', [Validators.maxLength(PERSONAL_INFORMATION_FIELD_LIMITS.organization)]],
   });
 
   // The profile currently being edited (seeded on each open). A signal so the computeds that read it
@@ -103,6 +111,9 @@ export class ProfileEditDrawerComponent {
   public readonly saving = signal(false);
   public readonly hasChanges = signal(false);
   private readonly selectedCountrySignal = signal('');
+  // Observe each control: touching another field need not change the group's touched state.
+  protected readonly postalFormatError: Signal<boolean> = this.initFormatError('postal_code');
+  protected readonly phoneFormatError: Signal<boolean> = this.initFormatError('phone_number');
 
   // Live code-point count of the bio, backing the "x / max" counter. Seeded in populateForm
   // (patchValue uses emitEvent:false) and hard-capped at bioMaxLength by the valueChanges sub.
@@ -390,6 +401,29 @@ export class ProfileEditDrawerComponent {
         },
         error: (error: HttpErrorResponse) => {
           this.selectedPrimaryEmail.set(previous);
+
+          // Flow C: Management token required — redirect to authorize. The change isn't replayed on return:
+          // the user confirms it with Make Primary in Settings, as Remove photo is confirmed by selecting it again.
+          const authorizeUrl = error.error?.authorize_url;
+          if (error.status === 403 && error.error?.error === 'management_token_required' && typeof authorizeUrl === 'string' && authorizeUrl) {
+            if (isPlatformBrowser(this.platformId)) {
+              const pendingEdits = this.pendingEditsForAuthorization('select your primary email again');
+              if (!pendingEdits) {
+                return;
+              }
+              // Stash a primaryEmailPending marker (plus any unsaved text-field edits, mapped the same way
+              // onSubmit does) so ProfileAuthReturnService.replayPendingProfileSave can tell the user to
+              // finish with Make Primary once we're back — a toast added here would be wiped by the
+              // synchronous window.location.href below before it ever renders.
+              sessionStorage.setItem(
+                PENDING_PROFILE_SAVE_KEY,
+                JSON.stringify({ savedAt: Date.now(), primaryEmailPending: true, ...pendingEdits } satisfies PendingProfileSave)
+              );
+              window.location.href = authorizeUrl;
+            }
+            return;
+          }
+
           if (this.toastIfImpersonationReadOnly(error)) {
             return;
           }
@@ -469,6 +503,10 @@ export class ProfileEditDrawerComponent {
           // so the user re-selects and re-uploads after authorizing rather than an auto-resumed upload.
           if (error.status === 403 && error.error?.error === 'management_token_required') {
             if (isPlatformBrowser(this.platformId)) {
+              const pendingEdits = this.pendingEditsForAuthorization('upload your image again');
+              if (!pendingEdits) {
+                return;
+              }
               // Stash an avatarPending marker (plus any unsaved text-field edits, mapped the same way
               // onSubmit does) so ProfileAuthReturnService.replayPendingProfileSave can tell the user to
               // re-select their image once we're back — a toast added here would be wiped by the
@@ -476,11 +514,7 @@ export class ProfileEditDrawerComponent {
               // payload rather than the raw form keeps clear-to-empty edits intact on replay.
               sessionStorage.setItem(
                 PENDING_PROFILE_SAVE_KEY,
-                JSON.stringify({
-                  savedAt: Date.now(),
-                  avatarPending: true,
-                  ...(this.profileForm.dirty ? { userMetadata: this.buildUserMetadataPayload(this.profileForm.value) } : {}),
-                })
+                JSON.stringify({ savedAt: Date.now(), avatarPending: true, ...pendingEdits } satisfies PendingProfileSave)
               );
               window.location.href = error.error.authorize_url;
             }
@@ -518,7 +552,29 @@ export class ProfileEditDrawerComponent {
     return true;
   }
 
-  // Shared by onSubmit and the avatar-upload Flow C stash above, so both apply the same
+  /**
+   * The unsaved text-field edits a Flow C stash carries across the authorization redirect, or null when
+   * the caller must not redirect. A dirty form that fails the drawer's validators isn't stashed: onSubmit
+   * would refuse it, and the return replays the stash without validating it. Instead the fields are marked
+   * touched and the user is told to correct them and then retry the action (`retry`), keeping the edits.
+   */
+  private pendingEditsForAuthorization(retry: string): Pick<PendingProfileSave, 'userMetadata'> | null {
+    if (!this.profileForm.dirty) {
+      return {};
+    }
+    if (this.profileForm.invalid) {
+      markFormControlsAsTouched(this.profileForm);
+      this.messageService.add({
+        severity: 'error',
+        summary: 'Error',
+        detail: `Some of your unsaved changes are invalid. Correct the highlighted fields, then ${retry}.`,
+      });
+      return null;
+    }
+    return { userMetadata: this.buildUserMetadataPayload(this.profileForm.value) };
+  }
+
+  // Shared by onSubmit and the Flow C stashes (via pendingEditsForAuthorization), so all apply the same
   // clear-to-empty rules — stashing the raw form value instead would silently drop intentional
   // clears on replay, since the legacy mapper doesn't know about metadataLoaded/freeText.
   private buildUserMetadataPayload(formValue: Partial<UserMetadata>): Partial<UserMetadata> {
@@ -632,6 +688,15 @@ export class ProfileEditDrawerComponent {
         control.setValue(match.value, { emitEvent: false });
       }
     }
+  }
+
+  private initFormatError(field: 'postal_code' | 'phone_number'): Signal<boolean> {
+    const control = this.profileForm.controls[field];
+    const events = toSignal(control.events);
+    return computed(() => {
+      events();
+      return control.touched && control.hasError('pattern');
+    });
   }
 
   // Avoids a nested ternary in the template for the avatar-upload button's aria-label.

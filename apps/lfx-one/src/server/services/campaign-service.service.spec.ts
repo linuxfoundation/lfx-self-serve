@@ -53,7 +53,7 @@ import { readFileSync } from 'node:fs';
 
 import type { Request } from 'express';
 
-import type { CampaignBriefOutput, CampaignType } from '@lfx-one/shared/interfaces';
+import type { CampaignBriefOutput, CampaignType, CreativeAssetRole } from '@lfx-one/shared/interfaces';
 
 import { MicroserviceError } from '../errors/microservice.error';
 import { ServiceValidationError } from '../errors/service-validation.error';
@@ -1263,6 +1263,7 @@ describe('fromBriefResponse', () => {
       ...briefWithSlug('kubecon-eu-2026'),
       googleCallouts: ['Early bird pricing', 'Co-located events'],
       googleSitelinks: [{ text: 'Register', finalUrl: 'https://events.linuxfoundation.org/kubecon-eu-2026/register/' }],
+      googleStructuredSnippets: [{ header: 'Types', values: ['Keynotes', 'Workshops', 'Labs'] }],
     };
 
     await new CampaignServiceClient().saveBrief(req, original, 'kubecon-eu-2026', 'tlf', 'b-1');
@@ -4973,6 +4974,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditConversionEventEnabled: false,
       redditTargetingExclusionsEnabled: false,
       redditSubCountryGeoEnabled: false,
+      googleGeoTargetTypeEnabled: false,
       redditTargetingResolutionEnabled: false,
       redditPlacementsEnabled: false,
       redditBudgetTypeEnabled: false,
@@ -5005,6 +5007,8 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       biddingEnabled: false,
       // OFF with every flag off, on the same terms: Microsoft dates need the cutover AND their flag (#409).
       microsoftScheduleEnabled: false,
+      microsoftNegativeKeywordsEnabled: false,
+      twitterGeoTargetsEnabled: false,
       // OFF with every flag off: X create needs the create cutover AND its own flag.
       twitterCreateEnabled: false,
       metaInstagramDsaEnabled: false,
@@ -5726,9 +5730,10 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
     }
   });
 
-  /** Reddit placements, budget type and pixel list (#6108 row 5), one ad per variant (row 6), regions, cities and DMAs (row 7), and demographics (row 9): the cutover and each one's own flag. */
+  /** Reddit placements, budget type and pixel list (#6108 row 5), one ad per variant (row 6), regions, cities and DMAs (row 7), and demographics (row 9), and Google's location targeting mode (#6557): the cutover and each one's own flag. */
   it.each([
     ['redditSubCountryGeoEnabled', ServerFeatureFlag.CampaignServiceRedditSubCountryGeo],
+    ['googleGeoTargetTypeEnabled', ServerFeatureFlag.CampaignServiceGoogleGeoTargetType],
     ['redditPlacementsEnabled', ServerFeatureFlag.CampaignServiceRedditPlacements],
     ['redditBudgetTypeEnabled', ServerFeatureFlag.CampaignServiceRedditDailyBudget],
     ['redditDemographicsEnabled', ServerFeatureFlag.CampaignServiceRedditGenderLanguageDayparting],
@@ -6027,6 +6032,7 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       redditConversionEventEnabled: false,
       redditTargetingExclusionsEnabled: false,
       redditSubCountryGeoEnabled: false,
+      googleGeoTargetTypeEnabled: false,
       redditTargetingResolutionEnabled: false,
       redditPlacementsEnabled: false,
       redditBudgetTypeEnabled: false,
@@ -6059,6 +6065,8 @@ describe('CampaignServiceClient.listBriefCampaigns', () => {
       biddingEnabled: false,
       // OFF with every flag off, on the same terms: Microsoft dates need the cutover AND their flag (#409).
       microsoftScheduleEnabled: false,
+      microsoftNegativeKeywordsEnabled: false,
+      twitterGeoTargetsEnabled: false,
       // OFF with every flag off: X create needs the create cutover AND its own flag.
       twitterCreateEnabled: false,
       metaInstagramDsaEnabled: false,
@@ -7010,6 +7018,29 @@ describe('CampaignServiceClient.listGoogleAdsUserLists', () => {
   });
 });
 
+describe('CampaignServiceClient.listGoogleAdsSharedNegativeKeywordLists', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("GETs the project's shared negative keyword list read with no query or body", async () => {
+    const lists = { account_id: '1234567890', lists: [], list_count: 0, truncated: false };
+    proxyRequest.mockResolvedValueOnce(lists);
+
+    const result = await new CampaignServiceClient().listGoogleAdsSharedNegativeKeywordLists(req, 'lf/ai');
+
+    expect(result).toBe(lists);
+    expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_CAMPAIGN_SERVICE', '/projects/lf%2Fai/google-ads/shared-negative-keyword-lists', 'GET');
+  });
+
+  it('refuses an empty project without calling the proxy', async () => {
+    const caught = await new CampaignServiceClient().listGoogleAdsSharedNegativeKeywordLists(req, '').catch((e: unknown) => e);
+
+    expect(caught).toBeInstanceOf(ServiceValidationError);
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});
+
 describe('CampaignServiceClient.listMetaCustomAudiences', () => {
   const audiences = { account_id: 'act_100000001', audiences: [], audience_count: 0, truncated: false };
 
@@ -7333,6 +7364,17 @@ describe('CampaignServiceClient.uploadCreativeAsset', () => {
     expect(Buffer.isBuffer(body)).toBe(true);
     expect(JSON.parse((body as Buffer).toString('utf8'))).toEqual({ content_type: 'image/png', bytes: PNG.toString('base64') });
     expect(headers).toEqual({ 'Content-Type': 'application/json' });
+  });
+
+  // #6839: the role is written into the JSON body, and the role campaign-service stored comes back.
+  it('sends a role in the body and returns the role campaign-service stored', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce({ ...apiResponse({ ...stored, role: 'logo', created: 'true' }), status: 201 });
+
+    const result = await new CampaignServiceClient().uploadCreativeAsset(req, 'tlf', BRIEF, 'image/png', PNG, 'logo');
+
+    expect(result.role).toBe('logo');
+    const body = proxyRequestWithResponse.mock.calls[0][5] as Buffer;
+    expect(JSON.parse(body.toString('utf8'))).toEqual({ content_type: 'image/png', role: 'logo', bytes: PNG.toString('base64') });
   });
 
   it('reports an identical image already stored (200) as not created, with the same usable id', async () => {
@@ -7960,6 +8002,25 @@ describe('CampaignServiceClient — create another campaign', () => {
       expect.objectContaining({ reused: true, slotVersion: 2, variant: 'demand-gen', funnelStage: 'mid', tactic: 'retargeting' })
     );
   });
+
+  it('carries what LinkedIn reported about a campaign it found by name, only beside reused (lfx-v2-campaign-service#722)', () => {
+    const reportedCampaign = { status: 'paused', budget_amount: 2500, budget_type: 'lifetime', created_at: '2026-03-02T09:15:00Z' };
+    const adapted = adaptJobPollResponse({
+      job_id: 'j',
+      status: 'succeeded',
+      result: [
+        { platform: 'linkedin-ads', ok: true, campaign_id: '777', reused: true, reused_campaign: reportedCampaign },
+        { platform: 'reddit-ads', ok: true, campaign_id: '8', reused_campaign: reportedCampaign },
+        { platform: 'linkedin-ads', ok: true, campaign_id: '779', reused: true, reused_campaign: { status: 'Weird' } },
+      ],
+    });
+
+    const results = adapted.status === 'done' ? adapted.platformResults : undefined;
+    expect(results?.[0].reusedCampaign).toEqual({ status: 'paused', budgetAmount: 2500, budgetType: 'lifetime', createdAt: '2026-03-02T09:15:00Z' });
+    expect(results?.[1]).not.toHaveProperty('reusedCampaign');
+    // Found by name with nothing usable reported: still marked, so the note does not fall back to campaign-service's record.
+    expect(results?.[2].reusedCampaign).toEqual({});
+  });
 });
 
 // The upload body is written chunk by chunk into one buffer (#5764 row 18); it must be exactly the JSON it replaced.
@@ -7968,5 +8029,14 @@ describe('creativeAssetUploadBody', () => {
     const bytes = Buffer.from(Array.from({ length: size }, (_v, i) => (i * 37) % 256));
     const expected = JSON.stringify({ content_type: 'video/mp4', bytes: bytes.toString('base64') });
     expect(creativeAssetUploadBody('video/mp4', bytes).toString('utf8')).toBe(expected);
+  });
+
+  it.each([
+    ['logo', { content_type: 'image/png', role: 'logo', bytes: 'AQID' }],
+    ['image', { content_type: 'image/png', role: 'image', bytes: 'AQID' }],
+    ['banner', { content_type: 'image/png', bytes: 'AQID' }],
+    [undefined, { content_type: 'image/png', bytes: 'AQID' }],
+  ])('writes role %s as fixed text (#6839)', (role, expected) => {
+    expect(JSON.parse(creativeAssetUploadBody('image/png', Buffer.from([1, 2, 3]), role as CreativeAssetRole).toString('utf8'))).toEqual(expected);
   });
 });

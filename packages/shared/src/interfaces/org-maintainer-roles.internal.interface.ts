@@ -16,7 +16,7 @@ export interface OrgMaintainerRoleOverlap {
  * The maintainer roles tables and the Overview trend view over ORG_MAINTAINER_ROLES (lfx-self-serve#4694); a read names
  * the one it may find missing. PROJECT_MAINTAINER_ROLES holds every role, with or without an account.
  */
-export type OrgMaintainerRolesTable = 'ORG_MAINTAINER_ROLES' | 'ORG_MAINTAINER_ROLES_MONTHLY' | 'PROJECT_MAINTAINER_ROLES';
+export type OrgMaintainerRolesTable = 'ORG_MAINTAINER_ROLES' | 'ORG_MAINTAINER_ROLES_MONTHLY' | 'ORG_MAINTAINER_ROLE_MONTHS' | 'PROJECT_MAINTAINER_ROLES';
 
 /** A count of distinct maintainer roles. */
 export interface OrgMaintainerRolesCountRow {
@@ -48,6 +48,10 @@ export interface OrgProjectMaintainerRoleRow {
   MAINTAINER_NAME: string | null;
   /** From the person's contributor or participant row on the project, when they have one. */
   MAINTAINER_AVATAR_URL: string | null;
+}
+
+export interface OrgFamilyProjectMaintainerRoleRow extends OrgProjectMaintainerRoleRow {
+  ACCOUNT_ID: string;
 }
 
 /** One month of the account's maintainer roles (ORG_MAINTAINER_ROLES_MONTHLY): the roles overlapping that calendar month. */

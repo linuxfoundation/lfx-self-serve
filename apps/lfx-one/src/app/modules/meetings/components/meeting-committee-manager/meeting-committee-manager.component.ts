@@ -29,6 +29,7 @@ import { CommitteeMemberVotingStatus, MeetingVisibility } from '@lfx-one/shared/
 import { CANCEL_ON_COMMITTEE_REMOVAL_OPTIONS, COMMITTEE_LABEL, MEETING_VOTING_STATUSES } from '@lfx-one/shared/constants';
 import {
   fromMeetingApiVotingStatuses,
+  getSelectableMeetingCommittees,
   isShowMeetingAttendeesLocked,
   meetingSelectionHasVotingFilter,
   sanitizeMeetingCommittees,
@@ -58,6 +59,12 @@ export class MeetingCommitteeManagerComponent {
 
   // Inputs
   public readonly selectedCommittees: InputSignal<MeetingCommittee[]> = input<MeetingCommittee[]>([]);
+  /**
+   * The groups the meeting was saved with, kept offered however the selection changes.
+   * @description Separate from {@link selectedCommittees}, which follows the live form: unticking a group
+   * rewrites the form, so that input loses it too. Empty on a create.
+   */
+  public readonly savedCommitteeUids = input<readonly string[]>([]);
   public readonly form: InputSignal<FormGroup> = input.required<FormGroup>();
   public readonly committeeContext = input<Committee | null>(null);
   /**
@@ -225,6 +232,16 @@ export class MeetingCommitteeManagerComponent {
 
   // Committee options loaded from API
   public readonly committeeOptions: Signal<Committee[]> = this.initCommitteeOptions();
+  /**
+   * The groups the pickers offer: the ones the caller can manage, plus any already on the meeting.
+   * @description See `getSelectableMeetingCommittees`. `committeeOptions()` stays the full list because
+   * name, voting and attendee lookups for a selection need every group. The list's `writer` flag comes
+   * from a non-strict access check that reads a failed check as "no", so an access-check outage hides
+   * every group the meeting does not already hold.
+   */
+  public readonly selectableCommittees: Signal<Committee[]> = this.initSelectableCommittees();
+  /** How many of the project's groups the pickers leave out because the caller cannot manage them. */
+  public readonly hiddenCommitteeCount: Signal<number> = computed(() => this.committeeOptions().length - this.selectableCommittees().length);
   /** The picked groups as chips (composer guests step), in selection order. */
   public readonly selectedCommitteeChips: Signal<MeetingCommittee[]> = this.initSelectedCommitteeChips();
   /**
@@ -425,6 +442,10 @@ export class MeetingCommitteeManagerComponent {
       },
       { emitEvent: false }
     );
+  }
+
+  private initSelectableCommittees(): Signal<Committee[]> {
+    return computed(() => getSelectableMeetingCommittees(this.committeeOptions(), [...this.selectedCommitteeIds(), ...this.savedCommitteeUids()]));
   }
 
   /**

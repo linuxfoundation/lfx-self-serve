@@ -7,41 +7,35 @@ import type { Request } from 'express';
 
 import { AccessCheckService } from '../services/access-check.service';
 import { logger } from '../services/logger.service';
-import { cdpAudienceTeamIds } from '../services/org-role-grants.service';
 import { isImpersonating } from '../utils/auth-helper';
 
 const accessCheck = new AccessCheckService();
 
 /**
- * Is the caller in the CDP company audience? One strict authorizer batch of
- * `team:<id>#member` over `cdpAudienceTeamIds()` (`lf-staff`, plus the global org admins team while
- * `OrgLensCdpGlobalOrgAdmins` is on): in as a member of any of them. Never the fail-soft `isStaff` affordance or
- * `checkLFStaff`. The `lf-staff` answer of the same batch is kept for Meetings and Groups.
+ * Is the caller in the CDP company audience? The audience is LF staff only: one strict authorizer check of
+ * `team:lf-staff#member`. Never the fail-soft `isStaff` affordance or `checkLFStaff`, and never the global org admins
+ * or any other team.
  *
  * An impersonating session is outside for every CDP request, decided before any check: the token carries the
  * target's identity, and CDP access must not follow a target into a "view as" session.
  * An authorizer failure is `unverifiable`, never `out`, so the caller sees "could not verify".
  *
- * Shared by the `requireCdpAudience` route gate, the `/availability` answer and the Participating Companies links.
+ * Shared by the `requireCdpAudience` route gate, the CDP key resolver (Overview, Projects), the `/availability` answer and the
+ * Participating Companies links.
  */
 export async function resolveCdpAudience(req: Request): Promise<CdpAudienceAnswer> {
   if (isImpersonating(req)) {
-    return { status: 'out', lfStaff: false };
+    return { status: 'out' };
   }
 
-  const teamIds = cdpAudienceTeamIds();
+  const check: AccessCheckRequest = { resource: 'team', id: LF_STAFF_TEAM_ID, access: 'member' };
   let membership: Map<string, boolean>;
   try {
-    membership = await accessCheck.checkAccessStrict(
-      req,
-      teamIds.map((id): AccessCheckRequest => ({ resource: 'team', id, access: 'member' }))
-    );
+    membership = await accessCheck.checkAccessStrict(req, [check]);
   } catch (error) {
     logger.warning(req, 'resolve_cdp_audience', 'CDP audience check failed; caller cannot be verified', { err: error });
-    return { status: 'unverifiable', lfStaff: false };
+    return { status: 'unverifiable' };
   }
 
-  const lfStaff = membership.get(`${LF_STAFF_TEAM_ID}#member`) === true;
-  const inAudience = teamIds.some((id) => membership.get(`${id}#member`) === true);
-  return inAudience ? { status: 'in', lfStaff } : { status: 'out', lfStaff: false };
+  return { status: membership.get(`${LF_STAFF_TEAM_ID}#member`) === true ? 'in' : 'out' };
 }

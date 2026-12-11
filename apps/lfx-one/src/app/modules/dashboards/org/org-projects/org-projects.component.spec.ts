@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { computed, signal } from '@angular/core';
+import { Component, computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, Router } from '@angular/router';
@@ -9,13 +9,27 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import {
   DEFAULT_ORG_PROJECTS_WORKSPACE_ID,
   DEFAULT_ORG_PROJECTS_WORKSPACE_NAME,
+  ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE,
+  ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE,
+  ORG_LENS_ROLL_UP_PAGES,
+  ORG_LENS_URL_ROOT,
   ORG_PROJECTS_CONTRIBUTORS_TOOLTIP,
+  ORG_PROJECTS_ROLL_UP_PAGE_DESCRIPTION,
   ORG_SCOPE_PROJECTS_NOTE,
   ORG_TEAM_MEMBERS_PROJECTS_TOOLTIP,
   ORG_TEAM_MEMBERS_UNAVAILABLE_NOTE,
 } from '@lfx-one/shared/constants';
-import type { OrgLensEmptyStateName, OrgLensProject, OrgScopeFilter, OrgTeamMembersFilter } from '@lfx-one/shared/interfaces';
+import type {
+  OrgLensEmptyStateName,
+  OrgLensOrgScope,
+  OrgLensProject,
+  OrgLensProjectsResponse,
+  OrgLensRollUpCoverage,
+  OrgScopeFilter,
+  OrgTeamMembersFilter,
+} from '@lfx-one/shared/interfaces';
 import { AccountContextService } from '@services/account-context.service';
+import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 import { OrgLensEmptyStateService } from '@services/org-lens-empty-state.service';
 import { OrgLensNavigationService } from '@services/org-lens-navigation.service';
 import { OrgEditAccessService } from '@services/org-edit-access.service';
@@ -25,7 +39,7 @@ import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { OrgNavigationService } from '@services/org-navigation.service';
 import { OrgRoleGrantsService } from '@services/org-role-grants.service';
 import { MessageService } from 'primeng/api';
-import { NEVER, of } from 'rxjs';
+import { NEVER, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OrgProjectsComponent } from './org-projects.component';
@@ -51,7 +65,7 @@ describe('OrgProjectsComponent', () => {
       providers: [
         provideRouter([]),
         MessageService,
-        { provide: AccountContextService, useValue: { selectedAccount: signal({ uid: '001Dn00000ExAmPleA', accountName: 'Acme' }) } },
+        { provide: AccountContextService, useValue: { selectedAccount: signal({ uid: '001Dn00000ExAmPleA', accountName: 'Acme' }), isRollUp: signal(false) } },
         { provide: OrgRoleGrantsService, useValue: { correlationId: signal(null) } },
         { provide: OrgEditAccessService, useValue: { canEditSelected: signal(false) } },
         { provide: OrgLensViewModeService, useValue: { isEmployeeView: employeeView } },
@@ -215,7 +229,7 @@ describe('OrgProjectsComponent — health label', () => {
         provideNoopAnimations(),
         provideRouter([]),
         MessageService,
-        { provide: AccountContextService, useValue: { selectedAccount: signal({ uid: '001Dn00000ExAmPleA', accountName: 'Acme' }) } },
+        { provide: AccountContextService, useValue: { selectedAccount: signal({ uid: '001Dn00000ExAmPleA', accountName: 'Acme' }), isRollUp: signal(false) } },
         { provide: OrgRoleGrantsService, useValue: { correlationId: signal(null) } },
         { provide: OrgEditAccessService, useValue: { canEditSelected: signal(false) } },
         { provide: OrgLensViewModeService, useValue: { isEmployeeView: employeeView } },
@@ -378,7 +392,8 @@ describe('OrgProjectsComponent — Employees filter', () => {
     ],
     [ORG_B.uid]: [makeProject('Delta', { contributors: [{ id: 'p-org-b', name: 'Org B Person', avatarUrl: '' }] }), makeProject('Echo')],
   };
-  const selectedAccount = signal<{ uid: string; accountName: string } | null>(ORG_A);
+  // Before the organization resolves the context holds a placeholder account with no uid, never null.
+  const selectedAccount = signal<{ uid?: string; accountId?: string; accountName: string }>(ORG_A);
 
   let fixture: ComponentFixture<OrgProjectsComponent>;
   let component: OrgProjectsComponent;
@@ -443,7 +458,12 @@ describe('OrgProjectsComponent — Employees filter', () => {
         // `selectedUrlSegment` / `isAddressedSelection` serve the real OrgLensNavigationService in the routed switch test.
         {
           provide: AccountContextService,
-          useValue: { selectedAccount, selectedUrlSegment: computed(() => selectedAccount()?.uid ?? null), isAddressedSelection: signal(true) },
+          useValue: {
+            selectedAccount,
+            selectedUrlSegment: computed(() => selectedAccount()?.uid ?? null),
+            isAddressedSelection: signal(true),
+            isRollUp: signal(false),
+          },
         },
         { provide: OrgRoleGrantsService, useValue: { correlationId: signal(null) } },
         { provide: OrgEditAccessService, useValue: { canEditSelected: signal(false) } },
@@ -613,7 +633,7 @@ describe('OrgProjectsComponent — Employees filter', () => {
   });
 
   it('keeps a deep-linked selection when the organization resolves after the page starts', async () => {
-    selectedAccount.set(null);
+    selectedAccount.set({ accountId: '', accountName: '' });
     await open('/?employees=p-known');
 
     selectedAccount.set(ORG_A);
@@ -674,7 +694,7 @@ describe('OrgProjectsComponent — Employees filter', () => {
     await open('/');
     expect(requestedScopes.at(-1)).toBe('insights');
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-test="org-projects-org-scope-filter"]')).not.toBeNull();
-    expect(component['orgScopeNote']).toBe(ORG_SCOPE_PROJECTS_NOTE);
+    expect(component['orgScopeNote']()).toBe(ORG_SCOPE_PROJECTS_NOTE);
 
     component['scopeForm'].controls.orgScope.setValue('all');
     await settle();
@@ -773,5 +793,651 @@ describe('OrgProjectsComponent — Employees filter', () => {
     expect(queryParams()).toEqual({});
     expect(component['scopeForm'].controls.teamMembers.value).toBe('exclude');
     expect(toggle().textContent?.trim()).toBe('More filters');
+  });
+});
+
+describe('OrgProjectsComponent — family roll-up', () => {
+  const FAMILY = { uid: 'family-001Dn00000ExAmPleA', accountName: 'All Acme Companies' };
+  const CLOUD = { accountId: '001Dn00000CloudAAA', name: 'Acme Cloud' };
+  const LABS = { accountId: '001Dn00000LabsAAAA', name: 'Acme Labs' };
+  const ROWS: OrgLensProject[] = [
+    makeProject('Alpha', { organization: LABS, contributors: [{ id: 'p-1', name: 'Person One', avatarUrl: '' }], participants: [] }),
+    makeProject('Alpha', { organization: CLOUD, contributors: [{ id: 'p-2', name: 'Person Two', avatarUrl: '' }] }),
+    makeProject('Bravo', {
+      organization: CLOUD,
+      contributors: [
+        { id: 'p-2', name: 'Person Two', avatarUrl: '' },
+        { id: 'p-3', name: 'Person Three', avatarUrl: '' },
+      ],
+    }),
+  ];
+  const isRollUp = signal(true);
+  const selectedAccount = signal<{ uid: string; accountName: string }>(FAMILY);
+  const getWorkspaces = vi.fn(() =>
+    of({ workspaces: [{ id: DEFAULT_ORG_PROJECTS_WORKSPACE_ID, name: DEFAULT_ORG_PROJECTS_WORKSPACE_NAME, projectSlugs: ['alpha', 'bravo'] }] })
+  );
+  const reads: { orgUid: string; slugs: readonly string[]; company: string | undefined }[] = [];
+  let rows: OrgLensProject[] = ROWS;
+  let coverage: OrgLensRollUpCoverage = { complete: true, excludedCount: 0 };
+  let failRead = false;
+  let scope: OrgLensOrgScope | null = null;
+
+  let fixture: ComponentFixture<OrgProjectsComponent>;
+  let component: OrgProjectsComponent;
+  let router: Router;
+
+  const settle = async (): Promise<void> => {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  };
+
+  const open = async (url: string): Promise<void> => {
+    router = TestBed.inject(Router);
+    await router.navigateByUrl(url);
+    fixture = TestBed.createComponent(OrgProjectsComponent);
+    component = fixture.componentInstance;
+    await settle();
+  };
+
+  const el = (): HTMLElement => fixture.nativeElement as HTMLElement;
+  const has = (testid: string): boolean => !!el().querySelector(`[data-testid="${testid}"]`);
+  const rowKeys = (): string[] => component['rows']().map((row) => row.rowKey);
+  const queryParams = (): Record<string, string> => router.parseUrl(router.url).queryParams;
+
+  const exportedCsv = async (): Promise<string[][]> => {
+    let csvBlob: Blob | undefined;
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = ((blob: Blob) => {
+      csvBlob = blob;
+      return 'blob:mock-url';
+    }) as typeof URL.createObjectURL;
+    URL.revokeObjectURL = (() => undefined) as typeof URL.revokeObjectURL;
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      component['exportCsv']();
+    } finally {
+      clickSpy.mockRestore();
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+    }
+    if (!csvBlob) {
+      throw new Error('exportCsv() did not trigger a download');
+    }
+    return (await csvBlob.text()).split('\r\n').map((line) => line.split(','));
+  };
+
+  beforeEach(async () => {
+    isRollUp.set(true);
+    selectedAccount.set(FAMILY);
+    getWorkspaces.mockClear();
+    reads.length = 0;
+    rows = ROWS;
+    coverage = { complete: true, excludedCount: 0 };
+    failRead = false;
+    scope = null;
+    await TestBed.configureTestingModule({
+      imports: [OrgProjectsComponent],
+      providers: [
+        provideNoopAnimations(),
+        provideRouter([]),
+        MessageService,
+        { provide: AccountContextService, useValue: { selectedAccount, isRollUp } },
+        { provide: OrgRoleGrantsService, useValue: { correlationId: signal(null) } },
+        { provide: OrgEditAccessService, useValue: { canEditSelected: signal(true) } },
+        { provide: OrgLensViewModeService, useValue: { isEmployeeView: employeeView } },
+        { provide: OrgNavigationService, useValue: { loaded: signal(true) } },
+        { provide: OrgLensNavigationService, useValue: { orgLensLink: vi.fn((page: string, slug: string) => ['/company', FAMILY.uid, page, slug]) } },
+        { provide: OrgLensOrgScopeService, useValue: { current: signal(null), getOrgScope: vi.fn(() => of(scope)), retryFailedRead: () => undefined } },
+        {
+          provide: OrgLensProjectsService,
+          useValue: {
+            getWorkspaces,
+            getProjects: (
+              orgUid: string,
+              orgName: string,
+              slugs: readonly string[],
+              _orgScope: OrgScopeFilter,
+              _teamMembers: OrgTeamMembersFilter,
+              company?: string
+            ) => {
+              reads.push({ orgUid, slugs, company });
+              if (failRead) return throwError(() => new Error('read failed'));
+              if (slugs.length) {
+                const own = rows.filter((row) => row.organization?.accountId === CLOUD.accountId).map((row) => ({ ...row, organization: undefined }));
+                return of({ orgSlug: 'acme-cloud', orgName, dataUpdatedAt: '2026-12-01T00:00:00Z', projects: own });
+              }
+              const response: OrgLensProjectsResponse = {
+                orgSlug: 'all-acme-companies',
+                orgName,
+                dataUpdatedAt: '2026-12-01T00:00:00Z',
+                projects: rows.filter((row) => !company || row.organization?.accountId === company),
+                organizations: [CLOUD, LABS],
+                rollUp: coverage,
+              };
+              return of(response);
+            },
+          },
+        },
+        {
+          provide: OrgLensEmptyStateService,
+          useValue: {
+            pageState: signal(null),
+            hasPageState: computed(() => false),
+            pageReady: signal(true),
+            settled: signal(true),
+            retrying: signal(false),
+            retry: vi.fn(),
+          },
+        },
+      ],
+    }).compileComponents();
+  });
+
+  it('is offered in a family roll-up', () => {
+    expect(ORG_LENS_ROLL_UP_PAGES['projects']).toBe(true);
+  });
+
+  it('reads the family once, with no saved workspaces and no project list', async () => {
+    await open('/');
+
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.every((read) => read.orgUid === FAMILY.uid && read.slugs.length === 0 && read.company === '')).toBe(true);
+    expect(getWorkspaces).not.toHaveBeenCalled();
+  });
+
+  it('names the family in the title and the companies in the subtitle', async () => {
+    await open('/');
+
+    expect(el().querySelector('[data-testid="org-projects-title"]')?.textContent).toContain('Projects — All Acme Companies');
+    expect(el().querySelector('[data-testid="org-projects-subtitle"]')?.textContent).toContain(ORG_PROJECTS_ROLL_UP_PAGE_DESCRIPTION);
+  });
+
+  it('lists one row per project and company, with a Company column and no Participants or row actions', async () => {
+    await open('/');
+
+    expect(rowKeys()).toEqual([`bravo-${CLOUD.accountId}`, `alpha-${CLOUD.accountId}`, `alpha-${LABS.accountId}`]);
+    expect(has('org-projects-company-header')).toBe(true);
+    expect(el().querySelector(`[data-testid="org-projects-company-alpha-${LABS.accountId}"]`)?.textContent?.trim()).toBe(LABS.name);
+    expect(el().textContent).not.toContain('Participants');
+    expect(el().querySelector('[data-testid^="org-projects-participants-"]')).toBeNull();
+    expect(el().querySelector('[data-testid^="org-projects-row-menu-"]')).toBeNull();
+  });
+
+  it("opens each row's own company project detail page, leaving the roll-up", async () => {
+    await open('/');
+
+    const link = el().querySelector<HTMLAnchorElement>(`a[aria-label="View Alpha (${LABS.name}) project detail"]`);
+    expect(link?.getAttribute('href')).toBe(`/${ORG_LENS_URL_ROOT}/${LABS.accountId}/projects/alpha`);
+    const contributors = el().querySelector<HTMLAnchorElement>(`[data-testid="org-projects-contributors-alpha-${CLOUD.accountId}"]`);
+    expect(contributors?.getAttribute('href')).toBe(`/${ORG_LENS_URL_ROOT}/${CLOUD.accountId}/projects/alpha?card=contributors`);
+    expect(contributors?.getAttribute('aria-label')).toBe(`View 1 contributor for Alpha (${CLOUD.name})`);
+  });
+
+  it('hides the workspace picker and Add Project in a roll-up', async () => {
+    await open('/');
+
+    expect(has('org-projects-workspace-trigger')).toBe(false);
+    expect(has('org-projects-add-project')).toBe(false);
+    expect(has('org-projects-export-csv')).toBe(true);
+    expect(el().querySelector('[data-test="org-projects-company-filter"]')).not.toBeNull();
+    expect(component['canAddProjects']()).toBe(false);
+  });
+
+  it('shows an enabled workspace picker and Add Project on a single company page', async () => {
+    isRollUp.set(false);
+    selectedAccount.set({ uid: CLOUD.accountId, accountName: CLOUD.name });
+    await open('/');
+    await settle();
+
+    const trigger = el().querySelector<HTMLButtonElement>('[data-testid="org-projects-workspace-trigger"]');
+    expect(trigger?.disabled).toBe(false);
+    expect(trigger?.textContent).toContain(DEFAULT_ORG_PROJECTS_WORKSPACE_NAME);
+    expect(has('org-projects-add-project')).toBe(true);
+  });
+
+  it('breaks sort ties by project name, then company name, and sorts Company A to Z on the first click', async () => {
+    await open('/?sort=name&dir=asc');
+    expect(rowKeys()).toEqual([`alpha-${CLOUD.accountId}`, `alpha-${LABS.accountId}`, `bravo-${CLOUD.accountId}`]);
+
+    component['toggleSort']('company');
+    await settle();
+    expect(queryParams()).toEqual({ sort: 'company', dir: 'asc' });
+    expect(rowKeys()).toEqual([`alpha-${CLOUD.accountId}`, `bravo-${CLOUD.accountId}`, `alpha-${LABS.accountId}`]);
+
+    component['toggleSort']('company');
+    await settle();
+    expect(queryParams()).toEqual({ sort: 'company' });
+    expect(rowKeys()).toEqual([`alpha-${LABS.accountId}`, `alpha-${CLOUD.accountId}`, `bravo-${CLOUD.accountId}`]);
+  });
+
+  it('ignores a Participants sort in a roll-up, sorting by contributors instead', async () => {
+    await open('/?sort=participants');
+
+    expect(component['sortField']()).toBe('contributors');
+  });
+
+  it('sorts a leftover ascending Participants sort in a roll-up by contributors, highest first', async () => {
+    await open('/?sort=participants&dir=asc');
+
+    expect(component['sortField']()).toBe('contributors');
+    expect(component['sortDir']()).toBe('desc');
+    expect(rowKeys()[0]).toBe(`bravo-${CLOUD.accountId}`);
+  });
+
+  it('sorts a leftover ascending Company sort on a single company page by contributors, highest first', async () => {
+    isRollUp.set(false);
+    selectedAccount.set({ uid: CLOUD.accountId, accountName: CLOUD.name });
+    await open('/?sort=company&dir=asc');
+    await settle();
+
+    expect(component['sortField']()).toBe('contributors');
+    expect(component['sortDir']()).toBe('desc');
+    expect(rowKeys()).toEqual(['bravo', 'alpha']);
+  });
+
+  it('keeps the page and leaves the other filters alone when the address switches company', async () => {
+    await open('/?company=' + CLOUD.accountId + '&foundation=cncf');
+    await settle();
+
+    await router.navigateByUrl('/?company=' + LABS.accountId + '&page=2');
+    await settle();
+    await settle();
+
+    expect(component['filterForm'].controls.company.value).toBe(LABS.accountId);
+    expect(reads.at(-1)?.company).toBe(LABS.accountId);
+    expect(queryParams()).toEqual({ company: LABS.accountId, page: '2' });
+  });
+
+  it('exports a Company column on every row and no Participants column', async () => {
+    await open('/');
+
+    const [header, ...rows] = await exportedCsv();
+    expect(header).toEqual(['Project', 'Company', 'Health Score', 'Technical Influence', 'Ecosystem Influence', 'Influence Trend (1y) %', 'Our Contributors']);
+    expect(rows.map((row) => [row[0], row[1], row[6]])).toEqual([
+      ['Bravo', CLOUD.name, '2'],
+      ['Alpha', CLOUD.name, '1'],
+      ['Alpha', LABS.name, '1'],
+    ]);
+  });
+
+  it("offers the family's companies and narrows the read to the one picked", async () => {
+    await open('/');
+    expect(component['companyOptions']().map((option) => option.value)).toEqual(['', CLOUD.accountId, LABS.accountId]);
+
+    component['filterForm'].controls.company.setValue(LABS.accountId);
+    await settle();
+    await settle();
+
+    expect(reads.at(-1)?.company).toBe(LABS.accountId);
+    expect(queryParams()).toEqual({ company: LABS.accountId });
+    expect(rowKeys()).toEqual([`alpha-${LABS.accountId}`]);
+    expect(component['companyOptions']()).toHaveLength(3);
+  });
+
+  it('follows a query-only navigation to another company, and back to all of them', async () => {
+    await open('/');
+
+    await router.navigateByUrl('/?company=' + LABS.accountId);
+    await settle();
+    await settle();
+    expect(component['filterForm'].controls.company.value).toBe(LABS.accountId);
+    expect(reads.at(-1)?.company).toBe(LABS.accountId);
+    expect(rowKeys()).toEqual([`alpha-${LABS.accountId}`]);
+
+    await router.navigateByUrl('/');
+    await settle();
+    await settle();
+    expect(component['filterForm'].controls.company.value).toBe('');
+    expect(rowKeys()).toHaveLength(3);
+  });
+
+  it('treats a picked company with no projects as a filter miss, with Reset filters', async () => {
+    rows = ROWS.filter((row) => row.organization?.accountId === CLOUD.accountId);
+    await open('/?company=' + LABS.accountId);
+    await settle();
+
+    expect(reads.at(-1)?.company).toBe(LABS.accountId);
+    expect(component['tableEmptyState']()).toMatchObject({ title: 'No results for filters', action: 'resetFilters' });
+  });
+
+  it('drops a Company pick from the address that is not one of the served companies', async () => {
+    await open('/?company=001Dn00000OtherAAA');
+    await settle();
+
+    expect(queryParams()).toEqual({});
+    expect(reads.every((read) => read.company === '')).toBe(true);
+    expect(rowKeys()).toHaveLength(3);
+  });
+
+  it('shows the failed-load state without mentioning workspaces, and no rows', async () => {
+    failRead = true;
+    await open('/');
+
+    const error = el().querySelector('[data-testid="org-projects-table-error"]');
+    expect(error?.textContent).toContain('Something went wrong loading your projects.');
+    expect(error?.textContent).toContain('Retry to load the project rows.');
+    expect(error?.textContent).not.toContain('workspace');
+    expect(has('org-projects-table')).toBe(false);
+  });
+
+  it('shows the no-activity empty state, not a workspace one, when the family has no projects', async () => {
+    await open('/?foundation=none');
+    expect(component['tableEmptyState']().title).toBe('No results for filters');
+    expect(component['tableEmptyState']().subtitle).not.toContain('workspace');
+
+    rows = [];
+    component['reload'].update((n: number) => n + 1);
+    await settle();
+
+    expect(has('org-projects-empty-state')).toBe(true);
+    expect(component['tableEmptyState']().title).toBe('No projects with activity yet');
+    expect(component['tableEmptyState']().subtitle).not.toContain('workspace');
+  });
+
+  it('says when some companies are left out or could not all be loaded', async () => {
+    await open('/');
+    expect(has('org-projects-roll-up-notice')).toBe(false);
+
+    coverage = { complete: false, excludedCount: 1 };
+    component['reload'].update((n: number) => n + 1);
+    await settle();
+
+    const notice = el().querySelector('[data-testid="org-projects-roll-up-notice"]')?.textContent ?? '';
+    expect(notice).toContain(ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE);
+    expect(notice).toContain(ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE);
+  });
+
+  it('names the companies with no LFX Insights page in the scope note, after the Contributors-only note', async () => {
+    scope = {
+      accountId: FAMILY.uid,
+      hasInsightsOrg: true,
+      insightsOrgId: null,
+      insightsOrgName: null,
+      relatedOrgCount: 2,
+      organizationsWithoutInsightsOrg: [LABS],
+    };
+    await open('/');
+
+    expect(component['orgScopeNote']()).toBe(`${ORG_SCOPE_PROJECTS_NOTE} ${LABS.name} has no LFX Insights page, so it counts all its related companies.`);
+
+    component['scopeForm'].controls.orgScope.setValue('all');
+    await settle();
+    expect(component['orgScopeNote']()).toBe(ORG_SCOPE_PROJECTS_NOTE);
+  });
+
+  it('keeps a single company page unchanged: Participants and no Company column, and a Company sort is ignored', async () => {
+    isRollUp.set(false);
+    selectedAccount.set({ uid: CLOUD.accountId, accountName: CLOUD.name });
+    await open('/?sort=company&company=' + LABS.accountId);
+    await settle();
+
+    expect(getWorkspaces).toHaveBeenCalled();
+    expect(component['sortField']()).toBe('contributors');
+    expect(rowKeys()).toEqual(['bravo', 'alpha']);
+    expect(has('org-projects-company-header')).toBe(false);
+    expect(el().querySelector('[data-testid="org-projects-participants-alpha"]')).not.toBeNull();
+    expect(queryParams()).toEqual({ sort: 'company' });
+  });
+});
+
+/** Test-only subclass with no template: the CDP state assertions need the component's logic, not its DOM. */
+@Component({ selector: 'lfx-org-projects-state-only', template: '' })
+class StateOnlyOrgProjectsComponent extends OrgProjectsComponent {}
+
+// A CDP company (lfx-self-serve#6610): the read-only default list, keyed by the CDP id, with no account control.
+describe('OrgProjectsComponent — CDP company', () => {
+  const CDP_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+  const placeholders = (slug: string, role: string, count: number) =>
+    Array.from({ length: count }, (_, index) => ({ id: `${slug}:${role}:${index}`, name: '', avatarUrl: '' }));
+  const CDP_PROJECTS: OrgLensProject[] = [
+    makeProject('Alpha', { contributors: placeholders('alpha', 'contributor', 3), participants: placeholders('alpha', 'participant', 5) }),
+    makeProject('Bravo', { contributors: placeholders('bravo', 'contributor', 1), participants: placeholders('bravo', 'participant', 2) }),
+  ];
+  const projects = signal<OrgLensProject[]>(CDP_PROJECTS);
+  const getWorkspaces = vi.fn(() => of({ workspaces: [] }));
+  const getProjects = vi.fn((cdpId: string, name: string) =>
+    of<OrgLensProjectsResponse>({ orgSlug: cdpId, orgName: name, dataUpdatedAt: '2026-12-01T00:00:00Z', projects: projects() })
+  );
+
+  let fixture: ComponentFixture<OrgProjectsComponent>;
+  let router: Router;
+
+  /** Opens the page at `url` for the CDP company: the full render, or the empty-template subclass for state only. */
+  const open = async (url: string, component: typeof OrgProjectsComponent = OrgProjectsComponent): Promise<void> => {
+    router = TestBed.inject(Router);
+    await router.navigateByUrl(url);
+    const cdpContext = TestBed.inject(CdpCompanyContextService);
+    cdpContext.enter(CDP_ID);
+    cdpContext.settle(CDP_ID, { state: 'ok', company: { cdpId: CDP_ID, name: 'Solo Co', lastActiveMonth: '2026-11' }, sections: [] });
+    fixture = TestBed.createComponent(component);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  };
+  const openStateOnly = (url: string): Promise<void> => open(url, StateOnlyOrgProjectsComponent);
+  const el = (): HTMLElement => fixture.nativeElement as HTMLElement;
+  const has = (testid: string): boolean => !!el().querySelector(`[data-testid="${testid}"]`);
+
+  beforeEach(async () => {
+    projects.set(CDP_PROJECTS);
+    getWorkspaces.mockClear();
+    getProjects.mockClear();
+    await TestBed.configureTestingModule({
+      imports: [OrgProjectsComponent],
+      providers: [
+        provideNoopAnimations(),
+        provideRouter([]),
+        MessageService,
+        // A selected company account the caller may edit, a roll-up and the all employee view: none of it applies to a CDP company.
+        { provide: AccountContextService, useValue: { selectedAccount: signal({ uid: '001Dn00000ExAmPleA', accountName: 'Acme' }), isRollUp: signal(true) } },
+        { provide: OrgRoleGrantsService, useValue: { correlationId: signal(null) } },
+        { provide: OrgEditAccessService, useValue: { canEditSelected: signal(true) } },
+        { provide: OrgLensViewModeService, useValue: { isEmployeeView: signal(true) } },
+        { provide: OrgNavigationService, useValue: { loaded: signal(false) } },
+        { provide: OrgLensNavigationService, useValue: { orgLensLink: vi.fn(() => ['/company', 'acme', 'projects']) } },
+        { provide: OrgLensOrgScopeService, useValue: { current: signal(null), retryFailedRead: () => undefined, getOrgScope: () => NEVER } },
+        { provide: OrgLensProjectsService, useValue: { getWorkspaces, getProjects } },
+        {
+          // The account page-level state never replaces a CDP page: the CDP shell has already decided it renders.
+          provide: OrgLensEmptyStateService,
+          useValue: {
+            pageState: signal<OrgLensEmptyStateName | null>('no-organization'),
+            hasPageState: computed(() => true),
+            pageReady: signal(false),
+            settled: signal(false),
+            retrying: signal(false),
+            retry: vi.fn(),
+          },
+        },
+      ],
+    }).compileComponents();
+  });
+
+  it('reads the default list by the CDP id, with the default scope and team members, and never reads workspaces', async () => {
+    await openStateOnly('/?orgScope=all&teamMembers=include');
+
+    expect(getWorkspaces).not.toHaveBeenCalled();
+    expect(getProjects).toHaveBeenCalled();
+    for (const call of getProjects.mock.calls) {
+      expect(call).toEqual([CDP_ID, 'Solo Co', [], 'insights', 'exclude']);
+    }
+    expect(fixture.componentInstance['sortedProjects']().map((project) => project.name)).toEqual(['Alpha', 'Bravo']);
+  });
+
+  it('names the CDP company in the title and renders its rows', async () => {
+    await open('/');
+
+    expect(el().querySelector('[data-testid="org-projects-title"]')?.textContent).toContain('Projects — Solo Co');
+    expect(has('org-projects-table')).toBe(true);
+    expect(has('org-projects-row-alpha')).toBe(true);
+    expect(has('org-projects-row-bravo')).toBe(true);
+  });
+
+  it('has no workspace control, Add Project, row menu or More filters', async () => {
+    await open('/');
+
+    for (const testid of [
+      'org-projects-workspace-trigger',
+      'org-projects-add-project',
+      'org-projects-row-menu-alpha',
+      'org-projects-more-filters-toggle',
+      'org-projects-more-filters',
+    ]) {
+      expect(has(testid), testid).toBe(false);
+    }
+    expect(has('org-projects-foundation-filter')).toBe(true);
+    // `lfx-select` renders its `dataTest` input as `data-test`.
+    for (const dataTest of ['org-projects-company-filter', 'org-projects-org-scope-filter', 'org-projects-team-members-filter']) {
+      expect(el().querySelector(`[data-test="${dataTest}"]`), dataTest).toBeNull();
+    }
+  });
+
+  it('shows the Employees filter disabled, with its reason, and never filters by it', async () => {
+    await open('/');
+
+    expect(has('org-projects-employee-filter')).toBe(true);
+    expect(
+      el().querySelector('[data-testid="org-projects-employee-filter"] .p-disabled, [data-testid="org-projects-employee-filter"] [aria-disabled="true"]')
+    ).not.toBeNull();
+    expect(has('org-projects-row-alpha')).toBe(true);
+    expect(has('org-projects-row-bravo')).toBe(true);
+  });
+
+  it('shows the default workspace selector disabled and offers no way to add a workspace', async () => {
+    await open('/');
+
+    const trigger = el().querySelector<HTMLButtonElement>('[data-testid="org-projects-workspace-disabled"]');
+    expect(trigger?.getAttribute('aria-disabled')).toBe('true');
+    expect(trigger?.getAttribute('aria-label')).toBe('All Projects with Activities — Not available for CDP companies');
+    expect(has('org-projects-workspace-trigger')).toBe(false);
+    expect(has('org-projects-add-workspace')).toBe(false);
+  });
+
+  it('renders project names, contributors and participants as plain text, with the counts', async () => {
+    await open('/');
+
+    expect(el().querySelector('[data-testid="org-projects-row-alpha"] a')).toBeNull();
+    expect(el().querySelector('[data-testid="org-projects-contributors-alpha"]')?.textContent?.trim()).toBe('3');
+    expect(el().querySelector('[data-testid="org-projects-participants-alpha"]')?.textContent?.trim()).toBe('5');
+  });
+
+  it('ignores and clears an Employees selection that arrived by link', async () => {
+    await openStateOnly('/?employees=alpha:contributor:0');
+
+    expect(fixture.componentInstance['sortedProjects']().map((project) => project.name)).toEqual(['Alpha', 'Bravo']);
+    await fixture.whenStable();
+    expect(fixture.componentInstance['filterForm'].controls.employees.value).toEqual([]);
+    expect(router.parseUrl(router.url).queryParams['employees']).toBeUndefined();
+  });
+
+  it('says when the company has no project with activity, with nothing to add', async () => {
+    projects.set([]);
+    await open('/');
+
+    const empty = el().querySelector('[data-testid="org-projects-empty-state"]');
+    expect(empty?.textContent).toContain('No projects with activity yet');
+    expect(empty?.textContent).toContain('Linux Foundation projects will appear here once this company has activity in them.');
+    expect(empty?.textContent).not.toMatch(/Add Project|workspace/i);
+  });
+});
+
+describe('OrgProjectsComponent — editing the synthetic default workspace (lfx-self-serve#6681)', () => {
+  const ACCOUNT = { uid: '001Dn00000ExAmPleA', accountName: 'Acme' };
+  const OTHER_ACCOUNT = { uid: '001Dn00000OtHeRb', accountName: 'Other' };
+  const REAL_ID = 'ws-real-uuid';
+  const selectedAccount = signal(ACCOUNT);
+  const removeProjectFromWorkspace = vi.fn();
+  let fixture: ComponentFixture<OrgProjectsComponent>;
+
+  beforeEach(async () => {
+    selectedAccount.set(ACCOUNT);
+    removeProjectFromWorkspace.mockReset();
+    removeProjectFromWorkspace.mockReturnValue(of({ workspace: { id: REAL_ID, name: '', projectSlugs: ['k8s'] } }));
+    await TestBed.configureTestingModule({
+      imports: [OrgProjectsComponent],
+      providers: [
+        provideNoopAnimations(),
+        provideRouter([]),
+        MessageService,
+        { provide: AccountContextService, useValue: { selectedAccount, isRollUp: signal(false) } },
+        { provide: OrgRoleGrantsService, useValue: { correlationId: signal(null) } },
+        { provide: OrgEditAccessService, useValue: { canEditSelected: signal(true) } },
+        { provide: OrgLensViewModeService, useValue: { isEmployeeView: employeeView } },
+        { provide: OrgNavigationService, useValue: { loaded: signal(true) } },
+        { provide: OrgLensNavigationService, useValue: { orgLensLink: vi.fn(() => []) } },
+        { provide: OrgLensOrgScopeService, useValue: { current: signal(null), getOrgScope: vi.fn(() => of(null)), retryFailedRead: () => undefined } },
+        {
+          provide: OrgLensProjectsService,
+          useValue: {
+            getWorkspaces: () =>
+              of({ workspaces: [{ id: DEFAULT_ORG_PROJECTS_WORKSPACE_ID, name: DEFAULT_ORG_PROJECTS_WORKSPACE_NAME, projectSlugs: ['k8s', 'envoy'] }] }),
+            getProjects: () => NEVER,
+            removeProjectFromWorkspace,
+          },
+        },
+        {
+          provide: OrgLensEmptyStateService,
+          useValue: {
+            pageState: signal(null),
+            hasPageState: computed(() => false),
+            pageReady: signal(true),
+            settled: signal(true),
+            retrying: signal(false),
+            retry: vi.fn(),
+          },
+        },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(OrgProjectsComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  it('sends the real workspace id on the next edit once the server answered with it', async () => {
+    const component = fixture.componentInstance as unknown as { hideFromWorkspace(slug: string): Promise<void> };
+
+    await component.hideFromWorkspace('envoy');
+    await component.hideFromWorkspace('k8s');
+
+    expect(removeProjectFromWorkspace.mock.calls.map((call) => call[1])).toEqual([DEFAULT_ORG_PROJECTS_WORKSPACE_ID, REAL_ID]);
+  });
+
+  it('applies a second hide that started before the first swapped the synthetic default for its real id', async () => {
+    removeProjectFromWorkspace
+      .mockReturnValueOnce(of({ workspace: { id: REAL_ID, name: '', projectSlugs: ['k8s'] } }))
+      .mockReturnValueOnce(of({ workspace: { id: REAL_ID, name: '', projectSlugs: [] } }));
+    const component = fixture.componentInstance as unknown as {
+      hideFromWorkspace(slug: string): Promise<void>;
+      workspaces: () => { id: string; name: string; projectSlugs: string[] }[];
+    };
+
+    const first = component.hideFromWorkspace('envoy');
+    const second = component.hideFromWorkspace('k8s');
+    await Promise.all([first, second]);
+
+    const canonical = component.workspaces().filter((item) => item.name === DEFAULT_ORG_PROJECTS_WORKSPACE_NAME);
+    expect(canonical).toHaveLength(1);
+    expect(canonical[0].id).toBe(REAL_ID);
+    expect(canonical[0].projectSlugs).toEqual([]);
+  });
+
+  it('does not merge a hide answer into the company the writer switched to', async () => {
+    const answer = new Subject<{ workspace: { id: string; name: string; projectSlugs: string[] } }>();
+    removeProjectFromWorkspace.mockReturnValueOnce(answer.asObservable());
+    const component = fixture.componentInstance as unknown as {
+      hideFromWorkspace(slug: string): Promise<void>;
+      workspaces: () => { id: string; name: string; projectSlugs: string[] }[];
+    };
+
+    const pending = component.hideFromWorkspace('envoy');
+    selectedAccount.set(OTHER_ACCOUNT);
+    answer.next({ workspace: { id: REAL_ID, name: '', projectSlugs: ['k8s'] } });
+    answer.complete();
+    await pending;
+
+    const canonical = component.workspaces().filter((item) => item.name === DEFAULT_ORG_PROJECTS_WORKSPACE_NAME);
+    expect(canonical[0].id).toBe(DEFAULT_ORG_PROJECTS_WORKSPACE_ID);
   });
 });

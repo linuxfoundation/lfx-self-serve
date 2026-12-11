@@ -18,6 +18,7 @@ import {
   GOOGLE_ADS_MAX_STRUCTURED_SNIPPETS,
   GOOGLE_AUDIENCE_SEGMENTS_ACCESS_UNAVAILABLE_CODE,
   GOOGLE_AUDIENCE_SEGMENTS_RESTRICTED_CODE,
+  GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_CODE,
   GOOGLE_CUTOVER_ONLY_CREATE_FIELDS,
   GOOGLE_DEMAND_GEN_AUDIENCE_ACCESS_UNAVAILABLE_CODE,
   GOOGLE_DEMAND_GEN_AUDIENCE_RESTRICTED_CODE,
@@ -43,6 +44,8 @@ import {
   META_LEAD_FORMS_RESTRICTED_CODE,
   REDDIT_CUSTOM_AUDIENCES_ACCESS_UNAVAILABLE_CODE,
   REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE,
+  CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV,
+  TWITTER_WEBSITE_CONVERSIONS_ACCESS_ERRORS,
 } from '@lfx-one/shared/constants';
 import type { CampaignBriefOutput } from '@lfx-one/shared/interfaces';
 
@@ -91,7 +94,11 @@ const {
   svcGetLinkedInCreateAccount,
   legacySuggestNewsletterItems,
   isShuttingDown,
+  legacyStreamBrief,
 } = vi.hoisted(() => ({
+  legacyStreamBrief: vi.fn(async function* () {
+    yield { type: 'done', data: null };
+  }),
   svcGetLinkedInCreateAccount: vi.fn(),
   legacySuggestNewsletterItems: vi.fn(),
   isShuttingDown: vi.fn(() => false),
@@ -191,6 +198,7 @@ vi.mock('../services/campaign-proxy.service', () => ({
     public lookupHubSpotUtm = legacyLookupUtm;
     public createHubSpotUtm = legacyCreateUtm;
     public suggestNewsletterItems = legacySuggestNewsletterItems;
+    public streamBrief = legacyStreamBrief;
   },
 }));
 vi.mock('../services/campaign-metrics.service', () => ({
@@ -4234,6 +4242,50 @@ describe('CampaignController.createCampaign cutover', () => {
   });
 
   /**
+   * Who the locations reach (#6557): forwarded on both Google builders, `presence` left to the default,
+   * and refused by name, never dropped. The rules are table rows in `campaign-google-geo-target-type.utils.spec.ts`.
+   */
+  it.each([
+    ['search', 'presence-or-interest', 'presence-or-interest'],
+    ['demand-gen', 'presence-or-interest', 'presence-or-interest'],
+    ['search', 'presence', undefined],
+  ])('on %s, geoTargetType %s reaches googleAdsConfig as %s (undefined: omitted, the default)', async (channel, geoTargetType, sent) => {
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-00000000006a', error: null });
+    await controller.createCampaign(buildReq(googleBody({ campaignTypes: [channel], geoTargetType }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['geoTargetType']).toBe(sent);
+  });
+
+  it.each([
+    ['an unknown value', true, 'must be "presence"'],
+    ['any value while the flag is off', false, 'not enabled on this deployment'],
+  ])('refuses %s by name, creating nothing', async (_label, enabled, message) => {
+    isServerFeatureEnabled.mockImplementation((flag) => enabled || flag !== ServerFeatureFlag.CampaignServiceGoogleGeoTargetType);
+    const geoTargetType = enabled ? 'interest' : 'presence-or-interest';
+    await controller.createCampaign(buildReq(googleBody({ geoTargetType }), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    expect(createCampaigns).not.toHaveBeenCalled();
+    const error = refusalFrom();
+    expect(error.field).toBe('geoTargetType');
+    expect(error.message).toContain(message);
+  });
+
+  // No `platforms` is a Google create to the legacy creator, which would drop the field, so it is refused there too.
+  it('refuses it on a create that names no platform while the cutover is dark', async () => {
+    isServerFeatureEnabled.mockReturnValue(false);
+    await controller.createCampaign(
+      buildReq(googleBody({ platforms: undefined, geoTargetType: 'presence-or-interest' }), { project: 'tlf', brief_id: 'b-1' }),
+      res,
+      next
+    );
+
+    expect(legacyCreate).not.toHaveBeenCalled();
+    expect(createCampaigns).not.toHaveBeenCalled();
+    expect(refusalFrom().field).toBe('geoTargetType');
+  });
+
+  /**
    * The EXCLUDED location list, one test per branch of upstream's `resolveGeoList` as
    * `validateGeoPlan` calls it for the exclusion half (`internal/platform/googleads/geo.go`), plus
    * the both-lists clash it checks straight after, plus the accept-cases that keep the guard from
@@ -4574,6 +4626,7 @@ describe('CampaignController.createCampaign cutover', () => {
       path2: 'na',
       additionalSearchAds: [{ headlines: ['Register today'], descriptions: ['Join the community in Salt Lake City.'] }],
       negativeKeywords: [{ text: 'free tickets', matchType: 'Exact' }],
+      sharedNegativeKeywordLists: ['customers/1234567890/sharedSets/11223344'],
       searchPartners: true,
       excludedPlacements: ['spam.example'],
       displayAdGroups: [{ name: 'Retargeting', creative: { headlines: ['Join us this spring'] } }],
@@ -6229,6 +6282,47 @@ describe('CampaignController.createCampaign cutover', () => {
       ]);
       // Keywords stay at campaign level, where the one group inherits them.
       expect(config['keywords']).toEqual([{ text: 'kubernetes', matchType: 'EXACT' }]);
+    });
+
+    it('splits keywords that name the event from topic keywords into two ad groups (#6872)', async () => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-000000006872', error: null });
+      const keywords = [
+        { term: 'kubecon japan', matchType: 'Phrase' },
+        { term: 'kubernetes ai conference japan', matchType: 'Phrase' },
+      ];
+
+      await controller.createCampaign(
+        buildReq(googleBody({ eventName: 'KubeCon + CloudNativeCon Japan 2026', keywords }), { project: 'tlf', brief_id: 'b-1' }),
+        res,
+        next
+      );
+      expect(next).not.toHaveBeenCalled();
+      expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['adGroups']).toEqual([
+        { name: 'Event', keywords: [{ text: 'kubecon japan', matchType: 'PHRASE' }] },
+        { name: 'Topics', keywords: [{ text: 'kubernetes ai conference japan', matchType: 'PHRASE' }] },
+      ]);
+
+      // With a second ad, both groups carry every ad.
+      createCampaigns.mockClear();
+      await controller.createCampaign(
+        buildReq(
+          googleBody({
+            eventName: 'KubeCon + CloudNativeCon Japan 2026',
+            keywords,
+            additionalSearchAds: [{ headlines: ['Register today'], descriptions: ['Join us in Yokohama.'] }],
+          }),
+          { project: 'tlf', brief_id: 'b-1' }
+        ),
+        res,
+        next
+      );
+      const groups = (envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['adGroups'] as Record<string, unknown>[];
+      expect(groups.map((group) => group['name'])).toEqual(['Event', 'Topics']);
+      const ads = [
+        { headlines: ['H1'], descriptions: ['D1'] },
+        { headlines: ['Register today'], descriptions: ['Join us in Yokohama.'] },
+      ];
+      expect(groups.map((group) => group['ads'])).toEqual([ads, ads]);
     });
 
     it('sends the negatives with the match type upper-cased and the text normalized', async () => {
@@ -8923,6 +9017,47 @@ describe('CampaignController.createCampaign cutover', () => {
     });
   });
 
+  // The rules are table rows in campaign-google-shared-negative-lists.utils.spec.ts; these check the wiring (#6837).
+  describe('sharedNegativeKeywordLists (#6837)', () => {
+    const LIST_A = 'customers/1234567890/sharedSets/111';
+    const create = (overrides: Record<string, unknown>) =>
+      controller.createCampaign(buildReq(googleBody(overrides as never), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    beforeEach(() => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-0000000000d1', error: null });
+    });
+
+    it('dispatches the lists on the Search googleAdsConfig, each once', async () => {
+      await create({ sharedNegativeKeywordLists: [LIST_A, ` ${LIST_A}`] });
+
+      expect(next).not.toHaveBeenCalled();
+      expect((envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>)['sharedNegativeKeywordLists']).toEqual([LIST_A]);
+    });
+
+    it.each([
+      ['a list', [LIST_A]],
+      ['a malformed value, which must not reach the shape refusal first', LIST_A],
+    ])('refuses %s from a campaign manager without global_marketing_ops with a 403, creating nothing', async (_label, value) => {
+      asWithoutMarketingOps();
+
+      await create({ sharedNegativeKeywordLists: value });
+
+      const error = vi.mocked(next).mock.calls[0][0] as unknown as AuthorizationError;
+      expect(error).toBeInstanceOf(AuthorizationError);
+      expect(error.code).toBe(GOOGLE_SHARED_NEGATIVE_KEYWORD_LISTS_RESTRICTED_CODE);
+      expect(createCampaigns).not.toHaveBeenCalled();
+    });
+
+    it('refuses the lists off Search by name, creating nothing', async () => {
+      await create({ campaignTypes: ['display'], sharedNegativeKeywordLists: [LIST_A] });
+
+      const error = refusalFrom();
+      expect(error.field).toBe('sharedNegativeKeywordLists');
+      expect(error.message).toContain('Display');
+      expect(createCampaigns).not.toHaveBeenCalled();
+    });
+  });
+
   describe('performance max search themes (#5262)', () => {
     const PMAX_CREATIVE = { businessName: 'Example Foundation' };
     const pmaxBody = (overrides: Record<string, unknown> = {}): Record<string, unknown> =>
@@ -10564,6 +10699,26 @@ describe('CampaignController.refineBrief email refusal', () => {
     expect(error.toResponse()['errors']).toEqual([
       { field: 'deliveryType', message: 'deliveryType must be one of: paid-marketing, email, survey, newsletter', code: 'FIELD_VALIDATION_ERROR' },
     ]);
+  });
+
+  it.each([
+    ['refuses a Google refine with no keywords', ['google-ads'], true],
+    ['lets an X-only refine through with no keywords (#7017)', ['twitter-ads'], false],
+  ])('%s', async (_label, platforms, refused) => {
+    const streamRes = { ...buildRes(), setHeader: vi.fn(), flushHeaders: vi.fn(), on: vi.fn(), write: vi.fn(), end: vi.fn() } as unknown as Response;
+    const body = { feedback: 'punchier', currentCopy: { x_promoted: { variants: [] } }, currentKeywords: [], platforms };
+
+    await controller.refineBrief(buildReq(body), streamRes, next);
+
+    const keywordsRefused = vi
+      .mocked(next)
+      .mock.calls.some(
+        ([error]) =>
+          (error as unknown) instanceof ServiceValidationError &&
+          JSON.stringify((error as unknown as ServiceValidationError).toResponse()).includes('currentKeywords')
+      );
+    expect(keywordsRefused).toBe(refused);
+    expect(vi.mocked(streamRes.setHeader).mock.calls.length > 0).toBe(!refused);
   });
 
   it('still validates currentCopy for a PAID refine', async () => {
@@ -14326,6 +14481,63 @@ describe('CampaignController.createCampaign X', () => {
     });
   });
 
+  // #7015: the rules are table-tested in campaign-twitter.utils.spec.ts; this pins the wiring.
+  it.each([
+    ['forwards the locations normalised when the X locations flag is on', true, [' nl', 'DE', 'NL'], null],
+    ['refuses the locations when the X locations flag is off', false, ['NL'], 'not enabled on this deployment'],
+    ['refuses a code campaign-service would refuse', true, ['NLD'], 'X location 1 must be a two-letter'],
+  ])('%s', async (_label, geoFlag, geoTargets, refused) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceTwitterGeoTargets || geoFlag);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+
+    await create({ platforms: ['twitter-ads'], twitterConfig: twitterConfig({ geoTargets }) });
+
+    if (refused === null) {
+      expect((createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['twitterConfig']['geoTargets']).toEqual(['NL', 'DE']);
+      return;
+    }
+    expect(createCampaigns).not.toHaveBeenCalled();
+    expect(refusal()).toMatchObject({ field: 'twitterConfig.geoTargets', message: expect.stringContaining(refused) });
+  });
+
+  // #7021: the rules are table-tested in campaign-twitter-event-goal.utils.spec.ts; this pins the wiring: the tag is the
+  // server's, filled in only for a marketing-ops caller, and never the request's.
+  it.each<[string, string | undefined, Record<string, unknown>, boolean, Record<string, unknown> | null, string | null]>([
+    ['fills the tag from server config', ' O3BK1 ', { goal: 'website_conversions' }, true, { goal: 'WEBSITE_CONVERSIONS', primaryWebEventTag: 'o3bk1' }, null],
+    ['refuses the goal with no tag configured', undefined, { goal: 'WEBSITE_CONVERSIONS' }, true, null, 'no X web event tag is configured'],
+    ['refuses a tag named by the request', 'o3bk1', { goal: 'WEBSITE_CONVERSIONS', primaryWebEventTag: 'zz9' }, true, null, 'set by this deployment'],
+    [
+      'answers 403 for a caller without global_marketing_ops',
+      'o3bk1',
+      { goal: 'WEBSITE_CONVERSIONS' },
+      false,
+      null,
+      TWITTER_WEBSITE_CONVERSIONS_ACCESS_ERRORS.restricted.code,
+    ],
+  ])('%s', async (_label, tag, goalFields, marketingOps, sent, refused) => {
+    isServerFeatureEnabled.mockImplementation(() => true);
+    // Not a `...Once`: a row refused before the check would leave its answer queued for the next row.
+    const check = vi.mocked(personaDetectionService.checkProjectGlobalMarketingOpsStrict).mockResolvedValue(marketingOps);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+    if (tag === undefined) delete process.env[CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV];
+    else process.env[CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV] = tag;
+
+    try {
+      await create({ platforms: ['twitter-ads'], twitterConfig: twitterConfig(goalFields) });
+    } finally {
+      delete process.env[CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV];
+      check.mockResolvedValue(true);
+    }
+
+    if (sent !== null) {
+      expect((createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>)['twitterConfig']).toMatchObject(sent);
+      return;
+    }
+    expect(createCampaigns).not.toHaveBeenCalled();
+    if (marketingOps) expect(refusal().message).toContain(refused);
+    else expect(vi.mocked(next).mock.calls[0][0]).toMatchObject({ code: refused });
+  });
+
   it('projects the declared fields only, so a tweetId or asUserId never reaches campaign-service', async () => {
     flagsWith(true, true);
     createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
@@ -14536,6 +14748,53 @@ describe('CampaignController.createCampaign Microsoft uploaded image', () => {
 });
 
 /**
+ * `microsoftConfig.negativeKeywords` (#7011): forwarded, normalised, only when the cutover AND the Microsoft
+ * negative-keywords flag are on; refused, not dropped, otherwise, and held to campaign-service's rules. The rules are
+ * table-tested in campaign-create-negative-keywords.utils.spec.ts; this pins the wiring.
+ */
+describe('CampaignController.createCampaign Microsoft negative keywords', () => {
+  const microsoftConfig = (negativeKeywords: unknown): Record<string, unknown> => ({
+    eventName: 'KubeCon',
+    eventSlug: 'kubecon',
+    registrationUrl: 'https://example.com',
+    budgetUsd: 300,
+    geoTargets: ['US'],
+    keywords: [{ text: 'kubernetes', matchType: 'Exact' }],
+    negativeKeywords,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['the flag is on', true, [{ text: ' free   tickets ', matchType: 'Phrase' }], null],
+    ['the flag is off', false, [{ text: 'free tickets', matchType: 'Phrase' }], 'not enabled on this deployment'],
+    ['a negative is Broad', true, [{ text: 'free tickets', matchType: 'Broad' }], 'Use Exact or Phrase.'],
+  ])('when %s', async (_label, enabled, negativeKeywords, refused) => {
+    isServerFeatureEnabled.mockImplementation((flag: unknown) => flag !== ServerFeatureFlag.CampaignServiceMicrosoftNegativeKeywords || enabled);
+    createCampaigns.mockResolvedValue({ enabled: true, jobId: 'job-uuid', error: null });
+    const next = vi.fn();
+
+    await new CampaignController().createCampaign(
+      buildReq({ platforms: ['microsoft-ads'], microsoftConfig: microsoftConfig(negativeKeywords) }, { project: 'tlf', brief_id: 'b-1' }),
+      buildRes(),
+      next
+    );
+
+    if (refused === null) {
+      const envelope = createCampaigns.mock.calls[0][4] as Record<string, Record<string, unknown>>;
+      expect(envelope['microsoftConfig']['negativeKeywords']).toEqual([{ text: 'free tickets', matchType: 'Phrase' }]);
+      expect(next).not.toHaveBeenCalled();
+      return;
+    }
+    expect(createCampaigns).not.toHaveBeenCalled();
+    const error = next.mock.calls[0][0] as ServiceValidationError;
+    expect(error.toResponse()['errors'][0]).toMatchObject({ field: 'microsoftConfig.negativeKeywords', message: expect.stringContaining(refused) });
+  });
+});
+
+/**
  * The Survey & Report surface's BFF edges: its brief lookup, its refine refusal, its URL check
  * (shape only, since nothing is fetched) and the send-workflow proxy.
  */
@@ -14656,6 +14915,26 @@ describe('CampaignController survey surface', () => {
     const error = vi.mocked(next).mock.calls[0][0];
     expect(error).toBeInstanceOf(ServiceValidationError);
     expect(fieldOf(error)).toBe('url');
+  });
+
+  // Wiring only (#6559): the foundation the brief's keyword history is scoped to is the `?project=` the middleware
+  // authorized, untrimmed, and nothing when it is absent or repeated.
+  it.each([
+    ['?project=cncf', { project: 'cncf' }, 'cncf'],
+    ['no project', {}, ''],
+    ['?project=a&project=b', { project: ['a', 'b'] }, ''],
+  ])('passes the foundation from %s to the brief stream', async (_label, query, expected) => {
+    const req = {
+      body: { deliveryType: 'newsletter', newsletterBrand: 'OpenSSF', newsletterIssue: 'November 2026', sourceText: 'News' },
+      query,
+      path: '/api/campaigns/brief/generate',
+    } as unknown as Request;
+    const sse = { setHeader: vi.fn(), flushHeaders: vi.fn(), on: vi.fn(), write: vi.fn(), end: vi.fn() } as unknown as Response;
+
+    await controller.generateBrief(req, sse, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(legacyStreamBrief).toHaveBeenCalledWith(req, expect.anything(), expect.anything(), expected);
   });
 
   describe('createSendWorkflow', () => {

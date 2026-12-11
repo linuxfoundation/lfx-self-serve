@@ -9,7 +9,7 @@ import { DEFER_WRITER_GRANTS_ROUTE_DATA_KEY } from '@lfx-one/shared/constants';
 import { WriterSummary } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
 import { of, Subject } from 'rxjs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectService } from './project.service';
 import { UserService } from './user.service';
@@ -30,9 +30,10 @@ const testRoutes: Routes = [
 
 /**
  * Covers the auth gate added for LFXV2-3266: on an anonymous/public route (e.g. a `/meetings/:id`
- * invite page) there's no session, so `getWriterSummary`/`getProjects` would just 401. Both
- * signals default `false`, which is already the correct answer for that visitor, so the gate must
- * skip the calls entirely rather than let them fire and fail closed.
+ * invite page) there's no session, so `getWriterSummary` would just 401. Both signals default
+ * `false`, which is already the correct answer for that visitor, so the gate must skip the call
+ * entirely rather than let it fire and fail closed. Since #6419 the server returns the complete
+ * answer, so the unscoped `getProjects` sweep must never run, signed in or not.
  */
 describe('WriterGrantsService', () => {
   let getWriterSummary: ReturnType<typeof vi.fn>;
@@ -65,7 +66,7 @@ describe('WriterGrantsService', () => {
     router = TestBed.inject(Router);
   });
 
-  it('skips both calls and leaves both signals false when unauthenticated', async () => {
+  it('skips the lookup and leaves both signals false when unauthenticated', async () => {
     userService.authenticated.set(false);
     const service = await startOn('/');
 
@@ -85,9 +86,21 @@ describe('WriterGrantsService', () => {
     expect(service.hasWriterProject()).toBe(false);
   });
 
-  describe('summaryResolved', () => {
-    afterEach(() => vi.useRealTimers());
+  it('never sweeps every visible project once the lookup settles (#6419)', async () => {
+    userService.authenticated.set(true);
+    await startOn('/');
+    vi.useFakeTimers();
+    try {
+      vi.runAllTimers();
 
+      expect(getWriterSummary).toHaveBeenCalledTimes(1);
+      expect(getProjects).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  describe('summaryResolved', () => {
     it('is resolved at once when there is no session', async () => {
       userService.authenticated.set(false);
       const service = await startOn('/');
@@ -95,29 +108,21 @@ describe('WriterGrantsService', () => {
       expect(service.summaryResolved()).toBe(true);
     });
 
-    it('resolves when the fast path settles, without waiting for the deferred sweep', async () => {
+    it('resolves only once the lookup settles', async () => {
       const summary = new Subject<WriterSummary>();
       getWriterSummary.mockReturnValue(summary);
-      getProjects.mockReturnValue(new Subject<never[]>());
       userService.authenticated.set(true);
       const service = await startOn('/');
-      // Faked only once the router has settled, so the sweep's floor timer is the one being driven.
-      vi.useFakeTimers();
       expect(service.summaryResolved()).toBe(false);
 
       summary.next({ hasWriterFoundation: false, hasWriterProject: false } as WriterSummary);
       summary.complete();
       expect(service.summaryResolved()).toBe(true);
-
-      // The sweep still runs afterwards (and is left in flight here) — it no longer gates resolution.
-      vi.runAllTimers();
-      expect(getProjects).toHaveBeenCalledTimes(1);
-      expect(service.summaryResolved()).toBe(true);
     });
   });
 
   describe('lookupFailed', () => {
-    it('flags a failed fast path apart from "no grants", and retrySummary clears it with the answer', async () => {
+    it('flags a failed lookup apart from "no grants", and retrySummary clears it with the answer', async () => {
       getWriterSummary.mockReturnValue(of(null));
       userService.authenticated.set(true);
       const service = await startOn('/');
@@ -129,6 +134,21 @@ describe('WriterGrantsService', () => {
 
       expect(service.lookupFailed()).toBe(false);
       expect(service.hasWriterFoundation()).toBe(true);
+    });
+
+    it('keeps the confirmed grants of an incomplete answer but still flags it for a retry (#6419)', async () => {
+      getWriterSummary.mockReturnValue(of({ hasWriterFoundation: true, hasWriterProject: false, incomplete: true } as WriterSummary));
+      userService.authenticated.set(true);
+      const service = await startOn('/');
+      expect(service.summaryResolved()).toBe(true);
+      expect(service.hasWriterFoundation()).toBe(true);
+      expect(service.lookupFailed()).toBe(true);
+
+      getWriterSummary.mockReturnValue(of({ hasWriterFoundation: true, hasWriterProject: true } as WriterSummary));
+      service.retrySummary().subscribe();
+
+      expect(service.lookupFailed()).toBe(false);
+      expect(service.hasWriterProject()).toBe(true);
     });
 
     it('shares one in-flight retry between concurrent callers', async () => {
@@ -150,11 +170,9 @@ describe('WriterGrantsService', () => {
     });
   });
 
-  // #6418 (epic #6417): the meeting join and not-found pages never read the grants, so they must not pay for the scan.
+  // #6418 (epic #6417): the meeting join and not-found pages never read the grants, so they must not pay for the lookup.
   describe('route opt-out', () => {
-    afterEach(() => vi.useRealTimers());
-
-    it.each(['/meetings/abc', '/meetings/not-found'])('starts neither call on the flagged route %s', async (url) => {
+    it.each(['/meetings/abc', '/meetings/not-found'])('does not start the lookup on the flagged route %s', async (url) => {
       userService.authenticated.set(true);
       const service = await startOn(url);
 
@@ -163,7 +181,7 @@ describe('WriterGrantsService', () => {
       expect(service.summaryResolved()).toBe(false);
     });
 
-    it('starts the fast path and then the sweep on the first navigation to an unflagged route', async () => {
+    it('starts the lookup, and no sweep, on the first navigation to an unflagged route', async () => {
       const summary = new Subject<WriterSummary>();
       getWriterSummary.mockReturnValue(summary);
       userService.authenticated.set(true);
@@ -172,14 +190,11 @@ describe('WriterGrantsService', () => {
       await router.navigateByUrl('/');
       expect(getWriterSummary).toHaveBeenCalledTimes(1);
 
-      vi.useFakeTimers();
       summary.next({ hasWriterFoundation: false, hasWriterProject: true } as WriterSummary);
       summary.complete();
       expect(service.summaryResolved()).toBe(true);
       expect(service.hasWriterProject()).toBe(true);
-
-      vi.runAllTimers();
-      expect(getProjects).toHaveBeenCalledTimes(1);
+      expect(getProjects).not.toHaveBeenCalled();
     });
 
     it('waits for initial navigation that is still in flight at first render', async () => {
@@ -225,7 +240,7 @@ describe('WriterGrantsService', () => {
       expect(getWriterSummary).toHaveBeenCalledTimes(1);
     });
 
-    it('still skips both calls and resolves at once without a session on a flagged route', async () => {
+    it('still skips the lookup and resolves at once without a session on a flagged route', async () => {
       userService.authenticated.set(false);
       const service = await startOn('/meetings/abc');
 

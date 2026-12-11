@@ -25,7 +25,6 @@ import {
   parseOrgTeamMembersFilter,
 } from '@lfx-one/shared/utils';
 import { AccountContextService } from '@services/account-context.service';
-import { GwEmbedWarmupService } from '@services/gw-embed-warmup.service';
 import { LensService } from '@services/lens.service';
 import { NavigationService } from '@services/navigation.service';
 import { PersonaService } from '@services/persona.service';
@@ -56,7 +55,6 @@ export abstract class NavMenuBase {
   protected readonly router = inject(Router);
   protected readonly userService = inject(UserService);
   private readonly accountContextService = inject(AccountContextService);
-  private readonly gwEmbedWarmup = inject(GwEmbedWarmupService);
   protected readonly elementRef = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly destroyRef = inject(DestroyRef);
 
@@ -165,9 +163,6 @@ export abstract class NavMenuBase {
     // the client-resolved lens menu once hydration is safely past the SSR/CSR reconciliation boundary.
     afterNextRender(() => {
       this.hydrated.set(true);
-      // Hovering or focusing the Newsletters link that opens the Gatewaze embed starts its session
-      // mint and its connection early (GwEmbedWarmupService). Browser-only, like this callback.
-      this.gwEmbedWarmup.watchNavIntent(this.elementRef.nativeElement, this.destroyRef);
     });
   }
 

@@ -12,7 +12,7 @@ import { CardComponent } from '@components/card/card.component';
 
 /**
  * States whose wording must never carry an addressed organization's name, and the CDP
- * `no-company` state, which names neither the id nor any company, and the CDP `section-staff-only` state.
+ * `no-company` state, which names neither the id nor any company.
  */
 const UNHELD_ORG_STATES: ReadonlySet<OrgLensEmptyStateName> = new Set([
   'no-access',
@@ -20,7 +20,6 @@ const UNHELD_ORG_STATES: ReadonlySet<OrgLensEmptyStateName> = new Set([
   'section-no-access',
   'section-could-not-verify',
   'no-company',
-  'section-staff-only',
 ]);
 
 /**

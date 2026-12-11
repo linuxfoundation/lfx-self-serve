@@ -45,6 +45,14 @@ describe('CampaignService creative-asset upload across a tab switch', () => {
     expect(resumed).toEqual(ASSET);
   });
 
+  // #6839: a Google logo field's role reaches the BFF as a query param; an upload without one sends none.
+  it('sends the role as a query param only when one is given', () => {
+    service.uploadCreativeAsset(png(), 'tlf', BRIEF_ID, 'google', 'logo').subscribe();
+    expect(http.expectOne((r) => r.url === '/api/campaigns/brief/creative-assets').request.params.get('role')).toBe('logo');
+    service.uploadCreativeAsset(png(), 'tlf', BRIEF_ID, 'reddit').subscribe();
+    expect(http.expectOne((r) => r.url === '/api/campaigns/brief/creative-assets').request.params.has('role')).toBe(false);
+  });
+
   it('replays a refusal to a resume instead of uploading again', () => {
     service
       .uploadCreativeAsset(png(), 'tlf', BRIEF_ID, 'reddit')

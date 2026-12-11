@@ -17,6 +17,8 @@ const { getEffectiveEmailMock, committeeSvc } = vi.hoisted(() => ({
     getCommitteeById: vi.fn(),
     getCommitteeMembers: vi.fn(),
     getCommitteeMemberById: vi.fn(),
+    updateCommitteeMember: vi.fn(),
+    deleteCommitteeMember: vi.fn(),
     resolveCommitteeUid: vi.fn((_req: unknown, id: string) => Promise.resolve(id)),
     getCommitteeSettings: vi.fn(),
     getPendingCommitteeInvites: vi.fn(),
@@ -38,7 +40,7 @@ vi.mock('@lfx-one/shared/constants', async () => {
   return {
     ALLOWED_FILE_TYPES: [],
     MEMBER_IMPORT_BULK_CHUNK_SIZE_MAX: 100,
-    COMMITTEE_DOCUMENT_DELETE_TYPES: documentConstants.COMMITTEE_DOCUMENT_DELETE_TYPES,
+    DOCUMENT_DELETE_TYPES: documentConstants.DOCUMENT_DELETE_TYPES,
     COMMITTEE_DOCUMENT_NAME_MAX_LENGTH: documentConstants.COMMITTEE_DOCUMENT_NAME_MAX_LENGTH,
     DOCUMENT_UPDATE_TYPES: documentConstants.DOCUMENT_UPDATE_TYPES,
   };
@@ -799,5 +801,80 @@ describe('CommitteeController.updateCommitteeDocument', () => {
 
     expect(next).toHaveBeenCalledWith(failure);
     expect(res.json).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * linuxfoundation/lfx-self-serve-ops#1861: `id` and `memberId` are interpolated into the upstream
+ * `/committees/:id/members/:memberId` path, and Express percent-decodes route params. Anything
+ * other than the UUIDs the committee service issues is refused before any upstream call.
+ */
+describe('CommitteeController member routes: route id shape', () => {
+  const MEMBER_ID = 'c0000000-0000-0000-0000-000000000003';
+  const TRAVERSAL = '../../query/resources?type=committee_member';
+
+  let controller: CommitteeController;
+
+  function buildMemberReqRes(id: string, memberId: string) {
+    const req: any = { params: { id, memberId }, body: { role: { name: 'None' } }, query: {}, path: '/test', log: {} };
+    const res: any = { json: vi.fn(), status: vi.fn().mockReturnThis(), send: vi.fn() };
+    return { req, res, next: vi.fn() };
+  }
+
+  const handlers = [
+    ['getCommitteeMemberById', () => committeeSvc.getCommitteeMemberById],
+    ['updateCommitteeMember', () => committeeSvc.updateCommitteeMember],
+    ['deleteCommitteeMember', () => committeeSvc.deleteCommitteeMember],
+  ] as const;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    controller = new CommitteeController();
+    committeeSvc.resolveCommitteeUid.mockImplementation((_req: unknown, id: string) => Promise.resolve(id));
+    committeeSvc.getCommitteeById.mockResolvedValue({ uid: COMMITTEE_ID, member_visibility: 'basic_profile' });
+    committeeSvc.getCommitteeMemberById.mockResolvedValue({ uid: MEMBER_ID });
+    committeeSvc.updateCommitteeMember.mockResolvedValue({ uid: MEMBER_ID });
+    committeeSvc.deleteCommitteeMember.mockResolvedValue(undefined);
+  });
+
+  it.each(handlers)('%s rejects a member id that is not a UUID before any upstream call', async (handler, serviceMethod) => {
+    const { req, res, next } = buildMemberReqRes(COMMITTEE_ID, TRAVERSAL);
+
+    await controller[handler](req, res, next);
+
+    expect(next.mock.calls[0][0].constructor.name).toBe('ServiceValidationError');
+    expect(committeeSvc.resolveCommitteeUid).not.toHaveBeenCalled();
+    expect(committeeSvc.getCommitteeById).not.toHaveBeenCalled();
+    expect(serviceMethod()).not.toHaveBeenCalled();
+  });
+
+  it.each(handlers.slice(1))('%s rejects a committee id that is not a UUID before any upstream call', async (handler, serviceMethod) => {
+    const { req, res, next } = buildMemberReqRes(`${COMMITTEE_ID}/../other`, MEMBER_ID);
+
+    await controller[handler](req, res, next);
+
+    expect(next.mock.calls[0][0].constructor.name).toBe('ServiceValidationError');
+    expect(serviceMethod()).not.toHaveBeenCalled();
+  });
+
+  it.each(handlers)('%s forwards UUID ids to the service', async (handler, serviceMethod) => {
+    const { req, res, next } = buildMemberReqRes(COMMITTEE_ID, MEMBER_ID);
+
+    await controller[handler](req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(serviceMethod()).toHaveBeenCalledWith(req, COMMITTEE_ID, MEMBER_ID, ...(handler === 'updateCommitteeMember' ? [req.body] : []));
+  });
+
+  // GET resolves a vanity slug to the committee UID, so only the member id has to be a UUID there.
+  it('getCommitteeMemberById still accepts a committee slug', async () => {
+    committeeSvc.resolveCommitteeUid.mockResolvedValueOnce(COMMITTEE_ID);
+    const { req, res, next } = buildMemberReqRes('cncf-toc', MEMBER_ID);
+
+    await controller.getCommitteeMemberById(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(committeeSvc.getCommitteeMemberById).toHaveBeenCalledWith(req, COMMITTEE_ID, MEMBER_ID);
+    expect(res.json).toHaveBeenCalledWith({ uid: MEMBER_ID });
   });
 });

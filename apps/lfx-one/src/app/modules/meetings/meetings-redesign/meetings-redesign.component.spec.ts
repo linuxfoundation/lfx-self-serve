@@ -35,6 +35,7 @@ import { UiButtonComponent } from '@shared/uikit/button/button.component';
 import { UiToastService } from '@shared/uikit/toast/toast.service';
 
 import { MeetingsFiltersComponent } from './components/meetings-filters/meetings-filters.component';
+import { NextMeetingCardComponent } from './components/next-meeting-card/next-meeting-card.component';
 import { PendingRsvpsComponent } from './components/pending-rsvps/pending-rsvps.component';
 import { MeetingsRedesignComponent } from './meetings-redesign.component';
 
@@ -421,16 +422,22 @@ describe('MeetingsRedesignComponent', () => {
     expect(query(fixture, 'ui-tab-upcoming')?.className).toContain('pb-[14px]');
   });
 
-  it('folds the right column into a two-column grid and hides the description at 1024px and below', async () => {
+  it('folds the right column into 3/5 and 2/5 columns and hides the description at 1024px and below', async () => {
     const fixture = render();
     await fixture.whenStable();
 
     const folded = query(fixture, 'meetings-redesign-folded-rail');
     expect(folded?.className).toContain('grid grid-cols-1');
-    expect(folded?.className).toContain('@[621px]:grid-cols-2');
+    expect(folded?.className).toContain('@[621px]:grid-cols-[3fr_2fr]');
     expect(folded?.className).toContain('min-[1025px]:hidden');
     expect(folded?.parentElement?.classList).toContain('@container');
     expect(query(fixture, 'meetings-redesign-right-column')?.className).toContain('hidden');
+    expect(query(fixture, 'meetings-redesign-right-column')?.className).toContain('min-[1025px]:overflow-x-hidden');
+    // Only the folded copy may swap the host key section for a button, at the same breakpoint as its grid.
+    const nextCard = (testId: string): NextMeetingCardComponent =>
+      fixture.debugElement.query(By.css(`[data-testid="${testId}"] lfx-next-meeting-card`)).componentInstance;
+    expect(nextCard('meetings-redesign-folded-next-meeting').folded()).toBe(true);
+    expect(nextCard('meetings-redesign-rail-next-meeting').folded()).toBe(false);
     expect(query(fixture, 'meetings-redesign-description')?.className).toContain('hidden text-[13px] text-gray-500 min-[1025px]:block');
   });
 

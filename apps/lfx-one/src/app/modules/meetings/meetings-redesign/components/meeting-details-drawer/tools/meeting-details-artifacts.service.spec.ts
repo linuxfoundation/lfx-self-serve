@@ -4,13 +4,14 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApplicationRef, computed, signal, WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Meeting, MeetingDetailsState, MeetingHomeRow } from '@lfx-one/shared/interfaces';
+import { Meeting, MeetingDetailsState, MeetingHomeRow, PastMeetingArtifactKind } from '@lfx-one/shared/interfaces';
 import { hasMeetingFullAccess } from '@lfx-one/shared/utils';
 import { MeetingService } from '@services/meeting.service';
 import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingDetailsContext } from '../meeting-details.context';
+import { MeetingDetailsSource } from '../meeting-details.source';
 import { MeetingDetailsArtifactsService } from './meeting-details-artifacts.service';
 
 const MEETING = { id: 'synthetic-meeting', visibility: 'private', restricted: false, invited: true, organizer: false } as unknown as Meeting;
@@ -20,6 +21,7 @@ describe('MeetingDetailsArtifactsService', () => {
   let state: WritableSignal<MeetingDetailsState>;
   let meetingService: Record<string, ReturnType<typeof vi.fn>>;
   let consoleError: ReturnType<typeof vi.spyOn>;
+  let hostDeleted: WritableSignal<ReadonlyMap<string, ReadonlySet<PastMeetingArtifactKind>>>;
 
   const create = async (overrides: Partial<Meeting> = {}, dateState: MeetingDetailsState = 'ended'): Promise<MeetingDetailsArtifactsService> => {
     meeting.set({ ...MEETING, ...overrides });
@@ -38,6 +40,7 @@ describe('MeetingDetailsArtifactsService', () => {
       getPastMeetingSummary: vi.fn().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 }))),
     };
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    hostDeleted = signal(new Map());
     const row = computed(() => ({ key: meeting().id, meeting: meeting() }) as MeetingHomeRow);
     const context = {
       row,
@@ -50,7 +53,12 @@ describe('MeetingDetailsArtifactsService', () => {
       pastMeetingId: computed(() => (state() === 'ended' ? 'synthetic-meeting-1762362000000' : null)),
     };
     TestBed.configureTestingModule({
-      providers: [MeetingDetailsArtifactsService, { provide: MeetingDetailsContext, useValue: context }, { provide: MeetingService, useValue: meetingService }],
+      providers: [
+        MeetingDetailsArtifactsService,
+        { provide: MeetingDetailsContext, useValue: context },
+        { provide: MeetingService, useValue: meetingService },
+        { provide: MeetingDetailsSource, useValue: { deletedArtifactsOf: (key: string) => hostDeleted().get(key) } },
+      ],
     });
   });
 
@@ -59,10 +67,29 @@ describe('MeetingDetailsArtifactsService', () => {
   it('loads the ended date’s artifacts and treats a failed lookup as none, logging only a failure other than 404', async () => {
     const service = await create();
 
-    expect(service.artifacts()).toEqual({ recordingUrl: 'https://zoom.example/rec', transcriptUrl: null, summary: null });
+    expect(service.artifacts()).toEqual({
+      recordingUrl: 'https://zoom.example/rec',
+      transcriptUrl: null,
+      summary: null,
+      recordingDeleted: false,
+      transcriptDeleted: false,
+    });
     expect(service.flags()).toEqual({ recording: true, transcript: false, summary: false });
     expect(consoleError).toHaveBeenCalledTimes(1);
     expect(consoleError).toHaveBeenCalledWith('Failed to load the past meeting summary:', expect.any(HttpErrorResponse));
+  });
+
+  it('shows artifacts deleted from the list behind the drawer as deleted before the index has the tombstones', async () => {
+    meetingService['getPastMeetingSummary'].mockReturnValue(of({ uid: 's-1', summary_data: { content: 'Notes', edited_content: '' } }));
+    const service = await create();
+    expect(service.flags()).toEqual({ recording: true, transcript: false, summary: true });
+
+    hostDeleted.set(new Map([['synthetic-meeting-1762362000000', new Set<PastMeetingArtifactKind>(['recording', 'transcript', 'summary'])]]));
+
+    expect(service.recordingDeleted()).toBe(true);
+    expect(service.transcriptDeleted()).toBe(true);
+    expect(service.summaryDeleted()).toBe(true);
+    expect(service.flags()).toEqual({ recording: false, transcript: false, summary: false });
   });
 
   it('counts a blank summary as none', async () => {

@@ -35,6 +35,8 @@ export class RichEditorComponent {
    * with no name at all. Omitted from the DOM when unset, leaving existing call sites untouched.
    */
   public readonly ariaLabelledBy = input<string>('');
+  /** Toolbar buttons to show; defaults to the full set. Narrow it where the saved HTML is later sanitized to fewer tags. */
+  public readonly toolbarButtons = input<readonly RichEditorToolbarButton[]>(RICH_EDITOR_TOOLBAR_BUTTONS);
 
   // viewChild for the editor mount point
   protected readonly editorHost = viewChild.required<ElementRef<HTMLDivElement>>('editorHost');
@@ -42,7 +44,6 @@ export class RichEditorComponent {
   // 5. WritableSignals
   protected readonly editorReady = signal(false);
   protected readonly activeStates = signal<Record<string, boolean>>({});
-  protected readonly buttons = RICH_EDITOR_TOOLBAR_BUTTONS;
 
   // Editor instance (browser-only, untracked by signals)
   private editor: Editor | null = null;
@@ -210,7 +211,7 @@ export class RichEditorComponent {
       return;
     }
     const next: Record<string, boolean> = {};
-    for (const button of RICH_EDITOR_TOOLBAR_BUTTONS) {
+    for (const button of this.toolbarButtons()) {
       if (!button.activeKey) {
         continue;
       }

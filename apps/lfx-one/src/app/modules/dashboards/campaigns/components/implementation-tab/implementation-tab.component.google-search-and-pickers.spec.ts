@@ -15,6 +15,7 @@ import type {
 import { CampaignService } from '@services/campaign.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { UiComboboxComponent } from '@shared/uikit/combobox/combobox.component';
+import { UiSelectComponent } from '@shared/uikit/select/select.component';
 import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImplementationTabComponent } from './implementation-tab.component';
@@ -77,6 +78,24 @@ describe('ImplementationTabComponent google search ads and negatives', () => {
       { text: 'free tickets', matchType: 'Phrase' },
       { text: 'jobs', matchType: 'Phrase' },
     ]);
+  });
+
+  // The rules (Search only, distinct, the cap) are table rows in campaign-google-shared-negative-lists.utils.spec.ts and
+  // the picker has its own spec; this checks the held lists reach the request (#6837).
+  it('sends the picked shared negative keyword lists on Search, and clears them for another brief', STATE_ONLY, async () => {
+    const createCampaign = vi.spyOn(TestBed.inject(CampaignService), 'createCampaign').mockReturnValue(of({ jobId: 'job-1' }) as never);
+    const c = seedChannel(fixture, { includeSearch: true });
+    c['googleSharedNegativeKeywordLists'].set(['customers/1234567890/sharedSets/111']);
+
+    c['submit']();
+    await fixture.whenStable();
+
+    const request = createCampaign.mock.calls[0][0] as unknown as Record<string, unknown>;
+    expect(request['sharedNegativeKeywordLists']).toEqual(['customers/1234567890/sharedSets/111']);
+
+    // Another brief on the same tab starts with none.
+    c['resetGoogleFields']();
+    expect(c['googleSharedNegativeKeywordLists']()).toEqual([]);
   });
 
   it('sends none of the keys when nothing was set, so the one ad goes out as before', () => {
@@ -640,6 +659,24 @@ describe('ImplementationTabComponent google user list picker', () => {
     fixture.detectChanges();
     pick(LIST_B);
     expect(c['googleAudienceSegments']()).toEqual([LIST_B]);
+  });
+
+  it('narrows the combobox to the type picked in the filter, keeping the picked segments (#6558)', async () => {
+    const LIST_C = 'customers/8666746580/userLists/333';
+    const member = { resourceName: LIST_C, id: '333', name: 'Synced members', type: 'CRM_BASED', eligibleForSearch: true };
+    await setup(() => of({ ...LISTS, userLists: [...LISTS.userLists, member] }));
+    const c = seedSearch();
+    c['onGoogleUserListPicked'](LIST_A);
+    fixture.detectChanges();
+    // The rows the template hands the combobox, read from the tab rather than the uikit combobox's internals.
+    const offered = (): string[] => (c['googleUserListOptionsOfType']() as { resourceName: string }[]).map((list) => list.resourceName);
+    expect(offered()).toEqual([LIST_B, LIST_C]);
+
+    const filter = fixture.debugElement.query(By.css('[data-testid="implementation-google-user-list-type-filter"]')).componentInstance as UiSelectComponent;
+    filter.value.set('crm');
+    fixture.detectChanges();
+    expect(offered()).toEqual([LIST_C]);
+    expect(c['googleAudienceSegments']()).toEqual([LIST_A]);
   });
 
   describe('focus when a pick hides the picker', () => {

@@ -3,7 +3,15 @@
 
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { inject, Provider, Signal } from '@angular/core';
-import { Meeting, MeetingDetailsDrawerData, MeetingDetailsTab, MeetingHomeRow, MeetingOccurrence, PastMeetingSummary } from '@lfx-one/shared/interfaces';
+import {
+  Meeting,
+  MeetingDetailsDrawerData,
+  MeetingDetailsTab,
+  MeetingHomeRow,
+  MeetingOccurrence,
+  PastMeetingArtifactKind,
+  PastMeetingSummary,
+} from '@lfx-one/shared/interfaces';
 
 import { MeetingsHomeStore } from '../../services/meetings-home.store';
 
@@ -25,6 +33,8 @@ export abstract class MeetingDetailsSource {
   public readonly subscribeToCalendar?: (meeting: Meeting) => void;
   /** Moves on from a date just cancelled; the drawer closes instead. */
   public readonly occurrenceCancelled?: (meeting: Meeting, occurrence: MeetingOccurrence) => void;
+  /** Leaves a meeting just deleted; the drawer closes instead. */
+  public readonly meetingDeleted?: () => void;
   /** True once, when Join may open Zoom by itself as the page loads; the drawer never does. */
   public readonly claimJoinOnLoad?: () => boolean;
   /** False when the host knows the viewer lacks full access, such as a passcode guest; the details then show no agenda or tools. */
@@ -39,6 +49,10 @@ export abstract class MeetingDetailsSource {
   public readonly selfInviteOf?: (meetingId: string) => readonly string[] | undefined;
   /** Refreshes unindexed self-invites and restarts the host's bounded confirmation reads. */
   public readonly retrySelfInvites?: () => void;
+  /** Mirrors an artifact deletion into the host's list; the standalone page has none. */
+  public readonly applyArtifactDeleted?: (key: string, kind: PastMeetingArtifactKind) => void;
+  /** Artifacts of past meeting `key` deleted this session in the host's list, before the index has the tombstones. */
+  public readonly deletedArtifactsOf?: (key: string) => ReadonlySet<PastMeetingArtifactKind> | undefined;
   /** Shows another row, such as an upcoming date picked from a past one. */
   public abstract open(row: MeetingHomeRow): void;
   /** Mirrors a summary edit into the host's list. */
@@ -60,6 +74,8 @@ export function provideMeetingDetailsDrawerSource(): Provider {
         hostRef: inject(DialogRef),
         open: data.open,
         applySummaryChange: (key, summary) => store.applySummaryChange(key, summary),
+        applyArtifactDeleted: (key, kind) => store.applyArtifactDeleted(key, kind),
+        deletedArtifactsOf: (key) => store.deletedArtifacts().get(key),
         markSelfInvited: (meetingId, registrantUids) => store.markSelfInvited(meetingId, registrantUids),
         selfInviteOf: (meetingId) => store.selfInviteOf(meetingId),
         retrySelfInvites: () => store.retrySelfInvites(),

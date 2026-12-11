@@ -4,8 +4,8 @@
 import { isPlatformBrowser } from '@angular/common';
 import { Component, computed, DestroyRef, inject, PLATFORM_ID, signal, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router, RouterOutlet } from '@angular/router';
-import { CDP_COMPANY_DEFAULT_SECTION, CDP_COMPANY_ID_PATTERN, CDP_COMPANY_ROUTE_PREFIX, CDP_COMPANY_SEARCH_TAG } from '@lfx-one/shared/constants';
+import { ActivatedRoute, NavigationEnd, Router, RouterOutlet } from '@angular/router';
+import { CDP_COMPANY_ACCOUNT_PAGE_KEYS, CDP_COMPANY_DEFAULT_SECTION, CDP_COMPANY_ID_PATTERN, CDP_COMPANY_ROUTE_PREFIX } from '@lfx-one/shared/constants';
 import type {
   CdpCompanyPage,
   CdpCompanyRedirectTarget,
@@ -20,7 +20,7 @@ import { OrgLensEmptyStateComponent } from '@components/org-lens-empty-state/org
 import { CdpCompanyContextService } from '@services/cdp-company-context.service';
 import { CdpCompanyService } from '@services/cdp-company.service';
 import { SkeletonModule } from 'primeng/skeleton';
-import { catchError, combineLatest, map, Observable, of, startWith, switchMap, take, tap } from 'rxjs';
+import { catchError, combineLatest, filter, map, Observable, of, startWith, switchMap, take, tap } from 'rxjs';
 
 import { cdpCompanyShellEmptyState, classifyCdpPageError, formatCdpCompanyMonth, isCdpSectionKey } from '../cdp-company.util';
 
@@ -37,8 +37,10 @@ const NO_COMPANY: CdpCompanyShellView = { state: 'no-company', page: null };
  * - A merged id moves to its surviving CDP id on the same section; a B2B-linked id moves to that company's Company
  *   Lens home. Both replace the address.
  * - A company below the search rule renders its low-activity state with no counts and no section.
- * - Otherwise the company header and the routed section. Counts and labels only: no edit, invite, permission or
- *   settings control, and no way into the B2B Profile editor.
+ * - Otherwise the routed page. The Overview and Projects are the Company Lens pages a non-member company gets and
+ *   render their own page header: nothing in them marks the company as a CDP company. Every other section keeps the
+ *   company header here. Counts and labels only: no edit, invite, permission or settings control, and no way into the
+ *   B2B Profile editor.
  *
  * The id never becomes the selected B2B company: it is held only by `CdpCompanyContextService` for the navigation.
  * Server-side rendering has no audience answer, so it renders the skeleton and the browser run decides.
@@ -56,8 +58,6 @@ export class CdpCompanyShellComponent {
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly destroyRef = inject(DestroyRef);
 
-  protected readonly cdpTag = CDP_COMPANY_SEARCH_TAG;
-
   private readonly attempt = signal(0);
   /** A broken logo falls back to the placeholder tile. */
   protected readonly logoFailed = signal(false);
@@ -66,10 +66,34 @@ export class CdpCompanyShellComponent {
   private readonly cdpId: Signal<string> = toSignal(this.route.paramMap.pipe(map((params) => params.get('cdpId') ?? '')), {
     initialValue: this.route.snapshot.paramMap.get('cdpId') ?? '',
   });
+  /** The routed page (`overview`, `projects`, …), kept in step with the address. */
+  private readonly section: Signal<string | undefined> = toSignal(
+    this.router.events.pipe(
+      filter((event) => event instanceof NavigationEnd),
+      map(() => this.route.snapshot.firstChild?.routeConfig?.path)
+    ),
+    { initialValue: this.route.snapshot.firstChild?.routeConfig?.path }
+  );
+  /** The routed page when it is one of the Company Lens account pages (Overview, Projects); null otherwise. */
+  private readonly accountPage: Signal<CdpSectionKey | null> = computed(() => {
+    const section = this.section();
+    return isCdpSectionKey(section) && CDP_COMPANY_ACCOUNT_PAGE_KEYS.includes(section) ? section : null;
+  });
+  /** The Overview and Projects render their own page header, so the company header here is left out on them. */
+  protected readonly showCompanyHeader: Signal<boolean> = computed(() => this.accountPage() === null);
   protected readonly view: Signal<CdpCompanyShellView> = this.initView();
   protected readonly state = computed(() => this.view().state);
   protected readonly company = computed(() => this.view().page?.company ?? null);
-  protected readonly emptyState: Signal<OrgLensEmptyStateName | null> = computed(() => cdpCompanyShellEmptyState(this.state()));
+  /**
+   * The Overview and Projects are the routed pages with no section loader of their own, so their off state is decided
+   * here: off unless the page explicitly reports it `on`, as the section loader decides, so a payload from an older pod
+   * that does not list it never opens it.
+   */
+  private readonly routedSectionOff: Signal<boolean> = computed(() => {
+    const page = this.accountPage();
+    return page !== null && this.view().page?.sections.find((s) => s.key === page)?.state !== 'on';
+  });
+  protected readonly emptyState: Signal<OrgLensEmptyStateName | null> = computed(() => cdpCompanyShellEmptyState(this.state(), this.routedSectionOff()));
   protected readonly lastActive: Signal<string | null> = computed(() => formatCdpCompanyMonth(this.company()?.lastActiveMonth));
   protected readonly emptyStateValues: Signal<OrgLensEmptyStateValues> = computed(() => ({ lastActive: this.lastActive() }));
   protected readonly logoUrl: Signal<string | null> = computed(() => (this.logoFailed() ? null : (this.company()?.logoUrl ?? null)));

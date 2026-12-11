@@ -4,7 +4,7 @@
 import {
   ACCESS_CHECK_BATCH_SIZE,
   CHAT_WEBHOOK_URL_MAX_LENGTH,
-  COMMITTEE_DOCUMENT_DELETE_TYPES,
+  DOCUMENT_DELETE_TYPES,
   DOCUMENT_UPDATE_TYPES,
   DOCUMENT_UPSTREAM_PATH_SEGMENTS,
   MEMBER_IMPORT_BULK_TIMEOUT_MS,
@@ -142,8 +142,8 @@ export class CommitteeService {
 
   /**
    * Fetches all committees based on query parameters. `skipMailingListEnrichment` bypasses the
-   * batched `groupsio_mailing_list` lookup below for callers (e.g. the create picker's lazy
-   * children fan-out) that only need identity/project/writer fields and never render
+   * batched `groupsio_mailing_list` lookup below for callers that only need identity/project/writer
+   * fields and never render
    * `has_mailing_list` — every such call otherwise paid for a query-service round trip whose
    * result was immediately discarded. `requireComplete` enables failOnPartial: a later-page failure
    * throws instead of returning a truncated list when absence/uniqueness must be authoritative.
@@ -255,18 +255,38 @@ export class CommitteeService {
    * query-service result set to the caller's own direct tuples before any access-check runs.
    * Filtered to `writer === true` — this method exists for the create picker only, so the
    * broader "public || writer || member" semantics `getCommittees` applies for its other
-   * (unscoped-listing) callers don't apply here.
+   * (unscoped-listing) callers don't apply here. Strict, as {@link getCreatableCommittees} explains.
    */
   public async getDirectGrantCommittees(req: Request): Promise<Committee[]> {
-    const resources = await fetchAllQueryResources<Committee>(req, (pageToken) =>
-      this.microserviceProxy.proxyRequest<QueryServiceResponse<Committee>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-        type: 'committee',
-        filter_grants: 'direct',
-        ...(pageToken && { page_token: pageToken }),
-      })
+    return this.getCreatableCommittees(req, { filter_grants: 'direct' });
+  }
+
+  /**
+   * The committees matching `filters` that the caller can write to, for the create picker: its
+   * default tree (`filter_grants=direct`) and a row's sub-items (`tags=project_uid:<uid>` or
+   * `parent=committee:<uid>`). Unlike `getCommittees`, it reads every page and checks writer access
+   * strictly: a listing page or an access check that fails rejects instead of reading as "not a
+   * writer". The picker shows an empty answer as nothing to create under, so an unverified answer
+   * must not look like one.
+   */
+  public async getCreatableCommittees(req: Request, filters: Record<string, string>): Promise<Committee[]> {
+    const resources = await fetchAllQueryResources<Committee>(
+      req,
+      (pageToken) =>
+        this.microserviceProxy.proxyRequest<QueryServiceResponse<Committee>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+          ...filters,
+          type: 'committee',
+          ...(pageToken && { page_token: pageToken }),
+        }),
+      { failOnPartial: true }
     );
-    const committees = await this.accessCheckService.addAccessToResources(req, resources, 'committee');
-    return committees.filter((c) => c.writer === true).map((c) => this.stripChatWebhookUrl(c));
+    const access = await this.accessCheckService.checkAccessStrict(
+      req,
+      resources.map((committee) => ({ resource: 'committee', id: committee.uid, access: 'writer' }))
+    );
+    return resources
+      .filter((committee) => access.get(`${committee.uid}#writer`) === true)
+      .map((committee) => this.stripChatWebhookUrl({ ...committee, writer: true }));
   }
 
   /**
@@ -2292,19 +2312,15 @@ export class CommitteeService {
   /**
    * Deletes a committee folder, link or uploaded file using ETag for concurrency control.
    * A folder is only deleted when it is empty.
-   * @param documentType 'link' or 'file' — determines which upstream endpoint to call
+   * @param documentType 'folder', 'link' or 'file' — determines which upstream endpoint to call
    */
   public async deleteCommitteeDocument(req: Request, committeeId: string, documentId: string, documentType: ProjectDocumentType): Promise<void> {
     // Defense-in-depth: the controller validates this too, but an unknown type must never fall through to another resource's path on a destructive route.
-    if (!COMMITTEE_DOCUMENT_DELETE_TYPES.includes(documentType)) {
-      throw ServiceValidationError.forField(
-        'type',
-        `Unsupported document type: ${documentType}. Must be one of: ${COMMITTEE_DOCUMENT_DELETE_TYPES.join(', ')}.`,
-        {
-          operation: 'delete_committee_document',
-          service: 'committee_service',
-        }
-      );
+    if (!DOCUMENT_DELETE_TYPES.includes(documentType)) {
+      throw ServiceValidationError.forField('type', `Unsupported document type: ${documentType}. Must be one of: ${DOCUMENT_DELETE_TYPES.join(', ')}.`, {
+        operation: 'delete_committee_document',
+        service: 'committee_service',
+      });
     }
 
     const resourcePath = `/committees/${committeeId}/${DOCUMENT_UPSTREAM_PATH_SEGMENTS[documentType]}/${documentId}`;

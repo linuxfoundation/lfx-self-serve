@@ -17,11 +17,9 @@ DOM involvement, so they need the same environment `src/server/` does. They are 
 only because the path does not fall under `src/`.
 
 `*.integration.spec.ts` files ride the same server runner and need no separate configuration. They
-exist where a unit test structurally cannot see the behaviour: `gatewaze-proxy.controller.integration.spec.ts`
-stands up a real `http.Server` and drives it with a real client socket, because the proxy's
-oversized-upload rejection depends on socket and response-lifecycle semantics that a substituted
-`Readable.from()` request simply does not have. Two defects shipped through a green unit suite
-before the first such spec existed, on the proxy it replaced. Reach for one only when that is the case — a fake is cheaper everywhere else.
+exist where a unit test structurally cannot see the behaviour, such as socket or response-lifecycle
+semantics that a substituted `Readable.from()` request does not have. Reach for one only when that is
+the case — a fake is cheaper everywhere else.
 
 ```bash
 yarn test          # local: server then app; root Turbo also runs shared tests
@@ -52,12 +50,23 @@ template compiler.
 The **Quality Checks** workflow (`.github/workflows/quality-check.yml`) runs these jobs
 independently, so a failure in one does not prevent the others from reporting:
 
-- `static-checks`: fixture-data and company-address guards, formatting, lint, type checking, and
-  E2E collection (no browser execution).
+- Static Checks, as four parallel jobs:
+  - `guards`: fixture-data, company-address and company-copy guards, plus the campaign spec
+    growth warning. It installs no dependencies and is the only job that fetches full history.
+  - `format`: `yarn format:check`, with a restored prettier cache (see
+    [Prettier and tsc caches](#prettier-and-tsc-caches)).
+  - `lint`: `yarn lint:check`, its three ESLint runs in sequence on an 8 GB heap. It has no cache.
+  - `types`: `yarn check-types` (shared's `tsc`, then apps/lfx-one's `docs:build` and its four
+    `tsc --noEmit` projects) with a restored `tsc --incremental` cache, then E2E collection (no
+    browser execution).
 - `build`: the full `yarn build`.
-- `unit-tests`: a server/shared matrix with `fail-fast: false`.
+- `unit-tests`: a matrix with `fail-fast: false` of three server shards (Vitest `--shard=1/3`,
+  `2/3` and `3/3`) and the shared package suite. Each server shard builds the shared package and
+  runs `docs:build` first.
 - `frontend-tests`: an app-spec matrix of shards 1–30, also with `fail-fast: false`. Each shard
-  builds the shared package and runs `docs:build` before executing its app specs.
+  builds the shared package and runs `docs:build` before executing its app specs. A shard compiles
+  only its own specs and skips type checking (`NG_BUILD_TYPE_CHECK=0`), so a type error in a spec
+  fails the `types` job, not the shard (see [Running an app shard locally](#running-an-app-shard-locally)).
 
 The final `quality-checks` job retains the check name **Code Quality Checks**. It runs with
 `always()` and succeeds only when **every** required job succeeds; a skipped, cancelled, or
@@ -88,6 +97,59 @@ Compare compilation and cache-transfer durations on later runs before extending 
 to another job. From `apps/lfx-one`, `yarn ng cache info` reports
 the effective setting and cache size; `yarn ng cache clean` clears this workspace's compiler state.
 
+### Prettier and tsc caches
+
+The `format` and `types` jobs restore and save per-file caches under `node_modules/.cache/`:
+
+- **tsc, local and CI.** Each `tsc --noEmit` call in shared's and apps/lfx-one's `check-types`
+  scripts passes `--incremental` and a `--tsBuildInfoFile` under `node_modules/.cache/tsc/`, so a
+  local `yarn check-types` (including the pre-commit hook's) uses the same files as CI. Keep these
+  flags on the command line, not in a tsconfig: the Angular builder and type-aware ESLint read those
+  files too.
+- **Prettier, CI only.** The `Check formatting` step appends `--cache --cache-strategy content` and
+  a `--cache-location` under `node_modules/.cache/prettier/` to `yarn format:check`. The content
+  strategy matters because a fresh checkout resets every mtime. The root script stays uncached on
+  purpose (see below).
+
+Both jobs follow the `build` job's Angular cache pattern: a key of a namespace plus `github.sha`,
+`restore-keys` set to the namespace, and the same save rules. Each namespace hashes the runner
+OS/architecture, the resolved Node version, `yarn.lock`, `.yarnrc.yml` and the root
+`package.json`, plus the tool's own configuration. For prettier that is both `.prettierrc.js` and
+both `.prettierignore` files. For tsc it is the workspace `package.json` files and every tsconfig
+that `check-types` reads, including `.storybook/tsconfig*.json`. The prettier flags live in the
+workflow file, which is not in the key, so bump the `prettier-ci-v1` prefix when they change.
+
+Unlike the Angular cache, these caches hold per-file **results**. They are safe because each result
+depends only on things the tool itself or the key checks:
+
+- Prettier skips a file only when its content checksum and a hash of the prettier version, the Node
+  version and the file's resolved options all match the stored entry. A file it reformats is
+  dropped from the cache. Plugin versions are not in that hash, which is why `yarn.lock` is in the
+  key.
+- A **parse error** is the exception. Prettier 3.7 neither updates nor drops that file's entry, and
+  then records the file's new checksum next to the old passing result, so the next run with the
+  same cache passes the broken file. CI stays correct only because a failed run never saves. That
+  is why the save step requires `success()`, why the check step must never get `continue-on-error`,
+  and why local runs do not use this cache.
+- `tsc` identifies each file by a hash of its content, re-checks every file whose content or
+  dependencies changed, and replays the stored errors of files it does not re-check, syntax errors
+  included. It discards a `.tsbuildinfo` written by another TypeScript version. After a compiler
+  option change it keeps the stored state, but when the changed option can affect type errors (a
+  `strict` flag, for example) it drops the stored errors and re-checks every file. When a file's declarations change, tsc re-checks its importers and every file
+  that depends on one of them, directly or not. Almost every app file imports a `@lfx-one/shared`
+  barrel, so a `packages/shared` change that touches a declaration (a new export, a changed
+  signature, even a JSDoc edit) costs close to a cold check. Nearly every PR that touches shared
+  does. That is correct, not a cache bug, and #6873 found no safe way around it.
+
+A cold `tsc --noEmit` build stores each file's content hash as its signature. The first later edit
+to a file is compared against that hash, so it re-checks everything that depends on the file even
+when its declarations are unchanged. Building the cache with declaration emit avoids this, but
+replays of recent PRs gained nothing from it, so CI does not do it (#6873).
+
+ESLint has no cache and must not get one: lint is type-aware, and `eslint --cache` can report a
+stale pass when a file's dependencies change but the file does not. To reset the local tsc cache,
+delete `node_modules/.cache/tsc`.
+
 ### Running an app shard locally
 
 From `apps/lfx-one`, after building `@lfx-one/shared` and running `yarn docs:build`:
@@ -103,6 +165,25 @@ balancing: checked-in historical timing weights in `scripts/frontend-test-durati
 weights, with a one-second default for other or new specs. Every shard validates that the whole
 plan is exhaustive, disjoint, and nonempty. Invalid arguments fail, as does a change to the
 Angular test configuration's include/exclude discovery contract that the runner does not support.
+
+Each run writes a temporary tsconfig under the OS temp directory and passes it with `--ts-config`.
+It extends `tsconfig.spec.json`, lists only the shard's specs in `files`, keeps the rest of that
+config's `include` (the `.d.ts` globs and `src/test-providers.ts`), and is deleted when the run
+ends, including on `SIGINT` or `SIGTERM`. Without it, `tsconfig.spec.json`'s `src/app/**/*.spec.ts`
+include makes Angular analyze every app spec in every shard, whatever `--include` selects (#6789).
+
+CI also sets `NG_BUILD_TYPE_CHECK=0` on the shard step, which turns off semantic diagnostics in the
+build: TypeScript type errors and Angular template type checking. Two consequences:
+
+- A spec type error fails `Static Checks (types)`, whose `tsc --noEmit -p tsconfig.spec.json` covers
+  every app spec. The frontend shard still fails on a syntax error, an unresolvable import or a
+  failing assertion.
+- Templates of test-host components declared inside spec files are no longer type-checked
+  anywhere. App templates still are, by the production `build` job.
+
+`NG_BUILD_TYPE_CHECK` is undocumented. `@angular/build` reads it in
+`src/utils/environment-options.js` (`useTypeChecking`); re-check it on an Angular upgrade. A local
+run type-checks unless you set the variable yourself.
 
 A spec file is the smallest unit a shard can hold, and one file runs serially on one worker, so a
 single long file sets the floor for its shard no matter how many shards exist. Keep each app spec
@@ -136,6 +217,11 @@ After its specs finish, each shard reads Vitest's per-file lines
   PR. Do not raise an entry to make a slower spec pass. `--write-budget-baseline` on the refresh
   script below regenerates the whole file from one run, which resets the ratchet; use it only when
   the budget itself changes.
+- **Splitting a listed file.** The baseline is keyed by path, so the new files fall back to the
+  budget. Delete the old entry and give each new file the old `msPerTest`, never more. Splitting
+  does not lower the per-test cost, so without it a file listed for `msPerTest` fails as soon as it
+  is split. A part also gets `seconds` only when its time plus 25% still exceeds the 20 s budget,
+  measured on your pull request's own run and never above the old entry's `seconds`.
 
 When a shard fails with `Spec runtime budget: <file> took …`:
 
@@ -148,15 +234,15 @@ When a shard fails with `Spec runtime budget: <file> took …`:
 3. If the file is simply large, split it by top-level `describe` as above.
 4. If a runner was unusually slow, the other files in that shard will show it too; re-run the job.
 
-Static Checks also **warns** (an annotation, never a failure) when a PR adds more than 300 net lines
-to campaign specs (`modules/dashboards/campaigns/**/*.spec.ts`), or adds a
+The Static Checks `guards` job also **warns** (an annotation, never a failure) when a PR adds more
+than 300 net lines to campaign specs (`modules/dashboards/campaigns/**/*.spec.ts`), or adds a
 `TestBed.createComponent(` with no `STATE_ONLY` test, `StateOnly*` subclass or `*ComponentUnderTest()`
 helper within 10 lines (`scripts/check-campaign-spec-growth.mjs`).
 
 ### Shard weights
 
 `scripts/frontend-test-durations.json` holds the seconds of every spec that ran for 3 s or longer in
-one green main run, rounded to 0.1 s. `scripts/refresh-test-durations.mjs` rebuilds it from that
+one green run, normally a push to main, rounded to 0.1 s. `scripts/refresh-test-durations.mjs` rebuilds it from that
 run's Frontend Tests job logs and reports how far the weights moved (the summed change over the
 summed old weight, counting a file under 3 s as one unit, as the planner does).
 
@@ -164,7 +250,8 @@ The **Frontend Test Weights** workflow (`.github/workflows/frontend-test-weights
 Monday and on demand against the latest green push to main. When the weights moved more than 20% it
 goes red, and its summary and `frontend-test-durations` artifact hold the new file. It does not open
 the PR itself: a PR pushed with `GITHUB_TOKEN` does not trigger the required Quality Checks, and
-commits here must be signed by a person. To refresh, from `apps/lfx-one`:
+commits here must be signed by a person. `--run` downloads the job logs with `gh api
+--allow-escape-sequences`, so it needs gh 2.97.0 or later. To refresh, from `apps/lfx-one`:
 
 ```bash
 node scripts/refresh-test-durations.mjs --run <quality-checks-run-id>          # report the drift only
@@ -173,9 +260,11 @@ node scripts/refresh-test-durations.mjs --run <quality-checks-run-id> --write  #
 
 Then commit the file with `git commit -S --signoff` and open a `test(ci): …` PR. Refresh by hand too
 after splitting or adding a large spec, so the plan stays balanced before the next scheduled run.
+The new files exist only on your branch, so pass `--run` your pull request's own green Quality
+Checks run; the file's note then names the branch rather than main.
 
-Execution still uses the Angular unit-test builder, with an explicit `--include` per assigned
-file and `--watch=false`, not vanilla Vitest. The Angular builder does not support native
+Execution still uses the Angular unit-test builder, with the shard's temporary `--ts-config`, an
+explicit `--include` per assigned file and `--watch=false`, not vanilla Vitest. The Angular builder does not support native
 sharding. This CI partitioning leaves the local `yarn test` wrapper unchanged.
 
 ## The app-side builder
@@ -345,8 +434,10 @@ Conventions, all of which the existing specs follow:
   breaks on a Tailwind change that changed nothing a user can perceive.
 - **License header on every spec file** — enforced by `license-header-check.yml`.
 
-`src/app/**/*.spec.ts` is type-checked against `tsconfig.spec.json`, and a type error fails the
-run before any test executes. The server specs' Vitest run is transpile-only, so they are
+`src/app/**/*.spec.ts` is type-checked against `tsconfig.spec.json`. Locally, a type error fails
+`yarn test` before any test executes. In CI the frontend shards skip that check, and the `types`
+job's `yarn check-types` fails on it instead (see
+[Running an app shard locally](#running-an-app-shard-locally)). The server specs' Vitest run is transpile-only, so they are
 type-checked against `tsconfig.server-spec.json` instead. `yarn check-types` runs both passes.
 
 `tsconfig.app.json` excludes every `*.spec.ts`. The specs are the largest block of TypeScript in

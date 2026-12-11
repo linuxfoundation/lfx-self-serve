@@ -99,6 +99,8 @@ function listResult(campaigns: CampaignIndexDoc[]): CampaignListResult {
     microsoftAssetUploadEnabled: false,
     biddingEnabled: false,
     microsoftScheduleEnabled: false,
+    microsoftNegativeKeywordsEnabled: false,
+    twitterGeoTargetsEnabled: false,
     twitterCreateEnabled: false,
     metaInstagramDsaEnabled: false,
     googleAudienceSegmentsEnabled: false,

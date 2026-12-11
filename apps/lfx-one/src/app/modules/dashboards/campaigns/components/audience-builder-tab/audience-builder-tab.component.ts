@@ -7,6 +7,7 @@ import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, I
 import { outputFromObservable, takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { CampaignService } from '@services/campaign.service';
+import { campaignEventPageKey, campaignUpcomingEventDates, campaignUpcomingEventLabel, findCampaignUpcomingEvent } from '@lfx-one/shared/utils';
 import { serverAuthoredMessage } from '@shared/utils/http-error.utils';
 import {
   catchError,
@@ -31,6 +32,7 @@ import {
   AUDIENCE_DESCRIBE_MAX_LIST_IDS,
   AUDIENCE_EDITION_YEAR_PATTERN,
   AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH,
+  AUDIENCE_REGISTRANTS_EVENTS_MAX,
   AUDIENCE_STANDARD_SUPPRESSION_GROUP_KEY,
   AUDIENCE_STANDARD_SUPPRESSION_NAME_PREFIX,
   AUDIENCE_INCLUSION_SUMMARY_MAX_LENGTH,
@@ -54,6 +56,7 @@ import type {
   AudienceComposedList,
   AudienceComposeUnattachedEvent,
   AudienceBuildMode,
+  CampaignUpcomingEvent,
   AudienceStandardSuppressionToggle,
   AudienceCustomPreset,
   AudienceDiscoveredEvent,
@@ -95,6 +98,7 @@ import { AudienceSelectionSummaryComponent } from '../audience-selection-summary
 import { AudienceStepCardComponent } from '../audience-step-card/audience-step-card.component';
 import { AudienceSuppressionGridComponent } from '../audience-suppression-grid/audience-suppression-grid.component';
 import { AudienceSummaryBarComponent } from '../audience-summary-bar/audience-summary-bar.component';
+import { CampaignEventPickerComponent } from '../campaign-event-picker/campaign-event-picker.component';
 
 /**
  * The Audience tab: discover candidate HubSpot lists for an event, review and select them, apply
@@ -122,6 +126,7 @@ import { AudienceSummaryBarComponent } from '../audience-summary-bar/audience-su
     AudienceSelectionSummaryComponent,
     AudienceStepCardComponent,
     AudienceSummaryBarComponent,
+    CampaignEventPickerComponent,
   ],
   templateUrl: './audience-builder-tab.component.html',
   styleUrl: './audience-builder-tab.component.scss',
@@ -288,10 +293,130 @@ export class AudienceBuilderTabComponent {
    * stale URL. Every reset goes through `resetEventUrl`, which sets both.
    */
   protected readonly eventUrlValue = signal(this.eventUrlControl.value);
-  /** Optional master list name; blank keeps the derived one. */
+  /**
+   * Whether the event is settled, so the tab shows it as one line with "Change" instead of asking
+   * for it. True when the brief supplied the page or an event was picked or confirmed here; false
+   * while the operator is choosing one. Typing in the field does not settle it, or the field
+   * would be swapped for the summary on the first keystroke.
+   */
+  protected readonly eventSettled = signal(false);
+  /** The event last picked from the list here, for the summary line's name and dates. */
+  protected readonly pickedEvent = signal<CampaignUpcomingEvent | null>(null);
+  private readonly upcomingEvents: Signal<readonly CampaignUpcomingEvent[]> = this.initUpcomingEvents();
+  protected readonly showEventSummary = computed(() => this.eventSettled() && this.eventUrlValue().trim() !== '');
+  /**
+   * Whether the typed page can be kept as the event: an http(s) address. Anything else is not a
+   * page that can be read, and must never reach the summary line's link.
+   */
+  protected readonly canUseTypedEvent = computed(() => campaignEventPageKey(this.eventUrlValue()) !== '');
+  /**
+   * The summary line's link target: the page when it is an http(s) address, else empty and the
+   * line shows the text without a link. The scheme is checked here rather than left to Angular's
+   * sanitizer, since the value can be typed by the operator.
+   */
+  protected readonly eventHref = computed(() => (this.canUseTypedEvent() ? this.eventUrlValue().trim() : ''));
+  /**
+   * What the summary line calls the event: the picked event's name, dates and place; else the
+   * brief's own name and dates while the page is still the brief's; else what discovery read.
+   * Empty when nothing names it, and the line then shows the page address alone.
+   */
+  protected readonly eventSummaryTitle = computed(() => {
+    const key = campaignEventPageKey(this.eventUrlValue());
+    const picked = this.pickedEvent();
+    if (picked && campaignEventPageKey(picked.url) === key) {
+      return campaignUpcomingEventLabel(picked);
+    }
+    // The listing knows the dates and place even when the brief does not carry them.
+    const listed = findCampaignUpcomingEvent(this.upcomingEvents(), this.eventUrlValue());
+    if (listed) {
+      return campaignUpcomingEventLabel(listed);
+    }
+    if (key !== '' && key === campaignEventPageKey(this.initialEventUrl())) {
+      return [this.briefEventName().trim(), this.briefEventDates().trim()].filter((part) => part !== '').join(' · ');
+    }
+    return this.identity()?.eventName || this.plannedEvent()?.eventName || '';
+  });
+  /**
+   * The discovered event's dates as one short range (`Dec 7–9, 2026`). Dates that are not plain
+   * days are shown as they came.
+   */
+  protected readonly identityDates = computed(() => {
+    const dates = this.identity()?.eventDates ?? [];
+    if (dates.length === 0) {
+      return '';
+    }
+    return campaignUpcomingEventDates({ startDate: dates[0], endDate: dates[dates.length - 1] }) || dates.join(' – ');
+  });
+  /** The master list name, prefilled from the event once it is known; the operator can edit it. */
   protected readonly masterNameControl = new FormControl('', { nonNullable: true });
   /** "Or use an existing list" — the same typeahead as step 5, available in every mode. */
   protected readonly existingSearchControl = new FormControl('', { nonNullable: true });
+  /**
+   * Further editions whose current registrants the send suppresses, one per line: a co-located
+   * event (OSS Japan beside ELC Asia) registers under its own edition name, and one list cannot
+   * select both.
+   */
+  protected readonly extraEditionsControl = new FormControl('', { nonNullable: true });
+  private readonly extraEditionsText = toSignal(this.extraEditionsControl.valueChanges, { initialValue: '' });
+  /** The further editions sent as `currentRegistrantsEvents`: trimmed, with a year, not the main edition, no repeats. */
+  protected readonly extraRegistrantsEvents = computed(() => {
+    const main = this.registrantsEvent();
+    const seen = new Set<string>();
+    return this.extraEditionsText()
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== '' && line !== main && AUDIENCE_EDITION_YEAR_PATTERN.test(line) && line.length <= AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH)
+      .filter((line) => !seen.has(line) && seen.add(line) !== undefined);
+  });
+  /** Lines typed under further editions that are too long to send: refused, not silently dropped. */
+  protected readonly extraEditionsTooLong = computed(() =>
+    this.extraEditionsText()
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH)
+  );
+  protected readonly maxEditionLength = AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH;
+  protected readonly maxExtraEditions = AUDIENCE_REGISTRANTS_EVENTS_MAX;
+  /** More further editions than one write accepts. */
+  protected readonly extraEditionsOverLimit = computed(() => this.extraRegistrantsEvents().length > AUDIENCE_REGISTRANTS_EVENTS_MAX);
+  /** Whether the further editions field holds something a write would refuse or drop; compose and attach wait for it. */
+  protected readonly extraEditionsInvalid = computed(() => this.extraEditionsTooLong().length > 0 || this.extraEditionsOverLimit());
+  /**
+   * The further editions the recorded write sent, and the ids of the lists upstream found or
+   * created for them (the returned ids that were neither sent nor the standing list). They have no
+   * grid row, so `selectionAttached` compares them by edition, not by id.
+   */
+  private readonly writtenExtraEditions = signal<{ key: string; ids: ReadonlySet<string>; heldRegistrants: boolean } | null>(null);
+  /** Lines typed under further editions that carry no year, so they would select nobody. */
+  protected readonly extraEditionsWithoutYear = computed(() =>
+    this.extraEditionsText()
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== '' && !AUDIENCE_EDITION_YEAR_PATTERN.test(line))
+  );
+  /** The Exclusions step's own list search: any HubSpot list can be suppressed by hand. */
+  protected readonly excludeSearchControl = new FormControl('', { nonNullable: true });
+  protected readonly excludeSearching = signal(false);
+  protected readonly excludeSearchResults = signal<readonly AudienceListSearchResult[]>([]);
+  private excludeSearchSeq = 0;
+  /** Each exclude-search result with its button state: already suppressed, already in the send, or offered. */
+  protected readonly excludeSearchRows = computed(() => {
+    const suppressed = this.manuallyExcludedIds();
+    const included = this.includedIds();
+    return this.excludeSearchResults().map((list) => {
+      let label = 'Suppress';
+      if (suppressed.has(list.listId)) {
+        label = 'Suppressed';
+      } else if (included.has(list.listId)) {
+        label = 'In send list';
+      }
+      return { list, label, taken: label !== 'Suppress' };
+    });
+  });
+  /** Whether the draft waiting on a start-over confirmation is the visitors-only one. */
+  private pendingVisitorsOnly = false;
+  /** The picked event waiting on a start-over confirmation. */
+  protected readonly pendingPick = signal<CampaignUpcomingEvent | null>(null);
   protected readonly modeOptions = AUDIENCE_BUILD_MODES;
 
   // === Constants ===
@@ -344,7 +469,8 @@ export class AudienceBuilderTabComponent {
    * one, and QA cannot run that check on a name without it. Discovery first, then an event plan.
    */
   protected readonly qaEventName = computed(() => {
-    const event = this.identity() ?? this.plannedEvent();
+    const briefName = this.briefEventName().trim();
+    const event = this.identity() ?? this.plannedEvent() ?? (briefName ? { eventName: briefName, brandShort: '', eventDates: [] } : null);
     if (!event) {
       return '';
     }
@@ -361,6 +487,15 @@ export class AudienceBuilderTabComponent {
   protected readonly registrantsEdition = computed(() => {
     const name = this.qaEventName();
     return AUDIENCE_EDITION_YEAR_PATTERN.test(name) && name.length <= AUDIENCE_REGISTRANTS_EVENT_MAX_LENGTH ? name : '';
+  });
+  /** `<YYQN> - <event with year>` for the master list name field, or '' while no event is known. */
+  protected readonly derivedMasterName = computed(() => {
+    const name = this.qaEventName();
+    if (name === '') {
+      return '';
+    }
+    const event = this.identity() ?? this.plannedEvent();
+    return [audienceQuarterCode([...(event?.eventDates ?? []), this.briefEventDates()]), name].filter((part) => part !== '').join(' - ');
   });
   /**
    * The edition the loaded suppression rows were requested for. The registrants row describes this
@@ -486,6 +621,12 @@ export class AudienceBuilderTabComponent {
   private optInSeq = 0;
   /** The opt-in lookup's discovery stream, cancelled when a newer lookup or a run reset replaces it. */
   private optInSubscription: Subscription | null = null;
+  /**
+   * What the draft's opt-in lookup learned about its event page. The lookup is a full discovery of
+   * that page, of which the Build view shows only the opt-in lists; kept, "Use existing lists" can
+   * show the rest without scanning the same page a second time. Cleared with the run.
+   */
+  private draftDiscovery: { url: string; identity: AudienceDiscoveredEvent; result: AudienceDiscoveryResult } | null = null;
   /** The brand|event the no-discovery suppression rows were loaded for; '' is portfolio-wide. */
   private suppressionScope = '';
   /**
@@ -911,6 +1052,7 @@ export class AudienceBuilderTabComponent {
       [...this.inclusion().keys()].sort(),
       [...this.sentExcludeIds()].sort(),
       this.registrantsEvent(),
+      this.extraRegistrantsEvents(),
       this.writeCreates(),
     ])
   );
@@ -949,17 +1091,25 @@ export class AudienceBuilderTabComponent {
     const rows = (ids: Iterable<string>): string[] => [...ids].flatMap((id) => (expansion !== null && id === expansion.listId ? expansion.rowIds : [id]));
     // As `attachedMasterId` compares: a registrants list still to be created is a change too.
     const excluded = new Set(rows(this.comparableExcludeIds()));
+    // Further editions have no grid row: they match by edition, and their lists' ids are set aside.
+    if (!this.extraEditionsMatch()) {
+      return false;
+    }
+    const recorded = (ids: Iterable<string>): string[] => this.withoutExtraEditionIds(rows(ids), excluded);
     const attached = this.attachResult();
     if (attached !== null && attached.master.listId === listId) {
-      return same(this.attachedIncludeIds(), included) && same(rows(this.attachedExclusions()), excluded);
+      return same(this.attachedIncludeIds(), included) && same(recorded(this.attachedExclusions()), excluded);
     }
     const composed = this.composeResult();
     if (composed !== null && composed.master.listId === listId) {
       const exclusions = this.composedExclusions();
-      return same(composed.sourceListIds, included) && (exclusions === null || same(rows(exclusions), excluded));
+      return same(composed.sourceListIds, included) && (exclusions === null || same(recorded(exclusions), excluded));
     }
     return false;
   });
+
+  /** The further editions as compared with the recorded write: sorted, so order is not a change. */
+  private readonly extraEditionsKey = computed(() => JSON.stringify([...this.extraRegistrantsEvents()].sort()));
 
   /** Step 4's "Use for this email" note: whether its attach creates anything in HubSpot. */
   protected readonly reuseAttachNote = computed(() => {
@@ -983,11 +1133,18 @@ export class AudienceBuilderTabComponent {
     const standingId = this.standardList()?.listId;
     const sent = this.sentExcludeIds();
     const count = this.standardApplied() ? sent.filter((id) => !standard.has(id) && id !== standingId).length + 1 : sent.length;
-    return count + (this.registrantsEvent() === '' ? 0 : 1);
+    return count + (this.registrantsEvent() === '' ? 0 : 1) + this.extraRegistrantsEvents().length;
   });
 
   /** Every selected id, so a child can grey out an Add button for a list already in either set. */
   protected readonly selectedIds = computed<ReadonlySet<string>>(() => new Set([...this.inclusion().keys(), ...this.suppression().values()]));
+
+  /** Ids suppressed by hand and ids in the send list, for the Exclusions search's buttons. */
+  protected readonly manuallyExcludedIds = computed<ReadonlySet<string>>(() => new Set(this.exclusion().keys()));
+  protected readonly includedIds = computed<ReadonlySet<string>>(() => new Set(this.inclusion().keys()));
+
+  /** Lists suppressed by hand (searched or chosen elsewhere), shown as removable chips in Exclusions. */
+  protected readonly manualExclusions = computed(() => [...this.exclusion()].map(([listId, name]) => ({ listId, name })));
 
   protected readonly inclusionEntries = computed(() => [...this.inclusion()].map(([listId, name]) => ({ listId, name })));
 
@@ -999,11 +1156,12 @@ export class AudienceBuilderTabComponent {
    * attached. Sending with no suppression at all is the compliance failure that step exists to
    * prevent, so it is a hard gate rather than the amber hint it used to be.
    */
-  protected readonly suppressionMissing = computed(() => {
-    // The registrants list goes up as an edition, not as a suppression id, so it does not count.
-    const registrantsId = this.registrantsSentId();
-    return [...this.suppressionListIds()].every((id) => id === registrantsId);
-  });
+  protected readonly suppressionMissing = computed(
+    () =>
+      // The ids actually sent: ticked rows and lists added under "Suppress another list". The registrants
+      // list goes up as an edition, not as a suppression id, so it does not count (`sentExcludeIds`).
+      this.sentExcludeIds().length === 0
+  );
 
   /**
    * Why `suppressionMissing` holds, in the operator's terms; '' when it does not.
@@ -1018,12 +1176,12 @@ export class AudienceBuilderTabComponent {
       return '';
     }
     if (this.registrantsEvent() !== '') {
-      return "The current-registrants list cannot be the send's only suppression: it is applied by edition beside the others. Keep at least one other suppression list ticked under Standard suppressions too.";
+      return "The current-registrants list cannot be the send's only suppression: it is applied by edition beside the others. Keep at least one other suppression list ticked under Exclusions too.";
     }
     // Nothing to tick is a different problem from nothing ticked: telling the operator to select a
     // list when none resolves in this portal gave them an instruction they could not follow.
     return this.suppressionLists().some((list) => list.listId !== '')
-      ? 'Select at least one suppression list under Standard suppressions first. Every send must keep at least one suppression list.'
+      ? 'Select at least one suppression list under Exclusions first. Every send must keep at least one suppression list.'
       : 'No suppression list resolves in this HubSpot portal, and every send must keep at least one. Ask a HubSpot admin to create the hygiene lists.';
   });
 
@@ -1032,6 +1190,8 @@ export class AudienceBuilderTabComponent {
    * has no id until an attach or compose creates it. The count is labelled so.
    */
   protected readonly suppressionCountOmitsRegistrants = computed(() => this.registrantsToCreate() !== '');
+  /** The further editions' registrants lists are resolved by name on the write, so the count leaves them out. */
+  protected readonly suppressionCountOmitsExtraEditions = computed(() => this.extraRegistrantsEvents().length > 0);
 
   /** The suppression count, only while it still describes the ticked exclusions. */
   protected readonly suppressionCount = computed(() => {
@@ -1151,7 +1311,9 @@ export class AudienceBuilderTabComponent {
       !this.customCreating() &&
       // A squatted list name answers every retry with the same 409 until it is fixed in HubSpot.
       this.listNameConflict() === null &&
-      !this.optInsSettling()
+      !this.optInsSettling() &&
+      // A further edition that would be refused or dropped is a requested exclusion not applied.
+      !this.extraEditionsInvalid()
   );
 
   /**
@@ -1393,16 +1555,22 @@ export class AudienceBuilderTabComponent {
       if (composed === null) {
         return listId;
       }
-      const recorded = new Set(composed);
+      if (!this.extraEditionsMatch()) {
+        return null;
+      }
       const requested = new Set(this.comparableExcludeIds().filter((id) => id !== listId));
+      const recorded = new Set(this.withoutExtraEditionIds(composed, requested));
       return recorded.size === requested.size && [...requested].every((id) => recorded.has(id)) ? listId : null;
     }
     // Several lists attached directly: no single master is "the" send list, so none reads as used.
     if (this.attachedIncludeIds().length > 1) {
       return null;
     }
-    const recorded = new Set(this.attachedExclusions());
+    if (!this.extraEditionsMatch()) {
+      return null;
+    }
     const requested = new Set(this.comparableExcludeIds().filter((id) => id !== listId));
+    const recorded = new Set(this.withoutExtraEditionIds(this.attachedExclusions(), requested));
     return recorded.size === requested.size && [...requested].every((id) => recorded.has(id)) ? listId : null;
   });
 
@@ -1735,13 +1903,13 @@ export class AudienceBuilderTabComponent {
       return this.briefStateMessage();
     }
     if (this.suppressionLoading()) {
-      return 'The suppression lists are still loading under Standard suppressions.';
+      return 'The suppression lists are still loading under Exclusions.';
     }
     if (this.optInsSettling()) {
       return "The draft's project and LF Newsletter opt-in lists are still being looked up.";
     }
     if (this.suppressionFailed()) {
-      return 'The suppression lists under Standard suppressions could not be loaded. Reload them before attaching.';
+      return 'The suppression lists under Exclusions could not be loaded. Reload them before attaching.';
     }
     if (this.suppressionMissing()) {
       return this.suppressionMissingMessage();
@@ -1810,6 +1978,7 @@ export class AudienceBuilderTabComponent {
       !this.composeAttempted() &&
       this.listNameConflict() === null &&
       !this.optInsSettling() &&
+      !this.extraEditionsInvalid() &&
       // A stranded compose in THIS project is unreconciled work: lists may already exist under
       // a name the next compose would reuse. The warning alone did not stop it, so an operator
       // could compose without ever acknowledging it. Scoped to the affected project — composing
@@ -1827,6 +1996,26 @@ export class AudienceBuilderTabComponent {
     // Feeds `eventUrlValue` from typing; silent resets go through `resetEventUrl`.
     this.eventUrlControl.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.eventUrlValue.set(value));
 
+    // The Exclusions search follows the selection lock like every other control of the step.
+    toObservable(this.selectionLocked)
+      .pipe(distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
+      .subscribe((locked) => {
+        for (const control of [this.excludeSearchControl, this.extraEditionsControl]) {
+          if (locked) {
+            control.disable({ emitEvent: false });
+          } else {
+            control.enable({ emitEvent: false });
+          }
+        }
+      });
+    // Prefill the master name, but never overwrite what the operator typed.
+    toObservable(this.derivedMasterName)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((name) => {
+        if (!this.masterNameControl.dirty) {
+          this.masterNameControl.setValue(name);
+        }
+      });
     // The edition gains its year only once the brief's dates arrive; rows loaded before then lack
     // the current-registrants row, so they are reloaded for the edition attach will now send.
     toObservable(this.registrantsEdition)
@@ -1893,6 +2082,15 @@ export class AudienceBuilderTabComponent {
         }
       });
 
+    this.excludeSearchControl.valueChanges
+      .pipe(
+        map((value) => value.trim()),
+        debounceTime(AUDIENCE_LIST_TYPEAHEAD_DEBOUNCE_MS),
+        distinctUntilChanged(),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((query) => this.onExcludeSearch(query));
+
     this.existingSearchControl.valueChanges
       .pipe(
         map((value) => value.trim()),
@@ -1952,6 +2150,8 @@ export class AudienceBuilderTabComponent {
         // Seed only; never overwrite a URL the operator has already typed.
         if (url && this.eventUrlControl.pristine) {
           this.eventUrlControl.setValue(url);
+          // The brief already names the event, so it is shown rather than asked for again.
+          this.eventSettled.set(true);
         }
       });
 
@@ -2074,6 +2274,60 @@ export class AudienceBuilderTabComponent {
   }
 
   /**
+   * An event was picked from the list: its page becomes the event page, as if it had been typed.
+   * Work built for another event page (discovered lists, a selection, a draft) is cleared first, once
+   * confirmed: kept, its lists would go out under the new event's registrants suppression and QA.
+   */
+  protected onEventPicked(event: CampaignUpcomingEvent, confirmed = false): void {
+    // Not while a write or a custom create is on the wire: the reset below would discard its outcome
+    // and release the duplicate-prevention latch mid-write, as `onDiscover` refuses for the same reason.
+    // Nor while the selection is locked (degraded, or a compose attempted), as the picker and every
+    // other event change are.
+    if (this.selectionLocked() || this.composing() || this.composeOnWire() || this.attachInFlight() || this.customCreating()) {
+      return;
+    }
+    // A draft still being planned is work for the old event too: its criteria sit in the builder
+    // before any list exists.
+    const otherEvent =
+      event.url !== this.eventUrlControl.value.trim() &&
+      (this.hasDiscovered() ||
+        this.discovering() ||
+        this.inclusion().size > 0 ||
+        this.exclusion().size > 0 ||
+        this.draftedEventUrl() !== '' ||
+        this.eventDraftActive());
+    if (otherEvent && !confirmed) {
+      this.pendingPick.set(event);
+      this.pendingStartOver.set('pick');
+      return;
+    }
+    this.pendingPick.set(null);
+    this.pendingStartOver.set(null);
+    if (otherEvent) {
+      this.resetRunState();
+    }
+    this.pickedEvent.set(event);
+    // The picked event is the event the audience is for, so its current registrants can be
+    // suppressed without first drafting from the event page.
+    this.onEventPlanned({ eventName: event.name, brandShort: '', eventDates: [event.startDate, event.endDate].filter((d): d is string => !!d) });
+    this.eventUrlControl.setValue(event.url);
+    this.eventUrlControl.markAsDirty();
+    this.eventSettled.set(true);
+  }
+
+  /** Reopen the event choice. Nothing is cleared: the drafted or discovered work starts over only when a draft or discovery runs for the new page. */
+  protected onChangeEvent(): void {
+    this.eventSettled.set(false);
+  }
+
+  /** Keep the page typed into the field as the event, when it is an http(s) address. */
+  protected onUseTypedEvent(): void {
+    if (this.canUseTypedEvent()) {
+      this.eventSettled.set(true);
+    }
+  }
+
+  /**
    * `confirmed` is true when the operator has accepted starting over (see `pendingStartOver`):
    * discovery resets the run, which wipes lists included, excluded, created or planned by hand.
    */
@@ -2095,18 +2349,35 @@ export class AudienceBuilderTabComponent {
     if (this.composeAttempted() && eventUrl === this.composedEventUrl()) {
       return;
     }
-    // Hand work is lost to the reset below, so it is wiped only once the operator says so -- the
-    // same test the event-change reset uses.
-    if (!confirmed && this.hasHandWork()) {
+    // Discovering the very page the draft was made from adds that event's existing lists beside
+    // the draft. One event still drives the draft, the registrants suppression and QA, so nothing
+    // needs to start over and the drafted, created or picked lists stay as they are.
+    const joinsDraft = !confirmed && this.joinsDraft(eventUrl);
+    // Any other hand work is lost to the reset below, so it is wiped only once the operator says
+    // so -- the same test the event-change reset uses.
+    if (!confirmed && !joinsDraft && this.hasHandWork()) {
       this.pendingStartOver.set('discover');
       return;
     }
+    this.pendingStartOver.set(null);
 
-    // Reset the PREVIOUS run first, then mark the new one active. The other order left
-    // resetRunState clearing the `discovering` it had just been set to — so the spinner never
-    // appeared and the Discover button stayed live, letting a second click launch an
-    // overlapping SSE request against the same panel.
-    this.resetRunState(!keepBuilder);
+    if (joinsDraft) {
+      const kept = this.draftDiscovery;
+      if (kept !== null && kept.url === eventUrl) {
+        // The draft's opt-in lookup already scanned this page: show what it found.
+        this.discoveredEventUrl.set(eventUrl);
+        this.discoveryError.set(null);
+        this.identity.set(kept.identity);
+        this.handleDiscoveryEvent({ type: 'discovered', data: kept.result });
+        return;
+      }
+    } else {
+      // Reset the PREVIOUS run first, then mark the new one active. The other order left
+      // resetRunState clearing the `discovering` it had just been set to — so the spinner never
+      // appeared and the Discover button stayed live, letting a second click launch an
+      // overlapping SSE request against the same panel.
+      this.resetRunState(!keepBuilder);
+    }
     this.discoveredEventUrl.set(eventUrl);
     this.discovering.set(true);
     this.discoveryError.set(null);
@@ -2387,7 +2658,7 @@ export class AudienceBuilderTabComponent {
    * country are an explicit choice, never the default. It is drafted into the custom
    * builder, so the same review, property checks, preview and confirmation apply.
    */
-  protected onGenerateEventPlan(confirmed = false): void {
+  protected onGenerateEventPlan(confirmed = false, visitorsOnly = false): void {
     const url = this.eventUrlControl.value.trim();
     if (url === '' || this.degraded() || this.selectionLocked() || this.customCreating()) return;
     // Lists discovered for ANOTHER event page must not be mixed with this one: discovery's event
@@ -2399,10 +2670,12 @@ export class AudienceBuilderTabComponent {
     const otherDraft = this.draftedEventUrl() !== '' && url !== this.draftedEventUrl() && this.hasHandWork();
     const otherEvent = otherDiscovery || otherDraft;
     if (otherEvent && !confirmed) {
+      this.pendingVisitorsOnly = visitorsOnly;
       this.pendingStartOver.set('draft');
       return;
     }
     this.pendingStartOver.set(null);
+    this.pendingVisitorsOnly = false;
     if (otherEvent) {
       // The preset below resets the builder itself; bumping its reset key as well would clear the
       // preset it is about to apply.
@@ -2415,19 +2688,32 @@ export class AudienceBuilderTabComponent {
     // as the draft's list, and its opt-ins stay owned by it: dropped here, removing that list later
     // would leave the opt-ins alone in Include (a send to only the portfolio-wide newsletter list).
     const keptList = this.draftListId();
-    const keepDraft = !otherEvent && keptList !== null && this.inclusion().has(keptList);
+    // A visitors-only draft replaces an earlier draft of the page rather than joining it: kept, that
+    // list's registrants and enrollees would still be in the send.
+    if (visitorsOnly && keptList !== null && this.inclusion().has(keptList)) {
+      const next = new Map(this.inclusion());
+      next.delete(keptList);
+      this.inclusion.set(next);
+      this.invalidatePreview();
+    }
+    const keepDraft = !otherEvent && !visitorsOnly && keptList !== null && this.inclusion().has(keptList);
     const carried = keepDraft ? this.optIns().added : [];
     if (!keepDraft) {
       this.draftListId.set(null);
       this.optInsDeclined.clear();
     }
-    this.lookUpOptIns(url, carried);
+    if (visitorsOnly) {
+      this.dropDraftOptIns();
+    } else {
+      this.lookUpOptIns(url, carried);
+    }
     this.customPreset.set({
       version: ++this.customPresetVersion,
       eventUrl: url,
-      request:
-        "Event audience, not limited to any location: this event's own past registrants (its earlier editions only, never other events in the same place), " +
-        "education enrollees limited to the brand's own courses, and visitors of the event page.",
+      request: visitorsOnly
+        ? 'Visitors of the event page only. No past registrants, no education enrollees, no location limit. Anyone who registered for this edition is suppressed separately.'
+        : "Event audience, not limited to any location: this event's own past registrants (its earlier editions only, never other events in the same place), " +
+          "education enrollees limited to the brand's own courses, and visitors of the event page.",
     });
   }
 
@@ -2442,18 +2728,35 @@ export class AudienceBuilderTabComponent {
     }
   }
 
+  /** Looks the draft's opt-in lists up again after a failed lookup. The draft and its lists are untouched. */
+  protected onRetryOptIns(): void {
+    const url = this.draftedEventUrl();
+    if (url === '' || this.optIns().status !== 'failed' || this.degraded()) return;
+    this.lookUpOptIns(url, this.optIns().added);
+  }
+
   /** Runs the Discover or draft the operator confirmed starting over for. */
   protected onConfirmStartOver(): void {
     const action = this.pendingStartOver();
+    // The visitors-only choice belongs to the draft that asked; a confirmed Discover must not
+    // leave it armed for the next Draft from event page.
+    const visitorsOnly = this.pendingVisitorsOnly;
+    const picked = this.pendingPick();
+    this.pendingVisitorsOnly = false;
+    this.pendingPick.set(null);
     this.pendingStartOver.set(null);
     if (action === 'discover') {
       this.onDiscover(true);
     } else if (action === 'draft') {
-      this.onGenerateEventPlan(true);
+      this.onGenerateEventPlan(true, visitorsOnly);
+    } else if (action === 'pick' && picked !== null) {
+      this.onEventPicked(picked, true);
     }
   }
 
   protected onCancelStartOver(): void {
+    this.pendingVisitorsOnly = false;
+    this.pendingPick.set(null);
     this.pendingStartOver.set(null);
   }
 
@@ -2667,13 +2970,24 @@ export class AudienceBuilderTabComponent {
     const editionName = withEventYear(eventName, this.identity()?.eventDates ?? []);
     const brand = this.identity()?.brandShort ?? '';
     const version = ++this.customPresetVersion;
+    const pageUrl = this.eventUrlControl.value
+      .trim()
+      .replace(/^https?:\/\//, '')
+      .replace(/\/+$/, '');
+    // The event has neither a registrants list nor a page-visitors list: one list holds both, as
+    // the event draft builds it, rather than two lists the operator creates one after the other.
+    const missing = this.missingSignals();
+    const bothEventGaps = missing.includes('event_registration') && missing.includes('page_view');
     switch (signal) {
       // Edition names carry their year, and these filters match the name exactly.
       case 'event_speakers':
         this.customPreset.set({ version, criteria: { label: eventName, speakers: { scope: 'current', eventNames: editionName ? [editionName] : [] } } });
         return;
       case 'event_registration':
-        this.customPreset.set({ version, criteria: { label: eventName, registeredFor: editionName ? [editionName] : [] } });
+        this.customPreset.set({
+          version,
+          criteria: { label: eventName, registeredFor: editionName ? [editionName] : [], ...(bothEventGaps && pageUrl ? { pageViewUrls: [pageUrl] } : {}) },
+        });
         return;
       case 'project_opt_in':
         this.customPreset.set({
@@ -2684,14 +2998,12 @@ export class AudienceBuilderTabComponent {
       case 'lf_newsletter_opt_in':
         this.customPreset.set({ version, request: `Contacts opted in to the Linux Foundation newsletter, as a single inclusion list for ${eventName}` });
         return;
-      case 'page_view': {
-        const url = this.eventUrlControl.value
-          .trim()
-          .replace(/^https?:\/\//, '')
-          .replace(/\/+$/, '');
-        this.customPreset.set({ version, criteria: { label: eventName, pageViewUrls: url ? [url] : [] } });
+      case 'page_view':
+        this.customPreset.set({
+          version,
+          criteria: { label: eventName, pageViewUrls: pageUrl ? [pageUrl] : [], ...(bothEventGaps && editionName ? { registeredFor: [editionName] } : {}) },
+        });
         return;
-      }
       case 'education_enrollment':
         this.customPreset.set({
           version,
@@ -2778,6 +3090,42 @@ export class AudienceBuilderTabComponent {
       });
   }
 
+  /** The Exclusions typeahead: finds an existing list (a registrants or suppression list) to keep off the send. */
+  protected onExcludeSearch(query: string): void {
+    const seq = ++this.excludeSearchSeq;
+    if (query.length === 0) {
+      this.excludeSearchResults.set([]);
+      this.excludeSearching.set(false);
+      return;
+    }
+    this.excludeSearching.set(true);
+    const run = this.runGeneration;
+    this.campaignService
+      .searchAudienceLists(this.projectSlug(), query)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (results) => {
+          if (run !== this.runGeneration || seq !== this.excludeSearchSeq) return;
+          this.excludeSearchResults.set(results);
+          this.excludeSearching.set(false);
+        },
+        error: () => {
+          if (run !== this.runGeneration || seq !== this.excludeSearchSeq) return;
+          this.excludeSearchResults.set([]);
+          this.excludeSearching.set(false);
+        },
+      });
+  }
+
+  /** Suppresses a searched list and clears the search so the next one starts fresh. */
+  protected onExcludeSearchResult(list: AudienceListSearchResult): void {
+    if (this.exclusion().has(list.listId)) {
+      return;
+    }
+    this.onExcludeList({ listId: list.listId, name: list.name });
+    this.excludeSearchControl.setValue('');
+  }
+
   // === Protected Methods: preview & compose ===
   protected onPreviewCount(): void {
     const listIds = [...this.inclusion().keys()];
@@ -2831,7 +3179,7 @@ export class AudienceBuilderTabComponent {
       return;
     }
 
-    const event = this.identity();
+    const event = this.identity() ?? this.plannedEvent();
     // The options stay open with the result: the disclosure would otherwise hide what was composed.
     this.composeOpen.set(true);
     this.composing.set(true);
@@ -2847,6 +3195,7 @@ export class AudienceBuilderTabComponent {
     const registrantsCreated = this.registrantsToCreate() !== '';
     const dispatchContext = this.writeDispatchContext();
     const sentExclusions = this.sentExcludeIds();
+    const sentExtraEditions = this.extraRegistrantsEvents();
     this.composeBriefId.set(dispatchBriefId);
     this.composeScope.set(dispatchScope);
     this.looseComposedMaster.set(null);
@@ -2862,6 +3211,7 @@ export class AudienceBuilderTabComponent {
         listIds: [...this.inclusion().keys()],
         excludeListIds: sentExclusions,
         currentRegistrantsEvent: this.registrantsEvent() || undefined,
+        currentRegistrantsEvents: sentExtraEditions.length ? [...sentExtraEditions] : undefined,
         eventUrl: this.eventUrlControl.value.trim() || undefined,
         brandShort: event?.brandShort,
         eventName: event?.eventName,
@@ -2900,6 +3250,7 @@ export class AudienceBuilderTabComponent {
           if (registrantsCreated) {
             this.adoptCreatedRegistrantsId(result.suppressionListIds, sentExclusions, result.suppression?.listId);
           }
+          this.recordExtraEditions(sentExtraEditions, result.suppressionListIds, sentExclusions, result.suppression?.listId, registrantsCreated);
           this.composeResult.set(result);
           // This compose recorded after any earlier attach; see `attachedListId`.
           this.lastWriteWasAttach.set(false);
@@ -3026,6 +3377,28 @@ export class AudienceBuilderTabComponent {
   }
 
   // === Private Initializers ===
+  /**
+   * The upcoming events, to name the settled event with its dates and place. The read is the one
+   * the Plan tab and the picker share, so it costs nothing extra; a failure leaves the list empty
+   * and the summary falls back to what the brief or discovery knows.
+   */
+  private initUpcomingEvents(): Signal<readonly CampaignUpcomingEvent[]> {
+    return toSignal(
+      combineLatest([toObservable(this.active), toObservable(this.projectSlug)]).pipe(
+        filter(([active, slug]) => active && slug.trim() !== ''),
+        map(([, slug]) => slug.trim()),
+        distinctUntilChanged(),
+        switchMap((slug) =>
+          this.campaignService.getUpcomingEvents(slug).pipe(
+            map((result) => result.events),
+            catchError(() => of<readonly CampaignUpcomingEvent[]>([]))
+          )
+        )
+      ),
+      { initialValue: [] }
+    );
+  }
+
   private initReadinessNotices(): Signal<readonly AudienceReadinessNotice[]> {
     return computed(() => {
       const warn: AudienceReadinessNotice[] = [];
@@ -3196,7 +3569,13 @@ export class AudienceBuilderTabComponent {
     // (GDPR, global opt-out) are not event-scoped and resolve without a name; only the
     // brand-scoped probes need one, and the service already returns the standard rows
     // regardless.
-    this.loadSuppression(event?.brandShort ?? '', event?.eventName ?? '');
+    //
+    // A discovery that joined a draft did not reset the run, so the draft's rows are already
+    // seeded and a plain load would leave the rows this event adds (its brand opt-out, its
+    // event rows) unticked. Treated as a rescope instead: the operator's ticks stay and only the
+    // added rows are pre-ticked. After a reset nothing is seeded and every row is pre-ticked.
+    const previousKeys = this.suppressionSeeded() ? new Set(this.loadedSuppressionKeys) : null;
+    this.loadSuppression(event?.brandShort ?? '', event?.eventName ?? '', previousKeys);
 
     // Reuse (send history, existing masters) IS event-scoped: both search by event name,
     // so without one there is nothing to ask for.
@@ -3396,6 +3775,46 @@ export class AudienceBuilderTabComponent {
     this.suppression.set(next);
   }
 
+  /** Whether the further editions typed now are the ones the recorded write sent. */
+  private extraEditionsMatch(): boolean {
+    return (this.writtenExtraEditions()?.key ?? '[]') === this.extraEditionsKey();
+  }
+
+  /**
+   * A recorded write's exclusions without the lists it resolved for further editions, which no grid
+   * row carries. An id the selection itself excludes (the registrants row included) is kept.
+   */
+  private withoutExtraEditionIds(ids: Iterable<string>, requested: ReadonlySet<string>): string[] {
+    const written = this.writtenExtraEditions();
+    const registrantsId = this.registrantsRow()?.listId ?? '';
+    const kept = [...ids].filter((id) => written === null || !written.ids.has(id) || id === registrantsId || requested.has(id));
+    // The same write created the main registrants list too, and its row has no id yet (the reload
+    // that fills it is pending or failed): that list is the edition the selection still names.
+    const pendingRegistrants = [...requested].find((id) => id.startsWith('registrants:'));
+    if (written?.heldRegistrants && registrantsId === '' && pendingRegistrants !== undefined) {
+      kept.push(pendingRegistrants);
+    }
+    return kept;
+  }
+
+  /** Records which further editions a successful write sent, and the ids upstream returned for them. */
+  private recordExtraEditions(
+    sentEditions: readonly string[],
+    returned: readonly string[] | undefined,
+    sent: readonly string[],
+    standingId: string | undefined,
+    registrantsCreated: boolean
+  ): void {
+    if (sentEditions.length === 0) {
+      this.writtenExtraEditions.set(null);
+      return;
+    }
+    const ids = new Set((returned ?? []).filter((id) => !sent.includes(id) && id !== standingId));
+    // One list per further edition; one more is the main registrants list this write created.
+    const heldRegistrants = registrantsCreated && ids.size > sentEditions.length;
+    this.writtenExtraEditions.set({ key: JSON.stringify([...sentEditions].sort()), ids, heldRegistrants });
+  }
+
   /**
    * Takes the id of a current-registrants list a write just created from the write's own response,
    * so the selection matches the recorded audience without waiting on the reload -- a failed reload
@@ -3501,6 +3920,14 @@ export class AudienceBuilderTabComponent {
     if (edition !== '') {
       created.push(`"${this.registrantsRow()?.name || `${edition} - Current Registrants`}"`);
     }
+    // Each further edition's registrants list is found or created by name on the write; this panel
+    // cannot see which exist, so it says it may create them and asks first.
+    const extras = this.extraRegistrantsEvents();
+    if (extras.length === 1) {
+      created.push(`"${extras[0]} - Current Registrants" if it does not exist yet`);
+    } else if (extras.length > 1) {
+      created.push(`a current-registrants list for each of the ${extras.length} further editions that has none yet`);
+    }
     return created;
   }
 
@@ -3600,18 +4027,22 @@ export class AudienceBuilderTabComponent {
       return;
     }
     if (sentExclusions.length === 0) {
-      this.attachError.set('Select at least one suppression list under Standard suppressions first.');
+      this.attachError.set('Select at least one suppression list under Exclusions first.');
       return;
     }
     const run = this.runGeneration;
     const dispatchProject = this.projectSlug();
     const registrants = this.registrantsEvent();
+    const extraRegistrants = this.extraRegistrantsEvents();
     const registrantsCreated = this.registrantsToCreate() !== '';
     const dispatchContext = this.writeDispatchContext();
     const base = {
       briefId,
       suppressionListIds: sentExclusions,
       ...(registrants ? { currentRegistrantsEvent: registrants } : {}),
+      // The further editions typed under Exclusions are counted there, so attach suppresses them
+      // exactly as compose does.
+      ...(extraRegistrants.length ? { currentRegistrantsEvents: [...extraRegistrants] } : {}),
       ...(summary ? { inclusionSummary: summary } : {}),
     };
     const request: AudienceAttachExistingRequest = includes.length === 1 ? { ...base, masterListId: includes[0] } : { ...base, includeListIds: includes };
@@ -3651,6 +4082,7 @@ export class AudienceBuilderTabComponent {
           if (registrantsCreated) {
             this.adoptCreatedRegistrantsId(result.suppressionListIds, sentExclusions, result.standardSuppression?.listId);
           }
+          this.recordExtraEditions(extraRegistrants, result.suppressionListIds, sentExclusions, result.standardSuppression?.listId, registrantsCreated);
           this.attachResult.set(result);
           // The result renders in the summary at the top of the panel, but the button that started
           // the attach can be far below it (a master list chosen at the bottom of the page). Without
@@ -3807,10 +4239,18 @@ export class AudienceBuilderTabComponent {
    */
   private discoverOnArrival(): void {
     const eventUrl = this.eventUrlControl.value.trim();
-    if (eventUrl === '' || this.discoveredEventUrl() !== '' || this.hasDiscovered() || this.hasHandWork()) {
+    if (eventUrl === '' || this.discoveredEventUrl() !== '' || this.hasDiscovered() || (this.hasHandWork() && !this.joinsDraft(eventUrl))) {
       return;
     }
     this.onDiscover(false, true);
+  }
+
+  /**
+   * Whether discovering `eventUrl` now would only add to the draft in progress: the draft was made
+   * from this same page, and nothing has been discovered yet that could belong to another one.
+   */
+  private joinsDraft(eventUrl: string): boolean {
+    return eventUrl !== '' && eventUrl === this.draftedEventUrl() && !this.hasDiscovered() && this.discoveredEventUrl() === '';
   }
 
   /** One summary row: the best name, size and link the tab knows, plus the description when it has arrived. */
@@ -3833,6 +4273,9 @@ export class AudienceBuilderTabComponent {
   private resetEventUrl(url: string): void {
     this.eventUrlControl.reset(url, { emitEvent: false });
     this.eventUrlValue.set(url);
+    // A reset hands the field the brief's own page, or empties it: settled exactly when there is one.
+    this.eventSettled.set(url.trim() !== '');
+    this.pickedEvent.set(null);
   }
 
   /** Whether a brief arriving now is for a different event than the panel's work. See the reset. */
@@ -3895,6 +4338,7 @@ export class AudienceBuilderTabComponent {
     this.listDescriptions.set(new Map());
     this.describeError.set(null);
     this.optInSubscription = null;
+    this.draftDiscovery = null;
     this.optIns.set(AUDIENCE_OPT_IN_LOOKUP_EMPTY);
     this.eventDraftActive.set(false);
     this.draftListId.set(null);
@@ -3969,12 +4413,21 @@ export class AudienceBuilderTabComponent {
       this.customResetKey.update((k) => k + 1);
     }
     this.pendingStartOver.set(null);
+    this.pendingVisitorsOnly = false;
+    this.pendingPick.set(null);
+    // Further editions name the previous event's co-located editions: kept, they would go out as
+    // `currentRegistrantsEvents` on the next event's compose or attach.
+    this.extraEditionsControl.setValue('');
+    this.writtenExtraEditions.set(null);
     // The suppression count and the existing-list search are portal-scoped too: list ids repeat
     // across portals, so a late or completed result from the old project could read as current.
     this.suppressionCountSeq += 1;
     this.suppressionCountResult.set(null);
     this.suppressionCounting.set(false);
     this.suppressionCountError.set(null);
+    this.excludeSearchSeq += 1;
+    this.excludeSearchResults.set([]);
+    this.excludeSearching.set(false);
     this.existingSearchSeq += 1;
     this.existingSearchResults.set([]);
     this.existingSearching.set(false);
@@ -4024,6 +4477,25 @@ export class AudienceBuilderTabComponent {
    * The largest list per signal is added; any others are offered, since a brand often keeps older
    * variants that should not all join the send by default.
    */
+  /**
+   * A visitors-only draft sends to the page's visitors alone, so no opt-in list joins it: the lookup
+   * is not run, and any opt-ins an earlier draft of this page added are withdrawn from Include.
+   */
+  private dropDraftOptIns(): void {
+    this.optInSubscription?.unsubscribe();
+    this.optInSubscription = null;
+    this.optInSeq += 1;
+    const included = this.inclusion();
+    const owned = this.optIns().added.filter((list) => included.has(list.listId));
+    if (owned.length > 0) {
+      const next = new Map(included);
+      owned.forEach((list) => next.delete(list.listId));
+      this.inclusion.set(next);
+      this.invalidatePreview();
+    }
+    this.optIns.set(AUDIENCE_OPT_IN_LOOKUP_EMPTY);
+  }
+
   private lookUpOptIns(eventUrl: string, carried: AudienceDiscoveredList[] = []): void {
     const run = this.runGeneration;
     const seq = ++this.optInSeq;
@@ -4043,6 +4515,7 @@ export class AudienceBuilderTabComponent {
     // withdraws them (`reconcileOptInOwnership`).
     this.optIns.set({ ...AUDIENCE_OPT_IN_LOOKUP_EMPTY, status: 'loading', added: carried });
     let result: AudienceDiscoveryResult | null = null;
+    let identity: AudienceDiscoveredEvent | null = null;
     // A failed lookup keeps the opt-ins it carries owned: emptied, removing the kept draft list
     // later would leave them alone in Include. The failed panel never renders `added`.
     const fail = (): void => this.optIns.set({ ...AUDIENCE_OPT_IN_LOOKUP_EMPTY, status: 'failed', added: this.optIns().added });
@@ -4050,8 +4523,14 @@ export class AudienceBuilderTabComponent {
     // stream that errors after its `discovered` event still settles on the result it delivered.
     const settle = (): void => {
       if (!current() || this.optIns().status !== 'loading') return;
-      if (result === null) fail();
-      else this.applyOptIns(result, this.optIns().added);
+      if (result === null) {
+        fail();
+        return;
+      }
+      if (identity !== null) {
+        this.draftDiscovery = { url: eventUrl, identity, result };
+      }
+      this.applyOptIns(result, this.optIns().added);
     };
     this.optInSubscription = this.campaignService
       .discoverAudience(this.projectSlug(), { eventUrl })
@@ -4059,7 +4538,9 @@ export class AudienceBuilderTabComponent {
       .subscribe({
         next: (event: SSEEvent<AudienceDiscoverySSEEventType>) => {
           if (!current()) return;
-          if (event.type === 'discovered') {
+          if (event.type === 'event') {
+            identity = event.data as AudienceDiscoveredEvent;
+          } else if (event.type === 'discovered') {
             result = event.data as AudienceDiscoveryResult;
           } else if (event.type === 'done') {
             settle();
@@ -4206,6 +4687,18 @@ export class AudienceBuilderTabComponent {
       this.invalidatePreview();
     }
   }
+}
+
+/** `26Q4` for the first ISO date found in `dates`, or '' when none carries a month. */
+function audienceQuarterCode(dates: readonly string[]): string {
+  for (const date of dates) {
+    const match = /(\d{4})-(\d{2})/.exec(date);
+    const month = match ? Number(match[2]) : 0;
+    if (match && month >= 1 && month <= 12) {
+      return `${match[1].slice(2)}Q${Math.ceil(month / 3)}`;
+    }
+  }
+  return '';
 }
 
 /** Appends the year of the event's first date to a name that has none ("… Japan" → "… Japan 2026"). */

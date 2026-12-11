@@ -4,13 +4,13 @@
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import type { MyFormationSummary, MyFormationWorkResponse } from '@lfx-one/shared/interfaces';
+import type { MyFormationSummary, MyFormationWorkResponse, ProjectApplicationAccessState } from '@lfx-one/shared/interfaces';
 import { FormationService } from '@services/formation.service';
 import { ProjectApplicationService } from '@services/project-application.service';
 import { ProjectService } from '@services/project.service';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
-import { BehaviorSubject, of } from 'rxjs';
+import { BehaviorSubject, NEVER, Observable, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MyFormationsComponent } from './my-formations.component';
@@ -54,7 +54,12 @@ async function settle(fixture: ComponentFixture<MyFormationsComponent>): Promise
   fixture.detectChanges();
 }
 
-async function render(response: MyFormationWorkResponse): Promise<{
+const NO_ACCESS: ProjectApplicationAccessState = { isFormationTeam: false, isLfStaff: false };
+
+async function render(
+  response: MyFormationWorkResponse,
+  access$: Observable<ProjectApplicationAccessState> = of(NO_ACCESS)
+): Promise<{
   fixture: ComponentFixture<MyFormationsComponent>;
   work$: BehaviorSubject<MyFormationWorkResponse>;
   invalidateMyFormationWork: ReturnType<typeof vi.fn>;
@@ -64,7 +69,11 @@ async function render(response: MyFormationWorkResponse): Promise<{
 
   await TestBed.configureTestingModule({
     imports: [MyFormationsComponent],
-    providers: [provideRouter([]), { provide: FormationService, useValue: { getMyFormationWork: () => work$.asObservable(), invalidateMyFormationWork } }],
+    providers: [
+      provideRouter([]),
+      { provide: FormationService, useValue: { getMyFormationWork: () => work$.asObservable(), invalidateMyFormationWork } },
+      { provide: ProjectApplicationService, useValue: { getAccessState: () => access$ } },
+    ],
   }).compileComponents();
 
   const fixture = TestBed.createComponent(MyFormationsComponent);
@@ -375,7 +384,13 @@ describe('MyFormationsComponent — Propose a project (#3037)', () => {
         },
         {
           provide: ProjectApplicationService,
-          useValue: { getApplications: () => of([]), overlay: () => signal([]), deletedUids: () => signal(new Set<string>()), reconcile: vi.fn() },
+          useValue: {
+            getAccessState: () => of(NO_ACCESS),
+            getApplications: () => of([]),
+            overlay: () => signal([]),
+            deletedUids: () => signal(new Set<string>()),
+            reconcile: vi.fn(),
+          },
         },
         { provide: ProjectService, useValue: { searchProjects: () => of([]) } },
         { provide: MessageService, useValue: { add: vi.fn() } },
@@ -403,5 +418,59 @@ describe('MyFormationsComponent — Propose a project (#3037)', () => {
     expect(byTestId(fixture, 'my-formations-proposals')).not.toBeNull();
     expect(byTestId(fixture, 'project-applications-submitter')).not.toBeNull();
     expect(rowIds(fixture)).toEqual([]);
+  });
+});
+
+describe('MyFormationsComponent — Pipeline callout and neutral copy (#5922)', () => {
+  const CALLOUT = 'my-formations-pipeline-callout';
+
+  it.each([
+    ['the formation team', { isFormationTeam: true, isLfStaff: false }],
+    ['LF staff', { isFormationTeam: false, isLfStaff: true }],
+    ['a formation-team member who is also LF staff', { isFormationTeam: true, isLfStaff: true }],
+  ])('shows the Pipeline callout for %s, linking to the LF root Pipeline', async (_name, access) => {
+    const { fixture } = await render(complete([formation()]), of(access));
+
+    expect(byTestId(fixture, CALLOUT)?.textContent).toContain('Track every project in formation on the Pipeline.');
+    const link = byTestId(fixture, 'my-formations-pipeline-link') as HTMLAnchorElement;
+    expect(link.textContent?.trim()).toBe('Open the Pipeline');
+    expect(link.getAttribute('href')).toBe('/foundation/formations?project=tlf');
+  });
+
+  it('hides the callout for someone who is neither formation team nor LF staff', async () => {
+    const { fixture } = await render(complete([formation()]), of(NO_ACCESS));
+    expect(byTestId(fixture, CALLOUT)).toBeNull();
+  });
+
+  it('hides the callout while the access check is loading', async () => {
+    const { fixture } = await render(complete([formation()]), NEVER);
+    expect(byTestId(fixture, CALLOUT)).toBeNull();
+  });
+
+  it('hides the callout when the access check failed (the service answers false/false)', async () => {
+    // getAccessState() absorbs HTTP errors into { false, false }; the callout must read that as "show nothing".
+    const { fixture } = await render(complete([formation()]), of({ isFormationTeam: false, isLfStaff: false }));
+    expect(byTestId(fixture, CALLOUT)).toBeNull();
+    expect(byTestId(fixture, 'my-formations-error')).toBeNull();
+  });
+
+  it('renders no "checklist" wording on the page, its empty state or its aria-labels', async () => {
+    const { fixture } = await render(complete([formation()]), of({ isFormationTeam: true, isLfStaff: false }));
+    const ariaLabels = Array.from(fixture.nativeElement.querySelectorAll('[aria-label]')).map((el) => (el as HTMLElement).getAttribute('aria-label') ?? '');
+
+    expect(fixture.nativeElement.textContent).not.toMatch(/checklist/i);
+    expect(ariaLabels.some((label) => /formation page$/.test(label))).toBe(true);
+    expect(ariaLabels.some((label) => /formation items progress/.test(label))).toBe(true);
+    for (const label of ariaLabels) {
+      expect(label).not.toMatch(/checklist/i);
+    }
+    expect(byTestId(fixture, 'my-formations-description')?.textContent).not.toMatch(/checklist/i);
+  });
+
+  it('renders no "checklist" wording in the empty state', async () => {
+    const { fixture } = await render(complete([]), of(NO_ACCESS));
+
+    expect(byTestId(fixture, 'my-formations-empty-state')?.textContent).toContain('formation items');
+    expect(byTestId(fixture, 'my-formations-empty-state')?.textContent).not.toMatch(/checklist/i);
   });
 });

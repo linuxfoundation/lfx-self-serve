@@ -7,7 +7,6 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { DefaultUrlSerializer, NavigationEnd, Router } from '@angular/router';
 import {
   ALL_LENSES,
-  CREATABLE_ARTIFACTS,
   NAVBAR_PEEK_CLOSE_DELAY_MS,
   NAVBAR_PEEK_RECHECK_DELAY_MS,
   NAVBAR_ROLE_STYLES,
@@ -15,7 +14,6 @@ import {
   PROFILE_REDESIGN_FLAG,
 } from '@lfx-one/shared/constants';
 import type {
-  CreatableArtifactConfig,
   Lens,
   LensOption,
   NavbarMenuBlock,
@@ -31,6 +29,7 @@ import { AppService } from '@services/app.service';
 import { NavbarCollapseService } from '@services/navbar-collapse.service';
 import { NavbarThemeService } from '@services/navbar-theme.service';
 import { ChangelogService } from '@services/changelog.service';
+import { UiDrawerService } from '@shared/uikit/drawer/drawer.service';
 import { CreateArtifactDialogService } from '@services/create-artifact-dialog.service';
 import { CreatePermissionService } from '@services/create-permission.service';
 import { FeatureFlagService } from '@services/feature-flag.service';
@@ -41,15 +40,16 @@ import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@services/project-context.service';
 import { SidebarNavService } from '@services/sidebar-nav.service';
 import { UserService } from '@services/user.service';
+import { WriterGrantsService } from '@services/writer-grants.service';
 import { NavTooltipDirective } from '@shared/directives/nav-tooltip.directive';
-import { DialogService } from 'primeng/dynamicdialog';
-import { EMPTY, Observable, Subject } from 'rxjs';
+import { EMPTY, Observable, of, Subject } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { NavbarComponent } from './navbar.component';
 
 /** The navbar's protected view state, reached through a narrow cast (template is overridden empty). */
 interface NavbarView {
+  openChangelogDrawer: () => void;
   lfid: Signal<string | null>;
   menuBlocks: Signal<NavbarMenuBlock<SidebarMenuItem & { trackKey: string }>[]>;
   lensTabs: Signal<LensOption[]>;
@@ -63,6 +63,9 @@ interface NavbarView {
   announcedNoAccessState: Signal<'foundation' | 'project' | null>;
   showPartialLookupFailed: Signal<boolean>;
   announcedPartialLookupFailed: Signal<boolean>;
+  showWriterSummaryFailed: Signal<boolean>;
+  retryingWriterSummary: Signal<boolean>;
+  retryWriterSummary(): void;
   tabIndicator: Signal<NavbarTabIndicator | null>;
   hydrated: WritableSignal<boolean>;
   activeLensId: Signal<Lens>;
@@ -75,7 +78,7 @@ interface NavbarView {
   headTooltipPlacement: Signal<string>;
   onToggleClick(event: MouseEvent): void;
   brandMenuOpen: WritableSignal<boolean>;
-  openCreateDialog(artifact: CreatableArtifactConfig): void;
+  openCreateDialog(): void;
   profileRedesignEnabled: Signal<boolean>;
   navigateToProfileSettings(): void;
 }
@@ -124,6 +127,7 @@ const createNavbarFixture = async (
     itemsPending = false,
     tierResolved = true,
     lookupFailed = false,
+    writerSummaryFailed = false,
     lenses = [ALL_LENSES.me, ALL_LENSES.project],
     mobile = false,
     url = '/',
@@ -137,6 +141,7 @@ const createNavbarFixture = async (
     itemsPending?: boolean;
     tierResolved?: boolean;
     lookupFailed?: boolean;
+    writerSummaryFailed?: boolean;
     lenses?: LensOption[];
     mobile?: boolean;
     url?: string;
@@ -192,12 +197,12 @@ const createNavbarFixture = async (
       { provide: NavigationService, useValue: { loaded: vi.fn(() => signal(true)) } },
       { provide: AccountContextService, useValue: { hasOrgSelectorAccess: vi.fn(() => false) } },
       { provide: ChangelogService, useValue: { unseenChangelogCount: signal(0), loadUnseenCount: vi.fn() } },
-      { provide: DialogService, useValue: { open: vi.fn() } },
       {
         provide: SidebarNavService,
         useValue: { sidebarItemsPending: signal(itemsPending), menuLookupFailed: signal(lookupFailed), menuRetryPending: signal(retrying), retryMenuLookups },
       },
-      { provide: CreatePermissionService, useValue: { canShowCreateButton: signal(false), creatableTypes: signal([]) } },
+      { provide: WriterGrantsService, useValue: { lookupFailed: signal(writerSummaryFailed), retrySummary: vi.fn(() => of(undefined)) } },
+      { provide: CreatePermissionService, useValue: { canShowCreateButton: signal(false) } },
       { provide: CreateArtifactDialogService, useValue: { open: openCreateArtifactDialog } },
     ],
   });
@@ -213,6 +218,92 @@ const createNavbar = async (...args: Parameters<typeof createNavbarFixture>): Pr
   (await createNavbarFixture(...args)).componentInstance as unknown as NavbarView;
 
 describe('NavbarComponent', () => {
+  describe("What's New drawer (#6577)", () => {
+    it('opens one drawer at a time and opens again once it closes', async () => {
+      const navbar = await createNavbar([], [], {});
+      const closed = new Subject<void>();
+      const open = vi.spyOn(TestBed.inject(UiDrawerService), 'open').mockReturnValue({ closed } as never);
+
+      navbar.openChangelogDrawer();
+      navbar.openChangelogDrawer();
+      expect(open).toHaveBeenCalledTimes(1);
+
+      closed.next();
+      navbar.openChangelogDrawer();
+      expect(open).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('writer-summary recovery (#6468)', () => {
+    it.each<Lens>(['me', 'org', 'foundation', 'project'])('offers recovery on %s without depending on menu items or available writer lenses', async (lens) => {
+      const navbar = await createNavbar([], [], {}, { lens, lenses: [ALL_LENSES.me, ALL_LENSES.org], writerSummaryFailed: true });
+      navbar.hydrated.set(false);
+      expect(navbar.showWriterSummaryFailed()).toBe(false);
+      navbar.hydrated.set(true);
+      expect(navbar.showWriterSummaryFailed()).toBe(true);
+    });
+
+    it.each([false, true])('keeps recovery busy, retries only the summary, and clears after recovery (mobile=%s)', async (mobile) => {
+      const navbar = await createNavbar([], [], {}, { lens: 'me', lenses: [ALL_LENSES.me, ALL_LENSES.org], mobile, writerSummaryFailed: true });
+      navbar.hydrated.set(true);
+      const writerGrants = TestBed.inject(WriterGrantsService);
+      const pending = new Subject<void>();
+      vi.mocked(writerGrants.retrySummary).mockReturnValue(pending);
+      retryMenuLookups.mockClear();
+
+      navbar.retryWriterSummary();
+      navbar.retryWriterSummary();
+      expect(writerGrants.retrySummary).toHaveBeenCalledTimes(1);
+      expect(navbar.retryingWriterSummary()).toBe(true);
+      expect(navbar.showWriterSummaryFailed()).toBe(true);
+      expect(retryMenuLookups).not.toHaveBeenCalled();
+
+      (writerGrants.lookupFailed as WritableSignal<boolean>).set(false);
+      pending.next();
+      pending.complete();
+      expect(navbar.retryingWriterSummary()).toBe(false);
+      expect(navbar.showWriterSummaryFailed()).toBe(false);
+    });
+
+    it('defers to the menu Retry on the foundation lens, which already re-runs the writer summary', async () => {
+      const items = [{ label: 'Overview', routerLink: '/foundation/overview' }];
+      const partial = await createNavbar(
+        items,
+        [],
+        {},
+        { lens: 'foundation', lenses: [ALL_LENSES.me, ALL_LENSES.foundation], lookupFailed: true, writerSummaryFailed: true }
+      );
+      partial.hydrated.set(true);
+      expect(partial.showPartialLookupFailed()).toBe(true);
+      expect(partial.showWriterSummaryFailed()).toBe(false);
+
+      const empty = await createNavbar(
+        [],
+        [],
+        {},
+        { lens: 'foundation', lenses: [ALL_LENSES.me, ALL_LENSES.foundation], lookupFailed: true, writerSummaryFailed: true }
+      );
+      empty.hydrated.set(true);
+      expect(empty.showNoAccessState()).toBe('foundation');
+      expect(empty.showWriterSummaryFailed()).toBe(false);
+    });
+
+    it('keeps a failed retry available and hides recovery after a complete answer', async () => {
+      const navbar = await createNavbar([], [], {}, { writerSummaryFailed: true });
+      navbar.hydrated.set(true);
+      navbar.retryWriterSummary();
+      expect(navbar.retryingWriterSummary()).toBe(false);
+      expect(navbar.showWriterSummaryFailed()).toBe(true);
+      navbar.retryWriterSummary();
+      expect(TestBed.inject(WriterGrantsService).retrySummary).toHaveBeenCalledTimes(2);
+
+      (TestBed.inject(WriterGrantsService).lookupFailed as WritableSignal<boolean>).set(false);
+      navbar.retryWriterSummary();
+      expect(navbar.showWriterSummaryFailed()).toBe(false);
+      expect(TestBed.inject(WriterGrantsService).retrySummary).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe('profile redesign entry points (#6069)', () => {
     it('keeps the single Profile & Account link and the old Settings page with the flag off', async () => {
       const fixture = await createNavbarFixture([]);
@@ -334,13 +425,13 @@ describe('NavbarComponent', () => {
     expect((await createNavbar([], [], {}, { url: '/meetings' })).isDocsActive()).toBe(false);
   });
 
-  it('opens the create dialog for the picked artifact type through the shared dialog service', async () => {
+  it('opens the create dialog on its type step through the shared dialog service', async () => {
     const navbar = await createNavbar([]);
     openCreateArtifactDialog.mockClear();
 
-    navbar.openCreateDialog(CREATABLE_ARTIFACTS.find((artifact) => artifact.type === 'vote') as CreatableArtifactConfig);
+    navbar.openCreateDialog();
 
-    expect(openCreateArtifactDialog).toHaveBeenCalledWith('vote');
+    expect(openCreateArtifactDialog).toHaveBeenCalledWith();
   });
 
   it('closes its body-level overlays as soon as the mobile drawer starts closing', async () => {

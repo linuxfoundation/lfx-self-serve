@@ -47,6 +47,12 @@
       </lfx-ui-note>
     }
 
+    @if (!committeeContext() && !committeeOptionsFailed() && hiddenCommitteeCount() > 0) {
+      <p class="m-0 px-[16px] pt-[12px] text-[12px] leading-[16px] text-gray-500" data-testid="meeting-committee-unmanageable-hint">
+        Only {{ committeeLabelPluralLower }} you can manage are listed.
+      </p>
+    }
+
     @if (selectedRows().length === 0) {
       <lfx-ui-empty-state
         class="flex-auto justify-center"

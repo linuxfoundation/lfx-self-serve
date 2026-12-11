@@ -7,22 +7,36 @@
 import type { CdpSectionKey } from '../interfaces/cdp-company.interface';
 import type { CdpCompanyOffNavItem, CdpCompanySectionMeta } from '../interfaces/cdp-company-view.interface';
 
-/** The section `/company/{CDP id}` opens on, and the one a merge redirect falls back to. */
-export const CDP_COMPANY_DEFAULT_SECTION: CdpSectionKey = 'dashboard';
+import { ORG_PROJECTS_PAGE_DESCRIPTION } from './org-lens-projects.constants';
 
-/** Navigation label, icon and page-header description of every CDP section. */
+/** The section `/company/{CDP id}` opens on, and the one a merge redirect falls back to. */
+export const CDP_COMPANY_DEFAULT_SECTION: CdpSectionKey = 'overview';
+
+/**
+ * CDP pages that are the Company Lens page an account gets, reading its endpoints with the CDP id: they render their own
+ * page header, and the CDP shell decides their off state from the page payload (they have no section loader).
+ */
+export const CDP_COMPANY_ACCOUNT_PAGE_KEYS: readonly CdpSectionKey[] = ['overview', 'projects'];
+
+/** Navigation label, icon and page-header description of every CDP page. */
 export const CDP_COMPANY_SECTION_META: Record<CdpSectionKey, CdpCompanySectionMeta> = {
-  dashboard: {
-    key: 'dashboard',
-    label: 'Dashboard',
+  overview: {
+    key: 'overview',
+    label: 'Overview',
     icon: 'fa-light fa-grid-2',
-    description: "This company's open source activity over the last 2 years.",
+    description: "This company's involvement across Linux Foundation foundations and projects.",
   },
   projects: {
     key: 'projects',
     label: 'Projects',
     icon: 'fa-light fa-folders',
-    description: 'Linux Foundation projects this company contributed to in the last 2 years.',
+    description: ORG_PROJECTS_PAGE_DESCRIPTION,
+  },
+  contributions: {
+    key: 'contributions',
+    label: 'Code Contributions',
+    icon: 'fa-light fa-code',
+    description: 'Code contributions this company made to Linux Foundation projects in the last 2 years.',
   },
   profile: {
     key: 'profile',
@@ -57,7 +71,7 @@ export const CDP_COMPANY_SECTION_META: Record<CdpSectionKey, CdpCompanySectionMe
 };
 
 /** CDP sections listed in the Company Engagement part of the navigation, in order. */
-export const CDP_COMPANY_ENGAGEMENT_SECTION_KEYS: readonly CdpSectionKey[] = ['events', 'training', 'meetings', 'groups'];
+export const CDP_COMPANY_ENGAGEMENT_SECTION_KEYS: readonly CdpSectionKey[] = ['contributions', 'events', 'training', 'meetings', 'groups'];
 
 /**
  * Company Lens sections a CDP company never offers, greyed in its navigation where the company navigation shows them
@@ -66,7 +80,6 @@ export const CDP_COMPANY_ENGAGEMENT_SECTION_KEYS: readonly CdpSectionKey[] = ['e
 export const CDP_COMPANY_OFF_NAV_ITEMS = {
   memberships: { key: 'memberships', label: 'Memberships', icon: 'fa-light fa-folder-bookmark' },
   people: { key: 'people', label: 'People', icon: 'fa-light fa-people-group' },
-  contributions: { key: 'contributions', label: 'Code Contributions', icon: 'fa-light fa-code' },
   initiatives: { key: 'initiatives', label: 'Crowdfunding Initiatives', icon: 'fa-light fa-box-dollar' },
   donations: { key: 'donations', label: 'Crowdfunding Donations', icon: 'fa-light fa-hand-holding-heart' },
   easycla: { key: 'easycla', label: 'EasyCLA', icon: 'fa-light fa-file-signature' },
@@ -75,7 +88,7 @@ export const CDP_COMPANY_OFF_NAV_ITEMS = {
 
 /** Plural nouns of the CDP table sections, for their "nothing recorded" state. */
 export const CDP_COMPANY_SECTION_EMPTY_NOUN: Partial<Record<CdpSectionKey, string>> = {
-  projects: 'project activity',
+  contributions: 'code contributions',
   events: 'event attendance',
   meetings: 'meeting attendance',
   groups: 'group seats',

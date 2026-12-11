@@ -313,6 +313,12 @@ export const HEALTH_METRICS_ENGAGEMENT_PARTICIPATION_BAR_FILLS: Readonly<Record<
 export const HEALTH_METRICS_ENGAGEMENT_PARTICIPATION_LEVELS: readonly string[] = ['all', 'group'];
 
 /**
+ * The attendance cohort Meeting participation and the attendance trend read. Both views publish one
+ * row per cohort (board, voting members, every member), so a read that does not pick one gets three.
+ */
+export const HEALTH_METRICS_ENGAGEMENT_ATTENDANCE_COHORT = 'total_members';
+
+/**
  * The empty Meeting participation shape — pre-hydration, no foundation selected, and the client's
  * post-error placeholder. A `null` total renders the section's empty state, which is why the
  * server never returns this for a failed read; that error propagates.

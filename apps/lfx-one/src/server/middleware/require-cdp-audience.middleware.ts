@@ -1,8 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CDP_AUDIENCE_LOCALS_KEY, CDP_COMPANY_ERROR_CODES } from '@lfx-one/shared/constants';
-import type { CdpAudienceAnswer, CdpCompanyErrorBody } from '@lfx-one/shared/interfaces';
+import { CDP_COMPANY_ERROR_CODES } from '@lfx-one/shared/constants';
+import type { CdpCompanyErrorBody } from '@lfx-one/shared/interfaces';
 import type { NextFunction, Request, Response } from 'express';
 
 import { resolveCdpAudience } from '../helpers/cdp-audience.helper';
@@ -10,14 +10,12 @@ import { resolveCdpAudience } from '../helpers/cdp-audience.helper';
 /**
  * Gate of every CDP company route but `/availability`. Runs before the id is
  * parsed and before any cache or warehouse read. Outside the audience answers exactly what an unknown address
- * answers (404 `NOT_FOUND`); an unverifiable check answers 503 `ROLE_GRANTS_UNAVAILABLE`. Inside,
- * the answer is stored on `res.locals` so Meetings and Groups read `lf-staff` from the same batch.
+ * answers (404 `NOT_FOUND`); an unverifiable check answers 503 `ROLE_GRANTS_UNAVAILABLE`.
  */
 export async function requireCdpAudience(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const answer = await resolveCdpAudience(req);
     if (answer.status === 'in') {
-      res.locals[CDP_AUDIENCE_LOCALS_KEY] = answer;
       next();
       return;
     }
@@ -31,10 +29,4 @@ export async function requireCdpAudience(req: Request, res: Response, next: Next
   } catch (error) {
     next(error);
   }
-}
-
-/** The audience answer `requireCdpAudience` stored for this request; `out` when the gate did not run. */
-export function cdpAudienceOf(res: Response): CdpAudienceAnswer {
-  const answer = res.locals[CDP_AUDIENCE_LOCALS_KEY] as CdpAudienceAnswer | undefined;
-  return answer?.status === 'in' ? answer : { status: 'out', lfStaff: false };
 }

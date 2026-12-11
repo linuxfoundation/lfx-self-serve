@@ -17,6 +17,7 @@ import {
   runInInjectionContext,
   signal,
   Signal,
+  viewChild,
   WritableSignal,
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -27,6 +28,7 @@ import {
   MeetingDeleteResult,
 } from '@app/modules/meetings/components/meeting-delete-confirmation/meeting-delete-confirmation.component';
 import { MeetingDeleteTypeSelectionComponent } from '@app/modules/meetings/components/meeting-delete-type-selection/meeting-delete-type-selection.component';
+import { MeetingArtifactActionsComponent } from '@app/modules/meetings/components/meeting-artifact-actions/meeting-artifact-actions.component';
 import { MeetingOrganizerComponent } from '@app/modules/meetings/components/meeting-organizer/meeting-organizer.component';
 import { HostKeyPopoverComponent } from '@app/modules/meetings/components/host-key-popover/host-key-popover.component';
 import { MeetingComposerService } from '@app/modules/meetings/meeting-composer/meeting-composer.service';
@@ -35,11 +37,13 @@ import { MeetingRegistrantsDisplayComponent } from '@app/modules/meetings/compon
 import { RsvpButtonGroupComponent } from '@app/modules/meetings/components/rsvp-button-group/rsvp-button-group.component';
 import { ButtonComponent } from '@components/button/button.component';
 import { ExpandableTextComponent } from '@components/expandable-text/expandable-text.component';
+import { MenuComponent } from '@components/menu/menu.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { environment } from '@environments/environment';
 import {
   buildJoinUrlWithParams,
   canJoinMeeting,
+  canMessageMeetingGuests,
   COMMITTEE_LABEL,
   resolveMeetingBaseCount,
   DEFAULT_MEETING_TYPE_CONFIG,
@@ -67,6 +71,8 @@ import {
   MEETING_TYPE_CONFIGS,
   MeetingHostCandidate,
   PastMeeting,
+  PastMeetingArtifactDeletedResult,
+  PastMeetingArtifactKind,
   PastMeetingAttachment,
   PastMeetingRecording,
   PastMeetingSummary,
@@ -84,6 +90,8 @@ import {
   getMeetingSelfRemovalMessage,
   isMeetingAttendeeListShared,
   isMeetingInviteResponsesEnabled,
+  canReviewPastMeetingSummary,
+  isPastMeetingArtifactDeleted,
   isPastMeetingSummaryReadOnly,
   isSameOccurrenceId,
   retainConfirmedRsvp,
@@ -97,10 +105,11 @@ import { MeetingInviteResendService } from '@services/meeting-invite-resend.serv
 import { MeetingSelfInviteService } from '@services/meeting-self-invite.service';
 import { MeetingSelfRemovalService } from '@services/meeting-self-removal.service';
 import { MeetingService } from '@services/meeting.service';
+import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifact-delete.service';
 import { ProjectService } from '@services/project.service';
 import { UserService } from '@services/user.service';
 import { AnimateOnScrollModule } from 'primeng/animateonscroll';
-import { ConfirmationService, MessageService } from 'primeng/api';
+import { ConfirmationService, MenuItem, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DrawerModule } from 'primeng/drawer';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -126,6 +135,8 @@ import {
 import { CancelOccurrenceConfirmationComponent } from '../../components/cancel-occurrence-confirmation/cancel-occurrence-confirmation.component';
 import { AttachmentScopeBadgeComponent } from '../attachment-scope-badge/attachment-scope-badge.component';
 import { MeetingMaterialsDrawerComponent } from '../meeting-materials-drawer/meeting-materials-drawer.component';
+import { MeetingMessageDrawerComponent } from '../meeting-message-drawer/meeting-message-drawer.component';
+import { MeetingResendInvitesDialogComponent } from '../meeting-resend-invites-dialog/meeting-resend-invites-dialog.component';
 import { MeetingRsvpDetailsComponent } from '../../components/meeting-rsvp-details/meeting-rsvp-details.component';
 import { PublicRegistrationModalComponent } from '../../components/public-registration-modal/public-registration-modal.component';
 import { RecurringMeetingEditOptionsComponent } from '../../components/recurring-meeting-edit-options/recurring-meeting-edit-options.component';
@@ -152,9 +163,13 @@ import { RecurringMeetingEditOptionsComponent } from '../../components/recurring
     MeetingRegistrantsDisplayComponent,
     MeetingInviteeAttendeesComponent,
     MeetingMaterialsDrawerComponent,
+    MeetingMessageDrawerComponent,
+    MeetingResendInvitesDialogComponent,
+    MenuComponent,
     AttachmentScopeBadgeComponent,
     MeetingOrganizerComponent,
     HostKeyPopoverComponent,
+    MeetingArtifactActionsComponent,
   ],
   providers: [ConfirmationService],
   templateUrl: './meeting-card.component.html',
@@ -172,6 +187,7 @@ export class MeetingCardComponent implements OnInit {
   private readonly clipboard = inject(Clipboard);
   private readonly userService = inject(UserService);
   private readonly composer = inject(MeetingComposerService);
+  private readonly artifactDelete = inject(PastMeetingArtifactDeleteService);
 
   private readonly destroyRef = inject(DestroyRef);
   private readonly refreshAttachments$ = new BehaviorSubject<void>(undefined);
@@ -197,6 +213,8 @@ export class MeetingCardComponent implements OnInit {
   public recording: WritableSignal<PastMeetingRecording | null> = signal(null);
   public summary: WritableSignal<PastMeetingSummary | null> = signal(null);
   public transcript: WritableSignal<PastMeetingTranscript | null> = signal(null);
+  /** Artifacts the organizer deleted from this card, keyed `kind:pastMeetingResourceId` so a reused card never inherits one. */
+  private readonly deletedArtifactKeys: WritableSignal<ReadonlySet<string>> = signal(new Set());
   public additionalRegistrantsCount: WritableSignal<number> = signal(0);
   /** Confirmed card writes are separate from the drawer's own count delta. */
   public readonly confirmedSelfCountDelta = signal(0);
@@ -235,9 +253,34 @@ export class MeetingCardComponent implements OnInit {
 
   // Computed values for template
   public readonly summaryContent: Signal<string | null> = this.initSummaryContent();
+  /**
+   * Whether the viewer may review, edit and approve the past meeting's AI summary. Maps to the FGA relation
+   * `v1_past_meeting#summary_approver` (organizer or host), so Meeting Hosts qualify without being organizers.
+   */
+  public readonly canReviewSummary: Signal<boolean> = computed(() => canReviewPastMeetingSummary(this.meeting()));
   public readonly summaryApproved: Signal<boolean> = this.initSummaryApproved();
   public readonly summaryVisible: Signal<boolean> = this.initSummaryVisible();
   public readonly summaryAwaitingApproval: Signal<boolean> = this.initSummaryAwaitingApproval();
+  /** The organizer deleted the AI summary: this session, as a fetched tombstone, or per the past meetings feed. */
+  public readonly summaryDeleted: Signal<boolean> = computed(
+    () =>
+      this.deletedArtifactKeys().has(`summary:${this.pastMeetingResourceId()}`) ||
+      this.artifactDelete.isDeleted('summary', this.pastMeetingResourceId()) ||
+      isPastMeetingArtifactDeleted(this.summary()) ||
+      !!(this.meeting() as PastMeeting).ai_summary_deleted
+  );
+  /** The organizer deleted the recording: this session, as a fetched tombstone, or per the past meetings feed. */
+  public readonly recordingDeleted: Signal<boolean> = computed(
+    () =>
+      this.deletedArtifactKeys().has(`recording:${this.pastMeetingResourceId()}`) ||
+      this.artifactDelete.isDeleted('recording', this.pastMeetingResourceId()) ||
+      isPastMeetingArtifactDeleted(this.recording()) ||
+      !!(this.meeting() as PastMeeting).recording_deleted
+  );
+  /** An organizer's delete of the recording is in flight. */
+  public readonly recordingDeleting: Signal<boolean> = computed(() => this.artifactDelete.isDeleting('recording', this.pastMeetingResourceId()));
+  /** An organizer's delete of the AI summary is in flight. */
+  public readonly summaryDeleting: Signal<boolean> = computed(() => this.artifactDelete.isDeleting('summary', this.pastMeetingResourceId()));
   public readonly hasSummary: Signal<boolean> = this.initHasSummary();
   public readonly recordingShareUrl: Signal<string | null> = this.initRecordingShareUrl();
   public readonly hasRecording: Signal<boolean> = this.initHasRecording();
@@ -256,6 +299,20 @@ export class MeetingCardComponent implements OnInit {
   public readonly canScopeToOccurrence: Signal<boolean> = computed(
     () => this.showAttachmentScopes() && canScopeAttachmentToOccurrence(this.meeting() as Meeting, this.occurrence())
   );
+  /** Organizers can message the guests of an upcoming meeting whose shown date is not cancelled (#6840). */
+  public readonly canMessageGuests: Signal<boolean> = computed(() =>
+    canMessageMeetingGuests(this.meeting() as Meeting, this.occurrence(), !this.pastMeeting())
+  );
+  public readonly messageDrawerVisible: WritableSignal<boolean> = signal(false);
+  public readonly resendDialogVisible: WritableSignal<boolean> = signal(false);
+  private readonly resendMenu = viewChild<MenuComponent>('resendMenu');
+  private resendMenuAnchor: HTMLElement | null = null;
+  /** Shown when the viewer can both resend to guests and resend their own invitation. */
+  protected readonly resendMenuItems: Signal<MenuItem[]> = computed(() => [
+    { label: 'Resend invites', icon: 'fa-light fa-users', command: () => this.resendDialogVisible.set(true) },
+    { label: 'Resend your invitation', icon: 'fa-light fa-paper-plane', command: () => this.confirmResendInvite() },
+  ]);
+  protected readonly upcomingMeeting: Signal<Meeting> = computed(() => this.meeting() as Meeting);
   public readonly enabledFeaturesCount: Signal<number> = this.initEnabledFeaturesCount();
   public readonly meetingTypeBadge: Signal<{
     severity: TagSeverity;
@@ -705,6 +762,41 @@ export class MeetingCardComponent implements OnInit {
       });
   }
 
+  /**
+   * Resend Invite: an organizer who is also a guest picks guests or their own invitation; otherwise the one option opens
+   * straight away (the Resend invites dialog, or the confirmation for the viewer's own invitation).
+   */
+  public onResendInviteClick(event: Event): void {
+    const own = this.canResendInvite();
+    const guests = this.canMessageGuests();
+    if (own && guests) {
+      this.resendMenuAnchor = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+      this.resendMenu()?.toggle(event);
+    } else if (guests) {
+      this.resendDialogVisible.set(true);
+    } else {
+      this.confirmResendInvite();
+    }
+  }
+
+  /** Lines the Resend options menu up with the Resend Invite button: same width, just below it with a small gap. */
+  public alignResendMenu(): void {
+    // PrimeNG places the panel as it shows, so this runs on the next frame, after that.
+    requestAnimationFrame(() => {
+      const panel = this.resendMenu()?.overlayElement();
+      const anchor = this.resendMenuAnchor;
+      if (!panel || !anchor) return;
+      const button = anchor.getBoundingClientRect();
+      const panelBox = panel.getBoundingClientRect();
+      panel.style.minWidth = '0';
+      panel.style.width = `${button.width}px`;
+      panel.style.left = `${button.left + window.scrollX}px`;
+      // Below the button, or above it when PrimeNG flipped the panel for lack of room.
+      const below = panelBox.top >= button.top;
+      panel.style.top = below ? `${button.bottom + 4 + window.scrollY}px` : `${button.top - 4 - panel.offsetHeight + window.scrollY}px`;
+    });
+  }
+
   /** Asks before resending, the same way Remove Myself asks before removing; nothing is sent unless the user confirms. */
   public confirmResendInvite(): void {
     // The occurrence being shown, not the series' current one: an explicit `occurrenceInput` (the meeting modal pins one) wins
@@ -744,20 +836,27 @@ export class MeetingCardComponent implements OnInit {
       return;
     }
 
-    this.dialogService.open(RecordingModalComponent, {
-      header: 'Meeting Recording',
-      width: '650px',
-      // Keep the dialog inside the viewport on phones (e.g. iPhone 16) and scroll its content if needed
-      style: { maxWidth: 'calc(100vw - 2rem)', maxHeight: 'calc(100dvh - 2rem)' },
-      contentStyle: { overflow: 'auto' },
-      modal: true,
-      closable: true,
-      dismissableMask: true,
-      data: {
-        shareUrl: this.recordingShareUrl(),
-        meetingTitle: this.meeting().title,
-      },
-    });
+    // The meeting the dialog deletes from, even if this card shows another one by the time it closes.
+    const pastMeetingUid = this.pastMeetingResourceId();
+    this.dialogService
+      .open(RecordingModalComponent, {
+        header: 'Meeting Recording',
+        width: '650px',
+        // Keep the dialog inside the viewport on phones (e.g. iPhone 16) and scroll its content if needed
+        style: { maxWidth: 'calc(100vw - 2rem)', maxHeight: 'calc(100dvh - 2rem)' },
+        contentStyle: { overflow: 'auto' },
+        modal: true,
+        closable: true,
+        dismissableMask: true,
+        data: {
+          shareUrl: this.recordingShareUrl(),
+          meetingTitle: this.meeting().title,
+          pastMeetingUid,
+          canDelete: !!this.meeting().organizer,
+        },
+      })
+      ?.onClose.pipe(take(1))
+      .subscribe((result?: PastMeetingArtifactDeletedResult) => this.markArtifactDeleted(result?.deleted, pastMeetingUid));
   }
 
   public openSummaryModal(): void {
@@ -771,30 +870,46 @@ export class MeetingCardComponent implements OnInit {
     }
 
     const summaryUid = this.summary()?.uid ?? '';
+    const pastMeetingUid = this.pastMeetingResourceId();
 
-    this.dialogService.open(SummaryModalComponent, {
-      header: 'Meeting Summary',
-      width: '800px',
-      modal: true,
-      closable: true,
-      dismissableMask: true,
-      data: {
-        summaryContent: this.summaryContent(),
-        summaryUid,
-        pastMeetingUid: getPastMeetingResourceId(this.meeting()),
-        meetingTitle: this.meetingTitle(),
-        approved: this.summaryApproved(),
-        // Read-only unless the viewer is an organizer with a summary uid to write
-        // to: Edit/Approve are only offered to the viewer the upstream write accepts,
-        // so a non-organizer who can view the summary never sees inert actions.
-        readOnly: isPastMeetingSummaryReadOnly(this.meeting(), this.summary()),
-        // Sync the card the moment an edit/approve succeeds — not on dialog close.
-        // The dialog's onClose payload is only built by the "Close" button, so an
-        // X or backdrop dismiss left the card stale (e.g. approved summary kept
-        // showing the "Review Summary" banner).
-        onSummaryUpdated: (update: { content: string; approved: boolean }) => this.applySummaryUpdate(update),
-      },
-    });
+    this.dialogService
+      .open(SummaryModalComponent, {
+        header: 'Meeting Summary',
+        width: '800px',
+        modal: true,
+        closable: true,
+        dismissableMask: true,
+        data: {
+          summaryContent: this.summaryContent(),
+          summaryUid,
+          pastMeetingUid,
+          meetingTitle: this.meetingTitle(),
+          approved: this.summaryApproved(),
+          // Read-only unless the viewer can review the summary (summary_approver: organizer
+          // or host) and it has a uid to write to: Edit/Approve are only offered to the viewer
+          // the upstream write accepts, so a viewer who can only read never sees inert actions.
+          readOnly: isPastMeetingSummaryReadOnly(this.meeting(), this.summary()),
+          // Sync the card the moment an edit/approve succeeds — not on dialog close.
+          // The dialog's onClose payload is only built by the "Close" button, so an
+          // X or backdrop dismiss left the card stale (e.g. approved summary kept
+          // showing the "Review Summary" banner).
+          onSummaryUpdated: (update: { content: string; approved: boolean }) => this.applySummaryUpdate(update),
+          canDelete: !!this.meeting().organizer && !!summaryUid,
+        },
+      })
+      ?.onClose.pipe(take(1))
+      .subscribe((result?: Partial<PastMeetingArtifactDeletedResult>) => this.markArtifactDeleted(result?.deleted, pastMeetingUid));
+  }
+
+  /** Confirms with the organizer, then deletes the recording or AI summary; the card keeps a disabled button for it. */
+  public confirmDeleteArtifact(kind: PastMeetingArtifactKind): void {
+    if (!this.meeting().organizer) return;
+    const summaryUid = this.summary()?.uid;
+    if (kind === 'summary' && !summaryUid) return;
+    const pastMeetingUid = this.pastMeetingResourceId();
+    this.artifactDelete.confirmDelete(this.confirmationService, { kind, pastMeetingUid, summaryUid }, (deleted) =>
+      this.markArtifactDeleted(deleted, pastMeetingUid)
+    );
   }
 
   public deleteMeeting(): void {
@@ -834,6 +949,11 @@ export class MeetingCardComponent implements OnInit {
       // For non-recurring meetings, show delete confirmation directly
       this.showDeleteMeetingModal(meeting);
     }
+  }
+
+  private markArtifactDeleted(kind: PastMeetingArtifactKind | undefined, pastMeetingUid: string): void {
+    if (!kind) return;
+    this.deletedArtifactKeys.update((keys) => new Set(keys).add(`${kind}:${pastMeetingUid}`));
   }
 
   private applySummaryUpdate(update: { content: string; approved: boolean }): void {
@@ -1277,7 +1397,7 @@ export class MeetingCardComponent implements OnInit {
   }
 
   private initHasRecording(): Signal<boolean> {
-    return computed(() => this.recordingShareUrl() !== null);
+    return computed(() => this.recordingShareUrl() !== null && !this.recordingDeleted());
   }
 
   private initHasTranscript(): Signal<boolean> {
@@ -1302,7 +1422,7 @@ export class MeetingCardComponent implements OnInit {
     return computed(() => isPastMeetingSummaryVisible(this.summary()));
   }
 
-  // Drives the organizer-only review banner: requires approval and not yet approved.
+  // Drives the review banner shown to summary reviewers (organizers and hosts): requires approval and not yet approved.
   private initSummaryAwaitingApproval(): Signal<boolean> {
     return computed(() => isPastMeetingSummaryAwaitingApproval(this.summary()));
   }
@@ -1312,7 +1432,7 @@ export class MeetingCardComponent implements OnInit {
     // result yet), which is not actionable — the review banner and "See AI Summary"
     // button must not render for it (otherwise the modal opens to "No summary
     // content available"). Empty string and null both mean "nothing to review".
-    return computed(() => !!this.summaryContent());
+    return computed(() => !!this.summaryContent() && !this.summaryDeleted());
   }
 
   private initMeetingDetailUrl(): Signal<string> {

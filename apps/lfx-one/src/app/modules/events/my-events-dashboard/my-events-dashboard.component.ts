@@ -1,7 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { afterNextRender, Component, computed, inject, Injector, linkedSignal, Signal, signal, viewChild, WritableSignal } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
+import { afterNextRender, Component, computed, inject, Injector, linkedSignal, PLATFORM_ID, Signal, signal, viewChild, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
@@ -16,7 +17,7 @@ import {
   VALID_MY_EVENTS_TAB_IDS,
   VISA_REQUEST_STATUS_OPTIONS,
 } from '@lfx-one/shared/constants';
-import { EventTabId, FilterOption, FilterPillOption } from '@lfx-one/shared/interfaces';
+import { EventTabId, FilterOption, FilterPillOption, TravelFundRestoredApplication } from '@lfx-one/shared/interfaces';
 import { OpenIntercomDirective } from '@shared/directives/open-intercom.directive';
 import { MessageService } from 'primeng/api';
 import { ToastModule } from 'primeng/toast';
@@ -26,6 +27,7 @@ import { DiscoverEventsButtonComponent } from '../components/discover-events-but
 import { EventsTopBarComponent } from '../components/events-top-bar/events-top-bar.component';
 import { EventsListComponent } from './components/events-list/events-list.component';
 import { buildDeepLinkKey } from './utils/deep-link-consumption.util';
+import { browserSessionStorage, githubConnectOutcomeFrom, takePendingTravelFundApplication } from './utils/pending-travel-fund-application.util';
 import { UserService } from '@app/shared/services/user.service';
 import { PageHeaderComponent } from '@components/page-header/page-header.component';
 
@@ -55,6 +57,7 @@ export class MyEventsDashboardComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
+  private readonly platformId = inject(PLATFORM_ID);
   private readonly eventsListRef = viewChild(EventsListComponent);
 
   /** Single subscription to the route's query params — activeTab and activeEventId both derive from it. */
@@ -69,7 +72,10 @@ export class MyEventsDashboardComponent {
   private readonly consumedDeepLinkKeys = new Set<string>();
 
   protected readonly activeTab: Signal<EventTabId> = this.initActiveTab();
-  /** Event id from a deep link (`?tab=visa-letters&event=<id>`); null once the URL is stripped post-auto-open, or absent. */
+  /**
+   * Event id from a deep link (`?tab=visa-letters&event=<salesforce_event_id>`; a platform event id also resolves);
+   * null once the URL is stripped post-auto-open, or absent.
+   */
   protected readonly activeEventId: Signal<string | null> = this.initActiveEventId();
 
   protected readonly tabOptions: FilterPillOption[] = MY_EVENTS_TABS;
@@ -106,11 +112,16 @@ export class MyEventsDashboardComponent {
   protected readonly nextEventName = computed(() => this.eventsListRef()?.nextEventName() ?? '');
   protected readonly upcomingCount = computed(() => this.eventsListRef()?.tabCounts().upcoming ?? 0);
 
+  /** A travel fund application saved before the applicant left to connect GitHub, until its dialog reopens */
+  private readonly pendingTravelFundApplication = signal<TravelFundRestoredApplication | null>(null);
+
   protected readonly isSalesforceIdLoading = signal(false);
   protected readonly salesforceErrorToastKey = SALESFORCE_ERROR_TOAST_KEY;
   protected readonly isCreateEnabled: Signal<boolean> = this.initIsCreateEnabled();
 
   public constructor() {
+    this.reopenTravelFundApplication();
+
     // Auto-open the request dialog for a deep link (`?tab=visa-letters&event=<id>`). RxJS, not
     // effect(), per the frontend checklist (effect() is reserved for logging/debugging —
     // docs/reviews/frontend-checklist.md §5); afterNextRender's explicit injector keeps the
@@ -173,9 +184,9 @@ export class MyEventsDashboardComponent {
   }
 
   /** False when isCreateEnabled is false or the active tab's request-list child isn't rendered yet. */
-  protected openCurrentRequestDialog(): boolean {
+  protected openCurrentRequestDialog(restoredApplication?: TravelFundRestoredApplication): boolean {
     if (!this.isCreateEnabled()) return false;
-    return this.eventsListRef()?.openCurrentRequestDialog() ?? false;
+    return this.eventsListRef()?.openCurrentRequestDialog(restoredApplication) ?? false;
   }
 
   /** Template wrapper — (onClick) expects void; openCurrentRequestDialog()'s boolean return would otherwise trigger preventDefault(). */
@@ -188,6 +199,46 @@ export class MyEventsDashboardComponent {
     this.selectedRole.set(null);
     this.selectedStatus.set(null);
     this.selectedSearchQuery.set('');
+  }
+
+  /**
+   * Coming back from the GitHub connect the travel fund application started: take the saved application,
+   * read how the connect ended from the callback's query params, put the page on Travel Funding with those
+   * params removed, and reopen the dialog once that tab's list has rendered. A landing with no callback params
+   * (Back from the GitHub page, before it finished) reopens it too, with no outcome: the record exists only for
+   * this round trip and expires after the TTL. Browser only: the saved application lives in sessionStorage.
+   */
+  private reopenTravelFundApplication(): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+
+    const storage = browserSessionStorage();
+    const application = storage ? takePendingTravelFundApplication(storage, this.userService.user()?.sub) : null;
+    if (!application) return;
+
+    const params = this.route.snapshot.queryParamMap;
+    this.pendingTravelFundApplication.set({ application, connectOutcome: githubConnectOutcomeFrom(params.get('error'), params.get('success')) });
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { tab: 'travel-funding', event: null, error: null, success: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+
+    combineLatest([toObservable(this.activeTab), toObservable(this.isCreateEnabled), toObservable(this.pendingTravelFundApplication)])
+      .pipe(
+        map(([tab, isCreateEnabled, pending]) => (tab === 'travel-funding' && isCreateEnabled ? pending : null)),
+        filter((pending): pending is TravelFundRestoredApplication => !!pending),
+        takeUntilDestroyed()
+      )
+      .subscribe((pending) => {
+        afterNextRender(
+          () => {
+            if (this.pendingTravelFundApplication() !== pending || !this.openCurrentRequestDialog(pending)) return;
+            this.pendingTravelFundApplication.set(null);
+          },
+          { injector: this.injector }
+        );
+      });
   }
 
   private initSelectedFoundation(): WritableSignal<string | null> {

@@ -1,19 +1,24 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, inject, Signal, signal, WritableSignal } from '@angular/core';
+import { Component, computed, inject, Signal, signal, WritableSignal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { ButtonComponent } from '@components/button/button.component';
 import { MarkdownRendererComponent } from '@components/markdown-renderer/markdown-renderer.component';
 import { TextareaComponent } from '@components/textarea/textarea.component';
+import { PastMeetingArtifactDeletedResult } from '@lfx-one/shared/interfaces';
 import { MeetingService } from '@services/meeting.service';
-import { MessageService } from 'primeng/api';
+import { PastMeetingArtifactDeleteService } from '@services/past-meeting-artifact-delete.service';
+import { ConfirmationService, MessageService } from 'primeng/api';
+import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { take } from 'rxjs';
 
 @Component({
   selector: 'lfx-summary-modal',
-  imports: [ButtonComponent, ReactiveFormsModule, TextareaComponent, MarkdownRendererComponent],
+  imports: [ButtonComponent, ReactiveFormsModule, TextareaComponent, MarkdownRendererComponent, ConfirmDialogModule],
+  // Own confirmation, rendered by this dialog's <p-confirmDialog>, so it shows over the dialog wherever it was opened from.
+  providers: [ConfirmationService],
   templateUrl: './summary-modal.component.html',
 })
 export class SummaryModalComponent {
@@ -22,6 +27,8 @@ export class SummaryModalComponent {
   private readonly dialogConfig = inject(DynamicDialogConfig);
   private readonly meetingService = inject(MeetingService);
   private readonly messageService = inject(MessageService);
+  private readonly confirmationService = inject(ConfirmationService);
+  private readonly artifactDelete = inject(PastMeetingArtifactDeleteService);
 
   // Inputs from dialog config
   private readonly summaryUid = this.dialogConfig.data.summaryUid as string;
@@ -32,6 +39,9 @@ export class SummaryModalComponent {
   private readonly onSummaryUpdated = this.dialogConfig.data.onSummaryUpdated as ((update: { content: string; approved: boolean }) => void) | undefined;
   public readonly meetingTitle = this.dialogConfig.data.meetingTitle as string;
   public readonly readOnly = signal(!!(this.dialogConfig.data.readOnly as boolean | undefined));
+  // Only the meeting organizer may delete the summary, and only one with a uid to delete.
+  public readonly canDelete = !!this.dialogConfig.data.canDelete && !!this.summaryUid && !!this.pastMeetingUid;
+  public readonly deleting: Signal<boolean> = computed(() => this.artifactDelete.isDeleting('summary', this.pastMeetingUid));
 
   // Edit mode state
   public readonly isEditMode: WritableSignal<boolean> = signal(false);
@@ -120,6 +130,13 @@ export class SummaryModalComponent {
           console.error('Failed to approve summary:', error);
         },
       });
+  }
+
+  public confirmDelete(): void {
+    if (!this.canDelete) return;
+    this.artifactDelete.confirmDelete(this.confirmationService, { kind: 'summary', pastMeetingUid: this.pastMeetingUid, summaryUid: this.summaryUid }, (kind) =>
+      this.dialogRef.close({ deleted: kind } satisfies PastMeetingArtifactDeletedResult)
+    );
   }
 
   public onClose(): void {

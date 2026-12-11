@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 import {
-  CVENT_CONTACT_SOURCE_ID_SESSION_FIELD,
   CVENT_DEFAULT_API_BASE_URL,
   CVENT_ID_PATTERN,
   CVENT_DEFAULT_TOKEN_URL,
   CVENT_MAX_PAGES,
   CVENT_MAX_REQUESTS_PER_SECOND,
   CVENT_MAX_RETRY_DELAY_MS,
+  CVENT_READ_OPERATION,
   CVENT_RATE_LIMIT_MAX_RETRIES,
   CVENT_RETRY_BASE_DELAY_MS,
   CVENT_READ_CACHE_TTL_MS,
@@ -19,50 +19,31 @@ import {
 import {
   CventAdmissionItem,
   CventAttendee,
-  CventAttendeeCreate,
-  CventContactPickRule,
-  CventCredentialProfile,
+  CventCachedRead,
+  CventCachedToken,
+  CventContact,
   CventEvent,
   CventFeeItem,
+  CventFeeItems,
   CventQuestion,
   CventQuestionChoice,
+  CventRawRecord,
   CventReadOptions,
   CventReadResult,
-  CventRequestOptions,
-  RegistrantIdentity,
   CventRegistrationType,
+  CventServiceDeps,
   CventUnavailableReason,
+  RateLimiter,
 } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
 import { singleFlight } from '../utils/single-flight';
-import { TokenBucket } from '../utils/token-bucket';
+import { SlidingWindowRateLimiter } from '../utils/rate-limiter';
 import { logger } from './logger.service';
 
-type RawRecord = Record<string, unknown>;
-
-interface CachedToken {
-  token: string;
-  expiresAt: number;
-}
-
-interface CachedRead {
-  expiresAt: number;
-  value: unknown;
-}
-
-export interface CventServiceDeps {
-  bucket?: TokenBucket;
-  sleep?: (ms: number) => Promise<void>;
-  now?: () => number;
-}
-
-const OPERATION = 'cvent_read';
-
 /**
- * Client for the Cvent REST API (epic #6524, #6527, #6529). Reads use the read-only pair and are cached. The few write
- * methods (contact and attendee create, #6529) use the separate write pair (`CVENT_WRITE_CLIENT_ID/SECRET`) and are never
- * cached or replayed after a possibly-processed POST; every other call is a GET.
+ * Read-only client for the Cvent REST API (epic #6524, #6527). There is deliberately no write method: this
+ * class only issues GET requests to Cvent, plus the OAuth2 client-credentials token request.
  *
  * Every read returns data or the reason it is unavailable and never throws, so callers cannot leak an
  * upstream failure into a user-facing error. Logs carry only the operation, path template, status and reason:
@@ -70,22 +51,46 @@ const OPERATION = 'cvent_read';
  *
  * Config comes from the environment and is resolved lazily, after `process.loadEnvFile` has run: `CVENT_CLIENT_ID` and
  * `CVENT_CLIENT_SECRET` (the read-only pair; required), plus optional `CVENT_API_BASE_URL` and `CVENT_TOKEN_URL`, which
- * default to the values confirmed by live reads (#6525). The write pair is read only by the write methods.
+ * default to the values confirmed by live reads (#6525). `new CventService({ credentials: 'write' })` uses the write pair (`CVENT_WRITE_CLIENT_ID` and
+ * `CVENT_WRITE_CLIENT_SECRET`) instead, for the contacts and attendees GETs, whose scope the read app lacks; it still issues only GETs.
  */
 export class CventService {
-  private readonly cachedTokens: Record<CventCredentialProfile, CachedToken | null> = { read: null, write: null };
-  private readonly cache = new Map<string, CachedRead>();
-  private readonly unauthorizedLogged: Record<CventCredentialProfile, boolean> = { read: false, write: false };
-  private readonly notConfiguredLogged: Record<CventCredentialProfile, boolean> = { read: false, write: false };
+  private cachedToken: CventCachedToken | null = null;
+  private readonly cache = new Map<string, CventCachedRead>();
+  private unauthorizedLogged = false;
+  private notConfiguredLogged = false;
 
-  private readonly bucket: TokenBucket;
+  private readonly credentials: 'read' | 'write';
+  private readonly limiter: RateLimiter;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => number;
 
   public constructor(deps: CventServiceDeps = {}) {
+    this.credentials = deps.credentials ?? 'read';
     this.now = deps.now ?? Date.now;
     this.sleep = deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-    this.bucket = deps.bucket ?? new TokenBucket({ ratePerSecond: CVENT_MAX_REQUESTS_PER_SECOND, now: this.now, sleep: this.sleep });
+    this.limiter = deps.limiter ?? new SlidingWindowRateLimiter({ limit: CVENT_MAX_REQUESTS_PER_SECOND, now: this.now, sleep: this.sleep });
+  }
+
+  private get clientId(): string {
+    return (this.credentials === 'write' ? process.env['CVENT_WRITE_CLIENT_ID'] : process.env['CVENT_CLIENT_ID']) || '';
+  }
+
+  private get clientSecret(): string {
+    return (this.credentials === 'write' ? process.env['CVENT_WRITE_CLIENT_SECRET'] : process.env['CVENT_CLIENT_SECRET']) || '';
+  }
+
+  /** Both URLs must be https: client credentials and bearer tokens never travel over cleartext. An overridden http URL reads as empty. */
+  private get apiBaseUrl(): string {
+    return httpsOrEmpty((process.env['CVENT_API_BASE_URL'] || CVENT_DEFAULT_API_BASE_URL).replace(/\/+$/, ''));
+  }
+
+  private get tokenUrl(): string {
+    return httpsOrEmpty(process.env['CVENT_TOKEN_URL'] || CVENT_DEFAULT_TOKEN_URL);
+  }
+
+  private get isConfigured(): boolean {
+    return Boolean(this.clientId && this.clientSecret && this.apiBaseUrl && this.tokenUrl);
   }
 
   /** GET /events/{id}: name, code, dates, status. Capacity and open-for-registration live on registration types, not the event. */
@@ -112,11 +117,31 @@ export class CventService {
     });
   }
 
-  /** GET /events/{id}/fee-items: the price (amount, currency) of each product, here the admission item. */
-  public getFeeItems(req: Request | undefined, eventId: string, options: CventReadOptions = {}): Promise<CventReadResult<CventFeeItem[]>> {
+  /**
+   * GET /events/{id}/fee-items: the price (amount, currency) of each product, here the admission item. One fee row that cannot be
+   * mapped does not fail the read: it is skipped, counted in the log (no values), and, when it names its product, reported in
+   * `unreadable` so that product's price stays unknown.
+   */
+  public getFeeItems(req: Request | undefined, eventId: string, options: CventReadOptions = {}): Promise<CventReadResult<CventFeeItems>> {
     return this.cached(req, 'fee-items', eventId, options, async () => {
-      const items = await this.getList(req, `/events/${this.segment(eventId)}/fee-items`);
-      return this.mapListOrBad(items, mapFeeItem);
+      const rows = await this.getList(req, `/events/${this.segment(eventId)}/fee-items`);
+      if (rows.status === 'unavailable') {
+        return rows;
+      }
+      const items: CventFeeItem[] = [];
+      const unreadable: CventFeeItems['unreadable'] = [];
+      for (const row of rows.data) {
+        const item = mapFeeItem(row);
+        if (item) {
+          items.push(item);
+        } else {
+          unreadable.push({ productId: feeRowProductId(row) });
+        }
+      }
+      if (unreadable.length > 0) {
+        logger.warning(req, CVENT_READ_OPERATION, 'Skipped unreadable fee items', { resource: 'fee-items', skipped: unreadable.length, kept: items.length });
+      }
+      return { status: 'ok', data: { items, unreadable } };
     });
   }
 
@@ -137,7 +162,7 @@ export class CventService {
         bases.push(base);
       }
 
-      // One choices read per question, issued together: the token bucket keeps the outbound rate within budget.
+      // One choices read per question, issued together: the rate limiter keeps the outbound rate within budget.
       const choiceReads = await Promise.all(bases.map((base) => this.getList(req, `/event-questions/${this.segment(base.id)}/choices`)));
 
       const questions: CventQuestion[] = [];
@@ -165,129 +190,38 @@ export class CventService {
     });
   }
 
-  // ---- Writes (#6529). Write pair only; never cached; a POST is never replayed after a network failure or 5xx. ----
-
   /**
-   * Finds the contact by email, or creates it. Cvent returns ids in a different letter case than sent, so any id comparison
-   * is case-insensitive. Returns the contact id.
+   * GET /contacts?filter=email eq '{email}': every contact that shares the email (compared case-insensitively here, so a filter Cvent
+   * ignores cannot return someone else). Needs the write pair (`credentials: 'write'`). Never cached: it holds personal data.
    */
-  public async findOrCreateContact(req: Request | undefined, contact: RegistrantIdentity): Promise<CventReadResult<string>> {
-    const found = await this.findContactByEmail(req, contact.email, contact.username);
-    if (found.status === 'unavailable' || found.data) {
-      return found.status === 'unavailable' ? found : { status: 'ok', data: found.data as string };
-    }
-
-    const created = await this.request(req, '/contacts', {
-      method: 'POST',
-      profile: 'write',
-      body: [{ email: contact.email, firstName: contact.firstName, lastName: contact.lastName }],
-    });
-    if (created.status === 'unavailable') {
-      // The POST may have been processed before it failed: look again before giving up.
-      const again = await this.findContactByEmail(req, contact.email, contact.username);
-      return again.status === 'ok' && again.data ? { status: 'ok', data: again.data } : created;
-    }
-    const id = firstItemId(created.data);
-    if (id) {
-      return { status: 'ok', data: id };
-    }
-    this.logItemFailure(req, '/contacts', created.data, [contact.firstName, contact.lastName]);
-    // A 2xx without a readable id: the contact may exist now, so look again before reporting a failure.
-    const again = await this.findContactByEmail(req, contact.email, contact.username);
-    return again.status === 'ok' && again.data ? { status: 'ok', data: again.data } : unavailable('bad_response');
-  }
-
-  /** POST /attendees (array, 207). Returns the attendee id, or unavailable when the per-item status is not a success. */
-  public async createAttendee(req: Request | undefined, attendee: CventAttendeeCreate): Promise<CventReadResult<string>> {
-    const result = await this.request(req, '/attendees', {
-      method: 'POST',
-      profile: 'write',
-      body: [
-        {
-          event: { id: attendee.eventId },
-          contact: { id: attendee.contactId },
-          status: 'Accepted',
-          admissionItem: { id: attendee.admissionItemId },
-          registrationType: { id: attendee.registrationTypeId },
-          registrationPath: { id: attendee.pathId },
-          answers: attendee.answers.map(toCventAnswer),
-          sendEmail: false,
-          referenceId: attendee.referenceId,
-        },
-      ],
-    });
-    if (result.status === 'unavailable') {
-      return result;
-    }
-    const id = firstItemId(result.data);
-    if (id) {
-      return { status: 'ok', data: id };
-    }
-    this.logItemFailure(
+  public async listContactsByEmail(req: Request | undefined, email: string): Promise<CventReadResult<CventContact[]>> {
+    return this.listContacts(
       req,
-      '/attendees',
-      result.data,
-      attendee.answers.flatMap((answer) => answer.values)
+      `email eq ${odataQuote(email)}`,
+      (record) => typeof record['email'] === 'string' && record['email'].toLowerCase() === email.toLowerCase()
     );
-    return unavailable('bad_response');
   }
 
-  /** GET /attendees/{id}: confirmation number, contact id, referenceId. Answers can lag a few seconds and are not read. */
-  public async getAttendee(req: Request | undefined, attendeeId: string): Promise<CventReadResult<CventAttendee>> {
-    if (!CVENT_ID_PATTERN.test(attendeeId)) {
-      return unavailable('not_found');
-    }
-    const result = await this.request(req, `/attendees/${encodeURIComponent(attendeeId)}`, { profile: 'write' });
-    if (result.status === 'unavailable') {
-      return result;
-    }
-    return isRecord(result.data) ? this.mapOrBad({ status: 'ok', data: result.data }, mapAttendee) : unavailable('bad_response');
+  /** GET /contacts?filter=sourceId eq '{sourceId}': contacts LFX created for an LFID username (compared case-insensitively here). Needs the write pair. */
+  public async listContactsBySourceId(req: Request | undefined, sourceId: string): Promise<CventReadResult<CventContact[]>> {
+    return this.listContacts(
+      req,
+      `sourceId eq ${odataQuote(sourceId)}`,
+      (record) => typeof record['sourceId'] === 'string' && record['sourceId'].toLowerCase() === sourceId.toLowerCase()
+    );
   }
 
-  /**
-   * The idempotency lookup (#6533): the attendee already registered for this event and contact, whatever its referenceId (which only
-   * carries attribution and changes with the campaign link). Every page is read and the contact id is compared case-insensitively
-   * here, so a filter that Cvent ignores still cannot match the wrong person. Never cached.
-   */
-  public async findAttendeeForContact(req: Request | undefined, eventId: string, contactId: string): Promise<CventReadResult<CventAttendee | null>> {
+  /** GET /attendees?filter=event.id eq .. and contact.id eq ..: the contact's registrations for the event, matched on the contact id here too. Needs the write pair. */
+  public async listAttendeesForContact(req: Request | undefined, eventId: string, contactId: string): Promise<CventReadResult<CventAttendee[]>> {
     if (!CVENT_ID_PATTERN.test(eventId) || !CVENT_ID_PATTERN.test(contactId)) {
       return unavailable('bad_response');
     }
-    const items = await this.getList(req, '/attendees', { filter: `event.id eq ${odataQuote(eventId)} and contact.id eq ${odataQuote(contactId)}` }, 'write');
+    const items = await this.getList(req, '/attendees', { filter: `event.id eq ${odataQuote(eventId)} and contact.id eq ${odataQuote(contactId)}` });
     if (items.status === 'unavailable') {
       return items;
     }
-    for (const item of items.data) {
-      const mapped = mapAttendee(item);
-      if (mapped && mapped.contactId?.toLowerCase() === contactId.toLowerCase()) {
-        return { status: 'ok', data: mapped };
-      }
-    }
-    return { status: 'ok', data: null };
-  }
-
-  /**
-   * The idempotency lookup across every contact that shares the email (#6533): the first attendee already registered for this event
-   * under any of them. Several contacts per email exist in practice, and which one is picked for a new attendee can change, so
-   * looking under the picked contact alone could miss an existing registration and create a duplicate.
-   */
-  public async findAttendeeForEmail(req: Request | undefined, eventId: string, email: string): Promise<CventReadResult<CventAttendee | null>> {
-    const contacts = await this.listContactsByEmail(req, email);
-    if (contacts.status === 'unavailable') {
-      return contacts;
-    }
-    let searched = 0;
-    for (const contact of contacts.data) {
-      searched++;
-      const found = await this.findAttendeeForContact(req, eventId, str(contact['id']) as string);
-      if (found.status === 'ok' && found.data) {
-        logger.info(req, OPERATION, 'Cvent existing attendee found', { event_id: eventId, attendee_id: found.data.id, contacts_searched: searched });
-      }
-      if (found.status === 'unavailable' || found.data) {
-        return found;
-      }
-    }
-    return { status: 'ok', data: null };
+    const attendees = items.data.map(mapAttendee).filter((a): a is CventAttendee => a !== null && a.contactId?.toLowerCase() === contactId.toLowerCase());
+    return { status: 'ok', data: attendees };
   }
 
   /** Drops cached reads (for tests and the on-demand refresh path). */
@@ -296,88 +230,6 @@ export class CventService {
   }
 
   // ---- internals ----
-
-  /** GET /contacts?filter=email eq '{email}' (write pair: the read app has no contacts scope). Every contact that shares the email, matched case-insensitively. */
-  private async listContactsByEmail(req: Request | undefined, email: string): Promise<CventReadResult<RawRecord[]>> {
-    if (hasControlCharacter(email)) {
-      return unavailable('bad_response');
-    }
-    const result = await this.request(req, `/contacts?filter=${encodeURIComponent(`email eq ${odataQuote(email)}`)}`, { profile: 'write' });
-    if (result.status === 'unavailable') {
-      return result;
-    }
-    const body = result.data;
-    if (!isRecord(body) || !Array.isArray(body['data']) || !body['data'].every(isRecord)) {
-      return unavailable('bad_response');
-    }
-    const wanted = email.toLowerCase();
-    const candidates = (body['data'] as RawRecord[]).filter(
-      (item) => typeof item['email'] === 'string' && item['email'].toLowerCase() === wanted && str(item['id'])
-    );
-    return { status: 'ok', data: candidates };
-  }
-
-  /** The contact to use for a new attendee: see `pickContact`. Null data means no such contact. */
-  private async findContactByEmail(req: Request | undefined, email: string, username?: string | null): Promise<CventReadResult<string | null>> {
-    const listed = await this.listContactsByEmail(req, email);
-    if (listed.status === 'unavailable') {
-      return listed;
-    }
-    const candidates = listed.data;
-    const pick = pickContact(candidates, username);
-    if (!pick) {
-      return { status: 'ok', data: null };
-    }
-    // Names and counts only, never the username or any sourceId value.
-    logger.info(req, OPERATION, 'Cvent contact selected', {
-      candidates: candidates.length,
-      rule: pick.rule,
-      compared_session_field: CVENT_CONTACT_SOURCE_ID_SESSION_FIELD,
-      username_present: Boolean(username?.trim()),
-      candidates_with_source_id: candidates.filter((c) => typeof c['sourceId'] === 'string' && c['sourceId'] !== '').length,
-    });
-    return { status: 'ok', data: pick.id };
-  }
-
-  /**
-   * Logs why a write item failed: the item status and a truncated message, never the body. Emails and any submitted value
-   * (`redact`: names, answer texts) are masked, so the line carries no PII and no answers. A write that fails without a
-   * recorded reason is not acceptable (#6529).
-   */
-  private logItemFailure(req: Request | undefined, path: string, body: unknown, redact: string[]): void {
-    const first = Array.isArray(body) ? body[0] : null;
-    const item = isRecord(first) ? first : null;
-    const status = item && typeof item['status'] === 'number' ? item['status'] : null;
-    const message = item && typeof item['message'] === 'string' ? sanitizeMessage(item['message'], redact) : null;
-    logger.warning(req, OPERATION, 'Cvent write item failed', {
-      path: pathTemplate(path),
-      item_status: status,
-      item_message: message,
-      item_shape: item ? Object.keys(item).join(',') : 'not_an_array_item',
-    });
-  }
-
-  /** Read pair (`CVENT_CLIENT_*`) or write pair (`CVENT_WRITE_CLIENT_*`, #6529). The write pair is only ever used by write methods. */
-  private clientId(profile: CventCredentialProfile): string {
-    return (profile === 'write' ? process.env['CVENT_WRITE_CLIENT_ID'] : process.env['CVENT_CLIENT_ID']) || '';
-  }
-
-  private clientSecret(profile: CventCredentialProfile): string {
-    return (profile === 'write' ? process.env['CVENT_WRITE_CLIENT_SECRET'] : process.env['CVENT_CLIENT_SECRET']) || '';
-  }
-
-  /** Both URLs must be https: client credentials and bearer tokens never travel over cleartext. An overridden http URL reads as empty. */
-  private get apiBaseUrl(): string {
-    return httpsOrEmpty((process.env['CVENT_API_BASE_URL'] || CVENT_DEFAULT_API_BASE_URL).replace(/\/+$/, ''));
-  }
-
-  private get tokenUrl(): string {
-    return httpsOrEmpty(process.env['CVENT_TOKEN_URL'] || CVENT_DEFAULT_TOKEN_URL);
-  }
-
-  private isConfigured(profile: CventCredentialProfile): boolean {
-    return Boolean(this.clientId(profile) && this.clientSecret(profile) && this.apiBaseUrl && this.tokenUrl);
-  }
 
   private segment(id: string): string {
     if (!CVENT_ID_PATTERN.test(id)) {
@@ -410,14 +262,34 @@ export class CventService {
       return result;
     } catch (error) {
       if (!(error instanceof InvalidCventIdError)) {
-        logger.warning(req, OPERATION, 'Unexpected Cvent read failure', { reason: 'network', error_type: error instanceof Error ? error.name : 'unknown' });
+        logger.warning(req, CVENT_READ_OPERATION, 'Unexpected Cvent read failure', {
+          reason: 'network',
+          error_type: error instanceof Error ? error.name : 'unknown',
+        });
         return unavailable('network');
       }
       return unavailable('not_found');
     }
   }
 
-  private async getObject(req: Request | undefined, path: string): Promise<CventReadResult<RawRecord>> {
+  private async listContacts(req: Request | undefined, filter: string, matches: (record: CventRawRecord) => boolean): Promise<CventReadResult<CventContact[]>> {
+    if (hasControlCharacter(filter)) {
+      return unavailable('bad_response');
+    }
+    const items = await this.getList(req, '/contacts', { filter });
+    if (items.status === 'unavailable') {
+      return items;
+    }
+    return {
+      status: 'ok',
+      data: items.data
+        .filter(matches)
+        .map(mapContact)
+        .filter((c): c is CventContact => c !== null),
+    };
+  }
+
+  private async getObject(req: Request | undefined, path: string): Promise<CventReadResult<CventRawRecord>> {
     const result = await this.request(req, path);
     if (result.status === 'unavailable') {
       return result;
@@ -426,20 +298,15 @@ export class CventService {
   }
 
   /** Reads every page of a list response (`data` array, `paging.nextToken`), bounded by CVENT_MAX_PAGES. */
-  private async getList(
-    req: Request | undefined,
-    path: string,
-    query: Record<string, string> = {},
-    profile: CventCredentialProfile = 'read'
-  ): Promise<CventReadResult<RawRecord[]>> {
-    const items: RawRecord[] = [];
+  private async getList(req: Request | undefined, path: string, query: Record<string, string> = {}): Promise<CventReadResult<CventRawRecord[]>> {
+    const items: CventRawRecord[] = [];
     let token: string | undefined;
 
     for (let page = 0; page < CVENT_MAX_PAGES; page++) {
       // encodeURIComponent (%20 for spaces), the encoding the live runs used; URLSearchParams would send '+'.
       const pairs = Object.entries(token ? { ...query, token } : query);
       const suffix = pairs.map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join('&');
-      const result = await this.request(req, suffix ? `${path}?${suffix}` : path, { profile });
+      const result = await this.request(req, suffix ? `${path}?${suffix}` : path);
       if (result.status === 'unavailable') {
         return result;
       }
@@ -448,7 +315,7 @@ export class CventService {
       if (!isRecord(body) || !Array.isArray(body['data']) || !body['data'].every(isRecord)) {
         return unavailable('bad_response');
       }
-      items.push(...(body['data'] as RawRecord[]));
+      items.push(...(body['data'] as CventRawRecord[]));
 
       const paging = body['paging'];
       const next = isRecord(paging) && typeof paging['nextToken'] === 'string' && paging['nextToken'] ? paging['nextToken'] : undefined;
@@ -458,20 +325,19 @@ export class CventService {
       token = next;
     }
 
-    logger.warning(req, OPERATION, 'Cvent list exceeded the page bound; reporting unavailable', { path: pathTemplate(path), pages: CVENT_MAX_PAGES });
+    logger.warning(req, CVENT_READ_OPERATION, 'Cvent list exceeded the page bound; reporting unavailable', {
+      path: pathTemplate(path),
+      pages: CVENT_MAX_PAGES,
+    });
     return unavailable('bad_response');
   }
 
-  /** One Cvent call (a GET, or a POST that is never replayed) with throttling, per-profile token handling and the #6527 retry rules for GETs. */
-  private async request(req: Request | undefined, path: string, options: CventRequestOptions = {}): Promise<CventReadResult<unknown>> {
-    const profile = options.profile ?? 'read';
-    const method = options.method ?? 'GET';
-    // A POST that may have been processed is never replayed on a network failure or 5xx: callers look up by referenceId first.
-    const retryServerErrors = method === 'GET';
-    if (!this.isConfigured(profile)) {
-      if (!this.notConfiguredLogged[profile]) {
-        this.notConfiguredLogged[profile] = true;
-        logger.warning(req, OPERATION, 'Cvent credentials or URLs are not configured; Cvent calls are unavailable', { profile });
+  /** One GET with throttling, token handling and the retry rules from #6527. */
+  private async request(req: Request | undefined, path: string): Promise<CventReadResult<unknown>> {
+    if (!this.isConfigured) {
+      if (!this.notConfiguredLogged) {
+        this.notConfiguredLogged = true;
+        logger.warning(req, CVENT_READ_OPERATION, 'Cvent credentials or URLs are not configured; reads are unavailable');
       }
       return unavailable('not_configured');
     }
@@ -480,31 +346,26 @@ export class CventService {
     let serverErrorRetries = 0;
 
     for (;;) {
-      const token = await this.getToken(req, profile);
+      const token = await this.getToken(req);
       if (token.status === 'unavailable') {
         return token;
       }
 
-      await this.bucket.take();
+      await this.limiter.take();
 
       let response: Response;
       try {
         response = await fetch(`${this.apiBaseUrl}${path}`, {
-          method,
-          headers: {
-            Authorization: `Bearer ${token.data}`,
-            Accept: 'application/json',
-            ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
-          },
-          body: options.body === undefined ? undefined : JSON.stringify(options.body),
+          method: 'GET',
+          headers: { Authorization: `Bearer ${token.data}`, Accept: 'application/json' },
           signal: AbortSignal.timeout(CVENT_REQUEST_TIMEOUT_MS),
         });
       } catch {
-        if (retryServerErrors && serverErrorRetries < CVENT_SERVER_ERROR_MAX_RETRIES) {
+        if (serverErrorRetries < CVENT_SERVER_ERROR_MAX_RETRIES) {
           await this.sleep(retryDelay(serverErrorRetries++));
           continue;
         }
-        logger.warning(req, OPERATION, 'Cvent request failed after retries', { path: pathTemplate(path), reason: 'network' });
+        logger.warning(req, CVENT_READ_OPERATION, 'Cvent request failed after retries', { path: pathTemplate(path), reason: 'network' });
         return unavailable('network');
       }
 
@@ -512,7 +373,7 @@ export class CventService {
         try {
           return { status: 'ok', data: await response.json() };
         } catch {
-          logger.warning(req, OPERATION, 'Cvent returned a body that is not JSON', { path: pathTemplate(path) });
+          logger.warning(req, CVENT_READ_OPERATION, 'Cvent returned a body that is not JSON', { path: pathTemplate(path) });
           return unavailable('bad_response');
         }
       }
@@ -521,9 +382,9 @@ export class CventService {
       await discard(response);
 
       if (status === 401 || status === 403) {
-        // The token may have been revoked; drop it so the next call fetches a fresh one. Logged once per process.
-        this.cachedTokens[profile] = null;
-        this.logUnauthorizedOnce(req, status, path, profile);
+        // The token may have been revoked; drop it so the next read fetches a fresh one. Logged once per process.
+        this.cachedToken = null;
+        this.logUnauthorizedOnce(req, status, path);
         return unavailable('unauthorized');
       }
       if (status === 404) {
@@ -535,70 +396,103 @@ export class CventService {
           rateLimitRetries++;
           continue;
         }
-        logger.warning(req, OPERATION, 'Cvent rate limit retries exhausted', { path: pathTemplate(path), status });
+        logger.warning(req, CVENT_READ_OPERATION, 'Cvent rate limit retries exhausted', { path: pathTemplate(path), status });
         return unavailable('rate_limited');
       }
       if (status >= 500) {
-        if (retryServerErrors && serverErrorRetries < CVENT_SERVER_ERROR_MAX_RETRIES) {
+        if (serverErrorRetries < CVENT_SERVER_ERROR_MAX_RETRIES) {
           await this.sleep(retryDelay(serverErrorRetries++));
           continue;
         }
-        logger.warning(req, OPERATION, 'Cvent server error retries exhausted', { path: pathTemplate(path), status });
+        logger.warning(req, CVENT_READ_OPERATION, 'Cvent server error retries exhausted', { path: pathTemplate(path), status });
         return unavailable('server_error');
       }
 
-      logger.warning(req, OPERATION, 'Cvent returned an unexpected status', { path: pathTemplate(path), status });
+      logger.warning(req, CVENT_READ_OPERATION, 'Cvent returned an unexpected status', { path: pathTemplate(path), status });
       return unavailable('bad_response');
     }
   }
 
-  private logUnauthorizedOnce(req: Request | undefined, status: number, path: string, profile: CventCredentialProfile): void {
-    if (this.unauthorizedLogged[profile]) {
+  private logUnauthorizedOnce(req: Request | undefined, status: number, path: string): void {
+    if (this.unauthorizedLogged) {
       return;
     }
-    this.unauthorizedLogged[profile] = true;
-    logger.warning(req, OPERATION, 'Cvent rejected the credentials; Cvent calls are unavailable', { status, path: pathTemplate(path), profile });
+    this.unauthorizedLogged = true;
+    logger.warning(req, CVENT_READ_OPERATION, 'Cvent rejected the credentials; reads are unavailable', { status, path: pathTemplate(path) });
   }
 
   /** OAuth2 client credentials, cached until shortly before expiry; concurrent callers share one token request. */
-  private async getToken(req: Request | undefined, profile: CventCredentialProfile): Promise<CventReadResult<string>> {
-    const cached = this.cachedTokens[profile];
-    if (cached && cached.expiresAt > this.now()) {
-      return { status: 'ok', data: cached.token };
+  private async getToken(req: Request | undefined): Promise<CventReadResult<string>> {
+    if (this.cachedToken && this.cachedToken.expiresAt > this.now()) {
+      return { status: 'ok', data: this.cachedToken.token };
     }
     try {
-      return await singleFlight(profile === 'write' ? 'cvent:token:write' : 'cvent:token', () => this.fetchToken(req, profile));
+      return await singleFlight(`cvent:token:${this.credentials}`, () => this.fetchToken(req));
     } catch {
       return unavailable('network');
     }
   }
 
-  private async fetchToken(req: Request | undefined, profile: CventCredentialProfile): Promise<CventReadResult<string>> {
-    const basic = Buffer.from(`${this.clientId(profile)}:${this.clientSecret(profile)}`).toString('base64');
-    let response: Response;
-    try {
-      response = await fetch(this.tokenUrl, {
-        method: 'POST',
-        headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-        body: new URLSearchParams({ grant_type: 'client_credentials' }).toString(),
-        signal: AbortSignal.timeout(CVENT_REQUEST_TIMEOUT_MS),
-      });
-    } catch {
-      logger.warning(req, 'cvent_token', 'Cvent token request failed', { reason: 'network' });
-      return unavailable('network');
-    }
+  /**
+   * One token request, with the same bounded retries as a read: 429 backs off (Retry-After, capped), 5xx and network failures
+   * retry, 401/403 log once and stop. Concurrent callers share this one flight through `singleFlight`.
+   */
+  private async fetchToken(req: Request | undefined): Promise<CventReadResult<string>> {
+    const basic = Buffer.from(`${this.clientId}:${this.clientSecret}`).toString('base64');
+    let rateLimitRetries = 0;
+    let serverErrorRetries = 0;
 
-    if (!response.ok) {
+    for (;;) {
+      let response: Response;
+      try {
+        response = await fetch(this.tokenUrl, {
+          method: 'POST',
+          headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+          body: new URLSearchParams({ grant_type: 'client_credentials' }).toString(),
+          signal: AbortSignal.timeout(CVENT_REQUEST_TIMEOUT_MS),
+        });
+      } catch {
+        if (serverErrorRetries < CVENT_SERVER_ERROR_MAX_RETRIES) {
+          await this.sleep(retryDelay(serverErrorRetries++));
+          continue;
+        }
+        logger.warning(req, 'cvent_token', 'Cvent token request failed after retries', { reason: 'network' });
+        return unavailable('network');
+      }
+
+      if (response.ok) {
+        return this.readToken(response);
+      }
+
       const status = response.status;
       await discard(response);
       if (status === 401 || status === 403) {
-        this.logUnauthorizedOnce(req, status, '/token', profile);
+        this.logUnauthorizedOnce(req, status, '/token');
         return unavailable('unauthorized');
       }
-      logger.warning(req, 'cvent_token', 'Cvent token request returned an error status', { status });
-      return unavailable(status >= 500 ? 'server_error' : 'bad_response');
+      if (status === 429) {
+        if (rateLimitRetries < CVENT_RATE_LIMIT_MAX_RETRIES) {
+          await this.sleep(parseRetryAfter(response.headers.get('retry-after')) ?? retryDelay(rateLimitRetries));
+          rateLimitRetries++;
+          continue;
+        }
+        logger.warning(req, 'cvent_token', 'Cvent token rate limit retries exhausted', { status });
+        return unavailable('rate_limited');
+      }
+      if (status >= 500) {
+        if (serverErrorRetries < CVENT_SERVER_ERROR_MAX_RETRIES) {
+          await this.sleep(retryDelay(serverErrorRetries++));
+          continue;
+        }
+        logger.warning(req, 'cvent_token', 'Cvent token server error retries exhausted', { status });
+        return unavailable('server_error');
+      }
+      logger.warning(req, 'cvent_token', 'Cvent token request returned an unexpected status', { status });
+      return unavailable('bad_response');
     }
+  }
 
+  private async readToken(response: Response): Promise<CventReadResult<string>> {
     let body: unknown;
     try {
       body = await response.json();
@@ -611,11 +505,11 @@ export class CventService {
 
     const expiresIn = typeof body['expires_in'] === 'number' && body['expires_in'] > 0 ? body['expires_in'] : 300;
     const lifetimeMs = Math.max(0, expiresIn * 1000 - CVENT_TOKEN_EXPIRY_BUFFER_MS);
-    this.cachedTokens[profile] = { token: body['access_token'], expiresAt: this.now() + lifetimeMs };
+    this.cachedToken = { token: body['access_token'], expiresAt: this.now() + lifetimeMs };
     return { status: 'ok', data: body['access_token'] };
   }
 
-  private mapOrBad<T>(raw: CventReadResult<RawRecord>, map: (value: RawRecord) => T | null): CventReadResult<T> {
+  private mapOrBad<T>(raw: CventReadResult<CventRawRecord>, map: (value: CventRawRecord) => T | null): CventReadResult<T> {
     if (raw.status === 'unavailable') {
       return raw;
     }
@@ -623,7 +517,7 @@ export class CventService {
     return mapped ? { status: 'ok', data: mapped } : unavailable('bad_response');
   }
 
-  private mapListOrBad<T>(raw: CventReadResult<RawRecord[]>, map: (value: RawRecord) => T | null): CventReadResult<T[]> {
+  private mapListOrBad<T>(raw: CventReadResult<CventRawRecord[]>, map: (value: CventRawRecord) => T | null): CventReadResult<T[]> {
     if (raw.status === 'unavailable') {
       return raw;
     }
@@ -645,7 +539,7 @@ function unavailable(reason: CventUnavailableReason): { status: 'unavailable'; r
   return { status: 'unavailable', reason };
 }
 
-function isRecord(value: unknown): value is RawRecord {
+function isRecord(value: unknown): value is CventRawRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -688,82 +582,6 @@ async function discard(response: Response): Promise<void> {
   }
 }
 
-/** Id of the first item of a 207 write response (proven live, #6525): a bare array of `{ status, data: { id }, message }`. Null when the item failed or has no id. */
-function firstItemId(body: unknown): string | null {
-  const first = Array.isArray(body) ? body[0] : null;
-  if (!isRecord(first)) {
-    return null;
-  }
-  const status = first['status'];
-  if (typeof status !== 'number' || status < 200 || status >= 300) {
-    return null;
-  }
-  const data = first['data'];
-  return isRecord(data) ? str(data['id']) : null;
-}
-
-/** Masks emails and every submitted value in an upstream message, then truncates it, so a logged message cannot carry PII or answers. */
-function sanitizeMessage(message: string, redact: string[]): string {
-  let out = message.replace(/[^\s@]+@[^\s@]+/g, '[email]');
-  for (const value of redact) {
-    if (value.trim().length >= 3) {
-      out = out.split(value).join('[value]');
-    }
-  }
-  return out.replace(/\s+/g, ' ').slice(0, 200);
-}
-
-/**
- * Chooses between the Cvent contacts that share an email: the one whose `sourceId` equals the registrant's LFID username, else the
- * most recently modified; `single` when there is only one. Returns the rule so the caller can log it.
- */
-function pickContact(candidates: RawRecord[], username?: string | null): { id: string; rule: CventContactPickRule } | null {
-  if (candidates.length === 0) {
-    return null;
-  }
-  if (candidates.length === 1) {
-    return { id: str(candidates[0]['id']) as string, rule: 'single' };
-  }
-  const wanted = username?.trim().toLowerCase();
-  const bySource = wanted ? candidates.find((c) => typeof c['sourceId'] === 'string' && c['sourceId'].toLowerCase() === wanted) : undefined;
-  if (bySource) {
-    return { id: str(bySource['id']) as string, rule: 'source_id' };
-  }
-  const time = (c: RawRecord): number => (typeof c['lastModified'] === 'string' ? Date.parse(c['lastModified']) || 0 : 0);
-  const newest = [...candidates].sort((a, b) => time(b) - time(a))[0];
-  return { id: str(newest['id']) as string, rule: 'most_recent' };
-}
-
-/** Quotes a value for an OData filter literal: single quotes are doubled, so an apostrophe in an email cannot end the literal. */
-function odataQuote(value: string): string {
-  return `'${value.replace(/'/g, "''")}'`;
-}
-
-/** Control characters never belong in a filter value, an email or a referenceId. */
-function hasControlCharacter(value: string): boolean {
-  return [...value].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f);
-}
-
-/** One answer as proven live for text (#6525, dev-cvent-validate-6525.mjs): `{ question: { id }, value: [string] }`. Choice answers send the choice text(s) in `value`, which Cvent's docs describe as strings matching a choice; that variant is not proven live yet. */
-function toCventAnswer(answer: CventAttendeeCreate['answers'][number]): RawRecord {
-  return { question: { id: answer.questionId }, value: answer.values };
-}
-
-function mapAttendee(raw: RawRecord): CventAttendee | null {
-  const id = str(raw['id']);
-  if (!id) {
-    return null;
-  }
-  const contact = raw['contact'];
-  return {
-    id,
-    confirmationNumber: str(raw['confirmationNumber']),
-    contactId: isRecord(contact) ? str(contact['id']) : null,
-    referenceId: str(raw['referenceId']),
-    status: str(raw['status']),
-  };
-}
-
 // ---- Response mapping ----
 // Field names follow the live responses recorded in #6525. A mapper that cannot find a required field returns null, which
 // surfaces as `bad_response` rather than a guess. Staff fields such as `createdBy` are never read.
@@ -772,17 +590,77 @@ function str(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
-function mapEvent(raw: RawRecord): CventEvent | null {
+/** Quotes a value for an OData filter literal: single quotes are doubled, so an apostrophe in an email cannot end the literal. */
+function odataQuote(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
+/** Control characters never belong in a filter value. */
+function hasControlCharacter(value: string): boolean {
+  return [...value].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f);
+}
+
+function mapContact(raw: CventRawRecord): CventContact | null {
+  const id = str(raw['id']);
+  return id
+    ? { id, firstName: str(raw['firstName']), lastName: str(raw['lastName']), sourceId: str(raw['sourceId']), lastModified: str(raw['lastModified']) }
+    : null;
+}
+
+function mapAttendee(raw: CventRawRecord): CventAttendee | null {
+  const id = str(raw['id']);
+  if (!id) {
+    return null;
+  }
+  const idOf = (value: unknown): string | null => (isRecord(value) ? str(value['id']) : null);
+  return {
+    id,
+    status: str(raw['status']),
+    confirmationNumber: str(raw['confirmationNumber']),
+    contactId: idOf(raw['contact']),
+    admissionItemId: idOf(raw['admissionItem']),
+    registrationTypeId: idOf(raw['registrationType']),
+  };
+}
+
+function mapEvent(raw: CventRawRecord): CventEvent | null {
   const id = str(raw['id']);
   const name = str(raw['title']);
   if (!id || !name) {
     return null;
   }
-  return { id, name, code: str(raw['code']), startDate: str(raw['start']), endDate: str(raw['end']), status: str(raw['status']) };
+  return {
+    id,
+    name,
+    code: str(raw['code']),
+    startDate: str(raw['start']),
+    endDate: str(raw['end']),
+    status: str(raw['status']),
+    timezone: str(raw['timezone']),
+    ...mapVenue(raw),
+  };
+}
+
+/** Cvent lists venues as an array (or a single object); the first one with a name wins. Every field is optional and read defensively. */
+function mapVenue(raw: CventRawRecord): { venueName: string | null; venueCity: string | null } {
+  const candidates = Array.isArray(raw['venues']) ? (raw['venues'] as unknown[]) : [raw['venue']];
+  for (const candidate of candidates) {
+    if (!candidate || typeof candidate !== 'object') {
+      continue;
+    }
+    const venue = candidate as CventRawRecord;
+    const name = str(venue['name']);
+    if (!name) {
+      continue;
+    }
+    const address = venue['address'] && typeof venue['address'] === 'object' ? (venue['address'] as CventRawRecord) : {};
+    return { venueName: name, venueCity: str(venue['city']) ?? str(address['city']) };
+  }
+  return { venueName: null, venueCity: null };
 }
 
 /** The default type has an empty code and name, so only `id` is required; callers skip the all-zero id. */
-function mapRegistrationType(raw: RawRecord): CventRegistrationType | null {
+function mapRegistrationType(raw: CventRawRecord): CventRegistrationType | null {
   const id = str(raw['id']);
   if (!id) {
     return null;
@@ -797,34 +675,42 @@ function mapRegistrationType(raw: RawRecord): CventRegistrationType | null {
   };
 }
 
-function mapAdmissionItem(raw: RawRecord): CventAdmissionItem | null {
+function mapAdmissionItem(raw: CventRawRecord): CventAdmissionItem | null {
   const id = str(raw['id']);
   const name = str(raw['name']);
   return id && name ? { id, name } : null;
 }
 
-/** An amount that is not a non-negative number is a bad response: a price must never default to free. */
-function mapFeeItem(raw: RawRecord): CventFeeItem | null {
+/** The product a fee row names, or null when it names none. */
+function feeRowProductId(raw: CventRawRecord): string | null {
+  const product = raw['product'];
+  return isRecord(product) ? str(product['id']) : null;
+}
+
+/** A row without a readable amount or currency is unmappable: a price must never default to free or to a guessed denomination. */
+function mapFeeItem(raw: CventRawRecord): CventFeeItem | null {
   const id = str(raw['id']);
   const name = str(raw['name']);
   const amount = raw['amount'];
   const product = raw['product'];
   const productId = isRecord(product) ? str(product['id']) : null;
-  if (!id || !name || typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || !productId) {
+  const currency = str(raw['currency']);
+  // No currency is invented: a fee without a readable one is unreadable, so its product's price stays unknown.
+  if (!id || !name || typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || !productId || !currency) {
     return null;
   }
   return {
     id,
     name,
     amount,
-    currency: str(raw['currency']) ?? 'USD',
+    currency,
     productId,
     active: raw['active'] !== false,
     isDefault: raw['default'] === true,
   };
 }
 
-function mapQuestion(raw: RawRecord): CventQuestion | null {
+function mapQuestion(raw: CventRawRecord): CventQuestion | null {
   const id = str(raw['id']);
   const text = str(raw['text']);
   const type = str(raw['type']);
@@ -835,7 +721,7 @@ function mapQuestion(raw: RawRecord): CventQuestion | null {
 }
 
 /** The "Other" choice has no id. */
-function mapChoice(raw: RawRecord): CventQuestionChoice | null {
+function mapChoice(raw: CventRawRecord): CventQuestionChoice | null {
   const text = str(raw['text']);
   return text ? { id: str(raw['id']), text } : null;
 }

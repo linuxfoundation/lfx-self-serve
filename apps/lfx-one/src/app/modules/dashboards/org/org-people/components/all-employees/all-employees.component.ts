@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { DecimalPipe, isPlatformBrowser } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { afterNextRender, Component, computed, DestroyRef, inject, PLATFORM_ID, signal, Signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
@@ -18,6 +19,7 @@ import {
   Observable,
   of,
   skip,
+  startWith,
   Subject,
   switchMap,
   take,
@@ -37,6 +39,7 @@ import { OrgLensOrgScopeService } from '@services/org-lens-org-scope.service';
 import { OrgPeopleDirectoryStateService } from '@services/org-people-directory-state.service';
 import { PersonDetailDrawerService } from '@services/person-detail-drawer.service';
 import { readOrgScope } from '@shared/utils/org-scope-url.util';
+import { runWhenRouterIdle } from '@shared/utils/router-idle.util';
 import { readOrgTeamMembers } from '@shared/utils/org-team-members-url.util';
 
 import {
@@ -56,19 +59,26 @@ import {
   ORG_ALL_EMPLOYEE_EMPLOYMENT_OPTIONS,
   ORG_ALL_EMPLOYEE_UNCLASSIFIED_ROW_NOTE,
   ORG_ALL_EMPLOYEES_INITIAL_LIMIT,
+  ORG_ALL_EMPLOYEES_EMPTY,
+  ORG_ALL_EMPLOYEES_ROLL_UP_EMPTY,
   ORG_ALL_FOUNDATIONS_LABEL,
   ORG_CODE_MEASURE_DEFINITION,
   ORG_CODE_METRIC_LABEL,
   ORG_CODE_MEASURE_OPTIONS,
   ORG_CODE_METRIC_UNIT,
+  ORG_EVENTS_ALL_COMPANIES_LABEL,
+  ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE,
+  ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE,
   ORG_LENS_DEFAULT_TIME_RANGE,
   ORG_LENS_TIME_RANGE_OPTIONS,
-  ORG_PEOPLE_UNKNOWN_MEMBER_NAME,
+  ORG_PEOPLE_COMPANY_QUERY_PARAM,
+  ORG_PEOPLE_ROLL_UP_COUNT_NOTE,
   ORG_PROJECT_SCOPE_LABEL,
   ORG_PROJECT_SCOPE_OPTIONS,
   ORG_SCOPE_CAPTION_PHRASE,
   ORG_SCOPE_CODE_ONLY_NOTE,
   ORG_SCOPE_QUERY_PARAM,
+  ORG_SCOPE_ROLL_UP_CAPTION_PHRASE,
   ORG_TEAM_MEMBERS_LABEL,
   ORG_TEAM_MEMBERS_OPTIONS,
   ORG_TEAM_MEMBERS_QUERY_PARAM,
@@ -100,6 +110,8 @@ import type {
   OrgCountUnit,
   OrgDropdownOption,
   OrgKeyContactRolePillVm,
+  OrgLensOrgScope,
+  OrgLensRowOrganization,
   OrgLensTimeRange,
   OrgLensTimeRangeOption,
   OrgProjectScope,
@@ -127,6 +139,12 @@ import {
   servedOrgScopeForCaption,
 } from '@lfx-one/shared/utils';
 
+import {
+  allEmployeeKeyContactRoles,
+  allEmployeeRowKey,
+  reconcileAllEmployeeRows,
+  reconcileAllEmployeeRowsByCompany,
+} from '../../helpers/all-employees-roster.helper';
 import { AllEmployeesService } from '../../services/all-employees.service';
 
 import { AllEmployeesDetailComponent } from './all-employees-detail.component';
@@ -163,6 +181,8 @@ export class AllEmployeesComponent {
   private readonly router = inject(Router);
 
   protected readonly initialLimit = ORG_ALL_EMPLOYEES_INITIAL_LIMIT;
+  protected readonly isRollUp = this.accountContext.isRollUp;
+  protected readonly rollUpCountNote = ORG_PEOPLE_ROLL_UP_COUNT_NOTE;
 
   // Spread to a mutable array so PrimeNG's mutable [options] input type accepts it without an unsafe cast.
   protected readonly employmentOptions: OrgAllEmployeeEmploymentOption[] = [...ORG_ALL_EMPLOYEE_EMPLOYMENT_OPTIONS];
@@ -205,6 +225,7 @@ export class AllEmployeesComponent {
   private readonly initialCodeFilters = orgCodeFilterValues(this.initialFilters);
   private readonly initialTeamMembers = readOrgTeamMembers(this.route);
   private readonly initialOrgScope = readOrgScope(this.route);
+  private readonly initialCompany = AllEmployeesComponent.parseCompany(this.route.snapshot.queryParamMap.get(ORG_PEOPLE_COMPANY_QUERY_PARAM));
 
   // The filter bar. The signals below stay the source of truth (the URL, Clear filters, an account switch and the
   // foundation clean-up write them); a control change is handed to them and they are mirrored back into the form.
@@ -220,6 +241,7 @@ export class AllEmployeesComponent {
     metric: new FormControl<OrgCodeMeasure>(this.initialCodeFilters.metric, { nonNullable: true }),
     teamMembers: new FormControl<OrgTeamMembersFilter>(this.initialTeamMembers, { nonNullable: true }),
     orgScope: new FormControl<OrgScopeFilter>(this.initialOrgScope, { nonNullable: true }),
+    company: new FormControl<string>(this.initialCompany, { nonNullable: true }),
   });
 
   protected readonly searchTerm = signal<string>('');
@@ -242,6 +264,16 @@ export class AllEmployeesComponent {
   // Follows `?orgScope=`: whose code the rosters, their code columns and the code tile count — the Insights organization's
   // or every related organization's. Governance, events and training rows are not affected.
   protected readonly selectedOrgScope = signal<OrgScopeFilter>(this.initialOrgScope);
+  private readonly pickedCompany = signal<string>(this.initialCompany);
+  private readonly rejectedCompany = signal<{ accountId: string; company: string } | null>(null);
+  private readonly organizations: Signal<readonly OrgLensRowOrganization[] | null> = computed(() => this.initOrganizations());
+  private readonly selectedCompany: Signal<string> = computed(() => this.initCompany());
+  private readonly requestedCompany = signal<string>('');
+  protected readonly companyOptions: Signal<OrgDropdownOption[]> = computed(() => [
+    { label: ORG_EVENTS_ALL_COMPANIES_LABEL, value: '' },
+    ...(this.organizations() ?? []).map((organization) => ({ label: organization.name, value: organization.accountId })),
+  ]);
+  protected readonly isRollUpFamily = computed(() => this.isRollUp() && !this.selectedCompany());
 
   // Default sort: the code count (commits or code contributions, per the metric) descending.
   protected readonly sortColumn = signal<OrgAllEmployeeSortColumn>('commits');
@@ -281,16 +313,21 @@ export class AllEmployeesComponent {
   private readonly showFormer = computed(() => this.selectedEmployment() !== 'current');
   private readonly showUnclassified = computed(() => this.selectedEmployment() === 'all');
   protected readonly selectedCodeFilters: Signal<OrgCodeFilterValues> = computed(() => orgCodeFilterValues(this.selectedFilters()));
-  // Range, commit filters, team members and organization scope as one value, so a change to several (Clear filters, a URL step) starts a single read.
   private readonly rosterQuery = computed(() => ({
     range: this.selectedRange(),
     filters: this.selectedFilters(),
     teamMembers: this.selectedTeamMembers(),
     orgScope: this.selectedOrgScope(),
+    company: this.selectedCompany(),
   }));
   private readonly rosterQuery$ = toObservable(this.rosterQuery).pipe(
     distinctUntilChanged(
-      (a, b) => a.range === b.range && sameOrgCommitFilters(a.filters, b.filters) && a.teamMembers === b.teamMembers && a.orgScope === b.orgScope
+      (a, b) =>
+        a.range === b.range &&
+        sameOrgCommitFilters(a.filters, b.filters) &&
+        a.teamMembers === b.teamMembers &&
+        a.orgScope === b.orgScope &&
+        a.company === b.company
     )
   );
   private readonly filterFormValue = computed(() => ({
@@ -305,6 +342,7 @@ export class AllEmployeesComponent {
     metric: this.selectedCodeFilters().metric,
     teamMembers: this.selectedTeamMembers(),
     orgScope: this.selectedOrgScope(),
+    company: this.pickedCompany(),
   }));
   protected readonly codeColumnLabel = computed(() => ORG_CODE_METRIC_LABEL[this.selectedFilters().metric]);
   protected readonly codeColumnTooltip = computed(() => ORG_CODE_MEASURE_DEFINITION[this.selectedCodeFilters().metric]);
@@ -312,6 +350,9 @@ export class AllEmployeesComponent {
   // Under "Current employees" the tile leaves out people who have left, unlike Contributors and Code; under "All
   // employees" it matches them, people with code but no employment record included. Say which, and whose code it
   // counts: the organization scope served (an account without an Insights organization is served every related one).
+  private readonly rollUpOrgScope: Signal<OrgLensOrgScope | null> = this.initRollUpOrgScope();
+  protected readonly orgScopeInfo: Signal<OrgLensOrgScope | null> = computed(() => (this.isRollUp() ? this.rollUpOrgScope() : this.orgScopeService.current()));
+  protected readonly orgScopeSelectInfo: Signal<OrgLensOrgScope | null | undefined> = computed(() => (this.isRollUp() ? this.orgScopeInfo() : undefined));
   protected readonly codeStatNote: Signal<string> = computed(() => this.initCodeStatNote());
   // The code activity option is named after the metric it filters on.
   protected readonly activityOptions: Signal<OrgAllEmployeeActivityOption[]> = computed(() =>
@@ -319,13 +360,16 @@ export class AllEmployeesComponent {
   );
 
   // Every view's rows are reconciled across both rosters, so the table waits for both.
-  protected readonly isLoading = computed(() => this.loadingState() || this.formerLoadingState());
+  protected readonly isLoading = computed(() => this.loadingState() || this.formerLoadingState() || this.requestedCompany() !== this.selectedCompany());
   // A failed former read is a full error only in the Former view. Under "All" and "Current" the current employees stay, with
   // a warning: "All" lists no former employees, and "Current" cannot fold the stored activity of someone who is current again.
   protected readonly fetchError = computed(
     () => (this.showCurrent() && this.fetchErrorState()) || (this.selectedEmployment() === 'former' && this.formerErrorState())
   );
   protected readonly formerUnavailable = computed(() => this.showCurrent() && this.formerErrorState());
+  protected readonly rollUpNotices: Signal<string[]> = computed(() => this.initRollUpNotices());
+  protected readonly emptyCopy = computed(() => (this.isRollUp() ? ORG_ALL_EMPLOYEES_ROLL_UP_EMPTY : ORG_ALL_EMPLOYEES_EMPTY));
+  protected readonly columnCount = computed(() => (this.isRollUp() ? 9 : 8));
 
   private readonly orgUid$ = toObservable(this.accountContext.selectedAccount).pipe(
     map((account) => account.uid),
@@ -396,8 +440,7 @@ export class AllEmployeesComponent {
   // Precomputed sort-icon class per column — keeps the template free of method calls in [class] bindings on sort indicators.
   protected readonly sortIconMap: Signal<Record<OrgAllEmployeeSortColumn, string>> = computed(() => this.initSortIconMap());
 
-  // Exposed to the template so per-row @let blocks can build the composite (account, person) detail-cache key without reaching into private services.
-  protected readonly currentAccountId = computed(() => this.accountContext.selectedAccount().uid);
+  private readonly currentAccountId = computed(() => this.accountContext.selectedAccount().uid);
 
   public constructor() {
     // Reset all state and cancel in-flight detail fetches only when the actual org uid changes; subscribing to selectedAccount directly would also fire on object-ref refreshes (e.g. Snowflake enrichment re-setting the same account) and wipe user search/filter state.
@@ -484,6 +527,14 @@ export class AllEmployeesComponent {
       )
       .subscribe((orgScope) => this.selectedOrgScope.set(orgScope));
 
+    this.route.queryParamMap
+      .pipe(
+        map((params) => AllEmployeesComponent.parseCompany(params.get(ORG_PEOPLE_COMPANY_QUERY_PARAM))),
+        distinctUntilChanged(),
+        takeUntilDestroyed()
+      )
+      .subscribe((company) => this.pickedCompany.set(company));
+
     const controls = this.filterForm.controls;
     controls.search.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => this.searchTerm.set(value));
     controls.foundation.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => this.selectedFoundationId.set(value));
@@ -496,6 +547,10 @@ export class AllEmployeesComponent {
     controls.metric.valueChanges.pipe(takeUntilDestroyed()).subscribe((metric) => this.onFiltersChange({ metric }));
     controls.teamMembers.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => this.onTeamMembersChange(value));
     controls.orgScope.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => this.onOrgScopeChange(value));
+    controls.company.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => {
+      if (value) this.rejectedCompany.set(null);
+      this.onCompanyChange(value);
+    });
     // URL changes, Clear filters, an account switch and the handlers write the signals; mirror them back without re-firing the handlers.
     toObservable(this.filterFormValue)
       .pipe(takeUntilDestroyed())
@@ -504,6 +559,15 @@ export class AllEmployeesComponent {
         if ((Object.keys(value) as (keyof typeof value)[]).some((key) => current[key] !== value[key])) {
           this.filterForm.setValue(value, { emitEvent: false });
         }
+      });
+
+    toObservable(computed(() => ({ picked: this.pickedCompany(), company: this.selectedCompany() })))
+      .pipe(takeUntilDestroyed())
+      .subscribe(({ picked, company }) => {
+        if (!this.isRollUp() || !picked || company !== '') return;
+        runWhenRouterIdle(this.router, this.destroyRef, () => {
+          if (this.isRollUp() && this.pickedCompany() && this.selectedCompany() === '') this.onCompanyChange('');
+        });
       });
 
     // A default, unknown or legacy (`commitScope=merged`) commit-filter value in the URL is rewritten once the page has rendered.
@@ -533,8 +597,7 @@ export class AllEmployeesComponent {
       return;
     }
     this.sortColumn.set(column);
-    // First click on the name column → ascending; first click on a numeric column → descending.
-    this.sortDirection.set(column === 'name' ? 1 : -1);
+    this.sortDirection.set(column === 'name' || column === 'company' ? 1 : -1);
   }
 
   protected onRowKeydown(event: KeyboardEvent, row: OrgAllEmployeeRowVm): void {
@@ -550,17 +613,18 @@ export class AllEmployeesComponent {
 
   protected toggleRow(row: OrgAllEmployeeRowVm): void {
     if (row.isSynthetic) return;
-    const open = !!this.expansion()[row.personKey];
+    const rowKey = allEmployeeRowKey(row);
+    const open = !!this.expansion()[rowKey];
     if (open) {
       this.expansion.update((state) => {
         const next = { ...state };
-        delete next[row.personKey];
+        delete next[rowKey];
         return next;
       });
       return;
     }
     this.loadDetailIfNeeded(row);
-    this.expansion.update((state) => ({ ...state, [row.personKey]: true }));
+    this.expansion.update((state) => ({ ...state, [rowKey]: true }));
   }
 
   protected showAll(): void {
@@ -585,6 +649,7 @@ export class AllEmployeesComponent {
       // Someone with no employment record (`isUnclassified`) opens as People → Contributors opens them: never badged
       // former, and their address lookup finds none, as code alone never puts a person on the address model's roster.
       isFormer: row.isFormer === true,
+      ...(row.organization ? { organization: row.organization } : {}),
     });
   }
 
@@ -648,6 +713,16 @@ export class AllEmployeesComponent {
     });
   }
 
+  protected onCompanyChange(company: string): void {
+    this.pickedCompany.set(company);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { [ORG_PEOPLE_COMPANY_QUERY_PARAM]: company || null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
   protected onFiltersChange(change: Partial<OrgCodeFilterValues>): void {
     const filters = orgCommitFiltersFor({ ...this.selectedCodeFilters(), ...change });
     this.selectedFilters.set(filters);
@@ -666,6 +741,7 @@ export class AllEmployeesComponent {
     this.selectedFilters.set(DEFAULT_ORG_COMMIT_FILTERS);
     this.selectedTeamMembers.set(DEFAULT_ORG_TEAM_MEMBERS);
     this.selectedOrgScope.set(DEFAULT_ORG_SCOPE);
+    this.pickedCompany.set('');
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParams: {
@@ -676,6 +752,7 @@ export class AllEmployeesComponent {
         ...orgCommitFiltersUrlParams(DEFAULT_ORG_COMMIT_FILTERS),
         [ORG_TEAM_MEMBERS_QUERY_PARAM]: null,
         [ORG_SCOPE_QUERY_PARAM]: null,
+        [ORG_PEOPLE_COMPANY_QUERY_PARAM]: null,
       },
       queryParamsHandling: 'merge',
       replaceUrl: true,
@@ -700,7 +777,7 @@ export class AllEmployeesComponent {
   }
 
   protected retryDetail(row: OrgAllEmployeeRow): void {
-    const key = this.detailKey(row.personKey);
+    const key = this.detailKey(row);
     this.detailMap.update((s) => {
       const next = { ...s };
       delete next[key];
@@ -734,8 +811,43 @@ export class AllEmployeesComponent {
   }
 
   private initCodeStatNote(): string {
-    const orgScope = servedOrgScopeForCaption(this.selectedOrgScope(), this.orgScopeService.current());
-    return [ORG_ALL_EMPLOYEE_CODE_NOTE[this.selectedEmployment()], ORG_SCOPE_CAPTION_PHRASE[orgScope]].filter(Boolean).join(' ');
+    const orgScope = servedOrgScopeForCaption(this.selectedOrgScope(), this.orgScopeInfo());
+    const phrases = this.isRollUpFamily() ? ORG_SCOPE_ROLL_UP_CAPTION_PHRASE : ORG_SCOPE_CAPTION_PHRASE;
+    return [ORG_ALL_EMPLOYEE_CODE_NOTE[this.selectedEmployment()], phrases[orgScope]].filter(Boolean).join(' ');
+  }
+
+  private initOrganizations(): readonly OrgLensRowOrganization[] | null {
+    if (!this.isRollUp()) return null;
+    const accountId = this.currentAccountId();
+    return [this.response(), this.formerResponse()].find((res) => res.accountId === accountId && res.organizations)?.organizations ?? null;
+  }
+
+  private initCompany(): string {
+    const picked = this.pickedCompany();
+    const rejected = this.rejectedCompany();
+    if (!this.isRollUp() || !picked || (rejected?.accountId === this.currentAccountId() && rejected?.company === picked)) return '';
+    const organizations = this.organizations();
+    if (!organizations) return picked;
+    return organizations.some((organization) => organization.accountId === picked) ? picked : '';
+  }
+
+  private initRollUpNotices(): string[] {
+    if (!this.isRollUp() || this.fetchError()) return [];
+    const accountId = this.currentAccountId();
+    const coverage = [this.response(), this.formerResponse()].find((res) => res.accountId === accountId && res.rollUp)?.rollUp;
+    if (!coverage) return [];
+    return [...(coverage.excludedCount > 0 ? [ORG_EVENTS_ROLL_UP_EXCLUDED_NOTICE] : []), ...(!coverage.complete ? [ORG_EVENTS_ROLL_UP_INCOMPLETE_NOTICE] : [])];
+  }
+
+  private initRollUpOrgScope(): Signal<OrgLensOrgScope | null> {
+    const request = computed(() => ({ orgUid: this.currentAccountId(), rollUp: this.isRollUp(), company: this.selectedCompany() }));
+    return toSignal(
+      toObservable(request).pipe(
+        distinctUntilChanged((a, b) => a.orgUid === b.orgUid && a.rollUp === b.rollUp && a.company === b.company),
+        switchMap(({ orgUid, rollUp, company }) => (rollUp && orgUid ? this.orgScopeService.getOrgScope(orgUid, company).pipe(startWith(null)) : of(null)))
+      ),
+      { initialValue: null }
+    );
   }
 
   /**
@@ -754,108 +866,20 @@ export class AllEmployeesComponent {
   }
 
   /**
-   * Current and off-roster rows for the selected view, reconciled by LF username in every view. The off-roster read
-   * carries former employees and people with code but no employment row (`isUnclassified`, lfx-self-serve#4730), who
-   * are reconciled like former employees in every view but listed only under "All". Someone in the former roster can
-   * also arrive from the live roster before the next warehouse build. A live row's username is only verified when
-   * the row was created by a seat or an Org Lens access principal. The server merges seats, then key contacts,
-   * then access, so the first source is the creating one. A row created by a key contact carries member-service's
-   * resolution of the contact's address, which the server never joins on, even after a pending invite for that
-   * address folds into it. Such rows are left alone here too. A key contact absorbed into a verified row is
-   * joined through that row.
-   * - With a live seat or key-contact role, they are current again: one row with the former row's warehouse
-   *   activity plus the live sources, seats and access badge, untagged. A former name the warehouse could not
-   *   supply (blank or the placeholder) and a missing title or photo are taken from the live row; an address never is.
-   * - With only Org Lens access, they are still former (or unclassified): the off-roster row, carrying the access badge.
-   *   The server tags such a live former row `isFormer`; an unclassified one is folded into its warehouse row (or the
-   *   former row the server kept in its place, which carries its username), or left out when Exclude team members
-   *   removed that row (`unclassifiedUsernames`), so neither is ever listed as current, whichever view is selected.
-   * The two warehouse rosters are disjoint within a build but cached separately, so right after a build one can
-   * be stale. Someone on both is treated as current (matched on person key or the stored username): under "All"
-   * they are shown once, as the stored current row, and the Former view leaves them out.
    * Rows are only reconciled once both reads belong to the selected account, so a previous account's live roster
    * never joins the next account's former employees.
    */
   private initRosterRows(): OrgAllEmployeeRow[] {
     const accountId = this.currentAccountId();
     const current = this.response();
-    const showUnclassified = this.showUnclassified();
     const former = this.formerResponse().accountId === accountId ? this.formerResponse() : null;
-    const formerRows = former?.rows ?? [];
-    const unclassifiedUsernames = new Set(
-      (former?.unclassifiedUsernames ?? []).map((username) => AllEmployeesComponent.usernameKey(username)).filter((username) => !!username)
-    );
-    const liveRows = current.accountId === accountId ? current.rows : [];
-    // Usernames are matched case-insensitively, as the server merge does.
-    const formerUsernames = new Set(formerRows.map((row) => AllEmployeesComponent.usernameKey(row.lfUsername)).filter((username) => !!username));
-    const storedKeys = new Set<string>();
-    const liveRoles = new Map<string, OrgAllEmployeeRow>();
-    const liveAccess = new Map<string, OrgAllEmployeeRow['accessBadge']>();
-    const folded = new Set<OrgAllEmployeeRow>();
-    for (const row of liveRows) {
-      const [createdBy] = row.sources;
-      if (createdBy === 'snowflake') {
-        storedKeys.add(`key:${row.personKey}`);
-        if (row.lfUsername) storedKeys.add(`username:${AllEmployeesComponent.usernameKey(row.lfUsername)}`);
-        continue;
-      }
-      const liveUsername = AllEmployeesComponent.usernameKey(row.lfUsername);
-      if (!liveUsername) continue;
-      if (!formerUsernames.has(liveUsername)) {
-        if (unclassifiedUsernames.has(liveUsername) && row.sources.every((source) => source === 'access')) folded.add(row);
-        continue;
-      }
-      if (createdBy !== 'board' && createdBy !== 'committee' && createdBy !== 'access') continue;
-      if (row.sources.some((source) => source === 'board' || source === 'committee' || source === 'keyContact')) {
-        liveRoles.set(liveUsername, row);
-      } else {
-        liveAccess.set(liveUsername, row.accessBadge);
-      }
-      folded.add(row);
-    }
-    const shownFormerRows: OrgAllEmployeeRow[] = [];
-    const rejoinedRows: OrgAllEmployeeRow[] = [];
-    for (const row of formerRows) {
-      const formerUsername = AllEmployeesComponent.usernameKey(row.lfUsername);
-      if (storedKeys.has(`key:${row.personKey}`) || (formerUsername && storedKeys.has(`username:${formerUsername}`))) continue;
-      const role = formerUsername ? liveRoles.get(formerUsername) : undefined;
-      const accessBadge = (formerUsername ? liveAccess.get(formerUsername) : undefined) ?? row.accessBadge;
-      if (!role) {
-        if (showUnclassified || !row.isUnclassified) shownFormerRows.push({ ...row, accessBadge });
-        continue;
-      }
-      rejoinedRows.push({
-        ...row,
-        ...AllEmployeesComponent.liveDisplayFields(row, role),
-        isFormer: false,
-        isUnclassified: false,
-        sources: [...new Set([...row.sources, ...role.sources])],
-        seatsCount: role.seatsCount,
-        boardSeatsCount: role.boardSeatsCount,
-        committeeSeatsCount: role.committeeSeatsCount,
-        // The live row is the one carrying key-contact roles; the surviving former row comes from the
-        // warehouse, which never has them. Without this a former employee who still holds a role reads
-        // as '—' and sorts as zero.
-        keyContactRoles: AllEmployeesComponent.keyContactRolesOf(role),
-        accessBadge: role.accessBadge ?? accessBadge,
-      });
-    }
     // `liveRows` is the account-checked current list: after an org switch the previous org's rows must not show (or feed the foundation dropdown) until the new fetch lands.
-    const currentRows = this.showCurrent() ? [...liveRows.filter((row) => !row.isFormer && !folded.has(row)), ...rejoinedRows] : [];
-    return this.showFormer() ? [...currentRows, ...shownFormerRows] : currentRows;
-  }
-
-  /**
-   * Key-contact roles as a guaranteed array.
-   *
-   * The field is required on the wire, but a rolling deploy serves this bundle against pods that
-   * predate it, and requests are not sticky (charts/lfx-self-serve/values.yaml). A row from an older
-   * pod arrives without the field, and every reader here goes straight for `.length` — so the whole
-   * All Employees table would fail to render for the length of each rollout. Normalising once, here,
-   * means the view model's own field is safe and nothing downstream has to remember this.
-   */
-  private static keyContactRolesOf(row: OrgAllEmployeeRow): string[] {
-    return (row.keyContactRoles as string[] | undefined) ?? [];
+    const liveRows = current.accountId === accountId ? current.rows : [];
+    const formerRows = former?.rows ?? [];
+    const view = { showCurrent: this.showCurrent(), showFormer: this.showFormer(), showUnclassified: this.showUnclassified() };
+    return this.accountContext.isRollUp()
+      ? reconcileAllEmployeeRowsByCompany(liveRows, formerRows, former?.unclassifiedUsernamesByAccount, view)
+      : reconcileAllEmployeeRows(liveRows, formerRows, former?.unclassifiedUsernames ?? [], view);
   }
 
   private initViewRows(): OrgAllEmployeeRowVm[] {
@@ -864,21 +888,28 @@ export class AllEmployeesComponent {
     const rows = this.rosterRows();
     return rows.map<OrgAllEmployeeRowVm>((row) => ({
       ...row,
+      rowKey: allEmployeeRowKey(row),
+      detailKey: this.detailKey(row),
       initials: AllEmployeesComponent.computeInitials(row.name),
       avatarColorClass: AllEmployeesComponent.computeAvatarColorClass(row.personKey),
-      avatarKey: row.avatarUrl ? `${row.personKey}::${row.avatarUrl}` : '',
+      avatarKey: row.avatarUrl ? `${allEmployeeRowKey(row)}::${row.avatarUrl}` : '',
       access: AllEmployeesComponent.resolveAccessBadge(row),
       // Live-only people (no `snowflake` source) carry a synthetic `live-` personKey with no stored Snowflake
       // detail, so they must not be chevron-expandable or trigger a detail fetch — mark them synthetic
       // regardless of which live source (access / board / committee / keyContact) added them.
       isSynthetic: !row.sources.includes('snowflake'),
-      keyContactRoles: AllEmployeesComponent.keyContactRolesOf(row),
+      keyContactRoles: allEmployeeKeyContactRoles(row),
       // Only a single role gets a pill — several collapse to a count chip, so building pills for them would be dead work.
       keyContactRolePills: AllEmployeesComponent.keyContactRolePillsOf(row),
-      keyContactRolesTooltip: AllEmployeesComponent.keyContactRolesOf(row).length > 1 ? AllEmployeesComponent.keyContactRolesOf(row).join(', ') : '',
+      keyContactRolesTooltip: allEmployeeKeyContactRoles(row).length > 1 ? allEmployeeKeyContactRoles(row).join(', ') : '',
+      nameTooltip: AllEmployeesComponent.nameTooltipOf(row),
       rowClass: AllEmployeesComponent.rowClassActivity,
       searchKeys: AllEmployeesComponent.searchKeysOf(row),
     }));
+  }
+
+  private static nameTooltipOf(row: OrgAllEmployeeRow): string {
+    return [row.name, row.title, row.isUnclassified ? ORG_ALL_EMPLOYEE_UNCLASSIFIED_ROW_NOTE : null].filter(Boolean).join(' — ');
   }
 
   /**
@@ -890,7 +921,7 @@ export class AllEmployeesComponent {
   }
 
   private static keyContactRolePillsOf(row: OrgAllEmployeeRow): OrgKeyContactRolePillVm[] {
-    const roles = AllEmployeesComponent.keyContactRolesOf(row);
+    const roles = allEmployeeKeyContactRoles(row);
     return roles.length === 1 ? [{ role: roles[0], pillClass: orgKeyContactRolePillClass(roles[0]) }] : [];
   }
 
@@ -929,6 +960,9 @@ export class AllEmployeesComponent {
       if (col === 'name') {
         return a.name.localeCompare(b.name) * dir;
       }
+      if (col === 'company') {
+        return (a.organization?.name ?? '').localeCompare(b.organization?.name ?? '') * dir || a.name.localeCompare(b.name);
+      }
       const va = AllEmployeesComponent.numericSortValue(a, col);
       const vb = AllEmployeesComponent.numericSortValue(b, col);
       if (va !== vb) return (va - vb) * dir;
@@ -945,6 +979,7 @@ export class AllEmployeesComponent {
   private initIsFiltering(): boolean {
     return (
       foldForSearch(this.searchTerm()).length > 0 ||
+      !!this.selectedCompany() ||
       !!this.selectedFoundationId() ||
       this.selectedActivity() !== 'all' ||
       this.selectedEmployment() !== DEFAULT_ORG_ALL_EMPLOYEE_EMPLOYMENT ||
@@ -962,6 +997,7 @@ export class AllEmployeesComponent {
     const direction: 'ascending' | 'descending' = this.sortDirection() === 1 ? 'ascending' : 'descending';
     return {
       name: active === 'name' ? direction : 'none',
+      company: active === 'company' ? direction : 'none',
       seats: active === 'seats' ? direction : 'none',
       keyContact: active === 'keyContact' ? direction : 'none',
       commits: active === 'commits' ? direction : 'none',
@@ -977,6 +1013,7 @@ export class AllEmployeesComponent {
     const iconFor = (col: OrgAllEmployeeSortColumn): string => (active === col ? activeIcon : 'fa-light fa-sort');
     return {
       name: iconFor('name'),
+      company: iconFor('company'),
       seats: iconFor('seats'),
       keyContact: iconFor('keyContact'),
       commits: iconFor('commits'),
@@ -989,16 +1026,17 @@ export class AllEmployeesComponent {
   private initResponse(): Signal<OrgAllEmployeesResponse> {
     return toSignal(
       combineLatest([this.orgUid$, this.rosterQuery$, toObservable(this.retryTrigger)]).pipe(
-        tap(() => {
+        tap(([, { company }]) => {
+          this.requestedCompany.set(company);
           this.loadingState.set(true);
           this.fetchErrorState.set(false);
         }),
-        switchMap(([orgUid, { range, filters, teamMembers, orgScope }]) => {
+        switchMap(([orgUid, { range, filters, teamMembers, orgScope, company }]) => {
           if (!orgUid) {
             this.loadingState.set(false);
             return of(EMPTY_ORG_ALL_EMPLOYEES_RESPONSE);
           }
-          return this.loadRoster(orgUid, range, filters, teamMembers, orgScope);
+          return this.loadRoster(orgUid, range, filters, teamMembers, orgScope, company);
         })
       ),
       { initialValue: EMPTY_ORG_ALL_EMPLOYEES_RESPONSE }
@@ -1009,7 +1047,7 @@ export class AllEmployeesComponent {
   private initFormerResponse(): Signal<OrgAllEmployeesResponse> {
     return toSignal(
       combineLatest([this.orgUid$, this.rosterQuery$, toObservable(this.retryTrigger)]).pipe(
-        switchMap(([orgUid, { range, filters, teamMembers, orgScope }]) => {
+        switchMap(([orgUid, { range, filters, teamMembers, orgScope, company }]) => {
           if (!orgUid) {
             this.formerLoadingState.set(false);
             return of(EMPTY_ORG_ALL_EMPLOYEES_RESPONSE);
@@ -1019,9 +1057,10 @@ export class AllEmployeesComponent {
           }
           this.formerLoadingState.set(true);
           this.formerErrorState.set(false);
-          return this.dataService.getFormerEmployees(orgUid, range, filters, teamMembers, orgScope).pipe(
+          return this.dataService.getFormerEmployees(orgUid, range, filters, teamMembers, orgScope, ...AllEmployeesComponent.companyArg(company)).pipe(
             take(1),
             catchError((error: unknown) => {
+              if (this.rejectCompany(orgUid, company, error)) return EMPTY;
               console.error('Failed to load former employees:', error);
               this.formerErrorState.set(true);
               return of(EMPTY_ORG_ALL_EMPLOYEES_RESPONSE);
@@ -1061,7 +1100,8 @@ export class AllEmployeesComponent {
     range: OrgLensTimeRange,
     filters: OrgCommitFilters,
     teamMembers: OrgTeamMembersFilter,
-    orgScope: OrgScopeFilter
+    orgScope: OrgScopeFilter,
+    company: string
   ): Observable<OrgAllEmployeesResponse> {
     if (!isPlatformBrowser(this.platformId)) {
       return EMPTY;
@@ -1086,7 +1126,7 @@ export class AllEmployeesComponent {
     };
     const missingStoredRoster = (): Error => new Error('Live directory is missing the stored roster');
 
-    const snowflake$ = this.dataService.getAllEmployees(orgUid, range, filters, teamMembers, orgScope).pipe(
+    const snowflake$ = this.dataService.getAllEmployees(orgUid, range, filters, teamMembers, orgScope, ...AllEmployeesComponent.companyArg(company)).pipe(
       take(1),
       mergeMap((res) => {
         if (state.liveLanded) return EMPTY;
@@ -1101,13 +1141,14 @@ export class AllEmployeesComponent {
         return of(res);
       }),
       catchError((error: unknown) => {
+        if (this.rejectCompany(orgUid, company, error)) return EMPTY;
         console.error('Failed to load org people roster (Snowflake):', error);
         state.snowflake = 'failed';
         if (state.heldLive) return renderLive(state.heldLive);
         return state.liveFailed ? bothFailed() : EMPTY;
       })
     );
-    const live$ = this.directory.getDirectory(orgUid, range, filters, teamMembers, orgScope).pipe(
+    const live$ = this.directory.getDirectory(orgUid, range, filters, teamMembers, orgScope, ...AllEmployeesComponent.companyArg(company)).pipe(
       take(1),
       mergeMap((res) => {
         if (!res.rows.some((row) => row.sources.includes('snowflake'))) {
@@ -1120,6 +1161,7 @@ export class AllEmployeesComponent {
         return renderLive(res);
       }),
       catchError((error: unknown) => {
+        if (this.rejectCompany(orgUid, company, error)) return EMPTY;
         console.error('Failed to load org people directory (live):', error);
         state.liveFailed = true;
         return state.snowflake === 'failed' ? bothFailed() : EMPTY;
@@ -1128,10 +1170,17 @@ export class AllEmployeesComponent {
     return merge(snowflake$, live$);
   }
 
+  /** Records the server's refusal of a picked company (HTTP 400) for this account; any other error is a failed load. */
+  private rejectCompany(accountId: string, company: string, error: unknown): boolean {
+    if (!company || !(error instanceof HttpErrorResponse) || error.status !== 400) return false;
+    this.rejectedCompany.set({ accountId, company });
+    return true;
+  }
+
   private loadDetailIfNeeded(row: OrgAllEmployeeRow): void {
-    const orgUid = this.accountContext.selectedAccount().uid;
+    const orgUid = this.detailOrgUid(row);
     if (!orgUid) return;
-    const key = this.detailKey(row.personKey);
+    const key = this.detailKey(row);
     if (this.detailMap()[key]) return;
     if (this.detailLoading()[key]) return;
 
@@ -1153,8 +1202,12 @@ export class AllEmployeesComponent {
   }
 
   /** Composite (org, person) key — keeps per-org detail caches isolated even across rapid account switches. */
-  private detailKey(personKey: string): string {
-    return `${this.accountContext.selectedAccount().uid}:${personKey}`;
+  private detailKey(row: Pick<OrgAllEmployeeRow, 'personKey' | 'organization'>): string {
+    return `${this.detailOrgUid(row)}:${row.personKey}`;
+  }
+
+  private detailOrgUid(row: Pick<OrgAllEmployeeRow, 'organization'>): string {
+    return row.organization?.accountId ?? this.accountContext.selectedAccount().uid ?? '';
   }
 
   private clearDetailLoading(key: string): void {
@@ -1192,7 +1245,7 @@ export class AllEmployeesComponent {
     this.detailErrorMap.set({});
   }
 
-  private static numericSortValue(row: OrgAllEmployeeRowVm, column: Exclude<OrgAllEmployeeSortColumn, 'name'>): number {
+  private static numericSortValue(row: OrgAllEmployeeRowVm, column: Exclude<OrgAllEmployeeSortColumn, 'name' | 'company'>): number {
     switch (column) {
       case 'seats':
         return row.seatsCount;
@@ -1234,27 +1287,6 @@ export class AllEmployeesComponent {
     return row.accessBadge ?? null;
   }
 
-  /**
-   * Display fields for a rejoined person: the former row's own values, filled from the live row where the warehouse had
-   * none. The live row's name falls back to an address when the person has no name, so only a name built from its name
-   * parts, or one that is not an address, replaces the former placeholder.
-   */
-  private static liveDisplayFields(
-    former: OrgAllEmployeeRow,
-    live: OrgAllEmployeeRow
-  ): Pick<OrgAllEmployeeRow, 'name' | 'firstName' | 'lastName' | 'title' | 'avatarUrl'> {
-    const formerName = former.name.trim();
-    const liveName = [live.firstName, live.lastName].filter(Boolean).join(' ').trim() || (live.name.includes('@') ? '' : live.name.trim());
-    const takeLiveName = (!formerName || formerName === ORG_PEOPLE_UNKNOWN_MEMBER_NAME) && !!liveName;
-    return {
-      name: takeLiveName ? liveName : former.name,
-      firstName: takeLiveName ? live.firstName : former.firstName,
-      lastName: takeLiveName ? live.lastName : former.lastName,
-      title: former.title || live.title,
-      avatarUrl: former.avatarUrl || live.avatarUrl,
-    };
-  }
-
   /** `?employment=` value → filter; anything unknown (or absent) is the default view. */
   private static parseEmployment(value: string | null): OrgAllEmployeeEmploymentFilter {
     return ORG_ALL_EMPLOYEE_EMPLOYMENT_OPTIONS.find((option) => option.value === value)?.value ?? DEFAULT_ORG_ALL_EMPLOYEE_EMPLOYMENT;
@@ -1265,14 +1297,17 @@ export class AllEmployeesComponent {
     return ORG_ALL_EMPLOYEE_KEY_CONTACT_OPTIONS.find((option) => option.value === value)?.value ?? DEFAULT_ORG_ALL_EMPLOYEE_KEY_CONTACT;
   }
 
+  private static parseCompany(value: string | null): string {
+    return (value ?? '').trim();
+  }
+
+  private static companyArg(company: string): [] | [string] {
+    return company ? [company] : [];
+  }
+
   /** `?companyEmail=` value → filter; anything unknown (or absent) is every status. */
   private static parseCompanyEmail(value: string | null): OrgAllEmployeeCompanyEmailFilter {
     return ORG_ALL_EMPLOYEE_COMPANY_EMAIL_OPTIONS.find((option) => option.value === value)?.value ?? DEFAULT_ORG_ALL_EMPLOYEE_COMPANY_EMAIL;
-  }
-
-  /** Username identity key, trimmed and lowercased like the server merge's; empty when there is none. */
-  private static usernameKey(username: string | null | undefined): string {
-    return (username ?? '').trim().toLowerCase();
   }
 
   private static computeInitials(name: string): string {

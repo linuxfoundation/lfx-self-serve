@@ -32,8 +32,6 @@ import { formationOverviewRedirectGuard } from './shared/guards/formation-overvi
 import { formationOverviewReleaseGuard } from './shared/guards/formation-overview-release.guard';
 import { formationProjectEnabledGuard } from './shared/guards/formation-project-enabled.guard';
 import { formationsQueueAuditorGuard } from './shared/guards/formations-queue-auditor.guard';
-import { gwEmbedTenantGuard } from './shared/guards/gw-embed-tenant.guard';
-import { gatewazeEmbedEnabledGuard } from './shared/guards/gatewaze-embed-enabled.guard';
 import { flatDocumentsRedirect } from './shared/guards/flat-documents-redirect.guard';
 import { lensRedirectGuard } from './shared/guards/lens-redirect.guard';
 import { marketingImpactAccessGuard } from './shared/guards/marketing-impact-access.guard';
@@ -47,12 +45,12 @@ import { orgRollUpSingleOrgPageGuard } from './shared/guards/org-rollup-single-o
 import { orgRollUpUnavailablePageGuard } from './shared/guards/org-rollup-unavailable-page.guard';
 import { orgSegmentMatchGuard } from './shared/guards/org-segment-match.guard';
 import { cfOrgDonationsTabGuard } from './shared/guards/org-lens-flag.guard';
-import { orgLensLfStaffOnlyGuard } from './shared/guards/org-lens-lf-staff-only.guard';
 import { akritesEnabledGuard } from './shared/guards/akrites-enabled.guard';
 import { mktgOsAgentsEnabledGuard } from './shared/guards/mktg-os-agents-enabled.guard';
 import { myEventsRequestLensGuard } from './shared/guards/my-events-request-lens.guard';
 import { openprofileMeLensGuard } from './shared/guards/openprofile-me-lens.guard';
 import { profileRedesignEnabledGuard, profileRedesignOnlyGuard } from './shared/guards/profile-redesign.guard';
+import { projectLensClaEnabledGuard } from './shared/guards/project-lens-cla-enabled.guard';
 import { projectQueryParamGuard } from './shared/guards/project-query-param.guard';
 import { settingsLensRedirectGuard } from './shared/guards/settings-lens-redirect.guard';
 import { votePermalinkMatchGuard } from './shared/guards/vote-permalink-match.guard';
@@ -193,16 +191,16 @@ function orgLensPageRoutes(): Routes {
       loadComponent: () => import('./modules/dashboards/org/org-project-detail/org-project-detail.component').then((m) => m.OrgProjectDetailComponent),
     },
     {
-      // Componentless parent, so the LF-staff-only guard is declared once and the project detail child is matched by it
-      // rather than by a second guard of its own. A looser copy would be a way into the page for callers who are not staff.
+      // Componentless parent, so the page and its project detail child share one `data` block and one
+      // place to declare any future match guard, rather than each child restating it.
       path: 'roi',
-      canMatch: [orgLensLfStaffOnlyGuard],
       data: {
         lens: 'org',
         title: 'ROI Metrics',
         description: "Modelled return on your company's open source investment.",
         icon: 'fa-light fa-chart-mixed-up-circle-dollar',
       },
+      canActivate: [orgRollUpSingleOrgPageGuard],
       children: [
         {
           path: '',
@@ -262,6 +260,7 @@ function orgLensPageRoutes(): Routes {
         description: "How your company's employees engage across Linux Foundation projects.",
         icon: 'fa-light fa-video',
       },
+      canActivate: [orgRollUpSingleOrgPageGuard],
       loadComponent: () => import('./modules/dashboards/org/org-meetings/org-meetings.component').then((m) => m.OrgMeetingsComponent),
     },
     {
@@ -272,7 +271,7 @@ function orgLensPageRoutes(): Routes {
         description: "Working groups and committees your company's employees participate in.",
         icon: 'fa-light fa-users-rectangle',
       },
-      canActivate: [orgLensFullViewOnlyGuard()],
+      canActivate: [orgRollUpSingleOrgPageGuard, orgLensFullViewOnlyGuard()],
       loadComponent: () => import('./modules/dashboards/org/org-groups/org-groups.component').then((m) => m.OrgGroupsComponent),
     },
     {
@@ -298,8 +297,8 @@ function withRollUpUnavailablePages(pages: Routes): Routes {
       : [
           {
             path: page.path,
-            // The page's own match guards first: a page this caller may not match (`roi` is staff-only) must not
-            // be revealed by its roll-up stand-in.
+            // The page's own match guards first: a page this caller may not match must not be revealed
+            // by its roll-up stand-in.
             canMatch: [...(page.canMatch ?? []), orgRollUpUnavailablePageGuard],
             data: page.data,
             children: [{ path: '**', loadComponent: loadOrgRollUpUnavailablePage }],
@@ -512,6 +511,15 @@ export const routes: Routes = [
         canActivate: [dashboardAccessGuard, projectQueryParamGuard],
         loadComponent: () => import('./modules/dashboards/participating-orgs/participating-orgs.component').then((m) => m.ParticipatingOrgsComponent),
       },
+      {
+        path: 'project/easycla',
+        title: 'EasyCLA',
+        data: { lens: 'project' },
+        runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+        canMatch: [projectLensClaEnabledGuard],
+        canActivate: [projectQueryParamGuard],
+        loadComponent: () => import('./modules/project-easycla/project-easycla.component').then((m) => m.ProjectEasyclaComponent),
+      },
       // Pre-rename addresses (#5064): every `/org/…` form — `/org`, `/org/not-found`, `/org/{slug|SFID}/{page}`,
       // the legacy `/org/{page}` — redirects to the same address under `/company`, query and fragment kept.
       // The Express layer answers full page loads with a 301 before this runs; this covers in-app and
@@ -686,22 +694,6 @@ export const routes: Routes = [
         canActivate: [projectQueryParamGuard],
         loadChildren: () => import('./modules/mktg-os-agents/mktg-os-agents.routes').then((m) => m.MKTG_OS_AGENTS_ROUTES),
       },
-      // Gatewaze admin embed pilot — dark-launched behind `gatewaze-embed-enabled` (CanMatch);
-      // invisible when the flag is off. Mounts the `@gatewaze/admin-embed` React app natively
-      // (no iframe) via GwModuleOutletComponent, which owns all sub-navigation once mounted —
-      // a single wildcard child route in GW_ROUTES is enough for the whole subtree.
-      {
-        path: `foundation/gw`,
-        // Matches the LFX newsletters route this mount stands in for. Without it the tab keeps
-        // whatever the previous route set, since the embed does not manage the document title.
-        title: 'Foundation Newsletters',
-        data: { lens: 'foundation' },
-        canMatch: [gatewazeEmbedEnabledGuard],
-        // Same guards as `foundation/newsletters` below — while the pilot flag is on this mount is
-        // the newsletters surface, so it must not be reachable by anyone that page would turn away.
-        canActivate: [newsletterAccessGuard, projectQueryParamGuard, gwEmbedTenantGuard],
-        loadChildren: () => import('./modules/gw/gw.routes').then((m) => m.GW_ROUTES),
-      },
       {
         path: 'foundation/votes',
         title: `Foundation ${VOTE_LABEL.plural}`,
@@ -806,22 +798,6 @@ export const routes: Routes = [
         data: { lens: 'project' },
         canActivate: [projectQueryParamGuard],
         loadChildren: () => import('./modules/surveys/surveys.routes').then((m) => m.SURVEY_ROUTES),
-      },
-      // The same Gatewaze embed as `foundation/gw`, mounted in the Project Lens so it opens without
-      // leaving the project's sidebar. Shares GW_ROUTES and the same CanMatch flag — the outlet
-      // resolves its basename from the URL, so one component serves both mounts.
-      //
-      // Guarded exactly like `/project/newsletters` below: `newsletterAccessGuard` (ED persona or
-      // writer on the route's project) because this mount IS the newsletters page while the pilot
-      // flag is on, and `projectQueryParamGuard` because the sidebar links here with
-      // `?project=<slug>` and the project chrome has no context without it.
-      {
-        path: `project/gw`,
-        title: 'Project Newsletters',
-        data: { lens: 'project' },
-        canMatch: [gatewazeEmbedEnabledGuard],
-        canActivate: [newsletterAccessGuard, projectQueryParamGuard, gwEmbedTenantGuard],
-        loadChildren: () => import('./modules/gw/gw.routes').then((m) => m.GW_ROUTES),
       },
       {
         path: 'project/newsletters',
@@ -987,10 +963,12 @@ export const routes: Routes = [
         pathMatch: 'full',
       },
       {
-        // Native event registration (#6529). A dedicated route, not under the `events` mount: that mount's lens and project
-        // redirect guards must not rewrite the deep link, which carries utm_* and click ids that reach Cvent's referenceId.
+        // Register deep link (#6530): placeholder until the real flow (#6531). Mounted ahead of the generic events mount and, like the vote
+        // permalink, without lensRedirectGuard / project guards so the persisted lens (Project, Foundation) cannot rewrite the canonical URL.
         path: 'events/:slug/register',
-        title: 'Event Registration',
+        pathMatch: 'full',
+        title: 'Register',
+        data: { preload: false },
         canActivate: [authGuard],
         loadComponent: () => import('./modules/events/event-register/event-register.component').then((m) => m.EventRegisterComponent),
       },

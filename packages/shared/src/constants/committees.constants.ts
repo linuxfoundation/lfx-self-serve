@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { CommitteeMemberVisibility } from '../enums/committee.enum';
 import { CommitteeMemberAppointedBy, CommitteeMemberRole, CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
 import type {
   BehavioralClassDisplayConfig,
@@ -8,11 +9,14 @@ import type {
   CommitteeSettingsFeature,
   CommitteeTab,
   GroupBehavioralClass,
+  GroupComposerChoice,
+  GroupComposerStep,
   GroupsHomeFilters,
+  GroupTypeOption,
   JoinMode,
 } from '../interfaces/committee.interface';
 import type { MeetingAllowedVotingStatus } from '../interfaces/meeting.interface';
-import type { UiTone } from '../interfaces/uikit.interface';
+import type { UiChoiceboxIconTone, UiTone } from '../interfaces/uikit.interface';
 import { lfxColors } from './colors.constants';
 import { SOCIAL_LISTENING_GROUP_CATEGORIES } from './social-listening.constants';
 
@@ -243,6 +247,123 @@ export const COMMITTEE_CATEGORIES = [
   { label: 'Other', value: 'Other' },
 ];
 
+// The category colours are lfxColors 500 steps; each maps to the library tone of the same hue.
+const COMMITTEE_CATEGORY_TONES: Record<string, UiChoiceboxIconTone> = {
+  [lfxColors.violet[500]]: 'feature',
+  [lfxColors.red[500]]: 'danger',
+  [lfxColors.blue[500]]: 'accent',
+  [lfxColors.amber[500]]: 'warning',
+  [lfxColors.emerald[500]]: 'success',
+};
+
+/** Group type tiles of the Create Group composer, in category order. */
+export const GROUP_TYPE_OPTIONS: GroupTypeOption[] = COMMITTEE_CATEGORIES.map(({ label, value }) => {
+  const config = COMMITTEE_CATEGORY_CONFIGS[value];
+  return {
+    value,
+    label,
+    description: config.description,
+    examples: config.examples,
+    icon: config.icon,
+    checkedIcon: config.icon.replace('fa-light', 'fa-solid'),
+    tone: COMMITTEE_CATEGORY_TONES[config.color] ?? 'neutral',
+  };
+});
+
+/** Steps of the Create Group composer, in order. */
+export const GROUP_COMPOSER_STEPS: GroupComposerStep[] = [
+  {
+    id: 'type',
+    label: 'Group type',
+    icon: 'fa-light fa-shapes',
+    title: 'Select group type',
+    description: 'Choose the type that best describes your group. This helps organize and identify your group within the project.',
+  },
+  {
+    id: 'basic',
+    label: 'Basic information',
+    icon: 'fa-light fa-circle-info',
+    title: 'Basic information',
+    description: 'Name the group and tell people what it’s for.',
+  },
+  {
+    id: 'settings',
+    label: 'Settings',
+    icon: 'fa-light fa-sliders',
+    title: 'Settings',
+    description: 'Decide who can join, what members can see, and which features are on.',
+  },
+  {
+    id: 'members',
+    label: 'Add members',
+    icon: 'fa-light fa-user-plus',
+    title: 'Add members',
+    description: 'Invite the people who belong in this group. You can always add more later.',
+  },
+];
+
+/** Upstream limit on a group's name (and the display name derived from it). */
+export const GROUP_NAME_MAX_LENGTH = 100;
+
+/** Upstream limit on a group's chat channel URL. */
+export const GROUP_CHAT_CHANNEL_MAX_LENGTH = 500;
+
+/** URL shape of the composer's link fields; the scheme matches in any case. */
+export const GROUP_WEBSITE_PATTERN = /^https?:\/\/[^\s.]+\.\S+$/i;
+
+/** Join mode tiles of the composer's Settings step. */
+export const GROUP_JOIN_MODE_CHOICES: GroupComposerChoice<JoinMode>[] = [
+  { value: 'open', label: 'Open', description: 'Anyone can join', icon: 'fa-light fa-door-open', checkedIcon: 'fa-solid fa-door-open', tone: 'success' },
+  {
+    value: 'invite_only',
+    label: 'Invite only',
+    description: 'Members send invites',
+    icon: 'fa-light fa-envelope',
+    checkedIcon: 'fa-solid fa-envelope',
+    tone: 'accent',
+  },
+  {
+    value: 'application',
+    label: 'Apply & review',
+    description: 'People apply, managers review',
+    icon: 'fa-light fa-file-pen',
+    checkedIcon: 'fa-solid fa-file-pen',
+    tone: 'warning',
+  },
+  { value: 'closed', label: 'Closed', description: 'Only admins add members', icon: 'fa-light fa-lock', checkedIcon: 'fa-solid fa-lock', tone: 'neutral' },
+];
+
+/** Member profile visibility tiles of the composer's Settings step. */
+export const GROUP_MEMBER_VISIBILITY_CHOICES: GroupComposerChoice<CommitteeMemberVisibility>[] = [
+  {
+    value: CommitteeMemberVisibility.HIDDEN,
+    label: 'Hidden',
+    description: 'Members can’t see each other’s profiles',
+    icon: 'fa-light fa-eye-slash',
+    checkedIcon: 'fa-solid fa-eye-slash',
+    tone: 'neutral',
+  },
+  {
+    value: CommitteeMemberVisibility.BASIC_PROFILE,
+    label: 'Basic profile',
+    description: 'Name, photo and company are visible to members',
+    icon: 'fa-light fa-id-badge',
+    checkedIcon: 'fa-solid fa-id-badge',
+    tone: 'accent',
+  },
+];
+
+/** Tile colour of each group feature toggle in the composer, keyed by `COMMITTEE_SETTINGS_FEATURES` key. */
+export const GROUP_FEATURE_TONES: Record<string, UiTone> = {
+  business_email_required: 'accent',
+  enable_voting: 'success',
+  is_audit_enabled: 'feature',
+  public: 'accent',
+  sso_group_enabled: 'warning',
+  show_meeting_attendees: 'accent',
+  members_can_view_social_listening: 'feature',
+};
+
 /**
  * Committee category value used to identify newsletter-eligible groups
  * @description Only committees tagged with this category should be selectable as a newsletter's audience
@@ -349,6 +470,33 @@ export const MEETING_TO_COMMITTEE_VOTING_STATUS: Record<MeetingAllowedVotingStat
  * (LFXV2-2075); it persists only as a legacy value on pre-existing members.
  */
 export const MEMBER_FORM_VOTING_STATUSES = VOTING_STATUSES_WITHOUT_NONE;
+
+/** Role select of the Create Group composer's members list; the empty value is no role. */
+export const GROUP_COMPOSER_ROLE_OPTIONS: { label: string; value: string }[] = [
+  { label: 'No role', value: '' },
+  ...[
+    CommitteeMemberRole.CHAIR,
+    CommitteeMemberRole.VICE_CHAIR,
+    CommitteeMemberRole.SECRETARY,
+    CommitteeMemberRole.TREASURER,
+    CommitteeMemberRole.DIRECTOR,
+    CommitteeMemberRole.LEAD,
+    CommitteeMemberRole.DEVELOPER_SEAT,
+    CommitteeMemberRole.TAC_TOC_REPRESENTATIVE,
+    CommitteeMemberRole.LF_STAFF,
+  ].map((role) => ({ label: role, value: role })),
+];
+
+/** Voting status select of the Create Group composer's members list; the empty value is no voting status. */
+export const GROUP_COMPOSER_VOTING_OPTIONS: { label: string; value: string }[] = [
+  { label: 'No voting status', value: '' },
+  ...[
+    CommitteeMemberVotingStatus.VOTING_REP,
+    CommitteeMemberVotingStatus.ALTERNATE_VOTING_REP,
+    CommitteeMemberVotingStatus.OBSERVER,
+    CommitteeMemberVotingStatus.EMERITUS,
+  ].map((status) => ({ label: status, value: status })),
+];
 
 /**
  * Available appointment sources for committee members
@@ -742,7 +890,10 @@ export const BEHAVIORAL_CLASS_TONE: Record<GroupBehavioralClass, UiTone> = {
 export const GROUPS_HOME_PAGE_SIZE = 20;
 
 /** No filters applied on the redesigned Groups page. */
-export const GROUPS_HOME_DEFAULT_FILTERS: GroupsHomeFilters = { scope: null, voting: null };
+export const GROUPS_HOME_DEFAULT_FILTERS: GroupsHomeFilters = { scope: null, voting: null, joinMode: null };
+
+/** Join mode filter options on the redesigned project and foundation Groups pages, in order. */
+export const GROUPS_JOIN_MODE_FILTER_ORDER: JoinMode[] = ['open', 'application', 'invite_only', 'closed'];
 
 /** Width of the redesigned Groups page Filters popover above phone width, in px. */
 export const GROUPS_HOME_FILTERS_PANEL_WIDTH = 344;

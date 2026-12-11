@@ -12,7 +12,10 @@ const { execute, proxyRequest, cacheValues, resolveOrgScope } = vi.hoisted(() =>
 
 // The organization scope (lfx-self-serve-ops#1219) resolves to `all` (an account without an Insights organization)
 // unless a test says otherwise, so the scope row read never touches the cache the projects tests inspect.
-vi.mock('../helpers/org-scope.helper', () => ({ resolveOrgScope }));
+vi.mock('../helpers/org-scope.helper', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../helpers/org-scope.helper')>()),
+  resolveOrgScope,
+}));
 
 vi.mock('./snowflake.service', () => ({
   SnowflakeService: class {
@@ -63,13 +66,14 @@ vi.mock('@lfx-one/shared/utils', async () => {
   const orgSelector = await import('../../../../../packages/shared/src/utils/org-selector.utils');
   return {
     ...(await import('../../../../../packages/shared/src/utils/org-lens-time-range.utils')),
+    ...(await import('../../../../../packages/shared/src/utils/org-scope.utils')),
     normalizeHealthScoreCategoryV2: insights.normalizeHealthScoreCategoryV2,
     ...compactCache,
     ...orgSelector,
   };
 });
 
-import { DEFAULT_ORG_PROJECTS_WORKSPACE_NAME } from '@lfx-one/shared/constants';
+import { DEFAULT_ORG_PROJECTS_WORKSPACE_ID, DEFAULT_ORG_PROJECTS_WORKSPACE_NAME } from '@lfx-one/shared/constants';
 import type { CompactOrgLensProjectsCache } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
@@ -294,17 +298,19 @@ describe('OrgLensProjectsService.getWorkspaces', () => {
     expect(proxyRequest).not.toHaveBeenCalled();
   });
 
-  it('returns an empty list without bootstrapping when a non-editor has no workspaces', async () => {
+  it('derives the read-only default workspace without any member-service write when a non-editor has no workspaces', async () => {
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }] });
     mockProxy({ org_workspace: () => ({ resources: [] }), org_workspace_project: () => ({ resources: [] }) });
 
     const response = await service.getWorkspaces(req, ACCOUNT_ID, false);
 
-    expect(response).toEqual({ workspaces: [] });
+    expect(response).toEqual(await service.getEmployeeViewWorkspaces(ACCOUNT_ID));
+    expect(response.workspaces).toHaveLength(1);
+    expect(response.workspaces[0]).toMatchObject({ name: DEFAULT_ORG_PROJECTS_WORKSPACE_NAME, projectSlugs: ['k8s', 'envoy'] });
     expect(memberServiceCalls()).toEqual([]);
-    expect(execute).not.toHaveBeenCalled();
   });
 
-  it('returns the empty default workspace as indexed without seeding or retrying for a non-editor', async () => {
+  it('derives the slugs of an empty default workspace without seeding or retrying for a non-editor', async () => {
     execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }] });
     const projectReads = vi.fn(() => ({ resources: [] }));
     mockProxy({
@@ -316,8 +322,41 @@ describe('OrgLensProjectsService.getWorkspaces', () => {
     // performs, so the read must resolve on the first indexed answer.
     const response = await service.getWorkspaces(req, ACCOUNT_ID, false);
 
-    expect(response).toEqual({ workspaces: [{ id: DEFAULT_WORKSPACE_UID, name: DEFAULT_ORG_PROJECTS_WORKSPACE_NAME, projectSlugs: [] }] });
+    expect(response).toEqual({ workspaces: [{ id: DEFAULT_WORKSPACE_UID, name: DEFAULT_ORG_PROJECTS_WORKSPACE_NAME, projectSlugs: ['k8s'] }] });
     expect(projectReads).toHaveBeenCalledTimes(1);
+    expect(memberServiceCalls()).toEqual([]);
+  });
+
+  it('keeps an empty custom workspace empty for a non-editor', async () => {
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }] });
+    mockProxy({
+      org_workspace: () => ({ resources: [{ data: { uid: 'ws-custom', name: 'Security' } }] }),
+      org_workspace_project: () => ({ resources: [] }),
+    });
+
+    const response = await service.getWorkspaces(req, ACCOUNT_ID, false);
+
+    expect(response).toEqual({ workspaces: [{ id: 'ws-custom', name: 'Security', projectSlugs: [] }] });
+    expect(execute).not.toHaveBeenCalled();
+    expect(memberServiceCalls()).toEqual([]);
+  });
+
+  it('rejects without any member-service write when the derived default list read fails for a non-editor with no workspaces', async () => {
+    execute.mockRejectedValue(new Error('warehouse down'));
+    mockProxy({ org_workspace: () => ({ resources: [] }), org_workspace_project: () => ({ resources: [] }) });
+
+    await expect(service.getWorkspaces(req, ACCOUNT_ID, false)).rejects.toThrow('warehouse down');
+    expect(memberServiceCalls()).toEqual([]);
+  });
+
+  it('rejects without any member-service write when the derived default list read fails for an empty default workspace', async () => {
+    execute.mockRejectedValue(new Error('warehouse down'));
+    mockProxy({
+      org_workspace: () => ({ resources: [{ data: { uid: DEFAULT_WORKSPACE_UID, name: DEFAULT_ORG_PROJECTS_WORKSPACE_NAME } }] }),
+      org_workspace_project: () => ({ resources: [] }),
+    });
+
+    await expect(service.getWorkspaces(req, ACCOUNT_ID, false)).rejects.toThrow('warehouse down');
     expect(memberServiceCalls()).toEqual([]);
   });
 
@@ -340,6 +379,413 @@ describe('OrgLensProjectsService.getWorkspaces', () => {
 
     expect(memberServiceCalls()).toEqual([`POST /b2b_orgs/${ACCOUNT_ID}/workspaces`]);
     expect(response.workspaces).toEqual([{ id: DEFAULT_WORKSPACE_UID, name: DEFAULT_ORG_PROJECTS_WORKSPACE_NAME, projectSlugs: ['k8s'] }]);
+  });
+});
+
+describe('OrgLensProjectsService explicit edits of an empty default workspace (lfx-self-serve#6681)', () => {
+  const service = new OrgLensProjectsService();
+  const req = {} as Request;
+  const DEFAULT_WORKSPACE = { uid: 'ws-default', name: DEFAULT_ORG_PROJECTS_WORKSPACE_NAME };
+
+  /**
+   * One workspace store behind both services: bulk writes add slugs, a DELETE removes one, and the index reads it back.
+   * `record: false` starts with no workspace record, which a POST to `/workspaces` creates.
+   */
+  function mockWorkspaceStore(stored: string[], { record = true }: { record?: boolean } = {}): void {
+    let created = record;
+    const projects = () => stored.map((slug) => ({ project_slug: slug, project_uid: `pk-${slug}` }));
+    proxyRequest.mockImplementation(
+      async (
+        _req: Request,
+        serviceName: string,
+        path: string,
+        method: string,
+        query?: Record<string, string>,
+        body?: { projects: { project_slug: string }[] }
+      ) => {
+        if (serviceName === 'LFX_V2_SERVICE') {
+          if (query?.['type'] === 'org_workspace') {
+            return { resources: created ? [{ data: DEFAULT_WORKSPACE }] : [] };
+          }
+          return { resources: projects().map((data) => ({ data })) };
+        }
+        if (method === 'POST' && path.endsWith('/workspaces')) {
+          created = true;
+          return { workspace: DEFAULT_WORKSPACE };
+        }
+        if (method === 'POST' && path.endsWith('/projects/bulk')) {
+          for (const { project_slug } of body?.projects ?? []) {
+            if (!stored.includes(project_slug)) stored.push(project_slug);
+          }
+          return { workspace: { ...DEFAULT_WORKSPACE, projects: projects() } };
+        }
+        if (method === 'DELETE') {
+          stored.splice(stored.indexOf(path.split('/').pop()!.replace(/^pk-/, '')), 1);
+          return undefined;
+        }
+        throw new Error(`unexpected member-service call: ${method} ${path}`);
+      }
+    );
+  }
+
+  beforeEach(() => {
+    execute.mockReset();
+    proxyRequest.mockReset();
+  });
+
+  it('removes one project from the derived list a writer was shown, keeping the rest', async () => {
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }, { PROJECT_SLUG: 'etcd' }] });
+    const stored: string[] = [];
+    mockWorkspaceStore(stored);
+
+    const workspace = await service.removeProjectFromWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, 'envoy');
+
+    expect(stored).toEqual(['k8s', 'etcd']);
+    expect(workspace.projectSlugs).toEqual(['k8s', 'etcd']);
+  });
+
+  it('adds a project to the derived list a writer was shown instead of replacing it', async () => {
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }] });
+    const stored: string[] = [];
+    mockWorkspaceStore(stored);
+
+    const workspace = await service.addProjectsToWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, ['cilium']);
+
+    expect(stored).toEqual(['k8s', 'envoy', 'cilium']);
+    expect(workspace.projectSlugs).toEqual(['k8s', 'envoy', 'cilium']);
+  });
+
+  it('uses the default workspace a competing request created while the index has not caught up', async () => {
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }] });
+    const stored: string[] = [];
+    let indexReads = 0;
+    proxyRequest.mockImplementation(
+      async (
+        _req: Request,
+        serviceName: string,
+        path: string,
+        method: string,
+        query?: Record<string, string>,
+        body?: { projects: { project_slug: string }[] }
+      ) => {
+        if (serviceName === 'LFX_V2_SERVICE') {
+          if (query?.['type'] === 'org_workspace') {
+            indexReads += 1;
+            // The competing request's workspace exists from the first read, but the index lists it only later.
+            return { resources: indexReads >= 3 ? [{ data: DEFAULT_WORKSPACE }] : [] };
+          }
+          return { resources: stored.map((slug) => ({ data: { project_slug: slug, project_uid: `pk-${slug}` } })) };
+        }
+        if (method === 'POST' && path.endsWith('/workspaces')) {
+          throw new Error('a workspace with this name already exists');
+        }
+        if (method === 'DELETE') {
+          stored.splice(stored.indexOf(path.split('/').pop()!.replace(/^pk-/, '')), 1);
+          return undefined;
+        }
+        if (method === 'POST' && path.endsWith('/projects/bulk')) {
+          for (const { project_slug } of body?.projects ?? []) {
+            if (!stored.includes(project_slug)) stored.push(project_slug);
+          }
+          return { workspace: { ...DEFAULT_WORKSPACE, projects: stored.map((slug) => ({ project_slug: slug, project_uid: `pk-${slug}` })) } };
+        }
+        throw new Error(`unexpected member-service call: ${method} ${path}`);
+      }
+    );
+
+    const workspace = await service.removeProjectFromWorkspace(req, ACCOUNT_ID, DEFAULT_ORG_PROJECTS_WORKSPACE_ID, 'envoy');
+
+    expect(stored).toEqual(['k8s']);
+    expect(workspace.projectSlugs).toEqual(['k8s']);
+  });
+
+  it('answers with the probe that hides an earlier seed snapshot', async () => {
+    // The seed snapshot still lists etcd, which another hide already removed; only member-service knows.
+    const stored = ['k8s'];
+    const indexRows = ['k8s', 'etcd'];
+    let indexReads = 0;
+    proxyRequest.mockImplementation(
+      async (
+        _req: Request,
+        serviceName: string,
+        path: string,
+        method: string,
+        query?: Record<string, string>,
+        body?: { projects: { project_slug: string }[] }
+      ) => {
+        if (serviceName === 'LFX_V2_SERVICE') {
+          if (query?.['type'] === 'org_workspace') {
+            indexReads += 1;
+            return { resources: indexReads >= 2 ? [{ data: DEFAULT_WORKSPACE }] : [] };
+          }
+          return { resources: indexRows.map((slug) => ({ data: { project_slug: slug, project_uid: `pk-${slug}` } })) };
+        }
+        if (method === 'POST' && path.endsWith('/workspaces')) {
+          throw new Error('a workspace with this name already exists');
+        }
+        if (method === 'POST' && path.endsWith('/projects/bulk')) {
+          for (const { project_slug } of body?.projects ?? []) {
+            if (!stored.includes(project_slug)) stored.push(project_slug);
+          }
+          return { workspace: { ...DEFAULT_WORKSPACE, projects: stored.map((slug) => ({ project_slug: slug, project_uid: `pk-${slug}` })) } };
+        }
+        if (method === 'DELETE') {
+          stored.splice(stored.indexOf(path.split('/').pop()!.replace(/^pk-/, '')), 1);
+          return undefined;
+        }
+        throw new Error(`unexpected member-service call: ${method} ${path}`);
+      }
+    );
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'etcd' }] });
+
+    const workspace = await service.removeProjectFromWorkspace(req, ACCOUNT_ID, DEFAULT_ORG_PROJECTS_WORKSPACE_ID, 'envoy');
+
+    expect(stored).toEqual(['k8s']);
+    expect(workspace.projectSlugs).toEqual(['k8s']);
+  });
+
+  it('answers with the fuller membership when the index shows only part of the seed', async () => {
+    // The winner seeded [k8s, etcd]; the index lists only k8s, so the delete lookup has to ask member-service.
+    const stored = ['k8s', 'etcd'];
+    let indexReads = 0;
+    proxyRequest.mockImplementation(
+      async (
+        _req: Request,
+        serviceName: string,
+        path: string,
+        method: string,
+        query?: Record<string, string>,
+        body?: { projects: { project_slug: string }[] }
+      ) => {
+        if (serviceName === 'LFX_V2_SERVICE') {
+          if (query?.['type'] === 'org_workspace') {
+            indexReads += 1;
+            return { resources: indexReads >= 2 ? [{ data: DEFAULT_WORKSPACE }] : [] };
+          }
+          return { resources: ['k8s'].map((slug) => ({ data: { project_slug: slug, project_uid: `pk-${slug}` } })) };
+        }
+        if (method === 'POST' && path.endsWith('/workspaces')) {
+          throw new Error('a workspace with this name already exists');
+        }
+        if (method === 'POST' && path.endsWith('/projects/bulk')) {
+          for (const { project_slug } of body?.projects ?? []) {
+            if (!stored.includes(project_slug)) stored.push(project_slug);
+          }
+          return { workspace: { ...DEFAULT_WORKSPACE, projects: stored.map((slug) => ({ project_slug: slug, project_uid: `pk-${slug}` })) } };
+        }
+        if (method === 'DELETE') {
+          stored.splice(stored.indexOf(path.split('/').pop()!.replace(/^pk-/, '')), 1);
+          return undefined;
+        }
+        throw new Error(`unexpected member-service call: ${method} ${path}`);
+      }
+    );
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'etcd' }] });
+
+    const workspace = await service.removeProjectFromWorkspace(req, ACCOUNT_ID, DEFAULT_ORG_PROJECTS_WORKSPACE_ID, 'envoy');
+
+    expect(stored).toEqual(['k8s', 'etcd']);
+    expect(workspace.projectSlugs).toEqual(['k8s', 'etcd']);
+  });
+
+  it('applies a hide over the workspace the winning hide already seeded', async () => {
+    // The winner created the default, seeded [k8s, envoy, etcd] and hid envoy before the index listed the workspace.
+    const stored = ['k8s', 'etcd'];
+    let indexReads = 0;
+    let bulkAdds = 0;
+    proxyRequest.mockImplementation(
+      async (
+        _req: Request,
+        serviceName: string,
+        path: string,
+        method: string,
+        query?: Record<string, string>,
+        body?: { projects: { project_slug: string }[] }
+      ) => {
+        if (serviceName === 'LFX_V2_SERVICE') {
+          if (query?.['type'] === 'org_workspace') {
+            indexReads += 1;
+            return { resources: indexReads >= 2 ? [{ data: DEFAULT_WORKSPACE }] : [] };
+          }
+          return { resources: stored.map((slug) => ({ data: { project_slug: slug, project_uid: `pk-${slug}` } })) };
+        }
+        if (method === 'POST' && path.endsWith('/workspaces')) {
+          throw new Error('a workspace with this name already exists');
+        }
+        if (method === 'POST' && path.endsWith('/projects/bulk')) {
+          bulkAdds += 1;
+          for (const { project_slug } of body?.projects ?? []) {
+            if (!stored.includes(project_slug)) stored.push(project_slug);
+          }
+          return { workspace: { ...DEFAULT_WORKSPACE, projects: stored.map((slug) => ({ project_slug: slug, project_uid: `pk-${slug}` })) } };
+        }
+        if (method === 'DELETE') {
+          stored.splice(stored.indexOf(path.split('/').pop()!.replace(/^pk-/, '')), 1);
+          return undefined;
+        }
+        throw new Error(`unexpected member-service call: ${method} ${path}`);
+      }
+    );
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }, { PROJECT_SLUG: 'etcd' }] });
+
+    const workspace = await service.removeProjectFromWorkspace(req, ACCOUNT_ID, DEFAULT_ORG_PROJECTS_WORKSPACE_ID, 'etcd');
+
+    expect(bulkAdds).toBe(0);
+    expect(stored).toEqual(['k8s']);
+    expect(workspace.projectSlugs).toEqual(['k8s']);
+  });
+
+  it('does not seed the default a competing create already filled', async () => {
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }, { PROJECT_SLUG: 'etcd' }] });
+    const stored = ['k8s'];
+    let indexReads = 0;
+    proxyRequest.mockImplementation(
+      async (
+        _req: Request,
+        serviceName: string,
+        path: string,
+        method: string,
+        query?: Record<string, string>,
+        body?: { projects: { project_slug: string }[] }
+      ) => {
+        if (serviceName === 'LFX_V2_SERVICE') {
+          if (query?.['type'] === 'org_workspace') {
+            indexReads += 1;
+            return { resources: indexReads >= 2 ? [{ data: DEFAULT_WORKSPACE }] : [] };
+          }
+          return { resources: stored.map((slug) => ({ data: { project_slug: slug, project_uid: `pk-${slug}` } })) };
+        }
+        if (method === 'POST' && path.endsWith('/workspaces')) {
+          throw new Error('a workspace with this name already exists');
+        }
+        if (method === 'POST' && path.endsWith('/projects/bulk')) {
+          for (const { project_slug } of body?.projects ?? []) {
+            if (!stored.includes(project_slug)) stored.push(project_slug);
+          }
+          return { workspace: { ...DEFAULT_WORKSPACE, projects: stored.map((slug) => ({ project_slug: slug, project_uid: `pk-${slug}` })) } };
+        }
+        throw new Error(`unexpected member-service call: ${method} ${path}`);
+      }
+    );
+
+    const workspace = await service.addProjectsToWorkspace(req, ACCOUNT_ID, DEFAULT_ORG_PROJECTS_WORKSPACE_ID, ['cilium']);
+
+    expect(stored).toEqual(['k8s', 'cilium']);
+    expect(workspace.projectSlugs).toEqual(['k8s', 'cilium']);
+  });
+
+  it('answers with the seeded membership when the index holds only the removed slug', async () => {
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }, { PROJECT_SLUG: 'etcd' }] });
+    const stored: string[] = [];
+    let created = false;
+    // Projects are indexed one at a time: right after the seed only the slug being removed is readable there.
+    const indexRows = ['envoy'];
+    proxyRequest.mockImplementation(
+      async (
+        _req: Request,
+        serviceName: string,
+        path: string,
+        method: string,
+        query?: Record<string, string>,
+        body?: { projects: { project_slug: string }[] }
+      ) => {
+        if (serviceName === 'LFX_V2_SERVICE') {
+          if (query?.['type'] === 'org_workspace') {
+            return { resources: created ? [{ data: DEFAULT_WORKSPACE }] : [] };
+          }
+          return { resources: indexRows.map((slug) => ({ data: { project_slug: slug, project_uid: `pk-${slug}` } })) };
+        }
+        if (method === 'POST' && path.endsWith('/workspaces')) {
+          created = true;
+          return { workspace: DEFAULT_WORKSPACE };
+        }
+        if (method === 'POST' && path.endsWith('/projects/bulk')) {
+          for (const { project_slug } of body?.projects ?? []) {
+            if (!stored.includes(project_slug)) stored.push(project_slug);
+          }
+          return { workspace: { ...DEFAULT_WORKSPACE, projects: stored.map((slug) => ({ project_slug: slug, project_uid: `pk-${slug}` })) } };
+        }
+        if (method === 'DELETE') {
+          stored.splice(stored.indexOf(path.split('/').pop()!.replace(/^pk-/, '')), 1);
+          return undefined;
+        }
+        throw new Error(`unexpected member-service call: ${method} ${path}`);
+      }
+    );
+
+    const workspace = await service.removeProjectFromWorkspace(req, ACCOUNT_ID, DEFAULT_ORG_PROJECTS_WORKSPACE_ID, 'envoy');
+
+    expect(stored).toEqual(['k8s', 'etcd']);
+    expect(workspace.projectSlugs).toEqual(['k8s', 'etcd']);
+  });
+
+  it('edits a default workspace that holds projects without deriving its list again', async () => {
+    const stored = ['k8s', 'envoy'];
+    mockWorkspaceStore(stored);
+
+    await service.removeProjectFromWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, 'envoy');
+
+    expect(stored).toEqual(['k8s']);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('does not edit, and stores nothing, when the derived list cannot be read first', async () => {
+    execute.mockRejectedValue(new Error('warehouse down'));
+    const stored: string[] = [];
+    mockWorkspaceStore(stored);
+
+    await expect(service.addProjectsToWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, ['cilium'])).rejects.toThrow('warehouse down');
+    await expect(service.removeProjectFromWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, 'envoy')).rejects.toThrow('warehouse down');
+
+    expect(stored).toEqual([]);
+    expect(proxyRequest.mock.calls.filter((call) => call[1] === 'LFX_V2_MEMBER_SERVICE')).toEqual([]);
+  });
+
+  it('does not edit when storing the derived list fails', async () => {
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }] });
+    const stored: string[] = [];
+    mockWorkspaceStore(stored);
+    const store = proxyRequest.getMockImplementation()!;
+    let writes = 0;
+    proxyRequest.mockImplementation(async (...args: Parameters<typeof store>) => {
+      if (args[1] === 'LFX_V2_MEMBER_SERVICE') {
+        writes += 1;
+        throw new Error('member-service down');
+      }
+      return store(...args);
+    });
+
+    await expect(service.addProjectsToWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, ['cilium'])).rejects.toThrow('member-service down');
+
+    expect(writes).toBe(1);
+    expect(stored).toEqual([]);
+  });
+
+  it('creates the real default workspace for a writer shown the synthetic one, and edits it', async () => {
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }, { PROJECT_SLUG: 'etcd' }] });
+    const stored: string[] = [];
+    mockWorkspaceStore(stored, { record: false });
+
+    const workspace = await service.removeProjectFromWorkspace(req, ACCOUNT_ID, DEFAULT_ORG_PROJECTS_WORKSPACE_ID, 'envoy');
+
+    expect(stored).toEqual(['k8s', 'etcd']);
+    expect(workspace.id).toBe(DEFAULT_WORKSPACE.uid);
+    const writes = proxyRequest.mock.calls.filter((call) => call[1] === 'LFX_V2_MEMBER_SERVICE').map((call) => `${call[3]} ${call[2]}`);
+    expect(writes.filter((write) => write.endsWith('/workspaces'))).toHaveLength(1);
+    expect(writes.some((write) => write.includes(DEFAULT_ORG_PROJECTS_WORKSPACE_ID))).toBe(false);
+  });
+
+  it('seeds the shown list with one bulk add and no single-slug probe', async () => {
+    execute.mockResolvedValue({ rows: [{ PROJECT_SLUG: 'k8s' }, { PROJECT_SLUG: 'envoy' }] });
+    const stored: string[] = [];
+    mockWorkspaceStore(stored);
+
+    await service.addProjectsToWorkspace(req, ACCOUNT_ID, DEFAULT_WORKSPACE.uid, ['cilium']);
+
+    const bulkBodies = proxyRequest.mock.calls
+      .filter((call) => call[1] === 'LFX_V2_MEMBER_SERVICE' && String(call[2]).endsWith('/projects/bulk'))
+      .map((call) => call[5].projects.map((p: { project_slug: string }) => p.project_slug));
+    expect(bulkBodies).toEqual([['k8s', 'envoy'], ['cilium']]);
   });
 });
 
@@ -836,5 +1282,178 @@ describe('OrgLensProjectsService.getProjects team members (lfx-self-serve-ops#12
     expect(response.teamMembersUnavailable).toBe(true);
     expect(response.projects[0]?.contributors.map((person) => person.id)).toEqual(['p-1', 'p-team']);
     expect(cacheValues.size).toBe(0);
+  });
+});
+
+describe('OrgLensProjectsService.getFamilyProjects (lfx-self-serve#5396)', () => {
+  const service = new OrgLensProjectsService();
+  const LABS = '0014100000LabsAAAA';
+  const ROLL_UP_KEY = 'family-0014100000AcmeAAAA';
+  const req = {} as Request;
+
+  const family = (names: Record<string, string> = {}, company?: string) =>
+    service.familyScope(
+      {
+        rollUpKey: ROLL_UP_KEY,
+        rootUid: ACCOUNT_ID,
+        members: [
+          { uid: LABS, accountId: LABS, name: names[LABS] ?? 'Acme Labs', logoUrl: null },
+          { uid: ACCOUNT_ID, accountId: ACCOUNT_ID, name: names[ACCOUNT_ID] ?? 'Acme', logoUrl: null },
+        ],
+        complete: false,
+        excludedCount: 1,
+      },
+      company
+    );
+  const familyKeys = (): string[] => [...cacheValues.keys()].filter((key) => key.includes('projects-family'));
+  const callFor = (needle: string, without?: string): unknown[] =>
+    execute.mock.calls.find(([query]) => String(query).includes(needle) && (!without || !String(query).includes(without)))!;
+
+  beforeEach(() => {
+    execute.mockReset();
+    execute.mockImplementation(async (sql: string) => {
+      if (sql.includes('ORG_LENS_ACCOUNT_CONTEXT')) {
+        return { rows: [{ ACCOUNT_ID, CDEV_ORG_ID: 'cdev-acme', CDEV_ORG_NAME: 'Acme Insights', RELATED_ORG_COUNT: 2, HAS_INSIGHTS_ORG: true }] };
+      }
+      if (sql.includes('ORG_MAINTAINER_ROLES')) {
+        return { rows: [{ ACCOUNT_ID: LABS, INSIGHTS_PROJECT_SLUG: 'k8s', MEMBER_ID: 'm-1', MAINTAINER_NAME: 'Maintainer One', MAINTAINER_AVATAR_URL: null }] };
+      }
+      if (sql.includes('ORG_LENS_PROJECT_PEOPLE')) {
+        return {
+          rows: [
+            {
+              ACCOUNT_ID,
+              PROJECT_SLUG: 'k8s',
+              PARTICIPANT_ID: 'p-1',
+              INVOLVEMENT_ROLE: 'contributor',
+              PARTICIPANT_NAME: 'Person One',
+              PARTICIPANT_AVATAR_URL: null,
+            },
+            {
+              ACCOUNT_ID: LABS,
+              PROJECT_SLUG: 'k8s',
+              PARTICIPANT_ID: 'p-1',
+              INVOLVEMENT_ROLE: 'contributor',
+              PARTICIPANT_NAME: 'Person One',
+              PARTICIPANT_AVATAR_URL: null,
+            },
+          ],
+        };
+      }
+      if (sql.includes('ORG_LENS_PROJECTS')) {
+        return {
+          rows: [
+            projectsRow({ HEALTH_SCORE_CATEGORY_V2: 'Healthy', HEALTH_OVERALL_SCORE_V2: 80 }),
+            projectsRow({ ACCOUNT_ID: LABS, HEALTH_SCORE_CATEGORY_V2: 'Healthy', HEALTH_OVERALL_SCORE_V2: 80, TECHNICAL_INFLUENCE: 'leading' }),
+          ],
+        };
+      }
+      return { rows: [] };
+    });
+  });
+
+  it('lists each company on its own row with its own figures, alphabetical by company, without merging a shared project', async () => {
+    const response = await service.getFamilyProjects(req, family(), 'All Acme Companies', 'all', 'exclude');
+
+    expect(response.projects.map((project) => [project.organization?.name, project.slug, project.technicalInfluence, project.health])).toEqual([
+      ['Acme', 'k8s', 'silent', 'healthy'],
+      ['Acme Labs', 'k8s', 'leading', 'healthy'],
+    ]);
+    expect(response.projects.map((project) => [project.contributors.length, project.maintainers.length, project.participants.length])).toEqual([
+      [1, 0, 0],
+      [1, 1, 0],
+    ]);
+    expect(response.organizations).toEqual([
+      { accountId: ACCOUNT_ID, name: 'Acme' },
+      { accountId: LABS, name: 'Acme Labs' },
+    ]);
+    expect(response.rollUp).toEqual({ complete: false, excludedCount: 1 });
+    expect(response.orgName).toBe('All Acme Companies');
+  });
+
+  it('ranks each company separately, reads contributors only, and applies the Insights gate to the company that has one', async () => {
+    await service.getFamilyProjects(req, family(), '', 'insights', 'include');
+
+    const [projectsSql, projectsBinds] = callFor('ORG_LENS_PROJECTS');
+    expect(String(projectsSql)).toContain('WHERE ACCOUNT_ID IN (?, ?)');
+    expect(String(projectsSql)).toContain(
+      'QUALIFY ROW_NUMBER() OVER (PARTITION BY ACCOUNT_ID ORDER BY ORG_PROJECT_RANK ASC, PROJECT_NAME ASC, PROJECT_SLUG ASC) <= 50'
+    );
+    expect(projectsBinds).toEqual([ACCOUNT_ID, LABS]);
+
+    const [peopleSql, peopleBinds] = callFor('ORG_LENS_PROJECT_PEOPLE', 'ORG_MAINTAINER_ROLES');
+    expect(String(peopleSql)).toContain("WHERE INVOLVEMENT_ROLE = 'contributor'");
+    expect(String(peopleSql)).toContain(
+      '(ACCOUNT_ID = ? AND PROJECT_SLUG IN (?) AND COALESCE(IS_INSIGHTS_SCOPE, FALSE)) OR (ACCOUNT_ID = ? AND PROJECT_SLUG IN (?))'
+    );
+    expect(peopleBinds).toEqual([ACCOUNT_ID, 'k8s', LABS, 'k8s']);
+
+    const [, maintainerBinds] = callFor('ORG_MAINTAINER_ROLES');
+    expect(maintainerBinds).toEqual([ACCOUNT_ID, 'k8s', LABS, 'k8s', 730]);
+  });
+
+  it('serves a hit equal to the miss that stored it, naming each company as the roll-up gate names it now', async () => {
+    const miss = await service.getFamilyProjects(req, family(), 'All Acme Companies', 'all', 'exclude');
+    const reads = execute.mock.calls.length;
+    const hit = await service.getFamilyProjects(req, family({ [LABS]: 'Acme Research' }), 'All Acme Companies', 'all', 'exclude');
+
+    expect(execute.mock.calls.length).toBe(reads);
+    expect(familyKeys()).toHaveLength(1);
+    expect(hit.projects.map((project) => ({ ...project, organization: undefined }))).toEqual(
+      miss.projects.map((project) => ({ ...project, organization: undefined }))
+    );
+    expect(hit.projects.map((project) => project.organization?.name)).toEqual(['Acme', 'Acme Research']);
+  });
+
+  it('serves a hit in the current company order when a rename moves a company ahead of another', async () => {
+    await service.getFamilyProjects(req, family(), '', 'all', 'exclude');
+    const reads = execute.mock.calls.length;
+    const renamed = family({ [LABS]: 'Aardvark Labs' });
+
+    const hit = await service.getFamilyProjects(req, renamed, '', 'all', 'exclude');
+    expect(execute.mock.calls.length).toBe(reads);
+    cacheValues.clear();
+    const miss = await service.getFamilyProjects(req, renamed, '', 'all', 'exclude');
+
+    expect(hit.projects.map((project) => project.organization?.name)).toEqual(['Aardvark Labs', 'Acme']);
+    expect(hit.projects).toEqual(miss.projects);
+  });
+
+  it('keys the entry on the served companies, so the Company filter never reads the whole family entry', async () => {
+    await service.getFamilyProjects(req, family(), '', 'all', 'exclude');
+    const narrowed = await service.getFamilyProjects(req, family({}, LABS), '', 'all', 'exclude');
+
+    expect(familyKeys()).toHaveLength(2);
+    expect(narrowed.projects.every((project) => project.organization?.accountId === LABS)).toBe(true);
+    expect(narrowed.organizations).toHaveLength(2);
+  });
+
+  it('serves, and never stores, a read whose maintainer roles table is missing', async () => {
+    const reads = execute.getMockImplementation()!;
+    execute.mockImplementation(async (sql: string) => {
+      if (sql.includes('ORG_MAINTAINER_ROLES')) {
+        throw new Error("SQL compilation error:\nObject 'ANALYTICS.PLATINUM_LFX_ONE.ORG_MAINTAINER_ROLES' does not exist or not authorized.");
+      }
+      return reads(sql);
+    });
+
+    const response = await service.getFamilyProjects(req, family(), '', 'all', 'exclude');
+
+    expect(response.maintainerRolesUnavailable).toBe(true);
+    expect(response.projects).toHaveLength(2);
+    expect(familyKeys()).toHaveLength(0);
+  });
+
+  it('misses on a stored entry naming a company outside the served set', async () => {
+    await service.getFamilyProjects(req, family(), '', 'all', 'exclude');
+    const [key] = familyKeys();
+    const stored = JSON.parse(cacheValues.get(key)!);
+    cacheValues.set(key, JSON.stringify({ ...stored, accountIds: ['0014100000OtherAAA', LABS] }));
+    const reads = execute.mock.calls.length;
+
+    const response = await service.getFamilyProjects(req, family(), '', 'all', 'exclude');
+
+    expect(execute.mock.calls.length).toBeGreaterThan(reads);
+    expect(response.projects.map((project) => project.organization?.accountId)).toEqual([ACCOUNT_ID, LABS]);
   });
 });

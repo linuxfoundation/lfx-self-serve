@@ -3,8 +3,8 @@
 
 /**
  * Company Lens — CDP companies (lfx-self-serve#2092): companies seen in crowd.dev activity that have no
- * company account. Their pages are read only by the CDP audience (LF staff, plus global org admins behind a server
- * switch); the audience itself is decided server-side and never reaches the browser.
+ * company account. Their pages are read only by the CDP audience, LF staff; the audience itself is decided server-side
+ * and never reaches the browser.
  */
 
 import { ORG_LENS_URL_ROOT } from './org-lens-url.constants';
@@ -22,7 +22,7 @@ export const CDP_COMPANY_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 /** The CDP id shape in any letter case — what an organization slug may never be, since slugs are matched after lowercasing. */
 export const CDP_COMPANY_ID_RESERVED_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Valkey namespace of every CDP cache entry (`cdp-company:v1:<cdp id>:<section>`, `cdp-company:v1:search:<term>`). */
+/** Valkey namespace of every CDP cache entry (`cdp-company:v1:<cdp id>:<section>`, `cdp-company:v1:search:<digest>`). */
 export const CDP_COMPANY_CACHE_NAMESPACE = 'cdp-company:v1';
 
 /** Server deadline of one CDP search read, tuned from measurement. */
@@ -43,10 +43,19 @@ export const CDP_COMPANY_SEARCH_MAX_ROWS = 20;
 /** Longest search term the CDP search accepts; longer terms are refused with 400 (no company name needs more). */
 export const CDP_COMPANY_SEARCH_MAX_CHARS = 100;
 
-/** Sections a CDP company page can offer, in navigation order. */
-export const CDP_COMPANY_SECTION_KEYS = ['dashboard', 'projects', 'profile', 'events', 'training', 'meetings', 'groups'] as const;
+/**
+ * Pages a CDP company can offer, in navigation order. `overview` and `projects` are the Company Lens Overview and
+ * Projects pages an account gets; the others are counts-only sections.
+ */
+export const CDP_COMPANY_SECTION_KEYS = ['overview', 'projects', 'contributions', 'profile', 'events', 'training', 'meetings', 'groups'] as const;
 
-/** Sections behind the `OrgLensCdpMeetingsGroups` server flag and the `lf-staff` answer of the audience batch. */
+/**
+ * The sections `GET /api/companies/:cdpId/sections/:section` serves: every page but the Overview and Projects, which
+ * read the account endpoints with the CDP id (`/api/orgs/{CDP id}/lens/*`, `/api/analytics/org-*`).
+ */
+export const CDP_COMPANY_DATA_SECTION_KEYS = ['contributions', 'profile', 'events', 'training', 'meetings', 'groups'] as const;
+
+/** Sections behind the `OrgLensCdpMeetingsGroups` server flag. */
 export const CDP_COMPANY_STAFF_SECTION_KEYS = ['meetings', 'groups'] as const;
 
 /** Refusal codes of the CDP company BFF. */
@@ -54,7 +63,6 @@ export const CDP_COMPANY_ERROR_CODES = {
   NOT_FOUND: 'NOT_FOUND',
   ROLE_GRANTS_UNAVAILABLE: 'ROLE_GRANTS_UNAVAILABLE',
   SECTION_OFF_BY_DESIGN: 'SECTION_OFF_BY_DESIGN',
-  SECTION_NO_ACCESS: 'SECTION_NO_ACCESS',
   SECTION_COULD_NOT_VERIFY: 'SECTION_COULD_NOT_VERIFY',
   SECTION_COULD_NOT_LOAD: 'SECTION_COULD_NOT_LOAD',
 } as const;
@@ -71,8 +79,8 @@ export const CDP_COMPANY_SEARCH_UNAVAILABLE_MESSAGE = 'CDP search unavailable';
 /** The org selector's empty B2B list while a CDP group shows below it, scoped so it never contradicts CDP rows. */
 export const CDP_COMPANY_SEARCH_NO_ACCOUNT_MATCH_MESSAGE = 'No companies with a company account found';
 
-/** `res.locals` key under which `requireCdpAudience` stores the request's `CdpAudienceAnswer` (Meetings and Groups read `lfStaff` from it). */
-export const CDP_AUDIENCE_LOCALS_KEY = 'cdpAudience';
+/** `res.locals` key under which the CDP key resolver stores the CDP company an Overview or Projects read is for (`CdpOverviewCompany`). */
+export const CDP_OVERVIEW_COMPANY_LOCALS_KEY = 'cdpOverviewCompany';
 
 /** `res.locals` key under which a CDP page or section handler records its `cdp_company_view` outcome before responding. */
 export const CDP_VIEW_OUTCOME_LOCALS_KEY = 'cdpViewOutcome';

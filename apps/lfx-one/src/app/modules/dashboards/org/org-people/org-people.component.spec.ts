@@ -30,18 +30,20 @@ class TraineesStubComponent {}
 describe('OrgPeopleComponent', () => {
   const pageState = signal<OrgLensEmptyStateName | null>(null);
   const settled = signal(true);
+  const selectedAccount = signal({ uid: '001Dn00000ExAmPleA', accountName: 'Acme' });
   let fixture: ComponentFixture<OrgPeopleComponent>;
 
   beforeEach(async () => {
     pageState.set(null);
     settled.set(true);
+    selectedAccount.set({ uid: '001Dn00000ExAmPleA', accountName: 'Acme' });
 
     await TestBed.configureTestingModule({
       imports: [OrgPeopleComponent],
       providers: [
         provideRouter([]),
         MessageService,
-        { provide: AccountContextService, useValue: { selectedAccount: signal({ uid: '001Dn00000ExAmPleA', accountName: 'Acme' }) } },
+        { provide: AccountContextService, useValue: { selectedAccount, isRollUp: computed(() => selectedAccount().uid.startsWith('family-')) } },
         { provide: OrgRoleGrantsService, useValue: { correlationId: signal(null) } },
         {
           provide: OrgLensEmptyStateService,
@@ -84,6 +86,7 @@ describe('OrgPeopleComponent', () => {
 
     const el: HTMLElement = fixture.nativeElement;
     expect(el.querySelector('[data-testid="org-people-skeleton"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="org-people-tab-bar-skeleton"]')).not.toBeNull();
     expect(el.querySelector('[data-testid="org-people-tab-bar"]')).toBeNull();
     expect(el.querySelector('[data-testid="org-people-title"]')?.textContent).not.toContain('Acme');
   });
@@ -109,5 +112,43 @@ describe('OrgPeopleComponent', () => {
     await fixture.whenStable();
 
     expect(router.url).toBe('/?range=90d&projectScope=lf&tab=training');
+  });
+
+  describe('in a family roll-up (lfx-self-serve#6677)', () => {
+    beforeEach(() => {
+      selectedAccount.set({ uid: 'family-001000000000000AAA', accountName: 'Acme' });
+    });
+
+    it('shows only the All Employees content, with no tab bar', async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const el: HTMLElement = fixture.nativeElement;
+      const panel = el.querySelector('[data-testid="org-people-panel-all"]');
+      expect(el.querySelector('[data-testid="org-people-tab-bar"]')).toBeNull();
+      expect(panel?.querySelector('lfx-org-people-all-employees')).not.toBeNull();
+      expect(panel?.getAttribute('role')).toBeNull();
+      expect(panel?.getAttribute('aria-labelledby')).toBeNull();
+    });
+
+    it('opens All Employees from a link to another tab', async () => {
+      await TestBed.inject(Router).navigateByUrl('/?tab=training');
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const el: HTMLElement = fixture.nativeElement;
+      expect(el.querySelector('[data-testid="org-people-panel-all"] lfx-org-people-all-employees')).not.toBeNull();
+      expect(el.querySelector('lfx-org-people-trainees')).toBeNull();
+    });
+
+    it('leaves the tab row out of the skeleton', async () => {
+      settled.set(false);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const el: HTMLElement = fixture.nativeElement;
+      expect(el.querySelector('[data-testid="org-people-skeleton"]')).not.toBeNull();
+      expect(el.querySelector('[data-testid="org-people-tab-bar-skeleton"]')).toBeNull();
+    });
   });
 });

@@ -1,7 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { addDays } from 'date-fns';
+import { addDays, isValid, parseISO } from 'date-fns';
 import { FormControl, type FormGroup } from '@angular/forms';
 import {
   CLONE_VOTE_DEFAULT_DURATION_DAYS,
@@ -15,8 +15,12 @@ import {
 } from '../constants/poll.constants';
 import { LEGACY_VOTE_TIMEZONE } from '../constants/timezones.constants';
 import {
+  MY_VOTES_RESPONSE_TAB,
   VOTE_MAJORITY_DEFAULT_QUORUM,
   VOTE_MAJORITY_DEFAULT_THRESHOLD,
+  VOTE_MAJORITY_NO_QUORUM_LABEL,
+  VOTE_MAJORITY_NO_THRESHOLD_LABEL,
+  VOTE_MEEK_STV_DEFAULT_SEATS,
   VOTE_METHOD_OPTIONS,
   VOTE_PARTICIPATION_STATUS_FILTER_LABELS,
   VOTE_QUORUM_OPTIONS,
@@ -29,13 +33,15 @@ import {
   VOTES_STATS_WINDOW_DAYS,
 } from '../constants/vote.constants';
 import { CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
-import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteVoterStatus } from '../enums/poll.enum';
+import { IndexedVoteResponseStatus, PollStatus, PollType, VoteResponseStatus, VoteSort, VoteVoterStatus } from '../enums/poll.enum';
 import { maxCodePointsValidator } from '../validators/max-code-points.validator';
 import { combineDateTime, formatTo12HourInTimezone, getUserTimezone, parseTime12Hour, toZonedDateCarrier, wallTimeExistsInTimezone } from './date-time.utils';
 import { normalizePollStatus, sortCommentResponsesByRecency } from './poll.utils';
 import { splitIntoParagraphs, truncateToUtf16Units } from './string.utils';
 import { resolveMajorityRuleValue } from './vote-majority.utils';
-import { isRankedPollType, rankedAnswerChoices, votePermalinkPath } from './vote-results.utils';
+import { parseMeekStvSeats } from './vote-meek-stv.utils';
+export { parseMeekStvSeats, eligibleVoterMinimum, meekStvSeatsOptionsShortfall, meekStvSeatsOptionsMessage } from './vote-meek-stv.utils';
+import { isRankedPollType, joinNames, rankedAnswerChoices, votePermalinkPath } from './vote-results.utils';
 import type { PaginatedResponse } from '../interfaces/api.interface';
 import type { CommitteeReference } from '../interfaces/committee.interface';
 import type { CommitteeMember } from '../interfaces/member.interface';
@@ -51,6 +57,7 @@ import type {
   MyVoteBallot,
   MyVoteResponse,
   MyVotesQuickFilter,
+  MyVotesResponseTab,
   PollAnswer,
   PollCommentPrompt,
   PollCommentResult,
@@ -73,6 +80,7 @@ import type {
   VoteParticipationVoter,
   VoteParticipationVoterRowView,
   VoterResultsState,
+  VoteStatusCounts,
   VoteVoter,
   VoteVoterChoiceFilterOption,
   VoteVoterChoiceSummary,
@@ -86,6 +94,7 @@ import type {
 // Node-safe participation and result shaping live in their own files; re-exported so every existing import path is unchanged.
 export { computeVoteRowParticipation } from './vote-participation.utils';
 export {
+  buildMeekStvSeatNote,
   buildRankedOverviewOutcome,
   buildRankedQuestionViews,
   buildVoteResultsQuestions,
@@ -93,6 +102,7 @@ export {
   computeResultPercentage,
   computeParticipationSegments,
   computeVoteParticipationStats,
+  formatSeatCount,
   isRankedPollType,
   joinNames,
   rankedAnswerChoices,
@@ -141,6 +151,32 @@ export function canChangeSubmittedBallot({ canChangeVote, allowVoteChange, statu
 export function matchesMyVotesQuickFilter(vote: Vote, filter: MyVotesQuickFilter, nowMs: number): boolean {
   if (filter === 'closing-soon') return isVoteClosingSoon(vote, nowMs);
   return isVoteAwaitingMyBallot(vote);
+}
+
+/** True when a votes-table tab value is a Me-lens personal-response tab rather than a lifecycle status (#6940). */
+export function isMyVotesResponseTab(tab: string | null | undefined): tab is MyVotesResponseTab {
+  return tab === MY_VOTES_RESPONSE_TAB.VOTED || tab === MY_VOTES_RESPONSE_TAB.NOT_VOTED;
+}
+
+/**
+ * True when a My Votes row belongs in a personal-response tab (#6940), whatever its lifecycle status.
+ * @description Voted is a RESPONDED row (abstentions included) and Not Voted an AWAITING_RESPONSE row. An absent
+ * `response_status` means the response is unknown, so the row matches neither tab rather than being shown as Not Voted.
+ */
+export function matchesMyVotesResponseTab(vote: Pick<Vote, 'response_status'>, tab: MyVotesResponseTab): boolean {
+  if (tab === MY_VOTES_RESPONSE_TAB.VOTED) return vote.response_status === VoteResponseStatus.RESPONDED;
+  return vote.response_status === VoteResponseStatus.AWAITING_RESPONSE;
+}
+
+/** Me-lens Voted / Not Voted tab counts (#6940), bucketed with {@link matchesMyVotesResponseTab} so badges equal the tab's rows. */
+export function countVotesByMyResponse(votes: readonly Pick<Vote, 'response_status'>[]): Required<Pick<VoteStatusCounts, 'voted' | 'not_voted'>> {
+  let voted = 0;
+  let notVoted = 0;
+  for (const vote of votes) {
+    if (matchesMyVotesResponseTab(vote, MY_VOTES_RESPONSE_TAB.VOTED)) voted++;
+    else if (matchesMyVotesResponseTab(vote, MY_VOTES_RESPONSE_TAB.NOT_VOTED)) notVoted++;
+  }
+  return { voted, not_voted: notVoted };
 }
 
 /**
@@ -213,7 +249,8 @@ export function mapFiltersToEligibility(filters: string[] | undefined): string {
   return 'voting_rep';
 }
 
-// Exact match only — user content identical to our placeholder is treated as empty on re-open.
+// Exact match only — user content identical to our placeholder is treated as empty on re-open. A Meek STV placeholder is padded
+// to its seat count (#6630), so it matches `Option 1..Option k` for any k of at least 2; other methods match the two-option placeholder.
 function isDraftPlaceholderPollQuestion(question: PollQuestion, pollType: PollType): boolean {
   const placeholder = draftPlaceholderQuestion(pollType);
   if (question.prompt.trim() !== placeholder.prompt || question.type !== placeholder.type) {
@@ -221,8 +258,8 @@ function isDraftPlaceholderPollQuestion(question: PollQuestion, pollType: PollTy
   }
 
   const choiceTexts = question.choices.map((choice) => choice.choice_text.trim());
-  const placeholderTexts = placeholder.choices.map((choice) => choice.choice_text);
-  return choiceTexts.length === placeholderTexts.length && placeholderTexts.every((text, index) => choiceTexts[index] === text);
+  const lengthMatches = pollType === PollType.MEEK_STV ? choiceTexts.length >= 2 : choiceTexts.length === placeholder.choices.length;
+  return lengthMatches && choiceTexts.every((text, index) => text === draftOptionLabel(index + 1));
 }
 
 /**
@@ -308,6 +345,8 @@ export function mapVoteToFormValue(vote: Vote): VoteFormValue {
     // Legacy votes predate the setting and behave as "allowed" (#4723).
     allow_vote_change: vote.allow_vote_change ?? true,
     ...toMajorityRuleFormValues(vote, pollType),
+    // PCC-created Meek STV votes may carry no count (or 0); the form then starts from the create default (#6630).
+    num_winners: vote.num_winners && vote.num_winners > 0 ? vote.num_winners : VOTE_MEEK_STV_DEFAULT_SEATS,
     questions: (vote.poll_questions?.filter((question) => !isDraftPlaceholderPollQuestion(question, pollType)) ?? []).map(mapApiQuestionToFormValue),
     commentPrompts: (vote.poll_comment_prompts ?? []).map(mapApiCommentPromptToFormValue),
   };
@@ -461,9 +500,30 @@ function resolveQuestionApiType(question: QuestionFormValue, pollType: PollType)
   return question.response_type === 'single' ? 'single_choice' : 'multiple_choice';
 }
 
-/** The draft placeholder question for a voting method — a ranked vote's placeholder must be `multiple_choice` too. */
-function draftPlaceholderQuestion(pollType: PollType): CreatePollQuestion {
-  return isRankedPollType(pollType) ? { ...DRAFT_VOTE_PLACEHOLDER_QUESTION, type: 'multiple_choice' } : DRAFT_VOTE_PLACEHOLDER_QUESTION;
+/** `Option N`, the label draft padding uses (it matches {@link DRAFT_VOTE_PLACEHOLDER_QUESTION}'s choices). */
+function draftOptionLabel(n: number): string {
+  return `Option ${n}`;
+}
+
+/**
+ * Options a draft question needs: two, or for Meek STV at least the seat count that takes effect, so ITX never rejects more seats
+ * than options (#6630). An invalid form count is omitted from the request, so the fallback is the count ITX will apply instead: the
+ * create default, or an edited draft's stored count.
+ */
+function draftMinOptions(pollType: PollType, numWinners: unknown, fallbackSeats: number): number {
+  if (pollType !== PollType.MEEK_STV) return 2;
+  return Math.max(2, parseMeekStvSeats(numWinners) ?? fallbackSeats);
+}
+
+/**
+ * The draft placeholder question for a voting method — a ranked vote's placeholder must be `multiple_choice` too, and a Meek STV
+ * placeholder carries `Option 1..N` for its seat count (#6630).
+ */
+function draftPlaceholderQuestion(pollType: PollType, numWinners?: unknown, fallbackSeats: number = VOTE_MEEK_STV_DEFAULT_SEATS): CreatePollQuestion {
+  if (!isRankedPollType(pollType)) return DRAFT_VOTE_PLACEHOLDER_QUESTION;
+  const optionCount = draftMinOptions(pollType, numWinners, fallbackSeats);
+  const choices = Array.from({ length: optionCount }, (_, index) => ({ choice_text: draftOptionLabel(index + 1) }));
+  return { ...DRAFT_VOTE_PLACEHOLDER_QUESTION, type: 'multiple_choice', choices };
 }
 
 /**
@@ -552,23 +612,22 @@ export function buildCommentResponses(commentPromptsData: CommentResponseFormDat
   return responses.length > 0 ? responses : undefined;
 }
 
-const DRAFT_OPTION_PAD_LABELS = DRAFT_VOTE_PLACEHOLDER_QUESTION.choices.map((choice) => choice.choice_text);
-
 function hasDraftQuestionInput(question: QuestionFormValue): boolean {
   const hasPrompt = (question.question?.trim().length ?? 0) > 0;
   const hasOption = (question.options ?? []).some((option) => (option?.trim().length ?? 0) > 0);
   return hasPrompt || hasOption;
 }
 
-/** Preserves in-progress draft work by padding missing prompt/options instead of dropping partial questions. */
-function normalizeDraftQuestion(question: QuestionFormValue, pollType: PollType): CreatePollQuestion {
+/** Preserves in-progress draft work by padding missing prompt/options instead of dropping partial questions (to the seat count for Meek STV, #6630). */
+function normalizeDraftQuestion(question: QuestionFormValue, pollType: PollType, numWinners: unknown, fallbackSeats: number): CreatePollQuestion {
   const trimmedPrompt = question.question?.trim() ?? '';
   const nonEmptyOptions = (question.options ?? []).map((option) => option?.trim() ?? '').filter((option) => option !== '');
   const paddedOptions = [...nonEmptyOptions];
+  const minOptions = draftMinOptions(pollType, numWinners, fallbackSeats);
 
-  while (paddedOptions.length < 2) {
-    const nextPad = DRAFT_OPTION_PAD_LABELS.find((label) => !paddedOptions.includes(label))!;
-    paddedOptions.push(nextPad);
+  for (let n = 1; paddedOptions.length < minOptions; n++) {
+    const label = draftOptionLabel(n);
+    if (!paddedOptions.includes(label)) paddedOptions.push(label);
   }
 
   return {
@@ -578,14 +637,18 @@ function normalizeDraftQuestion(question: QuestionFormValue, pollType: PollType)
   };
 }
 
-function prepareDraftQuestions(questions: QuestionFormValue[], pollType: PollType): CreatePollQuestion[] {
-  return questions.filter(hasDraftQuestionInput).map((question) => normalizeDraftQuestion(question, pollType));
+function prepareDraftQuestions(questions: QuestionFormValue[], pollType: PollType, numWinners: unknown, fallbackSeats: number): CreatePollQuestion[] {
+  return questions.filter(hasDraftQuestionInput).map((question) => normalizeDraftQuestion(question, pollType, numWinners, fallbackSeats));
 }
 
-/** Draft poll_questions: the prepared questions, else the method's placeholder so the upstream-required list is never empty. */
-function resolveDraftQuestions(formValue: VoteFormValue): CreatePollQuestion[] {
-  const preparedQuestions = prepareDraftQuestions(formValue.questions, formValue.poll_type);
-  return preparedQuestions.length > 0 ? preparedQuestions : [draftPlaceholderQuestion(formValue.poll_type)];
+/**
+ * Draft poll_questions: the prepared questions, else the method's placeholder so the upstream-required list is never empty.
+ * @param fallbackSeats - Meek STV seats ITX applies when the form count is invalid and omitted (#6630)
+ */
+function resolveDraftQuestions(formValue: VoteFormValue, fallbackSeats: number = VOTE_MEEK_STV_DEFAULT_SEATS): CreatePollQuestion[] {
+  const { questions, poll_type: pollType, num_winners: numWinners } = formValue;
+  const preparedQuestions = prepareDraftQuestions(questions, pollType, numWinners, fallbackSeats);
+  return preparedQuestions.length > 0 ? preparedQuestions : [draftPlaceholderQuestion(pollType, numWinners, fallbackSeats)];
 }
 
 /** Draft end_time: the combined deadline when date+time combine cleanly, else the default-duration fallback — never an empty required field. */
@@ -624,6 +687,20 @@ export function resolveMajorityRules(formValue: VoteFormValue): Pick<CreateVoteR
   };
 }
 
+/**
+ * Meek STV seat count for a request body (#6630)
+ * @description Sent only when `poll_type` is Meek STV, so switching away keeps the form value but drops it from the payload. Updates
+ * always resend it, because ITX keeps a stored count only when the field is omitted. An out-of-range value is omitted rather than
+ * sent: the voting service then applies its create default of 2, and an update keeps the stored count.
+ * @param formValue - The vote form values
+ * @returns `{ num_winners }` to spread into a create or update request, or `{}`
+ */
+export function resolveMeekStvSeats(formValue: VoteFormValue): Pick<CreateVoteRequest, 'num_winners'> {
+  if (formValue.poll_type !== PollType.MEEK_STV) return {};
+  const seats = parseMeekStvSeats(formValue.num_winners);
+  return seats !== null ? { num_winners: seats } : {};
+}
+
 /** Keeps a non-empty description byte-for-byte (indentation, blank lines) so display surfaces can preserve it; blank-only becomes ''. */
 function normalizeDescription(description: string | null | undefined): string {
   return description?.trim() ? description : '';
@@ -633,11 +710,11 @@ function normalizeDescription(description: string | null | undefined): string {
  * Display text for a Majority rule (#6303), shared by the review step and the Majority quorum card on the vote detail page
  * @param value - Stored or resolved percentage; `null`/`undefined` means the rule is not set
  * @param kind - Which rule, for the not-set wording
- * @returns `'50%'`, `'No quorum'` or `'None (plurality)'`
+ * @returns A quorum as `'50%'`, a threshold as `'50% or more'` (#6488), or {@link VOTE_MAJORITY_NO_QUORUM_LABEL} / {@link VOTE_MAJORITY_NO_THRESHOLD_LABEL} when not set
  */
 export function formatMajorityRule(value: number | null | undefined, kind: 'quorum' | 'threshold'): string {
-  if (value === null || value === undefined) return kind === 'quorum' ? 'No quorum' : 'None (plurality)';
-  return `${value}%`;
+  if (value === null || value === undefined) return kind === 'quorum' ? VOTE_MAJORITY_NO_QUORUM_LABEL : VOTE_MAJORITY_NO_THRESHOLD_LABEL;
+  return kind === 'threshold' ? `${value}% or more` : `${value}%`;
 }
 
 /**
@@ -661,6 +738,7 @@ export function buildCreateVoteRequest(formValue: VoteFormValue, projectUid: str
     poll_questions: formValue.questions.map((question) => mapQuestionToApiFormat(question, formValue.poll_type)),
     poll_comment_prompts: mapCommentPromptsToApiFormat(formValue.commentPrompts),
     ...resolveMajorityRules(formValue),
+    ...resolveMeekStvSeats(formValue),
   };
 }
 
@@ -680,6 +758,7 @@ export function buildDraftVoteRequest(formValue: VoteFormValue, projectUid: stri
     poll_questions: resolveDraftQuestions(formValue),
     poll_comment_prompts: mapCommentPromptsToApiFormat(formValue.commentPrompts),
     ...resolveMajorityRules(formValue),
+    ...resolveMeekStvSeats(formValue),
   };
 }
 
@@ -687,7 +766,8 @@ export function buildDraftVoteRequest(formValue: VoteFormValue, projectUid: stri
  * Builds an UpdateVoteRequest from form values
  * @description Never sends `poll_type`: ITX keeps the stored method when it is absent, while an explicit
  * value would replace a draft's method — omitting it is what locks the method once the vote exists. Majority rules are always
- * resent (see {@link resolveMajorityRules}), because ITX replaces the whole poll on update and an omitted rule clears it (#6303).
+ * resent (see {@link resolveMajorityRules}), because ITX replaces the whole poll on update and an omitted rule clears it (#6303). A Meek
+ * STV seat count is always resent too (see {@link resolveMeekStvSeats}), so an edited count replaces the stored one (#6630).
  * @param formValue - The vote form values
  * @param projectUid - The project UID from context
  * @returns UpdateVoteRequest for the PUT API endpoint
@@ -706,11 +786,21 @@ export function buildUpdateVoteRequest(formValue: VoteFormValue, projectUid: str
     poll_questions: formValue.questions.map((question) => mapQuestionToApiFormat(question, formValue.poll_type)),
     poll_comment_prompts: mapCommentPromptsToApiFormat(formValue.commentPrompts),
     ...resolveMajorityRules(formValue),
+    ...resolveMeekStvSeats(formValue),
   };
 }
 
-/** Update-mode counterpart to buildDraftVoteRequest — fills upstream-required fields when the user clears them while editing an existing draft. Like buildUpdateVoteRequest, never sends `poll_type` and always resends Majority rules. */
-export function buildDraftUpdateVoteRequest(formValue: VoteFormValue, projectUid: string): UpdateVoteRequest {
+/**
+ * Update-mode counterpart to buildDraftVoteRequest — fills upstream-required fields when the user clears them while editing an existing draft.
+ * Like buildUpdateVoteRequest, never sends `poll_type` and always resends Majority rules and the Meek STV seat count.
+ * @param formValue - The vote form values
+ * @param projectUid - The project UID from context
+ * @param storedNumWinners - The draft's stored Meek STV seat count. ITX keeps it when an invalid form count is omitted, so draft
+ * padding must reach it too (#6630); a missing or non-positive count falls back to the default, as hydration does.
+ * @returns UpdateVoteRequest for the PUT API endpoint
+ */
+export function buildDraftUpdateVoteRequest(formValue: VoteFormValue, projectUid: string, storedNumWinners?: number | null): UpdateVoteRequest {
+  const fallbackSeats = storedNumWinners && storedNumWinners > 0 ? storedNumWinners : VOTE_MEEK_STV_DEFAULT_SEATS;
   return {
     name: formValue.title.trim(),
     description: normalizeDescription(formValue.description),
@@ -721,9 +811,10 @@ export function buildDraftUpdateVoteRequest(formValue: VoteFormValue, projectUid
     committee_filters: mapEligibilityToFilters(formValue.eligible_participants),
     allow_abstain: formValue.allow_abstain,
     allow_vote_change: formValue.allow_vote_change,
-    poll_questions: resolveDraftQuestions(formValue),
+    poll_questions: resolveDraftQuestions(formValue, fallbackSeats),
     poll_comment_prompts: mapCommentPromptsToApiFormat(formValue.commentPrompts),
     ...resolveMajorityRules(formValue),
+    ...resolveMeekStvSeats(formValue),
   };
 }
 
@@ -792,13 +883,13 @@ export function resolveCursorWalkOutcome<T>(response: PaginatedResponse<T>, fetc
 }
 
 /**
- * Canonical vote list ordering: active votes first, newest-created first within each tier
- * @description Shared by every vote list read (project/committee lists via the BFF's `getVotes`, and
- * Me-lens via `getMyVotes`) so all surfaces agree on one ordering (GH-1558). Tier 1: `status === ACTIVE`
- * before everything else (ended, disabled/draft) — normalized through `normalizePollStatus` first, since
- * `Vote.status` is not runtime-guaranteed to be canonically cased (poll.utils.ts). Tier 2: `creation_time`
- * descending — a missing or unparseable timestamp sorts as epoch 0, i.e. last within its tier. Remaining
- * ties break on `uid` ascending so offset pagination stays deterministic.
+ * Fallback vote fetch ordering: active votes first, newest-created first within each tier
+ * @description Used by the BFF's `getVotes` when `sort` is omitted and by personal-feed fetching
+ * (GH-1558). User-selected display ordering uses `compareVotesBySort` instead, including local
+ * personal/group tables. Tier 1: `status === ACTIVE` before everything else (ended, disabled/draft),
+ * normalized through `normalizePollStatus` because casing is not runtime-guaranteed. Tier 2:
+ * `creation_time` descending — a missing or unparseable timestamp sorts as epoch 0, i.e. last within
+ * its tier. Remaining ties break on `uid` ascending so offset pagination stays deterministic.
  * @param a - First vote
  * @param b - Second vote
  * @returns Negative when `a` sorts before `b`, positive when after, zero when equivalent
@@ -825,6 +916,159 @@ export function compareVotesByRecency(a: Vote, b: Vote): number {
   // (committee-activity's compareEventsDesc precedent).
   if (a.uid === b.uid) return 0;
   return a.uid < b.uid ? -1 : 1;
+}
+
+/**
+ * Whether a value is a recognized votes list sort key (#6568)
+ * @param value - Any value, typically a raw `sort` query param
+ * @returns True when the value is one of the {@link VoteSort} values
+ */
+export function isVoteSort(value: unknown): value is VoteSort {
+  return typeof value === 'string' && (Object.values(VoteSort) as string[]).includes(value);
+}
+
+/**
+ * User-selected votes list ordering (#6568) — the single comparator behind the BFF's paged `getVotes` and the
+ * votes table's client-side lists, so both always agree.
+ * @description Closing sorts read `end_time`, the deadline the Due column shows, never `early_end_time`.
+ * `CLOSING_SOONEST`: active votes with a deadline, soonest first (an overdue but still-active vote leads), then ended
+ * votes, latest scheduled deadline first. `CLOSING_LATEST`: active and ended votes with a deadline, latest first. Under
+ * both, drafts, unrecognized statuses and votes with no parseable `end_time` come last, newest created first, so a
+ * vote is never placed by a deadline it doesn't show. `CREATED_NEWEST`/`CREATED_OLDEST` order by `creation_time`.
+ * A missing or unparseable `creation_time` always sorts last.
+ * `RECENTLY_CLOSED` (#6939) orders by actual closure time: ended votes with a trusted closure time first, newest
+ * first — `early_end_time` when present (an unparseable one is untrusted, never replaced by the deadline), otherwise
+ * `end_time` only once it is at or before `nowMs`; then ended votes without a trusted closure time, newest created
+ * first, so no closure date is invented; then active votes with a deadline, soonest first (status decides, so a stale
+ * `early_end_time` on an active row is ignored); then drafts, unrecognized statuses and undated active votes, newest
+ * created first. Only `RECENTLY_CLOSED` reads `nowMs`, so callers capture one value per sort pass to keep the order
+ * consistent; the other sorts have no `now` dependency. Remaining ties break on `uid` by codepoint, as in
+ * {@link compareVotesByRecency}.
+ * @param a - First vote
+ * @param b - Second vote
+ * @param sort - Selected sort
+ * @param nowMs - Epoch ms that decides whether a past `end_time` is a trusted closure time; capture it once per sort
+ * @returns Negative when `a` sorts before `b`, positive when after, zero when equivalent
+ */
+export function compareVotesBySort(a: Vote, b: Vote, sort: VoteSort, nowMs: number): number {
+  const result = compareVotesBySortKey(a, b, sort, nowMs);
+  if (result !== 0) return result;
+  // Codepoint, not localeCompare: see compareVotesByRecency.
+  if (a.uid === b.uid) return 0;
+  return a.uid < b.uid ? -1 : 1;
+}
+
+/**
+ * Sorts a copy of the list, preparing Recently closed keys once per row per pass.
+ * @param votes - Rows to order without mutating the caller's array
+ * @param sort - Selected ordering
+ * @param nowMs - One cutoff shared by every row in this pass
+ */
+export function sortVotesBySort(votes: readonly Vote[], sort: VoteSort, nowMs: number = Date.now()): Vote[] {
+  if (sort !== VoteSort.RECENTLY_CLOSED) return [...votes].sort((a, b) => compareVotesBySort(a, b, sort, nowMs));
+  return votes
+    .map((vote) => ({ vote, key: voteRecentlyClosedSortKey(vote, nowMs) }))
+    .sort((a, b) => {
+      const result = compareVoteRecentlyClosedKeys(a.key, b.key);
+      if (result !== 0) return result;
+      if (a.vote.uid === b.vote.uid) return 0;
+      return a.vote.uid < b.vote.uid ? -1 : 1;
+    })
+    .map(({ vote }) => vote);
+}
+
+/** {@link compareVotesBySort} without its uid tiebreak. */
+function compareVotesBySortKey(a: Vote, b: Vote, sort: VoteSort, nowMs: number): number {
+  if (sort === VoteSort.CREATED_NEWEST) return compareVotesByCreationTime(a, b, true);
+  if (sort === VoteSort.CREATED_OLDEST) return compareVotesByCreationTime(a, b, false);
+  if (sort === VoteSort.RECENTLY_CLOSED) return compareVotesByActualClosure(a, b, nowMs);
+
+  const bucketA = voteClosingSortBucket(a, sort);
+  const bucketB = voteClosingSortBucket(b, sort);
+  if (bucketA !== bucketB) return bucketA - bucketB;
+  // Bucket 2 (drafts, unrecognized statuses, no deadline) has no end_time to compare.
+  if (bucketA === 2) return compareVotesByCreationTime(a, b, true);
+
+  // Both deadlines parse: the bucket check above excludes a missing or invalid end_time.
+  const endA = parseVoteSortTime(a.end_time) as number;
+  const endB = parseVoteSortTime(b.end_time) as number;
+  // Only Closing soonest's active bucket ascends; ended votes and every Closing latest bucket descend.
+  return sort === VoteSort.CLOSING_SOONEST && bucketA === 0 ? endA - endB : endB - endA;
+}
+
+/** Closing-sort bucket: 0 for active (or, under Closing latest, active and ended) votes with a deadline, 1 for ended ones under Closing soonest, 2 for everything else. */
+function voteClosingSortBucket(vote: Vote, sort: VoteSort): number {
+  if (parseVoteSortTime(vote.end_time) === null) return 2;
+  const status = normalizePollStatus(vote.status);
+  if (status === PollStatus.ACTIVE) return 0;
+  if (status === PollStatus.ENDED) return sort === VoteSort.CLOSING_SOONEST ? 1 : 0;
+  return 2;
+}
+
+/** {@link compareVotesBySort}'s `RECENTLY_CLOSED` order (#6939), without its uid tiebreak. */
+function compareVotesByActualClosure(a: Vote, b: Vote, nowMs: number): number {
+  return compareVoteRecentlyClosedKeys(voteRecentlyClosedSortKey(a, nowMs), voteRecentlyClosedSortKey(b, nowMs));
+}
+
+/** Prepare only the timestamp used by the row's bucket; non-ended rows never validate closure dates. */
+function voteRecentlyClosedSortKey(vote: Vote, nowMs: number) {
+  const status = normalizePollStatus(vote.status);
+  if (status === PollStatus.ENDED) {
+    const closure = voteActualClosureMs(vote, nowMs);
+    if (closure !== null) return { bucket: 0, time: closure };
+    return { bucket: 1, time: parseVoteSortTime(vote.creation_time) };
+  }
+  if (status === PollStatus.ACTIVE) {
+    const deadline = parseVoteSortTime(vote.end_time);
+    if (deadline !== null) return { bucket: 2, time: deadline };
+  }
+  return { bucket: 3, time: parseVoteSortTime(vote.creation_time) };
+}
+
+/** Compare prepared keys with unknown creation times last, without parsing inside the sort loop. */
+function compareVoteRecentlyClosedKeys(a: ReturnType<typeof voteRecentlyClosedSortKey>, b: ReturnType<typeof voteRecentlyClosedSortKey>): number {
+  if (a.bucket !== b.bucket) return a.bucket - b.bucket;
+  if (a.time === b.time) return 0;
+  if (a.time === null) return 1;
+  if (b.time === null) return -1;
+  return a.bucket === 2 ? a.time - b.time : b.time - a.time;
+}
+
+/**
+ * A vote's trusted actual closure time (#6939): a parseable `early_end_time`, otherwise an `end_time` at or before
+ * `nowMs`. A present but unparseable `early_end_time` returns null rather than falling back to the deadline the vote
+ * never reached, and a future `end_time` (an administrative close) returns null rather than inventing a closure date.
+ * Status is not checked here; callers only trust the result for ended votes.
+ */
+function voteActualClosureMs(vote: Vote, nowMs: number): number | null {
+  if (vote.early_end_time) return parseVoteClosureTime(vote.early_end_time);
+  const endMs = parseVoteClosureTime(vote.end_time);
+  return endMs !== null && endMs <= nowMs ? endMs : null;
+}
+
+/** Epoch ms of a trusted closure instant, or null; never infer midnight or a machine-local timezone. */
+export function parseVoteClosureTime(value: string | null | undefined): number | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return null;
+  // Date.parse normalizes impossible calendar dates (for example February 30); parseISO rejects them.
+  if (!isValid(parseISO(value.toUpperCase()))) return null;
+  return parseVoteSortTime(value);
+}
+
+/** `creation_time` order with a missing or unparseable value last in either direction. */
+function compareVotesByCreationTime(a: Vote, b: Vote, newestFirst: boolean): number {
+  const createdA = parseVoteSortTime(a.creation_time);
+  const createdB = parseVoteSortTime(b.creation_time);
+  if (createdA === createdB) return 0;
+  if (createdA === null) return 1;
+  if (createdB === null) return -1;
+  return newestFirst ? createdB - createdA : createdA - createdB;
+}
+
+/** Epoch ms of an RFC3339 timestamp, or null when it is missing or unparseable. */
+function parseVoteSortTime(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? null : ms;
 }
 
 /**

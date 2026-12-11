@@ -7,6 +7,10 @@ import {
   EMAIL_SEND_CODE_USER_RATE_LIMIT_MAX,
   IMPERSONATION_SEARCH_RATE_LIMIT_MAX,
   IMPERSONATION_SEARCH_RATE_LIMIT_WINDOW_MS,
+  MEETING_INVITE_RESEND_RATE_LIMIT_MAX,
+  MEETING_MESSAGE_RATE_LIMIT_MAX,
+  MEETING_MESSAGE_RATE_LIMIT_WINDOW_MS,
+  MEETING_MESSAGE_TEST_RATE_LIMIT_MAX,
   NEWSLETTER_GUEST_RATE_LIMIT_MAX,
   NEWSLETTER_GUEST_RATE_LIMIT_WINDOW_MS,
   NEWSLETTER_INVITE_COUNTED_LOCALS_KEY,
@@ -23,6 +27,7 @@ import {
   SHARE_KIT_PUBLIC_READ_PATTERN,
   VOTE_LINK_RATE_LIMITED_REQUESTS,
 } from '@lfx-one/shared/constants';
+import { Request } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 
 /**
@@ -232,6 +237,63 @@ export const selfResendInviteRateLimiter = rateLimit({
   message: { error: 'You have resent your invitation too many times. Please try again later.', code: 'RATE_LIMITED' },
   skipFailedRequests: true,
   keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/** Per-user, per-meeting limiter key: the authenticated `sub` (else the /56-masked IP) plus the meeting UID. */
+function userMeetingKey(req: Request): string {
+  return `${req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? '')}:${req.params['uid'] ?? ''}`;
+}
+
+/**
+ * Rate limiter for organizer messages to meeting guests (#6840).
+ *
+ * Applied per-route to `POST /api/meetings/:uid/messages`; each call can email every guest of a
+ * meeting. Keyed on the authenticated user and the meeting, so an organizer of several meetings
+ * has a budget per meeting. Test sends (`test: true`, one copy to the organizer) are skipped here
+ * and metered by `meetingMessageTestRateLimiter`. Every attempt counts, including failed ones: a
+ * refund on failure would also refund a client that drops the connection while emails still go
+ * out. Per-pod MemoryStore like the limiters above, so the effective ceiling is `limit × pods`.
+ */
+export const meetingMessageRateLimiter = rateLimit({
+  windowMs: MEETING_MESSAGE_RATE_LIMIT_WINDOW_MS,
+  max: MEETING_MESSAGE_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: "You've sent the maximum number of messages for this meeting for now. Try again later.", code: 'RATE_LIMITED' },
+  skip: (req) => req.body?.test === true,
+  keyGenerator: userMeetingKey,
+});
+
+/**
+ * Rate limiter for test sends of an organizer message (#6840): `POST /api/meetings/:uid/messages`
+ * with `test: true`, which emails only the caller's own address. More generous than
+ * `meetingMessageRateLimiter` and keyed on the user across meetings. Per-pod MemoryStore.
+ */
+export const meetingMessageTestRateLimiter = rateLimit({
+  windowMs: MEETING_MESSAGE_RATE_LIMIT_WINDOW_MS,
+  max: MEETING_MESSAGE_TEST_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: "You've sent the maximum number of test emails for now. Try again later.", code: 'RATE_LIMITED' },
+  skip: (req) => req.body?.test !== true,
+  keyGenerator: (req) => req.oidc?.user?.['sub'] || ipKeyGenerator(req.ip ?? ''),
+});
+
+/**
+ * Rate limiter for an organizer's bulk invite resend (#6840): `POST /api/meetings/:uid/registrants/resend`,
+ * which makes the meeting service re-email every selected guest. Keyed on the user and the meeting;
+ * every attempt counts. Per-pod MemoryStore, so the effective ceiling is `limit × pods`.
+ */
+export const meetingInviteResendRateLimiter = rateLimit({
+  windowMs: MEETING_MESSAGE_RATE_LIMIT_WINDOW_MS,
+  max: MEETING_INVITE_RESEND_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: "You've resent this meeting's invitations the maximum number of times for now. Try again later.", code: 'RATE_LIMITED' },
+  keyGenerator: userMeetingKey,
 });
 
 /**

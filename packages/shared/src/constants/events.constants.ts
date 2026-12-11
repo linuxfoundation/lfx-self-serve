@@ -14,6 +14,8 @@ import type {
   MyEventsUpcomingView,
   MyEventStatus,
   TagSeverity,
+  TravelFundAboutMe,
+  TravelFundOrgFundingType,
   TravelFundRequestsResponse,
   VisaRequestsResponse,
   TravelFundStep,
@@ -171,12 +173,99 @@ export const ACCOMMODATION_PAID_BY_OPTIONS: { label: string; value: AttendeeAcco
   { label: 'CNCF', value: 'cncf' },
 ];
 
+/** Salesforce project IDs whose events ask project-specific travel fund questions (matched against TRAVEL_FUND_EVENTS.PROJECT_ID) */
+export const TRAVEL_FUND_PROJECT_IDS = {
+  CNCF: 'a0941000002wBz4AAE',
+  PYTORCH: 'a092M00001LkQdtQAF',
+} as const;
+
+/** "Can you receive funds…" options for every event except CNCF */
+export const TRAVEL_FUND_ORG_FUNDING_OPTIONS: { label: string; value: TravelFundOrgFundingType }[] = [
+  { label: 'No', value: 'no_funding' },
+  { label: 'Partial Assistance', value: 'partial_assistance' },
+];
+
+/** CNCF events also accept full funding from the applicant's company */
+export const TRAVEL_FUND_ORG_FUNDING_OPTIONS_CNCF: { label: string; value: TravelFundOrgFundingType }[] = [
+  { label: 'Yes', value: 'yes' },
+  { label: 'Partial Assistance', value: 'partial_assistance' },
+  { label: 'No', value: 'no_funding' },
+];
+
+/** Default organization funding answer; also what an event switch resets to */
+export const TRAVEL_FUND_DEFAULT_ORG_FUNDING: TravelFundOrgFundingType = 'no_funding';
+/** Max length of the CNCF scholarship reason */
+export const TRAVEL_FUND_SCHOLARSHIP_REASON_MAX_LENGTH = 750;
+/** Max length of the CNCF contributed projects list */
+export const TRAVEL_FUND_CNCF_PROJECTS_LIST_MAX_LENGTH = 1000;
+/** Max length of the underrepresented group "Other" description */
+export const TRAVEL_FUND_DIVERSITY_OTHER_DESCRIPTION_MAX_LENGTH = 255;
+
 export const TRAVEL_FUND_STEP_ORDER: TravelFundStep[] = ['select-event', 'terms', 'about-me', 'expenses'];
 export const VIS_REQUEST_STEP_ORDER: VisaRequestStep[] = ['select-event', 'terms', 'apply'];
 
 export const EVENT_SELECTION_PAGE_SIZE = 12;
 
-/** Event-level table the travel fund picker and submit check read. Interpolated into SQL, so never derive it from request input. */
-export const TRAVEL_FUND_EVENTS_TABLE = 'ANALYTICS.PLATINUM_LFX_ONE.EVENTS';
-/** Event statuses that may accept travel fund applications. Interpolated into SQL as literals. */
-export const TRAVEL_FUND_EVENT_STATUSES: readonly string[] = ['Active', 'Pending'];
+/** Events open for travel funding, already filtered by status and deadline. Interpolated into SQL, so never derive it from request input. */
+export const TRAVEL_FUND_EVENTS_TABLE = 'ANALYTICS.PLATINUM_LFX_ONE.TRAVEL_FUND_EVENTS';
+/** Text fields a community travel fund application must fill in (dates are checked separately). */
+export const TRAVEL_FUND_COMMUNITY_EVENT_TEXT_FIELDS = ['name', 'country', 'address', 'city', 'state', 'zip'] as const;
+/** The eventID user-service gets for the community event, as myprofile sent it, in place of the community record's ID. */
+export const TRAVEL_FUND_COMMUNITY_USER_SERVICE_EVENT_ID = 'community';
+
+// ---------------------------------------------------------------------------
+// Travel fund Online presence (About Me step). Rules and copy match myprofile's travel fund form.
+// ---------------------------------------------------------------------------
+
+/** GitHub username rules: 1–39 alphanumerics or single hyphens between them, no leading or trailing hyphen. */
+export const TRAVEL_FUND_GITHUB_HANDLE_REGEX = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
+/** URL prefixes stripped from a LinkedIn value, leaving the bare vanity slug. */
+export const TRAVEL_FUND_LINKEDIN_URL_PREFIX_REGEX = /^https?:\/\/(?:www\.|[a-z]{2}\.)?linkedin\.com\/(?:in|pub)\//i;
+/** Bare LinkedIn vanity slug: 3–100 letters (any script), digits or hyphens, not starting with a hyphen. */
+export const TRAVEL_FUND_LINKEDIN_SLUG_REGEX = /^[\p{L}\p{N}][\p{L}\p{N}-]{2,99}$/u;
+/** The http(s) scheme a website must start with; the rest of the URL is checked by `isValidWebsiteUrl`. */
+export const TRAVEL_FUND_WEBSITE_SCHEME_REGEX = /^https?:\/\//i;
+/** Max length of the personal website URL */
+export const TRAVEL_FUND_WEBSITE_MAX_LENGTH = 500;
+
+/** sessionStorage key for an application saved while the applicant leaves to connect GitHub. */
+export const TRAVEL_FUND_PENDING_APPLICATION_KEY = 'lfx_travel_fund_pending_application';
+/** A saved application older than this is discarded rather than restored. */
+export const TRAVEL_FUND_PENDING_APPLICATION_TTL_MS = 10 * 60 * 1000;
+/** Where the GitHub connect started from the travel fund application returns; only its pathname survives the round trip. */
+export const TRAVEL_FUND_GITHUB_CONNECT_RETURN_PATH = '/events';
+/**
+ * About Me answers left out of the application saved while the applicant connects GitHub: the
+ * underrepresented-group answers, including the "Other" description, are special-category data that
+ * shouldn't sit in browser storage, so the applicant answers them again. Typed against `TravelFundAboutMe`
+ * so renaming one of these fields fails the build instead of letting its answer into storage.
+ */
+export const TRAVEL_FUND_PENDING_OMITTED_FIELDS = [
+  'isLgbtqia',
+  'isWoman',
+  'isPersonWithDisability',
+  'isDiversityOther',
+  'diversityOtherDescription',
+  'preferNotToAnswer',
+] as const satisfies readonly (keyof TravelFundAboutMe)[];
+
+/** The error code the server returns when the GitHub account named on submit is no longer linked. */
+export const TRAVEL_FUND_GITHUB_ACCOUNT_NOT_LINKED_ERROR = 'GITHUB_ACCOUNT_NOT_LINKED';
+/** The error code the server returns when the email named on submit isn't one of the applicant's verified emails. */
+export const TRAVEL_FUND_EMAIL_NOT_VERIFIED_ERROR = 'TRAVEL_FUND_EMAIL_NOT_VERIFIED';
+
+export const TRAVEL_FUND_GITHUB_REQUIRED_MESSAGE = 'GitHub is required — please connect your GitHub account.';
+export const TRAVEL_FUND_GITHUB_CONNECT_FAILED_MESSAGE = "Couldn't connect GitHub. Please try again.";
+export const TRAVEL_FUND_GITHUB_LOOKUP_FAILED_MESSAGE = "Couldn't check your linked GitHub account. Please try again.";
+export const TRAVEL_FUND_GITHUB_ALREADY_LINKED_MESSAGE =
+  'This GitHub account is already linked to another LFX account. Connect a different GitHub account, or contact support.';
+export const TRAVEL_FUND_GITHUB_IMPERSONATING_MESSAGE = 'Connecting GitHub is not available while impersonating another user';
+export const TRAVEL_FUND_GITHUB_NOT_LINKED_ON_SUBMIT_MESSAGE =
+  'Your GitHub account is no longer linked to your LFX account. Connect it again in About Me, then submit.';
+export const TRAVEL_FUND_EMAIL_NOT_VERIFIED_ON_SUBMIT_MESSAGE =
+  "We couldn't confirm that email is one of your verified email addresses. Choose an email in About Me, then submit.";
+export const TRAVEL_FUND_SUBMIT_IMPERSONATING_MESSAGE = 'Submitting an application is not available while impersonating another user';
+export const TRAVEL_FUND_GITHUB_NO_USERNAME_MESSAGE = "Couldn't read your GitHub username after connecting. Please try again.";
+export const TRAVEL_FUND_LINKEDIN_INVALID_MESSAGE = 'Enter a valid LinkedIn URL or handle (letters, numbers, and hyphens only).';
+export const TRAVEL_FUND_WEBSITE_INVALID_MESSAGE = 'Enter a valid URL starting with http:// or https://';
+export const TRAVEL_FUND_WEBSITE_TOO_LONG_MESSAGE = 'URL is too long';

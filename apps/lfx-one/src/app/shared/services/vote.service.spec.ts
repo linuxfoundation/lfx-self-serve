@@ -10,7 +10,7 @@ import {
   VOTE_FGA_TUPLE_PROPAGATION_GRACE_MS,
   VOTE_SPECULATIVE_DELETE_RETRY_DELAY_MS,
 } from '@lfx-one/shared/constants';
-import { IndexedVoteResponseStatus, PollStatus, PollType } from '@lfx-one/shared/enums';
+import { IndexedVoteResponseStatus, PollStatus, PollType, VoteSort } from '@lfx-one/shared/enums';
 import { defer, finalize, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -125,6 +125,18 @@ describe('VoteService', () => {
     expect(next).toHaveBeenCalledWith(result);
   });
 
+  it.each([
+    { group: ['Synthetic Board'], expected: ['Synthetic Board'] },
+    { group: ['Synthetic Board', ' Synthetic TSC ', 'Synthetic Board', ' '], expected: ['Synthetic Board', 'Synthetic TSC'] },
+    { group: [] as string[], expected: [] },
+  ])('sends one group param per normalized status-count group (#6971): %j', ({ group, expected }) => {
+    http.get.mockReturnValue(of({ all: 0, active: 0, disabled: 0, ended: 0 }));
+    service.getVoteStatusCountsByProject('synthetic-project', undefined, group).subscribe();
+    const [, options] = http.get.mock.calls[0];
+    expect(options.params.getAll('group') ?? []).toEqual(expected);
+    expect(options.params.get('parent')).toBe('project:synthetic-project');
+  });
+
   it.each([new HttpErrorResponse({ status: 503, error: { message: 'Synthetic private upstream detail' } }), new Error('Synthetic network failure')])(
     'logs only the status-count failure status once and propagates the original error: %s',
     (failure) => {
@@ -160,8 +172,33 @@ describe('VoteService', () => {
     expect(options.params.get('page_token')).toBe('offset:25');
     expect(options.params.get('name')).toBe('Board');
     expect(options.params.getAll('filters')).toEqual(['status:active', 'committee_name:Synthetic Board']);
+    expect(options.params.has('sort')).toBe(false);
     expect(next).toHaveBeenCalledWith(result);
   });
+
+  it.each([undefined, VoteSort.CLOSING_LATEST])('sends the sort param only when one is given: %s', (sort) => {
+    http.get.mockReturnValue(of({ data: [] }));
+
+    service.getVotesByProjectPaginated('synthetic-project', 10, undefined, undefined, undefined, undefined, sort).subscribe();
+
+    const [, options] = http.get.mock.calls[0];
+    expect(options.params.get('sort')).toBe(sort ?? null);
+  });
+
+  it.each([undefined, [], ['committee_name:Synthetic Board', 'committee_name:Synthetic TSC']])(
+    'appends each filters_or clause on the list and count requests only when given (#6971): %j',
+    (filtersOr) => {
+      http.get.mockReturnValue(of({ data: [], count: 0 }));
+      service.getVotesByProjectPaginated('synthetic-project', 10, undefined, undefined, ['status:active'], undefined, undefined, filtersOr).subscribe();
+      service.getVotesCountByProject('synthetic-project', undefined, ['status:active'], filtersOr).subscribe();
+      for (const [url, options] of http.get.mock.calls) {
+        expect(['/api/votes', '/api/votes/count']).toContain(url);
+        expect(options.params.getAll('filters')).toEqual(['status:active']);
+        expect(options.params.getAll('filters_or') ?? []).toEqual(filtersOr ?? []);
+      }
+      expect(http.get).toHaveBeenCalledTimes(2);
+    }
+  );
 
   it.each([true, false])('requests the opt-in envelope and preserves personal-feed completeness: %s', (complete) => {
     const result = { votes: [buildVote()], complete };
@@ -598,6 +635,18 @@ describe('VoteService', () => {
       const merged = service.mergeRecentlyCreatedVotes([buildVote({ uid: 'other' })], { group: 'Technical Steering Committee' });
 
       expect(merged.map((v) => v.uid)).toEqual(['new-vote', 'other']);
+    });
+
+    it.each([
+      { group: ['Marketing Committee', 'Technical Steering Committee'], inserted: true },
+      { group: ['Marketing Committee', 'Outreach Committee'], inserted: false },
+      { group: [] as string[], inserted: true },
+    ])('inserts a carried vote only when it matches one of several Groups (#6971): %j', ({ group, inserted }) => {
+      service.markVoteCreated(buildVote({ uid: 'new-vote', committee_name: 'Technical Steering Committee' }), false);
+
+      const merged = service.mergeRecentlyCreatedVotes([buildVote({ uid: 'other' })], { group });
+
+      expect(merged.map((v) => v.uid)).toEqual(inserted ? ['new-vote', 'other'] : ['other']);
     });
 
     it.each([

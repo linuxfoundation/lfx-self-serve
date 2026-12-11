@@ -4,7 +4,7 @@ description: How to read the Company lens Meetings page — how many of the comp
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, meetings, attendance, influence, ecosystem-influence, time-range]
-last_updated: 2026-11-06
+last_updated: 2026-12-08
 intercom_collection: Company
 ---
 
@@ -37,6 +37,10 @@ You open **Meetings** from the Company lens sidebar, under **Company Engagement*
 If your only role on that company is CLA Manager or initial CLA Manager designee, you land on its **EasyCLA** page instead. See [Where do I find EasyCLA?](../easycla/#where-do-i-find-easycla).
 
 When you cannot open the company, the page is replaced by the same access message as the other Company lens pages, such as **You do not have access to this company**. Those messages are covered in [What happens when a link does not open a company?](../choose-a-company/#what-happens-when-a-link-does-not-open-a-company).
+
+## Why is Meetings missing for a company family?
+
+The Meetings page covers one company at a time. When you pick a company family in the company selector, listed as **All**, the family's name and **Companies** (for example, **All Acme Companies**), the sidebar has no **Meetings**, and opening a family's Meetings address, such as from a bookmark, takes you to the family's **Memberships** page. To see a company's Meetings page, pick that one company in the company selector.
 
 ## How do I change the time range on Meetings?
 

@@ -434,6 +434,34 @@ describe('MailingListService.updateMailingList index wait', () => {
     expect(result.uid).toBe('list-1');
     expect(proxyRequest.mock.calls.filter((call) => call[2] === '/query/resources')).toHaveLength(1);
   });
+
+  it('sends an empty committee_uid upstream when the caller sends null, so the group is unlinked', async () => {
+    routeUpdate([[]]);
+
+    await service.updateMailingList(req, 'list-1', { committee_uid: null, description: 'Kept' });
+
+    const put = proxyRequest.mock.calls.find((call) => call[3] === 'PUT');
+    expect(put?.[5]).toEqual({ committee_uid: '', description: 'Kept' });
+  });
+
+  it('leaves committee_uid out of the upstream body when the caller omits it, so the linked group is kept', async () => {
+    routeUpdate([[]]);
+
+    await service.updateMailingList(req, 'list-1', { description: 'Kept' });
+
+    const put = proxyRequest.mock.calls.find((call) => call[3] === 'PUT');
+    expect(put?.[5]).toEqual({ description: 'Kept' });
+    expect(put?.[5]).not.toHaveProperty('committee_uid');
+  });
+
+  it('forwards a committee_uid the caller sends as it is', async () => {
+    routeUpdate([[{ uid: 'committee-1' }]]);
+
+    await service.updateMailingList(req, 'list-1', { committee_uid: 'committee-1' });
+
+    const put = proxyRequest.mock.calls.find((call) => call[3] === 'PUT');
+    expect(put?.[5]).toEqual({ committee_uid: 'committee-1' });
+  });
 });
 
 describe('MailingListService.getInheritedServices', () => {

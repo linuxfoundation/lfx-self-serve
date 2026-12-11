@@ -4,7 +4,7 @@ description: Frequently asked questions about creating, voting on, and managing 
 audience: [all]
 product_area: Votes
 tags: [votes, faq, governance, elections, abstain, results, present, clone, cancel, email]
-last_updated: 2026-12-02
+last_updated: 2026-12-09
 intercom_collection: Votes
 ---
 
@@ -40,7 +40,7 @@ Links with an empty destination, malformed web links, and links to private or lo
 
 ## What does Abstain do?
 
-If the creator turned on **Allow Abstain**, voters can select **Abstain from this vote** instead of choosing options. An abstention is recorded as a non-vote and replaces any choices you made. Abstentions are shown separately in the [results](../vote-results/), and any comments you wrote are still submitted.
+If the creator turned on **Allow Abstain**, voters can select **Abstain from this vote** instead of choosing options. An abstention is recorded as a non-vote and replaces any choices you made. Abstentions are shown separately in the [results](../vote-results/), and any comments you wrote are still submitted. On a Majority vote, abstentions are shown as a count only and are left out of the option percentages and the winning threshold.
 
 ## What are comment questions?
 
@@ -89,7 +89,9 @@ Select **⋮ → Clone**. The questions and settings are copied into a new **Cre
 
 ## Why can't I see a vote I should be able to vote in?
 
-Make sure you have the correct project selected in the lens switcher. Votes are scoped to a project or foundation context, and the **Me** lens lists every vote you are invited to. If you believe you should be eligible to vote in a specific vote, contact your project administrator.
+Go to **Me → Votes**. It lists every vote you are invited to across all your projects and foundations, so you don't need to switch to a project or foundation lens to vote. The list opens on the **Active** tab; select **All** or **Ended** to see your other votes, or **Voted** or **Not Voted** to see the votes you have or haven't voted on. The Project and Foundation **Votes** dashboards are for managing votes.
+
+If the vote isn't listed in **Me → Votes**, you may not be in its **Eligible Participants**. Contact the person managing the vote or your project administrator.
 
 ## Who do I contact if there is an error with a vote result?
 

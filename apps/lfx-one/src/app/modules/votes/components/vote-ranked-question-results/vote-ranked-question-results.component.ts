@@ -4,19 +4,20 @@
 import { Component, computed, input, output, Signal } from '@angular/core';
 import { VOTE_RANKED_OUTCOME_EXPLANATIONS, VOTE_RANKED_STATUS_COPY } from '@lfx-one/shared/constants';
 import { CondorcetRankSummaryRow, RankedOutcomeCopy, RankedQuestionView, RankedStanding, RankedStandingRow } from '@lfx-one/shared/interfaces';
-import { joinNames } from '@lfx-one/shared/utils';
+import { formatSeatCount, joinNames } from '@lfx-one/shared/utils';
 
 import { VoteIrvRoundsComponent } from '../vote-irv-rounds/vote-irv-rounds.component';
+import { VoteMeekStvRoundsComponent } from '../vote-meek-stv-rounds/vote-meek-stv-rounds.component';
 import { VoteRankCountsTableComponent } from '../vote-rank-counts-table/vote-rank-counts-table.component';
 
 /**
- * Ranked-choice breakdown for one question: the final outcome banner, standings and, for an instant-runoff outcome, the
- * round-by-round count (when `showOutcome`), or else a not-open, in-progress or finalizing status (#6305); then the rank
+ * Ranked-choice breakdown for one question: the final outcome banner, standings and, for an instant-runoff or Meek STV
+ * outcome, the round-by-round count (when `showOutcome`; Meek STV since #6050), or else a not-open, in-progress or finalizing status (#6305); then the rank
  * distribution and its exact rank counts. `creator` adds test ids and empty states; `voter` renders the same content without them.
  */
 @Component({
   selector: 'lfx-vote-ranked-question-results',
-  imports: [VoteRankCountsTableComponent, VoteIrvRoundsComponent],
+  imports: [VoteRankCountsTableComponent, VoteIrvRoundsComponent, VoteMeekStvRoundsComponent],
   templateUrl: './vote-ranked-question-results.component.html',
   host: { class: 'contents' },
 })
@@ -43,6 +44,11 @@ export class VoteRankedQuestionResultsComponent {
 
   // === Computed Signals ===
   protected readonly isCreator: Signal<boolean> = computed(() => this.variant() === 'creator');
+  /** "Filling 3 seats" for a Meek STV question with a known seat count (#6669), live and final; null otherwise. */
+  protected readonly seatLine: Signal<string | null> = computed(() => {
+    const seats = formatSeatCount(this.question().seatCount);
+    return seats ? `Filling ${seats}` : null;
+  });
   /** Outcome banner sentence split around the bolded winner names; null without an outcome. */
   protected readonly outcomeCopy: Signal<RankedOutcomeCopy | null> = this.initOutcomeCopy();
   protected readonly rankCountRows: Signal<CondorcetRankSummaryRow[]> = this.initRankCountRows();
@@ -77,7 +83,10 @@ export class VoteRankedQuestionResultsComponent {
       if (outcome.result === 'none') return { lead: VOTE_RANKED_OUTCOME_EXPLANATIONS.noWinner, names: '', tail: '' };
       if (outcome.kind === 'meek_stv') {
         const verb = outcome.winnerTexts.length === 1 ? 'was' : 'were';
-        return { lead: '', names, tail: ` ${verb} elected ${VOTE_RANKED_OUTCOME_EXPLANATIONS.meekStv}` };
+        // Name a known seat count (#6669): "were elected to fill 3 seats using Meek STV proportional counting."
+        const seats = formatSeatCount(this.question().seatCount);
+        const elected = seats ? `elected to fill ${seats}` : 'elected';
+        return { lead: '', names, tail: ` ${verb} ${elected} ${VOTE_RANKED_OUTCOME_EXPLANATIONS.meekStv}` };
       }
       // Share the Condorcet IRV method explanations and tie wording across results surfaces (#6124).
       if (outcome.result === 'tie') return { lead: 'There is a tie between ', names, tail: `. ${VOTE_RANKED_OUTCOME_EXPLANATIONS.tie}` };

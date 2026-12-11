@@ -32,7 +32,7 @@ export class UiChoiceboxGroupComponent implements ControlValueAccessor {
   public readonly ariaLabel = input<string>('');
   /** `radio` picks one tile; `checkbox` picks any number. Do not change it while the group is on screen. */
   public readonly type = input<UiChoiceboxType>('radio');
-  /** Equal-width columns of tiles. */
+  /** Equal-width columns of tiles. `4` follows the group's width: four columns from 640px, two from 340px, else one. */
   public readonly columns = input<UiChoiceboxColumns>(1);
   /** Stacks the tiles as one list that shares edges, with only its outer corners rounded, such as a list of addresses. Ignores `columns`. */
   public readonly joined = input<boolean, unknown>(false, { transform: booleanAttribute });
@@ -47,6 +47,8 @@ export class UiChoiceboxGroupComponent implements ControlValueAccessor {
 
   protected readonly formDisabled = signal(false);
   protected readonly gridClasses: Signal<string> = this.initGridClasses();
+  // The 4-column grid reads the group's own width, so the fieldset is its container.
+  protected readonly fieldsetClasses: Signal<string> = computed(() => `m-0 min-w-0 border-0 p-0${this.columns() === 4 ? ' @container' : ''}`);
 
   /** True for `type="radio"`. Read by `lfx-ui-choicebox`. */
   public readonly isRadio: Signal<boolean> = this.initIsRadio();
@@ -116,7 +118,7 @@ export class UiChoiceboxGroupComponent implements ControlValueAccessor {
   private initGridClasses(): Signal<string> {
     return computed(() => {
       // Exact px, not rem: 14px root. 12px between tiles (library spacing-3); minmax(0, 1fr) is what `grid-cols-*` emits.
-      const columns = { 1: 'grid-cols-1', 2: 'grid-cols-2', 3: 'grid-cols-3' };
+      const columns = { 1: 'grid-cols-1', 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-1 @[340px]:grid-cols-2 @[640px]:grid-cols-4' };
       if (this.joined()) {
         // Tiles overlap by 1px so neighbouring rings draw one line; a hovered or chosen tile sits on top so its whole ring shows.
         return 'grid grid-cols-1 gap-0 [&>*+*]:-mt-px [&>*:not(:first-child)>label]:rounded-t-none [&>*:not(:last-child)>label]:rounded-b-none [&>*>label:has(:checked)]:z-[1] [&>*>label:hover]:z-[1]';

@@ -15,10 +15,10 @@ import { orgUrlSegment } from '@lfx-one/shared/utils';
 import type {
   AccessCheckRequest,
   B2bOrgIndexedDoc,
-  CdpAudienceAnswer,
   CdpCompanyAddressableRow,
+  CdpCompanyCachedContributionRow,
   CdpCompanyCachedProfile,
-  CdpCompanyCachedProjectRow,
+  CdpCompanyContributionsRow,
   CdpCompanyErrorCode,
   CdpCompanyEventsRow,
   CdpCompanyGroupsRow,
@@ -27,12 +27,13 @@ import type {
   CdpCompanyPageState,
   CdpCompanyProfileCacheEntry,
   CdpCompanyProfileRow,
-  CdpCompanyProjectsRow,
   CdpCompanyRedirectRow,
   CdpCompanyResponse,
   CdpCompanySection,
   CdpCompanySectionPayload,
+  CdpDataSectionKey,
   CdpCompanyServiceResult,
+  CdpOverviewCompany,
   CdpCompanyTrainingRow,
   CdpSectionKey,
   QueryServiceResponse,
@@ -55,7 +56,7 @@ import { buildCdpCompanyCacheKey, buildCdpProjectUidCacheKey, valkeyService } fr
  * `requireCdpAudience`, so each cache entry here is read and filled only for a caller in the audience.
  *
  * The cache holds unfiltered warehouse rows per CDP id (`cdp-company:v1:<id>:<section>`), shared across callers;
- * the per-caller `project#viewer` filter on Projects and the top project runs after the cache and is never stored.
+ * the per-caller `project#viewer` filter on Contributions and the top project runs after the cache and is never stored.
  * Each read is resolved per request, never from search results. A missing table answers 503
  * `SECTION_COULD_NOT_LOAD`, so the app degrades until the warehouse tables are built in production.
  */
@@ -100,16 +101,28 @@ export class CdpCompanyService {
   }
 
   /**
-   * `GET /api/companies/:cdpId/sections/:section`. A page that is not `ok` (low activity, redirect, unknown) answers
-   * 404 for every section; an off section 403 `SECTION_OFF_BY_DESIGN`; Meetings and Groups 403
-   * `SECTION_NO_ACCESS` to anyone the gate batch did not answer `lf-staff` for.
+   * The company an Overview read is for, behind the audience check: a listed company (page state `ok`), else the
+   * refusal a section read would get (404 for a low-activity, redirected or unknown id; 503 when the page could not
+   * be read, a profile table not built yet included).
    */
-  public async getSection(
-    req: Request,
-    audience: CdpAudienceAnswer,
-    cdpId: string,
-    section: CdpSectionKey
-  ): Promise<CdpCompanyServiceResult<CdpCompanySectionPayload>> {
+  public async getOverviewCompany(req: Request, cdpId: string): Promise<CdpCompanyServiceResult<CdpOverviewCompany>> {
+    let entry: CdpCompanyProfileCacheEntry;
+    try {
+      entry = await this.resolve(req, cdpId);
+    } catch (error) {
+      return this.couldNotLoad(req, 'get_cdp_company_overview', error);
+    }
+    if (entry.kind !== 'profile' || pageState(entry.profile) !== 'ok') {
+      return notFound();
+    }
+    return { ok: true, value: { cdpId, name: entry.profile.name }, outcome: 'ok' };
+  }
+
+  /**
+   * `GET /api/companies/:cdpId/sections/:section`. A page that is not `ok` (low activity, redirect, unknown) answers
+   * 404 for every section; an off section 403 `SECTION_OFF_BY_DESIGN`.
+   */
+  public async getSection(req: Request, cdpId: string, section: CdpDataSectionKey): Promise<CdpCompanyServiceResult<CdpCompanySectionPayload>> {
     let entry: CdpCompanyProfileCacheEntry;
     try {
       entry = await this.resolve(req, cdpId);
@@ -120,13 +133,8 @@ export class CdpCompanyService {
       return notFound();
     }
 
-    if (isStaffSection(section)) {
-      if (!isServerFeatureEnabled(ServerFeatureFlag.OrgLensCdpMeetingsGroups)) {
-        return refused(403, CDP_COMPANY_ERROR_CODES.SECTION_OFF_BY_DESIGN, 'off_by_design');
-      }
-      if (!audience.lfStaff) {
-        return refused(403, CDP_COMPANY_ERROR_CODES.SECTION_NO_ACCESS, 'no_access');
-      }
+    if (isStaffSection(section) && !isServerFeatureEnabled(ServerFeatureFlag.OrgLensCdpMeetingsGroups)) {
+      return refused(403, CDP_COMPANY_ERROR_CODES.SECTION_OFF_BY_DESIGN, 'off_by_design');
     }
 
     try {
@@ -138,37 +146,54 @@ export class CdpCompanyService {
 
   /**
    * Which of the given CDP ids are addressable CDP companies: one bound read of
-   * `CDP_COMPANY_PROFILE`, at most one page of ids. The caller checks the CDP audience first; errors propagate.
+   * `CDP_COMPANY_PROFILE`, at most one page of ids. A company with a single contributor in 730 days opens in full
+   * only while the warehouse publishes it as a small group; while it is unpublished a link to it would be a dead end,
+   * so it is not answered. A company with no activity in 730 days keeps its link (its page explains the message). The
+   * caller checks the CDP audience first; errors propagate.
    */
   public async filterAddressableCdpIds(cdpIds: readonly string[]): Promise<string[]> {
     if (cdpIds.length === 0) return [];
     const table = this.table('CDP_COMPANY_PROFILE');
     const placeholders = cdpIds.map(() => '?').join(', ');
     const result = await this.snowflakeService.execute<CdpCompanyAddressableRow>(
-      `SELECT cdp_id FROM ${table} WHERE is_addressable AND cdp_id IN (${placeholders})`,
+      `SELECT cdp_id FROM ${table} WHERE is_addressable AND (is_searchable OR NOT has_activity_730d OR is_small_group) AND cdp_id IN (${placeholders})`,
       [...cdpIds],
-      { expectMissingObject: 'CDP_COMPANY_PROFILE' }
+      // A build that has not yet added IS_SMALL_GROUP must not count toward the shared circuit breaker; the read still fails closed.
+      { expectMissingObject: 'CDP_COMPANY_PROFILE', expectInvalidIdentifier: 'IS_SMALL_GROUP' }
     );
     const addressable = new Set(result.rows.map((row) => row.CDP_ID?.trim().toLowerCase()).filter((id): id is string => !!id));
     return cdpIds.filter((id) => addressable.has(id));
+  }
+
+  /**
+   * Slugs → v2 uids (cached per slug; unknown slugs dropped), then one strict `project#viewer` batch. Throws on any lookup failure.
+   * Resolved `NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY` slugs at a time, so a company active in many projects never bursts one
+   * NATS round trip per project at once.
+   */
+  public async viewableProjectSlugs(req: Request, slugs: readonly string[]): Promise<Set<string>> {
+    if (slugs.length === 0) return new Set();
+    const resolved: { slug: string; uid: string | null }[] = [];
+    for (let start = 0; start < slugs.length; start += NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY) {
+      const batch = slugs.slice(start, start + NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY);
+      resolved.push(...(await Promise.all(batch.map(async (slug) => ({ slug, uid: await this.projectUid(req, slug) })))));
+    }
+    const known = resolved.filter((entry): entry is { slug: string; uid: string } => !!entry.uid);
+    if (known.length === 0) return new Set();
+
+    const access = await this.accessCheck.checkAccessStrict(
+      req,
+      known.map(({ uid }): AccessCheckRequest => ({ resource: 'project', id: uid, access: 'viewer' }))
+    );
+    return new Set(known.filter(({ uid }) => access.get(`${uid}#viewer`) === true).map(({ slug }) => slug));
   }
 
   private async readSection(
     req: Request,
     cdpId: string,
     profile: CdpCompanyCachedProfile,
-    section: CdpSectionKey
+    section: CdpDataSectionKey
   ): Promise<CdpCompanyServiceResult<CdpCompanySectionPayload>> {
     switch (section) {
-      case 'dashboard': {
-        const topProjectName = await this.readableTopProjectName(req, profile);
-        return okSection({
-          contributors730d: profile.contributors730d ?? 0,
-          activities730d: profile.activities730d ?? 0,
-          lastActiveMonth: profile.lastActiveMonth,
-          ...(topProjectName ? { topProjectName } : {}),
-        });
-      }
       case 'profile': {
         const topProjectName = await this.readableTopProjectName(req, profile);
         return okSection({
@@ -178,8 +203,8 @@ export class CdpCompanyService {
           lastActiveMonth: profile.lastActiveMonth,
         });
       }
-      case 'projects':
-        return this.readProjects(req, cdpId);
+      case 'contributions':
+        return this.readContributions(req, cdpId);
       case 'events': {
         const rows = await this.cachedRows<CdpCompanyEventsRow>(
           cdpId,
@@ -237,19 +262,20 @@ export class CdpCompanyService {
   }
 
   /**
-   * Projects rows for LF projects the caller passes `project#viewer` on, checked in one strict batch per request
-   * after the shared cache. An authorizer failure answers 503 `SECTION_COULD_NOT_VERIFY`.
+   * Contributions rows for LF projects the caller passes `project#viewer` on, checked in one strict batch per
+   * request after the shared cache. An authorizer failure answers 503 `SECTION_COULD_NOT_VERIFY`; the project slug
+   * never reaches the wire.
    */
-  private async readProjects(req: Request, cdpId: string): Promise<CdpCompanyServiceResult<CdpCompanySectionPayload>> {
-    const rows = await valkeyService.withCache<CdpCompanyCachedProjectRow[]>(
-      buildCdpCompanyCacheKey(cdpId, 'projects'),
+  private async readContributions(req: Request, cdpId: string): Promise<CdpCompanyServiceResult<CdpCompanySectionPayload>> {
+    const rows = await valkeyService.withCache<CdpCompanyCachedContributionRow[]>(
+      buildCdpCompanyCacheKey(cdpId, 'contributions'),
       VALKEY_CACHE.ORG_LENS_SNOWFLAKE_TTL_SECONDS,
       async () => {
-        const raw = await this.readTable<CdpCompanyProjectsRow>(
-          'CDP_COMPANY_PROJECTS',
-          'project_slug, project_name, contributors, activities',
+        const raw = await this.readTable<CdpCompanyContributionsRow>(
+          'CDP_COMPANY_CONTRIBUTIONS',
+          'project_slug, project_name, repository_path, source, contributors, code_activities, commits, last_activity_date',
           cdpId,
-          'ORDER BY contributors DESC, activities DESC, project_name'
+          'ORDER BY code_activities DESC, project_name, repository_path'
         );
         return raw.flatMap((row) =>
           row.PROJECT_SLUG
@@ -257,8 +283,12 @@ export class CdpCompanyService {
                 {
                   projectSlug: row.PROJECT_SLUG,
                   projectName: row.PROJECT_NAME?.trim() || row.PROJECT_SLUG,
+                  repositoryPath: row.REPOSITORY_PATH?.trim() || null,
+                  source: row.SOURCE?.trim() || null,
                   contributors: Number(row.CONTRIBUTORS ?? 0),
-                  activities: Number(row.ACTIVITIES ?? 0),
+                  codeActivities: Number(row.CODE_ACTIVITIES ?? 0),
+                  commits: Number(row.COMMITS ?? 0),
+                  lastActivityDate: toIsoDate(row.LAST_ACTIVITY_DATE),
                 },
               ]
             : []
@@ -271,12 +301,22 @@ export class CdpCompanyService {
     try {
       viewable = await this.viewableProjectSlugs(req, [...new Set(rows.map((row) => row.projectSlug))]);
     } catch (error) {
-      logger.warning(req, 'get_cdp_company_section', 'Project viewer check failed; CDP Projects cannot be verified', { err: error });
+      logger.warning(req, 'get_cdp_company_section', 'Contributions viewer check failed; CDP Contributions cannot be verified', { err: error });
       return refused(503, CDP_COMPANY_ERROR_CODES.SECTION_COULD_NOT_VERIFY, 'could_not_verify');
     }
 
     return okSection({
-      rows: rows.filter((row) => viewable.has(row.projectSlug)).map(({ projectName, contributors, activities }) => ({ projectName, contributors, activities })),
+      rows: rows
+        .filter((row) => viewable.has(row.projectSlug))
+        .map(({ projectName, repositoryPath, source, contributors, codeActivities, commits, lastActivityDate }) => ({
+          projectName,
+          repositoryPath,
+          source,
+          contributors,
+          codeActivities,
+          commits,
+          lastActivityDate,
+        })),
     });
   }
 
@@ -293,28 +333,6 @@ export class CdpCompanyService {
       logger.warning(req, 'get_cdp_company', 'Top project viewer check failed; top project omitted', { err: error });
       return undefined;
     }
-  }
-
-  /**
-   * Slugs → v2 uids (cached per slug; unknown slugs dropped), then one strict `project#viewer` batch. Throws on any lookup failure.
-   * Resolved `NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY` slugs at a time, so a company active in many projects never bursts one
-   * NATS round trip per project at once.
-   */
-  private async viewableProjectSlugs(req: Request, slugs: readonly string[]): Promise<Set<string>> {
-    if (slugs.length === 0) return new Set();
-    const resolved: { slug: string; uid: string | null }[] = [];
-    for (let start = 0; start < slugs.length; start += NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY) {
-      const batch = slugs.slice(start, start + NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY);
-      resolved.push(...(await Promise.all(batch.map(async (slug) => ({ slug, uid: await this.projectUid(req, slug) })))));
-    }
-    const known = resolved.filter((entry): entry is { slug: string; uid: string } => !!entry.uid);
-    if (known.length === 0) return new Set();
-
-    const access = await this.accessCheck.checkAccessStrict(
-      req,
-      known.map(({ uid }): AccessCheckRequest => ({ resource: 'project', id: uid, access: 'viewer' }))
-    );
-    return new Set(known.filter(({ uid }) => access.get(`${uid}#viewer`) === true).map(({ slug }) => slug));
   }
 
   /** A project slug's v2 uid, or null when no such project exists. Only found uids are cached; an outage throws. */
@@ -343,15 +361,18 @@ export class CdpCompanyService {
       async () => {
         const [row] = await this.readTable<CdpCompanyProfileRow>(
           'CDP_COMPANY_PROFILE',
-          'name, logo_url, top_project_slug, top_project_name, last_active_month, is_searchable, is_addressable, has_activity_730d, contributors_730d, activities_730d',
+          'name, logo_url, top_project_slug, top_project_name, last_active_month, is_searchable, is_small_group, is_addressable, has_activity_730d',
           cdpId,
-          'LIMIT 1'
+          'LIMIT 1',
+          { expectInvalidIdentifier: 'IS_SMALL_GROUP' }
         );
         if (row && row.IS_ADDRESSABLE === true) {
           return { kind: 'profile', profile: toCachedProfile(row) };
         }
 
-        const redirects = await this.readTable<CdpCompanyRedirectRow>('CDP_COMPANY_REDIRECTS', 'target_kind, target_id', cdpId, 'LIMIT 2', 'old_cdp_id');
+        const redirects = await this.readTable<CdpCompanyRedirectRow>('CDP_COMPANY_REDIRECTS', 'target_kind, target_id', cdpId, 'LIMIT 2', {
+          keyColumn: 'old_cdp_id',
+        });
         const [redirect] = redirects;
         const kind = redirect?.TARGET_KIND?.trim().toLowerCase();
         const targetId = redirect?.TARGET_ID?.trim();
@@ -413,11 +434,25 @@ export class CdpCompanyService {
     );
   }
 
-  /** One bound read of a served CDP table: only the contract's columns, keyed by the CDP id. */
-  private async readTable<T>(table: string, columns: string, cdpId: string, tail: string, keyColumn = 'cdp_id'): Promise<T[]> {
+  /**
+   * One bound read of a served CDP table: only the contract's columns, keyed by the CDP id (`keyColumn` overrides the
+   * key). `expectInvalidIdentifier` names a column the warehouse build may not have yet: its absence fails the read
+   * without counting toward the shared Snowflake circuit breaker.
+   */
+  private async readTable<T>(
+    table: string,
+    columns: string,
+    cdpId: string,
+    tail: string,
+    options: { keyColumn?: string; expectInvalidIdentifier?: string } = {}
+  ): Promise<T[]> {
+    const { keyColumn = 'cdp_id', expectInvalidIdentifier } = options;
     const sql = `SELECT ${columns} FROM ${this.table(table)} WHERE ${keyColumn} = ? ${tail}`;
     const binds: Bind[] = [cdpId];
-    const result = await this.snowflakeService.execute<T>(sql, binds, { expectMissingObject: table });
+    const result = await this.snowflakeService.execute<T>(sql, binds, {
+      expectMissingObject: table,
+      ...(expectInvalidIdentifier ? { expectInvalidIdentifier } : {}),
+    });
     return result.rows;
   }
 
@@ -436,23 +471,28 @@ export class CdpCompanyService {
 }
 
 /**
- * `ok` for a searchable company; otherwise the low-activity variant the warehouse decides: counted activity in the
- * last 730 days below the search rule is "not enough activity", none is "no activity". Never derived
- * from the last active month.
+ * `ok` for a listed company: searchable, or a small group (1 contributor) the warehouse publishes. Every caller in the
+ * audience is LF staff, so no group size hides counts here. Otherwise the low-activity variant the warehouse decides:
+ * counted activity in the last 730 days is "not enough activity", none is "no activity". Never derived from the last
+ * active month.
  */
 function pageState(profile: CdpCompanyCachedProfile): CdpCompanyPageState {
-  if (profile.isSearchable) return 'ok';
+  if (profile.isSearchable || profile.isSmallGroup) return 'ok';
   return profile.hasActivity730d ? 'not-enough-activity' : 'no-activity';
 }
 
-/** Section states the server decides and the page carries: Meetings and Groups follow their flag. */
+/** Page states the server decides and the page carries: the Overview, Projects, Meetings and Groups follow their flags; every other section is on. */
 function sectionStates(): CdpCompanySection[] {
   const staffSectionsOn = isServerFeatureEnabled(ServerFeatureFlag.OrgLensCdpMeetingsGroups);
-  return CDP_COMPANY_SECTION_KEYS.map((key) => ({
-    key,
-    // Meetings and Groups follow their flag; every other section is always on.
-    state: !isStaffSection(key) || staffSectionsOn ? 'on' : 'off-by-design',
-  }));
+  const overviewOn = isServerFeatureEnabled(ServerFeatureFlag.OrgLensCdpOverview);
+  const projectsOn = isServerFeatureEnabled(ServerFeatureFlag.OrgLensCdpProjects);
+  return CDP_COMPANY_SECTION_KEYS.map((key) => {
+    let on = true;
+    if (key === 'overview') on = overviewOn;
+    else if (key === 'projects') on = projectsOn;
+    else if (isStaffSection(key)) on = staffSectionsOn;
+    return { key, state: on ? 'on' : 'off-by-design' };
+  });
 }
 
 function isStaffSection(section: CdpSectionKey): boolean {
@@ -461,6 +501,7 @@ function isStaffSection(section: CdpSectionKey): boolean {
 
 function toCachedProfile(row: CdpCompanyProfileRow): CdpCompanyCachedProfile {
   const isSearchable = row.IS_SEARCHABLE === true;
+  const isSmallGroup = row.IS_SMALL_GROUP === true;
   return {
     name: row.NAME?.trim() ?? '',
     logoUrl: row.LOGO_URL || null,
@@ -468,10 +509,8 @@ function toCachedProfile(row: CdpCompanyProfileRow): CdpCompanyCachedProfile {
     topProjectName: row.TOP_PROJECT_NAME?.trim() || null,
     lastActiveMonth: toIsoDate(row.LAST_ACTIVE_MONTH)?.slice(0, 7) ?? null,
     isSearchable,
+    isSmallGroup,
     hasActivity730d: row.HAS_ACTIVITY_730D === true,
-    // Counts exist only for searchable companies, and are never served for any other.
-    contributors730d: isSearchable && row.CONTRIBUTORS_730D != null ? Number(row.CONTRIBUTORS_730D) : null,
-    activities730d: isSearchable && row.ACTIVITIES_730D != null ? Number(row.ACTIVITIES_730D) : null,
   };
 }
 
@@ -497,7 +536,8 @@ function isProfileCacheEntry(value: unknown): boolean {
   }
   if (entry.kind === 'profile') {
     const profile = (entry as Extract<CdpCompanyProfileCacheEntry, { kind: 'profile' }>).profile;
-    return !!profile && typeof profile.name === 'string' && typeof profile.isSearchable === 'boolean';
+    // An entry cached before `isSmallGroup` existed is a miss, so a small group is never read as "not enough activity" from an old shape.
+    return !!profile && typeof profile.name === 'string' && typeof profile.isSearchable === 'boolean' && typeof profile.isSmallGroup === 'boolean';
   }
   return false;
 }

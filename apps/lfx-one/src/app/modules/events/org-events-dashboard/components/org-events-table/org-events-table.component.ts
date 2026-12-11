@@ -9,6 +9,7 @@ import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import { OrgLensViewModeService } from '@services/org-lens-view-mode.service';
 import { ORG_EVENTS_PAGE_COPY, ORG_EVENTS_ROLL_UP_PAGE_COPY } from '@lfx-one/shared/constants';
+import { resolveRegisterTarget } from '@lfx-one/shared/utils';
 import type { OrgEvent, OrgEventRowVm, OrgEventsResponse, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
 
 @Component({
@@ -63,6 +64,11 @@ export class OrgEventsTableComponent {
       dateRange: this.formatDateRange(event.eventStartDate, event.eventEndDate),
       rowKey: event.organization ? `${event.eventId}-${event.organization.accountId}` : event.eventId,
     }))
+  );
+
+  // Register destination per row, computed once so the template reads a value instead of calling a method each CD cycle.
+  protected readonly registerTargets = computed(
+    () => new Map(this.rows().map((row) => [row.rowKey, resolveRegisterTarget(row.registration, row.eventRegistrationUrl)]))
   );
 
   protected readonly sortAriaMap = computed<Record<string, string>>(() => {

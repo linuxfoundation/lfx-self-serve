@@ -33,14 +33,14 @@ export function orgMaintainerRoleOverlap(range: OrgLensTimeRange, alias?: string
 }
 
 /**
- * Runs a read of a maintainer roles table, answering `null` when that table does not exist (yet): the tables ship
- * from lf-dbt ahead of this app, and a view must keep loading without its maintainer counts rather than fail. Any
- * other error — including a different missing object in the same statement — still rejects. `options` adds the
- * caller's own expected rollout errors (e.g. a not-yet-built column).
+ * Runs a read of a maintainer roles table, answering `null` when that table (or, for a list, any table in it) does not
+ * exist (yet): the tables ship from lf-dbt ahead of this app, and a view must keep loading without its maintainer
+ * counts rather than fail. Any other error — including a different missing object in the same statement — still
+ * rejects. `options` adds the caller's own expected rollout errors (e.g. a not-yet-built column).
  */
 export async function readMaintainerRoles<T>(
   snowflakeService: SnowflakeService,
-  table: OrgMaintainerRolesTable,
+  table: OrgMaintainerRolesTable | readonly OrgMaintainerRolesTable[],
   sql: string,
   binds: (string | number)[],
   options?: SnowflakeQueryOptions
@@ -48,7 +48,7 @@ export async function readMaintainerRoles<T>(
   try {
     return (await snowflakeService.execute<T>(sql, binds, { ...options, expectMissingObject: table })).rows;
   } catch (error) {
-    if (isMissingObjectError(error, table)) return null;
+    if ([table].flat().some((name) => isMissingObjectError(error, name))) return null;
     throw error;
   }
 }

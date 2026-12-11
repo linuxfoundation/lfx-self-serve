@@ -46,7 +46,6 @@ import {
   claServiceBaseUrl,
   collectClaEmails,
   githubIdWasSkipped,
-  normalizeGithubId,
   normalizeGitlabId,
   producerMessageFrom,
   recordedGithubIdentity,
@@ -207,21 +206,6 @@ describe('claReturnUrl', () => {
 
   it('still refuses an untrusted host when a query is supplied', () => {
     expect(() => claReturnUrl(reqWithHost('evil.example.com'), '/company/easycla', { org: '0014100000AcmeAAAA' })).toThrow(MicroserviceError);
-  });
-});
-
-describe('normalizeGithubId', () => {
-  it('accepts a bare numeric id', () => {
-    expect(normalizeGithubId('13434323')).toBe('13434323');
-  });
-
-  it('strips a github| prefix', () => {
-    expect(normalizeGithubId('github|13434323')).toBe('13434323');
-  });
-
-  it('rejects non-numeric values', () => {
-    expect(normalizeGithubId('github|not-a-number')).toBeNull();
-    expect(normalizeGithubId('octocat')).toBeNull();
   });
 });
 

@@ -17,19 +17,21 @@
     >
   }
 
-  <span modalHeaderActions class="flex items-center gap-[4px]">
-    <lfx-ui-button
-      variant="tertiary"
-      [iconOnly]="true"
-      icon="fa-light fa-copy"
-      ariaLabel="Copy summary"
-      lfxUiTooltip="Copy summary"
-      lfxUiTooltipSide="bottom"
-      [disabled]="!content() || editing()"
-      (click)="copy()"
-      data-testid="meetings-home-dialog-summary-copy" />
-    <span class="mx-[4px] h-[20px] w-px bg-gray-200" aria-hidden="true"></span>
-  </span>
+  @if (exportContent()) {
+    <span modalHeaderActions class="flex items-center gap-[4px]" data-testid="meetings-home-dialog-summary-actions">
+      <lfx-ui-button
+        variant="tertiary"
+        [iconOnly]="true"
+        icon="fa-light fa-copy"
+        ariaLabel="Copy summary"
+        lfxUiTooltip="Copy summary"
+        lfxUiTooltipSide="bottom"
+        (click)="copy()"
+        data-testid="meetings-home-dialog-summary-copy" />
+      <lfx-meeting-download-menu [formats]="exportFormats" (selected)="download($event)" />
+      <span class="mx-[4px] h-[20px] w-px bg-gray-200" aria-hidden="true"></span>
+    </span>
+  }
 
   <!-- The padding offsets the context block's own full-bleed margin. -->
   <div modalHeaderExtra class="px-[24px]">
@@ -65,20 +67,33 @@
       </span>
       <lfx-ui-button variant="secondary" [disabled]="saving()" (click)="cancelEdit()" data-testid="meetings-home-dialog-summary-cancel">Cancel</lfx-ui-button>
       <lfx-ui-button [disabled]="!canSave()" [loading]="saving()" (click)="save()" data-testid="meetings-home-dialog-summary-save">Save</lfx-ui-button>
-    } @else if (!readOnly) {
-      <lfx-ui-button
-        class="mr-auto"
-        variant="secondary"
-        icon="fa-light fa-pen"
-        [disabled]="approving()"
-        (click)="edit()"
-        data-testid="meetings-home-dialog-summary-edit"
-        >Edit</lfx-ui-button
-      >
-      @if (!summary().approved) {
-        <lfx-ui-button icon="fa-light fa-check" [loading]="approving()" (click)="approve()" data-testid="meetings-home-dialog-summary-approve"
-          >Approve</lfx-ui-button
+    } @else {
+      @if (canDelete) {
+        <lfx-ui-button
+          class="mr-auto"
+          variant="danger-tertiary"
+          icon="fa-light fa-trash"
+          [disabled]="approving()"
+          (click)="deleteArtifact()"
+          data-testid="meetings-home-dialog-summary-delete"
+          >Delete</lfx-ui-button
         >
+      }
+      @if (!readOnly) {
+        <lfx-ui-button
+          [class.mr-auto]="!canDelete"
+          variant="secondary"
+          icon="fa-light fa-pen"
+          [disabled]="approving()"
+          (click)="edit()"
+          data-testid="meetings-home-dialog-summary-edit"
+          >Edit</lfx-ui-button
+        >
+        @if (!summary().approved) {
+          <lfx-ui-button icon="fa-light fa-check" [loading]="approving()" (click)="approve()" data-testid="meetings-home-dialog-summary-approve"
+            >Approve</lfx-ui-button
+          >
+        }
       }
     }
   </ng-container>

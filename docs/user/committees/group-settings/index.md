@@ -4,7 +4,7 @@ description: How managers change a group's name, type, join mode, visibility, ma
 audience: [contributor, maintainer, board-member, executive-director]
 product_area: Committees
 tags: [committees, groups, settings, join-mode, mailing-lists, sso, delete]
-last_updated: 2026-11-24
+last_updated: 2026-12-04
 intercom_collection: Committees
 ---
 
@@ -59,9 +59,9 @@ Mailing lists are added from this tab after the group exists; the create wizard 
 ### Chat channel and repository
 
 - **Chat Channel**: a Slack, Discord, or other chat URL. The platform is detected from the URL.
-- **Repository / Website**: the group's GitHub, GitLab, or other website URL.
+- **Repository**: the group's GitHub, GitLab, or other repository URL. It must be a full URL starting with `http://` or `https://`.
 
-These links appear on the group's page and About tab.
+The chat channel and the group's website appear on the group's page and About tab. The website is a separate field, set under **Basic Information** when you create or edit the group.
 
 ## Group features
 

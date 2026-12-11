@@ -12,10 +12,25 @@ import { EmptyStateComponent } from '@components/empty-state/empty-state.compone
 import { InputTextComponent } from '@components/input-text/input-text.component';
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
-import { FORMATION_CHECKLIST_PATH, FORMATION_STAGE_TAB_OPTIONS, MY_FORMATIONS_PAGE_TAB_OPTIONS, PROJECT_APPLICATION_TABS } from '@lfx-one/shared/constants';
-import type { DecoratedMyFormation, FilterPillOption, MyFormationWorkResponse, ProjectApplicationTab } from '@lfx-one/shared/interfaces';
+import {
+  FORMATION_CHECKLIST_PATH,
+  FORMATION_PIPELINE_PATH,
+  MY_FORMATIONS_PIPELINE_LINK_QUERY_PARAMS,
+  FORMATION_STAGE_TAB_OPTIONS,
+  MY_FORMATIONS_COPY,
+  MY_FORMATIONS_PAGE_TAB_OPTIONS,
+  PROJECT_APPLICATION_TABS,
+} from '@lfx-one/shared/constants';
+import type {
+  DecoratedMyFormation,
+  FilterPillOption,
+  MyFormationWorkResponse,
+  ProjectApplicationAccessState,
+  ProjectApplicationTab,
+} from '@lfx-one/shared/interfaces';
 import { compareMyFormationsByNeed, decorateMyFormation } from '@lfx-one/shared/utils';
 import { FormationService } from '@services/formation.service';
+import { ProjectApplicationService } from '@services/project-application.service';
 import type { TablePageEvent } from 'primeng/table';
 import { debounceTime, map, tap } from 'rxjs';
 
@@ -25,7 +40,7 @@ import { PageHeaderComponent } from '@components/page-header/page-header.compone
 
 /**
  * Me-lens "My Formations" page (#2753) — one row per live formation the caller is invited to (a
- * direct project grant, #2795) or has at least one checklist item assigned on (see
+ * direct project grant, #2795) or has at least one formation item assigned on (see
  * `MyFormationSummary`'s doc comment). An invited-only row shows "—" under "Your items" until
  * something is assigned. Replaces the capped "My formations" dashboard card (GH-1956, GH-2331)
  * with the layout every other "My …" page in the My Engagement group uses: header, an `lfx-card`
@@ -37,6 +52,8 @@ import { PageHeaderComponent } from '@components/page-header/page-header.compone
  * unlike the foundation queue: this is a short, self-scoped list, and "what needs me most" is the
  * one ordering a caller wants from it. A row's name lands on the project's formation checklist —
  * the same destination the Pending Actions "View item" control uses (#2732).
+ *
+ * #5922 adds a callout above the page tabs that sends the formation team and LF staff to the Pipeline (`/foundation/formations?project=tlf`).
  *
  * #3037 adds a "Propose a project" header CTA and a second page tab, "Submitted proposals" (`?tab=proposals`),
  * listing the caller's own project applications.
@@ -63,12 +80,16 @@ import { PageHeaderComponent } from '@components/page-header/page-header.compone
 export class MyFormationsComponent {
   // === Services ===
   private readonly formationService = inject(FormationService);
+  private readonly projectApplicationService = inject(ProjectApplicationService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
   // === Template constants ===
   protected readonly checklistPath = FORMATION_CHECKLIST_PATH;
+  protected readonly pipelinePath = FORMATION_PIPELINE_PATH;
+  protected readonly pipelineQueryParams = MY_FORMATIONS_PIPELINE_LINK_QUERY_PARAMS;
+  protected readonly copy = MY_FORMATIONS_COPY;
   private readonly baseStageTabOptions: FilterPillOption[] = FORMATION_STAGE_TAB_OPTIONS;
   protected readonly pageTabOptions: FilterPillOption[] = MY_FORMATIONS_PAGE_TAB_OPTIONS;
   protected readonly tabs = PROJECT_APPLICATION_TABS;
@@ -93,7 +114,14 @@ export class MyFormationsComponent {
    */
   protected readonly first = signal(0);
 
+  // `null` until the access check answers; it fails closed to false/false on error, so loading and error both hide the callout.
+  private readonly access: Signal<ProjectApplicationAccessState | null> = toSignal(this.projectApplicationService.getAccessState(), { initialValue: null });
+
   // === Computed Signals ===
+  protected readonly showPipelineCallout: Signal<boolean> = computed(() => {
+    const access = this.access();
+    return access !== null && (access.isFormationTeam || access.isLfStaff);
+  });
   protected readonly pageTab: Signal<ProjectApplicationTab> = this.initPageTab();
   private readonly formationWork: Signal<MyFormationWorkResponse | null> = this.initFormationWork();
   /**

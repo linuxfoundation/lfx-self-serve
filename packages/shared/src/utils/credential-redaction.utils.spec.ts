@@ -3,14 +3,33 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { MEETING_PASSWORD_QUERY_PARAMS } from '../constants/credential-redaction.constants';
-import {
-  redactInviteToken,
-  redactGatewazeProxyCredentials,
-  redactLoggedUrl,
-  redactMeetingPassword,
-  redactMeetingPasswordInText,
-} from './credential-redaction.utils';
+import { CREDENTIAL_REDACTION_MAX_URL_DEPTH, MEETING_PASSWORD_QUERY_PARAMS } from '../constants/credential-redaction.constants';
+import { redactInviteToken, redactLoggedUrl, redactMeetingPassword, redactMeetingPasswordInText, redactWalletPassToken } from './credential-redaction.utils';
+
+/** `inner` carried as a percent-encoded `returnTo` `levels` times, as nested redirects carry a URL. */
+function nested(inner: string, levels: number): string {
+  let url = inner;
+  for (let level = 0; level < levels; level++) {
+    url = `/login?returnTo=${encodeURIComponent(url)}`;
+  }
+  return url;
+}
+
+/** `url`'s `returnTo` unwrapped `levels` times. */
+function unwrap(url: string, levels: number): string {
+  let value = url;
+  for (let level = 0; level < levels; level++) {
+    value = new URL(value, 'http://localhost').searchParams.get('returnTo') as string;
+  }
+  return value;
+}
+
+/**
+ * The most a redacted URL can grow over its input, per UTF-16 code unit: a three-byte character such
+ * as `漢` percent-encodes to nine characters, and each nested level that is written back encodes its
+ * three `%` signs once more (`%` to `%25`), adding six.
+ */
+const MAX_REDACTION_GROWTH = 9 + 6 * CREDENTIAL_REDACTION_MAX_URL_DEPTH;
 
 describe('redactInviteToken', () => {
   const ORIGIN = 'https://lfx.example.com';
@@ -43,6 +62,24 @@ describe('redactInviteToken', () => {
     expect(redactInviteToken(`/login?returnTo=${encodeURIComponent('/meetings?token=keep')}`, ORIGIN)).toBe(
       `/login?returnTo=${encodeURIComponent('/meetings?token=keep')}`
     );
+  });
+
+  it('redacts an invite URL in any returnTo when the param repeats, keeping every value in order', () => {
+    const url = `/login?returnTo=%2Fhome&returnTo=${encodeURIComponent('/invite?token=SECRET_TWO')}`;
+    const redacted = redactInviteToken(url, ORIGIN);
+
+    expect(redacted).not.toContain('SECRET');
+    expect(new URL(redacted, ORIGIN).searchParams.getAll('returnTo')).toEqual(['/home', '/invite?token=redacted']);
+  });
+
+  it('redacts an invite URL nested in a param other than returnTo', () => {
+    const url = `/a?next=${encodeURIComponent('/invite?token=SECRET')}`;
+
+    expect(new URL(redactInviteToken(url, ORIGIN), ORIGIN).searchParams.get('next')).toBe('/invite?token=redacted');
+  });
+
+  it('redacts every value of a repeated token, keeping each one', () => {
+    expect(redactInviteToken('/invite?token=AAA&from=mail&token=BBB', ORIGIN)).toBe('/invite?token=redacted&from=mail&token=redacted');
   });
 
   it('redacts the token on the mentorship mentor-invite page, keeping a relative URL relative', () => {
@@ -78,8 +115,21 @@ describe('redactMeetingPassword', () => {
     expect(redactMeetingPassword(`/login?returnTo=${encodeURIComponent('/meetings/m-1?%70asscode=SUPER_SECRET')}`, ORIGIN)).not.toContain('SUPER_SECRET');
   });
 
-  it('redacts every occurrence of a repeated param', () => {
-    expect(redactMeetingPassword(`${ORIGIN}/meetings/m-1?password=AAA&password=BBB`, ORIGIN)).toBe(`${ORIGIN}/meetings/m-1?password=redacted`);
+  it('redacts every occurrence of a repeated param, keeping each one', () => {
+    expect(redactMeetingPassword(`${ORIGIN}/meetings/m-1?password=AAA&password=BBB`, ORIGIN)).toBe(
+      `${ORIGIN}/meetings/m-1?password=redacted&password=redacted`
+    );
+  });
+
+  it('rewrites a passcode that already reads as the marker, so a caller can tell a credential was there', () => {
+    expect(redactMeetingPassword('/meetings/m-1?password=%72edacted', ORIGIN)).toBe('/meetings/m-1?password=redacted');
+  });
+
+  it('keeps every other value of a repeated param, in order', () => {
+    const url = `/a?next=${encodeURIComponent('/meetings/m-1?password=SECRET')}&next=%2Fhome&z=1`;
+
+    expect(new URL(redactMeetingPassword(url, ORIGIN), ORIGIN).searchParams.getAll('next')).toEqual(['/meetings/m-1?password=redacted', '/home']);
+    expect(redactMeetingPassword(url, ORIGIN)).toMatch(/&z=1$/);
   });
 
   it('resolves a relative URL against the base and keeps it relative', () => {
@@ -170,35 +220,75 @@ describe('redactMeetingPasswordInText', () => {
   });
 });
 
-describe('redactGatewazeProxyCredentials', () => {
+describe('nested URL depth', () => {
+  const CAP = CREDENTIAL_REDACTION_MAX_URL_DEPTH;
+
   it.each([
-    ['/api/gatewaze/supabase/storage/v1/object/sign/media/a.png?token=SIGNED.JWT', '/api/gatewaze/supabase/storage/v1/object/sign/media/a.png?token=redacted'],
-    ['/api/gatewaze/supabase/rest/v1/x?select=id&access_token=SECRET', '/api/gatewaze/supabase/rest/v1/x?select=id&access_token=redacted'],
-    ['/API/Gatewaze/api/x?refresh_token=SECRET&code=SECRET', '/API/Gatewaze/api/x?refresh_token=redacted&code=redacted'],
-  ])('redacts %s', (url, expected) => {
-    expect(redactGatewazeProxyCredentials(url, 'http://localhost')).toBe(expected);
+    ['a meeting passcode', '/meetings/m-1?password=SECRET', redactMeetingPassword, '/meetings/m-1?password=redacted'],
+    ['an invite token', '/invite?token=SECRET', redactInviteToken, '/invite?token=redacted'],
+  ])('redacts %s nested as deep as the cap, and drops the query of one nested deeper', (_label, inner, redact, expected) => {
+    const atCap = redact(nested(inner, CAP), 'http://localhost');
+    expect(unwrap(atCap, CAP)).toBe(expected);
+
+    const pastCap = redact(nested(inner, CAP + 1), 'http://localhost');
+    expect(pastCap).not.toContain('SECRET');
+    expect(unwrap(pastCap, CAP + 1)).toBe(inner.slice(0, inner.indexOf('?')));
   });
 
-  it.each(['/api/gatewaze/supabase/rest/v1/x?select=id', '/meetings?token=keep', '/api/gatewazex/y?token=keep'])('leaves %s unchanged', (url) => {
-    expect(redactGatewazeProxyCredentials(url, 'http://localhost')).toBe(url);
+  it.each([
+    ['a meeting passcode', '/m?passcode=SECRET'],
+    ['an invite token', '/invite?token=SECRET'],
+  ])('keeps the output a small multiple of a URL with %s under hundreds of unencoded levels', (_label, inner) => {
+    const url = '/a?returnTo='.repeat(160) + inner;
+
+    const redacted = redactLoggedUrl(url, 'http://localhost');
+
+    expect(redacted).not.toContain('SECRET');
+    expect(redacted.length).toBeLessThanOrEqual(MAX_REDACTION_GROWTH * url.length);
   });
 
-  it('redacts a proxy URL nested in returnTo, at any depth', () => {
-    const inner = '/api/gatewaze/supabase/storage/v1/object/sign/a?token=SIGNED';
-    const once = redactGatewazeProxyCredentials(`/login?returnTo=${encodeURIComponent(inner)}`, 'http://localhost');
-    const twice = redactGatewazeProxyCredentials(
-      `/auth-error?returnTo=${encodeURIComponent(`/login?returnTo=${encodeURIComponent(inner)}`)}`,
-      'http://localhost'
+  it('redacts a request-line-sized URL nested thousands of levels deep, its output bounded', () => {
+    const url = '/a?r='.repeat(3_270) + '/m?passcode=SECRET';
+    expect(url.length).toBeGreaterThan(16_000);
+
+    const redacted = redactLoggedUrl(url, 'http://localhost');
+
+    expect(redacted).not.toContain('SECRET');
+    expect(redacted.length).toBeLessThanOrEqual(MAX_REDACTION_GROWTH * url.length);
+  });
+
+  it.each(['é', '漢', '😀'])('bounds the growth of a long non-ASCII value (%s) nested as deep as the cap', (character) => {
+    const url = '/a?r='.repeat(CAP) + `/${character.repeat(3_000)}?passcode=SECRET`;
+
+    const redacted = redactLoggedUrl(url, 'http://localhost');
+
+    expect(redacted).not.toContain('SECRET');
+    expect(redacted.length).toBeLessThanOrEqual(MAX_REDACTION_GROWTH * url.length);
+  });
+});
+
+describe('redactWalletPassToken', () => {
+  it('redacts the token on the Apple and Google pass routes only', () => {
+    expect(redactWalletPassToken('/api/events/test-summit/my-pass/apple?token=SECRET', 'http://localhost')).toBe(
+      '/api/events/test-summit/my-pass/apple?token=redacted'
     );
-
-    expect(once).not.toContain('SIGNED');
-    expect(new URL(once, 'http://localhost').searchParams.get('returnTo')).toBe('/api/gatewaze/supabase/storage/v1/object/sign/a?token=redacted');
-    expect(twice).not.toContain('SIGNED');
+    expect(redactWalletPassToken('/api/events/test-summit/my-pass/google?token=SECRET', 'http://localhost')).toBe(
+      '/api/events/test-summit/my-pass/google?token=redacted'
+    );
+    expect(redactWalletPassToken('/api/events/test-summit/my-pass/google/?x=1&token=SECRET', 'http://localhost')).not.toContain('SECRET');
+    expect(redactWalletPassToken('/api/events/test-summit/my-pass/other?token=keep', 'http://localhost')).toBe(
+      '/api/events/test-summit/my-pass/other?token=keep'
+    );
+    expect(redactWalletPassToken('/api/events/test-summit/my-pass?token=keep', 'http://localhost')).toBe('/api/events/test-summit/my-pass?token=keep');
+    expect(redactWalletPassToken('/api/events/test-summit/my-pass/apple', 'http://localhost')).toBe('/api/events/test-summit/my-pass/apple');
   });
 
-  it('keeps an absolute URL absolute', () => {
-    expect(redactGatewazeProxyCredentials('https://app.example.test/api/gatewaze/supabase/storage/v1/object/sign/a?token=S', 'https://app.example.test')).toBe(
-      'https://app.example.test/api/gatewaze/supabase/storage/v1/object/sign/a?token=redacted'
+  it('is applied by redactLoggedUrl', () => {
+    expect(redactLoggedUrl('/api/events/test-summit/my-pass/apple?token=SECRET', 'http://localhost')).toBe(
+      '/api/events/test-summit/my-pass/apple?token=redacted'
+    );
+    expect(redactLoggedUrl('/api/events/test-summit/my-pass/google?token=SECRET', 'http://localhost')).toBe(
+      '/api/events/test-summit/my-pass/google?token=redacted'
     );
   });
 });
@@ -208,8 +298,5 @@ describe('redactLoggedUrl', () => {
     expect(redactLoggedUrl('/invite?token=SUPER_SECRET', 'http://localhost')).toBe('/invite?token=redacted');
     expect(redactLoggedUrl('/meetings/m-1?password=SUPER_SECRET&tab=a', 'http://localhost')).toBe('/meetings/m-1?password=redacted&tab=a');
     expect(redactLoggedUrl('/meetings/m-1?tab=a', 'http://localhost')).toBe('/meetings/m-1?tab=a');
-    expect(redactLoggedUrl('/api/gatewaze/supabase/storage/v1/object/sign/a?token=SIGNED', 'http://localhost')).toBe(
-      '/api/gatewaze/supabase/storage/v1/object/sign/a?token=redacted'
-    );
   });
 });

@@ -12,26 +12,40 @@
  *   B2B rows unchanged; picking a CDP row opens `/company/{CDP id}`; under `/company`, a B2B slug and a static page
  *   (`/company/overview`) still open their B2B pages, and a CDP id opens the CDP page without reaching the B2B resolver.
  * - Outside the audience: availability false hides every CDP surface and `/company/{CDP id}` reads "no company"; a
- *   malformed address reads the same with no page request; callers outside the audience (non-staff global org admin
- *   with the switch off, global-org-auditors with it on or off) get exactly what the server gives an outsider; against
+ *   malformed address reads the same with no page request; callers outside the audience (global org admins and
+ *   global-org-auditors included: the audience is LF staff only) get exactly what the server gives an outsider; against
  *   the real BFF an unknown and a malformed id get identical status and body, and search answers an outsider 404.
  * - Navigation: sections the page marks `on` are links, every other Company Lens section is greyed with "Not available
  *   for CDP companies"; off and refused sections render their state; against the real BFF an off section is refused
  *   403 `SECTION_OFF_BY_DESIGN` and a low-activity company's sections 404; every CDP response, stubbed or real, carries
  *   only allow-listed keys (no person-level field).
- * - Meetings and Groups: off by design while their flag is off; with it on, rows for LF staff and the no-access state
- *   for anyone else; against the real BFF the staff identity reads rows when the flag is on.
+ * - Overview: `/company/{CDP id}` opens `/company/{CDP id}/overview` (the Dashboard address redirects there), with the
+ *   non-member page header and no CDP tag.
+ * - Projects: the Company Lens Projects page, read-only (lfx-self-serve#6610): the default list with plain-text names
+ *   and counts, no Add Project, row menu or More filters, the workspace selector and Employees filter shown disabled,
+ *   and no account-only parameter sent; greyed in place while off; against the real BFF its people are anonymous placeholders.
+ * - Meetings and Groups: off by design while their flag is off; with it on, rows for LF staff; against the real BFF the
+ *   staff identity reads rows when the flag is on.
  * - Redirects: merged (CDP redirect, same section), B2B-linked (the company's Company Lens home), unknown, no-activity
  *   and not-enough-activity ids.
  *
  * Optional environment for the real-BFF cases: `E2E_CDP_COMPANY_ID` (a searchable CDP id; otherwise one is found by
- * search) and `E2E_CDP_LOW_ACTIVITY_ID` (an addressable CDP id below the search rule).
+ * search) and `E2E_CDP_LOW_ACTIVITY_ID` (an addressable CDP id with no counted activity in the last 2 years: LF staff
+ * also open a company with one contributor in full, so such an id is no longer "below the search rule" for them).
  */
 
 import { APIResponse, expect, Page, test } from '@playwright/test';
-// Deep-imported, not from the `constants` barrel: the barrel pulls in modules that fail to load outside the app.
 import { CDP_COMPANY_OFF_BY_DESIGN_REASON, CDP_COMPANY_SEARCH_TAG } from '@lfx-one/shared/constants/cdp-company.constants';
-import type { CdpCompanyPage, CdpCompanyResponse, CdpCompanySection, CdpCompanySectionPayloads, CdpSectionKey } from '@lfx-one/shared/interfaces';
+import { CDP_COMPANY_ACCOUNT_PAGE_KEYS } from '@lfx-one/shared/constants';
+import type {
+  CdpCompanyPage,
+  CdpCompanyResponse,
+  CdpCompanySection,
+  CdpCompanySectionPayloads,
+  CdpDataSectionKey,
+  OrgLensProject,
+  OrgLensProjectsResponse,
+} from '@lfx-one/shared/interfaces';
 
 import { SYNTHETIC_ORG_ACCOUNT_ID, SYNTHETIC_ORG_DOMAIN, SYNTHETIC_ORG_NAME, SYNTHETIC_ORG_SLUG } from './fixtures/mock-data/synthetic-org.mock';
 
@@ -80,8 +94,9 @@ const B2B_ROW = {
 };
 
 const ON_SECTIONS: CdpCompanySection[] = [
-  { key: 'dashboard', state: 'on' },
+  { key: 'overview', state: 'on' },
   { key: 'projects', state: 'on' },
+  { key: 'contributions', state: 'on' },
   { key: 'profile', state: 'on' },
   { key: 'events', state: 'on' },
   { key: 'training', state: 'on' },
@@ -99,12 +114,55 @@ function okPage(meetingsGroups: 'on' | 'off-by-design' = 'off-by-design'): CdpCo
   };
 }
 
+/** A CDP Projects row as the BFF answers it: the account row's fields, people as anonymous placeholders of the counted length. */
+function cdpProject(slug: string, name: string, contributors: number, participants: number): OrgLensProject {
+  const people = (role: string, count: number) => Array.from({ length: count }, (_, index) => ({ id: `${slug}:${role}:${index}`, name: '', avatarUrl: '' }));
+  return {
+    slug,
+    name,
+    logoUrl: '',
+    foundation: { slug: 'cncf', name: 'CNCF', logoUrl: '' },
+    health: 'healthy',
+    healthOverallScore: 81,
+    healthMaxScore: 100,
+    healthCoveredCategoryCount: 3,
+    healthMaintainer: 30,
+    healthSecurity: 28,
+    healthDevelopment: 23,
+    technicalInfluence: 'contributing',
+    ecosystemInfluence: 'participating',
+    influenceScore: 12.3,
+    priorYearScore: 10,
+    trend: { deltaPct: 23, technicalDeltaPct: 5.6, ecosystemDeltaPct: -1, direction: 'up', series: [1, 2.3, 3] },
+    maintainers: [],
+    contributors: people('contributor', contributors),
+    participants: people('participant', participants),
+    commits1y: 0,
+    changeDriver: { label: 'Not calculated yet', direction: 'flat' },
+    description: `${name} is an open source project.`,
+    metricsState: 'full',
+  };
+}
+
+const CDP_PROJECTS: OrgLensProjectsResponse = {
+  orgSlug: OK_ID,
+  orgName: COMPANY_NAME,
+  dataUpdatedAt: '2026-12-01T06:00:00.000Z',
+  projects: [cdpProject('kubernetes', TOP_PROJECT, 9, 12), cdpProject('envoy', 'Envoy', 3, 4)],
+};
+
 const SECTION_PAYLOADS: CdpCompanySectionPayloads = {
-  dashboard: { contributors730d: 1234, activities730d: 56789, lastActiveMonth: '2026-10', topProjectName: TOP_PROJECT },
-  projects: {
+  contributions: {
     rows: [
-      { projectName: TOP_PROJECT, contributors: 900, activities: 40000 },
-      { projectName: 'Envoy', contributors: 120, activities: 3000 },
+      {
+        projectName: TOP_PROJECT,
+        repositoryPath: 'kubernetes/kubernetes',
+        source: 'github',
+        contributors: 320,
+        codeActivities: 2100,
+        commits: 1800,
+        lastActivityDate: '2026-10-30',
+      },
     ],
   },
   profile: { name: COMPANY_NAME, topProjectName: TOP_PROJECT, lastActiveMonth: '2026-10' },
@@ -120,7 +178,9 @@ interface CdpStub {
   availability: StubAnswer;
   pages: Record<string, StubAnswer>;
   /** Per section key; defaults to the payload above. */
-  sections?: Partial<Record<CdpSectionKey, StubAnswer>>;
+  sections?: Partial<Record<CdpDataSectionKey, StubAnswer>>;
+  /** `GET /api/orgs/{CDP id}/lens/projects`; defaults to `CDP_PROJECTS`. */
+  projects?: StubAnswer;
   search?: StubAnswer;
 }
 
@@ -131,6 +191,8 @@ interface CdpTraffic {
   bodies: unknown[];
   /** Every B2B resolver segment the browser asked about. */
   resolved: string[];
+  /** The query of every Projects request the browser made with a CDP id. */
+  projectsQueries: URLSearchParams[];
 }
 
 const NOT_FOUND: StubAnswer = { status: 404, body: { code: 'NOT_FOUND' } };
@@ -152,7 +214,17 @@ function skipWhenAuthMissing(page: Page): void {
  * stubbed resolver answers with the company's canonical slug.
  */
 async function stubCdp(page: Page, stub: CdpStub): Promise<CdpTraffic> {
-  const traffic: CdpTraffic = { requests: [], bodies: [], resolved: [] };
+  const traffic: CdpTraffic = { requests: [], bodies: [], resolved: [], projectsQueries: [] };
+
+  // The Projects page reads the account endpoint with the CDP id (lfx-self-serve#6610).
+  await page.route(
+    (url) => /^\/api\/orgs\/[^/]+\/lens\/projects$/.test(url.pathname),
+    (route) => {
+      traffic.projectsQueries.push(new URL(route.request().url()).searchParams);
+      const answer = stub.projects ?? { status: 200, body: CDP_PROJECTS };
+      return route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(answer.body) });
+    }
+  );
 
   await page.route('**/api/orgs/me/role-grants', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ROLE_GRANTS_STAFF) })
@@ -183,7 +255,7 @@ async function stubCdp(page: Page, stub: CdpStub): Promise<CdpTraffic> {
     } else if (parts[2] === 'search') {
       answer = stub.search ?? NOT_FOUND;
     } else if (parts[3] === 'sections') {
-      const key = parts[4] as CdpSectionKey;
+      const key = parts[4] as CdpDataSectionKey;
       answer = stub.sections?.[key] ?? { status: 200, body: SECTION_PAYLOADS[key] };
     } else if (parts.length === 3) {
       answer = stub.pages[decodeURIComponent(parts[2])] ?? NOT_FOUND;
@@ -230,12 +302,14 @@ const ALLOWED_KEYS: Record<string, true> = {
   redirect: true,
   kind: true,
   target: true,
-  contributors730d: true,
-  activities730d: true,
   rows: true,
   projectName: true,
   contributors: true,
-  activities: true,
+  codeActivities: true,
+  commits: true,
+  repositoryPath: true,
+  source: true,
+  lastActivityDate: true,
   eventName: true,
   eventDate: true,
   attendees: true,
@@ -377,10 +451,11 @@ test.describe('CDP companies — search and open', () => {
     expect(traffic.requests.some((path) => path === '/api/companies/search')).toBe(true);
 
     await cdpRow.click();
-    await expect(page).toHaveURL(new RegExp(`/company/${OK_ID}/dashboard$`), { timeout: UI_TIMEOUT });
-    await expect(page.getByTestId('cdp-company-name')).toHaveText(COMPANY_NAME, { timeout: UI_TIMEOUT });
-    await expect(page.getByTestId('cdp-company-dashboard-stats')).toBeVisible();
-    await expect(page.getByTestId('cdp-company-top-project')).toContainText(TOP_PROJECT);
+    await expect(page).toHaveURL(new RegExp(`/company/${OK_ID}/overview$`), { timeout: UI_TIMEOUT });
+    // The Overview renders the page header a non-member company with an account gets: the company's name, no CDP tag.
+    await expect(page.getByTestId('org-overview-title')).toHaveText(`${COMPANY_NAME} Overview`, { timeout: UI_TIMEOUT });
+    await expect(page.getByTestId('org-overview-tier-badge')).toHaveCount(0);
+    await expect(page.getByTestId('cdp-company-tag')).toHaveCount(0);
 
     for (const body of traffic.bodies) assertCompanyLevelOnly(body, 'stub');
   });
@@ -419,7 +494,7 @@ test.describe('CDP companies — search and open', () => {
 
     await page.goto(`/company/${OK_ID}`, { waitUntil: 'domcontentloaded' });
 
-    await expect(page).toHaveURL(new RegExp(`/company/${OK_ID}/dashboard$`), { timeout: UI_TIMEOUT });
+    await expect(page).toHaveURL(new RegExp(`/company/${OK_ID}/overview$`), { timeout: UI_TIMEOUT });
     await expect(page.getByTestId('cdp-company-page')).toHaveAttribute('data-state', 'ok', { timeout: UI_TIMEOUT });
     expect(traffic.resolved.filter((segment) => segment.toLowerCase() === OK_ID)).toEqual([]);
     await expect(page.getByTestId('org-not-found')).toHaveCount(0);
@@ -433,12 +508,7 @@ test.describe('CDP companies — search and open', () => {
 test.describe('CDP companies — outside the audience', () => {
   // What the server answers each of these callers is the same as for any outsider; the browser
   // only ever sees `available: false` and 404s. Stubbed per caller so each case names what it stands for.
-  const OUTSIDERS = [
-    'a caller in no CDP audience team',
-    'a non-staff global_org_admin member with the global org admins switch off',
-    'a global-org-auditors member with the switch off',
-    'a global-org-auditors member with the switch on',
-  ];
+  const OUTSIDERS = ['a caller in no CDP audience team', 'a non-staff global_org_admin member (the audience is LF staff only)', 'a global-org-auditors member'];
 
   for (const caller of OUTSIDERS) {
     test(`${caller}: no CDP rows, and a CDP address reads "no company"`, async ({ page }) => {
@@ -497,8 +567,8 @@ test.describe('CDP companies — outside the audience', () => {
     expect(unknown.status()).toBe(404);
     expect(await readJson(unknown)).toEqual({ code: 'NOT_FOUND' });
 
-    const unknownSection = await page.request.get(`/api/companies/${UNKNOWN_ID}/sections/dashboard`, { failOnStatusCode: false });
-    const malformedSection = await page.request.get('/api/companies/not-a-cdp-id/sections/dashboard', { failOnStatusCode: false });
+    const unknownSection = await page.request.get(`/api/companies/${UNKNOWN_ID}/sections/contributions`, { failOnStatusCode: false });
+    const malformedSection = await page.request.get('/api/companies/not-a-cdp-id/sections/contributions', { failOnStatusCode: false });
     expect(malformedSection.status()).toBe(unknownSection.status());
     expect(await malformedSection.text()).toBe(await unknownSection.text());
 
@@ -519,12 +589,12 @@ test.describe('CDP companies — reduced page', () => {
     const traffic = await stubCdp(page, { availability: AVAILABLE, pages: STANDARD_PAGES });
     await page.goto(`/company/${OK_ID}/projects`, { waitUntil: 'domcontentloaded' });
     skipWhenAuthMissing(page);
-    await expect(page.getByTestId('cdp-company-projects-row')).toHaveCount(2, { timeout: UI_TIMEOUT });
+    await expect(page.locator('[data-testid^="org-projects-row-"]')).toHaveCount(2, { timeout: UI_TIMEOUT });
 
-    for (const key of ['dashboard', 'projects', 'profile', 'events', 'training']) {
+    for (const key of ['overview', 'projects', 'contributions', 'profile', 'events', 'training']) {
       await expect(page.getByTestId(`sidebar-cdp-${key}`)).toHaveAttribute('href', `/company/${OK_ID}/${key}`);
     }
-    for (const key of ['memberships', 'people', 'contributions', 'initiatives', 'easycla', 'meetings', 'groups']) {
+    for (const key of ['memberships', 'people', 'initiatives', 'easycla', 'meetings', 'groups']) {
       const item = page.getByTestId(`sidebar-cdp-off-${key}`);
       await expect(item).toBeVisible();
       await expect(item).toHaveAttribute('aria-disabled', 'true');
@@ -541,6 +611,56 @@ test.describe('CDP companies — reduced page', () => {
     expect(traffic.requests.some((path) => path.endsWith('/sections/meetings'))).toBe(false);
 
     for (const body of traffic.bodies) assertCompanyLevelOnly(body, 'stub', body === SECTION_PAYLOADS.profile);
+  });
+
+  test('Projects is the Company Lens Projects page, read-only: the default list with no account control', async ({ page }) => {
+    const traffic = await stubCdp(page, { availability: AVAILABLE, pages: { [OK_ID]: { status: 200, body: okPage() } } });
+    await page.goto(`/company/${OK_ID}/projects`, { waitUntil: 'domcontentloaded' });
+    skipWhenAuthMissing(page);
+    await expect(page.getByTestId('org-projects-title')).toHaveText(`Projects — ${COMPANY_NAME}`, { timeout: UI_TIMEOUT });
+    const row = page.getByTestId('org-projects-row-kubernetes');
+    await expect(row).toContainText(TOP_PROJECT);
+    await expect(page.getByTestId('org-projects-contributors-kubernetes')).toHaveText('9');
+    await expect(page.getByTestId('org-projects-participants-kubernetes')).toHaveText('12');
+    // No project detail page, no contributors drawer: names and counts are plain text.
+    await expect(row.getByRole('link')).toHaveCount(0);
+    for (const id of ['org-projects-workspace-trigger', 'org-projects-add-project', 'org-projects-more-filters-toggle', 'org-projects-row-menu-kubernetes']) {
+      await expect(page.getByTestId(id)).toHaveCount(0);
+    }
+    // The workspace selector and the Employees filter keep the account page's layout, disabled.
+    await expect(page.getByTestId('org-projects-workspace-disabled')).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByTestId('org-projects-workspace-disabled')).toContainText('All Projects with Activities');
+    await expect(page.getByTestId('org-projects-employee-filter').locator('.p-disabled, [aria-disabled="true"]').first()).toBeVisible();
+    // The default list only: no account-only parameter reaches the server.
+    expect(traffic.projectsQueries.length).toBeGreaterThan(0);
+    for (const query of traffic.projectsQueries) expect([...query.keys()]).toEqual(['orgName']);
+  });
+
+  test('Projects with no project: the CDP empty state, with nothing to add', async ({ page }) => {
+    await stubCdp(page, {
+      availability: AVAILABLE,
+      pages: { [OK_ID]: { status: 200, body: okPage() } },
+      projects: { status: 200, body: { ...CDP_PROJECTS, projects: [] } },
+    });
+    await page.goto(`/company/${OK_ID}/projects`, { waitUntil: 'domcontentloaded' });
+    skipWhenAuthMissing(page);
+    const empty = page.getByTestId('org-projects-empty-state');
+    await expect(empty).toContainText('No projects with activity yet', { timeout: UI_TIMEOUT });
+    await expect(empty).not.toContainText('Add Project');
+    await expect(page.locator('[data-testid^="org-projects-row-"]')).toHaveCount(0);
+  });
+
+  test('Projects off: greyed in place, with no Projects request', async ({ page }) => {
+    const off = okPage();
+    const traffic = await stubCdp(page, {
+      availability: AVAILABLE,
+      pages: { [OK_ID]: { status: 200, body: { ...off, sections: off.sections.map((s) => (s.key === 'projects' ? { ...s, state: 'off-by-design' } : s)) } } },
+    });
+    await page.goto(`/company/${OK_ID}/projects`, { waitUntil: 'domcontentloaded' });
+    skipWhenAuthMissing(page);
+    await expect(page.getByTestId('cdp-company-state')).toHaveAttribute('data-state', 'off-by-design', { timeout: UI_TIMEOUT });
+    await expect(page.getByTestId('org-projects-page')).toHaveCount(0);
+    expect(traffic.projectsQueries).toEqual([]);
   });
 
   test('every on section renders its counts and labels', async ({ page }) => {
@@ -566,15 +686,14 @@ test.describe('CDP companies — reduced page', () => {
       availability: AVAILABLE,
       pages: { [OK_ID]: { status: 200, body: okPage('on') } },
       sections: {
-        projects: { status: 200, body: { rows: [] } },
+        contributions: { status: 200, body: { rows: [] } },
         events: { status: 403, body: { code: 'SECTION_OFF_BY_DESIGN' } },
         training: { status: 503, body: { code: 'SECTION_COULD_NOT_LOAD' } },
-        dashboard: { status: 503, body: { code: 'SECTION_COULD_NOT_VERIFY' } },
       },
     });
-    await page.goto(`/company/${OK_ID}/projects`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`/company/${OK_ID}/contributions`, { waitUntil: 'domcontentloaded' });
     skipWhenAuthMissing(page);
-    await expect(page.getByTestId('cdp-company-projects-state')).toHaveAttribute('data-state', 'section-empty', { timeout: UI_TIMEOUT });
+    await expect(page.getByTestId('cdp-company-contributions-state')).toHaveAttribute('data-state', 'section-empty', { timeout: UI_TIMEOUT });
 
     await page.getByTestId('sidebar-cdp-events').click();
     await expect(page.getByTestId('cdp-company-events-state')).toHaveAttribute('data-state', 'off-by-design', { timeout: UI_TIMEOUT });
@@ -582,9 +701,6 @@ test.describe('CDP companies — reduced page', () => {
     await page.getByTestId('sidebar-cdp-training').click();
     await expect(page.getByTestId('cdp-company-training-state')).toHaveAttribute('data-state', 'section-could-not-load', { timeout: UI_TIMEOUT });
     await expect(page.getByTestId('cdp-company-training-retry')).toBeVisible();
-
-    await page.getByTestId('sidebar-cdp-dashboard').click();
-    await expect(page.getByTestId('cdp-company-dashboard-state')).toHaveAttribute('data-state', 'section-could-not-verify', { timeout: UI_TIMEOUT });
   });
 
   test('real BFF: an off section is refused, and every section answer is company-level only', async ({ page }) => {
@@ -596,7 +712,8 @@ test.describe('CDP companies — reduced page', () => {
     const companyPage = await realPage(page, cdpId);
     test.skip(companyPage.state !== 'ok', `${cdpId} is not a searchable company`);
 
-    for (const section of companyPage.sections) {
+    // The Overview and Projects read the account endpoints, not the section endpoint.
+    for (const section of companyPage.sections.filter((entry) => !CDP_COMPANY_ACCOUNT_PAGE_KEYS.includes(entry.key))) {
       const response = await page.request.get(`/api/companies/${cdpId}/sections/${section.key}`, { failOnStatusCode: false });
       const body = await readJson(response);
       assertCompanyLevelOnly(body, `sections/${section.key}`, section.key === 'profile' && response.status() === 200);
@@ -605,7 +722,41 @@ test.describe('CDP companies — reduced page', () => {
         expect(body).toEqual({ code: 'SECTION_OFF_BY_DESIGN' });
       }
     }
-    expect(companyPage.sections.find((section) => section.key === 'dashboard')?.state).toBe('on');
+    // The Overview follows its server flag (off by default): either state is valid, and its data follows it.
+    const overview = companyPage.sections.find((section) => section.key === 'overview')?.state;
+    expect(['on', 'off-by-design']).toContain(overview);
+    const coverage = await page.request.get(`/api/analytics/org-foundation-coverage?accountId=${cdpId}`, { failOnStatusCode: false });
+    if (overview === 'on') {
+      expect(coverage.status()).toBe(200);
+      // The coverage response's own shape: the CDP id, a count (or null when unread) and foundation labels only.
+      const body = (await readJson(coverage)) as { accountId?: unknown; foundationCount?: unknown; foundations?: unknown };
+      expect(Object.keys(body).sort()).toEqual(['accountId', 'foundationCount', 'foundations']);
+      expect(body.accountId).toBe(cdpId);
+      expect(body.foundationCount === null || typeof body.foundationCount === 'number').toBe(true);
+      for (const foundation of Array.isArray(body.foundations) ? body.foundations : []) {
+        expect(Object.keys(foundation as object).sort()).toEqual(['foundationId', 'foundationName', 'foundationSlug']);
+      }
+    } else {
+      expect(coverage.status()).toBe(403);
+      expect(await readJson(coverage)).toEqual({ code: 'SECTION_OFF_BY_DESIGN' });
+    }
+    // Projects follows its server flag too; every listed person is an anonymous placeholder.
+    const projectsState = companyPage.sections.find((section) => section.key === 'projects')?.state;
+    const projects = await page.request.get(`/api/orgs/${encodeURIComponent(cdpId)}/lens/projects`, { failOnStatusCode: false });
+    if (projectsState === 'on') {
+      expect(projects.status()).toBe(200);
+      const body = (await readJson(projects)) as OrgLensProjectsResponse;
+      for (const project of body.projects) {
+        expect(project.maintainers).toEqual([]);
+        for (const person of [...project.contributors, ...project.participants]) {
+          expect(person.name).toBe('');
+          expect(person.avatarUrl).toBe('');
+        }
+      }
+    } else {
+      expect(projects.status()).toBe(403);
+      expect(await readJson(projects)).toEqual({ code: 'SECTION_OFF_BY_DESIGN' });
+    }
   });
 
   test('real BFF: a low-activity company has no counts and its sections 404', async ({ page }) => {
@@ -613,11 +764,11 @@ test.describe('CDP companies — reduced page', () => {
     skipWhenAuthMissing(page);
     test.skip((await realAudience(page)) !== 'available', 'The harness identity is outside the CDP audience');
     const lowActivityId = process.env['E2E_CDP_LOW_ACTIVITY_ID'];
-    if (!lowActivityId) skip('Set E2E_CDP_LOW_ACTIVITY_ID to an addressable CDP id below the search rule');
+    if (!lowActivityId) skip('Set E2E_CDP_LOW_ACTIVITY_ID to an addressable CDP id with no counted activity in the last 2 years');
 
     const lowPage = await realPage(page, lowActivityId);
-    expect(['no-activity', 'not-enough-activity']).toContain(lowPage.state);
-    for (const key of ['dashboard', 'projects', 'profile', 'events', 'training'] as const) {
+    expect(lowPage.state, 'E2E_CDP_LOW_ACTIVITY_ID must have no counted activity; LF staff see a one-contributor company in full').toBe('no-activity');
+    for (const key of ['contributions', 'profile', 'events', 'training'] as const) {
       const section = await page.request.get(`/api/companies/${lowActivityId}/sections/${key}`, { failOnStatusCode: false });
       expect(section.status(), `${key} of a low-activity company`).toBe(404);
       expect(await readJson(section)).toEqual({ code: 'NOT_FOUND' });
@@ -639,25 +790,13 @@ test.describe('CDP companies — Meetings and Groups', () => {
     await expect(page.getByTestId('sidebar-cdp-off-groups')).toBeVisible();
   });
 
-  test('flag on, LF staff: rows; anyone else in the audience: no access', async ({ page }) => {
-    await stubCdp(page, {
-      availability: AVAILABLE,
-      pages: { [OK_ID]: { status: 200, body: okPage('on') } },
-      sections: { groups: { status: 403, body: { code: 'SECTION_NO_ACCESS' } } },
-    });
+  test('flag on: rows for LF staff', async ({ page }) => {
+    await stubCdp(page, { availability: AVAILABLE, pages: { [OK_ID]: { status: 200, body: okPage('on') } } });
     await page.goto(`/company/${OK_ID}/meetings`, { waitUntil: 'domcontentloaded' });
     skipWhenAuthMissing(page);
     await expect(page.getByTestId('cdp-company-meetings-row')).toContainText('Technical', { timeout: UI_TIMEOUT });
     await expect(page.getByTestId('cdp-company-meetings-row')).toContainText('31');
     await expect(page.getByTestId('sidebar-cdp-meetings')).toHaveAttribute('href', `/company/${OK_ID}/meetings`);
-
-    // The groups stub answers as the server does for a non-staff caller in the audience.
-    await page.getByTestId('sidebar-cdp-groups').click();
-    const staffOnly = page.getByTestId('cdp-company-groups-state');
-    await expect(staffOnly).toHaveAttribute('data-state', 'section-staff-only', { timeout: UI_TIMEOUT });
-    await expect(page.getByTestId('cdp-company-groups-title')).toHaveText('Groups');
-    await expect(staffOnly).toContainText('Only LF staff can see this section');
-    await expect(staffOnly.getByRole('button')).toHaveCount(0);
   });
 
   test('real BFF: with the flag on, the staff identity reads rows', async ({ page }) => {
@@ -697,7 +836,7 @@ test.describe('CDP companies — redirects and low activity', () => {
     skipWhenAuthMissing(page);
     await page.goto(`/company/${MERGED_ID}/projects`, { waitUntil: 'domcontentloaded' });
     await expect(page).toHaveURL(new RegExp(`/company/${OK_ID}/projects$`), { timeout: UI_TIMEOUT });
-    await expect(page.getByTestId('cdp-company-projects-row')).toHaveCount(2, { timeout: UI_TIMEOUT });
+    await expect(page.locator('[data-testid^="org-projects-row-"]')).toHaveCount(2, { timeout: UI_TIMEOUT });
     // Replaced, not pushed: Back leaves the CDP page rather than returning to the merged address.
     await page.goBack();
     await expect(page).not.toHaveURL(new RegExp(MERGED_ID));
@@ -715,12 +854,12 @@ test.describe('CDP companies — redirects and low activity', () => {
 
   test('an unknown id reads "no company", naming neither the id nor any company', async ({ page }) => {
     await stubCdp(page, { availability: AVAILABLE, pages: STANDARD_PAGES });
-    await page.goto(`/company/${UNKNOWN_ID}/dashboard`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`/company/${UNKNOWN_ID}/overview`, { waitUntil: 'domcontentloaded' });
     skipWhenAuthMissing(page);
     await expect(page.getByTestId('cdp-company-state')).toHaveAttribute('data-state', 'no-company', { timeout: UI_TIMEOUT });
     await expect(page.getByTestId('cdp-company-page')).not.toContainText(UNKNOWN_ID);
     await expect(page.getByTestId('cdp-company-page')).not.toContainText(COMPANY_NAME);
-    await expect(page.getByTestId('sidebar-cdp-dashboard')).toHaveCount(0);
+    await expect(page.getByTestId('sidebar-cdp-overview')).toHaveCount(0);
   });
 
   const LOW_ACTIVITY: { id: string; state: string; headline: RegExp }[] = [
@@ -735,7 +874,7 @@ test.describe('CDP companies — redirects and low activity', () => {
       skipWhenAuthMissing(page);
       await expect(page.getByTestId('cdp-company-state')).toHaveAttribute('data-state', state, { timeout: UI_TIMEOUT });
       await expect(page.getByTestId('cdp-company-title')).toHaveText(headline);
-      await expect(page.getByTestId('cdp-company-projects-page')).toHaveCount(0);
+      await expect(page.getByTestId('org-projects-page')).toHaveCount(0);
       expect(traffic.requests.some((path) => path.includes('/sections/'))).toBe(false);
     });
   }

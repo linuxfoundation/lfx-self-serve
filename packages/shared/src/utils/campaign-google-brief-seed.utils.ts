@@ -10,11 +10,11 @@ import {
 import type { CampaignImplementationDraft, GoogleAdsConversionActionOption } from '../interfaces/campaign.interface';
 
 /**
- * The Google countries a brief seeds the Implement tab with (#6451), from its Google Search copy's
- * `recommended_geos` (ISO 3166-1 alpha-2, host country first): upper-cased, de-duplicated, kept only where Google's
+ * The Google countries a brief seeds the Implement tab with (#6451), from the `recommended_geos` of the block that
+ * carries its targeting (the Search copy, or the Demand Gen copy of a Demand Gen-only brief, #6901) (ISO 3166-1 alpha-2, host country first): upper-cased, de-duplicated, kept only where Google's
  * country picker offers the code ({@link GOOGLE_ADS_GEO_TARGET_MAP}) and capped at {@link GOOGLE_MAX_SEEDED_GEO_TARGETS}.
- * A chip the operator sees is then a chip the create can send. Takes the field itself, so the caller resolves the
- * Search block the way it resolves the Search copy. Empty when there is no usable recommendation, so the campaign
+ * A chip the operator sees is then a chip the create can send. Takes the field itself; the caller finds the block with
+ * `googleBriefTargetingBlock`. Empty when there is no usable recommendation, so the campaign
  * keeps its event-country fallback.
  */
 export function googleBriefGeoSeed(recommendedGeos: unknown): string[] {

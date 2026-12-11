@@ -3,7 +3,12 @@
 
 <!-- Exact [Npx] design values: rem undershoots at the 14px root. -->
 @if (hostKey(); as key) {
-  <lfx-meeting-details-host-key [hostKey]="key" />
+  <!-- Side shadows paint the card padding edge to edge; in the drawer it meets the RSVP separator. -->
+  <lfx-meeting-host-key
+    class="bg-[color-mix(in_srgb,theme(colors.blue.100)_50%,theme(colors.blue.50))] py-[16px] shadow-[-20px_0_0_color-mix(in_srgb,theme(colors.blue.100)_50%,theme(colors.blue.50)),20px_0_0_color-mix(in_srgb,theme(colors.blue.100)_50%,theme(colors.blue.50))]"
+    [class]="page ? '' : '-mb-[16px]'"
+    [hostKey]="key"
+    data-testid="meeting-details-host-key" />
 }
 
 @if (showRsvp()) {
@@ -54,52 +59,148 @@
       <p class="m-0 text-[12px] leading-[16px] text-gray-500">Tools are provided for accessibility and reference.</p>
     </div>
     @if (artifactsService.artifacts(); as artifacts) {
-      @if (artifacts.recordingUrl; as recordingUrl) {
-        <!-- Full width: the main half grows and the copy half stays square. -->
+      <!-- Full width: the main half grows and the menu half stays square. -->
+      @if (artifactsService.recordingDeleted()) {
+        <!-- A disabled button takes no pointer events, so the wrapper carries the tooltip. -->
+        <span
+          class="flex w-full"
+          tabindex="0"
+          role="group"
+          [attr.aria-label]="deletedTooltip.recording"
+          [lfxUiTooltip]="deletedTooltip.recording"
+          lfxUiTooltipNoWrap
+          data-testid="meeting-details-recording-deleted">
+          <lfx-ui-button class="w-full" variant="secondary" size="large" icon="fa-light fa-play" fullWidth disabled>Recording</lfx-ui-button>
+        </span>
+      } @else if (artifacts.recordingUrl; as recordingUrl) {
         <lfx-ui-split-button
           class="w-full [&>lfx-ui-button>button]:w-full [&>lfx-ui-button]:flex-auto"
           label="Recording"
           variant="recording"
           size="large"
           icon="fa-light fa-play"
-          secondaryIcon="fa-light fa-link"
-          secondaryTooltip="Copy recording link"
+          menuIcon="fa-light fa-ellipsis"
+          menuLabel="More recording actions"
+          [menu]="recordingMenu"
           (triggered)="openRecording(recordingUrl)"
-          (secondaryTriggered)="copyRecordingLink(recordingUrl)"
           data-testid="meeting-details-recording" />
+        <ng-template #recordingMenu>
+          <lfx-ui-menu ariaLabel="Recording actions">
+            <lfx-ui-menu-item icon="fa-light fa-link" (triggered)="copyRecordingLink(recordingUrl)" data-testid="meeting-details-recording-copy"
+              >Copy recording link</lfx-ui-menu-item
+            >
+            @if (context.organizer()) {
+              <lfx-ui-menu-separator />
+              <lfx-ui-menu-item
+                variant="danger"
+                icon="fa-light fa-trash"
+                (triggered)="deleteArtifact('recording')"
+                data-testid="meeting-details-recording-delete"
+                >Delete recording</lfx-ui-menu-item
+              >
+            }
+          </lfx-ui-menu>
+        </ng-template>
       } @else {
-        <!-- A disabled button takes no pointer events, so the wrapper carries the tooltip. -->
         <span class="flex w-full" tabindex="0" lfxUiTooltip="Recording unavailable" data-testid="meeting-details-recording-unavailable">
           <lfx-ui-button class="w-full" variant="secondary" size="large" icon="fa-light fa-play" fullWidth disabled>Recording</lfx-ui-button>
         </span>
       }
 
-      @if (artifactsService.summaryContent() && artifactsService.summary(); as summary) {
-        <lfx-ui-button
-          variant="secondary"
-          size="large"
-          icon="fa-light fa-sparkles"
-          fullWidth
-          (click)="openSummary(summary)"
-          data-testid="meeting-details-summary"
-          >AI Summary</lfx-ui-button
-        >
+      @if (artifactsService.summaryDeleted()) {
+        <span
+          class="flex w-full"
+          tabindex="0"
+          role="group"
+          [attr.aria-label]="deletedTooltip.summary"
+          [lfxUiTooltip]="deletedTooltip.summary"
+          lfxUiTooltipNoWrap
+          data-testid="meeting-details-summary-deleted">
+          <lfx-ui-button class="w-full" variant="secondary" size="large" icon="fa-light fa-sparkles" fullWidth disabled>AI Summary</lfx-ui-button>
+        </span>
+      } @else if (artifactsService.summaryContent() && artifactsService.summary(); as summary) {
+        @if (context.organizer()) {
+          <lfx-ui-split-button
+            class="w-full [&>lfx-ui-button>button]:w-full [&>lfx-ui-button]:flex-auto"
+            label="AI Summary"
+            variant="secondary"
+            size="large"
+            icon="fa-light fa-sparkles"
+            menuIcon="fa-light fa-ellipsis"
+            menuLabel="More AI summary actions"
+            [menu]="summaryMenu"
+            (triggered)="openSummary(summary)"
+            data-testid="meeting-details-summary" />
+          <ng-template #summaryMenu>
+            <lfx-ui-menu ariaLabel="AI summary actions">
+              <lfx-ui-menu-item variant="danger" icon="fa-light fa-trash" (triggered)="deleteArtifact('summary')" data-testid="meeting-details-summary-delete"
+                >Delete AI summary</lfx-ui-menu-item
+              >
+            </lfx-ui-menu>
+          </ng-template>
+        } @else {
+          <lfx-ui-button
+            variant="secondary"
+            size="large"
+            icon="fa-light fa-sparkles"
+            fullWidth
+            (click)="openSummary(summary)"
+            data-testid="meeting-details-summary"
+            >AI Summary</lfx-ui-button
+          >
+        }
       } @else {
         <span class="flex w-full" tabindex="0" lfxUiTooltip="AI Summary unavailable" data-testid="meeting-details-summary-unavailable">
           <lfx-ui-button class="w-full" variant="secondary" size="large" icon="fa-light fa-sparkles" fullWidth disabled>AI Summary</lfx-ui-button>
         </span>
       }
 
-      @if (artifacts.transcriptUrl) {
-        <lfx-ui-button
-          variant="secondary"
-          size="large"
-          icon="fa-light fa-file-lines"
-          fullWidth
-          (click)="openTranscript()"
-          data-testid="meeting-details-transcript"
-          >View Transcript</lfx-ui-button
-        >
+      @if (artifactsService.transcriptDeleted()) {
+        <span
+          class="flex w-full"
+          tabindex="0"
+          role="group"
+          [attr.aria-label]="deletedTooltip.transcript"
+          [lfxUiTooltip]="deletedTooltip.transcript"
+          lfxUiTooltipNoWrap
+          data-testid="meeting-details-transcript-deleted">
+          <lfx-ui-button class="w-full" variant="secondary" size="large" icon="fa-light fa-file-lines" fullWidth disabled>Transcript</lfx-ui-button>
+        </span>
+      } @else if (artifacts.transcriptUrl) {
+        @if (context.organizer()) {
+          <lfx-ui-split-button
+            class="w-full [&>lfx-ui-button>button]:w-full [&>lfx-ui-button]:flex-auto"
+            label="View Transcript"
+            variant="secondary"
+            size="large"
+            icon="fa-light fa-file-lines"
+            menuIcon="fa-light fa-ellipsis"
+            menuLabel="More transcript actions"
+            [menu]="transcriptMenu"
+            (triggered)="openTranscript()"
+            data-testid="meeting-details-transcript" />
+          <ng-template #transcriptMenu>
+            <lfx-ui-menu ariaLabel="Transcript actions">
+              <lfx-ui-menu-item
+                variant="danger"
+                icon="fa-light fa-trash"
+                (triggered)="deleteArtifact('transcript')"
+                data-testid="meeting-details-transcript-delete"
+                >Delete transcript</lfx-ui-menu-item
+              >
+            </lfx-ui-menu>
+          </ng-template>
+        } @else {
+          <lfx-ui-button
+            variant="secondary"
+            size="large"
+            icon="fa-light fa-file-lines"
+            fullWidth
+            (click)="openTranscript()"
+            data-testid="meeting-details-transcript"
+            >View Transcript</lfx-ui-button
+          >
+        }
       } @else {
         <span class="flex w-full" tabindex="0" lfxUiTooltip="Transcript unavailable" data-testid="meeting-details-transcript-unavailable">
           <lfx-ui-button class="w-full" variant="secondary" size="large" icon="fa-light fa-file-lines" fullWidth disabled>Transcript</lfx-ui-button>

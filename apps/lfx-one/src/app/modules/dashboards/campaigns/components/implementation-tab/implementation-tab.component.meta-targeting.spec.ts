@@ -191,7 +191,6 @@ describe('ImplementationTabComponent Meta geo targets', () => {
   async function seedFromBrief(geos: string[], shape: 'structured' | 'typed'): Promise<void> {
     const brief: Record<string, any> = {
       eventDetails: { name: 'KubeCon EU 2026', slug: 'kubecon-eu-2026', countryCode: 'US', registrationUrl: 'https://events.example.com/k' },
-      totalBudget: 500,
       keywords: [],
       hsUtm: '',
     };
@@ -263,7 +262,6 @@ describe('ImplementationTabComponent meta ad image', () => {
   const brief = (): CampaignBriefOutput =>
     ({
       eventDetails: { name: 'KubeCon EU 2026', slug: 'kubecon-eu-2026', countryCode: 'US', registrationUrl: 'https://example.com/kubecon' },
-      totalBudget: 500,
       selectedPlatforms: ['meta-ads'],
       metaCopy: {
         variants: [
@@ -403,7 +401,7 @@ describe('ImplementationTabComponent meta ad image', () => {
     const file = png();
     choose(f, file);
 
-    expect(uploadCreativeAsset).toHaveBeenCalledWith(file, 'tlf', BRIEF_ID, 'meta');
+    expect(uploadCreativeAsset).toHaveBeenCalledWith(file, 'tlf', BRIEF_ID, 'meta', 'image');
     expect(at(f).metaImageAssetId()).toBe(ASSET_ID);
     expect(q(f, 'implementation-meta-image-status')?.textContent).toContain('Uploaded: promo.png');
     expect(q(f, 'implementation-meta-variant-image-0')?.textContent).toContain('promo.png');
@@ -528,7 +526,6 @@ describe('ImplementationTabComponent meta instagram and dsa', () => {
   const brief = (): CampaignBriefOutput =>
     ({
       eventDetails: { name: 'KubeCon EU 2026', slug: 'kubecon-eu-2026', countryCode: 'US', registrationUrl: 'https://example.com/kubecon' },
-      totalBudget: 500,
       selectedPlatforms: ['meta-ads'],
       structuredCopy: { google_search: { headlines: ['Attend KubeCon'], descriptions: ['Join us in September'] } },
       metaCopy: {
@@ -747,14 +744,22 @@ describe('ImplementationTabComponent meta instagram and dsa', () => {
       expect(Object.keys(request['metaConfig'])).not.toContain('dsaBeneficiary');
       expect(Object.keys(request['metaConfig'])).not.toContain('dsaPayor');
     });
+  });
 
-    it('ignores a value restored from a draft rather than sending it', async () => {
-      fixture = await mount(enabled, { metaInstagramUserId: '123', metaDsaBeneficiary: 'CNCF', metaDsaPayor: 'LF' });
+  /** Held rather than dropped (#6986); the rule and each state's message are `metaInstagramDsaBlock`'s, tested in the shared utils. */
+  it('holds Create for a value restored from a draft, offering Clear when the deployment answers no', async () => {
+    fixture = await mount(false, { metaInstagramUserId: '123', metaDsaBeneficiary: 'CNCF', metaDsaPayor: 'LF' });
+    expect(component()['canSubmit']()).toBe(false);
+    expect(component()['createBlockedReason']()).toContain('Meta Instagram account and EU DSA disclosures');
+    expect(query('implementation-meta-instagram-dsa-block-unsupported')).not.toBeNull();
 
-      const request = await submitted();
-      expect(Object.keys(request['metaConfig'])).not.toContain('instagramUserId');
-      expect(Object.keys(request['metaConfig'])).not.toContain('dsaBeneficiary');
-    });
+    (query('implementation-meta-instagram-dsa-clear')?.querySelector('button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(query('implementation-meta-instagram-dsa-block-unsupported')).toBeNull();
+    const config = (await submitted())['metaConfig'];
+    for (const key of ['instagramUserId', 'dsaBeneficiary', 'dsaPayor']) expect(key in config).toBe(false);
   });
 
   describe('while the capability is an explicit yes', () => {

@@ -187,21 +187,37 @@
           @if (row().pastRow; as pastRow) {
             <lfx-meeting-home-artifacts [row]="pastRow" />
           }
-          <!-- A live date in the past list keeps Join but takes no RSVP. -->
-          @if (!live()) {
+          @if (canRegister()) {
+            <!-- Wrapped in a span so the cell lays it out as it does the RSVP controls. -->
+            <span class="inline-flex flex-none" data-testid="meetings-home-row-register-cell">
+              <lfx-ui-button
+                variant="secondary"
+                size="small"
+                icon="fa-light fa-user-plus"
+                [ariaLabel]="'Register for ' + row().title"
+                (click)="register()"
+                data-testid="meetings-home-row-register"
+                >Register</lfx-ui-button
+              >
+            </span>
+          } @else if (!live() && !joinable()) {
+            <!-- Join replaces the RSVP; a live date in the past list keeps Join but takes no RSVP. -->
             <lfx-meeting-rsvp-controls [row]="row()" />
           }
         </div>
         @if (joinable()) {
-          <lfx-ui-button
-            class="z-[1] col-[2/-1] row-start-3 self-end justify-self-end @[481px]:self-auto"
-            size="small"
-            icon="fa-light fa-video"
-            [ariaLabel]="'Join ' + row().title"
-            (click)="join()"
-            data-testid="meetings-home-row-join"
-            >Join</lfx-ui-button
-          >
+          <!-- Host key sits just before Join for organizers and meeting hosts. While its tooltip shows (hover or keyboard focus,
+               not dismissed with Escape) the wrapper rises above the sticky header (z-10), so the tooltip isn't drawn under the
+               toolbar, tabs or day headings; otherwise it stays at z-[1] and scrolls under them. -->
+          <span
+            class="z-[1] has-[lfx-meeting-host-key:not([data-tooltip-dismissed]):hover]:z-[11] has-[lfx-meeting-host-key:not([data-tooltip-dismissed])_button:focus-visible]:z-[11] col-[2/-1] row-start-3 inline-flex items-center gap-[6px] self-end justify-self-end @[481px]:self-auto">
+            @if (hostKey(); as key) {
+              <lfx-meeting-host-key compact size="small" [hostKey]="key" data-testid="meetings-home-row-host-key" />
+            }
+            <lfx-ui-button size="small" icon="fa-light fa-video" [ariaLabel]="'Join ' + row().title" (click)="join()" data-testid="meetings-home-row-join"
+              >Join</lfx-ui-button
+            >
+          </span>
         }
       </div>
     }
@@ -215,7 +231,7 @@
       <!-- Under the actions on wide rows, clear of the menu; beside the body, then under it, as the row narrows; clear of Join at 480px or less. -->
       <div
         class="col-[2/-1] row-start-3 ml-[14px] mt-[4px] flex justify-start @[481px]:row-start-2 @[601px]:col-start-3 @[601px]:col-end-auto @[601px]:row-[2/span_2] @[601px]:self-end @[601px]:justify-end @[861px]:ml-0 @[861px]:mt-[6px] @[861px]:basis-full @[861px]:pr-[50px]"
-        [class]="joinable() ? 'pr-[80px] @[481px]:pr-0' : ''"
+        [class]="attendancePadding()"
         data-testid="meetings-home-row-attendance">
         <lfx-meeting-home-attendance-popup class="w-full max-w-[220px]" [row]="row()" [past]="past()" [attendance]="attendance" />
       </div>

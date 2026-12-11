@@ -1,12 +1,12 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { CDP_AUDIENCE_LOCALS_KEY, CDP_COMPANY_ERROR_CODES } from '@lfx-one/shared/constants';
+import { CDP_COMPANY_ERROR_CODES } from '@lfx-one/shared/constants';
 import type { CdpAudienceAnswer } from '@lfx-one/shared/interfaces';
 import type { NextFunction, Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { cdpAudienceOf, requireCdpAudience } from './require-cdp-audience.middleware';
+import { requireCdpAudience } from './require-cdp-audience.middleware';
 
 const resolveCdpAudience = vi.fn();
 
@@ -46,28 +46,24 @@ describe('requireCdpAudience', () => {
     resolveCdpAudience.mockReset();
   });
 
-  it('lets an audience member through and keeps the answer for Meetings and Groups', async () => {
-    const answer: CdpAudienceAnswer = { status: 'in', lfStaff: false };
-    const { res, next } = await run(answer);
+  it('lets an audience member through', async () => {
+    const { res, next } = await run({ status: 'in' });
 
     expect(next).toHaveBeenCalledWith();
     expect(res.status).not.toHaveBeenCalled();
-    expect(res.locals[CDP_AUDIENCE_LOCALS_KEY]).toEqual(answer);
-    expect(cdpAudienceOf(res)).toEqual(answer);
   });
 
   it('answers an outsider exactly as an unknown address (404 NOT_FOUND) without reaching the handler', async () => {
-    const { res, next } = await run({ status: 'out', lfStaff: false });
+    const { res, next } = await run({ status: 'out' });
 
     expect(next).not.toHaveBeenCalled();
     expect(res.statusCode).toBe(404);
     expect(res.body).toEqual({ code: CDP_COMPANY_ERROR_CODES.NOT_FOUND });
     expect(res.headers['Cache-Control']).toBe('private, no-store');
-    expect(cdpAudienceOf(res)).toEqual({ status: 'out', lfStaff: false });
   });
 
   it('fails closed with 503 ROLE_GRANTS_UNAVAILABLE when the audience cannot be verified', async () => {
-    const { res, next } = await run({ status: 'unverifiable', lfStaff: false });
+    const { res, next } = await run({ status: 'unverifiable' });
 
     expect(next).not.toHaveBeenCalled();
     expect(res.statusCode).toBe(503);
@@ -80,6 +76,6 @@ describe('requireCdpAudience', () => {
     const { res, next } = await run(failure);
 
     expect(next).toHaveBeenCalledWith(failure);
-    expect(res.locals[CDP_AUDIENCE_LOCALS_KEY]).toBeUndefined();
+    expect(res.status).not.toHaveBeenCalled();
   });
 });

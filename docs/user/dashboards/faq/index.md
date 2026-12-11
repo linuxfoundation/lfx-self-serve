@@ -4,7 +4,7 @@ description: Frequently asked questions about navigating the LFX Self Serve dash
 audience: [all]
 product_area: Dashboards
 tags: [dashboard, faq, lens, access, company, employer]
-last_updated: 2026-11-05
+last_updated: 2026-12-07
 intercom_collection: Dashboards
 ---
 
@@ -12,7 +12,7 @@ intercom_collection: Dashboards
 
 If you can use both Foundation and Projects, you see three tabs instead of four: Foundation and Projects share a single **Projects** tab in the sidebar. This is expected. Open **Projects** and select a foundation from the list to open the Foundation lens.
 
-Otherwise, the lenses you see depend on your roles on Linux Foundation projects. Everyone sees **Me** and **Company**, and almost everyone sees **Projects**. **Foundation** is for board members, executive directors, foundation admins, Linux Foundation staff and a few other Linux Foundation admin, auditor and marketing roles. See [Who can see each lens](../#who-can-see-each-lens) for the full list. If you believe you should have access to a lens that is not listed in either place, contact your foundation or project administrator.
+Otherwise, the lenses you see depend on your roles on Linux Foundation projects. Everyone sees **Me** (labelled **Home** in the lens switcher) and **Company**, and almost everyone sees **Projects**. **Foundation** is for board members, executive directors, foundation admins, Linux Foundation staff and a few other Linux Foundation admin, auditor and marketing roles. See [Who can see each lens](../#who-can-see-each-lens) for the full list. If you believe you should have access to a lens that is not listed in either place, contact your foundation or project administrator.
 
 ## Why can't I see my company's dashboard?
 
@@ -55,7 +55,7 @@ Background preloading failures do not refresh the page while you are working.
 
 ## How do I change the project I'm viewing?
 
-Use the project context picker in the top navigation when you are in the **Projects** or **Foundation** lens. Select a different project or foundation to update the entire page.
+Use the context picker at the top of the left sidebar, under the lens switcher, when you are in the **Projects** or **Foundation** lens. Select a different project or foundation to update the entire page. Star the ones you open often to list them first; see [Favorites](../navigate-dashboards/#favorites).
 
 ## My lens preference isn't being remembered. What should I do?
 
@@ -72,3 +72,11 @@ The Foundation lens is available to board members and executive directors of a f
 ## Why is the Health Metrics page not accessible to me?
 
 The Health Metrics page (`/foundation/health-metrics`) is available only to the foundation's executive director and to Linux Foundation staff. Anyone else who opens it is taken to the Foundation overview instead.
+
+## Why don't I see Campaigns or Campaign Impact?
+
+Both pages are under **Marketing** in the Foundation lens. **Campaigns** is available only to executive directors. **Campaign Impact** is available to executive directors, and Linux Foundation staff see its social listening summary only. Anyone else who opens either page is taken to the Foundation overview. See [Campaigns](../campaigns/) and [Campaign Impact](../campaign-impact/).
+
+## Why don't I see Projects in the Foundation lens?
+
+**Projects** appears in the Foundation lens only for board members, executive directors, Linux Foundation staff and users with a writer role on the foundation, and only when the selected foundation has project data. See [Foundation Projects](../foundation-projects/).

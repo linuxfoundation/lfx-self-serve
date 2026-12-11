@@ -62,6 +62,8 @@ export function coerceCampaignEventDetails(value: unknown): CampaignEventDetails
     sponsorshipUrl: url('sponsorshipUrl'),
     heroImageUrl: url('heroImageUrl'),
     sponsors: coerceCampaignEventSponsors(raw['sponsors']),
+    // Omitted when the brief has none: a brief saved before the field existed, or a survey.
+    ...(url('eventPageUrl') !== '' ? { eventPageUrl: url('eventPageUrl') } : {}),
     // Newsletter only, and omitted rather than defaulted elsewhere so an event brief's blob is unchanged.
     ...(text('newsletterBrand') !== '' ? { newsletterBrand: text('newsletterBrand') } : {}),
     ...(text('newsletterIssue') !== '' ? { newsletterIssue: text('newsletterIssue') } : {}),
@@ -111,4 +113,26 @@ function httpUrlOrEmpty(value: unknown): string {
   } catch {
     return '';
   }
+}
+
+/**
+ * The brief's registration URL (#7041): the registration link the page gave, or the page itself when it gave none.
+ *
+ * An event whose registration has not opened yet (KubeCon NA 2027, KubeCon Japan) has no registration link to scrape, and
+ * a brief with none could not create a campaign on any platform. The event page is where people would register once it
+ * opens, so it is the destination the ads take until someone changes it. The page is used only as an absolute http(s)
+ * URL, without its fragment; `''` when neither is usable.
+ */
+export function campaignRegistrationUrlOrPage(registrationUrl: string, pageUrl: string): string {
+  const registration = registrationUrl.trim();
+  if (registration !== '') return registration;
+  let page: URL;
+  try {
+    page = new URL(pageUrl.trim());
+  } catch {
+    return '';
+  }
+  if (page.protocol !== 'http:' && page.protocol !== 'https:') return '';
+  page.hash = '';
+  return page.href;
 }
