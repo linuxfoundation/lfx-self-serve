@@ -60,7 +60,7 @@ for (const viewport of [
     await expect(page.getByTestId('recommended-event-action-evt-cvent')).toContainText('Register on Cvent');
     await expect(page.getByTestId('recommended-event-action-evt-other')).toContainText('View event');
 
-    // Discover events goes to the Projects lens list.
+    // Discover events opens the Events page of the Foundation lens.
     await expect(page.getByTestId('recommended-events-discover')).toHaveAttribute('href', /\/foundation\/events/);
 
     // The card is above the table; the table lists registrations only and never asks for discovery rows.

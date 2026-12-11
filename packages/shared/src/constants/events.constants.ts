@@ -117,7 +117,7 @@ export const MY_EVENTS_TABS: (FilterPillOption & { id: EventTabId })[] = [
   { id: 'travel-funding', label: 'Travel Funding' },
 ];
 
-/** Where "Discover events" on the Me lens card goes: the full, filterable events list. */
+/** Where "Discover events" on the Me lens card goes: the Events page of the Foundation lens. */
 export const DISCOVER_EVENTS_ROUTE = '/foundation/events';
 
 /** An LFX event id read from the untrusted `event-registration-config` flag: plain id characters only, so nothing odd reaches a warehouse bind. */

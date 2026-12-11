@@ -60,6 +60,13 @@ describe('RecommendedEventsCardComponent (#6536)', () => {
     expect(label('other')).toContain('View event');
   });
 
+  it('labels a legacy registration URL without a resolved mode as a plain Register', async () => {
+    const { root } = await render(response([event({ id: 'legacy', registrationUrl: 'https://register.example.org/x' })]));
+
+    expect(root.querySelector('[data-testid="recommended-event-action-legacy"]')?.textContent).toContain('Register');
+    expect(root.querySelector('[data-testid="recommended-event-action-legacy"]')?.textContent).not.toContain('Cvent');
+  });
+
   it('shows no action when the server resolved nothing', async () => {
     const { root } = await render(response([event({ id: 'unresolved' })]));
 
@@ -78,16 +85,19 @@ describe('RecommendedEventsCardComponent (#6536)', () => {
     expect(navigate).toHaveBeenCalledWith('/events/a/register');
   });
 
-  it('links Discover events to the Projects lens list', async () => {
+  it('shows the Discover events link and the empty message when nothing is recommended', async () => {
     const { root } = await render(response([]));
 
     expect(root.querySelector('[data-testid="recommended-events-discover"]')).not.toBeNull();
     expect(root.querySelector('[data-testid="recommended-events-empty"]')).not.toBeNull();
   });
 
-  it('shows the empty message, not an error, when the read fails', async () => {
+  it('says recommendations are unavailable, not that there are none, when the read fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { root } = await render(new Error('boom'));
 
-    expect(root.querySelector('[data-testid="recommended-events-empty"]')).not.toBeNull();
+    expect(root.querySelector('[data-testid="recommended-events-unavailable"]')).not.toBeNull();
+    expect(root.querySelector('[data-testid="recommended-events-empty"]')).toBeNull();
+    expect(root.querySelector('[data-testid="recommended-events-discover"]')).not.toBeNull();
   });
 });

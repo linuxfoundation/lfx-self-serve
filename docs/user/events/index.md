@@ -12,7 +12,7 @@ The Events section shows Linux Foundation events relevant to you, your company, 
 
 ## Your personal events
 
-Select **Events** from the left navigation sidebar in the Me lens (`/events`). The page header reads _Events you've registered for or attended._ A **Recommended for you** card sits above the list.
+Select **Events** from the left navigation sidebar in the Me lens (`/events`). The page header reads _Events you've registered for or attended._ On the **Upcoming** tab, a **Recommended for you** card sits above the list.
 
 ### What you see
 
@@ -33,7 +33,7 @@ A new registration can take 24 to 48 hours to appear in LFX. Until it does, the 
 
 - Browse your upcoming and past events, and register for upcoming events from your projects
 - Search, sort, and filter by **Foundation**, **Role**, and **Status**
-- Find more events with **Discover events** on the **Recommended for you** card, which opens the full events list
+- Find more events with **Discover events** on the **Recommended for you** card, which opens the Events page in the Foundation lens
 - [Request a visa support letter](./visa-letters/) for an event you are registered for
 - [Apply for travel funding](./travel-funding/) to attend an event
 - [Download an attendance certificate](./attendance-certificates/) after you attend an event

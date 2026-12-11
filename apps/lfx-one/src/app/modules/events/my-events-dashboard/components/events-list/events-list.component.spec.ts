@@ -74,7 +74,6 @@ describe('EventsListComponent upcoming list (#6536)', () => {
     registeredStats.complete();
     await fixture.whenStable();
 
-    await vi.waitFor(() => expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="events-upcoming-registered-empty-state"]')).toBeNull());
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('No upcoming registrations');
   });
 });

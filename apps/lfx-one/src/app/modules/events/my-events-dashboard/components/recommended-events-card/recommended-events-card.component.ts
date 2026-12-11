@@ -1,14 +1,15 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { EventsService } from '@app/shared/services/events.service';
 import { ButtonComponent } from '@components/button/button.component';
 import { CardComponent } from '@components/card/card.component';
-import { DISCOVER_EVENTS_ROUTE } from '@lfx-one/shared/constants';
-import { MyEvent, RecommendedEventAction } from '@lfx-one/shared/interfaces';
+import { DISCOVER_EVENTS_ROUTE, EMPTY_MY_EVENTS_RESPONSE } from '@lfx-one/shared/constants';
+import { MyEvent, MyEventsResponse, RecommendedEventAction } from '@lfx-one/shared/interfaces';
+import { catchError, of } from 'rxjs';
 import { resolveRegisterTarget } from '@lfx-one/shared/utils';
 
 /**
@@ -26,7 +27,19 @@ export class RecommendedEventsCardComponent {
   private readonly router = inject(Router);
 
   protected readonly discoverRoute = DISCOVER_EVENTS_ROUTE;
-  private readonly response = toSignal(this.eventsService.getRecommendedEvents(), { initialValue: null });
+  protected readonly loadFailed = signal(false);
+
+  private readonly response = toSignal(
+    this.eventsService.getRecommendedEvents().pipe(
+      catchError((error) => {
+        // The card is optional: log, hide its rows and say nothing about what was recommended.
+        console.error('Failed to load recommended events', error);
+        this.loadFailed.set(true);
+        return of(EMPTY_MY_EVENTS_RESPONSE as MyEventsResponse);
+      })
+    ),
+    { initialValue: null }
+  );
 
   protected readonly isLoading = computed(() => this.response() === null);
   protected readonly events = computed<MyEvent[]>(() => this.response()?.data ?? []);
@@ -54,7 +67,12 @@ export class RecommendedEventsCardComponent {
   private actionFor(event: MyEvent): RecommendedEventAction | null {
     const target = resolveRegisterTarget(event.registration, event.registrationUrl);
     if (target) {
-      return { label: target.internal ? 'Register in LFX' : 'Register on Cvent', icon: 'fa-light fa-ticket', target };
+      // Without a resolved `registration` the target is only the legacy URL, which need not be Cvent.
+      let label = 'Register';
+      if (event.registration) {
+        label = target.internal ? 'Register in LFX' : 'Register on Cvent';
+      }
+      return { label, icon: 'fa-light fa-ticket', target };
     }
     // `other` and `none` modes have no Register target; a row with its own event page offers "View event" instead.
     return event.registration && event.url

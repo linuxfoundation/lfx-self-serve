@@ -17,6 +17,8 @@
 
   @if (isLoading()) {
     <div class="px-5 py-4 text-sm text-gray-400" data-testid="recommended-events-loading">Loading...</div>
+  } @else if (loadFailed()) {
+    <p class="px-5 py-4 text-sm text-gray-500" data-testid="recommended-events-unavailable">Recommendations are unavailable right now.</p>
   } @else if (events().length === 0) {
     <p class="px-5 py-4 text-sm text-gray-500" data-testid="recommended-events-empty">
       No recommendations right now. Browse events across projects with Discover events.
