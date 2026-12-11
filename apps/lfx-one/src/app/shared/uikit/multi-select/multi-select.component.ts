@@ -55,7 +55,7 @@ import { UiTooltipDirective } from '../tooltip/tooltip.directive';
  * picked. Arrow Up and Arrow Down move between rows, Home and End to the first and last, Arrow Right moves from a row's checkbox to its Only
  * button and Arrow Left back. Space toggles a checkbox, Enter toggles it or presses Only. Escape closes the list and returns focus to the
  * trigger; Tab closes it and moves on from the trigger, and Shift+Tab closes it and stops on the trigger. Nothing is picked or dropped by
- * closing. A `selectAllLabel` adds a first row that picks every option that can be picked, or drops them all once they are. Use it for filters and settings with a few known values; for one value use the select, and for a long searchable list the combobox.
+ * closing. A `selectAllLabel` adds a first row that picks enabled options up to `maxValues`, or drops the enabled picks when all are picked or the cap is reached. Use it for filters and settings with a few known values; for one value use the select, and for a long searchable list the combobox.
  *
  * `searchable` adds a search field above the rows: it takes focus when the list opens, hides rows whose label does not contain the typed text
  * (bolding the match) and says so when none does. Arrow Down moves from it to the first shown row, Arrow Up from the first row back to it, and
@@ -222,13 +222,13 @@ export class UiMultiSelectComponent extends UiOptionHost implements ControlValue
     // Rows take real focus here; hover is styled by CSS.
   }
 
-  /** Picks every option that can be picked, or drops them all when they already are; a picked disabled option stays. */
+  /** Picks enabled options up to the cap, or drops them when all are picked or the cap is reached; disabled picks stay. */
   protected toggleAll(): void {
     const pickable = this.pickableValues();
     if (this.isDisabled() || pickable.length === 0) return;
     const kept = this.values().filter((value) => !pickable.includes(value));
-    if (this.allPicked()) {
-      this.commit(kept);
+    if (this.allPicked() || this.atLimit()) {
+      if (kept.length !== this.values().length) this.commit(kept);
       return;
     }
     const added = pickable.filter((value) => !this.values().includes(value));

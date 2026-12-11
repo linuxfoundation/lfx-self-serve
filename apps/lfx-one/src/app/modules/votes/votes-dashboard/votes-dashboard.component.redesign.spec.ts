@@ -576,11 +576,13 @@ describe('VotesDashboardComponent redesigned shell (#6219)', () => {
 
       const clear = element('votes-empty-clear-filters')?.querySelector('button') as HTMLButtonElement;
       expect(element('votes-empty-no-matches')).not.toBeNull();
+      clear.focus();
       clear.click();
       await settle();
 
       expect(element('votes-empty-no-matches')).toBeNull();
       expect(read<{ search: string }>('filters').search).toBe('');
+      expect(document.activeElement).toBe(element('votes-toolbar-search')!.querySelector('input'));
     });
 
     it.each(['votes-toolbar-clear-all', 'votes-empty-clear-filters'])(

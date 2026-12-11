@@ -86,9 +86,10 @@ export class VotesToolbarComponent {
     });
   }
 
-  /** Drops pending typed text when the host clears filters, even if its applied search is already empty. */
-  public resetSearch(): void {
+  /** Drops pending typed text when the host clears filters; optionally restores focus when the action removes itself. */
+  public resetSearch(focus = false): void {
     this.searchText.set('');
+    if (focus) this.searchInput().focus();
   }
 
   protected onPollTypeChange(value: string | null): void {

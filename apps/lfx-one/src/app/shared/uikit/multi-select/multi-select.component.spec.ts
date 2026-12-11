@@ -642,6 +642,31 @@ describe('UiMultiSelectComponent', () => {
       expect(values()).toEqual([]);
     });
 
+    it('fills to the cap, then clears enabled picks while preserving disabled picks', async () => {
+      await set('maxValues', 2);
+      await set('values', ['staging']);
+      allBox().click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['staging', 'prod']);
+      expect(allBox().indeterminate).toBe(true);
+
+      allBox().click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['staging']);
+      expect(allBox().indeterminate).toBe(false);
+    });
+
+    it('does not emit unchanged values when only disabled picks fill the cap', async () => {
+      await set('maxValues', 1);
+      await set('values', ['staging']);
+      const change = vi.fn();
+      fixture.componentInstance.multiSelect().registerOnChange(change);
+      allBox().click();
+      await fixture.whenStable();
+      expect(values()).toEqual(['staging']);
+      expect(change).not.toHaveBeenCalled();
+    });
+
     it('shows a partial pick as indeterminate and completes it', async () => {
       box(0).click();
       await fixture.whenStable();

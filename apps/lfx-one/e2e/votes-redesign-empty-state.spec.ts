@@ -103,6 +103,19 @@ test.describe('Votes redesigned empty states', () => {
     await expect(page.getByTestId('votes-empty-no-votes')).toHaveCount(0);
   });
 
+  test('shows no matches for a search and restores the unfiltered tab on Clear filters', async ({ page, baseURL }) => {
+    await openVotes(page, new URL(baseURL!).origin, { total: 2 });
+    await expect(page.getByTestId('votes-empty-tab')).toBeVisible();
+    const search = page.getByTestId('votes-toolbar-search').getByRole('searchbox');
+    await search.fill('no matching synthetic vote');
+    await expect(page.getByTestId('votes-empty-no-matches')).toContainText('No votes match these filters');
+    await page.getByTestId('votes-empty-clear-filters').getByRole('button').click();
+    await expect(search).toHaveValue('');
+    await expect(search).toBeFocused();
+    await expect(page.getByTestId('votes-empty-no-matches')).toHaveCount(0);
+    await expect(page.getByTestId('votes-empty-tab')).toBeVisible();
+  });
+
   test('shows a load error instead of an absence, then recovers on Retry', async ({ page, baseURL }) => {
     await openVotes(page, new URL(baseURL!).origin, { failList: true });
     await expect(page.getByTestId('votes-redesign-error')).toContainText('Unable to load', { timeout: PAGE_LOAD_TIMEOUT });
