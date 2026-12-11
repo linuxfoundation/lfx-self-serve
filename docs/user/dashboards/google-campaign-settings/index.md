@@ -176,7 +176,7 @@ Ad extensions add links and details to your ads. Which ones a campaign takes dep
 - Fill in both description lines or neither. Each can be up to 35 characters.
 - The destination must be a full `http://` or `https://` address with no embedded user name or password, up to 2,084 bytes.
 
-The brief fills in up to six sitelinks from the event page's own links: the agenda, speakers, venue, why-attend, registration-fees, co-located events and FAQ pages, whichever the page links to, except one that is the same page as the ad's own link. If that gives fewer than six, it adds the event's own schedule, keynote, tracks, convince-your-boss, who-attends and visa pages, when the event page links to them. It never adds a sponsorship, call for proposals or volunteer page, because those don't help someone decide to attend, or a scholarship, financial aid or travel funding page, which the ad copy rules below keep out of every sitelink. Google wants six sitelinks for a good ad strength. An event page with few links, such as a save-the-date page, can still give fewer than six, so add more yourself in that case. The brief also fills in up to six **Google Callouts** and up to three **Google Structured Snippets**. The brief only drafts snippets under three of Google's headers that fit an event or a course (**Types**, **Courses** or **Amenities**), with three to ten values the event page supports, so the brief may suggest none. Review all three lists before you create the campaign.
+The brief fills in up to six sitelinks from the event page's own links: the agenda, speakers, venue, why-attend, registration-fees, co-located events and FAQ pages, whichever the page links to, except one that is the same page as the ad's own link. If that gives fewer than six, it adds the event's own schedule, keynote, tracks, convince-your-boss, who-attends and visa pages, when the event page links to them. It never adds a sponsorship, call for proposals or volunteer page, because those don't help someone decide to attend, or a scholarship, financial aid or travel funding page, which the ad copy rules below keep out of every sitelink. Google wants six sitelinks for a good ad strength. An event page with few links, such as a save-the-date page, can still give fewer than six, so add more yourself in that case. With fewer than four, the **Worth a look before Create** box below says so. The brief also fills in up to six **Google Callouts** and up to three **Google Structured Snippets**. The brief only drafts snippets under three of Google's headers that fit an event or a course (**Types**, **Courses** or **Amenities**), with three to ten values the event page supports, so the brief may suggest none. Review all three lists before you create the campaign.
 
 When it creates the campaign, LFX One's campaign service adds the campaign's tracking parameters to each sitelink destination, as it does to the ad's own link, so you don't need to add them yourself.
 
@@ -268,7 +268,7 @@ When a brief includes Google Ads, the **Plan** tab shows a **Google targeting** 
 
 - **Locations**: the countries the brief recommends. For an event in a country Google targeting supports here, they are all in the event's own region, and India and China are included only for an event held there. Refining the brief does not add a country from another region: add it on the **Implement** tab. These are the countries the **Implement** tab starts with (see [Excluded locations](#excluded-locations)).
 - **Audience**: whether to reach new people (prospecting), people you already know (target lists, such as past attendees or site visitors), or both, with a few audience segment types you can build in Google Ads and a short reason. Similar audiences (lookalikes) are never suggested, because Google retired them. Briefs with a conversions or lead generation goal lean toward target lists; awareness, traffic and engagement briefs lean toward prospecting. These are suggestions only: nothing is created or added to the campaign from them.
-- **Assets**: a short note on the creative assets the campaigns need, such as images and a logo for Demand Gen and Performance Max.
+- **Assets**: a short note on the creative assets the campaigns need, such as images and a logo for Demand Gen and Performance Max. It does not cover sitelinks or callouts: those are on the Implement tab, as the brief drafted them.
 
 The block is saved with the brief. A brief generated before this block existed shows only its locations, or no block at all.
 
@@ -323,7 +323,8 @@ Some lines are worth a second look without being wrong, so the tab lists them in
 - a description that repeats a headline in ordinary words; giving the venue or the date beside the headline that names them is fine;
 - short forms to spell out, such as "NA", "Oct 22", "cert" or "2 Days" (AI, MCP and API are fine);
 - job, salary or hiring promises, such as "get hired" or "employers";
-- how many lines are well under their limit: a headline under 24 of 30 characters, a description under 80 of 90, or a display path under 12 of 15. A date headline can stay short.
+- how many lines are well under their limit: a headline under 24 of 30 characters, a description under 80 of 90, or a display path under 12 of 15. A date headline can stay short;
+- on Search, fewer than 4 sitelinks, which the ad copy rules ask every Search campaign to have. A save-the-date page often gives none, so add the schedule, venue, travel or FAQ page yourself.
 
 A course brief's copy is not checked.
 
