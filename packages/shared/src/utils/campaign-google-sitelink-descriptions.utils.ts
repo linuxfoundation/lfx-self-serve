@@ -37,7 +37,7 @@ export function googleSitelinkDescriptionPrompt(
   const subject = programType === 'education' ? 'course' : 'event';
   const label = programType === 'education' ? 'Course' : 'Event';
   const system = [
-    `You write the two description lines of Google Ads sitelinks for a ${subject}.`,
+    `You write the two description lines of Google Ads sitelinks for ${programType === 'education' ? 'a course' : 'an event'}.`,
     `For each numbered sitelink, write two lines of at most ${max} characters each. A full-width character, such as Chinese, Japanese or Korean, counts as two.`,
     `Each line says, in plain words, what a visitor finds on that page of the ${subject}'s site. The two lines say different things, and neither repeats the sitelink's label.`,
     `Use only the facts given: the ${subject}'s name, city and dates, and the sitelink's label and page path. You have not read the pages, so never add numbers, prices, discounts, speaker or company names, other events, other years, or urgency such as "last chance" or "hurry".`,

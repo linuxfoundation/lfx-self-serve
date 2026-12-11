@@ -16,6 +16,7 @@ describe('googleSitelinkDescriptionPrompt (#7093)', () => {
   it('numbers each sitelink with its label and page path, after the event facts', () => {
     const { system, user } = googleSitelinkDescriptionPrompt(LINKS, EVENT);
 
+    expect(system).toContain('sitelinks for an event.');
     expect(system).toContain('at most 35 characters');
     expect(system).toContain('You have not read the pages');
     expect(user).toContain('Event: "KubeCon EU 2026"');
