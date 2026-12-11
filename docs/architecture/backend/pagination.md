@@ -191,6 +191,13 @@ Other failed or empty required vote-detail reads still mark it incomplete while 
 votes. A first-page failure still fails the request. Optional project metadata does not prove
 invitation or vote-detail completeness.
 
+Each RESPONDED vote can also carry `response_submitted_at` (#6220): the latest parseable
+`vote_creation_time` across the viewer's own current, identity-checked submitted rows. ITX
+rewrites that time on every ballot change, so it reflects the viewer's latest change. It is left
+out after an incomplete response scan, because an unread page may hold a later change, when no
+submitted row has a time, and in Admin Mode, which never exposes submission times. Pseudo-anonymous
+votes still return it, because it is the viewer's own data.
+
 The Me-lens status tabs show unavailable counts unless `complete` is explicitly true; a
 partial feed with no usable rows is not a confirmed zero. Filtering or switching status tabs
 does not change completeness. Refresh fetches a new feed and restores counts on complete success.
