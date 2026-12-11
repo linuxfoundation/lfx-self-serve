@@ -105,7 +105,13 @@ describe('EventWorkspacePageComponent', () => {
         provideRouter([]),
         { provide: EventsService, useValue: { getEventWorkspace } },
         { provide: ProjectContextService, useValue: { selectedFoundation: signal(foundation) } },
-        { provide: ActivatedRoute, useValue: { paramMap: of(new Map([['eventId', eventId]]) as unknown as import('@angular/router').ParamMap) } },
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            queryParams: of({ project: 'stale-foundation', other: 'x' }),
+            paramMap: of(new Map([['eventId', eventId]]) as unknown as import('@angular/router').ParamMap),
+          },
+        },
       ],
     }).compileComponents();
 
@@ -127,6 +133,14 @@ describe('EventWorkspacePageComponent', () => {
     await render(upcoming());
 
     expect(getEventWorkspace).toHaveBeenCalledWith('acme', 'evt-27');
+  });
+
+  it('sends the back link to the selected foundation, not the stale project in the route', async () => {
+    await render(upcoming());
+
+    const href = (el.querySelector('[data-testid="event-workspace-back"]') as HTMLAnchorElement).getAttribute('href');
+    expect(href).toContain('project=acme');
+    expect(href).not.toContain('stale-foundation');
   });
 
   it('shows the header, pacing and sponsorship of an upcoming event, and no after-event block', async () => {

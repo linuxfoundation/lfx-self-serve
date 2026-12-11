@@ -54,6 +54,14 @@ export class EventWorkspacePageComponent {
   private readonly eventId = toSignal(this.route.paramMap.pipe(map((params) => params.get('eventId') ?? '')), { initialValue: '' });
   private readonly foundationSlug = computed(() => this.projectContextService.selectedFoundation()?.slug ?? '');
 
+  private readonly routeQueryParams = toSignal(this.route.queryParams, { initialValue: {} });
+
+  /** The list opens on the selected foundation: the route's own `project` can still name the previous one after an in-place switch. */
+  protected readonly backQueryParams = computed(() => {
+    const slug = this.foundationSlug();
+    return slug ? { ...this.routeQueryParams(), project: slug } : this.routeQueryParams();
+  });
+
   /** The event's days as the events list writes them; the strings are calendar dates, so no timezone moves them. */
   protected readonly dateLabel = computed(() => {
     const event = this.workspace()?.event;
