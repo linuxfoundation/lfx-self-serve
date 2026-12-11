@@ -7911,6 +7911,13 @@ export const GENERATED_GOOGLE_COPY_WIDTHS = {
   displayLongHeadline: creativeFieldWidth('display', 'longHeadline'),
 } as const;
 
+/**
+ * How many long headlines the brief writes in its Demand Gen block (#7086, rules doc G2): five, the most Performance Max
+ * and the Demand Gen video ad take. The Demand Gen image ad takes none in Google's API, so the five seed Performance
+ * Max's long headlines and the display ad picks one.
+ */
+export const GOOGLE_BRIEF_LONG_HEADLINE_COUNT = 5;
+
 /** One image ad's catalogue width for one field, failing loudly if the catalogue loses it. */
 function creativeFieldWidth(channel: 'demand-gen' | 'display', control: string): number {
   const width = (GOOGLE_CREATIVE_FIELD_SPECS[channel] as readonly GoogleCreativeFieldSpec[]).find((field) => field.control === control)?.width;
