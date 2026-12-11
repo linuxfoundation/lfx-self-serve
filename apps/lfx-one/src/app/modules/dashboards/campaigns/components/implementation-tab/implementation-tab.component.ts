@@ -864,7 +864,6 @@ import {
 import { googleDemandGenVideoSeedSource } from '@lfx-one/shared/utils/campaign-google-demand-gen-video-seed.utils';
 import {
   campaignExistingPlatformNotices,
-  campaignRemovedFromReadFailure,
   campaignRemovedUpstream,
   campaignsToCheckForUpstreamRemoval,
 } from '@lfx-one/shared/utils/campaign-upstream-removal.utils';
@@ -1948,8 +1947,7 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly existingPlatformNotices: Signal<CampaignExistingPlatformNotice[]> = this.initExistingPlatformNotices();
 
   /**
-   * The listed campaigns the platform reports removed (#7107): Google Ads says `REMOVED`, or holds no campaign with that
-   * id. The index keeps such a campaign as created, so without this the panel counted it as live. Read once per list
+   * The listed campaigns the platform reports removed (#7107): Google Ads says `REMOVED`. The index keeps such a campaign as created, so without this the panel counted it as live. Read once per list
    * through the live settings read; a read that fails otherwise marks nothing.
    */
   private readonly upstreamRemovedIds = signal<ReadonlySet<string>>(new Set());
@@ -6511,10 +6509,19 @@ export class ImplementationTabComponent implements OnInit {
 
     // Ask Google whether each listed Google campaign still exists (#7107), once per set of listed campaigns. A new list
     // replaces the answer, so a campaign that leaves the list never stays marked.
-    toObservable(computed(() => campaignsToCheckForUpstreamRemoval(this.briefCampaigns() ?? [])))
+    // Keyed on the project too, so a list that arrives before the project context is checked once the context does.
+    toObservable(
+      computed(() => {
+        const projectSlug = this.activeFoundationSlug();
+        const campaigns = projectSlug ? campaignsToCheckForUpstreamRemoval(this.briefCampaigns() ?? []) : [];
+        return { projectSlug, campaigns, key: `${projectSlug}|${campaigns.map((c) => c.id).join('|')}` };
+      })
+    )
       .pipe(
-        distinctUntilChanged((a, b) => a.map((c) => c.id).join('|') === b.map((c) => c.id).join('|')),
-        switchMap((campaigns) => (campaigns.length === 0 ? of([]) : forkJoin(campaigns.map((campaign) => this.readUpstreamRemoval(campaign))))),
+        distinctUntilChanged((a, b) => a.key === b.key),
+        switchMap(({ projectSlug, campaigns }) =>
+          campaigns.length === 0 ? of([]) : forkJoin(campaigns.map((campaign) => this.readUpstreamRemoval(campaign, projectSlug)))
+        ),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe((ids) => this.upstreamRemovedIds.set(new Set(ids.filter((id): id is string => id !== null))));
@@ -13165,17 +13172,22 @@ export class ImplementationTabComponent implements OnInit {
     };
   }
 
-  /** A platform id as the panel names it: the picker's label, HubSpot email, or the id itself. */
-  /** One campaign's removal check (#7107): its id when Google reports it removed, `null` otherwise or when the read fails. */
-  private readUpstreamRemoval(campaign: CampaignIndexDoc): Observable<string | null> {
-    const projectSlug = this.activeFoundationSlug();
-    if (!projectSlug) return of(null);
+  /**
+   * One campaign's removal check (#7107): its id when Google reports it `REMOVED`, `null` otherwise. A failed read
+   * marks nothing, not even a 404, which campaign-service also answers for an LFX row it cannot find; a removed Google
+   * campaign is still returned by the read, with status `REMOVED`.
+   */
+  private readUpstreamRemoval(campaign: CampaignIndexDoc, projectSlug: string): Observable<string | null> {
     return this.campaignService.getCampaignSettings(projectSlug, campaign.brief_id, campaign.id).pipe(
       map((readback) => (campaignRemovedUpstream(readback) ? campaign.id : null)),
-      catchError((err: unknown) => of(err instanceof HttpErrorResponse && campaignRemovedFromReadFailure(err.status) ? campaign.id : null))
+      catchError((err: unknown) => {
+        console.error('Failed to read the Google Ads campaign settings for the Already created panel:', err);
+        return of(null);
+      })
     );
   }
 
+  /** A platform id as the panel names it: the picker's label, HubSpot email, or the id itself. */
   private existingPlatformLabel(platform: string): string {
     if (platform === CAMPAIGN_EMAIL_CHANNEL_PLATFORM) {
       return CAMPAIGN_EMAIL_CHANNEL_LABEL;

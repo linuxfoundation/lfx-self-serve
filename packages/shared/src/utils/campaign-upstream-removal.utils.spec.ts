@@ -5,12 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { CampaignServiceSettingsReadback } from '../interfaces/campaign-optimize.interface';
 import { CampaignIndexDoc } from '../interfaces/campaign.interface';
-import {
-  campaignExistingPlatformNotices,
-  campaignRemovedFromReadFailure,
-  campaignRemovedUpstream,
-  campaignsToCheckForUpstreamRemoval,
-} from './campaign-upstream-removal.utils';
+import { campaignExistingPlatformNotices, campaignRemovedUpstream, campaignsToCheckForUpstreamRemoval } from './campaign-upstream-removal.utils';
 
 const doc = (id: string, platform: string, status = 'created', platformCampaignId: string | null = `pc-${id}`): CampaignIndexDoc =>
   ({
@@ -66,18 +61,6 @@ describe('campaignRemovedUpstream (#7107)', () => {
 
   it('is not removed when the read reports no status', () => {
     expect(campaignRemovedUpstream(readback())).toBe(false);
-  });
-});
-
-describe('campaignRemovedFromReadFailure (#7107)', () => {
-  it.each([
-    [404, true],
-    [409, false],
-    [500, false],
-    [503, false],
-    [0, false],
-  ])('reads HTTP %s as removed: %s', (status, removed) => {
-    expect(campaignRemovedFromReadFailure(status)).toBe(removed);
   });
 });
 

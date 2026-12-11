@@ -744,7 +744,7 @@ describe('ImplementationTabComponent already created for this event', () => {
     expect(q('implementation-existing-notice-reddit-ads')?.textContent?.trim()).toBe('You already have 1 Reddit Ads campaign for this event.');
   });
 
-  /** #7107: a campaign Google reports removed, or holds no record of, is marked and not counted as already created. */
+  /** #7107: a campaign Google reports removed is marked and not counted; a failed read, a 404 included, marks nothing. */
   it('marks the Google campaigns removed in Google Ads and leaves them out of the count', async () => {
     const settings = vi.spyOn(TestBed.inject(CampaignService), 'getCampaignSettings').mockImplementation((_project, _brief, campaignId) => {
       if (campaignId === 'g-removed') {
@@ -777,10 +777,10 @@ describe('ImplementationTabComponent already created for this event', () => {
     expect(settings.mock.calls.map(([, , id]) => id)).toEqual(['g-removed', 'g-absent', 'g-unreadable']);
     const status = (id: string): string => q(`implementation-existing-row-${id}`)?.querySelectorAll('td')[2]?.textContent?.trim() ?? 'missing';
     expect(status('g-removed')).toBe('removed in Google Ads');
-    expect(status('g-absent')).toBe('removed in Google Ads');
+    expect(status('g-absent'), 'a 404 is also the answer for an LFX row campaign-service cannot find').toBe('created');
     expect(status('g-unreadable'), 'a failed read must not claim the campaign is gone').toBe('created');
     expect(q('implementation-existing-notice-google-ads')?.textContent?.trim()).toBe(
-      'You already have 1 Google Ads campaign for this event. 2 more were removed in Google Ads; a create on their channels makes new campaigns.'
+      'You already have 2 Google Ads campaigns for this event. 1 more was removed in Google Ads; a create on its channel makes a new campaign.'
     );
   });
 
@@ -887,7 +887,17 @@ describe('ImplementationTabComponent already created for this event', () => {
 
   /** #7107: campaign-service frees a removed Google campaign's slot (cs#739), so Create Another makes a new one. */
   it('does not say Create Another returns a campaign removed in Google Ads', async () => {
-    vi.spyOn(TestBed.inject(CampaignService), 'getCampaignSettings').mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
+    vi.spyOn(TestBed.inject(CampaignService), 'getCampaignSettings').mockReturnValue(
+      of({
+        campaign_id: 'g-removed',
+        platform_campaign_id: '1',
+        platform: 'google-ads',
+        read_at: '2026-12-12T00:00:00Z',
+        fields: [{ field: 'status', upstream: 'REMOVED', comparison: 'unknown' }],
+        diverged_count: 0,
+        unknown_count: 1,
+      })
+    );
     const context = TestBed.inject(ProjectContextService);
     context.setRouteLensKind('foundation');
     context.setFoundation({ uid: 'uid-tlf', slug: 'tlf', name: 'tlf' } as ProjectContext, false);

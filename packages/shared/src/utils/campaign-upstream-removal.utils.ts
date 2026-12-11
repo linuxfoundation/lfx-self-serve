@@ -22,19 +22,15 @@ export function campaignsToCheckForUpstreamRemoval(campaigns: readonly CampaignI
   );
 }
 
-/** Whether the live settings read reports the campaign removed: its upstream `status` is `REMOVED`. */
+/**
+ * Whether the live settings read reports the campaign removed: its upstream `status` is `REMOVED`. campaign-service's
+ * Google read names REMOVED in its status filter, so a removed campaign is returned rather than answered 404. A 404
+ * proves nothing here: it is also the answer for an LFX row campaign-service cannot find.
+ */
 export function campaignRemovedUpstream(readback: CampaignServiceSettingsReadback): boolean {
   return (readback.fields ?? []).some(
     (field) => field.field === 'status' && (field.upstream ?? '').trim().toUpperCase() === GOOGLE_ADS_CAMPAIGN_STATUS_REMOVED
   );
-}
-
-/**
- * Whether a failed settings read proves the campaign is gone. Only a 404 does: campaign-service answers it when the
- * platform holds no campaign with that id. Any other failure proves nothing, so the row stays as listed.
- */
-export function campaignRemovedFromReadFailure(httpStatus: number): boolean {
-  return httpStatus === 404;
 }
 
 /**
