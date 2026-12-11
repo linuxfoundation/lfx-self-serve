@@ -374,6 +374,25 @@ export interface GoogleDescriptionRewriteTarget {
   maxWidth: number;
 }
 
+/** A line of the brief's Google copy that breaks an ad copy rule and is sent back once to be rewritten (#7096). */
+export interface GoogleCopyRuleRewriteTarget {
+  /** The copy the line is in: the Search ad's or the Demand Gen ad's. */
+  list: 'search' | 'demandGen';
+  field: 'headlines' | 'long_headlines' | 'descriptions';
+  /** Its index in that field's lines. */
+  index: number;
+  text: string;
+  maxWidth: number;
+  /** The rules it breaks, after the punctuation repair. */
+  breaks: GoogleCopyRuleBreak[];
+}
+
+/** The Search and Demand Gen copy blocks a brief's Google lines are read from and rewritten in (#7096). */
+export interface GoogleCopyRuleRewriteBlocks {
+  search?: Record<string, unknown>;
+  demandGen?: Record<string, unknown>;
+}
+
 /** One text field of a LinkedIn, Meta or Reddit ad variant, as `checkSocialAdVariants` holds it (#6860). */
 export interface SocialAdCopyField {
   /** The field's key on the variant: `headline`, `intro_text`, `primary_text`, `body` or `description`. */

@@ -7990,6 +7990,9 @@ export const GOOGLE_COPY_URGENCY_PATTERNS: readonly RegExp[] = [
   /\bdeadline\s+(?:approaching|nears?|is\s+near)\b/i,
 ];
 
+/** The most tokens the one call that rewrites Google lines breaking the ad copy rules may answer with (#7096). */
+export const GOOGLE_COPY_RULE_REWRITE_MAX_TOKENS = 1024;
+
 /**
  * Quantifiers before a 20xx that make it a count, not a year (#6995): "Over 2025 attendees", "Nearly 2030 sessions".
  * Matched against the text before the number, so it ends at the number. "Join", "meet" and "with" are not cues: "Join
