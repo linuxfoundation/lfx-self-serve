@@ -155,16 +155,20 @@ describe('FormationStatusBlockComponent (#7083)', () => {
     expect(fixture.nativeElement.querySelector('lfx-formation-companies-section')).toBeNull();
   });
 
-  it('embeds the card as actions only (edit, admin link) for the formation team, passing the edit right', async () => {
-    getSummary.mockReturnValue(of(summary));
-    await render({ team: true, canEdit: true, summaryReadable: true });
-    const card = fixture.debugElement.query(By.directive(StubFormationCardComponent)).componentInstance as StubFormationCardComponent;
+  it('embeds the card as actions only for everyone, and offers the edit right to the formation team alone', async () => {
+    const card = (): StubFormationCardComponent => fixture.debugElement.query(By.directive(StubFormationCardComponent)).componentInstance;
 
-    expect(card.actionsOnly()).toBe(true);
-    expect(card.canEditRecord()).toBe(true);
+    await render({ team: true, canEdit: true });
+    expect(card().actionsOnly()).toBe(true);
+    expect(card().canEditRecord()).toBe(true);
 
-    await render({ team: false, summaryReadable: true });
-    expect(fixture.nativeElement.querySelector('lfx-formation-card')).toBeNull();
+    // An auditor or writer outside the team keeps the card (its admin-tool link) but never the edit.
+    await render({ team: false, canEdit: true });
+    expect(card().actionsOnly()).toBe(true);
+    expect(card().canEditRecord()).toBe(false);
+
+    await render({ team: true, canEdit: false });
+    expect(card().canEditRecord()).toBe(false);
   });
 
   it('reserves the Formation Lead slot with a skeleton while the summary loads, for viewers who can read it', async () => {

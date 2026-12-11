@@ -182,6 +182,50 @@ describe('FormationCardComponent', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="formation-card-admin-links"]')).toBeNull();
   });
 
+  describe('actionsOnly mode (#7083)', () => {
+    const actions = (): Element | null => fixture.nativeElement.querySelector('[data-testid="formation-card-admin-links"]');
+    const edit = (): Element | null => fixture.nativeElement.querySelector('[data-testid="formation-card-edit-button"]');
+    const card = (): Element | null => fixture.nativeElement.querySelector('[data-testid="formation-card"]');
+
+    async function renderActions(auditor: boolean, canEdit: boolean, getProjectResult?: Partial<Project>): Promise<void> {
+      await render('Formation - Engaged', auditor, { getProjectResult });
+      fixture.componentRef.setInput('actionsOnly', true);
+      fixture.componentRef.setInput('canEditRecord', canEdit);
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    it('formation team (writer and auditor): edit and the admin-tool link, nothing else', async () => {
+      await renderActions(true, true);
+
+      expect(edit()).not.toBeNull();
+      expect(actions()).not.toBeNull();
+      expect(text()).not.toContain('Slug');
+      expect(fixture.nativeElement.querySelector('h2')).toBeNull();
+    });
+
+    it('a non-team auditor: the admin-tool link without edit', async () => {
+      await renderActions(true, false);
+
+      expect(actions()).not.toBeNull();
+      expect(edit()).toBeNull();
+    });
+
+    it('a non-team writer: the admin-tool link without edit', async () => {
+      await renderActions(false, false, { writer: true, auditor: undefined });
+
+      expect(actions()).not.toBeNull();
+      expect(edit()).toBeNull();
+    });
+
+    it('ED, PM or invited person (neither auditor nor team): renders nothing at all', async () => {
+      await renderActions(false, false);
+
+      expect(card()).toBeNull();
+      expect(text().trim()).toBe('');
+    });
+  });
+
   it('omits the announcement date in context mode when the caller may not read settings', async () => {
     await render('Formation - Engaged', false, { readable: false });
 

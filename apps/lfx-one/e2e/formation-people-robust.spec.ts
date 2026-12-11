@@ -34,14 +34,16 @@ test.describe('Formation people card — structural contract', () => {
     await expect(page.getByTestId('formation-people-card')).toBeVisible({ timeout: DATA_LOAD_TIMEOUT });
   });
 
-  test('sits in the dashboard sidebar directly after the formation card', async ({ page }) => {
+  test('sits in the dashboard sidebar directly after the staff card, with no rail Formation card', async ({ page }) => {
     const sidebar = page.getByTestId('dashboard-sidebar');
     const children = sidebar.locator(':scope > *');
-    // The quick links and the staff card come first; the formation card and the people card follow them, in that order.
-    const cardIndex = await children.evaluateAll((els) => els.findIndex((el) => el.querySelector('[data-testid="formation-card"]')));
+    // The quick links and the staff card come first; while the status block shows, the people card follows the staff card.
+    const staffIndex = await children.evaluateAll((els) => els.findIndex((el) => el.tagName === 'LFX-PROJECT-STAFF-CARD'));
 
-    expect(cardIndex).toBeGreaterThan(-1);
-    await expect(children.nth(cardIndex + 1).getByTestId('formation-people-card')).toBeAttached();
+    expect(staffIndex).toBeGreaterThan(-1);
+    await expect(children.nth(staffIndex + 1).getByTestId('formation-people-card')).toBeAttached();
+    // The stage lives in the status block now; the right rail carries no Formation card.
+    await expect(sidebar.getByTestId('formation-card')).toHaveCount(0);
   });
 
   test('nests every row under exactly one group container, keyed by the fixture', async ({ page }) => {

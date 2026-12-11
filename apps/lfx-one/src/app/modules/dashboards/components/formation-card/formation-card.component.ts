@@ -102,8 +102,9 @@ export class FormationCardComponent {
    */
   public readonly canEditRecord = input<boolean>(false);
   /**
-   * Renders only the actions (edit button and admin-tool link) with no heading, stage, date, slug or read-only copy. The project
-   * Dashboard's formation status block embeds the card this way, so the formation team keeps both without a second Formation card (#7083).
+   * Renders only the actions (edit button and admin-tool link) with no heading, stage, date, slug or read-only copy, and nothing at all
+   * when the viewer has neither. The project Dashboard's formation status block embeds the card this way, so the edit action (formation
+   * team) and the admin-tool link (the card's own auditor check) survive without a second Formation card (#7083).
    */
   public readonly actionsOnly = input<boolean>(false);
   /** Emitted after a successful save so the host re-reads the project and the card re-renders the new stage. */
@@ -136,6 +137,8 @@ export class FormationCardComponent {
   });
 
   protected readonly adminToolUrl: Signal<string> = this.initAdminToolUrl();
+  /** In `actionsOnly` mode the card renders nothing unless the viewer has an action to take: edit, or the admin-tool link. */
+  protected readonly hasActions = computed(() => (this.canEditRecord() && !!this.view()?.uid) || (this.isAuditor() && !!this.sfid()));
 
   public constructor() {
     this.destroyRef.onDestroy(() => {

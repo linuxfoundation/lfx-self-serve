@@ -43,9 +43,7 @@
       </dl>
     }
     <lfx-formation-stage-strip [stage]="stage()" />
-    @if (isFormationTeam()) {
-      <lfx-formation-card [actionsOnly]="true" [canEditRecord]="canEdit()" class="empty:hidden" data-testid="formation-status-block-actions" />
-    }
+    <lfx-formation-card [actionsOnly]="true" [canEditRecord]="canEditRecord()" class="empty:hidden" data-testid="formation-status-block-actions" />
   </div>
   @if (isFormationTeam() && projectUid(); as uid) {
     <lfx-formation-companies-section [projectUid]="uid" />

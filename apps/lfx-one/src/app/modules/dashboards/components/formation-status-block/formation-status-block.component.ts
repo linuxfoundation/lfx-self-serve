@@ -38,6 +38,8 @@ export class FormationStatusBlockComponent {
   /** Offers "Edit stage and legal entity" to the formation team: the project's writer flag plus team membership, resolved by the host. */
   public readonly canEdit = input<boolean>(false);
 
+  /** Edit stage and legal entity stays with the formation team; the admin-tool link follows the card's own auditor check. */
+  protected readonly canEditRecord = computed(() => this.isFormationTeam() && this.canEdit());
   protected readonly projectUid = computed(() => this.projectContextService.activeProject()?.uid ?? null);
   protected readonly stage = computed(() => this.projectContextService.activeProject()?.stage ?? '');
   protected readonly stageLabel = computed(() => getFormationStageShortLabel(this.stage()));
