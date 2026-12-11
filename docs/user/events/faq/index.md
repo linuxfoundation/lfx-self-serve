@@ -4,7 +4,7 @@ description: Frequently asked questions about LFX events.
 audience: [all]
 product_area: Events
 tags: [events, faq, attendance]
-last_updated: 2026-12-05
+last_updated: 2026-12-11
 intercom_collection: Events
 ---
 
@@ -14,11 +14,11 @@ intercom_collection: Events
 
 ## Why don't I see any events?
 
-Your own events are on the **Events** page in the **Me** lens. If you just registered, the event can take 24 to 48 hours to appear. If you have no upcoming registrations, switch the **Upcoming** tab to **All Events** to see events from your affiliated projects, or select **Discover Events** to browse [events.linuxfoundation.org](https://events.linuxfoundation.org/).
+Your own events are on the **Events** page in the **Me** lens. If you just registered, the event can take 24 to 48 hours to appear. If you have no upcoming registrations, the **Recommended for you** card above the list shows up to three upcoming events from projects you contribute to, and **Discover events** opens the full list in the Projects lens.
 
 ## Can I register for events from LFX Self Serve?
 
-You start from LFX Self Serve and finish on the event's own site. On the **Upcoming** tab, events from your affiliated projects that you aren't registered for show a **Register** button when the event has an online registration page. It opens that page in a new tab. A new registration can take 24 to 48 hours to appear in your list. See [Register for an event](../browse-events/#register-for-an-event).
+You start from LFX Self Serve and finish on the event's own site. On the **Recommended for you** card, each event shows **Register in LFX**, **Register on Cvent** or **View event**, depending on where the event takes registrations. Cvent and event pages open in a new tab. A new registration can take 24 to 48 hours to appear in your list. See [Register for an event](../browse-events/#register-for-an-event).
 
 ## Can I filter events by project or date?
 

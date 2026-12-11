@@ -4,7 +4,7 @@ description: How to find and view LFX events in LFX Self Serve.
 audience: [all]
 product_area: Events
 tags: [events, browse, attendance]
-last_updated: 2026-12-05
+last_updated: 2026-12-11
 intercom_collection: Events
 ---
 
@@ -30,16 +30,15 @@ The events table shows the following columns:
 
 Select **Event Name**, **Foundation**, **Date**, or **Location** to sort by that column.
 
-On the **Upcoming** tab, events from your affiliated projects that you are not registered for show **Not Registered**, and a **Register** button when the event has an online registration page. On the **Past** tab, events you attended show **Download Certificate** — see [Download an Attendance Certificate](../attendance-certificates/).
+The **Upcoming** tab lists only events you are registered for; events you could join appear in the **Recommended for you** card above it (see below). On the **Past** tab, events you attended show **Download Certificate** — see [Download an Attendance Certificate](../attendance-certificates/).
 
 ## Filter and search
 
 Use the tabs to switch between **Upcoming**, **Past**, [**Visa Letters**](../visa-letters/), and [**Travel Funding**](../travel-funding/).
 
-On the **Upcoming** tab, choose a view:
+### Recommended for you
 
-- **My Registrations** — only the events you are registered for. This view is selected by default when you have at least one upcoming registration.
-- **All Events** — _Upcoming events from projects you're affiliated with, plus any you're registered for across foundations._ Co-located events are left out of this list unless you are registered for them.
+Above the list, the card shows up to three upcoming events from projects you contribute to that you have not registered for. Events a tester has been given access to appear first. Each event shows **Register in LFX**, **Register on Cvent** or **View event**. **Discover events** opens the full list in the Projects lens.
 
 Narrow the list with:
 
@@ -54,11 +53,11 @@ The **Foundation** and **Role** filters aren't shown on the **Visa Letters** and
 
 On the **Upcoming** tab, select **Register** on an event you aren't registered for. The event's registration page opens in a new tab, and you register there. **Register** appears only when the event has an online registration page. If it's missing, select the event to open its page in a new tab and look for registration details there.
 
-A new registration can take 24 to 48 hours to appear in your list. To find events beyond your projects, select **Discover Events** at the top of the page, which opens [events.linuxfoundation.org](https://events.linuxfoundation.org/).
+A new registration can take 24 to 48 hours to appear in your list. To find events beyond your projects, select **Discover events** on the **Recommended for you** card, which opens the full list in the Projects lens.
 
 ## Empty states
 
-- **No upcoming registrations** — _Events you register for will appear here._ Select **Browse all upcoming events** to switch to **All Events**.
+- **No upcoming registrations** — _Events you register for will appear here._ Look in the **Recommended for you** card above the list for events to join.
 - **No upcoming events** — _Events you're registered for and available to attend will appear here._
 - **No past events** — _Events you've attended will appear here._
 - **No results found** — _Try adjusting your filter criteria_. Select **Reset filters** to clear them.
