@@ -25,6 +25,7 @@ export class EventServiceRegistrationController {
   /** GET /api/events/:slug/register/setup */
   public async getSetup(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'event_register_setup', {});
+    this.noStore(res);
     try {
       const slug = this.slug(req, 'event_register_setup');
       res.json(await this.service.getPageState(req, slug));
@@ -37,6 +38,7 @@ export class EventServiceRegistrationController {
   /** POST /api/events/:slug/register (header Idempotency-Key: one per attempt, reused on retry) */
   public async register(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'event_register_submit', {});
+    this.noStore(res);
     try {
       const slug = this.slug(req, 'event_register_submit');
       const key = req.header('Idempotency-Key') ?? '';
@@ -60,6 +62,7 @@ export class EventServiceRegistrationController {
   /** GET /api/events/:slug/register/status/:registrationUid */
   public async getStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
     const startTime = logger.startOperation(req, 'event_register_status', {});
+    this.noStore(res);
     try {
       const uid = String(req.params['registrationUid'] ?? '');
       if (!REGISTRATION_UID_PATTERN.test(uid)) {
@@ -71,6 +74,11 @@ export class EventServiceRegistrationController {
     } catch (error) {
       this.fail(req, res, next, error, 'event_register_status', startTime);
     }
+  }
+
+  /** The proxy drops the service's Cache-Control: no-store; these bodies carry prefill or a check-in credential. */
+  private noStore(res: Response): void {
+    res.setHeader('Cache-Control', 'no-store');
   }
 
   private slug(req: Request, operation: string): string {
@@ -106,6 +114,8 @@ export class EventServiceRegistrationController {
 
   private safeMessage(status: number): string {
     switch (status) {
+      case 400:
+        return 'Please check your answers and try again.';
       case 401:
         return 'Please sign in again to register.';
       case 403:
