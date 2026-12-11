@@ -18,6 +18,7 @@ import type {
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 
+import { hasHealthMetricsEventsGoal } from '@lfx-one/shared/utils/health-metrics-events.utils';
 import { ResourceNotFoundError } from '../errors';
 import { HealthMetricsEventsService } from './health-metrics-events.service';
 import { logger } from './logger.service';
@@ -88,7 +89,7 @@ export class EventWorkspaceService {
       // Plausible has no server-side reader yet; the panel waits for one (and a share-kit slug to event id mapping).
       shareKit: empty('not-yet-integrated'),
       speakers: empty('not-yet-integrated'),
-      afterEvent: this.buildAfterEvent(isPast, pastEvent, eventSponsorship, history),
+      afterEvent: this.buildAfterEvent(isPast, pastEvent, eventSponsorship, revenueEvent.sponsorshipUsd, history),
       asOf: new Date().toISOString(),
     };
 
@@ -124,8 +125,19 @@ export class EventWorkspaceService {
       city: event.city,
       isVirtual: event.isVirtual,
       isPastEvent: event.isPastEvent,
-      daysOut: event.isPastEvent ? null : (forecast?.daysLeft ?? this.daysUntil(event.eventStartDate)),
+      daysOut: event.isPastEvent ? null : this.daysOut(forecast, event.eventStartDate),
     };
+  }
+
+  /**
+   * The countdown: the forecast's own `daysLeft` wins, including its explicit null (Health Metrics returns null once a
+   * multi-day event has started), so both pages agree. Without a forecast record the start date decides; a start already
+   * passed is no countdown.
+   */
+  private daysOut(forecast: HealthMetricsEventsForecastEvent | null, startDate: string | null): number | null {
+    if (forecast) return forecast.daysLeft !== null && forecast.daysLeft >= 0 ? forecast.daysLeft : null;
+    const days = this.daysUntil(startDate);
+    return days !== null && days >= 0 ? days : null;
   }
 
   /** Whole days from today (UTC) to a `YYYY-MM-DD` start; the forecast's own `daysLeft` wins when present so both pages agree. */
@@ -144,14 +156,16 @@ export class EventWorkspaceService {
     if (isPast) return empty('not-applicable');
     if (!read || 'failed' in read) return empty('source-unavailable');
     const forecast = read.value;
-    if (!forecast || forecast.registrationsNow === null) return empty('not-measured');
+    if (!forecast) return empty('not-measured');
+    // Health Metrics renders a missing current count as a dash and keeps the forecast, so a null count is not "not measured".
+    const goal = forecast.goal !== null && hasHealthMetricsEventsGoal(forecast.goal) ? forecast.goal : null;
 
     // A zero (or absent) prior-year point is how the data layer says it has no earlier edition to compare; never matched by name.
     const prior = forecast.priorYearSamePoint !== null && forecast.priorYearSamePoint > 0 ? forecast.priorYearSamePoint : null;
 
     return filled({
       registered: forecast.registrationsNow,
-      goal: forecast.goal,
+      goal,
       forecast,
       lastEditionSameDaysOut: prior,
       lastEditionReason: prior === null ? 'editions-not-linked' : null,
@@ -181,7 +195,8 @@ export class EventWorkspaceService {
    * which is how the data layer says editions are not linked.
    */
   private lastEditionFinal(curve: HealthMetricsEventsForecastCurve): number | null {
-    const finals = curve.formats.map((series) => [...series.points].sort((a, b) => b.daysToEvent - a.daysToEvent)[0]?.priorYear ?? null);
+    // Only the event's last day (day 0) is a final; a format whose history stops earlier has no final, so no total.
+    const finals = curve.formats.map((series) => series.points.find((point) => point.daysToEvent === 0)?.priorYear ?? null);
     if (finals.length === 0 || finals.some((value) => value === null)) return null;
     const total = finals.reduce<number>((sum, value) => sum + (value ?? 0), 0);
     return total > 0 ? total : null;
@@ -191,6 +206,7 @@ export class EventWorkspaceService {
     isPast: boolean,
     pastRead: { value: HealthMetricsEventsPastEvent | null } | { failed: true } | null,
     sponsorshipRead: { value: HealthMetricsEventsEventSponsorship | null } | { failed: true },
+    sponsorshipUsd: number | null,
     historyRead: { value: HealthMetricsEventsForecastCurve } | { failed: true } | null
   ): EventWorkspaceBlock<EventWorkspaceAfterEvent> {
     if (!isPast) return empty('not-applicable');
@@ -202,12 +218,12 @@ export class EventWorkspaceService {
 
     return filled({
       registered: past.registrations,
-      goal: past.goal,
+      goal: past.goal !== null && hasHealthMetricsEventsGoal(past.goal) ? past.goal : null,
       lastEditionRegistered: historyRead && 'value' in historyRead ? this.lastEditionFinal(historyRead.value) : null,
       // No view Health Metrics reads carries a per-event check-in count; it is added to the shared service once a column is confirmed.
       checkedIn: null,
       checkedInReason: 'not-available-in-data-layer',
-      sponsorshipUsd: sponsorship?.revenueUsd ?? null,
+      sponsorshipUsd,
       sponsorshipCount: sponsorship?.count ?? null,
     });
   }

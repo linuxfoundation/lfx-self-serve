@@ -231,11 +231,30 @@ describe('EventWorkspaceService.getWorkspace', () => {
     it.each([
       ['no earlier edition is linked (every prior point is zero)', [series('In Person', [0, 0])]],
       ['a format has no prior point', [series('In Person', [100, 4000]), series('Virtual', [10, null])]],
+      [
+        'a format stops before the event’s last day',
+        [{ ...series('In Person', [4000]), points: [{ ...series('In Person', [4000]).points[0], daysToEvent: -30 }] }, series('Virtual', [10, 800])],
+      ],
       ['there is no history at all', []],
     ])('has no comparison when %s', async (_label, formats) => {
       getRegistrationHistory.mockResolvedValue({ eventId: 'evt-2026', formats });
 
       expect((await pastWorkspace()).afterEvent.data?.lastEditionRegistered).toBeNull();
+    });
+
+    it('keeps the measured sponsorship dollars from the revenue view when the tier read fails', async () => {
+      getRegistrationHistory.mockResolvedValue({ eventId: 'evt-2026', formats: [] });
+      getEventSponsorship.mockRejectedValue(new Error('tier view down'));
+      getRevenue.mockResolvedValue({
+        periods: [],
+        events: [revenueEvent({ eventId: 'evt-2026', isPastEvent: true, sponsorshipUsd: 3610730 })],
+        eventsMeasured: true,
+      });
+      getPastEvents.mockResolvedValue({ periods: [], events: [pastEvent()] });
+
+      const workspace = await new EventWorkspaceService().getWorkspace(req, { foundationSlug: 'acme', eventId: 'evt-2026' });
+
+      expect(workspace.afterEvent.data).toMatchObject({ sponsorshipUsd: 3610730, sponsorshipCount: null });
     });
 
     it('has no comparison, and still fills the block, when the history cannot be read', async () => {
@@ -249,6 +268,27 @@ describe('EventWorkspaceService.getWorkspace', () => {
 
       expect(getRegistrationHistory).not.toHaveBeenCalled();
     });
+  });
+
+  it('keeps the forecast, with a null count, when Health Metrics has no current registration count', async () => {
+    getRegistrationForecast.mockResolvedValue({ events: [forecastEvent({ registrationsNow: null })] });
+
+    const workspace = await new EventWorkspaceService().getWorkspace(req, query);
+
+    expect(workspace.pacing.reason).toBeNull();
+    expect(workspace.pacing.data).toMatchObject({ registered: null, forecast: { forecastAvg: 4339 } });
+  });
+
+  it.each([0, -5])('reads a goal of %s as no goal, as Health Metrics does', async (goal) => {
+    getRegistrationForecast.mockResolvedValue({ events: [forecastEvent({ goal })] });
+
+    expect((await new EventWorkspaceService().getWorkspace(req, query)).pacing.data?.goal).toBeNull();
+  });
+
+  it('keeps the forecast’s explicit null countdown for a running event, never a negative one', async () => {
+    getRegistrationForecast.mockResolvedValue({ events: [forecastEvent({ daysLeft: null })] });
+
+    expect((await new EventWorkspaceService().getWorkspace(req, query)).event.daysOut).toBeNull();
   });
 
   it('answers not found for an event outside the foundation, without reading its other blocks', async () => {

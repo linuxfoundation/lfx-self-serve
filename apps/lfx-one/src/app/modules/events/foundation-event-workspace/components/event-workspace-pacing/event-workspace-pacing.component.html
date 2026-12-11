@@ -5,7 +5,9 @@
   @if (block().data; as pacing) {
     <div class="flex flex-col gap-3">
       <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        <span class="text-3xl font-semibold text-gray-900" data-testid="event-workspace-pacing-registered">{{ pacing.registered | number }}</span>
+        <span class="text-3xl font-semibold text-gray-900" data-testid="event-workspace-pacing-registered">{{
+          pacing.registered === null ? '—' : (pacing.registered | number)
+        }}</span>
         <span class="text-sm text-gray-500">registered</span>
         @if (pacing.goal !== null) {
           <span class="text-sm text-gray-500" data-testid="event-workspace-pacing-goal">of {{ pacing.goal | number }} goal</span>

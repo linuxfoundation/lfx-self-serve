@@ -27,14 +27,14 @@ export class EventWorkspacePacingComponent {
   /** Share of the goal reached, capped at 100 for the bar; null when no goal is set, which hides the bar. */
   protected readonly goalPercent = computed(() => {
     const pacing = this.block().data;
-    if (!pacing?.goal) return null;
+    if (!pacing?.goal || pacing.registered === null) return null;
     return Math.min(100, Math.round((pacing.registered / pacing.goal) * 100));
   });
 
   /** A plain "ahead of / behind last edition" line; null when there is no last edition to compare against. */
   protected readonly comparison = computed(() => {
     const pacing = this.block().data;
-    if (!pacing || pacing.lastEditionSameDaysOut === null) return null;
+    if (!pacing || pacing.registered === null || pacing.lastEditionSameDaysOut === null) return null;
     const difference = pacing.registered - pacing.lastEditionSameDaysOut;
     if (difference === 0) return 'Level with the last edition at this point';
     return difference > 0 ? `${difference} ahead of the last edition at this point` : `${Math.abs(difference)} behind the last edition at this point`;

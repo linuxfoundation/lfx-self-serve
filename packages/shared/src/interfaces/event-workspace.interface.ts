@@ -43,7 +43,8 @@ export interface EventWorkspaceEvent {
 
 /** Registration pacing for an event that has not happened yet. */
 export interface EventWorkspacePacing {
-  registered: number;
+  /** Registrations now; null when the data layer has no current count (the forecast still renders, as in Health Metrics). */
+  registered: number | null;
   goal: number | null;
   /**
    * Health Metrics > Events' own forecast record for the event, passed through untouched: the page builds the Predicted
