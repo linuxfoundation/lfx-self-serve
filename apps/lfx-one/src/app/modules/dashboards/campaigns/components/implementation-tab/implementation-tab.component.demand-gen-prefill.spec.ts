@@ -376,6 +376,37 @@ describe('ImplementationTabComponent Demand Gen and Display prefill', () => {
     expect(notice('demand-gen')).toBeUndefined();
   });
 
+  it('fills the video ad from the brief when the operator switches to it, with its own notice (#7092)', () => {
+    const longHeadline = 'Meet the maintainers of the cloud native projects you run in production';
+    seed(brief({ ...generated, google_display: { ...generated.google_display, long_headlines: [longHeadline], call_to_action: 'Learn More' } }));
+    show('includeDemandGen');
+
+    // Nothing is filled while the default image ad is chosen, so no "kept but not sent" note shows.
+    expect(component()['campaignForm'].controls.demandGenVideoCreative.getRawValue()['headlines']).toBe('');
+    component()['campaignForm'].controls.demandGenAdFormat.setValue('video');
+    fixture.detectChanges();
+
+    const video = component()['campaignForm'].controls.demandGenVideoCreative.getRawValue();
+    // 40 wide: the 39-wide headline the image ad left out fits here.
+    expect(lines(video['headlines'])).toEqual(['KubeCon EU 2026 in Amsterdam', wide, 'Where cloud native meets', 'Join KubeCon EU', 'Register for KubeCon']);
+    expect(lines(video['longHeadlines'])[0]).toBe(longHeadline);
+    expect(video['businessName']).toBe('CNCF');
+    expect(video['callToAction']).toBe('LEARN_MORE');
+    expect(video['youtubeVideoIds']).toBe('');
+    expect(notice('demand-gen-video')).toContain('filled in from the brief');
+  });
+
+  it('leaves a video ad that already holds text as it is when the operator switches to it (#7092)', STATE_ONLY, () => {
+    seed(brief(generated));
+    const video = component()['campaignForm'].controls.demandGenVideoCreative;
+    video.patchValue({ youtubeVideoIds: 'dQw4w9WgXcQ' });
+
+    component()['campaignForm'].controls.demandGenAdFormat.setValue('video');
+
+    expect(video.getRawValue()['headlines']).toBe('');
+    expect(component()['demandGenVideoPrefillShown']()).toBe(false);
+  });
+
   it('hides the Demand Gen notice while the campaign is split into ad groups', () => {
     seed(brief(generated));
     show('includeDemandGen');

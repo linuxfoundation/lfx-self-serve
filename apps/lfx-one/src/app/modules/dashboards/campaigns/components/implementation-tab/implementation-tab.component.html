@@ -3114,6 +3114,12 @@
               {{ googleCreativePrefillNotices[section.channel] }}
             </p>
           }
+          <!-- The Demand Gen video ad's own notice (#7092), filled from the brief when the operator switched to it. -->
+          @if (demandGenVideoPrefillShown() && section.channel === 'demand-gen' && section.format === 'video' && section.fields.length > 0) {
+            <p class="mt-1 text-xs text-gray-500" data-testid="implementation-creative-prefill-notice-demand-gen-video">
+              {{ demandGenVideoPrefillNotice }}
+            </p>
+          }
           <!--
             Demand Gen split into named ad groups (#5226), each with its own image or video ad. On, the
             groups replace the single ad below, which is kept but not sent; off, the groups are kept

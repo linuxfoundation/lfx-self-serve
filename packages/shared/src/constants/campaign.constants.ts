@@ -8216,6 +8216,13 @@ export const GOOGLE_CREATIVE_PREFILL_NOTICES = {
 } as const satisfies Partial<Record<(typeof GOOGLE_CHANNELS_WITH_CREATIVE)[number], string>>;
 
 /**
+ * The note over the Demand Gen video ad while copy the brief filled into it is still there (#7092). The video ad is
+ * filled when the operator switches to it, never when the brief loads; YouTube videos and the logo stay theirs.
+ */
+export const GOOGLE_DEMAND_GEN_VIDEO_PREFILL_NOTICE =
+  'Headlines, long headlines, descriptions, the business name and a call to action Google accepts are filled in from the brief where it has them. Add a YouTube video and the square logo below to create this ad, or clear the copy to create the campaign without one.';
+
+/**
  * Why a Google channel's creative is worth filling in, stated per channel.
  *
  * Not decoration. campaign-service ACCEPTS a create with no creative on all three of these

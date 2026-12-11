@@ -272,6 +272,19 @@ export interface GoogleBriefEventFacts {
   countryCode: string;
 }
 
+/**
+ * The brief's lines a Demand Gen video ad is filled from (#7092), each list in the order the Implement tab tries them.
+ * Width, repeats and the count are left to the caller, which fits and caps each list to its field.
+ */
+export interface GoogleDemandGenVideoSeedSource {
+  headlines: unknown[];
+  longHeadlines: unknown[];
+  descriptions: unknown[];
+  businessName: unknown;
+  /** One of `GOOGLE_DEMAND_GEN_VIDEO_CALLS_TO_ACTION`'s values, or '' when the brief's is not on that list. */
+  callToAction: string;
+}
+
 /** A hard-fail rule of the paid-media reviewer's Google ad copy rules (#6995). */
 export type GoogleCopyRule = 'urgency' | 'scholarship' | 'other-event' | 'other-year' | 'punctuation' | 'parent-org';
 
