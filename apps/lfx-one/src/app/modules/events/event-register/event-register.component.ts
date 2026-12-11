@@ -18,7 +18,7 @@ import { firstValueFrom } from 'rxjs';
 
 type PageView = 'loading' | 'form' | 'submitting' | 'confirming' | 'confirmed' | 'registered' | 'unavailable' | 'error';
 
-const TRACKING_KEY = /^(utm_[a-z0-9_]+|ref|gclid|fbclid|msclkid|li_fat_id)$/i;
+const TRACKING_KEY = /^(utm_[a-z0-9_]+|ref|gclid|fbclid|msclkid|li_fat_id|twclid|ttclid|dclid)$/i;
 const CONTACT_FIELDS: { key: keyof EventServiceContactDetails; label: string; required?: boolean }[] = [
   { key: 'first_name', label: 'First name', required: true },
   { key: 'last_name', label: 'Last name', required: true },
@@ -53,6 +53,7 @@ export class EventRegisterComponent {
   protected readonly selectedTicketId = signal('');
   protected readonly contact = signal<EventServiceContactDetails>({});
   protected readonly answers = signal<Record<string, string[]>>({});
+  protected readonly cooldown = signal(false);
   protected readonly fieldErrors = signal<Set<string>>(new Set());
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly fallbackUrl = signal<string | null>(null);
@@ -62,7 +63,7 @@ export class EventRegisterComponent {
 
   protected readonly selectedTicket = computed<EventServiceFormTicket | null>(() => {
     const id = this.selectedTicketId();
-    return this.form()?.tickets.find((t) => t.admission_item_id === id) ?? null;
+    return this.form()?.tickets.find((t) => this.ticketKey(t) === id) ?? null;
   });
   protected readonly isPaidTicket = computed(() => this.selectedTicket()?.registration === 'cvent');
 
@@ -94,14 +95,17 @@ export class EventRegisterComponent {
         return null;
       }
       for (const [key, value] of Object.entries(this.readAttribution())) {
-        if (!url.searchParams.has(key)) {
-          url.searchParams.set(key, value);
-        }
+        url.searchParams.set(key, value);
       }
       return url.toString();
     } catch {
       return null;
     }
+  }
+
+  /** The service keys a ticket by the registration type AND admission item pair; an admission item alone is not unique. */
+  protected ticketKey(ticket: EventServiceFormTicket): string {
+    return `${ticket.registration_type_id}:${ticket.admission_item_id}`;
   }
 
   protected selectTicket(id: string): void {
@@ -150,7 +154,7 @@ export class EventRegisterComponent {
   protected async submit(): Promise<void> {
     const form = this.form();
     const ticket = this.selectedTicket();
-    if (this.view() !== 'form' || !form || !ticket || ticket.registration !== 'native') {
+    if (this.view() !== 'form' || this.cooldown() || !form || !ticket || ticket.registration !== 'native') {
       return;
     }
     const missing = this.validate(form);
@@ -193,27 +197,41 @@ export class EventRegisterComponent {
   private async load(): Promise<void> {
     try {
       const state = await firstValueFrom(this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(this.slug)}/register/setup`));
-      switch (state.kind) {
-        case 'registered':
-          this.confirmationNumber.set(state.confirmationNumber);
-          this.registeredTicketName.set(state.ticketName ?? null);
-          this.view.set('registered');
-          return;
-        case 'unavailable':
-          this.fallbackUrl.set(state.fallbackUrl ?? null);
-          this.view.set('unavailable');
-          return;
-        case 'form': {
-          this.form.set(state.form);
-          this.contact.set({ ...(state.form.contact ?? {}) });
-          this.selectedTicketId.set((state.form.tickets.find((t) => t.registration === 'native') ?? state.form.tickets[0])?.admission_item_id ?? '');
-          this.view.set('form');
-          return;
-        }
-      }
+      this.applyState(state);
     } catch (error) {
       this.errorMessage.set(this.messageFor(error));
       this.view.set('error');
+    }
+  }
+
+  /** Shows what the setup says; also used after a form_changed reload, where the person may now be registered or the event closed. */
+  private applyState(state: EventRegisterPageState): void {
+    switch (state.kind) {
+      case 'registered':
+        this.confirmationNumber.set(state.confirmationNumber);
+        this.registeredTicketName.set(state.ticketName ?? null);
+        this.view.set('registered');
+        return;
+      case 'unavailable':
+        this.fallbackUrl.set(state.fallbackUrl ?? null);
+        this.view.set('unavailable');
+        return;
+      case 'form': {
+        const previous = this.selectedTicketId();
+        const keep = state.form.tickets.some((t) => this.ticketKey(t) === previous);
+        const preferred = state.form.tickets.find((t) => t.registration === 'native') ?? state.form.tickets[0];
+        const ids = new Set(state.form.questions.map((q) => q.id));
+        this.answers.update((a) => Object.fromEntries(Object.entries(a).filter(([id]) => ids.has(id))));
+        this.form.set(state.form);
+        if (Object.keys(this.contact()).length === 0) {
+          this.contact.set({ ...(state.form.contact ?? {}) });
+        }
+        if (!keep) {
+          this.selectedTicketId.set(preferred ? this.ticketKey(preferred) : '');
+        }
+        this.view.set('form');
+        return;
+      }
     }
   }
 
@@ -228,7 +246,7 @@ export class EventRegisterComponent {
         this.view.set('confirmed');
         return;
       }
-      if (['rejected', 'cancelled', 'failed_needs_attention'].includes(status.status)) {
+      if (['rejected', 'cancelled'].includes(status.status)) {
         this.onRejected(status);
         return;
       }
@@ -252,23 +270,40 @@ export class EventRegisterComponent {
 
   private onRejected(status: EventServiceRegistrationStatus): void {
     this.fallbackUrl.set(status.fallback_url ?? null);
-    this.errorMessage.set(
-      status.next_action === 'use_fallback'
-        ? 'Registration for this event continues on the event site.'
-        : 'Your registration could not be completed. Please check your answers and try again.'
-    );
-    // A rejected attempt is replayed by the same key, so the next submit starts a new one.
     this.idempotencyKey = null;
-    this.view.set(status.next_action === 'submit_again' || status.next_action === 'retry_later' ? 'form' : 'error');
+    this.applyNextAction(status.next_action, null);
+  }
+
+  /** Follows the service's `next_action`: use_fallback is terminal (the handoff link), retry_later waits, submit_again returns to the form. */
+  private applyNextAction(action: string | undefined, retryAfterSeconds: number | null): void {
+    if (action === 'use_fallback') {
+      this.errorMessage.set('Registration for this event continues on the event site.');
+      this.view.set('error');
+      return;
+    }
+    if (action === 'retry_later') {
+      this.errorMessage.set('Registration is busy right now. Please try again in a moment.');
+      this.startCooldown(retryAfterSeconds ?? 30);
+    } else {
+      this.errorMessage.set('Your registration could not be completed. Please check your answers and try again.');
+    }
+    this.view.set('form');
+  }
+
+  /** Register stays disabled for the upstream cooldown (Retry-After) so the person is not invited to retry into repeated 429s. */
+  private startCooldown(seconds: number): void {
+    this.cooldown.set(true);
+    setTimeout(() => this.cooldown.set(false), Math.min(Math.max(seconds, 1), 300) * 1000);
   }
 
   private handleSubmitError(error: unknown): void {
-    const body = error instanceof HttpErrorResponse && error.error && typeof error.error === 'object' ? (error.error as Record<string, unknown>) : {};
+    const http = error instanceof HttpErrorResponse ? error : null;
+    const body = http?.error && typeof http.error === 'object' ? (http.error as Record<string, unknown>) : {};
     const code = typeof body['code'] === 'string' ? body['code'] : '';
     if (typeof body['fallback_url'] === 'string') {
       this.fallbackUrl.set(body['fallback_url']);
     }
-    // form_changed / idempotency_conflict / invalid_request: the same key must not be replayed.
+    // These responses mean the attempt is over or the submission changed: the same key must not be replayed.
     if (['form_changed', 'idempotency_conflict', 'invalid_request', 'registration_rejected'].includes(code)) {
       this.idempotencyKey = null;
     }
@@ -277,25 +312,25 @@ export class EventRegisterComponent {
       void this.reloadFormKeepingAnswers();
       return;
     }
+    if (code === 'registration_rejected') {
+      this.applyNextAction(typeof body['next_action'] === 'string' ? body['next_action'] : undefined, null);
+      return;
+    }
     this.errorMessage.set(this.messageFor(error));
+    if (http?.status === 429) {
+      this.startCooldown(Number(http.headers.get('Retry-After')) || 30);
+    }
+    const terminal = code === 'registration_unavailable' || code === 'impersonation_not_allowed' || code === 'IMPERSONATION_READ_ONLY';
     // 503 and network errors keep the key (retry is safe); everything else returns to the form.
-    this.view.set(
-      code === 'registration_unavailable' || (error instanceof HttpErrorResponse && error.status === 403 && code === 'impersonation_not_allowed')
-        ? 'error'
-        : 'form'
-    );
+    this.view.set(terminal ? 'error' : 'form');
   }
 
   private async reloadFormKeepingAnswers(): Promise<void> {
     try {
-      const state = await firstValueFrom(this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(this.slug)}/register/setup`));
-      if (state.kind === 'form') {
-        const ids = new Set(state.form.questions.map((q) => q.id));
-        this.answers.update((a) => Object.fromEntries(Object.entries(a).filter(([id]) => ids.has(id))));
-        this.form.set(state.form);
-      }
-    } finally {
-      this.view.set('form');
+      this.applyState(await firstValueFrom(this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(this.slug)}/register/setup`)));
+    } catch (error) {
+      this.errorMessage.set(this.messageFor(error));
+      this.view.set('error');
     }
   }
 

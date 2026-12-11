@@ -1,7 +1,11 @@
 <!-- Copyright The Linux Foundation and each contributor to LFX. -->
 <!-- SPDX-License-Identifier: MIT -->
 
-<section class="mx-auto flex max-w-xl flex-col gap-6 px-4 py-8 sm:px-6" data-testid="event-register">
+<section
+  class="mx-auto flex max-w-xl flex-col gap-6 px-4 py-8 sm:px-6"
+  data-testid="event-register"
+  data-dd-privacy="mask"
+  data-dd-action-name="Event registration">
   @switch (view()) {
     @case ('loading') {
       <p class="text-sm text-gray-600" data-testid="event-register-loading">Loading registration…</p>
@@ -32,7 +36,7 @@
         <p class="text-sm text-gray-700">
           Confirmation number <span class="font-mono font-medium" data-testid="event-register-confirmation">{{ number }}</span>
         </p>
-        <lfx-qr-code [value]="number" label="Registration confirmation QR code" />
+        <lfx-qr-code data-dd-privacy="hidden" [value]="number" label="Registration confirmation QR code" />
       }
       <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
     }
@@ -51,7 +55,7 @@
         <p class="text-sm text-gray-700">
           Confirmation number <span class="font-mono font-medium" data-testid="event-register-confirmation">{{ number }}</span>
         </p>
-        <lfx-qr-code [value]="number" label="Registration confirmation QR code" />
+        <lfx-qr-code data-dd-privacy="hidden" [value]="number" label="Registration confirmation QR code" />
       }
       <a routerLink="/events" class="text-sm text-blue-600 hover:underline">Back to events</a>
     }
@@ -62,13 +66,9 @@
         @if (f.tickets.length > 1) {
           <fieldset class="flex flex-col gap-2" data-testid="event-register-tickets">
             <legend class="text-sm font-medium text-gray-900">Ticket</legend>
-            @for (ticket of f.tickets; track ticket.admission_item_id) {
+            @for (ticket of f.tickets; track ticketKey(ticket)) {
               <label class="flex items-center gap-2 text-sm text-gray-700">
-                <input
-                  type="radio"
-                  name="ticket"
-                  [checked]="selectedTicketId() === ticket.admission_item_id"
-                  (change)="selectTicket(ticket.admission_item_id)" />
+                <input type="radio" name="ticket" [checked]="selectedTicketId() === ticketKey(ticket)" (change)="selectTicket(ticketKey(ticket))" />
                 {{ ticket.name }} <span class="text-gray-500">{{ formatFee(ticket) }}</span>
               </label>
             }
@@ -126,12 +126,21 @@
                       type="text"
                       class="rounded border px-2 py-1 text-sm"
                       [value]="textValue(question)"
+                      [attr.aria-label]="question.text"
+                      [attr.aria-required]="question.required"
+                      [attr.aria-invalid]="hasError(question.id)"
                       (input)="setText(question, $any($event.target).value)" />
                   }
                   @case ('OpenEndedTextCommentBox') {
-                    <textarea class="rounded border px-2 py-1 text-sm" rows="3" (input)="setText(question, $any($event.target).value)">{{
-                      textValue(question)
-                    }}</textarea>
+                    <textarea
+                      class="rounded border px-2 py-1 text-sm"
+                      rows="3"
+                      [attr.aria-label]="question.text"
+                      [attr.aria-required]="question.required"
+                      [attr.aria-invalid]="hasError(question.id)"
+                      (input)="setText(question, $any($event.target).value)"
+                      >{{ textValue(question) }}</textarea
+                    >
                   }
                   @default {
                     @for (choice of question.choices; track choice.text) {
@@ -158,7 +167,7 @@
             <button
               type="submit"
               class="w-fit rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-              [disabled]="view() === 'submitting'"
+              [disabled]="view() === 'submitting' || cooldown()"
               data-testid="event-register-submit">
               {{ view() === 'submitting' ? 'Registering…' : 'Register' }}
             </button>
