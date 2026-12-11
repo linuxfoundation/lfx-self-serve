@@ -74,9 +74,11 @@ export function normalizeGoogleBriefAssetsNote(raw: unknown): string {
   const clauses = raw
     .replace(/\s+/g, ' ')
     .trim()
-    .split(/(?<=[.;!?])\s+/u);
+    // A `;` ends a clause with or without a space after it; a `.`, `!` or `?` only before a space, so a URL or a decimal
+    // stays whole.
+    .split(/(?<=;)\s*|(?<=[.!?])\s+/u);
   const kept = clauses
-    .filter((clause) => !GOOGLE_BRIEF_ASSETS_NOTE_EXTENSION_PATTERN.test(clause))
+    .filter((clause) => clause !== '' && !GOOGLE_BRIEF_ASSETS_NOTE_EXTENSION_PATTERN.test(clause))
     .join(' ')
     .replace(/;$/u, '.');
   return briefText(kept, GOOGLE_BRIEF_TARGETING_LIMITS.assetsNoteLength);
