@@ -1,8 +1,8 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, makeStateKey, PLATFORM_ID, TransferState } from '@angular/core';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { makeStateKey, PLATFORM_ID, TransferState } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { EventsService } from '@app/shared/services/events.service';
 import { EMPTY_EVENTS_RESPONSE } from '@lfx-one/shared/constants';
@@ -12,13 +12,13 @@ import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@app/shared/services/project-context.service';
 import { MessageService } from 'primeng/api';
 import { of, Subject } from 'rxjs';
-import { signal } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { EventsListComponent } from './events-list.component';
 
 /** The list reads through effects and a zero-delay debounce, so a read lands a tick after the inputs change. */
-async function settle(fixture: ComponentFixture<unknown>): Promise<void> {
+async function settle(fixture: ReturnType<typeof TestBed.createComponent<EventsListComponent>>): Promise<void> {
   fixture.detectChanges();
   await fixture.whenStable();
   await new Promise((resolve) => setTimeout(resolve, 20));
@@ -86,12 +86,72 @@ describe('EventsListComponent workspace availability', () => {
   });
 });
 
-/** Counts and loading flags are signal state, so these tests skip the table render (.claude/rules/unit-test-cost.md). */
-@Component({ selector: 'lfx-events-list-state-only', template: '' })
-class EventsListStateOnly extends EventsListComponent {}
+/** State only: the template is not under test, so skip the render (see .claude/rules/unit-test-cost.md). */
+@Component({ selector: 'lfx-foundation-events-list-state', template: '' })
+class StateOnlyEventsListComponent extends EventsListComponent {}
+
+describe('EventsListComponent stat counts across a refetch', () => {
+  type Page = typeof EMPTY_EVENTS_RESPONSE;
+  const page = (total: number): Page => ({ ...EMPTY_EVENTS_RESPONSE, total });
+
+  async function setupInFlight() {
+    const foundation = signal<{ slug: string } | null>(null);
+    const requests: { isPast: boolean; subject: Subject<Page> }[] = [];
+    const getEvents = vi.fn().mockImplementation((params: { isPast: boolean }) => {
+      const subject = new Subject<Page>();
+      requests.push({ isPast: params.isPast, subject });
+      return subject.asObservable();
+    });
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        MessageService,
+        { provide: EventsService, useValue: { getEvents } },
+        { provide: FeatureFlagService, useValue: { getBooleanFlag: () => signal(false) } },
+        { provide: ProjectContextService, useValue: { selectedFoundation: foundation } },
+        { provide: PersonaService, useValue: { canViewExecutiveDashboards: () => false } },
+      ],
+    });
+    const fixture = TestBed.createComponent(StateOnlyEventsListComponent);
+    await settle(fixture);
+    return { fixture, foundation, requests };
+  }
+
+  it('keeps every stat loading while the replacement request is in flight, then reveals the live counts', async () => {
+    const { fixture, foundation, requests } = await setupInFlight();
+    const list = fixture.componentInstance;
+
+    // First reads are open (3 tabs) when the foundation resolves and every stream refetches.
+    const first = requests.splice(0);
+    expect(first.length).toBe(3);
+    foundation.set({ slug: 'cncf' });
+    await settle(fixture);
+    const second = requests.splice(0);
+
+    // The superseded requests' finalize ran on unsubscribe; it must not clear the flags the replacements raised.
+    expect(second.length).toBe(3);
+    expect(list.countLoading()).toEqual({ upcoming: true, registrationOpen: true, past: true });
+
+    // A late emission from a superseded request is ignored.
+    for (const { subject } of first) subject.next(page(1));
+    await settle(fixture);
+    expect(list.countLoading()).toEqual({ upcoming: true, registrationOpen: true, past: true });
+    expect(list.tabCounts()).toEqual({ upcoming: 0, registrationOpen: 0, past: 0 });
+
+    for (const { isPast, subject } of second) {
+      subject.next(page(isPast ? 276 : 3));
+      subject.complete();
+    }
+    await settle(fixture);
+
+    expect(list.countLoading()).toEqual({ upcoming: false, registrationOpen: false, past: false });
+    expect(list.tabCounts()).toEqual({ upcoming: 3, registrationOpen: 3, past: 276 });
+  });
+});
 
 describe('EventsListComponent counts across hydration', () => {
-  const page = (total: number) => ({ ...EMPTY_EVENTS_RESPONSE, total });
+  const page = (total: number): EventsResponse => ({ ...EMPTY_EVENTS_RESPONSE, total });
+  const keyFor = (tab: string) => makeStateKey<EventsResponse>(`foundation-events-${tab}`);
 
   function configure(getEvents: ReturnType<typeof vi.fn>, platform: 'browser' | 'server' = 'browser'): void {
     TestBed.configureTestingModule({
@@ -107,26 +167,29 @@ describe('EventsListComponent counts across hydration', () => {
     });
   }
 
-  it('starts from the counts the server rendered, so the cards never fall back to a dash while the client refetches', () => {
-    // The client's own reads are still in flight when hydration finishes.
-    configure(vi.fn().mockReturnValue(new Subject()));
+  it('shows the server counts straight away and keeps them while the client refetch is in flight', async () => {
+    configure(vi.fn().mockReturnValue(new Subject<EventsResponse>()));
     const transferState = TestBed.inject(TransferState);
-    transferState.set(makeStateKey<EventsResponse>('foundation-events-upcoming'), page(3));
-    transferState.set(makeStateKey<EventsResponse>('foundation-events-registrationOpen'), page(3));
-    transferState.set(makeStateKey<EventsResponse>('foundation-events-past'), page(276));
+    transferState.set(keyFor('upcoming'), page(3));
+    transferState.set(keyFor('registrationOpen'), page(3));
+    transferState.set(keyFor('past'), page(276));
 
-    const list = TestBed.createComponent(EventsListStateOnly).componentInstance;
+    const fixture = TestBed.createComponent(StateOnlyEventsListComponent);
+    expect(fixture.componentInstance.tabCounts()).toEqual({ upcoming: 3, registrationOpen: 3, past: 276 });
+    expect(fixture.componentInstance.countLoading()).toEqual({ upcoming: false, registrationOpen: false, past: false });
 
-    expect(list.tabCounts()).toEqual({ upcoming: 3, registrationOpen: 3, past: 276 });
-    expect(list.countLoading()).toEqual({ upcoming: false, registrationOpen: false, past: false });
+    await settle(fixture);
+
+    expect(fixture.componentInstance.tabCounts()).toEqual({ upcoming: 3, registrationOpen: 3, past: 276 });
+    expect(fixture.componentInstance.countLoading()).toEqual({ upcoming: false, registrationOpen: false, past: false });
+    expect(transferState.get(keyFor('past'), null)).toBeNull();
   });
 
   it('shows a dash until the first count lands when the server rendered nothing', async () => {
-    const reads = new Subject<typeof EMPTY_EVENTS_RESPONSE>();
+    const reads = new Subject<EventsResponse>();
     configure(vi.fn().mockReturnValue(reads));
-    const fixture = TestBed.createComponent(EventsListStateOnly);
+    const fixture = TestBed.createComponent(StateOnlyEventsListComponent);
     await settle(fixture);
-
     expect(fixture.componentInstance.countLoading().past).toBe(true);
 
     reads.next(page(276));
@@ -134,40 +197,21 @@ describe('EventsListComponent counts across hydration', () => {
     await settle(fixture);
 
     expect(fixture.componentInstance.countLoading().past).toBe(false);
-    expect(fixture.componentInstance.tabCounts().past).toBe(276);
-  });
-
-  it('keeps the last count on screen while a changed filter is refetching', async () => {
-    const first = of(page(276));
-    const second = new Subject<typeof EMPTY_EVENTS_RESPONSE>();
-    const getEvents = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(first).mockReturnValueOnce(first).mockReturnValue(second);
-    configure(getEvents);
-    const fixture = TestBed.createComponent(EventsListStateOnly);
-    await settle(fixture);
-
-    fixture.componentRef.setInput('searchQuery', 'kubecon');
-    await settle(fixture);
-
-    const list = fixture.componentInstance;
-    expect(list.pastEventsLoading()).toBe(true);
-    expect(list.countLoading().past).toBe(false);
-    expect(list.tabCounts().past).toBe(276);
   });
 
   it('hands the server-rendered counts to the browser under the keys the browser reads', async () => {
     configure(vi.fn().mockReturnValue(of(page(276))), 'server');
-    await settle(TestBed.createComponent(EventsListStateOnly));
+    await settle(TestBed.createComponent(StateOnlyEventsListComponent));
 
-    const transferState = TestBed.inject(TransferState);
     for (const tab of ['upcoming', 'registrationOpen', 'past']) {
-      expect(transferState.get(makeStateKey<EventsResponse>(`foundation-events-${tab}`), null)?.total).toBe(276);
+      expect(TestBed.inject(TransferState).get(keyFor(tab), null)?.total).toBe(276);
     }
   });
 
   it('writes nothing to the transfer state in the browser', async () => {
     configure(vi.fn().mockReturnValue(of(page(276))));
-    await settle(TestBed.createComponent(EventsListStateOnly));
+    await settle(TestBed.createComponent(StateOnlyEventsListComponent));
 
-    expect(TestBed.inject(TransferState).get(makeStateKey<EventsResponse>('foundation-events-past'), null)).toBeNull();
+    expect(TestBed.inject(TransferState).get(keyFor('past'), null)).toBeNull();
   });
 });

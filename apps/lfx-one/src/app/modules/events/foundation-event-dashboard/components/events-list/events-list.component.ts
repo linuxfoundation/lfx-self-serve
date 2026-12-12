@@ -2,17 +2,15 @@
 // SPDX-License-Identifier: MIT
 
 import { isPlatformServer, NgClass } from '@angular/common';
-import { Component, computed, inject, input, PLATFORM_ID, Signal, signal, TransferState, WritableSignal, makeStateKey } from '@angular/core';
+import { Component, computed, inject, input, makeStateKey, PLATFORM_ID, Signal, signal, TransferState, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { EventsService } from '@app/shared/services/events.service';
 import { ProjectContextService } from '@app/shared/services/project-context.service';
 import { DEFAULT_EVENTS_PAGE_SIZE, EMPTY_EVENTS_RESPONSE } from '@lfx-one/shared/constants';
 import { EventStatusFilter, EventsResponse, EventTab, EventTabId, EventTypeFilter, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
 import { MessageService } from 'primeng/api';
-import { catchError, combineLatest, debounceTime, finalize, of, skip, switchMap, tap } from 'rxjs';
+import { catchError, combineLatest, debounceTime, defer, finalize, of, skip, switchMap, tap } from 'rxjs';
 import { EventsTableComponent } from '../events-table/events-table.component';
-
-type CountKey = 'upcoming' | 'registrationOpen' | 'past';
 
 @Component({
   selector: 'lfx-foundation-events-list',
@@ -37,11 +35,6 @@ export class EventsListComponent {
   public readonly upcomingEventsLoading = signal(true);
   public readonly registrationOpenEventsLoading = signal(true);
   public readonly pastEventsLoading = signal(true);
-
-  // A tab's count is "ready" once a response has landed (or the server rendered one into the
-  // transfer state). Until then the stat cards show a dash; after that a refetch keeps the last
-  // count on screen instead of flipping back to a dash while the new read is in flight.
-  private readonly countReady: Record<CountKey, WritableSignal<boolean>> = { upcoming: signal(false), registrationOpen: signal(false), past: signal(false) };
 
   protected readonly upcomingEventsPage = signal<PageChangeEvent>({ offset: 0, pageSize: DEFAULT_EVENTS_PAGE_SIZE });
   protected readonly registrationOpenEventsPage = signal<PageChangeEvent>({ offset: 0, pageSize: DEFAULT_EVENTS_PAGE_SIZE });
@@ -73,9 +66,9 @@ export class EventsListComponent {
   // Per-count loading so each tab/stat reveals its number as soon as its own
   // request finishes — a slow tab no longer blocks the others.
   public readonly countLoading = computed(() => ({
-    upcoming: this.upcomingEventsLoading() && !this.countReady.upcoming(),
-    registrationOpen: this.registrationOpenEventsLoading() && !this.countReady.registrationOpen(),
-    past: this.pastEventsLoading() && !this.countReady.past(),
+    upcoming: this.upcomingEventsLoading(),
+    registrationOpen: this.registrationOpenEventsLoading(),
+    past: this.pastEventsLoading(),
   }));
 
   public constructor() {
@@ -178,7 +171,7 @@ export class EventsListComponent {
   }
 
   private initializeEvents(
-    countKey: CountKey,
+    tab: 'upcoming' | 'registrationOpen' | 'past',
     isPast: boolean,
     pageSignal: WritableSignal<PageChangeEvent>,
     loadingSignal: WritableSignal<boolean>,
@@ -186,15 +179,20 @@ export class EventsListComponent {
     sortOrderSignal: WritableSignal<'ASC' | 'DESC'>,
     forcedStatus?: EventStatusFilter
   ): Signal<EventsResponse> {
-    // The server renders the first read for the URL's own filters; the client starts from it so the
-    // counts survive hydration instead of resetting to empty until the refetch lands.
-    const stateKey = makeStateKey<EventsResponse>(`foundation-events-${countKey}`);
+    // The server rendered this tab's first read; start from it so the counts survive hydration instead of
+    // resetting to empty (a dash) until the client's own refetch lands. Written on the server, read and removed once here.
+    const stateKey = makeStateKey<EventsResponse>(`foundation-events-${tab}`);
     const seeded = this.transferState.get(stateKey, null);
-    if (seeded) {
-      this.transferState.remove(stateKey);
-      this.countReady[countKey].set(true);
+    this.transferState.remove(stateKey);
+    // While the seed is still on screen the refetch runs without raising loading; the first response replaces it.
+    let seedShown = seeded !== null;
+    if (seedShown) {
+      loadingSignal.set(false);
     }
 
+    // Raise loading inside the switchMap, not in a tap() ahead of it: switchMap unsubscribes the superseded request
+    // (running its finalize) before it calls this project function, so a tap() let the old request's finalize clear
+    // the flag for the request that replaced it and the stat cards read a count that was still in flight.
     return toSignal(
       toObservable(
         computed(() => ({
@@ -209,36 +207,44 @@ export class EventsListComponent {
         }))
       ).pipe(
         debounceTime(0),
-        tap(() => loadingSignal.set(true)),
         switchMap(({ offset, pageSize, foundation, searchQuery, status, category, foundationSlug, sortField, sortOrder }) =>
-          this.eventsService
-            .getEvents({
-              isPast,
-              offset,
-              pageSize,
-              projectNames: foundation ? [foundation] : undefined,
-              searchQuery,
-              status,
-              category,
-              foundationSlug,
-              sortField,
-              sortOrder,
-            })
-            .pipe(
-              tap((response) => {
-                this.countReady[countKey].set(true);
-                if (this.isServer) this.transferState.set(stateKey, response);
-              }),
-              catchError(() => {
-                this.messageService.add({
-                  severity: 'error',
-                  summary: 'Error',
-                  detail: 'Failed to load events. Please try again.',
-                });
-                return of(EMPTY_EVENTS_RESPONSE);
-              }),
-              finalize(() => loadingSignal.set(false))
-            )
+          defer(() => {
+            if (!seedShown) {
+              loadingSignal.set(true);
+            }
+            return this.eventsService
+              .getEvents({
+                isPast,
+                offset,
+                pageSize,
+                projectNames: foundation ? [foundation] : undefined,
+                searchQuery,
+                status,
+                category,
+                foundationSlug,
+                sortField,
+                sortOrder,
+              })
+              .pipe(
+                tap((response) => {
+                  seedShown = false;
+                  if (this.isServer) {
+                    this.transferState.set(stateKey, response);
+                  }
+                }),
+                catchError((error: unknown) => {
+                  seedShown = false;
+                  console.error('Failed to load events', error);
+                  this.messageService.add({
+                    severity: 'error',
+                    summary: 'Error',
+                    detail: 'Failed to load events. Please try again.',
+                  });
+                  return of(EMPTY_EVENTS_RESPONSE);
+                }),
+                finalize(() => loadingSignal.set(false))
+              );
+          })
         )
       ),
       { initialValue: seeded ?? EMPTY_EVENTS_RESPONSE }
