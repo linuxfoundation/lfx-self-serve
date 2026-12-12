@@ -9703,7 +9703,7 @@ export class ImplementationTabComponent implements OnInit {
     // A type whose slot already holds a campaign is NOT refused: its create returns that campaign (`reused`), which
     // is what makes a retry after a partial failure safe. The progress log names those types before anything is sent.
     const existing = split.shares
-      .filter((share) => this.withGoogleChannel(share.channel, () => this.slotLatest('google-ads')) !== null)
+      .filter((share) => this.withGoogleChannel(share.channel, () => this.slotLatest('google-ads', true)) !== null)
       .map((share) => GOOGLE_CAMPAIGN_CHANNEL_LABELS[share.channel]);
     for (const [i, share] of split.shares.entries()) {
       const label = GOOGLE_CAMPAIGN_CHANNEL_LABELS[share.channel];
@@ -13048,16 +13048,19 @@ export class ImplementationTabComponent implements OnInit {
    *
    * A version this tab saw counts until the list shows that very campaign deleted; campaign-service
    * compares against the latest LIVE slot, so expecting a deleted one would only ever return the older.
+   *
+   * `skipRemoved` also skips a campaign removed in Google Ads. Whether the slot holds a campaign a create would
+   * return asks that, since campaign-service retires such a campaign and creates anew (cs#739). The expected slot
+   * version does not: campaign-service checks it against its own row before it looks upstream (#7107).
    */
-  private slotLatest(platform: string): number | null {
+  private slotLatest(platform: string, skipRemoved = false): number | null {
     const variant = this.createVariant(platform);
     let seen = this.seenSlotVersions()[this.seenSlotKey(platform, variant)] ?? 0;
     let latest: CampaignIndexDoc | null = null;
     for (const campaign of this.briefCampaigns() ?? []) {
       if (!this.inSlot(campaign, platform, variant)) continue;
-      // A campaign removed in Google Ads still counts: campaign-service checks the expectation against its
-      // LFX row before it looks upstream, so expecting an older version would hand the removed one back (#7107).
-      if (campaign.status === CAMPAIGN_STATUS_DELETED) {
+      // A campaign removed in Google Ads counts unless `skipRemoved` says otherwise (see above, #7107).
+      if (campaign.status === CAMPAIGN_STATUS_DELETED || (skipRemoved && this.upstreamRemovedIds().has(campaign.id))) {
         if ((campaign.slot_version ?? 1) === seen) seen = 0;
         continue;
       }
@@ -13214,7 +13217,7 @@ export class ImplementationTabComponent implements OnInit {
       // Google type. Under the override the selection is one type, so the override itself says a
       // multi-type run is checking it.
       if (this.googleMultiChannelCreate() || this.googleChannelOverride() !== null) return [];
-      return this.selectedPlatforms().filter((platform) => this.slotLatest(platform) !== null);
+      return this.selectedPlatforms().filter((platform) => this.slotLatest(platform, true) !== null);
     });
   }
 

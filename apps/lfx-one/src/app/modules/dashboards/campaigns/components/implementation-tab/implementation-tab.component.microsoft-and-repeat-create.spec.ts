@@ -903,11 +903,19 @@ describe('ImplementationTabComponent already created for this event', () => {
     context.setFoundation({ uid: 'uid-tlf', slug: 'tlf', name: 'tlf' } as ProjectContext, false);
     (fixture.componentInstance as unknown as { step: { set(v: string): void } }).step.set('results');
 
-    setList([doc('g-removed', 'google-ads', 'created', 1)]);
+    const tab = fixture.componentInstance as unknown as {
+      createVariant(platform: string): string;
+      slotLatest(platform: string): number | null;
+      overlappingPlatforms(): string[];
+    };
+    setList([{ ...doc('g-removed', 'google-ads', 'created', 1), variant: tab.createVariant('google-ads') }]);
     await fixture.whenStable();
     fixture.detectChanges();
 
     expect(q('implementation-create-another-notice')).toBeNull();
+    // A plain create replaces it, yet Create Another still expects its version, which campaign-service checks first.
+    expect(tab.overlappingPlatforms()).toEqual([]);
+    expect(tab.slotLatest('google-ads')).toBe(1);
 
     // The removed campaign's id is Google's: another platform's result with the same id still counts.
     (fixture.componentInstance as unknown as { platformResults: { set(v: unknown): void } }).platformResults.set([
