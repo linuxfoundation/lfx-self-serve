@@ -91,8 +91,9 @@ export class EventServiceRegistrationController {
     if ('kind' in body) {
       return body.kind === 'registered' ? { ...body, confirmationNumber: '' } : body;
     }
-    const { confirmation_number: _omitted, ...rest } = body;
-    return rest;
+    const redacted = { ...body };
+    delete redacted.confirmation_number;
+    return redacted;
   }
 
   /** The proxy drops the service's Cache-Control: no-store; these bodies carry prefill or a check-in credential. */
