@@ -75,6 +75,11 @@ describe('CampaignsComponent — survey and report hero image', () => {
     onSurveyEmailCountChange(count: number): void;
     onStageEmailSend(): Promise<void>;
     onStageSequenceSends(): Promise<void>;
+    surveyHeroLocked: Signal<boolean>;
+    sequenceStagingMessage: Signal<string>;
+    emailTemplates: WritableSignal<{ id: string; name?: string; state?: string }[] | null>;
+    emailTemplateSubmittedQuery: WritableSignal<string>;
+    surveyTemplateProblem: Signal<string>;
   }
   const hero = (): HeroInternals => fixture.componentInstance as unknown as HeroInternals;
 
@@ -527,6 +532,64 @@ describe('CampaignsComponent — survey and report hero image', () => {
       expect(create.mock.calls.map(([request]) => request.hubspotConfig.heroImageUrl)).toEqual([HOSTED.url, HOSTED.url, HOSTED.url]);
     });
 
+    // The hero is fixed once a series has drafts: a change between a failed send and its retry would give the remaining
+    // drafts a different banner from the ones already created.
+    it('fixes the hero once a send of the series is staged: a pick uploads nothing and Remove keeps it', STATE_ONLY, async () => {
+      stageable(3);
+      hero().surveyHeroImage.set(HOSTED);
+      stageCreate();
+      expect(hero().surveyHeroLocked()).toBe(false);
+
+      await hero().onStageSequenceSends();
+      expect(hero().surveyHeroLocked()).toBe(true);
+
+      uploadEmailHeroImage.mockClear();
+      await pick(png());
+      hero().onRemoveSurveyHero();
+
+      expect(uploadEmailHeroImage).not.toHaveBeenCalled();
+      expect(hero().surveyHeroImage()).toEqual(HOSTED);
+    });
+
+    // Each draft's warnings stay on its row, so a retry that skips the drafts already created still reports them.
+    it("keeps a draft's warnings through a later send's failure and shows them again when the retry finishes", STATE_ONLY, async () => {
+      stageable(3);
+      const warning = "The draft still holds its template's subject or body: the generated copy could not be written to it.";
+      vi.spyOn(service, 'getCreateResult').mockReturnValue(
+        of({ campaigns: [], errors: [], platformResults: [{ platform: 'hubspot', ok: true, campaignId: 'em-1', warnings: [warning] }] }) as never
+      );
+      const create = vi.spyOn(service, 'createCampaign');
+      create
+        .mockReturnValueOnce(of({ jobId: 'job-1' }) as never)
+        .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 400, error: { message: 'refused' } })) as never);
+
+      await hero().onStageSequenceSends();
+      expect(hero().sequenceStagingMessage()).toContain(`Survey Promo: ${warning}`);
+
+      create.mockReturnValue(of({ jobId: 'job-2' }) as never);
+      vi.spyOn(service, 'getCreateResult').mockReturnValue(
+        of({ campaigns: [], errors: [], platformResults: [{ platform: 'hubspot', ok: true, campaignId: 'em-2' }] }) as never
+      );
+      await hero().onStageSequenceSends();
+
+      expect(hero().sequenceStagingMessage()).toContain('check them before building the workflow');
+      expect(hero().sequenceStagingMessage()).toContain(`Survey Promo: ${warning}`);
+    });
+
+    // A series send keeps the disclosure's Privacy Policy link, as a single send does: vouched in the body and sent to the
+    // controller as a secondary link.
+    it('sends the disclosure link as a secondary link on every send of a series', STATE_ONLY, async () => {
+      stageable(3);
+      const create = stageCreate();
+
+      await hero().onStageSequenceSends();
+
+      expect(create).toHaveBeenCalledTimes(3);
+      for (const [request] of create.mock.calls) {
+        expect(request.hubspotConfig.secondaryLinkUrls).toContain('https://linuxfoundation.org/privacy');
+      }
+    });
+
     it('sends no hero on a series that has none', STATE_ONLY, async () => {
       stageable(3);
       const create = stageCreate();
@@ -687,6 +750,30 @@ describe('CampaignsComponent — survey and report hero image', () => {
 
       // One branch per term of `canStageEmail`: a disabled button with no reason reads as a broken panel.
       expect(byTestId('campaigns-email-stage-hint')?.textContent).toContain('Wait for the hero image to finish uploading');
+    });
+  });
+
+  // Staged drafts are never a clone source. When the portal's listing holds nothing else, the page says why no template was
+  // taken -- but not for a list narrowed by an earlier search, where a finished template may only be filtered out.
+  describe('a portal whose emails are all earlier staged drafts', () => {
+    const staged = [{ id: 'd-1', name: '2026 Cloud Native Survey — 46e6130a-bc46-43b4-ae65-443971cc567d', state: 'DRAFT' }];
+
+    it('says no template was taken, and why', STATE_ONLY, () => {
+      stageable();
+      hero().selectedEmailTemplateId.set('');
+      hero().emailTemplates.set(staged);
+
+      expect(hero().selectedEmailTemplateId()).toBe('');
+      expect(hero().surveyTemplateProblem()).toContain('staged earlier');
+    });
+
+    it('says nothing of the kind for a search-narrowed list', STATE_ONLY, () => {
+      stageable();
+      hero().selectedEmailTemplateId.set('');
+      hero().emailTemplateSubmittedQuery.set('Cloud Native');
+      hero().emailTemplates.set(staged);
+
+      expect(hero().surveyTemplateProblem()).not.toContain('staged earlier');
     });
   });
 });

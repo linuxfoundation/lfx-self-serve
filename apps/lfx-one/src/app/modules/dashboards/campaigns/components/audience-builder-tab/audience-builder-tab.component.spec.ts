@@ -6125,6 +6125,14 @@ describe('AudienceBuilderTabComponent', () => {
       expect((customBuilder().preset() as { request: string } | null)?.request).toContain('"Open Data Survey 2026"');
     });
 
+    it("puts a partner report's carve-out in the builder: the plain list cannot carry it", async () => {
+      await render();
+
+      await draft('Report Promo', 'CNCF Annual Report 2026');
+
+      expect((customBuilder().preset() as { request: string } | null)?.request).toContain('suppress CNCF subscribers');
+    });
+
     it('carves out a partner that runs its own send for the study', async () => {
       await render();
 
