@@ -23,9 +23,6 @@ export type EventTypeFilter = 'Conference' | 'Project Event';
  */
 export type MyEventStatus = (typeof MY_EVENT_STATUS)[keyof typeof MY_EVENT_STATUS];
 
-/** Registration view on the My Events Upcoming tab: only the user's registrations, or every upcoming event. */
-export type MyEventsUpcomingView = 'registered' | 'all';
-
 /**
  * Event item for the My Events dashboard
  */
@@ -123,6 +120,13 @@ export interface MyEventRow {
   TOTAL_RECORDS: number;
   /** Cutoff timestamp (TIMESTAMP) after which travel fund applications are no longer accepted for this event; null when not set */
   TRAVEL_FUND_END_TS: Date | string | null;
+}
+
+/** The action a Recommended-for-you row offers, named from the server-resolved registration mode. */
+export interface RecommendedEventAction {
+  label: string;
+  icon: string;
+  target: { href: string; internal: boolean };
 }
 
 /**

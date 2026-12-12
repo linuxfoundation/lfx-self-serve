@@ -238,6 +238,21 @@ export interface EventRegistrationConfigEntry {
   testersOnly?: boolean;
   /** Required for every native event: the warehouse carries no Cvent event id. */
   cventEventId?: string;
+  /**
+   * The event's LFX event ID (the key the event service uses), matching `ANALYTICS.SILVER_DIM.EVENTS.EVENT_ID` for a warehouse event. Optional.
+   * The Me lens "Recommended for you" card reads it to pin a `testersOnly` entry: from the warehouse row when one exists, otherwise from the
+   * entry's own display fields (`name`, `startDate`, ...).
+   */
+  lfxEventId?: string;
+  /**
+   * Display fields for an event that has no warehouse row (the test event), so the Me lens "Recommended for you" card can still show a pinned
+   * `testersOnly` entry. They are read only when no `SILVER_DIM.EVENTS` row carries this entry's `lfxEventId`; `name` and `startDate` are required for that.
+   */
+  name?: string;
+  /** ISO 8601 start; a past date (or past `endDate`) hides the entry. */
+  startDate?: string;
+  endDate?: string;
+  location?: string;
   /** Per-event exceptions: registration types offered even though the template does not list them as public, matched on Cvent `code` or `name`. */
   registrationTypes: string[];
   /** Per-event exceptions: Cvent question id -> template question key, tried before template matching. */
@@ -354,4 +369,9 @@ export interface RegisterTarget {
 /** The one thing the setup-backed mode source needs from setup; lets tests (and a future events service) stand in. */
 export interface RegistrationSetupReader {
   getSetup(req: unknown, slug: string): Promise<RegistrationSetupResult>;
+}
+
+/** A `testersOnly` entry of `event-registration-config` pinned on the Me lens "Recommended for you" card: its `lfxEventId` is set and `slug` is the entry's validated slug. */
+export interface PinnedEventRegistrationEntry extends EventRegistrationConfigEntry {
+  lfxEventId: string;
 }

@@ -12,6 +12,7 @@ import {
   REGISTRATION_QUESTION_SOURCES,
   REGISTRATION_QUESTION_VISIBILITIES,
 } from '../constants/event-registration.constants';
+import { LFX_EVENT_ID_PATTERN } from '../constants/events.constants';
 import { SHARE_KIT_SLUG_PATTERN } from '../constants/share-kit.constants';
 import { EventRegistrationConfigEntry, RegistrationTemplate, RegistrationTemplateValidationResult } from '../interfaces/event-registration.interface';
 import { normalizeRegistrationText } from './registration-template-match.utils';
@@ -188,6 +189,12 @@ const eventRegistrationConfigEntrySchema = z.object({
   enabled: z.boolean(),
   testersOnly: z.boolean().optional(),
   cventEventId: z.string().regex(CVENT_ID_PATTERN).optional(),
+  lfxEventId: z.string().regex(LFX_EVENT_ID_PATTERN).optional(),
+  // Cosmetic fields for the Me lens card: a bad value is dropped, never allowed to disable the event's registration.
+  name: z.string().trim().min(1).max(200).optional().catch(undefined),
+  startDate: z.string().trim().min(1).max(40).optional().catch(undefined),
+  endDate: z.string().trim().min(1).max(40).optional().catch(undefined),
+  location: z.string().trim().min(1).max(200).optional().catch(undefined),
   registrationTypes: z.array(z.string().trim().min(1)).default([]),
   questions: z.record(recordKey, z.string().trim().min(1)).default({}),
 });

@@ -143,6 +143,37 @@ export class EventsController {
   }
 
   /**
+   * GET /api/events/recommended
+   * The Me lens "Recommended for you" card (#6536): at most three upcoming events, pinned config events first, then events of projects the user contributes to.
+   */
+  public async getRecommendedEvents(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'get_recommended_events');
+
+    try {
+      const userEmail = getEffectiveEmail(req);
+
+      if (!userEmail) {
+        throw new AuthenticationError('User authentication required', {
+          operation: 'get_recommended_events',
+        });
+      }
+
+      // An affiliation lookup failure propagates like a warehouse failure, so the card says "unavailable" instead of claiming there is nothing to recommend.
+      const [registrant, affiliatedProjectSlugs] = await Promise.all([
+        resolveEventRegistrant(req, this.userService, userEmail),
+        this.personaDetectionService.getAffiliatedProjectSlugs(req),
+      ]);
+
+      const response = await this.eventsService.getRecommendedEvents(req, registrant, affiliatedProjectSlugs);
+
+      logger.success(req, 'get_recommended_events', startTime, { result_count: response.data.length });
+      res.json(response);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * GET /api/events/all
    * Get paginated events from ANALYTICS.SILVER_DIM.EVENTS (not user-scoped)
    * Query params: isPast (bool), eventId (string), projectName (string|string[]), searchQuery (string),

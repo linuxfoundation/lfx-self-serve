@@ -257,6 +257,22 @@ describe('the committed registration template', () => {
 });
 
 describe('parseEventRegistrationConfigEntry', () => {
+  it('keeps the display fields of a pinned test event and rejects an empty or oversized one', () => {
+    const entry = parseEventRegistrationConfigEntry({
+      enabled: true,
+      lfxEventId: 'lfmTest01',
+      name: ' Test Event ',
+      startDate: '2027-03-01T00:00:00Z',
+      location: 'Test City',
+    });
+
+    expect(entry).toMatchObject({ lfxEventId: 'lfmTest01', name: 'Test Event', startDate: '2027-03-01T00:00:00Z', location: 'Test City' });
+    // A bad display field is dropped; it must not disable the event's registration.
+    expect(parseEventRegistrationConfigEntry({ enabled: true, name: '' })?.name).toBeUndefined();
+    expect(parseEventRegistrationConfigEntry({ enabled: true, name: 'x'.repeat(201), startDate: 5 })).toMatchObject({ enabled: true });
+    expect(parseEventRegistrationConfigEntry({ enabled: true, name: 'x'.repeat(201) })?.name).toBeUndefined();
+  });
+
   const id = '6b0e14bf-42c2-4621-a35c-9d0b3eeb8042';
 
   it('keeps an optional slug and rejects one that is not a slug', () => {

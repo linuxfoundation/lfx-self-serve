@@ -4,7 +4,7 @@ description: Browse LFX events and manage your attendance in LFX Self Serve.
 audience: [all]
 product_area: Events
 tags: [events, attendance, conferences, browse, registration, company, foundation]
-last_updated: 2026-12-05
+last_updated: 2026-12-11
 intercom_collection: Events
 ---
 
@@ -12,17 +12,16 @@ The Events section shows Linux Foundation events relevant to you, your company, 
 
 ## Your personal events
 
-Select **Events** from the left navigation sidebar in the Me lens (`/events`). The page header reads _Events you're registered for, plus upcoming events from projects you're affiliated with._
+Select **Events** from the left navigation sidebar in the Me lens (`/events`). The page header reads _Events you've registered for or attended._ On the **Upcoming** tab, a **Recommended for you** card sits above the list.
 
 ### What you see
 
-Three stat cards sit above the list:
+Two stat cards sit above the list:
 
 - **Registered Events** — how many upcoming events you are registered for, with a **Next:** line naming your next one
 - **Attended Events** — how many past events you registered for (the **Past** tab count)
-- **Upcoming Events** — how many upcoming events are in the **All Events** view: your registrations plus events from your affiliated projects
 
-Below them, the **Upcoming**, **Past**, [**Visa Letters**](./visa-letters/), and [**Travel Funding**](./travel-funding/) tabs. The **Upcoming** tab includes events from your affiliated projects that you are not registered for yet, with a **Register** button that opens the event's registration page when it has one. See [Browse Events](./browse-events/).
+Below them, the **Upcoming**, **Past**, [**Visa Letters**](./visa-letters/), and [**Travel Funding**](./travel-funding/) tabs. The **Upcoming** tab lists only events you are registered for. Events you could join are in the **Recommended for you** card above it. See [Browse Events](./browse-events/).
 
 ### Can't see an event you registered for?
 
@@ -34,7 +33,7 @@ A new registration can take 24 to 48 hours to appear in LFX. Until it does, the 
 
 - Browse your upcoming and past events, and register for upcoming events from your projects
 - Search, sort, and filter by **Foundation**, **Role**, and **Status**
-- Find more events with **Discover Events**, which opens [events.linuxfoundation.org](https://events.linuxfoundation.org/) in a new tab
+- Find more events with **Discover events** on the **Recommended for you** card, which opens the Events page in the Foundation lens, or events.linuxfoundation.org in a new tab if you cannot open that lens
 - [Request a visa support letter](./visa-letters/) for an event you are registered for
 - [Apply for travel funding](./travel-funding/) to attend an event
 - [Download an attendance certificate](./attendance-certificates/) after you attend an event

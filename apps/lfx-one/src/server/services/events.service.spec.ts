@@ -28,6 +28,10 @@ vi.mock('@lfx-one/shared/constants', async () => {
     GATEWAZE_EVENT_ID_LIKE: 'gatewaze!_%',
     DEFAULT_EVENT_SORT_FIELD: 'EVENT_START_DATE',
     DEFAULT_VISA_REQUEST_SORT_FIELD: 'APPLICATION_DATE',
+    EVENT_REGISTRATION_CONFIG_FLAG: 'event-registration-config',
+    LFX_EVENT_ID_PATTERN: /^[A-Za-z0-9_-]{1,64}$/,
+    SHARE_KIT_SLUG_PATTERN: /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
+    RECOMMENDED_EVENTS_LIMIT: 3,
     EVENT_REQUEST_SOURCE_TABLES,
     EVENT_SOURCE_BACKFILL: 'backfill',
     GITHUB_PRIMARY_SUB_PREFIX: 'github|',
@@ -100,6 +104,8 @@ vi.mock('./wallet-pass-availability.service', () => ({
     public availableSlugs = availableSlugs;
   },
 }));
+const { getJsonFlag } = vi.hoisted(() => ({ getJsonFlag: vi.fn() }));
+vi.mock('./launchdarkly-server.service', () => ({ LaunchDarklyServerService: { getInstance: () => ({ getJsonFlag }) } }));
 vi.mock('./logger.service', () => ({
   logger: { startOperation: vi.fn(() => 0), success: vi.fn(), error: vi.fn(), warning: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }));
@@ -1861,6 +1867,160 @@ describe('EventsService.getTravelFundOnlinePresence', () => {
 
     await expect(service.getTravelFundOnlinePresence(req)).rejects.toMatchObject({ statusCode: 401 });
     expect(auth0Mocks.getUserIdentities).not.toHaveBeenCalled();
+  });
+});
+
+describe('EventsService.getRecommendedEvents (#6536)', () => {
+  let service: InstanceType<typeof EventsService>;
+  const sqlOf = () => snowflakeMocks.execute.mock.calls[0][0] as string;
+  const bindsOf = () => snowflakeMocks.execute.mock.calls[0][1] as string[];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resolveMany.mockReset();
+    getJsonFlag.mockReset();
+    getJsonFlag.mockResolvedValue({});
+    resolveMany.mockImplementation(async (_req: unknown, inputs: unknown[]) => inputs.map(() => ({ mode: 'cvent', url: 'https://cvent.me/x' })));
+    service = new EventsService();
+  });
+
+  it('makes no warehouse call without pinned events or affiliated projects', async () => {
+    const result = await service.getRecommendedEvents({} as never, REGISTRANT, []);
+
+    expect(result).toEqual({ data: [], total: 0, pageSize: 3, offset: 0 });
+    expect(snowflakeMocks.execute).not.toHaveBeenCalled();
+  });
+
+  it('joins affiliated projects on project id resolved from the slug, never on the project name, in one capped query', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ IS_REGISTERED: false })] });
+
+    const result = await service.getRecommendedEvents({} as never, REGISTRANT, ['Example']);
+
+    expect(snowflakeMocks.execute).toHaveBeenCalledTimes(1);
+    expect(sqlOf()).toContain('D.PROJECT_ID IN (');
+    expect(sqlOf()).toContain('LOWER(PROJECT_SLUG) IN (?)');
+    // The user's projects are never matched by name; the twin check compares the two event rows' own PROJECT_NAME columns.
+    expect(sqlOf()).not.toMatch(/PROJECT_NAME\s*(=\s*\?|IN\b)/);
+    expect(sqlOf()).toContain('LIMIT 3');
+    expect(sqlOf()).toContain("D.EVENT_STATUS IN ('Planned', 'Pending', 'Active')");
+    expect(sqlOf()).toContain('D.EVENT_IS_PAST = FALSE');
+    expect(bindsOf()).toEqual(['example', USER_EMAIL]);
+    expect(result.data).toHaveLength(1);
+  });
+
+  it('excludes events the user already registered for and co-located events', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [] });
+
+    await service.getRecommendedEvents({} as never, ID_REGISTRANT, ['example']);
+
+    expect(sqlOf()).toContain('NOT EXISTS');
+    expect(sqlOf()).toContain('COALESCE(R.IS_COLOCATED_EVENT, FALSE)');
+    expect(sqlOf()).toContain('(USER_ID = ? OR LOWER(USER_EMAIL) = ?)');
+    expect(bindsOf()).toEqual(['example', SALESFORCE_ID, USER_EMAIL]);
+  });
+
+  it('collapses Gatewaze/warehouse twins and excludes an event the user registered for through either twin', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [] });
+
+    await service.getRecommendedEvents({} as never, ID_REGISTRANT, ['example']);
+
+    const sql = sqlOf();
+    // The Gatewaze row is dropped when a live warehouse twin (same project, dates and city) exists.
+    expect(sql).toContain("W.EVENT_ID NOT LIKE 'gatewaze!_%' ESCAPE '!'");
+    expect(sql).toContain('LOWER(W.EVENT_CITY) = LOWER(D.EVENT_CITY)');
+    // A registration on either twin excludes the event.
+    expect(sql).toContain('JOIN ANALYTICS.SILVER_DIM.EVENTS T ON T.EVENT_ID = R.EVENT_ID');
+    expect(sql).toContain('(T.EVENT_ID = D.EVENT_ID OR (');
+    expect(sql).toContain('LOWER(T.EVENT_CITY) = LOWER(D.EVENT_CITY)');
+    expect(bindsOf()).toEqual(['example', SALESFORCE_ID, USER_EMAIL]);
+  });
+
+  it('pins enabled tester entries by lfxEventId ahead of the rest, ignoring malformed and non-tester entries', async () => {
+    getJsonFlag.mockResolvedValue({
+      'test-event-2027': { enabled: true, testersOnly: true, lfxEventId: 'lfmTestEvent01' },
+      'off-event': { enabled: false, testersOnly: true, lfxEventId: 'lfmOff' },
+      'everyone-event': { enabled: true, lfxEventId: 'lfmEveryone' },
+      'bad-id': { enabled: true, testersOnly: true, lfxEventId: '../etc' },
+      'no-id': { enabled: true },
+    });
+    snowflakeMocks.execute.mockResolvedValue({ rows: [] });
+
+    await service.getRecommendedEvents({} as never, REGISTRANT, ['example']);
+
+    expect(sqlOf()).toContain('D.EVENT_ID IN (?)');
+    expect(sqlOf()).toContain('ORDER BY IFF(D.EVENT_ID IN (?), 0, 1)');
+    expect(bindsOf()).toEqual(['lfmTestEvent01', 'example', USER_EMAIL, 'lfmTestEvent01']);
+  });
+
+  it('builds a pinned tester event with no warehouse row from the entry display fields, ahead of warehouse rows', async () => {
+    const start = new Date(Date.now() + 30 * 86400000).toISOString();
+    getJsonFlag.mockResolvedValue({
+      'test-event-2027': { enabled: true, testersOnly: true, lfxEventId: 'lfmTestEvent01', name: 'Test Event 2027', startDate: start, location: 'Test City' },
+    });
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ IS_REGISTERED: false })] });
+
+    const result = await service.getRecommendedEvents({} as never, REGISTRANT, ['example']);
+
+    expect(result.data).toHaveLength(2);
+    expect(result.data[0]).toMatchObject({ id: 'lfmTestEvent01', name: 'Test Event 2027', location: 'Test City', isRegistered: false });
+    expect(result.data[0].registration).toEqual({ mode: 'cvent', url: 'https://cvent.me/x' });
+    expect(resolveMany.mock.calls[0][1]).toEqual([{ slug: 'test-event-2027', eventUrl: null, registrationUrl: null }]);
+  });
+
+  it('does not rebuild a pinned event from config when its warehouse row exists but the main query filtered it out (registered, past)', async () => {
+    const start = new Date(Date.now() + 30 * 86400000).toISOString();
+    getJsonFlag.mockResolvedValue({
+      'test-event-2027': { enabled: true, testersOnly: true, lfxEventId: 'lfmTestEvent01', name: 'Test Event 2027', startDate: start },
+    });
+    snowflakeMocks.execute.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ EVENT_ID: 'lfmTestEvent01' }] });
+
+    const result = await service.getRecommendedEvents({} as never, REGISTRANT, []);
+
+    expect(result.data).toEqual([]);
+    const existenceSql = snowflakeMocks.execute.mock.calls[1][0] as string;
+    expect(existenceSql).toContain('FROM ANALYTICS.SILVER_DIM.EVENTS D WHERE D.EVENT_ID IN (?)');
+    expect(existenceSql).toContain("R.REGISTRATION_STATUS = 'Accepted'");
+  });
+
+  it('prefers the warehouse row over the entry display fields and skips entries without a name, a valid start or a future date', async () => {
+    const start = new Date(Date.now() + 30 * 86400000).toISOString();
+    getJsonFlag.mockResolvedValue({
+      warehoused: { enabled: true, testersOnly: true, lfxEventId: 'EVT1', name: 'Config Name', startDate: start },
+      nameless: { enabled: true, testersOnly: true, lfxEventId: 'EVT2', startDate: start },
+      past: { enabled: true, testersOnly: true, lfxEventId: 'EVT3', name: 'Past', startDate: '2020-01-01T00:00:00Z' },
+      garbled: { enabled: true, testersOnly: true, lfxEventId: 'EVT4', name: 'Garbled', startDate: 'not a date' },
+    });
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ EVENT_ID: 'EVT1', EVENT_NAME: 'Warehouse Name', IS_REGISTERED: false })] });
+
+    const result = await service.getRecommendedEvents({} as never, REGISTRANT, []);
+
+    expect(result.data.map((e) => e.name)).toEqual(['Warehouse Name']);
+  });
+
+  it('reads the flag once and treats a non-object flag as no pins', async () => {
+    getJsonFlag.mockResolvedValue(['nope']);
+
+    const result = await service.getRecommendedEvents({} as never, REGISTRANT, []);
+
+    expect(getJsonFlag).toHaveBeenCalledTimes(1);
+    expect(result.data).toEqual([]);
+    expect(snowflakeMocks.execute).not.toHaveBeenCalled();
+  });
+
+  it('attaches the resolver registration to each row and never registers one itself', async () => {
+    snowflakeMocks.execute.mockResolvedValue({ rows: [buildRow({ IS_REGISTERED: false, EVENT_URL: 'https://events.example.org/my-event-2027/' })] });
+    resolveMany.mockResolvedValue([{ mode: 'native', url: '/events/my-event-2027/register' }]);
+
+    const result = await service.getRecommendedEvents({} as never, REGISTRANT, ['example']);
+
+    expect(result.data[0].registration).toEqual({ mode: 'native', url: '/events/my-event-2027/register' });
+    expect(result.data[0].isRegistered).toBe(false);
+  });
+
+  it('rethrows a warehouse failure instead of reporting an empty recommendation', async () => {
+    snowflakeMocks.execute.mockRejectedValue(new Error('snowflake down'));
+
+    await expect(service.getRecommendedEvents({} as never, REGISTRANT, ['example'])).rejects.toThrow('snowflake down');
   });
 });
 

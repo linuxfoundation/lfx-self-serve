@@ -23,9 +23,9 @@ import { MessageService } from 'primeng/api';
 import { ToastModule } from 'primeng/toast';
 import { Tooltip } from 'primeng/tooltip';
 import { catchError, combineLatest, defer, filter, finalize, map, of } from 'rxjs';
-import { DiscoverEventsButtonComponent } from '../components/discover-events-button/discover-events-button.component';
 import { EventsTopBarComponent } from '../components/events-top-bar/events-top-bar.component';
 import { EventsListComponent } from './components/events-list/events-list.component';
+import { RecommendedEventsCardComponent } from './components/recommended-events-card/recommended-events-card.component';
 import { buildDeepLinkKey } from './utils/deep-link-consumption.util';
 import { browserSessionStorage, githubConnectOutcomeFrom, takePendingTravelFundApplication } from './utils/pending-travel-fund-application.util';
 import { UserService } from '@app/shared/services/user.service';
@@ -40,7 +40,7 @@ const SALESFORCE_ERROR_TOAST_KEY = 'my-events-salesforce-error';
     ButtonComponent,
     CardComponent,
     CardTabsBarComponent,
-    DiscoverEventsButtonComponent,
+    RecommendedEventsCardComponent,
     EventsTopBarComponent,
     EventsListComponent,
     Tooltip,
@@ -88,7 +88,7 @@ export class MyEventsDashboardComponent {
     this.activeTab() === 'upcoming' ? (this.eventsListRef()?.upcomingRegisteredOnly() ?? null) : false
   );
   protected readonly isPast = computed(() => this.activeTab() === 'past');
-  /** Upcoming swaps the Status dropdown for its My Registrations / All Events pills. */
+  /** Upcoming lists registrations only, so it has no Status filter. */
   protected readonly showStatusFilter = computed(() => this.activeTab() !== 'upcoming');
 
   /** True when the active tab uses request-style filters (no role, no foundation, different statuses). */
@@ -110,7 +110,7 @@ export class MyEventsDashboardComponent {
   protected readonly registeredCount = computed(() => this.eventsListRef()?.registeredCount() ?? 0);
   protected readonly attendedCount = computed(() => this.eventsListRef()?.attendedCount() ?? 0);
   protected readonly nextEventName = computed(() => this.eventsListRef()?.nextEventName() ?? '');
-  protected readonly upcomingCount = computed(() => this.eventsListRef()?.tabCounts().upcoming ?? 0);
+  protected readonly isUpcomingTab = computed(() => this.activeTab() === 'upcoming');
 
   /** A travel fund application saved before the applicant left to connect GitHub, until its dialog reopens */
   private readonly pendingTravelFundApplication = signal<TravelFundRestoredApplication | null>(null);
