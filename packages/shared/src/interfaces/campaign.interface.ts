@@ -7244,8 +7244,8 @@ export interface CampaignCreateRequest {
   eventSlug: string;
   /**
    * The event's year, `YYYY`, read from the brief's event dates (#7126). The BFF adds it to the Google
-   * campaign name's event segment when the event name has none. Absent when the dates name no year:
-   * the start day's year, or the first year written when no day can be placed.
+   * campaign name's event segment when the event name has none. The start day's year, or the first
+   * year the dates write when no start day can be placed. Absent when the dates name no year.
    */
   eventYear?: string;
   countryCode: string;

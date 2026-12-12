@@ -39,6 +39,7 @@ describe('googleCampaignConventionName', () => {
 describe('campaignEventYear (#7126)', () => {
   it.each([
     ['March 23-26, 2027', '2027'],
+    ['December 30, 2026 - January 2, 2027', '2026'],
     ['March 2027', '2027'],
     ['TBA 2027', '2027'],
     ['TBA', ''],
