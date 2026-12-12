@@ -1,9 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { Component, inject, input } from '@angular/core';
-import { FORMATION_ENABLED_FLAG } from '@lfx-one/shared/constants';
-import { FeatureFlagService } from '@services/feature-flag.service';
+import { Component, computed, inject, input } from '@angular/core';
 import { ProjectContextService } from '@services/project-context.service';
 import { DashboardQuicklinksComponent } from '../dashboard-quicklinks/dashboard-quicklinks.component';
 import { FormationPeopleCardComponent } from '../formation-people-card/formation-people-card.component';
@@ -17,7 +15,6 @@ import { ProjectStaffCardComponent } from '../project-staff-card/project-staff-c
   templateUrl: './dashboard-sidebar.component.html',
 })
 export class DashboardSidebarComponent {
-  private readonly featureFlagService = inject(FeatureFlagService);
   private readonly projectContextService = inject(ProjectContextService);
 
   public readonly projectUid = input.required<string>();
@@ -43,7 +40,15 @@ export class DashboardSidebarComponent {
 
   protected readonly activeProject = this.projectContextService.activeProject;
 
-  /** GH-1955 — see `FORMATION_ENABLED_FLAG`'s doc comment for what this does and doesn't gate. */
-  protected readonly formationFlagEnabled = this.featureFlagService.getBooleanFlag(FORMATION_ENABLED_FLAG, false);
   protected readonly isFormation = this.projectContextService.isActiveProjectInFormation;
+
+  /**
+   * The rail people card reads the project's settings-backed people list, which the BFF allows for a writer or auditor only. The settings-read
+   * probe the context already makes answers that for the active project, so a viewer without it gets no card and no request (#7121).
+   */
+  protected readonly canReadPeople = computed(() => {
+    const project = this.activeProject();
+    const access = this.projectContextService.projectSettingsAccess();
+    return !!project && access?.uid === project.uid && access.canRead;
+  });
 }
