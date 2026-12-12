@@ -866,6 +866,7 @@ import {
 // Deep-imported and kept out of the `utils` barrel on purpose, as #7033 and #7089: two PRs adding to `utils/index.ts`
 // knock each other out of the merge queue.
 import { googleDemandGenVideoSeedSource } from '@lfx-one/shared/utils/campaign-google-demand-gen-video-seed.utils';
+import { campaignAbandonEtag } from '@lfx-one/shared/utils/campaign-abandon.utils';
 import { isAdStrengthReadable } from '@lfx-one/shared/utils/campaign-google-ad-strength.utils';
 import {
   campaignExistingPlatformNotices,
@@ -873,6 +874,7 @@ import {
   campaignsToCheckForUpstreamRemoval,
 } from '@lfx-one/shared/utils/campaign-upstream-removal.utils';
 
+import { CampaignAbandonControlComponent } from '../campaign-abandon-control/campaign-abandon-control.component';
 import { CampaignAdStrengthPanelComponent } from '../campaign-ad-strength-panel/campaign-ad-strength-panel.component';
 import { CampaignBiddingControlComponent } from '../campaign-bidding-control/campaign-bidding-control.component';
 import { CampaignBudgetOverviewComponent } from '../campaign-budget-overview/campaign-budget-overview.component';
@@ -972,6 +974,7 @@ let linkedInVariantKeySequence = 0;
   selector: 'lfx-implementation-tab',
   imports: [
     ReactiveFormsModule,
+    CampaignAbandonControlComponent,
     CampaignAdStrengthPanelComponent,
     ButtonComponent,
     FileUploadComponent,
@@ -1839,6 +1842,9 @@ export class ImplementationTabComponent implements OnInit {
   /** Asks the parent to read the campaign list again after a failed read. */
   public readonly retryBriefCampaigns = output<void>();
 
+  /** Asks the parent to read the campaign list again after a row was abandoned (#7148). */
+  public readonly campaignAbandoned = output<void>();
+
   /**
    * A create job reached a terminal state, so the campaigns already created for this event may have
    * changed and the parent re-reads them. Emitted on every terminal outcome, failures included: a
@@ -1958,6 +1964,19 @@ export class ImplementationTabComponent implements OnInit {
    * through the live settings read; a read that fails otherwise marks nothing.
    */
   private readonly upstreamRemovedIds = signal<ReadonlySet<string>>(new Set());
+
+  /**
+   * Campaigns abandoned from this tab (#7148). Kept out of the panel even if the list read after the
+   * abandon still has them, because the search index had not dropped them yet.
+   */
+  private readonly abandonedIds = signal<ReadonlySet<string>>(new Set());
+
+  /** The brief's campaigns less those abandoned from this tab (#7148): what the panel, its notices and the slot lookup read. */
+  private readonly listedBriefCampaigns: Signal<CampaignIndexDoc[] | null> = computed(() => {
+    const campaigns = this.briefCampaigns();
+    const abandoned = this.abandonedIds();
+    return campaigns === null ? null : campaigns.filter((campaign) => !abandoned.has(campaign.id));
+  });
 
   /**
    * What Create Another would really do on a platform that already has a campaign (#4983), until a
@@ -6866,6 +6885,12 @@ export class ImplementationTabComponent implements OnInit {
     }
     if (override !== null) return channels.includes(override) ? [override] : [];
     return channels;
+  }
+
+  /** A row was abandoned (#7148): stop listing it and ask the parent to read the list again. */
+  protected onCampaignAbandoned(campaignId: string): void {
+    this.abandonedIds.update((ids) => new Set([...ids, campaignId]));
+    this.campaignAbandoned.emit();
   }
 
   // No `Validators.required` on the pushed control, matching the array declaration: an added box
@@ -13128,7 +13153,7 @@ export class ImplementationTabComponent implements OnInit {
     const variant = this.createVariant(platform);
     let seen = this.seenSlotVersions()[this.seenSlotKey(platform, variant)] ?? 0;
     let latest: CampaignIndexDoc | null = null;
-    for (const campaign of this.briefCampaigns() ?? []) {
+    for (const campaign of this.listedBriefCampaigns() ?? []) {
       if (!this.inSlot(campaign, platform, variant)) continue;
       // A campaign removed in Google Ads counts unless `skipRemoved` says otherwise (see above, #7107).
       if (campaign.status === CAMPAIGN_STATUS_DELETED || (skipRemoved && this.upstreamRemovedIds().has(campaign.id))) {
@@ -13316,7 +13341,7 @@ export class ImplementationTabComponent implements OnInit {
 
   private initExistingCampaigns(): Signal<CampaignExistingRow[]> {
     return computed(() =>
-      (this.briefCampaigns() ?? [])
+      (this.listedBriefCampaigns() ?? [])
         .filter((campaign) => campaign.status !== CAMPAIGN_STATUS_DELETED)
         .map((campaign) => ({
           id: campaign.id,
@@ -13330,13 +13355,14 @@ export class ImplementationTabComponent implements OnInit {
           labels: campaignLabelColumns(campaign, this.labelTimeZone),
           briefId: campaign.brief_id,
           adStrengthReadable: isAdStrengthReadable(campaign, this.upstreamRemovedIds()),
+          abandonEtag: campaignAbandonEtag(campaign),
         }))
     );
   }
 
   private initExistingPlatformNotices(): Signal<CampaignExistingPlatformNotice[]> {
     return computed(() =>
-      campaignExistingPlatformNotices(this.briefCampaigns() ?? [], this.upstreamRemovedIds(), (platform) => this.existingPlatformLabel(platform))
+      campaignExistingPlatformNotices(this.listedBriefCampaigns() ?? [], this.upstreamRemovedIds(), (platform) => this.existingPlatformLabel(platform))
     );
   }
 

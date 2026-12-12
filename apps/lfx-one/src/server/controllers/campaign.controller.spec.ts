@@ -54,6 +54,7 @@ import {
   REDDIT_CUSTOM_AUDIENCES_RESTRICTED_CODE,
   CAMPAIGN_TWITTER_WEB_EVENT_TAG_ENV,
   TWITTER_WEBSITE_CONVERSIONS_ACCESS_ERRORS,
+  CAMPAIGN_ABANDON_NOT_SERVED_CODE,
   CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
 } from '@lfx-one/shared/constants';
 import type { CampaignBriefOutput } from '@lfx-one/shared/interfaces';
@@ -83,6 +84,7 @@ const {
   getBriefMetrics,
   getCampaignMetrics,
   getCampaignAdStrength,
+  svcAbandonCampaign,
   svcListAudiences,
   svcGetKeywords,
   svcResolveCampaign,
@@ -132,6 +134,7 @@ const {
   getBriefMetrics: vi.fn(),
   getCampaignMetrics: vi.fn(),
   getCampaignAdStrength: vi.fn(),
+  svcAbandonCampaign: vi.fn(),
   svcListAudiences: vi.fn(),
   svcGetKeywords: vi.fn(),
   svcResolveCampaign: vi.fn(),
@@ -178,6 +181,7 @@ vi.mock('../services/campaign-service.service', async (importOriginal) => {
       public getBriefMetrics = getBriefMetrics;
       public getCampaignMetrics = getCampaignMetrics;
       public getCampaignAdStrength = getCampaignAdStrength;
+      public abandonCampaign = svcAbandonCampaign;
       public listAudiences = svcListAudiences;
       public getGoogleAdsKeywords = svcGetKeywords;
       public resolveGoogleAdsCampaign = svcResolveCampaign;
@@ -15585,5 +15589,84 @@ describe('CampaignController.getCampaignAdStrength 404s', () => {
 
     expect(getCampaignAdStrength).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+  });
+});
+
+// #7148: the body is validated before any upstream call, a 204 ends the response, and a 404 with no
+// campaign-service body (a campaign-service that predates abandon) is "not served here".
+describe('CampaignController.abandonCampaign', () => {
+  const CAMPAIGN_ID = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
+  const BRIEF_ID = '6f9619ff-8b86-d011-b42d-00c04fc964ff';
+  const request = (body: Record<string, unknown>, campaignId = CAMPAIGN_ID): Request => {
+    const { project, ...rest } = body;
+    return {
+      query: project === undefined ? {} : { project },
+      body: rest,
+      params: { campaignId },
+      path: `/api/campaigns/${campaignId}/abandon`,
+    } as unknown as Request;
+  };
+  const endRes = (): Response => ({ status: vi.fn().mockReturnThis(), end: vi.fn() }) as unknown as Response;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    isServerFeatureEnabled.mockImplementation((flag: ServerFeatureFlag) => flag === ServerFeatureFlag.CampaignServiceBriefs);
+  });
+  afterEach(() => {
+    isServerFeatureEnabled.mockReset();
+  });
+
+  it('forwards the ids and etag and answers 204', async () => {
+    svcAbandonCampaign.mockResolvedValue(undefined);
+    const res = endRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().abandonCampaign(request({ project: 'cncf', briefId: BRIEF_ID, etag: '"4"' }), res, next);
+
+    expect(svcAbandonCampaign).toHaveBeenCalledWith(expect.anything(), { projectSlug: 'cncf', briefId: BRIEF_ID, campaignId: CAMPAIGN_ID, etag: '"4"' });
+    expect(res.status).toHaveBeenCalledWith(204);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a campaign id that is not a UUID', { project: 'cncf', briefId: BRIEF_ID, etag: '"4"' }, 'c-1'],
+    ['a briefId that is not a UUID', { project: 'cncf', briefId: 'b-1', etag: '"4"' }, CAMPAIGN_ID],
+    ['no project', { briefId: BRIEF_ID, etag: '"4"' }, CAMPAIGN_ID],
+    ['no etag', { project: 'cncf', briefId: BRIEF_ID }, CAMPAIGN_ID],
+  ])('refuses a request with %s before any upstream call', async (_label, body, campaignId) => {
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().abandonCampaign(request(body, campaignId), endRes(), next);
+
+    expect(svcAbandonCampaign).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.any(ServiceValidationError));
+  });
+
+  it.each([
+    ['campaign-service 504 after the X-Sync wait is saved: 204', { code: '504', message: 'saved, but the index did not confirm the update in time' }, true],
+    ['a gateway 504 with no body is a failure', null, false],
+  ])('%s', async (_label, errorBody, saved) => {
+    svcAbandonCampaign.mockRejectedValue(MicroserviceError.fromMicroserviceResponse(504, 'Gateway Timeout', errorBody, 'campaign-service', '/x'));
+    const res = endRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().abandonCampaign(request({ project: 'cncf', briefId: BRIEF_ID, etag: '"4"' }), res, next);
+
+    if (saved) {
+      expect(res.status).toHaveBeenCalledWith(204);
+      expect(next).not.toHaveBeenCalled();
+    } else {
+      expect(res.status).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 504 }));
+    }
+  });
+
+  it('maps a 404 with no campaign-service body to the not-served code', async () => {
+    svcAbandonCampaign.mockRejectedValue(MicroserviceError.fromMicroserviceResponse(404, 'Not Found', null, 'campaign-service', '/x'));
+    const next = vi.fn() as unknown as NextFunction;
+
+    await new CampaignController().abandonCampaign(request({ project: 'cncf', briefId: BRIEF_ID, etag: '"4"' }), endRes(), next);
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, code: CAMPAIGN_ABANDON_NOT_SERVED_CODE }));
   });
 });

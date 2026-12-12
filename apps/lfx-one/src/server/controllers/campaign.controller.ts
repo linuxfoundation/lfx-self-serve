@@ -6,6 +6,7 @@
 // barrel in dies with "PlatformLocation needs to be compiled using the JIT compiler".
 // Verified by switching to the barrel and watching the suite fail.
 import { emailLinkDestinations, emailLinkMatchKey, hasVisibleHtmlText, sanitizeDisplayText, stripResourceLoadingHtml } from '@lfx-one/shared/utils/html-utils';
+import { campaignAbandonSaved } from '@lfx-one/shared/utils/campaign-abandon.utils';
 import { normalizeDriveShareLink } from '@lfx-one/shared/utils/drive-link.utils';
 import { isUuid } from '@lfx-one/shared/utils/string.utils';
 import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
@@ -473,6 +474,7 @@ import {
   CAMPAIGN_EMAIL_HERO_IMAGE_TOO_LARGE_MESSAGE,
   CAMPAIGN_EMAIL_HERO_IMAGE_WRONG_TYPE_MESSAGE,
   NEWSLETTER_BODY_IMAGE_LIMIT,
+  CAMPAIGN_ABANDON_NOT_SERVED_CODE,
   CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
 } from '@lfx-one/shared/constants';
 
@@ -4141,6 +4143,77 @@ export class CampaignController {
   }
 
   /**
+   * Abandon ONE campaign whose create was left unresolved (#7148), so its slot can be created again.
+   * Query `?project=`, body `{ briefId, etag }`. Gated like `getCampaignAdStrength`: behind
+   * `LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS` (404 while off), the campaign and `briefId` checked as
+   * UUIDs, `project` and `etag` required. campaign-service decides who may abandon
+   * (global_marketing_ops) and which rows qualify; its refusals are relayed as they come, except a
+   * 404 with no campaign-service body, which is the route not being there: "not served here".
+   */
+  public async abandonCampaign(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_abandon';
+    if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceBriefs)) {
+      next(
+        new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_controller', path: req.path, code: CAMPAIGN_ABANDON_NOT_SERVED_CODE })
+      );
+      return;
+    }
+
+    const campaignId = req.params['campaignId'];
+    if (typeof campaignId !== 'string' || !isCampaignServiceJobId(campaignId)) {
+      next(ServiceValidationError.forField('campaignId', 'campaignId must be a campaign UUID', { operation, service: 'campaign_controller', path: req.path }));
+      return;
+    }
+
+    const body: Record<string, unknown> = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const briefId = typeof body['briefId'] === 'string' ? body['briefId'].trim() : '';
+    if (!isCampaignServiceJobId(briefId)) {
+      next(
+        ServiceValidationError.forField('briefId', 'the brief UUID is required to abandon a campaign', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+    // On the query, as on every sibling campaign write, so requireCampaignManager scopes the caller to it.
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    if (projectSlug.length === 0) {
+      next(
+        ServiceValidationError.forField('project', 'no foundation is selected; reload the campaigns page from the sidebar', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+    const etag = typeof body['etag'] === 'string' ? body['etag'].trim() : '';
+    if (etag.length === 0) {
+      next(
+        ServiceValidationError.forField('etag', "the campaign's etag is required to abandon it", { operation, service: 'campaign_controller', path: req.path })
+      );
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { campaignId, briefId, projectSlug });
+    try {
+      await this.campaignServiceClient.abandonCampaign(req, { projectSlug, briefId, campaignId, etag });
+      logger.success(req, operation, startTime, { campaignId, briefId, projectSlug });
+      res.status(204).end();
+    } catch (error) {
+      // campaign-service's own 502/504 after an X-Sync wait: the abandon is saved, only the index is behind.
+      if (error instanceof MicroserviceError && campaignAbandonSaved(error.statusCode, error.errorBody)) {
+        logger.success(req, operation, startTime, { campaignId, briefId, projectSlug, index_confirmed: false });
+        res.status(204).end();
+        return;
+      }
+      next(notServedOr(error, operation, req, CAMPAIGN_ABANDON_NOT_SERVED_CODE));
+    }
+  }
+
+  /**
    * Read Google's Ad Strength for ONE Google Ads campaign on a brief (#7137): the Implement tab's
    * "Already created" panel asks for it per row, on demand, because every read reaches Google.
    *
@@ -4193,23 +4266,7 @@ export class CampaignController {
       logger.success(req, operation, startTime, { campaignId, briefId, projectSlug, ads: result.ads.length, asset_groups: result.asset_groups.length });
       res.json(result);
     } catch (error) {
-      // campaign-service answers its own 404s (no connection, campaign gone from Google) with a JSON
-      // error body. A 404 without one is the route not being there at all, such as a campaign-service
-      // that predates the read: that is "not served here", not a sentence to relay.
-      const body: unknown = error instanceof MicroserviceError ? error.errorBody : undefined;
-      const fromCampaignService = !!body && typeof body === 'object' && typeof (body as { message?: unknown }).message === 'string';
-      if (error instanceof MicroserviceError && error.statusCode === 404 && !fromCampaignService) {
-        next(
-          new ResourceNotFoundError('Route', undefined, {
-            operation,
-            service: 'campaign_controller',
-            path: req.path,
-            code: CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
-          })
-        );
-        return;
-      }
-      next(error);
+      next(notServedOr(error, operation, req, CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE));
     }
   }
 
@@ -11922,4 +11979,19 @@ function newsletterBriefRequestProblem(body: CampaignBriefRequest): { field: str
     }
   }
   return null;
+}
+
+/**
+ * campaign-service answers its own 404s (no connection, campaign gone from the platform) with a JSON
+ * error body. A 404 without one is the route not being there at all, such as a campaign-service that
+ * predates it: that is "not served here", with the route's own code, not a sentence to relay. Any
+ * other error is returned as it came.
+ */
+function notServedOr(error: unknown, operation: string, req: Request, code: string): unknown {
+  const body: unknown = error instanceof MicroserviceError ? error.errorBody : undefined;
+  const fromCampaignService = !!body && typeof body === 'object' && typeof (body as { message?: unknown }).message === 'string';
+  if (error instanceof MicroserviceError && error.statusCode === 404 && !fromCampaignService) {
+    return new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_controller', path: req.path, code });
+  }
+  return error;
 }

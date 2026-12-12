@@ -57,6 +57,7 @@ describe('EventServiceRegistrationLookup.findAcceptedRegistration', () => {
     const { lookup, proxyRequest } = setup(() => accepted(), { eventUid: 'evt_123', foundation: 'aaif' });
     const result = await lookup.findAcceptedRegistration('my-slug', 'jane@acme.example', context);
     expect(result).toEqual({
+      eventUid: 'evt_123',
       confirmationNumber: CONFIRMATION,
       attendeeName: 'Jane Doe',
       ticketName: 'General',

@@ -8174,3 +8174,36 @@ describe('CampaignServiceClient.getCampaignAdStrength (#7137)', () => {
     expect(proxyRequest).not.toHaveBeenCalled();
   });
 });
+
+describe('CampaignServiceClient.abandonCampaign (#7148)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('POSTs the encoded abandon path with If-Match, X-Sync and no body', async () => {
+    proxyRequest.mockResolvedValue(null);
+
+    await new CampaignServiceClient().abandonCampaign(req, { projectSlug: 'a b', briefId: 'b/1', campaignId: 'c?1', etag: '"7"' });
+
+    expect(proxyRequest).toHaveBeenCalledWith(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      '/projects/a%20b/briefs/b%2F1/campaigns/c%3F1/abandon',
+      'POST',
+      undefined,
+      undefined,
+      {
+        'If-Match': '"7"',
+        'X-Sync': 'true',
+      }
+    );
+  });
+
+  it('refuses a request with no etag without calling the proxy', async () => {
+    await expect(new CampaignServiceClient().abandonCampaign(req, { projectSlug: 'cncf', briefId: 'b-1', campaignId: 'c-1', etag: '' })).rejects.toBeInstanceOf(
+      ServiceValidationError
+    );
+
+    expect(proxyRequest).not.toHaveBeenCalled();
+  });
+});

@@ -25,6 +25,11 @@ export interface WalletPassRegistration {
   eventShortName?: string;
   /** Foundation slug that picks the pass brand; falls back to the default brand. */
   foundation?: string;
+  /**
+   * The event service's key the registration was read for. Pass identities (Apple serial, Google class and object ids) are keyed on it rather than on the
+   * request slug, so one event's details can never be written onto another's shared Google class. Absent for sources that have none (Cvent interim, dev).
+   */
+  eventUid?: string;
 }
 
 /** Per-foundation pass branding. Colors are `#RRGGBB`; the logo is a public HTTPS image (Google fetches it). */
@@ -43,6 +48,10 @@ export interface WalletPassBrand {
  * registration for the event, and rejects when the source is unavailable.
  */
 export interface RegistrationLookup {
+  /**
+   * `slug` is '' when the event is keyed by its event id alone (a row with no usable slug); `context.eventUid` is then the only key, and a source that
+   * can only read by slug serves nothing. A source that reads by event id returns the registration with its `eventUid` set.
+   */
   findAcceptedRegistration(slug: string, verifiedEmail: string, context?: RegistrationLookupContext): Promise<WalletPassRegistration | null>;
   /**
    * Whether this source can serve the event at all (it is a Cvent event the source knows how to read). Decides whether "Your pass" is offered,
@@ -63,6 +72,12 @@ export interface RegistrationLookupContext {
    * registration with their token, so a tampered id can at most miss.
    */
   eventUid?: string;
+}
+
+/** An event to check for pass availability: its slug and the `EVENT_ID` of the person's registration row, when the caller has it. */
+export interface WalletPassEventRef {
+  slug: string | null | undefined;
+  eventId?: string | null;
 }
 
 /** `GET /api/events/:slug/my-pass` response. */
@@ -91,9 +106,13 @@ export interface WalletPassSigningConfig {
   google: { issuerId: string; serviceAccountEmail: string; privateKey: string } | null;
 }
 
-/** What the wallet pass drawer is opened with (`UiDrawerService` `data`): the event slug to read the pass for and its name for the subtitle. */
+/**
+ * What the wallet pass drawer is opened with (`UiDrawerService` `data`): the event slug to read the pass for (null when the row has no usable slug, then the
+ * event id is the only key), the `EVENT_ID` of the registration row (the server decides whether it is usable) and the event name for the subtitle.
+ */
 export interface WalletPassDrawerData {
-  slug: string;
+  slug: string | null;
+  eventId: string;
   eventName: string;
 }
 
