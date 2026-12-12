@@ -37,8 +37,8 @@ describe('campaigns email preview template', () => {
    * browser-issued request for a value the component computed, which is the thing that must not
    * happen; a static `src` (a bundled asset) is fine and is not matched.
    */
-  it('binds an img src only to the three allowlisted preview URLs', () => {
-    // THREE exceptions, each vouched before it is bound, and no fourth:
+  it('binds an img src only to the allowlisted preview URLs', () => {
+    // FOUR sources, each vouched before it is bound, and no fifth:
     //
     // - `heroSrc`, which the template takes from `emailHeroPreviewUrl()`. That value is '' unless
     //   the URL is https, on an exact host in EMAIL_HERO_PREVIEW_HOSTS, with an image path and no
@@ -52,14 +52,28 @@ describe('campaigns email preview template', () => {
     // - `image.src`, each newsletter image slot's picture beside the preview, taken from
     //   `newsletterBodyImagePreviews()`, whose `src` is the slot control's `previewUrl` -- vouched by
     //   the same discipline as the header's (asserted against the slot control below).
+    // - `surveyHeroPreviewUrl()`, bound twice (beside the survey picker, and in the preview) under the aliases
+    //   `heroSrc` and `uploadedSrc`: a `blob:` of the file the operator picked, the browser's own copy, so no
+    //   request leaves the page. Asserted below to be set from `URL.createObjectURL` alone.
     //
     // Every other bound src is still the vector this guards.
     const bound = template.match(/<img\b[^>]*\[src\]="[^"]*"/g) ?? [];
-    expect(bound.map((tag) => tag.match(/\[src\]="([^"]*)"/)?.[1])).toEqual(['headerSrc', 'image.src', 'heroSrc']);
+    expect(bound.map((tag) => tag.match(/\[src\]="([^"]*)"/)?.[1])).toEqual(['heroSrc', 'headerSrc', 'image.src', 'uploadedSrc', 'heroSrc']);
     expect(template).toMatch(/@if \(emailHeroPreviewUrl\(\); as heroSrc\)/);
+    expect(template).toMatch(/@if \(surveyHeroPreviewUrl\(\); as heroSrc\)/);
+    expect(template).toMatch(/@if \(surveyHeroPreviewUrl\(\); as uploadedSrc\)/);
     expect(template).toMatch(/@if \(newsletterHeaderChoice\(\)\.previewUrl; as headerSrc\)/);
     expect(template).toMatch(/@for \(image of newsletterBodyImagePreviews\(\); track image\.slot\)/);
     expect(template).toMatch(/@if \(image\.src\)/);
+  });
+
+  it("sets the survey hero preview only from the operator's own picked file", () => {
+    const page = readFileSync(join(process.cwd(), 'src/app/modules/dashboards/campaigns/campaigns.component.ts'), 'utf8');
+    const sets = [...page.matchAll(/surveyHeroPreviewUrl\.set\((.+?)\);/g)].map((match) => match[1].trim());
+    expect(sets.length).toBeGreaterThan(0);
+    for (const value of sets) {
+      expect(['URL.createObjectURL(file)', "''"]).toContain(value);
+    }
   });
 
   it("takes each image slot's preview src only from the slot control's vouched previewUrl", () => {
@@ -80,7 +94,7 @@ describe('campaigns email preview template', () => {
     expect(slot).toMatch(/previousThumbnail: Signal<string> = computed\(\(\) => trustedImagePreviewUrl\(/);
   });
 
-  it('has no img element anywhere in the template but the three allowlisted previews', () => {
+  it('has no img element anywhere in the template but the allowlisted previews', () => {
     // WHOLE template, not a region. The region-scoped version covered the first preview block
     // and missed the two A/B variant blocks, which render the same placeholder -- so a
     // reintroduced `<img>` in either was invisible to it. There is no `<img>` anywhere in this
@@ -95,13 +109,15 @@ describe('campaigns email preview template', () => {
       .map((part, index) => (index === 0 ? part : part.slice(part.indexOf('-->') + 3)))
       .join('');
 
-    // The newsletter header, the newsletter image slots' pictures and the hero preview are the
-    // only `<img>`s, in template order, and each must stay the one bound to its vouched value.
+    // The survey upload's picker preview, the newsletter header, the newsletter image slots' pictures, the survey
+    // upload in the preview and the hero preview are the only `<img>`s, in template order, each bound to its vouched value.
     const images = outsideComments.match(/<img\b[^>]*>/g) ?? [];
-    expect(images).toHaveLength(3);
-    expect(images[0]).toContain('[src]="headerSrc"');
-    expect(images[1]).toContain('[src]="image.src"');
-    expect(images[2]).toContain('[src]="heroSrc"');
+    expect(images).toHaveLength(5);
+    expect(images[0]).toContain('[src]="heroSrc"');
+    expect(images[1]).toContain('[src]="headerSrc"');
+    expect(images[2]).toContain('[src]="image.src"');
+    expect(images[3]).toContain('[src]="uploadedSrc"');
+    expect(images[4]).toContain('[src]="heroSrc"');
   });
 
   it('names the hero host instead, so the operator still knows a banner is coming', () => {

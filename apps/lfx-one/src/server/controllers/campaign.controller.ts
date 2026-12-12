@@ -9,6 +9,11 @@ import { emailLinkDestinations, emailLinkMatchKey, hasVisibleHtmlText, sanitizeD
 import { normalizeDriveShareLink } from '@lfx-one/shared/utils/drive-link.utils';
 import { isUuid } from '@lfx-one/shared/utils/string.utils';
 import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
+import {
+  isCampaignEmailHeroImageMimeType,
+  normalizeCampaignEmailHeroAlt,
+  sniffCampaignEmailHeroImageMimeType,
+} from '@lfx-one/shared/utils/campaign-email-hero-image.utils';
 import { campaignSurveySourceTextTooLong, deriveNewsletterSlug, normalizeSponsors } from '@lfx-one/shared/utils/campaign.utils';
 import { campaignMonitorScope, withAccountWideSystemAccountRead, withRecordedProjects } from '@lfx-one/shared/utils/campaign-monitor-scope.utils';
 import { refineKeywordsRequired } from '@lfx-one/shared/utils/campaign-social-copy-check.utils';
@@ -459,6 +464,10 @@ import {
   META_LEAD_FORMS_RESTRICTED_MESSAGE,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASE_LENGTH,
   EMAIL_TEMPLATE_SCOPE_MAX_PHRASES,
+  CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE,
+  CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES,
+  CAMPAIGN_EMAIL_HERO_IMAGE_TOO_LARGE_MESSAGE,
+  CAMPAIGN_EMAIL_HERO_IMAGE_WRONG_TYPE_MESSAGE,
   NEWSLETTER_BODY_IMAGE_LIMIT,
 } from '@lfx-one/shared/constants';
 
@@ -3825,6 +3834,76 @@ export class CampaignController {
       const asset = await this.campaignServiceClient.uploadCreativeAsset(req, projectSlug, briefId, declaredType, image, role);
       logger.success(req, operation, startTime, { briefId, assetId: asset.id, created: asset.created });
       res.status(asset.created ? 201 : 200).json(asset);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * `POST /api/campaigns/email/hero-image?project=` — the raw bytes of an image the operator picked as a survey or report
+   * email's hero, typed `image/png`, `image/jpeg` or `image/gif`. campaign-service uploads it to the project's HubSpot file
+   * manager and the answer is `{ url, contentType, byteSize, width, height }` with 201; `url` is what the staged draft
+   * then carries as `hubspotConfig.heroImageUrl`, rendered at the top of the email under the logo.
+   *
+   * Project-scoped, not brief-scoped: nothing is stored on a brief, and a hero is chosen before or after copy is written,
+   * so no brief id exists to ask for. Behind the same `requireCampaignManager` guard as every campaign route and, like
+   * `/email-copy` beside it, not behind an ad-platform capability flag: those flags describe ad assets.
+   *
+   * Refused before anything is sent upstream: a missing `project` (400), a type outside
+   * `CAMPAIGN_EMAIL_HERO_IMAGE_MIME_TYPES` or bytes that are not the type they claim (415), an empty body (400), and a
+   * body over `CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES` (413, from the route's raw parser before this runs; the length is
+   * re-checked here so a direct caller of this method gets the same answer). Upstream 4xx/5xx pass through with
+   * campaign-service's own message. Only the type and size are logged, never the bytes.
+   */
+  public async uploadEmailHeroImage(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const operation = 'campaign_upload_email_hero_image';
+    const fail = (field: string, message: string): void => {
+      next(ServiceValidationError.forField(field, message, { operation, service: 'campaign_controller' }));
+    };
+
+    // Refused, not defaulted, for the reason `uploadCreativeAsset` refuses: a constant here would put
+    // one foundation's image in another foundation's HubSpot portal.
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
+    if (projectSlug.length === 0) {
+      fail('project', 'no foundation is selected; reload the campaigns page from the sidebar');
+      return;
+    }
+
+    // `express.raw` skips a body whose type is not on its list, so a wrong type arrives here with no
+    // Buffer — told apart from an empty file by the declared type, not by the body.
+    const declaredType = (req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    const image: unknown = req.body;
+    // Narrowed where it enters: only a raw parser's Buffer is a body, never a parsed array or string.
+    if (!isCampaignEmailHeroImageMimeType(declaredType) || Array.isArray(image) || !Buffer.isBuffer(image)) {
+      next(this.unsupportedEmailHeroImage(req, operation));
+      return;
+    }
+    if (image.byteLength === 0) {
+      fail('file', CAMPAIGN_EMAIL_HERO_IMAGE_EMPTY_MESSAGE);
+      return;
+    }
+    if (image.byteLength > CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES) {
+      next(
+        new MicroserviceError(CAMPAIGN_EMAIL_HERO_IMAGE_TOO_LARGE_MESSAGE, 413, 'PAYLOAD_TOO_LARGE', {
+          operation,
+          service: 'campaign_controller',
+          path: req.path,
+        })
+      );
+      return;
+    }
+    // The declared type is the browser's claim; campaign-service re-sniffs and would refuse a mismatch with a 400.
+    // Checking the magic bytes here gives that the wrong-type answer without a base64 round trip.
+    if (sniffCampaignEmailHeroImageMimeType(image) !== declaredType) {
+      next(this.unsupportedEmailHeroImage(req, operation));
+      return;
+    }
+
+    const startTime = logger.startOperation(req, operation, { projectSlug, contentType: declaredType, byteSize: image.byteLength });
+    try {
+      const hero = await this.campaignServiceClient.uploadEmailHeroImage(req, projectSlug, declaredType, image);
+      logger.success(req, operation, startTime, { projectSlug, contentType: hero.contentType, byteSize: hero.byteSize });
+      res.status(201).json(hero);
     } catch (error) {
       next(error);
     }
@@ -7728,6 +7807,15 @@ export class CampaignController {
     });
   }
 
+  /** 415 for an email hero upload that is not a PNG, JPEG or GIF, or whose bytes are not the type declared. */
+  private unsupportedEmailHeroImage(req: Request, operation: string): MicroserviceError {
+    return new MicroserviceError(CAMPAIGN_EMAIL_HERO_IMAGE_WRONG_TYPE_MESSAGE, 415, 'UNSUPPORTED_MEDIA_TYPE', {
+      operation,
+      service: 'campaign_controller',
+      path: req.path,
+    });
+  }
+
   /**
    * The first `metaConfig.variants[i].imageAssetId` when this deployment cannot honour it, else
    * `null`. `in`, as for `bidding`: an explicit `imageAssetId: null` is still the field.
@@ -11496,8 +11584,9 @@ export class CampaignController {
     // checked here; lower-cased so the snapshot matches the canonical id upstream writes back.
     const rawHeroAssetId = body.hubspotConfig?.heroAssetId;
     const heroAssetId = typeof rawHeroAssetId === 'string' && isUuid(rawHeroAssetId.trim()) ? rawHeroAssetId.trim().toLowerCase() : '';
-    const rawHeroImageAlt = body.hubspotConfig?.heroImageAlt;
-    const heroImageAlt = sanitizeDisplayText(typeof rawHeroImageAlt === 'string' ? rawHeroImageAlt.trim() : '').slice(0, 200);
+    // The hero's alt text, through the normalizer the campaigns page stages it with, so what is kept is what was sent. Rides
+    // inside the hero gate below, since upstream ignores it without an image.
+    const heroImageAlt = normalizeCampaignEmailHeroAlt(body.hubspotConfig?.heroImageAlt);
     // A NEWSLETTER's image slots, slot N at index N-1: each entry gets the hero fields' own checks
     // (the asset id's shape, the image and link URLs through the same validator, the alt text
     // cleared of invisible characters), an entry naming nothing usable becomes an empty one that

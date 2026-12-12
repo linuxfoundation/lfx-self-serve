@@ -407,6 +407,8 @@
           [briefEventDates]="emailBriefOutput()?.eventDetails?.dates ?? ''"
           [newsletterBrand]="isNewsletter() ? (emailBriefOutput()?.eventDetails?.newsletterBrand ?? '') : ''"
           [emailStage]="audienceQaStage()"
+          [surveyStage]="audienceSurveyStage()"
+          [surveySourceText]="emailBriefOutput()?.eventDetails?.sourceText ?? ''"
           [eventKey]="emailEventKey()"
           [audienceReadFailed]="emailAudienceReadFailed()"
           [audienceReadPending]="emailAudienceReadPending() || emailBriefResolving()"
@@ -547,6 +549,76 @@
 
                   @if (emailCopyError(); as message) {
                     <p class="text-sm text-red-700" role="alert" data-testid="campaigns-email-copy-error">{{ message }}</p>
+                  }
+                </div>
+              }
+
+              <!--
+                The hero image of a survey or report email, uploaded by the operator.
+
+                A survey scrapes no event page, so this is its only banner. Outside the single-send condition above on
+                purpose: a series stages the same uploaded image at the top of every draft, so one control serves both.
+                The preview is the file picked on THIS machine (an object URL), never the hosted copy, so no request
+                leaves the browser to show it.
+              -->
+              @if (isSurvey()) {
+                <div class="flex flex-col gap-2" data-testid="campaigns-email-hero">
+                  <div class="flex flex-col gap-1">
+                    <label class="text-base font-semibold text-gray-900" for="campaigns-email-hero-file">Hero image (optional)</label>
+                    <p id="campaigns-email-hero-hint" class="text-sm text-gray-500">
+                      {{ surveyHeroFormatHint }} It goes at the top of the email, under the LF Research logo, and links to the survey or report link. Without
+                      one the email has no banner.
+                    </p>
+                  </div>
+                  <!--
+                    A plain file input, a deliberate exception to frontend-checklist §14.1 (lfx-* wrappers), as the Implement tab's
+                    per-platform pickers already are: lfx-file-upload wraps PrimeNG FileUpload, which owns its own file list, upload
+                    trigger and progress UI, while this picker needs one file whose upload, status, error and Remove are driven by the
+                    page's own signals (the stage guards wait on them). Wrapping it would mean fighting that component's state.
+                  -->
+                  <input
+                    id="campaigns-email-hero-file"
+                    type="file"
+                    [attr.accept]="surveyHeroAccept"
+                    (change)="onSurveyHeroFileSelected($event)"
+                    [disabled]="surveyHeroLocked()"
+                    aria-describedby="campaigns-email-hero-hint campaigns-email-hero-status"
+                    [attr.aria-invalid]="surveyHeroError() ? 'true' : null"
+                    class="text-sm text-gray-900 file:mr-3 file:rounded-md file:border file:border-gray-300 file:bg-white file:px-3 file:py-1.5 file:text-sm file:text-gray-700 hover:file:bg-gray-50"
+                    data-testid="campaigns-email-hero-file" />
+                  <div id="campaigns-email-hero-status" aria-live="polite">
+                    @if (surveyHeroUploading()) {
+                      <p class="text-xs text-gray-700" data-testid="campaigns-email-hero-uploading">Uploading the image to HubSpot...</p>
+                    } @else if (surveyHeroImage(); as hero) {
+                      <p class="text-xs text-gray-700" data-testid="campaigns-email-hero-uploaded">
+                        Uploaded, {{ hero.width }} &times; {{ hero.height }} px. It is the hero of the drafts you stage next.
+                      </p>
+                    }
+                    @if (surveyHeroLocked()) {
+                      <p class="text-xs text-gray-700" data-testid="campaigns-email-hero-locked">
+                        The image is fixed while this series has drafts, so every send carries the same one. Write the emails again to change it.
+                      </p>
+                    }
+                  </div>
+                  @if (surveyHeroPreviewUrl(); as heroSrc) {
+                    <div class="flex items-center gap-3" data-testid="campaigns-email-hero-preview">
+                      <img
+                        [src]="heroSrc"
+                        alt="The hero image you uploaded"
+                        class="h-16 w-32 rounded border border-gray-200 bg-gray-50 object-cover"
+                        data-testid="campaigns-email-hero-thumbnail" />
+                      <lfx-button
+                        label="Remove image"
+                        size="small"
+                        severity="secondary"
+                        [text]="true"
+                        [disabled]="surveyHeroLocked()"
+                        (onClick)="onRemoveSurveyHero()"
+                        data-testid="campaigns-email-hero-remove" />
+                    </div>
+                  }
+                  @if (surveyHeroError(); as message) {
+                    <p class="text-xs text-red-600" role="alert" data-testid="campaigns-email-hero-error">{{ message }}</p>
                   }
                 </div>
               }
@@ -1886,8 +1958,13 @@
                               Wait for every email to be written.
                             } @else if (!surveySequenceComplete()) {
                               Write every email first &mdash; the last write did not finish.
+                            } @else if (!sequenceSendsHaveCopy()) {
+                              Write the emails first. A send with no subject or body is staged as the template email&apos;s own words, under this
+                              campaign&apos;s name.
                             } @else if (emailAudienceWriteInFlight()) {
                               Wait for the audience to finish updating.
+                            } @else if (surveyHeroUploading()) {
+                              Wait for the hero image to finish uploading.
                             } @else if (emailStagingHeld() && !surveySeriesRestarted()) {
                               Wait for the single-email draft above to finish, or confirm it in HubSpot.
                             } @else if (sequenceHasHeldSend()) {
@@ -2480,20 +2557,36 @@
      EMAIL_HERO_PREVIEW_HOSTS host (`emailHeroPreviewUrl`): binding any other scraped URL into an <img [src]> would make
      the OPERATOR'S browser fetch it, before campaign-service's dial-time guard runs.
      Defined once and used from each preview panel, so the three cannot drift apart. -->
+<!-- A survey or report is the exception: its hero is the file the operator uploaded, shown from THEIR machine (an object URL,
+     `surveyHeroPreviewUrl`), so nothing is fetched to render it and the host rule above has nothing to guard. -->
 <ng-template #heroBannerNote>
-  @if (emailHeroPreviewUrl(); as heroSrc) {
-    <img
-      [src]="heroSrc"
-      alt="Event banner that will be attached"
-      referrerpolicy="no-referrer"
-      loading="lazy"
-      class="block max-h-48 w-full border-b border-gray-100 bg-gray-50 object-cover"
-      data-testid="campaigns-email-preview-hero-image" />
+  @if (isSurvey()) {
+    @if (surveyHeroPreviewUrl(); as uploadedSrc) {
+      <img
+        [src]="uploadedSrc"
+        alt="The hero image you uploaded"
+        class="block max-h-48 w-full border-b border-gray-100 bg-gray-50 object-cover"
+        data-testid="campaigns-email-preview-hero-image" />
+    }
+    <div class="flex items-center gap-2 border-b border-gray-100 bg-gray-50 px-4 py-3 text-xs text-gray-600" data-testid="campaigns-email-preview-hero">
+      <i class="fa-light fa-image text-gray-400" aria-hidden="true"></i>
+      <span>Your uploaded image will be attached at the top of the email, under the LF Research logo</span>
+    </div>
+  } @else {
+    @if (emailHeroPreviewUrl(); as heroSrc) {
+      <img
+        [src]="heroSrc"
+        alt="Event banner that will be attached"
+        referrerpolicy="no-referrer"
+        loading="lazy"
+        class="block max-h-48 w-full border-b border-gray-100 bg-gray-50 object-cover"
+        data-testid="campaigns-email-preview-hero-image" />
+    }
+    <div class="flex items-center gap-2 border-b border-gray-100 bg-gray-50 px-4 py-3 text-xs text-gray-600" data-testid="campaigns-email-preview-hero">
+      <i class="fa-light fa-image text-gray-400" aria-hidden="true"></i>
+      <span
+        >Event banner from <span class="font-medium">{{ emailHeroImageHost() }}</span> will be attached</span
+      >
+    </div>
   }
-  <div class="flex items-center gap-2 border-b border-gray-100 bg-gray-50 px-4 py-3 text-xs text-gray-600" data-testid="campaigns-email-preview-hero">
-    <i class="fa-light fa-image text-gray-400" aria-hidden="true"></i>
-    <span
-      >Event banner from <span class="font-medium">{{ emailHeroImageHost() }}</span> will be attached</span
-    >
-  </div>
 </ng-template>

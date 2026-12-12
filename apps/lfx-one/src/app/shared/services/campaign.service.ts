@@ -73,6 +73,7 @@ import {
   CampaignCreateRequest,
   CampaignCreateResponse,
   CampaignDeliveryType,
+  CampaignEmailHeroImage,
   CampaignEmailSegment,
   CampaignSendWorkflowRequest,
   CampaignSendWorkflowResult,
@@ -420,6 +421,21 @@ export class CampaignService {
     const body = { ...(stage ? { stage } : {}), ...(variant ? { variant } : {}), ...(segment ? { segment } : {}) };
     return this.http.post<GenerateEmailCopyResult>('/api/campaigns/email-copy', body, {
       params: new HttpParams().set('project', projectSlug).set('brief_id', briefId),
+    });
+  }
+
+  /**
+   * Upload the picked file as a survey or report email's hero image and get back the HubSpot-hosted copy.
+   *
+   * The body is the file's raw bytes typed with its own MIME type — the BFF route refuses anything but PNG, JPEG or GIF up
+   * to `CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES` and does the base64 encoding campaign-service's JSON wire needs. Project-scoped
+   * rather than brief-scoped, so `project` is the only query param: nothing is stored on a brief, and a hero can be chosen
+   * before any copy or brief exists. The caller keeps `url` and sends it as `hubspotConfig.heroImageUrl` when staging.
+   */
+  public uploadEmailHeroImage(file: Blob, projectSlug: string): Observable<CampaignEmailHeroImage> {
+    return this.http.post<CampaignEmailHeroImage>('/api/campaigns/email/hero-image', file, {
+      params: new HttpParams().set('project', projectSlug),
+      headers: { 'Content-Type': file.type },
     });
   }
 

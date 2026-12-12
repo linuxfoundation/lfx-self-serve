@@ -7431,6 +7431,85 @@ describe('CampaignServiceClient.uploadCreativeAsset', () => {
   });
 });
 
+describe('CampaignServiceClient.uploadEmailHeroImage', () => {
+  const GIF = Buffer.from('GIF89a\u0001\u0000', 'latin1');
+  const hosted = {
+    url: 'https://cdn.example.test/hubfs/email-staging/banner-abc123.gif',
+    content_type: 'image/gif',
+    byte_size: GIF.byteLength,
+    width: 600,
+    height: 314,
+  };
+
+  beforeEach(() => {
+    proxyRequestWithResponse.mockReset();
+  });
+
+  // Project-scoped, not brief-scoped: the route has no brief id, and the wire is the same two-field JSON the
+  // creative-asset upload sends, as a Buffer so the API client declares its Content-Length.
+  it('posts the image base64-encoded in a JSON Buffer body to the project HubSpot connection and maps the answer to camelCase', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce({ ...apiResponse(hosted), status: 201 });
+
+    const result = await new CampaignServiceClient().uploadEmailHeroImage(req, 'tlf', 'image/gif', GIF);
+
+    expect(result).toEqual({ url: hosted.url, contentType: 'image/gif', byteSize: GIF.byteLength, width: 600, height: 314 });
+    const [, service, path, method, query, body, headers] = proxyRequestWithResponse.mock.calls[0];
+    expect(service).toBe('LFX_V2_CAMPAIGN_SERVICE');
+    expect(path).toBe('/projects/tlf/connection-hubspot/images');
+    expect(method).toBe('POST');
+    expect(query).toBeUndefined();
+    expect(Buffer.isBuffer(body)).toBe(true);
+    expect(JSON.parse((body as Buffer).toString('utf8'))).toEqual({ content_type: 'image/gif', bytes: GIF.toString('base64') });
+    expect(headers).toEqual({ 'Content-Type': 'application/json' });
+  });
+
+  it('encodes the project into the path rather than concatenating it', async () => {
+    proxyRequestWithResponse.mockResolvedValueOnce({ ...apiResponse(hosted), status: 201 });
+
+    await new CampaignServiceClient().uploadEmailHeroImage(req, 'a/b c', 'image/gif', GIF);
+
+    expect(proxyRequestWithResponse.mock.calls[0][2]).toBe('/projects/a%2Fb%20c/connection-hubspot/images');
+  });
+
+  // The URL is staged into a sent email and fetched by HubSpot; a 2xx that cannot be trusted is a gateway fault.
+  it.each([
+    ['no url', { ...hosted, url: undefined }],
+    ['an empty url', { ...hosted, url: '' }],
+    ['a url that is not http(s)', { ...hosted, url: 'javascript:alert(1)' }],
+    ['a private-network url', { ...hosted, url: 'http://169.254.169.254/latest/meta-data' }],
+    ['a different type than the one sent', { ...hosted, content_type: 'image/jpeg' }],
+    ['no type', { ...hosted, content_type: undefined }],
+    ['no size', { ...hosted, byte_size: undefined }],
+    ['a zero size', { ...hosted, byte_size: 0 }],
+    ['a fractional size', { ...hosted, byte_size: 1.5 }],
+    ['no width', { ...hosted, width: undefined }],
+    ['a zero height', { ...hosted, height: 0 }],
+    ['a size that is not a number', { ...hosted, byte_size: '6' }],
+  ])('refuses an answer carrying %s with a 502 rather than handing the browser an image the draft cannot use', async (_label, data) => {
+    proxyRequestWithResponse.mockResolvedValueOnce({ ...apiResponse(data), status: 201 });
+
+    const caught = await new CampaignServiceClient().uploadEmailHeroImage(req, 'tlf', 'image/gif', GIF).catch((e: unknown) => e);
+
+    expect(caught).toBeInstanceOf(MicroserviceError);
+    expect(caught).toMatchObject({ statusCode: 502 });
+  });
+
+  it('lets an upstream refusal through with its own status and reason', async () => {
+    proxyRequestWithResponse.mockRejectedValueOnce(new MicroserviceError('the image is not a decodable image', 400, 'BAD_REQUEST'));
+
+    await expect(new CampaignServiceClient().uploadEmailHeroImage(req, 'tlf', 'image/gif', GIF)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'the image is not a decodable image',
+    });
+  });
+
+  it('lets a missing HubSpot connection through as the 404 campaign-service answered', async () => {
+    proxyRequestWithResponse.mockRejectedValueOnce(new MicroserviceError('no hubspot connection for this project', 404, 'NOT_FOUND'));
+
+    await expect(new CampaignServiceClient().uploadEmailHeroImage(req, 'tlf', 'image/gif', GIF)).rejects.toMatchObject({ statusCode: 404 });
+  });
+});
+
 describe('asResumeRefusal', () => {
   const answered = (body: Record<string, unknown>) => new MicroserviceError('upstream text', 409, 'CONFLICT', { errorBody: { code: '409', ...body } });
   const clientText = (error: unknown) => (error as MicroserviceError).toResponse()['error'] as string;
@@ -8054,6 +8133,12 @@ describe('creativeAssetUploadBody', () => {
     const bytes = Buffer.from(Array.from({ length: size }, (_v, i) => (i * 37) % 256));
     const expected = JSON.stringify({ content_type: 'video/mp4', bytes: bytes.toString('base64') });
     expect(creativeAssetUploadBody('video/mp4', bytes).toString('utf8')).toBe(expected);
+  });
+
+  // The email hero upload builds its body here too, and its GIF is not a creative-asset type.
+  it('writes an email hero image type, a GIF included, as the same two-field JSON', () => {
+    const bytes = Buffer.from('GIF89a\u0001\u0000', 'latin1');
+    expect(creativeAssetUploadBody('image/gif', bytes).toString('utf8')).toBe(JSON.stringify({ content_type: 'image/gif', bytes: bytes.toString('base64') }));
   });
 
   it.each([

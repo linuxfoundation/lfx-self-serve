@@ -1163,6 +1163,12 @@ export interface CampaignSequenceSend {
   /** The HubSpot draft this send was staged as: its link, and its id for pasting into search. */
   draftUrl?: string;
   draftId?: string;
+  /**
+   * What HubSpot said about this send's draft when it was created -- above all that the generated copy could not be
+   * written. Kept on the row, not in the staging run, so a draft staged by an earlier attempt still has its warnings
+   * shown after a later send fails and the retry skips it.
+   */
+  warnings?: readonly string[];
 }
 
 /** One written send as the series panel renders it: the send, its staged body, button and state. */
@@ -5998,8 +6004,11 @@ export interface HubSpotCampaignCreateRequest {
    */
   heroAssetId?: string;
   /**
-   * The hero or header image's alt text (`internal/dispatch/hubspot.go`'s `HeroImageAlt`). OPTIONAL;
-   * a newsletter keeps the previous issue's alt text when this is empty.
+   * The hero or header image's alt text, read by screen readers (`internal/dispatch/hubspot.go`'s `HeroImageAlt`).
+   * OPTIONAL; ignored when no hero image is set. The survey and report surface sends the campaign's name, because
+   * upstream's own fallback for a survey is the generic "Survey banner"; a newsletter keeps the previous issue's alt
+   * text when this is empty. The BFF trims it, strips invisible characters and caps it at
+   * `CAMPAIGN_EMAIL_HERO_IMAGE_ALT_MAX_LENGTH`.
    */
   heroImageAlt?: string;
   /**
@@ -12888,7 +12897,13 @@ export interface AudienceStandingExpansion {
 }
 
 /** An action that starts the Audience tab over and so waits for the operator to confirm it. */
-export type AudienceStartOverAction = 'discover' | 'draft' | 'pick';
+export type AudienceStartOverAction = 'discover' | 'draft' | 'pick' | 'survey';
+
+/** A survey or report audience redraft waiting for the operator to confirm it over the audience already drafted. */
+export interface AudienceSurveyRedraft {
+  stage: CampaignSurveyStage;
+  sourceText: string;
+}
 
 /** The suppression grid's standard-entry toggle: tick or untick these standard row keys together. */
 export interface AudienceStandardSuppressionToggle {
