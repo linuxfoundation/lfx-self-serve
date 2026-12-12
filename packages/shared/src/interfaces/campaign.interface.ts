@@ -5675,8 +5675,23 @@ export interface GoogleAdsConversionActionOption {
   resourceName: string;
   name: string;
   category: string;
+  /**
+   * Google's ConversionOrigin, such as WEBSITE (lfx-v2-campaign-service#770). An account goal is a
+   * category and origin pair. Absent from a campaign-service that predates #770, and empty when
+   * Google does not report it.
+   */
+  origin?: string;
   /** Counts toward the account's Conversions column and so drives bidding by default. */
   primaryForGoal: boolean;
+}
+
+/**
+ * What a conversion-action pick bids toward (#7140): the account goal it is exactly, or a custom
+ * goal campaign-service creates for the campaign. Shown under the picker.
+ */
+export interface GoogleConversionGoalNote {
+  kind: 'account-goal' | 'custom-goal';
+  message: string;
 }
 
 /**
@@ -8475,6 +8490,8 @@ export interface CampaignServiceGoogleAdsConversionAction {
   status: string;
   type: string;
   category: string;
+  /** Absent from a campaign-service that predates lfx-v2-campaign-service#770. */
+  origin?: string;
   primary_for_goal: boolean;
 }
 

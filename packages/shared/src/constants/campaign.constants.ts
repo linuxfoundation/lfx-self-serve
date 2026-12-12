@@ -8495,6 +8495,10 @@ export const GOOGLE_EVENT_BIDDING_STRATEGY = 'maximize-conversions' satisfies (t
  */
 export const GOOGLE_EVENT_CONVERSION_ACTION_NAME = 'Events - Purchase';
 
+/** Under the conversion-action picker when the pick creates a campaign-specific goal (#7140). */
+export const GOOGLE_CUSTOM_CONVERSION_GOAL_NOTE =
+  'This pick is not one of the account goals, so campaign-service creates a conversion goal for this campaign. Pick every primary action of one account goal to bid toward that goal instead.';
+
 /**
  * The strategies that carry a target CPA, and the ones that carry a target ROAS.
  *

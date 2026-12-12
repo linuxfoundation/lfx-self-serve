@@ -5186,6 +5186,7 @@ export class CampaignController {
             resourceName: a.resource_name,
             name: typeof a.name === 'string' && a.name.trim() !== '' ? a.name : a.id,
             category: typeof a.category === 'string' ? a.category : '',
+            ...(typeof a.origin === 'string' ? { origin: a.origin } : {}),
             primaryForGoal: a.primary_for_goal === true,
           })),
       };

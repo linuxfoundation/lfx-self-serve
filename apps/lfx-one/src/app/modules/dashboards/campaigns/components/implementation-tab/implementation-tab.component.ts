@@ -358,6 +358,7 @@ import type {
   CreativeSlotAssignment,
   GoogleAdsAgeRange,
   GoogleAdsConversionActionOption,
+  GoogleConversionGoalNote,
   GoogleConversionActionPickerOption,
   GoogleAdsGender,
   GoogleAdsGeoTargetType,
@@ -516,6 +517,8 @@ import {
   googleChannelTakesDeviceExclusionsOnly,
   googleConversionActionLabel,
   googleConversionActionsTextWithPicked,
+  googleConversionGoalNote,
+  googleAccountGoalSeedIds,
   googleCreateNegativeKeywords,
   googleCreateNegativeKeywordsRefusal,
   googleCreativeFieldWidth,
@@ -6186,6 +6189,12 @@ export class ImplementationTabComponent implements OnInit {
    * for a switch back and not sent. One string feeds the visible notice and the live region.
    */
   protected readonly googleConversionActionsWithheldMessage: Signal<string> = this.initGoogleConversionActionsWithheldMessage();
+  /** What the conversion-action pick bids toward, an account goal or a custom goal (#7140), or null. */
+  protected readonly googleConversionGoalNote: Signal<GoogleConversionGoalNote | null> = computed(() => {
+    void this.campaignFormRevision();
+    const picker = this.googleConversionActionPicker();
+    return picker.status === 'loaded' ? googleConversionGoalNote(this.campaignForm.getRawValue().googleConversionActions, picker.actions) : null;
+  });
   /** The listed actions the free-text value names, which the picker shows as picked. */
   protected readonly googlePickedConversionActions: Signal<string[]> = this.initGooglePickedConversionActions();
   protected readonly googleBiddingError: Signal<string | null> = this.initGoogleBiddingError();
@@ -17563,13 +17572,15 @@ export class ImplementationTabComponent implements OnInit {
   /**
    * Pick the account's Events - Purchase action for an events brief (#6522), once, and only into an empty box: an id
    * the operator already typed or picked stays as it is. Nothing is picked when the account has no such action.
+   * When that action is primary, every primary action of its account goal is picked with it (#7140), so the campaign
+   * bids toward the account goal rather than a custom goal campaign-service creates for the one action.
    */
   private seedGoogleEventConversionAction(actions: readonly GoogleAdsConversionActionOption[]): void {
     this.googleEventConversionSeedPending.set(false);
     const control = this.campaignForm.controls.googleConversionActions;
     if ((control.value ?? '').trim() !== '') return;
     const id = googleEventConversionActionSeed(this.briefData()?.programType, actions);
-    if (id !== null) control.setValue(id);
+    if (id !== null) control.setValue(googleAccountGoalSeedIds(id, actions).join('\n'));
   }
 
   /**

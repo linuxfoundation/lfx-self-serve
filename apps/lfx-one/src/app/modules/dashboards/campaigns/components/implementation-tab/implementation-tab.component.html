@@ -2953,6 +2953,15 @@
                   @if (googleConversionActionPicker().actions.length === 0) {
                     <p class="text-xs text-gray-500" data-testid="implementation-google-conversion-action-picker-empty">{{ conversionActionPickerEmpty }}</p>
                   }
+                  @if (googleConversionGoalNote(); as note) {
+                    <p
+                      class="text-xs"
+                      [class.text-gray-600]="note.kind === 'account-goal'"
+                      [class.text-amber-700]="note.kind === 'custom-goal'"
+                      data-testid="implementation-google-conversion-goal-note">
+                      {{ note.message }}
+                    </p>
+                  }
                 }
                 @case ('loading') {
                   <p class="text-xs text-gray-500" data-testid="implementation-google-conversion-action-picker-loading">
