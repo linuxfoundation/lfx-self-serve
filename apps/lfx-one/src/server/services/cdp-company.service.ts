@@ -4,8 +4,7 @@
 import {
   CDP_COMPANY_ERROR_CODES,
   CDP_COMPANY_ID_PATTERN,
-  CDP_COMPANY_SECTION_KEYS,
-  CDP_COMPANY_STAFF_SECTION_KEYS,
+  CDP_COMPANY_PAGE_SECTIONS,
   NATS_CONFIG,
   ORG_ACCOUNT_ID_PATTERN,
   VALKEY_CACHE,
@@ -29,20 +28,17 @@ import type {
   CdpCompanyProfileRow,
   CdpCompanyRedirectRow,
   CdpCompanyResponse,
-  CdpCompanySection,
   CdpCompanySectionPayload,
   CdpDataSectionKey,
   CdpCompanyServiceResult,
   CdpOverviewCompany,
   CdpCompanyTrainingRow,
-  CdpSectionKey,
   QueryServiceResponse,
 } from '@lfx-one/shared/interfaces';
 import type { Request } from 'express';
 import type { Bind } from 'snowflake-sdk';
 
 import { toIsoDate } from '../helpers/date-format.helper';
-import { isServerFeatureEnabled, ServerFeatureFlag } from '../helpers/server-feature-flag.helper';
 import { resolveLfxOnePlatinumSchema } from '../helpers/snowflake-schema.helper';
 import { AccessCheckService } from './access-check.service';
 import { logger } from './logger.service';
@@ -95,7 +91,7 @@ export class CdpCompanyService {
         lastActiveMonth: profile.lastActiveMonth,
       },
       // A low-activity page serves no section (`getSection` answers 404 for each), so it lists none.
-      sections: state === 'ok' ? sectionStates() : [],
+      sections: state === 'ok' ? CDP_COMPANY_PAGE_SECTIONS : [],
     };
     return { ok: true, value: page, outcome: state === 'ok' ? 'ok' : 'low_activity' };
   }
@@ -120,7 +116,7 @@ export class CdpCompanyService {
 
   /**
    * `GET /api/companies/:cdpId/sections/:section`. A page that is not `ok` (low activity, redirect, unknown) answers
-   * 404 for every section; an off section 403 `SECTION_OFF_BY_DESIGN`.
+   * 404 for every section.
    */
   public async getSection(req: Request, cdpId: string, section: CdpDataSectionKey): Promise<CdpCompanyServiceResult<CdpCompanySectionPayload>> {
     let entry: CdpCompanyProfileCacheEntry;
@@ -131,10 +127,6 @@ export class CdpCompanyService {
     }
     if (entry.kind !== 'profile' || pageState(entry.profile) !== 'ok') {
       return notFound();
-    }
-
-    if (isStaffSection(section) && !isServerFeatureEnabled(ServerFeatureFlag.OrgLensCdpMeetingsGroups)) {
-      return refused(403, CDP_COMPANY_ERROR_CODES.SECTION_OFF_BY_DESIGN, 'off_by_design');
     }
 
     try {
@@ -166,25 +158,32 @@ export class CdpCompanyService {
   }
 
   /**
-   * Slugs → v2 uids (cached per slug; unknown slugs dropped), then one strict `project#viewer` batch. Throws on any lookup failure.
+   * Slugs → v2 uids (cached per slug), then one strict `project#viewer` batch. `viewable` holds the slugs the caller can
+   * view; `unresolved` the slugs no v2 project has. Throws on any lookup failure.
    * Resolved `NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY` slugs at a time, so a company active in many projects never bursts one
    * NATS round trip per project at once.
    */
-  public async viewableProjectSlugs(req: Request, slugs: readonly string[]): Promise<Set<string>> {
-    if (slugs.length === 0) return new Set();
+  public async projectViewAccess(req: Request, slugs: readonly string[]): Promise<{ viewable: Set<string>; unresolved: Set<string> }> {
+    if (slugs.length === 0) return { viewable: new Set(), unresolved: new Set() };
     const resolved: { slug: string; uid: string | null }[] = [];
     for (let start = 0; start < slugs.length; start += NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY) {
       const batch = slugs.slice(start, start + NATS_CONFIG.LOOKUP_BATCH_CONCURRENCY);
       resolved.push(...(await Promise.all(batch.map(async (slug) => ({ slug, uid: await this.projectUid(req, slug) })))));
     }
+    const unresolved = new Set(resolved.filter((entry) => !entry.uid).map(({ slug }) => slug));
     const known = resolved.filter((entry): entry is { slug: string; uid: string } => !!entry.uid);
-    if (known.length === 0) return new Set();
+    if (known.length === 0) return { viewable: new Set(), unresolved };
 
     const access = await this.accessCheck.checkAccessStrict(
       req,
       known.map(({ uid }): AccessCheckRequest => ({ resource: 'project', id: uid, access: 'viewer' }))
     );
-    return new Set(known.filter(({ uid }) => access.get(`${uid}#viewer`) === true).map(({ slug }) => slug));
+    return { viewable: new Set(known.filter(({ uid }) => access.get(`${uid}#viewer`) === true).map(({ slug }) => slug)), unresolved };
+  }
+
+  /** The slugs the caller can view (unknown slugs dropped). Throws on any lookup failure. */
+  public async viewableProjectSlugs(req: Request, slugs: readonly string[]): Promise<Set<string>> {
+    return (await this.projectViewAccess(req, slugs)).viewable;
   }
 
   private async readSection(
@@ -479,24 +478,6 @@ export class CdpCompanyService {
 function pageState(profile: CdpCompanyCachedProfile): CdpCompanyPageState {
   if (profile.isSearchable || profile.isSmallGroup) return 'ok';
   return profile.hasActivity730d ? 'not-enough-activity' : 'no-activity';
-}
-
-/** Page states the server decides and the page carries: the Overview, Projects, Meetings and Groups follow their flags; every other section is on. */
-function sectionStates(): CdpCompanySection[] {
-  const staffSectionsOn = isServerFeatureEnabled(ServerFeatureFlag.OrgLensCdpMeetingsGroups);
-  const overviewOn = isServerFeatureEnabled(ServerFeatureFlag.OrgLensCdpOverview);
-  const projectsOn = isServerFeatureEnabled(ServerFeatureFlag.OrgLensCdpProjects);
-  return CDP_COMPANY_SECTION_KEYS.map((key) => {
-    let on = true;
-    if (key === 'overview') on = overviewOn;
-    else if (key === 'projects') on = projectsOn;
-    else if (isStaffSection(key)) on = staffSectionsOn;
-    return { key, state: on ? 'on' : 'off-by-design' };
-  });
-}
-
-function isStaffSection(section: CdpSectionKey): boolean {
-  return (CDP_COMPANY_STAFF_SECTION_KEYS as readonly CdpSectionKey[]).includes(section);
 }
 
 function toCachedProfile(row: CdpCompanyProfileRow): CdpCompanyCachedProfile {
