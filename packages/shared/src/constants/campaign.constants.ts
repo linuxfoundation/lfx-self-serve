@@ -8115,6 +8115,13 @@ export const GOOGLE_COPY_URGENCY_PATTERNS: readonly RegExp[] = [
 export const GOOGLE_COPY_RULE_REWRITE_MAX_TOKENS = 1024;
 
 /**
+ * The most calls that rewrite Google lines breaking the ad copy rules one brief makes (#7145): the paid-media reviewer's
+ * rules send a failing line back up to about three times before it is dropped. Each later call carries only the lines
+ * that still break a rule.
+ */
+export const GOOGLE_COPY_RULE_REWRITE_ATTEMPTS = 3;
+
+/**
  * Quantifiers before a 20xx that make it a count, not a year (#6995): "Over 2025 attendees", "Nearly 2030 sessions".
  * Matched against the text before the number, so it ends at the number. "Join", "meet" and "with" are not cues: "Join
  * 2026 KubeCon" names an edition.
