@@ -487,6 +487,21 @@ describe('getReconciliation', () => {
     expect(await read('2027-04')).toMatchObject({ cardRevenueMinor: 0, disputesMinor: -50000, netMinor: 50000 });
   });
 
+  it('reads disputes without an expansion, since their balance transactions are already full objects', async () => {
+    const { client } = makeClient();
+    (client.paymentIntents.search as ReturnType<typeof vi.fn>).mockReturnValue(
+      intentWith({ created: MARCH, disputed: true, balance_transaction: { amount: 50000, fee: 1500, currency: 'usd', created: MARCH } })
+    );
+    (client.disputes.list as ReturnType<typeof vi.fn>).mockReturnValue(
+      page([{ id: 'dp_1', created: MARCH, amount: 50000, currency: 'usd', status: 'lost', charge: 'ch_1', balance_transactions: [] }])
+    );
+
+    await service({ client }).getReconciliation('EVT1', '2027-03');
+
+    expect(client.disputes.list).toHaveBeenCalledTimes(1);
+    expect((client.disputes.list as ReturnType<typeof vi.fn>).mock.calls[0][0]).not.toHaveProperty('expand');
+  });
+
   it('counts nothing for a dispute that never withdrew funds', async () => {
     const { client } = makeClient();
     (client.paymentIntents.search as ReturnType<typeof vi.fn>).mockReturnValue(

@@ -438,9 +438,8 @@ export class StripePaymentsService {
       }
 
       if (charge.disputed) {
-        const disputes = await client.disputes
-          .list({ charge: charge.id, limit: 100, expand: ['data.balance_transactions'] })
-          .autoPagingToArray({ limit: EVENT_PAYMENTS_LIST_PAGE_LIMIT + 1 });
+        // A dispute already carries its full balance transactions; the field is not expandable, and asking Stripe to expand it is rejected.
+        const disputes = await client.disputes.list({ charge: charge.id, limit: 100 }).autoPagingToArray({ limit: EVENT_PAYMENTS_LIST_PAGE_LIMIT + 1 });
         if (disputes.length > EVENT_PAYMENTS_LIST_PAGE_LIMIT) {
           throw this.incompleteReconciliation();
         }
