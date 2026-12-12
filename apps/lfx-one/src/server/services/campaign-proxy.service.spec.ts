@@ -4218,8 +4218,14 @@ describe('buildCampaignName (#7126)', () => {
     ['KubeCon EU', '2027', 'Events | KubeCon EU 2027 | EMEA |'],
     ['KubeCon EU 2027', '2027', 'Events | KubeCon EU 2027 | EMEA |'],
     ['KubeCon EU', undefined, 'Events | KubeCon EU | EMEA |'],
+    ['KubeCon EU ', '2027', 'Events | KubeCon EU 2027 | EMEA |'],
   ] as const)('the legacy name for %s with year %s starts %s', (eventName, eventYear, prefix) => {
     const body = { eventName, eventYear, countryCode: 'ES', startDate: '2027-01-05' } as unknown as Parameters<typeof buildCampaignName>[0];
     expect(buildCampaignName(body, 'Search').startsWith(prefix)).toBe(true);
+  });
+
+  it('still refuses a missing event name when a year is sent', () => {
+    const body = { eventYear: '2027', countryCode: 'ES' } as unknown as Parameters<typeof buildCampaignName>[0];
+    expect(() => buildCampaignName(body, 'Search')).toThrow();
   });
 });

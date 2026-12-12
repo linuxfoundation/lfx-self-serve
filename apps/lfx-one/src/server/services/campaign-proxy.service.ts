@@ -2868,7 +2868,10 @@ export class CampaignProxyService {
       } catch (error: unknown) {
         if (getGadsErrorCode(error) === 'DUPLICATE_CAMPAIGN_NAME') {
           try {
-            const retryBody = { ...effectiveBody, eventName: `${effectiveBody.eventName}-${Date.now().toString(36).slice(-4)}` };
+            // The year goes in before the suffix, and eventYear is dropped, so a suffix that reads as a
+            // year cannot stand in for the event's own (#7126).
+            const eventWithYear = campaignNameEvent(effectiveBody.eventName.trim(), effectiveBody.eventYear);
+            const retryBody = { ...effectiveBody, eventName: `${eventWithYear}-${Date.now().toString(36).slice(-4)}`, eventYear: undefined };
             const result = campaignType === 'search' ? await this.createSearchCampaign(retryBody) : await this.createDemandGenCampaign(retryBody);
             results.push(result);
             continue;
@@ -4208,7 +4211,9 @@ export function buildCampaignName(body: CampaignCreateRequest, campaignType: str
   const targeting = campaignType === 'Search' ? 'Prospecting' : 'Intent';
   const funnel = campaignType === 'Search' ? 'BoFU' : 'MoFU';
   const project = sanitizeDelimiter(body.project || 'Linux Foundation');
-  const eventName = sanitizeDelimiter(campaignNameEvent(body.eventName, body.eventYear));
+  // Sanitized first, so a missing event name still throws before any budget is created, and trimmed,
+  // so the year is one space after the name, as in the preview.
+  const eventName = campaignNameEvent(sanitizeDelimiter(body.eventName).trim(), body.eventYear);
   const dateSuffix = body.startDate || new Date().toISOString().split('T')[0];
   return `Events | ${eventName} | ${region} | Conversions | ${targeting} | ${adFormat} | ${project} | ${funnel} | ${dateSuffix}`;
 }
