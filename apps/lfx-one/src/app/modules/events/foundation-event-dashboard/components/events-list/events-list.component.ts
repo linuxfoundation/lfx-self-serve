@@ -171,7 +171,7 @@ export class EventsListComponent {
   }
 
   private initializeEvents(
-    tab: 'upcoming' | 'registrationOpen' | 'past',
+    tab: NonNullable<EventTab['countKey']>,
     isPast: boolean,
     pageSignal: WritableSignal<PageChangeEvent>,
     loadingSignal: WritableSignal<boolean>,
@@ -186,10 +186,12 @@ export class EventsListComponent {
     this.transferState.remove(stateKey);
     // While the seed is still on screen the refetch runs without raising loading; the first response replaces it. The
     // seed only stands for the criteria it was rendered for: once the user changes a filter, search, sort or page it
-    // no longer matches, so the next request raises loading as normal. (The foundation slug resolving during hydration
-    // is context, not a user choice, and keeps the seed.)
+    // no longer matches, so the next request raises loading as normal. The foundation (name and slug) resolving during
+    // hydration is context, not a user choice: it keeps the seed unless it moves from one foundation to another.
     let seedShown = seeded !== null;
     let seedCriteria: string | null = null;
+    let seedFoundation: string | undefined;
+    let seedSlug: string | undefined;
     if (seedShown) {
       loadingSignal.set(false);
     }
@@ -213,9 +215,13 @@ export class EventsListComponent {
         debounceTime(0),
         switchMap(({ offset, pageSize, foundation, searchQuery, status, category, foundationSlug, sortField, sortOrder }) =>
           defer(() => {
-            const criteria = JSON.stringify([offset, pageSize, foundation, searchQuery, status, category, sortField, sortOrder]);
+            const criteria = JSON.stringify([offset, pageSize, searchQuery, status, category, sortField, sortOrder]);
             seedCriteria ??= criteria;
-            if (criteria !== seedCriteria) {
+            const switchedFoundation =
+              (!!foundation && !!seedFoundation && foundation !== seedFoundation) || (!!foundationSlug && !!seedSlug && foundationSlug !== seedSlug);
+            seedFoundation ||= foundation ?? undefined;
+            seedSlug ||= foundationSlug;
+            if (criteria !== seedCriteria || switchedFoundation) {
               seedShown = false;
             }
             if (!seedShown) {

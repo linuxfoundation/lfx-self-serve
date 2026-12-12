@@ -11,7 +11,7 @@ import { FeatureFlagService } from '@services/feature-flag.service';
 import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@app/shared/services/project-context.service';
 import { MessageService } from 'primeng/api';
-import { of, Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { Component, signal } from '@angular/core';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -197,6 +197,48 @@ describe('EventsListComponent counts across hydration', () => {
     await settle(fixture);
 
     expect(fixture.componentInstance.countLoading().past).toBe(true);
+  });
+
+  it('keeps the seed when the foundation resolves during hydration', async () => {
+    configure(vi.fn().mockReturnValue(new Subject<EventsResponse>()));
+    TestBed.inject(TransferState).set(keyFor('past'), page(276));
+
+    const fixture = TestBed.createComponent(StateOnlyEventsListComponent);
+    await settle(fixture);
+    fixture.componentRef.setInput('foundation', 'CNCF');
+    await settle(fixture);
+
+    expect(fixture.componentInstance.countLoading().past).toBe(false);
+    expect(fixture.componentInstance.tabCounts().past).toBe(276);
+  });
+
+  it('raises loading on a refetch after the first response has replaced the seed', async () => {
+    const reads = [of(page(276)), new Subject<EventsResponse>()];
+    let calls = 0;
+    configure(vi.fn().mockImplementation(() => reads[Math.min(calls++, 1)]));
+    TestBed.inject(TransferState).set(keyFor('past'), page(276));
+
+    const fixture = TestBed.createComponent(StateOnlyEventsListComponent);
+    await settle(fixture);
+    expect(fixture.componentInstance.countLoading().past).toBe(false);
+
+    fixture.componentRef.setInput('searchQuery', 'kubecon');
+    await settle(fixture);
+
+    expect(fixture.componentInstance.pastEventsLoading()).toBe(true);
+  });
+
+  it('raises loading on a refetch after the first response failed', async () => {
+    let calls = 0;
+    configure(vi.fn().mockImplementation(() => (calls++ < 3 ? throwError(() => new Error('down')) : new Subject<EventsResponse>())));
+    TestBed.inject(TransferState).set(keyFor('past'), page(276));
+
+    const fixture = TestBed.createComponent(StateOnlyEventsListComponent);
+    await settle(fixture);
+    fixture.componentRef.setInput('searchQuery', 'kubecon');
+    await settle(fixture);
+
+    expect(fixture.componentInstance.pastEventsLoading()).toBe(true);
   });
 
   it('shows a dash until the first count lands when the server rendered nothing', async () => {
