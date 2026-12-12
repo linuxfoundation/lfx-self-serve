@@ -76,6 +76,8 @@ describe('CampaignsComponent — survey and report hero image', () => {
     onStageEmailSend(): Promise<void>;
     onStageSequenceSends(): Promise<void>;
     surveyHeroLocked: Signal<boolean>;
+    onStartSeriesOver(): void;
+    emailTemplatesTruncated: WritableSignal<boolean>;
     sequenceStagingMessage: Signal<string>;
     emailTemplates: WritableSignal<{ id: string; name?: string; state?: string }[] | null>;
     emailTemplateSubmittedQuery: WritableSignal<string>;
@@ -551,6 +553,42 @@ describe('CampaignsComponent — survey and report hero image', () => {
       expect(hero().surveyHeroImage()).toEqual(HOSTED);
     });
 
+    // A single send locks too: staging it again reuses its draft, so a new image would change only the preview. The lock
+    // covers the create in flight and the staged draft, and Start the series over releases it.
+    it('fixes the hero for a single send while it stages and once it is staged, until the series is started over', STATE_ONLY, async () => {
+      stageable();
+      hero().emailBriefId.set('brief-primary');
+      hero().emailCopy.set(copyFor());
+      hero().surveyHeroImage.set(HOSTED);
+      vi.spyOn(service, 'getCreateResult').mockReturnValue(
+        of({ campaigns: [], errors: [], platformResults: [{ platform: 'hubspot', ok: true, campaignId: 'em-1' }] }) as never
+      );
+      const answer = new Subject<{ jobId: string }>();
+      vi.spyOn(service, 'createCampaign').mockReturnValue(answer.asObservable() as never);
+      expect(hero().surveyHeroLocked()).toBe(false);
+
+      const staging = hero().onStageEmailSend();
+      await Promise.resolve();
+      expect(hero().emailStaging()).toBe('staging');
+      expect(hero().surveyHeroLocked(), 'locked while the create is in flight').toBe(true);
+
+      answer.next({ jobId: 'job-1' });
+      answer.complete();
+      await staging;
+      expect(hero().surveyHeroLocked(), 'locked once the draft exists').toBe(true);
+
+      uploadEmailHeroImage.mockClear();
+      await pick(png());
+      hero().onRemoveSurveyHero();
+      expect(uploadEmailHeroImage).not.toHaveBeenCalled();
+      expect(hero().surveyHeroImage()).toEqual(HOSTED);
+
+      hero().onStartSeriesOver();
+      expect(hero().surveyHeroLocked(), 'Start the series over releases it').toBe(false);
+      await pick(png());
+      expect(uploadEmailHeroImage).toHaveBeenCalledTimes(1);
+    });
+
     // Each draft's warnings stay on its row, so a retry that skips the drafts already created still reports them.
     it("keeps a draft's warnings through a later send's failure and shows them again when the retry finishes", STATE_ONLY, async () => {
       stageable(3);
@@ -765,6 +803,16 @@ describe('CampaignsComponent — survey and report hero image', () => {
 
       expect(hero().selectedEmailTemplateId()).toBe('');
       expect(hero().surveyTemplateProblem()).toContain('staged earlier');
+    });
+
+    it('describes a capped listing as what it showed, not as the whole portal', STATE_ONLY, () => {
+      stageable();
+      hero().selectedEmailTemplateId.set('');
+      hero().emailTemplatesTruncated.set(true);
+      hero().emailTemplates.set(staged);
+
+      expect(hero().surveyTemplateProblem()).toContain('most recent marketing emails');
+      expect(hero().surveyTemplateProblem()).not.toContain('Every marketing email');
     });
 
     it('says nothing of the kind for a search-narrowed list', STATE_ONLY, () => {

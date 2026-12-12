@@ -6125,6 +6125,31 @@ describe('AudienceBuilderTabComponent', () => {
       expect((customBuilder().preset() as { request: string } | null)?.request).toContain('"Open Data Survey 2026"');
     });
 
+    // The typeahead deduplicates per run: after a foundation switch the same house-list spelling must search the new portal,
+    // not be dropped as a repeat of the previous foundation's query.
+    it('searches the house list again for the next foundation, with the same spelling', async () => {
+      const wait = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, AUDIENCE_LIST_TYPEAHEAD_DEBOUNCE_MS + 50));
+      searchAudienceLists.mockReturnValue(
+        of([{ listId: '4573', name: 'LF Research - Subscribers', size: 1620, hubspotUrl: 'https://app.hubspot.com/x/4573' }])
+      );
+      await render();
+      await draft('Report Promo', 'World of Open Source 2026');
+      await wait();
+      fixture.detectChanges();
+
+      fixture.componentRef.setInput('projectSlug', 'another-foundation');
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.componentRef.setInput('surveySourceText', 'World of Open Source 2026 ');
+      fixture.detectChanges();
+      await fixture.whenStable();
+      await wait();
+      fixture.detectChanges();
+
+      const searchedFor = searchAudienceLists.mock.calls.filter((call) => call[1] === 'LF Research - Subscribers').map((call) => call[0]);
+      expect(searchedFor).toContain('another-foundation');
+    });
+
     it("puts a partner report's carve-out in the builder: the plain list cannot carry it", async () => {
       await render();
 

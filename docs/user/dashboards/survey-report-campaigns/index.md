@@ -34,7 +34,7 @@ The draft waits while the builder is unavailable, for example while a list is be
 
 On **Implement**, under **Hero image (optional)**, choose a PNG, JPEG or GIF of up to 2 MB. It is uploaded to HubSpot and shown at the top of every email in the series, linked to the survey or report. Choose **Remove** to stage without one.
 
-Staging waits until the image has finished uploading. Once any draft of a series has been created, the image is fixed so every send carries the same one; choose **Start the series over** to change it.
+Staging waits until the image has finished uploading. Once a draft has been created, for a single send or any send of a series, the image is fixed so the drafts keep the image they were staged with; choose **Start the series over** to change it.
 
 ## Stage the emails
 
