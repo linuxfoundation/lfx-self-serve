@@ -3,6 +3,7 @@
 
 import { CAMPAIGN_NAME_REGION_BY_COUNTRY, GOOGLE_CAMPAIGN_NAME_TOKENS } from '../constants/campaign.constants';
 import { GoogleCampaignChannel } from '../interfaces/campaign.interface';
+import { campaignEventStartDate } from './campaign.utils';
 
 /** A request body is untrusted, so anything but a string reads as empty rather than throwing. */
 function text(value: unknown): string {
@@ -27,6 +28,18 @@ export function campaignNameFoundation(eventName: unknown): string {
 const EVENT_NAME_YEAR = /\b(?:19|20)\d{2}\b/;
 /** A usable event year: four digits, from 2000 on. */
 const EVENT_YEAR = /^20\d{2}$/;
+/** The first year written in a brief's event dates, such as the `2027` of `March 2027`. */
+const DATES_YEAR = /\b(20\d{2})\b/;
+
+/**
+ * The event's year, `YYYY`, from a brief's event dates (#7126): the start day's year when a day can be
+ * placed (so a range across New Year takes the year it starts in), otherwise the first year the dates
+ * write, as for `March 2027` or `TBA 2027`. Empty when the dates name no year.
+ */
+export function campaignEventYear(dates: unknown): string {
+  const value = text(dates);
+  return campaignEventStartDate(value)?.slice(0, 4) ?? DATES_YEAR.exec(value)?.[1] ?? '';
+}
 
 /**
  * The event segment (#7126): the event name with its year, so the paid-media reviewer can tell one

@@ -487,7 +487,7 @@ import {
   campaignBiddingError,
   campaignBiddingPayload,
   campaignBudgetOverview,
-  campaignEventStartDate,
+  campaignEventYear,
   campaignFlightDays,
   campaignLabelColumns,
   campaignReusedCampaignNote,
@@ -6396,9 +6396,10 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly redditNoAdWarning: Signal<string | null> = this.initRedditNoAdWarning();
   /**
    * The event's year, read from the brief's event dates (#7126), for the Google campaign name. The
-   * event's, not the flight's: a 2027 event's campaign can start in 2026. Empty when the dates name none.
+   * event's, not the flight's: a 2027 event's campaign can start in 2026. Empty when the dates name no year
+   * ({@link campaignEventYear}).
    */
-  private readonly eventYear: Signal<string> = computed(() => campaignEventStartDate(this.briefData()?.eventDetails?.dates)?.slice(0, 4) ?? '');
+  private readonly eventYear: Signal<string> = computed(() => campaignEventYear(this.briefData()?.eventDetails?.dates));
   /** The Google campaign name of each ticked type, as campaign-service will be sent it (#6508). */
   protected readonly campaignNames: Signal<string[]> = this.initCampaignNames();
 

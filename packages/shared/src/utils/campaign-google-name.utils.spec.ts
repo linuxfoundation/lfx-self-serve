@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { campaignNameEvent, campaignNameFoundation, campaignNameRegion, googleCampaignConventionName } from './campaign-google-name.utils';
+import { campaignEventYear, campaignNameEvent, campaignNameFoundation, campaignNameRegion, googleCampaignConventionName } from './campaign-google-name.utils';
 
 describe('googleCampaignConventionName', () => {
   it.each([
@@ -33,6 +33,19 @@ describe('googleCampaignConventionName', () => {
   it('reads a value that is not a string as missing instead of throwing', () => {
     expect(googleCampaignConventionName({ eventName: ['x'], countryCode: 'ES', channel: 'search' })).toBe('');
     expect(googleCampaignConventionName({ eventName: 'ArgoCon', countryCode: 123, channel: 'search' })).toContain('| Global |');
+  });
+});
+
+describe('campaignEventYear (#7126)', () => {
+  it.each([
+    ['March 23-26, 2027', '2027'],
+    ['March 2027', '2027'],
+    ['TBA 2027', '2027'],
+    ['TBA', ''],
+    ['', ''],
+    [undefined, ''],
+  ] as const)('%s is %s', (dates, expected) => {
+    expect(campaignEventYear(dates)).toBe(expected);
   });
 });
 
