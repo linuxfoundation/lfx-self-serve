@@ -134,6 +134,48 @@ export class FormationPipelineService {
     };
   }
 
+  /** `type=project` documents for the uids, in batches of the filters_or limit. Any failed read throws. */
+  public async fetchProjectsByUids(req: Request, uids: readonly string[]): Promise<Map<string, UpstreamPipelineProject>> {
+    const batches = await Promise.all(
+      chunkArray(uids, QUERY_SERVICE_FILTERS_OR_BATCH_SIZE).map((batch) =>
+        fetchAllQueryResources<UpstreamPipelineProject>(
+          req,
+          (pageToken) =>
+            this.microserviceProxy.proxyRequest<QueryServiceResponse<UpstreamPipelineProject>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+              type: 'project',
+              filters_or: batch.map((uid) => `uid:${uid}`),
+              // page_size must exceed the batch: query-service emits a page_token whenever hits == page_size.
+              page_size: batch.length + 1,
+              ...(pageToken && { page_token: pageToken }),
+            }),
+          { failOnPartial: true }
+        )
+      )
+    );
+    return new Map(batches.flat().map((project) => [project.uid, project]));
+  }
+
+  /** `type=project_settings` for the uids, in chunks, joined by uid. A project with no settings document is simply absent from the map. */
+  public async fetchSettings(req: Request, uids: readonly string[]): Promise<Map<string, UpstreamPipelineSettings>> {
+    const batches = await Promise.all(
+      chunkArray(uids, QUERY_SERVICE_FILTERS_OR_BATCH_SIZE).map((batch) =>
+        fetchAllQueryResources<UpstreamPipelineSettings>(
+          req,
+          (pageToken) =>
+            this.microserviceProxy.proxyRequest<QueryServiceResponse<UpstreamPipelineSettings>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
+              type: 'project_settings',
+              filters_or: batch.map((uid) => `uid:${uid}`),
+              // page_size must exceed the batch: query-service emits a page_token whenever hits == page_size.
+              page_size: batch.length + 1,
+              ...(pageToken && { page_token: pageToken }),
+            }),
+          { failOnPartial: true }
+        )
+      )
+    );
+    return new Map(batches.flat().map((settings) => [settings.uid, settings]));
+  }
+
   /**
    * Who the pipeline is built for, decided before any upstream read, both checks fail-closed. The formation team comes
    * first, so a member who is also LF staff keeps the full view; then LF staff (`team:lf-staff`, not contractors); anyone
@@ -339,27 +381,6 @@ export class FormationPipelineService {
     return null;
   }
 
-  /** `type=project` documents for the uids, in batches of the filters_or limit. Any failed read throws. */
-  private async fetchProjectsByUids(req: Request, uids: readonly string[]): Promise<Map<string, UpstreamPipelineProject>> {
-    const batches = await Promise.all(
-      chunkArray(uids, QUERY_SERVICE_FILTERS_OR_BATCH_SIZE).map((batch) =>
-        fetchAllQueryResources<UpstreamPipelineProject>(
-          req,
-          (pageToken) =>
-            this.microserviceProxy.proxyRequest<QueryServiceResponse<UpstreamPipelineProject>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-              type: 'project',
-              filters_or: batch.map((uid) => `uid:${uid}`),
-              // page_size must exceed the batch: query-service emits a page_token whenever hits == page_size.
-              page_size: batch.length + 1,
-              ...(pageToken && { page_token: pageToken }),
-            }),
-          { failOnPartial: true }
-        )
-      )
-    );
-    return new Map(batches.flat().map((project) => [project.uid, project]));
-  }
-
   /** Whether a project is a known pipeline stage and, when `foundationUid` is set, is that foundation or sits under it. */
   private inScope(
     project: UpstreamPipelineProject,
@@ -427,27 +448,6 @@ export class FormationPipelineService {
       updated_at: project.updated_at || null,
       has_checklist: false,
     };
-  }
-
-  /** `type=project_settings` for the uids, in chunks, joined by uid. A project with no settings document is simply absent from the map. */
-  private async fetchSettings(req: Request, uids: readonly string[]): Promise<Map<string, UpstreamPipelineSettings>> {
-    const batches = await Promise.all(
-      chunkArray(uids, QUERY_SERVICE_FILTERS_OR_BATCH_SIZE).map((batch) =>
-        fetchAllQueryResources<UpstreamPipelineSettings>(
-          req,
-          (pageToken) =>
-            this.microserviceProxy.proxyRequest<QueryServiceResponse<UpstreamPipelineSettings>>(req, 'LFX_V2_SERVICE', '/query/resources', 'GET', {
-              type: 'project_settings',
-              filters_or: batch.map((uid) => `uid:${uid}`),
-              // page_size must exceed the batch: query-service emits a page_token whenever hits == page_size.
-              page_size: batch.length + 1,
-              ...(pageToken && { page_token: pageToken }),
-            }),
-          { failOnPartial: true }
-        )
-      )
-    );
-    return new Map(batches.flat().map((settings) => [settings.uid, settings]));
   }
 
   /** Uids that have a `formation` checklist document, whatever its lifecycle. */

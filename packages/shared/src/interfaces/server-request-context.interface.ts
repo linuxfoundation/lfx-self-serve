@@ -26,6 +26,8 @@ export interface ServerRequestFlags {
   meetingsRedesign?: boolean;
   /** `GROUPS_REDESIGN_FLAG` for the viewer; set only on `/project/groups` and `/foundation/groups`. */
   groupsRedesign?: boolean;
+  /** `VOTES_REDESIGN_FLAG` for the viewer; set only on `/project/votes` and `/foundation/votes`. */
+  votesRedesign?: boolean;
   /** `PROFILE_REDESIGN_FLAG` for the viewer; set only on `/profile` and `/account` pages. */
   profileRedesign?: boolean;
 }

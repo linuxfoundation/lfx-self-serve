@@ -195,8 +195,8 @@ export function getStringQueryParam(req: Request, name: string): string | undefi
 }
 
 /**
- * Reads the foundationSlug an access gate scopes against: from the JSON body on a POST, from the
- * query otherwise. An absent slug returns ''. A slug that is present but not a string (an array,
+ * Reads the foundationSlug an access gate scopes against: from the JSON body on a POST, otherwise from the
+ * `:foundationSlug` path param of `/api/foundations/:foundationSlug/...` routes, else the query. An absent slug returns ''. A slug that is present but not a string (an array,
  * an object, null) cannot be scoped, so it is rejected with a 400 rather than treated as absent.
  *
  * @param req Express request object
@@ -204,7 +204,7 @@ export function getStringQueryParam(req: Request, name: string): string | undefi
  * @returns The slug as sent, or '' when absent
  */
 export function getRequestedFoundationSlug(req: Request, operation: string): string {
-  const rawSlug: unknown = req.method === 'POST' ? req.body?.['foundationSlug'] : req.query['foundationSlug'];
+  const rawSlug: unknown = req.method === 'POST' ? req.body?.['foundationSlug'] : (req.params?.['foundationSlug'] ?? req.query['foundationSlug']);
   if (rawSlug === undefined) {
     return '';
   }

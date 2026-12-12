@@ -5,7 +5,7 @@ audience: [all]
 product_area: Account
 tags:
   [account, faq, api, mcp, settings, sidebar, theme, affiliations, cla, easycla, transactions, billing, privacy, contributions, github, lfid, merge-accounts]
-last_updated: 2026-12-07
+last_updated: 2026-12-09
 intercom_collection: Account
 ---
 
@@ -125,7 +125,7 @@ You can download a signed **ICLA** (Individual CLA) that has a file on record: o
 
 ## How do I ask my employer's CLA manager to approve or remove my CCLA coverage?
 
-Open the **⋯** menu on the CCLA-covered row and choose **Request CCLA approval** (when you are no longer on the Approved List) or **Request removal from CCLA**. Select which CLA managers to notify, optionally add a message, and select **Send request** (or **Cancel**). The request only notifies them — a manager makes the actual change in the Corporate CLA Console. If EasyCLA records you as a CLA manager for that company's Corporate CLA, the dialog also shows **Manage in CCLA Console**, which opens it. To send a manager a message instead, choose **Contact CLA manager**. See [How do I ask my CLA manager to approve or remove my CCLA coverage?](../my-clas/#how-do-i-ask-my-cla-manager-to-approve-or-remove-my-ccla-coverage).
+Open the **⋯** menu on the CCLA-covered row and choose **Request CCLA approval** (when you are no longer on the Approved List) or **Request removal from CCLA**. Select which CLA managers to notify, optionally add a message, and select **Send request** (or **Cancel**). The request only notifies them — a manager makes the actual change on the company's [EasyCLA](../../company/easycla/) page in the Company Lens. If EasyCLA records you as a CLA manager for that company's Corporate CLA, the dialog also shows **Manage in Company Lens**, which opens that page. To send a manager a message instead, choose **Contact CLA manager**. See [How do I ask my CLA manager to approve or remove my CCLA coverage?](../my-clas/#how-do-i-ask-my-cla-manager-to-approve-or-remove-my-ccla-coverage).
 
 ## What purchases appear in my transaction history?
 

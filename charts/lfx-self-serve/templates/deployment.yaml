@@ -83,12 +83,6 @@ spec:
           env:
           {{- range $name, $config := .Values.environment }}
           {{- $value := $config.value }}
-          {{- /* LFX_ORG_LENS_CDP_OVERVIEW and LFX_ORG_LENS_CDP_PROJECTS: "auto" renders "true" only for the main dev release (NODE_ENV=development in the "ui" namespace), "false" everywhere else (staging, production, PR previews). "true" and "false" are explicit and always win. */}}
-          {{- if and (has $name (list "LFX_ORG_LENS_CDP_OVERVIEW" "LFX_ORG_LENS_CDP_PROJECTS")) (eq (toString $config.value) "auto") }}
-          {{- $nodeEnv := "" }}
-          {{- with $.Values.environment.NODE_ENV }}{{- $nodeEnv = toString .value }}{{- end }}
-          {{- $value = ternary "true" "false" (and (eq $nodeEnv "development") (eq $.Release.Namespace "ui")) }}
-          {{- end }}
           - name: {{ $name }}
             {{- if $value }}
             value: {{ $value | quote }}

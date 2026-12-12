@@ -22,14 +22,6 @@ describe('FormationService', () => {
     http.verify();
   });
 
-  it('getProjectFormation GETs /api/projects/:slug/formation, URI-encoding the slug', () => {
-    service.getProjectFormation('cascade/data alliance').subscribe();
-
-    const req = http.expectOne('/api/projects/cascade%2Fdata%20alliance/formation');
-    expect(req.request.method).toBe('GET');
-    req.flush({});
-  });
-
   it('getFormationPeople GETs /api/projects/:slug/formation/people, URI-encoding the slug', () => {
     service.getFormationPeople('cascade/data alliance').subscribe();
 
@@ -95,53 +87,6 @@ describe('FormationService', () => {
     http.expectOne('/api/projects/cascade-data-alliance/formation/people').flush({ state: 'loaded', people: [] });
   });
 
-  it('getFormationItem GETs /api/formations/:projectUid/items/:itemKey, URI-encoding both', () => {
-    service.getFormationItem('project/1', 'item key').subscribe();
-
-    const req = http.expectOne('/api/formations/project%2F1/items/item%20key');
-    expect(req.request.method).toBe('GET');
-    req.flush({});
-  });
-
-  it('updateFormationItem PATCHes the bare item address with If-Match and the note/evidence_link patch', () => {
-    service.updateFormationItem('project-1', 'item-1', '5', { note: 'x' }).subscribe();
-
-    const req = http.expectOne('/api/formations/project-1/items/item-1');
-    expect(req.request.method).toBe('PATCH');
-    expect(req.request.headers.get('If-Match')).toBe('5');
-    expect(req.request.body).toEqual({ note: 'x' });
-    req.flush({ item: {}, etag: '6' });
-  });
-
-  it('updateFormationItemAssignment POSTs .../assignment with If-Match and the assignee/due_date patch', () => {
-    service.updateFormationItemAssignment('project-1', 'item-1', '5', { assignee: 'sam.chen', due_date: '' }).subscribe();
-
-    const req = http.expectOne('/api/formations/project-1/items/item-1/assignment');
-    expect(req.request.method).toBe('POST');
-    expect(req.request.headers.get('If-Match')).toBe('5');
-    expect(req.request.body).toEqual({ assignee: 'sam.chen', due_date: '' });
-    req.flush({ item: {}, etag: '6' });
-  });
-
-  it('updateFormationItemStatus POSTs .../status with If-Match and the status/reason patch', () => {
-    service.updateFormationItemStatus('project-1', 'item-1', '5', { status: 'blocked', reason: 'waiting on legal' }).subscribe();
-
-    const req = http.expectOne('/api/formations/project-1/items/item-1/status');
-    expect(req.request.method).toBe('POST');
-    expect(req.request.headers.get('If-Match')).toBe('5');
-    expect(req.request.body).toEqual({ status: 'blocked', reason: 'waiting on legal' });
-    req.flush({ item: {}, etag: '6' });
-  });
-
-  it('returns the item and etag from the write response body', () => {
-    let result: { item: unknown; etag: string | null } | undefined;
-    service.updateFormationItemStatus('project-1', 'item-1', '5', { status: 'done' }).subscribe((r) => (result = r));
-
-    http.expectOne('/api/formations/project-1/items/item-1/status').flush({ item: { uid: 'item-1', status: 'done' }, etag: '6' });
-
-    expect(result).toEqual({ item: { uid: 'item-1', status: 'done' }, etag: '6' });
-  });
-
   it('getFormationsQueue GETs /api/formations with sub_stage/search only when provided', () => {
     service.getFormationsQueue().subscribe();
     const bare = http.expectOne((r) => r.url === '/api/formations');
@@ -168,70 +113,50 @@ describe('FormationService', () => {
     scoped.flush({});
   });
 
-  it('getMyFormationWork shares one GET across concurrent subscribers', () => {
-    service.getMyFormationWork().subscribe();
-    service.getMyFormationWork().subscribe();
+  it('getMyFormations shares one GET across concurrent subscribers', () => {
+    service.getMyFormations().subscribe();
+    service.getMyFormations().subscribe();
 
-    const req = http.expectOne('/api/user/formation-work');
+    const req = http.expectOne('/api/user/formations');
     expect(req.request.method).toBe('GET');
-    req.flush({ formations: [], items: [], state: 'complete' });
+    req.flush({ formations: [], state: 'complete' });
   });
 
-  it('getMyFormationWork replays the cached response to a later subscriber without a second GET', () => {
-    service.getMyFormationWork().subscribe();
-    http.expectOne('/api/user/formation-work').flush({ formations: [], items: [], state: 'complete' });
+  it('getMyFormations replays the cached response to a later subscriber without a second GET', () => {
+    service.getMyFormations().subscribe();
+    http.expectOne('/api/user/formations').flush({ formations: [], state: 'complete' });
 
     let replayed: unknown;
-    service.getMyFormationWork().subscribe((response) => (replayed = response));
-    http.expectNone('/api/user/formation-work');
-    expect(replayed).toEqual({ formations: [], items: [], state: 'complete' });
+    service.getMyFormations().subscribe((response) => (replayed = response));
+    http.expectNone('/api/user/formations');
+    expect(replayed).toEqual({ formations: [], state: 'complete' });
   });
 
-  it('invalidateMyFormationWork() pushes a fresh response to an already-live subscriber', () => {
+  it('invalidateMyFormations() pushes a fresh response to an already-live subscriber', () => {
     const received: unknown[] = [];
-    service.getMyFormationWork().subscribe((response) => received.push(response));
-    http.expectOne('/api/user/formation-work').flush({ formations: [], items: [], state: 'complete' });
+    service.getMyFormations().subscribe((response) => received.push(response));
+    http.expectOne('/api/user/formations').flush({ formations: [], state: 'complete' });
 
-    service.invalidateMyFormationWork();
-    http.expectOne('/api/user/formation-work').flush({ formations: [{ formation_uid: 'f-1' }], items: [], state: 'complete' });
+    service.invalidateMyFormations();
+    http.expectOne('/api/user/formations').flush({ formations: [{ uid: 'f-1' }], state: 'complete' });
 
     expect(received).toEqual([
-      { formations: [], items: [], state: 'complete' },
-      { formations: [{ formation_uid: 'f-1' }], items: [], state: 'complete' },
+      { formations: [], state: 'complete' },
+      { formations: [{ uid: 'f-1' }], state: 'complete' },
     ]);
   });
 
-  it('getMyFormationWork() falls back to an empty response with state unavailable and stays subscribable after a failed fetch', () => {
+  it('getMyFormations() falls back to an empty response with state unavailable and stays subscribable after a failed fetch', () => {
     const received: unknown[] = [];
-    service.getMyFormationWork().subscribe((response) => received.push(response));
-    http.expectOne('/api/user/formation-work').error(new ProgressEvent('error'));
+    service.getMyFormations().subscribe((response) => received.push(response));
+    http.expectOne('/api/user/formations').error(new ProgressEvent('error'));
 
-    service.invalidateMyFormationWork();
-    http.expectOne('/api/user/formation-work').flush({ formations: [{ formation_uid: 'f-1' }], items: [], state: 'complete' });
+    service.invalidateMyFormations();
+    http.expectOne('/api/user/formations').flush({ formations: [{ uid: 'f-1' }], state: 'complete' });
 
     expect(received).toEqual([
-      { formations: [], items: [], state: 'unavailable' },
-      { formations: [{ formation_uid: 'f-1' }], items: [], state: 'complete' },
+      { formations: [], state: 'unavailable' },
+      { formations: [{ uid: 'f-1' }], state: 'complete' },
     ]);
-  });
-
-  it('a write method invalidates my-formation-work on success', () => {
-    service.getMyFormationWork().subscribe();
-    http.expectOne('/api/user/formation-work').flush({ formations: [], items: [], state: 'complete' });
-
-    service.updateFormationItemStatus('project-1', 'item-1', '1', { status: 'done' }).subscribe();
-    http.expectOne('/api/formations/project-1/items/item-1/status').flush({ item: {}, etag: '2' });
-
-    http.expectOne('/api/user/formation-work').flush({ formations: [], items: [], state: 'complete' });
-  });
-
-  it('a write method does not invalidate my-formation-work when the request errors', () => {
-    service.getMyFormationWork().subscribe();
-    http.expectOne('/api/user/formation-work').flush({ formations: [], items: [], state: 'complete' });
-
-    service.updateFormationItemStatus('project-1', 'item-1', '1', { status: 'done' }).subscribe({ error: () => undefined });
-    http.expectOne('/api/formations/project-1/items/item-1/status').error(new ProgressEvent('error'));
-
-    http.expectNone('/api/user/formation-work');
   });
 });

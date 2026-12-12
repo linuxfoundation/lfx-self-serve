@@ -1,6 +1,6 @@
 # End-to-End Testing Architecture
 
-E2E tests live in `apps/lfx-one/e2e/` and are driven by Playwright. This doc covers the dual-architecture approach, the `data-testid` conventions, and the Auth0 global-setup strategy. The suite covers most feature modules (badges, meetings, committees, org dashboards, formation checklist, docs, etc.); new specs should follow the same patterns as the representative examples below.
+E2E tests live in `apps/lfx-one/e2e/` and are driven by Playwright. This doc covers the dual-architecture approach, the `data-testid` conventions, and the Auth0 global-setup strategy. The suite covers most feature modules (badges, meetings, committees, org dashboards, formations, docs, etc.); new specs should follow the same patterns as the representative examples below.
 
 ## Current State
 
@@ -11,13 +11,9 @@ apps/lfx-one/
 │   ├── marketing-dashboard.spec.ts                  # content-based
 │   ├── profile-identities-verify.spec.ts            # content-based
 │   ├── profile-identities-verify-robust.spec.ts     # structural
-│   ├── formation-checklist.spec.ts                  # content-based
-│   ├── formation-checklist-robust.spec.ts           # structural
-│   ├── pending-actions-formation-item.spec.ts       # content-based — Me-lens row → checklist ?item= deep link (#2732)
-│   ├── pending-actions-formation-item-robust.spec.ts # structural
-│   ├── formation-sidebar.spec.ts                    # content-based — formation-stage project sidebar + overview redirect (#2754, #3059)
+│   ├── formation-sidebar.spec.ts                    # content-based — formation-stage project sidebar and the /project/formation redirect (#3059, #7028)
 │   ├── formation-sidebar-robust.spec.ts             # structural
-│   ├── my-formations.spec.ts                        # content-based — Me-lens My Formations page (#2753)
+│   ├── my-formations.spec.ts                        # content-based — Me-lens My Formations page (#2753, #7028)
 │   ├── my-formations-robust.spec.ts                 # structural
 │   ├── project-proposals.spec.ts                    # content-based — Propose a project intake, Submitted proposals, LF queue (#3037)
 │   ├── project-proposals-robust.spec.ts             # structural
@@ -29,8 +25,8 @@ apps/lfx-one/
 │   └── helpers/
 │       ├── auth.helper.ts           # Auth0 login helper
 │       ├── api-mock.helper.ts       # page.route() utilities
-│       ├── formation-api-mock.helper.ts # page.route() utilities for the formation checklist/queue
-│       ├── formation-checklist.helper.ts # navigation + route-mock bundles for the checklist hosts, the Me-dashboard formation row and the My Formations page
+│       ├── formation-api-mock.helper.ts # page.route() utilities for the formation people card and the queue
+│       ├── formation-page.helper.ts # navigation + route-mock bundles for the formation page, the queue and the My Formations page
 │       └── global-setup.ts          # runs once before the suite, saves auth state
 ├── playwright/
 │   └── .auth/user.json              # auth state produced by global-setup (gitignored)

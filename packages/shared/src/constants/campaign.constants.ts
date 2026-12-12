@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type {
+  NewsletterHeaderImageChoice,
   AudienceBuildMode,
   AudienceCustomOperator,
   AudienceCustomReuseRecommendation,
@@ -85,6 +86,7 @@ import type {
   MetaTargetingPickKey,
   MicrosoftKeywordsWindow,
   MicrosoftKeywordsWindowOption,
+  MonitorAccountPickerOption,
   MonitorConnectionPlatform,
   MonitorPlatformButtonColors,
   MonitorTabPlatform,
@@ -137,6 +139,16 @@ export const CAMPAIGN_PLATFORMS: readonly CampaignPlatformOption[] = [
  * list leaves it out (#4983).
  */
 export const CAMPAIGN_STATUS_DELETED = 'deleted';
+
+/**
+ * The platforms whose campaigns the Implement tab's "Already created for this event" panel checks for removal on the
+ * platform itself (#7107). Google Ads only: campaign-service frees a removed Google campaign's slot at the next create
+ * (lfx-v2-campaign-service#739), so a removed one is not "already created". Other platforms still reuse the row.
+ */
+export const CAMPAIGN_UPSTREAM_REMOVAL_PLATFORMS: readonly string[] = ['google-ads'];
+
+/** The status Google Ads reports, in the live settings read, for a campaign removed in Google Ads. */
+export const GOOGLE_ADS_CAMPAIGN_STATUS_REMOVED = 'REMOVED';
 
 /**
  * The platforms campaign-service accepts `new_version` and the funnel-stage/tactic labels for: cs
@@ -2182,6 +2194,8 @@ export const MONITOR_CONNECTION_PROVIDERS: Readonly<Record<MonitorConnectionPlat
  * shape instead — the same patterns, and the same 64-character cap the connections store.
  */
 export const LINKEDIN_ADS_MONITOR_ACCOUNT_ID_PATTERN = /^[0-9]{1,64}$/;
+/** A Google Ads customer id as the Monitor and Optimize pickers send it (#7076): ten bare digits, as account discovery lists it. */
+export const GOOGLE_ADS_MONITOR_ACCOUNT_ID_PATTERN = /^[0-9]{10}$/;
 
 /**
  * A LinkedIn ad account as `linkedInConfig.adAccountId` and the `account_id` of campaign-service's
@@ -2221,9 +2235,12 @@ export const MONITOR_KEYWORD_PAGE_SIZE = 10;
  */
 export const MONITOR_ACCOUNT_SOURCE_PARAM = 'accountSource';
 
+/** The ad-account picker entry that names no account (#7076): the server reads the account it would pick itself (#5889, #5622). */
+export const MONITOR_DEFAULT_ACCOUNT_OPTION: MonitorAccountPickerOption = { key: '', label: 'Default account' };
+
 /**
- * The monitor-read query parameter the Monitor tab sends, as `true`, to ask for every campaign on the account
- * (#6209). The Optimize tab never sends it, so its levers only ever see the project's own campaigns.
+ * The monitor-read query parameter the Monitor and Optimize tabs send, as `true`, to ask for every campaign on the
+ * account (#6209, #7076). Optimize withholds its suggestions for a campaign another project manages.
  */
 export const MONITOR_ACCOUNT_WIDE_PARAM = 'accountWide';
 export const MONITOR_ACCOUNT_SOURCE_CONNECTION = 'connection';
@@ -2646,6 +2663,14 @@ export const BRIEF_GEO_NAME_ALIASES: Readonly<Record<string, string>> = {
  * hyphen or a Unicode hyphen or dash ("Look alike", "Look‑alike", "Similar-audiences"), or not at all.
  */
 export const GOOGLE_BRIEF_RETIRED_SEGMENT_PATTERN = /\bsimilar[\s\-\u2010-\u2015]*audiences?\b|\blook[\s\-\u2010-\u2015]*alikes?\b/iu;
+
+/**
+ * A clause of a brief's assets note that speaks of sitelinks or callouts (#7084, F8). The model writes the note before
+ * the sitelinks are drafted from the page's links, so it cannot know whether any exist: a save-the-date page drafts none.
+ * The Implement tab shows both lists as they are, so the note leaves them out. "Callout" is matched with no space, so the
+ * verb "call out" is not.
+ */
+export const GOOGLE_BRIEF_ASSETS_NOTE_EXTENSION_PATTERN = /\bsite[\s-]*links?\b|\bcall-?outs?\b/iu;
 
 /**
  * Upstream's bound on the TARGETED Google Ads geo list (`geo.go`'s `maxGeoTargets`, 500 since
@@ -3791,6 +3816,12 @@ export const GOOGLE_ADS_MAX_SITELINKS = 20;
  * strength. Below {@link GOOGLE_ADS_MAX_SITELINKS}, which stays the editor's and upstream's bound.
  */
 export const GOOGLE_BRIEF_SITELINK_COUNT = 6;
+
+/**
+ * The fewest sitelinks an event's Search campaign should carry, per the paid-media reviewer's rules doc (#7084, G4):
+ * "every Search campaign has sitelinks: at least 4". Fewer is a warning on the Implement tab, never a block.
+ */
+export const GOOGLE_COPY_MIN_SITELINKS = 4;
 
 /**
  * How many callouts a brief drafts (#6736, C3): up to six. The callout prompt asks for more candidates than this,
@@ -6068,6 +6099,18 @@ export const CAMPAIGN_NEWSLETTER_SOURCE_STORAGE_PREFIX = 'lfx-campaign-newslette
 /** How many previous issues the newsletter planner offers as references (upstream reads at most three). */
 export const CAMPAIGN_NEWSLETTER_REFERENCE_LIMIT = 3;
 
+/** The steps `lfx-newsletter-progress` names while a newsletter's portal reads and staging run. */
+export const CAMPAIGN_NEWSLETTER_PROGRESS_LABELS = {
+  brands: 'Reading newsletter brands',
+  issues: 'Finding previous issues',
+  recipients: "Attaching the last issue's recipients",
+  draft: 'Writing the draft',
+  staging: 'Creating the HubSpot draft',
+} as const;
+
+/** After this long on one step, the progress panel says that large portals take up to a minute. */
+export const CAMPAIGN_NEWSLETTER_PROGRESS_SLOW_AFTER_MS = 45_000;
+
 /** A HubSpot marketing-email id: digits only. Anything else cannot name an email upstream reads. */
 export const CAMPAIGN_HUBSPOT_EMAIL_ID_PATTERN = /^\d{1,20}$/;
 
@@ -6497,6 +6540,18 @@ export const MAX_HUBSPOT_BODY_HTML_LENGTH = 128 * 1024;
  */
 export const LF_OWNED_EMAIL_LINK_DOMAINS: readonly string[] = ['linuxfoundation.org'];
 
+/**
+ * The Privacy Policy address in the PRIVACY / VISIBILITY / QUESTIONS block that campaign-service
+ * writes onto every survey participation email (`SurveyDisclosureHTML`).
+ *
+ * The event page's links are what a body anchor may otherwise point at, and a survey has no event
+ * page, so without this the address lost its `href` in the preview and again in the staged draft,
+ * and a recipient saw it as plain text. It is an LF-owned address, so `emailLinkDestinations` admits
+ * it on the same host rule as any other LF link. The component sends it with the stage request as one
+ * of `secondaryLinkUrls`, which the controller judges, so the preview and the draft agree.
+ */
+export const SURVEY_DISCLOSURE_LINKS: readonly string[] = ['https://linuxfoundation.org/privacy'];
+
 /** At most this many event-page links are vouched for in one email body: all a brief carries (CFP, agenda, venue, sponsorship). */
 export const EMAIL_SECONDARY_LINK_LIMIT = 4;
 
@@ -6507,6 +6562,73 @@ export const EMAIL_SECONDARY_LINK_LIMIT = 4;
  * well over thirty of them.
  */
 export const EMAIL_NOTE_LINK_LIMIT = 100;
+
+/**
+ * The most image slots a newsletter issue stages with (`HubSpotCampaignCreateRequest.bodyImages`):
+ * campaign-service refuses a longer list (`maxBodyImages` in `internal/dispatch/hubspot_body_images.go`).
+ */
+export const NEWSLETTER_BODY_IMAGE_LIMIT = 10;
+
+/** What a newsletter's header or image-slot upload says when it fails with no message of the server's own. */
+export const NEWSLETTER_IMAGE_UPLOAD_FALLBACK_MESSAGE = 'The image could not be uploaded. Try again.';
+
+/**
+ * The file extensions an image link in a newsletter's notes is recognised by, lower-case and
+ * without the dot. They are exactly the formats campaign-service can re-host into HubSpot (the
+ * decoders registered in `internal/platform/hubspot/files.go`: JPEG, PNG and GIF). WebP, AVIF and
+ * SVG are left out on purpose: campaign-service refuses them, so a slot filled with one would keep
+ * the previous issue's image instead.
+ */
+export const NEWSLETTER_IMAGE_LINK_EXTENSIONS: readonly string[] = ['png', 'jpg', 'jpeg', 'gif'];
+
+/**
+ * What the Implement step says in place of the header and image controls when the issue is cloned
+ * from a newsletter other than the brand's latest. campaign-service reads the header and content
+ * images of the latest issue only (`header_image` / `body_images` in `design/audience_builder.go`),
+ * so for any other issue there is nothing to show or replace, and the draft keeps that issue's
+ * images where they were. `{name}` is the cloned issue's name.
+ */
+export const NEWSLETTER_IMAGES_LATEST_ONLY_NOTE =
+  "Images can be changed when the issue is cloned from the latest issue. This issue keeps {name}'s header and images where they were.";
+
+/**
+ * A newsletter header choice that keeps the previous issue's header: what the header control starts
+ * at, and what the page stages with when no choice applies (another issue's, or an issue cloned
+ * from an older newsletter). Ready, with nothing to preview or send.
+ */
+export const NEWSLETTER_HEADER_KEEP_CHOICE: Readonly<NewsletterHeaderImageChoice> = Object.freeze({
+  mode: 'keep',
+  assetId: '',
+  imageUrl: '',
+  alt: '',
+  link: '',
+  ready: true,
+  previewUrl: '',
+  previewName: '',
+});
+
+/**
+ * The preview's header caption for an issue cloned from a newsletter other than the brand's latest:
+ * the header kept is that issue's, named rather than called "the previous issue's". `{name}` is the
+ * cloned issue's name.
+ */
+export const NEWSLETTER_OLDER_ISSUE_HEADER_CAPTION = "{name}'s header is kept";
+
+/** `NEWSLETTER_OLDER_ISSUE_HEADER_CAPTION` when the listing does not name the cloned issue. */
+export const NEWSLETTER_OLDER_ISSUE_HEADER_CAPTION_UNNAMED = "The chosen issue's header is kept";
+
+/** The cloned issue's name in `NEWSLETTER_IMAGES_LATEST_ONLY_NOTE` when the listing does not name it. */
+export const NEWSLETTER_IMAGES_UNNAMED_TEMPLATE = 'the chosen issue';
+
+/**
+ * What creating a newsletter answers when its stored brief could not be read to confirm it is a
+ * newsletter, while the request carries newsletter-only settings (content images, or the
+ * `deliveryType: 'newsletter'` hint). Nothing is created, so a retry is safe.
+ */
+export const NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE = 'This issue could not be confirmed as a newsletter, so nothing was created. Try again in a moment.';
+
+/** The error code of `NEWSLETTER_BRIEF_UNCONFIRMED_MESSAGE`'s 503. */
+export const NEWSLETTER_BRIEF_UNCONFIRMED_CODE = 'NEWSLETTER_BRIEF_UNCONFIRMED';
 
 /**
  * The inline-style properties a generated email body may keep (#3306). campaign-service styles every
@@ -6584,6 +6706,14 @@ export const EMAIL_HERO_PREVIEW_IMAGE_PATH = /\.(?:png|jpe?g|gif|webp|svg)$/i;
 
 /** HubSpot's app hosts (`app.hubspot.com`, regional `app-eu1.hubspot.com`): where a staged draft link may point. */
 export const HUBSPOT_APP_HOST_PATTERN = /^app(?:-[a-z0-9]+)?\.hubspot\.com$/;
+
+/**
+ * The hosts HubSpot serves a portal's files from (`*.hubspotusercontent-na1.net`, `f.hubspotusercontent10.net`,
+ * `cdn2.hubspot.net`, a portal's `*.hs-sites.com`): where a sent email's header image lives, and so the one class of
+ * image URL the newsletter header control lets the operator's browser load as a thumbnail. Any other host is named,
+ * never fetched, for the reason `emailHeroImageHost` on the Campaigns page gives.
+ */
+export const HUBSPOT_CONTENT_HOST_PATTERN = /^(?:[a-z0-9-]+\.)+(?:hubspotusercontent(?:-[a-z0-9]+|[0-9]+)?\.net|hubspot\.net|hubspot\.com|hs-sites\.com)$/;
 
 /**
  * The most list ids one audience-builder request may carry per array (include, suppression,
@@ -7899,7 +8029,7 @@ export const GOOGLE_PERFORMANCE_MAX_SHORT_DESCRIPTION_WIDTH = 60;
  * it headlines it cannot use. `shortDescription` is the width of the one description the prompt asks every brief to
  * write for Performance Max's short slot (#5494); the BFF cuts a line back to whole sentences that fit when the model
  * writes none, so a brief can still lack it (#6850). `displayLongHeadline` is the display ad's one long headline (#7041),
- * which the Demand Gen block's `long_headlines` are written for.
+ * which the Demand Gen block's `long_headlines` are written for; Performance Max's long headlines are as wide (#7086).
  */
 export const GENERATED_GOOGLE_COPY_WIDTHS = {
   searchHeadline: CAMPAIGN_CHAR_LIMITS.searchHeadline,
@@ -7911,11 +8041,25 @@ export const GENERATED_GOOGLE_COPY_WIDTHS = {
   displayLongHeadline: creativeFieldWidth('display', 'longHeadline'),
 } as const;
 
+/**
+ * How many long headlines the brief writes in its Demand Gen block (#7086, rules doc G2): the most Performance Max takes,
+ * read from its catalogue so the prompt cannot ask for more than the seed keeps. The Demand Gen image ad takes none in
+ * Google's API, so these seed Performance Max's long headlines and the display ad picks one.
+ */
+export const GOOGLE_BRIEF_LONG_HEADLINE_COUNT = creativeFieldMax('performance-max', 'longHeadlines');
+
 /** One image ad's catalogue width for one field, failing loudly if the catalogue loses it. */
 function creativeFieldWidth(channel: 'demand-gen' | 'display', control: string): number {
   const width = (GOOGLE_CREATIVE_FIELD_SPECS[channel] as readonly GoogleCreativeFieldSpec[]).find((field) => field.control === control)?.width;
   if (width === undefined) throw new Error(`GOOGLE_CREATIVE_FIELD_SPECS['${channel}'] has no width for ${control}`);
   return width;
+}
+
+/** One channel's catalogue count bound for one field, failing loudly if the catalogue loses it. */
+function creativeFieldMax(channel: 'performance-max', control: string): number {
+  const max = (GOOGLE_CREATIVE_FIELD_SPECS[channel] as readonly GoogleCreativeFieldSpec[]).find((field) => field.control === control)?.max;
+  if (max === undefined) throw new Error(`GOOGLE_CREATIVE_FIELD_SPECS['${channel}'] has no max for ${control}`);
+  return max;
 }
 
 /**
@@ -7961,6 +8105,9 @@ export const GOOGLE_COPY_URGENCY_PATTERNS: readonly RegExp[] = [
   /\bwhile\s+(?:seats?|spots?|supplies)\s+last\b/i,
   /\bdeadline\s+(?:approaching|nears?|is\s+near)\b/i,
 ];
+
+/** The most tokens the one call that rewrites Google lines breaking the ad copy rules may answer with (#7096). */
+export const GOOGLE_COPY_RULE_REWRITE_MAX_TOKENS = 1024;
 
 /**
  * Quantifiers before a 20xx that make it a count, not a year (#6995): "Over 2025 attendees", "Nearly 2030 sessions".
@@ -8186,6 +8333,13 @@ export const GOOGLE_CREATIVE_PREFILL_NOTICES = {
     'Headlines, the long headline, descriptions, the business name and a call to action Google accepts are filled in from the brief where it has them. Add the required images below to create this ad, or clear the copy to create the campaign without one.',
   search: 'The business name is filled in from the brief where it has one. Ad images and a business logo are left for you to add below.',
 } as const satisfies Partial<Record<(typeof GOOGLE_CHANNELS_WITH_CREATIVE)[number], string>>;
+
+/**
+ * The note over the Demand Gen video ad while copy the brief filled into it is still there (#7092). The video ad is
+ * filled when the operator switches to it, never when the brief loads; YouTube videos and the logo stay theirs.
+ */
+export const GOOGLE_DEMAND_GEN_VIDEO_PREFILL_NOTICE =
+  'Headlines, long headlines, descriptions, the business name and a call to action Google accepts are filled in from the brief where it has them. Add a YouTube video and the square logo below to create this ad, or clear the copy to create the campaign without one.';
 
 /**
  * Why a Google channel's creative is worth filling in, stated per channel.
@@ -8702,10 +8856,23 @@ export const GOOGLE_SEARCH_HEADLINE_JOBS: readonly GoogleHeadlineJob[] = [
 ];
 
 /**
- * How far under its limit the copy prompt asks a Google description to stop (#7031): 80 of Search's and Demand Gen's 90.
- * The margin is what keeps a line the model miscounts by a few characters from being cut mid-sentence.
+ * How far under its limit the copy prompt asks a Google description to start (#7031, #7088): 80 of Search's and Demand
+ * Gen's 90, the low end of the paid-media reviewer's "80 to 88 out of 90".
  */
-export const GOOGLE_DESCRIPTION_PROMPT_MARGIN = 10;
+export const GOOGLE_DESCRIPTION_PROMPT_FLOOR_MARGIN = 10;
+
+/**
+ * How far under its limit the copy prompt asks a Google description to stop (#7088): 88 of 90, the high end of the
+ * reviewer's span. The two characters left are what keeps a line the model miscounts slightly from being cut; a line
+ * that still runs past the limit is sent back once to be rewritten (`googleDescriptionsToRewrite`).
+ */
+export const GOOGLE_DESCRIPTION_PROMPT_CEILING_MARGIN = 2;
+
+/** The most tokens the one call that rewrites over-long Google descriptions may answer with (#7088). */
+export const GOOGLE_DESCRIPTION_REWRITE_MAX_TOKENS = 1024;
+
+/** The most tokens the one call that writes the drafted sitelinks' description lines may answer with (#7093). */
+export const GOOGLE_SITELINK_DESCRIPTION_MAX_TOKENS = 1024;
 
 /** Characters per word, space included, that turn the description ceiling into a word count for the prompt (#7031). */
 export const GOOGLE_DESCRIPTION_PROMPT_CHARS_PER_WORD = 6.5;

@@ -65,12 +65,6 @@ export class HiddenActionsService {
   /**
    * Check if an action is currently hidden — either via a 24h completion cookie or a permanent dismiss cookie.
    *
-   * Formation rows are never cookie-hidden (#2732): they are resolved on the checklist and offer no
-   * Dismiss, so the only cookies that could match are dismissals written while the button still
-   * existed — ~10-year cookies with no control left to undo them. Honouring those would hide an
-   * item its assignee still owns, forever. Keyed on `type` rather than the decorated view's
-   * `isFormationItem`: this runs on the wire row before decoration, and that flag also encodes
-   * linkability (slug + key present), which is the wrong criterion for a cookie exemption.
    * Join applications stay visible until an authoritative review succeeds or the reviewer explicitly dismisses
    * the request (a delegating admin may not want it in their own list; it stays pending for other reviewers and
    * on the group's applications tab). Only a dismiss cookie counts, and incomplete wire rows are never hidden.
@@ -79,7 +73,6 @@ export class HiddenActionsService {
    * @returns true if the action is hidden, false otherwise
    */
   public isActionHidden(item: PendingActionItem): boolean {
-    if (item.type === 'FormationItem') return false;
     if (item.type === 'JoinApplication') {
       // Only an explicit Dismiss hides a request (never the 24h completion cookie). No cookie name means the row has no full
       // address or there is no effective user to scope the dismissal to — in both cases the request stays visible.
@@ -108,7 +101,7 @@ export class HiddenActionsService {
     return `${this.dismissCookiePrefix}${this.hashString(`${this.getActionIdentifier(item)}|${subject}`)}`;
   }
 
-  // Prefer intrinsic IDs (meetingUid, voteUid, briefActionUid, formationItemUid) so same-text siblings never collide; fall back to type+badge+text+buttonLink for legacy action shapes without one.
+  // Prefer intrinsic IDs (meetingUid, voteUid, briefActionUid) so same-text siblings never collide; fall back to type+badge+text+buttonLink for legacy action shapes without one.
   private getActionIdentifier(item: PendingActionItem): string {
     if (item.type === 'JoinApplication') {
       return `JoinApplication-${item.committeeUid}-${item.applicationUid}`;
@@ -121,9 +114,6 @@ export class HiddenActionsService {
     }
     if (item.briefActionUid) {
       return `${item.type}-${item.briefActionUid}`;
-    }
-    if (item.formationItemUid) {
-      return `${item.type}-${item.formationItemUid}`;
     }
     const base = `${item.type}-${item.badge}-${item.text}`;
     return item.buttonLink ? `${base}|${item.buttonLink}` : base;

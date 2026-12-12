@@ -12,7 +12,6 @@ import { InputTextComponent } from '@components/input-text/input-text.component'
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
 import {
-  FORMATION_ANNOUNCEMENT_NEEDED_LABEL,
   FORMATION_ANNOUNCEMENT_TIMING_CLASS,
   FORMATION_EMPTY_QUEUE_TILES,
   FORMATION_ENTITY_TYPE_LABELS,
@@ -31,38 +30,23 @@ import type {
   FormationTableRow,
 } from '@lfx-one/shared/interfaces';
 import {
-  buildFormationProgressSegments,
   deriveFormationEntityType,
   formatAnnouncementDateLabel,
   formatFormationAnnouncementCountdown,
-  formatFormationProgressSummary,
   getFormationAnnouncementTiming,
   getFormationQueueStageDisplay,
-  resolveFormationBlockingItem,
-  sumFormationProgress,
 } from '@lfx-one/shared/utils';
 import type { TablePageEvent } from 'primeng/table';
-import { TooltipModule } from 'primeng/tooltip';
 import { debounceTime, map } from 'rxjs';
 
 /** Column-local sort aria state — mirrors `meetups-table.component.ts`'s `MeetupSortAria` pattern; not a shared domain type since sorting here is purely client-side (no server sort param). */
 type FormationSortAria = 'ascending' | 'descending' | 'none';
-/** The two GH-1958 sortable columns — "Progress"/readiness and "Announcement". */
-type FormationSortableField = 'readiness' | 'announcement_date';
+/** The one sortable column since #7028 retired the checklist-based Progress column: "Announcement". */
+type FormationSortableField = 'announcement_date';
 
 @Component({
   selector: 'lfx-formations-table',
-  imports: [
-    ReactiveFormsModule,
-    RouterLink,
-    TooltipModule,
-    CardComponent,
-    CardTabsBarComponent,
-    InputTextComponent,
-    TableComponent,
-    TagComponent,
-    EmptyStateComponent,
-  ],
+  imports: [ReactiveFormsModule, RouterLink, CardComponent, CardTabsBarComponent, InputTextComponent, TableComponent, TagComponent, EmptyStateComponent],
   templateUrl: './formations-table.component.html',
   styleUrl: './formations-table.component.scss',
 })
@@ -111,7 +95,7 @@ export class FormationsTableComponent {
       if (field !== f) return 'none';
       return order === 'ASC' ? 'ascending' : 'descending';
     };
-    return { readiness: getAriaSort('readiness'), announcement_date: getAriaSort('announcement_date') };
+    return { announcement_date: getAriaSort('announcement_date') };
   });
 
   protected readonly sortIcons = computed(() => {
@@ -121,7 +105,7 @@ export class FormationsTableComponent {
       if (field !== f) return 'fa-light fa-sort text-gray-300';
       return order === 'ASC' ? 'fa-solid fa-caret-up text-blue-500' : 'fa-solid fa-caret-down text-blue-500';
     };
-    return { readiness: getIcon('readiness'), announcement_date: getIcon('announcement_date') };
+    return { announcement_date: getIcon('announcement_date') };
   });
 
   public constructor() {
@@ -158,13 +142,11 @@ export class FormationsTableComponent {
   }
 
   /**
-   * Whole-row click (mouse) opens the same drill-down the name link does, with the same
-   * `queryParamsHandling: 'preserve'` (LFXV2-3386): the child rides the path param and `?project=`
-   * keeps naming the foundation. The name link stays the keyboard path — `lfx-table`'s row select
-   * is a host click handler, not a focusable row.
+   * Whole-row click (mouse) opens the project's own Dashboard, as the name link does (#7083). The name link stays the keyboard
+   * path — `lfx-table`'s row select is a host click handler, not a focusable row.
    */
   protected onRowSelect(event: { data: FormationTableRow }): void {
-    this.router.navigate(['/foundation/formations', event.data.project_slug], { queryParamsHandling: 'preserve' });
+    this.router.navigate(['/project/overview'], { queryParams: { project: event.data.project_slug } });
   }
 
   /** Sorting is entirely client-side (no server sort param — `rows()` already holds every filtered row), so a repeat click on the active column toggles direction instead of round-tripping. */
@@ -215,9 +197,7 @@ export class FormationsTableComponent {
 
   /**
    * PrimeNG types the `#body` row context `any` — precomputing every display field here lets the
-   * template do plain property reads instead of method calls. `doneCount`/`totalCount` sum
-   * {@link FormationQueueRow.progress} once per row (GH-2267 gap 2 — the queue projection has no
-   * precomputed gating open/total pair).
+   * template do plain property reads instead of method calls.
    */
   private initDisplayRows(): Signal<FormationTableRow[]> {
     return computed(() => {
@@ -228,8 +208,8 @@ export class FormationsTableComponent {
 
   private toDisplayRow(row: FormationQueueRow): FormationTableRow {
     const stageDisplay = getFormationQueueStageDisplay(row.sub_stage, row.sub_stage_raw);
-    const announcementTiming = getFormationAnnouncementTiming(row.announcement_date, row.gates_cleared);
-    const blocking = resolveFormationBlockingItem(row);
+    // The `needed` timing keyed off the checklist's gates; with the checklist retired (#7028) a missing date is plainly `unset`.
+    const announcementTiming = getFormationAnnouncementTiming(row.announcement_date, false);
     return {
       ...row,
       stageLabel: stageDisplay.label,
@@ -238,18 +218,8 @@ export class FormationsTableComponent {
       announcementLabel: formatAnnouncementDateLabel(row.announcement_date),
       announcementLabelClass: announcementTiming === 'unset' ? FORMATION_ANNOUNCEMENT_TIMING_CLASS.unset : 'text-gray-700',
       announcementTiming,
-      announcementDetail: announcementTiming === 'needed' ? FORMATION_ANNOUNCEMENT_NEEDED_LABEL : formatFormationAnnouncementCountdown(row.announcement_date),
+      announcementDetail: formatFormationAnnouncementCountdown(row.announcement_date),
       announcementDetailClass: FORMATION_ANNOUNCEMENT_TIMING_CLASS[announcementTiming],
-      // A skipped item is resolved, not remaining work — folded into doneCount so a formation
-      // whose only open items are skipped renders (and sorts) as complete, not as permanently
-      // incomplete. totalCount deliberately stays every status bucket.
-      doneCount: (row.progress['done'] ?? 0) + (row.progress['skipped'] ?? 0),
-      totalCount: sumFormationProgress(row.progress),
-      progressSegments: buildFormationProgressSegments(row.progress),
-      progressSummary: formatFormationProgressSummary(row.progress),
-      blockingTitle: blocking?.title ?? null,
-      blockingIsBlocked: blocking?.blocked === true,
-      blockingClass: blocking?.blocked ? 'text-red-600' : 'text-amber-600',
     };
   }
 
@@ -257,10 +227,7 @@ export class FormationsTableComponent {
     const field = this.sortField();
     if (!field) return rows;
     const direction = this.sortOrder() === 'ASC' ? 1 : -1;
-    const getSortValue = (row: FormationTableRow): number | null => {
-      if (field === 'readiness') return row.totalCount - row.doneCount;
-      return row.announcement_date ? new Date(row.announcement_date).getTime() : null;
-    };
+    const getSortValue = (row: FormationTableRow): number | null => (row.announcement_date ? new Date(row.announcement_date).getTime() : null);
     // Nulls (no announcement date set) always sort last, regardless of direction.
     return [...rows].sort((a, b) => {
       const valueA = getSortValue(a);

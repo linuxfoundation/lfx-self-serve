@@ -4,7 +4,7 @@ description: Frequently asked questions about project documents in LFX Self Serv
 audience: [maintainer, board-member, executive-director]
 product_area: Documents
 tags: [documents, faq]
-last_updated: 2026-11-24
+last_updated: 2026-12-10
 intercom_collection: Documents
 ---
 
@@ -26,7 +26,7 @@ Yes, if you have write access to the active project or foundation. Use **Upload 
 
 ## Why can't I add a document to a meeting, group, or mailing list from this page?
 
-The Documents page only adds to the project's own documents. The other sources are managed where they come from: meeting attachments on the meeting, group documents on the group's **Documents** tab, and mailing-list files on the mailing list. Recordings, transcripts, and summaries are created after a meeting runs. See [Manage Documents](../manage-documents/#where-documents-come-from).
+The Documents page only adds to the project's own documents. The other sources are managed where they come from: meeting attachments on the meeting, group documents on the group's **Documents** tab, and mailing-list files on the mailing list (you can rename or delete those here if you have write access to the list). Recordings, transcripts, and summaries are created after a meeting runs. See [Manage Documents](../manage-documents/#where-documents-come-from).
 
 ## How do I see or add a group's documents?
 
@@ -38,7 +38,7 @@ Yes, with write access, for project documents and for a group's documents. Selec
 
 ## Can I rename, move, or delete a document?
 
-Yes, with write access, for a project's own files, links, and folders and for a group's own on its **Documents** tab. Select **More actions** (three dots) on the row, then **Rename**, **Move to…** (files and links), or **Delete**. Deleting can't be undone, and a folder can only be deleted when it's empty: if it still has files or links in it, LFX tells you to delete or move what's inside first. Meeting, recording, mailing-list, and (on the project page) group documents can't be changed here. See [Manage Documents](../manage-documents/#rename-move-or-delete-documents).
+Yes, with write access, for a project's own files, links, and folders and for a group's own on its **Documents** tab. Select **More actions** (three dots) on the row, then **Rename**, **Move to…** (files and links), or **Delete**. Deleting can't be undone, and a folder can only be deleted when it's empty: if it still has files or links in it, LFX tells you to delete or move what's inside first. Mailing-list documents can be renamed or deleted here if you have write access to the list, but not moved. Meeting, recording, and (on the project page) group documents can't be changed here. See [Manage Documents](../manage-documents/#rename-move-or-delete-documents).
 
 ## Can I add a link instead of a file?
 

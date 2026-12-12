@@ -21,7 +21,7 @@ import {
   MentorshipTaskDialogAssignee,
   MentorshipTaskFormValue,
 } from '@lfx-one/shared/interfaces';
-import { buildMentorshipPublicUrl } from '@lfx-one/shared/utils';
+import { buildMentorshipProgramsUrl, buildMentorshipPublicUrl } from '@lfx-one/shared/utils';
 import { MentorshipAdminService } from '@services/mentorship-admin.service';
 import { MentorshipService } from '@services/mentorship.service';
 import { ConfirmationService, MessageService, ToastMessageOptions } from 'primeng/api';
@@ -220,13 +220,15 @@ describe('CurrentMenteesTabComponent', () => {
     expect(rowText('app_1')).toContain('Ifeoma Adeyemi');
   });
 
-  it('shows the created and updated dates, and links out to other active applications', () => {
+  it('shows the created and updated dates, and links other active applications to their public program pages in a new tab', () => {
     expect(rowText('app_1')).toContain('Created: Jun 28, 2026');
     expect(rowText('app_1')).toContain('Updated: Jul 2, 2026');
 
     const link = element().querySelector<HTMLAnchorElement>('[data-testid="mentorship-current-mentee-other-application-mp_apicurio_winter26"]');
     expect(link?.textContent?.trim()).toBe('Apicurio Registry');
-    expect(link?.getAttribute('href')).toBe('/mentorship/admin/mp_apicurio_winter26');
+    expect(link?.getAttribute('href')).toBe(buildMentorshipProgramsUrl(environment.urls.mentorship, 'mp_apicurio_winter26'));
+    expect(link?.getAttribute('target')).toBe('_blank');
+    expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
     expect(rowText('app_1')).toContain('— Applied');
   });
 

@@ -1,6 +1,7 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
+import { MAILING_LIST_ARTIFACT_UID_PREFIX } from '../constants/documents.constants';
 import { DocumentUpdatePatch } from '../interfaces/project.interface';
 
 /**
@@ -46,4 +47,9 @@ function isPatchNewer(patch: DocumentUpdatePatch, doc: { updated_at?: string }):
   if (Number.isNaN(fetchedAt)) return true;
   // A tie counts as newer: whole-second timestamps cannot order two writes inside one second, and ours is the later one.
   return Date.parse(patch.updated_at ?? '') >= fetchedAt;
+}
+
+/** The artifact id inside a mailing list document row's uid. A uid without the prefix is returned as it is. */
+export function getArtifactId(documentUid: string): string {
+  return documentUid.startsWith(MAILING_LIST_ARTIFACT_UID_PREFIX) ? documentUid.slice(MAILING_LIST_ARTIFACT_UID_PREFIX.length) : documentUid;
 }

@@ -151,6 +151,20 @@ describe('ImplementationTabComponent demand gen capability gate', () => {
     expect(c['campaignNames']()).toHaveLength(2);
   });
 
+  /** #7126: the event's year, from the brief's dates, reaches the previewed name and the request alike. */
+  it('puts the event year from the brief dates in the previewed name and the request', STATE_ONLY, () => {
+    fixture.componentRef.setInput('briefData', {
+      eventDetails: { name: 'KubeCon EU', slug: 'kubecon-eu', registrationUrl: 'https://example.com', countryCode: 'ES', dates: 'March 23-26, 2027' },
+      selectedPlatforms: ['google-ads'],
+      keywords: [SEED_KEYWORD],
+    } as unknown as CampaignBriefOutput);
+    fixture.detectChanges();
+
+    const c = fixture.componentInstance as unknown as Record<string, any>;
+    expect(c['campaignNames']()[0]).toContain('Events | KubeCon EU 2027 | EMEA |');
+    expect(c['buildCreateRequest'](['google-ads']).eventYear).toBe('2027');
+  });
+
   /**
    * The WIRE guard, reached with `canSubmit` passing — the case an earlier revision wrongly called
    * `canSubmit` covered.

@@ -4,7 +4,7 @@ description: See the events hosted by a foundation and its ecosystem in the Foun
 audience: [all]
 product_area: Events
 tags: [events, foundation, foundation-lens, registration, recap]
-last_updated: 2026-11-05
+last_updated: 2026-12-11
 intercom_collection: Events
 ---
 
@@ -34,20 +34,23 @@ Below them, three tabs, each with a count:
 
 ### Columns
 
-| Column                  | Contents                                                                                      |
-| ----------------------- | --------------------------------------------------------------------------------------------- |
-| **Event Name**          | The event; select it to open the event's page in a new tab                                    |
-| **Type**                | The kind of event                                                                             |
-| **Date**                | When the event runs                                                                           |
-| **Location**            | Where the event is held                                                                       |
-| **Registration Status** | **Registration Open**, **Coming Soon**, or **Completed**                                      |
-| **Attendees**           | How many people attended (**Past** tab only)                                                  |
-| **Action**              | **View Details** on upcoming events, **View Recap** on past events — both open the event page |
+| Column                  | Contents                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------- |
+| **Event Name**          | The event; select it to open the event's page in a new tab                                  |
+| **Type**                | The kind of event                                                                           |
+| **Date**                | When the event runs                                                                         |
+| **Location**            | Where the event is held                                                                     |
+| **Registration Status** | **Registration Open**, **Coming Soon**, or **Completed**                                    |
+| **Attendees**           | How many people attended (**Past** tab only)                                                |
+| **Action**              | **View event** on upcoming events, **View Recap** on past events — both open the event page |
 
 ## Search and filter
 
 - **Search foundation events...** — find an event by name.
+- **Type** — **All Types**, **Conferences**, or **Project events**. It narrows the list to that kind of event.
 - **Status** — **All Statuses**, **Coming Soon**, **Completed**, or **Registration Open**. The filter is hidden on the **Registration Open** tab, which already shows only those events.
+
+Each event appears once. When the same event is held in two of the event sources, the list shows the one with the fuller details.
 
 ## Related
 

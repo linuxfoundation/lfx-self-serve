@@ -125,6 +125,15 @@ describe('VoteService', () => {
     expect(next).toHaveBeenCalledWith(result);
   });
 
+  it('requests reconciliation metadata only for explicitly supplied close IDs and preserves it', () => {
+    const result = { all: 1, active: 1, disabled: 0, ended: 0, indexed_statuses: { 'closed-a': PollStatus.ACTIVE } };
+    http.get.mockReturnValue(of(result));
+    const next = vi.fn();
+    service.getVoteStatusCountsByProject('synthetic-project', undefined, undefined, undefined, ['closed-a', 'closed-b']).subscribe(next);
+    expect(http.get.mock.calls[0][1].params.getAll('closed_vote_uid')).toEqual(['closed-a', 'closed-b']);
+    expect(next).toHaveBeenCalledWith(result);
+  });
+
   it.each([
     { group: ['Synthetic Board'], expected: ['Synthetic Board'] },
     { group: ['Synthetic Board', ' Synthetic TSC ', 'Synthetic Board', ' '], expected: ['Synthetic Board', 'Synthetic TSC'] },

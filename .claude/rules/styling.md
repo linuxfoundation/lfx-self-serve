@@ -39,7 +39,7 @@ Available scales:
 - Exception: Health Metrics (`health-metrics-gate`) builds its own sticky header, because its design sets a different title type (Roboto Slab light at 24px, 12px subtitle) and pins the tab bar inside it.
 - Exception: Account & Settings (`account-layout`, behind `PROFILE_REDESIGN_FLAG`) builds its own sticky header with the same type spec, because its grouped left nav pins below the measured header height.
 - Exception: the Profile page (`profile-page`, behind `PROFILE_REDESIGN_FLAG`) has no page header: its hero's `h1` is the person's name.
-- Exception: the Me lens meetings redesign (`meetings-redesign`, behind `MEETINGS_REDESIGN_FLAG`) and groups redesign (`groups-redesign`, behind `GROUPS_REDESIGN_FLAG`) also build their own sticky headers, for the same type spec and because their fades and tabs bars stick to a measured header height.
+- Exception: the Me lens meetings redesign (`meetings-redesign`, behind `MEETINGS_REDESIGN_FLAG`) and groups redesign (`groups-redesign`, behind `GROUPS_REDESIGN_FLAG`) also build their own sticky headers, for the same type spec and because their fades and tabs bars stick to a measured header height. The votes list redesign (`votes-dashboard` with `redesign` on, behind `VOTES_REDESIGN_FLAG`, on the Me, project and foundation lists) does the same.
 
 ## Tailwind, PrimeNG wrappers & uikit
 

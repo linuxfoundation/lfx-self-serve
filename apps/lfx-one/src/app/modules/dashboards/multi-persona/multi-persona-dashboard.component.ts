@@ -11,7 +11,7 @@ import {
   EnrichedPersonaProject,
   FoundationHealthScoreDistributionResponse,
   MultiFoundationSummaryResponse,
-  MyFormationWorkResponse,
+  MyFormationsResponse,
   PastMeeting,
   PendingActionItem,
   PerFoundationAnalytics,
@@ -128,9 +128,9 @@ export class MultiPersonaDashboardComponent {
   // "In formation" tile (GH-1956) — its own independent-loading signal per the section's per-tile
   // convention; only visible once the flag is on and the caller actually has a formation to show,
   // so it vanishes once the caller's last formation goes Active — the same moment the My Formations
-  // page (#2753, the card's successor) goes empty; both read the same shared `getMyFormationWork()`.
+  // page (#2753, the card's successor) goes empty; both read the same shared `getMyFormations()`.
   protected readonly formationTileLoading = signal(true);
-  protected readonly formationWork: Signal<MyFormationWorkResponse | null> = this.initFormationWork();
+  protected readonly formationWork: Signal<MyFormationsResponse | null> = this.initFormationWork();
   protected readonly formationCount: Signal<number> = computed(() => this.formationWork()?.formations.length ?? 0);
   // The go-live date/countdown (GH-1956 issue body: the tile carries "count, go-live date,
   // countdown") supplied by whichever formation is soonest to go live — the announcement date is
@@ -313,13 +313,13 @@ export class MultiPersonaDashboardComponent {
   }
 
   // Gated on the flag so a disabled flag never issues the request — only the rendering was gated before.
-  private initFormationWork(): Signal<MyFormationWorkResponse | null> {
+  private initFormationWork(): Signal<MyFormationsResponse | null> {
     return toSignal(
       toObservable(this.formationFlagEnabled).pipe(
         filter(Boolean),
         take(1),
         switchMap(() =>
-          this.formationService.getMyFormationWork().pipe(
+          this.formationService.getMyFormations().pipe(
             catchError((error: unknown) => {
               console.error('[MultiPersonaDashboard] Failed to load formation work', error);
               return of(null);
