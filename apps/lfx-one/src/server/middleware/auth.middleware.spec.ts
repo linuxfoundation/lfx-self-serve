@@ -34,6 +34,45 @@ function buildRes(): Response {
 describe('authMiddleware route classification', () => {
   const middleware = createAuthMiddleware();
 
+  it('extracts the bearer token for the event register page so its gate can call the event service', async () => {
+    const req = buildReq({ path: '/events/summit-2026/register', authenticated: true });
+    (req.oidc as unknown as { accessToken: unknown }).accessToken = { isExpired: () => false, access_token: 'tok' };
+    const next = vi.fn() as unknown as NextFunction;
+
+    await middleware(req, buildRes(), next);
+
+    expect(req.bearerToken).toBe('tok');
+    expect(next).toHaveBeenCalledWith();
+  });
+
+  it('extracts the bearer token for a mixed-case register link, which the handler lowercases', async () => {
+    const req = buildReq({ path: '/events/Summit-2026/register', authenticated: true });
+    (req.oidc as unknown as { accessToken: unknown }).accessToken = { isExpired: () => false, access_token: 'tok' };
+
+    await middleware(req, buildRes(), vi.fn() as unknown as NextFunction);
+
+    expect(req.bearerToken).toBe('tok');
+  });
+
+  it('does not treat a differently cased register segment as the register page', async () => {
+    const req = buildReq({ path: '/events/summit-2026/Register', authenticated: true });
+    (req.oidc as unknown as { accessToken: unknown }).accessToken = { isExpired: () => false, access_token: 'tok' };
+
+    await middleware(req, buildRes(), vi.fn() as unknown as NextFunction);
+
+    expect(req.bearerToken).toBeUndefined();
+  });
+
+  it('leaves other SSR event paths without a bearer token', async () => {
+    const req = buildReq({ path: '/events/summit-2026/register/extra', authenticated: true });
+    (req.oidc as unknown as { accessToken: unknown }).accessToken = { isExpired: () => false, access_token: 'tok' };
+    const next = vi.fn() as unknown as NextFunction;
+
+    await middleware(req, buildRes(), next);
+
+    expect(req.bearerToken).toBeUndefined();
+  });
+
   it.each([
     ['/webhooks/stripe', 'allowed'],
     ['/webhooks/stripe/', 'allowed'],
