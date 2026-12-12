@@ -3,6 +3,7 @@
 
 import { Router } from 'express';
 
+import { EventServiceRegistrationController } from '../controllers/event-service-registration.controller';
 import { EventPaymentsController } from '../controllers/event-payments.controller';
 import { EventsController } from '../controllers/events.controller';
 import { blockDuringImpersonation } from '../middleware/impersonation-readonly.middleware';
@@ -11,6 +12,7 @@ import { WalletPassController } from '../controllers/wallet-pass.controller';
 const router = Router();
 const eventsController = new EventsController();
 const walletPassController = new WalletPassController();
+const registrationController = new EventServiceRegistrationController();
 const eventPaymentsController = new EventPaymentsController();
 
 router.get('/', (req, res, next) => eventsController.getMyEvents(req, res, next));
@@ -29,6 +31,10 @@ router.post('/travel-fund-applications', blockDuringImpersonation, (req, res, ne
 router.get('/search-organizations', (req, res, next) => eventsController.searchOrganizations(req, res, next));
 router.get('/certificate', (req, res, next) => eventsController.getCertificate(req, res, next));
 router.get('/visa-letter', (req, res, next) => eventsController.getVisaLetter(req, res, next));
+// Native registration through lfx-v2-event-service; the service enforces its own per-person rate limits and refuses impersonated sessions.
+router.get('/:slug/register/setup', (req, res, next) => registrationController.getSetup(req, res, next));
+router.post('/:slug/register', blockDuringImpersonation, (req, res, next) => registrationController.register(req, res, next));
+router.get('/:slug/register/status/:registrationUid', (req, res, next) => registrationController.getStatus(req, res, next));
 // Stripe test-mode checkout (#7025), flag `event-payments-stripe`. Charging someone else's card on their behalf is not a thing under impersonation.
 router.get('/payments/reconciliation', (req, res, next) => eventPaymentsController.getReconciliation(req, res, next));
 router.post('/:slug/checkout', blockDuringImpersonation, (req, res, next) => eventPaymentsController.createCheckout(req, res, next));

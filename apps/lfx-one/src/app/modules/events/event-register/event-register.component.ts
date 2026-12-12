@@ -1,19 +1,540 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormControl, FormGroup } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { CheckboxComponent } from '@app/shared/components/checkbox/checkbox.component';
+import { InputTextComponent } from '@app/shared/components/input-text/input-text.component';
+import { QrCodeComponent } from '@app/shared/components/qr-code/qr-code.component';
+import { RadioButtonComponent } from '@app/shared/components/radio-button/radio-button.component';
+import { TextareaComponent } from '@app/shared/components/textarea/textarea.component';
+import {
+  EVENT_REGISTER_ATTRIBUTION_MAX_ENTRIES,
+  EVENT_REGISTER_ATTRIBUTION_MAX_KEY_LENGTH,
+  EVENT_REGISTER_ATTRIBUTION_MAX_VALUE_LENGTH,
+  EVENT_REGISTER_CONTACT_FIELDS,
+  EVENT_REGISTER_POLL_FAST_MS,
+  EVENT_REGISTER_POLL_FAST_WINDOW_MS,
+  EVENT_REGISTER_POLL_SLOW_MS,
+  EVENT_REGISTER_POLL_TOTAL_MS,
+  EVENT_REGISTER_SUBMIT_AGAIN_MESSAGES,
+  EVENT_REGISTER_TRACKING_KEY,
+  EVENT_REGISTER_USE_FALLBACK_MESSAGES,
+} from '@lfx-one/shared/constants';
+import {
+  EventRegisterPageState,
+  EventServiceAnswer,
+  EventServiceFormQuestion,
+  EventServiceFormTicket,
+  EventServiceRegistrationForm,
+  EventServiceRegistrationStatus,
+} from '@lfx-one/shared/interfaces';
+import { firstValueFrom } from 'rxjs';
+
+type PageView = 'loading' | 'form' | 'submitting' | 'confirming' | 'confirmed' | 'registered' | 'unavailable' | 'error';
 
 /**
- * Placeholder for `/events/:slug/register` (#6530). The BFF deep link routes native and mixed events here; the real Ticket / Your details
- * flow arrives with #6531. Until then it says so and points back to events.
+ * Native registration page. Everything goes through the BFF to lfx-v2-event-service: setup (settings, "already registered", form),
+ * submit (one Idempotency-Key per attempt, reused on retry) and a status poll. Paid tickets are not registered here: the page shows the price and
+ * sends the person to the service's Cvent link. Answers, contact details and the confirmation number are never logged or sent to analytics.
  */
 @Component({
   selector: 'lfx-event-register',
-  imports: [RouterLink],
+  imports: [CheckboxComponent, InputTextComponent, QrCodeComponent, RadioButtonComponent, RouterLink, TextareaComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './event-register.component.html',
 })
 export class EventRegisterComponent {
-  protected readonly slug = inject(ActivatedRoute).snapshot.paramMap.get('slug') ?? '';
+  private readonly http = inject(HttpClient);
+  private readonly route = inject(ActivatedRoute);
+  private readonly destroyed = signal(false);
+
+  protected readonly slug = this.route.snapshot.paramMap.get('slug') ?? '';
+  protected readonly view = signal<PageView>('loading');
+  protected readonly form = signal<EventServiceRegistrationForm | null>(null);
+  /** Bumped whenever the answer controls are rebuilt, so wrappers bound to the removed controls are recreated rather than reused. */
+  protected readonly formVersion = signal(0);
+  protected readonly selectedTicketId = signal('');
+  protected readonly cooldown = signal(false);
+  /** Set when the service could not tell whether the registration went through (retry_later): the form stays visible but cannot be resubmitted. */
+  protected readonly locked = signal(false);
+  protected readonly fieldErrors = signal<Set<string>>(new Set());
+  protected readonly errorMessage = signal<string | null>(null);
+  protected readonly fallbackUrl = signal<string | null>(null);
+  protected readonly confirmationNumber = signal<string | null>(null);
+  protected readonly registeredTicketName = signal<string | null>(null);
+  protected readonly contactFields = EVENT_REGISTER_CONTACT_FIELDS;
+
+  /**
+   * The page's form. `ticket` holds the selected ticket key, `contact` the "Your details" fields shown on screen (only these are submitted) and
+   * `answers` one control per question: `q<i>` (text, or the chosen choice text for SingleChoice) and `q<i>_c<j>` (a checkbox per MultiChoice choice).
+   */
+  protected readonly ticketGroup = new FormGroup({ ticket: new FormControl<string>('', { nonNullable: true }) });
+  protected readonly contactGroup = new FormGroup<Record<string, FormControl<string>>>(
+    Object.fromEntries(EVENT_REGISTER_CONTACT_FIELDS.map((f) => [f.key, new FormControl<string>('', { nonNullable: true })])) as Record<
+      string,
+      FormControl<string>
+    >
+  );
+  protected readonly answersGroup: FormGroup = new FormGroup({});
+  private readonly registration = new FormGroup({ ticketGroup: this.ticketGroup, contactGroup: this.contactGroup, answersGroup: this.answersGroup });
+
+  /** Ticket choices with their label computed once per form, not on every change-detection pass. */
+  protected readonly ticketOptions = computed(() =>
+    (this.form()?.tickets ?? []).map((ticket) => ({ key: this.ticketKey(ticket), label: `${ticket.name} (${this.feeLabel(ticket)})`, ticket }))
+  );
+  protected readonly selectedTicket = computed<EventServiceFormTicket | null>(() => {
+    const id = this.selectedTicketId();
+    return this.ticketOptions().find((o) => o.key === id)?.ticket ?? null;
+  });
+  protected readonly isPaidTicket = computed(() => this.selectedTicket()?.registration === 'cvent');
+  protected readonly singleTicket = computed(() => (this.ticketOptions().length === 1 ? this.ticketOptions()[0] : null));
+  /** Everything the question markup reads, built once per form or validation pass instead of calling methods during change detection. */
+  protected readonly questionViews = computed(() =>
+    (this.form()?.questions ?? []).map((question, index) => ({
+      question,
+      trackId: `${this.formVersion()}:${question.id}`,
+      index,
+      key: this.qKey(index),
+      label: `${question.text}${question.required ? ' *' : ''}`,
+      choices: question.choices.map((choice, j) => ({ text: choice.text, key: this.choiceKey(index, j) })),
+      invalid: this.fieldErrors().has(question.id),
+      errorId: `event-register-error-${index}`,
+      errorText: question.required ? 'This question is required.' : 'Please check this answer.',
+      submitting: this.view() === 'submitting',
+    }))
+  );
+  /** Link for a paid ticket: the service's Cvent page with the campaign parameters kept. The sign-in hop is Cvent's / LFX's own. */
+  protected readonly paidHandoffUrl = computed<string | null>(() => {
+    const raw = this.selectedTicket()?.registration_url;
+    if (!raw) {
+      return null;
+    }
+    try {
+      const url = new URL(raw);
+      if (url.protocol !== 'https:') {
+        return null;
+      }
+      for (const [key, value] of Object.entries(this.attribution)) {
+        url.searchParams.set(key, value);
+      }
+      return url.toString();
+    } catch {
+      return null;
+    }
+  });
+
+  private readonly attribution = this.readAttribution();
+  /** One per attempt: reused when the same submission is retried, replaced when the person edits or the service rejected the attempt. */
+  private idempotencyKey: string | null = null;
+  private contactSeeded = false;
+
+  public constructor() {
+    const destroyRef = inject(DestroyRef);
+    destroyRef.onDestroy(() => this.destroyed.set(true));
+    // Any edit starts a new attempt (a new Idempotency-Key). While a submit is in flight the controls are disabled, and a programmatic change
+    // must not drop the key of the request that is on the wire.
+    this.registration.valueChanges.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => {
+      if (this.view() === 'submitting') {
+        return;
+      }
+      this.selectedTicketId.set(this.ticketGroup.controls.ticket.value);
+      this.idempotencyKey = null;
+    });
+    void this.load();
+  }
+
+  /** The service keys a ticket by the registration type AND admission item pair; an admission item alone is not unique. */
+  protected ticketKey(ticket: EventServiceFormTicket): string {
+    return `${ticket.registration_type_id}:${ticket.admission_item_id}`;
+  }
+
+  protected clearChoice(index: number): void {
+    if (this.view() === 'submitting') {
+      return; // a plain button is not covered by disabling the form
+    }
+    this.answersGroup.controls[this.qKey(index)]?.setValue(null);
+  }
+
+  protected async submit(): Promise<void> {
+    const form = this.form();
+    const ticket = this.selectedTicket();
+    if (this.view() !== 'form' || this.cooldown() || this.locked() || !form || !ticket || ticket.registration !== 'native') {
+      return;
+    }
+    const missing = this.validate(form);
+    this.fieldErrors.set(missing);
+    if (missing.size > 0) {
+      this.errorMessage.set('Please complete or shorten the highlighted fields.');
+      return;
+    }
+    this.errorMessage.set(null);
+    this.setView('submitting');
+    this.idempotencyKey ??= crypto.randomUUID();
+
+    const answers: EventServiceAnswer[] = form.questions
+      .map((q, i) => ({ question_id: q.id, values: this.answerValues(q, i) }))
+      .filter((a) => a.values.length > 0);
+    // Every contact field is on screen and prefilled. The service uses a submitted contact as is (it does not merge the profile back in), so a field the person cleared stays cleared.
+    // The service requires literal uppercase codes, and a state without a country means the US default, so both are normalized here.
+    const contact: Record<string, string> = Object.fromEntries(
+      EVENT_REGISTER_CONTACT_FIELDS.filter((f) => f.key !== 'region_code' || this.isUs())
+        .map((f) => {
+          const value = (this.contactGroup.controls[f.key].value ?? '').trim();
+          return [f.key, f.key === 'region_code' || f.key === 'country_code' ? value.toUpperCase() : value] as const;
+        })
+        .filter(([, value]) => value !== '')
+    );
+    if (contact['region_code'] && !contact['country_code']) {
+      contact['country_code'] = 'US';
+    }
+    const attribution = this.attribution;
+
+    try {
+      const result = await firstValueFrom(
+        this.http.post<EventServiceRegistrationStatus>(
+          `/api/events/${encodeURIComponent(this.slug)}/register`,
+          {
+            registrationTypeId: ticket.registration_type_id,
+            admissionItemId: ticket.admission_item_id,
+            formRevision: form.form_revision,
+            answers,
+            contact,
+            ...(Object.keys(attribution).length > 0 ? { attribution } : {}),
+          },
+          { headers: { 'Idempotency-Key': this.idempotencyKey } }
+        )
+      );
+      await this.follow(result);
+    } catch (error) {
+      this.handleSubmitError(error);
+    }
+  }
+
+  private feeLabel(ticket: EventServiceFormTicket): string {
+    if (ticket.fee.amount_minor === 0) {
+      return 'Free';
+    }
+    const format = new Intl.NumberFormat('en-US', { style: 'currency', currency: ticket.fee.currency });
+    const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
+    return format.format(ticket.fee.amount_minor / 10 ** digits);
+  }
+
+  /** Enabling or disabling the whole form is what blocks edits while a submit is in flight. */
+  private setView(view: PageView): void {
+    this.view.set(view);
+    if (view === 'submitting') {
+      this.registration.disable({ emitEvent: false });
+    } else if (this.locked()) {
+      this.registration.disable({ emitEvent: false });
+    } else {
+      this.registration.enable({ emitEvent: false });
+    }
+  }
+
+  private async load(): Promise<void> {
+    try {
+      const state = await firstValueFrom(this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(this.slug)}/register/setup`));
+      this.applyState(state);
+    } catch (error) {
+      this.errorMessage.set(this.messageFor(error));
+      this.setView('error');
+    }
+  }
+
+  /** Shows what the setup says; also used after a form_changed reload, where the person may now be registered or the event closed. */
+  private applyState(state: EventRegisterPageState): void {
+    switch (state.kind) {
+      case 'registered':
+        this.confirmationNumber.set(state.confirmationNumber);
+        this.registeredTicketName.set(state.ticketName ?? null);
+        this.setView('registered');
+        return;
+      case 'unavailable':
+        this.fallbackUrl.set(state.fallbackUrl ?? null);
+        this.setView('unavailable');
+        return;
+      case 'form': {
+        this.applyForm(state.form);
+        this.setView('form');
+        return;
+      }
+    }
+  }
+
+  /** Rebuilds the controls for a (re)loaded form, keeping what the person typed only where it is still valid for the new form. */
+  private applyForm(next: EventServiceRegistrationForm): void {
+    const previous = new Map((this.form()?.questions ?? []).map((q, i) => [q.id, { type: q.type, values: this.answerValues(q, i) }]));
+    const previousTicket = this.selectedTicketId();
+
+    Object.keys(this.answersGroup.controls).forEach((name) => this.answersGroup.removeControl(name));
+    this.formVersion.update((v) => v + 1);
+    next.questions.forEach((question, i) => {
+      const old = previous.get(question.id);
+      // A kept answer must still be a choice the question offers, and the question type must be the one it was typed against.
+      const kept = old && old.type === question.type ? old.values : [];
+      const values = question.choices.length > 0 ? kept.filter((v) => question.choices.some((c) => c.text === v)) : kept;
+      if (question.type === 'MultiChoice') {
+        question.choices.forEach((choice, j) => this.answersGroup.addControl(this.choiceKey(i, j), new FormControl(values.includes(choice.text))));
+      } else if (question.type === 'SingleChoice') {
+        this.answersGroup.addControl(this.qKey(i), new FormControl(values[0] ?? null));
+      } else {
+        this.answersGroup.addControl(this.qKey(i), new FormControl(values[0] ?? ''));
+      }
+    });
+
+    if (!this.contactSeeded) {
+      this.contactSeeded = true;
+      for (const field of EVENT_REGISTER_CONTACT_FIELDS) {
+        this.contactGroup.controls[field.key].setValue(next.contact?.[field.key] ?? '', { emitEvent: false });
+      }
+    }
+
+    this.form.set(next);
+    const keep = next.tickets.some((t) => this.ticketKey(t) === previousTicket);
+    const preferred = next.tickets.find((t) => t.registration === 'native') ?? next.tickets[0];
+    const fallback = preferred ? this.ticketKey(preferred) : '';
+    const key = keep ? previousTicket : fallback;
+    this.ticketGroup.controls.ticket.setValue(key, { emitEvent: false });
+    this.selectedTicketId.set(key);
+  }
+
+  private qKey(index: number): string {
+    return `q${index}`;
+  }
+
+  private choiceKey(index: number, choice: number): string {
+    return `q${index}_c${choice}`;
+  }
+
+  /** What the person answered, as the service wants it: text as typed (blank is no answer), the chosen text, or every ticked choice text. */
+  private answerValues(question: EventServiceFormQuestion, index: number): string[] {
+    if (question.type === 'MultiChoice') {
+      return question.choices.filter((_, j) => this.answersGroup.controls[this.choiceKey(index, j)]?.value === true).map((c) => c.text);
+    }
+    const value = this.answersGroup.controls[this.qKey(index)]?.value;
+    return typeof value === 'string' && value.trim() !== '' ? [value] : [];
+  }
+
+  /** 200 confirmed ends here; anything else polls the status until confirmed, rejected or the schedule runs out. */
+  private async follow(initial: EventServiceRegistrationStatus): Promise<void> {
+    let status = initial;
+    const started = Date.now();
+    this.setView(this.isFinal(status) ? 'confirmed' : 'confirming');
+    while (!this.destroyed()) {
+      // confirmed with next_action check_status means a cancellation is still pending, and the POST response can omit confirmation_number
+      // (a confirmed idempotent retry too): keep polling until the status carries it.
+      if (this.isFinal(status)) {
+        this.confirmationNumber.set(status.confirmation_number ?? null);
+        this.setView('confirmed');
+        return;
+      }
+      // failed_needs_attention with next_action check_status is still being established by the service: keep polling.
+      if (
+        status.next_action === 'retry_later' ||
+        ['rejected', 'cancelled'].includes(status.status) ||
+        (status.status === 'failed_needs_attention' && status.next_action !== 'check_status')
+      ) {
+        this.onRejected(status);
+        return;
+      }
+      const elapsed = Date.now() - started;
+      if (elapsed >= EVENT_REGISTER_POLL_TOTAL_MS) {
+        this.onPollTimeout(status);
+        return;
+      }
+      await new Promise((resolve) =>
+        setTimeout(resolve, elapsed < EVENT_REGISTER_POLL_FAST_WINDOW_MS ? EVENT_REGISTER_POLL_FAST_MS : EVENT_REGISTER_POLL_SLOW_MS)
+      );
+      try {
+        status = await firstValueFrom(
+          this.http.get<EventServiceRegistrationStatus>(
+            `/api/events/${encodeURIComponent(this.slug)}/register/status/${encodeURIComponent(initial.registration_uid)}`
+          )
+        );
+      } catch (error) {
+        // 401/403/404 will not get better by waiting (expired session, not this person's attempt): stop and say so.
+        // Anything else is transient: keep waiting on the same schedule.
+        if (error instanceof HttpErrorResponse && [401, 403, 404].includes(error.status)) {
+          this.errorMessage.set(
+            error.status === 401 ? 'Your session expired. Please sign in again to check your registration.' : 'We could not check this registration.'
+          );
+          this.setView('error');
+          return;
+        }
+      }
+    }
+  }
+
+  /** Polling has stopped for good, so the page must not ask the person to wait: a confirmed registration is shown as it is, anything else says to reload later. */
+  private onPollTimeout(status: EventServiceRegistrationStatus): void {
+    if (status.status === 'confirmed' && status.next_action !== 'check_status') {
+      // The service says confirmed but never sent the number: show the confirmation without it rather than leaving the page on "Confirming".
+      this.confirmationNumber.set(null);
+      this.setView('confirmed');
+      return;
+    }
+    this.errorMessage.set('We could not confirm your registration yet. Reload this page or check again later.');
+    this.setView('error');
+  }
+
+  private isFinal(status: EventServiceRegistrationStatus): boolean {
+    return status.status === 'confirmed' && status.next_action !== 'check_status' && !!status.confirmation_number;
+  }
+
+  private onRejected(status: EventServiceRegistrationStatus): void {
+    this.fallbackUrl.set(status.fallback_url ?? null);
+    this.idempotencyKey = null;
+    if (status.status === 'cancelled') {
+      // The service allows registering again after a cancellation: restore the form with a note, not a failure.
+      this.errorMessage.set('This registration was cancelled. You can register again.');
+      this.setView('form');
+      return;
+    }
+    this.applyNextAction(status.next_action, status.error_code);
+  }
+
+  /**
+   * Follows the service's `next_action` (confirmed with Lewis): use_fallback is terminal and says why (the handoff link is shown only when the service
+   * sent one; in dev it may not), retry_later (contact_outcome_unknown) locks the form because the first attempt may have gone through, and
+   * submit_again returns to the editable form.
+   */
+  private applyNextAction(action: string | undefined, errorCode: string | undefined): void {
+    if (action === 'use_fallback') {
+      this.errorMessage.set(EVENT_REGISTER_USE_FALLBACK_MESSAGES[errorCode ?? ''] ?? 'Registration for this event continues on the event site.');
+      this.setView('error');
+      return;
+    }
+    if (action === 'retry_later') {
+      this.errorMessage.set('We could not confirm whether your registration went through. Please try again later.');
+      this.locked.set(true);
+    } else if (action === 'submit_again') {
+      this.errorMessage.set(
+        EVENT_REGISTER_SUBMIT_AGAIN_MESSAGES[errorCode ?? ''] ?? 'Your registration could not be completed. Please check your answers and try again.'
+      );
+    } else {
+      // none / check_status / unknown: the service did not mark this retryable, so the page does not invite another attempt.
+      this.errorMessage.set('Your registration could not be completed.');
+      this.setView('error');
+      return;
+    }
+    this.setView('form');
+  }
+
+  /** Retry-After is delta-seconds or an HTTP-date; anything unreadable waits 30 s. */
+  private retryAfterSeconds(header: string | null): number {
+    if (!header) {
+      return 30;
+    }
+    const seconds = Number(header);
+    if (Number.isFinite(seconds)) {
+      return seconds;
+    }
+    const at = Date.parse(header);
+    return Number.isNaN(at) ? 30 : Math.ceil((at - Date.now()) / 1000);
+  }
+
+  /** Register stays disabled for the upstream cooldown (Retry-After) so the person is not invited to retry into repeated 429s. */
+  private startCooldown(seconds: number): void {
+    this.cooldown.set(true);
+    setTimeout(() => this.cooldown.set(false), Math.min(Math.max(seconds, 1), 300) * 1000);
+  }
+
+  private handleSubmitError(error: unknown): void {
+    const http = error instanceof HttpErrorResponse ? error : null;
+    const body = http?.error && typeof http.error === 'object' ? (http.error as Record<string, unknown>) : {};
+    const code = typeof body['code'] === 'string' ? body['code'] : '';
+    if (typeof body['fallback_url'] === 'string') {
+      this.fallbackUrl.set(body['fallback_url']);
+    }
+    // These responses mean the attempt is over or the submission changed: the same key must not be replayed.
+    if (['form_changed', 'idempotency_conflict', 'invalid_request', 'registration_rejected'].includes(code)) {
+      this.idempotencyKey = null;
+    }
+    if (code === 'form_changed') {
+      this.errorMessage.set('The event form changed. Please review your answers and submit again.');
+      void this.reloadFormKeepingAnswers();
+      return;
+    }
+    if (code === 'registration_rejected') {
+      this.applyNextAction(
+        typeof body['next_action'] === 'string' ? body['next_action'] : undefined,
+        typeof body['error_code'] === 'string' ? body['error_code'] : undefined
+      );
+      return;
+    }
+    this.errorMessage.set(this.messageFor(error));
+    if (http?.status === 429) {
+      this.startCooldown(this.retryAfterSeconds(http.headers.get('Retry-After')));
+    }
+    const terminal = code === 'registration_unavailable' || code === 'impersonation_not_allowed' || code === 'IMPERSONATION_READ_ONLY';
+    // 503 and network errors keep the key (retry is safe); everything else returns to the form.
+    this.setView(terminal ? 'error' : 'form');
+  }
+
+  private async reloadFormKeepingAnswers(): Promise<void> {
+    try {
+      this.applyState(await firstValueFrom(this.http.get<EventRegisterPageState>(`/api/events/${encodeURIComponent(this.slug)}/register/setup`)));
+    } catch (error) {
+      // Keep the filled form and the old revision: the person can submit again, which re-reads the form server-side.
+      this.errorMessage.set(this.messageFor(error));
+      this.setView('form');
+    }
+  }
+
+  /** A blank country counts as the US (the profile default), so a prefilled state stays valid until the person picks another country. */
+  private isUs(): boolean {
+    const country = (this.contactGroup.controls['country_code']?.value ?? '').trim().toUpperCase();
+    return country === '' || country === 'US';
+  }
+
+  private validate(form: EventServiceRegistrationForm): Set<string> {
+    const missing = new Set<string>();
+    for (const field of EVENT_REGISTER_CONTACT_FIELDS) {
+      const value = this.contactGroup.controls[field.key].value ?? '';
+      // Limits are the event service's (first name 30, last name 50, company and job title 100).
+      const badCountry = field.key === 'country_code' && value !== '' && value.length !== 2;
+      // The service accepts a region only as a US state with country US; anything else would fail the whole submission.
+      const badRegion = field.key === 'region_code' && value.trim() !== '' && (!/^[A-Za-z]{2}$/.test(value.trim()) || !this.isUs());
+      if ((field.required && !value.trim()) || value.length > field.max || badCountry || badRegion) {
+        missing.add(field.key);
+      }
+    }
+    form.questions.forEach((question, i) => {
+      if (question.required && this.answerValues(question, i).length === 0) {
+        missing.add(question.id);
+      }
+    });
+    return missing;
+  }
+
+  private readAttribution(): Record<string, string> {
+    const out: Record<string, string> = {};
+    const params = this.route.snapshot.queryParamMap;
+    for (const key of params.keys) {
+      const value = params.get(key);
+      if (Object.keys(out).length >= EVENT_REGISTER_ATTRIBUTION_MAX_ENTRIES) {
+        break;
+      }
+      // Oversized campaign data would fail the whole submission (400), so it is dropped here.
+      if (
+        value &&
+        key.length <= EVENT_REGISTER_ATTRIBUTION_MAX_KEY_LENGTH &&
+        value.length <= EVENT_REGISTER_ATTRIBUTION_MAX_VALUE_LENGTH &&
+        EVENT_REGISTER_TRACKING_KEY.test(key)
+      ) {
+        out[key] = value;
+      }
+    }
+    return out;
+  }
+
+  private messageFor(error: unknown): string {
+    const body = error instanceof HttpErrorResponse ? error.error : null;
+    const message = body && typeof body === 'object' && typeof body.error === 'string' ? body.error : null;
+    return message ?? 'Something went wrong. Please try again.';
+  }
 }

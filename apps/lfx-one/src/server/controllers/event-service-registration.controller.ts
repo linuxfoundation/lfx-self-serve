@@ -1,0 +1,119 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import {
+  EVENT_REGISTER_DEFAULT_ERROR_MESSAGE,
+  EVENT_REGISTER_ERROR_MESSAGES,
+  EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN,
+  EVENT_REGISTER_PASS_THROUGH_FIELDS,
+  EVENT_REGISTER_REGISTRATION_UID_PATTERN,
+  SHARE_KIT_SLUG_PATTERN,
+} from '@lfx-one/shared/constants';
+import { EventRegisterSubmitRequest } from '@lfx-one/shared/interfaces';
+import { NextFunction, Request, Response } from 'express';
+
+import { AuthenticationError, MicroserviceError, ServiceValidationError } from '../errors';
+import { logger } from '../services/logger.service';
+import { EventServiceRegistrationService } from '../services/event-service-registration.service';
+
+/**
+ * Native registration endpoints of the register page. Thin: validate the shape, forward to the event service with the user's token, and hand
+ * the service's own error code back so the page can follow `next_action`. Answers, contact details and the confirmation number are never logged.
+ */
+export class EventServiceRegistrationController {
+  private readonly service = new EventServiceRegistrationService();
+
+  /** GET /api/events/:slug/register/setup */
+  public async getSetup(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'event_register_setup', {});
+    this.noStore(res);
+    try {
+      const slug = this.slug(req, 'event_register_setup');
+      res.json(await this.service.getPageState(req, slug));
+      logger.success(req, 'event_register_setup', startTime, {});
+    } catch (error) {
+      this.fail(req, res, next, error, 'event_register_setup', startTime);
+    }
+  }
+
+  /** POST /api/events/:slug/register (header Idempotency-Key: one per attempt, reused on retry) */
+  public async register(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'event_register_submit', {});
+    this.noStore(res);
+    try {
+      const slug = this.slug(req, 'event_register_submit');
+      const key = req.header('Idempotency-Key') ?? '';
+      if (!EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN.test(key)) {
+        throw ServiceValidationError.forField('Idempotency-Key', 'A valid Idempotency-Key header is required', { operation: 'event_register_submit' });
+      }
+      const body = (req.body ?? {}) as Partial<EventRegisterSubmitRequest>;
+      if (!body.registrationTypeId || !body.admissionItemId || !body.formRevision || !Array.isArray(body.answers)) {
+        throw ServiceValidationError.forField('body', 'registrationTypeId, admissionItemId, formRevision and answers are required', {
+          operation: 'event_register_submit',
+        });
+      }
+      const status = await this.service.register(req, slug, key, body as EventRegisterSubmitRequest);
+      res.status(status.status === 'confirmed' ? 200 : 202).json(status);
+      logger.success(req, 'event_register_submit', startTime, { status: status.status });
+    } catch (error) {
+      this.fail(req, res, next, error, 'event_register_submit', startTime);
+    }
+  }
+
+  /** GET /api/events/:slug/register/status/:registrationUid */
+  public async getStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const startTime = logger.startOperation(req, 'event_register_status', {});
+    this.noStore(res);
+    try {
+      const uid = String(req.params['registrationUid'] ?? '');
+      if (!EVENT_REGISTER_REGISTRATION_UID_PATTERN.test(uid)) {
+        throw ServiceValidationError.forField('registrationUid', 'Invalid registration id', { operation: 'event_register_status' });
+      }
+      const status = await this.service.getStatus(req, uid);
+      res.json(status);
+      logger.success(req, 'event_register_status', startTime, { status: status.status });
+    } catch (error) {
+      this.fail(req, res, next, error, 'event_register_status', startTime);
+    }
+  }
+
+  /** The proxy drops the service's Cache-Control: no-store; these bodies carry prefill or a check-in credential. */
+  private noStore(res: Response): void {
+    res.setHeader('Cache-Control', 'no-store');
+  }
+
+  private slug(req: Request, operation: string): string {
+    if (!req.oidc?.user?.['sub'] && !req.bearerToken) {
+      throw new AuthenticationError('User authentication required', { operation });
+    }
+    const slug = String(req.params['slug'] ?? '').toLowerCase();
+    if (!SHARE_KIT_SLUG_PATTERN.test(slug)) {
+      throw ServiceValidationError.forField('slug', 'Invalid event slug', { operation });
+    }
+    return slug;
+  }
+
+  /** Event-service errors keep their stable `code` (and `reason`, `next_action`, `fallback_url`) so the page never parses a message. */
+  private fail(req: Request, res: Response, next: NextFunction, error: unknown, operation: string, startTime: number): void {
+    if (error instanceof MicroserviceError && error.statusCode >= 400 && error.statusCode < 600) {
+      logger.error(req, operation, startTime, error, { status: error.statusCode });
+      const body: Record<string, unknown> = {};
+      const upstream = (error.errorBody ?? {}) as Record<string, unknown>;
+      for (const field of EVENT_REGISTER_PASS_THROUGH_FIELDS) {
+        if (typeof upstream[field] === 'string') {
+          body[field] = upstream[field];
+        }
+      }
+      if (error.statusCode === 429 && error.retryAfter) {
+        res.setHeader('Retry-After', error.retryAfter);
+      }
+      res.status(error.statusCode).json({ error: this.safeMessage(error.statusCode), ...body });
+      return;
+    }
+    next(error);
+  }
+
+  private safeMessage(status: number): string {
+    return EVENT_REGISTER_ERROR_MESSAGES[status] ?? EVENT_REGISTER_DEFAULT_ERROR_MESSAGE;
+  }
+}

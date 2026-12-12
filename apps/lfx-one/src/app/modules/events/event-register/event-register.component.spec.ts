@@ -1,0 +1,440 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { FormGroup } from '@angular/forms';
+import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute } from '@angular/router';
+import { EventServiceFormQuestion, EventServiceRegistrationForm } from '@lfx-one/shared/interfaces';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { EventRegisterComponent } from './event-register.component';
+
+const SETUP = '/api/events/summit/register/setup';
+const SUBMIT = '/api/events/summit/register';
+
+const baseForm = (overrides: Partial<EventServiceRegistrationForm> = {}): EventServiceRegistrationForm => ({
+  event_uid: 'uid-1',
+  form_revision: 'rev-1',
+  tickets: [{ registration_type_id: 'rt-1', admission_item_id: 'ai-1', name: 'Attendee', fee: { amount_minor: 0, currency: 'USD' }, registration: 'native' }],
+  questions: [],
+  contact: { first_name: 'Jane', last_name: 'Doe', company: 'Example', address1: '1 Example Street', city: 'Austin' },
+  ...overrides,
+});
+
+const choice = (id: string, texts: string[], required = false): EventServiceFormQuestion => ({
+  id,
+  text: id,
+  type: 'SingleChoice',
+  choices: texts.map((text) => ({ text })),
+  required,
+});
+const text = (id: string, required = false): EventServiceFormQuestion => ({ id, text: id, type: 'OpenEndedTextOneLine', choices: [], required });
+
+// The component keeps its state in protected members; the spec drives it the way the template does (through the form controls).
+interface Page {
+  view: () => string;
+  contactGroup: FormGroup;
+  answersGroup: FormGroup;
+  ticketGroup: FormGroup;
+  fieldErrors: () => Set<string>;
+  errorMessage: () => string | null;
+  fallbackUrl: () => string | null;
+  locked: () => boolean;
+  submit: () => Promise<void>;
+  clearChoice: (index: number) => void;
+}
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i++) {
+    await Promise.resolve();
+  }
+}
+
+describe('EventRegisterComponent', () => {
+  let http: HttpTestingController;
+
+  async function open(form: EventServiceRegistrationForm): Promise<Page> {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: new Map([['slug', 'summit']]), queryParamMap: { keys: [], get: () => null } } } },
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    const component = TestBed.createComponent(EventRegisterComponent).componentInstance as unknown as Page;
+    http.expectOne(SETUP).flush({ kind: 'form', form });
+    await settle();
+    return component;
+  }
+
+  beforeEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    http?.verify();
+  });
+
+  it('disables the form while a submit is in flight and reuses the same Idempotency-Key when a 503 is retried', async () => {
+    const page = await open(baseForm());
+
+    const first = page.submit();
+    await settle();
+    const firstRequest = http.expectOne(SUBMIT);
+    const key = firstRequest.request.headers.get('Idempotency-Key');
+    expect(key).toBeTruthy();
+
+    // The controls are disabled, and a programmatic change cannot drop the key of the request on the wire.
+    expect(page.contactGroup.controls['company'].disabled).toBe(true);
+    page.contactGroup.controls['company'].setValue('Edited while pending');
+
+    firstRequest.flush({ code: 'upstream_unavailable' }, { status: 503, statusText: 'Service Unavailable' });
+    await first;
+    expect(page.view()).toBe('form');
+    expect(page.contactGroup.controls['company'].enabled).toBe(true);
+
+    const retry = page.submit();
+    await settle();
+    const retryRequest = http.expectOne(SUBMIT);
+    expect(retryRequest.request.headers.get('Idempotency-Key')).toBe(key);
+    retryRequest.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+    await retry;
+    expect(page.view()).toBe('confirmed');
+  });
+
+  it('uses a new Idempotency-Key after the person edits', async () => {
+    const page = await open(baseForm());
+
+    const first = page.submit();
+    await settle();
+    const firstRequest = http.expectOne(SUBMIT);
+    const key = firstRequest.request.headers.get('Idempotency-Key');
+    firstRequest.flush({ code: 'upstream_unavailable' }, { status: 503, statusText: 'Service Unavailable' });
+    await first;
+
+    page.contactGroup.controls['company'].setValue('Edited after the failure');
+    const second = page.submit();
+    await settle();
+    const secondRequest = http.expectOne(SUBMIT);
+    expect(secondRequest.request.headers.get('Idempotency-Key')).not.toBe(key);
+    secondRequest.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+    await second;
+  });
+
+  it('keeps polling a confirmed status whose next_action is check_status', async () => {
+    const page = await open(baseForm());
+    vi.useFakeTimers();
+
+    const submit = page.submit();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(SUBMIT).flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'check_status' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page.view()).toBe('confirming');
+
+    await vi.advanceTimersByTimeAsync(2000);
+    http
+      .expectOne('/api/events/summit/register/status/r1')
+      .flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+    await submit;
+    expect(page.view()).toBe('confirmed');
+  });
+
+  it('keeps polling a confirmed POST response that omits confirmation_number until the status carries it', async () => {
+    const page = await open(baseForm());
+    vi.useFakeTimers();
+
+    const submit = page.submit();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(SUBMIT).flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page.view()).toBe('confirming');
+
+    await vi.advanceTimersByTimeAsync(2000);
+    http
+      .expectOne('/api/events/summit/register/status/r1')
+      .flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+    await submit;
+    expect(page.view()).toBe('confirmed');
+  });
+
+  it('stops polling on a 401, 403 or 404 instead of waiting out the schedule', async () => {
+    const page = await open(baseForm());
+    vi.useFakeTimers();
+
+    const submit = page.submit();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(SUBMIT).flush({ registration_uid: 'r1', status: 'awaiting_confirmation', next_action: 'check_status' });
+    await vi.advanceTimersByTimeAsync(2000);
+    http.expectOne('/api/events/summit/register/status/r1').flush({ code: 'unauthorized' }, { status: 401, statusText: 'Unauthorized' });
+    await submit;
+    expect(page.view()).toBe('error');
+    expect(page.errorMessage()).toContain('session expired');
+  });
+
+  it('returns to the form after a cancellation completes during polling', async () => {
+    const page = await open(baseForm());
+    vi.useFakeTimers();
+
+    const submit = page.submit();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(SUBMIT).flush({ registration_uid: 'r1', status: 'awaiting_confirmation', next_action: 'check_status' });
+    await vi.advanceTimersByTimeAsync(2000);
+    http.expectOne('/api/events/summit/register/status/r1').flush({ registration_uid: 'r1', status: 'cancelled', next_action: 'none' });
+    await submit;
+    expect(page.view()).toBe('form');
+  });
+
+  it('submits the details the person confirmed, including the prefilled address shown on the page', async () => {
+    const page = await open(baseForm());
+
+    const submit = page.submit();
+    await settle();
+    const request = http.expectOne(SUBMIT);
+    expect(request.request.body.contact).toEqual({ first_name: 'Jane', last_name: 'Doe', company: 'Example', address1: '1 Example Street', city: 'Austin' });
+    request.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+    await submit;
+  });
+
+  it('sends uppercase codes and defaults the country to US when only a state is given', async () => {
+    const page = await open(baseForm());
+    page.contactGroup.controls['region_code'].setValue('tx');
+    const submit = page.submit();
+    await settle();
+    const request = http.expectOne(SUBMIT);
+    expect(request.request.body.contact.region_code).toBe('TX');
+    expect(request.request.body.contact.country_code).toBe('US');
+    request.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+    await submit;
+  });
+
+  it('shows an inline error and links it to the field when a required contact field is cleared', async () => {
+    const page = await open(baseForm());
+    page.contactGroup.controls['first_name'].setValue('');
+    await page.submit();
+    http.expectNone(SUBMIT);
+    expect(page.fieldErrors().has('first_name')).toBe(true);
+  });
+
+  it('treats a whitespace-only answer as no answer, so a required question is flagged and nothing is sent', async () => {
+    const page = await open(baseForm({ questions: [text('q-required', true)] }));
+
+    page.answersGroup.controls['q0'].setValue('   ');
+    await page.submit();
+
+    http.expectNone(SUBMIT);
+    expect(page.fieldErrors().has('q-required')).toBe(true);
+    expect(page.view()).toBe('form');
+  });
+
+  it('flags contact values over the service limits and sends nothing', async () => {
+    const page = await open(baseForm());
+
+    page.contactGroup.controls['first_name'].setValue('x'.repeat(31));
+    await page.submit();
+
+    http.expectNone(SUBMIT);
+    expect(page.fieldErrors().has('first_name')).toBe(true);
+  });
+
+  it('flags a country code that is not two letters', async () => {
+    const page = await open(baseForm());
+
+    page.contactGroup.controls['country_code'].setValue('USA');
+    await page.submit();
+
+    http.expectNone(SUBMIT);
+    expect(page.fieldErrors().has('country_code')).toBe(true);
+  });
+
+  it('after the polling window ends on a confirmed status without a number it shows the confirmation, otherwise it says to reload', async () => {
+    const page = await open(baseForm());
+    vi.useFakeTimers();
+
+    const submit = page.submit();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(SUBMIT).flush({ registration_uid: 'r1', status: 'awaiting_confirmation', next_action: 'check_status' });
+    await vi.advanceTimersByTimeAsync(0);
+    // Keep answering "still awaiting" until the 5 minute window ends.
+    for (let tick = 0; tick < 100 && page.view() === 'confirming'; tick++) {
+      await vi.advanceTimersByTimeAsync(5000);
+      http
+        .match('/api/events/summit/register/status/r1')
+        .forEach((r) => r.flush({ registration_uid: 'r1', status: 'awaiting_confirmation', next_action: 'check_status' }));
+    }
+    await submit;
+    expect(page.view()).toBe('error');
+    expect(page.errorMessage()).toContain('Reload this page');
+  }, 30_000);
+
+  it('flags a region outside the US and omits a prefilled state once the country is not the US', async () => {
+    const page = await open(baseForm());
+
+    page.contactGroup.controls['country_code'].setValue('CA');
+    page.contactGroup.controls['region_code'].setValue('ON');
+    await page.submit();
+
+    http.expectNone(SUBMIT);
+    expect(page.fieldErrors().has('region_code')).toBe(true);
+
+    page.contactGroup.controls['region_code'].setValue('');
+    const submit = page.submit();
+    await settle();
+    const request = http.expectOne(SUBMIT);
+    expect(request.request.body.contact.region_code).toBeUndefined();
+    request.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+    await submit;
+  });
+
+  it('stops polling and locks the form on an outcome_unknown status with retry_later', async () => {
+    const page = await open(baseForm());
+    vi.useFakeTimers();
+
+    const submit = page.submit();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(SUBMIT).flush({ registration_uid: 'r1', status: 'awaiting_confirmation', next_action: 'check_status' });
+    await vi.advanceTimersByTimeAsync(2000);
+    http.expectOne('/api/events/summit/register/status/r1').flush({ registration_uid: 'r1', status: 'outcome_unknown', next_action: 'retry_later' });
+    await submit;
+    expect(page.locked()).toBe(true);
+  });
+
+  it('lets an optional single-choice answer be cleared, and sends no answer for it', async () => {
+    const page = await open(baseForm({ questions: [choice('q-pick', ['A', 'B'])] }));
+
+    page.answersGroup.controls['q0'].setValue('B');
+    page.clearChoice(0);
+    expect(page.answersGroup.controls['q0'].value).toBeNull();
+
+    const submit = page.submit();
+    await settle();
+    const request = http.expectOne(SUBMIT);
+    expect(request.request.body.answers).toEqual([]);
+    request.flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+    await submit;
+  });
+
+  it('does not let Clear selection change an answer while a submit is in flight', async () => {
+    const page = await open(baseForm({ questions: [choice('q-pick', ['A', 'B'])] }));
+    page.answersGroup.controls['q0'].setValue('B');
+
+    const submit = page.submit();
+    await settle();
+    page.clearChoice(0);
+    expect(page.answersGroup.controls['q0'].value).toBe('B');
+
+    http.expectOne(SUBMIT).flush({ registration_uid: 'r1', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+    await submit;
+  });
+
+  it('after form_changed keeps an answer only while its choice exists and its question type is unchanged', async () => {
+    const page = await open(baseForm({ questions: [choice('q1', ['A', 'B']), text('q2'), choice('q3', ['A'])] }));
+
+    page.answersGroup.controls['q0'].setValue('B');
+    page.answersGroup.controls['q1'].setValue('typed');
+    page.answersGroup.controls['q2'].setValue('A');
+
+    const submit = page.submit();
+    await settle();
+    http.expectOne(SUBMIT).flush({ code: 'form_changed' }, { status: 409, statusText: 'Conflict' });
+    await submit;
+    await settle();
+    http.expectOne(SETUP).flush({
+      kind: 'form',
+      form: baseForm({ form_revision: 'rev-2', questions: [choice('q1', ['A']), text('q2'), text('q3')] }),
+    });
+    await settle();
+
+    expect(page.answersGroup.controls['q0'].value).toBeNull(); // choice B is gone
+    expect(page.answersGroup.controls['q1'].value).toBe('typed'); // same type, still valid
+    expect(page.answersGroup.controls['q2'].value).toBe(''); // type changed: starts empty
+    expect(page.view()).toBe('form');
+  });
+
+  describe('next_action from the service', () => {
+    const rejected = (nextAction: string, errorCode: string, fallbackUrl?: string) => ({
+      registration_uid: 'r1',
+      status: 'rejected',
+      next_action: nextAction,
+      error_code: errorCode,
+      ...(fallbackUrl ? { fallback_url: fallbackUrl } : {}),
+    });
+
+    it.each([
+      ['already_registered', 'already registered'],
+      ['profile_incomplete', 'profile is missing'],
+      ['contact_incomplete', 'contact details are incomplete'],
+    ])('use_fallback / %s ends on a message and shows the fallback link when the service sends one', async (code, message) => {
+      const page = await open(baseForm());
+      const submit = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush(rejected('use_fallback', code, 'https://cvent.example/register'));
+      await submit;
+      expect(page.view()).toBe('error');
+      expect(page.errorMessage()).toContain(message);
+      expect(page.fallbackUrl()).toBe('https://cvent.example/register');
+    });
+
+    it('use_fallback without a fallback link (dev) shows the message and no link', async () => {
+      const page = await open(baseForm());
+      const submit = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush(rejected('use_fallback', 'already_registered'));
+      await submit;
+      expect(page.view()).toBe('error');
+      expect(page.errorMessage()).toContain('already registered');
+      expect(page.fallbackUrl()).toBeNull();
+    });
+
+    it.each([
+      ['upstream_unavailable', 'temporarily unavailable'],
+      ['cvent_rejected', 'not accepted'],
+    ])('submit_again / %s returns to an editable form and allows another attempt', async (code, message) => {
+      const page = await open(baseForm());
+      const submit = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush(rejected('submit_again', code));
+      await submit;
+      expect(page.view()).toBe('form');
+      expect(page.locked()).toBe(false);
+      expect(page.errorMessage()).toContain(message);
+      expect(page.contactGroup.enabled).toBe(true);
+
+      const again = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush({ registration_uid: 'r2', status: 'confirmed', next_action: 'none', confirmation_number: 'N1' });
+      await again;
+      expect(page.view()).toBe('confirmed');
+    });
+
+    it('retry_later / contact_outcome_unknown says to try later, keeps the form locked and never resubmits', async () => {
+      const page = await open(baseForm());
+      const submit = page.submit();
+      await settle();
+      http.expectOne(SUBMIT).flush(rejected('retry_later', 'contact_outcome_unknown'));
+      await submit;
+      expect(page.view()).toBe('form');
+      expect(page.locked()).toBe(true);
+      expect(page.errorMessage()).toContain('try again later');
+      expect(page.contactGroup.disabled).toBe(true);
+
+      await page.submit();
+      http.expectNone(SUBMIT);
+    });
+
+    it('retry_later from a rejected submit response (409) also locks the form', async () => {
+      const page = await open(baseForm());
+      const submit = page.submit();
+      await settle();
+      http
+        .expectOne(SUBMIT)
+        .flush({ code: 'registration_rejected', next_action: 'retry_later', error_code: 'contact_outcome_unknown' }, { status: 409, statusText: 'Conflict' });
+      await submit;
+      expect(page.view()).toBe('form');
+      expect(page.locked()).toBe(true);
+      expect(page.contactGroup.disabled).toBe(true);
+      await page.submit();
+      http.expectNone(SUBMIT);
+    });
+  });
+});

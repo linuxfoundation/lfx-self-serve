@@ -1,0 +1,68 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { EventRegisterContactField } from '../interfaces/event-service-registration.interface';
+
+/** Event service the native registration flow talks to (a `MicroserviceUrls` key) and the log operation name. */
+export const EVENT_SERVICE_REGISTRATION_SERVICE = 'LFX_V2_EVENT_SERVICE';
+export const EVENT_SERVICE_REGISTRATION_OPERATION = 'event_service_registration';
+
+/** BFF input checks for the register endpoints. */
+export const EVENT_REGISTER_IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9-]{16,64}$/;
+export const EVENT_REGISTER_REGISTRATION_UID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
+
+/** Event-service error fields the page may branch on. Everything else (message, internals) stays server-side. */
+export const EVENT_REGISTER_PASS_THROUGH_FIELDS = ['code', 'reason', 'fallback_url', 'registration_uid', 'error_code', 'next_action'] as const;
+
+/** Client-safe copy per upstream HTTP status; anything else is the generic outage text. */
+export const EVENT_REGISTER_ERROR_MESSAGES: Record<number, string> = {
+  400: 'Please check your answers and try again.',
+  401: 'Please sign in again to register.',
+  403: 'You cannot register for this event here.',
+  404: 'Registration is not available for this event.',
+  409: 'This registration cannot be completed as submitted.',
+  422: 'Your registration could not be completed.',
+  429: 'Too many attempts. Please wait a moment and try again.',
+};
+export const EVENT_REGISTER_DEFAULT_ERROR_MESSAGE = 'Registration is temporarily unavailable. Please try again.';
+
+/** Marketing keys the page forwards as `attribution` (the service drops anything else). */
+export const EVENT_REGISTER_TRACKING_KEY = /^(utm_[a-z0-9_]+|ref|gclid|fbclid|msclkid|li_fat_id|twclid|ttclid|dclid)$/i;
+
+/** Status polling: every 2s for the first 30s, then every 10s up to 5 minutes (event service Frontend integration guide, step 4). */
+export const EVENT_REGISTER_POLL_FAST_MS = 2000;
+export const EVENT_REGISTER_POLL_FAST_WINDOW_MS = 30_000;
+export const EVENT_REGISTER_POLL_SLOW_MS = 10_000;
+export const EVENT_REGISTER_POLL_TOTAL_MS = 300_000;
+
+/** "Your details": the contact fields the page shows, with the event service's length limits. All are editable and submitted when set. */
+export const EVENT_REGISTER_CONTACT_FIELDS: EventRegisterContactField[] = [
+  { key: 'first_name', label: 'First name', required: true, max: 30 },
+  { key: 'last_name', label: 'Last name', required: true, max: 50 },
+  { key: 'company', label: 'Company', max: 100 },
+  { key: 'job_title', label: 'Job title', max: 100 },
+  { key: 'address1', label: 'Address line 1', max: 40 },
+  { key: 'address2', label: 'Address line 2', max: 40 },
+  { key: 'city', label: 'City', max: 40 },
+  { key: 'region_code', label: 'State or region code (US state, e.g. TX)', max: 3 },
+  { key: 'postal_code', label: 'Postal code', max: 25 },
+  { key: 'country_code', label: 'Country code (2 letters, e.g. US)', max: 2 },
+];
+
+/** Text for a use_fallback outcome, by the service's error_code. */
+export const EVENT_REGISTER_USE_FALLBACK_MESSAGES: Record<string, string> = {
+  already_registered: 'You are already registered for this event.',
+  profile_incomplete: 'Your profile is missing details needed to register here. Please complete your registration on the event site.',
+  contact_incomplete: 'Your contact details are incomplete. Please complete your registration on the event site.',
+};
+
+/** Text for a submit_again outcome, by the service's error_code. */
+export const EVENT_REGISTER_SUBMIT_AGAIN_MESSAGES: Record<string, string> = {
+  upstream_unavailable: 'Registration is temporarily unavailable. Please try again.',
+  cvent_rejected: 'The registration was not accepted. Please check your details and try again.',
+};
+
+/** The service's attribution limits (design.go): at most 20 entries, 40-character keys, 200-character values. */
+export const EVENT_REGISTER_ATTRIBUTION_MAX_ENTRIES = 20;
+export const EVENT_REGISTER_ATTRIBUTION_MAX_KEY_LENGTH = 40;
+export const EVENT_REGISTER_ATTRIBUTION_MAX_VALUE_LENGTH = 200;
