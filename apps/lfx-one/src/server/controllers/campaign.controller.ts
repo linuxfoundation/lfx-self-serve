@@ -4143,7 +4143,7 @@ export class CampaignController {
 
   /**
    * Abandon ONE campaign whose create was left unresolved (#7148), so its slot can be created again.
-   * Body: `{ project, briefId, etag }`. Gated like `getCampaignAdStrength`: behind
+   * Query `?project=`, body `{ briefId, etag }`. Gated like `getCampaignAdStrength`: behind
    * `LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS` (404 while off), the campaign and `briefId` checked as
    * UUIDs, `project` and `etag` required. campaign-service decides who may abandon
    * (global_marketing_ops) and which rows qualify; its refusals are relayed as they come, except a
@@ -4176,7 +4176,8 @@ export class CampaignController {
       );
       return;
     }
-    const projectSlug = typeof body['project'] === 'string' ? body['project'].trim() : '';
+    // On the query, as on every sibling campaign write, so requireCampaignManager scopes the caller to it.
+    const projectSlug = typeof req.query['project'] === 'string' ? req.query['project'].trim() : '';
     if (projectSlug.length === 0) {
       next(
         ServiceValidationError.forField('project', 'no foundation is selected; reload the campaigns page from the sidebar', {
@@ -4201,15 +4202,7 @@ export class CampaignController {
       logger.success(req, operation, startTime, { campaignId, briefId, projectSlug });
       res.status(204).end();
     } catch (error) {
-      const errorBody: unknown = error instanceof MicroserviceError ? error.errorBody : undefined;
-      const fromCampaignService = !!errorBody && typeof errorBody === 'object' && typeof (errorBody as { message?: unknown }).message === 'string';
-      if (error instanceof MicroserviceError && error.statusCode === 404 && !fromCampaignService) {
-        next(
-          new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_controller', path: req.path, code: CAMPAIGN_ABANDON_NOT_SERVED_CODE })
-        );
-        return;
-      }
-      next(error);
+      next(notServedOr(error, operation, req, CAMPAIGN_ABANDON_NOT_SERVED_CODE));
     }
   }
 
@@ -4266,23 +4259,7 @@ export class CampaignController {
       logger.success(req, operation, startTime, { campaignId, briefId, projectSlug, ads: result.ads.length, asset_groups: result.asset_groups.length });
       res.json(result);
     } catch (error) {
-      // campaign-service answers its own 404s (no connection, campaign gone from Google) with a JSON
-      // error body. A 404 without one is the route not being there at all, such as a campaign-service
-      // that predates the read: that is "not served here", not a sentence to relay.
-      const body: unknown = error instanceof MicroserviceError ? error.errorBody : undefined;
-      const fromCampaignService = !!body && typeof body === 'object' && typeof (body as { message?: unknown }).message === 'string';
-      if (error instanceof MicroserviceError && error.statusCode === 404 && !fromCampaignService) {
-        next(
-          new ResourceNotFoundError('Route', undefined, {
-            operation,
-            service: 'campaign_controller',
-            path: req.path,
-            code: CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
-          })
-        );
-        return;
-      }
-      next(error);
+      next(notServedOr(error, operation, req, CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE));
     }
   }
 
@@ -11995,4 +11972,19 @@ function newsletterBriefRequestProblem(body: CampaignBriefRequest): { field: str
     }
   }
   return null;
+}
+
+/**
+ * campaign-service answers its own 404s (no connection, campaign gone from the platform) with a JSON
+ * error body. A 404 without one is the route not being there at all, such as a campaign-service that
+ * predates it: that is "not served here", with the route's own code, not a sentence to relay. Any
+ * other error is returned as it came.
+ */
+function notServedOr(error: unknown, operation: string, req: Request, code: string): unknown {
+  const body: unknown = error instanceof MicroserviceError ? error.errorBody : undefined;
+  const fromCampaignService = !!body && typeof body === 'object' && typeof (body as { message?: unknown }).message === 'string';
+  if (error instanceof MicroserviceError && error.statusCode === 404 && !fromCampaignService) {
+    return new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_controller', path: req.path, code });
+  }
+  return error;
 }

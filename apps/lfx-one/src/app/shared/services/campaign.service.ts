@@ -1289,7 +1289,10 @@ export class CampaignService {
    * error is logged and rethrown; the caller decides what the row shows.
    */
   public abandonCampaign(projectSlug: string, briefId: string, campaignId: string, etag: string): Observable<void> {
-    return this.http.post<void>(`/api/campaigns/${encodeURIComponent(campaignId)}/abandon`, { project: projectSlug, briefId, etag }).pipe(
+    // `project` goes on the query, as on every sibling campaign write: requireCampaignManager scopes
+    // the caller to the project it reads from there.
+    const params = new HttpParams().set('project', projectSlug);
+    return this.http.post<void>(`/api/campaigns/${encodeURIComponent(campaignId)}/abandon`, { briefId, etag }, { params }).pipe(
       catchError((error) => {
         console.error('Failed to abandon campaign', error);
         return throwError(() => error);

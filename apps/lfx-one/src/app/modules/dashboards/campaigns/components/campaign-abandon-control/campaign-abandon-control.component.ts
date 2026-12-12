@@ -8,6 +8,7 @@ import type { CampaignAbandonControlState } from '@lfx-one/shared/interfaces';
 import { campaignAbandonErrorMessage } from '@lfx-one/shared/utils/campaign-abandon.utils';
 import { CampaignService } from '@services/campaign.service';
 import { isBffErrorEnvelope, readCampaignWriteErrorMessage } from '@shared/utils/campaign-write-error.utils';
+import { take } from 'rxjs';
 
 /**
  * Abandon for one "Already created" row whose create was left unresolved (#7148). A create that
@@ -48,17 +49,20 @@ export class CampaignAbandonControlComponent {
   }
 
   public confirm(): void {
-    if (this.state().status !== 'confirming' || this.projectSlug() === '') {
+    if (this.state().status !== 'confirming') {
       return;
     }
     this.state.set({ status: 'working', message: '' });
-    this.campaignService.abandonCampaign(this.projectSlug(), this.briefId(), this.campaignId(), this.etag()).subscribe({
-      next: () => {
-        this.state.set({ status: 'idle', message: '' });
-        this.abandoned.emit();
-      },
-      error: (error: unknown) => this.state.set({ status: 'error', message: abandonFailureMessage(error) }),
-    });
+    this.campaignService
+      .abandonCampaign(this.projectSlug(), this.briefId(), this.campaignId(), this.etag())
+      .pipe(take(1))
+      .subscribe({
+        next: () => {
+          this.state.set({ status: 'idle', message: '' });
+          this.abandoned.emit();
+        },
+        error: (error: unknown) => this.state.set({ status: 'error', message: abandonFailureMessage(error) }),
+      });
   }
 }
 

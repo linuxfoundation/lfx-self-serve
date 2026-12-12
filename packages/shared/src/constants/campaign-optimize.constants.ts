@@ -21,7 +21,13 @@ import type {
   RedditKeywordsWindowOption,
 } from '../interfaces/campaign-optimize.interface';
 import type { CampaignAdStrengthPanelState, CampaignMetricsWindow } from '../interfaces/campaign.interface';
-import { CAMPAIGN_METRICS_WINDOWS, CAMPAIGN_PLATFORM_SHORT_NAMES, isCanonicalPositiveInt64, MICROSOFT_KEYWORDS_WINDOWS } from './campaign.constants';
+import {
+  CAMPAIGN_METRICS_WINDOWS,
+  CAMPAIGN_PLATFORM_SHORT_NAMES,
+  CAMPAIGN_STATUSES_NOT_REUSED,
+  isCanonicalPositiveInt64,
+  MICROSOFT_KEYWORDS_WINDOWS,
+} from './campaign.constants';
 
 // ---------------------------------------------------------------------------
 // Optimize-tab reads and levers proxied to lfx-v2-campaign-service
@@ -452,9 +458,10 @@ export const CAMPAIGN_AD_STRENGTH_PANEL_IDLE: CampaignAdStrengthPanelState = { s
  * The statuses an "Already created" row can be abandoned from (#7148): campaign-service's
  * reconciliation markers (`CampaignStatusNeedsReconciliation`), a create left unresolved. Abandon
  * (`abandon-campaign`, lfx-v2-campaign-service#774) also needs the create's job to have finished;
- * only campaign-service can see that, and it answers 409 when it has not.
+ * only campaign-service can see that, and it answers 409 when it has not. The same three markers a
+ * repeat create does not reuse (`CAMPAIGN_STATUSES_NOT_REUSED`), so the two cannot drift apart.
  */
-export const CAMPAIGN_ABANDONABLE_STATUSES: readonly string[] = ['pending', 'group_created', 'unconfirmed'];
+export const CAMPAIGN_ABANDONABLE_STATUSES: readonly string[] = CAMPAIGN_STATUSES_NOT_REUSED;
 
 /**
  * What the Abandon control (#7148) says when abandon fails, by status. A 409 keeps campaign-service's
@@ -465,7 +472,7 @@ export const CAMPAIGN_ABANDON_ERRORS: Readonly<Record<number, string>> = {
   404: 'Abandoning is not available here: this deployment does not serve it yet.',
   412: 'This campaign changed since the list was read. Reload the list and try again.',
   428: 'This campaign changed since the list was read. Reload the list and try again.',
-  503: 'The permission check could not run. Try again.',
+  503: 'campaign-service could not be reached, or could not check your access. Try again.',
 };
 
 /** A 409's fallback when the response carried no readable reason. */

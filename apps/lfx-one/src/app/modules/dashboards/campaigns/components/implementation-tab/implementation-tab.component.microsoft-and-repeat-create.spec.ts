@@ -957,7 +957,10 @@ describe('ImplementationTabComponent already created for this event', () => {
   });
 
   // #7148, wiring only: which rows qualify is campaignAbandonEtag's (campaign-abandon.utils.spec.ts).
-  it('offers Abandon only on an unresolved row, with its etag', () => {
+  it('offers Abandon only on an unresolved row, with its etag, once the foundation is known', () => {
+    const context = TestBed.inject(ProjectContextService);
+    context.setRouteLensKind('foundation');
+    context.setFoundation({ uid: 'uid-tlf', slug: 'tlf', name: 'tlf' } as ProjectContext, false);
     setList([
       { ...doc('stuck', 'google-ads', 'pending', 2), etag: '"5"' },
       { ...doc('live', 'google-ads', 'active', 1), etag: '"2"' },

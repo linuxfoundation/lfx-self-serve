@@ -11747,7 +11747,6 @@ export interface AdStrengthSummary {
   truncated: boolean;
 }
 
-/** The Ad Strength panel's state on one "Already created" row. */
 /**
  * The Abandon control on an "Already created" row (#7148): idle, asking the operator to confirm,
  * sending, or showing why abandon failed (`message`).
@@ -11757,6 +11756,7 @@ export interface CampaignAbandonControlState {
   message: string;
 }
 
+/** The Ad Strength panel's state on one "Already created" row. */
 export interface CampaignAdStrengthPanelState {
   status: 'idle' | 'loading' | 'ready' | 'error';
   summary: AdStrengthSummary | null;

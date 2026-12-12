@@ -15597,8 +15597,15 @@ describe('CampaignController.getCampaignAdStrength 404s', () => {
 describe('CampaignController.abandonCampaign', () => {
   const CAMPAIGN_ID = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
   const BRIEF_ID = '6f9619ff-8b86-d011-b42d-00c04fc964ff';
-  const request = (body: unknown, campaignId = CAMPAIGN_ID): Request =>
-    ({ body, params: { campaignId }, path: `/api/campaigns/${campaignId}/abandon` }) as unknown as Request;
+  const request = (body: Record<string, unknown>, campaignId = CAMPAIGN_ID): Request => {
+    const { project, ...rest } = body;
+    return {
+      query: project === undefined ? {} : { project },
+      body: rest,
+      params: { campaignId },
+      path: `/api/campaigns/${campaignId}/abandon`,
+    } as unknown as Request;
+  };
   const endRes = (): Response => ({ status: vi.fn().mockReturnThis(), end: vi.fn() }) as unknown as Response;
 
   beforeEach(() => {
