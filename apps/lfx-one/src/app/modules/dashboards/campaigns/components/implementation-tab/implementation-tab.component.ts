@@ -507,6 +507,7 @@ import {
   googleAdsToUpperCode,
   googleBriefEventFacts,
   googleCallExtensionRefusal,
+  googleAudienceListsHeldLabel,
   googleCampaignAudienceSegmentFault,
   googleChannelDeviceAdjustmentRefusedSentence,
   googleChannelOffersManualCpc,
@@ -3384,6 +3385,12 @@ export class ImplementationTabComponent implements OnInit {
    */
   protected readonly googleAudienceSegments = signal<string[]>([]);
   /**
+   * The user lists the Search campaign EXCLUDES (#7134), such as the event's registrant list, as full resource
+   * names, sent as `searchExcludedAudienceSegments` (lfx-v2-campaign-service#765). Picked from the same user list
+   * read as {@link googleAudienceSegments}; a list is in one of the two, never both. Nothing is pre-selected.
+   */
+  protected readonly googleSearchExcludedUserLists = signal<string[]>([]);
+  /**
    * The audience segment picker's type filter as chosen (#6558). A view choice only: it is not drafted or
    * sent, and it narrows the rows offered, never `googleAudienceSegments`. `googleUserListTypeInEffect` is
    * the value that applies.
@@ -4394,6 +4401,8 @@ export class ImplementationTabComponent implements OnInit {
   });
 
   protected readonly googleAudienceSegmentsFull = computed(() => this.googleAudienceSegments().length >= GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS);
+  /** The excluded picker's cap (#7134), upstream's same 20: at it the picker gives way to a note, as the observed one does. */
+  protected readonly googleSearchExclusionsFull = computed(() => this.googleSearchExcludedUserLists().length >= GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS);
 
   /** Rune length of the in-progress sitelink link text. Spread, not `.length` — as the callout. */
   protected readonly googleSitelinkTextLength = computed(() => [...googleAdsTrimSpace(this.googleSitelinkDraft().text)].length);
@@ -6099,9 +6108,12 @@ export class ImplementationTabComponent implements OnInit {
    * `unavailable` with a reason, and the typed box is the way in, exactly as before.
    */
   protected readonly googleUserListPicker: Signal<GoogleUserListPickerState> = this.initGoogleUserListPicker();
-  /** The listed user lists not yet among the segments: the rows the picker offers, so a list is never added twice. */
+  /**
+   * The listed user lists not yet observed or excluded: the rows both pickers offer, so a list is never added
+   * twice, nor observed and excluded at once (#7134).
+   */
   protected readonly googleUserListPickerOptions: Signal<GoogleUserListPickerOption[]> = computed(() =>
-    googleUnpickedUserLists(this.googleUserListPicker().lists, this.googleAudienceSegments())
+    googleUnpickedUserLists(this.googleUserListPicker().lists, [...this.googleAudienceSegments(), ...this.googleSearchExcludedUserLists()])
   );
   /**
    * The type filter's rows for the lists still to pick (#6558); empty, and the filter hidden, while they
@@ -6141,11 +6153,14 @@ export class ImplementationTabComponent implements OnInit {
    * a second combobox on the tab can never be the one cleared.
    */
   private readonly googleUserListCombobox = viewChild<UiComboboxComponent>('googleUserListCombobox');
+  private readonly googleExcludedUserListCombobox = viewChild<UiComboboxComponent>('googleExcludedUserListCombobox');
   /** The refusal beside Create Campaign, scrolled into view by `revealCreateMessage`. */
   private readonly createMessage = viewChild<ElementRef<HTMLElement>>('createMessage');
   /** Where focus goes when a pick hides the picker: the typed box below the cap, else the newest chip's Remove button. */
   private readonly googleAudienceSegmentAddInput = viewChild<ElementRef<HTMLInputElement>>('googleAudienceSegmentAddInput');
   private readonly googleAudienceSegmentRemoveButtons = viewChildren<ElementRef<HTMLButtonElement>>('googleAudienceSegmentRemove');
+  /** Where focus goes when an excluded pick hides the excluded picker: the newest excluded chip's Remove button. */
+  private readonly googleExcludedUserListRemoveButtons = viewChildren<ElementRef<HTMLButtonElement>>('googleExcludedUserListRemove');
   protected readonly userListPickerEmpty = GOOGLE_USER_LIST_PICKER_EMPTY;
   protected readonly userListPickerLoading = GOOGLE_USER_LIST_PICKER_LOADING;
   protected readonly userListPickerTruncated = GOOGLE_USER_LIST_PICKER_TRUNCATED;
@@ -8461,6 +8476,8 @@ export class ImplementationTabComponent implements OnInit {
    *     the box with its warning beside it ({@link googleCampaignAudienceSegmentFault}).
    *   - REPEAT: declined quietly. Upstream collapses a repeat rather than refusing it, so a second
    *     chip would show the operator a segment the request does not carry twice.
+   *   - EXCLUDED: declined quietly. A list the Search campaign already excludes cannot also be
+   *     observed; the BFF refuses the pair (`googleSearchExcludedUserListsRefusal`, #7134).
    *
    * Trimmed with Go's rules ({@link googleAdsTrimSpace}), as the callout add is. The BOOLEAN keeps
    * the text in the box on a refusal, the same contract as {@link addGoogleCallout}.
@@ -8470,6 +8487,7 @@ export class ImplementationTabComponent implements OnInit {
     const trimmed = googleAdsTrimSpace(text);
     if (googleCampaignAudienceSegmentFault(trimmed) !== null) return false;
     if (this.googleAudienceSegments().includes(trimmed)) return false;
+    if (this.googleSearchExcludedUserLists().includes(trimmed)) return false;
     // The name first, as the Display pickers record theirs: the list's change emits the draft, which carries it.
     const name = this.googleUserListPicker().lists.find((list) => list.resourceName === trimmed)?.name;
     if (name !== undefined) this.googleAudienceSegmentAddedNames.update((names) => new Map(names).set(trimmed, name));
@@ -8498,11 +8516,39 @@ export class ImplementationTabComponent implements OnInit {
     this.emitDraft();
   }
 
-  /** The block's way out: drop every retained segment, the only action that never needs the read. */
+  /** The block's way out: drop every retained segment and excluded list, the only action that never needs the read. */
   protected onGoogleAudienceSegmentsRemoveAll(): void {
     this.googleAudienceSegments.set([]);
+    this.googleSearchExcludedUserLists.set([]);
     this.emitDraft();
   }
+
+  /**
+   * Exclude one picked user list from the Search campaign (#7134). The picker offers only lists not yet observed
+   * or excluded, so the add needs no check of its own beyond the shape every list entry gets.
+   */
+  protected onGoogleExcludedUserListPicked(resourceName: string | null): void {
+    if (resourceName === null) return;
+    const trimmed = googleAdsTrimSpace(resourceName);
+    this.googleExcludedUserListCombobox()?.writeValue(null);
+    if (this.googleSearchExclusionsFull()) return;
+    if (googleCampaignAudienceSegmentFault(trimmed) !== null) return;
+    if (this.googleSearchExcludedUserLists().includes(trimmed) || this.googleAudienceSegments().includes(trimmed)) return;
+    const name = this.googleUserListPicker().lists.find((list) => list.resourceName === trimmed)?.name;
+    if (name !== undefined) this.googleAudienceSegmentAddedNames.update((names) => new Map(names).set(trimmed, name));
+    this.googleSearchExcludedUserLists.update((lists) => [...lists, trimmed]);
+    this.emitDraft();
+    // The pick that takes the last list on offer or reaches the cap removes the picker while it holds focus.
+    if (this.googleUserListPickerOptions().length === 0 || this.googleSearchExclusionsFull()) {
+      afterNextRender(() => this.googleExcludedUserListRemoveButtons().at(-1)?.nativeElement.focus(), { injector: this.injector });
+    }
+  }
+
+  protected removeGoogleSearchExcludedUserList(index: number): void {
+    this.googleSearchExcludedUserLists.update((lists) => lists.filter((_, i) => i !== index));
+    this.emitDraft();
+  }
+
   /**
    * A Display user list picker's type filter select (#6591). Only a value that picker offers is taken, so it can
    * never narrow to a group its lists do not hold; the picks are left as they are.
@@ -11631,6 +11677,9 @@ export class ImplementationTabComponent implements OnInit {
     if (draft.googleAudienceSegments !== undefined) {
       this.googleAudienceSegments.set([...draft.googleAudienceSegments]);
     }
+    if (draft.googleSearchExcludedUserLists !== undefined) {
+      this.googleSearchExcludedUserLists.set([...draft.googleSearchExcludedUserLists]);
+    }
     // The names the segments were added under (#5493), string pairs only, as the Display names restore.
     if (draft.googleAudienceSegmentNames !== null && typeof draft.googleAudienceSegmentNames === 'object') {
       const names = Object.entries(draft.googleAudienceSegmentNames).filter((entry): entry is [string, string] => typeof entry[1] === 'string');
@@ -12330,6 +12379,7 @@ export class ImplementationTabComponent implements OnInit {
       googleNegativeKeywordsText: this.googleNegativeKeywordsText(),
       googleNegativeKeywordMatchType: this.googleNegativeKeywordMatchType(),
       googleAudienceSegments: [...this.googleAudienceSegments()],
+      googleSearchExcludedUserLists: [...this.googleSearchExcludedUserLists()],
       googleAudienceSegmentNames: Object.fromEntries(this.googleAudienceSegmentAddedNames()),
       googleCallouts: [...this.googleCallouts()],
       // Entries copied too, for the reason the restore above gives in the other direction.
@@ -12989,6 +13039,7 @@ export class ImplementationTabComponent implements OnInit {
     this.googleNegativeKeywordsText.set('');
     this.googleNegativeKeywordMatchType.set(CAMPAIGN_NEGATIVE_KEYWORD_PLATFORM_RULES['google-ads'].defaultMatchType);
     this.googleAudienceSegments.set([]);
+    this.googleSearchExcludedUserLists.set([]);
     this.googleAudienceSegmentAddedNames.set(new Map());
     this.googleCallouts.set([]);
     this.googleSitelinks.set([]);
@@ -14519,9 +14570,8 @@ export class ImplementationTabComponent implements OnInit {
     return computed(() => {
       const channel = this.resolveGoogleChannel();
       if (channel === null || !(GOOGLE_CHANNELS_WITH_AUDIENCE_SEGMENTS as readonly string[]).includes(channel)) return null;
-      const count = this.googleAudienceSegments().length;
-      if (count === 0 || this.googleAudienceSegmentsAvailable()) return null;
-      const held = `${count} audience segment${count === 1 ? '' : 's'}`;
+      const held = googleAudienceListsHeldLabel(this.googleAudienceSegments().length, this.googleSearchExcludedUserLists().length);
+      if (held === '' || this.googleAudienceSegmentsAvailable()) return null;
 
       if (this.googleCreativeEnabled() === false) {
         return {
@@ -14597,9 +14647,9 @@ export class ImplementationTabComponent implements OnInit {
   private initGoogleAudienceSegmentsWithheldWarning(): Signal<string | null> {
     return computed(() => {
       const channel = this.resolveGoogleChannel();
-      const count = this.googleAudienceSegments().length;
-      if (!channel || (GOOGLE_CHANNELS_WITH_AUDIENCE_SEGMENTS as readonly string[]).includes(channel) || count === 0) return null;
-      return `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaigns do not take audience segments, so the ${count} you added will not be sent. Switch back to Search to keep them.`;
+      const held = googleAudienceListsHeldLabel(this.googleAudienceSegments().length, this.googleSearchExcludedUserLists().length);
+      if (!channel || (GOOGLE_CHANNELS_WITH_AUDIENCE_SEGMENTS as readonly string[]).includes(channel) || held === '') return null;
+      return `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaigns do not take audience segments, so the ${held} you added will not be sent. Switch back to Search to keep them.`;
     });
   }
 
@@ -15637,7 +15687,12 @@ export class ImplementationTabComponent implements OnInit {
   private googleAudienceSegmentsPayload(): Partial<CampaignCreateRequest> {
     if (!this.googleAudienceSegmentsAvailable()) return {};
     const segments = this.googleAudienceSegments();
-    return segments.length > 0 ? { campaignAudienceSegments: [...segments] } : {};
+    const excluded = this.googleSearchExcludedUserLists();
+    return {
+      ...(segments.length > 0 ? { campaignAudienceSegments: [...segments] } : {}),
+      // The Search campaign's excluded user lists (#7134), on the same gate.
+      ...(excluded.length > 0 ? { searchExcludedAudienceSegments: [...excluded] } : {}),
+    };
   }
 
   /**

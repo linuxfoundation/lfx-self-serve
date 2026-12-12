@@ -2468,6 +2468,12 @@ export interface CampaignImplementationDraft {
    */
   googleAudienceSegmentNames?: Record<string, string>;
   /**
+   * The user lists the Search campaign excludes (#7134), sent as `searchExcludedAudienceSegments`. Held
+   * and restored on the same rule as {@link googleAudienceSegments}; their names are kept in
+   * {@link googleAudienceSegmentNames}.
+   */
+  googleSearchExcludedUserLists?: string[];
+  /**
    * Google's call, promotion and price extensions, as the operator added them.
    *
    * Held and restored on exactly the rule {@link googleCallouts} is: absent and empty agree, and a
@@ -7601,6 +7607,14 @@ export interface CampaignCreateRequest {
    * match, which it cannot see. Needs `global_marketing_ops` on the project, as `audienceSegments` does.
    */
   campaignAudienceSegments?: string[];
+  /**
+   * Existing user lists the Search campaign EXCLUDES (#7134), as full resource names, sent as the Search
+   * campaign's `excludedAudienceSegments` (lfx-v2-campaign-service#765): people on them, such as the
+   * event's registrant list, never see its ads. Omitted when empty. SEARCH ONLY, never a list the
+   * campaign also observes ({@link campaignAudienceSegments}). Needs `global_marketing_ops`, as the
+   * observed lists do.
+   */
+  searchExcludedAudienceSegments?: string[];
   /**
    * The account's existing shared negative keyword lists to attach to the Search campaign, as full
    * resource names (`customers/{customerId}/sharedSets/{id}`), dispatched as

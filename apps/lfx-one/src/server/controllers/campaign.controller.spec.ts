@@ -8875,6 +8875,48 @@ describe('CampaignController.createCampaign cutover', () => {
     expect(envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>).not.toHaveProperty('audienceSegments');
   });
 
+  describe('searchExcludedAudienceSegments (#7134)', () => {
+    const LIST_A = 'customers/1234567890/userLists/111';
+    const LIST_B = 'customers/1234567890/userLists/222';
+    const sentConfig = (): Record<string, unknown> => envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>;
+    const create = (overrides: Record<string, unknown>) =>
+      controller.createCampaign(buildReq(googleBody(overrides as never), { project: 'tlf', brief_id: 'b-1' }), res, next);
+
+    beforeEach(() => {
+      createCampaigns.mockResolvedValue({ enabled: true, jobId: '9f1c2d3e-0000-4000-8000-0000000000c2', error: null });
+    });
+
+    it('dispatches the lists as the Search campaign excludedAudienceSegments, beside the observed ones', async () => {
+      await create({ campaignAudienceSegments: [LIST_A], searchExcludedAudienceSegments: [` ${LIST_B}`] });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(sentConfig()['excludedAudienceSegments']).toEqual([LIST_B]);
+      expect(sentConfig()['campaignAudienceSegments']).toEqual([LIST_A]);
+      expect(envelopeFor(createCampaigns)).not.toHaveProperty('searchExcludedAudienceSegments');
+    });
+
+    it('refuses a caller without global_marketing_ops with the 403', async () => {
+      asWithoutMarketingOps();
+      await create({ searchExcludedAudienceSegments: [LIST_B] });
+
+      expect((vi.mocked(next).mock.calls[0][0] as unknown as AuthorizationError).code).toBe(GOOGLE_AUDIENCE_SEGMENTS_RESTRICTED_CODE);
+      expect(createCampaigns).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['off Search', { campaignTypes: ['demand-gen'], searchExcludedAudienceSegments: [LIST_B] }, 'Search campaigns only'],
+      ['a list the campaign observes', { campaignAudienceSegments: [LIST_B], searchExcludedAudienceSegments: [LIST_B] }, 'also an audience segment'],
+      ['a list the ad group observes', { audienceSegments: [LIST_B], searchExcludedAudienceSegments: [LIST_B] }, 'also an audience segment'],
+    ])('refuses the lists %s', async (_label, overrides, message) => {
+      await create(overrides);
+
+      const error = refusalFrom();
+      expect(error.field).toBe('searchExcludedAudienceSegments');
+      expect(error.message).toContain(message);
+      expect(createCampaigns).not.toHaveBeenCalled();
+    });
+  });
+
   /**
    * The Search campaign-level lists (lfx-v2-campaign-service#525), one test per branch of upstream's
    * `validateCampaignAudienceSegments` (`search_campaign_audiences.go:63-115` at v1.0.33) the BFF can

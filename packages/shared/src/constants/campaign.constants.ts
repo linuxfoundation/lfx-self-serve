@@ -3282,8 +3282,9 @@ export const GOOGLE_ADS_SEARCH_AD_PATH_REFUSED_CHARACTERS = '/?#&=';
 
 /**
  * The theme label of the one ad group a Search campaign with several responsive search ads is sent
- * as. campaign-service requires a name on every `adGroups` entry and APPENDS it to the composed ad
- * group name ("LFX | Ad Group | <project> | <event> | <suffix> | Main"); a campaign with one ad is
+ * as. campaign-service requires a name on every `adGroups` entry; on a campaign sent with its convention
+ * name the group is named by it alone ("Main", lfx-v2-campaign-service#767), otherwise it is appended to the
+ * composed ad group name ("LFX | Ad Group | <project> | <event> | <suffix> | Main"); a campaign with one ad is
  * sent without `adGroups` and keeps the name it has always had.
  */
 export const GOOGLE_SEARCH_AD_GROUP_NAME = 'Main';
@@ -7785,7 +7786,9 @@ export const GOOGLE_ADS_MAX_AD_GROUP_NAME_RUNES = 255;
 
 /**
  * What campaign-service appends to the event name to name a Demand Gen ad group (`demandGenAdGroupName`
- * in `demandgen.go`). A named group's full name is `<event name> - Display | <its name>`.
+ * in `demandgen.go`). Since lfx-v2-campaign-service#767 a named group of a convention-named campaign is called
+ * by its name alone; this tab still holds `<event name> - Display | <its name>` to Google's limit, the stricter
+ * bound, which also covers a campaign sent without a convention name.
  */
 export const GOOGLE_DEMAND_GEN_AD_GROUP_NAME_SUFFIX = ' - Display';
 
@@ -7869,7 +7872,9 @@ export const GOOGLE_DISPLAY_AD_GROUPS_EMPTY = 'Add at least one ad group, or tur
 
 /**
  * What campaign-service appends to the event name to name a Display ad group (`displayAdGroupName` in
- * `display_creative.go`). A named group's full name is `<event name> - Display Network | <its name>`.
+ * `display_creative.go`). Since lfx-v2-campaign-service#767 a named group of a convention-named campaign is
+ * called by its name alone; this tab still holds `<event name> - Display Network | <its name>` to Google's
+ * limit, the stricter bound.
  */
 export const GOOGLE_DISPLAY_AD_GROUP_NAME_SUFFIX = ' - Display Network';
 
