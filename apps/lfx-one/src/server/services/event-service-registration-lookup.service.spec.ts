@@ -67,6 +67,7 @@ describe('EventServiceRegistrationLookup.findAcceptedRegistration', () => {
       venueCity: 'Boston',
       venueAddress: '1 Main St',
       timezone: 'America/New_York',
+      eventUid: 'evt_123',
     });
     expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/evt_123/registration', 'GET');
   });
@@ -232,6 +233,12 @@ describe('EventServiceRegistrationLookup event_uid source', () => {
     await lookup.findAcceptedRegistration('sczbp3', 'a@b.example', { ...context, eventUid: 'lfpl7ZCH2OcerPMbRR' });
     expect(proxyRequest).toHaveBeenCalledWith(req, 'LFX_V2_EVENT_SERVICE', '/events/lfpl7ZCH2OcerPMbRR/registration', 'GET');
     expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('returns the event_uid it read the registration for, so pass ids follow the event and not the request slug', async () => {
+    const { lookup } = setup(() => accepted());
+    const result = await lookup.findAcceptedRegistration('sczbp3', 'a@b.example', { ...context, eventUid: 'lfpl7ZCH2OcerPMbRR' });
+    expect(result?.eventUid).toBe('lfpl7ZCH2OcerPMbRR');
   });
 
   it('uses the registration row EVENT_ID for the settings read too', async () => {

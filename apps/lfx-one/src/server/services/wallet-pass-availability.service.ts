@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { SHARE_KIT_SLUG_PATTERN, WALLET_PASS_FLAG } from '@lfx-one/shared/constants';
-import { RegistrationLookup, WalletPassFlags } from '@lfx-one/shared/interfaces';
+import { RegistrationLookup, WalletPassEventRef, WalletPassFlags } from '@lfx-one/shared/interfaces';
 import { Request } from 'express';
 
 import { isImpersonating } from '../utils/auth-helper';
@@ -15,12 +15,6 @@ import { getRegistrationLookup } from './registration-lookup.service';
  * lookup can serve the event (a Cvent event the source knows how to read). The pass endpoints use it as the real gate; the events list uses it to
  * decide whether to show "Your pass", so no event shows a button that opens to "unavailable". The lookup is resolved on each call, never held.
  */
-/** An event to check: its slug and the `EVENT_ID` of the person's registration row, when the caller has it. */
-export interface WalletPassEventRef {
-  slug: string | null | undefined;
-  eventId?: string | null;
-}
-
 export class WalletPassAvailability {
   public constructor(
     private readonly flags: WalletPassFlags = LaunchDarklyServerService.getInstance(),

@@ -126,7 +126,8 @@ export class EventServiceRegistrationLookup implements RegistrationLookup {
       throw unavailableError();
     }
 
-    const registration = this.toRegistration(body);
+    const parsed = this.toRegistration(body);
+    const registration = parsed && parsed !== 'malformed' ? { ...parsed, eventUid: resolved.eventUid } : parsed;
     if (registration === 'malformed') {
       logger.warning(req, WALLET_PASS_EVENT_SERVICE_OPERATION, 'Event service answered without the fields a pass needs', {});
       throw unavailableError();

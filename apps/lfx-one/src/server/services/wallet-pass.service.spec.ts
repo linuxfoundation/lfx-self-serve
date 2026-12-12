@@ -138,6 +138,17 @@ describe('WalletPassService', () => {
       expect(pass.eventTicket.backFields.map((f: { key: string }) => f.key)).toEqual(['conduct', 'manage']);
     });
 
+    it('serial numbers follow the event_uid, not the request slug, and fall back to the slug when there is none', async () => {
+      const serial = async (reg: WalletPassRegistration, slug: string) => {
+        const buffer = new WalletPassService(() => config).buildApplePass(reg, slug) as Buffer;
+        return JSON.parse(await (await JSZip.loadAsync(buffer)).file('pass.json')!.async('string')).serialNumber;
+      };
+      const a = await serial({ ...detailed, eventUid: 'lfEventA00000000000' }, 'sczbp3');
+      expect(await serial({ ...detailed, eventUid: 'lfEventB00000000000' }, 'sczbp3')).not.toBe(a);
+      expect(await serial({ ...detailed, eventUid: 'lfEventA00000000000' }, 'other-slug')).toBe(a);
+      expect(await serial(detailed, 'sczbp3')).not.toBe(a);
+    });
+
     it('lists every manifest entry with a hash', async () => {
       const { zip } = await readPass(detailed);
       const manifest = JSON.parse(await (zip.file('manifest.json') as JSZip.JSZipObject).async('string'));
@@ -222,6 +233,24 @@ describe('WalletPassService', () => {
       const [header, payload, signature] = jwt.split('.');
       return { header, payload, signature, claims: JSON.parse(Buffer.from(payload, 'base64url').toString()) };
     };
+
+    it("keys the class and object on the event_uid the registration was read for, not on the request slug, so one event can never rewrite another's class", async () => {
+      const classIdFor = async (eventUid: string | undefined, slug: string) => {
+        const google = fakeGoogle();
+        await new WalletPassService(() => config, google.fetchImpl).buildGoogleSaveUrl(undefined, { ...detailed, eventUid }, slug, NOW);
+        const classCall = google.calls.find((c) => c.method === 'POST' && c.url.endsWith('/eventTicketClass')) as Call;
+        const objectCall = google.calls.find((c) => c.method === 'POST' && c.url.endsWith('/eventTicketObject')) as Call;
+        return { classId: classCall.body?.['id'], objectId: objectCall.body?.['id'] };
+      };
+      const eventA = await classIdFor('lfEventA00000000000', 'sczbp3');
+      // Another event reached through the same slug (a client-picked slug, or two Cvent links sharing one) gets its own class and object.
+      expect((await classIdFor('lfEventB00000000000', 'sczbp3')).classId).not.toBe(eventA.classId);
+      expect((await classIdFor('lfEventB00000000000', 'sczbp3')).objectId).not.toBe(eventA.objectId);
+      // The same event under a different slug is the same class.
+      expect((await classIdFor('lfEventA00000000000', 'other-slug')).classId).toBe(eventA.classId);
+      // A source with no event_uid still keys on the slug.
+      expect((await classIdFor(undefined, 'sczbp3')).classId).not.toBe(eventA.classId);
+    });
 
     it('creates the event class and the attendee object, then returns a skinny JWT that only references the object id', async () => {
       const google = fakeGoogle();

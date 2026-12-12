@@ -85,6 +85,3 @@ export const WALLET_PASS_EVENT_UID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const WALLET_PASS_UNSUPPORTED_EVENT_UID_PREFIX = 'gatewaze_';
 /** How long an event's `/settings` answer is remembered; the events list asks once per registered event on every load. */
 export const WALLET_PASS_SETTINGS_CACHE_TTL_MS = 60 * 1000;
-
-/** Log operation name of the slug -> event_uid resolver. */
-export const WALLET_PASS_EVENT_UID_RESOLVE_OPERATION = 'resolve_event_uid';
