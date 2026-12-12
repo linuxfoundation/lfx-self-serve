@@ -88,7 +88,7 @@ import {
 } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
 import { googleAdsTextWeight } from '@lfx-one/shared/utils/campaign-google-search-ads.utils';
 import { keywordsForCampaignGoal, negativeKeywordsWithoutYears } from '@lfx-one/shared/utils/campaign-search-keywords.utils';
-import { campaignNameRegion } from '@lfx-one/shared/utils/campaign-google-name.utils';
+import { campaignNameEvent, campaignNameRegion } from '@lfx-one/shared/utils/campaign-google-name.utils';
 import {
   googleDemandGenEventCopyJobsPrompt,
   googleDescriptionLengthPrompt,
@@ -2868,7 +2868,10 @@ export class CampaignProxyService {
       } catch (error: unknown) {
         if (getGadsErrorCode(error) === 'DUPLICATE_CAMPAIGN_NAME') {
           try {
-            const retryBody = { ...effectiveBody, eventName: `${effectiveBody.eventName}-${Date.now().toString(36).slice(-4)}` };
+            // The year goes in before the suffix, and eventYear is dropped, so a suffix that reads as a
+            // year cannot stand in for the event's own (#7126).
+            const eventWithYear = campaignNameEvent(effectiveBody.eventName.trim(), effectiveBody.eventYear);
+            const retryBody = { ...effectiveBody, eventName: `${eventWithYear}-${Date.now().toString(36).slice(-4)}`, eventYear: undefined };
             const result = campaignType === 'search' ? await this.createSearchCampaign(retryBody) : await this.createDemandGenCampaign(retryBody);
             results.push(result);
             continue;
@@ -4197,13 +4200,20 @@ function sanitizeDelimiter(value: string): string {
   return value.replace(/\|/g, '-');
 }
 
-function buildCampaignName(body: CampaignCreateRequest, campaignType: string): string {
+/**
+ * The legacy Search and Demand Gen creators' campaign name. Its event segment adds the event year when
+ * the event name has none (#7126), as the campaign-service path does. EXPORTED so that rule can be
+ * pinned without driving a legacy create.
+ */
+export function buildCampaignName(body: CampaignCreateRequest, campaignType: string): string {
   const region = campaignNameRegion(body.countryCode);
   const adFormat = campaignType === 'Search' ? 'Search' : 'DG Display';
   const targeting = campaignType === 'Search' ? 'Prospecting' : 'Intent';
   const funnel = campaignType === 'Search' ? 'BoFU' : 'MoFU';
   const project = sanitizeDelimiter(body.project || 'Linux Foundation');
-  const eventName = sanitizeDelimiter(body.eventName);
+  // Sanitized first, so a missing event name still throws before any budget is created, and trimmed,
+  // so the year is one space after the name, as in the preview.
+  const eventName = campaignNameEvent(sanitizeDelimiter(body.eventName).trim(), body.eventYear);
   const dateSuffix = body.startDate || new Date().toISOString().split('T')[0];
   return `Events | ${eventName} | ${region} | Conversions | ${targeting} | ${adFormat} | ${project} | ${funnel} | ${dateSuffix}`;
 }

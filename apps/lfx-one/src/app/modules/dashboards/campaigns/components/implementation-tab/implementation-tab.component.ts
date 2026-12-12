@@ -489,6 +489,7 @@ import {
   campaignBiddingError,
   campaignBiddingPayload,
   campaignBudgetOverview,
+  campaignEventYear,
   campaignFlightDays,
   campaignLabelColumns,
   campaignReusedCampaignNote,
@@ -6406,6 +6407,12 @@ export class ImplementationTabComponent implements OnInit {
   protected readonly displayMaxAdGroups = GOOGLE_DISPLAY_MAX_AD_GROUPS;
   protected readonly googleCreativeEmptyWarning: Signal<string | null> = this.initGoogleCreativeEmptyWarning();
   protected readonly redditNoAdWarning: Signal<string | null> = this.initRedditNoAdWarning();
+  /**
+   * The event's year, read from the brief's event dates (#7126), for the Google campaign name. The
+   * event's, not the flight's: a 2027 event's campaign can start in 2026. Empty when the dates name no year
+   * ({@link campaignEventYear}).
+   */
+  private readonly eventYear: Signal<string> = computed(() => campaignEventYear(this.briefData()?.eventDetails?.dates));
   /** The Google campaign name of each ticked type, as campaign-service will be sent it (#6508). */
   protected readonly campaignNames: Signal<string[]> = this.initCampaignNames();
 
@@ -9398,6 +9405,8 @@ export class ImplementationTabComponent implements OnInit {
       ...(another === undefined ? {} : { another }),
       eventName: form.eventName,
       eventSlug: slug,
+      // The Google campaign name's year (#7126); absent when the brief's dates name none.
+      ...(this.eventYear() === '' ? {} : { eventYear: this.eventYear() }),
       countryCode: form.countryCode,
       registrationUrl: form.registrationUrl,
       hsToken: this.briefHsToken() ?? undefined,
@@ -13474,7 +13483,7 @@ export class ImplementationTabComponent implements OnInit {
       // will send; with none ticked yet it previews Search, the default type.
       const channels = this.selectedGoogleChannels();
       return (channels.length > 0 ? channels : (['search'] as const)).map((channel) =>
-        googleCampaignConventionName({ eventName: form.eventName, countryCode: form.countryCode, channel })
+        googleCampaignConventionName({ eventName: form.eventName, countryCode: form.countryCode, channel, eventYear: this.eventYear() })
       );
     });
   }

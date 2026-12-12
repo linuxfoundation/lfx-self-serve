@@ -9038,7 +9038,7 @@ export class CampaignController {
 
   /** The convention campaign name for one Google channel (#6508), or nothing without an event name. */
   private googleCampaignName(body: CampaignCreateRequest, channel: GoogleCampaignChannel): { campaignName?: string } {
-    const campaignName = googleCampaignConventionName({ eventName: body.eventName, countryCode: body.countryCode, channel });
+    const campaignName = googleCampaignConventionName({ eventName: body.eventName, countryCode: body.countryCode, channel, eventYear: body.eventYear });
     return campaignName === '' ? {} : { campaignName };
   }
 
