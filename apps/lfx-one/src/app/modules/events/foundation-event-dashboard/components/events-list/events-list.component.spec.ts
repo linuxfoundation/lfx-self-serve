@@ -10,7 +10,7 @@ import { PersonaService } from '@services/persona.service';
 import { ProjectContextService } from '@app/shared/services/project-context.service';
 import { MessageService } from 'primeng/api';
 import { of, Subject } from 'rxjs';
-import { signal } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { EventsListComponent } from './events-list.component';
@@ -84,15 +84,24 @@ describe('EventsListComponent workspace availability', () => {
   });
 });
 
-describe('EventsListComponent stat counts across a refetch', () => {
-  const page = (total: number) => ({ ...EMPTY_EVENTS_RESPONSE, total });
+/** State only: the template is not under test, so skip the render (see .claude/rules/unit-test-cost.md). */
+@Component({ selector: 'lfx-foundation-events-list-state', template: '' })
+class StateOnlyEventsListComponent extends EventsListComponent {}
 
-  it('keeps the stat loading flags up while the replacement request is in flight', async () => {
+/** State is asserted on a template-free subclass; the template is not under test here. */
+@Component({ selector: 'lfx-test-state-only-events-list', template: '' })
+class StateOnlyEventsListComponent extends EventsListComponent {}
+
+describe('EventsListComponent stat counts across a refetch', () => {
+  type Page = typeof EMPTY_EVENTS_RESPONSE;
+  const page = (total: number): Page => ({ ...EMPTY_EVENTS_RESPONSE, total });
+
+  async function setupInFlight() {
     const foundation = signal<{ slug: string } | null>(null);
-    const pending: { isPast: boolean; subject: Subject<typeof EMPTY_EVENTS_RESPONSE> }[] = [];
+    const requests: { isPast: boolean; subject: Subject<Page> }[] = [];
     const getEvents = vi.fn().mockImplementation((params: { isPast: boolean }) => {
-      const subject = new Subject<typeof EMPTY_EVENTS_RESPONSE>();
-      pending.push({ isPast: params.isPast, subject });
+      const subject = new Subject<Page>();
+      requests.push({ isPast: params.isPast, subject });
       return subject.asObservable();
     });
     TestBed.configureTestingModule({
@@ -105,29 +114,39 @@ describe('EventsListComponent stat counts across a refetch', () => {
         { provide: PersonaService, useValue: { canViewExecutiveDashboards: () => false } },
       ],
     });
-    // State only: the template is not under test here.
-    TestBed.overrideComponent(EventsListComponent, { set: { template: '', imports: [] } });
-    const fixture = TestBed.createComponent(EventsListComponent);
+    const fixture = TestBed.createComponent(StateOnlyEventsListComponent);
     await settle(fixture);
-    const list = fixture.componentInstance;
-    pending.splice(0);
+    return { fixture, foundation, requests };
+  }
 
-    // The foundation resolves after hydration: every stream refetches while the first requests are still open.
+  it('keeps every stat loading while the replacement request is in flight, then reveals the live counts', async () => {
+    const { fixture, foundation, requests } = await setupInFlight();
+    const list = fixture.componentInstance;
+
+    // First reads are open (3 tabs) when the foundation resolves and every stream refetches.
+    const first = requests.splice(0);
+    expect(first.length).toBe(3);
     foundation.set({ slug: 'cncf' });
     await settle(fixture);
-    const live = pending.splice(0);
+    const second = requests.splice(0);
 
-    expect(list.pastEventsLoading()).toBe(true);
+    // The superseded requests' finalize ran on unsubscribe; it must not clear the flags the replacements raised.
+    expect(second.length).toBe(3);
+    expect(list.countLoading()).toEqual({ upcoming: true, registrationOpen: true, past: true });
 
-    for (const { isPast, subject } of live) {
+    // A late emission from a superseded request is ignored.
+    for (const { subject } of first) subject.next(page(1));
+    await settle(fixture);
+    expect(list.countLoading()).toEqual({ upcoming: true, registrationOpen: true, past: true });
+    expect(list.tabCounts()).toEqual({ upcoming: 0, registrationOpen: 0, past: 0 });
+
+    for (const { isPast, subject } of second) {
       subject.next(page(isPast ? 276 : 3));
       subject.complete();
     }
     await settle(fixture);
 
-    expect(list.pastEventsLoading()).toBe(false);
-    expect(list.countLoading().past).toBe(false);
-    expect(list.tabCounts().past).toBe(276);
-    expect(list.tabCounts().upcoming + list.tabCounts().past).toBe(279);
+    expect(list.countLoading()).toEqual({ upcoming: false, registrationOpen: false, past: false });
+    expect(list.tabCounts()).toEqual({ upcoming: 3, registrationOpen: 3, past: 276 });
   });
 });
