@@ -628,6 +628,8 @@ export class MeetingComposerFormService {
           form.get('title')?.valid &&
           form.get('meeting_type')?.value &&
           form.get('meeting_type')?.valid &&
+          form.get('visibility')?.valid &&
+          form.get('restricted')?.valid &&
           // Optional field, so `?? true` rather than `.valid`: absent means nothing to block on. Only a
           // hand-typed organizer email can fail it, and the error only renders in manual-entry mode.
           (form.get('ownerEmail')?.valid ?? true)
@@ -1337,8 +1339,9 @@ export class MeetingComposerFormService {
     return new FormGroup(
       {
         meeting_type: new FormControl('', [Validators.required]),
-        visibility: new FormControl(MeetingVisibility.PRIVATE),
-        restricted: new FormControl(true),
+        // No default: the organizer has to choose both, so neither is saved without a conscious pick.
+        visibility: new FormControl<MeetingVisibility | null>(null, [Validators.required]),
+        restricted: new FormControl<boolean | null>(null, [Validators.required]),
 
         title: new FormControl('', [Validators.required]),
         // Optional meeting organizer (owner). No profile_picture control — `UserSearchResult` carries no
@@ -1496,12 +1499,9 @@ export class MeetingComposerFormService {
       );
     }
 
-    // Selecting Board, or switching away from it, reaffirms the form's own private + restricted
-    // default — the resting state is private/restricted either way, so there's nothing left to
-    // "undo" on leaving Board. Kept as its own patch (rather than relying on the form's initial
-    // value alone) so a user who manually loosened access while on Board gets it reset on leaving,
-    // same as before this default changed. The user can freely override visibility and restriction
-    // after the default is applied.
+    // Selecting Board pre-selects private + restricted; switching away from it clears both back to the
+    // form's unselected default, so the organizer makes their own choice for the new type. The user can
+    // freely override visibility and restriction after the Board default is applied.
     //
     // Both create surfaces, so a board meeting is private whichever one the organizer used. Not edit
     // mode: hydration writes `meeting_type` like any other field, so the subscription would fire
@@ -1511,8 +1511,10 @@ export class MeetingComposerFormService {
       let previousType = meetingTypeControl.value as string;
       this.formSubscriptions.add(
         meetingTypeControl.valueChanges.subscribe((currentType: string) => {
-          if (currentType === MeetingType.BOARD || previousType === MeetingType.BOARD) {
+          if (currentType === MeetingType.BOARD) {
             form.patchValue({ visibility: MeetingVisibility.PRIVATE, restricted: true });
+          } else if (previousType === MeetingType.BOARD) {
+            form.patchValue({ visibility: null, restricted: null });
           }
           previousType = currentType;
         })

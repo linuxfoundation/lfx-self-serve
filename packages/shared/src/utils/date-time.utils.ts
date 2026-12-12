@@ -1036,7 +1036,10 @@ export function formatIsoDateShortLabel(iso: string | null | undefined): string 
 
 /** `formatIsoDateLabel`, with a `'Not set'` fallback for an absent date — shared by the project dashboard's Formation subtitle and the Formation sidebar card (GH-1955). */
 export function formatAnnouncementDateLabel(date: string | null | undefined): string {
-  return date ? formatIsoDateLabel(date) : 'Not set';
+  if (!date) return 'Not set';
+  // The summary read sends a UTC-midnight timestamp ("2026-06-01T00:00:00Z"); keep its calendar date as-is, so no timezone shifts it.
+  const calendarDate = /^(\d{4}-\d{2}-\d{2})T/.exec(date)?.[1];
+  return formatIsoDateLabel(calendarDate ?? date);
 }
 
 /**

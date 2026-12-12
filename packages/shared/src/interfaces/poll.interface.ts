@@ -43,6 +43,12 @@ export interface VoteStatusCounts {
   not_voted?: number;
 }
 
+/** Management count response; reconciliation metadata is kept separate from the numeric bucket interface. */
+export interface VoteStatusCountsResponse extends VoteStatusCounts {
+  /** Requested vote IDs' statuses from the same filtered index enumeration as these counts; null means absent or unknown. */
+  indexed_statuses?: Record<string, PollStatus | null>;
+}
+
 /** Closing-filtered lists carry their authoritative pre-pagination count. */
 export interface VoteListResponse extends PaginatedResponse<Vote> {
   total_records?: number;
@@ -338,6 +344,27 @@ export type MyVotesQuickFilter = 'closing-soon' | 'needs-vote';
 
 /** Me-lens My Votes personal-response tab id (#6940), derived from `MY_VOTES_RESPONSE_TAB`. */
 export type MyVotesResponseTab = (typeof MY_VOTES_RESPONSE_TAB)[keyof typeof MY_VOTES_RESPONSE_TAB];
+
+/**
+ * A status tab of the redesigned votes list (#6219). `needs-vote` is Active narrowed to votes still awaiting the viewer's
+ * ballot (Me lens only); `disabled` is Drafts (vote managers only).
+ */
+export type VotesListTab = 'needs-vote' | 'active' | 'disabled' | 'ended' | 'all';
+
+/** One tab of the redesigned votes list (#6219). */
+export interface VotesListTabDefinition {
+  value: VotesListTab;
+  label: string;
+}
+
+/** How much of its own chrome the votes table renders (#6219): `full` (tabs, toolbar, empty state) or `rows` (only the rows, for a host that renders the rest and owns the filters). */
+export type VotesTableChrome = 'full' | 'rows';
+
+/**
+ * Which empty state the redesigned votes list shows when it has no rows (#6219): `caught-up` (Me lens, nothing awaits a ballot),
+ * `no-votes` (nothing in this scope at all), `tab-empty` (other tabs have votes) or `incomplete` (the Me lens list could not load every vote).
+ */
+export type VotesListEmptyState = 'caught-up' | 'no-votes' | 'tab-empty' | 'incomplete';
 
 /**
  * Participation summary for one votes-table row

@@ -57,6 +57,7 @@ import { withAdoptedMarker } from '@lfx-one/shared/utils/campaign-optimize.utils
 import { campaignReusedCampaignFacts } from '@lfx-one/shared/utils/campaign-reused-campaign.utils';
 import { hubspotEventSearchTerm, relatedEventCampaigns } from '@lfx-one/shared/utils/campaign-hubspot-event-match.utils';
 import { metaTargetingSearchAllowed } from '@lfx-one/shared/utils/campaign-meta-detailed-targeting.utils';
+import { canonicalHttpUrl } from '@lfx-one/shared/utils/url.utils';
 import { restoreGoogleStructuredSnippets } from '@lfx-one/shared/utils/campaign-google-extensions.utils';
 import { isCreativeAssetRole } from '@lfx-one/shared/utils/campaign-creative-asset-role.utils';
 import {
@@ -124,6 +125,7 @@ import type {
   CampaignServiceCreativeAsset,
   CampaignServiceCreativeAssetList,
   CampaignServiceCreativeAssetPlan,
+  CampaignServiceEmailHeroImage,
   CampaignServiceHubSpotCampaign,
   CampaignServiceHubSpotCampaigns,
   CampaignServiceHubSpotEventSearch,
@@ -138,6 +140,8 @@ import type {
   CampaignServiceNegativeKeywords,
   CampaignSitelink,
   CampaignToggleStatus,
+  CampaignEmailHeroImage,
+  CampaignEmailHeroImageMimeType,
   CreativeAssetLibrary,
   CreativeAssetMimeType,
   CreativeAssetRole,
@@ -167,6 +171,7 @@ import type {
   CampaignServiceLinkedInTargetingEntities,
   CampaignServiceMetaTargetingSearch,
   MetaTargetingSearchType,
+  NewsletterBriefNoteLinks,
 } from '@lfx-one/shared/interfaces';
 import { MULTI_CAMPAIGN_PLATFORMS_ENV } from '../constants/campaign-multi.constants';
 import { HUBSPOT_EMAIL_SEARCH_TIMEOUT_MS } from '../constants/campaign-newsletter.constants';
@@ -1289,6 +1294,22 @@ export function canUseMicrosoftCreativeAssets(): boolean {
 }
 
 /**
+ * Whether an email stage may reference an uploaded image by `hubspotConfig.heroAssetId` (the header) or
+ * `hubspotConfig.bodyImages[].assetId` (a newsletter's content images).
+ *
+ * Needs only the campaign-service create path: the email channel has no asset flag of its own, because
+ * campaign-service's HubSpot dispatcher copies the stored bytes into the portal's file manager with no
+ * URL signing and binds the asset store whenever its database is, so nothing else is there to assert. The
+ * legacy creator has no HubSpot path at all, hence the cutover half. Admits an upload into the brief's
+ * library alongside the paid-platform asset flags: without it, a deployment with every paid platform's
+ * uploads off (a newsletter-only one, or a local environment) refused the newsletter header and content
+ * image uploads the stage path would have honoured.
+ */
+export function canUseHubSpotCreativeAssets(): boolean {
+  return cutoverOwnsCreate();
+}
+
+/**
  * One stored creative asset, snake_case upstream shape to the camelCase one the browser reads.
  *
  * Returns `null` rather than a partly-filled object when the answer is unusable, so the caller can
@@ -1324,8 +1345,15 @@ function creativeAssetUploadRoleField(role: CreativeAssetRole | undefined): stri
  * of its final size. A 30 MiB video (#5764 row 18) would otherwise sit in memory four times over (the bytes, the base64
  * string, the JSON string and its UTF-8 buffer); this holds the bytes and the body, and one chunk's string at a time.
  * `role` (lfx-v2-campaign-service#717) is written only when given.
+ *
+ * The email hero upload (`uploadEmailHeroImage`) sends the same body to its own route, without a role, so it takes this
+ * builder too: that is why a hero image type, which can be a GIF, is accepted beside a creative-asset type.
  */
-export function creativeAssetUploadBody(contentType: CreativeAssetUploadMimeType, bytes: Buffer, role?: CreativeAssetRole): Buffer {
+export function creativeAssetUploadBody(
+  contentType: CreativeAssetUploadMimeType | CampaignEmailHeroImageMimeType,
+  bytes: Buffer,
+  role?: CreativeAssetRole
+): Buffer {
   const roleField = creativeAssetUploadRoleField(role);
   const head = Buffer.from(`{"content_type":${JSON.stringify(contentType)},${roleField}"bytes":"`, 'utf8');
   const tail = Buffer.from('"}', 'utf8');
@@ -2073,18 +2101,31 @@ export class CampaignServiceClient {
    * callers are a copy generation and a draft staging that are still correct with fewer links.
    */
   public async newsletterNoteLinks(req: Request, projectSlug: string, briefId: string): Promise<string[] | null> {
+    const read = await this.newsletterBriefNoteLinks(req, projectSlug, briefId);
+    return read === null ? null : read.links;
+  }
+
+  /**
+   * `newsletterNoteLinks`, also saying whether the stored brief was READ as a newsletter's
+   * (`NewsletterBriefNoteLinks.newsletter`): `null` for a brief read as another delivery type, the
+   * notes' links with `newsletter: true` for a newsletter's, and no links with `newsletter: false`
+   * and `unconfirmed: true` for a read that failed. A create gates what only a newsletter may send (its image slots, its
+   * subject-only A/B test) on `newsletter`, the stored delivery type, never on the request's own
+   * claim: a direct request naming `deliveryType: 'newsletter'` for an event brief must not get them.
+   */
+  public async newsletterBriefNoteLinks(req: Request, projectSlug: string, briefId: string): Promise<NewsletterBriefNoteLinks | null> {
     try {
       const loaded = await this.loadBriefById(req, projectSlug, briefId);
       if (loaded.status !== 'loaded' || loaded.brief === null) {
-        return [];
+        return { links: [], newsletter: false, unconfirmed: true };
       }
       if (loaded.brief.deliveryType !== 'newsletter') {
         return null;
       }
-      return extractHttpLinks(loaded.brief.eventDetails?.sourceText);
+      return { links: extractHttpLinks(loaded.brief.eventDetails?.sourceText), newsletter: true, unconfirmed: false };
     } catch (error) {
       logger.warning(req, 'newsletter_note_links', 'Could not read the brief for its notes; no link is vouched for', { err: error });
-      return [];
+      return { links: [], newsletter: false, unconfirmed: true };
     }
   }
 
@@ -3201,6 +3242,80 @@ export class CampaignServiceClient {
   }
 
   /**
+   * Upload an email hero image to the project's HubSpot file manager (`POST .../connection-hubspot/images`) and return
+   * the hosted copy, which a survey or report email then stages as `hubspotConfig.heroImageUrl`.
+   *
+   * Project-scoped, not brief-scoped: nothing is stored on a brief, and the hosted URL is the whole result. Which HubSpot
+   * portal receives the file is the PROJECT's connection's, resolved by campaign-service from `projectSlug`, exactly as
+   * for the template search and the campaign lookups above.
+   *
+   * The wire is the same two-field JSON as `uploadCreativeAsset` (`{"content_type":…,"bytes":"<base64>"}`), built by the
+   * same `creativeAssetUploadBody` and sent as a Buffer for the same reason: a declared `Content-Length`. The caller has
+   * already bounded the image (`CAMPAIGN_EMAIL_HERO_IMAGE_MAX_BYTES`, 2 MiB, which keeps the base64 body inside
+   * campaign-service's 4 MiB cap on a non-asset JSON body) and checked its type; campaign-service re-sniffs and decodes it
+   * in full, and its 400, 404 and 503 answers carry a readable reason that passes through.
+   *
+   * The answer is VALIDATED, not cast: the URL is what gets staged into a sent email and fetched by HubSpot, so a 2xx
+   * with a missing, private or non-http(s) address is refused here as a gateway fault rather than handed to the browser.
+   */
+  public async uploadEmailHeroImage(
+    req: Request,
+    projectSlug: string,
+    contentType: CampaignEmailHeroImageMimeType,
+    image: Buffer
+  ): Promise<CampaignEmailHeroImage> {
+    const path = `/projects/${encodePathSegment(projectSlug)}/connection-hubspot/images`;
+    const body = creativeAssetUploadBody(contentType, image);
+
+    logger.debug(req, 'upload_email_hero_image', 'Uploading email hero image to campaign-service', {
+      content_type: contentType,
+      byte_size: image.byteLength,
+    });
+
+    const response = await this.microserviceProxy.proxyRequestWithResponse<CampaignServiceEmailHeroImage>(
+      req,
+      'LFX_V2_CAMPAIGN_SERVICE',
+      path,
+      'POST',
+      // The body is the SIXTH argument: a payload in the query position goes out with no body.
+      undefined,
+      body,
+      // A Buffer body carries no Content-Type of its own, so it is stated here.
+      { 'Content-Type': 'application/json' }
+    );
+
+    const hosted = response.data;
+    const url = canonicalHttpUrl(hosted?.url);
+    const byteSize = hosted?.byte_size;
+    const width = hosted?.width;
+    const height = hosted?.height;
+    if (
+      url === '' ||
+      // The type stored must be the type sent: a different one means the answer is not about the bytes that were uploaded.
+      hosted?.content_type !== contentType ||
+      typeof byteSize !== 'number' ||
+      !Number.isInteger(byteSize) ||
+      byteSize <= 0 ||
+      typeof width !== 'number' ||
+      !Number.isInteger(width) ||
+      width <= 0 ||
+      typeof height !== 'number' ||
+      !Number.isInteger(height) ||
+      height <= 0
+    ) {
+      logger.warning(req, 'upload_email_hero_image', 'Upstream answered the hero upload with an unusable image', { status: response.status });
+      throw new MicroserviceError('Email hero image upload answer was unusable', 502, 'BAD_GATEWAY', {
+        operation: 'upload_email_hero_image',
+        service: 'campaign_service_client',
+        path,
+        clientMessage: 'The image upload could not be confirmed. Please try again.',
+      });
+    }
+
+    return { url, contentType, byteSize, width, height };
+  }
+
+  /**
    * The brief's stored creative-asset library, with the quota the next upload will be judged
    * against (`list-creative-assets`).
    *
@@ -4127,8 +4242,14 @@ export class CampaignServiceClient {
    * `fetch_failed` with `metrics_pending: true`. Upstream answers 400 while its Microsoft metrics
    * are disabled.
    */
-  public async getMicrosoftAdsAccountMonitor(req: Request, projectSlug: string, accountId: string, days: number): Promise<CampaignServiceAccountMonitor> {
-    return this.getAccountMonitor(req, 'microsoft-ads', projectSlug, accountId, days);
+  public async getMicrosoftAdsAccountMonitor(
+    req: Request,
+    projectSlug: string,
+    accountId: string,
+    days: number,
+    scope?: CampaignServiceMonitorScope
+  ): Promise<CampaignServiceAccountMonitor> {
+    return this.getAccountMonitor(req, 'microsoft-ads', projectSlug, accountId, days, scope);
   }
 
   /**
@@ -4606,8 +4727,9 @@ export class CampaignServiceClient {
 
   /**
    * The shared account-monitor GET. The provider segment comes from the calling method, never the request.
-   * `scope: 'account'` asks for every campaign on the account (linuxfoundation/lfx-v2-campaign-service#672,
-   * `global_marketing_ops` only); absent, the read is project-scoped as before.
+   * `scope: 'account'` asks for every campaign on the account (linuxfoundation/lfx-v2-campaign-service#672; any
+   * campaign manager since #749); absent, the read is project-scoped as before. Microsoft's monitor declares `scope`
+   * only from campaign-service#755; before that it ignores it and reads account-wide as it always has.
    */
   private async getAccountMonitor(
     req: Request,

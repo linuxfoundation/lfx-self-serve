@@ -9,7 +9,7 @@ import { Router } from '@angular/router';
 import { MARKETING_OPS_FGA_ENABLED_FLAG, SELECTED_FOUNDATION_COOKIE_KEY, SELECTED_PROJECT_COOKIE_KEY } from '@lfx-one/shared/constants';
 import { ProjectStage } from '@lfx-one/shared/enums';
 import { Lens, MeetingWriteAccess, Project, ProjectContext, ProjectSettingsAccess } from '@lfx-one/shared/interfaces';
-import { getFormationSubStageLabel, isBoardScopedPersona, isFormationStage, isSameProjectContext } from '@lfx-one/shared/utils';
+import { getFormationSubStageLabel, isBoardScopedPersona, isFormationBlockStage, isFormationStage, isSameProjectContext } from '@lfx-one/shared/utils';
 import { SsrCookieService } from 'ngx-cookie-service-ssr';
 import { catchError, combineLatest, filter, map, Observable, of, startWith, switchMap, tap } from 'rxjs';
 
@@ -209,21 +209,6 @@ export class ProjectContextService {
     this.lensService.previewingMenuLens() ? (this.menuProjectFetch() ?? null) : this.activeProject()
   );
 
-  private readonly formationOverviewAllowed = signal<string | null>(null);
-  /**
-   * The Formation-stage project whose `/project/overview` `formationOverviewRedirectGuard` let stand
-   * instead of redirecting to the checklist — the flag was off, pinned off, or LaunchDarkly was not
-   * ready within `FEATURE_FLAG_REDIRECT_READY_TIMEOUT_MS` (#2754). `SidebarNavService` keeps that
-   * project's full nav while this names the selected project, so a provider that only becomes ready
-   * after the guard gave up (or a flag flipped on live) cannot collapse the nav to the formation-stage set
-   * under a dashboard the guard already admitted. The record describes that one dashboard and never
-   * outlives it: every browser run of the redirect guard clears it before deciding (only its
-   * fail-open branch writes a slug), and `formationOverviewReleaseGuard` clears it when navigation
-   * leaves the overview. Compared against the selected project, so another project's decision
-   * never applies.
-   */
-  public readonly formationOverviewAllowedSlug: Signal<string | null> = this.formationOverviewAllowed.asReadonly();
-
   /**
    * Meeting-authoring permission for the current active context, paired with the context uid it was
    * resolved against: writer *or* meeting coordinator.
@@ -310,11 +295,6 @@ export class ProjectContextService {
   /** Records the kind the current route declares, so context resolution can prefer it over the lens. */
   public setRouteLensKind(kind: 'foundation' | 'project' | null): void {
     this.routeLensKind.set(kind);
-  }
-
-  /** Records `formationOverviewRedirectGuard`'s latest `/project/overview` landing decision — see {@link formationOverviewAllowedSlug}. */
-  public setFormationOverviewAllowedSlug(slug: string | null): void {
-    this.formationOverviewAllowed.set(slug);
   }
 
   public clearFoundation(syncUrl = true): void {
@@ -537,7 +517,7 @@ export class ProjectContextService {
     return toSignal(
       combineLatest([toObservable(this.activeProject), toObservable(this.projectSettingsAccess)]).pipe(
         switchMap(([project, access]) => {
-          if (!project?.uid || !isFormationStage(project.stage) || access?.uid !== project.uid || !access.canRead) {
+          if (!project?.uid || !(isFormationStage(project.stage) || isFormationBlockStage(project.stage)) || access?.uid !== project.uid || !access.canRead) {
             this.clearAnnouncementDate();
             return of(null);
           }

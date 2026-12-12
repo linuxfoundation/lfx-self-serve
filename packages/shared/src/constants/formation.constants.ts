@@ -25,6 +25,7 @@ import type {
   FormationsQueueResponse,
   FormationSubStage,
 } from '../interfaces/formation.interface';
+import { FORMATION_PIPELINE_LIVE_STAGES, FORMATION_PIPELINE_STAGE_LABELS } from './formation-pipeline.constants';
 import { LF_FOUNDATION_ROOT_SLUG } from './persona.constants';
 
 /**
@@ -94,14 +95,6 @@ export const UPSTREAM_SUB_STAGE_TO_FORMATION_SUB_STAGE = {
  * looks up by this key.
  */
 export const SEEDED_FORMATION_TEMPLATE_UID = 'formation-template-seed-v1';
-
-/**
- * Fallback section key/title for a formation item whose `section_key` matches none of the
- * current template's sections — exactly what a template section rename produces for items still
- * carrying the old key. `formation-checklist-section.component.ts` buckets such items here instead
- * of silently dropping them.
- */
-export const FORMATION_ORPHAN_SECTION = { key: '__orphan__', title: 'Other' } as const;
 
 /**
  * `cel_filter` for the formation list tables' next-gate read (#3066): gating items not yet `done`
@@ -193,15 +186,6 @@ export const FORMATION_ITEM_STATUS_LABELS = {
   not_started: 'Not started',
   skipped: 'Skipped',
 } as const satisfies Record<FormationItemStatus, string>;
-
-/** `FormationChecklistRowComponent`'s status chip severities, mirroring `POLL_STATUS_SEVERITY`'s pattern. */
-export const FORMATION_ITEM_STATUS_SEVERITY = {
-  done: 'success',
-  in_progress: 'warn',
-  blocked: 'danger',
-  not_started: 'secondary',
-  skipped: 'secondary',
-} as const satisfies Record<FormationItemStatus, TagSeverity>;
 
 /** `FormationChecklistRowComponent`'s audience chip labels, keyed by the normalized {@link FormationItemAudience}. */
 export const FORMATION_ITEM_AUDIENCE_LABELS = {
@@ -333,23 +317,6 @@ export const FORMATION_PROGRESS_RING_SIZE_CLASSES = {
 export const FORMATION_ACTIVITY_RELATIVE_TIME_WINDOW_MS = 7 * 86_400_000;
 
 /**
- * The checklist row's grid template per panel-width tier (#2774). Container-query variants
- * (`@2xl`/`@5xl` from Tailwind's container-queries plugin; each section panel is the `@container`)
- * rather than viewport breakpoints, because what decides whether the columns fit is the width left
- * beside the nav rail and the page sidebar, not the viewport — a 1440px viewport leaves the panel
- * ~720px. `compact` (panel ≥ 42rem): status | title | actions on one line, with the team/assignee/
- * due meta on a second line under the title. `full` (panel ≥ 64rem): one column per cell, and
- * `FormationChecklistSectionComponent`'s header captions bind the same template so they sit over
- * the columns they label by construction. Fixed tracks: status 9rem, team 7rem, assignee 8rem, due
- * 6rem, actions 9.5rem ("View details" plus the overflow button). Spread into `tailwind.config.js`'s
- * safelist (the shared package is outside Tailwind's `content` glob).
- */
-export const FORMATION_CHECKLIST_GRID_CLASSES = {
-  compact: '@2xl:grid-cols-[9rem_minmax(0,1fr)_9.5rem]',
-  full: '@5xl:grid-cols-[9rem_minmax(0,1fr)_7rem_8rem_6rem_9.5rem]',
-} as const;
-
-/**
  * `FormationsTableComponent`'s progress-bar segment order (`buildFormationProgressSegments`) as a
  * rank per status — resolved work first, open work last, so the bar reads left to right as "how
  * far along". A rank map rather than an ordered array so it is exhaustiveness-checked like its
@@ -449,26 +416,6 @@ export const FORMATION_STATUS_MENU_ITEM_DISPLAY = {
  */
 export const FORMATION_TEAM_NAME = 'formation';
 
-/** The project-page formation checklist route; `?project=<slug>` names the project (GH-1958). */
-export const FORMATION_CHECKLIST_PATH = '/project/formation';
-
-/**
- * Query param that deep-links to one checklist item (#2732): `?item=<template_item_key>` — the
- * item's stable key, never its uid. Honoured by `FormationChecklistSectionComponent` on both hosts
- * (`/project/formation` and `/foundation/formations/:projectSlug`), which opens that item's panel
- * once the checklist has loaded and then strips the param from the URL, so a refresh or Back never
- * re-opens it. `buildFormationPendingActionView` (`formation-me.utils.ts`) builds the link for the
- * Me-lens pending-action row; the same shape is what the formation-service item-assigned email can
- * append (#2573, #2616, #1961).
- */
-export const FORMATION_ITEM_QUERY_PARAM = 'item';
-
-/** The formation section's default heading — `/project/formation` (ED/PM) keeps it; hosts can override via the section's `heading` input (#5635). */
-export const FORMATION_CHECKLIST_HEADING = 'Formation Checklist';
-
-/** The neutral heading `/foundation/formations/:slug` passes (#5635). */
-export const FORMATION_ITEMS_HEADING = 'Formation items';
-
 /** The foundation-lens Formations queue; with `?project=tlf` it opens the Pipeline tab at the LF root (#5922). */
 export const FORMATION_PIPELINE_PATH = '/foundation/formations';
 
@@ -476,40 +423,22 @@ export const FORMATION_PIPELINE_PATH = '/foundation/formations';
 export const MY_FORMATIONS_PIPELINE_LINK_QUERY_PARAMS = { project: LF_FOUNDATION_ROOT_SLUG } as const;
 
 /**
- * My Formations (`/formations`) copy (#5922). The page is shared with the formation team, so it says "formation items" rather
- * than "checklist" (Key decision 16); `/project/formation` keeps its "Checklist" heading.
+ * My Formations (`/formations`) copy (#5922, #7028). The page lists the projects in formation the caller belongs to; it says
+ * nothing about items or a checklist.
  */
 export const MY_FORMATIONS_COPY = {
-  description: "Formations you're invited to, and any with formation items assigned to you, across all foundations and projects.",
-  emptySubtitle: "Formations you're invited to, or with formation items assigned to you, will appear here.",
+  description: "Projects in formation you're part of, across all foundations and projects.",
+  emptySubtitle: 'Projects in formation where you hold a role or sit on a group will appear here.',
   pipelineCallout: 'Track every project in formation on the Pipeline.',
   pipelineLink: 'Open the Pipeline',
-  openFormationAriaLabel: (projectName: string): string => `Open the ${projectName} formation page`,
-  progressAriaLabel: (projectName: string, done: number, total: number): string => `${projectName} formation items progress: ${done} of ${total} done`,
+  noMeeting: 'No meeting scheduled',
+  searchPlaceholder: 'Search formations…',
+  errorMessage: 'Something went wrong loading your formations.',
+  openFormationAriaLabel: (projectName: string): string => `Open the ${projectName} project overview`,
 } as const;
 
-/**
- * Empty state of the checklist section when the checklist read is not-found. Neutral on purpose: the BFF masks 403 and 404 alike, so the copy
- * must not claim the project lacks access or does not exist.
- */
-export const FORMATION_NO_CHECKLIST_COPY = {
-  title: 'Nothing to track for this project yet',
-  subtitle: 'Formation items start when the project moves into a formation stage.',
-} as const;
-
-/** The empty state for a Disengaged project with no items: it already is a formation stage, so the default subtitle would be wrong. */
-export const FORMATION_NO_CHECKLIST_DISENGAGED_COPY = {
-  title: FORMATION_NO_CHECKLIST_COPY.title,
-  subtitle: 'This project is disengaged.',
-} as const;
-
-/** The not-found empty state for a project in the stage given; the default copy for Draft, an unknown stage or none. */
-export function getFormationNoChecklistCopy(stage: string | null | undefined): { readonly title: string; readonly subtitle: string } {
-  return stage === ProjectStage.FormationDisengaged ? FORMATION_NO_CHECKLIST_DISENGAGED_COPY : FORMATION_NO_CHECKLIST_COPY;
-}
-
-/** Subtitle of the "no longer in formation" state, by stage: an Archived project may never have launched, so it is not said to have completed formation. */
-export const FORMATION_POST_FORMATION_SUBTITLES: Record<string, string> = {
-  [ProjectStage.Active]: 'It has completed formation.',
-  [ProjectStage.Archived]: 'It has been archived.',
-};
+/** Stage pills of the My Formations list: every live pipeline stage, in pipeline order, after "All". */
+export const MY_FORMATIONS_STAGE_TAB_OPTIONS: FilterPillOption[] = [
+  { id: 'all', label: 'All' },
+  ...FORMATION_PIPELINE_LIVE_STAGES.map((stage) => ({ id: stage, label: FORMATION_PIPELINE_STAGE_LABELS[stage] })),
+];

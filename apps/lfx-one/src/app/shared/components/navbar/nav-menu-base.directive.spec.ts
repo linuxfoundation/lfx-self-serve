@@ -88,7 +88,7 @@ describe('NavMenuBase — same-lens project switch re-enters the lens landing pa
     setProject.mockClear();
   });
 
-  it.each(['/project/overview?project=alpha', '/project/formation?project=alpha', '/project/overview#activity'])(
+  it.each(['/project/overview?project=alpha', '/project/overview#activity'])(
     'navigates to the overview with the new slug when switching projects on %s',
     async (url) => {
       const navMenu = await createNavMenu(url);

@@ -4,6 +4,7 @@
 import { DIALOG_DATA } from '@angular/cdk/dialog';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { provideRouter } from '@angular/router';
 import { ClaManager, ClaManagerRequestMode, ContactClaManagerDialogData, MyClaAgreement } from '@lfx-one/shared/interfaces';
 import { MyClasService } from '@services/my-clas.service';
 import { MessageService } from 'primeng/api';
@@ -37,6 +38,7 @@ describe('AccountClaRequestDialogComponent', () => {
     TestBed.configureTestingModule({
       providers: [
         provideNoopAnimations(),
+        provideRouter([{ path: '**', children: [] }]),
         { provide: DIALOG_DATA, useValue: { agreement, mode } },
         { provide: DynamicDialogRef, useValue: { close } },
         { provide: DynamicDialogConfig, useValue: { data: legacy } },
@@ -101,12 +103,41 @@ describe('AccountClaRequestDialogComponent', () => {
     expect(close).toHaveBeenCalled();
   });
 
-  it('links to the CCLA console only for a CLA manager of the agreement', async () => {
+  it('says a manager approves the request in the Company Lens', async () => {
+    const { query } = await render('approval');
+
+    expect(query('account-cla-request-text')?.textContent?.replace(/\s+/g, ' ')).toContain('You’re covered once a manager approves it in the Company Lens.');
+  });
+
+  it('links to the CCLA in the Company Lens only for a CLA manager of the agreement', async () => {
     const plain = await render('removal');
-    expect(plain.query('account-cla-request-console')).toBeNull();
+    expect(plain.query('account-cla-request-lens')).toBeNull();
 
     TestBed.resetTestingModule();
-    const manager = await render('removal', { ...CCLA, claManager: true, claGroupId: 'cg-1' });
-    expect(manager.query('account-cla-request-console')?.getAttribute('href')).toBeTruthy();
+    const manager = await render('removal', { ...CCLA, claManager: true, claGroupId: 'cg-1', companySfid: '0014100000Te1EXAAA' });
+    const link = manager.query('account-cla-request-lens');
+    expect(link?.getAttribute('href')).toBe('/company/0014100000Te1EXAAA/easycla/cg-1');
+    expect(link?.getAttribute('target')).toBeNull();
+
+    link?.click();
+    expect(manager.close).toHaveBeenCalledWith(null);
+  });
+
+  it('names the covering CCLA on the link so the lens opens that signing entity', async () => {
+    const { query } = await render('removal', {
+      ...CCLA,
+      claManager: true,
+      claGroupId: 'cg-1',
+      companySfid: '0014100000Te1EXAAA',
+      cclaSignatureId: '3f2b8c1e-7d4a-4b9e-9a61-0c5d2e8f1a7b',
+    });
+
+    expect(query('account-cla-request-lens')?.getAttribute('href')).toBe('/company/0014100000Te1EXAAA/easycla/cg-1?sig=3f2b8c1e-7d4a-4b9e-9a61-0c5d2e8f1a7b');
+  });
+
+  it('links to the lens EasyCLA home when the agreement carries no employer Salesforce id', async () => {
+    const { query } = await render('removal', { ...CCLA, claManager: true, claGroupId: 'cg-1', cclaSignatureId: '3f2b8c1e-7d4a-4b9e-9a61-0c5d2e8f1a7b' });
+
+    expect(query('account-cla-request-lens')?.getAttribute('href')).toBe('/company/easycla');
   });
 });

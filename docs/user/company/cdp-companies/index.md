@@ -4,7 +4,7 @@ description: Find and open a CDP company — a company seen in open source activ
 audience: [all]
 product_area: Company
 tags: [company, org, org-lens, cdp, search, switcher, lf-staff, participating-companies]
-last_updated: 2026-12-04
+last_updated: 2026-12-11
 intercom_collection: Company
 ---
 
@@ -27,8 +27,8 @@ On a Project lens **Participating companies** page, LF staff can also open a CDP
 
 A CDP company page lives at `/company/<CDP id>`, where the CDP id is a long identifier of letters, numbers and hyphens. It shows counts only, never the names of the company's people, and it has no edit, invite or settings controls. Its sidebar offers:
 
-- **Overview** — the same Overview a company with a company account but no membership gets: active contributors, maintainer roles, foundation coverage, event attendees and speakers, training, and the **Foundations and Projects** table. Figures that come from a membership (the **Foundations** count, **Company Role** and **Voting Status**) read **Not available**, because the company has no company account to hold a membership. The Overview has no **View all on Memberships page** link, and its project rows do not open project pages.
-- **Projects** — the same Projects page a company with a company account gets, as a read-only list: the company's top 50 Linux Foundation projects, with the same columns (health, technical and ecosystem influence, the one-year influence trend, contributors and participants). Projects outside the Linux Foundation are not listed. Project names and counts are plain text. The page has no **Add Project** or **More filters**. The workspace selector and the **Employees** filter are shown disabled, because a company like this has the default workspace only and the page never carries the names of people. Ecosystem influence leaves out memberships and event sponsorships, which only a company account can have.
+- **Overview** — the same Overview a company with a company account but no membership gets: active contributors, maintainer roles, foundation coverage, event attendees and speakers, training, and the **Foundations and Projects** table. Unlike an account's, that table leaves out of Outside LF a project whose address (slug) an LFX project also uses, and a project LFX Insights has not marked as inside or outside the Linux Foundation. Figures that come from a membership (the **Foundations** count, **Company Role** and **Voting Status**) read **Not available**, because the company has no company account to hold a membership. The Overview has no **View all on Memberships page** link, and its project rows do not open project pages.
+- **Projects** — the same Projects page a company with a company account gets, as a read-only list: the company's top 50 projects, Linux Foundation projects and projects outside it (listed under Outside LF, with the same two exclusions as the Overview), with the same columns (health, technical and ecosystem influence, the one-year influence trend, contributors and participants). Project names and counts are plain text. The page has no **Add Project** or **More filters**. The workspace selector and the **Employees** filter are shown disabled, because a company like this has the default workspace only and the page never carries the names of people. Ecosystem influence leaves out memberships and event sponsorships, which only a company account can have.
 - **Code Contributions** — per Linux Foundation project and repository, the company's contributors, code contributions and commits over the last 2 years, and the last activity date
 - **Company Profile** — the company's name, logo, top project and last active month
 - **Events** — per event, how many of the company's people attended, over the last 5 years
@@ -36,7 +36,7 @@ A CDP company page lives at `/company/<CDP id>`, where the CDP id is a long iden
 - **Meetings** — per project and meeting type, how many meeting attendances were credited to the company, over the last 5 years
 - **Groups** — per committee or board, how many active seats the company's people hold today
 
-On **Events** and **Training & Certification**, a number that would describe fewer than 5 people is not shown; on **Meetings** and **Groups**, fewer than 4. The **Overview** and **Projects** show every figure, however small. Until they are turned on in your environment, the **Overview** and **Projects** are greyed like any other page that is not available. Every other Company lens page, EasyCLA included, is greyed in the sidebar with the reason **Not available for CDP companies**.
+On **Events** and **Training & Certification**, a number that would describe fewer than 5 people is not shown; on **Meetings** and **Groups**, fewer than 4. The **Overview** and **Projects** show every figure, however small. Every other Company lens page, EasyCLA included, is greyed in the sidebar with the reason **Not available for CDP companies**.
 
 ## What do the messages on a CDP company address mean?
 

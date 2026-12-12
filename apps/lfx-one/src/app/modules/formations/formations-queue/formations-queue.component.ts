@@ -5,7 +5,6 @@ import { Component, computed, inject, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
-import { StatCardGridComponent } from '@components/stat-card-grid/stat-card-grid.component';
 import { FormationService } from '@services/formation.service';
 import { ProjectApplicationService } from '@services/project-application.service';
 import { ProjectContextService } from '@services/project-context.service';
@@ -16,7 +15,6 @@ import type {
   FormationsQueuePageTab,
   FormationsQueueResponse,
   ProjectApplicationAccessState,
-  StatCardItem,
 } from '@lfx-one/shared/interfaces';
 import {
   createEmptyFormationsQueueResponse,
@@ -52,7 +50,6 @@ import { ProjectApplicationsPanelComponent } from '../components/project-applica
     FormationPageTabsComponent,
     FormationsTableComponent,
     ProjectApplicationsPanelComponent,
-    StatCardGridComponent,
     PageHeaderComponent,
   ],
   templateUrl: './formations-queue.component.html',
@@ -88,9 +85,13 @@ export class FormationsQueueComponent {
    * `showProposalsTab` is unchanged.
    */
   protected readonly showPipelineTab = computed(() => this.isLfRoot() && (this.isFormationTeam() === true || this.access()?.isLfStaff === true));
-  /** A `?tab=proposals` link opened by someone who sees Pipeline but not the proposals tab (LF staff). */
-  private readonly ignoredProposalsLink = computed(
-    () => this.requestedTab() === PROJECT_APPLICATION_TABS.proposals && this.showPipelineTab() && !this.showProposalsTab()
+  /**
+   * A tab link that shows Pipeline instead: `?tab=proposals` opened by someone who sees Pipeline but not the proposals tab (LF
+   * staff), or the retired `?tab=formations` (#7028).
+   */
+  private readonly ignoredTabLink = computed(
+    () =>
+      this.requestedTab() === 'formations' || (this.requestedTab() === PROJECT_APPLICATION_TABS.proposals && this.showPipelineTab() && !this.showProposalsTab())
   );
   /**
    * The page tabs, with the pending-proposals count (#5229) on the Project proposals tab once the shared staff read
@@ -103,19 +104,17 @@ export class FormationsQueueComponent {
   );
   /**
    * The Pipeline tab (#5475) shows to whoever `showPipelineTab` admits and is the default there: no `?tab=` means
-   * Pipeline. `?tab=formations` picks that tab and `?tab=proposals` the proposals tab for the formation team; a link the
-   * caller can't use falls back to Pipeline for staff and to the formations list for everyone outside LF root and the
-   * formation team, which is what they have always seen.
+   * Pipeline, `?tab=proposals` picks the proposals tab for the formation team, and any other link (including the retired
+   * `?tab=formations`) falls back to Pipeline. Everyone outside LF root and the formation team has no tabs and sees the
+   * formations list, which is the only view of the queue they can read (the Pipeline is team- and staff-guarded).
    */
   protected readonly pageTab: Signal<FormationsQueuePageTab> = computed(() => {
     if (!this.showPipelineTab()) {
       return PROJECT_APPLICATION_TABS.formations;
     }
-    const requested = this.requestedTab();
-    if (requested === PROJECT_APPLICATION_TABS.formations || (requested === PROJECT_APPLICATION_TABS.proposals && this.showProposalsTab())) {
-      return requested;
-    }
-    return FORMATION_PIPELINE_TAB_ID;
+    return this.requestedTab() === PROJECT_APPLICATION_TABS.proposals && this.showProposalsTab()
+      ? PROJECT_APPLICATION_TABS.proposals
+      : FORMATION_PIPELINE_TAB_ID;
   });
 
   /**
@@ -125,7 +124,7 @@ export class FormationsQueueComponent {
   private readonly formationsReadActive: Signal<boolean> = computed(() => {
     // A link that may land on the proposals or pipeline tab waits for the access answer rather than fire a read it discards.
     const requested = this.requestedTab();
-    const mayLandElsewhere = requested === PROJECT_APPLICATION_TABS.proposals || (requested !== PROJECT_APPLICATION_TABS.formations && this.isLfRoot());
+    const mayLandElsewhere = requested === PROJECT_APPLICATION_TABS.proposals || this.isLfRoot();
     if (mayLandElsewhere && this.access() === null) {
       return false;
     }
@@ -147,7 +146,6 @@ export class FormationsQueueComponent {
   protected readonly rows = computed(() => this.response().rows);
   /** The server's pre-filter counts, passed through to the table so its pill labels can carry them. */
   protected readonly queueTiles: Signal<FormationQueueTiles> = computed(() => this.response().tiles);
-  protected readonly statCards: Signal<StatCardItem[]> = this.initStatCards();
   // GH-2367: reflects the foundation the queue is actually scoped to, so the copy doesn't claim
   // "every foundation" once a `parent` filter has narrowed the rows to one.
   protected readonly subtitle = computed(() => {
@@ -158,7 +156,34 @@ export class FormationsQueueComponent {
     return foundation ? FORMATION_QUEUE_COPY.foundationSubtitle(foundation.name) : FORMATION_QUEUE_COPY.allSubtitle;
   });
 
+  /**
+   * Someone who cannot see the Pipeline is sent to the foundation overview (#7028): not the formation team or LF staff, or a foundation
+   * other than The Linux Foundation. Reactive, because the route guard runs only on entry and a foundation switch rewrites `?project=`
+   * without re-running it. Waits for both answers, so a slow read never redirects a permitted viewer.
+   */
+  private readonly pipelineUnavailable = computed(() => {
+    const foundation = this.projectContextService.selectedFoundation();
+    const access = this.access();
+    if (!foundation || !access) {
+      return false;
+    }
+    return !this.isLfRoot() || !(access.isFormationTeam || access.isLfStaff);
+  });
+
   public constructor() {
+    toObservable(this.pipelineUnavailable)
+      .pipe(filter(Boolean), takeUntilDestroyed())
+      .subscribe(() => {
+        // `?project=` is named explicitly: a foundation switch rewrites the address bar with `Location.replaceState`, so the Router's own
+        // query params can still hold the previous foundation and a plain merge would send the user back to it.
+        const project = this.projectContextService.selectedFoundation()?.slug;
+        this.router.navigate(['/foundation/overview'], {
+          queryParams: { tab: null, ...(project && { project }) },
+          queryParamsHandling: 'merge',
+          replaceUrl: true,
+        });
+      });
+
     // The count needs the staff queue even while the Formations tab is showing. The read is shared with the
     // proposals panel (joined while in flight), and is made only for callers who can see the tab at all.
     toObservable(this.showProposalsTab)
@@ -166,21 +191,20 @@ export class FormationsQueueComponent {
       .subscribe(() => this.projectApplicationService.refreshStaff());
 
     // `?tab=proposals` is the formation team's. For staff it is ignored and Pipeline shows, so the address bar says so too (#5544);
-    // Pipeline is the default and carries no param.
-    toObservable(this.ignoredProposalsLink)
-      .pipe(filter(Boolean), takeUntilDestroyed())
+    // the retired `?tab=formations` gets the same treatment. Pipeline is the default and carries no param.
+    toObservable(this.ignoredTabLink)
+      // Skipped while the overview redirect is required: that navigation clears `?tab=` too, and a second one here could cancel it.
+      .pipe(
+        filter((ignored) => ignored && !this.pipelineUnavailable()),
+        takeUntilDestroyed()
+      )
       .subscribe(() => this.router.navigate([], { relativeTo: this.route, queryParams: { tab: null }, queryParamsHandling: 'merge', replaceUrl: true }));
   }
 
   protected onPageTabChange(tab: string): void {
-    // Returning to Formations recreates the table with its default pill and search, so reset the filters to
-    // match — the same reason as onRetry below.
-    if (tab === PROJECT_APPLICATION_TABS.formations) {
-      this.filters.set({ subStage: undefined, search: '' });
-    }
     this.router.navigate([], {
       relativeTo: this.route,
-      // Pipeline is the default for those who see the tab, so it carries no param; Formations must say so.
+      // Pipeline is the default for those who see the tab, so it carries no param.
       // Leaving the Pipeline drops its filter and sort params; they belong to that tab only (#5619).
       queryParams: { tab: tab === FORMATION_PIPELINE_TAB_ID ? null : tab, ...(tab === FORMATION_PIPELINE_TAB_ID ? {} : clearedPipelineUrlParams()) },
       queryParamsHandling: 'merge',
@@ -237,55 +261,5 @@ export class FormationsQueueComponent {
       ),
       { initialValue: createEmptyFormationsQueueResponse() }
     );
-  }
-
-  /**
-   * The four health tiles — how big the pipeline is, what is ready, what is stuck, what is parked.
-   * Every value is a server count over the same unfiltered set (`buildQueueTilesFromRows`), so the
-   * strip holds still while a stage pill or search narrows the rows below it. The per-stage
-   * Exploratory/Engaged counts live on the pills instead, where the stage filter already is.
-   */
-  private initStatCards(): Signal<StatCardItem[]> {
-    return computed(() => {
-      const t = this.queueTiles();
-      return [
-        {
-          value: t.total,
-          label: 'In formation',
-          // GH-2584 dropped the `unmapped` clause that used to append here. It read "N outside
-          // formation stages", which stopped being true once the queue began listing only
-          // formations still in progress — every row is inside formation now, and an unmapped row
-          // means only that its sub-stage has no tile to sit in.
-          //
-          // `tiles.unmapped` is still on the response but nothing reads it; the same gap is what
-          // the BFF logs at DEBUG, and that log — not this tile — is the detector for a new
-          // upstream sub-stage.
-          subLine: `${t.foundations} ${t.foundations === 1 ? 'foundation' : 'foundations'} · ${t.projects} ${t.projects === 1 ? 'project' : 'projects'}`,
-          icon: 'fa-light fa-diagram-project',
-          iconContainerClass: 'bg-blue-50 text-blue-600',
-        },
-        {
-          value: t.ready,
-          label: 'Ready to activate',
-          subLine: 'All gating items done',
-          icon: 'fa-light fa-flag-checkered',
-          iconContainerClass: 'bg-emerald-50 text-emerald-600',
-        },
-        {
-          value: t.blocked,
-          label: 'Blocked',
-          subLine: `${t.blocked_items} blocked ${t.blocked_items === 1 ? 'item' : 'items'}`,
-          icon: 'fa-light fa-hand',
-          iconContainerClass: 'bg-red-50 text-red-600',
-        },
-        {
-          value: t.on_hold,
-          label: 'On hold',
-          subLine: 'Paused by the formation team',
-          icon: 'fa-light fa-pause',
-          iconContainerClass: 'bg-amber-50 text-amber-600',
-        },
-      ];
-    });
   }
 }

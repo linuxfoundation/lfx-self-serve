@@ -1,0 +1,104 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import { DatePipe, DecimalPipe, isPlatformBrowser } from '@angular/common';
+import { Component, computed, inject, PLATFORM_ID, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ButtonComponent } from '@components/button/button.component';
+import { EmptyStateComponent } from '@components/empty-state/empty-state.component';
+import { EVENT_WORKSPACE_COMPANY_FLOOR_NOTE } from '@lfx-one/shared/constants';
+import { formatCalendarDateRange } from '@lfx-one/shared/utils';
+import { EventsService } from '@services/events.service';
+import { ProjectContextService } from '@services/project-context.service';
+import { catchError, distinctUntilChanged, filter, map, of, switchMap, tap } from 'rxjs';
+
+import { UiSkeletonComponent } from '../../../shared/uikit/skeleton/skeleton.component';
+import { EventWorkspaceAfterEventComponent } from './components/event-workspace-after-event/event-workspace-after-event.component';
+import { EventWorkspacePacingComponent } from './components/event-workspace-pacing/event-workspace-pacing.component';
+import { EventWorkspacePanelComponent } from './components/event-workspace-panel/event-workspace-panel.component';
+import { EventWorkspaceSponsorshipComponent } from './components/event-workspace-sponsorship/event-workspace-sponsorship.component';
+
+import type { EventWorkspace, EventWorkspaceStatus } from '@lfx-one/shared/interfaces';
+
+/**
+ * Foundation lens event workspace (#6720): one page per foundation event, read-only. The server decides who may see it
+ * (the Health Metrics guard and a flag), so a 403 or 404 here reads as "not available", never as a broken page.
+ */
+@Component({
+  selector: 'lfx-event-workspace-page',
+  imports: [
+    ButtonComponent,
+    DatePipe,
+    DecimalPipe,
+    EmptyStateComponent,
+    EventWorkspaceAfterEventComponent,
+    EventWorkspacePacingComponent,
+    EventWorkspacePanelComponent,
+    EventWorkspaceSponsorshipComponent,
+    RouterLink,
+    UiSkeletonComponent,
+  ],
+  templateUrl: './event-workspace-page.component.html',
+})
+export class EventWorkspacePageComponent {
+  private readonly route = inject(ActivatedRoute);
+  private readonly eventsService = inject(EventsService);
+  private readonly projectContextService = inject(ProjectContextService);
+  private readonly platformId = inject(PLATFORM_ID);
+
+  protected readonly status = signal<EventWorkspaceStatus>('loading');
+  protected readonly workspace = signal<EventWorkspace | null>(null);
+  protected readonly companyFloorNote = EVENT_WORKSPACE_COMPANY_FLOOR_NOTE;
+
+  private readonly eventId = toSignal(this.route.paramMap.pipe(map((params) => params.get('eventId') ?? '')), { initialValue: '' });
+  private readonly foundationSlug = computed(() => this.projectContextService.selectedFoundation()?.slug ?? '');
+
+  private readonly routeQueryParams = toSignal(this.route.queryParams, { initialValue: {} });
+
+  /** The list opens on the selected foundation: the route's own `project` can still name the previous one after an in-place switch. */
+  protected readonly backQueryParams = computed(() => {
+    const slug = this.foundationSlug();
+    return slug ? { ...this.routeQueryParams(), project: slug } : this.routeQueryParams();
+  });
+
+  /** The event's days as the events list writes them; the strings are calendar dates, so no timezone moves them. */
+  protected readonly dateLabel = computed(() => {
+    const event = this.workspace()?.event;
+    return event ? formatCalendarDateRange(event.eventStartDate, event.eventEndDate) : '';
+  });
+
+  protected readonly daysOutLabel = computed(() => {
+    const event = this.workspace()?.event;
+    if (!event) return '';
+    if (event.isPastEvent) return 'Past event';
+    if (event.daysOut === null) return '';
+    return event.daysOut === 1 ? '1 day out' : `${event.daysOut} days out`;
+  });
+
+  public constructor() {
+    // The numbers are read in the browser only, so the server-rendered page is the loading state the browser hydrates.
+    if (!isPlatformBrowser(this.platformId)) return;
+
+    toObservable(computed(() => ({ slug: this.foundationSlug(), eventId: this.eventId() })))
+      .pipe(
+        filter(({ slug, eventId }) => slug !== '' && eventId !== ''),
+        distinctUntilChanged((a, b) => a.slug === b.slug && a.eventId === b.eventId),
+        tap(() => this.status.set('loading')),
+        switchMap(({ slug, eventId }) =>
+          this.eventsService.getEventWorkspace(slug, eventId).pipe(
+            catchError(() => {
+              this.status.set('unavailable');
+              return of(null);
+            })
+          )
+        ),
+        takeUntilDestroyed()
+      )
+      .subscribe((workspace) => {
+        if (!workspace) return;
+        this.workspace.set(workspace);
+        this.status.set('ready');
+      });
+  }
+}

@@ -10,18 +10,8 @@ import type {
   FormationTemplateSection,
   UpstreamFormationItemRow,
 } from '../interfaces/formation.interface';
-import type {
-  FormationAnnouncementTiming,
-  FormationProgressSegment,
-  FormationReadinessSummary,
-  FormationRenderedSection,
-} from '../interfaces/formation-checklist.interface';
-import {
-  FORMATION_ITEM_SEGMENT_COLORS,
-  FORMATION_ITEM_STATUS_LABELS,
-  FORMATION_ORPHAN_SECTION,
-  FORMATION_PROGRESS_SEGMENT_RANK,
-} from '../constants/formation.constants';
+import type { FormationAnnouncementTiming, FormationProgressSegment, FormationReadinessSummary } from '../interfaces/formation-checklist.interface';
+import { FORMATION_ITEM_SEGMENT_COLORS, FORMATION_ITEM_STATUS_LABELS, FORMATION_PROGRESS_SEGMENT_RANK } from '../constants/formation.constants';
 import { FORMATION_TEMPLATE } from '../constants/formation-template.constants';
 import { parseIsoDateAsUtcMidnight } from './date-time.utils';
 
@@ -148,40 +138,6 @@ export function resolveFormationBlockingItem(
   if (row.next_gate_item) return { title: row.next_gate_item.title, blocked: row.next_gate_item.status === 'blocked' };
   const firstBlocked = row.blocked_item_titles[0];
   return firstBlocked ? { title: firstBlocked, blocked: true } : null;
-}
-
-/**
- * Items whose `section_key` matches none of the template's current sections — exactly what a
- * template section rename produces for items still carrying the old key. Shared between
- * `groupFormationItemsBySection` (bucketing) and the caller that logs a template/item drift, so
- * the two can't fall out of sync on what counts as "orphaned."
- */
-export function collectFormationOrphanItems(items: FormationItem[], sections: FormationTemplateSection[]): FormationItem[] {
-  const knownKeys = new Set<string>(sections.map((section) => section.key));
-  return items.filter((item) => !knownKeys.has(item.section_key));
-}
-
-/**
- * Buckets checklist items under their template section, in template order. Driven by `sections`,
- * not a hardcoded key list — a template revision (#1957/#1959) that adds or renames a section
- * still renders instead of silently dropping items; any orphaned item (see
- * `collectFormationOrphanItems`) is bucketed into a synthetic `FORMATION_ORPHAN_SECTION` fallback
- * rather than dropped.
- */
-export function groupFormationItemsBySection(items: FormationItem[], sections: FormationTemplateSection[]): FormationRenderedSection[] {
-  const rendered: FormationRenderedSection[] = sections.map((section) => ({
-    section,
-    items: items.filter((item) => item.section_key === section.key),
-  }));
-
-  const orphans = collectFormationOrphanItems(items, sections);
-  if (orphans.length > 0) {
-    // FORMATION_ORPHAN_SECTION's key ('__orphan__') is deliberately outside FormationTemplateSectionKey —
-    // it's a synthetic fallback bucket, never a real template section.
-    rendered.push({ section: { ...FORMATION_ORPHAN_SECTION, items: [] } as unknown as FormationTemplateSection, items: orphans });
-  }
-
-  return rendered;
 }
 
 /**

@@ -3,11 +3,13 @@
 
 import {
   GOOGLE_DEMAND_GEN_HEADLINE_JOBS,
+  GOOGLE_DESCRIPTION_PROMPT_CEILING_MARGIN,
   GOOGLE_DESCRIPTION_PROMPT_CHARS_PER_WORD,
-  GOOGLE_DESCRIPTION_PROMPT_MARGIN,
+  GOOGLE_DESCRIPTION_PROMPT_FLOOR_MARGIN,
   GOOGLE_SEARCH_DESCRIPTION_REASONS,
   GOOGLE_SEARCH_HEADLINE_JOBS,
 } from '../constants/campaign.constants';
+import { GoogleDescriptionSpan } from '../interfaces/campaign.interface';
 
 /**
  * The prompt lines that give each Search headline and description its job, for an event brief: the paid-media
@@ -26,30 +28,44 @@ export function googleSearchEventCopyJobsPrompt(): string {
   ].join('\n');
 }
 
+/** A character count as the number of words the prompt states it as (#7031). */
+function words(width: number): number {
+  return Math.floor(width / GOOGLE_DESCRIPTION_PROMPT_CHARS_PER_WORD);
+}
+
 /**
- * How long a generated Google description should be, for the copy prompt (#7031).
+ * The span a Google description under `maxWidth` should land in (#7088): the paid-media reviewer's "80 to 88 out of 90",
+ * in characters and in words, since a model keeps to a word count far better than to a character count.
+ */
+export function googleDescriptionSpan(maxWidth: number): GoogleDescriptionSpan {
+  const floor = maxWidth - GOOGLE_DESCRIPTION_PROMPT_FLOOR_MARGIN;
+  const ceiling = maxWidth - GOOGLE_DESCRIPTION_PROMPT_CEILING_MARGIN;
+  return { floor, ceiling, floorWords: words(floor), ceilingWords: words(ceiling) };
+}
+
+/**
+ * How long a generated Google description should be, for the copy prompt (#7031, #7088).
  *
  * A description over its limit is cut back to its last whole sentence, and one with no whole sentence to fall back to is
- * kept cut mid-sentence while its ad is short of its minimum lines (`fitGoogleDescriptions`, #6794). Asking for "one or
- * two sentences of about 80 characters" left the model writing past the limit, so the cut lines reached the ads. This
- * asks for ONE sentence with a ceiling `GOOGLE_DESCRIPTION_PROMPT_MARGIN` under the limit, and states it in words as
- * well, since a model keeps to a word count far better than to a character count. Both are ceilings, not targets.
+ * kept cut mid-sentence while its ad is short of its minimum lines (`fitGoogleDescriptions`, #6794). #7031 asked for
+ * ONE sentence of at most 80 of 90 to keep lines clear of the cut, which left them short of the reviewer's 80 to 88.
+ * This asks for one sentence inside that span ({@link googleDescriptionSpan}). A line that still runs past the limit is
+ * sent back once to be rewritten (`googleDescriptionsToRewrite`) before it is fitted.
  *
  * With `shortWidth` (Search), it also asks for one description of `shortWidth` or fewer, with its own word count, for
  * Performance Max's short slot. A one-sentence line has no earlier sentence end for `ensureShortGoogleDescription` to
  * cut back to, so the short line has to be asked for outright rather than left to that net.
  */
 export function googleDescriptionLengthPrompt(maxWidth: number, shortWidth?: number): string {
-  const target = maxWidth - GOOGLE_DESCRIPTION_PROMPT_MARGIN;
-  const words = (width: number): number => Math.floor(width / GOOGLE_DESCRIPTION_PROMPT_CHARS_PER_WORD);
+  const span = googleDescriptionSpan(maxWidth);
   const short =
     shortWidth === undefined
       ? ''
-      : ` At least ONE description must be ≤ ${shortWidth} characters (${words(shortWidth)} words or fewer): Performance Max needs one for its short slot.`;
+      : ` The one exception: at least ONE description must be ≤ ${shortWidth} characters (${words(shortWidth)} words or fewer): Performance Max needs one for its short slot.`;
   return (
-    `each ≤ ${maxWidth} characters (STRICT). Write each as ONE complete sentence of at most ${target} characters ` +
-    `(${words(target)} words or fewer), ending in a full stop. Count the characters of every description before you answer and ` +
-    `rewrite any over ${target}: a description that runs past ${maxWidth} is cut mid-sentence or removed.${short}`
+    `each ≤ ${maxWidth} characters (STRICT). Write each as ONE complete sentence of ${span.floor} to ${span.ceiling} characters ` +
+    `(${span.floorWords} to ${span.ceilingWords} words), ending in a full stop. Count the characters of every description before you answer and ` +
+    `rewrite any under ${span.floor} or over ${span.ceiling}: a description that runs past ${maxWidth} is cut or removed.${short}`
   );
 }
 

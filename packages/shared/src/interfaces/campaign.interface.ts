@@ -272,6 +272,19 @@ export interface GoogleBriefEventFacts {
   countryCode: string;
 }
 
+/**
+ * The brief's lines a Demand Gen video ad is filled from (#7092), each list in the order the Implement tab tries them.
+ * Width, repeats and the count are left to the caller, which fits and caps each list to its field.
+ */
+export interface GoogleDemandGenVideoSeedSource {
+  headlines: unknown[];
+  longHeadlines: unknown[];
+  descriptions: unknown[];
+  businessName: unknown;
+  /** One of `GOOGLE_DEMAND_GEN_VIDEO_CALLS_TO_ACTION`'s values, or '' when the brief's is not on that list. */
+  callToAction: string;
+}
+
 /** A hard-fail rule of the paid-media reviewer's Google ad copy rules (#6995). */
 export type GoogleCopyRule = 'urgency' | 'scholarship' | 'other-event' | 'other-year' | 'punctuation' | 'parent-org';
 
@@ -335,6 +348,49 @@ export interface GoogleDescriptionFitOptions {
   charWidth?: (char: string) => number;
   /** The event's days, to check the dates each fitted line names; `null` or absent when unknown. */
   eventDays?: GoogleEventDayRange | null;
+}
+
+/** The span the copy prompt asks a Google description to land in, in characters and in words (#7088). */
+export interface GoogleDescriptionSpan {
+  floor: number;
+  ceiling: number;
+  floorWords: number;
+  ceilingWords: number;
+}
+
+/** One ad's Google descriptions, and the limit they are held to, for `googleDescriptionsToRewrite` (#7088). */
+export interface GoogleDescriptionRewriteList {
+  lines: readonly unknown[];
+  maxWidth: number;
+}
+
+/** A description to send back to the model: where it sits, what it says, and the limit its rewrite must fit (#7088). */
+export interface GoogleDescriptionRewriteTarget {
+  /** The copy the line is in: the Search ad's descriptions or the Demand Gen ad's. */
+  list: 'search' | 'demandGen';
+  /** Its index in that list's lines. */
+  index: number;
+  text: string;
+  maxWidth: number;
+}
+
+/** A line of the brief's Google copy that breaks an ad copy rule and is sent back once to be rewritten (#7096). */
+export interface GoogleCopyRuleRewriteTarget {
+  /** The copy the line is in: the Search ad's or the Demand Gen ad's. */
+  list: 'search' | 'demandGen';
+  field: 'headlines' | 'long_headlines' | 'descriptions';
+  /** Its index in that field's lines. */
+  index: number;
+  text: string;
+  maxWidth: number;
+  /** The rules it breaks, after the punctuation repair. */
+  breaks: GoogleCopyRuleBreak[];
+}
+
+/** The Search and Demand Gen copy blocks a brief's Google lines are read from and rewritten in (#7096). */
+export interface GoogleCopyRuleRewriteBlocks {
+  search?: Record<string, unknown>;
+  demandGen?: Record<string, unknown>;
 }
 
 /** One text field of a LinkedIn, Meta or Reddit ad variant, as `checkSocialAdVariants` holds it (#6860). */
@@ -412,8 +468,19 @@ export type CreativeAssetUploadStatus = 'idle' | 'uploading' | 'error';
  * `google` is ONE owner across every Google image slot: a new pick in any slot replaces a Google
  * upload still running in another, as a second Meta pick replaces the first. `meta-video` is ONE owner across the Meta
  * variants' videos (#6332), apart from the Meta image's, so a video pick never cancels the image upload.
+ * `hubspot` is the newsletter header image on the email surface.
  */
-export type CreativeAssetUploadOwner = 'reddit' | 'meta' | 'meta-video' | 'linkedin' | 'google' | 'microsoft' | 'twitter';
+export type CreativeAssetUploadOwner =
+  | 'reddit'
+  | 'meta'
+  | 'meta-video'
+  | 'linkedin'
+  | 'google'
+  | 'microsoft'
+  | 'twitter'
+  | 'hubspot'
+  /** A newsletter issue's image slot N: each slot's upload is its own, so two slots' do not abort each other. */
+  | `hubspot-image-${number}`;
 
 /**
  * The one non-image type a library upload pick takes (`enqueueCreativeAssetUploads`): a PDF for a LinkedIn document ad
@@ -1096,6 +1163,12 @@ export interface CampaignSequenceSend {
   /** The HubSpot draft this send was staged as: its link, and its id for pasting into search. */
   draftUrl?: string;
   draftId?: string;
+  /**
+   * What HubSpot said about this send's draft when it was created -- above all that the generated copy could not be
+   * written. Kept on the row, not in the staging run, so a draft staged by an earlier attempt still has its warnings
+   * shown after a later send fails and the retry skips it.
+   */
+  warnings?: readonly string[];
 }
 
 /** One written send as the series panel renders it: the send, its staged body, button and state. */
@@ -5462,6 +5535,41 @@ export interface GoogleAdsAccountOption {
   label: string;
 }
 
+/**
+ * One entry of a Monitor or Optimize ad-account picker (#7076): the account id sent as `accountKey` (empty for the
+ * "Default account" entry, which names none), and its label. The Meta/Reddit/Google option shape.
+ */
+export interface MonitorAccountPickerOption {
+  key: string;
+  label: string;
+}
+
+/**
+ * An Optimize action item with the project its campaign is managed under when that is another project (#7076), from
+ * `campaignMonitorActionItemManagedElsewhere`. `null` keeps the item's suggested action; a project id withholds it.
+ */
+export type OptimizeActionItemView<T> = T & { managedUnder: string | null };
+
+/** One Microsoft Ads or X panel of the Optimize tab (#7076): its ad-account picker and the action items of the picked account. */
+export interface OptimizeReportBackedPanelState {
+  options: MonitorAccountPickerOption[];
+  selected: string;
+  loading: boolean;
+  data: ReportBackedMonitorResponse | null;
+  error: string | null;
+}
+
+/** The two report-backed monitor panels (Microsoft Ads and X), which share one panel's code on Monitor and Optimize. */
+export type ReportBackedMonitorPlatform = 'microsoft' | 'twitter';
+
+/** One Microsoft/X panel of the Optimize tab, as it is rendered: its key, name and brand icon (#7076). */
+export interface OptimizeReportBackedPanelDef {
+  key: ReportBackedMonitorPlatform;
+  label: string;
+  icon: string;
+  color: string;
+}
+
 /** One X Ads account the connection's credential can reach, in the same option shape. `key` is X's alphanumeric account id verbatim. */
 export interface TwitterAdsAccountOption {
   key: string;
@@ -5884,9 +5992,33 @@ export interface HubSpotCampaignCreateRequest {
   heroImageUrl?: string;
   /**
    * Destination the hero image links to (`internal/dispatch/hubspot.go`'s `HeroLinkURL`). OPTIONAL;
-   * ignored when `heroImageUrl` is not set.
+   * ignored when neither `heroImageUrl` nor `heroAssetId` is set.
    */
   heroLinkUrl?: string;
+  /**
+   * A creative asset stored for this brief (`POST /api/campaigns/brief/creative-assets`) to use as
+   * the hero or, for a newsletter, the header image: the operator's own file, uploaded by
+   * campaign-service to HubSpot's file manager (`internal/dispatch/hubspot.go`'s `HeroAssetID`).
+   * OPTIONAL; when set, `heroImageUrl` is not forwarded. A newsletter writes it into the previous
+   * issue's header module in place of that issue's banner.
+   */
+  heroAssetId?: string;
+  /**
+   * The hero or header image's alt text, read by screen readers (`internal/dispatch/hubspot.go`'s `HeroImageAlt`).
+   * OPTIONAL; ignored when no hero image is set. The survey and report surface sends the campaign's name, because
+   * upstream's own fallback for a survey is the generic "Survey banner"; a newsletter keeps the previous issue's alt
+   * text when this is empty. The BFF trims it, strips invisible characters and caps it at
+   * `CAMPAIGN_EMAIL_HERO_IMAGE_ALT_MAX_LENGTH`.
+   */
+  heroImageAlt?: string;
+  /**
+   * NEWSLETTER only: the issue's image slots, slot N at index N-1 (`internal/dispatch/hubspot.go`'s
+   * `BodyImages`). The staged draft keeps the previous issue's content images in their slots, at
+   * the `[Image N]` / `[Image N: caption]` lines in `bodyHtml`; an entry naming an image (a stored
+   * asset or a hosted URL) replaces that slot's image, an empty entry keeps the previous one. At most
+   * `NEWSLETTER_BODY_IMAGE_LIMIT` entries. OPTIONAL.
+   */
+  bodyImages?: HubSpotBodyImageRequest[];
   /**
    * Sponsor logos, each rendered as its own image module in tiered rows during the same full
    * content rebuild (`internal/dispatch/hubspot.go`'s `Sponsors`). Capped upstream at 10, split
@@ -7110,9 +7242,22 @@ export interface GoogleAdScheduleFreeSlot {
 export interface CampaignCreateRequest {
   eventName: string;
   eventSlug: string;
+  /**
+   * The event's year, `YYYY`, read from the brief's event dates (#7126). The BFF adds it to the Google
+   * campaign name's event segment when the event name has none. The start day's year, or the first
+   * year the dates write when no start day can be placed. Absent when the dates name no year.
+   */
+  eventYear?: string;
   countryCode: string;
   registrationUrl: string;
   hsToken?: string;
+  /**
+   * Which send surface staged this request; absent means an event email (or a paid campaign).
+   * A hint only, never forwarded and never trusted: what only a newsletter may send (its image
+   * slots, its subject-only A/B test, where `hubspotConfig.bodyHtmlB` is not required) is gated
+   * by the BFF on the STORED brief's delivery type, which campaign-service also knows.
+   */
+  deliveryType?: CampaignDeliveryType;
   campaignTypes: CampaignType[];
   /**
    * The Google DAILY budget. campaign-service creates the Google budget with no period, which
@@ -7722,6 +7867,11 @@ export interface CampaignMetrics {
 export interface CampaignActionItem {
   eventName: string;
   campaigns: string[];
+  /**
+   * Campaign-service path only: the platform id of the one campaign the item is about, when campaign-service named it
+   * and the read returned it. Lets Optimize tell which project manages it (#7076) where sibling campaigns share a name.
+   */
+  campaignId?: string;
   campaignUrls: Record<string, string>;
   priority: ActionPriority;
   issue: string;
@@ -8123,8 +8273,8 @@ export type AccountMonitorConflictReason = (typeof ACCOUNT_MONITOR_CONFLICT_REAS
 
 /**
  * The account-monitor scope campaign-service is asked for (linuxfoundation/lfx-v2-campaign-service#672).
- * `account` returns every campaign on the shared ad account, whoever created it, and only
- * `global_marketing_ops` on the project may ask for it; `undefined` is the project-scoped read.
+ * `account` returns every campaign on the shared ad account, whoever created it, to any campaign manager of the
+ * project (#7076, campaign-service#749); `undefined` is the project-scoped read.
  */
 export type CampaignServiceMonitorScope = 'account' | undefined;
 
@@ -11963,6 +12113,156 @@ export interface AudienceLastSentEmail {
    * the next issue's offers and news are found.
    */
   sourceUrl?: string;
+  /**
+   * Brand newsletters only, on the newest issue: the image that issue opens with, which the next
+   * issue keeps unless it supplies its own (`HubSpotStagingConfig.heroAssetId` / `heroImageUrl`).
+   */
+  headerImage?: AudienceHeaderImage;
+  /**
+   * Brand newsletters only, on the newest issue: the images in that issue's content, between its
+   * header and footer, in reading order. Each is an image slot the next issue keeps or fills
+   * (`HubSpotCampaignCreateRequest.bodyImages`); `position` says where in the copy its slot line goes.
+   */
+  bodyImages?: AudienceContentImage[];
+}
+
+/** The image a sent email opens with, as campaign-service read it from the email's draft. */
+export interface AudienceHeaderImage {
+  /** Where HubSpot hosts the image. */
+  src: string;
+  alt?: string;
+  /** Where the image links, when it does. */
+  link?: string;
+}
+
+/**
+ * An image in a sent newsletter's content, as campaign-service read it from the email's draft:
+ * image slot N is the Nth of these in reading order.
+ */
+export interface AudienceContentImage extends AudienceHeaderImage {
+  /**
+   * How far through the issue's content the image sat, 0 (before any block) to 1 (after all of
+   * them): the share of the content blocks above it, as campaign-service reports it. The next
+   * issue's copy gets the slot line at the matching share of its own sections.
+   */
+  position: number;
+}
+
+/** The hero fields of a staging config a newsletter's header choice fills (`newsletterHeaderStagingConfig`). */
+export type NewsletterHeaderStagingConfig = Pick<HubSpotCampaignCreateRequest, 'heroAssetId' | 'heroImageUrl' | 'heroLinkUrl' | 'heroImageAlt'>;
+
+/** The `bodyImages` field of a staging config a newsletter's image-slot choices fill (`newsletterBodyImagesStagingConfig`). */
+export type NewsletterBodyImagesStagingConfig = Pick<HubSpotCampaignCreateRequest, 'bodyImages'>;
+
+/**
+ * What the BFF learned about a staged email's STORED brief for a create (`CampaignServiceClient.newsletterBriefNoteLinks`):
+ * the addresses a newsletter's notes carry, and whether the brief was READ as a newsletter. `newsletter` is false for a read
+ * that failed: such a brief may be a newsletter, so its links are judged by an empty notes list (nothing vouched for), but
+ * nothing a newsletter alone may send (its image slots, its subject-only A/B test) is let through on a guess.
+ */
+export interface NewsletterBriefNoteLinks {
+  links: string[];
+  newsletter: boolean;
+  /**
+   * True when the brief could not be read (not found, unreadable, or the read failed), so whether it is a newsletter's
+   * is unknown rather than known to be no. A create that carries newsletter-only settings is then refused rather than
+   * staged without them: see `CampaignController.emailNoteLinksToVouch`.
+   */
+  unconfirmed: boolean;
+}
+
+/** One image slot as the newsletter images control mounts it: its number, the previous issue's image there, and the notes link offered for it. */
+export interface NewsletterBodyImageSlotInput {
+  slot: number;
+  previous: AudienceContentImage | null;
+  noteLink: string;
+  /** The slot's choice to restore when the control mounts again for the same brief; null for none. */
+  restore: NewsletterBodyImageChoice | null;
+}
+
+/** How a newsletter issue's header image is chosen on Implement: `keep` the previous issue's, `upload` a file, or `link` to a hosted image. */
+export type NewsletterHeaderImageMode = 'keep' | 'upload' | 'link';
+
+/**
+ * The header-image choice the newsletter header control reports, already normalised for the
+ * staging payload: `assetId` is set for `upload` once the file is stored, `imageUrl` for `link`
+ * (a Google Drive share link already turned into its download form), and `ready` says whether a
+ * stage may proceed with it (`keep` always; the others once they name an image).
+ *
+ * `previewUrl` and `previewName` are for the email preview, not the payload: the picture the
+ * operator's browser may load for the choice (the previous header on a HubSpot host, an uploaded
+ * file as a local `blob:` URL, a link on a trusted host; `''` otherwise) and what to call it when
+ * it is named rather than loaded (the previous header's label, the file name, the link's host).
+ */
+export interface NewsletterHeaderImageChoice {
+  mode: NewsletterHeaderImageMode;
+  assetId: string;
+  imageUrl: string;
+  alt: string;
+  link: string;
+  ready: boolean;
+  previewUrl: string;
+  previewName: string;
+}
+
+/**
+ * How one of a newsletter issue's image slots is filled on Implement: `keep` the previous issue's
+ * image in it, `notes` an image link found in the issue's notes, `upload` a file, or `link` a pasted
+ * image address.
+ */
+export type NewsletterBodyImageMode = 'keep' | 'notes' | 'upload' | 'link';
+
+/**
+ * One image slot's choice, as the newsletter body-images control reports it: the same shape as
+ * `NewsletterHeaderImageChoice`, for the slot numbered `slot` (1-based, the order of the previous
+ * issue's images and of the `[Image N]` lines in the copy). `assetId` is set for `upload` once the
+ * file is stored, `imageUrl` for `notes` and `link` (a Google Drive share link already in its
+ * download form), and `ready` says whether a stage may proceed with it. `previous` is the previous
+ * issue's image in this slot, when it had one, so the control can show what `keep` keeps.
+ */
+export interface NewsletterBodyImageChoice {
+  slot: number;
+  mode: NewsletterBodyImageMode;
+  assetId: string;
+  imageUrl: string;
+  alt: string;
+  link: string;
+  ready: boolean;
+  previewUrl: string;
+  previewName: string;
+  previous?: AudienceContentImage;
+  /**
+   * On a `keep`, the notes image link the operator turned down for this slot, if any: a re-mounted
+   * control keeps it turned down rather than choosing it again while the notes still name it.
+   */
+  declinedNoteLink?: string;
+}
+
+/**
+ * One image slot as the email preview shows it, beside the body: the picture the operator's
+ * browser may load for the slot's choice (`src`, `''` when the image is named rather than
+ * loaded), its alt text, and the preview's one-line account of the choice (`caption`).
+ */
+export interface NewsletterBodyImagePreview {
+  slot: number;
+  src: string;
+  alt: string;
+  caption: string;
+}
+
+/**
+ * One image slot of a newsletter issue in the staging payload (`HubSpotCampaignCreateRequest.bodyImages`):
+ * the Nth entry is slot N. An empty entry keeps the previous issue's image in that slot.
+ */
+export interface HubSpotBodyImageRequest {
+  /** A hosted image to copy into the slot. Ignored beside `assetId`. */
+  imageUrl?: string;
+  /** A creative asset stored for this brief to put in the slot. */
+  assetId?: string;
+  /** The image's alt text; empty keeps the previous issue's. */
+  alt?: string;
+  /** Where the image links; empty keeps the previous issue's. */
+  link?: string;
 }
 
 export type AudienceLastSentMatchReason = 'event_name' | 'subject' | 'related_words' | 'brand_only';
@@ -12603,7 +12903,13 @@ export interface AudienceStandingExpansion {
 }
 
 /** An action that starts the Audience tab over and so waits for the operator to confirm it. */
-export type AudienceStartOverAction = 'discover' | 'draft' | 'pick';
+export type AudienceStartOverAction = 'discover' | 'draft' | 'pick' | 'survey';
+
+/** A survey or report audience redraft waiting for the operator to confirm it over the audience already drafted. */
+export interface AudienceSurveyRedraft {
+  stage: CampaignSurveyStage;
+  sourceText: string;
+}
 
 /** The suppression grid's standard-entry toggle: tick or untick these standard row keys together. */
 export interface AudienceStandardSuppressionToggle {
@@ -12821,6 +13127,21 @@ export interface CampaignProgramPickerOption {
 
 /** Where a newsletter's recipients stand on Implement. */
 export type CampaignNewsletterAudienceState = 'idle' | 'loading' | 'attached' | 'suggested' | 'failed';
+
+/** Where one step of a newsletter's preparation stands, as `lfx-newsletter-progress` draws it. */
+export type NewsletterProgressStepState = 'pending' | 'active' | 'done' | 'failed' | 'skipped';
+
+/**
+ * One step of a newsletter's portal reads or staging, for the progress panel. The steps are the
+ * page's own account of what it is waiting on, not a progress channel from campaign-service.
+ */
+export interface NewsletterProgressStep {
+  key: string;
+  label: string;
+  state: NewsletterProgressStepState;
+  /** One line under the step, such as what a failure or a skip means for the operator. */
+  hint?: string;
+}
 
 /** One list in a newsletter audience suggestion. */
 export interface CampaignNewsletterAudienceList {

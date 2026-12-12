@@ -95,18 +95,6 @@ export interface FormationProgressSegment {
 }
 
 /**
- * `FormationChecklistSectionComponent`'s top-level view state. `no-checklist` is a not-found read: the BFF masks 403 and 404 alike
- * (a project with no formation record, or one the caller cannot read), so it is neutral and has no Retry; `error` is every other failure.
- */
-export type FormationChecklistPageState = 'loading' | 'error' | 'no-checklist' | 'no-template' | 'no-items' | 'ready';
-
-/** One template section plus the checklist items bucketed under it — `FormationChecklistSectionComponent`'s render unit, built by `groupFormationItemsBySection`. */
-export interface FormationRenderedSection {
-  section: FormationTemplateSection;
-  items: FormationItem[];
-}
-
-/**
  * `FormationChecklistRowComponent`'s `#gatedAction` `<ng-template>` context — one entry per
  * `provisionable`/`request` action kind. `testidPrefix` carries the full `data-testid` prefix (not
  * a bare suffix) so it stays greppable from the value that produces it, per GH-1958 review.
@@ -185,20 +173,10 @@ export interface FormationItemDrawerFormValue {
 }
 
 /**
- * `FormationsTableComponent`'s render row — {@link FormationQueueRow} plus the pre-resolved stage
- * chip label/severity/gating summary, so the `#body` template (where PrimeNG types the row context
- * `any`) does a plain property read instead of a method call that re-executes on every
- * change-detection pass.
- *
- * GH-2267 gap 2: previously extended `Formation` (which carried `gating_items_open`/
- * `gating_items_total`/`parent_formation_name`/`subtitle`) — the real indexed queue projection
- * doesn't publish any of those, so this now extends {@link FormationQueueRow} instead and derives
- * the gating "N of M" summary from `progress` + `gates_cleared`. The one-level indentation this
- * used to drive off `parent_formation_name` has no data source upstream and was dropped with it,
- * as was the Type column itself (LFXV2-3386). {@link entityTypeLabel} is not that column coming
- * back: it is a sub-line derived live from `is_foundation`/`parent_uid` via
- * `deriveFormationEntityType` — the same derivation the "N foundations · N projects" tile already
- * trusts — not a read of the unpublished `parent_formation_name`.
+ * `FormationsTableComponent`'s render row — {@link FormationQueueRow} plus the pre-resolved stage chip, entity-type sub-line and
+ * announcement strings, so the `#body` template (where PrimeNG types the row context `any`) does a plain property read instead of a
+ * method call that re-executes on every change-detection pass. {@link entityTypeLabel} is derived live from `is_foundation`/`parent_uid`
+ * via `deriveFormationEntityType`. Since #7028 the row carries no checklist progress or blocking fields.
  */
 export interface FormationTableRow extends FormationQueueRow {
   stageLabel: string;
@@ -210,40 +188,10 @@ export interface FormationTableRow extends FormationQueueRow {
   /** The date line's text-colour class — muted for a plain `unset`, so an absent date reads as absence rather than as data. */
   announcementLabelClass: string;
   announcementTiming: FormationAnnouncementTiming;
-  /**
-   * The Announcement cell's second line: `formatFormationAnnouncementCountdown` ("182 days ago" /
-   * "Today" / "In 42 days"), `FORMATION_ANNOUNCEMENT_NEEDED_LABEL` for a `needed` timing, or `null`
-   * for a plain `unset`.
-   */
+  /** The Announcement cell's second line: `formatFormationAnnouncementCountdown` ("182 days ago" / "Today" / "In 42 days"), or `null` for a plain `unset`. */
   announcementDetail: string | null;
   /** `FORMATION_ANNOUNCEMENT_TIMING_CLASS[announcementTiming]` — the second line's text-colour class. */
   announcementDetailClass: string;
-  /** `progress.done + progress.skipped` — the completed count for the "N of M" summary (a skipped item is resolved, not remaining work). */
-  doneCount: number;
-  /** Sum of every `progress` bucket — the "M" in the "N of M" summary. */
-  totalCount: number;
-  /** `buildFormationProgressSegments(progress)` — empty for a `0 of 0` row, which renders an empty track. */
-  progressSegments: FormationProgressSegment[];
-  /** `formatFormationProgressSummary(progress)` — the bar's `aria-label` and tooltip, e.g. "17 items · 3 done · 1 in progress · 2 blocked · 11 not started". */
-  progressSummary: string;
-  /** `resolveFormationBlockingItem(row)?.title` (#3066) — `null` renders "Formation to set Active" for a gates-cleared row, or a dash. */
-  blockingTitle: string | null;
-  /** Whether {@link blockingTitle}'s item is itself in `blocked` status. */
-  blockingIsBlocked: boolean;
-  /** The Blocking cell's text colour — danger for a blocked item, amber for a pending one. */
-  blockingClass: string;
-}
-
-/**
- * `FormationDetailComponent`'s project-load state (LFXV2-3386). `error` is a transient failure
- * (gateway 5xx, network) with a Retry affordance; a 400/404 lands as `{ error: false,
- * project: null }` — the permanent not-found branch — following `newsletter-reader.component.ts`'s
- * classification so an outage never masquerades as a missing project.
- */
-export interface FormationDetailPageState {
-  loading: boolean;
-  error: boolean;
-  project: Project | null;
 }
 
 /**

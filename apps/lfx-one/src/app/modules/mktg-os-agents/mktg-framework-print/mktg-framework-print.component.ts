@@ -7,6 +7,7 @@ import {
   FOUNDATION_MESSAGE_INTAKE,
   FOUNDATION_MESSAGE_PRINT_NO_GAP_MESSAGE,
   FRAMEWORK_PORTRAIT_FACT_COLUMNS,
+  FRAMEWORK_PORTRAIT_MATRIX_LABELS,
   FRAMEWORK_PORTRAIT_NUMBER_COLUMNS,
   FRAMEWORK_PORTRAIT_NUMBER_TILE,
   FRAMEWORK_PORTRAIT_PAGE_IDS,
@@ -173,6 +174,8 @@ export class MktgFrameworkPrintComponent {
   /** The statement cards' shares of their row (their flex), one value for the fit model and the template. */
   protected readonly shares = FRAMEWORK_PORTRAIT_STATEMENT_SHARES;
   protected readonly tile = FRAMEWORK_PORTRAIT_NUMBER_TILE;
+  /** The goal matrix's row labels, as the layout measures them. */
+  protected readonly matrixLabels = FRAMEWORK_PORTRAIT_MATRIX_LABELS;
   /** The facts table's `<colgroup>` widths, %: the fact, the source, the goal that uses it (the layout measures the rows by these). */
   protected readonly factColumns = FRAMEWORK_PORTRAIT_FACT_COLUMNS;
   /** The key numbers table's `<colgroup>` widths, %: the figure, what it counts. */

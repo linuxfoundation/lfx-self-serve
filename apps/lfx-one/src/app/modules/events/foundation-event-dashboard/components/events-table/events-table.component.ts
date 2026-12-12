@@ -2,21 +2,47 @@
 // SPDX-License-Identifier: MIT
 
 import { DecimalPipe } from '@angular/common';
-import { Component, computed, input, output } from '@angular/core';
+import { Component, computed, inject, input, output } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ButtonComponent } from '@components/button/button.component';
 import { TableComponent } from '@components/table/table.component';
 import { TagComponent } from '@components/tag/tag.component';
-import { FOUNDATION_EVENT_STATUS_SEVERITY_MAP } from '@lfx-one/shared/constants';
+import { EVENT_WORKSPACE_FLAG, FOUNDATION_EVENT_STATUS_SEVERITY_MAP } from '@lfx-one/shared/constants';
 import { FoundationEventStatus } from '@lfx-one/shared/enums';
 import { EventsResponse, FoundationEventWithActions, PageChangeEvent, SortChangeEvent } from '@lfx-one/shared/interfaces';
+import { FeatureFlagService } from '@services/feature-flag.service';
+import { PersonaService } from '@services/persona.service';
+import { ProjectContextService } from '@services/project-context.service';
 
 @Component({
   selector: 'lfx-foundation-events-table',
-  imports: [TableComponent, TagComponent, ButtonComponent, DecimalPipe],
+  imports: [TableComponent, TagComponent, ButtonComponent, DecimalPipe, RouterLink],
   templateUrl: './events-table.component.html',
   styleUrls: ['./events-table.component.scss'],
 })
 export class EventsTableComponent {
+  private readonly featureFlagService = inject(FeatureFlagService);
+  private readonly personaService = inject(PersonaService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly projectContextService = inject(ProjectContextService);
+
+  /** The list's own query params (the selected project) ride along to the workspace, which its guard needs. */
+  private readonly routeQueryParams = toSignal(this.route.queryParams, { initialValue: {} });
+
+  /**
+   * `project` follows the selected foundation, not the URL snapshot: switching foundations in place updates the address
+   * bar without updating `ActivatedRoute`, so the route's `project` can still name the previous foundation.
+   */
+  protected readonly workspaceQueryParams = computed(() => {
+    const slug = this.projectContextService.selectedFoundation()?.slug;
+    return slug ? { ...this.routeQueryParams(), project: slug } : this.routeQueryParams();
+  });
+
+  /** The workspace link shows only for the people the page admits (EDs and LF staff) and while its flag is on; the server enforces both. */
+  protected readonly workspaceFlag = this.featureFlagService.getBooleanFlag(EVENT_WORKSPACE_FLAG, false);
+  protected readonly showWorkspaceLink = computed(() => this.workspaceFlag() && this.personaService.canViewExecutiveDashboards());
+
   public readonly eventsResponse = input.required<EventsResponse>();
   public readonly isPastEvents = input<boolean>(false);
   public readonly loading = input<boolean>(false);

@@ -27,84 +27,141 @@
     }
 
     @case ('ready') {
-      <!-- Membership Agreements Card -->
+      <!-- Membership Agreements Card: current agreement up front, past agreements collapsed. -->
       <lfx-card data-testid="membership-detail-docs-agreements-card">
-        <div class="flex flex-col gap-4 p-5">
-          <div class="flex items-center justify-between">
-            <h2 class="text-lg font-semibold text-gray-900" data-testid="membership-detail-docs-agreements-title">Membership Agreements</h2>
-            <!-- Spec 018 FR-032 / FR-033 / FR-034: live CSV download with empty-state disabled handling. -->
-            <!-- Wrap the button in a span so the tooltip remains reachable when [disabled] suppresses pointer events on the button itself. -->
-            <span class="inline-flex" [pTooltip]="displayAgreements().length ? 'Download all as CSV' : 'No agreements to download'" tooltipPosition="top">
-              <button
-                type="button"
-                class="inline-flex h-8 w-8 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-700"
-                [class.cursor-not-allowed]="!displayAgreements().length"
-                [class.opacity-50]="!displayAgreements().length"
-                [disabled]="!displayAgreements().length"
-                data-testid="membership-detail-docs-download-all"
-                (click)="onDownloadAll()">
-                <i class="fa-light fa-download"></i>
-              </button>
-            </span>
-          </div>
-
+        <div class="flex flex-col px-5 pb-3 pt-2">
           @if (displayAgreements().length === 0) {
-            <div data-testid="membership-detail-docs-agreements-empty">
+            <div class="py-3" data-testid="membership-detail-docs-agreements-empty">
               <lfx-empty-state icon="fa-light fa-file-lines" title="No membership agreements found." subtitle=""> </lfx-empty-state>
+              <span class="inline-flex" pTooltip="No agreements to download" tooltipPosition="top">
+                <button
+                  type="button"
+                  class="inline-flex h-11 w-11 cursor-not-allowed items-center justify-center rounded-md text-gray-500 opacity-50"
+                  aria-label="Download all agreements as CSV"
+                  disabled
+                  data-testid="membership-detail-docs-download-all">
+                  <i class="fa-light fa-download"></i>
+                </button>
+              </span>
             </div>
           } @else {
-            <div class="flex flex-col gap-2" data-testid="membership-detail-docs-agreements-list">
-              @for (agreement of displayAgreements(); track agreement.id) {
-                <div
-                  class="flex items-center gap-4 rounded-lg border border-gray-200 bg-gray-50 p-4"
-                  [attr.data-testid]="'membership-detail-docs-agreement-' + agreement.id">
-                  <i class="fa-light fa-file-lines text-xl text-blue-500"></i>
-                  <div class="flex flex-1 flex-col gap-0.5">
-                    <div class="flex items-center gap-2">
-                      <span class="text-sm font-medium text-gray-900" [attr.data-testid]="'membership-detail-docs-agreement-name-' + agreement.id">
-                        {{ agreement.name }}
-                      </span>
-                      @if (agreement.isCurrent) {
-                        <span
-                          class="rounded bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800"
-                          [attr.data-testid]="'membership-detail-docs-agreement-current-badge-' + agreement.id">
-                          Current
-                        </span>
-                      }
-                    </div>
-                    <span class="text-xs text-gray-500" [attr.data-testid]="'membership-detail-docs-agreement-meta-' + agreement.id">
-                      Signed {{ agreement.formattedSignedDate }} · {{ agreement.format }}
-                      @if (agreement.fileSizeKb !== null) {
-                        · {{ agreement.fileSizeKb }} KB
-                      }
+            <div class="flex flex-wrap items-center justify-between gap-4 py-5" data-testid="membership-detail-docs-agreements-list">
+              @if (currentAgreement(); as current) {
+                <div class="flex flex-col gap-1.5" [attr.data-testid]="'membership-detail-docs-agreement-' + current.id">
+                  <div class="flex flex-wrap items-center gap-2.5">
+                    <h2 class="text-base font-semibold text-gray-900" [attr.data-testid]="'membership-detail-docs-agreement-name-' + current.id">
+                      {{ current.name }}
+                    </h2>
+                    <span
+                      class="rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-800"
+                      [attr.data-testid]="'membership-detail-docs-agreement-current-badge-' + current.id">
+                      Current
                     </span>
                   </div>
-                  <!-- Spec 018 FR-028 / FR-028a / FR-028b: live View link with disabled fallback for null URLs. -->
-                  @if (agreement.downloadUrl) {
+                  <!-- INFO: renewal terms ("Auto-renews annually") and an "Originally signed" date are hidden until the server supplies a per-membership renewal flag and a verified signed-date meaning. -->
+                </div>
+                <div class="flex items-center gap-2">
+                  <!-- Wrap the button in a span so the tooltip remains reachable when [disabled] suppresses pointer events on the button itself. -->
+                  <span class="inline-flex" pTooltip="Download all agreements as CSV" tooltipPosition="top">
+                    <button
+                      type="button"
+                      class="inline-flex h-11 w-11 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-700"
+                      aria-label="Download all agreements as CSV"
+                      data-testid="membership-detail-docs-download-all"
+                      (click)="onDownloadAll()">
+                      <i class="fa-light fa-download"></i>
+                    </button>
+                  </span>
+                  @if (current.downloadUrl) {
                     <a
-                      [href]="agreement.downloadUrl"
+                      [href]="current.downloadUrl"
                       target="_blank"
                       rel="noopener noreferrer"
-                      class="text-sm font-medium text-blue-600 hover:text-blue-700"
-                      [attr.data-testid]="'membership-detail-docs-agreement-view-' + agreement.id">
+                      class="inline-flex h-11 items-center rounded-lg bg-blue-600 px-5 text-sm font-semibold text-white hover:bg-blue-700"
+                      [attr.data-testid]="'membership-detail-docs-agreement-view-' + current.id">
                       View
                     </a>
                   } @else {
                     <!-- tabindex="0" so keyboard users can reach the disabled View (role="link" implies keyboard navigability per WAI-ARIA). -->
                     <span
-                      class="cursor-not-allowed text-sm font-medium text-gray-400"
+                      class="inline-flex h-11 cursor-not-allowed items-center rounded-lg bg-gray-100 px-5 text-sm font-semibold text-gray-400"
                       role="link"
                       aria-disabled="true"
                       tabindex="0"
                       pTooltip="Document not available"
                       tooltipPosition="top"
-                      [attr.data-testid]="'membership-detail-docs-agreement-view-' + agreement.id">
+                      [attr.data-testid]="'membership-detail-docs-agreement-view-' + current.id">
                       View
                     </span>
                   }
                 </div>
+              } @else {
+                <div class="flex items-center gap-3">
+                  <span class="text-sm text-gray-600" data-testid="membership-detail-docs-no-current">No current membership agreement.</span>
+                  <span class="inline-flex" pTooltip="Download all agreements as CSV" tooltipPosition="top">
+                    <button
+                      type="button"
+                      class="inline-flex h-11 w-11 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-700"
+                      aria-label="Download all agreements as CSV"
+                      data-testid="membership-detail-docs-download-all"
+                      (click)="onDownloadAll()">
+                      <i class="fa-light fa-download"></i>
+                    </button>
+                  </span>
+                </div>
               }
             </div>
+
+            @if (pastAgreements().length > 0) {
+              <div class="border-t border-gray-200" data-testid="membership-detail-docs-past">
+                <button
+                  type="button"
+                  class="inline-flex min-h-12 items-center gap-2 text-sm font-medium text-blue-600 hover:text-blue-700"
+                  [attr.aria-expanded]="showPast()"
+                  [attr.aria-controls]="showPast() ? 'membership-detail-docs-past-list' : null"
+                  data-testid="membership-detail-docs-past-toggle"
+                  (click)="togglePast()">
+                  {{ showPast() ? 'Hide past agreements' : 'Past agreements (' + pastAgreements().length + ')' }}
+                </button>
+                @if (showPast()) {
+                  <ul id="membership-detail-docs-past-list" class="flex flex-col pb-2" data-testid="membership-detail-docs-past-list">
+                    @for (agreement of pastAgreements(); track agreement.id) {
+                      <li
+                        class="flex items-center justify-between gap-4 border-t border-gray-100 py-1 text-sm"
+                        [attr.data-testid]="'membership-detail-docs-agreement-' + agreement.id">
+                        <span class="text-gray-700" [attr.data-testid]="'membership-detail-docs-agreement-name-' + agreement.id">
+                          {{ agreement.name }}
+                          <span class="text-gray-500" [attr.data-testid]="'membership-detail-docs-agreement-meta-' + agreement.id">
+                            · {{ agreement.formattedSignedDate }}
+                          </span>
+                        </span>
+                        @if (agreement.downloadUrl) {
+                          <a
+                            [href]="agreement.downloadUrl"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="inline-flex min-h-11 items-center font-semibold text-blue-600 hover:text-blue-700"
+                            [attr.data-testid]="'membership-detail-docs-agreement-view-' + agreement.id">
+                            View
+                          </a>
+                        } @else {
+                          <span
+                            class="inline-flex min-h-11 cursor-not-allowed items-center font-semibold text-gray-400"
+                            role="link"
+                            aria-disabled="true"
+                            tabindex="0"
+                            pTooltip="Document not available"
+                            tooltipPosition="top"
+                            [attr.data-testid]="'membership-detail-docs-agreement-view-' + agreement.id">
+                            View
+                          </span>
+                        }
+                      </li>
+                    }
+                  </ul>
+                }
+              </div>
+            }
           }
         </div>
       </lfx-card>

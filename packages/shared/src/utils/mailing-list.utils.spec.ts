@@ -7,7 +7,14 @@ import { CommitteeMemberVotingStatus } from '../enums/committee-member.enum';
 import { MailingListAudienceAccess, MailingListSyncMode, MailingListType } from '../enums/mailing-list.enum';
 import { MAILING_LIST_NAME_PATTERN } from '../constants/mailing-list.constants';
 import { GroupsIOMailingList } from '../interfaces/mailing-list.interface';
-import { buildMailingListUpdatePayload, getMailingListCommitteeSync, getMailingListGroupLinks, normalizeServicePrefix } from './mailing-list.utils';
+import {
+  buildMailingListUpdatePayload,
+  getMailingListCommitteeSync,
+  getMailingListDisplayName,
+  getMailingListGroupLinks,
+  isMailingListId,
+  normalizeServicePrefix,
+} from './mailing-list.utils';
 
 describe('normalizeServicePrefix', () => {
   it.each([
@@ -153,5 +160,30 @@ describe('buildMailingListUpdatePayload', () => {
     expect(
       buildMailingListUpdatePayload(ml, { committee_uid: 'c-1', sync_mode: MailingListSyncMode.MANUAL, committee_filters: [], committee_role_filters: [] })
     ).toMatchObject({ name: 'dev', public: true, service_id: 'svc-1', title: 'Dev', committee_uid: 'c-1', sync_mode: 'manual', committee_filters: [] });
+  });
+});
+
+describe('isMailingListId', () => {
+  it.each([
+    ['a UUID', '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d', true],
+    ['a numeric group id', '145863', true],
+    ['an empty string', '', false],
+    ['a path traversal', '../145863', false],
+    ['a signed number', '-145863', false],
+    ['a decimal', '145.863', false],
+    ['a number with a suffix', '145863abc', false],
+    ['a number too long to be an id', '1'.repeat(25), false],
+  ])('treats %s as valid: %s', (_label, value, expected) => {
+    expect(isMailingListId(value)).toBe(expected);
+  });
+});
+
+describe('getMailingListDisplayName', () => {
+  it.each([
+    [{ title: 'Maintainers', group_name: 'maintainers' }, 'Maintainers'],
+    [{ title: '', group_name: 'technical-committee' }, 'technical-committee'],
+    [{ title: '', group_name: '' }, ''],
+  ])('names %j as %j', (list, expected) => {
+    expect(getMailingListDisplayName(list)).toBe(expected);
   });
 });

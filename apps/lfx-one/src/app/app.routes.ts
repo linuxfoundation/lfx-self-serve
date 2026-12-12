@@ -17,7 +17,7 @@ import {
 } from '@lfx-one/shared/constants';
 import { isOrgRollUpSegment, normalizeOrgSegment } from '@lfx-one/shared/utils';
 import { inject } from '@angular/core';
-import { Routes } from '@angular/router';
+import { Router, Routes } from '@angular/router';
 
 import { authGuard } from './shared/guards/auth.guard';
 import { cdpCompanyGuard, cdpCompanyMatchGuard } from './shared/guards/cdp-company.guard';
@@ -28,9 +28,7 @@ import { campaignAccessGuard } from './shared/guards/campaign-access.guard';
 import { orgLensFullViewOnlyGuard } from './shared/guards/org-lens-full-view-only.guard';
 import { formationEnabledGuard } from './shared/guards/formation-enabled.guard';
 import { formationMeEnabledGuard } from './shared/guards/formation-me-enabled.guard';
-import { formationOverviewRedirectGuard } from './shared/guards/formation-overview-redirect.guard';
-import { formationOverviewReleaseGuard } from './shared/guards/formation-overview-release.guard';
-import { formationProjectEnabledGuard } from './shared/guards/formation-project-enabled.guard';
+import { formationsPipelineAccessGuard } from './shared/guards/formations-pipeline-access.guard';
 import { formationsQueueAuditorGuard } from './shared/guards/formations-queue-auditor.guard';
 import { flatDocumentsRedirect } from './shared/guards/flat-documents-redirect.guard';
 import { lensRedirectGuard } from './shared/guards/lens-redirect.guard';
@@ -467,34 +465,26 @@ export const routes: Routes = [
         canActivate: [projectQueryParamGuard],
         loadComponent: () => import('./modules/dashboards/foundation-projects/foundation-projects.component').then((m) => m.FoundationProjectsComponent),
       },
-      // Project Lens dashboard (placeholder — reuses DashboardComponent for now). A project in a
-      // Formation stage lands on its checklist instead: `formationOverviewRedirectGuard` runs first
-      // so its redirect wins over `projectQueryParamGuard` (#2754). The guards must also re-run when
-      // only `?project=` changes — the project selector re-enters the lens that way while already on
-      // this route (`NavMenuBase.contextSwitchTarget`), and the default `paramsChange`
-      // policy would let that navigation complete without re-deciding the landing page.
-      // `formationOverviewReleaseGuard` (CanDeactivate) clears the fail-open record the redirect
-      // guard leaves for the sidebar whenever navigation leaves this route.
+      // Project Lens dashboard (placeholder — reuses DashboardComponent for now). Every project lands here, formation-stage
+      // ones included. The guard must also re-run when only `?project=` changes — the project selector re-enters the lens that
+      // way while already on this route (`NavMenuBase.contextSwitchTarget`), and the default `paramsChange` policy would let
+      // that navigation complete without re-validating the project.
       {
         path: 'project/overview',
         title: 'Project Dashboard',
         data: { lens: 'project' },
         runGuardsAndResolvers: 'paramsOrQueryParamsChange',
-        canActivate: [formationOverviewRedirectGuard, projectQueryParamGuard],
-        canDeactivate: [formationOverviewReleaseGuard],
+        canActivate: [projectQueryParamGuard],
         loadComponent: () => import('./modules/dashboards/dashboard.component').then((m) => m.DashboardComponent),
       },
-      // Formation checklist (GH-1958) — its own project-scoped route, not a dashboard section: dark-launched
-      // behind `formation-enabled` plus a Formation sub-stage check on `?project=` (CanMatch), so it's
-      // invisible for a non-formation project or with the flag off. `?item=<template_item_key>` opens
-      // that item's panel on arrival (#2732) — the section consumes and strips it.
+      // The formation checklist page is retired (#7028): nothing in LFX shows a formation checklist. The old path keeps working for
+      // bookmarks and old links and lands on the project overview, with `?project=` carried over so the project context is unchanged.
+      // A function, not a string: a relative target resolves against the parent route's segments (it landed on /project/project/overview),
+      // and an absolute string target drops the query string, so the absolute tree is built here with `?project=` and the rest carried over.
       {
         path: 'project/formation',
-        title: 'Formation',
-        data: { lens: 'project' },
-        canMatch: [formationProjectEnabledGuard],
-        canActivate: [projectQueryParamGuard],
-        loadComponent: () => import('./modules/dashboards/formation/formation-page/formation-page.component').then((m) => m.FormationPageComponent),
+        pathMatch: 'full',
+        redirectTo: ({ queryParams }) => inject(Router).createUrlTree(['/project/overview'], { queryParams }),
       },
       // Participating Organizations (#2091) — companies contributing code to the project, split by parent-foundation
       // membership. Project-only (no foundation counterpart, so not in LENS_REDIRECT_RESOURCES). Executive directors
@@ -597,6 +587,14 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/meetings/meetings.routes').then((m) => m.MEETING_ROUTES),
       },
       {
+        // Foundation lens event workspace (#6720). Declared ahead of `foundation/events`, whose lazy children own only the list.
+        path: 'foundation/events/:eventId',
+        title: 'Event Workspace',
+        data: { lens: 'foundation' },
+        canActivate: [dashboardAccessGuard, projectQueryParamGuard],
+        loadComponent: () => import('./modules/events/foundation-event-workspace/event-workspace-page.component').then((m) => m.EventWorkspacePageComponent),
+      },
+      {
         path: 'foundation/events',
         title: 'Foundation Events',
         data: { lens: 'foundation' },
@@ -658,32 +656,25 @@ export const routes: Routes = [
       // formations — parentless rows plus its direct children (GH-2699); with no foundation
       // selected the queue shows every formation.
       // projectQueryParamGuard seeds an explicit selection from a `?project=<slug>` deep link, same
-      // as every other `foundation/*` route. Queue rows drill into the per-formation checklist
-      // page below (LFXV2-3386).
-      // Linked from the dashboard's FormationEntryCardComponent (GH-1955), not from any nav item.
+      // as every other `foundation/*` route. Queue rows drill into the per-formation page below (LFXV2-3386).
       {
         path: 'foundation/formations',
         title: 'Formations',
         data: { lens: 'foundation' },
         canMatch: [formationEnabledGuard],
-        canActivate: [formationsQueueAuditorGuard, projectQueryParamGuard],
+        // #7028: viewers who cannot see the Pipeline (not formation team or LF staff, or a non-LF foundation) go to the overview.
+        canActivate: [formationsQueueAuditorGuard, formationsPipelineAccessGuard, projectQueryParamGuard],
         loadComponent: () => import('./modules/formations/formations-queue/formations-queue.component').then((m) => m.FormationsQueueComponent),
       },
-      // Per-formation drill-down (LFXV2-3386) — a queue row's checklist, viewed WITHOUT leaving the
-      // foundation context: the child project rides the `:projectSlug` path param while `?project=`
-      // keeps naming the foundation, so projectQueryParamGuard re-seeds the parent's selection and
-      // the sidebar stays on the foundation. Same dark-launch + auditor gates as the queue.
-      // Deliberately NOT `formationProjectEnabledGuard` — that guard validates the `?project=` slug
-      // (here the foundation, which is never itself formation-stage); the child's stage and the
-      // checklist's existence are handled in-page (not-in-formation / not-found states).
-      // `?item=<template_item_key>` opens that item's panel on arrival here too (#2732).
+      // The per-formation page is retired (#7083): a project in formation uses its own Dashboard. The old path keeps working for
+      // bookmarks and lands there with `?project=` set to the project. A function with an absolute tree (a relative target resolved
+      // to /project/project/overview, #7056); other query params are carried over. No guard: Angular refuses `redirectTo` with `canMatch`, and the
+      // Dashboard it lands on applies its own.
       {
         path: 'foundation/formations/:projectSlug',
-        title: 'Formation',
-        data: { lens: 'foundation' },
-        canMatch: [formationEnabledGuard],
-        canActivate: [formationsQueueAuditorGuard, projectQueryParamGuard],
-        loadComponent: () => import('./modules/formations/formation-detail/formation-detail.component').then((m) => m.FormationDetailComponent),
+        pathMatch: 'full',
+        redirectTo: ({ params, queryParams }) =>
+          inject(Router).createUrlTree(['/project/overview'], { queryParams: { ...queryParams, project: params['projectSlug'] } }),
       },
       // Marketing OS agents — dark-launched behind `mktg-os-agents-enabled` (CanMatch); invisible when the flag is off.
       {
@@ -991,8 +982,8 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/mentorship/mentorship.routes').then((m) => m.MENTORSHIP_ROUTES),
       },
       {
-        // My Formations (#2753) — the Me-lens list of formations with checklist items assigned to
-        // the caller, off the dashboard. A Me-only page like crowdfunding/mentorship: `data.lens: 'me'`
+        // My Formations (#2753, rebuilt in #7028) — the Me-lens list of projects in formation the caller
+        // belongs to, off the dashboard. A Me-only page like crowdfunding/mentorship: `data.lens: 'me'`
         // makes a deep link switch to the Me lens (MainLayoutComponent.syncLensFromRoute) instead of
         // lensRedirectGuard rewriting it to /foundation/formations (the auditor-only queue) or the
         // non-existent /project/formations. No projectQueryParamGuard either: the page carries no

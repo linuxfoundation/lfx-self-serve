@@ -3,7 +3,21 @@
 
 import { DecimalPipe, DOCUMENT, isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { afterNextRender, Component, computed, DestroyRef, inject, Injector, input, OnInit, output, PLATFORM_ID, Signal, signal } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  Injector,
+  input,
+  OnInit,
+  output,
+  PLATFORM_ID,
+  Signal,
+  signal,
+  WritableSignal,
+} from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import type {
   BriefMetrics,
@@ -15,6 +29,7 @@ import type {
   CampaignBudgetOutcome,
   CampaignBudgetPacingRead,
   CampaignIndexDoc,
+  CampaignMonitorConnections,
   CampaignMonitorResponse,
   CampaignNegativeKeywordsRequestState,
   CampaignOptimizeFinding,
@@ -41,11 +56,17 @@ import type {
   KeywordActionOutcome,
   MetaMonitorResponse,
   MicrosoftKeywordActionRequest,
+  MonitorAccountPickerOption,
   NegativeKeywordCampaignPlatform,
+  OptimizeActionItemView,
+  OptimizeReportBackedPanelDef,
+  OptimizeReportBackedPanelState,
   RedditAccountOption,
   RedditActionItem,
   RedditKeywordNegativeTarget,
   RedditMonitorResponse,
+  ReportBackedMonitorPlatform,
+  ReportBackedMonitorResponse,
 } from '@lfx-one/shared/interfaces';
 import {
   BID_WRITABLE_CAMPAIGN_PLATFORMS,
@@ -74,6 +95,7 @@ import {
   CAMPAIGN_TOGGLE_UNCONFIRMED_MESSAGES,
   CAMPAIGN_TOGGLE_LABELS,
   CAMPAIGN_TOGGLE_PENDING_VERBS,
+  ACCOUNT_MONITOR_METRICS_DISABLED_CODE,
   CAMPAIGN_UNAVAILABLE_DEFAULT_REASON,
   CAMPAIGN_UNAVAILABLE_DEPLOYMENT_REASON,
   CAMPAIGN_UNAVAILABLE_PLATFORM_REASON,
@@ -86,6 +108,7 @@ import {
   META_AD_SET_UNCONFIRMED_MESSAGE,
   META_AD_SETS_CAMPAIGN_PLATFORM,
   META_AD_SETS_UNAVAILABLE_UNPROVISIONED_REASON,
+  MONITOR_CUTOVER_MISMATCH_CODE,
   MONITOR_SHARED_ACCOUNT_RESTRICTED_CODE,
   KEYWORD_TARGETING_CAMPAIGN_PLATFORMS,
   KEYWORD_TARGETING_UNAVAILABLE_UNPROVISIONED_REASON,
@@ -99,12 +122,17 @@ import {
 import {
   campaignActionItemLever,
   campaignBiddingSummary,
+  campaignMonitorActionItemManagedElsewhere,
+  campaignMonitorManagedElsewhere,
+  campaignMonitorProvenance,
   campaignEtagVersion,
   campaignLabelColumns,
   keywordActionKey,
   keywordIdentityKey,
   metaAdSetCampaignEligibility,
   metaAdSetDirectionAllowed,
+  monitorAccountPickerOptions,
+  monitorAccountPickerSelection,
 } from '@lfx-one/shared/utils';
 import { AdsCurrencyPipe, AdsPctPipe, EventLabelPipe, PacingClassPipe, PriorityClassPipe, QualityScoreClassPipe } from '@pipes/campaign-optimization.pipe';
 import { metaAdSetFailureOutcome, metaAdSetWriteLeftValidatorKnown } from '@shared/utils/campaign-ad-set-error.utils';
@@ -624,7 +652,30 @@ export class OptimizationTabComponent implements OnInit {
   protected readonly keywordsError = signal<string | null>(null);
   protected readonly keywordsRestricted = signal(false);
 
-  protected readonly actionItems = computed(() => this.monitorData()?.actionItems ?? []);
+  /** Google's action items, each with the project another project manages its campaigns under, if any (#7076). */
+  protected readonly actionItems = computed(() => {
+    const data = this.monitorData();
+    // An item campaign-service tied to one campaign carries its id, which settles the owner even when sibling campaigns
+    // share its name. Otherwise the item names campaigns by `shortName` (`toGoogleMonitorResponse`), joined the same way.
+    const slug = this.activeFoundationSlug();
+    const byId = new Map((data?.campaigns ?? []).map((c) => [c.campaignId, c]));
+    const rows = (data?.campaigns ?? []).map((c) => ({ name: c.shortName, recordedProjectId: c.recordedProjectId }));
+    return (data?.actionItems ?? []).map((item) => {
+      const own = item.campaignId ? byId.get(item.campaignId) : undefined;
+      return {
+        ...item,
+        managedUnder: own
+          ? campaignMonitorManagedElsewhere(own.recordedProjectId, slug)
+          : campaignMonitorActionItemManagedElsewhere(item.campaigns, rows, slug),
+      };
+    });
+  });
+  /**
+   * The Google Ads picker (#7076): "Default account" (the server picks, as before) and every account campaign-service's
+   * discovery lists. Empty, and not shown, when the list cannot be read (the cutover is off, or it is refused).
+   */
+  protected readonly googleAccountOptions = signal<MonitorAccountPickerOption[]>([]);
+  protected readonly selectedGoogleAccountKey = signal<string>('');
   protected readonly campaigns = computed(() => this.monitorData()?.campaigns ?? []);
   protected readonly hasActionItems = computed(() => this.actionItems().length > 0);
   /** True when the Google monitor's amounts are a connected account's own, unnamed currency (#4807): printed without `$`. */
@@ -666,6 +717,8 @@ export class OptimizationTabComponent implements OnInit {
         ...c,
         displayPacingPct: c.pacingUnknown === true ? 0 : Math.min(c.pacingPct, 100),
         displayPacingText: c.pacingUnknown === true ? 'Unknown' : `${c.pacingPct}%`,
+        // Account-wide reads (#7076): which project created the campaign, or that it was created outside LFX.
+        provenance: campaignMonitorProvenance(c.recordedProjectId),
       }));
   });
 
@@ -829,13 +882,13 @@ export class OptimizationTabComponent implements OnInit {
   protected readonly hasLowQualityKeywords = computed(() => this.lowQualityKeywords().length > 0);
   protected readonly hasDisplayCampaigns = computed(() => this.displayCampaigns().length > 0);
 
-  // LinkedIn optimization
-  protected readonly linkedInAccountOptions = signal<LinkedInAccount[]>([]);
+  // LinkedIn optimization. With the monitor cutover on, the project's own connection's account comes first (#7076).
+  protected readonly linkedInAccountOptions = signal<Pick<LinkedInAccount, 'accountId' | 'label'>[]>([]);
   protected readonly selectedLinkedInAccountKey = signal<string>('');
   protected readonly linkedInLoading = signal(false);
   protected readonly linkedInData = signal<LinkedInMonitorResponse | null>(null);
   protected readonly linkedInError = signal<string | null>(null);
-  protected readonly linkedInActionItems = computed<LinkedInActionItem[]>(() => this.linkedInData()?.actionItems ?? []);
+  protected readonly linkedInActionItems = computed<OptimizeActionItemView<LinkedInActionItem>[]>(() => this.withManagedUnder(this.linkedInData()));
 
   // Reddit optimization
   protected readonly redditAccountOptions = signal<RedditAccountOption[]>([]);
@@ -843,7 +896,7 @@ export class OptimizationTabComponent implements OnInit {
   protected readonly redditLoading = signal(false);
   protected readonly redditData = signal<RedditMonitorResponse | null>(null);
   protected readonly redditError = signal<string | null>(null);
-  protected readonly redditActionItems = computed<RedditActionItem[]>(() => this.redditData()?.actionItems ?? []);
+  protected readonly redditActionItems = computed<OptimizeActionItemView<RedditActionItem>[]>(() => this.withManagedUnder(this.redditData()));
 
   // Meta optimization
   private metaSub: Subscription | null = null;
@@ -853,7 +906,56 @@ export class OptimizationTabComponent implements OnInit {
   protected readonly metaLoading = signal(false);
   protected readonly metaData = signal<MetaMonitorResponse | null>(null);
   protected readonly metaError = signal<string | null>(null);
-  protected readonly metaActionItems = computed<MetaActionItem[]>(() => this.metaData()?.actionItems ?? []);
+  protected readonly metaActionItems = computed<OptimizeActionItemView<MetaActionItem>[]>(() => this.withManagedUnder(this.metaData()));
+
+  /**
+   * The Microsoft Ads and X panels (#7076), shown only with the monitor cutover on and a connected account: each picker
+   * offers the connection's account and, on X, every account X's discovery lists. Microsoft has no account list.
+   */
+  protected readonly reportBackedPanels = signal<Readonly<Record<ReportBackedMonitorPlatform, OptimizeReportBackedPanelState>>>({
+    microsoft: { options: [], selected: '', loading: false, data: null, error: null },
+    twitter: { options: [], selected: '', loading: false, data: null, error: null },
+  });
+  protected readonly reportBackedActionItems = computed<Readonly<Record<ReportBackedMonitorPlatform, OptimizeActionItemView<RedditActionItem>[]>>>(() => ({
+    microsoft: this.withManagedUnder(this.reportBackedPanels().microsoft.data),
+    twitter: this.withManagedUnder(this.reportBackedPanels().twitter.data),
+  }));
+  /**
+   * Whether a Microsoft/X read could not check every campaign: no report has finished yet, or some rows were unread.
+   * Such a panel never shows the all-clear, since its unread campaigns raised no action items.
+   */
+  protected readonly reportBackedUnchecked = computed<Readonly<Record<ReportBackedMonitorPlatform, boolean>>>(() => {
+    const unchecked = (data: ReportBackedMonitorResponse | null): boolean =>
+      !!data && (!data.metricsAsOf || data.campaigns.some((c) => c.fetchFailed === true));
+    const panels = this.reportBackedPanels();
+    return { microsoft: unchecked(panels.microsoft.data), twitter: unchecked(panels.twitter.data) };
+  });
+  /** The two report-backed panels, in render order, with their names. */
+  protected readonly reportBackedPanelList: readonly OptimizeReportBackedPanelDef[] = [
+    { key: 'microsoft', label: 'Microsoft Ads', icon: 'fa-brands fa-microsoft', color: PLATFORM_BRAND_COLORS['microsoft-ads'] },
+    { key: 'twitter', label: 'X Ads', icon: 'fa-brands fa-x-twitter', color: PLATFORM_BRAND_COLORS['twitter-ads'] },
+  ];
+  private readonly reportBackedSubs: Partial<Record<ReportBackedMonitorPlatform, Subscription>> = {};
+  /** The project's own connections (`/monitor/connections`), or null while unknown or with the monitor cutover off. */
+  private readonly ownConnections = signal<CampaignMonitorConnections['platforms'] | null>(null);
+  /** The LinkedIn, Reddit and Meta accounts this app lists, as each read answers; null until it does. */
+  private readonly listedAccounts = signal<Readonly<Record<'linkedin' | 'reddit' | 'meta', MonitorAccountPickerOption[] | null>>>({
+    linkedin: null,
+    reddit: null,
+    meta: null,
+  });
+  /** The account-picker reads of the current foundation; cancelled on a foundation switch. */
+  private pickerSubs: Subscription[] = [];
+  /**
+   * The LinkedIn/Reddit/Meta pickers the operator has changed by hand. Until then a picker follows its first entry, so
+   * the connection's account wins whichever of the list and connections reads answers first.
+   */
+  private readonly pickedByHand = new Set<'linkedin' | 'reddit' | 'meta'>();
+  /**
+   * Whether the connections read has answered (or failed). The LinkedIn/Reddit/Meta pickers select nothing before it,
+   * so their first read is already the connection's account, whichever read answers first.
+   */
+  private connectionsSettled = false;
 
   protected readonly actionInProgress = signal<Record<string, boolean>>({});
   protected readonly actionResults = signal<Record<string, KeywordActionOutcome>>({});
@@ -1615,6 +1717,8 @@ export class OptimizationTabComponent implements OnInit {
     this.fetchLinkedInOptimization();
     this.fetchRedditOptimization();
     this.fetchMetaOptimization();
+    this.fetchReportBackedOptimization('microsoft');
+    this.fetchReportBackedOptimization('twitter');
   }
 
   protected refresh(): void {
@@ -1629,6 +1733,8 @@ export class OptimizationTabComponent implements OnInit {
     this.fetchLinkedInOptimization();
     this.fetchRedditOptimization();
     this.fetchMetaOptimization();
+    this.fetchReportBackedOptimization('microsoft');
+    this.fetchReportBackedOptimization('twitter');
   }
 
   protected fetchData(): void {
@@ -1640,7 +1746,7 @@ export class OptimizationTabComponent implements OnInit {
     const days = this.selectedDays();
 
     this.monitorSub = this.campaignService
-      .getMonitorData(this.activeFoundationSlug(), days)
+      .getMonitorData(this.activeFoundationSlug(), days, true, this.selectedGoogleAccountKey() || null)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
@@ -1649,6 +1755,14 @@ export class OptimizationTabComponent implements OnInit {
         },
         error: (err) => {
           this.loading.set(false);
+          // A picked account refused by a pod with the cutover off (a mixed rollout): read the default account instead.
+          // The picker stays, so the account can be picked again once the deployment settles.
+          if (this.selectedGoogleAccountKey() && (err as { error?: { code?: unknown } | null } | null)?.error?.code === MONITOR_CUTOVER_MISMATCH_CODE) {
+            this.selectedGoogleAccountKey.set('');
+            this.monitorData.set(null);
+            this.fetchData();
+            return;
+          }
           if ((err as { error?: { code?: unknown } | null } | null)?.error?.code === MONITOR_SHARED_ACCOUNT_RESTRICTED_CODE) {
             this.googleRestricted.set(true);
             this.monitorData.set(null);
@@ -1694,12 +1808,56 @@ export class OptimizationTabComponent implements OnInit {
       });
   }
 
+  /** The Google Ads picker (#7076): read the picked account, or the server's default for "Default account". */
+  protected onGoogleAccountChange(event: Event): void {
+    this.selectedGoogleAccountKey.set((event.target as HTMLSelectElement).value);
+    // The previous account's action items must not stay up under the new pick while it loads.
+    this.monitorData.set(null);
+    this.fetchData();
+  }
+
+  /** The Microsoft/X picker (#7076): read the picked account's action items. */
+  protected onReportBackedAccountChange(panel: ReportBackedMonitorPlatform, event: Event): void {
+    this.patchReportBackedPanel(panel, { selected: (event.target as HTMLSelectElement).value, data: null });
+    this.fetchReportBackedOptimization(panel);
+  }
+
+  /** Reads one Microsoft/X panel's picked account, account-wide (#7076). Nothing to read without a picked account. */
+  protected fetchReportBackedOptimization(panel: ReportBackedMonitorPlatform): void {
+    const accountKey = this.reportBackedPanels()[panel].selected;
+    if (!accountKey) return;
+    this.reportBackedSubs[panel]?.unsubscribe();
+    this.patchReportBackedPanel(panel, { loading: true, error: null });
+    const read =
+      panel === 'microsoft'
+        ? this.campaignService.getMicrosoftMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays(), true)
+        : this.campaignService.getTwitterMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays(), true);
+    this.reportBackedSubs[panel] = read.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (data) => this.patchReportBackedPanel(panel, { data, loading: false }),
+      error: (err: unknown) => {
+        // A shared-account refusal (X stays root-only) or metrics switched off upstream is not a failure to retry:
+        // the panel is hidden, as Monitor shows a notice rather than an error for both.
+        const body = (err as { error?: { code?: unknown; upstreamCode?: unknown } | null } | null)?.error;
+        if (body?.code === MONITOR_SHARED_ACCOUNT_RESTRICTED_CODE || body?.upstreamCode === ACCOUNT_MONITOR_METRICS_DISABLED_CODE) {
+          this.patchReportBackedPanel(panel, { options: [], selected: '', data: null, loading: false, error: null });
+          return;
+        }
+        this.patchReportBackedPanel(panel, {
+          data: null,
+          loading: false,
+          error: extractErrorMessage(err, `Failed to load ${panel === 'microsoft' ? 'Microsoft Ads' : 'X Ads'} data`),
+        });
+      },
+    });
+  }
+
   protected setLinkedInAccount(key: string): void {
     this.selectedLinkedInAccountKey.set(key);
     this.fetchLinkedInOptimization();
   }
 
   protected onLinkedInAccountChange(event: Event): void {
+    this.pickedByHand.add('linkedin');
     this.setLinkedInAccount((event.target as HTMLSelectElement).value);
   }
 
@@ -1710,7 +1868,7 @@ export class OptimizationTabComponent implements OnInit {
     this.linkedInLoading.set(true);
     this.linkedInError.set(null);
     this.linkedInSub = this.campaignService
-      .getLinkedInMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays())
+      .getLinkedInMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays(), null, true)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
@@ -1737,6 +1895,7 @@ export class OptimizationTabComponent implements OnInit {
   }
 
   protected onRedditAccountChange(event: Event): void {
+    this.pickedByHand.add('reddit');
     this.setRedditAccount((event.target as HTMLSelectElement).value);
   }
 
@@ -1747,7 +1906,7 @@ export class OptimizationTabComponent implements OnInit {
     this.redditLoading.set(true);
     this.redditError.set(null);
     this.redditSub = this.campaignService
-      .getRedditMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays())
+      .getRedditMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays(), null, true)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
@@ -1774,6 +1933,7 @@ export class OptimizationTabComponent implements OnInit {
   }
 
   protected onMetaAccountChange(event: Event): void {
+    this.pickedByHand.add('meta');
     this.setMetaAccount((event.target as HTMLSelectElement).value);
   }
 
@@ -1784,7 +1944,7 @@ export class OptimizationTabComponent implements OnInit {
     this.metaLoading.set(true);
     this.metaError.set(null);
     this.metaSub = this.campaignService
-      .getMetaMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays())
+      .getMetaMonitorData(this.activeFoundationSlug(), accountKey, this.selectedDays(), null, true)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
@@ -2088,71 +2248,219 @@ export class OptimizationTabComponent implements OnInit {
     // the new one until the new fetch resolves (or indefinitely if it fails).
     this.monitorData.set(null);
     this.googleRestricted.set(false);
+    // The previous foundation's Google pick must not reach the new foundation's read below.
+    this.selectedGoogleAccountKey.set('');
 
     this.fetchData();
 
-    // Each account-list request is stamped with the slug it was made for. A foundation switch
-    // fires a new request before the previous one resolves, and `takeUntilDestroyed` alone
-    // doesn't cancel it (the component survives the switch). Without this guard, a slower
-    // response for the OLD foundation can arrive after a faster one for the new foundation and
-    // overwrite it with the wrong account catalog.
-    const linkedInSlug = this.activeFoundationSlug();
-    this.campaignService
-      .getLinkedInAccounts(linkedInSlug)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (accounts) => {
-          if (linkedInSlug !== this.activeFoundationSlug()) return;
-          this.linkedInAccountOptions.set(accounts);
-          if (accounts.length > 0) {
-            this.selectedLinkedInAccountKey.set(accounts[0].accountId);
-            this.fetchLinkedInOptimization();
+    this.loadAccountPickers();
+  }
+
+  /**
+   * Reads what the ad-account pickers offer (#7076): the LinkedIn, Reddit and Meta accounts this app lists, the
+   * project's own connections (their account first in each picker, and the Microsoft/X panels' only source), Google's
+   * account discovery, and X's. Each answers on its own; a picker selects its first entry, and reads it, once it has one.
+   *
+   * Each request is stamped with the slug it was made for: a foundation switch fires new requests before the previous
+   * ones resolve, and `takeUntilDestroyed` alone does not cancel them (the component survives the switch), so a slower
+   * answer for the OLD foundation must not overwrite the new one's.
+   */
+  private loadAccountPickers(): void {
+    for (const sub of this.pickerSubs) {
+      sub.unsubscribe();
+    }
+    this.pickerSubs = [];
+    this.pickedByHand.clear();
+    this.connectionsSettled = false;
+    // Re-chosen once the reads answer, and read again then, even when the same account comes back first.
+    this.selectedLinkedInAccountKey.set('');
+    this.selectedRedditAccountKey.set('');
+    this.selectedMetaAccountKey.set('');
+    this.ownConnections.set(null);
+    this.listedAccounts.set({ linkedin: null, reddit: null, meta: null });
+    this.googleAccountOptions.set([]);
+    this.selectedGoogleAccountKey.set('');
+    for (const panel of ['microsoft', 'twitter'] as const) {
+      this.reportBackedSubs[panel]?.unsubscribe();
+      this.patchReportBackedPanel(panel, { options: [], selected: '', loading: false, data: null, error: null });
+    }
+    const slug = this.activeFoundationSlug();
+    const current = (): boolean => slug === this.activeFoundationSlug();
+    const listError = (platform: 'linkedin' | 'reddit' | 'meta', err: unknown): void => {
+      if (!current()) return;
+      const httpErr = err as { error?: { message?: string }; message?: string };
+      const label = { linkedin: 'LinkedIn', reddit: 'Reddit', meta: 'Meta' }[platform];
+      const target = { linkedin: this.linkedInError, reddit: this.redditError, meta: this.metaError }[platform];
+      const selected = { linkedin: this.selectedLinkedInAccountKey, reddit: this.selectedRedditAccountKey, meta: this.selectedMetaAccountKey }[platform];
+      // The connection's account may already be selected and read: a failed list then only means fewer entries.
+      if (selected()) {
+        console.warn(`Optimize: the ${label} account list failed; the picker keeps the connection account`, err);
+        return;
+      }
+      target.set(extractErrorMessage(httpErr, `Failed to load ${label} accounts`));
+    };
+    this.pickerSubs.push(
+      this.campaignService
+        .getLinkedInAccounts(slug)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (accounts) => {
+            if (current())
+              this.setListedAccounts(
+                'linkedin',
+                accounts.map((a) => ({ key: a.accountId, label: a.label }))
+              );
+          },
+          error: (err: unknown) => listError('linkedin', err),
+        }),
+      this.campaignService
+        .getRedditAccounts(slug)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (accounts) => {
+            if (current()) this.setListedAccounts('reddit', accounts);
+          },
+          error: (err: unknown) => listError('reddit', err),
+        }),
+      this.campaignService
+        .getMetaAccounts(slug)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (accounts) => {
+            if (current()) this.setListedAccounts('meta', accounts);
+          },
+          error: (err: unknown) => listError('meta', err),
+        }),
+      // Cutover off, or a read that fails: no connection accounts, and the pickers keep their listed ones.
+      this.campaignService
+        .getMonitorConnections(slug)
+        .pipe(
+          catchError((err: unknown) => {
+            console.warn('Optimize: monitor connections unavailable; the pickers keep their listed accounts', err);
+            return of(null);
+          }),
+          takeUntilDestroyed(this.destroyRef)
+        )
+        .subscribe((result) => {
+          if (!current()) return;
+          this.connectionsSettled = true;
+          if (result?.viaCampaignService !== true) {
+            this.refreshListedPickers();
+            return;
           }
-        },
-        error: (err: unknown) => {
-          if (linkedInSlug !== this.activeFoundationSlug()) return;
-          const httpErr = err as { error?: { message?: string }; message?: string };
-          this.linkedInError.set(extractErrorMessage(httpErr, 'Failed to load LinkedIn accounts'));
-        },
-      });
-    const redditSlug = this.activeFoundationSlug();
-    this.campaignService
-      .getRedditAccounts(redditSlug)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (accounts) => {
-          if (redditSlug !== this.activeFoundationSlug()) return;
-          this.redditAccountOptions.set(accounts);
-          if (accounts.length > 0) {
-            this.selectedRedditAccountKey.set(accounts[0].key);
-            this.fetchRedditOptimization();
-          }
-        },
-        error: (err: unknown) => {
-          if (redditSlug !== this.activeFoundationSlug()) return;
-          const httpErr = err as { error?: { message?: string }; message?: string };
-          this.redditError.set(extractErrorMessage(httpErr, 'Failed to load Reddit accounts'));
-        },
-      });
-    const metaSlug = this.activeFoundationSlug();
-    this.campaignService
-      .getMetaAccounts(metaSlug)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (accounts) => {
-          if (metaSlug !== this.activeFoundationSlug()) return;
-          this.metaAccountOptions.set(accounts);
-          if (accounts.length > 0) {
-            this.selectedMetaAccountKey.set(accounts[0].key);
-            this.fetchMetaOptimization();
-          }
-        },
-        error: (err: unknown) => {
-          if (metaSlug !== this.activeFoundationSlug()) return;
-          const httpErr = err as { error?: { message?: string }; message?: string };
-          this.metaError.set(extractErrorMessage(httpErr, 'Failed to load Meta accounts'));
-        },
-      });
+          this.ownConnections.set(result.platforms ?? {});
+          this.refreshListedPickers();
+          this.setReportBackedPicker('microsoft', null);
+          this.setReportBackedPicker('twitter', null);
+          // X's discovery, only once the cutover is known on: a 404 while X creation is off, or a refusal, adds nothing.
+          this.pickerSubs.push(
+            this.campaignService
+              .getTwitterAdsAccounts(slug)
+              .pipe(
+                catchError((err: unknown) => {
+                  console.warn('Optimize: X account list unavailable; the X picker offers the connection account only', err);
+                  return of(null);
+                }),
+                takeUntilDestroyed(this.destroyRef)
+              )
+              .subscribe((accounts) => {
+                if (current() && accounts) this.setReportBackedPicker('twitter', accounts.accounts);
+              })
+          );
+        }),
+      // 404 while the cutover is off and 403 for a caller it refuses: no Google picker, and the server keeps choosing.
+      this.campaignService
+        .getGoogleAdsAccounts(slug)
+        .pipe(
+          catchError((err: unknown) => {
+            console.warn('Optimize: Google Ads account list unavailable; no Google picker', err);
+            return of(null);
+          }),
+          takeUntilDestroyed(this.destroyRef)
+        )
+        .subscribe((accounts) => {
+          if (current() && accounts && accounts.length > 0) this.googleAccountOptions.set(monitorAccountPickerOptions(null, accounts, true));
+        })
+    );
+  }
+
+  private setListedAccounts(platform: 'linkedin' | 'reddit' | 'meta', accounts: MonitorAccountPickerOption[]): void {
+    this.listedAccounts.update((all) => ({ ...all, [platform]: accounts }));
+    this.refreshListedPickers();
+  }
+
+  /**
+   * The LinkedIn, Reddit and Meta pickers from what has answered so far: the connection's account, then the listed ones
+   * (`monitorAccountPickerOptions`). A picker the operator has not changed follows its first entry, the connection's
+   * account once known; a hand-picked one is kept while still offered. A new selection is read.
+   */
+  private refreshListedPickers(): void {
+    if (!this.connectionsSettled) return;
+    const connections = this.ownConnections();
+    const listed = this.listedAccounts();
+    const own = (platform: 'linkedin' | 'reddit' | 'meta'): MonitorAccountPickerOption | null => {
+      const connection = connections?.[platform];
+      return connection?.state === 'connected' && connection.accountId ? { key: connection.accountId, label: connection.label || connection.accountId } : null;
+    };
+    const pick = (
+      platform: 'linkedin' | 'reddit' | 'meta',
+      selected: WritableSignal<string>,
+      setOptions: (options: MonitorAccountPickerOption[]) => void,
+      fetch: () => void
+    ): void => {
+      if (listed[platform] === null && own(platform) === null) return;
+      const options = monitorAccountPickerOptions(own(platform), listed[platform]);
+      setOptions(options);
+      const previous = selected();
+      const next = this.pickedByHand.has(platform) ? monitorAccountPickerSelection(options, previous) : (options[0]?.key ?? '');
+      selected.set(next);
+      if (next && next !== previous) fetch();
+    };
+    pick(
+      'linkedin',
+      this.selectedLinkedInAccountKey,
+      (options) => this.linkedInAccountOptions.set(options.map((o) => ({ accountId: o.key, label: o.label }))),
+      () => this.fetchLinkedInOptimization()
+    );
+    pick(
+      'reddit',
+      this.selectedRedditAccountKey,
+      (options) => this.redditAccountOptions.set(options),
+      () => this.fetchRedditOptimization()
+    );
+    pick(
+      'meta',
+      this.selectedMetaAccountKey,
+      (options) => this.metaAccountOptions.set(options),
+      () => this.fetchMetaOptimization()
+    );
+  }
+
+  /** One Microsoft/X picker (#7076): only a connected panel offers accounts, its own first; it reads its first entry once it has one. */
+  private setReportBackedPicker(panel: ReportBackedMonitorPlatform, listed: readonly MonitorAccountPickerOption[] | null): void {
+    const connection = this.ownConnections()?.[panel];
+    if (connection?.state !== 'connected' || !connection.accountId) return;
+    const options = monitorAccountPickerOptions({ key: connection.accountId, label: connection.label || connection.accountId }, listed);
+    const previous = this.reportBackedPanels()[panel].selected;
+    const selected = monitorAccountPickerSelection(options, previous);
+    this.patchReportBackedPanel(panel, { options, selected });
+    if (selected && selected !== previous) this.fetchReportBackedOptimization(panel);
+  }
+
+  private patchReportBackedPanel(panel: ReportBackedMonitorPlatform, patch: Partial<OptimizeReportBackedPanelState>): void {
+    this.reportBackedPanels.update((all) => ({ ...all, [panel]: { ...all[panel], ...patch } }));
+  }
+
+  /** A monitor read's action items, each with the project another project manages its campaign under, if any (#7076). */
+  private withManagedUnder<T extends { campaignName: string }>(
+    data: { actionItems: T[]; campaigns: { campaignName: string; recordedProjectId?: string | null }[] } | null
+  ): OptimizeActionItemView<T>[] {
+    if (!data) return [];
+    const rows = data.campaigns.map((c) => ({ name: c.campaignName, recordedProjectId: c.recordedProjectId }));
+    return data.actionItems.map((item) => ({
+      ...item,
+      managedUnder: campaignMonitorActionItemManagedElsewhere([item.campaignName], rows, this.activeFoundationSlug()),
+    }));
   }
 
   private initBriefMetricsRowsById(): Signal<Partial<Record<string, BriefMetricsRow>>> {

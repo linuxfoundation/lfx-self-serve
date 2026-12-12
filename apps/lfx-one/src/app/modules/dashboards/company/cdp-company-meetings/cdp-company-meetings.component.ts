@@ -11,8 +11,8 @@ import { CdpCompanySectionFrameComponent } from '../components/cdp-company-secti
 import { CdpCompanySectionLoader } from '../cdp-company-section.loader';
 
 /**
- * CDP Meetings: attendance per project and meeting type, behind its server flag and for LF
- * staff only. Off renders "off by design"; any other caller in the audience gets the no-access state.
+ * CDP Meetings: attendance per project and meeting type, for LF staff only. A section the page does not mark on
+ * renders "off by design"; any other caller in the audience gets the no-access state.
  */
 @Component({
   selector: 'lfx-cdp-company-meetings',

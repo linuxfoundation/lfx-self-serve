@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { Location, PathLocationStrategy } from '@angular/common';
-import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpErrorResponse } from '@angular/common/http';
 import { provideLocationMocks } from '@angular/common/testing';
 import { PLATFORM_ID, REQUEST_CONTEXT } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -13,8 +12,6 @@ import { TRANSIENT_RETRY_DELAY_MS } from '@lfx-one/shared/constants';
 import { ServerRequestContext } from '@lfx-one/shared/interfaces';
 import { projectQueryParamGuard } from '@shared/guards/project-query-param.guard';
 import { newsletterAccessGuard } from '@shared/guards/newsletter-access.guard';
-import { formationProjectEnabledGuard } from '@shared/guards/formation-project-enabled.guard';
-import { formationOverviewRedirectGuard } from '@shared/guards/formation-overview-redirect.guard';
 import { FeatureFlagService } from '@shared/services/feature-flag.service';
 import { PersonaService } from '@shared/services/persona.service';
 import { ProjectContextService } from '@shared/services/project-context.service';
@@ -126,7 +123,7 @@ describe('UnavailableComponent', () => {
     expect(setProject).toHaveBeenCalledWith(expect.objectContaining({ uid: 'test-project-uid' }));
   });
 
-  it.each(['groups', 'newsletters', 'formation'])('retries the latest destination after repeated failures through %s guards', async (page) => {
+  it.each(['groups', 'newsletters'])('retries the latest destination after repeated failures through %s guards', async (page) => {
     let unavailable = true;
     const lookup = vi.fn(() =>
       defer(() =>
@@ -155,13 +152,6 @@ describe('UnavailableComponent', () => {
             data: { lens: 'project' },
             component: NotFoundComponent,
             canActivate: [newsletterAccessGuard, projectQueryParamGuard],
-          },
-          {
-            path: 'project/formation',
-            data: { lens: 'project' },
-            component: NotFoundComponent,
-            canMatch: [formationProjectEnabledGuard],
-            canActivate: [projectQueryParamGuard],
           },
           { path: 'unavailable', component: UnavailableComponent },
         ]),
@@ -199,7 +189,7 @@ describe('UnavailableComponent', () => {
     expect(navigate).toHaveBeenCalledWith('/');
   });
 
-  it('keeps the newer retry target when a cancelled Formation lookup fails late', async () => {
+  it('keeps the newer retry target when a cancelled project lookup fails late', async () => {
     const pending = new Subject<never>();
     let markStarted!: () => void;
     const started = new Promise<void>((resolve) => {
@@ -221,20 +211,21 @@ describe('UnavailableComponent', () => {
       providers: [
         { provide: ProjectService, useValue: { getProjectStrict: lookup } },
         { provide: FeatureFlagService, useValue: { getFlagOverride: () => true } },
-        { provide: ProjectContextService, useValue: { setRouteLensKind: vi.fn(), setProject: vi.fn() } },
+        { provide: PersonaService, useValue: { currentPersona: () => 'maintainer' } },
+        { provide: ProjectContextService, useValue: { setRouteLensKind: vi.fn(), setProject: vi.fn(), setFoundation: vi.fn(), activeContext: () => null } },
         provideLocationMocks(),
         provideRouter([
           { path: '', component: NotFoundComponent },
-          { path: 'project/formation', component: NotFoundComponent, canMatch: [formationProjectEnabledGuard], canActivate: [projectQueryParamGuard] },
+          { path: 'project/groups', data: { lens: 'project' }, component: NotFoundComponent, canActivate: [projectQueryParamGuard] },
           { path: 'unavailable', component: UnavailableComponent },
         ]),
       ],
     });
     const harness = await RouterTestingHarness.create('/');
     const router = TestBed.inject(Router);
-    const cancelled = router.navigateByUrl('/project/formation?project=first-project');
+    const cancelled = router.navigateByUrl('/project/groups?project=first-project');
     await started;
-    const second = '/project/formation?project=second-project#second';
+    const second = '/project/groups?project=second-project#second';
     await harness.navigateByUrl(second, UnavailableComponent);
     expect(await cancelled).toBe(false);
 
@@ -250,7 +241,7 @@ describe('UnavailableComponent', () => {
     expect(router.url).toBe(second);
   });
 
-  it.each(['formation', 'newsletters'])('preserves a missing %s deep link while rendering not-found', async (page) => {
+  it.each(['groups', 'newsletters'])('preserves a missing %s deep link while rendering not-found', async (page) => {
     TestBed.configureTestingModule({
       providers: [
         { provide: ProjectService, useValue: { getProjectStrict: () => throwError(() => new HttpErrorResponse({ status: 404 })) } },
@@ -259,7 +250,7 @@ describe('UnavailableComponent', () => {
         { provide: ProjectContextService, useValue: { activeContext: () => null, setRouteLensKind: vi.fn() } },
         provideLocationMocks(),
         provideRouter([
-          { path: 'project/formation', component: UnavailableComponent, canMatch: [formationProjectEnabledGuard], canActivate: [projectQueryParamGuard] },
+          { path: 'project/groups', component: UnavailableComponent, canActivate: [projectQueryParamGuard] },
           { path: 'project/newsletters', component: UnavailableComponent, canActivate: [newsletterAccessGuard, projectQueryParamGuard] },
           { path: 'not-found', component: NotFoundComponent },
         ]),
@@ -273,51 +264,5 @@ describe('UnavailableComponent', () => {
 
     expect(TestBed.inject(Router).url).toBe('/not-found');
     expect(TestBed.inject(Location).path(true)).toBe(target);
-  });
-
-  it('settles on overview when ordinary and strict caches disagree about Formation stage', async () => {
-    TestBed.configureTestingModule({
-      providers: [
-        provideHttpClient(),
-        provideHttpClientTesting(),
-        {
-          provide: ProjectContextService,
-          useValue: { selectedProject: () => null, setFormationOverviewAllowedSlug: vi.fn(), setRouteLensKind: vi.fn(), setProject: vi.fn() },
-        },
-        { provide: FeatureFlagService, useValue: { getFlagOverride: () => true } },
-        provideLocationMocks(),
-        provideRouter([
-          { path: '', component: NotFoundComponent },
-          {
-            path: 'project/overview',
-            data: { lens: 'project' },
-            component: NotFoundComponent,
-            canActivate: [formationOverviewRedirectGuard, projectQueryParamGuard],
-          },
-          {
-            path: 'project/formation',
-            data: { lens: 'project' },
-            component: NotFoundComponent,
-            canMatch: [formationProjectEnabledGuard],
-            canActivate: [projectQueryParamGuard],
-          },
-        ]),
-      ],
-    });
-    const projects = TestBed.inject(ProjectService);
-    const http = TestBed.inject(HttpTestingController);
-    const project = { uid: 'test-project-uid', name: 'Test project', slug: 'test-project' };
-    const ordinary = firstValueFrom(projects.getProject(project.slug, false));
-    http.expectOne('/api/projects/test-project').flush({ ...project, stage: 'Formation - Exploratory' });
-    await ordinary;
-    const strict = firstValueFrom(projects.getProjectStrict(project.slug));
-    http.expectOne('/api/projects/test-project').flush({ ...project, stage: 'Active' });
-    await strict;
-    const harness = await RouterTestingHarness.create('/');
-
-    await harness.navigateByUrl('/project/formation?project=test-project', NotFoundComponent);
-
-    expect(TestBed.inject(Router).url).toBe('/project/overview?project=test-project');
-    http.verify();
   });
 });
