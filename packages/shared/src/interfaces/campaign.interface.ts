@@ -9579,6 +9579,16 @@ export interface CampaignExistingRow {
   slot: string;
   /** Channel, stage, tactic and created date as text, '—' when absent. */
   labels: CampaignLabelColumns;
+  /**
+   * The campaign-service brief the campaign belongs to, which the per-row Ad Strength read is scoped
+   * to. Absent on a row for a campaign just created in this session and not indexed yet.
+   */
+  briefId?: string;
+  /**
+   * True for a live Google Ads campaign (created on Google and not removed there), whose Ad Strength
+   * can be read (#7137). Absent (false) on a just-created row until the index lists it.
+   */
+  adStrengthReadable?: boolean;
 }
 
 /**
@@ -11647,6 +11657,80 @@ export interface CampaignServiceEmailMetrics {
 
 /** campaign-service's `conversions_status` on a metrics read (lfx-v2-campaign-service#452, issue #175). */
 export type CampaignConversionsStatus = 'reported' | 'unavailable' | 'incomplete' | 'no_conversions';
+
+/**
+ * Google's Ad Strength rating (`AdStrengthEnum`), as campaign-service's `get-campaign-ad-strength`
+ * returns it (lfx-v2-campaign-service#768). campaign-service reports any value outside this set as
+ * `UNKNOWN`.
+ */
+export type GoogleAdStrength = 'UNSPECIFIED' | 'UNKNOWN' | 'PENDING' | 'NO_ADS' | 'POOR' | 'AVERAGE' | 'GOOD' | 'EXCELLENT';
+
+/** One ad's rating. `ad_strength` is ABSENT when Google returned none: not rated, never Poor. */
+export interface CampaignServiceAdStrengthAd {
+  ad_group_id: string;
+  ad_group_name: string;
+  ad_id: string;
+  /** Google's ad type, verbatim (e.g. `RESPONSIVE_SEARCH_AD`). */
+  ad_type: string;
+  status: string;
+  ad_strength?: GoogleAdStrength;
+  /** Google's own suggestions for raising the rating, in its order and wording. */
+  action_items: string[];
+}
+
+/** One Performance Max asset group's rating; Google returns no suggestions for these. */
+export interface CampaignServiceAdStrengthAssetGroup {
+  asset_group_id: string;
+  asset_group_name: string;
+  status: string;
+  ad_strength?: GoogleAdStrength;
+}
+
+/** A live, never-persisted read of one Google campaign's Ad Strength (#7137). */
+export interface CampaignServiceAdStrength {
+  campaign_id: string;
+  platform_campaign_id: string;
+  platform: 'google-ads';
+  read_at: string;
+  ads: CampaignServiceAdStrengthAd[];
+  asset_groups: CampaignServiceAdStrengthAssetGroup[];
+  /** More than 50 ads or asset groups: the extra ones are not listed. */
+  truncated: boolean;
+}
+
+/** How one Ad Strength value is shown. `needsWork` follows the ad copy rule: anything below Excellent. */
+export interface AdStrengthVerdict {
+  label: string;
+  tone: 'good' | 'warn' | 'bad' | 'neutral';
+  needsWork: boolean;
+}
+
+/** One rated item (ad or asset group) in a campaign summary. */
+export interface AdStrengthSummaryItem {
+  key: string;
+  /** The ad group or asset group name, which is what an operator finds in Google Ads. */
+  name: string;
+  verdict: AdStrengthVerdict;
+  actionItems: string[];
+}
+
+/** The campaign-level view of a read: its weakest rating, every item, and the suggestions de-duplicated. */
+export interface AdStrengthSummary {
+  /** The weakest RATED item's verdict, or the neutral one when nothing is rated yet. */
+  overall: AdStrengthVerdict;
+  items: AdStrengthSummaryItem[];
+  needsWorkCount: number;
+  /** Every suggestion once, in first-seen order (compared trimmed and case-insensitively). */
+  actionItems: string[];
+  truncated: boolean;
+}
+
+/** The Ad Strength panel's state on one "Already created" row. */
+export interface CampaignAdStrengthPanelState {
+  status: 'idle' | 'loading' | 'ready' | 'error';
+  summary: AdStrengthSummary | null;
+  message: string;
+}
 
 /** One campaign's measurement, as campaign-service reports it. */
 export interface CampaignServiceCampaignMetrics {

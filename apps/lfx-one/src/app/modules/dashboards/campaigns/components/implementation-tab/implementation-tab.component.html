@@ -445,6 +445,18 @@
                 <td class="py-1 pr-3" [attr.data-testid]="'implementation-existing-tactic-' + campaign.id">{{ campaign.labels.tactic }}</td>
                 <td class="whitespace-nowrap py-1" [attr.data-testid]="'implementation-existing-created-' + campaign.id">{{ campaign.labels.created }}</td>
               </tr>
+              <!-- Google's Ad Strength for a live Google campaign (#7137), read on demand; campaigns are created PAUSED. -->
+              @if (campaign.adStrengthReadable && campaign.briefId) {
+                <tr [attr.data-testid]="'implementation-existing-ad-strength-row-' + campaign.id">
+                  <td colspan="8" class="pb-2">
+                    <lfx-campaign-ad-strength-panel
+                      [projectSlug]="activeFoundationSlug()"
+                      [briefId]="campaign.briefId"
+                      [campaignId]="campaign.id"
+                      [campaignName]="campaign.name" />
+                  </td>
+                </tr>
+              }
             }
           </tbody>
         </table>

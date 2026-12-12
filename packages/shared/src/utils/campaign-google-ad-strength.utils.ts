@@ -1,0 +1,79 @@
+// Copyright The Linux Foundation and each contributor to LFX.
+// SPDX-License-Identifier: MIT
+
+import type { AdStrengthSummary, AdStrengthSummaryItem, AdStrengthVerdict, CampaignServiceAdStrength } from '../interfaces/campaign.interface';
+
+/**
+ * Google Ad Strength rules (#7137, Jessica's ad copy rules, rule 7: "fix the ads until Ad Strength is
+ * Excellent").
+ *
+ * A rated value below EXCELLENT needs work. NO_ADS needs work too: an ad group with no ad cannot
+ * serve. PENDING (Google is still rating), UNSPECIFIED / UNKNOWN (types Google does not rate, or a
+ * value it added) and an ABSENT rating are neutral: they are not a verdict on the copy, so they are
+ * never shown as Poor and never counted as needing work.
+ */
+const VERDICTS: Record<string, AdStrengthVerdict & { rank: number }> = {
+  NO_ADS: { label: 'No ads', tone: 'bad', needsWork: true, rank: 0 },
+  POOR: { label: 'Poor', tone: 'bad', needsWork: true, rank: 1 },
+  AVERAGE: { label: 'Average', tone: 'warn', needsWork: true, rank: 2 },
+  GOOD: { label: 'Good', tone: 'warn', needsWork: true, rank: 3 },
+  EXCELLENT: { label: 'Excellent', tone: 'good', needsWork: false, rank: 4 },
+  PENDING: { label: 'Pending (Google is still rating)', tone: 'neutral', needsWork: false, rank: 5 },
+};
+
+const NOT_RATED: AdStrengthVerdict & { rank: number } = { label: 'Not rated', tone: 'neutral', needsWork: false, rank: 6 };
+
+function rankedVerdict(strength: string | null | undefined): AdStrengthVerdict & { rank: number } {
+  return (strength && Object.prototype.hasOwnProperty.call(VERDICTS, strength) ? VERDICTS[strength] : undefined) ?? NOT_RATED;
+}
+
+/** How one Ad Strength value is shown. Any value this table does not know, or none, is "Not rated". */
+export function adStrengthVerdict(strength: string | null | undefined): AdStrengthVerdict {
+  const { label, tone, needsWork } = rankedVerdict(strength);
+  return { label, tone, needsWork };
+}
+
+/**
+ * The campaign-level view of a read. `overall` is the weakest item (lowest rank), so one Poor ad
+ * makes the campaign Poor however many Excellent ones sit beside it; with no items it is "Not
+ * rated". Suggestions are listed once each, in the order first seen.
+ */
+export function summariseAdStrength(read: CampaignServiceAdStrength): AdStrengthSummary {
+  const ranked: { item: AdStrengthSummaryItem; rank: number }[] = [
+    ...read.ads.map((ad) => {
+      const v = rankedVerdict(ad.ad_strength);
+      return {
+        rank: v.rank,
+        item: { key: `ad-${ad.ad_group_id}-${ad.ad_id}`, name: ad.ad_group_name, verdict: adStrengthVerdict(ad.ad_strength), actionItems: ad.action_items },
+      };
+    }),
+    ...read.asset_groups.map((group) => {
+      const v = rankedVerdict(group.ad_strength);
+      return {
+        rank: v.rank,
+        item: { key: `ag-${group.asset_group_id}`, name: group.asset_group_name, verdict: adStrengthVerdict(group.ad_strength), actionItems: [] },
+      };
+    }),
+  ];
+  const weakest = ranked.reduce((min, r) => Math.min(min, r.rank), NOT_RATED.rank);
+  const overall = adStrengthVerdict(Object.keys(VERDICTS).find((k) => VERDICTS[k].rank === weakest));
+
+  const seen = new Set<string>();
+  const actionItems: string[] = [];
+  for (const { item } of ranked) {
+    for (const suggestion of item.actionItems) {
+      const key = suggestion.trim().toLowerCase();
+      if (key !== '' && !seen.has(key)) {
+        seen.add(key);
+        actionItems.push(suggestion.trim());
+      }
+    }
+  }
+  return {
+    overall,
+    items: ranked.map((r) => r.item),
+    needsWorkCount: ranked.filter((r) => r.item.verdict.needsWork).length,
+    actionItems,
+    truncated: read.truncated,
+  };
+}

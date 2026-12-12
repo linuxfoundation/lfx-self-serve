@@ -4,6 +4,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   CAMPAIGN_ACT_RESOLVE_FAILED_MESSAGE,
+  CAMPAIGN_AD_STRENGTH_READ_CONFLICT_FALLBACK,
+  CAMPAIGN_AD_STRENGTH_READ_ERRORS,
+  CAMPAIGN_AD_STRENGTH_READ_FALLBACK,
   CAMPAIGN_ACT_RESOLVE_INVALID_ID_MESSAGE,
   CAMPAIGN_ACT_RESOLVE_UNAVAILABLE_MESSAGE,
   CAMPAIGN_ADOPT_FAILURE_COPY,
@@ -63,6 +66,31 @@ export function campaignLiveMetricsFailureState(error: unknown): CampaignLiveMet
     ? CAMPAIGN_LIVE_METRICS_READ_ERRORS[status]
     : CAMPAIGN_LIVE_METRICS_READ_FALLBACK;
   return { status: 'error', counters: null, message };
+}
+
+/**
+ * What the Ad Strength check (#7137) says when its read fails. A 409's reasons (not created yet,
+ * another account, unknown provenance, an unusable connection) and a 404's (no connection, or the
+ * campaign gone from Google) only campaign-service's own sentence tells apart, so it is kept, taken
+ * only from the BFF's `{ error, code }` envelope; every other status maps to a fixed sentence.
+ */
+export function campaignAdStrengthReadErrorMessage(error: unknown): string {
+  const status = error instanceof HttpErrorResponse ? error.status : 0;
+  const body: unknown = error instanceof HttpErrorResponse ? error.error : undefined;
+  if (status === 409) {
+    return (isBffErrorEnvelope(body) ? readCampaignWriteErrorMessage(body) : undefined) ?? CAMPAIGN_AD_STRENGTH_READ_CONFLICT_FALLBACK;
+  }
+  // A 404 is either "no Google Ads connection" or "Google no longer holds this campaign"
+  // (removed or deleted upstream); only campaign-service's sentence tells them apart.
+  if (status === 404 && isBffErrorEnvelope(body)) {
+    const relayed = readCampaignWriteErrorMessage(body);
+    if (relayed) {
+      return relayed;
+    }
+  }
+  return Object.prototype.hasOwnProperty.call(CAMPAIGN_AD_STRENGTH_READ_ERRORS, status)
+    ? CAMPAIGN_AD_STRENGTH_READ_ERRORS[status]
+    : CAMPAIGN_AD_STRENGTH_READ_FALLBACK;
 }
 
 /**
