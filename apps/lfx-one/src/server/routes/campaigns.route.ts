@@ -331,7 +331,7 @@ router.get('/:campaignId/metrics', (req, res, next) => campaignController.getCam
 // No fixed `/<segment>/ad-strength` route exists for this one to shadow.
 router.get('/:campaignId/ad-strength', (req, res, next) => campaignController.getCampaignAdStrength(req, res, next));
 // Abandon one campaign whose create was left unresolved (`abandon-campaign`, #7148): the Implement tab's
-// "Already created" row. Body `{ project, briefId, etag }`. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS.
+// "Already created" row. Query `?project=`, body `{ briefId, etag }`. Behind LFX_CUTOVER_CAMPAIGN_SERVICE_BRIEFS.
 // No fixed `/<segment>/abandon` POST exists for this one to shadow.
 router.post('/:campaignId/abandon', (req, res, next) => campaignController.abandonCampaign(req, res, next));
 

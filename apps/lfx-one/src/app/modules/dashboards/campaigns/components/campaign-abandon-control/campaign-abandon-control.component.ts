@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, input, output, signal } from '@angular/core';
+import { afterNextRender, Component, ElementRef, inject, Injector, input, output, signal, viewChild } from '@angular/core';
 import { CAMPAIGN_ABANDON_NOT_SERVED_CODE } from '@lfx-one/shared/constants';
 import type { CampaignAbandonControlState } from '@lfx-one/shared/interfaces';
 import { campaignAbandonErrorMessage } from '@lfx-one/shared/utils/campaign-abandon.utils';
@@ -25,6 +25,11 @@ import { take } from 'rxjs';
 })
 export class CampaignAbandonControlComponent {
   private readonly campaignService = inject(CampaignService);
+  private readonly injector = inject(Injector);
+
+  /** Focus moves between these as the confirm step opens and closes, since each replaces the other. */
+  private readonly askButton = viewChild<ElementRef<HTMLButtonElement>>('askButton');
+  private readonly confirmButton = viewChild<ElementRef<HTMLButtonElement>>('confirmButton');
 
   public readonly projectSlug = input.required<string>();
   public readonly briefId = input.required<string>();
@@ -41,11 +46,13 @@ export class CampaignAbandonControlComponent {
   public ask(): void {
     if (this.state().status !== 'working') {
       this.state.set({ status: 'confirming', message: '' });
+      this.focusAfterRender(this.confirmButton);
     }
   }
 
   public cancel(): void {
     this.state.set({ status: 'idle', message: '' });
+    this.focusAfterRender(this.askButton);
   }
 
   public confirm(): void {
@@ -61,8 +68,15 @@ export class CampaignAbandonControlComponent {
           this.state.set({ status: 'idle', message: '' });
           this.abandoned.emit();
         },
-        error: (error: unknown) => this.state.set({ status: 'error', message: abandonFailureMessage(error) }),
+        error: (error: unknown) => {
+          this.state.set({ status: 'error', message: abandonFailureMessage(error) });
+          this.focusAfterRender(this.askButton);
+        },
       });
+  }
+
+  private focusAfterRender(target: () => ElementRef<HTMLButtonElement> | undefined): void {
+    afterNextRender(() => target()?.nativeElement.focus(), { injector: this.injector });
   }
 }
 
@@ -70,6 +84,7 @@ export class CampaignAbandonControlComponent {
 function abandonFailureMessage(error: unknown): string {
   const status = error instanceof HttpErrorResponse ? error.status : 0;
   const body: unknown = error instanceof HttpErrorResponse ? error.error : undefined;
-  const ours = isBffErrorEnvelope(body) && (body as { code?: unknown }).code !== CAMPAIGN_ABANDON_NOT_SERVED_CODE;
-  return campaignAbandonErrorMessage(status, ours ? readCampaignWriteErrorMessage(body) : undefined);
+  const code: unknown = isBffErrorEnvelope(body) ? (body as { code?: unknown }).code : undefined;
+  const relayable = isBffErrorEnvelope(body) && code !== CAMPAIGN_ABANDON_NOT_SERVED_CODE;
+  return campaignAbandonErrorMessage(status, relayable ? readCampaignWriteErrorMessage(body) : undefined);
 }
