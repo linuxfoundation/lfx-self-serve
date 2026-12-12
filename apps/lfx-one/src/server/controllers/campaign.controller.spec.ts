@@ -8875,11 +8875,6 @@ describe('CampaignController.createCampaign cutover', () => {
     expect(envelopeFor(createCampaigns)['googleAdsConfig'] as Record<string, unknown>).not.toHaveProperty('audienceSegments');
   });
 
-  /**
-   * The Search campaign-level lists (lfx-v2-campaign-service#525), one test per branch of upstream's
-   * `validateCampaignAudienceSegments` (`search_campaign_audiences.go:63-115` at v1.0.33) the BFF can
-   * judge, plus the marketing-ops gate on the new field and the accept-cases.
-   */
   describe('searchExcludedAudienceSegments (#7134)', () => {
     const LIST_A = 'customers/1234567890/userLists/111';
     const LIST_B = 'customers/1234567890/userLists/222';
@@ -8921,6 +8916,11 @@ describe('CampaignController.createCampaign cutover', () => {
     });
   });
 
+  /**
+   * The Search campaign-level lists (lfx-v2-campaign-service#525), one test per branch of upstream's
+   * `validateCampaignAudienceSegments` (`search_campaign_audiences.go:63-115` at v1.0.33) the BFF can
+   * judge, plus the marketing-ops gate on the new field and the accept-cases.
+   */
   describe('campaignAudienceSegments (#5244)', () => {
     const LIST_A = 'customers/1234567890/userLists/111';
     const LIST_B = 'customers/1234567890/userLists/222';

@@ -507,6 +507,7 @@ import {
   googleAdsToUpperCode,
   googleBriefEventFacts,
   googleCallExtensionRefusal,
+  googleAudienceListsHeldLabel,
   googleCampaignAudienceSegmentFault,
   googleChannelDeviceAdjustmentRefusedSentence,
   googleChannelOffersManualCpc,
@@ -8471,6 +8472,8 @@ export class ImplementationTabComponent implements OnInit {
    *     the box with its warning beside it ({@link googleCampaignAudienceSegmentFault}).
    *   - REPEAT: declined quietly. Upstream collapses a repeat rather than refusing it, so a second
    *     chip would show the operator a segment the request does not carry twice.
+   *   - EXCLUDED: declined quietly. A list the Search campaign already excludes cannot also be
+   *     observed; the BFF refuses the pair (`googleSearchExcludedUserListsRefusal`, #7134).
    *
    * Trimmed with Go's rules ({@link googleAdsTrimSpace}), as the callout add is. The BOOLEAN keeps
    * the text in the box on a refusal, the same contract as {@link addGoogleCallout}.
@@ -8480,6 +8483,7 @@ export class ImplementationTabComponent implements OnInit {
     const trimmed = googleAdsTrimSpace(text);
     if (googleCampaignAudienceSegmentFault(trimmed) !== null) return false;
     if (this.googleAudienceSegments().includes(trimmed)) return false;
+    if (this.googleSearchExcludedUserLists().includes(trimmed)) return false;
     // The name first, as the Display pickers record theirs: the list's change emits the draft, which carries it.
     const name = this.googleUserListPicker().lists.find((list) => list.resourceName === trimmed)?.name;
     if (name !== undefined) this.googleAudienceSegmentAddedNames.update((names) => new Map(names).set(trimmed, name));
@@ -8523,7 +8527,9 @@ export class ImplementationTabComponent implements OnInit {
     if (resourceName === null) return;
     const trimmed = googleAdsTrimSpace(resourceName);
     this.googleExcludedUserListCombobox()?.writeValue(null);
-    if (googleCampaignAudienceSegmentFault(trimmed) !== null || this.googleSearchExcludedUserLists().includes(trimmed)) return;
+    if (this.googleSearchExcludedUserLists().length >= GOOGLE_ADS_MAX_AUDIENCE_SEGMENTS) return;
+    if (googleCampaignAudienceSegmentFault(trimmed) !== null) return;
+    if (this.googleSearchExcludedUserLists().includes(trimmed) || this.googleAudienceSegments().includes(trimmed)) return;
     const name = this.googleUserListPicker().lists.find((list) => list.resourceName === trimmed)?.name;
     if (name !== undefined) this.googleAudienceSegmentAddedNames.update((names) => new Map(names).set(trimmed, name));
     this.googleSearchExcludedUserLists.update((lists) => [...lists, trimmed]);
@@ -8534,6 +8540,7 @@ export class ImplementationTabComponent implements OnInit {
     this.googleSearchExcludedUserLists.update((lists) => lists.filter((_, i) => i !== index));
     this.emitDraft();
   }
+
   /**
    * A Display user list picker's type filter select (#6591). Only a value that picker offers is taken, so it can
    * never narrow to a group its lists do not hold; the picks are left as they are.
@@ -14555,9 +14562,8 @@ export class ImplementationTabComponent implements OnInit {
     return computed(() => {
       const channel = this.resolveGoogleChannel();
       if (channel === null || !(GOOGLE_CHANNELS_WITH_AUDIENCE_SEGMENTS as readonly string[]).includes(channel)) return null;
-      const count = this.googleAudienceSegments().length + this.googleSearchExcludedUserLists().length;
-      if (count === 0 || this.googleAudienceSegmentsAvailable()) return null;
-      const held = `${count} audience segment${count === 1 ? '' : 's'}`;
+      const held = googleAudienceListsHeldLabel(this.googleAudienceSegments().length, this.googleSearchExcludedUserLists().length);
+      if (held === '' || this.googleAudienceSegmentsAvailable()) return null;
 
       if (this.googleCreativeEnabled() === false) {
         return {
@@ -14633,9 +14639,9 @@ export class ImplementationTabComponent implements OnInit {
   private initGoogleAudienceSegmentsWithheldWarning(): Signal<string | null> {
     return computed(() => {
       const channel = this.resolveGoogleChannel();
-      const count = this.googleAudienceSegments().length + this.googleSearchExcludedUserLists().length;
-      if (!channel || (GOOGLE_CHANNELS_WITH_AUDIENCE_SEGMENTS as readonly string[]).includes(channel) || count === 0) return null;
-      return `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaigns do not take audience segments, so the ${count} you added will not be sent. Switch back to Search to keep them.`;
+      const held = googleAudienceListsHeldLabel(this.googleAudienceSegments().length, this.googleSearchExcludedUserLists().length);
+      if (!channel || (GOOGLE_CHANNELS_WITH_AUDIENCE_SEGMENTS as readonly string[]).includes(channel) || held === '') return null;
+      return `${GOOGLE_CAMPAIGN_CHANNEL_LABELS[channel]} campaigns do not take audience segments, so the ${held} you added will not be sent. Switch back to Search to keep them.`;
     });
   }
 
