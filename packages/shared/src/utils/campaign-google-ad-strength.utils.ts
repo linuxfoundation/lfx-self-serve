@@ -39,12 +39,23 @@ export function adStrengthVerdict(strength: string | null | undefined): AdStreng
  * rated". Suggestions are listed once each, in the order first seen.
  */
 export function summariseAdStrength(read: CampaignServiceAdStrength): AdStrengthSummary {
+  // A Search ad group often holds several ads; numbering them ("ad 2 of 3", in Google's order)
+  // tells the operator which one a rating belongs to. A group with one ad keeps its plain name.
+  const adsPerGroup = new Map<string, number>();
+  for (const ad of read.ads) {
+    adsPerGroup.set(ad.ad_group_id, (adsPerGroup.get(ad.ad_group_id) ?? 0) + 1);
+  }
+  const seenPerGroup = new Map<string, number>();
   const ranked: { item: AdStrengthSummaryItem; rank: number }[] = [
     ...read.ads.map((ad) => {
       const v = rankedVerdict(ad.ad_strength);
+      const total = adsPerGroup.get(ad.ad_group_id) ?? 1;
+      const nth = (seenPerGroup.get(ad.ad_group_id) ?? 0) + 1;
+      seenPerGroup.set(ad.ad_group_id, nth);
+      const name = total > 1 ? `${ad.ad_group_name} (ad ${nth} of ${total})` : ad.ad_group_name;
       return {
         rank: v.rank,
-        item: { key: `ad-${ad.ad_group_id}-${ad.ad_id}`, name: ad.ad_group_name, verdict: adStrengthVerdict(ad.ad_strength), actionItems: ad.action_items },
+        item: { key: `ad-${ad.ad_group_id}-${ad.ad_id}`, name, verdict: adStrengthVerdict(ad.ad_strength), actionItems: ad.action_items },
       };
     }),
     ...read.asset_groups.map((group) => {
@@ -76,4 +87,16 @@ export function summariseAdStrength(read: CampaignServiceAdStrength): AdStrength
     actionItems,
     truncated: read.truncated,
   };
+}
+
+/**
+ * Whether a created campaign row gets the Check Ad Strength button: a Google Ads campaign that
+ * Google has an id for and that is not marked removed in Google Ads. Anything else has no rating to
+ * read (another platform, a create that never reached Google) or would only answer "gone".
+ */
+export function isAdStrengthReadable(
+  campaign: { id: string; platform: string; platform_campaign_id?: string | null },
+  removedIds: ReadonlySet<string>
+): boolean {
+  return campaign.platform === 'google-ads' && !!campaign.platform_campaign_id && !removedIds.has(campaign.id);
 }

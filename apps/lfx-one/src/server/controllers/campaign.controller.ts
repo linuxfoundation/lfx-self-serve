@@ -473,6 +473,7 @@ import {
   CAMPAIGN_EMAIL_HERO_IMAGE_TOO_LARGE_MESSAGE,
   CAMPAIGN_EMAIL_HERO_IMAGE_WRONG_TYPE_MESSAGE,
   NEWSLETTER_BODY_IMAGE_LIMIT,
+  CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
 } from '@lfx-one/shared/constants';
 
 import { META_ACCOUNTS, REDDIT_ACCOUNTS } from '../constants';
@@ -4150,7 +4151,9 @@ export class CampaignController {
   public async getCampaignAdStrength(req: Request, res: Response, next: NextFunction): Promise<void> {
     const operation = 'campaign_ad_strength_read';
     if (!isServerFeatureEnabled(ServerFeatureFlag.CampaignServiceBriefs)) {
-      next(new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_controller', path: req.path }));
+      next(
+        new ResourceNotFoundError('Route', undefined, { operation, service: 'campaign_controller', path: req.path, code: CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE })
+      );
       return;
     }
 

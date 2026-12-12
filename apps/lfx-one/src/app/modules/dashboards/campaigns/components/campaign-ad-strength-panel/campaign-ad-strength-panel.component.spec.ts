@@ -55,12 +55,17 @@ describe('CampaignAdStrengthPanelComponent (#7137)', () => {
     fixture.detectChanges();
   };
 
-  it('reads nothing until asked, then sends the row ids and shows the summary', () => {
+  it('reads nothing until asked, then sends the row ids and shows the summary, and an empty re-read as no ads', () => {
     expect(getCampaignAdStrength).not.toHaveBeenCalled();
     click();
     expect(getCampaignAdStrength).toHaveBeenCalledWith('tlf', 'b-1', 'c-1');
     expect(text('implementation-ad-strength-overall-c-1')).toBe('Ad Strength: Average');
     expect(text('implementation-ad-strength-actions-c-1')).toContain('Add more headlines');
+
+    getCampaignAdStrength.mockReturnValue(of({ ...READ, ads: [], asset_groups: [] }));
+    click();
+    expect(getCampaignAdStrength).toHaveBeenCalledTimes(2);
+    expect(text('implementation-ad-strength-empty-c-1')).toBe('Google lists no live ads for this campaign.');
   });
 
   it("shows a failed read as an error with campaign-service's 409 sentence, never as a rating", () => {

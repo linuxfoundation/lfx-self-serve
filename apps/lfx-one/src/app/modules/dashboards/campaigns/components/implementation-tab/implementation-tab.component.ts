@@ -860,6 +860,7 @@ import {
   googleSharedNegativeKeywordListsPayload,
   utf8ByteLength,
   googleSearchKeywordGroups,
+  isAdStrengthReadable,
 } from '@lfx-one/shared/utils';
 // Deep-imported and kept out of the `utils` barrel on purpose, as #7033 and #7089: two PRs adding to `utils/index.ts`
 // knock each other out of the merge queue.
@@ -13320,7 +13321,7 @@ export class ImplementationTabComponent implements OnInit {
           slot: typeof campaign.slot_version === 'number' ? String(campaign.slot_version) : CAMPAIGN_LABEL_ABSENT,
           labels: campaignLabelColumns(campaign, this.labelTimeZone),
           briefId: campaign.brief_id,
-          adStrengthReadable: campaign.platform === 'google-ads' && !!campaign.platform_campaign_id && !this.upstreamRemovedIds().has(campaign.id),
+          adStrengthReadable: isAdStrengthReadable(campaign, this.upstreamRemovedIds()),
         }))
     );
   }

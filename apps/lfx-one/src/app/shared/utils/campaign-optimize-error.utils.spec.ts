@@ -6,6 +6,10 @@ import {
   CAMPAIGN_ACT_RESOLVE_FAILED_MESSAGE,
   CAMPAIGN_ACT_RESOLVE_INVALID_ID_MESSAGE,
   CAMPAIGN_ACT_RESOLVE_UNAVAILABLE_MESSAGE,
+  CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
+  CAMPAIGN_AD_STRENGTH_READ_CONFLICT_FALLBACK,
+  CAMPAIGN_AD_STRENGTH_READ_ERRORS,
+  CAMPAIGN_AD_STRENGTH_READ_FALLBACK,
   CAMPAIGN_ADOPT_FAILURE_COPY,
   CAMPAIGN_ADOPT_OUTCOME_UNCONFIRMED,
   CAMPAIGN_ADOPT_UNCONFIRMED_TITLE,
@@ -21,6 +25,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   campaignActResolveErrorMessage,
+  campaignAdStrengthReadErrorMessage,
   campaignAdoptFailure,
   campaignLiveMetricsFailureState,
   campaignSettingsReadErrorMessage,
@@ -200,5 +205,30 @@ describe('campaignLiveMetricsFailureState', () => {
       counters: null,
       message: CAMPAIGN_LIVE_METRICS_READ_FALLBACK,
     });
+  });
+});
+
+describe('campaignAdStrengthReadErrorMessage (#7137)', () => {
+  const gone = 'Google holds no live campaign with this id — it may have been removed or deleted upstream';
+  it.each([
+    [
+      'a 409 keeps the envelope sentence',
+      httpError(409, { error: 'belongs to a different ad account', code: 'CONFLICT' }),
+      'belongs to a different ad account',
+    ],
+    ['a 409 with no envelope falls back', httpError(409, 'nope'), CAMPAIGN_AD_STRENGTH_READ_CONFLICT_FALLBACK],
+    ['a campaign-service 404 keeps its sentence', httpError(404, { error: gone, code: 'NOT_FOUND' }), gone],
+    ['a 404 with no envelope gets the fixed sentence', httpError(404, '<html>'), CAMPAIGN_AD_STRENGTH_READ_ERRORS[404]],
+    [
+      "the BFF's flag-off 404 gets the fixed sentence",
+      httpError(404, { error: 'Route not found', code: CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE }),
+      CAMPAIGN_AD_STRENGTH_READ_ERRORS[404],
+    ],
+    ['a 400 gets the fixed sentence', httpError(400, { error: 'upstream words', code: 'X' }), CAMPAIGN_AD_STRENGTH_READ_ERRORS[400]],
+    ['a 503 gets the fixed sentence', httpError(503, { error: 'upstream words', code: 'X' }), CAMPAIGN_AD_STRENGTH_READ_ERRORS[503]],
+    ['a network failure falls back', httpError(0, null), CAMPAIGN_AD_STRENGTH_READ_FALLBACK],
+    ['a non-HTTP error falls back', new Error('boom'), CAMPAIGN_AD_STRENGTH_READ_FALLBACK],
+  ])('%s', (_label, error, expected) => {
+    expect(campaignAdStrengthReadErrorMessage(error)).toBe(expected);
   });
 });

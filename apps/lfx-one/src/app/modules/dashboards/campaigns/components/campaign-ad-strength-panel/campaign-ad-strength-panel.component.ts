@@ -3,13 +3,12 @@
 
 import { Component, computed, inject, input, linkedSignal, Signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { CAMPAIGN_AD_STRENGTH_PANEL_IDLE } from '@lfx-one/shared/constants';
 import type { CampaignAdStrengthPanelState } from '@lfx-one/shared/interfaces';
 import { summariseAdStrength } from '@lfx-one/shared/utils';
 import { CampaignService } from '@services/campaign.service';
 import { campaignAdStrengthReadErrorMessage } from '@shared/utils/campaign-optimize-error.utils';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
-
-const IDLE: CampaignAdStrengthPanelState = { status: 'idle', summary: null, message: '' };
 
 /**
  * Google's Ad Strength for one created Google campaign (#7137), on the Implement tab's "Already
@@ -59,7 +58,7 @@ export class CampaignAdStrengthPanelComponent {
         // switchMap drops an answer the operator has moved past, so a slow read cannot paint over the current row.
         switchMap((target) => {
           if (target.attempt === 0) {
-            return of(IDLE);
+            return of(CAMPAIGN_AD_STRENGTH_PANEL_IDLE);
           }
           return this.campaignService.getCampaignAdStrength(target.projectSlug, target.briefId, target.campaignId).pipe(
             map((read): CampaignAdStrengthPanelState => ({ status: 'ready', summary: summariseAdStrength(read), message: '' })),
@@ -70,7 +69,7 @@ export class CampaignAdStrengthPanelComponent {
           );
         })
       ),
-      { initialValue: IDLE }
+      { initialValue: CAMPAIGN_AD_STRENGTH_PANEL_IDLE }
     );
   }
 }

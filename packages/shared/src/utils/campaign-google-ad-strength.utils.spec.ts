@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CampaignServiceAdStrength, CampaignServiceAdStrengthAd } from '../interfaces/campaign.interface';
-import { adStrengthVerdict, summariseAdStrength } from './campaign-google-ad-strength.utils';
+import { adStrengthVerdict, isAdStrengthReadable, summariseAdStrength } from './campaign-google-ad-strength.utils';
 
 function ad(id: string, strength: CampaignServiceAdStrengthAd['ad_strength'], items: string[] = []): CampaignServiceAdStrengthAd {
   return {
@@ -83,5 +83,23 @@ describe('summariseAdStrength', () => {
 
   it('carries truncated through', () => {
     expect(summariseAdStrength(read({ truncated: true })).truncated).toBe(true);
+  });
+
+  it('numbers the ads of a group that holds several, and leaves a lone ad plainly named', () => {
+    const second = { ...ad('2', 'EXCELLENT'), ad_group_id: 'g1', ad_group_name: 'Group 1' };
+    const s = summariseAdStrength(read({ ads: [ad('1', 'AVERAGE'), second, ad('3', 'GOOD')] }));
+    expect(s.items.map((i) => i.name)).toEqual(['Group 1 (ad 1 of 2)', 'Group 1 (ad 2 of 2)', 'Group 3']);
+  });
+});
+
+describe('isAdStrengthReadable', () => {
+  const removed = new Set(['c-gone']);
+  it.each([
+    ['a live Google campaign', { id: 'c1', platform: 'google-ads', platform_campaign_id: '555' }, true],
+    ['another platform', { id: 'c1', platform: 'linkedin', platform_campaign_id: '555' }, false],
+    ['a create that never reached Google', { id: 'c1', platform: 'google-ads', platform_campaign_id: null }, false],
+    ['a campaign removed in Google Ads', { id: 'c-gone', platform: 'google-ads', platform_campaign_id: '555' }, false],
+  ])('%s → %s', (_label, campaign, expected) => {
+    expect(isAdStrengthReadable(campaign, removed)).toBe(expected);
   });
 });

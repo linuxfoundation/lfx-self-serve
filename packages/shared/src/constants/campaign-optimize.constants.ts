@@ -20,7 +20,7 @@ import type {
   RedditKeywordsWindow,
   RedditKeywordsWindowOption,
 } from '../interfaces/campaign-optimize.interface';
-import type { CampaignMetricsWindow } from '../interfaces/campaign.interface';
+import type { CampaignAdStrengthPanelState, CampaignMetricsWindow } from '../interfaces/campaign.interface';
 import { CAMPAIGN_METRICS_WINDOWS, CAMPAIGN_PLATFORM_SHORT_NAMES, isCanonicalPositiveInt64, MICROSOFT_KEYWORDS_WINDOWS } from './campaign.constants';
 
 // ---------------------------------------------------------------------------
@@ -437,6 +437,16 @@ export const CAMPAIGN_AD_STRENGTH_READ_ERRORS: Readonly<Record<number, string>> 
   500: 'Ad Strength could not be read because of a connection problem an administrator must fix.',
   503: 'Google could not be reached, or answered with something LFX One could not trust. Try again.',
 };
+
+/**
+ * The code on the BFF's own 404 when this deployment does not serve the Ad Strength route (its flag
+ * is off). campaign-service's 404s arrive as `NOT_FOUND`, so the client relays their sentence and
+ * shows the fixed one for this code.
+ */
+export const CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE = 'CAMPAIGN_AD_STRENGTH_NOT_SERVED';
+
+/** The Ad Strength panel before the operator asks for a read. */
+export const CAMPAIGN_AD_STRENGTH_PANEL_IDLE: CampaignAdStrengthPanelState = { status: 'idle', summary: null, message: '' };
 
 /** A 409's fallback when the response carried no readable reason. */
 export const CAMPAIGN_AD_STRENGTH_READ_CONFLICT_FALLBACK =

@@ -4,11 +4,12 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   CAMPAIGN_ACT_RESOLVE_FAILED_MESSAGE,
+  CAMPAIGN_ACT_RESOLVE_INVALID_ID_MESSAGE,
+  CAMPAIGN_ACT_RESOLVE_UNAVAILABLE_MESSAGE,
+  CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE,
   CAMPAIGN_AD_STRENGTH_READ_CONFLICT_FALLBACK,
   CAMPAIGN_AD_STRENGTH_READ_ERRORS,
   CAMPAIGN_AD_STRENGTH_READ_FALLBACK,
-  CAMPAIGN_ACT_RESOLVE_INVALID_ID_MESSAGE,
-  CAMPAIGN_ACT_RESOLVE_UNAVAILABLE_MESSAGE,
   CAMPAIGN_ADOPT_FAILURE_COPY,
   CAMPAIGN_ADOPT_OUTCOME_UNCONFIRMED,
   CAMPAIGN_ADOPT_UNCONFIRMED_TITLE,
@@ -80,9 +81,10 @@ export function campaignAdStrengthReadErrorMessage(error: unknown): string {
   if (status === 409) {
     return (isBffErrorEnvelope(body) ? readCampaignWriteErrorMessage(body) : undefined) ?? CAMPAIGN_AD_STRENGTH_READ_CONFLICT_FALLBACK;
   }
-  // A 404 is either "no Google Ads connection" or "Google no longer holds this campaign"
-  // (removed or deleted upstream); only campaign-service's sentence tells them apart.
-  if (status === 404 && isBffErrorEnvelope(body)) {
+  // campaign-service's 404 is either "no Google Ads connection" or "Google no longer holds this
+  // campaign" (removed or deleted upstream); only its sentence tells them apart. The BFF's own
+  // flag-off 404 carries its own code and gets the fixed sentence.
+  if (status === 404 && isBffErrorEnvelope(body) && (body as { code?: unknown }).code !== CAMPAIGN_AD_STRENGTH_NOT_SERVED_CODE) {
     const relayed = readCampaignWriteErrorMessage(body);
     if (relayed) {
       return relayed;
