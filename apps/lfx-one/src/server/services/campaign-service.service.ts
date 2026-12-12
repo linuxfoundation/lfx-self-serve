@@ -3840,6 +3840,45 @@ export class CampaignServiceClient {
   }
 
   /**
+   * Abandons ONE campaign whose create was left unresolved (#7148, `abandon-campaign`,
+   * lfx-v2-campaign-service#774): campaign-service soft-deletes the row so its slot can be created
+   * again, and touches nothing on the ad platform. `If-Match` is required (428 missing, 412 stale).
+   * campaign-service answers 403 unless the caller is global_marketing_ops, 503 when it cannot
+   * check, and 409 for a row that is not unresolved or whose create is still running. They are
+   * thrown, not mapped, so the error middleware relays campaign-service's own status and sentence.
+   * A 204 has no body to return. `X-Sync` makes campaign-service wait for the search index to drop
+   * the row, so the list the caller reads next no longer shows it; when the index does not confirm in
+   * time the abandon is still saved, and campaign-service answers 502 or 504 saying so; the controller
+   * answers those with 204 (`campaignAbandonSaved`).
+   */
+  public async abandonCampaign(req: Request, params: { projectSlug: string; briefId: string; campaignId: string; etag: string }): Promise<void> {
+    // Refused rather than sent: an empty segment makes a different route, and an empty If-Match is a 428.
+    for (const [field, value] of [
+      ['project', params.projectSlug],
+      ['briefId', params.briefId],
+      ['campaignId', params.campaignId],
+      ['etag', params.etag],
+    ] as const) {
+      if (value === '') {
+        throw ServiceValidationError.forField(field, 'Abandoning a campaign requires the project, the brief, the campaign and its etag.', {
+          operation: 'campaign_abandon',
+          service: 'campaign_service',
+        });
+      }
+    }
+    const path =
+      `/projects/${encodePathSegment(params.projectSlug)}` +
+      `/briefs/${encodePathSegment(params.briefId)}` +
+      `/campaigns/${encodePathSegment(params.campaignId)}/abandon`;
+    logger.debug(req, 'campaign_abandon', 'Abandoning an unresolved campaign', { brief_id: params.briefId, campaign_id: params.campaignId });
+    // `query` is the FIFTH argument and `data` the SIXTH; the headers are the SEVENTH.
+    await this.microserviceProxy.proxyRequest<void>(req, 'LFX_V2_CAMPAIGN_SERVICE', path, 'POST', undefined, undefined, {
+      'If-Match': params.etag,
+      'X-Sync': 'true',
+    });
+  }
+
+  /**
    * Google's Ad Strength for ONE Google Ads campaign on a brief (#7137, lfx-v2-campaign-service#768):
    * the rating of every live ad, or Performance Max asset group, with Google's own suggestions. Read
    * live on every call and never persisted. campaign-service answers 400 for any other platform, 409
