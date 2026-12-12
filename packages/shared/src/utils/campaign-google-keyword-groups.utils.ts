@@ -43,14 +43,13 @@ export function googleSearchEventNamePhrases(eventName: unknown): string[][] {
 }
 
 /**
- * Whether a keyword names a phrase: its words hold the phrase's words in a row, or a run of its words, joined, spells
- * the whole phrase. The run covers one word spelling it ("opennexus") and the name written with spaces ("kube con" for
+ * Whether a keyword names a phrase: a run of its words, joined, spells the whole phrase. That covers the phrase's own
+ * words ("open source summit"), one word spelling it ("opennexus") and the name written with spaces ("kube con" for
  * KubeCon, "cloud native con" for CloudNativeCon), which the paid-media reviewer found filed as topics (#7125).
  */
 function keywordNamesPhrase(keyword: readonly string[], phrase: readonly string[]): boolean {
   const joined = phrase.join('');
   for (let start = 0; start < keyword.length; start++) {
-    if (start + phrase.length <= keyword.length && phrase.every((word, offset) => keyword[start + offset] === word)) return true;
     let run = '';
     for (let end = start; end < keyword.length && run.length < joined.length; end++) {
       run += keyword[end];
